@@ -168,6 +168,11 @@ export const SessionPhaseNameSchema = z.enum([
   // 401/403 trigger; metadata carries outcome, status, authMode. See
   // SessionPhaseName JSDoc in types.session-phase.ts for the full contract.
   'auth_retry_outcome',
+  // Closed-router credential rotation attempt (#5048). Single event emitted
+  // fire-and-forget by `tryClosedRouterRotate` on every failure path. Only
+  // emitted on failure; a successful rotation is visible via the subsequent
+  // `usage_limit_resume` event. Must mirror types.session-phase.ts.
+  'closed_router_rotate',
   // Abandoned-turn drain timeout (R1.7, Refs #5174). Emitted from
   // ProviderTurns.drain() when SETTLE_DRAIN_TIMEOUT_MS fires before the
   // settling turn ends. `durationMs` is the timeout that fired.

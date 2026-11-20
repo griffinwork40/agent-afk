@@ -408,6 +408,7 @@ describe('SessionPhaseName union ↔ SessionPhaseNameSchema parity', () => {
     prompt_fragment_sizes: true,
     ratelimit_unified_state: true,
     auth_retry_outcome: true,
+    closed_router_rotate: true,
     drain_timeout: true,
     settle_error: true,
   };
