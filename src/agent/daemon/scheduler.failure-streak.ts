@@ -211,6 +211,9 @@ export function applyStreakLogic(
       ...record,
       failureStreak,
       ...(failureStreak.failingSince !== undefined ? { failingSince: failureStreak.failingSince } : {}),
+      // Preserve a pre-stamped notificationDecision (e.g. alert-latch suppression
+      // set by the overlap or budget latch in the scheduler) rather than overwriting
+      // it with a decision derived from effectiveTask.notifyOn.
       notificationDecision: record.notificationDecision ?? notificationDecision(record, effectiveTask, hasCallback, kind),
     },
     effectiveTask,

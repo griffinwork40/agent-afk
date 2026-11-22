@@ -13,7 +13,7 @@
  */
 
 import { writeRunTelemetry } from './scheduler.telemetry.js';
-import type { CompletionCallback, NotificationDecision } from './scheduler.notification.js';
+import { stampLatchSuppressed, type CompletionCallback, type NotificationDecision } from './scheduler.notification.js';
 import type { StreakSnapshot } from './scheduler.streak-history.js';
 import * as cron from 'node-cron';
 import { IdleDetector } from './idle-detector.js';
@@ -51,6 +51,7 @@ import { ensureTelemetrySink, probeTelemetryWritable, TelemetryAlertLatch } from
 import { FailureStreakTracker } from './scheduler.failure-streak.js';
 import { evaluateRunAtGate, applyAutoDisable, warnMalformedDate } from './scheduler.runat-gate.js';
 import { overlapKeyOf } from './handoff-resume-context.js';
+import { buildSpawnOptions } from './scheduler.spawn-options.js';
 
 export interface SchedulerOptions {
   /** Per-tick session config; merged with defaults at spawn time. */
@@ -488,9 +489,13 @@ export class CronScheduler {
       // so a slow task does not spam once per cron interval.
       const shouldAlert = this.overlapAlerts.shouldAlert(overlapKey);
       const notifyTask = { ...task, notifyOn: shouldAlert ? ('always' as const) : ('never' as const) };
-      this.writeTelemetry(record, notifyTask, shouldAlert
-        ? { responseText: formatOverlapAlertMessage(task.taskId, record.command, task.cronExpression) }
-        : undefined);
+      this.writeTelemetry(
+        shouldAlert ? record : stampLatchSuppressed(record),
+        notifyTask,
+        shouldAlert
+          ? { responseText: formatOverlapAlertMessage(task.taskId, record.command, task.cronExpression) }
+          : undefined,
+      );
       return record;
     }
     // Disabled mid-window guard — see handleDisabledMidWindowGuard (#4831 item 1).
@@ -579,8 +584,11 @@ export class CronScheduler {
       // operator hears about it, 'never' for the rest so a full window does
       // not page once per scheduled tick.
       const alert = this.budgetAlerts.shouldAlert(budgetResult);
-      const notifyTask = { ...task, notifyOn: alert ? ('always' as const) : ('never' as const) };
-      this.writeTelemetry(record, notifyTask, { responseText: formatBudgetSkipMessage(budgetResult, task.taskId, this.now()) });
+      this.writeTelemetry(
+        alert ? record : stampLatchSuppressed(record),
+        { ...task, notifyOn: alert ? ('always' as const) : ('never' as const) },
+        { responseText: formatBudgetSkipMessage(budgetResult, task.taskId, this.now()) },
+      );
       return record;
     }
 
@@ -618,18 +626,7 @@ export class CronScheduler {
     task: ScheduledTask,
     trigger: TelemetryTrigger = 'cron',
   ): ReturnType<typeof spawnDaemonSession> {
-    // Per-task model/maxBudgetUsd override the daemon-wide sessionConfig.
-    // resolveUnattendedLimits in spawnDaemonSession honours explicit config
-    // fields, so the task value wins over the env-var default.
-    const hasTaskOverrides = task.model !== undefined || task.maxBudgetUsd !== undefined;
-    return spawnDaemonSession(task.taskId, {
-      ...this.options,
-      trigger,
-      ...(task.cwd !== undefined ? { taskCwd: task.cwd } : {}),
-      sessionConfig: hasTaskOverrides
-        ? { ...this.options.sessionConfig, ...(task.model !== undefined ? { model: task.model } : {}), ...(task.maxBudgetUsd !== undefined ? { maxBudgetUsd: task.maxBudgetUsd } : {}) }
-        : this.options.sessionConfig,
-    });
+    return spawnDaemonSession(task.taskId, buildSpawnOptions(this.options, task, trigger));
   }
 
   /** Disabled mid-window guard: write skipped/disabled telemetry when a cron
