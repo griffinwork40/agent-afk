@@ -128,7 +128,7 @@ export class MemoryStore {
     // Open the facet FTS sidecar DB for type:'session' search results. Startup
     // must stay cheap: a short lock wait, and backfill indexes at most one
     // bounded batch per open (the index converges over ordinary opens).
-    this.facetFts = new FacetFtsStore(this.dir);
+    this.facetFts = new FacetFtsStore(this.dir, { busyTimeoutMs: 250 });
     // Backfill existing facet cache files so prior sessions are searchable.
     // Skip when opts.skipFacetBackfill is true (e.g. session-end-hook only
     // needs to index one fresh facet, not scan all existing cache files).
@@ -485,8 +485,12 @@ export class MemoryStore {
       // FacetFtsStore.search() applies sanitizeFtsQuery internally.
       //
       // Reserve roughly a third for sessions under competition. When facts
-      // and procedures leave slots empty, let more sessions fill them.
-      const sessionSlots = Math.max(Math.ceil(limit / 3), limit - results.length);
+      // and procedures leave slots empty, let more sessions fill them, but
+      // never every slot while a fact or procedure matched (limit 1 included).
+      const sessionSlots = Math.min(
+        Math.max(Math.ceil(limit / 3), limit - results.length),
+        results.length ? limit - 1 : limit,
+      );
       const sessionResults = this.facetFts.search(query, sessionSlots);
 
       if (sessionResults.length > 0) {
