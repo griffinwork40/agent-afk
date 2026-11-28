@@ -869,7 +869,7 @@ describe('AnthropicDirectProvider — auth_retry_outcome trace phase', () => {
     const events = await collect(query);
 
     const phases = collectPhases(traceWriter);
-    const outcome = phases.find((p) => p.phase === 'auth_retry_outcome');
+    const outcome = phases.find((p) => p.phase === 'auth_retry_outcome' && p.metadata?.['outcome'] !== 'cache-bypass-delay');
     expect(outcome).toBeDefined();
     expect(outcome?.metadata?.['outcome']).toBe('replay-failed');
     expect(outcome?.metadata?.['status']).toBe(401);
@@ -928,7 +928,7 @@ describe('AnthropicDirectProvider — cache-bypass second refresh on replay-401'
     const outcomes = phases.filter((p) => p.phase === 'auth_retry_outcome');
     // Only one auth_retry_outcome is emitted (from the second attempt that resolved).
     expect(outcomes.length).toBeGreaterThanOrEqual(1);
-    const bypassOutcome = outcomes.find((o) => o.metadata?.['cacheBypass'] === true);
+    const bypassOutcome = outcomes.find((o) => o.metadata?.['cacheBypass'] === true && o.metadata?.['outcome'] !== 'cache-bypass-delay');
     expect(bypassOutcome).toBeDefined();
     expect(bypassOutcome?.metadata?.['outcome']).toBe('replayed');
 
@@ -966,7 +966,7 @@ describe('AnthropicDirectProvider — cache-bypass second refresh on replay-401'
 
     const phases = collectPhases(traceWriter);
     const outcomes = phases.filter((p) => p.phase === 'auth_retry_outcome');
-    const bypassOutcome = outcomes.find((o) => o.metadata?.['cacheBypass'] === true);
+    const bypassOutcome = outcomes.find((o) => o.metadata?.['cacheBypass'] === true && o.metadata?.['outcome'] !== 'cache-bypass-delay');
     expect(bypassOutcome).toBeDefined();
     expect(bypassOutcome?.metadata?.['outcome']).toBe('replay-failed');
     expect(bypassOutcome?.metadata?.['secondRefreshNull']).toBe(true);

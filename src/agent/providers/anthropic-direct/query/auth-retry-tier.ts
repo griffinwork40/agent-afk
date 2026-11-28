@@ -153,12 +153,16 @@ export async function* turnWithAuthRetry(
 
   if (replayAuth401 && !isClosed()) {
     // Brief delay: give a concurrent keychain write-back time to complete.
+    void emitSessionPhase(runInput.traceWriter, {
+      phase: 'auth_retry_outcome',
+      metadata: { outcome: 'cache-bypass-delay', status: triggerStatus, authMode: ctx.authMode, cacheBypass: true },
+    });
     await new Promise<void>((resolve) => setTimeout(resolve, CACHE_BYPASS_DELAY_MS));
 
     if (isClosed()) {
       void emitSessionPhase(runInput.traceWriter, {
         phase: 'auth_retry_outcome',
-        metadata: { outcome: 'replay-failed', status: triggerStatus, authMode: ctx.authMode },
+        metadata: { outcome: 'replay-failed', status: triggerStatus, authMode: ctx.authMode, cacheBypass: true },
       });
       for (const event of replayEvents) {
         yield event;
@@ -179,7 +183,7 @@ export async function* turnWithAuthRetry(
       // in runInput.messages; the second replay continues after them. Without
       // this, the UI hides executed operations and recordToolOutput loses their
       // Done-evidence records.
-      const replay1NonErrorEvents = replayEvents.filter((e) => e.type !== 'error');
+      const replay1NonErrorEvents = replayEvents.filter((e) => e.type !== 'error' || !isRetryableAuth(ctx, e.error));
       const replay2Events: ProviderEvent[] = [];
       for await (const event of runTurn(runInput)) {
         replay2Events.push(event);

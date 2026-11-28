@@ -1,4 +1,5 @@
 /** Synchronous phases of the foreground run; all inputs and lifetime state are explicit. */
+import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import type { RunForegroundArgs, PromotedSubagentInfo } from './foreground-promotion.js';
 import type { ToolResult } from '../types.js';
@@ -24,8 +25,9 @@ type RunPromise = ReturnType<RunForegroundArgs['handle']['runToResult']>;
  * @param cwd - Absolute path to the child's working directory.
  */
 export function collectWorktreeContext(cwd: string): WorktreeContext {
+  if (!path.isAbsolute(cwd)) return { cwd };
   const ctx: WorktreeContext = { cwd };
-  const GIT_TIMEOUT_MS = 3_000;
+  const GIT_TIMEOUT_MS = 750;
   const gitOpts = { cwd, encoding: 'utf8' as const, timeout: GIT_TIMEOUT_MS };
   try {
     const branch = execFileSync(
