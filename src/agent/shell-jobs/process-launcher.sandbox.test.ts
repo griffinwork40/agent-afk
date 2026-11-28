@@ -8,6 +8,7 @@
  * @module agent/shell-jobs/process-launcher.sandbox.test
  */
 
+import os from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // ── Hoisted mocks ─────────────────────────────────────────────────────────
@@ -89,12 +90,12 @@ describe('process-launcher sandbox wiring', () => {
       sandboxPolicy: 'workspace-write',
     });
 
-    // sandbox builder must have been called with correct cwd and temp
+    // sandbox builder must have been called with correct cwd and os.tmpdir()
     expect(mocks.build).toHaveBeenCalledWith(
       'echo hello',
       'workspace-write',
       '/synthetic/cwd',
-      '/synthetic/tmp',
+      os.tmpdir(),
     );
 
     // spawn must receive the sandbox binary and its args, not the raw command
@@ -125,7 +126,7 @@ describe('process-launcher sandbox wiring', () => {
       sandboxPolicy: 'read-only',
     });
 
-    expect(mocks.build).toHaveBeenCalledWith('true', 'read-only', '/synthetic/cwd', '/tmp');
+    expect(mocks.build).toHaveBeenCalledWith('true', 'read-only', '/synthetic/cwd', os.tmpdir());
 
     proc.emit('exit', 0, null);
     proc.emit('close', 0, null);
@@ -146,7 +147,7 @@ describe('process-launcher sandbox wiring', () => {
       sandboxPolicy: 'workspace-write',
     });
 
-    expect(mocks.build).toHaveBeenCalledWith('true', 'workspace-write', process.cwd(), '/synthetic/tmp');
+    expect(mocks.build).toHaveBeenCalledWith('true', 'workspace-write', process.cwd(), os.tmpdir());
 
     proc.emit('exit', 0, null);
     proc.emit('close', 0, null);
@@ -219,6 +220,37 @@ describe('process-launcher sandbox wiring', () => {
     const result = await launched.exited;
     expect(result.spawnError).toMatch('Sandbox backend unavailable');
     expect(mocks.spawn).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProcessJobRegistry FD-leak regression', () => {
+  it('parseSandboxPolicy throws before ProcessLogSink is opened — no fd leak', async () => {
+    vi.resetModules();
+
+    const openFreshSpy = vi.fn();
+
+    vi.doMock('./process-log-sink.js', () => ({
+      ProcessLogSink: class {
+        constructor() { openFreshSpy(); }
+        write = vi.fn(); close = vi.fn(); tail = vi.fn(() => ''); totalBytes = 0; lastError = undefined;
+      },
+    }));
+
+    vi.doMock('../tools/handlers/bash-sandbox.js', () => ({
+      parseSandboxPolicy: () => { throw new Error('Unrecognised AFK_BASH_SANDBOX value: bad-value'); },
+      buildSandboxedCommand: mocks.build,
+      sandboxDescription: mocks.sandboxDescription,
+    }));
+
+    vi.doMock('./process-launcher.js', () => ({ launchProcess: vi.fn(), terminateWithGrace: vi.fn() }));
+
+    const { ProcessJobRegistry } = await import('./process-jobs.js');
+    const reg = new ProcessJobRegistry({ logDir: '/tmp', sweep: false });
+
+    // start() must throw from parseSandboxPolicy before the sink is constructed
+    expect(() => reg.start({ command: 'true', env: {} })).toThrow('Unrecognised AFK_BASH_SANDBOX value: bad-value');
+    // sink must NOT have been opened
+    expect(openFreshSpy).not.toHaveBeenCalled();
   });
 });
 

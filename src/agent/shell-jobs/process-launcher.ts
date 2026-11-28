@@ -29,6 +29,7 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
+import os from 'node:os';
 import { killProcessGroup } from '../../utils/kill-process-group.js';
 import { resolveShell } from '../../utils/resolve-shell.js';
 import { errorMessage } from '../../utils/errors.js';
@@ -96,7 +97,7 @@ function spawnLeader(opts: LaunchOptions): ChildProcess {
   // back to an unsandboxed run.
   if (opts.sandboxPolicy !== undefined && opts.sandboxPolicy !== 'off') {
     const effectiveCwd = opts.cwd ?? process.cwd();
-    const childTemp = opts.env['TMPDIR'] || opts.env['TMP'] || opts.env['TEMP'] || '/tmp';
+    const childTemp = os.tmpdir();
     const sandboxed = buildSandboxedCommand(opts.command, opts.sandboxPolicy, effectiveCwd, childTemp);
     debugLog(
       `[process-launcher] sandbox spawn: ${sandboxDescription(opts.sandboxPolicy)}` +

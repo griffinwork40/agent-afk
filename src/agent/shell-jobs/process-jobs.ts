@@ -176,8 +176,8 @@ export class ProcessJobRegistry extends EventEmitter<ProcessJobRegistryEvents> {
     fs.mkdirSync(this.logDir, { recursive: true, mode: 0o700 });
     enforceSessionQuota(this.logDir, this.opts.sessionQuotaBytes ?? DEFAULT_SESSION_QUOTA_BYTES, this.liveLogPaths());
     const logPath = path.join(this.logDir, `${id}.log`);
-    const sink = new ProcessLogSink({ logPath, ...(this.opts.logCapBytes !== undefined ? { capBytes: this.opts.logCapBytes } : {}) });
     const sandboxPolicy = parseSandboxPolicy();
+    const sink = new ProcessLogSink({ logPath, ...(this.opts.logCapBytes !== undefined ? { capBytes: this.opts.logCapBytes } : {}) });
     const launched = launchProcess({
       command: args.command, cwd: args.cwd, env: args.env, sink,
       ...(this.opts.closeGraceMs !== undefined ? { closeGraceMs: this.opts.closeGraceMs } : {}),
