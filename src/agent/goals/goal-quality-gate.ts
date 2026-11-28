@@ -54,6 +54,8 @@ export interface GateResult {
   output: string;
   /** Wall-clock milliseconds the command took, or null if not executed. */
   durationMs: number | null;
+  /** Signal name if the process was killed by a signal (e.g. 'SIGKILL'), or null. */
+  signal?: string | null;
 }
 
 /** Aggregate result for the full gate suite for one goal. */
@@ -78,6 +80,7 @@ export interface SpawnResult {
   stdout: string;
   stderr: string;
   error?: Error;
+  signal?: string | null;
 }
 
 /**
@@ -92,6 +95,7 @@ export type SpawnFn = (
     timeout: number;
     encoding: 'utf8';
     stdio: ['ignore', 'pipe', 'pipe'];
+    maxBuffer?: number;
   },
 ) => SpawnResult;
 
@@ -179,12 +183,14 @@ const defaultSpawnFn: SpawnFn = (command, opts) => {
     timeout: opts.timeout,
     encoding: opts.encoding,
     stdio: opts.stdio,
+    maxBuffer: opts.maxBuffer ?? 32 * 1024 * 1024,
   });
   return {
     status: result.status,
     stdout: (result.stdout as string) ?? '',
     stderr: (result.stderr as string) ?? '',
     error: result.error,
+    signal: result.signal ?? null,
   };
 };
 
@@ -198,12 +204,12 @@ const defaultSpawnFn: SpawnFn = (command, opts) => {
  *
  * @param checks - List of shell commands to run (from `parseChecksEnv`).
  * @param options - Injectable options (spawn fn, timeout, cwd).
- * @returns `GateReport` with per-command results and an aggregate `passed`.
+ * @returns GateReport with per-command results and an aggregate `passed`.
  */
-export async function runGoalQualityGates(
+export function runGoalQualityGates(
   checks: readonly string[],
   options: RunGatesOptions = {},
-): Promise<GateReport> {
+): GateReport {
   const spawnFn = options.spawnFn ?? defaultSpawnFn;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const cwd = options.cwd ?? process.cwd();
@@ -254,24 +260,35 @@ export async function runGoalQualityGates(
     const output = truncateTail(combined, MAX_OUTPUT_BYTES);
 
     // Invariant: spawnSync sets status=null when the process is killed by a
-    // signal or when the timeout fires. We additionally check the error message
-    // so a stub-injected ETIMEDOUT error (status=null, error set) is detected.
-    const errMsg = result.error?.message?.toLowerCase() ?? '';
+    // signal or when the timeout fires. We distinguish timeout (ETIMEDOUT)
+    // from other errors (ENOENT, ENOBUFS, signal kills) so each gets a
+    // correctly labelled diagnostic prefix.
+    const spawnError = result.error as NodeJS.ErrnoException | undefined;
     const timedOut =
-      result.status === null &&
-      (result.error !== undefined ||
-        errMsg.includes('etimedout') ||
-        errMsg.includes('timed out'));
+      result.status === null && spawnError?.code === 'ETIMEDOUT';
+
+    const signalName = result.signal ?? null;
 
     const exitCode = result.status;
-    const status: GateStatus = exitCode === 0 ? 'passed' : 'failed';
+
+    let labelledOutput: string;
+    if (timedOut) {
+      labelledOutput = `[timed out after ${timeoutMs}ms]\n${output}`;
+    } else if (signalName != null) {
+      labelledOutput = `[killed by ${signalName}]\n${output}`;
+    } else if (result.status === null && result.error != null) {
+      labelledOutput = `[spawn error: ${result.error.message}]\n${output}`;
+    } else {
+      labelledOutput = output;
+    }
 
     results.push({
       command,
-      status: timedOut ? 'failed' : status,
+      status: exitCode === 0 ? 'passed' : 'failed',
       exitCode: timedOut ? null : exitCode,
-      output: timedOut ? `[timed out after ${timeoutMs}ms]\n${output}` : output,
+      output: labelledOutput,
       durationMs,
+      signal: signalName,
     });
   }
 

@@ -26,12 +26,22 @@ function alwaysFailFn(stderr = 'error', exitCode = 1): SpawnFn {
 }
 
 function timeoutFn(): SpawnFn {
+  const err = Object.assign(new Error('spawnSync ETIMEDOUT'), { code: 'ETIMEDOUT' });
   return (_command, _opts) => ({
     status: null,
     stdout: '',
     stderr: '',
-    error: new Error('spawnSync ETIMEDOUT'),
+    error: err,
   });
+}
+
+function signalKillFn(signal = 'SIGKILL'): SpawnFn {
+  return (_command, _opts) => ({ status: null, stdout: '', stderr: '', signal });
+}
+
+function spawnErrorFn(code: string, message: string): SpawnFn {
+  const err = Object.assign(new Error(message), { code });
+  return (_command, _opts) => ({ status: null, stdout: '', stderr: '', error: err });
 }
 
 /** Build a stub that returns different results keyed by command string. */
@@ -251,6 +261,57 @@ describe('runGoalQualityGates — commitSha', () => {
     const spawnFn: SpawnFn = () => ({ status: 128, stdout: '', stderr: 'not a git repo' });
     const report = await runGoalQualityGates(['pnpm test'], { spawnFn, cwd: '/fake' });
     expect(report.commitSha).toBeNull();
+  });
+});
+
+// ── runGoalQualityGates — signal kill ────────────────────────────────────────
+
+describe('runGoalQualityGates — signal kill', () => {
+  it('records signal name and failed status when process is signal-killed', async () => {
+    const report = await runGoalQualityGates(['pnpm test'], {
+      spawnFn: signalKillFn('SIGKILL'),
+      cwd: '/fake',
+    });
+    expect(report.passed).toBe(false);
+    expect(report.results[0]!.status).toBe('failed');
+    expect(report.results[0]!.exitCode).toBeNull();
+    expect(report.results[0]!.signal).toBe('SIGKILL');
+    expect(report.results[0]!.output).toContain('SIGKILL');
+  });
+
+  it('does not label a signal kill as timed out', async () => {
+    const report = await runGoalQualityGates(['pnpm test'], {
+      spawnFn: signalKillFn('SIGTERM'),
+      cwd: '/fake',
+    });
+    expect(report.results[0]!.output).not.toContain('timed out');
+    expect(report.results[0]!.signal).toBe('SIGTERM');
+  });
+});
+
+// ── runGoalQualityGates — spawn errors (ENOENT, ENOBUFS) ─────────────────────
+
+describe('runGoalQualityGates — spawn errors', () => {
+  it('labels ENOENT as spawn error, not timed out', async () => {
+    const report = await runGoalQualityGates(['pnpm test'], {
+      spawnFn: spawnErrorFn('ENOENT', 'spawn pnpm ENOENT'),
+      cwd: '/fake',
+    });
+    expect(report.passed).toBe(false);
+    expect(report.results[0]!.status).toBe('failed');
+    expect(report.results[0]!.exitCode).toBeNull();
+    expect(report.results[0]!.output).not.toContain('timed out');
+    expect(report.results[0]!.output).toContain('ENOENT');
+  });
+
+  it('labels ENOBUFS as spawn error, not timed out', async () => {
+    const report = await runGoalQualityGates(['pnpm test'], {
+      spawnFn: spawnErrorFn('ENOBUFS', 'spawnSync ENOBUFS'),
+      cwd: '/fake',
+    });
+    expect(report.passed).toBe(false);
+    expect(report.results[0]!.output).not.toContain('timed out');
+    expect(report.results[0]!.output).toContain('ENOBUFS');
   });
 });
 
