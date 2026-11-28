@@ -156,16 +156,16 @@ export async function* turnWithUsageLimitRetry(
         clearKeychainCache();
         const adopted = await adoptFreshClient(ctx, runInput);
         if (adopted) {
-          void emitSessionPhase(runInput.traceWriter, {
-            phase: 'usage_limit_resume',
-            durationMs: 0,
-            metadata: { source: 'closed-router-rotate', hotSwapped: adopted.swapped, accountId: adopted.accountId, kind: rotation.kind },
-          });
           if (!adopted.swapped) {
             // rotation returned kind 'reset' but the client ended up on the same
             // account — no new credential, so there is nothing to replay against;
             // fall through to the normal park loop.
           } else {
+            void emitSessionPhase(runInput.traceWriter, {
+              phase: 'usage_limit_resume',
+              durationMs: 0,
+              metadata: { source: 'closed-router-rotate', hotSwapped: adopted.swapped, accountId: adopted.accountId, kind: rotation.kind },
+            });
             pendingErrorEvent = null;
             resetsAt = null;
             noTimestamp = false;
