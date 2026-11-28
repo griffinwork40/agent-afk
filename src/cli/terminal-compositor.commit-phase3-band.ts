@@ -150,14 +150,16 @@ export function commitPhase3Band(
       // CURRENT terminal width so painted rows adapt on resize. The band stores
       // raw (unpadded) content; padding is applied at paint time only.
       const pad = compositorBand(self.stdout).margin;
+      const termCols = self.stdout.columns ?? 0;
       for (let i = 0; i < painted.length; i++) {
         const row = bandTop + i;
         if (row >= newTopRow) break; // Never overwrite the live frame.
         const cell = painted[i] ?? '';
         const line = pad && cell !== '' ? pad + cell : cell;
         // Change 2 (#4908): paint text before erasing trailing content so the
-        // intermediate state is never a blank row.
-        out += paintRowText(row, line);
+        // intermediate state is never a blank row. Pass termCols so paintRowText
+        // can omit the trailing EL0 on full-width rows (deferred-wrap guard).
+        out += paintRowText(row, line, termCols);
       }
     } else {
       // Overflow (block taller than the above-frame region): Phase 1 already
@@ -174,13 +176,15 @@ export function commitPhase3Band(
       const pad = compositorBand(self.stdout).margin;
       const room = Math.max(0, newTopRow - anchorFloor);
       const startIdx = Math.max(0, textLines.length - room);
+      const termCols = self.stdout.columns ?? 0;
       for (let i = startIdx; i < textLines.length; i++) {
         const row = anchorFloor + (i - startIdx);
         if (row >= newTopRow) break;
         const cell = textLines[i] ?? '';
         const line = pad && cell !== '' ? pad + cell : cell;
-        // Change 2 (#4908): paint text before erasing trailing content.
-        out += paintRowText(row, line);
+        // Change 2 (#4908): paint text before erasing trailing content. Pass
+        // termCols for the deferred-wrap / full-width EL0 guard.
+        out += paintRowText(row, line, termCols);
       }
     }
     if (out.length > 0) {

@@ -278,8 +278,12 @@ export class StatusLine {
     this.stream.write('\x1b[s');
     this.writeScrollRegion(rows);
     this.stream.write('\x1b[u');
-    this.eraseReservedBand(rows);
+    // Change 3 (#4908): flush() paints the status row BEFORE eraseReservedBand
+    // clears ghost copies in the reserved band — same rationale as
+    // setExtraRows and withFullScrollRegion. The old order (erase → flush) left
+    // the status row blank in the intermediate state.
     this.flush();
+    this.eraseReservedBand(rows);
   }
 
   /**

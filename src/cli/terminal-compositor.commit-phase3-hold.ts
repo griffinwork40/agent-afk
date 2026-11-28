@@ -87,14 +87,16 @@ export function commitPhase3Hold(
   // terminal width so painted rows adapt on resize. The band stores raw (unpadded)
   // content; padding is applied at paint time only.
   const pad = compositorBand(self.stdout).margin;
+  const termCols = self.stdout.columns ?? 0;
   let out = '';
   for (let i = 0; i < paintedCount; i++) {
     const row = bandTop + i;
     if (row >= newTopRow) break; // Never overwrite the live frame.
     const raw = model[model.length - paintedCount + i] ?? '';
     const line = pad && raw !== '' ? pad + raw : raw;
-    // Change 2 (#4908): paint text before erasing trailing content.
-    out += paintRowText(row, line);
+    // Change 2 (#4908): paint text before erasing trailing content. Pass
+    // termCols for the deferred-wrap / full-width EL0 guard.
+    out += paintRowText(row, line, termCols);
   }
   if (out.length > 0) {
     // Phase 3 paints exclusively via CUP+EL — no \n — so it never triggers

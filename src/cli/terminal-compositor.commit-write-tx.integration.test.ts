@@ -209,4 +209,61 @@ describe('real commit write transaction with active scroll guard and footer pain
     // Sanity: the committed text must still be present.
     expect(withoutSync(batched[0]!)).toContain('Phase3GuardCheck.');
   });
+
+  it('paintRowText omits trailing EL0 for full-width committed rows (#4908 deferred-wrap guard)', async () => {
+    // Regression guard: when a committed row fills the terminal width (100 cols
+    // in recordingTTY) the cursor enters deferred-wrap state after the final
+    // character. EL0 (\x1b[K) in that state can corrupt the rightmost glyph on
+    // some emulators (tmux 3.6a). paintRowText must omit the trailing \x1b[K
+    // when displayWidth(line) >= termWidth.
+    //
+    // We use a 100-character line (matching recordingTTY's columns:100) so the
+    // display width equals the terminal width, triggering the guard.
+    const fullWidthLine = 'A'.repeat(100); // exactly 100 display cols
+    const after = await commitBytes(true, fullWidthLine, 1);
+    expect(after).toHaveLength(1);
+    const bytes = withoutSync(after[0]!);
+    // The full-width line must NOT be followed by EL0.
+    expect(bytes).not.toMatch(/A{100}\x1b\[K/);
+    // The full-width line MUST still be present (content not dropped).
+    expect(bytes).toContain(fullWidthLine);
+
+    // Shorter line (99 chars) must still emit EL0 — guard only fires at full width.
+    const shortLine = 'B'.repeat(99);
+    const afterShort = await commitBytes(true, shortLine, 1);
+    expect(afterShort).toHaveLength(1);
+    const bytesShort = withoutSync(afterShort[0]!);
+    expect(bytesShort).toMatch(/B{99}\x1b\[K/);
+  });
+
+  it('rearm() flushes before erasing reserved band (#4908 change 3 — rearm fix)', () => {
+    // Regression guard: rearm() must follow the same flush-before-erase order
+    // as setExtraRows and withFullScrollRegion. The old order (erase → flush)
+    // left the status row blank in the intermediate state between the band erase
+    // and the flush — visible at tmux 3.6a read boundaries.
+    //
+    // We detect ordering by asserting STATUS text appears before any band-row
+    // erase (\x1b[2K) in the bytes emitted by rearm().
+    const { stdout, writes } = recordingTTY();
+    const status = new StatusLine({ stream: stdout, force: true, throttleMs: 0 });
+    status.start();
+    status.repaint({ model: 'STATUS', cost: 0, tokens: 0, contextPct: 0 });
+    status.setExtraRows(2); // reserve two extra rows above the status row
+    writes.length = 0;
+    status.rearm();
+    status.stop();
+    const all = writes.join('');
+    expect(all).toContain('STATUS');
+    const statusIdx = all.indexOf('STATUS');
+    // Any \x1b[2K in the reserved band must come AFTER STATUS is painted.
+    // Find the first \x1b[2K that is not the status row's own pre-paint erase
+    // (the status row is row 30; band rows are 28,29).
+    const bandErase28 = all.indexOf('\x1b[28;1H\x1b[2K');
+    const bandErase29 = all.indexOf('\x1b[29;1H\x1b[2K');
+    for (const bandEraseIdx of [bandErase28, bandErase29]) {
+      if (bandEraseIdx >= 0) {
+        expect(statusIdx).toBeLessThan(bandEraseIdx);
+      }
+    }
+  });
 });

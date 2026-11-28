@@ -85,10 +85,22 @@ export function eraseAndPaintRow(row: number, line?: string): string {
  * rows above the live frame. Bare-erase sites (no content) continue to use
  * {@link eraseAndPaintRow} because there is no text to write before the erase.
  *
+ * Full-width rows: when `line` fills the terminal width the cursor enters
+ * deferred-wrap state after the final character. EL0 (`\x1b[K`) in that state
+ * is a no-op on most emulators but on some (including tmux 3.6a when wrapping
+ * the last cell) it corrupts the rightmost character by re-erasing the glyph
+ * the cursor is sitting on. Guard: omit the trailing `\x1b[K` when
+ * `lineWidth >= termWidth` — there are no trailing chars to clear anyway
+ * (the row is fully occupied). Pass `termWidth` as the second argument;
+ * callers that do not know the terminal width pass 0 to get the safe default
+ * (always emit EL0, matching the previous behaviour for lines that are known
+ * to be shorter than the terminal).
+ *
  * Invariant: emits NO `\n`, same as {@link eraseAndPaintRow}.
  */
-export function paintRowText(row: number, line: string): string {
-  return `\x1b[${row};1H${line}\x1b[K`;
+export function paintRowText(row: number, line: string, termWidth = 0): string {
+  const omitErase = termWidth > 0 && displayWidth(line) >= termWidth;
+  return `\x1b[${row};1H${line}${omitErase ? '' : '\x1b[K'}`;
 }
 
 /**
