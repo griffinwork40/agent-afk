@@ -136,7 +136,7 @@ const PINNED_HASHES = {
 
 
 
-  review: '9aa405f319cb95a1f956174081610a288c9c0c25b85b9634f0572dcf88965dbf',
+  review: '038cfa5d160a000ddff8832823c60f297611ce27ac374e3c230f433b4777ac4b',
   // History: /shadow-verify gained the confidence-trigger + composition-axis
   // verdicts (#52, #187).
   // Hash re-bumped: search-surface sharing + explicit verifier budgets (#995).
@@ -240,6 +240,27 @@ describe('bundled skills', () => {
       const gitCommand = /(?:`+git(?=[\s`])|^[ \t]*(?:[$>][ \t]+)?git(?=\s))/m;
       expect('```bash\ngit show HEAD:file\n```').toMatch(gitCommand);
       expect(withoutInvariant).not.toMatch(gitCommand);
+    });
+
+    it('review prepares and cleans up a snapshot at the reviewed ref (#5414)', () => {
+      const content = readBundled('review');
+      expect(content).toContain('git cat-file -e <sha>^{commit}');
+      expect(content).toContain('git archive <reviewed-ref> | tar -x -C <snapshot-dir>');
+      expect(content).toContain('`mktemp -d`');
+      expect(content).toMatch(
+        /\*\*Snapshot cleanup \(mandatory\):\*\*[^\n]*after Wave 1\.5[^\n]*reviewer failure or abandonment/,
+      );
+      expect(content).toContain('**Before Wave 2:** If a snapshot was created, complete snapshot cleanup now.');
+    });
+
+    it('review gates both Wave 1 regimes on snapshot cwd or inline fallback (#5414)', () => {
+      const content = readBundled('review');
+      expect(content).toMatch(
+        /\*\*Pre-dispatch gate \(mandatory, full and light\)\.\*\*[^\n]*snapshot directory exists and is passed as `cwd`, or the inline `prefetched-files` block/,
+      );
+      expect(content).toContain('Set `cwd: <snapshot-dir>` on every Wave 1 `agent` dispatch');
+      expect(content).toContain('set `cwd: <snapshot-dir>` in snapshot mode or include `prefetched-files` in inline fallback mode');
+      expect(content).toContain('`readRoots`');
     });
 
     // Invariant: severity and disposition are separate axes (#937). The two
