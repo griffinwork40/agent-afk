@@ -6,7 +6,8 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdirSync, rmSync, existsSync } from 'fs';
+import { mkdirSync, existsSync } from 'fs';
+import { rmSyncRetry } from '../../__test-utils__/rm-sync-retry.js';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import Database from 'better-sqlite3';
@@ -34,7 +35,7 @@ afterEach(() => {
   // On Windows, an open file handle causes rmSync to throw EBUSY.
   store.close();
   if (existsSync(tmpDir)) {
-    rmSync(tmpDir, { recursive: true, force: true });
+    rmSyncRetry(tmpDir);
   }
 });
 
@@ -210,7 +211,7 @@ describe('SQLite connection setup — WAL-mode concurrency', () => {
       try { s.close(); } catch { /* already closed or never fully opened */ }
     }
     vi.restoreAllMocks();
-    if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+    if (existsSync(dir)) rmSyncRetry(dir);
   });
 
   /** Capture every pragma source string while still executing the real pragma. */
@@ -324,7 +325,7 @@ describe('schema migration — sessions.actor (v2 → v3)', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
-    if (existsSync(migDir)) rmSync(migDir, { recursive: true, force: true });
+    if (existsSync(migDir)) rmSyncRetry(migDir);
   });
 
   /** Seed a minimal pre-v4 database (user_version = 2): the pre-v3 sessions
@@ -622,7 +623,7 @@ describe('graceful degradation — schema newer than build', () => {
   });
 
   afterEach(() => {
-    rmSync(degradedDir, { recursive: true, force: true });
+    rmSyncRetry(degradedDir);
   });
 
   it('does not throw on construction — returns a degraded store', () => {
@@ -1047,7 +1048,7 @@ describe('search() — session results survive when facts fill the limit', () =>
   afterEach(() => {
     sessionStore.close();
     if (existsSync(sessionDir)) {
-      rmSync(sessionDir, { recursive: true, force: true });
+      rmSyncRetry(sessionDir);
     }
   });
 
