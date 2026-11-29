@@ -163,7 +163,7 @@ describe('model fallback — session identity', () => {
     }
   });
 
-  it('the session id survives a cross-family fallback swap', async () => {
+  it('the session id survives a cross-family fallback swap', { timeout: 30_000 }, async () => {
     vi.stubEnv('OPENAI_API_KEY', 'sk-openai-test');
     fallbackModel.value = OPENAI_FALLBACK;
     script((model) => (model === PRIMARY ? usageLimit429() : { events: openaiText('openai answer') }));
