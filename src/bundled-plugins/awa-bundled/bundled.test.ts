@@ -136,7 +136,7 @@ const PINNED_HASHES = {
 
 
 
-  review: '038cfa5d160a000ddff8832823c60f297611ce27ac374e3c230f433b4777ac4b',
+  review: 'bac978ee989c7e8b2bf8b0c1577e068479e6df3c7d52ba26b408bfeb49dab426',
   // History: /shadow-verify gained the confidence-trigger + composition-axis
   // verdicts (#52, #187).
   // Hash re-bumped: search-surface sharing + explicit verifier budgets (#995).
@@ -245,7 +245,8 @@ describe('bundled skills', () => {
     it('review prepares and cleans up a snapshot at the reviewed ref (#5414)', () => {
       const content = readBundled('review');
       expect(content).toContain('git cat-file -e <sha>^{commit}');
-      expect(content).toContain('git archive <reviewed-ref> | tar -x -C <snapshot-dir>');
+      expect(content).toContain('GIT_INDEX_FILE="$index_path" git read-tree "$reviewed_ref"');
+      expect(content).toContain('GIT_INDEX_FILE="$index_path" git checkout-index -a --prefix="$snapshot_dir/"');
       expect(content).toContain('`mktemp -d`');
       expect(content).toMatch(
         /\*\*Snapshot cleanup \(mandatory\):\*\*[^\n]*after Wave 1\.5[^\n]*reviewer failure or abandonment/,
