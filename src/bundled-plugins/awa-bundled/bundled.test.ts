@@ -136,7 +136,7 @@ const PINNED_HASHES = {
 
 
 
-  review: '9ba6d2f1d7b2307e7fa33d921ba842e7603d2b463b0e66698a56236fedf6a722',
+  review: '9aa405f319cb95a1f956174081610a288c9c0c25b85b9634f0572dcf88965dbf',
   // History: /shadow-verify gained the confidence-trigger + composition-axis
   // verdicts (#52, #187).
   // Hash re-bumped: search-surface sharing + explicit verifier budgets (#995).
