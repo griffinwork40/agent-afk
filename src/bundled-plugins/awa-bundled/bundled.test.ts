@@ -136,7 +136,7 @@ const PINNED_HASHES = {
 
 
 
-  review: 'bac978ee989c7e8b2bf8b0c1577e068479e6df3c7d52ba26b408bfeb49dab426',
+  review: 'd8f4590f5b99a94896127f6ca5c86aa2b30b4383f85d08d7bf7d14bbb5954cd5',
   // History: /shadow-verify gained the confidence-trigger + composition-axis
   // verdicts (#52, #187).
   // Hash re-bumped: search-surface sharing + explicit verifier budgets (#995).
@@ -248,10 +248,23 @@ describe('bundled skills', () => {
       expect(content).toContain('GIT_INDEX_FILE="$index_path" git read-tree "$reviewed_ref"');
       expect(content).toContain('GIT_INDEX_FILE="$index_path" git checkout-index -a --prefix="$snapshot_dir/"');
       expect(content).toContain('`mktemp -d`');
+      const fetchCommand = content.match(/`(git fetch [^`]+)`/)?.[1];
+      expect(fetchCommand).toMatch(/ --no-auto-maintenance(?= )/);
+      expect(fetchCommand).toMatch(/ --no-write-fetch-head(?= )/);
+      expect(fetchCommand).toMatch(/ --refmap=(?= )/);
+      expect(content).toContain('**Inline fallback (`prefetched-files`).**');
       expect(content).toMatch(
-        /\*\*Snapshot cleanup \(mandatory\):\*\*[^\n]*after Wave 1\.5[^\n]*reviewer failure or abandonment/,
+        /\*\*Snapshot cleanup \(mandatory\):\*\*[^\n]*wait until all dispatched Wave 1 reviewers have returned or failed/,
       );
-      expect(content).toContain('**Before Wave 2:** If a snapshot was created, complete snapshot cleanup now.');
+      // Guard: resolve both paths to canonical forms; reject if snapshot is the repo, inside it, or an ancestor.
+      expect(content).toContain('resolve both the snapshot path and the repository root to canonical absolute paths');
+      expect(content).toContain('the snapshot is not the repository, is not inside the repository, and is not an ancestor of the repository');
+      expect(content).toContain('compare as directory boundaries on the resolved paths');
+      // Reject on unconfirmed symlink or unconfirmable paths; fail closed.
+      expect(content).toContain('Reject if either path contains a final symlink component or if the canonical forms cannot be confirmed');
+      expect(content).toContain('fail closed: skip deletion and record that cleanup was skipped and why');
+      // Success-path cleanup is after Wave 1.5, before Wave 2 (early-exit/fallback paths run it sooner).
+      expect(content).toContain('**Before Wave 2:** If a snapshot was created and cleanup has not already run');
     });
 
     it('review gates both Wave 1 regimes on snapshot cwd or inline fallback (#5414)', () => {
@@ -322,6 +335,14 @@ describe('bundled skills', () => {
       expect(content).toContain('addressed since prior review');
       // Assert the prior-feedback capture section exists
       expect(content).toContain('Capture prior reviewer feedback');
+    });
+
+    it('review epistemic scope discloses snapshot vs inline fallback mode (#5416)', () => {
+      const content = readBundled('review');
+      expect(content).toContain('Whether file access used **snapshot mode** or **inline fallback**');
+      expect(content).toContain('fetch_error');
+      expect(content).toContain('sha_missing_after_fetch');
+      expect(content).toContain('File access: inline fallback');
     });
 
     // Invariant: #4622 — diagnose ships a behavioral reference file
