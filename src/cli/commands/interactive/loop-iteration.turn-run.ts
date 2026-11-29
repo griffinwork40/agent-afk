@@ -119,7 +119,20 @@ export async function runOneTurn(
         ctx.stats.model = to as typeof ctx.stats.model;
         ctx.statusLine.repaint(formatStatusFields(ctx.stats, ctx.contextSampler, ctx.gitStatusSampler, maxTurnsNum));
       },
-      onToolEvent: (event) => footer.bgResultNotifier.observeToolEvent(event),
+      onToolEvent: (event) => {
+        footer.bgResultNotifier.observeToolEvent(event);
+        // In-flight tool indicator: set on tool_use_detail (start), clear on
+        // tool_result (end). The result event carries the same toolUseId so we
+        // know which tool finished, but we always clear to null — only one tool
+        // runs at a time per turn from the REPL's perspective.
+        if ('result' in event && event.result !== undefined) {
+          // tool_result: tool finished
+          healthRail?.setInFlightTool(null);
+        } else if (event.toolName) {
+          // tool_use_detail: tool started
+          healthRail?.setInFlightTool({ name: event.toolName, startedAt: Date.now() });
+        }
+      },
       ...(ctx.subagentControl ? { subagentControl: ctx.subagentControl } : {}),
       // #2542/#2735: Forward the detach registry so the Ctrl+B handler can
       // free the model's turn while a bash process keeps running.
@@ -150,6 +163,9 @@ export async function runOneTurn(
       },
       async onAfterTurn() {
         momentumTicker.stop();
+        // Clear any in-flight indicator that survived to turn-end (e.g. if the
+        // tool stream ended without a tool_result event — interrupted turns).
+        healthRail?.setInFlightTool(null);
         await ctx.contextSampler.onTurn(ctx.stats.totalTurns);
         await ctx.gitStatusSampler.refresh();
         ctx.statusLine.repaint(formatStatusFields(ctx.stats, ctx.contextSampler, ctx.gitStatusSampler, maxTurnsNum));

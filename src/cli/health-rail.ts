@@ -88,6 +88,8 @@ interface RailSnapshot {
   /** Total background processes ever started (high-water mark). */
   totalProcs: number;
   contextRatio: number;
+  /** Currently in-flight tool call; null when no tool is running. */
+  inFlightTool: { name: string; startedAt: number } | null;
 }
 
 /** Opaque handle returned by `HealthRail.start()` — see the class. */
@@ -271,8 +273,44 @@ export class HealthRail {
       activeProcs,
       totalProcs: this.totalProcsEver,
       contextRatio: Math.max(0, Math.min(1, contextRatio)),
+      // Preserve any in-flight tool that was set between update() calls so a
+      // mid-turn stats refresh doesn't clear the live indicator.
+      inFlightTool: this.snapshot?.inFlightTool ?? null,
     };
 
+    if (this.started) this.repaint();
+  }
+
+  /**
+   * Signal that a tool has started or finished.
+   *
+   * Call with `{ name, startedAt: Date.now() }` when a tool begins executing
+   * and with `null` when it finishes (or is abandoned). The elapsed time is
+   * computed fresh on every repaint so the counter ticks live.
+   *
+   * Triggers an immediate repaint when a tool starts so the indicator appears
+   * without waiting for the next 1-second tick. Clearing (null) also repaints
+   * immediately so the indicator disappears the moment the tool finishes.
+   */
+  setInFlightTool(tool: { name: string; startedAt: number } | null): void {
+    if (this.snapshot) {
+      this.snapshot.inFlightTool = tool;
+    } else {
+      // No snapshot yet (update() not called) — create a minimal one so the
+      // in-flight indicator can appear even before the first stats push.
+      // All other fields default to zero; update() will overwrite them.
+      this.snapshot = {
+        totalTurns: 0,
+        sessionStartTime: Date.now(),
+        toolCalls: 0,
+        activeSubs: 0,
+        totalSubs: 0,
+        activeProcs: 0,
+        totalProcs: 0,
+        contextRatio: 0,
+        inFlightTool: tool,
+      };
+    }
     if (this.started) this.repaint();
   }
 
@@ -299,16 +337,20 @@ export class HealthRail {
     // reflects reality between update() calls during idle input. (Issue #4395, finding #2.)
     const snap = this.snapshot;
     const liveActiveProcs = this.processJobs ? this.processJobs.runningCount() : 0;
+    const now = Date.now();
     const fields: HealthRailFields = snap
       ? {
           totalTurns: snap.totalTurns,
-          elapsedMs: Date.now() - snap.sessionStartTime,
+          elapsedMs: now - snap.sessionStartTime,
           toolCalls: snap.toolCalls,
           activeSubs: snap.activeSubs,
           totalSubs: snap.totalSubs,
           activeProcs: liveActiveProcs,
           totalProcs: snap.totalProcs,
           contextRatio: snap.contextRatio,
+          ...(snap.inFlightTool !== null
+            ? { inFlightTool: { name: snap.inFlightTool.name, elapsedMs: now - snap.inFlightTool.startedAt } }
+            : {}),
         }
       : {
           totalTurns: 0,

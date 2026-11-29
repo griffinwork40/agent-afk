@@ -162,4 +162,63 @@ describe('formatHealthRail', () => {
     ));
     expect(result).toContain('0/3 procs');
   });
+
+  // ── in-flight tool indicator ─────────────────────────────────────────────
+
+  it('omits ▶ segment when inFlightTool is absent (backward compat)', () => {
+    const result = stripAnsi(formatHealthRail(
+      { totalTurns: 1, elapsedMs: 1000, toolCalls: 5, activeSubs: 0, totalSubs: 0, activeProcs: 0, totalProcs: 0, contextRatio: 0 },
+      120,
+    ));
+    expect(result).not.toContain('▶');
+  });
+
+  it('shows ▶ toolname duration when inFlightTool is present', () => {
+    const result = stripAnsi(formatHealthRail(
+      {
+        totalTurns: 1, elapsedMs: 1000, toolCalls: 0,
+        activeSubs: 0, totalSubs: 0, activeProcs: 0, totalProcs: 0, contextRatio: 0,
+        inFlightTool: { name: 'bash', elapsedMs: 252_000 },
+      },
+      120,
+    ));
+    expect(result).toContain('▶ bash 4m12s');
+  });
+
+  it('in-flight segment appears after calls and before subs', () => {
+    const result = stripAnsi(formatHealthRail(
+      {
+        totalTurns: 0, elapsedMs: 0, toolCalls: 3,
+        activeSubs: 1, totalSubs: 2, activeProcs: 0, totalProcs: 0, contextRatio: 0,
+        inFlightTool: { name: 'read_file', elapsedMs: 5000 },
+      },
+      120,
+    ));
+    const callsIdx = result.indexOf('calls');
+    const arrowIdx = result.indexOf('▶');
+    const subsIdx  = result.indexOf('subs');
+    expect(arrowIdx).toBeGreaterThan(callsIdx);
+    expect(subsIdx).toBeGreaterThan(arrowIdx);
+  });
+
+  it('in-flight segment sheds on very narrow terminals (truncation from right)', () => {
+    // truncateDisplayWidth cuts from the RIGHT of the assembled string, so on
+    // a very narrow terminal the rightmost segments (ctx%, then subs, then
+    // in-flight) are the first to be lost. This is the documented shedding
+    // order: procs > ctx% > subs > in-flight > calls > elapsed > turn.
+    // At width 20 everything to the right of the early segments is clipped.
+    const veryNarrow = 20;
+    const result = stripAnsi(formatHealthRail(
+      {
+        totalTurns: 0, elapsedMs: 1000, toolCalls: 0,
+        activeSubs: 0, totalSubs: 0, activeProcs: 0, totalProcs: 0, contextRatio: 0.5,
+        inFlightTool: { name: 'bash', elapsedMs: 60_000 },
+      },
+      veryNarrow,
+    ));
+    expect(result.length).toBeLessThanOrEqual(veryNarrow);
+    // At width 20 the full in-flight string "▶ bash 1m0s" cannot fit alongside
+    // ctx% and subs — the truncation ellipsis replaces rightmost content.
+    expect(result).not.toContain('▶ bash 1m0s');
+  });
 });

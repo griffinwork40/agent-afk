@@ -34,6 +34,8 @@ export interface HealthRailFields {
   totalProcs: number;
   /** Context window fill ratio [0, 1]. */
   contextRatio: number;
+  /** Currently in-flight tool call, if any. Shown as a live activity indicator. */
+  inFlightTool?: { name: string; elapsedMs: number };
 }
 
 /**
@@ -80,6 +82,10 @@ export function formatHealthRail(fields: HealthRailFields, maxWidth: number): st
       ? palette.info(`${activeSubs}/${totalSubs} subs`)
       : palette.dim('0 subs');
 
+  const inFlightText = fields.inFlightTool !== undefined
+    ? palette.info(`▶ ${fields.inFlightTool.name} ${formatDuration(fields.inFlightTool.elapsedMs)}`)
+    : undefined;
+
   const pct = Math.round(Math.max(0, Math.min(1, contextRatio)) * 100);
   const ctxTone =
     contextRatio > 0.8 ? palette.error : contextRatio > 0.5 ? palette.warning : palette.chrome;
@@ -91,7 +97,14 @@ export function formatHealthRail(fields: HealthRailFields, maxWidth: number): st
   // width cost, line is identical to pre-feature output).
   // Dim when zero-active (all finished), info when any running — mirrors the
   // subs segment's colour scheme. (Issue #4395, finding #4.)
-  const segments = [turnText, elapsedText, callsText, subsText, ctxText];
+  const segments = [
+    turnText,
+    elapsedText,
+    callsText,
+    ...(inFlightText !== undefined ? [inFlightText] : []),
+    subsText,
+    ctxText,
+  ];
   if (totalProcs > 0) {
     const procsText =
       activeProcs > 0
