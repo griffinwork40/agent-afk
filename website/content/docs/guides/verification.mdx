@@ -64,7 +64,9 @@ No argument reviews working-tree changes relative to `HEAD`, not just staged cha
 
 The review covers security, correctness, API compatibility, test coverage, performance, observability, and compliance with stated intent. Smaller changes can use a lighter reviewer; larger changes use parallel dimension agents and a synthesis step. Findings should identify specific evidence and a severity, not merely say the code looks good.
 
-`/review` is read-only: it does not fix files, commit, push, comment on a PR, or edit its description. Its narrowly defined merge offer still requires your explicit confirmation. It can skip unsuitable targets such as generated or pure-documentation diffs.
+Reviewers read relative to a temporary snapshot of the reviewed ref, not your current checkout. For PRs in the current repository, `/review` can fetch a missing head commit without changing your branch or working tree. If a snapshot is unavailable, reviewers get changed-file contents inline where available, or work from the diff alone when there is no accessible reviewed ref.
+
+`/review` deletes its temporary snapshot after checking citations or on early exit. It does not fix files, commit, push, comment on a PR, or edit its description. Its narrowly defined merge offer still requires your explicit confirmation. It can skip unsuitable targets such as generated or pure-documentation diffs.
 
 Treat a recommendation as review evidence, not a test result. A static review cannot prove an unexecuted test passed or an external deployment succeeded.
 
