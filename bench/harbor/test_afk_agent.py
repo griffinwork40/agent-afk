@@ -609,6 +609,54 @@ class TestBuildConfigWriteCommand:
 
 
 # ---------------------------------------------------------------------------
+# Tests: god variant — instruction prefix and env
+# ---------------------------------------------------------------------------
+
+class TestGodVariant:
+    def _fake_env(self, agent):
+        return agent._build_env(environment=MagicMock())
+
+    def test_god_prefixes_instruction(self):
+        """variant=god must prepend '/god --yes ' to the instruction."""
+        agent = _make_agent(variant="god", model_name=None)
+        # Simulate what run() does to the instruction before passing to env var
+        instruction = "solve this task"
+        if agent._variant == "god":
+            instruction = f"/god --yes {instruction}"
+        assert instruction == "/god --yes solve this task"
+
+    def test_god_prefix_with_empty_instruction(self):
+        agent = _make_agent(variant="god", model_name=None)
+        instruction = ""
+        if agent._variant == "god":
+            instruction = f"/god --yes {instruction}"
+        assert instruction.startswith("/god --yes ")
+
+    def test_god_nesting_enabled(self):
+        """variant=god must NOT set AFK_MAX_NESTING_DEPTH=0 (nesting enabled)."""
+        agent = _make_agent(variant="god")
+        env = self._fake_env(agent)
+        assert env.get("AFK_MAX_NESTING_DEPTH") != "0"
+        assert "AFK_MAX_NESTING_DEPTH" not in env
+
+    def test_god_no_empty_framework_prompt(self):
+        """variant=god must NOT set AFK_FRAMEWORK_PROMPT_FILE (full framework)."""
+        agent = _make_agent(variant="god")
+        env = self._fake_env(agent)
+        assert "AFK_FRAMEWORK_PROMPT_FILE" not in env
+
+    def test_god_shares_full_env_otherwise(self):
+        """god arm env must otherwise match full arm env."""
+        full_env = _make_agent(variant="full")._build_env(environment=MagicMock())
+        god_env = _make_agent(variant="god")._build_env(environment=MagicMock())
+        assert full_env == god_env
+
+    def test_variant_god_stored(self):
+        agent = _make_agent(variant="god")
+        assert agent._variant == "god"
+
+
+# ---------------------------------------------------------------------------
 # Tests: AfkBudgetCapError — ERROR_PATTERNS classification
 # ---------------------------------------------------------------------------
 

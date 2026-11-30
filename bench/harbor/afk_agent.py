@@ -100,11 +100,14 @@ class AfkAgent(BaseInstalledAgent):
     """Harbor installed agent for agent-afk (afk CLI).
 
     Runs `afk chat --format stream-json` inside the trial container.
-    Supports two ablation arms:
+    Supports three ablation arms:
       full    – full framework prompt + all tools enabled
       minimal – empty framework prompt + AFK_MAX_NESTING_DEPTH=0
                 (no framework scaffolding, no subagent dispatch tools;
                  builtin tools and any cwd AFK.md overlay remain)
+      god     – full framework prompt + all tools enabled, instruction
+                prefixed with `/god --yes ` to route through the skill
+                pipeline meta-orchestrator (measures skill effectiveness)
     """
 
     capabilities = AgentCapabilities(atif=False)
@@ -129,7 +132,7 @@ class AfkAgent(BaseInstalledAgent):
     def __init__(
         self,
         logs_dir: Path,
-        variant: Literal["full", "minimal"] = "full",
+        variant: Literal["full", "minimal", "god"] = "full",
         max_turns: int = _DEFAULT_MAX_TURNS,
         effort: str | None = None,
         max_budget_usd: str | None = None,
@@ -237,6 +240,9 @@ class AfkAgent(BaseInstalledAgent):
 
         # Instruction is passed via an env var then piped to stdin, matching
         # ClaudeCode's pattern to avoid shell-injection on special chars.
+        # For the god arm, prefix the instruction so afk routes through /god.
+        if self._variant == "god":
+            instruction = f"/god --yes {instruction}"
         instruction_var = "HARBOR_AFK_INSTRUCTION"
         run_env = {**env, instruction_var: instruction}
 
@@ -326,7 +332,8 @@ class AfkAgent(BaseInstalledAgent):
             env[key] = ""
 
         # Minimal arm ablation knobs (verified in src/config/env.whatif.ts:78
-        # and src/config/env.ts:264 respectively)
+        # and src/config/env.ts:264 respectively).
+        # God arm uses the same env as full (nesting enabled, full framework).
         if self._variant == "minimal":
             env["AFK_FRAMEWORK_PROMPT_FILE"] = _EMPTY_PROMPT_PATH
             env["AFK_MAX_NESTING_DEPTH"] = "0"
