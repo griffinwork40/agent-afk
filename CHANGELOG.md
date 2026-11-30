@@ -12,6 +12,8 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [6.6.0] - 2026-11-30
+
 ### Added
 - emit drain_timeout and settle_error session_phase trace events (R1.7) (#5404) (d5ea387dd)
 - tell the agent how to recall prior sessions (#5380) (c38718c70)
