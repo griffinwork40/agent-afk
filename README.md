@@ -1,8 +1,10 @@
 # Agent AFK
 
-**Start a task and walk away.** AFK builds the feature, verifies its own work, and texts you when it's done. You come back to a receipt of every step, every decision, and what's waiting on you.
+**This is an autonomous coding agent.** I built this because I was frustrated with Claude and all of the mainstream AI agents. Agent AFK allows you to achieve things you don't actually know how to do. This has been proven quite a few times at this point. You have to actually **want** this in your life, or at least be curious in order to try it.
 
-Open source. Runs locally. Works with any model provider, including local models. Your keys, your machine, your rules.
+**Start a task and walk away.** AFK builds the feature, verifies its own work, and can text you when it's done. You come back to a receipt of every step, every decision, and what's waiting on you.
+
+Open source. Runs locally. Works with any subscription, any model provider, including local models. Your keys, your machine, your rules.
 
 [![npm version](https://img.shields.io/npm/v/agent-afk.svg)](https://www.npmjs.com/package/agent-afk)
 [![CI](https://github.com/griffinwork40/agent-afk/actions/workflows/ci.yml/badge.svg)](https://github.com/griffinwork40/agent-afk/actions/workflows/ci.yml)
