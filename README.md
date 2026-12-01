@@ -26,18 +26,9 @@ npm install -g agent-afk    # Node 22.22.2–22.x, 24.15–24.x, or 26+ (23.x an
 afk                   # start the program (auto-detects Claude Code / Codex account if already logged in. If not, DO THAT FIRST ;))
 ```
 
-Never used a terminal? Start here: [docs.agentafk.com/terminal-basics](https://docs.agentafk.com/terminal-basics)
-
-Optional next steps:
-
-```bash
-afk doctor
-
-# Preview a behaviour change before applying it
-afk whatif --append "Always ask a clarifying question before using tools." --verify
-```
-
 That's it. You're in.
+
+Never used a terminal? Start here: [docs.agentafk.com/terminal-basics](https://docs.agentafk.com/terminal-basics)
 
 **Using pnpm?** `pnpm add -g agent-afk` works, but pnpm 10 and later block build scripts by default and skips `postinstall` (with an easy-to-miss warning — see [#2199](https://github.com/griffinwork40/agent-afk/issues/2199)). Run `pnpm approve-builds -g` after install to approve the hook, or use `npm install -g agent-afk` instead. If an `afk daemon` is already running and pnpm skipped the hook, restart it manually with `afk service restart daemon` — on macOS the hook restarts the daemon automatically when it runs, but on Linux you must always run this command after an upgrade even when the hook ran. If you have a manually-started Telegram bot, also run `afk telegram restart`.
 
