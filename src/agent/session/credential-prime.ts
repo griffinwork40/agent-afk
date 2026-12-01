@@ -78,10 +78,14 @@ export function sessionNeedsStoredLogin(config: AgentConfig, model: string | und
  * depends on it. Never throws; a failure leaves the store untouched and the
  * provider reports the recorded login status in its "no credential" error.
  *
- * Stores the refresh result in a session-scoped WeakMap keyed by `config` so
- * the provider can build a diagnostic error from THIS session's own prime
- * rather than from the process-global `lastClaudeLoginStatus()` (which is
- * overwritten by every other session's refresh in a multi-session process).
+ * Stores the refresh result as a module-private Symbol own-property
+ * (`PRIME_RESULT`) on the `config` object. Unlike a WeakMap keyed by object
+ * identity, this survives shallow copies (e.g. ProviderRouter's
+ * `innerConfig = { ...this.baseConfig }`). The provider reads it back via
+ * `getSessionPrimeLoginResult` to build a diagnostic error from THIS session's
+ * own prime rather than from the process-global `lastClaudeLoginStatus()`
+ * (which is overwritten by every other session's refresh in a multi-session
+ * process).
  */
 export async function primeSessionCredential(config: AgentConfig, model: string | undefined): Promise<void> {
   if (!sessionNeedsStoredLogin(config, model)) return;
