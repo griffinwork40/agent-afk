@@ -171,7 +171,7 @@ export function startFooterPainters(ctx: InteractiveCtx, verdictLedger: ReturnTy
   // in this order ensures LoopStageBar is already registered and can respond to
   // the nudge. The health rail's initial repaint then lands at the correct row
   // (one above the just-shifted loop-stage bar).
-  healthRail.start();
+  healthRail.start(ctx.stats.sessionStartTime);
 
   // All painters are now initialized and have read their initial
   // getExtraRows().  Enable microtask coalescing for all subsequent

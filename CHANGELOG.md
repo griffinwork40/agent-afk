@@ -12,6 +12,61 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [6.6.0] - 2026-11-30
+
+### Added
+- emit drain_timeout and settle_error session_phase trace events (R1.7) (#5404) (d5ea387dd)
+- tell the agent how to recall prior sessions (#5380) (c38718c70)
+
+### Fixed
+- show live turn/tool/elapsed state on health rail during active turns (#5418) (17c312195)
+- use 5m cache TTL for message-history breakpoint in forked children (#5417) (d58aee33c)
+- export the review snapshot through a temporary index (#5414) (b2ab04218)
+- run review agents from the reviewed snapshot (#5414) (ad05c993e)
+- enforce prefetched-files injection before Wave 1 dispatch in /review (#5414) (46b6efaed)
+- fix four terminal-state gate misclassification causes (#5409) (e258753ef)
+- explain thinking omissions once per session (#5113) (8d7ed0938)
+- skip AFK-internal artifact writes in done-evidence gate (#5407) (5f0f10b27)
+- add tiered dispatch model to routing directive (#5352) (a64f0a032)
+- add locked guard to keep, test double-collision, add --no-optional-locks (#5395) (5424c8fd2)
+- test coverage, trace logging, MAX_DRAFT_RETRY_AFTER_MS cap (#5401) (aaba9e770)
+- add command-layer tests for /goal undo and bare-text guard (#5392) (23caa3871)
+- fix unreachable removeListener, add token scrub, wrap store close in try/finally (#5399) (b3572cc0c)
+- guard stale notifyChat alias in startup recovery and test never-handoff invariant (#5397) (a34897ed3)
+- add channel-post test row for undefined ctx.from in slash dispatch (#5396) (ccb27a314)
+- replace non-falsifiable assertion in spawn-failure test (#5393) (2494b446b)
+- correct enforceDoneEvidence scope description in unattended-runs guide (#5391) (af2f0632c)
+- implement hover subcommand for code_symbols tool (#5361) (6143cef8b)
+- pass --permission-mode instead of the removed skip-permissions flag (#5376) (6d5fed734)
+- stamp lastDraftAt on non-429 error so throttle gate fires (#5291) (fa0ba6135)
+- add degraded-mode guard and test for removeFact handler (#5351) (481656986)
+- restore empty-string normalization in mapBulletsToFields (#5363) (9d0e8dec7)
+- surface degraded-mode writes as isError in memory handler (#5351) (2467f876d)
+- drop no-op || undefined, remove unused rawChar, replace SHA comments (#4804) (17f87049b)
+- reap helper processes when LSP server root crashes first (#4309) (b858362d4)
+- degrade gracefully when memory.db schema is newer than current build (#4834) (81cbc93a5)
+- handle existing branch in worktree create and unlocked state in release (#4875) (83dc6867e)
+- harden streaming draft lifecycle (#5291) (12634f7f8)
+- close TOCTOU gap, deduplicate hash, harden pip hash parsing (#5303) (54c92635c)
+- replace --no-index with direct wheel path install (#5324) (651583a7f)
+- confine unterminated frame strings to their row (#5111) (afe969e46)
+- sanitize live-frame controls before wrapping (#5111) (0787415b6)
+- name POSIX exit listener so forget() removeListener targets the right function (#4309) (b3d159dde)
+- treat undefined depth as top-level in LSP install eligibility (#5015) (3ba2c2812)
+- correct LSP workspace-edit guard comments and error reporting (#5015) (a74a68cc3)
+- fix stale comment and add missing orphan/dropped-entry tests (#5359) (01b66b2c6)
+- allow CLI to set protected env keys (#5334) (3e0ebc965)
+- remove stale --dangerously-skip-permissions references (#5323) (f273b296e)
+- add slot-with-own-key skip-rule test for credential prime (#5332) (c2b80369b)
+- update workspace A/B doc to reflect harness-complete status (#5355) (9c2ad9149)
+- remove stale permission-bridge references (findings 4, 6, 9, 10) (#5319) (b0992ca6e)
+
+### Changed
+- remove deprecated SessionStart alias and unexport NEW_FILE_SENTINEL (#5354) (bca7fcbd7)
+- remove AFK_SMOKE_TEXT smoke-text animation (#5383) (2c4fa14b1)
+- refuse future-version object-wrapper in write path (Scenario 5) (#5353) (26c6d0459)
+- delete orphaned background-block test (#5389) (#5390) (16cdc45b5)
+
 ## [6.5.0] - 2026-11-27
 
 ### Added
