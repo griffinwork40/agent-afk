@@ -96,6 +96,13 @@ jobs:
         run: |
           TASK_REPO=$(python -c 'import json; print(json.load(open("bench/harbor/nightly.json"))["task_repository"])')
           TASK_COMMIT=$(python -c 'import json; print(json.load(open("bench/harbor/nightly.json"))["task_commit"])')
+          # Validate task repo URL against allowlist (the URL comes from committed JSON
+          # but the job holds model API secrets — belt-and-suspenders).
+          ALLOWED_REPO="https://github.com/laude-institute/terminal-bench-2.git"
+          if [ "$TASK_REPO" != "$ALLOWED_REPO" ]; then
+            echo "::error::Untrusted task_repository: $TASK_REPO (expected $ALLOWED_REPO)"
+            exit 1
+          fi
           git init "$RUNNER_TEMP/terminal-bench"
           git -C "$RUNNER_TEMP/terminal-bench" remote add origin "$TASK_REPO"
           git -C "$RUNNER_TEMP/terminal-bench" fetch --depth=1 origin "$TASK_COMMIT"
@@ -173,6 +180,13 @@ jobs:
         run: |
           TASK_REPO=$(python -c 'import json; print(json.load(open("bench/harbor/nightly-god.json"))["task_repository"])')
           TASK_COMMIT=$(python -c 'import json; print(json.load(open("bench/harbor/nightly-god.json"))["task_commit"])')
+          # Validate task repo URL against allowlist (the URL comes from committed JSON
+          # but the job holds model API secrets — belt-and-suspenders).
+          ALLOWED_REPO="https://github.com/laude-institute/terminal-bench-2.git"
+          if [ "$TASK_REPO" != "$ALLOWED_REPO" ]; then
+            echo "::error::Untrusted task_repository: $TASK_REPO (expected $ALLOWED_REPO)"
+            exit 1
+          fi
           git init "$RUNNER_TEMP/terminal-bench-god"
           git -C "$RUNNER_TEMP/terminal-bench-god" remote add origin "$TASK_REPO"
           git -C "$RUNNER_TEMP/terminal-bench-god" fetch --depth=1 origin "$TASK_COMMIT"
@@ -201,7 +215,7 @@ jobs:
   publish:
     name: Store history and signal regression
     needs: [evaluate, evaluate-god]
-    if: always() && (needs.evaluate.result != 'skipped' && needs.evaluate.result != 'cancelled') || (needs.evaluate-god.result != 'skipped' && needs.evaluate-god.result != 'cancelled')
+    if: always() && ((needs.evaluate.result != 'skipped' && needs.evaluate.result != 'cancelled') || (needs.evaluate-god.result != 'skipped' && needs.evaluate-god.result != 'cancelled'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

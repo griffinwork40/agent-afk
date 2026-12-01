@@ -203,6 +203,31 @@ class AfkAgent(BaseInstalledAgent):
                 command=f"touch {shlex.quote(_EMPTY_PROMPT_PATH)}",
             )
 
+        # For god arm: provision a stub skill registration so /god is recognised
+        # as a valid slash command.  Without this, the "/god --yes <instruction>"
+        # prefix is forwarded verbatim to the model, corrupting benchmark data.
+        # NOTE: this stub enables command routing only; full skill behaviour
+        # requires the complete SKILL.md body (context: load).  Bundle the god
+        # skill in the npm package for meaningful evaluation results.
+        if self._variant == "god":
+            skills_dir = self.environment_logs_dir.as_posix()
+            await self.exec_as_agent(
+                environment,
+                command=(
+                    f"mkdir -p {shlex.quote(skills_dir + '/skills/god')} && "
+                    f"printf '%s\\n' "
+                    f"'---' "
+                    f"'name: god' "
+                    f"'description: Meta-orchestrator (CI stub — bundle full skill for real eval)' "
+                    f"'context: load' "
+                    f"'---' "
+                    f"'# god' "
+                    f"'' "
+                    f"'CI stub. The complete god skill must be bundled in the npm package.' "
+                    f"> {shlex.quote(skills_dir + '/skills/god/SKILL.md')}"
+                ),
+            )
+
     # ------------------------------------------------------------------
     # Run
     # ------------------------------------------------------------------
