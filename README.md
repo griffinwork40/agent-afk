@@ -23,8 +23,7 @@ Open source. Runs locally. Works with any subscription, any model provider, incl
 
 ```bash
 npm install -g agent-afk    # Node 22.22.2–22.x, 24.15–24.x, or 26+ (23.x and 25.x excluded)
-afk login                   # authenticate (auto-detects Claude Code / Codex creds)
-afk chat "hello"            # first real conversation
+afk                   # authenticate (auto-detects Claude Code / Codex creds)
 ```
 
 Never used a terminal? Start here: [docs.agentafk.com/terminal-basics](https://docs.agentafk.com/terminal-basics)
