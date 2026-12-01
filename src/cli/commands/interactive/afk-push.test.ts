@@ -107,11 +107,13 @@ describe('formatTerminalStateForTelegram', () => {
     expect(msg).not.toContain('not stated');
   });
 
-  it('never adds "not stated" to blocked or asking', () => {
+  it('never adds "not stated" to blocked, asking, or interrupted', () => {
     const blocked = formatTerminalStateForTelegram({ kind: 'blocked', rawBody: '', whatBlocks: 'no token' });
     const asking = formatTerminalStateForTelegram({ kind: 'asking', rawBody: '', question: 'which branch?' });
+    const interrupted = formatTerminalStateForTelegram({ kind: 'interrupted', rawBody: '', whatWasInProgress: 'running tests' });
     expect(blocked).not.toContain('not stated');
     expect(asking).not.toContain('not stated');
+    expect(interrupted).not.toContain('not stated');
   });
 
   it('places "not stated" before the unverified caveat line', () => {
@@ -229,6 +231,13 @@ describe('isVerificationCommand', () => {
     // Python
     ['python -m pytest', true],
     ['python3 -m unittest', true],
+    // Cause 1 (#5408): prefixed verification commands — cd, env assignments, time, parens
+    ['cd /home/me/project && pnpm lint', true],
+    ['(pnpm lint 2>&1 | tail -n 12)', true],
+    ['CI=1 pnpm test', true],
+    ['time pnpm test', true],
+    ['cd website && pnpm build', true],
+    ['NODE_ENV=test pnpm run typecheck', true],
     // NON-verification commands
     ['ls -la', false],
     ['cat src/foo.ts', false],

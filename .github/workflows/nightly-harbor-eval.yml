@@ -66,7 +66,31 @@ jobs:
           pnpm pack --pack-destination "$RUNNER_TEMP/eval-package"
       - name: Install pinned harness and validate scripts
         run: |
-          python -m pip install 'harbor==0.23.0' pytest
+          # pip --require-hashes mode would force all ~80 transitive deps to
+          # carry hashes too; instead we check just the harbor wheel directly.
+          #
+          # Single source of truth: read expected hash from requirements-harness.txt
+          EXPECTED_SHA=$(grep '^# HARBOR_SHA256=' bench/harbor/requirements-harness.txt | cut -d= -f2)
+          if [ -z "$EXPECTED_SHA" ]; then
+            echo "::error::HARBOR_SHA256 not found in requirements-harness.txt" >&2
+            exit 1
+          fi
+          # Download wheel once into a local dir
+          python -m pip download --no-deps 'harbor==0.23.0' \
+            -d "$RUNNER_TEMP/harbor-dl" -q
+          # Verify hash using pip hash's structured --hash= output lines to avoid
+          # depending on undocumented text format
+          ACTUAL_SHA=$(python -m pip hash --algorithm sha256 \
+            "$RUNNER_TEMP/harbor-dl"/harbor-*.whl \
+            | grep '^\-\-hash=sha256:' | sed 's/--hash=sha256://')
+          if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+            echo "::error::harbor==0.23.0 wheel hash mismatch: got $ACTUAL_SHA expected $EXPECTED_SHA" >&2
+            exit 1
+          fi
+          # Install the already-verified local wheel directly; transitive deps
+          # are fetched from PyPI (harbor-dl contains only the harbor wheel).
+          python -m pip install "$RUNNER_TEMP/harbor-dl"/harbor-*.whl
+          python -m pip install pytest
           python -m pytest bench/harbor/ -q
       - name: Checkout pinned task definitions
         run: |

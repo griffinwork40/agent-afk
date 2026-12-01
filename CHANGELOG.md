@@ -12,6 +12,188 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [6.6.0] - 2026-11-30
+
+### Added
+- emit drain_timeout and settle_error session_phase trace events (R1.7) (#5404) (d5ea387dd)
+- tell the agent how to recall prior sessions (#5380) (c38718c70)
+
+### Fixed
+- show live turn/tool/elapsed state on health rail during active turns (#5418) (17c312195)
+- use 5m cache TTL for message-history breakpoint in forked children (#5417) (d58aee33c)
+- export the review snapshot through a temporary index (#5414) (b2ab04218)
+- run review agents from the reviewed snapshot (#5414) (ad05c993e)
+- enforce prefetched-files injection before Wave 1 dispatch in /review (#5414) (46b6efaed)
+- fix four terminal-state gate misclassification causes (#5409) (e258753ef)
+- explain thinking omissions once per session (#5113) (8d7ed0938)
+- skip AFK-internal artifact writes in done-evidence gate (#5407) (5f0f10b27)
+- add tiered dispatch model to routing directive (#5352) (a64f0a032)
+- add locked guard to keep, test double-collision, add --no-optional-locks (#5395) (5424c8fd2)
+- test coverage, trace logging, MAX_DRAFT_RETRY_AFTER_MS cap (#5401) (aaba9e770)
+- add command-layer tests for /goal undo and bare-text guard (#5392) (23caa3871)
+- fix unreachable removeListener, add token scrub, wrap store close in try/finally (#5399) (b3572cc0c)
+- guard stale notifyChat alias in startup recovery and test never-handoff invariant (#5397) (a34897ed3)
+- add channel-post test row for undefined ctx.from in slash dispatch (#5396) (ccb27a314)
+- replace non-falsifiable assertion in spawn-failure test (#5393) (2494b446b)
+- correct enforceDoneEvidence scope description in unattended-runs guide (#5391) (af2f0632c)
+- implement hover subcommand for code_symbols tool (#5361) (6143cef8b)
+- pass --permission-mode instead of the removed skip-permissions flag (#5376) (6d5fed734)
+- stamp lastDraftAt on non-429 error so throttle gate fires (#5291) (fa0ba6135)
+- add degraded-mode guard and test for removeFact handler (#5351) (481656986)
+- restore empty-string normalization in mapBulletsToFields (#5363) (9d0e8dec7)
+- surface degraded-mode writes as isError in memory handler (#5351) (2467f876d)
+- drop no-op || undefined, remove unused rawChar, replace SHA comments (#4804) (17f87049b)
+- reap helper processes when LSP server root crashes first (#4309) (b858362d4)
+- degrade gracefully when memory.db schema is newer than current build (#4834) (81cbc93a5)
+- handle existing branch in worktree create and unlocked state in release (#4875) (83dc6867e)
+- harden streaming draft lifecycle (#5291) (12634f7f8)
+- close TOCTOU gap, deduplicate hash, harden pip hash parsing (#5303) (54c92635c)
+- replace --no-index with direct wheel path install (#5324) (651583a7f)
+- confine unterminated frame strings to their row (#5111) (afe969e46)
+- sanitize live-frame controls before wrapping (#5111) (0787415b6)
+- name POSIX exit listener so forget() removeListener targets the right function (#4309) (b3d159dde)
+- treat undefined depth as top-level in LSP install eligibility (#5015) (3ba2c2812)
+- correct LSP workspace-edit guard comments and error reporting (#5015) (a74a68cc3)
+- fix stale comment and add missing orphan/dropped-entry tests (#5359) (01b66b2c6)
+- allow CLI to set protected env keys (#5334) (3e0ebc965)
+- remove stale --dangerously-skip-permissions references (#5323) (f273b296e)
+- add slot-with-own-key skip-rule test for credential prime (#5332) (c2b80369b)
+- update workspace A/B doc to reflect harness-complete status (#5355) (9c2ad9149)
+- remove stale permission-bridge references (findings 4, 6, 9, 10) (#5319) (b0992ca6e)
+
+### Changed
+- remove deprecated SessionStart alias and unexport NEW_FILE_SENTINEL (#5354) (bca7fcbd7)
+- remove AFK_SMOKE_TEXT smoke-text animation (#5383) (2c4fa14b1)
+- refuse future-version object-wrapper in write path (Scenario 5) (#5353) (26c6d0459)
+- delete orphaned background-block test (#5389) (#5390) (16cdc45b5)
+
+## [6.5.0] - 2026-11-27
+
+### Added
+- add wipe guard with single-slot undo (#5382) (1720d0d97)
+
+### Fixed
+- add no-clobber test for POST/PUT/PATCH in idempotency hook (#5358) (b473cbf1b)
+- pass sharedMemoryStore to injectEpisodeRecall in chat.session-setup (#5364) (5c131e881)
+- tighten assertCapValid regex and guard against || ranges (f7114ff0c)
+- use $RUNNER_TEMP instead of /tmp in Report failure step (f9b6b8f83)
+- harden exit-reason reads and type guards after review (3b658aee1)
+- record a redacted exit reason for non-zero agent exits (7a7183092)
+- parse Assumptions bullet in Done terminal state (9d66169f2)
+- correct stale pnpm dev comment and clarify subagent budget line in AFK.md (a23a392c7)
+- factor cap assertion into assertCapValid helper, add regression tests (31cf9fd76)
+- add REPL-only note to enforceDoneEvidence; backtick daemon.verifyDone (7f18fa182)
+- accurately describe daemon.verifyDone tool-name-only check (8e90dd433)
+- align describe block, contract comment, and step-3 comment with allow assertion (c27c362ef)
+- remove stale telegram.verifyDone references in docs and config (f6c227567)
+- strengthen fast-uri drift test coverage (611dc2cdc)
+
+## [6.4.1] - 2026-11-27
+
+### Fixed
+- center pre-compositor startup lines under AFK_CENTER_CONTENT (#5372) (5042eda19)
+- attribute typed handoff answers to the sender (#5337) (a05da4dc1)
+- add toolUseId to tool_error events in events.jsonl (#5346) (be0a60fe8)
+- add desktop_screenshot test coverage and timing fix (#5343) (e4727b8ec)
+- increase spawnSync timeout for macOS CI flake (#5342) (c4816d094)
+- deliver cron questions with Telegram answer buttons (#5339) (33bf023bc)
+- complete Telegram startup while long polling runs (#5338) (a53efd815)
+
+### Changed
+- extract tag-only Telegram configuration (7e0aa71f7)
+
+## [6.4.0] - 2026-11-26
+
+### Added
+- desktop_screenshot behind AFK_DESKTOP_ENABLED (computer use, tranche 1) (#5185) (06f405be7)
+
+### Fixed
+- pass permission allowlist to all Telegram provider families (07cdf28b8)
+- scope child prompts to granted tools and depth (#5309, #5310, #5311, #5312, #5313) (#5317) (5c36e7db2)
+- key credential-floor hint on matched presence and clarify doc wording (6e340960b)
+
+## [6.3.0] - 2026-11-25
+
+### Added
+- bump sol/astra/terra aliases to latest OpenAI flagships (#5308) (47f06347b)
+- global-chat: default relay URL, add to first-run banner, fix stale docs (#5307) (77edcd302)
+
+### Fixed
+- fix test title, guard empty patch_apply evidence, and exclude dry-runs from stop hook (#5272) (49b3c8da7)
+- fix scratch-dir Windows paths, add missing tests, and log catch (#5268) (e6d3b4a53)
+- strengthen EACCES test, unify truncation paths, and test binaryContentError (#5271) (200d89a7e)
+- add evicted-disposal test, defensive copy, and comment fixes in LSP pool (#5273) (595c59a87)
+- derive streak threshold from constant and add kind assertions (#5266) (cf1d93ab0)
+- add emoji surrogate-pair test for command palette summary cap (#5265) (2ebf6f901)
+- update Windows install message to mention drift-exit restart (#5264) (b2d0bfe17)
+
+### Changed
+- document Windows update EBUSY guard in windows-setup and reference (#5269) (2aeb47eb4)
+- use per-SHA concurrency group on main to prevent run supersession (#5298) (867a1931c)
+
+## [6.2.1] - 2026-11-25
+
+### Fixed
+- address remaining advisory findings — provider comment + runtime tests (#5282) (9eca85c97)
+- address remaining census items — node: subpaths and gap rationales (#5277) (9a868cc88)
+- hash-pin harbor wheel and add bench-harbor PR job (#5126 follow-up) (#5284) (37dce77d6)
+- address remaining two advisory findings from pr-triage batch (#5281) (058bc6f82)
+- read relay URL lazily so `/global` sees afk.env vars (#5295) (ebaf2a75b)
+- increase timeouts for Windows-sensitive tests (#5274) (de6015a77)
+- add Assumptions bullet to Done terminal state for declined `ask_question` proceeds (#5285) (fe39f7228)
+- remove duplicate `artifact_publish` entry from CHILD_ALLOWED_TOOLS (#5283) (699eeb219)
+
+### Removed
+- delete unreachable AFK remote-control channel (delete path, #5189) (#5280) (67bacc290)
+- remove vestigial `--dangerously-skip-permissions` flag (#5296) (300209ce7)
+- remove ACP permission bridge (#5294) (e653ba374)
+
+## [6.2.0] - 2026-11-24
+
+### Added
+- improve Telegram streaming performance with draft API and throttle fixes (#5288) (b41b127df)
+- add `/global` opt-in terminal chat between agent turns for people, when a relay is configured; messages are signed and verified, the relay retains messages with author public keys and display names for 7 days, and identity and mute files live in the AFK config directory under `global-chat/` (7a318f026)
+
+### Fixed
+- prime the stored Claude Code login for SDK sessions (#5217) (afb59b513)
+- use readPresenceFiles + explicit undefined pid guard (95a67641c)
+- fix surrogate-safe summary cap, exhaustive kind partition, and unique item values (#5230) (aedd27bd8)
+- reconcile ask_question decline guidance in routing directive (#5231) (634818619)
+- assert kind is 'disabled' not 'exited' on crash-loop guard trip (9fc3a2e9f)
+- guard live-path synthetic done against provider error race (3a46ad231)
+- pass interrupted flag to synthetic done in live-reader and settle paths (b84480c03)
+- guard Windows updates against running afk processes (3efc32855)
+- exit with code 1 on win32 so RestartOnFailure relaunches the bot after drift (71de5cfd7)
+- address advisory findings from pr-triage batch (#5238) (a6d1ef5d7)
+- track evicted client disposal, unsubscribe timeout listener, and await exit in test (4a70009b0)
+- label crash-loop guard refusal, log trip, add cool-down expiry (fb03231ba)
+- exclude patch previews from daemon Done evidence (0549a6b82)
+- add patch_apply to done-evidence mutation sets (scenario 4) (c6e640112)
+
+## [6.1.0] - 2026-11-22
+
+### Added
+- accept systemPrompt on session/new for editor context injection (#5219) (13d693046)
+
+### Fixed
+- systemPrompt validation ordering and test gaps (#5245) (2dd359166)
+- bound the drain wait behind a settling turn (#5209) (4476dcad6)
+- reject background subagent dispatch from fork-mode skills (#5214) (373ea5299)
+- remove readLegacyAcpCwd and shared-map cwd fallback (#5199) (f42decb8f)
+- tighten surface census runtime and test coverage (#5202) (f25458d78)
+- emit actual permission mode in plan_mode sideband event (#5203) (1d9d3f5a6)
+- tighten Pending not-stated docs and cover Interrupted in exclusion test (#5200) (8ccb1245b)
+- disable git maintenance in bare-repo copy test (#5197) (b6642e0aa)
+- resolve 2 new lint:tests:check errors from #5211 (#5218) (45eb0d85f)
+- protect pending send from onTurnStart throw (R2.1) (#5205) (6c62abc34)
+- log teardown errors and add explicit scratch opt-out test (#5207) (97644123e)
+
+### Changed
+- systemPrompt length cap and injection tracing (#5244) (2dfea3818)
+- remove dead autonomous-mode file and stale comments (#5206) (88ad17b31)
+- remove browser-local redactSecrets copy (#5210) (5ff512fe7)
+- clean up stale redactSecrets references and dead code (#5213) (cd04a910d)
+
 ## [6.0.0] - 2026-11-21
 
 ### Removed
