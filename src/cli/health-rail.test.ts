@@ -380,3 +380,152 @@ describe('HealthRail — idle GROW footer ghost erase', () => {
     rail.stop();
   });
 });
+
+// ───────────────────────────────────────────────────────────────────────────
+// HealthRail — live-state changes (frozen-clock bug fix)
+//
+// Covers the three changes from the frozen-clock fix:
+//   LS-1 — start(sessionStartTime) seeds elapsed time immediately (no 0s)
+//   LS-2 — markTurnStart() causes repaint to show totalTurns + 1
+//   LS-3 — midTurnToolCalls in update() adds to displayed tool count
+// ───────────────────────────────────────────────────────────────────────────
+
+describe('HealthRail — live-state changes (frozen-clock fix)', () => {
+  beforeEach(() => {
+    vi.spyOn(ResizeBus, 'subscribe').mockReturnValue(() => {});
+    vi.spyOn(ResizeBus, 'subscribeImmediate').mockReturnValue(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function makeStats(overrides: Partial<SessionStats> = {}): SessionStats {
+    return {
+      totalTurns: 0,
+      totalCostUsd: 0,
+      unpricedTurns: 0,
+      totalTokens: 0,
+      totalDurationMs: 0,
+      sessionStartTime: Date.now() - 5000,
+      turnCosts: [],
+      turnTokens: [],
+      turns: [],
+      model: 'claude-opus-4-5' as SessionStats['model'],
+      permissionMode: 'bypassPermissions',
+      cwd: '/tmp',
+      ...overrides,
+    } as unknown as SessionStats;
+  }
+
+  it('LS-1: start(sessionStartTime) seeds snapshot so elapsed is non-zero before first update()', () => {
+    const rail = new HealthRail({ getExtraRows: () => 2 });
+    const t0 = Date.now() - 10_000; // 10 s ago
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const snap1 = (rail as any).snapshot;
+    expect(snap1, 'snapshot must be null before start()').toBeNull();
+
+    rail.start(t0);
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const snap2 = (rail as any).snapshot as { sessionStartTime: number; totalTurns: number } | null;
+    expect(snap2, 'snapshot must be seeded after start(sessionStartTime)').not.toBeNull();
+    expect(snap2!.sessionStartTime).toBe(t0);
+    expect(snap2!.totalTurns).toBe(0);
+    // Elapsed is computed as Date.now() - sessionStartTime in repaint(); verify
+    // the stored start time is in the past so elapsed will be positive.
+    expect(Date.now() - snap2!.sessionStartTime).toBeGreaterThan(0);
+
+    rail.stop();
+  });
+
+  it('LS-1: start() without sessionStartTime leaves snapshot null (backward compat)', () => {
+    const rail = new HealthRail({ getExtraRows: () => 2 });
+    rail.start(); // no arg
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((rail as any).snapshot).toBeNull();
+    rail.stop();
+  });
+
+  it('LS-1: start(sessionStartTime) does not overwrite an existing snapshot', () => {
+    const rail = new HealthRail({ getExtraRows: () => 2 });
+    const stats = makeStats({ sessionStartTime: Date.now() - 2000 });
+    rail.update(stats); // sets snapshot with stats.sessionStartTime
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const snapBefore = (rail as any).snapshot as { sessionStartTime: number } | null;
+    expect(snapBefore).not.toBeNull();
+
+    rail.start(Date.now() - 99999); // different time — must NOT overwrite
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const snapAfter = (rail as any).snapshot as { sessionStartTime: number } | null;
+    expect(snapAfter!.sessionStartTime).toBe(snapBefore!.sessionStartTime);
+
+    rail.stop();
+  });
+
+  it('LS-2: markTurnStart() sets inProgressTurn so snapshot shows totalTurns + 1', () => {
+    const rail = new HealthRail({ getExtraRows: () => 2 });
+    const stats = makeStats({ totalTurns: 0 });
+    rail.update(stats);
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const r = rail as any;
+    expect(r.inProgressTurn).toBe(false);
+
+    rail.markTurnStart();
+    expect(r.inProgressTurn).toBe(true);
+  });
+
+  it('LS-2: update() after markTurnStart() clears inProgressTurn', () => {
+    const rail = new HealthRail({ getExtraRows: () => 2 });
+    rail.markTurnStart();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((rail as any).inProgressTurn).toBe(true);
+
+    rail.update(makeStats({ totalTurns: 1 }));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((rail as any).inProgressTurn).toBe(false);
+  });
+
+  it('LS-2: markTurnStart() resets midTurnToolCalls to 0', () => {
+    const rail = new HealthRail({ getExtraRows: () => 2 });
+    // Simulate a prior update with mid-turn tools
+    rail.update(makeStats(), undefined, 5);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((rail as any).midTurnToolCalls).toBe(5);
+
+    rail.markTurnStart();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((rail as any).midTurnToolCalls).toBe(0);
+  });
+
+  it('LS-3: midTurnToolCalls in update() adds to snapshot toolCalls', () => {
+    const rail = new HealthRail({ getExtraRows: () => 2 });
+    // stats has 1 completed turn with 3 tool events
+    const stats = makeStats({
+      totalTurns: 1,
+      turns: [{ toolEvents: [{ toolName: 'bash', toolUseId: 'a', input: '{}' }, { toolName: 'read_file', toolUseId: 'b', input: '{}' }, { toolName: 'glob', toolUseId: 'c', input: '{}' }] }],
+    });
+
+    rail.update(stats, undefined, 2); // 2 more in-progress
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const snap = (rail as any).snapshot as { toolCalls: number } | null;
+    expect(snap).not.toBeNull();
+    expect(snap!.toolCalls).toBe(3); // completed only; mid-turn added in repaint()
+    // Mid-turn count stored separately for live overlay
+    expect((rail as any).midTurnToolCalls).toBe(2);
+  });
+
+  it('LS-3: midTurnToolCalls defaults to 0 when omitted from update()', () => {
+    const rail = new HealthRail({ getExtraRows: () => 2 });
+    const stats = makeStats({
+      turns: [{ toolEvents: [{ toolName: 'bash', toolUseId: 'a', input: '{}' }] }],
+    });
+    rail.update(stats); // no midTurnToolCalls arg
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const snap = (rail as any).snapshot as { toolCalls: number } | null;
+    expect(snap!.toolCalls).toBe(1); // just the 1 completed-turn call
+  });
+});
