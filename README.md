@@ -252,9 +252,6 @@ With containment on (`plan`), a file tool (read/write/edit/list/glob/grep) targe
 
 Recent releases at [`CHANGELOG.md`](CHANGELOG.md).
 
-## Follow Along
-
-Building this in public at **[The Goblin Files](https://griffinlong.substack.com)** -- field notes from running an autonomous coding agent at full tilt.
 
 ## License
 
