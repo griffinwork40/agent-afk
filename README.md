@@ -52,9 +52,17 @@ Codex imports use `CODEX_HOME` when set (otherwise `~/.codex`) and also discover
 
 ## What only afk does
 
-**`afk whatif` behavioural impact predictor.** Before changing a prompt, model, skill, or memory rule, predict how the agent's behaviour will shift without touching your real config. Run `afk whatif --append "Always ask a clarifying question before using tools." --verify` and the engine diffs the system prompts, predicts labelled behaviour shifts, then optionally verifies empirically by running sandboxed episodes and measuring rates. No real writes happen during the run. Source: `src/whatif/`, `docs/whatif.md`.
+**A real terminal experience.** The REPL gives you streaming tool results, slash commands, plan mode, image paste, and background jobs — all in your terminal. It's not a chatbot wrapper. It's a working environment where the agent has the same access to your machine that you do: bash, file operations, web fetch, git, grep, and anything you wire up through MCP.
 
-**Jev calibrated judgment.** Jev is an external cross-family judge you configure as an MCP server in `~/.afk/config/mcp.json`. When present, `afk whatif --judge auto` selects Jev to grade verification episodes; it returns calibrated probabilities and removes Anthropic self-preference bias in verdicts. Falls back to Claude when Jev is not configured. Use `--judge claude` to keep all episode data within Anthropic. Source: `src/whatif/judge/jev-connect.ts`, `docs/whatif.md`.
+**A daemon that actually runs without you.** `afk daemon` is a headless agent process that picks up scheduled tasks, runs them to completion, and texts you on Telegram when something needs your attention. Most agents need you sitting there pressing approve every 30 seconds. AFK hits a terminal state and tells you what happened.
+
+**Tools that do real work.** The agent has bash, file read/write/edit, grep, glob, web scrape, browser automation, git, and MCP servers. These aren't toy wrappers. They're the same tools you'd use, with the same access.
+
+**It splits work up and runs it in parallel.** When a problem has multiple parts, AFK spins up separate agents that each work on their piece at the same time — in their own isolated copy of the code so they can't interfere with each other. One agent researches the bug while another reads the test suite. Three agents try different fixes simultaneously and the best one wins. You don't coordinate any of it.
+
+**Skills that compose into pipelines.** `/mint` takes a feature idea through spec, research, parallel implementation, verification, and PR creation. `/diagnose` forks competing hypotheses and converges on a root cause. `/ship` runs tests, commits, pushes, and opens a PR. These are multi-agent orchestrations — not prompt templates. They gate on real verification and produce durable artifacts.
+
+**A framework you can actually change.** This is the part that matters most. The prompts are markdown files. The routing logic is TypeScript you can read. The skills are composable. The gates, the terminal states, the memory system, the provider layer — all of it is code you own. Claude Code is a great default agent. Agent AFK is an agent *system* — and you can reshape every piece of it.
 
 ## What it has done
 
