@@ -634,39 +634,38 @@ describe('registerHandoffAnswerHandlers', () => {
     expect(await readHandoff(record.taskId, handoffsDir)).toEqual(record);
   });
 
-  it('resolves questionId → taskId via the in-memory index without a directory scan', async () => {
-    // After sendHandoffQuestion the index is warm; a button tap must NOT call
-    // listPendingHandoffs — verify by spying on it.
-    const store = await import('../agent/daemon/handoff-store.js');
-    const listSpy = vi.spyOn(store, 'listPendingHandoffs');
-
-    const bot = mockBot();
+  it('closes the message on I/O error reading the record after a lock-busy', async () => {
     const record = await writeHandoff(makeRecord(), handoffsDir);
-    await sendHandoffQuestion({ bot, record, chatId: 12345, handoffsDir });
-    const data: string = bot.telegram.sendMessage.mock.calls[0]![2]?.reply_markup
-      .inline_keyboard[0][0].callback_data;
+    // Lock the file so answerHandoff returns false (won=false)
+    await writeFile(join(handoffsDir, `${record.taskId}.lock`), '', { flag: 'wx' });
+    // Make readHandoff throw an I/O error (not ENOENT)
+    const store = await import('../agent/daemon/handoff-store.js');
+    vi.spyOn(store, 'readHandoff').mockRejectedValueOnce(Object.assign(new Error('EIO'), { code: 'EIO' }));
 
-    await tap(data);
+    const ctx = await tap(buildHandoffCallback(record, 1));
 
-    expect(listSpy).not.toHaveBeenCalled();
-    expect(await readHandoff(record.taskId, handoffsDir)).toMatchObject({ status: 'answered' });
+    expect(ctx.answerCbQuery).toHaveBeenCalledWith();
+    expect(ctx.editMessageText).toHaveBeenCalledWith('⚠️ Could not check question status.', keyboardRemoved);
+    // Clean up the lock file so afterEach can remove the dir
+    const { unlink } = await import('node:fs/promises');
+    await unlink(join(handoffsDir, `${record.taskId}.lock`)).catch(() => {});
   });
 
-  it('falls back to a directory scan on a cold-restart cache miss and then indexes the result', async () => {
-    // Simulate cold restart: write a record directly (no sendHandoffQuestion),
-    // so the questionIdToTaskId index is empty.
-    const store = await import('../agent/daemon/handoff-store.js');
-    const listSpy = vi.spyOn(store, 'listPendingHandoffs');
-
+  it('resolves a button tap via the in-process cache without a disk scan', async () => {
     const record = await writeHandoff(makeRecord(), handoffsDir);
-    // Build the new-format callback manually — same format as buildHandoffCallback
-    // but we bypass sendHandoffQuestion to leave the cache cold.
-    const data = buildHandoffCallback(record, 1);
+    const bot = mockBot();
+    await sendHandoffQuestion({ bot, record, chatId: 12345, handoffsDir });
 
-    // First tap: index miss → directory scan
-    await tap(data);
+    // The cache should be populated now — spy on listPendingHandoffs to confirm it's not called
+    const store = await import('../agent/daemon/handoff-store.js');
+    const scanSpy = vi.spyOn(store, 'listPendingHandoffs');
 
-    expect(listSpy).toHaveBeenCalledOnce();
+    const markup = bot.telegram.sendMessage.mock.calls[0]![2]?.reply_markup;
+    const data: string = markup.inline_keyboard[0][0].callback_data;
+
+    const ctx = await tap(data);
+
+    expect(scanSpy).not.toHaveBeenCalled();
     expect(await readHandoff(record.taskId, handoffsDir)).toMatchObject({ status: 'answered' });
   });
 

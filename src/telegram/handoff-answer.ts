@@ -46,14 +46,15 @@ export { clearPendingTextHandoff, matchReplyToHandoff } from './handoff-text-rep
 
 /**
  * In-memory index of questionId → taskId for new-format (`afk:h:q:…`) buttons.
- * Populated in sendHandoffQuestion so button taps can call readHandoff(taskId)
- * directly — O(1) — instead of listPendingHandoffs() — O(N) disk reads.
+ * Populated in sendHandoffQuestion and recoverPendingHandoffs so button taps
+ * can call readHandoff(taskId) directly — O(1) — instead of
+ * listPendingHandoffs() — O(N) disk reads.
  *
  * Invariant: this map is ephemeral — rebuilt via recoverPendingHandoffs on
  * bot restart. On a cold-restart cache miss the handler falls back to the
  * directory scan as a safety net.
  */
-const questionIdToTaskId = new Map<string, string>();
+export const questionIdToTaskId = new Map<string, string>();
 
 // ---------------------------------------------------------------------------
 // Send a handoff question to Telegram
@@ -128,11 +129,11 @@ export async function sendHandoffQuestion(opts: SendHandoffOpts): Promise<SendHa
       ...threadOpts,
       ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
     });
-    if (acceptsTextReply) pendingTextHandoffs.set(sent.message_id, record.taskId);
-    if (record.questionId) questionIdToTaskId.set(record.questionId, record.taskId);
     const route = { chatId, ...(threadId ? { threadId } : {}) };
     const questionId = record.questionId ?? null;
     if (acceptsTextReply) rememberTextHandoff(chatId, sent.message_id, { taskId: record.taskId, questionId, threadId });
+    // Populate the in-process cache so button taps skip listPendingHandoffs().
+    if (record.questionId) questionIdToTaskId.set(record.questionId, record.taskId);
     // Best effort: restart recovery can fall back to its default route.
     await updateHandoffMessage(record.taskId, questionId, route, sent.message_id, handoffsDir)
       .catch(() => {});
@@ -224,6 +225,8 @@ export function registerHandoffAnswerHandlers(bot: Telegraf): void {
       record.taskId, { value }, 'telegram', undefined, responderIdentity, expectedQuestionId,
     ).catch(() => false);
     if (won) {
+      // Evict from the in-process cache — this question is now consumed.
+      if (record.questionId) questionIdToTaskId.delete(record.questionId);
       await ctx.answerCbQuery().catch(() => {});
       await editClosedMessage(ctx, `Answered: ${answerLabel}`);
       return;
@@ -231,8 +234,17 @@ export function registerHandoffAnswerHandlers(bot: Telegraf): void {
 
     // A busy lock (e.g. while saving delivery metadata) need not mean the
     // question closed. Leave a still-current keyboard available for retry.
-    const fresh = await readHandoff(record.taskId).catch(() => undefined);
-    if (fresh === undefined || (fresh?.status === 'pending' && fresh.questionId === record.questionId)) {
+    let fresh: HandoffRecord | null;
+    try {
+      fresh = await readHandoff(record.taskId);
+    } catch {
+      // I/O error (not ENOENT — readHandoff returns null for ENOENT). Fail safely.
+      await ctx.answerCbQuery().catch(() => {});
+      await editClosedMessage(ctx, '⚠️ Could not check question status.');
+      return;
+    }
+    if (fresh === null || (fresh.status === 'pending' && fresh.questionId === record.questionId)) {
+      // null = file missing (lock contention or already cleaned up): prompt retry.
       await ctx.answerCbQuery('Could not record the answer. Please try again.').catch(() => {});
       return;
     }

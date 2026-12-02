@@ -36,7 +36,7 @@ import { setLeaseState } from './lease-store.js';
 import { DEFAULT_HANDOFF_TTL_MS, expireHandoff, isHandoffStale } from './handoff-expiry.js';
 import { pushHandoffQuestion, truncateHandoffNotice } from './handoff-notify.js';
 import type { Telegraf } from 'telegraf';
-import { sendHandoffQuestion, clearPendingTextHandoff } from '../../telegram/handoff-answer.js';
+import { sendHandoffQuestion, clearPendingTextHandoff, questionIdToTaskId } from '../../telegram/handoff-answer.js';
 import { errorMessage } from '../../utils/errors.js';
 
 // ---------------------------------------------------------------------------
@@ -254,6 +254,8 @@ export async function recoverPendingHandoffs(
           threadId: record.route.threadId,
           handoffsDir,
         });
+        // Populate the in-process cache for button-tap lookups.
+        if (record.questionId) questionIdToTaskId.set(record.questionId, record.taskId);
       } else {
         const questionText = typeof record.question['message'] === 'string'
           ? truncateHandoffNotice(record.question['message'])
