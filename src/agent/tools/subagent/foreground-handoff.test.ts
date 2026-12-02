@@ -1,0 +1,142 @@
+/**
+ * Unit tests for `collectWorktreeContext` in `foreground-handoff.ts`.
+ *
+ * Uses vi.mock to intercept `execFileSync` so no real git processes are spawned.
+ * Tests cover: happy path (all three fields), partial failures (branch missing,
+ * sha missing, status missing), relative-cwd guard, and the dirtyCount=0 case.
+ */
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+// Hoist the mock before any imports so foreground-handoff.ts sees it.
+// Spread importOriginal so other consumers (e.g. exec-file.ts → execFile) are unaffected.
+const execFileSyncMock = vi.hoisted(() => vi.fn());
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return { ...actual, execFileSync: execFileSyncMock };
+});
+
+import { collectWorktreeContext } from './foreground-handoff.js';
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/** Set up execFileSync to return sequentially: branch, sha, status. */
+function mockGitSuccess(branch: string, sha: string, statusOutput: string): void {
+  let callIdx = 0;
+  execFileSyncMock.mockImplementation(() => {
+    callIdx += 1;
+    if (callIdx === 1) return `${branch}\n`;
+    if (callIdx === 2) return `${sha}\n`;
+    return statusOutput;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+describe('collectWorktreeContext', () => {
+  beforeEach(() => {
+    execFileSyncMock.mockReset();
+  });
+
+  it('returns cwd-only immediately for a relative path (no git calls)', () => {
+    const result = collectWorktreeContext('relative/path');
+    expect(result).toEqual({ cwd: 'relative/path' });
+    expect(execFileSyncMock).not.toHaveBeenCalled();
+  });
+
+  it('includes all four fields when all git calls succeed (clean tree)', () => {
+    mockGitSuccess('afk/my-branch', 'abc123def456', '');
+    const result = collectWorktreeContext('/workspace/repo');
+    expect(result).toEqual({
+      cwd: '/workspace/repo',
+      branch: 'afk/my-branch',
+      headSha: 'abc123def456',
+      dirtyCount: 0,
+    });
+    expect(execFileSyncMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('includes dirtyCount > 0 when status has lines', () => {
+    mockGitSuccess('main', 'deadbeef', ' M src/foo.ts\n?? src/bar.ts\n');
+    const result = collectWorktreeContext('/workspace/repo');
+    expect(result.dirtyCount).toBe(2);
+  });
+
+  it('omits branch when first git call throws', () => {
+    let callIdx = 0;
+    execFileSyncMock.mockImplementation(() => {
+      callIdx += 1;
+      if (callIdx === 1) throw new Error('not a git repo');
+      if (callIdx === 2) return 'abc123\n';
+      return '';
+    });
+    const result = collectWorktreeContext('/workspace/repo');
+    expect(result.branch).toBeUndefined();
+    expect(result.headSha).toBe('abc123');
+    expect(result.dirtyCount).toBe(0);
+  });
+
+  it('omits headSha when second git call throws', () => {
+    let callIdx = 0;
+    execFileSyncMock.mockImplementation(() => {
+      callIdx += 1;
+      if (callIdx === 1) return 'my-branch\n';
+      if (callIdx === 2) throw new Error('detached HEAD');
+      return '';
+    });
+    const result = collectWorktreeContext('/workspace/repo');
+    expect(result.branch).toBe('my-branch');
+    expect(result.headSha).toBeUndefined();
+    expect(result.dirtyCount).toBe(0);
+  });
+
+  it('omits dirtyCount when third git call throws', () => {
+    let callIdx = 0;
+    execFileSyncMock.mockImplementation(() => {
+      callIdx += 1;
+      if (callIdx === 1) return 'main\n';
+      if (callIdx === 2) return 'abc123\n';
+      throw new Error('status error');
+    });
+    const result = collectWorktreeContext('/workspace/repo');
+    expect(result.branch).toBe('main');
+    expect(result.headSha).toBe('abc123');
+    expect(result.dirtyCount).toBeUndefined();
+  });
+
+  it('returns cwd-only when all three calls throw', () => {
+    execFileSyncMock.mockImplementation(() => { throw new Error('no git'); });
+    const result = collectWorktreeContext('/workspace/repo');
+    expect(result).toEqual({ cwd: '/workspace/repo' });
+  });
+
+  it('uses GIT_TIMEOUT_MS of 750ms (not 3000ms) for each call', () => {
+    mockGitSuccess('main', 'abc123', '');
+    collectWorktreeContext('/abs/path');
+    for (const call of execFileSyncMock.mock.calls) {
+      const opts = call[2] as { timeout?: number };
+      expect(opts.timeout).toBe(750);
+    }
+  });
+
+  it('trims whitespace from branch and sha', () => {
+    execFileSyncMock.mockImplementation(() => {
+      return '  my-branch  \n';
+    });
+    // All three calls return the same value; only branch/sha are trimmed
+    let callIdx = 0;
+    execFileSyncMock.mockImplementation(() => {
+      callIdx += 1;
+      if (callIdx === 1) return '  feature/foo  \n';
+      if (callIdx === 2) return '  cafebabe  \n';
+      return ''; // clean status
+    });
+    const result = collectWorktreeContext('/abs/path');
+    expect(result.branch).toBe('feature/foo');
+    expect(result.headSha).toBe('cafebabe');
+  });
+});
