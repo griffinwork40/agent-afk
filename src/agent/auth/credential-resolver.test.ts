@@ -61,20 +61,20 @@ vi.mock('../providers/index.js', async (importOriginal) => {
 });
 
 describe('loadXaiApiKey', () => {
-  const original = process.env.XAI_API_KEY;
+  const original = process.env["XAI_API_KEY"];
 
   afterEach(() => {
-    if (original === undefined) delete process.env.XAI_API_KEY;
-    else process.env.XAI_API_KEY = original;
+    if (original === undefined) delete process.env["XAI_API_KEY"];
+    else process.env["XAI_API_KEY"] = original;
   });
 
   it('returns XAI_API_KEY when set', () => {
-    process.env.XAI_API_KEY = 'xai-metered-key-9999';
+    process.env["XAI_API_KEY"] = 'xai-metered-key-9999';
     expect(loadXaiApiKey()).toBe('xai-metered-key-9999');
   });
 
   it('returns undefined when unset', () => {
-    delete process.env.XAI_API_KEY;
+    delete process.env["XAI_API_KEY"];
     expect(loadXaiApiKey()).toBeUndefined();
   });
 });
