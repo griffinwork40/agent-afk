@@ -493,19 +493,9 @@ export class CronScheduler {
         : undefined);
       return record;
     }
-    // Disabled mid-window guard (#4831 item 1): write a skipped/disabled row
-    // when a cron callback reaches runOnce after unregister() already removed
-    // the task from the registry. This race happens when afk schedule disable
-    // (or an HTTP API call) disables a task while a callback is already queued
-    // on the event loop — the cron timer is stopped, but the already-dispatched
-    // callback still executes. Without this record, get_schedule_history shows
-    // an unexplained gap at that slot. Pull tasks are synthetic (never in the
-    // registry) and are excluded; sessionstart tasks are always called with the
-    // current task object, so they are excluded too.
+    // Disabled mid-window guard — see handleDisabledMidWindowGuard (#4831 item 1).
     if (trigger === 'cron' && !this.registry.has(task.taskId)) {
-      const record = makeDisabledSkipRecord(task, trigger, this.now());
-      this.writeTelemetry(record, task);
-      return record;
+      return this.handleDisabledMidWindowGuard(task, trigger);
     }
     this.inFlightTasks.set(overlapKey, this.now());
     // Hoisted so the finally block can guard on kind:'pass' without a
@@ -538,8 +528,7 @@ export class CronScheduler {
     // form. Remove after one major release cycle (safe to drop when the field
     // 'executor' is universally present in persisted schedules.json files).
     const isLegacySentinel = task.command === '__BUILTIN_WORKTREE_PRUNE__';
-    const executor = task.executor
-      ?? (isLegacySentinel ? 'builtin' as const : 'agent' as const);
+    const executor = task.executor ?? (isLegacySentinel ? 'builtin' as const : 'agent' as const);
     if (executor === 'builtin') {
       warnIfBuiltinHasCwd(task);
       // Normalize the legacy sentinel to the canonical builtin name here --
@@ -571,10 +560,8 @@ export class CronScheduler {
         // (service-installed daemon) don't implicitly inherit the home directory as cwd.
         const shellCwd = task.cwd ?? this.options.sessionConfig?.cwd ?? daemonDefaultCwd();
         return await runShellTask(
-          { ...task, cwd: shellCwd },
-          trigger,
-          { now: this.now, writeTelemetry: (r) => this.writeTelemetry(r, task) },
-        );
+          { ...task, cwd: shellCwd }, trigger,
+          { now: this.now, writeTelemetry: (r) => this.writeTelemetry(r, task) });
       } finally { this.idleDetector.decrement(); }
     }
 
@@ -593,9 +580,7 @@ export class CronScheduler {
       // not page once per scheduled tick.
       const alert = this.budgetAlerts.shouldAlert(budgetResult);
       const notifyTask = { ...task, notifyOn: alert ? ('always' as const) : ('never' as const) };
-      this.writeTelemetry(record, notifyTask, {
-        responseText: formatBudgetSkipMessage(budgetResult, task.taskId, this.now()),
-      });
+      this.writeTelemetry(record, notifyTask, { responseText: formatBudgetSkipMessage(budgetResult, task.taskId, this.now()) });
       return record;
     }
 
@@ -613,10 +598,7 @@ export class CronScheduler {
         isCancelled: () => trigger !== 'pull' && this.registry.get(task.taskId)?.task !== task,
         ...(this.options.retrySleep !== undefined ? { retrySleep: this.options.retrySleep } : {}),
         ...(this.options.handoffsDir !== undefined ? { handoffsDir: this.options.handoffsDir } : {}),
-      },
-      task,
-      trigger,
-    );
+      }, task, trigger);
     } finally {
       this.inFlightTasks.delete(overlapKey);
       // Any non-overlap run (success or error) ends the overlap episode for
@@ -636,12 +618,26 @@ export class CronScheduler {
     task: ScheduledTask,
     trigger: TelemetryTrigger = 'cron',
   ): ReturnType<typeof spawnDaemonSession> {
+    // Per-task model/maxBudgetUsd override the daemon-wide sessionConfig.
+    // resolveUnattendedLimits in spawnDaemonSession honours explicit config
+    // fields, so the task value wins over the env-var default.
     return spawnDaemonSession(task.taskId, {
       ...this.options,
       trigger,
-      // Per-task cwd takes precedence over the daemon-wide sessionConfig.cwd.
       ...(task.cwd !== undefined ? { taskCwd: task.cwd } : {}),
+      sessionConfig: (task.model !== undefined || task.maxBudgetUsd !== undefined)
+        ? { ...this.options.sessionConfig, ...(task.model !== undefined ? { model: task.model } : {}), ...(task.maxBudgetUsd !== undefined ? { maxBudgetUsd: task.maxBudgetUsd } : {}) }
+        : this.options.sessionConfig,
     });
+  }
+
+  /** Disabled mid-window guard: write skipped/disabled telemetry when a cron
+   * callback fires after the task was unregistered. See #4831 item 1. */
+  private handleDisabledMidWindowGuard(task: ScheduledTask, trigger: TelemetryTrigger): TelemetryRecord {
+    const record = makeDisabledSkipRecord(task, trigger, this.now());
+    const notifyTask = { ...task, notifyOn: 'never' as const };
+    this.writeTelemetry(record, notifyTask);
+    return record;
   }
 
   private telemetryPath(): string {
