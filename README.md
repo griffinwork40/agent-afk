@@ -52,27 +52,13 @@ Codex imports use `CODEX_HOME` when set (otherwise `~/.codex`) and discover shar
 
 ## What you can do with it
 
-- **Chat from your terminal** — `afk chat "..."` for one-shot, `afk` for a REPL with full tool access (Bash, file ops, web fetch, grep/glob, subagents).
+- **Chat from your terminal** — `afk chat "..."` for one-shot, `afk` for an interactive REPL with full tool access (Bash, file ops, web fetch, grep/glob, subagents).
 - **Hand long work off to a daemon** — `afk daemon` runs headless. Pair it with `send_telegram` and you get pings on your phone when work lands in a terminal state.
 - **Read the trace** — every run writes an append-only record of what the agent did. `afk trace show` prints it back as a human-readable receipt — tool calls, gate decisions, subagent lifecycles, cost — so you can audit a run without reaching for `jq`.
 - **Message Claude from Telegram** — `afk telegram setup` walks you through bot token + allowlist. After that you have a private chat surface backed by the same session manager as the REPL.
 - **Built-in orchestrators** — `/mint`, `/diagnose`, `/spec`, `/research`, `/ship`, `/review` dispatch subagent waves. `/mint` takes a feature idea and runs spec → research → plan → parallelize → build → verify → ship. `/diagnose` forks parallel root-cause hypotheses for failing tests and bugs.
 - **Cross-session memory** — Claude remembers preferences, decisions, and procedures across runs. See [Memory](#memory) below.
 - **Background subagent jobs** — dispatch a subagent with `mode:'background'`; results auto-deliver into the model's context when they finish. `/bgsub` lists running and completed jobs, `/bgsub:join <id>` replays a result manually.
-
-## What only afk does
-
-**A real terminal experience.** The REPL gives you streaming tool results, slash commands, plan mode, image paste, and background jobs — all in your terminal. It's not a chatbot wrapper. It's a working environment where the agent has the same access to your machine that you do: bash, file operations, web fetch, git, grep, and anything you wire up through MCP.
-
-**A daemon that actually runs without you.** `afk daemon` is a headless agent process that picks up scheduled tasks, runs them to completion, and texts you on Telegram when something needs your attention. Most agents need you sitting there pressing approve every 30 seconds. AFK hits a terminal state and tells you what happened.
-
-**Tools that do real work.** The agent has bash, file read/write/edit, grep, glob, web scrape, browser automation, git, and MCP servers. These aren't toy wrappers. They're the same tools you'd use, with the same access.
-
-**It splits work up and runs it in parallel.** When a problem has multiple parts, AFK spins up separate agents that each work on their piece at the same time — in their own isolated copy of the code so they can't interfere with each other. One agent researches the bug while another reads the test suite. Three agents try different fixes simultaneously and the best one wins. You don't coordinate any of it.
-
-**Skills that compose into pipelines.** `/mint` takes a feature idea through spec, research, parallel implementation, verification, and PR creation. `/diagnose` forks competing hypotheses and converges on a root cause. `/ship` runs tests, commits, pushes, and opens a PR. These are multi-agent orchestrations — not prompt templates. They gate on real verification and produce durable artifacts.
-
-**A framework you can actually change.** This is the part that matters most. The prompts are markdown files. The routing logic is TypeScript you can read. The skills are composable. The gates, the terminal states, the memory system, the provider layer — all of it is code you own. Claude Code is a great default agent. Agent AFK is an agent *system* — and you can reshape every piece of it.
 
 ## What it has done
 
@@ -236,9 +222,6 @@ With containment on (`plan`), a file tool (read/write/edit/list/glob/grep) targe
 
 Recent releases at [`CHANGELOG.md`](CHANGELOG.md).
 
-## Follow Along
-
-Building this in public at **[The Goblin Files](https://griffinlong.substack.com)** -- field notes from running an autonomous coding agent at full tilt.
 
 ## License
 
