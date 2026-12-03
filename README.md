@@ -30,9 +30,23 @@ That's it. You're in.
 
 Never used a terminal? Start here: [docs.agentafk.com/terminal-basics](https://docs.agentafk.com/terminal-basics)
 
-**Already using Claude Code or Codex?** `afk login` will detect your existing credentials automatically. Run `afk migrate` to import your plugins, skills, and MCP servers too -- it live-reads the source tool's dirs, so anything you install there keeps showing up in AFK with no re-run.
+**Try without installing:** `npx agent-afk chat "hello"` runs a one-shot turn with zero global install.
 
-Codex imports use `CODEX_HOME` when set (otherwise `~/.codex`) and also discover shared skills in `~/.agents/skills`. Native `.codex-plugin/plugin.json` manifests are recognized alongside Claude-format manifests; explicit `[plugins."name@marketplace"]` enable/disable settings apply at runtime. Without an installed-plugin registry, discovery selects one cached directory per marketplace/plugin using descending numeric-aware directory order. This is a filesystem fallback, not a guarantee of the version selected by Codex. Codex-hosted app connectors and TOML MCP server loading are not imported.
+**Already using Claude Code or Codex?** `afk login` detects your existing credentials. `afk migrate` imports your plugins, skills, and MCP servers.
+
+<details>
+<summary>Using pnpm?</summary>
+
+`pnpm add -g agent-afk` works, but pnpm 10+ blocks build scripts by default and skips `postinstall` (see [#2199](https://github.com/griffinwork40/agent-afk/issues/2199)). Run `pnpm approve-builds -g` after install, or use `npm install -g agent-afk` instead. If a daemon was running, restart it with `afk service restart daemon`. On Linux you must always run this after an upgrade. If you have a Telegram bot running, also run `afk telegram restart`.
+
+</details>
+
+<details>
+<summary>Codex migration details</summary>
+
+Codex imports use `CODEX_HOME` when set (otherwise `~/.codex`) and discover shared skills in `~/.agents/skills`. Native `.codex-plugin/plugin.json` manifests are recognized alongside Claude-format manifests. Without an installed-plugin registry, discovery selects one cached directory per marketplace/plugin using descending numeric-aware directory order. Codex-hosted app connectors and TOML MCP server loading are not imported.
+
+</details>
 
 > 📖 **Full documentation at [docs.agentafk.com](https://docs.agentafk.com)** -- quickstart, configuration, model setup, surfaces, skills, and SDK reference.
 
@@ -172,57 +186,13 @@ afk --help               # full command tree
 
 Aliases: `afk c` → `chat`, `afk i` → `interactive`, `afk s` → `status`.
 
-### Queue management
+### More commands
 
-`afk queue` manages the pull-trigger daemon's task queue — tasks are persisted as JSON files and consumed one-by-one by `afk daemon --trigger pull`.
+- **`afk queue`** — manage the daemon's task queue. Enqueue commands, list pending tasks, clear the backlog.
+- **`afk improve`** — deterministic failure-pattern mining from session traces. No LLM calls — scans your run history for recurring failures and ranks them.
+- **`afk farm`** — spawn N agents on competing approaches in parallel worktrees, score the results (tests + lint + LoC delta), surface the winner.
 
-```bash
-afk queue add "/forge-friction --auto" --notify-on failure
-                         # enqueue a command; daemon picks it up on next poll
-afk queue list           # print all pending tasks (id, enqueued time, command)
-afk queue remove <id>    # drop a single pending task by id
-afk queue clear          # remove all pending tasks (prompts for confirmation)
-afk queue clear --yes    # clear without prompting (CI / non-interactive)
-```
-
-### Self-improvement pipeline
-
-`afk improve` is a zero-LLM, deterministic pipeline that mines `~/.afk/state/witness/` session traces for ranked failure patterns, without making any model calls.
-
-```bash
-# Scan traces for failure patterns (dry-run; add --write to persist cards)
-afk improve scan [--since 7d] [--write] [--only <detector,...>]
-
-# Inspect failure cards
-afk improve cards list [--pattern <name>] [--severity <level>] [--status open|deferred|resolved]
-afk improve cards show <slug>
-afk improve cards triage <slug> --note "..." [--status resolved]
-
-# Draft a template-mode improvement proposal for a card (no LLM)
-afk improve propose <slug> [--no-write]
-
-# Generate a replay-mode eval-case from a failure card
-afk improve eval-gen <cardSlug> [--evidence-row <i>] [--no-write]
-
-# Run the deterministic guardrail contract for an eval-case
-afk improve eval-run <evalCaseIdOrCardSlug> [--no-write]
-```
-
-Available detectors (run `afk improve scan --help` for thresholds): `repeated-tool-use`, `subagent-block`, `closure-anomaly`, `tool-failure-density`.
-
-### Speculative branch farm
-
-`afk farm` spawns N isolated git worktrees, runs an agent on each in parallel, scores the results (tests + lint + LoC delta), and prints a ranked summary.
-
-```bash
-afk farm "add retry logic to the queue consumer" --branches 3
-afk farm "<task>" -n 5 --model sonnet --fail-fast
-afk farm "<task>" -n 3 --no-score    # skip post-run scoring
-afk farm "<task>" -n 3 --labels "approach-a,approach-b,approach-c"
-afk farm "<task>" -n 3 --no-memory --no-digest  # skip memory write + Telegram
-```
-
-Each branch gets a dedicated worktree under `~/.afk/state/farm/`. A commit-count escape check confirms each agent did real work. On completion, the winner (branch that passes tests and makes the smallest net change) is surfaced; the rest are left for manual cherry-pick or deletion.
+See [`afk --help`](https://docs.agentafk.com/reference/cli) for the full command tree.
 
 ## A note on permissions
 
