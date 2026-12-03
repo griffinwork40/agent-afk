@@ -17,6 +17,7 @@ import { ResizeBus } from './terminal-size.js';
 import { isPlainOutputRequested } from '../config/env.js';
 import { formatStatusLine, type StatusLineFields } from './render/status-line-format.js';
 import { contentBand } from './render/measure.js';
+import { CURSOR_SAVE, CURSOR_RESTORE } from './cup-frame-renderer.escapes.js';
 
 export type { StatusLineFields } from './render/status-line-format.js';
 
@@ -88,9 +89,9 @@ export class StatusLine {
     try {
       // Preserve the current cursor so startup/resize arming does not clobber
       // already-rendered output above the reserved status row.
-      this.stream.write('\x1b[s');
+      this.stream.write(CURSOR_SAVE);
       this.writeScrollRegion(rows);
-      this.stream.write('\x1b[u');
+      this.stream.write(CURSOR_RESTORE);
     } finally {
       tx.end();
     }
@@ -168,13 +169,13 @@ export class StatusLine {
     // that renders between writes cannot show a half-drawn footer.
     const tx = CommitWriteTx.begin(this.stream);
     try {
-      this.stream.write('\x1b[s');
+      this.stream.write(CURSOR_SAVE);
       if (rowToErase !== null && rowToErase !== this.paintRow(rows)) {
         this.stream.write(`\x1b[${rowToErase};1H`);
         this.stream.write('\x1b[2K');
       }
       this.writeScrollRegion(rows);
-      this.stream.write('\x1b[u');
+      this.stream.write(CURSOR_RESTORE);
       this.eraseReservedBand(rows);
       this.flush();
     } finally {
@@ -198,11 +199,11 @@ export class StatusLine {
 
     const rows = this.currentRows();
     // Save cursor, move to bottom row, clear line, paint, restore.
-    this.stream.write('\x1b[s');
+    this.stream.write(CURSOR_SAVE);
     this.stream.write(`\x1b[${this.paintRow(rows)};1H`);
     this.stream.write('\x1b[2K');
     this.stream.write(this.formatLine(fields));
-    this.stream.write('\x1b[u');
+    this.stream.write(CURSOR_RESTORE);
     this.lastPaintedRow = this.paintRow(rows);
   }
 
@@ -222,9 +223,9 @@ export class StatusLine {
       const tx = CommitWriteTx.begin(this.stream);
       try {
         const rows = this.currentRows();
-        this.stream.write('\x1b[s');
+        this.stream.write(CURSOR_SAVE);
         this.writeScrollRegion(rows);
-        this.stream.write('\x1b[u');
+        this.stream.write(CURSOR_RESTORE);
         this.eraseReservedBand(rows);
         this.flush();
       } finally {
@@ -272,9 +273,9 @@ export class StatusLine {
   rearm(): void {
     if (!this.started || !this.enabled) return;
     const rows = this.currentRows();
-    this.stream.write('\x1b[s');
+    this.stream.write(CURSOR_SAVE);
     this.writeScrollRegion(rows);
-    this.stream.write('\x1b[u');
+    this.stream.write(CURSOR_RESTORE);
     this.eraseReservedBand(rows);
     this.flush();
   }
@@ -310,7 +311,7 @@ export class StatusLine {
    * External constraint (DEC VT spec): CSI r (DECSTBM, with or without
    * arguments) moves the cursor to the home position (1,1). Every other
    * DECSTBM emit in this file (start, onResize, repaint, stop) brackets
-   * the emit with `\x1b[s` / `\x1b[u`; this method must too. Tested by
+   * the emit with CURSOR_SAVE / CURSOR_RESTORE; this method must too. Tested by
    * `cursor preservation` cases in status-line.test.ts.
    *
    * No-op (returns fn() directly) when status line is not started or
@@ -321,9 +322,9 @@ export class StatusLine {
     if (!this.started || !this.enabled) return fn();
     // Save before DECSTBM reset so fn() resumes from the caller's cursor,
     // not the (1,1) home position the reset would otherwise leave us at.
-    this.stream.write('\x1b[s');
+    this.stream.write(CURSOR_SAVE);
     this.stream.write('\x1b[r');
-    this.stream.write('\x1b[u');
+    this.stream.write(CURSOR_RESTORE);
     try {
       return fn();
     } finally {
@@ -332,9 +333,9 @@ export class StatusLine {
       // off) survives the re-arm's cursor-home. flush() then does its own
       // save/restore around the status repaint, preserving this cursor for
       // whatever runs next (typically the compositor's repaint).
-      this.stream.write('\x1b[s');
+      this.stream.write(CURSOR_SAVE);
       this.writeScrollRegion(rows);
-      this.stream.write('\x1b[u');
+      this.stream.write(CURSOR_RESTORE);
       this.eraseReservedBand(rows);
       this.flush();
       // Re-assert the footer bars (loop-stage rail, background-task bar) that
@@ -366,7 +367,7 @@ export class StatusLine {
       return;
     }
     const rows = this.currentRows();
-    this.stream.write('\x1b[s');
+    this.stream.write(CURSOR_SAVE);
     // Symmetric with onResize(): prefer preResizePaintedRow so a mid-debounce
     // repaint() that re-seeded lastPaintedRow to the new geometry doesn't cause
     // stop() to erase the wrong (new-geometry) row.
@@ -375,7 +376,7 @@ export class StatusLine {
     this.stream.write('\x1b[2K');
     // Reset scroll region to full.
     this.stream.write('\x1b[r');
-    this.stream.write('\x1b[u');
+    this.stream.write(CURSOR_RESTORE);
     this.started = false;
     this.lastRepaint = 0;
     this.lastPaintedRow = null;
@@ -443,7 +444,7 @@ export class StatusLine {
       erase += `\x1b[${r};1H\x1b[2K`;
     }
     if (erase.length > 0) {
-      this.stream.write('\x1b[s' + erase + '\x1b[u');
+      this.stream.write(CURSOR_SAVE + erase + CURSOR_RESTORE);
     }
   }
 }
