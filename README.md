@@ -1,8 +1,10 @@
 # Agent AFK
 
-**Start a task and walk away.** AFK builds the feature, verifies its own work, and texts you when it's done. You come back to a receipt of every step, every decision, and what's waiting on you.
+**This is an autonomous coding agent.** I built this because I was frustrated with Claude and all of the mainstream AI agents. Agent AFK allows you to achieve things you don't actually know how to do. This has been proven quite a few times at this point. You have to actually **want** this in your life, or at least be curious in order to try it.
 
-Open source. Runs locally. Works with any model provider, including local models. Your keys, your machine, your rules.
+**Start a task and walk away.** AFK builds the feature, verifies its own work, and can text you when it's done. You come back to a receipt of every step, every decision, and what's waiting on you.
+
+Open source. Runs locally. Works with any subscription, any model provider, including local models. Your keys, your machine, your rules.
 
 [![npm version](https://img.shields.io/npm/v/agent-afk.svg)](https://www.npmjs.com/package/agent-afk)
 [![CI](https://github.com/griffinwork40/agent-afk/actions/workflows/ci.yml/badge.svg)](https://github.com/griffinwork40/agent-afk/actions/workflows/ci.yml)
@@ -21,26 +23,12 @@ Open source. Runs locally. Works with any model provider, including local models
 
 ```bash
 npm install -g agent-afk    # Node 22.22.2–22.x, 24.15–24.x, or 26+ (23.x and 25.x excluded)
-afk login                   # authenticate (auto-detects Claude Code / Codex creds)
-afk chat "hello"            # first real conversation
-```
-
-Never used a terminal? Start here: [docs.agentafk.com/terminal-basics](https://docs.agentafk.com/terminal-basics)
-
-Optional next steps:
-
-```bash
-afk doctor
-
-# Preview a behaviour change before applying it
-afk whatif --append "Always ask a clarifying question before using tools." --verify
+afk                   # start the program (auto-detects Claude Code / Codex account if already logged in. If not, DO THAT FIRST ;))
 ```
 
 That's it. You're in.
 
-**Using pnpm?** `pnpm add -g agent-afk` works, but pnpm 10 and later block build scripts by default and skips `postinstall` (with an easy-to-miss warning — see [#2199](https://github.com/griffinwork40/agent-afk/issues/2199)). Run `pnpm approve-builds -g` after install to approve the hook, or use `npm install -g agent-afk` instead. If an `afk daemon` is already running and pnpm skipped the hook, restart it manually with `afk service restart daemon` — on macOS the hook restarts the daemon automatically when it runs, but on Linux you must always run this command after an upgrade even when the hook ran. If you have a manually-started Telegram bot, also run `afk telegram restart`.
-
-**Try without installing:** `npx agent-afk chat "hello"` runs a one-shot turn with zero global install.
+Never used a terminal? Start here: [docs.agentafk.com/terminal-basics](https://docs.agentafk.com/terminal-basics)
 
 **Already using Claude Code or Codex?** `afk login` will detect your existing credentials automatically. Run `afk migrate` to import your plugins, skills, and MCP servers too -- it live-reads the source tool's dirs, so anything you install there keeps showing up in AFK with no re-run.
 
@@ -50,19 +38,13 @@ Codex imports use `CODEX_HOME` when set (otherwise `~/.codex`) and also discover
 
 ## What you can do with it
 
-- **Chat from your terminal** — `afk chat "..."` for one-shot, `afk` for a REPL with full tool access (Bash, file ops, web fetch, grep/glob, subagents).
+- **Chat from your terminal** — `afk chat "..."` for one-shot, `afk` for an interactive REPL with full tool access (Bash, file ops, web fetch, grep/glob, subagents).
 - **Hand long work off to a daemon** — `afk daemon` runs headless. Pair it with `send_telegram` and you get pings on your phone when work lands in a terminal state.
 - **Read the trace** — every run writes an append-only record of what the agent did. `afk trace show` prints it back as a human-readable receipt — tool calls, gate decisions, subagent lifecycles, cost — so you can audit a run without reaching for `jq`.
 - **Message Claude from Telegram** — `afk telegram setup` walks you through bot token + allowlist. After that you have a private chat surface backed by the same session manager as the REPL.
 - **Built-in orchestrators** — `/mint`, `/diagnose`, `/spec`, `/research`, `/ship`, `/review` dispatch subagent waves. `/mint` takes a feature idea and runs spec → research → plan → parallelize → build → verify → ship. `/diagnose` forks parallel root-cause hypotheses for failing tests and bugs.
 - **Cross-session memory** — Claude remembers preferences, decisions, and procedures across runs. See [Memory](#memory) below.
 - **Background subagent jobs** — dispatch a subagent with `mode:'background'`; results auto-deliver into the model's context when they finish. `/bgsub` lists running and completed jobs, `/bgsub:join <id>` replays a result manually.
-
-## What only afk does
-
-**`afk whatif` behavioural impact predictor.** Before changing a prompt, model, skill, or memory rule, predict how the agent's behaviour will shift without touching your real config. Run `afk whatif --append "Always ask a clarifying question before using tools." --verify` and the engine diffs the system prompts, predicts labelled behaviour shifts, then optionally verifies empirically by running sandboxed episodes and measuring rates. No real writes happen during the run. Source: `src/whatif/`, `docs/whatif.md`.
-
-**Jev calibrated judgment.** Jev is an external cross-family judge you configure as an MCP server in `~/.afk/config/mcp.json`. When present, `afk whatif --judge auto` selects Jev to grade verification episodes; it returns calibrated probabilities and removes Anthropic self-preference bias in verdicts. Falls back to Claude when Jev is not configured. Use `--judge claude` to keep all episode data within Anthropic. Source: `src/whatif/judge/jev-connect.ts`, `docs/whatif.md`.
 
 ## What it has done
 
@@ -76,12 +58,13 @@ Codex imports use `CODEX_HOME` when set (otherwise `~/.codex`) and also discover
 
 | | Claude Code | Agent AFK |
 |---|---|---|
-| Harness | Closed binary | Apache-2.0, editable |
-| The loop | You configure *around* it | You edit *the loop* |
-| Behavior | Mostly fixed | Prompts, gates, routing, skills are code |
-| Result | A great default agent | An agent system you own |
-
-The model isn't the product -- the loop is. Agent AFK hands you the loop as code: prompts, gates, routing, skills, traces, providers, terminal states. Edit any of them.
+| Source | Closed binary | Open source, Apache-2.0 |
+| Unattended work | Needs you at the keyboard | Daemon runs overnight, texts you when it's done |
+| When it doesn't do what you want | Write a better prompt | Change the code that decides what it does |
+| Memory | Starts fresh every session | Remembers decisions and preferences across runs |
+| Parallel work | One agent, one conversation | Spins up multiple agents working simultaneously |
+| Models | Anthropic only | Any provider — Anthropic, OpenAI, local models |
+| Bottom line | A great default agent | An agent system you own |
 
 ## Four surfaces, one session manager
 | Command | Surface |
@@ -270,9 +253,6 @@ With containment on (`plan`), a file tool (read/write/edit/list/glob/grep) targe
 
 Recent releases at [`CHANGELOG.md`](CHANGELOG.md).
 
-## Follow Along
-
-Building this in public at **[The Goblin Files](https://griffinlong.substack.com)** -- field notes from running an autonomous coding agent at full tilt.
 
 ## License
 
