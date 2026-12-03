@@ -91,7 +91,7 @@ export class SubagentExecutor implements SubagentControl {
     if (this.ctx.nestedAgentAllowlist !== undefined && this.ctx.nestedAgentAllowlist.length === 0) {
       return null;
     }
-    return buildAgentToolDef(this.ctx.agentRegistry, this.ctx.parentModel, this.ctx.nestedAgentAllowlist);
+    return buildAgentToolDef(this.ctx.agentRegistry, this.ctx.parentModel, this.ctx.nestedAgentAllowlist, this.ctx.backgroundRegistry !== undefined);
   }
 
   /**
