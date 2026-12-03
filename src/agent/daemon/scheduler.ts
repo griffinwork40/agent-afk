@@ -636,8 +636,7 @@ export class CronScheduler {
    * callback fires after the task was unregistered. See #4831 item 1. */
   private handleDisabledMidWindowGuard(task: ScheduledTask, trigger: TelemetryTrigger): TelemetryRecord {
     const record = makeDisabledSkipRecord(task, trigger, this.now());
-    const notifyTask = { ...task, notifyOn: 'never' as const };
-    this.writeTelemetry(record, notifyTask);
+    this.writeTelemetry(record, task);
     return record;
   }
 
