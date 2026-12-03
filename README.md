@@ -58,12 +58,13 @@ Codex imports use `CODEX_HOME` when set (otherwise `~/.codex`) and also discover
 
 | | Claude Code | Agent AFK |
 |---|---|---|
-| Harness | Closed binary | Apache-2.0, editable |
-| The loop | You configure *around* it | You edit *the loop* |
-| Behavior | Mostly fixed | Prompts, gates, routing, skills are code |
-| Result | A great default agent | An agent system you own |
-
-The model isn't the product -- the loop is. Agent AFK hands you the loop as code: prompts, gates, routing, skills, traces, providers, terminal states. Edit any of them.
+| Source | Closed binary | Open source, Apache-2.0 |
+| Unattended work | Needs you at the keyboard | Daemon runs overnight, texts you when it's done |
+| When it doesn't do what you want | Write a better prompt | Change the code that decides what it does |
+| Memory | Starts fresh every session | Remembers decisions and preferences across runs |
+| Parallel work | One agent, one conversation | Spins up multiple agents working simultaneously |
+| Models | Anthropic only | Any provider — Anthropic, OpenAI, local models |
+| Bottom line | A great default agent | An agent system you own |
 
 ## Four surfaces, one session manager
 | Command | Surface |
