@@ -236,10 +236,10 @@ The non-TUI model listing marks unavailable aliases with `needs sign-in`. The cu
 
 ## Plan safely and manage tasks
 
-**Shift+Tab** cycles `default → plan → bypassPermissions → default`. The status line and transient mode notice show the active mode.
+**Shift+Tab** toggles between `bypassPermissions` and `plan` mode. `/plan` or `/plan <prompt>` enters plan mode directly. The status line and transient mode notice show the active mode.
 
 <Callout type="warn">
-`bypassPermissions` removes path-approval prompts and containment. Do not treat Shift+Tab as only a plan toggle: cycling from plan lands in bypass. See [Permissions](/configuration/permissions).
+`bypassPermissions` removes path-approval prompts and containment. Shift+Tab from plan lands in bypass. See [Permissions](/configuration/permissions).
 </Callout>
 
 `/plan on` enters a read-only planning conversation: writes and mutating shell commands are refused, while read-only investigation runs. `/plan off` returns to default mode and starts a turn to save the plan under `.afk/plans/` and implement it. Shift+Tab changes modes without seeding implementation.
