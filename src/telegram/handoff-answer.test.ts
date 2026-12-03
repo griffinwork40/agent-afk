@@ -135,7 +135,7 @@ describe('sendHandoffQuestion', () => {
     expect(buttons).toHaveLength(3);
   });
 
-  it('sends a text question as plain message and registers for reply-to', async () => {
+  it('sends a text question with ForceReply and registers for reply-to', async () => {
     const bot = mockBot();
     const record = await writeHandoff(makeRecord({
       question: { message: 'What is the password?', type: 'text' },
@@ -145,8 +145,7 @@ describe('sendHandoffQuestion', () => {
     expect(result.ok).toBe(true);
 
     const call = (bot.telegram.sendMessage as ReturnType<typeof vi.fn>).mock.calls[0]!;
-    // No reply_markup for text questions
-    expect(call[2]).not.toHaveProperty('reply_markup');
+    expect(call[2].reply_markup).toEqual({ force_reply: true });
     expect(call[1]).toContain('Reply to this message');
   });
 
@@ -202,7 +201,7 @@ describe('sendHandoffQuestion', () => {
     expect(updated.telegramMessageId).toBe(42);
   });
 
-  it('persistRouteAndMessageId: skips write when record transitions to answered before persist', async () => {
+  it('tracks a late delivery without clobbering a concurrent answer', async () => {
     const bot = mockBot();
     const record = await writeHandoff(makeRecord(), handoffsDir);
 
@@ -216,13 +215,11 @@ describe('sendHandoffQuestion', () => {
 
     await sendHandoffQuestion({ bot, record, chatId: 99999, handoffsDir });
 
-    // The record on disk must reflect the answer, not the stale pending+route overwrite.
-    const onDisk = await readHandoff(record.taskId, handoffsDir);
-    expect(onDisk).not.toBeNull();
-    expect(onDisk!.status).toBe('answered');
-    // route and telegramMessageId must NOT have been written (would require status=pending)
-    expect(onDisk!.route).toBeUndefined();
-    expect(onDisk!.telegramMessageId).toBeUndefined();
+    expect(await readHandoff(record.taskId, handoffsDir)).toMatchObject({
+      status: 'answered',
+      answer: { value: true },
+      telegramCopies: [{ chatId: 99999, messageId: 42, questionId: record.questionId }],
+    });
   });
 
   it('does not attach metadata from an in-flight send to a replacement question', async () => {
@@ -287,6 +284,7 @@ describe('matchReplyToHandoff', () => {
     expect(updated.status).toBe('answered');
     expect(updated.answer).toEqual({ value: 'Alice' });
     expect(updated.answerSource).toBe('telegram');
+    expect(bot.telegram.editMessageText).toHaveBeenCalledWith(12345, 42, undefined, 'Answered: Alice');
   });
 
   it('validates number replies', async () => {
@@ -548,6 +546,7 @@ describe('registerHandoffAnswerHandlers', () => {
       callbackQuery: { data, from },
       answerCbQuery: vi.fn().mockResolvedValue(undefined),
       editMessageText: vi.fn().mockResolvedValue(undefined),
+      editMessageReplyMarkup: vi.fn().mockResolvedValue(undefined),
     };
     await handler(ctx);
     expect(ctx.answerCbQuery).toHaveBeenCalledOnce();
@@ -635,39 +634,38 @@ describe('registerHandoffAnswerHandlers', () => {
     expect(await readHandoff(record.taskId, handoffsDir)).toEqual(record);
   });
 
-  it('resolves questionId → taskId via the in-memory index without a directory scan', async () => {
-    // After sendHandoffQuestion the index is warm; a button tap must NOT call
-    // listPendingHandoffs — verify by spying on it.
-    const store = await import('../agent/daemon/handoff-store.js');
-    const listSpy = vi.spyOn(store, 'listPendingHandoffs');
-
-    const bot = mockBot();
+  it('closes the message on I/O error reading the record after a lock-busy', async () => {
     const record = await writeHandoff(makeRecord(), handoffsDir);
-    await sendHandoffQuestion({ bot, record, chatId: 12345, handoffsDir });
-    const data: string = bot.telegram.sendMessage.mock.calls[0]![2]?.reply_markup
-      .inline_keyboard[0][0].callback_data;
+    // Lock the file so answerHandoff returns false (won=false)
+    await writeFile(join(handoffsDir, `${record.taskId}.lock`), '', { flag: 'wx' });
+    // Make readHandoff throw an I/O error (not ENOENT)
+    const store = await import('../agent/daemon/handoff-store.js');
+    vi.spyOn(store, 'readHandoff').mockRejectedValueOnce(Object.assign(new Error('EIO'), { code: 'EIO' }));
 
-    await tap(data);
+    const ctx = await tap(buildHandoffCallback(record, 1));
 
-    expect(listSpy).not.toHaveBeenCalled();
-    expect(await readHandoff(record.taskId, handoffsDir)).toMatchObject({ status: 'answered' });
+    expect(ctx.answerCbQuery).toHaveBeenCalledWith();
+    expect(ctx.editMessageText).toHaveBeenCalledWith('⚠️ Could not check question status.', keyboardRemoved);
+    // Clean up the lock file so afterEach can remove the dir
+    const { unlink } = await import('node:fs/promises');
+    await unlink(join(handoffsDir, `${record.taskId}.lock`)).catch(() => {});
   });
 
-  it('falls back to a directory scan on a cold-restart cache miss and then indexes the result', async () => {
-    // Simulate cold restart: write a record directly (no sendHandoffQuestion),
-    // so the questionIdToTaskId index is empty.
-    const store = await import('../agent/daemon/handoff-store.js');
-    const listSpy = vi.spyOn(store, 'listPendingHandoffs');
-
+  it('resolves a button tap via the in-process cache without a disk scan', async () => {
     const record = await writeHandoff(makeRecord(), handoffsDir);
-    // Build the new-format callback manually — same format as buildHandoffCallback
-    // but we bypass sendHandoffQuestion to leave the cache cold.
-    const data = buildHandoffCallback(record, 1);
+    const bot = mockBot();
+    await sendHandoffQuestion({ bot, record, chatId: 12345, handoffsDir });
 
-    // First tap: index miss → directory scan
-    await tap(data);
+    // The cache should be populated now — spy on listPendingHandoffs to confirm it's not called
+    const store = await import('../agent/daemon/handoff-store.js');
+    const scanSpy = vi.spyOn(store, 'listPendingHandoffs');
 
-    expect(listSpy).toHaveBeenCalledOnce();
+    const markup = bot.telegram.sendMessage.mock.calls[0]![2]?.reply_markup;
+    const data: string = markup.inline_keyboard[0][0].callback_data;
+
+    const ctx = await tap(data);
+
+    expect(scanSpy).not.toHaveBeenCalled();
     expect(await readHandoff(record.taskId, handoffsDir)).toMatchObject({ status: 'answered' });
   });
 
@@ -681,7 +679,11 @@ describe('registerHandoffAnswerHandlers', () => {
       return update(...args);
     });
 
-    expectClosed(await tap(buildHandoffCallback(record, 1)));
+    const ctx = await tap(buildHandoffCallback(record, 1));
+    expect(ctx.answerCbQuery).toHaveBeenCalledWith('This question is no longer open.');
+    // Fix: replacement path removes only the keyboard — must NOT replace message text.
+    expect(ctx.editMessageText).not.toHaveBeenCalled();
+    expect(ctx.editMessageReplyMarkup).toHaveBeenCalledWith({ inline_keyboard: [] });
     const replacement = await readHandoff(record.taskId, handoffsDir);
     expect(replacement).toMatchObject({ status: 'pending', question });
     expect(replacement?.questionId).not.toBe(record.questionId);
