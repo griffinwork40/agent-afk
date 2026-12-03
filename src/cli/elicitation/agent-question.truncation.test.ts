@@ -160,7 +160,11 @@ describe('renderAgentQuestion — no truncation end-to-end', () => {
     const result = await handler(agentRequest({ type: 'text', message }), { signal: NO_SIGNAL });
     expect(result).toEqual({ action: 'accept', content: { value: 'answer' } });
     expect(events.indexOf('line')).toBeLessThan(events.indexOf('overlay'));
-    const sb = rejoin(lines.filter((l) => !plain(l).includes('Agent question') && !plain(l).includes('✓')));
+    const sb = rejoin(lines.filter((l) =>
+      !plain(l).includes('Agent question') &&
+      !plain(l).includes('✓') &&
+      !plain(l).includes('Answer received'),
+    ));
     expect(sb).toBe(message);
   });
 
@@ -288,7 +292,12 @@ describe('renderAgentQuestion — no truncation end-to-end', () => {
       pickFromList, terminalSize: () => size,
     });
     await handler(agentRequest({ type: 'choice', message: 'Pick', choices: ['red', 'blue'] }), { signal: NO_SIGNAL });
-    expect(lines.map(plain)).toEqual(['  ✓ red']);
+    // The answer-echo ('  ✓ red') is followed by the answer-received ack
+    // committed in the repl-handler's finally block before resumeInput.
+    expect(lines.map(plain)).toEqual([
+      '  ✓ red',
+      '  ↩ Answer received — waiting for response…',
+    ]);
   });
 
   it('non-TTY fallback prints the full question and full numbered choices', async () => {
