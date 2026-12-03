@@ -9,4 +9,4 @@
 #   pip download --no-deps harbor==0.23.0 -d /tmp/d
 #   pip hash /tmp/d/harbor-*.whl  (must match the sha256 above)
 # This file pins the version; the nightly and CI workflows run that check.
-harbor==0.23.0
+# harbor is pre-installed via the verified wheel before this file is processed.

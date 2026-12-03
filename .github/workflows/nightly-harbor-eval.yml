@@ -69,16 +69,19 @@ jobs:
           # Verify the harbor wheel hash before installing deps.
           # pip --require-hashes mode would force all ~80 transitive deps to
           # carry hashes too; instead we check just the harbor wheel directly.
+          # Capture the glob once to prevent TOCTOU between hash check and install.
+          WHL=$(echo "$RUNNER_TEMP/harbor-dl"/harbor-*.whl)
+          [ "$(echo "$WHL" | wc -w)" -eq 1 ] || { echo "::error::expected exactly one harbor wheel, got: $WHL" >&2; exit 1; }
           HARBOR_HASH=$(python -m pip download --no-deps 'harbor==0.23.0' \
             -d "$RUNNER_TEMP/harbor-dl" -q \
-            && python -m pip hash "$RUNNER_TEMP/harbor-dl"/harbor-*.whl \
+            && python -m pip hash --algorithm sha256 "$WHL" \
             | grep '^--hash=sha256:' | awk '{print $1}')
           EXPECTED="--hash=sha256:8747400dbb2a5e2298e1338e17e88eba38433c0433fd700f34d1a9021bba5c37"
           if [ "$HARBOR_HASH" != "$EXPECTED" ]; then
             echo "::error::harbor==0.23.0 wheel hash mismatch: got $HARBOR_HASH" >&2
             exit 1
           fi
-          python -m pip install "$RUNNER_TEMP/harbor-dl"/harbor-*.whl
+          python -m pip install "$WHL"
           python -m pip install -r bench/harbor/requirements-harness.txt
           python -m pip install pytest
           python -m pytest bench/harbor/ -q
