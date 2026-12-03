@@ -10,12 +10,13 @@ environment — they only exercise pure-Python logic.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import shlex
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 import pytest
 
 # ---------------------------------------------------------------------------
@@ -143,7 +144,7 @@ class TestBuildCliFlags:
         }
         emitted: set[str] = {"--format"}
         emitted_permission_modes: set[str] = set()
-        for variant in ("full", "minimal"):
+        for variant in ("full", "minimal", "god"):
             flags = shlex.split(_make_agent(
                 variant=variant,
                 max_turns=200,
@@ -606,6 +607,82 @@ class TestBuildConfigWriteCommand:
         cfg = json.loads(match.group(1))
         assert cfg["models"]["local"]["id"] == "qwen-3.8-27b"
         assert cfg["models"]["local"]["contextWindow"] == 128000
+
+
+# ---------------------------------------------------------------------------
+# Tests: god variant — instruction prefix and env
+# ---------------------------------------------------------------------------
+
+class TestGodVariant:
+    def _fake_env(self, agent):
+        return agent._build_env(environment=MagicMock())
+
+    def test_god_prefixes_instruction(self):
+        """variant=god must prepend '/god --yes ' to the instruction.
+
+        Calls production run() with exec_as_agent mocked and verifies the
+        HARBOR_AFK_INSTRUCTION env var received by the main run call contains
+        the /god prefix — not just that the string manipulation is correct.
+        """
+        fixture = _make_agent(variant="god", model_name=None)
+        agent = fixture._agent
+        agent._prompt_template_path = None
+        agent._parse_done_metadata = MagicMock(return_value=None)
+        agent.exec_as_agent = AsyncMock()
+
+        asyncio.run(agent.run("solve this task", MagicMock(), MagicMock()))
+
+        # exec_as_agent is called twice for god: once for skill provisioning
+        # (install is not called here, but run() itself only calls it once).
+        # Find the call that carries HARBOR_AFK_INSTRUCTION in its env kwarg.
+        instruction_calls = [
+            c for c in agent.exec_as_agent.call_args_list
+            if "HARBOR_AFK_INSTRUCTION" in (c.kwargs.get("env") or {})
+        ]
+        assert instruction_calls, "exec_as_agent never received HARBOR_AFK_INSTRUCTION env"
+        env = instruction_calls[0].kwargs["env"]
+        assert env["HARBOR_AFK_INSTRUCTION"] == "/god --yes solve this task"
+
+    def test_god_prefix_with_empty_instruction(self):
+        """variant=god prepends '/god --yes ' even to an empty instruction."""
+        fixture = _make_agent(variant="god", model_name=None)
+        agent = fixture._agent
+        agent._prompt_template_path = None
+        agent._parse_done_metadata = MagicMock(return_value=None)
+        agent.exec_as_agent = AsyncMock()
+
+        asyncio.run(agent.run("", MagicMock(), MagicMock()))
+
+        instruction_calls = [
+            c for c in agent.exec_as_agent.call_args_list
+            if "HARBOR_AFK_INSTRUCTION" in (c.kwargs.get("env") or {})
+        ]
+        assert instruction_calls
+        env = instruction_calls[0].kwargs["env"]
+        assert env["HARBOR_AFK_INSTRUCTION"].startswith("/god --yes ")
+
+    def test_god_nesting_enabled(self):
+        """variant=god must NOT set AFK_MAX_NESTING_DEPTH=0 (nesting enabled)."""
+        agent = _make_agent(variant="god")
+        env = self._fake_env(agent)
+        assert env.get("AFK_MAX_NESTING_DEPTH") != "0"
+        assert "AFK_MAX_NESTING_DEPTH" not in env
+
+    def test_god_no_empty_framework_prompt(self):
+        """variant=god must NOT set AFK_FRAMEWORK_PROMPT_FILE (full framework)."""
+        agent = _make_agent(variant="god")
+        env = self._fake_env(agent)
+        assert "AFK_FRAMEWORK_PROMPT_FILE" not in env
+
+    def test_god_shares_full_env_otherwise(self):
+        """god arm env must otherwise match full arm env."""
+        full_env = _make_agent(variant="full")._build_env(environment=MagicMock())
+        god_env = _make_agent(variant="god")._build_env(environment=MagicMock())
+        assert full_env == god_env
+
+    def test_variant_god_stored(self):
+        agent = _make_agent(variant="god")
+        assert agent._variant == "god"
 
 
 # ---------------------------------------------------------------------------

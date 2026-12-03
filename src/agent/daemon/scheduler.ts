@@ -621,11 +621,12 @@ export class CronScheduler {
     // Per-task model/maxBudgetUsd override the daemon-wide sessionConfig.
     // resolveUnattendedLimits in spawnDaemonSession honours explicit config
     // fields, so the task value wins over the env-var default.
+    const hasTaskOverrides = task.model !== undefined || task.maxBudgetUsd !== undefined;
     return spawnDaemonSession(task.taskId, {
       ...this.options,
       trigger,
       ...(task.cwd !== undefined ? { taskCwd: task.cwd } : {}),
-      sessionConfig: (task.model !== undefined || task.maxBudgetUsd !== undefined)
+      sessionConfig: hasTaskOverrides
         ? { ...this.options.sessionConfig, ...(task.model !== undefined ? { model: task.model } : {}), ...(task.maxBudgetUsd !== undefined ? { maxBudgetUsd: task.maxBudgetUsd } : {}) }
         : this.options.sessionConfig,
     });

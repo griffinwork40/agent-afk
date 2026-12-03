@@ -37,8 +37,10 @@ def main():
     parser.add_argument('--tasks', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--prepare-only', action='store_true')
+    parser.add_argument('--spec', type=Path, default=None,
+                        help='Path to spec JSON (default: nightly.json next to this file)')
     args = parser.parse_args()
-    spec_path = Path(__file__).with_name('nightly.json')
+    spec_path = args.spec if args.spec is not None else Path(__file__).with_name('nightly.json')
     spec = json.loads(spec_path.read_text())
     # Verify exact names before starting paid work. Harbor's task_names uses glob
     # matching; these literal names contain no wildcard characters.

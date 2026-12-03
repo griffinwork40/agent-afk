@@ -57,7 +57,7 @@ vi.mock('./credentials.js', () => ({
   applyTelegramCredentialPlan: vi.fn(() => true),
 }));
 vi.mock('../agent/auth/credential-resolver.js', () => ({
-  preloadClaudeKeychainOAuth: vi.fn(async () => {}),
+  preloadClaudeKeychainOAuth: vi.fn(async () => undefined),
   loadAnthropicCredential: vi.fn(() => 'sk-test'),
 }));
 vi.mock('./daemon-version.js', () => ({
