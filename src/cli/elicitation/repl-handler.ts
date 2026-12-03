@@ -59,10 +59,16 @@ export function makeReplElicitationHandler(
     // when not armed (non-TTY surfaces, unit tests), so wrapping at the
     // outer scope is safe across all surfaces.
     deps.suspendInput?.();
+
+    // Capture the result so the finally block can emit the answer-received
+    // acknowledgment before restoring the compositor. Null means "no ack
+    // needed" — only ask_question (agent-origin) accept/skip paths set this.
+    let agentQuestionResult: ElicitationResult | null = null;
     try {
       // Agent-originated ask_question requests take a dedicated path
       if (request.origin === 'agent') {
-        return await renderAgentQuestion(request, deps, signal);
+        agentQuestionResult = await renderAgentQuestion(request, deps, signal);
+        return agentQuestionResult;
       }
 
       if (request.mode === 'form') {
@@ -166,6 +172,22 @@ export function makeReplElicitationHandler(
       if (reply === 'y' || reply === 'yes') return ACCEPT;
       return DECLINE;
     } finally {
+      // Answer-received acknowledgment: emitted after a successful ask_question
+      // answer (accept or skip) and BEFORE resumeInput() restores the compositor.
+      // This bridges the TTFB silence window — the compositor spinner keeps
+      // turning but the user sees a committed scrollback line confirming their
+      // input was received, so they don't hit Esc during the API wait.
+      //
+      // Scope: agent-origin only (ask_question). Form / URL-mode elicitation
+      // already emits its own result echo. Decline / cancel skips the ack so
+      // the user does not see a false-positive "received" for a rejected prompt.
+      if (
+        agentQuestionResult !== null &&
+        (agentQuestionResult.action === 'accept' || agentQuestionResult.action === 'skip')
+      ) {
+        deps.writer.line(palette.dim('  ↩ Answer received — waiting for response…'));
+      }
+
       // Resume MUST fire on every exit path — including thrown errors and
       // early returns — or the compositor stays frozen and the next user
       // interaction sees a dead screen.
