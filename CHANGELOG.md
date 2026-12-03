@@ -12,6 +12,8 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [7.0.0] - 2026-12-03
+
 ### Added
 - auto-create feature branch when `/ship` is invoked on main (#5439) (04b5a6f9d)
 - add god-routed evaluation arm to nightly Terminal-Bench harness (12010c037)
