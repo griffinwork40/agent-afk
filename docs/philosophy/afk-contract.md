@@ -34,7 +34,7 @@ This doc is the contract the runtime owes the operator across that gap. Every su
 
 The runtime refuses these regardless of what the model requests:
 
-- Writes to denylisted paths (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gcloud`, `/etc`, `/System`, `/private/etc`, `/usr/local/etc`); denylist is non-removable via env.
+- Writes to AFK config/state dirs and OS service dirs (`~/.afk/config`, `~/.afk/state`, LaunchAgents, LaunchDaemons, `~/.config/systemd`) on every surface; writes to credential paths (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gcloud`, `/etc`, `/System`, `/private/etc`, `/usr/local/etc`) on headless sessions (daemon, forks, `afk chat`). Both tiers are non-removable via env.
 - `write_file` / `edit_file` in plan mode.
 - Recursive `compose` DAGs (`compose` excluded from `CHILD_ALLOWED_TOOLS`).
 - Subagent nesting deeper than `DEFAULT_MAX_NESTING_DEPTH` (currently 3).

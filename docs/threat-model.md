@@ -69,7 +69,7 @@ issue, not a security vulnerability.
 
 | Control | What it does | Source |
 |---|---|---|
-| **Path / bash string filters** | Warn-only scan of bash command strings for out-of-root path references; block typed-file calls outside `readRoots`/`writeRoots`. | `src/agent/tools/hooks/bash-restriction-hook.ts`, `src/agent/tools/hooks/path-approval-hook.ts` |
+| **Path / bash string filters** | Headless sessions: block bash commands that name a credential root. Interactive sessions: block only bash commands that write to AFK's config dir or the OS service dirs. On both, typed-file calls outside `readRoots`/`writeRoots` are blocked or go to the approval prompt. | `src/agent/tools/hooks/bash-restriction-hook.ts`, `src/agent/tools/hooks/path-approval-hook.ts` |
 | **Read-only bash mode** | Blocks high-frequency mutation forms (writes, pipes to interpreter) for recon sub-agents. Classifier is best-effort, default-ALLOW. | `src/agent/tools/readonly-bash.ts:18`, `src/agent/tools/readonly-bash.ts:133` |
 | **AFK-mode gate** | Safety ceiling applied when running in AFK (unattended) mode; raises the bar for destructive actions without OS-level enforcement. | `src/agent/afk-mode-gate.ts`, `src/agent/default-hook-registry.ts:231` |
 | **Safe-destruct detect** | Observes or blocks destructive command patterns; worktree-scoped patterns (e.g. `git stash` mutating ops) are blocked only inside `.afk-worktrees/` linked worktrees. | `src/agent/safe-destruct-detect.ts`, `src/agent/safe-destruct-patterns.ts` |

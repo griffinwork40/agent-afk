@@ -1037,7 +1037,7 @@ describe('parseAgentInput', () => {
       ).toThrow(/must not be at or above a credential root/);
     });
 
-    it('names the specific root it would un-gate, so the model can narrow the grant', () => {
+    it('names the specific credential root it covers, so the model can narrow the grant', () => {
       const appSupport = path.join(os.homedir(), 'Library', 'Application Support');
       expect(() => parseAgentInput({ prompt: 'p', readRoots: [appSupport] })).toThrow(
         new RegExp(escapeRe(appSupport)),

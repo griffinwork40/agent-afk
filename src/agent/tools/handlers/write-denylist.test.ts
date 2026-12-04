@@ -30,7 +30,8 @@ import { editFileHandler } from './edit-file.js';
 import {
   assertNotDenylisted,
   safeRealpath,
-  BUILTIN_WRITE_DENYLIST,
+  ALWAYS_WRITE_DENYLIST,
+  HEADLESS_WRITE_DENYLIST,
   getWriteDenylist,
   _resetWriteDenylistCacheForTests,
 } from './write-denylist.js';
@@ -94,8 +95,8 @@ describe('assertNotDenylisted', () => {
     expect(() => assertNotDenylisted(join(tmpDir, 'safe.txt'))).not.toThrow();
   });
 
-  it('all BUILTIN_WRITE_DENYLIST entries trigger the guard', () => {
-    for (const entry of BUILTIN_WRITE_DENYLIST) {
+  it('all built-in write denylist entries trigger the guard', () => {
+    for (const entry of [...HEADLESS_WRITE_DENYLIST, ...ALWAYS_WRITE_DENYLIST]) {
       expect(() =>
         assertNotDenylisted(join(entry, 'test-file'), 'write_file'),
       ).toThrow(/refusing to write to protected path/);
@@ -353,7 +354,7 @@ describe('S4 — new denylist entries: AFK config dirs + tool tokens', () => {
 // Regression guard — existing 8 entries still block (S4 audit guard)
 // ---------------------------------------------------------------------------
 
-describe('regression guard — all original BUILTIN_WRITE_DENYLIST entries still block', () => {
+describe('regression guard — all original built-in write denylist entries still block', () => {
   const originalEntries = [
     join(homedir(), '.ssh'),
     join(homedir(), '.aws'),
@@ -708,35 +709,35 @@ describe('assertNotDenylisted — case-variant spellings (#736)', () => {
 // PR #1215 review — Windows denylist entries and semicolon separator
 // ---------------------------------------------------------------------------
 
-describe('write-denylist — Windows credential entries in BUILTIN_WRITE_DENYLIST (PR #1215)', () => {
-  // BUILTIN_WRITE_DENYLIST is a module-scope constant evaluated at import time,
+describe('write-denylist — Windows credential entries in built-in write denylist (PR #1215)', () => {
+  // built-in write denylist is a module-scope constant evaluated at import time,
   // so env-var stubs set AFTER import do not rebuild it. These tests verify the
   // structure of the conditional spreads: when USERPROFILE/APPDATA are set at
   // process start (as they are on a real Windows machine), entries are added;
   // on POSIX (where these vars are typically absent) the spreads are empty.
 
-  it('BUILTIN_WRITE_DENYLIST has no USERPROFILE entries when USERPROFILE is unset at import', () => {
+  it('built-in write denylist has no USERPROFILE entries when USERPROFILE is unset at import', () => {
     // On macOS/Linux CI, USERPROFILE is not set → the spread is empty.
     if (process.env['USERPROFILE']) {
       // On Windows or a shell that sets USERPROFILE: verify entries ARE present.
       const up = process.env['USERPROFILE'];
-      expect(BUILTIN_WRITE_DENYLIST.some((p) => p.includes('.ssh') && p.startsWith(up))).toBe(true);
-      expect(BUILTIN_WRITE_DENYLIST.some((p) => p.includes('.aws') && p.startsWith(up))).toBe(true);
-      expect(BUILTIN_WRITE_DENYLIST.some((p) => p.includes('.gnupg') && p.startsWith(up))).toBe(true);
+      expect([...HEADLESS_WRITE_DENYLIST, ...ALWAYS_WRITE_DENYLIST].some((p) => p.includes('.ssh') && p.startsWith(up))).toBe(true);
+      expect([...HEADLESS_WRITE_DENYLIST, ...ALWAYS_WRITE_DENYLIST].some((p) => p.includes('.aws') && p.startsWith(up))).toBe(true);
+      expect([...HEADLESS_WRITE_DENYLIST, ...ALWAYS_WRITE_DENYLIST].some((p) => p.includes('.gnupg') && p.startsWith(up))).toBe(true);
     } else {
       // POSIX with no USERPROFILE: the spread is absent — no spurious entries.
       // Verify no path in the list contains a Windows-style USERPROFILE prefix.
-      expect(BUILTIN_WRITE_DENYLIST.some((p) => /\\\.ssh$/.test(p))).toBe(false);
+      expect([...HEADLESS_WRITE_DENYLIST, ...ALWAYS_WRITE_DENYLIST].some((p) => /\\\.ssh$/.test(p))).toBe(false);
     }
   });
 
-  it('BUILTIN_WRITE_DENYLIST has no APPDATA entries when APPDATA is unset at import', () => {
+  it('built-in write denylist has no APPDATA entries when APPDATA is unset at import', () => {
     if (process.env['APPDATA']) {
       const appData = process.env['APPDATA'];
-      expect(BUILTIN_WRITE_DENYLIST.some((p) => p.includes('gcloud') && p.startsWith(appData))).toBe(true);
-      expect(BUILTIN_WRITE_DENYLIST.some((p) => p.includes('Docker') && p.startsWith(appData))).toBe(true);
+      expect([...HEADLESS_WRITE_DENYLIST, ...ALWAYS_WRITE_DENYLIST].some((p) => p.includes('gcloud') && p.startsWith(appData))).toBe(true);
+      expect([...HEADLESS_WRITE_DENYLIST, ...ALWAYS_WRITE_DENYLIST].some((p) => p.includes('Docker') && p.startsWith(appData))).toBe(true);
     } else {
-      expect(BUILTIN_WRITE_DENYLIST.some((p) => /\\gcloud$/.test(p))).toBe(false);
+      expect([...HEADLESS_WRITE_DENYLIST, ...ALWAYS_WRITE_DENYLIST].some((p) => /\\gcloud$/.test(p))).toBe(false);
     }
   });
 });

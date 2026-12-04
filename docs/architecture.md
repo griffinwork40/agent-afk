@@ -128,7 +128,7 @@ Permission mode `'plan'` or `'acceptEdits'` runs tools without a per-tool approv
 
 - Skips path-approval prompts; disables out-of-root containment
 - Allows fully automated workflows
-- Enable with `/bypass` in the REPL (status line shows `⚡ bypass`)
+- Enable with Shift+Tab in the REPL (status line shows `⚡ bypass`)
 - Does **not** affect `ask_question` (the model asking you a question is a separate axis)
 
 ### Default mode by surface
@@ -142,7 +142,7 @@ The effective default is resolved per surface, not in one global constant:
 | `afk daemon` | `bypassPermissions` | `src/agent/daemon/scheduler.ts` sets it explicitly (no human to prompt). |
 | Embedded `new AgentSession(...)` / subagents inheriting no mode | `bypassPermissions` | The session-layer baseline since PR #5166. |
 
-So the **CLI surfaces are bypass-by-default for new installs** (built for unattended work, where a permission prompt with no human in front of it just wedges the session — use on a machine and account you trust), while `plan` mode confines file tools to the session root. Change the CLI default with `afk config set permissionMode plan` (persistent) or `/bypass` (live, one session).
+So the **CLI surfaces are bypass-by-default for new installs** (built for unattended work, where a permission prompt with no human in front of it just wedges the session — use on a machine and account you trust), while `plan` mode confines file tools to the session root. Change the CLI default with `afk config set permissionMode plan` (persistent) or Shift+Tab (live, one session).
 
 ### Default allowed tools
 

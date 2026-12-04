@@ -25,7 +25,7 @@
  *     denylist does not yet cover (~/.git-credentials, ~/.netrc, gh hosts.yml,
  *     ~/.kube/config): read-exfiltration of a live token is the acute risk for
  *     an agent that runs git/gh, so reads are floored first. Mirroring these
- *     into BUILTIN_WRITE_DENYLIST is a reasonable follow-up.
+ *     into HEADLESS_WRITE_DENYLIST is a reasonable follow-up.
  *
  * History: the REVERSE gap. `bash-restriction-hook.ts` floors
  * `~/Library/Application Support` (whole dir) and `~/.password-store` for

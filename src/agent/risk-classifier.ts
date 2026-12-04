@@ -10,7 +10,7 @@
  * adapter preserves tool context (including background-launch risk). See
  * docs/command-classifier-migration.md for the separate mutation/hook axes.
  *
- * BUILTIN_WRITE_DENYLIST from `src/agent/tools/handlers/write-denylist.ts`
+ * The built-in write denylist from `src/agent/tools/handlers/write-denylist.ts`
  * is reused for the write_file / edit_file path-based risk check so the
  * two systems share a single source of truth.
  *

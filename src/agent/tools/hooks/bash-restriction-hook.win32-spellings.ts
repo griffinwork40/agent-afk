@@ -71,11 +71,10 @@ function canonicalHomeForward(rawHome: string): string {
  * root in forward-slash form plus its raw-home / realpath-home alias (the two
  * differ under an 8.3 USERPROFILE). The MSYS `/c/...` twin is added only by
  * {@link restrictedRootSpellings}, keeping this list free of any
- * drive-relative spelling.
- * Non-drive roots are returned unchanged (POSIX no-op).
+ * drive-relative spelling. Callers pass drive-qualified roots only; the POSIX
+ * no-op lives in {@link restrictedRootSpellings}.
  */
 function homeAliasSpellings(root: string, rawHome: string): string[] {
-  if (!isDrivePath(root)) return [root];
   const fwd = toForward(root);
   const out = new Set<string>([fwd]);
   if (isDrivePath(rawHome)) {
@@ -98,9 +97,4 @@ export function restrictedRootSpellings(root: string, rawHome: string): string[]
   if (!isDrivePath(root)) return [root];
   const aliases = homeAliasSpellings(root, rawHome);
   return [...new Set([...aliases, ...aliases.map(msysForm)])];
-}
-
-/** Test-only: forget the memoized canonical home. */
-export function _resetWin32SpellingsCacheForTests(): void {
-  canonHomeCache = undefined;
 }

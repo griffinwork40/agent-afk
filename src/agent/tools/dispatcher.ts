@@ -29,6 +29,7 @@ import type { SpawnedPidRegistry } from './handlers/pid-registry.js';
 import { checkToolPermission, type ToolPermissionConfig } from './permissions.js';
 import type { CanUseTool } from '../types/sdk-types.js';
 import { PathGrantManager, type GrantSnapshot, type GrantManager } from './grant-manager.js';
+import type { FloorSurface } from './handlers/floor-surface.js';
 
 import type { TraceSink } from '../trace/index.js';
 import type { TurnTrace } from '../providers/shared/turn-trace.js';
@@ -406,9 +407,16 @@ export class SessionToolDispatcher implements ToolDispatcher {
     this.grantManager.revokeRoot(absPath, sessionId);
   }
 
-  /** Returns a snapshot of current grant state (read by file-checkpoint rewind). */
-  getGrants(): GrantSnapshot {
-    return this.grantManager.getGrants();
+  /**
+   * Snapshot of current grant state plus this session's floor surface. Read by
+   * file-checkpoint rewind, so a rewind applies the same built-in write floor
+   * as write_file on this session (handlers/floor-surface.ts).
+   */
+  getGrants(): GrantSnapshot & FloorSurface {
+    return {
+      ...this.grantManager.getGrants(),
+      ...(this.isNonInteractive ? {} : { interactive: true }),
+    };
   }
 
   /**

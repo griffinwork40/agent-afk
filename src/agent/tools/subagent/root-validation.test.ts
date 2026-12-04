@@ -40,7 +40,7 @@ describe('ungatedSensitiveRoot (#852)', () => {
       expect(ungatedSensitiveRoot('/etc')).toBeDefined();
     });
 
-    it('returns WHICH root would be un-gated, not just a boolean', () => {
+    it('returns WHICH credential root the candidate covers, not just a boolean', () => {
       // The parse-layer error embeds this so the model can narrow the grant
       // instead of guessing which of ~25 roots it collided with.
       expect(ungatedSensitiveRoot(path.join(HOME, '.config'))).toBe(

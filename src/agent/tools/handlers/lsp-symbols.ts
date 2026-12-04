@@ -29,6 +29,7 @@ import { env } from '../../../config/env.js';
 import { resolveAndContain } from './_cwd-utils.js';
 import { decidePathAccess } from './path-policy.js';
 import type { ToolHandlerContext } from '../types.js';
+import type { FloorSurface } from './floor-surface.js';
 import { getSymbolsTimeoutMs, lspFailureMessage, readLspSource } from './lsp-shared.js';
 import { LspClientError } from '../../lsp/client.js';
 import { realpathSafe } from './_cwd-utils.js';
@@ -67,7 +68,7 @@ export { DEFAULT_LSP_CMD };
 // ── Internal helpers ─────────────────────────────────────────────────────────
 
 /** Parse an LSP Location or LocationLink into an LspLocation. */
-export function parseLocation(raw: unknown): LspLocation | null {
+export function parseLocation(raw: unknown, floor?: FloorSurface): LspLocation | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const loc = raw as {
     uri?: string;
@@ -90,7 +91,8 @@ export function parseLocation(raw: unknown): LspLocation | null {
 
   // Security (finding 2): filter out locations pointing at denylisted paths
   // so credential paths from LSP responses are never surfaced in tool output.
-  const decision = decidePathAccess(filePath, 'read');
+  // Same surface as read_file on this session (handlers/floor-surface.ts).
+  const decision = decidePathAccess(filePath, 'read', floor);
   if (decision.kind === 'deny') return null;
 
   const line = range.start.line + 1;
@@ -135,6 +137,7 @@ export async function queryLspSymbol(
   serverCmd?: readonly string[],
   signal?: AbortSignal,
   installContext?: InstallContext,
+  floor?: FloorSurface,
 ): Promise<LspSymbolResult> {
   if (signal?.aborted) return { locations: [], error: 'Aborted' };
   const t0 = Date.now();
@@ -173,7 +176,7 @@ export async function queryLspSymbol(
     const items = Array.isArray(raw) ? raw : raw === null || raw === undefined ? [] : [raw];
     const locations: LspLocation[] = [];
     for (const item of items) {
-      const loc = parseLocation(item);
+      const loc = parseLocation(item, floor);
       if (loc) locations.push(loc);
     }
     return { locations };
@@ -246,6 +249,7 @@ export async function handleCodeSymbols(
       serverCmd,
       signal,
       lspInstallContext(context, signal),
+      context?.interactive === true ? { interactive: true } : undefined,
     );
     return formatSymbolResult(input.file_path, input.subcommand, input.line, input.col, result);
   } catch {

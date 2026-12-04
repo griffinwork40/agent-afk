@@ -53,7 +53,7 @@ When a turn is running, **Enter** queues your message in the composer. You can e
 
 Approval cards let you accept or decline requests raised inside this server process. The browser polls the pending-approval endpoint every second. Requests from a separate REPL, daemon, or Telegram process do not become controllable here.
 
-Browser-created sessions use `default` permission mode unless you start the server with `--bypass-permissions`. That flag automatically approves tool use and should be reserved for a trusted environment.
+Browser-created sessions run in `bypassPermissions` mode, so tools run without an approval step; `--bypass-permissions` sets that mode explicitly and prints a warning. Reserve the web surface for a trusted environment.
 
 ## Slash-command autocomplete
 

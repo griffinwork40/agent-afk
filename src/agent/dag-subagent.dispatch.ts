@@ -49,8 +49,8 @@ function validateDagNodeRoots(spec: SubagentDAGNode): void {
     const sensitive = ungatedSensitiveRoot(value) ?? ungatedSensitiveRoot(real);
     if (sensitive !== undefined) {
       throw new Error(
-        `DAG node "${spec.id}" ${field} "${value}" would un-gate ` +
-          `credential root "${sensitive}"`,
+        `DAG node "${spec.id}" ${field} "${value}" sits at or above ` +
+          `headless credential root "${sensitive}"`,
       );
     }
   }

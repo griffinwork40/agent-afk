@@ -166,11 +166,11 @@ describe('parseComposeInput — S-2 breadth guards on cwd', () => {
     );
   });
 
-  it('rejects cwd that would un-gate a credential root', () => {
+  it('rejects cwd that sits above a headless credential root', () => {
     // ~/.config/gh is a bash credential root; its parent ~/.config is not in
-    // the denylist but is an ancestor of the credential root, so granting it
-    // as cwd would un-gate the credential subtree via the bash restriction
-    // filter's ancestor-based containment check.
+    // the denylist but is an ancestor of the credential root. Forks are
+    // headless, and anchoring a fork there would put that credential subtree
+    // inside its working tree.
     expect(() =>
       parseComposeInput(minimal({ cwd: `${homedir()}/.config` })),
     ).toThrow(/sit over headless credential root/);
@@ -195,9 +195,9 @@ describe('parseComposeInput — S-2 breadth guards on readRoots', () => {
     );
   });
 
-  it('rejects readRoots entry that would un-gate a credential root', () => {
-    // ~/.config/gh is a credential root; ~/.config is its ancestor and would
-    // un-gate it via the bash restriction containment check.
+  it('rejects readRoots entry that sits above a headless credential root', () => {
+    // ~/.config/gh is a credential root; ~/.config is its ancestor. Forks are
+    // headless, and granting it would put that credential subtree inside the child's roots.
     expect(() =>
       parseComposeInput(minimal({ readRoots: [`${homedir()}/.config`] })),
     ).toThrow(/sit over headless credential root/);
@@ -229,7 +229,7 @@ describe('parseComposeInput — S-2 breadth guards on writeRoots', () => {
     );
   });
 
-  it('rejects writeRoots entry that would un-gate a credential root', () => {
+  it('rejects writeRoots entry that sits above a headless credential root', () => {
     expect(() =>
       parseComposeInput(minimal({ writeRoots: [`${homedir()}/.config`] })),
     ).toThrow(/sit over headless credential root/);
@@ -254,7 +254,7 @@ describe('parseComposeInput — S-3 isReadDenied extended to writeRoots', () => 
   it('rejects a writeRoots entry for ~/.ssh with the protected-path message', () => {
     // ~/.ssh is directly on the denylist — ungatedSensitiveRoot also fires
     // (the candidate equals the sensitive root), but the breadth guards run
-    // first, so the error comes from un-gate rather than protected-path.
+    // first, so the error comes from the credential-root check rather than protected-path.
     // This test documents that ~/.ssh in writeRoots is always rejected.
     expect(() =>
       parseComposeInput(minimal({ writeRoots: [`${homedir()}/.ssh`] })),

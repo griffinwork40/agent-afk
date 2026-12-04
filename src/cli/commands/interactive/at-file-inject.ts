@@ -42,6 +42,9 @@ import { homedir } from 'os';
 import { resolveQuery } from '../../multi-line-reader.js';
 import { safeRealpath } from '../../../agent/tools/handlers/write-denylist.js';
 import { READ_ALLOWLIST_REL, isReadDenied } from '../../../agent/tools/handlers/read-denylist.js';
+
+/** `@`-injection only runs in the REPL, an interactive surface. */
+const REPL_SURFACE = { interactive: true } as const;
 import { pathIsWithin } from '../../../agent/tools/fs-case.js';
 import { isSshPubKeyChild } from '../../../agent/tools/handlers/read-denylist-carveout.js';
 
@@ -140,6 +143,16 @@ function fenceFor(body: string): string {
  * allowlisted match, never for the whole function: `SENSITIVE_RE` legitimately
  * covers files the read denylist does not (`.env`, `*.pem`, shell history), and
  * this module resolves against an injectable home the denylist cannot know.
+ *
+ * Decision: `@`-injection stays STRICTER than read_file on an interactive
+ * session. read_file now reads built-in credential paths there, but `@` pastes
+ * a file's bytes straight into the user message (no tool call, no containment
+ * check, no approval prompt), usually picked from a dropdown, and this list
+ * already refused `.env` / `*.pem` / shell history that read_file allows. So
+ * the sensitive list below is unchanged. The `isReadDenied` re-deny check runs
+ * with the interactive surface (this is a REPL-only path), so only operator
+ * `AFK_READ_DENYLIST` entries can re-deny a carve-out, as the invariant above
+ * describes; the built-in floor is not consulted.
  */
 function isSensitiveRead(
   realPath: string,
@@ -148,8 +161,8 @@ function isSensitiveRead(
   sshDir: string,
 ): boolean {
   // An allowlisted file is sensitive iff the read denylist re-denies it.
-  if (allowedFiles.includes(realPath)) return isReadDenied(realPath).denied;
-  if (isInjectablePubKey(realPath, sshDir, sensitiveDirs)) return isReadDenied(realPath).denied;
+  if (allowedFiles.includes(realPath)) return isReadDenied(realPath, REPL_SURFACE).denied;
+  if (isInjectablePubKey(realPath, sshDir, sensitiveDirs)) return isReadDenied(realPath, REPL_SURFACE).denied;
   if (SENSITIVE_RE.test(realPath)) return true;
   for (const dir of sensitiveDirs) {
     if (pathIsWithin(realPath, dir)) return true;

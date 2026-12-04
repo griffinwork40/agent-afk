@@ -105,8 +105,8 @@ function bashSensitiveRoots(): readonly string[] {
 }
 
 /**
- * The bash credential root that granting `candidate` would un-gate, or
- * `undefined` when it would un-gate none.
+ * The bash credential root that `candidate` sits at or above, or
+ * `undefined` when it covers no credential root.
  *
  * Invariant: this is the ANCESTOR half of the breadth guard, and it exists
  * because {@link isTooBroadRoot} anchors only on the filesystem root, home, and

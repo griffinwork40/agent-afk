@@ -23,7 +23,7 @@
     "src/agent/tools/handlers/read-denylist-carveout.test.ts": { "R4": 1 },
     "src/agent/tools/handlers/read-denylist.test.ts": { "R4": 6 },
     "src/agent/tools/handlers/write-file.test.ts": { "R4": 2 },
-    "src/agent/tools/hooks/bash-restriction-hook.test.ts": { "R4": 5 },
+    "src/agent/tools/hooks/bash-restriction-hook.test.ts": { "R4": 2 },
     "src/agent/tools/skill-bridge.test.ts": { "R4": 2 },
     "src/agent/tools/subagent/root-validation.test.ts": { "R4": 1 },
     "src/agent/trace/concurrent-emitter.bench.test.ts": { "R4": 1 },

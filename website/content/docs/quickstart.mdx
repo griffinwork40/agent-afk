@@ -42,13 +42,13 @@ Anthropic bills for API usage. afk itself is free and open source. Read [Usage a
 In your terminal, change into the project folder you want afk to inspect. A project folder is a folder holding related files, such as a website or app. If you have no project yet, choose or make an empty folder for a safe first conversation. For example, use `mkdir afk-practice` once to make a folder, then `cd afk-practice` to enter it. Then run:
 
 ```bash
-afk --permission-mode default "Explain what this project does and where its main entry points are. Do not modify files or run installation commands."
+afk --permission-mode plan "Explain what this project does and where its main entry points are. Do not modify files or run installation commands."
 ```
 
-The quoted text is submitted as the first message. The REPL stays open so you can ask follow-up questions. The explicit `default` permission mode enables path containment and approvals for file access outside granted roots.
+The quoted text is submitted as the first message. The REPL stays open so you can ask follow-up questions. The explicit `plan` permission mode enables path containment and approvals for file access outside granted roots.
 
 <Callout type="warn">
-New CLI installations otherwise start in `bypassPermissions`, not approval mode. Even `default` is not an OS sandbox or a confirmation prompt for every shell command. Start with a trusted project and read [Permissions](/configuration/permissions).
+New CLI installations otherwise start in `bypassPermissions`, not approval mode. Even `plan` mode is not an OS sandbox or a confirmation prompt for every shell command. Start with a trusted project and read [Permissions](/configuration/permissions).
 </Callout>
 </Step>
 
@@ -70,7 +70,7 @@ Type `/help` to see commands, or `/exit` to leave. Sessions autosave, so you can
 Use `chat` for one prompt without staying in an interactive session:
 
 ```bash
-afk chat "Explain what this project does. Do not modify files." --permission-mode default
+afk chat "Explain what this project does. Do not modify files." --permission-mode plan
 ```
 
 See [One-shot chat](/surfaces/chat) for piping, output formats, and scripting.
@@ -80,8 +80,8 @@ See [One-shot chat](/surfaces/chat) for piping, output formats, and scripting.
 Override the model for a single launch:
 
 ```bash
-afk chat "Explain this project's structure. Do not modify files." --model opus --permission-mode default
-afk i --model haiku --permission-mode default
+afk chat "Explain this project's structure. Do not modify files." --model opus --permission-mode plan
+afk i --model haiku --permission-mode plan
 ```
 
 `sonnet`, `opus`, `haiku`, and `fable` are model aliases. Capability slots such as `small`, `medium`, and `large` let you configure which model each tier uses. In the REPL, `/model` opens a picker. See [Models and providers](/configuration/models-providers) before switching to a provider that needs different credentials.

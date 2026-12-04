@@ -671,7 +671,7 @@ describe('runSubagentDAG', () => {
       expect(result.failed[0]!.error.message).toContain('too broad');
     });
 
-    it('rejects writeRoots containing a sensitive root (un-gate guard)', async () => {
+    it('rejects writeRoots containing a headless credential root', async () => {
       const manager = makeFakeManager(() => makeFakeHandle('ok'));
       const result = await runSubagentDAG({
         manager,
@@ -688,7 +688,7 @@ describe('runSubagentDAG', () => {
         edges: [],
       });
       expect(result.failed).toHaveLength(1);
-      expect(result.failed[0]!.error.message).toContain('un-gate');
+      expect(result.failed[0]!.error.message).toContain('headless credential root');
     });
 
     it('allows a narrow project-specific cwd', async () => {

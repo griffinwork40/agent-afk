@@ -631,6 +631,22 @@ describe.skipIf(isWin32)('createBashRestrictionHook — relocated AFK_HOME parit
     expect(hook(ctx('cat "$AFK_HOME/config/afk.env"')).decision).toBe('block');
   });
 
+  // Pins the headless ruleId: an interpreter one-liner naming a relocated
+  // AFK_HOME config tree is blocked by check 1, not check 2 (the
+  // relocated-root clause in referencesSensitivePath).
+  it('blocks an interpreter one-liner naming the relocated config dir as sensitive-interpreter', () => {
+    process.env['AFK_HOME'] = relocated;
+
+    for (const command of [
+      `python -c "open('${relocated}/config/afk.env').read()"`,
+      `node -e "require('fs').readFileSync('$AFK_HOME/config/afk.env')"`,
+    ]) {
+      const decision = hook(ctx(command));
+      expect(decision.decision).toBe('block');
+      expect(decision.ruleId).toBe('bash-restriction.sensitive-interpreter');
+    }
+  });
+
   it('blocks the configured spelling when AFK_HOME is a symlink', () => {
     const root = mkdtempSync(join(tmpdir(), 'afk-home-symlink-'));
     const target = join(root, 'target');

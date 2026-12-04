@@ -79,21 +79,10 @@ export const HEADLESS_WRITE_DENYLIST: readonly string[] = [
 ];
 
 /**
- * Every built-in write entry (both tiers). Each is matched against the real
- * (symlink-resolved) target path as a prefix. `AFK_WRITE_DENYLIST`
- * (colon-separated absolute paths, `;` on Windows) adds entries that deny on
- * every surface; there is intentionally no way to remove a built-in via env.
- */
-export const BUILTIN_WRITE_DENYLIST: readonly string[] = [
-  ...HEADLESS_WRITE_DENYLIST,
-  ...ALWAYS_WRITE_DENYLIST,
-];
-
-/**
  * Best-effort derived write-denylist entries for the `AFK_HOME`-relocated
  * config AND state dirs (`${getAfkHome()}/config`, `${getAfkHome()}/state`),
  * ADDITIVE alongside the hardcoded `${homedir()}/.afk/config` and
- * `${homedir()}/.afk/state` literals in {@link BUILTIN_WRITE_DENYLIST} (both
+ * `${homedir()}/.afk/state` literals in {@link ALWAYS_WRITE_DENYLIST} (both
  * spellings are covered; de-duplicated by the caller when `AFK_HOME` is
  * unset). Mirrors BOTH existing AFK entries in the write denylist — unlike
  * the read denylist, `state` belongs here too (writes to session/todo/

@@ -404,7 +404,7 @@ function postToolUseImpl(
   // today (PostToolUse is fire-and-forget async, so by the time it runs the
   // concurrent handler has already passed containment). A deterministic fix
   // would ref-count Once grants per key and revoke only when the count hits 0.
-  grantManager.revokeRoot(onceEntry.resolvedPath);
+  grantManager.revokeRoot(onceEntry.resolvedPath, context.sessionId);
   state.onceApproved.delete(onceKey);
   return {};
 }
@@ -433,7 +433,7 @@ function sessionEndImpl(
   const grantManager = state.lastSeenGrantManager;
   if (grantManager) {
     for (const { resolvedPath } of state.onceApproved.values()) {
-      grantManager.revokeRoot(resolvedPath);
+      grantManager.revokeRoot(resolvedPath, context.sessionId);
     }
   }
   state.onceApproved.clear();
