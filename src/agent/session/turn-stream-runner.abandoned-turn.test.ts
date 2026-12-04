@@ -21,7 +21,6 @@
 // src/__test-utils__/redirect-paths-env.ts (per-file AFK_HOME sentinel).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { SETTLE_DRAIN_TIMEOUT_MS } from '../timeout.js';
-import { ProviderTurns } from './turn-stream-runner.abandoned-turn.js';
 import { AgentSession } from './agent-session.js';
 import { ProviderTurns, type ProviderTurnHooks } from './turn-stream-runner.abandoned-turn.js';
 import { createHookRegistry } from '../hooks.js';
