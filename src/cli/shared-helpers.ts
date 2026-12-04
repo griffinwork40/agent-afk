@@ -4,7 +4,7 @@ import type { ProviderRouteHints } from '../agent/providers/index.js';
 import type { AgentModelInput, ThinkingConfig, EffortLevel } from '../agent/types.js';
 import { loadOpenAICredential, resolveCredentialForModel } from '../agent/auth/credential-resolver.js';
 import { env } from '../config/env.js';
-import type { GrantManager } from './slash/commands/allow-dir.js';
+import type { GrantManager } from '../agent/tools/grant-manager.js';
 
 export {
   composeSystemPrompt,

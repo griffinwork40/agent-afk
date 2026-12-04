@@ -43,8 +43,8 @@ import { palette } from '../cli/palette.js';
  * `XaiProvider`) implement these methods directly on the provider object.
  */
 type GrantSeeding = {
-  addReadRoot(absPath: string, source: 'slash' | 'tool'): void;
-  addWriteRoot(absPath: string, source: 'slash' | 'tool'): void;
+  addReadRoot(absPath: string): void;
+  addWriteRoot(absPath: string): void;
 };
 
 /**

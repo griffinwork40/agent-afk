@@ -93,7 +93,7 @@ export class ProviderGrantState {
 
   /**
    * Lazily initialise the shared root arrays if `query()` has not yet been
-   * called (e.g. when /allow-dir runs before the first turn).
+   * called (e.g. when persisted grants are seeded before the first turn).
    */
   ensureInitialized(cwd?: string): void {
     if (!this._readRoots) {

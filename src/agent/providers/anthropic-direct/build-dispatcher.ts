@@ -261,7 +261,7 @@ function registerStoreHandlers(
  * the host's `process.cwd()` instead of the session's worktree).
  *
  * The shared read/write root arrays are passed by reference so that grant
- * mutations (via `/allow-dir`) survive across turns without requiring a new
+ * mutations (path-approval grants) survive across turns without requiring a new
  * dispatcher instance.
  */
 export function buildDispatcher(

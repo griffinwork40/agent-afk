@@ -509,13 +509,13 @@ export class OpenAICompatibleProvider implements ModelProvider {
   }
 
   // ---- GrantManager interface (parity with AnthropicDirectProvider) ----
-  // Used by `/allow-dir` slash command. Same semantics: add to the shared
-  // arrays so the next dispatcher.execute() picks up the grant without
-  // requiring a new dispatcher.
+  // Used by the path-approval hook (via the dispatcher's sessionGrantManager)
+  // and persisted-grant seeding. Same semantics: add to the shared arrays so
+  // the next dispatcher.execute() picks up the grant without requiring a new
+  // dispatcher.
   //
-  // Signature parity: `source` and `sessionId` parameters match the
-  // anthropic-direct signatures verbatim (index.ts:225-258 there) so the
-  // slash-command call sites can drive either provider identically and the
+  // Signature parity: the `sessionId` parameter matches the anthropic-direct
+  // signatures so callers can drive either provider identically and the
   // audit log lands in the same `session-grants.jsonl` file regardless of
   // which provider is active. Without this, grant/revoke actions on OpenAI
   // sessions previously wrote no audit entries — a forensic blind spot.
@@ -535,16 +535,16 @@ export class OpenAICompatibleProvider implements ModelProvider {
     getAllowAll: () => pathContainmentBypassed(this._currentPermissionMode),
   });
 
-  addReadRoot(absPath: string, source: 'slash' | 'tool' = 'slash', sessionId?: string): void {
-    this.grantManager.addReadRoot(absPath, source, sessionId);
+  addReadRoot(absPath: string, sessionId?: string): void {
+    this.grantManager.addReadRoot(absPath, sessionId);
   }
 
-  addWriteRoot(absPath: string, source: 'slash' | 'tool' = 'slash', sessionId?: string): void {
-    this.grantManager.addWriteRoot(absPath, source, sessionId);
+  addWriteRoot(absPath: string, sessionId?: string): void {
+    this.grantManager.addWriteRoot(absPath, sessionId);
   }
 
-  revokeRoot(absPath: string, source: 'slash' | 'tool' = 'slash', sessionId?: string): void {
-    this.grantManager.revokeRoot(absPath, source, sessionId);
+  revokeRoot(absPath: string, sessionId?: string): void {
+    this.grantManager.revokeRoot(absPath, sessionId);
   }
 
   getGrants(): { resolveBase: string | undefined; readRoots: string[]; writeRoots: string[]; allowAll: boolean } {

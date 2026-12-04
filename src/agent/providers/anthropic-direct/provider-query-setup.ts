@@ -157,7 +157,7 @@ export function setUpQuerySession(
   ctx.setCurrentPermissionMode(permissionMode);
 
   // Initialise the shared root arrays on first query. Subsequent queries
-  // reuse the same array references so /allow-dir grants survive across turns.
+  // reuse the same array references so path-approval grants survive across turns.
   // Route through ensureSharedRoots so _currentCwd is seeded on the first
   // query; the non-revocable guard in revokeRoot reads _currentCwd (Option A:
   // migrates with each setCwd call, so the active worktree root is protected).

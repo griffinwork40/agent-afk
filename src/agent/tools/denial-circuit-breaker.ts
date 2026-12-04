@@ -87,7 +87,8 @@ export const SUBAGENT_PATH_DENIAL_REASON_PREFIX = 'Sub-agent path access denied:
  * True only for a genuine path-approval CONTAINMENT auto-deny (see {@link
  * SUBAGENT_PATH_DENIAL_REASON_PREFIX}) — NOT for the two other reasons a forked
  * read can be hook-blocked:
- *   - the unconditional credential/secret read-denylist floor
+ *   - the credential/secret read-denylist floor, which applies on headless
+ *     sessions (every fork is one) and for operator AFK_READ_DENYLIST entries
  *     ("Access denied: … protected credential/secret path … do not retry"), and
  *   - an arbitrary user-defined `PreToolUse` hook blocking a read.
  *

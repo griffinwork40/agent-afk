@@ -3,7 +3,7 @@
  * AnthropicDirectProvider.appendProviderAuditLog.
  *
  * Both emission sites must produce the identical shape
- * `{ timestamp, sessionId, action, path, source }` with `sessionId` always
+ * `{ timestamp, sessionId, action, path }` with `sessionId` always
  * present (`null` when no session is bound). This prevents downstream log
  * consumers from seeing a mixed schema where one path emits `sessionId: undefined`
  * (which JSON.stringify drops) and the other emits `sessionId: null`.
@@ -77,7 +77,7 @@ describe('SessionToolDispatcher audit log — sessionId schema symmetry', () => 
 
   it('emits sessionId=null when no sessionId is bound (addReadRoot)', () => {
     const dispatcher = makeDispatcher();
-    dispatcher.addReadRoot('/some/path', 'slash');
+    dispatcher.addReadRoot('/some/path');
     const entries = readAuditEntries();
     expect(entries.length).toBeGreaterThanOrEqual(1);
     const e = entries[entries.length - 1]!;
@@ -87,13 +87,13 @@ describe('SessionToolDispatcher audit log — sessionId schema symmetry', () => 
     expect(e['sessionId']).toBeNull();
     expect(e['action']).toBe('grant-read');
     expect(e['path']).toBe(path.resolve('/some/path'));
-    expect(e['source']).toBe('slash');
+    expect('source' in e).toBe(false);
     expect(e['timestamp']).toEqual(expect.any(String));
   });
 
   it('emits sessionId=null when no sessionId is bound (addWriteRoot)', () => {
     const dispatcher = makeDispatcher();
-    dispatcher.addWriteRoot('/some/write', 'tool');
+    dispatcher.addWriteRoot('/some/write');
     const entries = readAuditEntries();
     const e = entries[entries.length - 1]!;
     expect('sessionId' in e).toBe(true);
@@ -103,8 +103,8 @@ describe('SessionToolDispatcher audit log — sessionId schema symmetry', () => 
 
   it('emits sessionId=null when no sessionId is bound (revokeRoot)', () => {
     const dispatcher = makeDispatcher();
-    dispatcher.addReadRoot('/some/path', 'slash');
-    dispatcher.revokeRoot('/some/path', 'slash');
+    dispatcher.addReadRoot('/some/path');
+    dispatcher.revokeRoot('/some/path');
     const entries = readAuditEntries();
     const last = entries[entries.length - 1]!;
     expect('sessionId' in last).toBe(true);
@@ -114,7 +114,7 @@ describe('SessionToolDispatcher audit log — sessionId schema symmetry', () => 
 
   it('emits literal sessionId string when one is bound', () => {
     const dispatcher = makeDispatcher('session-xyz-789');
-    dispatcher.addReadRoot('/another/path', 'slash');
+    dispatcher.addReadRoot('/another/path');
     const entries = readAuditEntries();
     const e = entries[entries.length - 1]!;
     expect(e['sessionId']).toBe('session-xyz-789');
@@ -122,12 +122,12 @@ describe('SessionToolDispatcher audit log — sessionId schema symmetry', () => 
 
   it('every entry exposes the same canonical key set (schema symmetry)', () => {
     const dispatcher = makeDispatcher();
-    dispatcher.addReadRoot('/p1', 'slash');
-    dispatcher.addWriteRoot('/p2', 'tool');
-    dispatcher.revokeRoot('/p1', 'slash');
+    dispatcher.addReadRoot('/p1');
+    dispatcher.addWriteRoot('/p2');
+    dispatcher.revokeRoot('/p1');
     const entries = readAuditEntries();
     expect(entries.length).toBe(3);
-    const expectedKeys = ['timestamp', 'sessionId', 'action', 'path', 'source'].sort();
+    const expectedKeys = ['timestamp', 'sessionId', 'action', 'path'].sort();
     for (const e of entries) {
       expect(Object.keys(e).sort()).toEqual(expectedKeys);
     }
@@ -139,9 +139,9 @@ describe('SessionToolDispatcher audit log — sessionId schema symmetry', () => 
   // ballooned session-grants.jsonl ~196x (1,143 unique grants → 224k rows).
   it('does not re-append when the same read root is granted repeatedly', () => {
     const dispatcher = makeDispatcher();
-    dispatcher.addReadRoot('/dup/read', 'tool');
-    dispatcher.addReadRoot('/dup/read', 'tool');
-    dispatcher.addReadRoot('/dup/read', 'tool');
+    dispatcher.addReadRoot('/dup/read');
+    dispatcher.addReadRoot('/dup/read');
+    dispatcher.addReadRoot('/dup/read');
     const entries = readAuditEntries().filter((e) => e['path'] === path.resolve('/dup/read'));
     expect(entries.length).toBe(1);
     expect(entries[0]!['action']).toBe('grant-read');
@@ -149,8 +149,8 @@ describe('SessionToolDispatcher audit log — sessionId schema symmetry', () => 
 
   it('does not re-append when the same write root is granted repeatedly', () => {
     const dispatcher = makeDispatcher();
-    dispatcher.addWriteRoot('/dup/write', 'tool');
-    dispatcher.addWriteRoot('/dup/write', 'tool');
+    dispatcher.addWriteRoot('/dup/write');
+    dispatcher.addWriteRoot('/dup/write');
     const entries = readAuditEntries().filter((e) => e['path'] === path.resolve('/dup/write'));
     expect(entries.length).toBe(1);
     expect(entries[0]!['action']).toBe('grant-write');
@@ -158,9 +158,9 @@ describe('SessionToolDispatcher audit log — sessionId schema symmetry', () => 
 
   it('still audits a read→write upgrade as a new grant-write', () => {
     const dispatcher = makeDispatcher();
-    dispatcher.addReadRoot('/upgrade/path', 'tool'); // grant-read (new to readRoots)
-    dispatcher.addWriteRoot('/upgrade/path', 'tool'); // grant-write (new to writeRoots)
-    dispatcher.addWriteRoot('/upgrade/path', 'tool'); // no-op — already a write root
+    dispatcher.addReadRoot('/upgrade/path'); // grant-read (new to readRoots)
+    dispatcher.addWriteRoot('/upgrade/path'); // grant-write (new to writeRoots)
+    dispatcher.addWriteRoot('/upgrade/path'); // no-op — already a write root
     const entries = readAuditEntries().filter((e) => e['path'] === path.resolve('/upgrade/path'));
     expect(entries.map((e) => e['action'])).toEqual(['grant-read', 'grant-write']);
   });

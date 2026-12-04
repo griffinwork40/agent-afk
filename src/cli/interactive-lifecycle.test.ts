@@ -1143,8 +1143,9 @@ describe('interactive signal-handler wiring (PR #486)', () => {
  * After #528, `pathApprovalGrantRef` has been retired entirely — the hooks
  * read the grant manager from `context.grantManager` (per-session, injected
  * by the dispatcher). The observable wiring behavior is now:
- *   - `setAllowDirDispatcher` is called when the provider is a GrantManager;
- *   - `seedPersistedGrants` is called on that same provider.
+ *   - `wireProviderGrants` is called with the startup provider;
+ *   - when that provider is a GrantManager it seeds persisted grants onto it
+ *     (`seedPersistedGrants`), otherwise it warns.
  * These are the observable guarantees this suite pins.
  */
 describe('interactive bootstrap — path-approval grant wiring for OpenAI-compatible providers', () => {
@@ -1182,13 +1183,13 @@ describe('interactive bootstrap — path-approval grant wiring for OpenAI-compat
 
   /**
    * Helper that wires all mocks needed for bootstrapSession to reach the grant-
-   * wiring block. Returns the captured `setAllowDirDispatcher` spy so callers
-   * can assert the GrantManager was registered with the /allow-dir dispatcher.
+   * wiring block. Returns the captured `wireProviderGrants` spy so callers
+   * can assert the startup provider reached the grant-seeding step.
    */
   function applyGrantWiringMocks(
     stub: ReturnType<typeof makeOpenAICompatStub>,
-  ): { setAllowDirSpy: ReturnType<typeof vi.fn> } {
-    const setAllowDirSpy = vi.fn();
+  ): { wireGrantsSpy: ReturnType<typeof vi.fn> } {
+    const wireGrantsSpy = vi.fn();
     const rl = { on: vi.fn(), close: vi.fn() };
     vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     vi.doMock('node:readline', () => ({ createInterface: vi.fn(() => rl) }));
@@ -1216,14 +1217,14 @@ describe('interactive bootstrap — path-approval grant wiring for OpenAI-compat
       MEMORY_TOOL_NAMES: [],
       createMemoryHandlers: vi.fn(() => new Map()),
     }));
-    // Mock bootstrap-wiring so we can spy on setAllowDirDispatcher — it is
-    // the observable signal that wireProviderGrants ran with a GrantManager.
+    // Mock bootstrap-wiring so we can spy on wireProviderGrants — it is the
+    // observable signal that the startup provider reached grant seeding.
     vi.doMock('./commands/interactive/bootstrap-wiring.js', async (importOriginal) => {
       const actual = await importOriginal<typeof import('./commands/interactive/bootstrap-wiring.js')>();
       return {
         ...actual,
         wireProviderGrants: (provider: unknown) => {
-          setAllowDirSpy(provider);
+          wireGrantsSpy(provider);
           return actual.wireProviderGrants(provider as Parameters<typeof actual.wireProviderGrants>[0]);
         },
       };
@@ -1274,12 +1275,12 @@ describe('interactive bootstrap — path-approval grant wiring for OpenAI-compat
         info: vi.fn(), warn: vi.fn(), error: vi.fn(),
       })),
     }));
-    return { setAllowDirSpy };
+    return { wireGrantsSpy };
   }
 
   it('calls wireProviderGrants when the startup provider implements GrantManager (OpenAI-compat path)', async () => {
     const stub = makeOpenAICompatStub();
-    const { setAllowDirSpy } = applyGrantWiringMocks(stub);
+    const { wireGrantsSpy } = applyGrantWiringMocks(stub);
 
     // Use importActual to bypass any cached mock for bootstrap — other tests
     // in this file register vi.doMock('./commands/interactive/bootstrap.js', ...)
@@ -1288,22 +1289,22 @@ describe('interactive bootstrap — path-approval grant wiring for OpenAI-compat
     await bootstrapSession({ model: 'gpt-4o', maxTurns: '10' });
 
     // wireProviderGrants must have been called with the stub provider.
-    expect(setAllowDirSpy).toHaveBeenCalledWith(stub);
+    expect(wireGrantsSpy).toHaveBeenCalledWith(stub);
   });
 
   it('calls wireProviderGrants even when the startup provider lacks GrantManager methods', async () => {
     // A stub that has close() but NONE of the four GrantManager methods.
     // wireProviderGrants still fires — it just hits the warn branch instead
-    // of setAllowDirDispatcher.
+    // of seeding persisted grants.
     const noGrantsStub = { close: vi.fn() } as unknown as ReturnType<typeof makeOpenAICompatStub>;
-    const { setAllowDirSpy } = applyGrantWiringMocks(noGrantsStub);
+    const { wireGrantsSpy } = applyGrantWiringMocks(noGrantsStub);
 
     const { bootstrapSession } = await vi.importActual<typeof import('./commands/interactive/bootstrap.js')>('./commands/interactive/bootstrap.js');
     await bootstrapSession({ model: 'gpt-4o', maxTurns: '10' });
 
     // wireProviderGrants was called but with a non-GrantManager provider —
-    // it takes the warn branch, so setAllowDirSpy still saw the call.
-    expect(setAllowDirSpy).toHaveBeenCalledWith(noGrantsStub);
+    // it takes the warn branch, so wireGrantsSpy still saw the call.
+    expect(wireGrantsSpy).toHaveBeenCalledWith(noGrantsStub);
   });
 });
 

@@ -30,10 +30,10 @@ describe('buildForkDenialRemedy', () => {
     });
 
     it('states that a post-dispatch grant cannot reach the fork', () => {
-      // Guards against reintroducing "ask the operator to /allow-dir" as an
+      // Guards against reintroducing "ask the operator to grant it" as an
       // in-flight remedy: grants are snapshot at fork, so that advice is wrong.
       expect(remedy).toMatch(/fixed at dispatch/);
-      expect(remedy).not.toContain('/allow-dir');
+      expect(remedy).not.toMatch(/ask (the )?(operator|user)/i);
     });
 
     it('tells the fork to report the requirement upward', () => {

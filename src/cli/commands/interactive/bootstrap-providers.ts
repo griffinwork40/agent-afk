@@ -31,8 +31,8 @@ import type { FastModeController } from '../../../agent/fast-mode.js';
  * family. This preserves the AFK_PROVIDER / --provider escape-hatch behavior.
  *
  * Memoization invariant: `startupProvider` (returned here) MUST be the same
- * instance the router's `buildInner` reuses for turn 1, or `/allow-dir`
- * grants land on a dead instance and are silently dropped. The cache key
+ * instance the router's `buildInner` reuses for turn 1, or the persisted
+ * grants seeded onto it land on a dead instance and are silently dropped. The cache key
  * mirrors `parseProvider`'s own routing: the `--provider` override first (a
  * fixed family), otherwise `providerForModel` with the same `openaiBaseUrl`
  * hint — so a key never aliases two different provider families.
@@ -84,11 +84,11 @@ export function createReplProviders(a: {
       ...(a.mcpManager !== undefined ? { mcpManager: a.mcpManager } : {}),
     });
 
-  // Memoize by provider family so the `startupProvider` built below for /allow-dir
-  // wiring is the SAME instance the router's buildInner reuses for turn 1.
+  // Memoize by provider family so the `startupProvider` built below for grant
+  // seeding is the SAME instance the router's buildInner reuses for turn 1.
   // Without this, the two call sites mint separate instances with independent
-  // read/write grant roots, and /allow-dir grants are silently dropped (they land
-  // on the startup instance, never on the query runner). The cache key mirrors
+  // read/write grant roots, and seeded persisted grants are silently dropped
+  // (they land on the startup instance, never on the query runner). The cache key mirrors
   // parseProvider's own routing: the --provider override first (a fixed family),
   // otherwise providerForModel with the same openaiBaseUrl hint — so a key never
   // aliases two different provider families.
@@ -100,9 +100,9 @@ export function createReplProviders(a: {
     ),
   );
 
-  // Build the startup provider (for /allow-dir wiring). Because the factory
-  // memoizes by family, this returns the SAME instance the router reuses for
-  // turn 1, so grants added via setAllowDirDispatcher reach the query runner.
+  // Build the startup provider (for persisted-grant seeding). Because the
+  // factory memoizes by family, this returns the SAME instance the router
+  // reuses for turn 1, so seeded grants reach the query runner.
   const startupProvider = providerFactory(String(a.sessionModel));
 
   return { providerFactory, startupProvider };

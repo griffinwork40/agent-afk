@@ -334,7 +334,7 @@ export interface SubagentManagerOptions {
    * from {@link cwd}": a defined `cwd` is treated as the parent's containment
    * base, an undefined `cwd` as an UNCONFINED parent (reads anywhere → read-open
    * child). Pass an explicit array only when the parent is confined to roots
-   * that differ from its cwd — chiefly to propagate a read-open or `/allow-dir`-
+   * that differ from its cwd — chiefly to propagate a read-open or grant-
    * widened scope transitively to grandchildren. A caller (e.g. `afk farm`) that
    * pins each fork's `config.readRoots` suppresses inheritance entirely, so this
    * never widens a deliberately-confined worker.

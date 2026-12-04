@@ -1,5 +1,26 @@
 # Grant-manager three-way divergence diff (pre-consolidation, @ cd37ef1)
 
+> **Current state (after the directory-grant slash command was removed).**
+> This file is the historical record of the consolidation into
+> `src/agent/tools/grant-manager.ts`. Since then:
+>
+> - The anchor policies converged: every consumer protects the CURRENT
+>   `resolveBase` / cwd (Option A, migrating anchor). Suspected finding #2
+>   below is resolved; there are no longer two policies.
+> - The REPL slash command that let the operator add, list and revoke roots by
+>   hand is gone. The only remaining callers are the path-approval hook
+>   (`addReadRoot` / `addWriteRoot` on approval, `revokeRoot` for "Once"
+>   cleanup), `seedPersistedGrants` at session start, and file-checkpoint
+>   rewind (`getGrants()` as the write policy). Lazy init (7b) survives because
+>   persisted grants are seeded before the first `query()`.
+> - The `source` parameter (`'slash' | 'tool'`) and the `source` audit field
+>   are gone: every mutation now comes from the tool/approval flow, and no
+>   code reads `session-grants.jsonl`. The audit shape is
+>   `{timestamp, sessionId, action, path}`.
+> - The unused `getDisplayResolveBase` hook is gone.
+>
+> Sections below describe the code at cd37ef1 and are kept as history.
+
 Copies compared:
 
 - **D** = `SessionToolDispatcher` — `src/agent/tools/dispatcher.ts:355-510`
@@ -83,8 +104,8 @@ A tracks `_currentCwd` for its `cwdDependentsFactory` in-place root migration on
 +      this.appendProviderAuditLog({ action: 'grant-read', path: p, source, sessionId });
 ```
 Three functional deltas, all intentional:
-- **sessionId sourcing**: D binds `sessionId` at construction and its audit writes `this.sessionId ?? null`; providers take a per-call `sessionId?` and write `entry.sessionId ?? null`. D's 2-arg method is structurally assignable to the `GrantManager` interface (allow-dir.ts:26-31) — a per-call 3rd arg passed by callers is silently dropped on D (see Suspected findings #1).
-- **lazy init**: providers must `ensureSharedRoots()` because /allow-dir can run before the first `query()`; D's arrays are eager ctor state.
+- **sessionId sourcing**: D binds `sessionId` at construction and its audit writes `this.sessionId ?? null`; providers take a per-call `sessionId?` and write `entry.sessionId ?? null`. D's 2-arg method is structurally assignable to the `GrantManager` interface (then declared in the slash-command module, lines 26-31) — a per-call 3rd arg passed by callers is silently dropped on D (see Suspected findings #1).
+- **lazy init**: providers must `ensureSharedRoots()` because the slash command (and today, persisted-grant seeding) can run before the first `query()`; D's arrays are eager ctor state.
 - **field names / audit fn**: mechanical.
 
 ### 8. `revokeRoot` — D (384-396) vs providers: (a) intentional, one (b) suspect
@@ -95,7 +116,7 @@ Three functional deltas, all intentional:
 +    if (!this._sharedReadRoots) return;          // providers: uninit no-op (NO audit row)
 +    if (this._initialResolveBase && p === this._initialResolveBase) return;
 ```
-- **Guard anchor divergence**: D protects the *current* `resolveBase` — which `setResolveBase()` (dispatcher.ts:446-485) *migrates* on worktree rename/`/cwd`, so after a rename the NEW cwd is non-revocable and the ORIGINAL launch dir becomes revocable. Providers protect the *initial* resolveBase, explicitly documented as "fixed at session start and preserved as the /allow-dir non-revocable anchor even across renames" (anthropic-direct/index.ts:236-237). These are opposite policies, each documented — classified (a), flagged as Suspected finding #2 because they cannot both be the intended /allow-dir semantics.
+- **Guard anchor divergence**: D protects the *current* `resolveBase` — which `setResolveBase()` (dispatcher.ts:446-485) *migrates* on worktree rename/`/cwd`, so after a rename the NEW cwd is non-revocable and the ORIGINAL launch dir becomes revocable. Providers protect the *initial* resolveBase, explicitly documented as "fixed at session start and preserved as the [slash-command] non-revocable anchor even across renames" (anthropic-direct/index.ts:236-237). These are opposite policies, each documented — classified (a), flagged as Suspected finding #2 because they cannot both be the intended slash-command semantics (resolved since: see the note at the top).
 - **Uninit early-return**: providers silently no-op (no audit row) when called before any init; D cannot be uninitialized. (a).
 
 ### 9. `getGrants` — D (399-406) vs providers: (a) intentional
@@ -130,7 +151,7 @@ entries above confirmed accurate; no missed or misstated divergence found.
 | 1–3, cosmetic A↔O | comment wording / brace style | A's fuller comments (196x rationale, non-revocable guard) | Strictest documentation; zero executable delta. |
 | 7a sessionId sourcing | D: ctor-bound; providers: per-call arg | Per-call `sessionId?` arg, falling back to optional `getDefaultSessionId` hook (D supplies it) | Superset: per-call wins when passed, consumer default otherwise. The dispatcher's delegating wrapper deliberately keeps its 2-arg signature, so a per-call 3rd arg is still dropped on D exactly as before (Suspected finding #1 is report-only, not fixed) — observable behavior unchanged for all three consumers. |
 | 7b lazy vs eager init | providers: `ensureSharedRoots()`; D: eager ctor arrays | Optional `ensureInitialized?` hook (providers bind it; D omits) plus `getReadRoots(): string[] \| undefined` uninit contract | Preserves each consumer's init lifecycle exactly. |
-| 8a non-revocable anchor | D: CURRENT `resolveBase` (migrates); providers: INITIAL resolveBase (fixed) | `getProtectedRoot()` hook — each consumer keeps its own documented policy | Opposite, *both documented* policies — unifying either way would change /allow-dir semantics for one consumer. Preserved verbatim; flagged as Suspected finding #2 for a follow-up decision. |
+| 8a non-revocable anchor | D: CURRENT `resolveBase` (migrates); providers: INITIAL resolveBase (fixed) | `getProtectedRoot()` hook — each consumer keeps its own documented policy | Opposite, *both documented* policies — unifying either way would have changed slash-command semantics for one consumer. Preserved verbatim; flagged as Suspected finding #2 for a follow-up decision. |
 | 8b uninit revoke no-op | providers: silent no-op, no audit row | `if (!readRoots) return;` before any work | Strictest: never emit an audit row for a revoke that mutated nothing. D can't hit this path (eager init) so D is unaffected. |
 | 9 `allowAll` source | D: live `setAllowAll` boolean; providers: mode-derived | `getAllowAll()` hook | Two halves of the documented dual-toggle /bypass design — per-consumer by construction. |
 | 10 audit emission | `sessionId: this.sessionId ?? null` vs `entry.sessionId ?? null` | `entry.sessionId ?? getDefaultSessionId?.() ?? null` | Same stable `{timestamp, sessionId, action, path, source}` schema (key always present, null-coalesced) as all three originals. |

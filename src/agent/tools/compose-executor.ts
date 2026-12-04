@@ -189,7 +189,7 @@ export class ComposeExecutor {
     // the parent session's read scope + this executor's cwd, mirroring the
     // `agent` tool (subagent-executor.ts). Without it, nodes inherit read scope
     // from cwd alone and silently narrow when the parent session is read-open
-    // or `/allow-dir`-widened beyond `[cwd, mainRoot]`. Writes stay confined.
+    // or grant-widened beyond `[cwd, mainRoot]`. Writes stay confined.
     const nodeReadRoots = resolveChildManagerReadRoots(
       this.ctx.getReadScopeInputs?.(),
       this.currentCwd,

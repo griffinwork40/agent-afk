@@ -3,7 +3,6 @@ import { palette } from '../../palette.js';
 import { elicitationRouter } from '../../../agent/elicitation-router.js';
 import { makeReplElicitationHandler } from '../../elicitation-repl.js';
 import type { ModelProvider } from '../../../agent/provider.js';
-import { setAllowDirDispatcher } from '../../slash/commands/allow-dir.js';
 import { seedPersistedGrants } from '../../../agent/permissions-store.js';
 import { isGrantManager } from '../../shared-helpers.js';
 import { env } from '../../../config/env.js';
@@ -62,25 +61,22 @@ export function wireTrustedSkillEvents(
 }
 
 /**
- * Wire `/allow-dir` to the startup provider's grant API so the slash command
- * can mutate read/write roots across turns.
+ * Seed the startup provider's read/write roots from the persisted `persist`
+ * grants in permissions.json, before the first query runs.
  *
  * Invariant: `startupProvider` MUST be the same instance the ProviderRouter
- * uses to run queries, or grants land on a dead instance and are silently
- * dropped. The per-family memoization in `bootstrap-providers.ts`'s
+ * uses to run queries, or the seeded roots land on a dead instance and are
+ * silently dropped. The per-family memoization in `bootstrap-providers.ts`'s
  * `providerFactory` guarantees this — the router's `buildInner` calls the
  * same factory with a same-family model and gets the cached instance back.
- * Do not remove that cache without rewiring this dispatcher to the router's
- * active inner.
+ * Do not remove that cache without seeding the router's active inner instead.
  *
- * We wire once here and do not rewire on `/model` swaps: directory grants
- * are a session-level concept (not per-model), and a Claude→GPT→Claude swap
- * reuses the cached instance with its grants intact. The duck-type guard
- * (`isGrantManager`) covers both AnthropicDirectProvider and
- * OpenAICompatibleProvider — and any future provider that exposes the
- * GrantManager surface — without naming each.
- *
- * Call AFTER `registerAll()` (ordering hazard #12).
+ * We seed once here and do not re-seed on `/model` swaps: a Claude→GPT→Claude
+ * swap reuses the cached Claude instance with its roots intact (a first switch
+ * to a new family starts from that family's own cwd roots). The duck-type
+ * guard (`isGrantManager`) covers AnthropicDirectProvider,
+ * OpenAICompatibleProvider and XaiProvider — and any future provider that
+ * exposes the GrantManager surface — without naming each.
  *
  * The former `pathApprovalGrantRef` parameter has been retired (#528): the
  * path-approval and bash-restriction hooks now read the grant manager
@@ -91,17 +87,17 @@ export function wireProviderGrants(
   startupProvider: ModelProvider,
 ): void {
   if (isGrantManager(startupProvider)) {
-    setAllowDirDispatcher(startupProvider);
     // Seed read/write roots from persisted `persist` grants so the prompt's
     // "future sessions inherit it" promise actually holds. No-op when none.
     seedPersistedGrants(startupProvider);
   } else if (env.AFK_DISABLE_PATH_APPROVAL !== '1') {
     // Emit a one-time advisory when path-approval is enabled but the active
     // provider does not expose the GrantManager API. This makes fail-open
-    // explicit rather than silent — the bash interpreter denylist still fires,
-    // but the elicitation prompt and bash restricted-path check will not.
+    // explicit rather than silent: the path-approval hook reads the grant
+    // manager from the provider, so without it the approval prompt never
+    // fires and persisted grants are not restored.
     // eslint-disable-next-line no-console
-    console.warn(palette.warning('[path-approval] active provider does not implement GrantManager — path-approval elicitation and bash restricted-path checks will not fire.'));
+    console.warn(palette.warning('[path-approval] active provider does not implement GrantManager — path-approval elicitation will not fire and persisted grants are not restored.'));
   }
 }
 

@@ -92,7 +92,7 @@ export interface SkillExecutionContext {
    * `agent` tool enforces (#544), extended to inline-skill dispatch (#547).
    * Without it, an inline fork derives read scope from its cwd alone and
    * silently narrows whenever the parent session is read-open or
-   * `/allow-dir`-widened beyond `[cwd, mainRoot]`.
+   * widened by path-approval grants beyond `[cwd, mainRoot]`.
    *
    * Optional: callers must handle `undefined` (older SkillExecutor versions or
    * test stubs). In that case forking falls back to cwd-only derivation, as

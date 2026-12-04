@@ -48,7 +48,6 @@ remain deferred to Stages 4 and 5.
 | /init | portable | GATED | S1 | writes through its own console writer instead of the command output; gated until it uses ctx.out |
 | /stats | portable | TEXT | S0 → S2 | table |
 | /font-size | portable | GATED | N/A | edits VS Code/Cursor terminal settings; browser zoom covers web |
-| /allow-dir | portable | TEXT | S0 | text; later a settings section |
 | /worktree | portable | DONE (list) | S2 | list table; other actions retain text |
 | /search | portable | TEXT | S0 + UX | transcript find (Cmd+F within session) |
 | /diff | portable | DONE | S2 | structured unified diff; empty-state message |

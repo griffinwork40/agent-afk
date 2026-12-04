@@ -283,11 +283,12 @@ export function getHandoffsDir(): string {
 }
 
 /**
- * Audit log for session-level directory grants (/allow-dir). Each line is a
- * JSONL entry with `{ timestamp, sessionId, action, path, source }`.
+ * Audit log for session-level directory grants (path-approval grants and the
+ * persisted grants seeded at startup). Each line is a JSONL entry with
+ * `{ timestamp, sessionId, action, path }`.
  *
- * This is an audit log only — it is NOT replayed on session start. New
- * sessions always begin with `[cwd]` as the only allowed root.
+ * This is an audit log only — it is NOT replayed on session start (persisted
+ * grants come from permissions.json, not from this file).
  */
 export function getSessionGrantsPath(): string {
   return join(getAfkStateDir(), 'session-grants.jsonl');

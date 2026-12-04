@@ -14,7 +14,7 @@ export type ForkDenialMode = 'read' | 'write';
  * and the additive-`readRoots` union both build NEW arrays for the child
  * (`src/agent/subagent.ts`), and the child resolves containment against its own
  * grant manager — so a parent-side widening performed AFTER the fork started
- * (`/allow-dir`, an elicitation approval, `revokeRoot`) CANNOT reach a running
+ * (a path-approval grant, a `revokeRoot`) CANNOT reach a running
  * child. Re-dispatch is therefore the ONLY remedy that works on an in-flight
  * fork, which is why both branches below name it explicitly and neither offers
  * "ask the operator to grant it" as an in-flight option. Do not reintroduce

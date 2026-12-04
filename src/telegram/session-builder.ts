@@ -29,8 +29,8 @@ import type { WireExecutorsOptions, WiredExecutors } from '../agent/session/wire
 
 /** Grant-manager surface required by `seedPersistedGrants` (mirrors session-lifecycle.ts). */
 type GrantSeeding = {
-  addReadRoot(absPath: string, source: 'slash' | 'tool'): void;
-  addWriteRoot(absPath: string, source: 'slash' | 'tool'): void;
+  addReadRoot(absPath: string): void;
+  addWriteRoot(absPath: string): void;
 };
 
 /**

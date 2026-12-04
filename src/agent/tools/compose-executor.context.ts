@@ -120,7 +120,7 @@ export interface ComposeExecutorContext extends ChildGateOptions {
    * session's full read scope — the `child ⊇ parent` invariant the `agent`
    * tool enforces (#544), extended to compose dispatch (#547). Without it,
    * nodes derive read scope from cwd alone and silently narrow when the parent
-   * session is read-open or `/allow-dir`-widened. Optional/back-compat: when
+   * session is read-open or grant-widened. Optional/back-compat: when
    * unset, nodes fall back to cwd-only derivation, unchanged.
    */
   getReadScopeInputs?: () => ReadScopeInputs;

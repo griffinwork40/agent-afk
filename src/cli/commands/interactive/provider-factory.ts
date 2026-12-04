@@ -6,11 +6,12 @@ import type { ModelProvider } from '../../../agent/provider.js';
  * The REPL installs a `ProviderRouter` (when `config.providerFactory` is set and
  * `config.provider` is unset) that calls the factory to resolve the active
  * provider for the current model's family. Bootstrap ALSO calls the factory once
- * up front to obtain the `startupProvider` it wires `/allow-dir` to. Without
- * memoization those two call sites mint SEPARATE provider instances for the same
- * family: per-instance state added to one — most importantly the `/allow-dir`
- * read/write grant roots (`addReadRoot` / `addWriteRoot`) — is invisible to the
- * instance the router actually runs queries on, so grants are silently dropped.
+ * up front to obtain the `startupProvider` it seeds persisted path-approval
+ * grants onto. Without memoization those two call sites mint SEPARATE provider
+ * instances for the same family: per-instance state added to one — most
+ * importantly the read/write grant roots (`addReadRoot` / `addWriteRoot`) — is
+ * invisible to the instance the router actually runs queries on, so grants are
+ * silently dropped.
  *
  * Memoizing by family keeps `startupProvider` identical to the router's turn-1
  * inner, so grants reach the query runner, and lets a Claude→GPT→Claude `/model`

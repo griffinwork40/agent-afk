@@ -66,7 +66,7 @@ export function detectTrigger(buffer: string, cursorCol: number): Trigger | null
     const commandName = flagMatch[1]!;
     const query = flagMatch[2]!;
     // Resolve via the alias-aware registry lookup so that aliased commands
-    // (e.g. /add-dir → /allow-dir) also trigger flag completion when the user
+    // (e.g. /mem → /afk-md) also trigger flag completion when the user
     // types the alias followed by `--`.
     const cmd = lookup(`/${commandName}`);
     if (cmd?.flags && cmd.flags.length > 0) {
@@ -359,7 +359,7 @@ export function filterFileCandidates(
  */
 export function filterFlagCandidates(command: string, query: string): Candidate[] {
   // Resolve through the alias-aware lookup so flag completion works when the
-  // caller passes an alias (e.g. `add-dir`) rather than the canonical name.
+  // caller passes an alias (e.g. `mem`) rather than the canonical name.
   const cmd = lookup(`/${command}`);
   if (!cmd?.flags || cmd.flags.length === 0) return [];
   const needle = query.startsWith('--') ? query.slice(2) : query;

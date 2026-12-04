@@ -232,9 +232,9 @@ export async function promptForApproval(args: {
       // the key using the SAME cwd anchor even if opts.getCwd() drifts between
       // Pre and Post (M1 cwd-divergence fix).
       if (mode === 'write') {
-        grantManager.addWriteRoot(resolvedPath, 'tool');
+        grantManager.addWriteRoot(resolvedPath);
       } else {
-        grantManager.addReadRoot(resolvedPath, 'tool');
+        grantManager.addReadRoot(resolvedPath);
       }
       state.onceApproved.set(key, { resolvedPath, mode, capturedCwd });
       // eslint-disable-next-line no-console
@@ -249,9 +249,9 @@ export async function promptForApproval(args: {
       // re-prompt even if the model passes the path through a different
       // tool that resolves to the same absolute.
       if (mode === 'write') {
-        grantManager.addWriteRoot(resolvedPath, 'tool');
+        grantManager.addWriteRoot(resolvedPath);
       } else {
-        grantManager.addReadRoot(resolvedPath, 'tool');
+        grantManager.addReadRoot(resolvedPath);
       }
       state.sessionApproved.add(key);
       // eslint-disable-next-line no-console
@@ -263,9 +263,9 @@ export async function promptForApproval(args: {
     case 'persist':
       // Same as session, plus write to ~/.afk/config/permissions.json.
       if (mode === 'write') {
-        grantManager.addWriteRoot(resolvedPath, 'tool');
+        grantManager.addWriteRoot(resolvedPath);
       } else {
-        grantManager.addReadRoot(resolvedPath, 'tool');
+        grantManager.addReadRoot(resolvedPath);
       }
       state.sessionApproved.add(key);
       // eslint-disable-next-line no-console

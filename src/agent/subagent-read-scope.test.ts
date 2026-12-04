@@ -327,7 +327,7 @@ describe('resolveChildManagerReadRoots', () => {
     expect(roots).toEqual([WORKTREE, R('/repo')]);
   });
 
-  it('propagates an explicit (e.g. /allow-dir-widened) parent read scope', () => {
+  it('propagates an explicit (e.g. grant-widened) parent read scope', () => {
     const roots = resolveChildManagerReadRoots(
       { parentReadRoots: [R('/repo'), R('/tmp/data')], parentCwd: R('/repo') },
       WORKTREE,

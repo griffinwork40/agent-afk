@@ -388,19 +388,20 @@ export class AnthropicDirectProvider implements ModelProvider {
   }
 
   // ---------------------------------------------------------------------------
-  // GrantManager interface — used by /allow-dir slash command
+  // GrantManager interface — used by the path-approval hook (via the
+  // dispatcher's `sessionGrantManager`) and persisted-grant seeding
   // ---------------------------------------------------------------------------
 
-  addReadRoot(absPath: string, source: 'slash' | 'tool' = 'slash', sessionId?: string): void {
-    this.grants.manager.addReadRoot(absPath, source, sessionId);
+  addReadRoot(absPath: string, sessionId?: string): void {
+    this.grants.manager.addReadRoot(absPath, sessionId);
   }
 
-  addWriteRoot(absPath: string, source: 'slash' | 'tool' = 'slash', sessionId?: string): void {
-    this.grants.manager.addWriteRoot(absPath, source, sessionId);
+  addWriteRoot(absPath: string, sessionId?: string): void {
+    this.grants.manager.addWriteRoot(absPath, sessionId);
   }
 
-  revokeRoot(absPath: string, source: 'slash' | 'tool' = 'slash', sessionId?: string): void {
-    this.grants.manager.revokeRoot(absPath, source, sessionId);
+  revokeRoot(absPath: string, sessionId?: string): void {
+    this.grants.manager.revokeRoot(absPath, sessionId);
   }
 
   getGrants(): { resolveBase: string | undefined; readRoots: string[]; writeRoots: string[]; allowAll: boolean } {
@@ -412,7 +413,7 @@ export class AnthropicDirectProvider implements ModelProvider {
    *
    * Invariant: mutable session state is exposed as accessor pairs, never as
    * captured values — the shared-root arrays are shared BY REFERENCE with every
-   * per-query dispatcher, which is how `/allow-dir` grants survive across turns.
+   * per-query dispatcher, which is how path-approval grants survive across turns.
    */
   private queryContext(): ProviderQueryContext {
     const provider = this;

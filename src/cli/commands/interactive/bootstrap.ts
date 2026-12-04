@@ -300,10 +300,8 @@ function finishBootstrapWiring(
   // when the user opens a task view (#1332).
   setTasksIctx(ctx);
 
-  // Wire /allow-dir to the startup provider's grant API so the slash command
-  // can mutate read/write roots across turns. Must run AFTER registerAll()
-  // (ordering hazard: the dispatcher setter is itself a slash-command module
-  // side effect target).
+  // Seed persisted path-approval grants onto the startup provider (the same
+  // instance the router runs turn 1 on) before the first query.
   wireProviderGrants(startupProvider);
 
   const { rl, inputSurfaceRef } = createReplInput();

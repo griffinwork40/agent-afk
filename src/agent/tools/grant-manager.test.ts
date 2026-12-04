@@ -117,7 +117,7 @@ describe('PathGrantManager — addReadRoot', () => {
   it('adds the resolved path to the read-roots array', () => {
     const hooks = makeHooks();
     const gm = new PathGrantManager(hooks);
-    gm.addReadRoot('/some/path', 'slash');
+    gm.addReadRoot('/some/path');
     // path.resolve normalizes to the platform absolute form (e.g. C:\some\path on Windows).
     expect(hooks._readRoots).toContain(path.resolve('/some/path'));
   });
@@ -125,9 +125,9 @@ describe('PathGrantManager — addReadRoot', () => {
   it('is idempotent — repeated adds do not duplicate the entry', () => {
     const hooks = makeHooks();
     const gm = new PathGrantManager(hooks);
-    gm.addReadRoot('/some/path', 'slash');
-    gm.addReadRoot('/some/path', 'slash');
-    gm.addReadRoot('/some/path', 'slash');
+    gm.addReadRoot('/some/path');
+    gm.addReadRoot('/some/path');
+    gm.addReadRoot('/some/path');
     const resolved = path.resolve('/some/path');
     expect(hooks._readRoots.filter((p) => p === resolved).length).toBe(1);
   });
@@ -136,14 +136,14 @@ describe('PathGrantManager — addReadRoot', () => {
     const hooks = makeHooks();
     const gm = new PathGrantManager(hooks);
     // Use a relative input so the assertion is non-tautological.
-    gm.addReadRoot('relative/sub', 'slash');
+    gm.addReadRoot('relative/sub');
     expect(hooks._readRoots).toContain(path.resolve('relative/sub'));
   });
 
   it('does not touch writeRoots', () => {
     const hooks = makeHooks();
     const gm = new PathGrantManager(hooks);
-    gm.addReadRoot('/read/only', 'slash');
+    gm.addReadRoot('/read/only');
     expect(hooks._writeRoots).not.toContain('/read/only');
   });
 
@@ -166,7 +166,7 @@ describe('PathGrantManager — addReadRoot', () => {
     const gm = new PathGrantManager(hooks);
     // Arrays are unavailable before the call — verifies lazy-init is not a no-op.
     expect(_readRoots).toBeUndefined();
-    gm.addReadRoot('/p', 'slash');
+    gm.addReadRoot('/p');
     // ensureInitialized must have run and the root must be present.
     expect(initCalled).toBe(true);
     expect(_readRoots).toContain(path.resolve('/p'));
@@ -180,7 +180,7 @@ describe('PathGrantManager — addReadRoot', () => {
       getAllowAll: () => false,
     };
     const gm = new PathGrantManager(hooks);
-    expect(() => gm.addReadRoot('/p', 'slash')).not.toThrow();
+    expect(() => gm.addReadRoot('/p')).not.toThrow();
   });
 });
 
@@ -190,7 +190,7 @@ describe('PathGrantManager — addWriteRoot', () => {
     try {
       const hooks = makeHooks();
       const gm = new PathGrantManager(hooks);
-      gm.addWriteRoot('/fresh/write', 'slash', 'test-sess');
+      gm.addWriteRoot('/fresh/write', 'test-sess');
       const entries = readAuditEntries().filter((e) => e['path'] === path.resolve('/fresh/write'));
       expect(entries.length).toBe(1);
       expect(entries[0]!['action']).toBe('grant-write');
@@ -202,7 +202,7 @@ describe('PathGrantManager — addWriteRoot', () => {
   it('adds path to both readRoots and writeRoots', () => {
     const hooks = makeHooks();
     const gm = new PathGrantManager(hooks);
-    gm.addWriteRoot('/rw/path', 'slash');
+    gm.addWriteRoot('/rw/path');
     expect(hooks._readRoots).toContain(path.resolve('/rw/path'));
     expect(hooks._writeRoots).toContain(path.resolve('/rw/path'));
   });
@@ -210,8 +210,8 @@ describe('PathGrantManager — addWriteRoot', () => {
   it('is idempotent on writeRoots', () => {
     const hooks = makeHooks();
     const gm = new PathGrantManager(hooks);
-    gm.addWriteRoot('/rw/path', 'slash');
-    gm.addWriteRoot('/rw/path', 'slash');
+    gm.addWriteRoot('/rw/path');
+    gm.addWriteRoot('/rw/path');
     const resolved = path.resolve('/rw/path');
     expect(hooks._writeRoots.filter((p) => p === resolved).length).toBe(1);
   });
@@ -220,7 +220,7 @@ describe('PathGrantManager — addWriteRoot', () => {
     const hooks = makeHooks({ initialRead: [path.resolve('/shared')] });
     const gm = new PathGrantManager(hooks);
     // Path is already a read root; addWriteRoot must add it to write roots.
-    gm.addWriteRoot('/shared', 'slash');
+    gm.addWriteRoot('/shared');
     expect(hooks._writeRoots).toContain(path.resolve('/shared'));
     const resolved = path.resolve('/shared');
     expect(hooks._readRoots.filter((p) => p === resolved).length).toBe(1);
@@ -231,8 +231,8 @@ describe('PathGrantManager — revokeRoot', () => {
   it('removes path from both readRoots and writeRoots', () => {
     const hooks = makeHooks();
     const gm = new PathGrantManager(hooks);
-    gm.addWriteRoot('/rw', 'slash');
-    gm.revokeRoot('/rw', 'slash');
+    gm.addWriteRoot('/rw');
+    gm.revokeRoot('/rw');
     expect(hooks._readRoots).not.toContain('/rw');
     expect(hooks._writeRoots).not.toContain('/rw');
   });
@@ -242,16 +242,16 @@ describe('PathGrantManager — revokeRoot', () => {
     const gm = new PathGrantManager(hooks);
     // No grants added — revoking must not throw or mutate anything.
     const before = hooks._readRoots.length;
-    expect(() => gm.revokeRoot('/never/added', 'slash')).not.toThrow();
+    expect(() => gm.revokeRoot('/never/added')).not.toThrow();
     expect(hooks._readRoots.length).toBe(before);
   });
 
   it('is idempotent — double-revoking is a no-op', () => {
     const hooks = makeHooks();
     const gm = new PathGrantManager(hooks);
-    gm.addReadRoot('/p', 'slash');
-    gm.revokeRoot('/p', 'slash'); // first revoke — path removed
-    expect(() => gm.revokeRoot('/p', 'slash')).not.toThrow(); // second — no-op
+    gm.addReadRoot('/p');
+    gm.revokeRoot('/p'); // first revoke — path removed
+    expect(() => gm.revokeRoot('/p')).not.toThrow(); // second — no-op
     expect(hooks._readRoots).not.toContain('/p');
   });
 
@@ -261,7 +261,7 @@ describe('PathGrantManager — revokeRoot', () => {
     const hooks = makeHooks({ protectedRoot: path.resolve('/anchor') });
     const gm = new PathGrantManager(hooks);
     hooks._readRoots.push(path.resolve('/anchor')); // manually put it in the list (resolved form)
-    gm.revokeRoot('/anchor', 'slash');
+    gm.revokeRoot('/anchor');
     // Guard fired — path remains in readRoots.
     expect(hooks._readRoots).toContain(path.resolve('/anchor'));
   });
@@ -276,10 +276,10 @@ describe('PathGrantManager — revokeRoot', () => {
     hooks._protectedRoot = path.resolve('/new-anchor');
 
     // /old-anchor is no longer the protected root — revoke must succeed.
-    gm.revokeRoot('/old-anchor', 'slash');
+    gm.revokeRoot('/old-anchor');
     expect(hooks._readRoots).not.toContain(path.resolve('/old-anchor'));
     // /new-anchor (the new anchor) is still protected.
-    gm.revokeRoot('/new-anchor', 'slash');
+    gm.revokeRoot('/new-anchor');
     expect(hooks._readRoots).toContain(path.resolve('/new-anchor'));
   });
 
@@ -291,7 +291,7 @@ describe('PathGrantManager — revokeRoot', () => {
       getAllowAll: () => false,
     };
     const gm = new PathGrantManager(hooks);
-    expect(() => gm.revokeRoot('/p', 'slash')).not.toThrow();
+    expect(() => gm.revokeRoot('/p')).not.toThrow();
   });
 });
 
@@ -319,19 +319,7 @@ describe('PathGrantManager — getGrants', () => {
     expect(snap2.readRoots).not.toContain('/injected');
   });
 
-  it('uses getDisplayResolveBase when provided (back-compat hook)', () => {
-    const hooks: PathGrantManagerHooks = {
-      getReadRoots: () => [],
-      getWriteRoots: () => [],
-      getProtectedRoot: () => '/protected',
-      getDisplayResolveBase: () => '/display-base',
-      getAllowAll: () => false,
-    };
-    const gm = new PathGrantManager(hooks);
-    expect(gm.getGrants().resolveBase).toBe('/display-base');
-  });
-
-  it('falls back to getProtectedRoot when getDisplayResolveBase is absent', () => {
+  it('reports getProtectedRoot as resolveBase', () => {
     const hooks = makeHooks({ protectedRoot: '/my-base' });
     const gm = new PathGrantManager(hooks);
     expect(gm.getGrants().resolveBase).toBe('/my-base');
@@ -362,7 +350,7 @@ describe('PathGrantManager — audit log (Finding 1: sessionId, Finding 3: no-op
   it('(Finding 1) per-call sessionId wins over getDefaultSessionId hook', () => {
     const hooks = makeHooks({ getDefaultSessionId: () => 'hook-default' });
     const gm = new PathGrantManager(hooks);
-    gm.addReadRoot('/p', 'slash', 'per-call-id');
+    gm.addReadRoot('/p', 'per-call-id');
     const entries = readAuditEntries();
     expect(entries.length).toBe(1);
     const last = entries[entries.length - 1]!;
@@ -372,7 +360,7 @@ describe('PathGrantManager — audit log (Finding 1: sessionId, Finding 3: no-op
   it('(Finding 1) getDefaultSessionId hook fires when no per-call sessionId given', () => {
     const hooks = makeHooks({ getDefaultSessionId: () => 'ctor-default' });
     const gm = new PathGrantManager(hooks);
-    gm.addReadRoot('/p', 'slash'); // no 3rd arg
+    gm.addReadRoot('/p'); // no 3rd arg
     const entries = readAuditEntries();
     const last = entries[entries.length - 1]!;
     expect(last['sessionId']).toBe('ctor-default'); // hook fallback
@@ -381,7 +369,7 @@ describe('PathGrantManager — audit log (Finding 1: sessionId, Finding 3: no-op
   it('(Finding 1) sessionId is null when neither per-call nor hook provides one', () => {
     const hooks = makeHooks(); // no getDefaultSessionId
     const gm = new PathGrantManager(hooks);
-    gm.addReadRoot('/p', 'slash'); // no per-call sessionId either
+    gm.addReadRoot('/p'); // no per-call sessionId either
     const entries = readAuditEntries();
     const last = entries[entries.length - 1]!;
     expect('sessionId' in last).toBe(true);
@@ -391,7 +379,7 @@ describe('PathGrantManager — audit log (Finding 1: sessionId, Finding 3: no-op
   it('(Finding 1) threads per-call sessionId through addWriteRoot', () => {
     const hooks = makeHooks({ getDefaultSessionId: () => 'hook-default' });
     const gm = new PathGrantManager(hooks);
-    gm.addWriteRoot('/p', 'slash', 'write-per-call');
+    gm.addWriteRoot('/p', 'write-per-call');
     const entries = readAuditEntries();
     const last = entries[entries.length - 1]!;
     expect(last['sessionId']).toBe('write-per-call');
@@ -401,8 +389,8 @@ describe('PathGrantManager — audit log (Finding 1: sessionId, Finding 3: no-op
   it('(Finding 1) threads per-call sessionId through revokeRoot', () => {
     const hooks = makeHooks({ getDefaultSessionId: () => 'hook-default' });
     const gm = new PathGrantManager(hooks);
-    gm.addReadRoot('/p', 'slash', 'grant-id');
-    gm.revokeRoot('/p', 'slash', 'revoke-id');
+    gm.addReadRoot('/p', 'grant-id');
+    gm.revokeRoot('/p', 'revoke-id');
     const entries = readAuditEntries();
     const revoke = entries.find((e) => e['action'] === 'revoke')!;
     expect(revoke['sessionId']).toBe('revoke-id'); // per-call wins
@@ -414,7 +402,7 @@ describe('PathGrantManager — audit log (Finding 1: sessionId, Finding 3: no-op
     const hooks = makeHooks();
     const gm = new PathGrantManager(hooks);
     const before = readAuditEntries().length;
-    gm.revokeRoot('/never/added', 'slash');
+    gm.revokeRoot('/never/added');
     const after = readAuditEntries().length;
     expect(after).toBe(before); // zero new rows
   });
@@ -422,9 +410,9 @@ describe('PathGrantManager — audit log (Finding 1: sessionId, Finding 3: no-op
   it('(Finding 3) emits an audit entry when an existing read-root is revoked', () => {
     const hooks = makeHooks();
     const gm = new PathGrantManager(hooks);
-    gm.addReadRoot('/p', 'slash', 'sess-1');
+    gm.addReadRoot('/p', 'sess-1');
     const before = readAuditEntries().length;
-    gm.revokeRoot('/p', 'slash', 'sess-2');
+    gm.revokeRoot('/p', 'sess-2');
     const entries = readAuditEntries();
     expect(entries.length).toBe(before + 1);
     const last = entries[entries.length - 1]!;
@@ -436,10 +424,10 @@ describe('PathGrantManager — audit log (Finding 1: sessionId, Finding 3: no-op
   it('(Finding 3) emits NO extra entry on a double-revoke (second is no-op)', () => {
     const hooks = makeHooks();
     const gm = new PathGrantManager(hooks);
-    gm.addReadRoot('/p', 'slash');
-    gm.revokeRoot('/p', 'slash'); // real revoke — one entry
+    gm.addReadRoot('/p');
+    gm.revokeRoot('/p'); // real revoke — one entry
     const before = readAuditEntries().length;
-    gm.revokeRoot('/p', 'slash'); // no-op — must not emit
+    gm.revokeRoot('/p'); // no-op — must not emit
     const after = readAuditEntries().length;
     expect(after).toBe(before);
   });
@@ -449,7 +437,7 @@ describe('PathGrantManager — audit log (Finding 1: sessionId, Finding 3: no-op
     hooks._readRoots.push('/anchor');
     const gm = new PathGrantManager(hooks);
     const before = readAuditEntries().length;
-    gm.revokeRoot('/anchor', 'slash');
+    gm.revokeRoot('/anchor');
     const after = readAuditEntries().length;
     expect(after).toBe(before); // guard fires before removal — no audit row
   });
@@ -463,7 +451,7 @@ describe('PathGrantManager — audit log (Finding 1: sessionId, Finding 3: no-op
     };
     const gm = new PathGrantManager(hooks);
     const before = readAuditEntries().length;
-    gm.revokeRoot('/p', 'slash');
+    gm.revokeRoot('/p');
     const after = readAuditEntries().length;
     expect(after).toBe(before);
   });
@@ -473,9 +461,9 @@ describe('PathGrantManager — audit log (Finding 1: sessionId, Finding 3: no-op
   it('emits exactly one audit row for repeated addReadRoot of the same path', () => {
     const hooks = makeHooks();
     const gm = new PathGrantManager(hooks);
-    gm.addReadRoot('/dup', 'slash');
-    gm.addReadRoot('/dup', 'slash');
-    gm.addReadRoot('/dup', 'slash');
+    gm.addReadRoot('/dup');
+    gm.addReadRoot('/dup');
+    gm.addReadRoot('/dup');
     const entries = readAuditEntries().filter((e) => e['path'] === path.resolve('/dup'));
     expect(entries.length).toBe(1);
   });
@@ -483,9 +471,9 @@ describe('PathGrantManager — audit log (Finding 1: sessionId, Finding 3: no-op
   it('emits grant-read then grant-write for a read→write upgrade (no duplicate read row)', () => {
     const hooks = makeHooks();
     const gm = new PathGrantManager(hooks);
-    gm.addReadRoot('/up', 'slash');
-    gm.addWriteRoot('/up', 'slash'); // read-root already present — only write-audit fires
-    gm.addWriteRoot('/up', 'slash'); // idempotent — no additional row
+    gm.addReadRoot('/up');
+    gm.addWriteRoot('/up'); // read-root already present — only write-audit fires
+    gm.addWriteRoot('/up'); // idempotent — no additional row
     const entries = readAuditEntries().filter((e) => e['path'] === path.resolve('/up'));
     expect(entries.map((e) => e['action'])).toEqual(['grant-read', 'grant-write']);
   });
@@ -495,12 +483,12 @@ describe('PathGrantManager — audit log (Finding 1: sessionId, Finding 3: no-op
   it('every audit entry contains exactly the canonical key set', () => {
     const hooks = makeHooks();
     const gm = new PathGrantManager(hooks);
-    gm.addReadRoot('/a', 'slash');
-    gm.addWriteRoot('/b', 'tool');
-    gm.revokeRoot('/a', 'slash');
+    gm.addReadRoot('/a');
+    gm.addWriteRoot('/b');
+    gm.revokeRoot('/a');
     const entries = readAuditEntries();
     expect(entries.length).toBe(3);
-    const expected = ['timestamp', 'sessionId', 'action', 'path', 'source'].sort();
+    const expected = ['timestamp', 'sessionId', 'action', 'path'].sort();
     for (const e of entries) {
       expect(Object.keys(e).sort()).toEqual(expected);
     }

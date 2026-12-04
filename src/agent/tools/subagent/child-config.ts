@@ -71,7 +71,7 @@ export interface BuildChildConfigArgs {
    * This child's own inherited read roots, precomputed by the dispatching
    * executor from the manager that forks it (see ../subagent-read-scope). Passed
    * to the nested grandchild {@link SubagentManager} as its `parentReadRoots` so
-   * a read-open (or `/allow-dir`-widened) read scope propagates transitively
+   * a read-open (or grant-widened) read scope propagates transitively
    * instead of being silently re-narrowed to the child's cwd one level down.
    */
   childInheritedReadRoots?: string[];

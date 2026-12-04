@@ -233,7 +233,7 @@ describe('buildDispatcher characterization (#824) — permissions and options', 
       parentSessionId: 'pid-1',
       subagentId: 'sub-1',
     });
-    // By-reference sharing is what makes /allow-dir grants survive across
+    // By-reference sharing is what makes path-approval grants survive across
     // turns — a snapshot copy here would silently break grant propagation.
     expect((d as any)._readRoots).toBe(readRoots);
     expect((d as any)._writeRoots).toBe(writeRoots);

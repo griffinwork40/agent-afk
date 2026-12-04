@@ -90,8 +90,8 @@ describe('Telegram fallback provider wiring', () => {
     const persistedWrite = path.join(os.tmpdir(), 'persisted-write');
     const workspace = path.join(os.tmpdir(), 'workspace');
     mocks.seed.mockImplementation((grants: AnthropicDirectProvider) => {
-      grants.addReadRoot(persistedRead, 'tool');
-      grants.addWriteRoot(persistedWrite, 'tool');
+      grants.addReadRoot(persistedRead);
+      grants.addWriteRoot(persistedWrite);
     });
     const query = provider.query({
       config: { model, cwd: workspace }, prompt: (async function* () {})(),

@@ -1,12 +1,13 @@
 /**
- * Regression test for the `/allow-dir`-grant-dropped bug.
+ * Regression test for the startup-grant-dropped bug.
  *
  * Before the fix, the REPL bootstrap called its provider factory twice for the
- * startup family — once to build the `startupProvider` it wired `/allow-dir` to,
- * and once inside the ProviderRouter's `buildInner` to build the instance that
- * actually ran queries. Those were SEPARATE `AnthropicDirectProvider` instances
- * with independent read/write grant arrays, so `/allow-dir` grants landed on the
- * dead startup instance and were silently invisible to the query runner.
+ * startup family — once to build the `startupProvider` it wired grants to
+ * (today: the persisted path-approval grants seeded at bootstrap), and once
+ * inside the ProviderRouter's `buildInner` to build the instance that actually
+ * ran queries. Those were SEPARATE `AnthropicDirectProvider` instances with
+ * independent read/write grant arrays, so those grants landed on the dead
+ * startup instance and were silently invisible to the query runner.
  *
  * `createMemoizedProviderFactory` fixes this by memoizing per family: the startup
  * call and the router's same-family call return the SAME instance, so grants flow
@@ -28,7 +29,7 @@ describe('createMemoizedProviderFactory', () => {
     built.length = 0;
   });
 
-  it('a /allow-dir grant on the startup instance is visible to the router-built same-family instance', () => {
+  it('a grant seeded on the startup instance is visible to the router-built same-family instance', () => {
     const factory = createMemoizedProviderFactory(
       () => {
         const p = new AnthropicDirectProvider();
@@ -39,10 +40,10 @@ describe('createMemoizedProviderFactory', () => {
     );
 
     // Simulates bootstrap: build startupProvider for the session's startup model
-    // and wire /allow-dir to it.
+    // and seed a persisted grant onto it.
     const startupProvider = factory('claude-sonnet-4-5') as AnthropicDirectProvider;
-    const grantPath = path.resolve('/tmp/allow-dir-grant-test');
-    startupProvider.addReadRoot(grantPath, 'slash');
+    const grantPath = path.resolve('/tmp/seeded-grant-test');
+    startupProvider.addReadRoot(grantPath);
 
     // Simulates the ProviderRouter's buildInner resolving the provider for turn 1
     // (same family, possibly a different model alias).

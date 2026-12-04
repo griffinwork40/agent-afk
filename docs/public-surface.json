@@ -4358,11 +4358,6 @@
     },
     {
       "kind": "slash",
-      "name": "/allow-dir",
-      "source": "src/cli/slash/commands/allow-dir.ts"
-    },
-    {
-      "kind": "slash",
       "name": "/bad",
       "source": "src/cli/slash/commands/feedback.ts"
     },

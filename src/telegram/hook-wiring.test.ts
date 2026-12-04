@@ -25,7 +25,7 @@ import {
   _resetWarningForTests,
 } from '../agent/default-hook-registry.js';
 import { AnthropicDirectProvider, OpenAICompatibleProvider } from '../agent/providers/index.js';
-import type { GrantManager } from '../cli/slash/commands/allow-dir.js';
+import type { GrantManager } from '../agent/tools/grant-manager.js';
 import { seedPersistedGrants, generateUlid, type PermissionsFile } from '../agent/permissions-store.js';
 
 

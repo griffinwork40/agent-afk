@@ -268,21 +268,22 @@ export function allowedPathsForMode(
  * `allowedPathsForMode('read')` includes write grants (read ⊆ write), and the
  * write loop additionally pushes them into the write roots.
  *
- * The param is a structural subset of the `GrantManager` interface so this
- * module (agent layer) needn't import it from the CLI layer.
+ * The param is a structural subset of the `GrantManager` interface
+ * (`agent/tools/grant-manager.ts`), so callers that only expose the two add
+ * methods (Telegram, web) can pass their provider without a cast.
  */
 export function seedPersistedGrants(
   grantManager: {
-    addReadRoot(absPath: string, source: 'slash' | 'tool'): void;
-    addWriteRoot(absPath: string, source: 'slash' | 'tool'): void;
+    addReadRoot(absPath: string): void;
+    addWriteRoot(absPath: string): void;
   },
   filePath: string = getPermissionsStorePath(),
 ): void {
   for (const p of allowedPathsForMode('read', filePath)) {
-    grantManager.addReadRoot(p, 'tool');
+    grantManager.addReadRoot(p);
   }
   for (const p of allowedPathsForMode('write', filePath)) {
-    grantManager.addWriteRoot(p, 'tool');
+    grantManager.addWriteRoot(p);
   }
 }
 

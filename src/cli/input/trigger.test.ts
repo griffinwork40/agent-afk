@@ -301,24 +301,24 @@ describe('filterSlashCandidates', () => {
 
 describe('detectTrigger — flag completion for aliases', () => {
   it('fires flag completion for a canonical command name', () => {
-    const buf = '/allow-dir --rw';
+    const buf = '/afk-md --us';
     const trigger = detectTrigger(buf, buf.length);
     expect(trigger).not.toBeNull();
     expect(trigger!.kind).toBe('flag');
     if (trigger!.kind === 'flag') {
-      expect(trigger!.command).toBe('allow-dir');
+      expect(trigger!.command).toBe('afk-md');
     }
   });
 
-  it('fires flag completion for an alias (regression: /add-dir --)', () => {
-    // Before the fix, detectTrigger searched by canonical name only, so the
-    // alias /add-dir never matched and flag completion silently dropped.
-    const buf = '/add-dir --rw';
+  it('fires flag completion for an alias (regression: /mem --)', () => {
+    // Before the fix, detectTrigger searched by canonical name only, so an
+    // alias (/mem → /afk-md) never matched and flag completion silently dropped.
+    const buf = '/mem --us';
     const trigger = detectTrigger(buf, buf.length);
     expect(trigger).not.toBeNull();
     expect(trigger!.kind).toBe('flag');
     if (trigger!.kind === 'flag') {
-      expect(trigger!.command).toBe('add-dir');
+      expect(trigger!.command).toBe('mem');
     }
   });
 
@@ -334,15 +334,13 @@ describe('detectTrigger — flag completion for aliases', () => {
 
 describe('filterFlagCandidates — alias-aware', () => {
   it('returns flags for a canonical command name', () => {
-    const flags = filterFlagCandidates('allow-dir', '--r').map((c) => c.value);
-    expect(flags).toContain('--rw');
-    expect(flags).toContain('--revoke');
+    const flags = filterFlagCandidates('afk-md', '--u').map((c) => c.value);
+    expect(flags).toContain('--user');
   });
 
-  it('returns flags for an alias (regression: add-dir → allow-dir flags)', () => {
-    const flags = filterFlagCandidates('add-dir', '--r').map((c) => c.value);
-    expect(flags).toContain('--rw');
-    expect(flags).toContain('--revoke');
+  it('returns flags for an alias (regression: mem → afk-md flags)', () => {
+    const flags = filterFlagCandidates('mem', '--u').map((c) => c.value);
+    expect(flags).toContain('--user');
   });
 
   it('returns [] for an unknown command', () => {

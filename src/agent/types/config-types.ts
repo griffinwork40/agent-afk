@@ -708,7 +708,7 @@ export interface AgentConfig {
    * (e.g. Claude → GPT) without dropping the `agent`/`skill`/`compose` tools or
    * MCP bridges.
    *
-   * Implementations that hold per-instance state (e.g. `/allow-dir` grant roots)
+   * Implementations that hold per-instance state (e.g. path-approval grant roots)
    * should memoize by family so repeated calls for the same family return the
    * same instance — see `createMemoizedProviderFactory` in the REPL bootstrap.
    *

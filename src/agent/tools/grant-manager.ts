@@ -12,15 +12,16 @@
  * than unified, so each consumer's observable behavior is unchanged:
  *
  *   1. Storage & init — providers lazily create shared root arrays on first
- *      use (`/allow-dir` may run before the first `query()`), the dispatcher
- *      owns eager arrays from construction. Parameterized via
+ *      use (persisted grants are seeded before the first `query()`), the
+ *      dispatcher owns eager arrays from construction. Parameterized via
  *      `getReadRoots`/`getWriteRoots` (may return `undefined` = uninitialized)
  *      plus the optional `ensureInitialized` pre-add hook.
  *   2. Non-revocable anchor — all consumers use Option A (migrating anchor):
  *      `getProtectedRoot` returns the CURRENT `resolveBase`, so after a
  *      `setResolveBase` / `setCwd` call the new worktree root becomes the
  *      protected root. Parameterized via `getProtectedRoot`, which also
- *      supplies the `resolveBase` field of `getGrants()`.
+ *      supplies the `resolveBase` field of `getGrants()` (read by the
+ *      path-approval hook to anchor relative paths).
  *   3. Audit sessionId sourcing — the dispatcher binds a sessionId at
  *      construction (`this.sessionId ?? null`), the providers thread a
  *      per-call `sessionId?` argument (`entry.sessionId ?? null`).
@@ -47,25 +48,21 @@ import { getSessionGrantsPath } from '../../paths.js';
 /**
  * Minimal interface any grant-aware component depends on. Defined here in the
  * agent/ layer (not in cli/) so that agent/ consumers can import it without
- * crossing a layer boundary. The cli/slash/commands/allow-dir module re-exports
- * this type for backward compatibility with existing cli/ importers.
+ * crossing a layer boundary (SPINE INV-024); cli/ importers use it from here too.
  *
  * Using a structural interface (not the concrete class) keeps consumers
  * decoupled from PathGrantManager and makes unit-testing easy with plain mock
  * objects.
  */
 export interface GrantManager {
-  addReadRoot(absPath: string, source: 'slash' | 'tool', sessionId?: string): void;
-  addWriteRoot(absPath: string, source: 'slash' | 'tool', sessionId?: string): void;
-  revokeRoot(absPath: string, source: 'slash' | 'tool', sessionId?: string): void;
+  addReadRoot(absPath: string, sessionId?: string): void;
+  addWriteRoot(absPath: string, sessionId?: string): void;
+  revokeRoot(absPath: string, sessionId?: string): void;
   getGrants(): { resolveBase: string | undefined; readRoots: string[]; writeRoots: string[]; allowAll?: boolean };
 }
 
 /** Audit-log actions emitted to `session-grants.jsonl`. */
 export type GrantAuditAction = 'grant-read' | 'grant-write' | 'revoke';
-
-/** Provenance of a grant mutation: `/allow-dir` slash command or tool flow. */
-export type GrantSource = 'slash' | 'tool';
 
 /** Snapshot shape returned by {@link PathGrantManager.getGrants}. */
 export interface GrantSnapshot {
@@ -104,12 +101,6 @@ export interface PathGrantManagerHooks {
    * Also supplies the `resolveBase` field of `getGrants()`.
    */
   getProtectedRoot(): string | undefined;
-  /**
-   * Optional override for the `resolveBase` value surfaced by `getGrants()`.
-   * Defaults to `getProtectedRoot()` when absent. Kept for back-compat;
-   * no current consumer overrides it under Option A.
-   */
-  getDisplayResolveBase?(): string | undefined;
   /** The `allowAll` value reported by `getGrants()` (see module header). */
   getAllowAll(): boolean;
   /**
@@ -141,14 +132,14 @@ export class PathGrantManager {
    * re-grants of the same root balloon `session-grants.jsonl` ~196x (1,143
    * unique grants → 224k rows before this fix).
    */
-  addReadRoot(absPath: string, source: GrantSource = 'slash', sessionId?: string): void {
+  addReadRoot(absPath: string, sessionId?: string): void {
     this.hooks.ensureInitialized?.();
     const readRoots = this.hooks.getReadRoots();
     if (!readRoots) return;
     const p = path.resolve(absPath);
     if (!readRoots.includes(p)) {
       readRoots.push(p);
-      this.appendAuditLog({ action: 'grant-read', path: p, source, sessionId });
+      this.appendAuditLog({ action: 'grant-read', path: p, sessionId });
     }
   }
 
@@ -158,7 +149,7 @@ export class PathGrantManager {
    * read→write upgrade still records (new to writeRoots) while a repeat
    * write-grant is silent. See `addReadRoot` for the dedup rationale.
    */
-  addWriteRoot(absPath: string, source: GrantSource = 'slash', sessionId?: string): void {
+  addWriteRoot(absPath: string, sessionId?: string): void {
     this.hooks.ensureInitialized?.();
     const readRoots = this.hooks.getReadRoots();
     const writeRoots = this.hooks.getWriteRoots();
@@ -169,18 +160,21 @@ export class PathGrantManager {
     }
     if (!writeRoots.includes(p)) {
       writeRoots.push(p);
-      this.appendAuditLog({ action: 'grant-write', path: p, source, sessionId });
+      this.appendAuditLog({ action: 'grant-write', path: p, sessionId });
     }
   }
 
   /**
-   * Remove `absPath` from both root lists. The protected root (see
+   * Remove `absPath` from both root lists. The only production caller is the
+   * path-approval hook's "Once"-grant cleanup. The protected root (see
    * {@link PathGrantManagerHooks.getProtectedRoot}) is non-revocable:
-   * attempts to revoke it are silently ignored. When the read-root array is
+   * attempts to revoke it are silently ignored, so a once-approved path that
+   * has since become the session cwd (worktree rename / `/cwd` between Pre
+   * and Post) is not dropped from the roots. When the read-root array is
    * uninitialized (provider called before any init), this is a silent no-op
    * that emits NO audit record — matching the prior provider copies.
    */
-  revokeRoot(absPath: string, source: GrantSource = 'slash', sessionId?: string): void {
+  revokeRoot(absPath: string, sessionId?: string): void {
     const readRoots = this.hooks.getReadRoots();
     if (!readRoots) return;
     const p = path.resolve(absPath);
@@ -202,16 +196,17 @@ export class PathGrantManager {
     // Only audit when something was actually removed — no-op revokes must not
     // emit spurious audit entries (mirrors the 196x-dedup gate on grant paths).
     if (rRemoved || wRemoved) {
-      this.appendAuditLog({ action: 'revoke', path: p, source, sessionId });
+      this.appendAuditLog({ action: 'revoke', path: p, sessionId });
     }
   }
 
-  /** Returns a snapshot of current grant state (for /allow-dir display). */
+  /**
+   * Snapshot of current grant state. Read by the path-approval hook (scope for
+   * the containment pre-check) and by file-checkpoint rewind (write policy).
+   */
   getGrants(): GrantSnapshot {
     return {
-      resolveBase: this.hooks.getDisplayResolveBase
-        ? this.hooks.getDisplayResolveBase()
-        : this.hooks.getProtectedRoot(),
+      resolveBase: this.hooks.getProtectedRoot(),
       readRoots: this.hooks.getReadRoots()?.slice() ?? [],
       writeRoots: this.hooks.getWriteRoots()?.slice() ?? [],
       allowAll: this.hooks.getAllowAll(),
@@ -221,23 +216,24 @@ export class PathGrantManager {
   private appendAuditLog(entry: {
     action: GrantAuditAction;
     path: string;
-    source: GrantSource;
     sessionId?: string;
   }): void {
     try {
       const logPath = getSessionGrantsPath();
       mkdirSync(dirname(logPath), { recursive: true });
-      // Contract: emit a stable `{ timestamp, sessionId, action, path, source }`
+      // Contract: emit a stable `{ timestamp, sessionId, action, path }`
       // shape — `sessionId` key is always present, coalesced to `null` when
       // neither a per-call sessionId nor a consumer default is bound. This
       // preserves the schema symmetry the three pre-consolidation emission
-      // sites converged on (see dispatcher-audit-log.test.ts).
+      // sites converged on (see dispatcher-audit-log.test.ts). The former
+      // `source` field ('slash' | 'tool') went with the removed slash command:
+      // every remaining mutation comes from the path-approval flow, and no
+      // code reads the log (see agent/log-retention.ts).
       const line = JSON.stringify({
         timestamp: new Date().toISOString(),
         sessionId: entry.sessionId ?? this.hooks.getDefaultSessionId?.() ?? null,
         action: entry.action,
         path: entry.path,
-        source: entry.source,
       });
       appendFileSync(logPath, line + '\n');
     } catch {

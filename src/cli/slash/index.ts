@@ -24,7 +24,6 @@ import { fontSizeCmd } from './commands/font-size.js';
 import { thinkingCmd } from './commands/thinking.js';
 import { fastCmd } from './commands/fast.js';
 import { themeCmd } from './commands/theme.js';
-import { allowDirCmd } from './commands/allow-dir.js';
 import { keysCmd } from './commands/keys.js';
 import { worktreeCmd } from './commands/worktree.js';
 import { retryCmd } from './commands/retry.js';
@@ -75,7 +74,6 @@ export function registerAll(): void {
   register(thinkingCmd);
   register(fastCmd);
   register(themeCmd);
-  register(allowDirCmd);
   register(worktreeCmd);
   register(retryCmd);
   register(transcriptCmd);

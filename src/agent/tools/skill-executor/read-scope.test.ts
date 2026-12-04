@@ -128,7 +128,7 @@ describe('skill fork read-scope inheritance (#547)', () => {
     expect(getCaptured()?.parentReadRoots).toEqual([WORKTREE, path.resolve('/repo')]);
   });
 
-  it('propagates an explicit /allow-dir-widened parent read scope to the fork', async () => {
+  it('propagates an explicit grant-widened parent read scope to the fork', async () => {
     const { getCaptured } = armForkCapture();
     const executor = makeExecutor({
       cwd: WORKTREE,

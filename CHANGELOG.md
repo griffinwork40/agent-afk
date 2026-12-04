@@ -12,6 +12,13 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+### Changed
+- **Breaking:** built-in credential path protections for `bash` and the typed file tools (`read_file`, `grep`, `glob`, `write_file`, `edit_file`, ...) now apply on headless sessions only (`afk chat`, daemon, forks, ACP, remote). On interactive sessions (REPL, Telegram, web, SDK default) paths such as `~/.ssh`, `~/.aws` or `/etc` are subject only to root containment and the path-approval prompt. Interactive sessions keep write protection for AFK's own config and state directories and for OS service directories (launchd LaunchAgents/LaunchDaemons, systemd). `AFK_READ_DENYLIST` and `AFK_WRITE_DENYLIST` entries still apply everywhere.
+
+### Removed
+- **Breaking:** the `/allow-dir` slash command and its `/add-dir` alias. Its only remaining job was lifting the interactive bash credential block, which no longer exists; directories outside the session root are granted at the path-approval prompt (a persisted grant carries into future sessions).
+- **Breaking:** the `AFK_FORCE_BASH_INTERPRETER_GUARD` environment variable. The interpreter one-liner guard runs on headless sessions only; `AFK_DISABLE_BASH_INTERPRETER_GUARD` still turns it off there.
+
 ## [7.1.0] - 2026-12-04
 
 ### Added

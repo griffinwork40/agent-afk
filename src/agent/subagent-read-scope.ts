@@ -66,7 +66,7 @@ export interface ReadScopeInputs {
  * off the parent manager and threads the result through `child-config.ts` as a
  * grandchild manager's `parentReadRoots`. Skill managers historically passed
  * only `cwd`, so their forks derived read scope from cwd alone and silently
- * NARROWED whenever the parent session was read-open (or `/allow-dir`-widened)
+ * NARROWED whenever the parent session was read-open (or grant-widened)
  * beyond `[cwd, mainRoot]` — the residual of #544 this closes (#547). Seeding a
  * child manager's `parentReadRoots` with the result propagates the parent's
  * full read scope transitively; `forkSubagent` still folds in the worktree main

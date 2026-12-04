@@ -180,7 +180,7 @@ export function buildForkedChildConfig(
   // Read-scope inheritance (#547): THIS skill child's inherited read roots,
   // computed from the parent session scope + the child's cwd — the same value
   // the child's own fork manager (fork-dispatch.ts) carries. Seeded as the
-  // grandchild manager's parentReadRoots so a read-open (or `/allow-dir`-
+  // grandchild manager's parentReadRoots so a read-open (or grant-
   // widened) scope propagates transitively to grandchild `agent` forks —
   // notably the hypothesis agents `/diagnose` dispatches via the `agent` tool
   // with per-call worktree cwds. Mirrors subagent/child-config.ts:305.

@@ -225,7 +225,7 @@ async function runPhasesAfterSpec(
   // Read-scope inheritance (#547): resolve the phase forks' parentReadRoots
   // once (child cwd = the mint worktree = parentCwd). Undefined in the common
   // case (session read scope == [parentCwd, mainRoot]); non-undefined only when
-  // the parent session is read-open or `/allow-dir`-widened beyond its cwd.
+  // the parent session is read-open or grant-widened beyond its cwd.
   const parentReadRoots = resolveChildManagerReadRoots(parentReadScope, parentCwd);
   try {
     state.currentPhase = 'research';

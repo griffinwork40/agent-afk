@@ -15,7 +15,7 @@
  * `_presenceSessionId` are re-read and re-written across a session's lifetime
  * (per turn, and again on every `setCwd`). They MUST stay owned by the provider
  * instance — the shared-root arrays in particular are shared BY REFERENCE with
- * every per-query dispatcher, which is how `/allow-dir` grants survive across
+ * every per-query dispatcher, which is how path-approval grants survive across
  * turns. Passing copies would silently break that.
  *
  * @module agent/providers/anthropic-direct/provider-context

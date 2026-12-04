@@ -6,7 +6,7 @@
  *      at the provider level (mirrors SessionToolDispatcher.revokeRoot).
  *   2. Includes sessionId in the provider's audit log entries.
  *
- * The provider's GrantManager methods are exercised directly (not via /allow-dir)
+ * The provider's GrantManager methods are exercised directly (not via the path-approval hook)
  * so the guards are tested at their actual implementation site.
  */
 
@@ -91,7 +91,7 @@ describe('AnthropicDirectProvider GrantManager', () => {
       // documented sequence below.
 
       // Step 1: grant a read root so ensureSharedRoots is called (with no cwd).
-      provider.addReadRoot('/some/extra', 'slash');
+      provider.addReadRoot('/some/extra');
       let grants = provider.getGrants();
       // Initial resolveBase is undefined (no cwd was ever passed in this path).
       expect(grants.resolveBase).toBeUndefined();
@@ -125,8 +125,8 @@ describe('AnthropicDirectProvider GrantManager', () => {
       //
       // Verify the absence-side: with no cwd ever provided, the field stays
       // undefined and revokeRoot has no special path to guard.
-      provider2.addReadRoot('/some/path', 'slash');
-      provider2.revokeRoot('/some/path', 'slash');
+      provider2.addReadRoot('/some/path');
+      provider2.revokeRoot('/some/path');
       const after = provider2.getGrants();
       expect(after.readRoots).not.toContain('/some/path');
     });
@@ -168,7 +168,7 @@ describe('AnthropicDirectProvider GrantManager', () => {
         expect(grants.resolveBase).toBe(baseDir);
 
         // Now attempt to revoke baseDir — guard should refuse.
-        provider.revokeRoot(baseDir, 'slash');
+        provider.revokeRoot(baseDir);
         const after = provider.getGrants();
         expect(after.readRoots).toContain(baseDir);
         expect(after.resolveBase).toBe(baseDir);
@@ -183,21 +183,21 @@ describe('AnthropicDirectProvider GrantManager', () => {
     it('addReadRoot logs sessionId when provided', () => {
       const xPath = path.resolve('/x/y');
       const provider = makeProvider();
-      provider.addReadRoot(xPath, 'slash', 'session-abc-123');
+      provider.addReadRoot(xPath, 'session-abc-123');
       const entries = readAuditEntries();
       expect(entries.length).toBeGreaterThanOrEqual(1);
       const e = entries[entries.length - 1];
       expect(e['sessionId']).toBe('session-abc-123');
       expect(e['action']).toBe('grant-read');
       expect(e['path']).toBe(xPath);
-      expect(e['source']).toBe('slash');
+      expect('source' in e).toBe(false);
       expect(e['timestamp']).toEqual(expect.any(String));
     });
 
     it('addWriteRoot logs sessionId when provided', () => {
       const xPath = path.resolve('/x/y');
       const provider = makeProvider();
-      provider.addWriteRoot(xPath, 'slash', 'session-write-456');
+      provider.addWriteRoot(xPath, 'session-write-456');
       const entries = readAuditEntries();
       const e = entries[entries.length - 1];
       expect(e['sessionId']).toBe('session-write-456');
@@ -207,8 +207,8 @@ describe('AnthropicDirectProvider GrantManager', () => {
     it('revokeRoot logs sessionId when provided', () => {
       const xPath = path.resolve('/x/y');
       const provider = makeProvider();
-      provider.addReadRoot(xPath, 'slash', 'session-1');
-      provider.revokeRoot(xPath, 'slash', 'session-2');
+      provider.addReadRoot(xPath, 'session-1');
+      provider.revokeRoot(xPath, 'session-2');
       const entries = readAuditEntries();
       const last = entries[entries.length - 1];
       expect(last['action']).toBe('revoke');
@@ -218,7 +218,7 @@ describe('AnthropicDirectProvider GrantManager', () => {
     it('audit entry shape uses null when sessionId is omitted', () => {
       const xPath = path.resolve('/x/y');
       const provider = makeProvider();
-      provider.addReadRoot(xPath, 'slash');
+      provider.addReadRoot(xPath);
       const entries = readAuditEntries();
       const e = entries[entries.length - 1];
       // Field is present, value is null — distinguishes "no session attribution"
@@ -235,7 +235,7 @@ describe('AnthropicDirectProvider GrantManager', () => {
       const provider = makeProvider();
       const before = readAuditEntries().length;
       // Revoke a path that was never added — no-op (not found in roots).
-      provider.revokeRoot(path.resolve('/never/added'), 'slash');
+      provider.revokeRoot(path.resolve('/never/added'));
       const after = readAuditEntries().length;
       expect(after).toBe(before); // zero new entries
     });
@@ -243,9 +243,9 @@ describe('AnthropicDirectProvider GrantManager', () => {
     it('DOES emit an audit entry when an existing grant is removed', () => {
       const xPath = path.resolve('/x/y');
       const provider = makeProvider();
-      provider.addReadRoot(xPath, 'slash', 'sess-grant');
+      provider.addReadRoot(xPath, 'sess-grant');
       const before = readAuditEntries().length;
-      provider.revokeRoot(xPath, 'slash', 'sess-revoke');
+      provider.revokeRoot(xPath, 'sess-revoke');
       const entries = readAuditEntries();
       expect(entries.length).toBe(before + 1);
       const last = entries[entries.length - 1];
@@ -257,10 +257,10 @@ describe('AnthropicDirectProvider GrantManager', () => {
       // Second revoke is a no-op (already removed) — must not emit another entry.
       const xPath = path.resolve('/x/y');
       const provider = makeProvider();
-      provider.addReadRoot(xPath, 'slash', 'sess-grant');
-      provider.revokeRoot(xPath, 'slash', 'sess-1'); // first revoke — real removal
+      provider.addReadRoot(xPath, 'sess-grant');
+      provider.revokeRoot(xPath, 'sess-1'); // first revoke — real removal
       const before = readAuditEntries().length;
-      provider.revokeRoot(xPath, 'slash', 'sess-2'); // second revoke — no-op
+      provider.revokeRoot(xPath, 'sess-2'); // second revoke — no-op
       const after = readAuditEntries().length;
       expect(after).toBe(before); // no new entry for the no-op
     });

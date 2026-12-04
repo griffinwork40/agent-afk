@@ -61,7 +61,7 @@ export interface CwdDependentsFactoryArgs {
 export function createCwdDependentsFactory(args: CwdDependentsFactoryArgs): CwdDependentsFactory {
   return (newCwd: string): { userSystem: string; dispatcher: ToolDispatcher } => {
     // 1. In-place migration of shared roots: swap `oldCwd → newCwd` so
-    //    /allow-dir grants accumulated during the old-cwd window survive
+    //    path-approval grants accumulated during the old-cwd window survive
     //    intact, and so all dispatchers sharing these arrays see the
     //    new path immediately.
     const oldCwd = args.getCurrentCwd();

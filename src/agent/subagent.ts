@@ -279,7 +279,7 @@ export class SubagentManager {
    * propagate read scope transitively: a forked child that builds its OWN
    * manager for grandchildren computes its inherited read roots from these
    * inputs (via {@link computeInheritedReadRoots}) and passes the result as the
-   * grandchild manager's `parentReadRoots`, so a read-open (or `/allow-dir`-
+   * grandchild manager's `parentReadRoots`, so a read-open (or grant-
    * widened) scope is not silently re-narrowed one nesting level down.
    */
   getReadScopeInputs(): ReadScopeInputs {

@@ -144,15 +144,16 @@ export class XaiProvider implements ModelProvider {
     return this.inner.grantsTool(toolName);
   }
 
-  // Grant-manager surface — forward so slash commands work on Grok sessions.
-  addReadRoot(absPath: string, source: 'slash' | 'tool' = 'slash', sessionId?: string): void {
-    this.inner.addReadRoot(absPath, source, sessionId);
+  // Grant-manager surface — forward so path approvals and persisted-grant
+  // seeding work on Grok sessions.
+  addReadRoot(absPath: string, sessionId?: string): void {
+    this.inner.addReadRoot(absPath, sessionId);
   }
-  addWriteRoot(absPath: string, source: 'slash' | 'tool' = 'slash', sessionId?: string): void {
-    this.inner.addWriteRoot(absPath, source, sessionId);
+  addWriteRoot(absPath: string, sessionId?: string): void {
+    this.inner.addWriteRoot(absPath, sessionId);
   }
-  revokeRoot(absPath: string, source: 'slash' | 'tool' = 'slash', sessionId?: string): void {
-    this.inner.revokeRoot(absPath, source, sessionId);
+  revokeRoot(absPath: string, sessionId?: string): void {
+    this.inner.revokeRoot(absPath, sessionId);
   }
   getGrants(): {
     resolveBase: string | undefined;

@@ -51,7 +51,7 @@ import { errorMessage } from '../../../utils/errors.js';
  *   mirroring the `agent` tool. `childReadRoots` seeds parentReadRoots from the
  *   session scope + this fork's cwd; forkSubagent folds in the worktree main
  *   root. Without it the fork narrowed to cwd whenever the parent was read-open /
- *   `/allow-dir`-widened. Writes stay confined to the worktree.
+ *   grant-widened. Writes stay confined to the worktree.
  * - Worktree isolation: cwd forwarding is what anchors the skill subagent's
  *   bash/grep/file tools to the worktree; without it every `/diagnose`, `/mint`,
  *   etc. runs its first-tier subagents against the host repo.

@@ -382,8 +382,8 @@ export class SessionToolDispatcher implements ToolDispatcher {
    * Invariant: the audit append fires ONLY when the path is newly added —
    * see {@link PathGrantManager.addReadRoot} for the 196x dedup rationale.
    */
-  addReadRoot(absPath: string, source: 'slash' | 'tool' = 'slash', sessionId?: string): void {
-    this.grantManager.addReadRoot(absPath, source, sessionId);
+  addReadRoot(absPath: string, sessionId?: string): void {
+    this.grantManager.addReadRoot(absPath, sessionId);
   }
 
   /**
@@ -391,8 +391,8 @@ export class SessionToolDispatcher implements ToolDispatcher {
    * Audits `grant-write` only when the path is newly added to `_writeRoots` —
    * see {@link PathGrantManager.addWriteRoot}.
    */
-  addWriteRoot(absPath: string, source: 'slash' | 'tool' = 'slash', sessionId?: string): void {
-    this.grantManager.addWriteRoot(absPath, source, sessionId);
+  addWriteRoot(absPath: string, sessionId?: string): void {
+    this.grantManager.addWriteRoot(absPath, sessionId);
   }
 
   /**
@@ -402,11 +402,11 @@ export class SessionToolDispatcher implements ToolDispatcher {
    * migrating anchor), matching provider semantics. See grant-manager.ts
    * module header and the `getProtectedRoot` hook at `grantManager` construction.
    */
-  revokeRoot(absPath: string, source: 'slash' | 'tool' = 'slash', sessionId?: string): void {
-    this.grantManager.revokeRoot(absPath, source, sessionId);
+  revokeRoot(absPath: string, sessionId?: string): void {
+    this.grantManager.revokeRoot(absPath, sessionId);
   }
 
-  /** Returns a snapshot of current grant state (for /allow-dir display). */
+  /** Returns a snapshot of current grant state (read by file-checkpoint rewind). */
   getGrants(): GrantSnapshot {
     return this.grantManager.getGrants();
   }
@@ -440,7 +440,7 @@ export class SessionToolDispatcher implements ToolDispatcher {
    *      (Option A) — the new cwd becomes the protected root.
    *   2. `_readRoots` / `_writeRoots` — any entry that equals the prior
    *      resolveBase is replaced in place with `newCwd`. Other grants
-   *      (added via /allow-dir) are preserved.
+   *      (path-approval or persisted grants) are preserved.
    *   3. The forked sub-agent / skill executors this dispatcher owns are
    *      re-anchored via their `setCwd` so child `agent` / skill tool calls
    *      land in `newCwd` (the worktree) instead of the host `process.cwd()`.
@@ -456,7 +456,7 @@ export class SessionToolDispatcher implements ToolDispatcher {
    *
    * This is the supported escape hatch for cwd mutation (worktree rename,
    * `/cwd <path>` slash command). It is NOT a grant API — it does not write
-   * an audit-log entry and is not exposed through `/allow-dir`.
+   * an audit-log entry.
    *
    * No-op when `newCwd` matches the current `resolveBase`.
    */
