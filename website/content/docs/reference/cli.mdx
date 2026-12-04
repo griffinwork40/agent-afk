@@ -42,6 +42,7 @@ Usage: `afk [options] [command]`
 | `provider` | Provider diagnostics and configuration |
 | `completion` | Emit shell completion script (zsh\|bash\|fish) |
 | `telegram` | Manage the Agent AFK Telegram bot (setup, start, stop, status) |
+| `gmail` | Manage Gmail configuration for AFK (gog CLI auth layer) |
 | `farm` | Run a task across N speculative git worktree branches in parallel |
 | `worktree` | Manage git worktrees created by afk |
 | `branch` | Manage remote branches created by afk worktrees |
@@ -1222,6 +1223,87 @@ Guide: [telegram](/surfaces/telegram)
 | --- | --- | --- |
 | `-f, --follow` | Stream new log entries (like tail -f) | `false` |
 | `-n, --lines <count>` | Number of trailing lines to show | `"50"` |
+| `-h, --help` | display help for command |  |
+
+## `afk gmail`
+
+Manage Gmail configuration for AFK (gog CLI auth layer)
+
+Usage: `afk gmail [options] [command]`
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `-h, --help` | display help for command |  |
+
+### Subcommands
+
+| Command | Description |
+| --- | --- |
+| `check` | Check gog install status and authenticated Gmail accounts; emit JSON &#123;installed, gogVersion?, accounts: [&#123;email, valid, hasGmail, scopes&#125;]&#125; |
+| `accounts` | List authenticated Gmail accounts in a human-readable format |
+| `set-default` | Persist AFK_GMAIL_DEFAULT_ACCOUNT=&lt;email&gt; to ~/.afk/config/afk.env; emit JSON &#123;ok, path&#125; |
+| `set-accounts` | Persist AFK_GMAIL_ACCOUNTS=&lt;comma-sep allowlist&gt; to ~/.afk/config/afk.env; emit JSON &#123;ok, path&#125; |
+
+## `afk gmail check`
+
+Check gog install status and authenticated Gmail accounts; emit JSON &#123;installed, gogVersion?, accounts: [&#123;email, valid, hasGmail, scopes&#125;]&#125;
+
+Usage: `afk gmail check [options]`
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `-h, --help` | display help for command |  |
+
+## `afk gmail accounts`
+
+List authenticated Gmail accounts in a human-readable format
+
+Usage: `afk gmail accounts [options]`
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `-h, --help` | display help for command |  |
+
+## `afk gmail set-default`
+
+Persist AFK_GMAIL_DEFAULT_ACCOUNT=&lt;email&gt; to ~/.afk/config/afk.env; emit JSON &#123;ok, path&#125;
+
+Usage: `afk gmail set-default [options] <email>`
+
+### Arguments
+
+| Argument | Description | Default |
+| --- | --- | --- |
+| `<email>` |  |  |
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `-h, --help` | display help for command |  |
+
+## `afk gmail set-accounts`
+
+Persist AFK_GMAIL_ACCOUNTS=&lt;comma-sep allowlist&gt; to ~/.afk/config/afk.env; emit JSON &#123;ok, path&#125;
+
+Usage: `afk gmail set-accounts [options] <emails...>`
+
+### Arguments
+
+| Argument | Description | Default |
+| --- | --- | --- |
+| `<emails...>` |  |  |
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
 | `-h, --help` | display help for command |  |
 
 ## `afk farm`

@@ -865,6 +865,18 @@ Hint: When someone is setting up AFK for the first time or asks how to get going
 
 Flags: None
 
+### `/gmail-setup`
+
+Guide the user through Gmail setup for AFK. Uses sanctioned `afk gmail` subcommands to check gog CLI install status, verify authenticated accounts, set the default account, and configure the accounts allowlist — OAuth tokens are stored in the OS keychain and never enter the model context. Use when the user wants to connect Gmail, set up gmail_search/gmail_read tools, or configure which accounts AFK can access.
+
+Usage: `/gmail-setup`
+
+Aliases: None
+
+Hint: When the user wants to set up Gmail for AFK, connect a Google account, enable gmail_search or gmail_read tools, or configure Gmail account settings. Triggers on "set up gmail", "connect gmail", "gmail setup", "add google account", or when AFK_GMAIL_DEFAULT_ACCOUNT is unset and the user asks about Gmail tools.
+
+Flags: None
+
 ### `/mint`
 
 Takes a feature idea or refactor scope and delivers a ship-ready, verified implementation end-to-end
