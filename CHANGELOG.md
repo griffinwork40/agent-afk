@@ -12,6 +12,13 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+### Added
+- surface /plan and Shift+Tab as plan mode entry points (#5444) (7225db6ce)
+
+### Fixed
+- correct stale test-typecheck baseline (2652 → 2653) (#5448) (e23e7fa0c)
+- show answer-received acknowledgment after ask_question (#5442) (4863e0c67)
+
 ## [7.0.0] - 2026-12-03
 
 ### Added
