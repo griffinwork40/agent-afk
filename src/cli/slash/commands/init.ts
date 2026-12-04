@@ -114,6 +114,7 @@ These existing agent-instruction sources were found: ${list}. Read each and inco
       },
     });
 
+    const endTitleTurn = ctx.startTitleTurn?.();
     try {
       await renderer.arm();
       await runWithSink(renderer.sink, async () => {
@@ -125,6 +126,7 @@ These existing agent-instruction sources were found: ${list}. Read each and inco
       ctx.out.line();
       ctx.out.error(`init failed: ${errorMessage(err)}`);
     } finally {
+      endTitleTurn?.();
       await renderer.dispose();
     }
 

@@ -1543,7 +1543,7 @@
     },
     {
       "name": "AFK_TERM_TITLE",
-      "description": "Set the terminal/tab title (OSC 2) to reflect afk state — \"afk — <cwd> · running\" during a turn, \"afk — <cwd>\" when idle, cleared on exit. 1 = on (default when stdout is a TTY), 0 = leave the title alone. TTY-only.",
+      "description": "Set the terminal/tab title (OSC 2) to reflect REPL state: \"afk — <cwd basename>\" when idle, \"afk — <cwd basename> · running\" during a turn, and \"afk — <cwd basename> · needs input\" while a prompt waits for a human response mid-turn. Cleared on exit. 1 = on (default when stdout is a TTY), 0 = leave the title alone. TTY-only.",
       "type": "boolean",
       "required": false,
       "example": "0",

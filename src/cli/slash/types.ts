@@ -357,6 +357,8 @@ export interface SlashContext {
    * surfaces that never install a stdin handler.
    */
   stdinElicitationHandler?: ElicitationHandler;
+  /** REPL-only title lifecycle for slash commands that run a model turn. */
+  startTitleTurn?: () => () => void;
   suspendFooter?: () => void; // pause periodic footer writers for pager/editor handoff
   resumeFooter?: () => void;  // resume after child exit
 }

@@ -12,6 +12,9 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+### Added
+- Show `afk — <cwd basename> · needs input` in the terminal title while a REPL prompt waits for a human response mid-turn. The idle and running title strings are unchanged, but model turns started by slash commands now show `· running`; previously, the title stayed idle during those turns.
+
 ### Changed
 - **Breaking:** built-in credential path protections for `bash` and the typed file tools (`read_file`, `grep`, `glob`, `write_file`, `edit_file`, ...) now apply on headless sessions only (`afk chat`, daemon, forks, ACP, remote). On interactive sessions (REPL, Telegram, web, SDK default) paths such as `~/.ssh`, `~/.aws` or `/etc` are subject only to root containment and the path-approval prompt. Interactive sessions keep write protection for AFK's own config and state directories and for OS service directories (launchd LaunchAgents/LaunchDaemons, systemd). `AFK_READ_DENYLIST` and `AFK_WRITE_DENYLIST` entries still apply everywhere.
 
