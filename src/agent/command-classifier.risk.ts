@@ -3,7 +3,7 @@
  * of read-only execution. Tables retain their original order and raw view. */
 import type { RiskVerdict } from './risk-classifier.js';
 import type { MutationVerdict } from './command-classifier.js';
-import { findHighBashPattern, matchesAtWordStart } from './risk-classifier.bash-boundary.js';
+import { findHighBashPattern, isChmodDangerous, matchesAtWordStart } from './risk-classifier.bash-boundary.js';
 import { isSafeAtCommandPosition } from './risk-classifier.bash-safe.js';
 import { classifyRmRisk } from './risk-classifier.rm-predicate.js';
 
@@ -14,6 +14,13 @@ import { classifyRmRisk } from './risk-classifier.rm-predicate.js';
 // before the default-medium fallback.
 // ---------------------------------------------------------------------------
 
+const CHMOD_HIGH: RiskVerdict = { level: 'high', reason: "bash-pattern: matched 'chmod'", category: 'bash-destructive' };
+
+/** chmod at a shell-word start that widens permissions (#5293). */
+function isChmodDangerousAtWordStart(cmd: string): boolean {
+  return matchesAtWordStart(cmd, 'chmod') && isChmodDangerous(cmd);
+}
+
 /**
  * Bash commands that map to `high` risk.
  * Sources: common destructive/irreversible shell patterns.
@@ -23,7 +30,6 @@ const BASH_HIGH: readonly string[] = [
   'rm ',
   'sudo',
   'eval ',
-  'chmod',
   'chown',
   'git push --force',
   'git push -f',
@@ -231,11 +237,18 @@ export function classifyCommandRisk(
             return { level: 'high', reason: `bash-pattern: matched '${p}'`, category: 'bash-destructive' };
           }
         }
+        // chmod left BASH_HIGH in #5293; apply its secondary predicate here too.
+        if (isChmodDangerousAtWordStart(cmd)) return CHMOD_HIGH;
         return { level: 'medium', reason: `bash-pattern: matched '${high}' (ephemeral-safe)`, category: 'bash-mutating' };
       }
     }
     return { level: 'high', reason: `bash-pattern: matched '${high}'`, category: 'bash-destructive' };
   }
+  // Secondary predicate: chmod is only high-risk when it widens permissions
+  // (octal with group/other write bits, symbolic g+w/o+w/+w, -R recursive, or
+  // system-directory / path-traversal target). Bare `chmod +x script.sh` is benign.
+  // (#5293 — gate-precision-audit 2026-11-23 found 0% precision on bare 'chmod').
+  if (isChmodDangerousAtWordStart(cmd)) return CHMOD_HIGH;
   for (const p of BASH_MEDIUM) {
     if (cmd.includes(p)) return { level: 'medium', reason: `bash-pattern: matched '${p}'`, category: 'bash-mutating' };
   }
