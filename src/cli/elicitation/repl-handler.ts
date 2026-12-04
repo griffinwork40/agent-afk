@@ -12,6 +12,7 @@
 import type { ElicitationRequest, ElicitationResult } from '../../agent/types/sdk-types.js';
 import { debugLog } from '../../utils/debug.js';
 import { ringBellIfEnabled } from '../_lib/capture-mode.js';
+import { beginReplTitlePrompt } from '../_lib/repl-terminal-title.js';
 import { sanitizeSchemaString } from '../_lib/sanitize.js';
 import { palette } from '../palette.js';
 import type { ReplElicitationDeps } from './repl-shared.js';
@@ -60,6 +61,7 @@ export function makeReplElicitationHandler(
     // outer scope is safe across all surfaces.
     deps.suspendInput?.();
 
+    let endTitlePrompt: (() => void) | undefined;
     // Capture the result so the finally block can emit the answer-received
     // acknowledgment before restoring the compositor. Null means "no ack
     // needed" — only ask_question (agent-origin) accept/skip paths set this.
@@ -67,6 +69,7 @@ export function makeReplElicitationHandler(
     try {
       // Agent-originated ask_question requests take a dedicated path
       if (request.origin === 'agent') {
+        endTitlePrompt = beginReplTitlePrompt(signal);
         agentQuestionResult = await renderAgentQuestion(request, deps, signal);
         return agentQuestionResult;
       }
@@ -124,6 +127,7 @@ export function makeReplElicitationHandler(
           }
         }
 
+        endTitlePrompt = beginReplTitlePrompt(signal);
         for (const [fieldKey, fieldDef] of Object.entries(properties)) {
           // M-3b: catch abort fired in the microtask gap between iterations
           // before re-entering promptField — defence-in-depth with the inner
@@ -152,6 +156,7 @@ export function makeReplElicitationHandler(
 
       // URL mode (also the default when mode is omitted — most MCP OAuth
       // flows surface a URL to visit).
+      endTitlePrompt = beginReplTitlePrompt(signal);
       renderUrlRequest(deps.writer, request);
       // Invariant: every readLine/pickFromList await in this module maps a
       // rejection (Ctrl+C, session teardown mid-prompt) to CANCEL — this was
@@ -172,6 +177,7 @@ export function makeReplElicitationHandler(
       if (reply === 'y' || reply === 'yes') return ACCEPT;
       return DECLINE;
     } finally {
+      endTitlePrompt?.();
       // Answer-received acknowledgment: emitted after a successful ask_question
       // answer (accept or skip) and BEFORE resumeInput() restores the compositor.
       // This bridges the TTFB silence window — the compositor spinner keeps

@@ -1065,12 +1065,14 @@ export class TerminalCompositor {
   }
 
   /**
-   * Drop the retained above-frame committed band + commit-presence flags
-   * without tearing down the arm cycle (REPL `/clear` path). Body extracted to
-   * terminal-compositor.committed-band.ts — see {@link CommittedBand.resetCommittedBand}.
+   * Forget geometry and committed output before a caller wipes the viewport
+   * and homes the cursor. Does not repaint or tear down the arm cycle.
    */
-  resetCommittedBand(): void {
+  prepareForScreenWipe(): void {
     CommittedBand.resetCommittedBand(this);
+    // The banner is gone even on a later re-arm: reset both anchor values.
+    this.setAnchorRow(1);
+    this.logUpdate?.resetGeometry?.();
   }
 
   /**

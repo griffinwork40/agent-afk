@@ -12,6 +12,18 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+### Added
+- Show `afk — <cwd basename> · needs input` in the terminal title while a REPL prompt waits for a human response mid-turn. The idle and running title strings are unchanged, but model turns started by slash commands now show `· running`; previously, the title stayed idle during those turns.
+
+## [7.1.0] - 2026-12-04
+
+### Added
+- surface /plan and Shift+Tab as plan mode entry points (#5444) (7225db6ce)
+
+### Fixed
+- correct stale test-typecheck baseline (2652 → 2653) (#5448) (e23e7fa0c)
+- show answer-received acknowledgment after ask_question (#5442) (4863e0c67)
+
 ## [7.0.0] - 2026-12-03
 
 ### Added
