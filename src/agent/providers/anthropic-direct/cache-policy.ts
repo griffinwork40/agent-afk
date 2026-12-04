@@ -32,6 +32,22 @@ import { env } from '../../../config/env.js';
 const TTL_DEFAULT: '5m' | '1h' = '1h';
 
 /**
+ * Default TTL used for the **message-history** breakpoint in forked child
+ * sessions (depth ≥ 1). Subagents issue requests seconds apart and finish in
+ * minutes, so they do not need the 1-hour cache lifetime — which costs 2× the
+ * base input rate — when 1.25× buys the same prefix reuse across all tool-use
+ * rounds in a single subagent run.
+ *
+ * The system/tools breakpoint always stays at the operator-configured TTL (1h
+ * by default) so the shared framework prefix can still be reused across
+ * sessions and sibling forks. Anthropic requires longer-TTL breakpoints to
+ * precede shorter ones, which system-then-messages satisfies.
+ *
+ * See issue #5415 for the cost evidence backing this default.
+ */
+const CHILD_MESSAGES_TTL: '5m' | '1h' = '5m';
+
+/**
  * Anthropic's hard limit on `cache_control` breakpoints across the entire
  * request (tools + system + messages combined). Exceeding this causes a 400.
  */
@@ -66,6 +82,29 @@ export function getCacheTtl(): '5m' | '1h' {
   if (raw === '5m') return '5m';
   if (raw === '1h') return '1h';
   return TTL_DEFAULT;
+}
+
+/**
+ * Contract: TTL for the **message-history** cache breakpoint.
+ *
+ * Returns `'5m'` for forked child sessions (`isForkedChild = true`) unless
+ * `AFK_PROMPT_CACHE_TTL` is set explicitly — operator override always wins.
+ * Top-level sessions receive the full `'1h'` default so the operator context
+ * survives long idle waits between human turns.
+ *
+ * The system/tools breakpoint uses `getCacheTtl()` and stays at `'1h'` so the
+ * shared framework prefix is still reusable across sibling forks and date
+ * rollovers. Anthropic requires longer-TTL breakpoints to precede shorter ones;
+ * system-then-messages satisfies this. See issue #5415.
+ */
+export function getMessagesTtl(isForkedChild: boolean): '5m' | '1h' {
+  const raw = env.AFK_PROMPT_CACHE_TTL;
+  // Explicit operator override wins in every context.
+  if (raw === '5m') return '5m';
+  if (raw === '1h') return '1h';
+  // Forked children default to the cheap 5-minute tier; top-level sessions
+  // keep the full 1-hour default so the operator context survives idle waits.
+  return isForkedChild ? CHILD_MESSAGES_TTL : TTL_DEFAULT;
 }
 
 /**
