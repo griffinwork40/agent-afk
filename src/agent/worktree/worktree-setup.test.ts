@@ -95,7 +95,8 @@ describe('runWorktreeSetup', () => {
     const failed = await defaultSetupCommandRunner('echo boom >&2; exit 3', { cwd: dir, timeoutMs: 5_000 });
     expect(failed.kind).toBe('failed');
     expect(failed.kind === 'failed' ? failed.detail : '').toContain('exit 3');
-  });
+  // Windows CI runners can be slow to spawn shells; give them extra headroom.
+  }, process.platform === 'win32' ? 30_000 : 10_000);
 });
 
 /** Mock git whose `worktree add` materializes the tree (optionally with a declaration). */
@@ -156,13 +157,17 @@ describe('createManagedWorktree + setup', () => {
 });
 
 describe('worktree tool create surfaces setup outcome', () => {
-  it('names the failed command in the create note', async () => {
+  it('names the failed command in the create note', async () => { // timeout below: Windows CI runners are slow to spawn shells
     const { createWorktreeHandler } = await import('../tools/handlers/worktree.js');
     const wt = join(dir, '.afk-worktrees', 'tool');
     const { fn } = gitMock(wt, { declaration: { commands: ['exit 7'] } });
     const execFile = (async (file: string, args: string[]) => {
       if (args.includes('--git-common-dir')) return { stdout: join(dir, '.git') + '\n', stderr: '' };
       if (args.includes('list')) return { stdout: '', stderr: '' };
+      // branchExists() calls `git rev-parse --verify refs/heads/afk/<slug>` to
+      // detect stale branches left behind by a prior remove (#4875). Return empty
+      // stdout so the handler treats the branch as absent (no collision).
+      if (args.includes('--verify')) return { stdout: '', stderr: '' };
       return fn(file, args);
     }) as ExecFileFn;
     const handler = createWorktreeHandler(dir, { execFile });
@@ -171,5 +176,6 @@ describe('worktree tool create surfaces setup outcome', () => {
     const body = JSON.parse(result.content) as { path: string; note: string };
     expect(body.path).toBe(wt);
     expect(body.note).toContain('`exit 7` failed');
-  });
+  // Windows CI runners can be slow to spawn shells; give them extra headroom.
+  }, process.platform === 'win32' ? 30_000 : 10_000);
 });

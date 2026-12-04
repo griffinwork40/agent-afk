@@ -64,7 +64,9 @@ No argument reviews working-tree changes relative to `HEAD`, not just staged cha
 
 The review covers security, correctness, API compatibility, test coverage, performance, observability, and compliance with stated intent. Smaller changes can use a lighter reviewer; larger changes use parallel dimension agents and a synthesis step. Findings should identify specific evidence and a severity, not merely say the code looks good.
 
-`/review` is read-only: it does not fix files, commit, push, comment on a PR, or edit its description. Its narrowly defined merge offer still requires your explicit confirmation. It can skip unsuitable targets such as generated or pure-documentation diffs.
+Reviewers read relative to a temporary snapshot of the reviewed ref, not your current checkout. For PRs in the current repository, `/review` can fetch a missing head commit without changing your branch or working tree. If a snapshot is unavailable, reviewers get changed-file contents inline where available, or work from the diff alone when there is no accessible reviewed ref.
+
+`/review` deletes its temporary snapshot after checking citations or on early exit. It does not fix files, commit, push, comment on a PR, or edit its description. Its narrowly defined merge offer still requires your explicit confirmation. It can skip unsuitable targets such as generated or pure-documentation diffs.
 
 Treat a recommendation as review evidence, not a test result. A static review cannot prove an unexecuted test passed or an external deployment succeeded.
 
@@ -112,7 +114,7 @@ The shipping skill aborts on failed test, typecheck, or lint gates, records skip
 
 The runtime can distinguish a turn with no code changes, a turn with post-change verification, and one with changes but no recognized verification afterward. Stop hooks can use this evidence to ask for a correction, and surfaces can indicate that a completion lacks corroboration.
 
-The human-controlled `telegram.verifyDone` setting opts into marking unsupported REPL completion pushes unverified; `enforceDoneEvidence` opts into a correction on the next REPL turn rather than merely relabeling the push.
+`enforceDoneEvidence` opts into a correction on the next REPL turn when a Done claim lacks corroborating evidence. `daemon.verifyDone` (default on) opts into marking unsupported daemon completion pushes unverified.
 
 These are conservative heuristics over observed tool events and command shapes, not a proof of correctness. A command can look like a test while covering the wrong behavior. Delegated work also has its own evidence stream. Ask for concrete artifacts and inspect the final state rather than relying only on a status label.
 

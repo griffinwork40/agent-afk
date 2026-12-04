@@ -868,6 +868,89 @@ describe('createPathApprovalHook — write credential floor', () => {
   }
 });
 
+describe('createPathApprovalHook — patch_apply with JSON-string-encoded changes', () => {
+  beforeEach(() => _resetReadDenylistCacheForTests());
+
+  it('extractCandidatePath decodes JSON-string changes and prompts for approval', async () => {
+    // `changes` is a JSON-encoded string (a shape some models emit). The hook
+    // must decode it, find the out-of-root path, and elicit an approval prompt.
+    // Use /sibling/outside/file.ts — outside BASE (/tmp/repo) and not in a
+    // scratch root (/tmp), so the write-containment check fires normally.
+    const handler = vi.fn(async () => ({ action: 'accept' as const, content: { choice: 'session' } }));
+    elicitationRouter.install(handler);
+    const mgr = makeMockGrantManager(); // readRoots/writeRoots = [BASE], resolveBase = BASE
+    const { preToolUse } = createPathApprovalHook({ getCwd: () => BASE, surface: 'repl' });
+
+    const input = {
+      changes: JSON.stringify([{ path: '/sibling/outside/file.ts', edits: [] }]),
+    };
+
+    const decision = await preToolUse(preCtx('patch_apply', input, mgr));
+
+    // The handler must have been called — extractCandidatePath decoded the
+    // string and found an out-of-root path, triggering the approval flow.
+    expect(handler).toHaveBeenCalledTimes(1);
+    // Session grant was chosen → hook returns {} (allow).
+    expect(decision).toEqual({});
+  });
+
+  it('extractAllPaths decodes JSON-string changes so all paths are gated', async () => {
+    // A multi-entry JSON-string `changes` value. extractAllPaths must decode it
+    // and surface both paths in the approval prompt (at minimum the handler fires).
+    // Paths must be outside BASE and outside scratch (/tmp) so containment fires.
+    const handler = vi.fn(async () => ({ action: 'accept' as const, content: { choice: 'session' } }));
+    elicitationRouter.install(handler);
+    const mgr = makeMockGrantManager();
+    const { preToolUse } = createPathApprovalHook({ getCwd: () => BASE, surface: 'repl' });
+
+    const input = {
+      changes: JSON.stringify([
+        { path: '/sibling/outside/a.ts', edits: [] },
+        { path: '/sibling/outside/b.ts', edits: [] },
+      ]),
+    };
+
+    const decision = await preToolUse(preCtx('patch_apply', input, mgr));
+
+    expect(handler).toHaveBeenCalled();
+    expect(decision).toEqual({});
+  });
+
+  it('JSON-string changes that are invalid JSON do not crash — hook passes through', async () => {
+    // An unparseable string must not throw. extractCandidatePath returns
+    // undefined (no array → no candidate path) so the hook short-circuits.
+    const handler = vi.fn(async () => ({ action: 'accept' as const, content: { choice: 'session' } }));
+    elicitationRouter.install(handler);
+    const mgr = makeMockGrantManager();
+    const { preToolUse } = createPathApprovalHook({ getCwd: () => BASE, surface: 'repl' });
+
+    const input = { changes: 'not-valid-json' };
+
+    const decision = await preToolUse(preCtx('patch_apply', input, mgr));
+
+    // No crash, no block — hook returns {} because extractCandidatePath yields
+    // undefined for a non-array changes value.
+    expect(decision).toEqual({});
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('JSON-string changes that decode to non-array do not crash — hook passes through', async () => {
+    // A string that IS valid JSON but decodes to an object (not an array) must
+    // not crash. Array.isArray guard is enforced after decode.
+    const handler = vi.fn(async () => ({ action: 'accept' as const, content: { choice: 'session' } }));
+    elicitationRouter.install(handler);
+    const mgr = makeMockGrantManager();
+    const { preToolUse } = createPathApprovalHook({ getCwd: () => BASE, surface: 'repl' });
+
+    const input = { changes: JSON.stringify({ path: '/tmp/x.ts' }) };
+
+    const decision = await preToolUse(preCtx('patch_apply', input, mgr));
+
+    expect(decision).toEqual({});
+    expect(handler).not.toHaveBeenCalled();
+  });
+});
+
 describe('path-approval hook ↔ handler parity (the divergence six PRs kept re-introducing)', () => {
   // Invariant: the hook's read verdict must match the handler's resolveAndContain
   // verdict. The bug was a DIVERGENCE — the hook blocked reads the handler would

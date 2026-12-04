@@ -627,9 +627,10 @@ describe('interactive command - streaming logic', () => {
       expect(hint).toContain('/exit to quit');
     });
 
-    it('surfaces discoverable features: @ file attach and Shift+Tab mode switch', () => {
+    it('surfaces discoverable features: @ file attach, /plan, and Shift+Tab', () => {
       const hint = startupHintLine();
       expect(hint).toContain('@ for files');
+      expect(hint).toContain('/plan');
       expect(hint).toContain('Shift+Tab');
     });
 

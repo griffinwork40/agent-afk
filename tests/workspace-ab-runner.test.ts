@@ -15,7 +15,7 @@ import { EventEmitter, Readable } from 'node:stream';
 import { createHash } from 'node:crypto';
 
 import { runArm, parseTraceIdentity } from '../scripts/workspace-ab/run-arm.js';
-import type { ArmOptions, SpawnFn, FsWriteFn, ClockFn } from '../scripts/workspace-ab/run-arm.js';
+import type { ArmOptions, ArmResult, SpawnFn, FsWriteFn, ClockFn } from '../scripts/workspace-ab/run-arm.js';
 import { compareTrialPair, aggregateTrials } from '../scripts/workspace-ab/compare.js';
 import type { ParseTraceFn, TrialResult } from '../scripts/workspace-ab/compare.js';
 import { buildManifest } from '../scripts/workspace-ab/manifest.js';
@@ -47,11 +47,10 @@ function makeSpawnFn(opts: {
   code?: number;
 }): SpawnFn {
   return (_cmd, _args, _options) => {
-    const emitter = new EventEmitter() as ReturnType<SpawnFn>;
+    const emitter = new EventEmitter();
     const stdoutStream = new Readable({ read() {} });
     const stderrStream = new Readable({ read() {} });
-    (emitter as unknown as { stdout: NodeJS.ReadableStream }).stdout = stdoutStream;
-    (emitter as unknown as { stderr: NodeJS.ReadableStream }).stderr = stderrStream;
+    Object.assign(emitter, { stdout: stdoutStream, stderr: stderrStream });
 
     // Emit data asynchronously so the caller's listeners attach first.
     setImmediate(() => {
@@ -219,11 +218,10 @@ describe('runArm', () => {
     let capturedEnv: NodeJS.ProcessEnv | undefined;
     const spySpawn: SpawnFn = (_cmd, _args, options) => {
       capturedEnv = (options as { env?: NodeJS.ProcessEnv }).env;
-      const emitter = new EventEmitter() as ReturnType<SpawnFn>;
+      const emitter = new EventEmitter();
       const out = new Readable({ read() {} });
       const err = new Readable({ read() {} });
-      (emitter as unknown as { stdout: NodeJS.ReadableStream }).stdout = out;
-      (emitter as unknown as { stderr: NodeJS.ReadableStream }).stderr = err;
+      Object.assign(emitter, { stdout: out, stderr: err });
       setImmediate(() => { out.push(null); err.push(null); emitter.emit('close', 0); });
       return emitter as unknown as ReturnType<SpawnFn>;
     };
@@ -249,7 +247,7 @@ describe('runArm', () => {
 // ─── compareTrialPair ─────────────────────────────────────────────────────
 
 /** Build a minimal ArmResult. */
-function makeArmResult(overrides: Partial<ReturnType<typeof makeArmResult>> = {}) {
+function makeArmResult(overrides: Partial<ArmResult> = {}) {
   return {
     arm: 'control' as const,
     trialIndex: 0,

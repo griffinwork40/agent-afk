@@ -104,8 +104,9 @@ export const SessionPhaseNameSchema = z.enum([
   'orphan_repair',
   // Server dropped thinking blocks via `input_transformations` (drop_block beta).
   // Emitted per drop-bearing frame (message_start and message_delta paths).
-  // metadata: { droppedCount, source }. See SessionPhaseName JSDoc in
-  // types.session-phase.ts.
+  // metadata: { droppedCount, source, reason_<code>: count, ... } (flat scalar
+  // tallies). Independent of the session console notice; no paths or content.
+  // See SessionPhaseName JSDoc in types.session-phase.ts.
   'thinking_block_dropped',
   // Background process lifecycle. See SessionPhaseName JSDoc in
   // types.session-phase.ts for the full contract.
@@ -167,11 +168,25 @@ export const SessionPhaseNameSchema = z.enum([
   // 401/403 trigger; metadata carries outcome, status, authMode. See
   // SessionPhaseName JSDoc in types.session-phase.ts for the full contract.
   'auth_retry_outcome',
+  // Abandoned-turn drain timeout (R1.7, Refs #5174). Emitted from
+  // ProviderTurns.drain() when SETTLE_DRAIN_TIMEOUT_MS fires before the
+  // settling turn ends. `durationMs` is the timeout that fired.
+  // Must mirror SessionPhaseName union in types.session-phase.ts.
+  'drain_timeout',
+  // Abandoned-turn settlement error (R1.7, Refs #5174). Emitted from
+  // settleAbandonedTurn() when the settlement catch block fires.
+  // `metadata.error` carries the error message (truncated).
+  // Must mirror SessionPhaseName union in types.session-phase.ts.
+  'settle_error',
 ]);
 
 export const SessionPhasePayloadSchema = z.object({
   phase: SessionPhaseNameSchema,
   durationMs: z.number().nonnegative().optional(),
+  /** Milliseconds inside elicitation/approval calls this turn (loop_end only). */
+  awaitingUserMs: z.number().nonnegative().optional(),
+  /** Milliseconds parked in operator-pause or provider-backoff this turn (loop_end only). */
+  pausedMs: z.number().nonnegative().optional(),
   metadata: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
   // Model provenance — see SessionPhasePayload JSDoc in types.ts. `model` is
   // the operator-typed alias, `resolvedModel` the wire id. Both optional:

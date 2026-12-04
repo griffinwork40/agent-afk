@@ -17,6 +17,7 @@ import {
   clampBreakpoints,
   countBreakpoints,
   getCacheTtl,
+  getMessagesTtl,
   isCacheEnabled,
   MAX_CACHE_BREAKPOINTS,
   withMessagesBreakpoint,
@@ -89,6 +90,38 @@ describe('cache-policy', () => {
       for (const v of ['10m', '2h', 'forever', '']) {
         process.env[ENV_TTL] = v;
         expect(getCacheTtl()).toBe('1h');
+      }
+    });
+  });
+
+  // --- (a) forked-child detection: getMessagesTtl ---
+  // Verifies issue #5415 requirement (a): a forked child context is identified
+  // by isForkedChild=true (derived from subagentId presence at the call site).
+  describe('getMessagesTtl', () => {
+    it('returns 1h for top-level sessions (isForkedChild=false) by default', () => {
+      expect(getMessagesTtl(false)).toBe('1h');
+    });
+
+    it('returns 5m for forked child sessions (isForkedChild=true) by default', () => {
+      expect(getMessagesTtl(true)).toBe('5m');
+    });
+
+    it('(c) explicit AFK_PROMPT_CACHE_TTL=1h overrides child default — operator wins', () => {
+      // Requirement (c): an explicit operator setting wins over the child default.
+      process.env[ENV_TTL] = '1h';
+      expect(getMessagesTtl(true)).toBe('1h');
+    });
+
+    it('(c) explicit AFK_PROMPT_CACHE_TTL=5m overrides top-level default — operator wins', () => {
+      process.env[ENV_TTL] = '5m';
+      expect(getMessagesTtl(false)).toBe('5m');
+    });
+
+    it('falls back to 5m child / 1h root for unrecognized env values', () => {
+      for (const v of ['10m', '2h', 'forever', '']) {
+        process.env[ENV_TTL] = v;
+        expect(getMessagesTtl(true)).toBe('5m');
+        expect(getMessagesTtl(false)).toBe('1h');
       }
     });
   });
