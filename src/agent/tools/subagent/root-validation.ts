@@ -163,7 +163,7 @@ function rootError(
       case 'absolute': return new Error(`${entry} must be an absolute path (got "${value}")`);
       case 'segments': return new Error(`${entry} must not contain ".." segments`);
       case 'breadth': return new Error(`${entry} is too broad (filesystem root, home, or an ancestor of home/AFK dirs): ${field === 'cwd' ? `"${value}"` : quoted}`);
-      case 'sensitive': return new Error(`${entry} would un-gate credential root "${detail}": ${field === 'cwd' ? `"${value}"` : quoted}`);
+      case 'sensitive': return new Error(`${entry} would sit over headless credential root "${detail}": ${field === 'cwd' ? `"${value}"` : quoted}`);
       case 'denied': return new Error(`${entry} must not target a protected/credential path (matches ${READ_DENYLIST_ENTRY_MARKER} ${detail}), got: ${quoted}`);
     }
   }
@@ -197,15 +197,15 @@ function rootError(
     }
     case 'sensitive': {
       if (field === 'cwd') return new Error(
-        `Agent tool cwd must not be at or above a credential root the bash ` +
-        `restriction protects (${detail}) — anchoring the child there would ` +
-        `silently drop that whole tree out of its bash gate. Pass a directory ` +
-        `outside it. Got: ${quoted}`,
+        `Agent tool cwd must not be at or above a credential root the headless ` +
+        `floor protects (${detail}) — a forked child is headless, and anchoring ` +
+        `it there would put that whole tree inside its working tree. Pass a ` +
+        `directory outside it. Got: ${quoted}`,
       );
       return new Error(
         `Agent tool ${field} entries must not be at or above a credential root ` +
-        `the bash restriction protects (${detail}) — granting it would silently ` +
-        `drop that whole tree out of the child's bash gate. Grant a narrower ` +
+        `the headless floor protects (${detail}) — a forked child is headless, ` +
+        `and granting it would put that whole tree inside the child's roots. Grant a narrower ` +
         (field === 'writeRoots' ? `subdirectory instead. Got: ${quoted}` :
           `subdirectory, or the individual FILES you need: a single file is a valid ` +
           `read root and grants exactly that file. Got: ${quoted}`),

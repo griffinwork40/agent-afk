@@ -18,6 +18,7 @@ import type { ToolHandler, ToolHandlerContext } from '../types.js';
 import { resolveAndContain } from './_cwd-utils.js';
 import { fsErrorToToolResult } from './_fs-error.js';
 import { isCanonicalPathReadDenied, isReadDenied } from './read-denylist.js';
+import type { FloorSurface } from './floor-surface.js';
 import { safeRealpath } from './write-denylist.js';
 import { splitAbsolutePattern } from './glob-absolute.js';
 import { expandGlobBraces, firstBraceAlternation } from './glob-braces.js';
@@ -136,7 +137,9 @@ class GlobAbortedError extends Error {
  * the same depth-first order, so output under the 500-entry cap is
  * **byte-identical** to the sequential walker.
  */
-async function collectMatches(dir: string, patterns: string[], signal?: AbortSignal): Promise<string[]> {
+async function collectMatches(
+  dir: string, patterns: string[], signal?: AbortSignal, scope?: FloorSurface,
+): Promise<string[]> {
   const matches: string[] = [];
   const maxResults = 500;
   // Directory names the caller explicitly named as literal pattern segments
@@ -191,8 +194,8 @@ async function collectMatches(dir: string, patterns: string[], signal?: AbortSig
       // entry before matching or recursion so neither filenames nor file
       // contents beneath a read-denylist floor are exposed.
       const denied = entry.isSymbolicLink()
-        ? isReadDenied(entryPath).denied
-        : isCanonicalPathReadDenied(entryReal).denied;
+        ? isReadDenied(entryPath, scope).denied
+        : isCanonicalPathReadDenied(entryReal, scope).denied;
       if (denied) {
         continue;
       }
@@ -369,7 +372,7 @@ export function createGlobHandler(cwd?: string): ToolHandler {
       };
     }
 
-    const relMatches = await collectMatches(basePath, patterns, signal);
+    const relMatches = await collectMatches(basePath, patterns, signal, context);
     const matches = absolute ? relMatches.map((m) => path.join(basePath, m)) : relMatches;
 
     // No matches

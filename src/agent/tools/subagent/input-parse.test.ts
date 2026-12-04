@@ -645,10 +645,10 @@ describe('parseAgentInput', () => {
       const appSupport = path.join(os.homedir(), 'Library', 'Application Support');
       const quoted = JSON.stringify(appSupport);
       expect(() => parseAgentInput({ prompt: 'p', cwd: appSupport })).toThrow(
-        `Agent tool cwd must not be at or above a credential root the bash ` +
-        `restriction protects (${appSupport}) — anchoring the child there would ` +
-        `silently drop that whole tree out of its bash gate. Pass a directory ` +
-        `outside it. Got: ${quoted}`,
+        `Agent tool cwd must not be at or above a credential root the headless ` +
+        `floor protects (${appSupport}) — a forked child is headless, and anchoring ` +
+        `it there would put that whole tree inside its working tree. Pass a ` +
+        `directory outside it. Got: ${quoted}`,
       );
     });
   });
@@ -793,8 +793,8 @@ describe('parseAgentInput', () => {
       const quoted = JSON.stringify(appSupport);
       expect(() => parseAgentInput({ prompt: 'p', writeRoots: [appSupport] })).toThrow(
         `Agent tool writeRoots entries must not be at or above a credential root ` +
-        `the bash restriction protects (${appSupport}) — granting it would silently ` +
-        `drop that whole tree out of the child's bash gate. Grant a narrower ` +
+        `the headless floor protects (${appSupport}) — a forked child is headless, ` +
+        `and granting it would put that whole tree inside the child's roots. Grant a narrower ` +
         `subdirectory instead. Got: ${quoted}`,
       );
     });
@@ -986,8 +986,8 @@ describe('parseAgentInput', () => {
     it('throws when an entry is an ancestor of a bash credential root (~/Library/Application Support) (#852)', () => {
       // The issue's concrete vector: not too-broad (isTooBroadRoot anchors only
       // on /, home and the AFK dirs) and not read-denied (only the per-browser
-      // subtrees under it are), yet granting it drops the whole vendor tree —
-      // browser secrets included — out of the child's bash gate.
+      // subtrees under it are), yet granting it puts the whole vendor tree —
+      // browser secrets included — inside a headless child's roots.
       const appSupport = path.join(os.homedir(), 'Library', 'Application Support');
       expect(() => parseAgentInput({ prompt: 'p', readRoots: [appSupport] })).toThrow(
         /must not be at or above a credential root/,
@@ -1013,8 +1013,8 @@ describe('parseAgentInput', () => {
       const quoted = JSON.stringify(appSupport);
       expect(() => parseAgentInput({ prompt: 'p', readRoots: [appSupport] })).toThrow(
         `Agent tool readRoots entries must not be at or above a credential root ` +
-        `the bash restriction protects (${appSupport}) — granting it would silently ` +
-        `drop that whole tree out of the child's bash gate. Grant a narrower ` +
+        `the headless floor protects (${appSupport}) — a forked child is headless, ` +
+        `and granting it would put that whole tree inside the child's roots. Grant a narrower ` +
         `subdirectory, or the individual FILES you need: a single file is a valid ` +
         `read root and grants exactly that file. Got: ${quoted}`,
       );

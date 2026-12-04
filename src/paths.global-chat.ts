@@ -5,11 +5,15 @@
  * ceiling. All paths derive from `getAfkConfigDir()` (`<AFK_HOME>/config`).
  *
  * Invariant: these files live in the CONFIG dir, never the state dir. The
- * identity file holds an Ed25519 private key, and the config dir is denied
- * wholesale by the agent's read floor (`BUILTIN_READ_DENYLIST` plus the
- * derived relocated-`AFK_HOME` entry in `read-denylist.ts`), the write floor,
- * and the shell guard's `SENSITIVE_PATH_SIGNAL`. The state dir is deliberately
- * grantable to subagents as a read root, so nothing secret may live there.
+ * identity file holds an Ed25519 private key. The config dir is write-denied
+ * to the typed tools on every surface (`ALWAYS_WRITE_DENYLIST` in
+ * `write-denylist.ts`) and write-guarded in interactive bash; on headless
+ * sessions (forks, daemon, `afk chat`) it is also read-denied (`BUILTIN_READ_
+ * DENYLIST` plus the derived relocated-`AFK_HOME` entry in `read-denylist.ts`)
+ * and blocked in bash. An interactive session can read it, as it can read
+ * `afk.env`: the attending human owns both. The state dir is deliberately
+ * grantable to subagents as a read root and is not read-denied on any
+ * surface, so nothing secret may live there.
  *
  * @module paths.global-chat
  */

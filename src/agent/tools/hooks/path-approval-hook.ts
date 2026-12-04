@@ -235,10 +235,15 @@ async function preToolUseImpl(
     ? candidate
     : path.resolve(grants.resolveBase ?? cwd ?? process.cwd(), candidate);
 
-  // The same floor-then-roots policy as typed handlers. A credential denial
-  // is terminal for BOTH operations: do not offer a grant for a protected write.
-  // Do not pass cwd as fallback confinement: undefined resolveBase is unconfined.
-  const decision = decidePathAccess(resolvedAbs, mode, grants);
+  // The same floor-then-roots policy as typed handlers, on the same surface:
+  // the dispatcher marks typed contexts interactive exactly when it does not
+  // send `nonInteractive`, so an interactive out-of-root credential path falls
+  // through to the normal approval prompt below. A credential denial (the
+  // floor for this surface) is terminal for BOTH operations: do not offer a
+  // grant for a protected write. Do not pass cwd as fallback confinement:
+  // undefined resolveBase is unconfined.
+  const scope = { ...grants, ...(context.nonInteractive === true ? {} : { interactive: true }) };
+  const decision = decidePathAccess(resolvedAbs, mode, scope);
   if (decision.kind === 'deny' && decision.reason === 'credential') {
     // Use the symlink-resolved (canonical) form so the log and block reason
     // always name the real credential target, not the symlink that pointed to it.
@@ -256,7 +261,7 @@ async function preToolUseImpl(
       decision: 'block',
       reason:
         `Access denied: ${canonicalAbs} ${PROTECTED_CREDENTIAL_PATH_MARKER} ` +
-        `(${READ_DENYLIST_ENTRY_MARKER} ${decision.matched}). This path is never readable — ` +
+        `(${READ_DENYLIST_ENTRY_MARKER} ${decision.matched}). This path is not readable in this session — ` +
         `it holds credentials, not task data; do not retry.`,
     };
   }

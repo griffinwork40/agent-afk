@@ -241,7 +241,7 @@ async function saveEditedImage(
     // write root can point outside it, bypassing containment and denylist checks.
     try {
       savePath = resolveAndContain(outputPath, context, 'write', cwd);
-      assertNotDenylisted(savePath, 'image_edit');
+      assertNotDenylisted(savePath, 'image_edit', context);
       assertWriteTargetContained(savePath, context, 'image_edit', cwd);
     } catch (err: unknown) {
       return { error: errorMessage(err) };

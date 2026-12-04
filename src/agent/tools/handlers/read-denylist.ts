@@ -1,13 +1,16 @@
 /**
  * Shared read-denylist utilities for file-reading tool handlers.
  *
- * Reads had NO secret-path floor while writes did (see `write-denylist.ts`) —
- * an asymmetry that let any UNCONFINED session (and its forks) read credential
- * stores via `read_file` / `grep` / `glob` / `list_directory`. This module
- * closes that gap: it is enforced unconditionally in `resolveAndContain`
- * (before the `allowAll` and unconfined fast-paths) and in the path-approval
- * PreToolUse hook, so no confinement mode — bypass, unconfined, or a forked
- * sub-agent — can reach a denylisted path.
+ * Two layers with different reach:
+ *   - Operator `AFK_READ_DENYLIST` entries deny on EVERY surface.
+ *   - The BUILT-IN entries below (and their exact-file exceptions) apply only
+ *     when `builtinFloorApplies(scope)` (floor-surface.ts): headless sessions
+ *     (daemon, `afk chat`, forks, ACP, remote) and any caller that passes no
+ *     surface. An interactive session reads them like any other path, as the
+ *     typed tools of peer agent CLIs do; a human is attending.
+ * Both are enforced in `resolveAndContain` (before the `allowAll` and
+ * unconfined fast-paths) and in the path-approval PreToolUse hook, so no
+ * confinement mode (bypass, unconfined) changes what the floor covers.
  *
  * Divergence from the WRITE denylist is deliberate:
  *   - `~/.afk/config` (afk.env API keys) IS denied — as for writes — with ONE
@@ -30,9 +33,8 @@
  * blocked for the shell and freely readable via `read_file`/`grep`/`glob`.
  * `~/.password-store` closes here as a whole dir (nothing under it is
  * legitimately readable). `~/Library/Application Support` closes NARROWER —
- * per-browser secret trees only, never the whole dir — because this floor is
- * permanent and the bash one is grant-liftable; see the inline comment on
- * those entries below for the full reasoning.
+ * per-browser secret trees only, never the whole dir; see the inline comment on
+ * those entries below for the reasoning.
  *
  * Symlink safety is inherited from `safeRealpath` (write-denylist.ts): a
  * symlink `~/link → ~/.ssh` is dereferenced before the prefix comparison.
@@ -54,6 +56,7 @@ import {
 } from './read-denylist-carveout.js';
 import { pathIsWithin } from '../fs-case.js';
 import { expandHome } from '../../plugins/source.js';
+import { builtinFloorApplies, type FloorSurface } from './floor-surface.js';
 
 /**
  * Canonical home directory, resolved through `safeRealpath` so Windows 8.3
@@ -71,9 +74,9 @@ const HOME = safeRealpath(homedir());
  * (symlink-resolved) target path as a prefix.
  *
  * Extend via `AFK_READ_DENYLIST` (colon-separated absolute paths; a leading
- * `~/` is expanded — see {@link parseReadDenylistEntries}). As with the write
- * denylist, the built-in entries always apply on top of any custom list; there
- * is intentionally no way to remove a built-in via env.
+ * `~/` is expanded — see {@link parseReadDenylistEntries}). Where the built-in
+ * floor applies (headless, see the module header), these entries apply on top
+ * of any custom list; there is intentionally no way to remove one via env.
  */
 export const BUILTIN_READ_DENYLIST: readonly string[] = [
   `${HOME}/.ssh`,
@@ -116,21 +119,12 @@ export const BUILTIN_READ_DENYLIST: readonly string[] = [
   `${HOME}/.password-store`,
   // Invariant: browser SECRET TREES, deliberately NOT the whole `~/Library/
   // Application Support` the headless bash hook floors
-  // (`builtinBashSensitiveRoots`). The two floors differ in reach, and that
-  // difference is why their scope differs:
-  //   - The bash root applies only to headless bash (interactive bash reads
-  //     it freely), so flooring the whole dir there costs an operator nothing
-  //     at the keyboard.
-  //   - This list has no such escape hatch. It is the UNCONDITIONAL floor
-  //     (module docstring): no operator, no bypass mode, no forked subagent
-  //     can ever un-deny a built-in entry. Mirroring the bash root verbatim
-  //     would PERMANENTLY blind read_file/grep/glob to every macOS app config
-  //     that happens to live under Application Support — including this
-  //     repo's own `terminal_font_size` targets (`~/Library/Application
-  //     Support/Cursor/User/settings.json`, `.../Code/User/settings.json`,
-  //     `permissions-store.ts`'s own grant-path example). A permanent floor
-  //     has to be scoped to the actual secret material, not the whole vendor
-  //     directory that contains it.
+  // (`builtinBashSensitiveRoots`). Headless typed tools (forks, daemon tasks)
+  // legitimately read macOS app configs there, including this repo's own
+  // `terminal_font_size` targets (`~/Library/Application Support/Cursor/User/
+  // settings.json`, `.../Code/User/settings.json`). No grant or mode lifts
+  // this floor on a headless session, so it is scoped to the secret material,
+  // not the whole vendor directory that contains it.
   // So each browser's profile root is floored individually — the standard
   // macOS install locations, listed even when absent on this machine, so the
   // floor does not depend on which browsers an operator happens to have
@@ -199,9 +193,8 @@ export const BUILTIN_READ_DENYLIST: readonly string[] = [
  * its `env` / `headers` values are documented to hold `${VAR}` placeholders
  * expanded from the environment at connect time, not inline literals
  * (`agent/mcp/types.ts`). Agents legitimately need to read it to diagnose a
- * server that will not connect, and the floor was never real anyway — `bash`
- * (`cat ~/.afk/config/mcp.json`) is unaffected by this denylist, so the block
- * only ever cost the typed read tools.
+ * server that will not connect, including headless forks and daemon tasks,
+ * where the built-in floor applies.
  *
  * Operators who DO store inline secrets there can re-deny it explicitly with
  * `AFK_READ_DENYLIST=~/.afk/config/mcp.json` — see the ordering invariant in
@@ -218,13 +211,12 @@ export const BUILTIN_READ_DENYLIST: readonly string[] = [
  * environment can re-deny explicitly with
  * `AFK_READ_DENYLIST=~/.ssh/config` (extras outrank the exception).
  *
- * Read-only, never write: these are READ grants only. The typed write
- * denylist floors all of `~/.ssh` and `~/.afk/config` unconditionally, and the
- * bash hook honors a carve-out only for a provably read-only command
- * (`bash-restriction-hook.readonly-gate.ts`) — `echo … >> ~/.ssh/config`
- * plants a `ProxyCommand` (code execution on the next ssh), a `known_hosts`
- * write injects trust, and an `mcp.json` / `schedules.json` write plants a
- * command the daemon runs.
+ * Read-only, never write: these are READ exceptions only. On headless sessions
+ * the typed write denylist floors all of `~/.ssh` and `~/.afk/config`, and on
+ * every surface it floors `~/.afk/config`: `echo … >> ~/.ssh/config` plants a
+ * `ProxyCommand` (code execution on the next ssh), a `known_hosts` write
+ * injects trust, and an `mcp.json` / `schedules.json` write plants a command
+ * the daemon runs.
  *
  * SSH PUBLIC KEYS are carved out separately as a PATTERN, not listed here:
  * see {@link SSH_PUBKEY_SUFFIX}.
@@ -251,7 +243,7 @@ export const READ_ALLOWLIST_REL: readonly string[] = [
  * (`gateSshPubKeyDir`). `AFK_READ_DENYLIST` still outranks it (listing
  * `~/.ssh` re-denies every key). Residual risk, accepted: the name is the only
  * signal, so a PRIVATE key an operator misnamed `*.pub` becomes readable.
- * Shared by the bash hook (lexical spelling scrub) and the `@`-file injector.
+ * Shared with the `@`-file injector.
  */
 export const SSH_PUBKEY_SUFFIX = '.pub';
 
@@ -478,16 +470,17 @@ function resolveLists(): {
 }
 
 /**
- * Return the effective read denylist (built-in + any `AFK_READ_DENYLIST`
- * extras), each as a real (symlink-resolved) absolute path.
+ * Return the effective read denylist for `scope` (built-in entries where
+ * {@link builtinFloorApplies}, plus every `AFK_READ_DENYLIST` extra), each as
+ * a real (symlink-resolved) absolute path. No scope means the full floor.
  *
  * @note This is the raw prefix list — it does NOT reflect
  * {@link BUILTIN_READ_ALLOWLIST} exceptions. Call {@link isReadDenied} for the
  * effective verdict.
  */
-export function getReadDenylist(): readonly string[] {
+export function getReadDenylist(scope?: FloorSurface): readonly string[] {
   const { builtins, extras } = resolveLists();
-  return [...builtins, ...extras];
+  return builtinFloorApplies(scope) ? [...builtins, ...extras] : [...extras];
 }
 
 /**
@@ -501,9 +494,9 @@ export function getReadDenylist(): readonly string[] {
  * silently no-ops (grep.test.ts "prunes protected descendants"). Resolving
  * `root` HERE with the same `safeRealpath` makes both sides symmetric.
  */
-export function getReadDenylistDescendants(root: string): string[] {
+export function getReadDenylistDescendants(root: string, scope?: FloorSurface): string[] {
   const realRoot = safeRealpath(resolve(root));
-  return getReadDenylist()
+  return getReadDenylist(scope)
     .filter(
       (blocked) =>
         blocked !== realRoot && pathIsWithin(blocked, realRoot, blocked),
@@ -532,10 +525,10 @@ export function _resetReadDenylistCacheForTests(): void {
 
 /**
  * Return whether `filePath` resolves (symlink-dereferenced) inside a
- * read-denylisted prefix. Never throws.
+ * read-denylisted prefix for `scope` (no scope: the full floor). Never throws.
  */
-export function isReadDenied(filePath: string): { denied: boolean; matched?: string } {
-  return isCanonicalPathReadDenied(safeRealpath(resolve(filePath)));
+export function isReadDenied(filePath: string, scope?: FloorSurface): { denied: boolean; matched?: string } {
+  return isCanonicalPathReadDenied(safeRealpath(resolve(filePath)), scope);
 }
 
 /**
@@ -551,7 +544,10 @@ export function isReadDenied(filePath: string): { denied: boolean; matched?: str
  * here is a fail-open bug: a symlink into a denied root would slip past the
  * prefix checks.
  */
-export function isCanonicalPathReadDenied(real: string): { denied: boolean; matched?: string } {
+export function isCanonicalPathReadDenied(
+  real: string,
+  scope?: FloorSurface,
+): { denied: boolean; matched?: string } {
   const { builtins, extras, allow, pubKeyDir } = resolveLists();
 
   // Invariant: operator-supplied `AFK_READ_DENYLIST` extras are matched BEFORE
@@ -566,6 +562,9 @@ export function isCanonicalPathReadDenied(real: string): { denied: boolean; matc
       return { denied: true, matched: blocked };
     }
   }
+  // Interactive: only the operator's entries above deny. The exceptions below
+  // exist solely to pierce the built-ins, so they are skipped with them.
+  if (!builtinFloorApplies(scope)) return { denied: false };
   // Exact-file exceptions only — a prefix match here would carve out a whole
   // directory and re-open the fail-open hole the whole-dir floor exists to
   // close. Entries are leaf-un-dereferenced (see `resolveExceptionEntry`), so a

@@ -22,6 +22,7 @@ import type { ToolHandler, ToolHandlerContext } from '../types.js';
 import { appendRoutingDecision } from '../../routing-telemetry.js';
 import { resolveAndContain } from './_cwd-utils.js';
 import { getReadDenylistDescendants } from './read-denylist.js';
+import type { FloorSurface } from './floor-surface.js';
 import { stripEscapeSequences } from '../../../utils/terminal-sanitize.js';
 import { describeSpawnCwdError, isSpawnEnoent } from '../../../utils/spawn-cwd-error.js';
 import { describeRgUnavailable } from './_rg-availability.js';
@@ -155,7 +156,9 @@ function parseGrepInput(
  * Build the ripgrep argv for one search. Pure: depends only on its inputs and
  * the read-denylist, so the spawn site stays a thin wrapper.
  */
-function buildRgArgs(pattern: string, path: string, include: string | undefined): string[] {
+function buildRgArgs(
+  pattern: string, path: string, include: string | undefined, scope: FloorSurface | undefined,
+): string[] {
   // Base flags. `-n` = line numbers. `--no-heading`/`--color=never` force the
   // flat `path:line:content` shape on a pipe (don't rely on rg's tty auto-
   // detection). `--hidden` makes rg search dotfiles/dirs (.github, .env,
@@ -170,12 +173,12 @@ function buildRgArgs(pattern: string, path: string, include: string | undefined)
   }
 
   // `resolveAndContain` protects the requested root, but a readable parent
-  // can contain unconditionally protected descendants. Prune each such
+  // can contain protected descendants (the floor for this surface). Prune each such
   // subtree before ripgrep opens any files. Anchor the globs at the search
   // root and escape glob metacharacters in literal path names.
   // Invariant: normalization lives in `getReadDenylistDescendants` — do not
   // reintroduce a local `relative(path, blocked)` (see its docstring).
-  for (const literalRel of getReadDenylistDescendants(path)) {
+  for (const literalRel of getReadDenylistDescendants(path, scope)) {
     const literal = literalRel
       .split('/')
       .map((s) => s.replace(/([*?\[\]{}\\])/g, '\\$1'))
@@ -263,7 +266,7 @@ export function createGrepHandler(cwd?: string, options?: GrepHandlerOptions): T
     // different dir than spawn used, reverting to a raw `spawn <rgPath> ENOENT`
     // (Codex P2 on #471). spawn treats `cwd: undefined` as inherit process.cwd().
     const effectiveCwd = context?.resolveBase ?? cwd;
-    const proc = spawn(rgPath, buildRgArgs(pattern, path, include), effectiveCwd !== undefined ? { cwd: effectiveCwd } : {});
+    const proc = spawn(rgPath, buildRgArgs(pattern, path, include, context), effectiveCwd !== undefined ? { cwd: effectiveCwd } : {});
 
     // Invariant: the model never receives more than MODEL_CAP_BYTES, so there
     // is no reason to hold more than that in memory. Both streams feed bounded
@@ -347,7 +350,7 @@ export function createGrepHandler(cwd?: string, options?: GrepHandlerOptions): T
           // Pattern contains `\|` (literal pipe in ripgrep, not alternation).
           // Re-run once with `\|` → `|`. Never retries more than once.
           const rewrittenPattern = rewriteBackslashPipe(pattern);
-          handlePipeRetry(pattern, rewrittenPattern, rgPath, buildRgArgs(rewrittenPattern, path, include), effectiveCwd, path, signal, scanCap, settle);
+          handlePipeRetry(pattern, rewrittenPattern, rgPath, buildRgArgs(rewrittenPattern, path, include, context), effectiveCwd, path, signal, scanCap, settle);
           return;
         }
         settle({ content: `No matches found for '${pattern}' in ${path}` });

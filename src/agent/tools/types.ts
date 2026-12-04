@@ -86,6 +86,14 @@ export interface ToolHandlerContext {
    */
   allowAll?: boolean;
   /**
+   * True when the dispatcher runs for an interactive session (its
+   * `isNonInteractive` option unset). Consumed only by the typed tools' path
+   * floor (`handlers/floor-surface.ts`): built-in credential denylist entries
+   * apply when this is not `true`, so a context without it gets the full
+   * headless floor.
+   */
+  interactive?: boolean;
+  /**
    * Witness-layer trace writer. Forwarded from the session dispatcher so
    * tool handlers can emit domain-specific trace events (e.g. `browser_event`)
    * without knowing about the session's full trace plumbing.

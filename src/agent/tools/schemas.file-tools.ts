@@ -55,7 +55,8 @@ export const viewImageTool: AnthropicToolDef = {
     '(imageOmitted key in the JSON result explains why). On OpenAI-compatible providers the ' +
     'image pixel data is silently dropped but text metadata is still returned.\n\n' +
     'Security: subject to the same read-root policy as read_file — paths outside the session\'s ' +
-    'allowed read roots are rejected. Protected credential paths (SSH keys, etc.) are always denied.',
+    'allowed read roots are rejected. Operator-denylisted paths are always denied; built-in protected ' +
+    'credential paths (SSH keys, etc.) are denied on headless sessions (daemon, afk chat, subagents).',
   input_schema: {
     type: 'object',
     properties: {

@@ -348,6 +348,9 @@ export class SessionToolDispatcher implements ToolDispatcher {
       readRoots: this._readRoots.slice(),
       writeRoots: this._writeRoots.slice(),
       ...(this._allowAll ? { allowAll: true } : {}),
+      // The headless signal hooks see as `nonInteractive`, inverted for the
+      // typed tools' built-in credential floor (handlers/floor-surface.ts).
+      ...(this.isNonInteractive ? {} : { interactive: true }),
       ...(this._env !== undefined ? { env: this._env } : {}),
       // Lets human-blocking handlers tell the elicitation router WHICH session's
       // presence file to mark as waiting-on-a-human.

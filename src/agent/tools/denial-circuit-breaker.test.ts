@@ -25,7 +25,7 @@ import { HOOK_BLOCK_REPEAT_FAILURE_CLASS, HOOK_BLOCK_REPEAT_THRESHOLD } from './
 // credential floor; an arbitrary user-defined PreToolUse hook).
 const CREDENTIAL_DENYLIST_REASON =
   `Access denied: /home/u/.ssh/id_rsa ${PROTECTED_CREDENTIAL_PATH_MARKER} ` +
-  `(${READ_DENYLIST_ENTRY_MARKER} ~/.ssh). This path is never readable — it holds ` +
+  `(${READ_DENYLIST_ENTRY_MARKER} ~/.ssh). This path is not readable in this session — it holds ` +
   `credentials, not task data; do not retry.`;
 const USER_HOOK_REASON = 'Blocked by org policy: reads of /vault/** are not allowed here.';
 

@@ -95,7 +95,7 @@ describe('validateRootPath shared entry contract', () => {
     const credentialRoot = path.join(homedir(), '.ssh');
     for (const field of ['readRoots', 'writeRoots'] as const) {
       expect(() => validateRootPath(credentialRoot, field, { kind: 'agent' })).toThrow('protected/credential path');
-      expect(() => validateRootPath(credentialRoot, field, { kind: 'compose', nodeId: 'A' })).toThrow('would un-gate credential root');
+      expect(() => validateRootPath(credentialRoot, field, { kind: 'compose', nodeId: 'A' })).toThrow('would sit over headless credential root');
     }
   });
 });

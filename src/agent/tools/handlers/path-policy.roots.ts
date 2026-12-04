@@ -2,8 +2,9 @@
 import path from 'node:path';
 import { realpathSync } from 'node:fs';
 import { isWithinScratchRoot } from './scratch-roots.js';
+import type { FloorSurface } from './floor-surface.js';
 
-export interface PathActorScope {
+export interface PathActorScope extends FloorSurface {
   resolveBase?: string | undefined;
   readRoots?: string[] | undefined;
   writeRoots?: string[] | undefined;

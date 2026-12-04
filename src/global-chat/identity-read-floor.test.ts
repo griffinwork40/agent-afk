@@ -1,12 +1,16 @@
 /**
  * Pins the property the identity file's location exists for: the REAL path
  * returned by the path helper (which holds an Ed25519 private key) is refused
- * by the agent's file tools, for the default AFK home and a relocated one.
+ * by the agent's file tools on a headless surface (the handlers are called
+ * with no context, which gets the full floor), for the default AFK home and a
+ * relocated one. Interactive sessions may read the config dir; writes stay
+ * denied there too (handlers/floor-surface.test.ts pins that split).
  *
  * No denylist entry names global-chat. The protection comes from the files
- * living under the AFK config dir, which the read floor, write floor, and
- * shell guard already deny wholesale. If someone moves the files back under
- * the state dir (which is grantable to subagents), these tests fail.
+ * living under the AFK config dir, which the headless read floor, the write
+ * floor, and the headless shell guard deny wholesale. If someone moves the
+ * files back under the state dir (which is grantable to subagents), these
+ * tests fail.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

@@ -18,15 +18,15 @@ export const MISC_ENV_REGISTRY = [
   // ── Filesystem ────────────────────────────────────────────────────────────
   {
     name: 'AFK_WRITE_DENYLIST',
-    description: 'Comma-separated list of additional path globs that the write_file tool refuses to write to.',
+    description: 'Colon-separated (semicolon on Windows) list of additional absolute paths the typed write tools (write_file, edit_file, patch_apply, image outputs, file rewind) refuse to write to, on every surface. A leading ~/ is expanded. Built-in entries cannot be removed: AFK\'s own config and state dirs and the OS service dirs (launchd LaunchAgents/LaunchDaemons, systemd) deny on every surface; credential and system entries (~/.ssh, ~/.aws, ~/.gnupg, /etc, ~/.npmrc, …) deny only on headless surfaces (afk chat, daemon, subagent forks).',
     type: 'string',
     required: false,
-    example: '**/.env,**/secrets/**',
+    example: '~/secrets:/opt/keys',
     category: 'misc',
   },
   {
     name: 'AFK_READ_DENYLIST',
-    description: 'Colon-separated list of additional absolute paths the read_file/grep/glob/list_directory tools refuse to read, and that the bash-restriction hook refuses to let a shell command reference on headless surfaces (afk chat, daemon, subagent forks). Interactive bash (REPL, Telegram, web) ignores this list. A leading ~/ is expanded (~user/ is not — spell those absolutely). Built-in credential entries (~/.ssh, ~/.aws, ~/.afk/config, …) always apply to the typed tools on top and cannot be removed. Built-in READ-only exceptions for the typed tools: ~/.afk/config/mcp.json (the MCP registry), ~/.afk/config/schedules.json, ~/.ssh/config, ~/.ssh/known_hosts, and SSH public keys (direct *.pub children of ~/.ssh, symlink-resolved). Paths listed here outrank every exception — e.g. set this to ~/.afk/config/mcp.json if your registry holds inline secrets rather than ${VAR} placeholders, or to ~/.ssh to re-deny all of ~/.ssh. Headless bash honors no exceptions: it blocks any command naming a built-in or listed path.',
+    description: 'Colon-separated list of additional absolute paths the read_file/grep/glob/list_directory tools refuse to read, and that the bash-restriction hook refuses to let a shell command reference on headless surfaces (afk chat, daemon, subagent forks). Interactive bash (REPL, Telegram, web) ignores this list. A leading ~/ is expanded (~user/ is not — spell those absolutely). Entries listed here deny on every surface, interactive included. Built-in credential entries (~/.ssh, ~/.aws, ~/.afk/config, …) apply to the typed tools only on headless surfaces, on top of this list, and cannot be removed; interactive sessions (REPL, Telegram, web) read them freely. Built-in READ-only exceptions for the typed tools on headless surfaces: ~/.afk/config/mcp.json (the MCP registry), ~/.afk/config/schedules.json, ~/.ssh/config, ~/.ssh/known_hosts, and SSH public keys (direct *.pub children of ~/.ssh, symlink-resolved). Paths listed here outrank every exception — e.g. set this to ~/.afk/config/mcp.json if your registry holds inline secrets rather than ${VAR} placeholders, or to ~/.ssh to re-deny all of ~/.ssh. Headless bash honors no exceptions: it blocks any command naming a built-in or listed path.',
     type: 'string',
     required: false,
     example: '/Users/me/project/.env:/Users/me/secrets',

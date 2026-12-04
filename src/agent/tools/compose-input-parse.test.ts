@@ -173,7 +173,7 @@ describe('parseComposeInput — S-2 breadth guards on cwd', () => {
     // filter's ancestor-based containment check.
     expect(() =>
       parseComposeInput(minimal({ cwd: `${homedir()}/.config` })),
-    ).toThrow(/un-gate credential root/);
+    ).toThrow(/sit over headless credential root/);
   });
 
   it('accepts a valid project-scoped cwd', () => {
@@ -200,7 +200,7 @@ describe('parseComposeInput — S-2 breadth guards on readRoots', () => {
     // un-gate it via the bash restriction containment check.
     expect(() =>
       parseComposeInput(minimal({ readRoots: [`${homedir()}/.config`] })),
-    ).toThrow(/un-gate credential root/);
+    ).toThrow(/sit over headless credential root/);
   });
 
   it('rejects a readRoots entry that is a denylist-matched credential path', () => {
@@ -208,7 +208,7 @@ describe('parseComposeInput — S-2 breadth guards on readRoots', () => {
     // prefix but is NOT caught by ungatedSensitiveRoot (which only fires for
     // ancestors/equals of sensitive roots, not children). The error must
     // mention "protected/credential path" from isReadDenied, not
-    // "un-gate credential root" from ungatedSensitiveRoot.
+    // "sit over headless credential root" from ungatedSensitiveRoot.
     const gnupgSubpath = `${homedir()}/.gnupg/private-keys-v1.d`;
     expect(() =>
       parseComposeInput(minimal({ readRoots: [gnupgSubpath] })),
@@ -232,7 +232,7 @@ describe('parseComposeInput — S-2 breadth guards on writeRoots', () => {
   it('rejects writeRoots entry that would un-gate a credential root', () => {
     expect(() =>
       parseComposeInput(minimal({ writeRoots: [`${homedir()}/.config`] })),
-    ).toThrow(/un-gate credential root/);
+    ).toThrow(/sit over headless credential root/);
   });
 });
 
@@ -243,7 +243,7 @@ describe('parseComposeInput — S-3 isReadDenied extended to writeRoots', () => 
     //   - NOT caught by ungatedSensitiveRoot (a child, not an ancestor/equal)
     //     so this test exercises the isReadDenied branch specifically.
     // The error message must mention "protected/credential path" — the phrase
-    // from the isReadDenied check — NOT "un-gate credential root" from the
+    // from the isReadDenied check — NOT "sit over headless credential root" from the
     // ungatedSensitiveRoot check.
     const gnupgSubpath = `${homedir()}/.gnupg/private-keys-v1.d`;
     expect(() =>

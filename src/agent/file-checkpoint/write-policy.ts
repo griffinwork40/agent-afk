@@ -8,10 +8,10 @@ export async function validatedWriteTarget(
   path: string, context: ToolHandlerContext | undefined, cwd?: string,
 ): Promise<string> {
   const absolute = resolveAndContain(path, context, 'write', cwd);
-  assertNotDenylisted(absolute, 'file checkpoint');
+  assertNotDenylisted(absolute, 'file checkpoint', context);
   const target = realpathSafe(await resolveWriteTarget(absolute));
   resolveAndContain(target, context, 'write', cwd);
-  assertNotDenylisted(target, 'file checkpoint');
+  assertNotDenylisted(target, 'file checkpoint', context);
   return target;
 }
 

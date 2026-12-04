@@ -139,7 +139,7 @@ const editFileImpl = async (
   try {
     // Denylist check — must run before the read so we never even open a
     // protected path (mirrors the write_file guard exactly).
-    assertNotDenylisted(file_path, 'edit_file');
+    assertNotDenylisted(file_path, 'edit_file', context);
     const writeTarget = await validatedWriteTarget(file_path, context, cwd);
 
     // TOCTOU guard: record mtime before read; re-check before write so a

@@ -126,7 +126,9 @@ async function planWorkspaceEdit(edit: unknown, options: WorkspaceEditOptions): 
     const path = await validatedWriteTarget(sourcePath, options.context, options.cwd);
     // Patch previews contain old content: never expose a read-denylisted secret,
     // even if it is allowed by the (intentionally different) write denylist.
-    if (decidePathAccess(sourcePath, 'read').kind === 'deny' || decidePathAccess(path, 'read').kind === 'deny') {
+    // Floor only (the surface, no roots): write containment was checked above.
+    const floor = { interactive: options.context?.interactive };
+    if (decidePathAccess(sourcePath, 'read', floor).kind === 'deny' || decidePathAccess(path, 'read', floor).kind === 'deny') {
       throw new Error('WorkspaceEdit target is a protected credential path');
     }
     if (paths.has(path)) throw new Error(`WorkspaceEdit has duplicate physical target: ${path}`);

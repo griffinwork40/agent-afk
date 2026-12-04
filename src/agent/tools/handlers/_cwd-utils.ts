@@ -230,5 +230,5 @@ export function assertWriteTargetContained(
   const target = resolveSymlinkTarget(savePath);
   if (target === savePath) return; // not a symlink — initial checks already cover it
   resolveAndContain(target, context, 'write', cwd);
-  assertNotDenylisted(target, toolName);
+  assertNotDenylisted(target, toolName, context);
 }

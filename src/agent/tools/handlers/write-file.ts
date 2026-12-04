@@ -98,11 +98,11 @@ const writeFileImpl = async (
       containmentErr = err;
       throw err;
     }
-    assertNotDenylisted(target, 'write_file');
+    assertNotDenylisted(target, 'write_file', context);
   };
 
   try {
-    assertNotDenylisted(file_path, 'write_file');
+    assertNotDenylisted(file_path, 'write_file', context);
     // Pin the validated physical destination for BOTH snapshot and commit.
     const writeTarget = await validatedWriteTarget(file_path, context, cwd);
 

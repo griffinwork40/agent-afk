@@ -37,7 +37,7 @@ export async function resolveGenSavePath(
   if (outputPath) {
     try {
       const savePath = resolveAndContain(outputPath, context, 'write', cwd);
-      assertNotDenylisted(savePath, 'image_generate');
+      assertNotDenylisted(savePath, 'image_generate', context);
       assertWriteTargetContained(savePath, context, 'image_generate', cwd);
       return { savePath };
     } catch (err: unknown) {

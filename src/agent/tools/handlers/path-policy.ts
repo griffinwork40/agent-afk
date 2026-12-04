@@ -3,7 +3,9 @@
  *
  * Contract: the credential floor ALWAYS precedes actor containment. Bypass,
  * unconfined scope, granted roots and scratch never override that floor.
- * Built-in read carve-outs and operator denylist precedence remain owned by
+ * Which entries make up the floor depends on `scope.interactive` (see
+ * floor-surface.ts): an omitted scope gets the full headless floor. Built-in
+ * read carve-outs and operator denylist precedence remain owned by
  * read-denylist.ts; write access has no carve-outs.
  *
  * Plain and native canonical forms are intentionally both retained: the read
@@ -21,7 +23,7 @@ export type PathAccessDecision =
   | { kind: 'deny'; reason: 'credential'; matched: string; canonical: string; resolved: string }
   | { kind: 'deny'; reason: 'roots'; resolved: string; roots: string[] };
 
-/** Omitted scope checks only the floor (back-compatible read-policy callers). */
+/** Omitted scope checks only the full (headless) floor, with no containment. */
 export function decidePathAccess(
   rawPath: string,
   op: 'read' | 'write',
@@ -31,8 +33,8 @@ export function decidePathAccess(
   const resolved = resolvePolicyPath(rawPath, scope, fallbackBase);
   const real = safeRealpath(resolved);
   const floor = op === 'read'
-    ? isCanonicalPathReadDenied(real)
-    : isCanonicalPathWriteDenied(real, safeNativeRealpath(resolved));
+    ? isCanonicalPathReadDenied(real, scope)
+    : isCanonicalPathWriteDenied(real, safeNativeRealpath(resolved), scope);
   if (floor.denied) {
     return { kind: 'deny', reason: 'credential', matched: floor.matched ?? real, canonical: real, resolved };
   }

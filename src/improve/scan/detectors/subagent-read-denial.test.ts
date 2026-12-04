@@ -322,7 +322,7 @@ describe('detectSubagentReadDenial — fingerprint, slug, schema', () => {
 function floorDenial(path: string, matched = '~/.afk/config'): string {
   return (
     `Access denied: ${path} is a protected credential/secret path ` +
-    `(read-denylist entry: ${matched}). This path is never readable — ` +
+    `(read-denylist entry: ${matched}). This path is not readable in this session — ` +
     `it holds credentials, not task data; do not retry.`
   );
 }

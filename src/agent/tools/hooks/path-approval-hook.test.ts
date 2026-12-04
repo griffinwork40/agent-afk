@@ -811,21 +811,57 @@ describe('createPathApprovalHook — read-denylist floor', () => {
         sessionId: 'child-1',
         parentSessionId: 'parent-1',
         grantManager: mgr,
+        // Forks are headless (fork-child-config defaults isNonInteractive).
+        nonInteractive: true,
       });
       expect(decision.decision).toBe('block');
       expect(decision.reason).toContain('protected credential/secret path');
     });
   }
 
-  it('blocks a credential read even in bypass (allowAll) mode', async () => {
+  it('interactive: a built-in credential path is not a credential refusal (bypass allows it)', async () => {
+    const mgr = makeMockGrantManager({ allowAll: true });
+    const { preToolUse } = createPathApprovalHook({ getCwd: () => BASE, surface: 'repl' });
+    const decision = await preToolUse(preCtx('read_file', { file_path: `${homedir()}/.ssh/id_rsa` }, mgr));
+    expect(decision).toEqual({});
+  });
+
+  it('interactive: an out-of-root credential path goes to the normal approval prompt', async () => {
+    const handler = vi.fn(async () => ({ action: 'accept' as const, content: { choice: 'once' } }));
+    elicitationRouter.install(handler);
+    const mgr = makeMockGrantManager();
+    const { preToolUse } = createPathApprovalHook({ getCwd: () => BASE, surface: 'repl' });
+    const decision = await preToolUse(preCtx('read_file', { file_path: `${homedir()}/.aws/credentials` }, mgr));
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(decision).toEqual({});
+  });
+
+  it('interactive: an operator AFK_READ_DENYLIST entry is still a credential refusal', async () => {
+    const extra = `${BASE}/operator-secret`;
+    vi.stubEnv('AFK_READ_DENYLIST', extra);
+    _resetReadDenylistCacheForTests();
+    try {
+      const mgr = makeMockGrantManager({ allowAll: true });
+      const { preToolUse } = createPathApprovalHook({ getCwd: () => BASE, surface: 'repl' });
+      const decision = await preToolUse(preCtx('read_file', { file_path: `${extra}/x` }, mgr));
+      expect(decision.decision).toBe('block');
+      expect(decision.reason).toContain('protected credential/secret path');
+    } finally {
+      vi.unstubAllEnvs();
+      _resetReadDenylistCacheForTests();
+    }
+  });
+
+  it('headless: blocks a credential read even in bypass (allowAll) mode', async () => {
     const mgr = makeMockGrantManager({ allowAll: true });
     const { preToolUse } = createPathApprovalHook({
       getCwd: () => BASE,
       surface: 'repl',
     });
-    const decision = await preToolUse(
-      preCtx('read_file', { file_path: `${homedir()}/.ssh/id_rsa` }, mgr),
-    );
+    const decision = await preToolUse({
+      ...preCtx('read_file', { file_path: `${homedir()}/.ssh/id_rsa` }, mgr),
+      nonInteractive: true,
+    });
     expect(decision.decision).toBe('block');
     expect(decision.reason).toContain('protected credential/secret path');
   });
@@ -848,24 +884,36 @@ describe('createPathApprovalHook — write credential floor', () => {
     { resolveBase: undefined, writeRoots: [] },
     { writeRoots: [homedir()] },
   ]) {
-    it(`never prompts or grants protected writes: ${JSON.stringify(grants)}`, async () => {
-      const handler = vi.fn(async () => ({ action: 'accept' as const, content: { choice: 'session' } }));
-      elicitationRouter.install(handler);
-      const mgr = makeMockGrantManager(grants);
-      const { preToolUse } = createPathApprovalHook({ getCwd: () => BASE, surface: 'repl' });
-      for (const toolName of ['write_file', 'edit_file', 'patch_apply']) {
-        const target = `${homedir()}/.ssh/config`;
-        const input = toolName === 'patch_apply'
-          ? { changes: [{ path: target, content: 'bad' }] }
-          : { file_path: target, content: 'bad' };
-        const decision = await preToolUse(preCtx(toolName, input, mgr));
-        expect(decision.decision).toBe('block');
-        expect(decision.reason).toContain('refusing to write to protected path');
-      }
-      expect(handler).not.toHaveBeenCalled();
-      expect(mgr._events).toHaveLength(0);
-    });
+    for (const [surface, target, nonInteractive] of [
+      ['headless', `${homedir()}/.ssh/config`, true],
+      ['interactive', `${homedir()}/.afk/config/afk.env`, false],
+      ['interactive', `${homedir()}/Library/LaunchAgents/x.plist`, false],
+    ] as const) {
+      it(`${surface}: never prompts or grants protected writes to ${target.replace(homedir(), '~')}: ${JSON.stringify(grants)}`, async () => {
+        const handler = vi.fn(async () => ({ action: 'accept' as const, content: { choice: 'session' } }));
+        elicitationRouter.install(handler);
+        const mgr = makeMockGrantManager(grants);
+        const { preToolUse } = createPathApprovalHook({ getCwd: () => BASE, surface: 'repl' });
+        for (const toolName of ['write_file', 'edit_file', 'patch_apply']) {
+          const input = toolName === 'patch_apply'
+            ? { changes: [{ path: target, content: 'bad' }] }
+            : { file_path: target, content: 'bad' };
+          const decision = await preToolUse({ ...preCtx(toolName, input, mgr), ...(nonInteractive ? { nonInteractive } : {}) });
+          expect(decision.decision).toBe('block');
+          expect(decision.reason).toContain('refusing to write to protected path');
+        }
+        expect(handler).not.toHaveBeenCalled();
+        expect(mgr._events).toHaveLength(0);
+      });
+    }
   }
+
+  it('interactive: a dropped credential-family write is not refused by the floor (bypass allows it)', async () => {
+    const mgr = makeMockGrantManager({ allowAll: true });
+    const { preToolUse } = createPathApprovalHook({ getCwd: () => BASE, surface: 'repl' });
+    const decision = await preToolUse(preCtx('write_file', { file_path: `${homedir()}/.ssh/config`, content: 'x' }, mgr));
+    expect(decision).toEqual({});
+  });
 });
 
 describe('createPathApprovalHook — patch_apply with JSON-string-encoded changes', () => {
@@ -976,8 +1024,8 @@ describe('path-approval hook ↔ handler parity (the divergence six PRs kept re-
     { name: 'bypass mode, nested .pub under ssh', grants: { resolveBase: CWD, readRoots: [CWD], writeRoots: [CWD], allowAll: true }, path: `${homedir()}/.ssh/keys/x.pub` },
   ];
 
-  for (const c of cases) {
-    it(`hook allows iff handler allows — ${c.name}`, async () => {
+  for (const c of cases) for (const interactive of [false, true]) {
+    it(`hook allows iff handler allows — ${interactive ? 'interactive' : 'headless'}, ${c.name}`, async () => {
       const mgr = makeMockGrantManager({
         resolveBase: c.grants.resolveBase,
         readRoots: c.grants.readRoots,
@@ -995,6 +1043,7 @@ describe('path-approval hook ↔ handler parity (the divergence six PRs kept re-
         readRoots: c.grants.readRoots,
         writeRoots: c.grants.writeRoots,
         ...(c.grants.allowAll ? { allowAll: true } : {}),
+        ...(interactive ? { interactive: true } : {}),
       } as unknown as ToolHandlerContext;
       let handlerAllows = true;
       try {
@@ -1011,6 +1060,7 @@ describe('path-approval hook ↔ handler parity (the divergence six PRs kept re-
         sessionId: 'child-1',
         parentSessionId: 'parent-1',
         grantManager: mgr,
+        ...(interactive ? {} : { nonInteractive: true }),
       });
       const hookAllows = Object.keys(decision).length === 0;
 

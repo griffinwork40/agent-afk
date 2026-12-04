@@ -43,9 +43,9 @@ function currentBytes(path: string): Buffer | null {
 
 function assertDestination(path: string, target: string, policy?: ToolHandlerContext): void {
   resolveAndContain(path, policy, 'write');
-  assertNotDenylisted(path, 'rewindFiles');
+  assertNotDenylisted(path, 'rewindFiles', policy);
   resolveAndContain(target, policy, 'write');
-  assertNotDenylisted(target, 'rewindFiles');
+  assertNotDenylisted(target, 'rewindFiles', policy);
   if (realpathSafe(path) !== target) throw new Error(`Rewind destination changed: ${path}`);
 }
 

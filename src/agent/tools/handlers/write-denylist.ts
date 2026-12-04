@@ -21,17 +21,36 @@ import { homedir } from 'os';
 import { getAfkHome, getAfkStateDir } from '../../../paths.js';
 import { warnAfkHomeRejectedOnce } from '../afk-home-warn.js';
 import { pathIsWithin } from '../fs-case.js';
+import { builtinFloorApplies, type FloorSurface } from './floor-surface.js';
 
 /**
- * Paths that write_file / edit_file must never touch — credential stores,
- * system config, and platform secret directories. Each entry is matched
- * against the real (symlink-resolved) target path as a prefix.
- *
- * Override by setting AFK_WRITE_DENYLIST (colon-separated absolute paths)
- * in the environment — note that the built-in entries always apply on top
- * of any custom list; there is intentionally no way to remove them via env.
+ * Built-in write entries that deny on EVERY surface, interactive included.
+ * Writing any of them changes what runs later without another tool call:
+ *   - AFK's own config/state tree: API keys (afk.env), the MCP registry
+ *     (mcp.json), cron tasks (schedules.json), session state.
+ *   - OS service registration dirs (launchd, systemd): a plist or unit there
+ *     is code execution on a later trigger. `afk service install` is the
+ *     sanctioned path.
+ * The `AFK_HOME` / `AFK_STATE_DIR`-relocated AFK dirs join this tier via
+ * {@link derivedAfkHomeWriteEntries}.
  */
-export const BUILTIN_WRITE_DENYLIST: readonly string[] = [
+export const ALWAYS_WRITE_DENYLIST: readonly string[] = [
+  `${homedir()}/.afk/config`,
+  `${homedir()}/.afk/state`,
+  `${homedir()}/Library/LaunchAgents`,
+  `${homedir()}/Library/LaunchDaemons`,
+  '/Library/LaunchAgents',
+  '/Library/LaunchDaemons',
+  `${homedir()}/.config/systemd`,
+];
+
+/**
+ * Built-in credential and system-config write entries. They deny only where
+ * `builtinFloorApplies` (floor-surface.ts): headless sessions and callers
+ * that pass no surface. An interactive session writes them like any other
+ * path, subject to its normal root containment and approval prompt.
+ */
+export const HEADLESS_WRITE_DENYLIST: readonly string[] = [
   `${homedir()}/.ssh`,
   `${homedir()}/.aws`,
   `${homedir()}/.gnupg`,
@@ -40,20 +59,9 @@ export const BUILTIN_WRITE_DENYLIST: readonly string[] = [
   '/System',
   '/private/etc',
   '/usr/local/etc',
-  // S4: AFK own credential/config tree — prevents model from overwriting its
-  // own API key (afk.env), MCP registry (mcp.json), or session state.
-  `${homedir()}/.afk/config`,
-  `${homedir()}/.afk/state`,
-  // S4: npm publish tokens and Docker registry credentials.
+  // npm publish tokens and Docker registry credentials.
   `${homedir()}/.npmrc`,
   `${homedir()}/.docker/config.json`,
-  // S4: LaunchAgent/LaunchDaemon plist dirs — service registration without approval.
-  `${homedir()}/Library/LaunchAgents`,
-  `${homedir()}/Library/LaunchDaemons`,
-  '/Library/LaunchAgents',
-  '/Library/LaunchDaemons',
-  // S4: systemd unit dirs — service registration without approval.
-  `${homedir()}/.config/systemd`,
   // S4-win32: Windows credential/config trees. Gated on both process.platform
   // and the env var: on POSIX, USERPROFILE/APPDATA may be set in CI/Docker
   // but the backslash paths would resolve incorrectly — the platform guard
@@ -68,6 +76,17 @@ export const BUILTIN_WRITE_DENYLIST: readonly string[] = [
         `${env.USERPROFILE}\\.gnupg`,
       ]
     : []),
+];
+
+/**
+ * Every built-in write entry (both tiers). Each is matched against the real
+ * (symlink-resolved) target path as a prefix. `AFK_WRITE_DENYLIST`
+ * (colon-separated absolute paths, `;` on Windows) adds entries that deny on
+ * every surface; there is intentionally no way to remove a built-in via env.
+ */
+export const BUILTIN_WRITE_DENYLIST: readonly string[] = [
+  ...HEADLESS_WRITE_DENYLIST,
+  ...ALWAYS_WRITE_DENYLIST,
 ];
 
 /**
@@ -134,19 +153,22 @@ function derivedAfkHomeWriteEntries(): string[] {
 // environment. Joined with U+0000 (mirrors read-denylist.ts's key), which
 // cannot occur in any of the three values, so components can never collide
 // into an ambiguous key.
-let cached: { key: string; unresolved: readonly string[] } | undefined;
+let cached: { key: string; headless: readonly string[]; always: readonly string[] } | undefined;
 
 /**
- * Return unresolved absolute entries (builtin, relocated AFK paths, extras).
- * Sandbox consumers need both lexical and canonical spellings. Do not cache
- * canonical results: aliases can be repointed without an environment change.
+ * Return unresolved absolute entries for `scope`: the always-on tier
+ * (AFK dirs, relocated AFK dirs, service dirs, `AFK_WRITE_DENYLIST` extras),
+ * plus the credential tier where `builtinFloorApplies(scope)`. No scope means
+ * the full floor. Sandbox consumers need both lexical and canonical spellings.
+ * Do not cache canonical results: aliases can be repointed without an
+ * environment change.
  *
  * @note AFK_WRITE_DENYLIST is split on `:` on POSIX and `;` on Windows
  * (matching Windows PATH convention, since Windows paths contain colons).
  * POSIX paths that themselves contain a colon (unusual, impossible on macOS
  * HFS+) will be mis-split; use a different separator character in that case.
  */
-export function getUnresolvedWriteDenylist(): readonly string[] {
+export function getUnresolvedWriteDenylist(scope?: FloorSurface): readonly string[] {
   const key = `${env.AFK_WRITE_DENYLIST ?? ''}\u0000${env.AFK_HOME ?? ''}\u0000${env.AFK_STATE_DIR ?? ''}`;
   if (!cached || cached.key !== key) {
     const extra = env.AFK_WRITE_DENYLIST;
@@ -170,22 +192,22 @@ export function getUnresolvedWriteDenylist(): readonly string[] {
       : [];
     cached = {
       key,
-      unresolved: [
-        ...new Set([
-          ...BUILTIN_WRITE_DENYLIST.map((p) => resolve(p)),
-          ...derivedAfkHomeWriteEntries(),
-        ]),
+      headless: HEADLESS_WRITE_DENYLIST.map((p) => resolve(p)),
+      always: [
+        ...new Set([...ALWAYS_WRITE_DENYLIST.map((p) => resolve(p)), ...derivedAfkHomeWriteEntries()]),
         ...extras,
       ],
     };
   }
 
-  return [...cached.unresolved];
+  return builtinFloorApplies(scope)
+    ? [...new Set([...cached.headless, ...cached.always])]
+    : [...cached.always];
 }
 
-/** Return the live canonical write floor; never cache filesystem topology. */
-export function getWriteDenylist(): readonly string[] {
-  return [...new Set(getUnresolvedWriteDenylist().map((p) => safeRealpath(p)))];
+/** Return the live canonical write floor for `scope`; never cache filesystem topology. */
+export function getWriteDenylist(scope?: FloorSurface): readonly string[] {
+  return [...new Set(getUnresolvedWriteDenylist(scope).map((p) => safeRealpath(p)))];
 }
 
 /**
@@ -261,10 +283,11 @@ function resolveRealpath(p: string, realpath: (path: string) => string): string 
  *   `~`, `..`, or symlink components).
  * @param handlerName - Tool name for the error message (`write_file` /
  *   `edit_file`).
+ * @param scope - The caller's surface; omitted means the full floor.
  */
-export function assertNotDenylisted(filePath: string, handlerName = 'write_file'): void {
+export function assertNotDenylisted(filePath: string, handlerName = 'write_file', scope?: FloorSurface): void {
   const real = safeRealpath(resolve(filePath));
-  const result = isCanonicalPathWriteDenied(real, resolveRealpath(filePath, realpathSync.native));
+  const result = isCanonicalPathWriteDenied(real, resolveRealpath(filePath, realpathSync.native), scope);
   if (result.denied) {
     throw new Error(
       `${handlerName}: refusing to write to protected path: ${real}` +
@@ -277,8 +300,9 @@ export function assertNotDenylisted(filePath: string, handlerName = 'write_file'
 export function isCanonicalPathWriteDenied(
   real: string,
   native: string,
+  scope?: FloorSurface,
 ): { denied: boolean; matched?: string } {
-  for (const blocked of getWriteDenylist()) {
+  for (const blocked of getWriteDenylist(scope)) {
     // Invariant: compare like canonical forms on both sides. Native expands
     // Windows 8.3 ancestors; plain realpath can retain their short spelling.
     if (pathIsWithin(real, blocked) || pathIsWithin(native, resolveRealpath(blocked, realpathSync.native))) {
