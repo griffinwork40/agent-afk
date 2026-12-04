@@ -12,6 +12,68 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+### Added
+- Show `afk — <cwd basename> · needs input` in the terminal title while a REPL prompt waits for a human response mid-turn. The idle and running title strings are unchanged, but model turns started by slash commands now show `· running`; previously, the title stayed idle during those turns.
+
+## [7.1.0] - 2026-12-04
+
+### Added
+- surface /plan and Shift+Tab as plan mode entry points (#5444) (7225db6ce)
+
+### Fixed
+- correct stale test-typecheck baseline (2652 → 2653) (#5448) (e23e7fa0c)
+- show answer-received acknowledgment after ask_question (#5442) (4863e0c67)
+
+## [7.0.0] - 2026-12-03
+
+### Added
+- auto-create feature branch when `/ship` is invoked on main (#5439) (04b5a6f9d)
+- add god-routed evaluation arm to nightly Terminal-Bench harness (12010c037)
+- add observation-only `ungrounded_reversal` labeling function (dc2523e5e)
+- record `awaitingUserMs` and `pausedMs` on `loop_end` separately from `durationMs` (becc615a4)
+- add `stdout_contains`/`stdout_equals` to `wait_for` command conditions and npm view allowlist (d286516c4)
+- add per-task `model` and `maxBudgetUsd` to scheduled tasks (be37efc30)
+- add CI job for relay test suite (#5287) (8d19b1027)
+- answer daemon handoffs by replying to the question in Telegram (#5379) (cbef511ce)
+
+### Fixed
+- use `resolveAnthropicCredential()` in experiment runner pre-flight (#5356) (64d905f6e)
+- use bracket notation for index-signature properties (c6e94027d)
+- resolve workspace-ab-runner EventEmitter type regressions (8cbcbc166)
+- remove false claim that pending status was eliminated (dce5dc208)
+- address advisory findings 1,2,3,5,7,8 from #5305 (90e903aa8)
+- tell unbounded children their limits; align handoff contract reply shape (#5402) (ef8426a20)
+- override cross-spawn to >=7.1.0 (GHSA-ghv9-86vm-4v8m) (dfc8de62c)
+- harden Windows CI test teardown against SQLite EBUSY flakes (dc74bf949)
+- use getter for `ownerSessionId` so filter tracks through `/resume` and deferred init (1b1fe720a)
+- raise e2e connect timeouts to tolerate loaded CI runners (df4161714)
+- model null-clear plumbing + tool schema `model`/`maxBudgetUsd` fields (010310fc9)
+- wire `stdout_contains`/`stdout_equals` through `parseInput`; fix basename bypass; add integration tests (16c1dec03)
+- index `questionId` to `taskId` to avoid O(N) scan on button tap (b704e5b0d)
+- forward `setTurnTrace` in wrapper; wire `addPaused` at both inter-round call sites (70b909efc)
+- suppress child-session background-job injection in top-level REPL (e911e6c87)
+- wire assumptions field into verdict-card and Telegram push renderers (0c9615f4c)
+- fallback to `origin/<branch>` in `probeUnpushedCommits` when `@{upstream}` unset (a45755316)
+- bind Telegram handoff buttons to their question (86c011a91)
+- allow worktree remove without force when commits are already pushed (6cd82ca9a)
+- add cross-turn repeat-failure suppression consumer and latency bench (#4476) (6aef1e195)
+- filter agent type listing by nested allowlist (#4873) (e6789f93b)
+- stop release-boundary and safe-destruct from blocking grep/rg/echo with quoted guarded phrases (#4827) (5409966d0)
+- scope login-status to session's own prime, not process-global (#5278) (9f5789fe1)
+- use Symbol property for prime result to survive config spread (79c92b509)
+- honour `prefers-color-scheme`; remove hard-coded `class="dark"` (#4333) (fc0acf060)
+- fix ANSI dark-mode media-query gap and code-block flash (#4333) (56459aad3)
+- handle null sentinel from `describeAgentTool()` in both provider-schemas (73160eca5)
+- reword skill fork kickoff to prevent self-dispatch (#4874) (a071a613d)
+- add `classifyRmRisk` secondary predicate (#5292) (59a48a36b)
+- omit background mode from agent tool in sessions without registry (#4876) (6b97ebb9a)
+- write skipped/disabled telemetry when cron callback fires after unregister (#4831) (1255eb5d8)
+- restore `sessionConfig` overrides and fix disabled-skip `notifyOn` (#5371) (4e10fec2f)
+- use task `notifyOn` policy in disabled-skip guard (#4831) (99507f903)
+
+### Removed
+- **Breaking (ACP clients):** `session/request_permission` is no longer emitted. External ACP clients that implemented a permission-approval UI will silently stop receiving this method. Seven wire types defined in the upstream schema (`RequestPermissionRequest`, `RequestPermissionResponse`, `RequestPermissionOutcome`, and related) remain in the schema document but are unused by AFK. `--dangerously-skip-permissions` was removed in 6.2.1 (`protocolVersion` stays `1` as this is an AFK-profile change, not an ACP spec version change). (#5305)
+
 ## [6.6.0] - 2026-11-30
 
 ### Added

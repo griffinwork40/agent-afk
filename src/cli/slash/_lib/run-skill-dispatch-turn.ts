@@ -132,6 +132,7 @@ export async function runSkillDispatchTurn(
   const toolEvents: ToolEvent[] = [];
   const pendingTools = new Map<string, ToolEvent>();
 
+  const endTitleTurn = ctx.startTitleTurn?.();
   try {
     await renderer.arm();
 
@@ -249,7 +250,11 @@ export async function runSkillDispatchTurn(
     });
   } finally {
     ctx.setSoftStopHandler?.(null);
-    await renderer.dispose();
+    try {
+      await renderer.dispose();
+    } finally {
+      endTitleTurn?.();
+    }
     // Reset the footer stage rail to its between-turns "observing" state.
     // Mirrors repl-loop.ts's onAfterTurn reset for normal turns — without
     // this, the rail freezes at the skill turn's last active stage.

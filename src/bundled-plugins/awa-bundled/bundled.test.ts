@@ -151,7 +151,7 @@ const PINNED_HASHES = {
   // git/gh ran, failing the call or recording a mangled/truncated body. The
   // file-based form matches the safe convention already used in src/agent/gh.ts.
   // BACK-PORT GAP: the same fix should still land in the upstream /ship skill.
-  ship: '046cbf162ac0efcd47a2d91d2a51b5317891729c0af7c1900d59ae330cb79247',
+  ship: '41bc96dc75475feaa148a1dcae24af2f73fd32071efea0b04ea2262f70865b26',
   // simplify is bundled-only (no upstream counterpart).
   simplify:
     'a984a507872949e17c87ab72979cb089524ba1da899f38af80fd0e725ebff667',
