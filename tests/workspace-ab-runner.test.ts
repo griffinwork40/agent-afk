@@ -47,11 +47,10 @@ function makeSpawnFn(opts: {
   code?: number;
 }): SpawnFn {
   return (_cmd, _args, _options) => {
-    const emitter = new EventEmitter() as ReturnType<SpawnFn>;
+    const emitter = new EventEmitter();
     const stdoutStream = new Readable({ read() {} });
     const stderrStream = new Readable({ read() {} });
-    (emitter as unknown as { stdout: NodeJS.ReadableStream }).stdout = stdoutStream;
-    (emitter as unknown as { stderr: NodeJS.ReadableStream }).stderr = stderrStream;
+    Object.assign(emitter, { stdout: stdoutStream, stderr: stderrStream });
 
     // Emit data asynchronously so the caller's listeners attach first.
     setImmediate(() => {
@@ -219,12 +218,11 @@ describe('runArm', () => {
     let capturedEnv: NodeJS.ProcessEnv | undefined;
     const spySpawn: SpawnFn = (_cmd, _args, options) => {
       capturedEnv = (options as { env?: NodeJS.ProcessEnv }).env;
-      const emitter = new EventEmitter() as ReturnType<SpawnFn>;
+      const emitter = new EventEmitter();
       const out = new Readable({ read() {} });
       const err = new Readable({ read() {} });
-      (emitter as unknown as { stdout: NodeJS.ReadableStream }).stdout = out;
-      (emitter as unknown as { stderr: NodeJS.ReadableStream }).stderr = err;
-      setImmediate(() => { out.push(null); err.push(null); (emitter as unknown as EventEmitter).emit('close', 0); });
+      Object.assign(emitter, { stdout: out, stderr: err });
+      setImmediate(() => { out.push(null); err.push(null); emitter.emit('close', 0); });
       return emitter as unknown as ReturnType<SpawnFn>;
     };
 

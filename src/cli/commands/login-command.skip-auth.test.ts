@@ -10,6 +10,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { ClaudeLoginRefreshResult } from '../../agent/auth/claude-login-status.js';
 import { Command } from 'commander';
 
 // --- mocks declared before any import that might transitively load them ---
@@ -20,7 +21,7 @@ vi.mock('../../agent/providers/index.js', () => ({
 
 vi.mock('../../agent/auth/credential-resolver.js', () => ({
   resolveAnthropicCredential: vi.fn(() => undefined as { token: string; source: 'claude-code-keychain' } | undefined),
-  preloadClaudeKeychainOAuth: vi.fn(async () => undefined as string | undefined),
+  preloadClaudeKeychainOAuth: vi.fn(async () => undefined as ClaudeLoginRefreshResult | undefined),
 }));
 
 vi.mock('../auth-wizard.describe-source.js', () => ({

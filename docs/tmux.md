@@ -43,10 +43,17 @@ terminal as `'tmux'` and adjusts its behavior:
 - **Hyperlinks (OSC 8):** Disabled inside tmux. tmux does not forward OSC 8
   hyperlink sequences without `allow-passthrough on`, so they are suppressed to
   avoid rendering garbage.
-- **Terminal title (OSC 2):** Set to `afk — <project>` at REPL start, switches
-  to `afk — <project> · running` during turns, and resets on exit. Visible in
-  tmux's window/tab list. Controlled by `AFK_TERM_TITLE` (on by default; set to
-  `0` to opt out).
+- **Terminal title (OSC 2):** `afk — <cwd basename>` when idle,
+  `afk — <cwd basename> · running` during a model turn (including turns started by
+  slash commands, which previously left the title idle), and
+  `afk — <cwd basename> · needs input` while a REPL prompt waits for a human
+  response mid-turn. This is on by default on a TTY, and AFK clears the title on
+  exit. Set `AFK_TERM_TITLE=0` to opt out.
+
+  OSC 2 sets the tmux pane title, not the window name, so with tmux's default
+  `window-status-format` the window list shows the process name; to see AFK's
+  title per window, put `#{pane_title}` in `window-status-format` and
+  `window-status-current-format`.
 
 ## Known quirks
 
