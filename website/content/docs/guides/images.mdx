@@ -73,7 +73,7 @@ Do not paste base64 into a dispatch prompt. IDs belong to the current session an
 
 ## Inspect with `view_image`
 
-`view_image` accepts PNG, JPEG, GIF, and WebP. It makes no image-generation API call, but viewing the pixels consumes model context and can incur the model provider's normal inference cost. The file must be inside allowed read roots; protected credential paths remain blocked.
+`view_image` accepts PNG, JPEG, GIF, and WebP. It makes no image-generation API call, but viewing the pixels consumes model context and can incur the model provider's normal inference cost. The file must be inside allowed read roots. On headless sessions, protected credential paths are also refused; on interactive sessions, operator `AFK_READ_DENYLIST` entries apply.
 
 The inline payload is limited to **2 MiB of base64** and **8,000 pixels in either dimension**. Oversized images return an omission notice rather than pixels. Crop or resize the source and try again.
 

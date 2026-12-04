@@ -1,6 +1,6 @@
 ---
 title: "Choose a permission mode"
-description: "Understand the bypass baseline, plan mode, and path approval."
+description: "Understand the bypass baseline, plan mode, and the filesystem policy on each surface."
 ---
 
 A new CLI installation starts in `bypassPermissions`: the agent can use file tools outside the working directory without a path approval prompt. Neither mode is a sandbox or a per-command confirmation system.
@@ -27,20 +27,22 @@ In an interactive session, **Shift+Tab** cycles between `plan` and `bypassPermis
 
 ## What path approval covers
 
-`read_file`, `write_file`, `edit_file`, `list_directory`, `glob`, and `grep` check granted roots in `default` mode. The initial working directory is granted. For an outside path, you can allow once, allow for the session, persist a grant for later sessions, or deny. Use `/allow-dir` to grant a directory in advance; forked subagents cannot answer an interactive path prompt, so authorize access in the parent first. Noninteractive requests cannot answer a prompt.
+`read_file`, `write_file`, `edit_file`, `list_directory`, `glob`, and `grep` check granted roots in `plan` mode. The initial working directory is granted. For an outside path, you can allow once, allow for the session, persist a grant for later sessions, or deny. Forked subagents cannot answer an interactive path prompt; dispatch them with the `readRoots` / `writeRoots` parameters on the `agent` tool instead. Noninteractive requests (headless sessions, daemon tasks, forks) cannot answer a prompt and are declined.
 
-A separate protected credential-path floor still refuses typed read tools even in bypass mode. On interactive surfaces a bash restriction hook also detects certain credential-path references and interpreter one-liners; it is not an OS security boundary, and headless bash has different restrictions. Do not treat `default` mode as a shell sandbox. See [Safety](/concepts/safety) and [Tool access](/guides/tool-access).
+On **headless sessions** (`afk chat`, daemon tasks, subagents, ACP, remote runs), built-in credential-path floors also apply: typed read tools refuse `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.afk/config`, and ~25 other credential roots, and bash blocks commands that mention those paths or run interpreter one-liners referencing credential fragments. These checks do not apply to the **interactive REPL**; on the REPL the agent can read credential files. To restrict what it can read there, add paths to `AFK_READ_DENYLIST`, or run the session in a container or disposable environment.
 
-### Read-only exceptions to the credential floor
+Protected write checks apply on every surface: typed writes to `~/.afk/config`, `~/.afk/state`, and OS service directories (`~/Library/LaunchAgents`, `~/Library/LaunchDaemons`, `/Library/LaunchAgents`, `/Library/LaunchDaemons`, `~/.config/systemd`) are refused unconditionally. Bash blocks commands that name those directories unless the command is a provably read-only pipeline. No mode overrides these write protections.
 
-A few files inside protected directories are readable as exact exceptions: `~/.afk/config/mcp.json` (the MCP registry holds `${VAR}` placeholders, not literal secrets), `~/.afk/config/schedules.json`, `~/.ssh/config`, and `~/.ssh/known_hosts`. SSH **public** keys are readable by pattern: any direct child of `~/.ssh` whose name ends in `.pub`, resolved through symlinks first, so `foo.pub -> id_rsa` stays blocked. Subdirectories and private keys stay blocked. A private key misnamed `*.pub` would be readable, because the name is the only signal.
+This is not an OS security boundary.
 
-Every exception is **read-only**. Writes to `~/.ssh` and `~/.afk/config` are blocked on every surface, because a `ProxyCommand` in `~/.ssh/config` or a server in `mcp.json` is code execution. In bash, an exception applies only to a provably read-only command: a pipeline of plain readers (`cat`, `grep`, `head`, `tail`, `wc`, `ls`, `diff`, and similar) with no redirection, chaining, or substitution. `ssh -i ~/.ssh/<key>` stays blocked; use a host alias with `IdentityFile` in `~/.ssh/config`.
+### Read-only exceptions to the headless credential floor
 
-Add your own protected paths with `AFK_READ_DENYLIST` (colon-separated absolute paths; a leading `~/` is expanded). Operator entries are matched before the exceptions, so `AFK_READ_DENYLIST=~/.afk/config/mcp.json` re-protects the registry if yours holds inline secrets, and `AFK_READ_DENYLIST=~/.ssh` re-denies every `~/.ssh` exception. Built-in entries always apply and cannot be removed.
+On headless sessions a few files inside protected directories are readable as exact exceptions: `~/.afk/config/mcp.json` (the MCP registry holds `${VAR}` placeholders, not literal secrets), `~/.afk/config/schedules.json`, `~/.ssh/config`, and `~/.ssh/known_hosts`. SSH **public** keys are readable by pattern: any direct child of `~/.ssh` whose name ends in `.pub`, resolved through symlinks first, so `foo.pub -> id_rsa` stays blocked. Subdirectories and private keys stay blocked. A private key misnamed `*.pub` would be readable, because the name is the only signal.
+
+Add your own protected paths with `AFK_READ_DENYLIST` (colon-separated absolute paths; a leading `~/` is expanded). `AFK_WRITE_DENYLIST` does the same for writes. Operator entries are matched before the exceptions, so `AFK_READ_DENYLIST=~/.afk/config/mcp.json` re-protects the registry if yours holds inline secrets, and `AFK_READ_DENYLIST=~/.ssh` re-denies every `~/.ssh` exception. These operator lists apply on every surface; the built-in headless floor entries apply on headless sessions only.
 
 <Callout type="warn">
-Bypass grants broad file access. For work on untrusted code, use a disposable environment or isolated worktree, and set `permissionMode` to `default` if you need path prompts. Built-in credential protections do not replace an OS sandbox.
+On interactive sessions (REPL, Telegram, web) the agent can read credential files such as `~/.ssh/id_rsa` or `~/.aws/credentials`. To restrict access, add those paths to `AFK_READ_DENYLIST`, or run in a container or other disposable environment. Built-in credential protections do not replace an OS sandbox.
 </Callout>
 
 ## Hook controls are separate

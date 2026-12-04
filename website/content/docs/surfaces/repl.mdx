@@ -254,7 +254,7 @@ Other slash-command highlights, grouped by task:
 | --- | --- |
 | Inspect the session | `/stats`, `/tools`, `/mcp`, `/debug`, `/doctor`. |
 | Manage context and goals | `/compact`, `/goal`, `/todo`, `/spine`. |
-| Control access | `/allow-dir`, Shift+Tab. |
+| Control access | Shift+Tab, `/plan`. |
 | Discover extensions | `/skills`, `/agents`, `/reload-plugins`. |
 | Start guided work | `/get-started`, `/mint`, `/diagnose`, `/service-setup`, `/telegram-setup`. |
 | Project maintenance | `/init`. |
@@ -262,8 +262,7 @@ Other slash-command highlights, grouped by task:
 
 `/goal` stores a project-scoped objective across sessions; changes are saved immediately but enter the model's standing context at the next session start. `/todo` manages this session's durable checklist. `/spine` manages the git-tracked `SPINE.md` architecture manifest, including its invariants and rejected patterns. See [Goal tracking](/guides/goal-tracking), [State store](/guides/state-store), and [Spine](/guides/spine).
 
-{/* docs-refs-ignore-next-line */}
-Use `/allow-dir` to authorize another directory, or revoke a grant with its `--revoke` option. There is no `/bypass` command, use the permission cycle when you deliberately want bypass mode.
+To grant access to a path outside the session root, answer the inline path-approval prompt (allow once, this session, persist, or deny). To leave plan mode, press Shift+Tab or run `/plan off`.
 
 Use `/help` and the [slash-command reference](/reference/slash-commands) for the full list and arguments. See [Skills](/skills/overview) for skill workflows.
 

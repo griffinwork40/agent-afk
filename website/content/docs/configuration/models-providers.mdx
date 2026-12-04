@@ -186,9 +186,8 @@ The switch is also recorded in the session trace as a `model_fallback` phase.
 subscription model that falls back to a paid API model will bill the API for
 those turns. If the fallback is on a different provider family, the earlier
 conversation is carried as plain text so prior tool calls and reasoning lose
-their structure, and the prompt cache is lost at the switch. Directories
-approved with `/allow-dir` belong to the provider they were approved on, so
-after a switch to a different provider you may be asked again.
+their structure, and the prompt cache is lost at the switch. Path grants belong to the provider they were approved on, so
+after a switch to a different provider you may be prompted again for paths outside the working directory.
 
 To turn the fallback off:
 

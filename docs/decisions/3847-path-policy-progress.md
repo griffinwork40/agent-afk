@@ -94,3 +94,15 @@ No concurrent sandbox (#3845) or command-classifier (#3846) integration is
 included. Bash advisories remain non-blocking under ADR 0001. String checks and
 check-before-open are not an adversarial OS security boundary; this change does
 not claim to fix shell indirection or filesystem races.
+
+## Note added 2026-12-04
+
+The "interactive grant semantics" item in the open work above is now moot.
+Two follow-up commits (branch `afk/remove-allow-dir`) applied the headless-only
+credential floor to the typed file tools and bash, removed `/allow-dir` and its
+interactive bash credential block entirely, and tightened the remaining
+interactive write protections to AFK config/state and OS service directories
+only. The grant-manager infrastructure and path-approval prompt remain for
+out-of-root containment in plan mode. The bash hard-restriction-hook credential
+floor migration (item 1) is complete for the headless path; the interactive path
+no longer has a credential floor to migrate.

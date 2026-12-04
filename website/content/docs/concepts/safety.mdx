@@ -20,9 +20,9 @@ A git worktree isolates repository changes, not network access, credentials, or 
 
 ## Path approval is a separate layer
 
-In a contained mode, a typed file tool targeting an ungranted path can ask you to allow it once, for the session, persistently, or not at all. Read and write grants are distinct. Forked children cannot approve their own out-of-root access, and a surface without an approval handler refuses the request.
+In a contained mode, a typed file tool targeting an ungranted path can ask you to allow it once, for the session, persistently, or not at all. Read and write grants are distinct. Forked children cannot approve their own out-of-root access; dispatch them with `readRoots` / `writeRoots` on the `agent` tool. A surface without an approval handler refuses the request.
 
-Protected credential paths have additional denial rules. Neither a request to widen ordinary roots nor a different spelling of the operation should be treated as authorization to expose secrets.
+On **headless sessions** (`afk chat`, daemon tasks, subagents, ACP, remote runs) built-in credential-path floors apply independently of the permission mode: the typed file tools refuse `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.afk/config`, and similar credential roots, and bash blocks commands that mention those paths. On **interactive sessions** (REPL, Telegram, web) those floors do not apply to typed reads or bash; the agent can read credential files. Write protection for AFK's own config and state directories and for OS service directories applies on every surface. `AFK_READ_DENYLIST` and `AFK_WRITE_DENYLIST` entries apply everywhere. Neither a request to widen ordinary roots nor a different spelling of the operation should be treated as authorization to expose secrets.
 
 ## External effects need reconciliation
 

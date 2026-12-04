@@ -126,13 +126,7 @@ Do not use `force: true` as a routine fix. It confirms discarding local state. N
 
 **Cause:** The requested path is outside the session's granted read or write roots. Forked agents cannot approve their own reads, and a deliberately confined worker may correctly lack access to another checkout.
 
-**Fix:** Check `/allow-dir` in the parent REPL. Grant only the intended directory if you trust the access. For an existing sibling directory named `shared-library`:
-
-```text
-/allow-dir ../shared-library
-```
-
-This grants reads. `--rw` additionally grants writes; `--revoke` removes a grant. A child may need to be dispatched again with the correct working directory, worktree, or explicit read roots. Prefer this scoped fix to disabling containment for the entire session. See [permissions](/configuration/permissions).
+**Fix:** Answer the path-approval prompt in the parent REPL (allow once, this session, or persist). For forked subagents, dispatch them with the `readRoots` / `writeRoots` parameters on the `agent` tool instead — forked children cannot answer approval prompts. A child may also need to be dispatched again with the correct working directory, worktree, or explicit roots. Prefer this scoped fix to disabling containment for the entire session. See [permissions](/configuration/permissions).
 
 ## A subagent stops without finishing
 

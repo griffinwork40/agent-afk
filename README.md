@@ -198,14 +198,16 @@ See [`afk --help`](https://docs.agentafk.com/reference/cli) for the full command
 
 `afk` does not prompt before each tool call — there is no per-tool approval flow. Claude runs bash, reads and writes files, fetches URLs, and calls MCP servers without asking each time. This is intentional — `afk` is built for unattended work, where a permission prompt with no human in front of it is just a wedged session.
 
-**New installs default to bypass mode.** `afk chat` and `afk interactive` start in `permissionMode: "bypassPermissions"` when `afk.config.json` sets none — the agent reads and writes **anywhere** with no path-approval prompt. This is the equivalent of Claude Code's `--dangerously-skip-permissions`, on by default; use `afk` only on a machine and account you trust. Bypass does not change `ask_question` — that is the model choosing to ask you something, a separate axis.
+**New installs default to bypass mode.** `afk chat` and `afk interactive` start in `permissionMode: "bypassPermissions"` when `afk.config.json` sets none — the agent reads and writes files without a path-approval prompt. Use `afk` only on a machine and account you trust. Bypass does not change `ask_question` — that is the model choosing to ask you something, a separate axis.
 
-**To re-enable path containment**, set the mode back any of these ways:
+On **headless sessions** (`afk chat`, daemon tasks, subagents, ACP, remote runs) built-in credential-path floors apply: the typed file tools and bash refuse access to `~/.ssh`, `~/.aws`, `~/.gnupg`, and similar credential roots. On **interactive sessions** (REPL, Telegram, web) those floors do not apply — the agent can read credential files. Add paths to `AFK_READ_DENYLIST` to restrict access there, or run in a container or disposable environment.
 
-- Persistently: `afk config set permissionMode plan`, or `"permissionMode": "plan"` in `afk.config.json`. It stays that way until you change it again.
-- For one session: `/bypass off` in the REPL (the status line clears `⚡ bypass`).
+**To enable path containment**, set plan mode:
 
-With containment on (`plan`), a file tool (read/write/edit/list/glob/grep) targeting a path *outside* the session's working directory triggers a **path-approval** prompt; pre-authorize paths with `/allow-dir <path>` (or answer "persist" at the prompt to remember them across sessions). Toggle bypass live anytime with `/bypass`. `afk daemon` always runs in bypass (no human to prompt); **Telegram** sessions run in `bypassPermissions` and rely on hook-based enforcement.
+- Persistently: `afk config set permissionMode plan`, or `"permissionMode": "plan"` in `afk.config.json`.
+- For one session: press **Shift+Tab** in the REPL to toggle between plan and bypass.
+
+With plan mode on, a file tool (read/write/edit/list/glob/grep) targeting a path *outside* the session's working directory triggers a **path-approval** prompt (allow once, this session, persist, or deny). Answer "persist" at the prompt to remember a grant across sessions. `afk daemon` always runs in bypass (no human to prompt); **Telegram** sessions run in `bypassPermissions` and rely on hook-based enforcement.
 
 ## Troubleshooting
 
