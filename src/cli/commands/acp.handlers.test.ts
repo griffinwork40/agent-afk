@@ -11,7 +11,10 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import type { OutputEvent } from '../../agent/types/session-types.js';
 
 vi.mock('./acp.session.js', () => ({ buildAcpSession: vi.fn(), closeAcpSession: vi.fn(async () => undefined) }));
-vi.mock('../../agent/journal/reader.js', () => ({ journalExists: vi.fn(() => true) }));
+vi.mock('../../agent/journal/reader.js', () => ({
+  journalExists: vi.fn(() => true),
+  checkJournalExists: vi.fn(() => 'exists' as const),
+}));
 vi.mock('./acp.replay.js', () => ({ emitReplayUpdates: vi.fn(async () => undefined) }));
 
 import * as acpSession from './acp.session.js';
@@ -41,7 +44,7 @@ function fakeHandle(): acpSession.AcpSessionHandle {
 
 function makeCtx(maxTurns: number): ServerContext {
   return {
-    opts: { model: 'sonnet', maxTurns, dangerouslySkipPermissions: true },
+    opts: { model: 'sonnet', maxTurns },
     peer: { request: vi.fn(), notify: vi.fn(async () => undefined) } as unknown as ServerContext['peer'],
     initialized: true, sessions: new Map(), restoring: new Set(), promptWrites: new Map(), log: () => {},
   };

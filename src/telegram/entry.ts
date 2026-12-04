@@ -36,7 +36,7 @@ import { planTelegramCredential, applyTelegramCredentialPlan } from './credentia
 import { preloadClaudeKeychainOAuth, loadAnthropicCredential } from '../agent/auth/credential-resolver.js';
 import { readDiskVersion, UNKNOWN_VERSION } from './daemon-version.js';
 import { createTelegramSessionFactory } from './create-session.js';
-import { writeServiceStartupSidecar } from '../service/version-skew.js';
+import { announceTelegramStartup } from './entry.startup.js';
 import { startStatsTicker } from './stats-ticker.js';
 import { pushIfConfigured } from './push.js';
 import { installCrashNotifier } from '../utils/crash-notifier.js';
@@ -74,26 +74,89 @@ export function installCrashHandlers(): void {
 }
 
 /**
- * Write the telegram startup sidecar; warn on failure. Best-effort — never throws.
- *
- * Uses daemonVersion (from disk via readDiskVersion) rather than getVersion()
- * so the recorded value is consistent with the drift watchdog. Both resolve to
- * the same file today, but the intent is "version this binary was installed as",
- * not "version resolved at import time".
- */
-function recordTelegramStartup(daemonVersion: string): void {
-  if (!writeServiceStartupSidecar('telegram', daemonVersion)) {
-    console.warn('warn: failed to write service startup sidecar — `afk service status` may not show the running version'); // console-ok
-  }
-}
-
-/**
  * Build a transcriber from the typed env object, or return null when
  * AFK_TRANSCRIBE_API_URL is unset (opt-in; no silent paid calls by default).
  * Extracted from main() to keep that function within the 200-line ceiling.
  */
 function resolveTranscriber(e: typeof env): ReturnType<typeof createTranscriber> {
   return createTranscriber(e, { checkEgress: checkEgressTarget });
+}
+
+/**
+ * Construct the TelegramBot instance from resolved config and shared stores.
+ * Extracted from main() to keep that function within the 200-line ceiling.
+ * All dependencies are passed explicitly — no closure over main() locals.
+ */
+function buildBot(params: {
+  botToken: string;
+  config: ReturnType<typeof loadConfig>;
+  frameworkBase: string | undefined;
+  allowedChatIds: Set<number>;
+  tagOnlyChats: Set<number>;
+  sharedMemoryStore: MemoryStore;
+  sharedStateStore: StateStore;
+}): TelegramBot {
+  const { botToken, config, frameworkBase, allowedChatIds, tagOnlyChats, sharedMemoryStore, sharedStateStore } = params;
+  const telegramCwd = env.AFK_TELEGRAM_CWD;
+  const idleSessionMsRaw = env.AFK_TELEGRAM_SESSION_IDLE_MS;
+  const idleSessionMs = idleSessionMsRaw !== undefined ? parseInt(idleSessionMsRaw, 10) : undefined;
+  const opMode = getOperatorPermissionMode();
+  return new TelegramBot({
+    botToken,
+    apiKey: config.apiKey ?? '',
+    dataDir: env.TELEGRAM_DATA_DIR || './data/telegram-sessions',
+    defaultModel: config.model as AgentModelInput,
+    verbose: ['1', 'true', 'yes', 'on'].includes((env.TELEGRAM_VERBOSE ?? '').trim().toLowerCase()),
+    allowedChatIds,
+    tagOnlyChats,
+    // Only meaningful for the Anthropic provider — the Codex adapter
+    // ignores settingSources at construction time.
+    settingSources: ['user', 'project'],
+    // Thread AFK_THINKING / AFK_EFFORT into every bot-spawned session so the
+    // Telegram surface honours these env vars just like chat, daemon, and REPL.
+    thinking: getThinking(),
+    effort: getEffort(),
+    // Bot-global cwd fallback used by SessionManager when no per-chat
+    // override is set via /cd. Per-session `data.cwd` takes precedence.
+    ...(telegramCwd !== undefined && telegramCwd.length > 0 ? { botCwd: telegramCwd } : {}),
+    ...(idleSessionMs !== undefined && !isNaN(idleSessionMs) && idleSessionMs > 0 ? { idleSessionMs } : {}),
+    transcriber: resolveTranscriber(env),
+    // Forward permissionMode only when the operator explicitly set it in afk.config.json.
+    // loadConfig() always fills in DEFAULT_CLI_PERMISSION_MODE, so checking config.permissionMode
+    // would unconditionally forward bypassPermissions into Telegram session metadata (#3969).
+    ...(opMode !== undefined ? { permissionMode: opMode } : {}),
+    createSession: createTelegramSessionFactory({
+      config,
+      frameworkBase,
+      telegramCwd,
+      memoryStore: sharedMemoryStore,
+      stateStore: sharedStateStore,
+    }),
+  });
+}
+
+/**
+ * Resolve the tag-only chat set from config + env, and log a notice when it
+ * is non-empty. Extracted from main() to keep that function within the
+ * 200-line ceiling.
+ *
+ * afk.config.json `telegram.tagOnlyChats` wins; the
+ * AFK_TELEGRAM_TAG_ONLY_CHAT_IDS env var is the fallback. Mirrors the inbound
+ * allowlist resolution path.
+ */
+function resolveTagOnlyChats(
+  configTagOnly: number[] | undefined,
+  envVar: string | undefined,
+): Set<number> {
+  const tagOnlyChats =
+    configTagOnly && configTagOnly.length > 0
+      ? new Set<number>(configTagOnly)
+      : parseAllowedChatIds(envVar, console.warn);
+  if (tagOnlyChats.size > 0) {
+    console.log(palette.info(`🏷️  Tag-only chats: ${tagOnlyChats.size} chat ID(s) — bot responds only when addressed (reply/@mention)`));
+    console.log(palette.warning('   ⚠️  Set Telegram privacy mode OFF for this bot (@BotFather → /setprivacy → Disable) or non-addressed group messages never reach it.'));
+  }
+  return tagOnlyChats;
 }
 
 export async function main(): Promise<void> {
@@ -182,65 +245,17 @@ export async function main(): Promise<void> {
   console.log(palette.info(`📡 Model: ${config.model} · Provider: ${providerName}`));
   console.log(palette.info(`🔒 Allowlist: ${allowedChatIds.size} chat ID(s)`));
 
-  // Opt-in "tag-only" response policy: chats where the bot answers only when
-  // addressed (reply to the bot, @mention, or text_mention resolving to the
-  // bot). afk.config.json `telegram.tagOnlyChats` wins; the
-  // AFK_TELEGRAM_TAG_ONLY_CHAT_IDS env var is the fallback. Mirrors the inbound
-  // allowlist resolution path.
-  const configTagOnly = loadTelegramConfig().tagOnlyChats;
-  const tagOnlyChats =
-    configTagOnly && configTagOnly.length > 0
-      ? new Set<number>(configTagOnly)
-      : parseAllowedChatIds(env.AFK_TELEGRAM_TAG_ONLY_CHAT_IDS, console.warn);
-  if (tagOnlyChats.size > 0) {
-    console.log(palette.info(`🏷️  Tag-only chats: ${tagOnlyChats.size} chat ID(s) — bot responds only when addressed (reply/@mention)`));
-    console.log(palette.warning('   ⚠️  Set Telegram privacy mode OFF for this bot (@BotFather → /setprivacy → Disable) or non-addressed group messages never reach it.'));
-  }
+  // Opt-in "tag-only" response policy — see resolveTagOnlyChats() for details.
+  const tagOnlyChats = resolveTagOnlyChats(
+    loadTelegramConfig().tagOnlyChats,
+    env.AFK_TELEGRAM_TAG_ONLY_CHAT_IDS,
+  );
 
   const sharedMemoryStore = new MemoryStore();
   const sharedStateStore = new StateStore(getStateDatabasePath());
 
-  // Optional working-directory override for every bot-spawned session.
-  // When set, all per-chat AgentSessions (and their forked subagents)
-  // operate in this directory rather than the bot process's
-  // `process.cwd()`. Use this to point the bot at a specific repo or
-  // worktree without changing cwd before launch.
-  const telegramCwd = env.AFK_TELEGRAM_CWD;
-  const idleSessionMs = env.AFK_TELEGRAM_SESSION_IDLE_MS !== undefined ? parseInt(env.AFK_TELEGRAM_SESSION_IDLE_MS, 10) : undefined;
-
-  const opMode = getOperatorPermissionMode();
-  const bot = new TelegramBot({
-    botToken,
-    apiKey: config.apiKey ?? '',
-    dataDir: env.TELEGRAM_DATA_DIR || './data/telegram-sessions',
-    defaultModel: config.model as AgentModelInput,
-    verbose: ['1', 'true', 'yes', 'on'].includes((env.TELEGRAM_VERBOSE ?? '').trim().toLowerCase()),
-    allowedChatIds,
-    tagOnlyChats,
-    // Only meaningful for the Anthropic provider — the Codex adapter
-    // ignores settingSources at construction time.
-    settingSources: ['user', 'project'],
-    // Thread AFK_THINKING / AFK_EFFORT into every bot-spawned session so the
-    // Telegram surface honours these env vars just like chat, daemon, and REPL.
-    thinking: getThinking(),
-    effort: getEffort(),
-    // Bot-global cwd fallback used by SessionManager when no per-chat
-    // override is set via /cd. Per-session `data.cwd` takes precedence.
-    ...(telegramCwd !== undefined && telegramCwd.length > 0 ? { botCwd: telegramCwd } : {}),
-    ...(idleSessionMs !== undefined && !isNaN(idleSessionMs) && idleSessionMs > 0 ? { idleSessionMs } : {}),
-    transcriber: resolveTranscriber(env),
-    // Forward permissionMode only when the operator explicitly set it in afk.config.json.
-    // loadConfig() always fills in DEFAULT_CLI_PERMISSION_MODE, so checking config.permissionMode
-    // would unconditionally forward bypassPermissions into Telegram session metadata (#3969).
-    ...(opMode !== undefined ? { permissionMode: opMode } : {}),
-    createSession: createTelegramSessionFactory({
-      config,
-      frameworkBase,
-      telegramCwd,
-      memoryStore: sharedMemoryStore,
-      stateStore: sharedStateStore,
-    }),
-  });
+  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+  const bot = buildBot({ botToken, config: config!, frameworkBase, allowedChatIds, tagOnlyChats, sharedMemoryStore, sharedStateStore });
 
   // Elicitation wiring (path-approval + ask_question) is installed inside
   // `bot.start()` via composeTelegramElicitation — a SINGLE composed handler,
@@ -248,50 +263,74 @@ export async function main(): Promise<void> {
   // .install` (PR #477 review B1/B2). See `TelegramBot.start()`.
   const statsInterval = startStatsTicker({ bot, spawnedVersion: daemonVersion });
 
-  const shutdown = async () => {
+  let stopping = false;
+  let shutdownPromise: Promise<void> | undefined;
+
+  const shutdown = async (exitCode: number) => {
+    if (stopping) return;
+    stopping = true;
     console.log(palette.dim('\n\n🛑 Shutting down bot...'));
     clearInterval(statsInterval);
-    await bot.stop();
-    sharedMemoryStore.close();
-    sharedStateStore.close();
+    try {
+      await bot.stop();
+    } finally {
+      // Guard store closes independently so a bot.stop() rejection does not
+      // skip them (finding #4: store close in its own try/finally).
+      try { sharedMemoryStore.close(); } catch { /* best-effort */ }
+      try { sharedStateStore.close(); } catch { /* best-effort */ }
+    }
     console.log(palette.success('✅ Bot stopped.'));
-    process.exit(0);
+    // Signal listeners are removed before exit so this finally path is
+    // reachable and the removeListener calls in main()'s finally are live
+    // (finding #1: process.exit moved after cleanup).
+    process.removeListener('SIGINT', onSignal);
+    process.removeListener('SIGTERM', onSignal);
+    process.exit(exitCode);
   };
+  // ??= ensures a concurrent second signal never overwrites shutdownPromise.
+  // shutdown() returns a Promise<void> (async always does), but the stopping
+  // guard makes it resolve immediately on re-entry — ??= keeps the original
+  // pending promise so `await shutdownPromise` in finally waits for cleanup.
+  // The ??= also means shutdown(1) called from the catch block below does NOT
+  // overwrite a concurrent signal-triggered shutdown(0) (finding #8: non-obvious
+  // but correct — shutdown(1) is called directly, bypassing ??=, so the exit
+  // code from the first shutdown always wins; onSignal is the ??= path only).
+  const onSignal = () => { shutdownPromise ??= shutdown(0); };
 
   installCrashHandlers();
 
-  // Invariant: signal handlers are registered BEFORE bot.start() so a
-  // SIGTERM arriving during async startup still runs a clean shutdown.
-  // Use `once` — shutdown calls process.exit, so a second invocation
-  // is impossible and `on` would only risk stacking handlers.
-  process.once('SIGINT', shutdown);
-  process.once('SIGTERM', shutdown);
+  // Invariant: handlers registered BEFORE bot.start() so a signal arriving
+  // during async startup still runs a clean shutdown. process.on (not once)
+  // keeps the listener alive for a repeated signal during pending teardown;
+  // both are removed in finally after shutdown completes.
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
 
+  let started = false;
   try {
-    await bot.start();
-
-    // Write the startup sidecar so `afk service status` can surface the
-    // running version and warn on version skew. Skip when the version is
-    // unknown — a sidecar with UNKNOWN_VERSION would produce a spurious
-    // "version skew" warning rather than the intended "version unknown" path.
-    // See recordTelegramStartup() above for the daemonVersion rationale.
-    if (daemonVersion !== UNKNOWN_VERSION) recordTelegramStartup(daemonVersion);
-
-    console.log(palette.success('✅ Bot started successfully!'));
-    console.log(palette.heading('\n📝 Slash commands (Agent SDK):'));
-    console.log(palette.dim('  /start   - Welcome and command list'));
-    console.log(palette.dim('  /help    - Show command list'));
-    console.log(palette.dim('  /clear   - Clear conversation history'));
-    console.log(palette.dim('  /compact - Compact history (summarize older messages)'));
-    console.log(palette.dim('  /model   - Switch model (opus/sonnet/haiku/gpt-5.6-sol/...)'));
-    console.log(palette.dim('\n💬 Send any message to chat with the agent.'));
-    console.log(palette.dim('\n⏹️  Press Ctrl+C to stop the bot.'));
-
+    const { polling } = await bot.start();
+    if (stopping) return;
+    started = true;
+    announceTelegramStartup(daemonVersion);
+    await polling;
+    if (!stopping) throw new Error('Telegram polling stopped unexpectedly');
   } catch (error) {
-    clearInterval(statsInterval);
-    process.removeListener('SIGINT', shutdown);
-    process.removeListener('SIGTERM', shutdown);
-    console.error(palette.error('❌ Failed to start bot: ' + String(error)));
-    process.exit(1);
+    if (stopping) return;
+    const message = started ? 'Telegram polling failed: ' : 'Failed to start bot: ';
+    // Scrub any embedded bot token from the error string before logging
+    // (defense-in-depth — Telegraf scrubs internally, but error.message may
+    // carry a URL with the token; finding #2: token scrub on startup error path).
+    const safeError = String(error).replace(/\/bot[^/]+\//g, '/bot[REDACTED]/');
+    console.error(palette.error('❌ ' + message + safeError));
+    await shutdown(1);
+  } finally {
+    // shutdown() now removes the listeners itself before process.exit(), so
+    // these calls are a belt-and-suspenders guard for the non-shutdown exit
+    // path (polling ended cleanly without stopping=true, which throws above).
+    // They are intentionally kept here so coverage is complete regardless of
+    // which code path exits (finding #1: removeListener now reachable).
+    await shutdownPromise;
+    process.removeListener('SIGINT', onSignal);
+    process.removeListener('SIGTERM', onSignal);
   }
 }

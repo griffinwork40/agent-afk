@@ -12,7 +12,7 @@ Release pipeline for work that is **already done locally**. This skill does NOT 
 
 **Skip when:**
 - Working tree is clean (nothing to ship — tell the user).
-- Current branch is the default branch (`main`/`master`) — ask the user for a feature branch.
+- Current branch is the default branch (`main`/`master`) AND the working tree is clean — nothing to ship. (When dirty, Phase 1 auto-creates a feature branch.)
 - User invokes with `--dry-run` → produce the plan but take no git actions.
 
 **Arguments:**
@@ -24,7 +24,7 @@ Release pipeline for work that is **already done locally**. This skill does NOT 
 
 **Hard rules (non-negotiable — these override any inferred convention):**
 
-- **Branch lock.** Whatever branch is checked out when `/ship` starts is the only branch you may commit and push from. **NEVER** `git checkout` to a different branch during this skill — not to `main`, not to `master`, not to a sibling feature branch. If pre-flight finds you on the default branch, abort. Do not "recover" by switching branches yourself.
+- **Branch lock.** Whatever branch is checked out when `/ship` starts is the only branch you may commit and push from. **NEVER** `git checkout` to a different branch during this skill — not to `main`, not to `master`, not to a sibling feature branch. **One exception:** Phase 1's auto-branch step. When `/ship` starts on the default branch with a dirty working tree, it creates a new feature branch and checks it out before any other operation. After that single checkout, the lock applies — no further branch switches for the rest of the skill.
 - **Never push to the default branch.** Phase 5 pushes the CURRENT (feature) branch. Phase 8 opens a PR. There is no path through this skill that pushes to `main`/`master` or merges without a PR. If you find yourself about to run `git push origin main` (or equivalent), stop.
 - **User intent is absolute.** If the user said "make a PR," "open a PR," "submit for review," or anything synonymous, you MUST complete Phase 8. "Ship" / "release" alone also implies PR — there is no interpretation under which `/ship` means "skip the PR step."
 - **Do not invent project convention.** Never assert "this project uses direct-to-main flow," "this repo merges direct," or any equivalent justification for bypassing the PR step. If you genuinely cannot tell whether the project uses PRs, run `gh pr list --state merged --limit 5`; ≥3 merged PRs in the last week ⇒ PR is the convention. If still ambiguous, ask the user. Default to PR — it is the safer choice.
@@ -36,8 +36,18 @@ Release pipeline for work that is **already done locally**. This skill does NOT 
 Invoke `ground-state` via the Skill tool. Abort and surface the blocker with remediation steps if ground-state reports any of:
 - Uncommitted changes in files unrelated to the declared scope
 - Branch behind `origin/<default>` (stale — user needs to rebase/merge first)
-- Current branch IS the default branch
 - Wrong-repo context (user's cwd doesn't match the branch's purpose)
+
+**Phase 1b — Auto-branch from default (runs only when Phase 1 finds you on `main`/`master` with a dirty tree).**
+
+When the current branch IS the default branch and the working tree has changes:
+1. Run `git diff --stat` and `git diff --name-only` (staged + unstaged) to inventory the dirty files.
+2. Examine the diff content to understand the logical scope of the changes — what feature, fix, or chore they represent.
+3. Derive a short, descriptive kebab-case branch name from the change content. Use Conventional Commits prefixes where clear: `fix/...`, `feat/...`, `chore/...`, `refactor/...`, `docs/...`. Examples: `fix/ship-main-branch-handling`, `feat/add-retry-logic`, `chore/update-deps`. Keep it under 50 chars.
+4. Run `git checkout -b <derived-branch-name>`. This is the ONE permitted branch switch — the branch lock now applies to this new branch for the remainder of the skill.
+5. Continue to Phase 2. All subsequent phases operate on the new branch.
+
+If the working tree is clean and the branch is the default → abort (nothing to ship). If the diff is incoherent (changes span multiple unrelated concerns with no logical grouping), surface the file list to the user and ask which subset to ship — do not silently bundle unrelated changes into one branch.
 
 **Phase 2 — Test gate.**
 Detect the project's test harness by scanning, in order:

@@ -197,6 +197,10 @@ describe('formatTerminalTitle', () => {
     expect(formatTerminalTitle('/home/user/my-project', false)).toBe('afk — my-project');
   });
 
+  it('appends the needs-input badge without changing the project label', () => {
+    expect(formatTerminalTitle('/home/user/my-project/', 'needs input')).toBe('afk — my-project · needs input');
+  });
+
   it('uses the last path segment as the basename', () => {
     expect(formatTerminalTitle('/a/b/c/deep', false)).toBe('afk — deep');
   });
