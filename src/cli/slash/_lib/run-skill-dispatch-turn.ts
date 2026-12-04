@@ -132,6 +132,7 @@ export async function runSkillDispatchTurn(
   const toolEvents: ToolEvent[] = [];
   const pendingTools = new Map<string, ToolEvent>();
 
+  const endTitleTurn = ctx.startTitleTurn?.();
   try {
     await renderer.arm();
 
@@ -248,6 +249,7 @@ export async function runSkillDispatchTurn(
       }
     });
   } finally {
+    endTitleTurn?.();
     ctx.setSoftStopHandler?.(null);
     await renderer.dispose();
     // Reset the footer stage rail to its between-turns "observing" state.
