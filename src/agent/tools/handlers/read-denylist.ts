@@ -115,13 +115,12 @@ export const BUILTIN_READ_DENYLIST: readonly string[] = [
   // `grep` / `glob`. Adding it here is what closes that reverse gap.
   `${HOME}/.password-store`,
   // Invariant: browser SECRET TREES, deliberately NOT the whole `~/Library/
-  // Application Support` the bash hook floors (`builtinBashSensitiveRoots`).
-  // The two floors differ in liftability, and that difference is why their
-  // scope differs:
-  //   - The bash root is GRANT-FILTERED — `/allow-dir <path>` drops it for a
-  //     session (`deriveRestrictedSubstrings`) — so flooring the whole dir
-  //     there costs an operator nothing permanent; they can always opt back
-  //     in.
+  // Application Support` the headless bash hook floors
+  // (`builtinBashSensitiveRoots`). The two floors differ in reach, and that
+  // difference is why their scope differs:
+  //   - The bash root applies only to headless bash (interactive bash reads
+  //     it freely), so flooring the whole dir there costs an operator nothing
+  //     at the keyboard.
   //   - This list has no such escape hatch. It is the UNCONDITIONAL floor
   //     (module docstring): no operator, no bypass mode, no forked subagent
   //     can ever un-deny a built-in entry. Mirroring the bash root verbatim

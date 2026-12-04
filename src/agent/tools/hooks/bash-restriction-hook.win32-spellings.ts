@@ -69,12 +69,12 @@ function canonicalHomeForward(rawHome: string): string {
 /**
  * The drive-qualified spellings of `root` that name the SAME directory: the
  * root in forward-slash form plus its raw-home / realpath-home alias (the two
- * differ under an 8.3 USERPROFILE). No MSYS `/c/...` form — callers that feed
- * these to `path.win32.relative` (the grant filter) must not see a
- * drive-relative spelling it would resolve against the current drive.
+ * differ under an 8.3 USERPROFILE). The MSYS `/c/...` twin is added only by
+ * {@link restrictedRootSpellings}, keeping this list free of any
+ * drive-relative spelling.
  * Non-drive roots are returned unchanged (POSIX no-op).
  */
-export function homeAliasSpellings(root: string, rawHome: string): string[] {
+function homeAliasSpellings(root: string, rawHome: string): string[] {
   if (!isDrivePath(root)) return [root];
   const fwd = toForward(root);
   const out = new Set<string>([fwd]);

@@ -9,15 +9,16 @@
  *   migration; any divergence indicates a behaviour change that must be
  *   investigated before merging.
  *
- * Scope: check 2 only. Check 1 (interpreter-eval guard) is covered by the
- * main bash-restriction-hook.test.ts suite. This file focuses on the
- * substring scan and its interaction with the credential floor, grant
- * filtering, headless floor, and carve-outs.
+ * Scope: check 2 only, which runs on HEADLESS surfaces only. Check 1
+ * (interpreter-eval guard) is covered by the main bash-restriction-hook.test.ts
+ * suite, and the interactive write guard by
+ * bash-restriction-hook.interactive.test.ts. This file focuses on the
+ * substring scan and its interaction with the credential floor.
  *
- * Threat-model invariant (load-bearing — do not weaken):
- *   - Paths that are DENIED today must remain denied after the migration.
- *   - Paths that are ALLOWED today must remain allowed after the migration.
- *   - No new denials or grants are introduced by this step.
+ * Threat-model invariant (load-bearing — do not weaken): the headless allow /
+ * deny outcomes below must not change when the floor is refactored. (The
+ * interactive outcomes this file once pinned were deliberately dropped in
+ * 2026-12: interactive bash no longer blocks credential reads.)
  */
 
 import { describe, expect, it, afterEach, vi } from 'vitest';
@@ -68,9 +69,14 @@ function homeAnchoredGrants(): GrantManager {
   };
 }
 
+/** Headless context: nonInteractive=true with a narrow grant manager. */
+function ctx(command: string): PreToolUseContext {
+  return { event: 'PreToolUse', toolName: 'bash', input: { command }, grantManager: narrowGrants(), nonInteractive: true };
+}
+
 /** Interactive context (grant manager wired, nonInteractive absent). */
-function ctx(command: string, gm: GrantManager = narrowGrants()): PreToolUseContext {
-  return { event: 'PreToolUse', toolName: 'bash', input: { command }, grantManager: gm };
+function interactiveCtx(command: string): PreToolUseContext {
+  return { event: 'PreToolUse', toolName: 'bash', input: { command }, grantManager: narrowGrants() };
 }
 
 /** Headless context — no grant manager, simulating production nonInteractive. */
@@ -92,13 +98,13 @@ function prodHeadless(command: string): PreToolUseContext {
 const hook = createBashRestrictionHook({ disableInterpreterGuard: true });
 
 // ---------------------------------------------------------------------------
-// DENIED — BUILTIN_READ_DENYLIST credential roots (interactive, narrow grants)
+// DENIED — BUILTIN_READ_DENYLIST credential roots (headless, narrow grants)
 //
 // These are the credential paths that `decidePathAccess` must agree with after
 // the migration. The lexical scan finds them; the policy point must confirm.
 // ---------------------------------------------------------------------------
 
-describe('check2-policy equivalence: BUILTIN_READ_DENYLIST roots — interactive, narrow grants', () => {
+describe('check2-policy equivalence: BUILTIN_READ_DENYLIST roots — headless, narrow grants', () => {
   it.each([
     ['~/.ssh root', `cat ~/.ssh/id_rsa`],
     ['~/.ssh id_ed25519', `cat ${HOME}/.ssh/id_ed25519`],
@@ -129,7 +135,7 @@ describe('check2-policy equivalence: BUILTIN_READ_DENYLIST roots — interactive
 // DENIED — bash-only extras (wider than BUILTIN_READ_DENYLIST)
 // ---------------------------------------------------------------------------
 
-describe('check2-policy equivalence: bash-only extra roots — interactive, narrow grants', () => {
+describe('check2-policy equivalence: bash-only extra roots — headless, narrow grants', () => {
   it.each([
     ['~/Library/Application Support', `cat "${HOME}/Library/Application Support/Google/Chrome/Default/Cookies"`],
     ['~/Library/LaunchAgents', `cat ${HOME}/Library/LaunchAgents/com.example.plist`],
@@ -207,54 +213,14 @@ describe('check2-policy equivalence: ALLOWED ordinary commands', () => {
 });
 
 // ---------------------------------------------------------------------------
-// ALLOWED — interactive carve-outs (exact-file allowlist, provably read-only)
-// ---------------------------------------------------------------------------
-
-describe('check2-policy equivalence: interactive read carve-outs', () => {
-  it('allows cat of ~/.afk/config/mcp.json on interactive surface', () => {
-    // isProvablyReadOnly gate lets the scrub blank the exact-file carve-out.
-    expect(hook(ctx(`cat ${join(HOME, '.afk', 'config', 'mcp.json')}`)).decision).not.toBe('block');
-  });
-
-  it('allows cat of ~/.afk/config/mcp.json with ~ spelling on interactive surface', () => {
-    expect(hook(ctx('cat ~/.afk/config/mcp.json')).decision).not.toBe('block');
-  });
-});
-
-// ---------------------------------------------------------------------------
-// ALLOWED — grant-filtered interactive: home-anchored grants drop credential
-//            roots from the restricted set (Option A, #740)
-// ---------------------------------------------------------------------------
-
-describe('check2-policy equivalence: home-anchored grants drop home-dir credential roots', () => {
-  const homeCtx = (command: string) => ctx(command, homeAnchoredGrants());
-
-  it('allows cat ~/.ssh/id_rsa when resolveBase=HOME (grant covers the root)', () => {
-    // This is Option A, #740: resolveBase containment can drop a builtin
-    // credential root from the bash restriction list. The typed tools still
-    // floor it; only the shell surface relaxes.
-    expect(hook(homeCtx(`cat ${HOME}/.ssh/id_rsa`)).decision).not.toBe('block');
-  });
-
-  it('allows cat ~/.afk/config/afk.env when resolveBase=HOME', () => {
-    expect(hook(homeCtx(`cat ${HOME}/.afk/config/afk.env`)).decision).not.toBe('block');
-  });
-
-  it('still blocks /etc/shadow even with home-anchored grants (outside home)', () => {
-    // /etc/shadow is outside HOME; no home-anchored grant covers it.
-    expect(hook(homeCtx('cat /etc/shadow')).decision).toBe('block');
-  });
-});
-
-// ---------------------------------------------------------------------------
 // Block message shape — invariants that must be preserved post-migration
 // ---------------------------------------------------------------------------
 
 describe('check2-policy equivalence: block message invariants', () => {
-  it.each([false, true])('distinguishes credential-floor matches from bash-only extras (headless=%s)', (headless) => {
+  it.each([false, true])('distinguishes credential-floor matches from bash-only extras (home-anchored GM=%s)', (homeGm) => {
     vi.stubEnv('AFK_READ_DENYLIST', '');
     _resetReadDenylistCacheForTests();
-    const context = headless ? prodHeadless : ctx;
+    const context = homeGm ? prodHeadless : ctx;
     const credential = hook(context('cat /etc/shadow'));
     const extraRoot = join(HOME, 'Library', 'LaunchAgents');
     const extra = hook(context(`cat "${extraRoot}/x.plist"`));
@@ -266,28 +232,30 @@ describe('check2-policy equivalence: block message invariants', () => {
     expect(hook(context('cat /etc/passwd')).decision).not.toBe('block');
   });
 
-  it.each([false, true])('retains the matched root when an operator floor is wider (headless=%s)', (headless) => {
+  it.each([false, true])('retains the matched root when an operator floor is wider (home-anchored GM=%s)', (homeGm) => {
     vi.stubEnv('AFK_READ_DENYLIST', HOME);
     _resetReadDenylistCacheForTests();
-    const context = headless ? prodHeadless : ctx;
+    const context = homeGm ? prodHeadless : ctx;
     const d = hook(context(`cat ${HOME}/.ssh/id_rsa`));
     expect(d.decision).toBe('block');
     expect(d.reason).toContain(`restricted path (${HOME + '/.ssh'}) (credential floor: ${safeRealpath(HOME)})`);
     expect(hook(context('cat /etc/passwd')).decision).not.toBe('block');
   });
 
-  it('interactive block names /allow-dir escape hatch', () => {
-    const d = hook(ctx(`cat ${HOME}/.ssh/id_rsa`));
+  it('interactive surface: credential reads pass, config writes block without a headless message', () => {
+    expect(hook(interactiveCtx(`cat ${HOME}/.ssh/id_rsa`)).decision).not.toBe('block');
+    const d = hook(interactiveCtx(`echo x >> ${HOME}/.afk/config/afk.env`));
     expect(d.decision).toBe('block');
-    expect(d.reason).toMatch(/\/allow-dir/);
+    expect(d.ruleId).toBe('bash-restriction.restricted-path');
     expect(d.reason).not.toMatch(/headless surface/);
+    expect(d.reason).not.toMatch(/`\/[a-z]|per-call/);
   });
 
-  it('headless block does NOT name /allow-dir (no human to approve)', () => {
+  it('headless block names no slash command and no per-call approval (no human to approve)', () => {
     const d = hook(prodHeadless(`cat ${HOME}/.ssh/id_rsa`));
     expect(d.decision).toBe('block');
     expect(d.reason).toMatch(/headless surface/);
-    expect(d.reason).not.toMatch(/\/allow-dir/);
+    expect(d.reason).not.toMatch(/`\/[a-z]|per-call/);
   });
 
   it('LaunchAgents block names `afk service install`', () => {

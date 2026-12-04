@@ -5,8 +5,8 @@
  * change. The bash hook's lexical scan must match AFK_HOME in whatever spelling
  * a command uses (raw env value, `$AFK_HOME`, `~`-normal form), so this module
  * owns the one place AFK_HOME is resolved to a canonical absolute form
- * ({@link configuredAfkHome}) and the relocated sensitive roots / allowlist
- * file forms derived from it. Keeping AFK_HOME resolution here means every
+ * ({@link configuredAfkHome}) and the relocated sensitive root derived from
+ * it. Keeping AFK_HOME resolution here means every
  * downstream consumer shares one spelling and the needle/`includes()` mismatch
  * documented in the host module cannot recur.
  *
@@ -14,7 +14,6 @@
  */
 
 import path from 'path';
-import { READ_ALLOWLIST_REL, isReadDenied } from '../handlers/read-denylist.js';
 import { getAfkHome } from '../../../paths.js';
 import { warnAfkHomeRejectedOnce } from '../afk-home-warn.js';
 
@@ -23,7 +22,7 @@ import { warnAfkHomeRejectedOnce } from '../afk-home-warn.js';
  *
  * Invariant: `path.resolve` here — NOT the raw `getAfkHome()` string — is what
  * keeps this spelling and the `path.join`-built needles
- * ({@link relocatedAfkSensitiveRoots}, {@link afkAllowlistFileForms}) in the
+ * ({@link relocatedAfkSensitiveRoots}) in the
  * same normal form. `getAfkHome()` only rejects non-absolute paths and `/`
  * (`src/paths.ts`); it does NOT collapse a trailing separator. With
  * `AFK_HOME=/opt/my-afk/`, substituting the raw string into the command text
@@ -44,25 +43,10 @@ export function configuredAfkHome(): string | undefined {
 }
 
 /**
- * The relocated forms of the read-denylist exact-file carve-outs (`~/.afk/...`
- * entries under `READ_ALLOWLIST_REL`), in every spelling a bash command can
- * plausibly use — filtered through {@link isReadDenied} so the precedence
- * contract of `AFK_READ_DENYLIST` is reused rather than re-derived.
- *
- * The absolute form covers a normalized `$AFK_HOME`/`$HOME` command; the
- * `$AFK_HOME/` form covers the env-var spelling the hook leaves alone until
- * `configuredAfkHome()` resolves it. Returns `[]` when AFK_HOME is unset or
- * malformed.
+ * The relocated `AFK_HOME` config dir (`<AFK_HOME>/config`), or `[]` when
+ * AFK_HOME is unset or malformed. Fail-safe, unlike `getAfkConfigDir()`, which
+ * throws on a malformed value.
  */
-export function afkAllowlistFileForms(afkHome: string): string[] {
-  return READ_ALLOWLIST_REL.flatMap((rel) => {
-    if (!rel.startsWith('.afk/')) return [];
-    const relocated = path.join(afkHome, rel.slice('.afk/'.length));
-    if (isReadDenied(relocated).denied) return [];
-    return [relocated, `$AFK_HOME/${rel.slice('.afk/'.length)}`];
-  });
-}
-
 export function relocatedAfkSensitiveRoots(): string[] {
   const afkHome = configuredAfkHome();
   return afkHome === undefined ? [] : [path.join(afkHome, 'config')];

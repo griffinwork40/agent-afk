@@ -30,8 +30,9 @@ export const bashTool: AnthropicToolDef = {
     'It returns at once with a job_id and log_path; a <background-process-result> notice arrives when the process exits; ' +
     'inspect it with get_background_job_health and stop it with cancel_background_job. Background jobs end with the session. ' +
     'Output is capped to a ~100KB head+tail view (the start and end are kept, the middle elided with a notice), so the command still runs to completion and you keep the real exit code and the tail (test/build summaries, final errors). For the full body of a verbose command, filter it (`| tail -n`, `--quiet`, narrower flags) or redirect to a file and read slices. Commands emitting extreme output (>8MB) are terminated. ' +
-    'Interpreter one-liners (python -c, node -e, sh -c, ...) that reference credential paths (SSH keys, cloud ' +
-    'credentials, /etc/shadow) are blocked by the path-approval policy on interactive surfaces.',
+    'On headless sessions (daemon, afk chat, subagents), commands that name credential paths (SSH keys, cloud ' +
+    'credentials, AFK config) and interpreter one-liners (python -c, node -e, sh -c, ...) that reference them are ' +
+    'blocked; interactive sessions only block commands that may write to the AFK config dir or OS service dirs.',
   input_schema: {
     type: 'object',
     properties: {

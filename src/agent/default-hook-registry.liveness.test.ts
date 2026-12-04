@@ -23,7 +23,7 @@ vi.mock('../telegram/push.js', async (importOriginal) => ({
 let workspace: string;
 const outside = path.join(tmpdir(), 'afk-liveness-outside', 'note.txt');
 
-function setup(toolName: string, grants?: GrantManager, parentSessionId?: string) {
+function setup(toolName: string, grants?: GrantManager, parentSessionId?: string, isNonInteractive = false) {
   const { registry } = createDefaultHookRegistry(undefined, 'cli', undefined, undefined, undefined, { cwd: workspace });
   // Contract: the handler is an inert spy; these tests never read, write, or execute a tool payload.
   const handler = vi.fn<ToolHandler>().mockResolvedValue({ content: 'inert handler' });
@@ -34,6 +34,7 @@ function setup(toolName: string, grants?: GrantManager, parentSessionId?: string
     hookRegistry: registry,
     ...(grants ? { sessionGrantManager: grants } : {}),
     ...(parentSessionId ? { parentSessionId } : {}),
+    ...(isNonInteractive ? { isNonInteractive: true } : {}),
   });
   const execute = (input: unknown) => dispatcher.execute({
     id: 'liveness-call', name: toolName, input, signal: new AbortController().signal,
@@ -54,7 +55,6 @@ beforeEach(() => {
   vi.stubEnv('AFK_WHATIF_TOOL_LOG', '');
   vi.stubEnv('AFK_DISABLE_PATH_APPROVAL', '0');
   vi.stubEnv('AFK_DISABLE_BASH_INTERPRETER_GUARD', '0');
-  vi.stubEnv('AFK_FORCE_BASH_INTERPRETER_GUARD', '0');
   elicitationRouter.uninstall();
   resetWhatifEpisodeGateForTests();
   _resetWarningForTests();
@@ -86,11 +86,19 @@ describe('default registry safety gate liveness through dispatcher initializatio
     expect(handler).not.toHaveBeenCalled();
   });
 
-  it('bash restriction receives dispatcher grants and blocks credential interpreter payloads', async () => {
-    const { execute, handler } = setup('bash', confinedGrants());
+  it('bash restriction blocks credential interpreter payloads on a headless dispatcher', async () => {
+    const { execute, handler } = setup('bash', confinedGrants(), undefined, true);
     const result = await execute({ command: `python3 -c 'print("${path.join(homedir(), '.ssh', 'id_rsa')}")'` });
     expect(result.isError).toBe(true);
     expect(result.content).toMatch(/interpreter/i);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('bash restriction blocks AFK config writes on an interactive dispatcher', async () => {
+    const { execute, handler } = setup('bash', confinedGrants());
+    const result = await execute({ command: `echo x >> ${path.join(homedir(), '.afk', 'config', 'afk.env')}` });
+    expect(result.isError).toBe(true);
+    expect(result.content).toMatch(/write-protected/);
     expect(handler).not.toHaveBeenCalled();
   });
 
@@ -132,7 +140,7 @@ describe('default registry safety gate liveness through dispatcher initializatio
     const enabled = setup('bash', confinedGrants());
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.stubEnv('AFK_DISABLE_PATH_APPROVAL', '1');
-    const disabled = setup('bash', confinedGrants());
+    const disabled = setup('bash', confinedGrants(), undefined, true);
     expect(enabled.registry.count('PreToolUse') - disabled.registry.count('PreToolUse')).toBe(2);
     expect(enabled.registry.count('PostToolUse') - disabled.registry.count('PostToolUse')).toBe(1);
     expect(enabled.registry.count('SessionEnd') - disabled.registry.count('SessionEnd')).toBe(1);

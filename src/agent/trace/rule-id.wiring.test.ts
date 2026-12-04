@@ -135,7 +135,8 @@ describe('ruleId registry contract', () => {
 describe('real bash restriction hook → trace', () => {
   it('tags the sensitive-interpreter branch without altering its block', async () => {
     const registry = createHookRegistry();
-    registry.register('PreToolUse', createBashRestrictionHook({ forceInterpreterGuard: true }));
+    // No grant manager on the context = headless, where the interpreter guard runs.
+    registry.register('PreToolUse', createBashRestrictionHook({}));
     const writer = new InMemoryTraceWriter();
     await expect(dispatchPreToolUse(registry, {
       event: 'PreToolUse', toolName: 'bash', input: { command: 'python -c "open(\'~/.ssh/id_rsa\')"' },

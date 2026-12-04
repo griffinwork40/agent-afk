@@ -70,12 +70,11 @@ export interface AgentInput {
    * diagnose/farm orchestrators.
    *
    * Validation is NOT format-only, though (#740): this becomes the
-   * dispatcher's `resolveBase`, which feeds the bash-restriction hook's grant
-   * filter (`deriveRestrictedSubstrings`) — an ancestor-based containment
-   * check that drops any credential root beneath a granted path. A filesystem
-   * root, `os.homedir()`, or an ancestor of home is refused for that reason,
-   * same breadth guard {@link readRoots} carries (checked on both the lexical
-   * and symlink-resolved form).
+   * dispatcher's `resolveBase`, so a too-broad value would hand the child every
+   * credential root beneath it. A filesystem root, `os.homedir()`, or an
+   * ancestor of home is refused for that reason, same breadth guard
+   * {@link readRoots} carries (checked on both the lexical and
+   * symlink-resolved form).
    *
    * Caveat: this field affects only the dispatched child's cwd. Depth-2+
    * forks (the child itself calling `agent`) inherit through
@@ -93,8 +92,8 @@ export interface AgentInput {
    * access to its own tree. Each entry must be an absolute path with no `..`
    * segments, PLUS the same BREADTH rejection {@link cwd} and {@link readRoots}
    * carry (#740): a filesystem root, `os.homedir()`, or an ancestor of home is
-   * refused, because an over-broad write root feeds the same bash-restriction
-   * grant filter. Mutually exclusive with `isolation:'worktree'` (isolation's
+   * refused, because an over-broad write root hands the child the same
+   * credential trees. Mutually exclusive with `isolation:'worktree'` (isolation's
    * contract is total confinement). Unlike the #416 read grant this is never
    * automatic — writing outside the worktree breaks isolation, so it requires
    * explicit parent intent.

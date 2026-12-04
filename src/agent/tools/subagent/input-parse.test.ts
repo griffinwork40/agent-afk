@@ -574,10 +574,9 @@ describe('parseAgentInput', () => {
     });
 
     // A relocated AFK_HOME is neither the home dir nor an ancestor of it, so
-    // the home-only targets did not catch it — yet granting it as `cwd` empties
-    // that child's AFK-anchored credential floor by exactly the route `$HOME`
-    // empties the home-anchored one (the bash grant filter drops any candidate
-    // whose ancestor was granted, and `${AFK_HOME}/config` is one).
+    // the home-only targets did not catch it — yet granting it as `cwd` anchors
+    // the child over its AFK credential tree (`${AFK_HOME}/config`) by exactly
+    // the route `$HOME` anchors it over the home-dir ones.
     it('throws when cwd is a relocated AFK_HOME', () => {
       vi.stubEnv('AFK_HOME', '/tmp/relocated-afk-home');
       expect(() => parseAgentInput({ prompt: 'p', cwd: '/tmp/relocated-afk-home' })).toThrow(
@@ -629,9 +628,8 @@ describe('parseAgentInput', () => {
     });
 
     // --- Hardening: ancestor-of-credential rejection (#852) ---
-    // cwd becomes the child's resolveBase, which deriveRestrictedSubstrings
-    // seeds into `granted` alongside the explicit roots — so an ancestor cwd
-    // lifts the bash floor exactly as a readRoots grant would.
+    // cwd becomes the child's resolveBase, so an ancestor cwd anchors the
+    // child over a credential tree exactly as a readRoots grant would.
     it('throws when cwd is an ancestor of a bash credential root (#852)', () => {
       const appSupport = path.join(os.homedir(), 'Library', 'Application Support');
       expect(() => parseAgentInput({ prompt: 'p', cwd: appSupport })).toThrow(
@@ -769,9 +767,9 @@ describe('parseAgentInput', () => {
     });
 
     // --- Hardening: ancestor-of-credential rejection (#852) ---
-    // writeRoots feed the same `granted` set in deriveRestrictedSubstrings that
-    // cwd and readRoots do, so leaving this field unchecked would just relocate
-    // the erosion rather than close it.
+    // writeRoots grant the child the same reach that cwd and readRoots do, so
+    // leaving this field unchecked would just relocate the erosion rather than
+    // close it.
     it('throws when an entry is an ancestor of a bash credential root (#852)', () => {
       const appSupport = path.join(os.homedir(), 'Library', 'Application Support');
       expect(() => parseAgentInput({ prompt: 'p', writeRoots: [appSupport] })).toThrow(
@@ -977,15 +975,10 @@ describe('parseAgentInput', () => {
 
     // --- Hardening: ancestor-of-credential rejection (#852) ---
     //
-    // Invariant: a model must not be able to self-grant a root that ERASES a
-    // bash credential floor. `deriveRestrictedSubstrings` deliberately drops
-    // any candidate a granted root is an ancestor of — that is the documented
-    // operator lift (`/allow-dir ~/.ssh` means the operator wants it) — but a
-    // model reaches the same filter with no human in the loop via this field.
-    // The rejection lives here rather than in the grant filter precisely
-    // because this parser sees ONLY model-authored agent-tool calls, while
-    // every operator grant path reaches the grant manager without passing
-    // through it. That is what keeps the operator's lift working.
+    // Invariant: a model must not be able to self-grant a root at or above a
+    // bash credential root. The rejection lives here because this parser sees
+    // ONLY model-authored agent-tool calls, while every operator grant path
+    // reaches the grant manager without passing through it.
     //
     // These cases are distinct from the denylist cases above: the denylist
     // catches an entry that IS a credential path; these catch one that merely

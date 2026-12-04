@@ -1,17 +1,14 @@
 /**
- * Read-only gate for the bash carve-out scrub.
+ * Read-only gate for the interactive bash write guard.
  *
- * Invariant: the exact-file read carve-outs (`READ_ALLOWLIST_REL`: `~/.ssh/config`,
- * `~/.ssh/known_hosts`, `~/.afk/config/mcp.json`, `schedules.json`) and the SSH
- * public-key carve-out are READ grants. The bash hook is a LEXICAL scanner, so
- * before this gate it blanked those spellings regardless of what the command
- * did with them — `echo … >> ~/.ssh/config` (a `ProxyCommand` is code
- * execution on the next ssh), `cp /tmp/x ~/.ssh/known_hosts` (trust injection),
- * `tee -a ~/.afk/config/mcp.json` (an MCP server command is code execution),
- * `sed -i`, and interpreter one-liners all returned allow. The scrub now
- * applies ONLY when {@link isProvablyReadOnly} says so; every other command
- * that mentions a carve-out is scanned unscrubbed and blocked by the enclosing
- * root.
+ * Invariant: on interactive sessions bash may READ AFK's config dir and the OS
+ * service dirs but not write them (`bash-restriction-hook.interactive.ts`). The
+ * hook is a LEXICAL scanner and cannot tell a read from a write by the path
+ * alone: `echo … >> ~/.afk/config/afk.env`, `tee ~/.afk/config/mcp.json` (an
+ * MCP server command is code execution), `cp x ~/Library/LaunchAgents/y.plist`,
+ * `sed -i` and interpreter one-liners all name the same root as `cat`. So a
+ * command that names those roots passes ONLY when {@link isProvablyReadOnly}
+ * says so; every other command naming them is blocked.
  *
  * Contract: FAIL CLOSED. This is an allowlist of pure readers, never an
  * enumeration of write shapes. A command qualifies only when:
@@ -39,7 +36,7 @@ import { tokenizeSegments } from '../readonly-bash.tokenizer.js';
  * Pure readers: no option of these writes a file or runs a command. Adding an
  * entry requires checking every option of every platform's implementation.
  */
-export const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
+const READ_ONLY_COMMANDS: ReadonlySet<string> = new Set([
   'cat', 'head', 'tail', 'wc', 'grep', 'egrep', 'fgrep', 'ls', 'stat', 'cut', 'nl',
   'od', 'hexdump', 'strings', 'diff', 'cmp', 'md5sum', 'sha1sum', 'sha256sum', 'shasum',
 ]);

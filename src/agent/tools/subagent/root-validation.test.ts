@@ -4,48 +4,22 @@
  * `isTooBroadRoot` is covered transitively through `input-parse.test.ts` (every
  * rejection message it produces is asserted there); this file covers the #852
  * ancestor guard at the function boundary, plus the coupling property that ties
- * it to the bash-restriction filter it defends.
+ * it to the headless bash-restriction floor.
  */
 
 import { describe, expect, it } from 'vitest';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { isTooBroadRoot, ungatedSensitiveRoot } from './root-validation.js';
-import { deriveRestrictedSubstrings } from '../hooks/bash-restriction-hook.js';
+import { createBashRestrictionHook, headlessRestrictedSubstrings } from '../hooks/bash-restriction-hook.js';
+import type { PreToolUseContext } from '../../hooks.js';
 
 const HOME = os.homedir();
 
-/** The unfiltered candidate list — what the bash floor protects. */
+/** The headless bash floor — what the guard must refuse. */
 function allCandidates(): string[] {
-  return deriveRestrictedSubstrings({ resolveBase: undefined, readRoots: [], writeRoots: [] });
-}
-
-/**
- * The ancestor-coverage predicate as spelled in `source`, normalized so the two
- * call sites are comparable: the named-import spelling (`isAbsolute`) and the
- * namespace spelling (`path.isAbsolute`) fold together, as does whitespace.
- * Deliberately source-text based — see the predicate-identity case below for why
- * a behavioural assertion cannot cover this on POSIX.
- */
-function coveragePredicate(source: string): string {
-  // Match ALL sites and demand exactly one. A first-match-wins `.match()` would
-  // silently bind to the wrong site if a second `if (rel === …) return` ever
-  // appeared above the real one (a decoy in a comment is enough), which fails
-  // OPEN — the test would keep passing while pinning unrelated text.
-  const matches = [...source.matchAll(/if \((rel === ''[\s\S]*?)\)\s*return /g)];
-  const expression = matches.length === 1 ? matches[0]?.[1] : undefined;
-  if (expression === undefined) {
-    throw new Error(
-      `expected exactly one coverage predicate, found ${matches.length} — did the \`rel\` ` +
-        'binding get renamed, or did a second `if (rel === …) return` site appear?',
-    );
-  }
-  return expression
-    .replace(/\bpath\.isAbsolute\b/g, 'isAbsolute')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return headlessRestrictedSubstrings();
 }
 
 describe('ungatedSensitiveRoot (#852)', () => {
@@ -128,63 +102,37 @@ describe('ungatedSensitiveRoot (#852)', () => {
     }
   });
 
-  // Invariant: this is the property the whole fix rests on, and it is why the
-  // guard reuses `deriveRestrictedSubstrings` instead of keeping its own list
-  // of roots. A root the guard ACCEPTS must leave the bash floor completely
-  // intact; if the two ever drift — someone adds a root to the bash floor but
-  // not to the guard's notion of sensitive — this fails rather than silently
-  // reopening #852 for the newly-added root.
-  it('lockstep: any root the guard accepts drops NOTHING from the bash floor', () => {
-    const full = allCandidates();
+  // Invariant: the guard reuses the hook's own headless deriver instead of
+  // keeping its own list of roots. If the two ever drift (a root added to the
+  // headless bash floor but not to the guard's notion of sensitive), the cases
+  // below fail rather than silently reopening #852 for the new root.
+  it('lockstep: the guard refuses exactly the roots the headless hook blocks on', () => {
+    const hook = createBashRestrictionHook({ disableInterpreterGuard: true });
+    const headlessCtx = (command: string): PreToolUseContext => ({
+      event: 'PreToolUse', toolName: 'bash', input: { command }, nonInteractive: true,
+    });
+    const floor = allCandidates();
+    expect(floor.length).toBeGreaterThan(0);
+    for (const root of floor) {
+      expect(ungatedSensitiveRoot(root)).toBeDefined();
+      expect(hook(headlessCtx(`ls "${root}"`)).decision).toBe('block');
+    }
+    // Converse: a root the guard accepts is never at or above a floor root.
+    const accepts = (r: string) => floor.every((f) => {
+      const rel = path.relative(r, f);
+      return rel.startsWith('..') || path.isAbsolute(rel);
+    });
     const accepted = [
       '/tmp/scratch',
       '/abs/data',
       path.join(HOME, 'Downloads'),
       path.join(HOME, '.afk', 'state'),
-      path.join(HOME, '.afk', 'agent-framework'),
       path.join(HOME, 'Library', 'Application Support', 'App', 'x'),
       path.join(HOME, '.config', 'someapp'),
     ];
     for (const root of accepted) {
       expect(ungatedSensitiveRoot(root)).toBeUndefined();
-      const withGrant = deriveRestrictedSubstrings({
-        resolveBase: undefined,
-        readRoots: [root],
-        writeRoots: [],
-      });
-      expect(withGrant).toEqual(full);
+      expect(accepts(root)).toBe(true);
     }
-  });
-
-  it('lockstep: every root the bash floor protects is itself refused as a grant', () => {
-    // The converse direction — no candidate root may be grantable, or a model
-    // could name it directly and erase exactly that one.
-    for (const candidate of allCandidates()) {
-      expect(ungatedSensitiveRoot(candidate)).toBeDefined();
-    }
-  });
-
-  // Invariant: the two lockstep cases above compare a root against ITSELF or
-  // against an UNRELATED root, and on POSIX those are the only reachable
-  // topologies — `path.relative` between two absolute POSIX paths is never
-  // absolute. The one topology where the guard and the filter can DISAGREE is a
-  // win32 cross-drive pair, where relative() yields a drive-qualified ABSOLUTE
-  // string; a behavioural test for it therefore only runs on the opt-in windows
-  // CI leg (see hooks/bash-restriction-hook.test.ts). This case is the guard
-  // that runs everywhere: it pins the two coverage predicates as textually
-  // identical, so dropping `isAbsolute` from either side fails here on every
-  // platform instead of silently reopening #852 on Windows only.
-  it('predicate identity: guard and bash filter spell coverage the same way', () => {
-    const here = path.dirname(fileURLToPath(import.meta.url));
-    const guardSrc = fs.readFileSync(path.join(here, 'root-validation.ts'), 'utf8');
-    const filterSrc = fs.readFileSync(
-      path.join(here, '..', 'hooks', 'bash-restriction-hook.ts'),
-      'utf8',
-    );
-    expect(coveragePredicate(guardSrc)).toBe(coveragePredicate(filterSrc));
-    // Pin the shape too, so an edit that weakens BOTH sides in lockstep still fails.
-    expect(coveragePredicate(guardSrc)).toBe(
-      "rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))",
-    );
   });
 });

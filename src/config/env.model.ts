@@ -77,13 +77,12 @@ export const MODEL_ENV_REGISTRY = [
   {
     name: 'AFK_DISABLE_BASH_INTERPRETER_GUARD',
     description:
-      'Skip ONLY the bash interpreter-eval denylist (python -c, node -e, sh -c, ...) when set to 1, ' +
-      'leaving the rest of path-approval intact. Applies on interactive surfaces (REPL/Telegram), ' +
-      'where the denylist is active but your workflow legitimately runs interpreter one-liners. ' +
-      'The restricted-root substring check is unaffected. Default: denylist active on interactive ' +
-      'surfaces; contexts with no grant manager already fail open (opt in with ' +
-      'AFK_FORCE_BASH_INTERPRETER_GUARD=1). To ' +
-      'disable all of path-approval + bash restriction instead, use AFK_DISABLE_PATH_APPROVAL=1.',
+      'Skip ONLY the headless bash interpreter-eval guard (python -c, node -e, sh -c, ... one-liners ' +
+      'that reference a credential path) when set to 1, leaving the rest of path-approval intact. ' +
+      'The guard runs only on headless sessions (daemon, afk chat, subagent forks); interactive ' +
+      'sessions (REPL, Telegram, web) never run it. Use this when headless automation legitimately ' +
+      'runs such one-liners. The restricted-root substring check is unaffected. To disable all of ' +
+      'path-approval + bash restriction instead, use AFK_DISABLE_PATH_APPROVAL=1.',
     type: 'boolean',
     required: false,
     default: '0',
@@ -95,10 +94,9 @@ export const MODEL_ENV_REGISTRY = [
     description:
       'Skip the path-approval + bash-restriction hooks entirely when set to 1. Use for headless ' +
       'flows that need wide-open file access (CI scripts, batch jobs). Default: hooks enabled. ' +
-      'Note: the interpreter denylist (python -c, node -e, sh -c, ...) fires wherever the session ' +
-      'provider is wired as the grant manager (every production surface) and fails OPEN only for ' +
-      'contexts with none; opt those into it with AFK_FORCE_BASH_INTERPRETER_GUARD=1, or set this ' +
-      'var to 1 to disable all of path-approval.',
+      'Note: on headless sessions the bash hook blocks credential paths and credential-adjacent ' +
+      'interpreter one-liners (lift only the latter with AFK_DISABLE_BASH_INTERPRETER_GUARD=1); on ' +
+      'interactive sessions it only blocks writes to the AFK config dir and OS service dirs.',
     type: 'boolean',
     required: false,
     default: '0',
@@ -116,20 +114,6 @@ export const MODEL_ENV_REGISTRY = [
     default: '0',
     example: '1',
     category: 'misc',
-  },
-  {
-    name: 'AFK_FORCE_BASH_INTERPRETER_GUARD',
-    description:
-      'Apply the bash interpreter-eval denylist (python -c, node -e, sh -c, ...) even to tool ' +
-      'calls whose context carries no grant manager. Every production provider wires itself as ' +
-      'the grant manager on every surface (REPL, Telegram, afk chat, daemon, subagents), so there ' +
-      'the denylist is already active; without one it fails open. Set to 1 to force it on for ' +
-      'those contexts too. Overridden by AFK_DISABLE_BASH_INTERPRETER_GUARD=1. Default: off.',
-    type: 'boolean',
-    required: false,
-    default: '0',
-    example: '1',
-    category: 'process',
   },
   {
     name: 'AFK_EFFORT',

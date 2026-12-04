@@ -4,12 +4,12 @@
  * AFK-anchored credential root, or an ancestor of ANY bash credential root.
  *
  * Extracted from `input-parse.ts` (#782). The host file's three grant fields
- * (`cwd`, `writeRoots`, `readRoots`) each feed the child's grant snapshot and
- * the bash-restriction hook's grant filter (`deriveRestrictedSubstrings`),
- * where an ancestor-based containment check drops any credential root beneath
- * a granted path; a too-broad grant on ANY of the three silently empties that
- * child's credential floor, so the rejection must be identical across all
- * three call sites.
+ * (`cwd`, `writeRoots`, `readRoots`) each feed the child's grant snapshot, and
+ * a model-authored grant at or above a credential root would hand the child
+ * that whole tree, so the rejection must be identical across all three call
+ * sites. (These guards were written against the bash hook's former
+ * interactive grant filter; forks are headless, and the headless bash floor is
+ * never grant-filtered.)
  *
  * Two guards live here, in widening order: {@link isTooBroadRoot} (the #740
  * extraction, anchored on `/`, home, and the AFK dirs) and
@@ -24,7 +24,7 @@ import { homedir } from 'node:os';
 import { realpathSafe } from '../handlers/_cwd-utils.js';
 import { getAfkHome, getAfkStateDir } from '../../../paths.js';
 import { warnAfkHomeRejectedOnce } from '../afk-home-warn.js';
-import { deriveRestrictedSubstrings } from '../hooks/bash-restriction-hook.js';
+import { headlessRestrictedSubstrings } from '../hooks/bash-restriction-hook.js';
 import { isReadDenied, READ_DENYLIST_ENTRY_MARKER } from '../handlers/read-denylist.js';
 
 // Home targets for the shared breadth guard below. Computed once at module
@@ -47,9 +47,8 @@ const HOME_TARGETS: readonly string[] = [...new Set([homedir(), realpathSafe(hom
  *
  * Why they belong in the breadth guard at all: a granted root that is at-or-
  * above the AFK home empties that child's AFK-anchored credential floor by
- * exactly the route `$HOME` emptied the home-anchored one. The bash hook's
- * grant filter (`deriveRestrictedSubstrings`) drops any candidate an ancestor
- * of which has been granted, and `${AFK_HOME}/config` is such a candidate. A
+ * exactly the route `$HOME` emptied the home-anchored one: `${AFK_HOME}/config`
+ * sits beneath such a grant. A
  * relocated `AFK_HOME` (say `/opt/my-afk`) is neither the home dir nor an
  * ancestor of it, so the home-only targets did not catch it.
  *
@@ -76,12 +75,10 @@ function afkBreadthTargets(): string[] {
  * neither escapes with '..' nor is absolute).
  *
  * Shared by all three fields (#740): each one ends up in the child's grant
- * snapshot and feeds the bash-restriction hook's grant filter
- * (`deriveRestrictedSubstrings`), where an ancestor-based containment check
- * drops any credential root beneath a granted path. A too-broad grant on ANY
- * of the three — not just `readRoots`, which already carried this guard —
- * silently empties that child's credential floor, so the rejection must be
- * identical across all three call sites.
+ * snapshot, and a too-broad grant on ANY of the three — not just `readRoots`,
+ * which already carried this guard — would hand the child every credential
+ * root beneath it, so the rejection must be identical across all three call
+ * sites.
  */
 export function isTooBroadRoot(candidate: string): boolean {
   if (candidate === parsePath(candidate).root) return true;
@@ -92,10 +89,8 @@ export function isTooBroadRoot(candidate: string): boolean {
 }
 
 /**
- * The complete, UNFILTERED bash credential-candidate list — the exact set
- * `deriveRestrictedSubstrings` starts from before applying its grant filter.
- * The empty snapshot is what makes it unfiltered: with no resolveBase and no
- * roots, its containment check can drop nothing.
+ * The complete bash credential-root list: exactly the headless bash floor
+ * (`headlessRestrictedSubstrings`), which is never grant-filtered.
  *
  * Invariant: derived per call, never hoisted to module scope. The underlying
  * list is env-driven (`AFK_READ_DENYLIST`, `AFK_HOME`), so a module-scope
@@ -106,7 +101,7 @@ export function isTooBroadRoot(candidate: string): boolean {
  * un-grantable, with no second list to remember.
  */
 function bashSensitiveRoots(): readonly string[] {
-  return deriveRestrictedSubstrings({ resolveBase: undefined, readRoots: [], writeRoots: [] });
+  return headlessRestrictedSubstrings();
 }
 
 /**
@@ -118,32 +113,26 @@ function bashSensitiveRoots(): readonly string[] {
  * the AFK dirs — it says nothing about the many narrower directories that still
  * sit ABOVE a credential root. `~/Library/Application Support` is the canonical
  * case (#852): not home, not an AFK dir, and not read-denied (only the
- * per-browser subtrees under it are), yet granting it drops that whole vendor
- * tree — browser secrets included — out of the child's bash restriction via the
- * ancestor-based containment check in `deriveRestrictedSubstrings`.
+ * per-browser subtrees under it are), yet it encloses browser secrets the
+ * headless bash floor protects. A model-authored fork root at or above such a
+ * tree is refused, so a fork (headless by default) is never anchored over it.
  *
  * Invariant: provenance comes from the CALL SITE, not from a tag on the grant.
  * The three fields guarded here are parsed off a MODEL-authored `agent` tool
- * call, while every operator grant path (`/allow-dir`, the path-approval
- * elicitation approvals, persisted-permission restore) reaches the grant
- * manager without passing through this module. That asymmetry is the whole
- * point: the documented "an explicit grant lifts the bash floor" contract
- * survives intact for the operator, and only the model loses the ability to
- * lift that floor for itself with no human in the loop.
+ * call, while every operator grant path (the path-approval elicitation
+ * approvals, persisted-permission restore) reaches the grant manager without
+ * passing through this module. Only the model loses the ability to widen a
+ * child's roots over a credential tree with no human in the loop.
  *
- * Containment direction matches the filter this defends: `relative(candidate,
+ * Containment direction: `relative(candidate,
  * sensitive)` neither escaping with '..' nor being absolute means the candidate
  * IS the sensitive root or is an ancestor of it. A grant INSIDE a sensitive
  * tree is therefore not rejected here — it does not lift the enclosing root,
  * and `isReadDenied` already refuses the denylisted subtrees for `readRoots`.
  * Checked on both the lexical and the symlink-resolved spelling, same as
- * {@link isTooBroadRoot} (#664). Note WHICH layer motivates that: the bash
- * filter this guard defends compares the raw granted string and does NOT
- * realpath it, but the same grant also flows into the typed-tool containment
- * layer, which resolves every root through `realpathRoot`
- * (`handlers/_cwd-utils.ts`) before comparing. Covering both spellings here is
- * therefore fail-closed against the layer that DOES resolve, rather than a
- * mirror of the one that does not.
+ * {@link isTooBroadRoot} (#664), because the typed-tool containment layer
+ * resolves every root through `realpathRoot` (`handlers/_cwd-utils.ts`) before
+ * comparing; covering both spellings is fail-closed against that layer.
  */
 export function ungatedSensitiveRoot(candidate: string): string | undefined {
   const forms = [...new Set([candidate, realpathSafe(candidate)])];

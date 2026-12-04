@@ -304,7 +304,6 @@ function registerPathApprovalAndBashHooks(
     'PreToolUse',
     createBashRestrictionHook({
       disableInterpreterGuard: env.AFK_DISABLE_BASH_INTERPRETER_GUARD === '1',
-      forceInterpreterGuard: env.AFK_FORCE_BASH_INTERPRETER_GUARD === '1',
     }),
   );
 }

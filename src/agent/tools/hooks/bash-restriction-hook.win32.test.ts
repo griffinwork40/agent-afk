@@ -4,7 +4,9 @@
 // backslash paths (`C:\Users\alice\.ssh`), so the literal `includes()` could
 // never match: `cat ~/.ssh/id_rsa`, `cat $HOME/.aws/credentials`, the native
 // `cat C:\Users\alice\.ssh\id_rsa`, and the Git Bash `cat /c/Users/alice/...`
-// spelling all passed with an interactive grant manager wired.
+// spelling all passed. The floor is headless-only now, so these cases run on a
+// `nonInteractive` context; the interactive write guard shares the same
+// spelling matcher and is pinned at the end of this file.
 //
 // This file runs the hook under win32 `path` semantics and a win32-shaped
 // `os.homedir()` on ANY host, so the regression is pinned on the default
@@ -52,25 +54,23 @@ vi.mock('fs', async () => {
 
 type HookModule = typeof import('./bash-restriction-hook.js');
 
-function winGrants(extraReadRoot?: string): GrantManager {
+function winGrants(): GrantManager {
   return {
     addReadRoot: () => {},
     addWriteRoot: () => {},
     revokeRoot: () => {},
-    getGrants: () => ({
-      resolveBase: 'D:\\repo',
-      readRoots: ['D:\\repo', ...(extraReadRoot === undefined ? [] : [extraReadRoot])],
-      writeRoots: ['D:\\repo'],
-    }),
+    getGrants: () => ({ resolveBase: 'D:\\repo', readRoots: ['D:\\repo'], writeRoots: ['D:\\repo'] }),
   };
 }
 
-function ctx(command: string, grantManager?: GrantManager): PreToolUseContext {
+/** Headless (production shape) unless `interactive` is set. */
+function ctx(command: string, grantManager: GrantManager, interactive = false): PreToolUseContext {
   return {
     event: 'PreToolUse',
     toolName: 'bash',
     input: { command },
-    ...(grantManager !== undefined ? { grantManager } : {}),
+    grantManager,
+    ...(interactive ? {} : { nonInteractive: true }),
   };
 }
 
@@ -138,29 +138,6 @@ describe('bash-restriction hook under win32 semantics — credential floor holds
     expect(hook(ctx('cat /c/Users/alice/.afk/state/todos/x.json', mgr)).decision).not.toBe('block');
   });
 
-  it('keeps the exact-file carve-outs readable in every win32 spelling', () => {
-    expect(hook(ctx('cat ~/.ssh/config', mgr)).decision).not.toBe('block');
-    expect(hook(ctx('cat $HOME/.ssh/known_hosts', mgr)).decision).not.toBe('block');
-    expect(hook(ctx('cat C:\\Users\\alice\\.ssh\\config', mgr)).decision).not.toBe('block');
-    expect(hook(ctx('cat /c/Users/alice/.afk/config/mcp.json', mgr)).decision).not.toBe('block');
-  });
-
-  it('keeps ssh public keys readable in every win32 spelling, private keys blocked', () => {
-    expect(hook(ctx('cat ~/.ssh/id_ed25519.pub', mgr)).decision).not.toBe('block');
-    expect(hook(ctx('cat $HOME/.ssh/id_rsa.pub', mgr)).decision).not.toBe('block');
-    expect(hook(ctx('cat C:\\Users\\alice\\.ssh\\id_rsa.pub', mgr)).decision).not.toBe('block');
-    expect(hook(ctx('cat /c/Users/alice/.ssh/id_rsa.pub', mgr)).decision).not.toBe('block');
-    expect(hook(ctx('cat /c/Users/alice/.ssh/id_rsa.pub"/../id_rsa"', mgr)).decision).toBe('block');
-    expect(hook(ctx('cat C:\\Users\\alice\\.ssh\\*.pub', mgr)).decision).toBe('block');
-    expect(hook(ctx('echo x > C:\\Users\\alice\\.ssh\\id_rsa.pub', mgr)).decision).toBe('block');
-  });
-
-  it('keeps the carve-outs EXACT-file: siblings and backups stay blocked', () => {
-    expect(hook(ctx('cat ~/.ssh/config.bak', mgr)).decision).toBe('block');
-    expect(hook(ctx('cat /c/Users/alice/.ssh/config"/../id_rsa"', mgr)).decision).toBe('block');
-    expect(hook(ctx('cat C:\\Users\\alice\\.afk\\config\\mcp.json.bak', mgr)).decision).toBe('block');
-  });
-
   it('interpreter guard still catches a native-path one-liner when enabled', async () => {
     const mod = await import('./bash-restriction-hook.js');
     const guarded = mod.createBashRestrictionHook({});
@@ -169,12 +146,13 @@ describe('bash-restriction hook under win32 semantics — credential floor holds
     ).toBe('block');
   });
 
-  it('an explicit grant of the credential root still lifts it (grant filter unchanged)', async () => {
-    const mod = await import('./bash-restriction-hook.js');
-    const granted = mod.createBashRestrictionHook({ disableInterpreterGuard: true });
-    const grantedMgr = winGrants('C:\\Users\\alice\\.ssh');
-    expect(granted(ctx('cat ~/.ssh/id_rsa', grantedMgr)).decision).not.toBe('block');
-    expect(granted(ctx('cat ~/.aws/credentials', grantedMgr)).decision).toBe('block');
+  it('interactive: credential reads pass, AFK config writes block in every win32 spelling', () => {
+    expect(hook(ctx('cat ~/.ssh/id_rsa', mgr, true)).decision).not.toBe('block');
+    expect(hook(ctx('type C:\\Users\\alice\\.ssh\\id_rsa', mgr, true)).decision).not.toBe('block');
+    expect(hook(ctx('cat /c/Users/alice/.afk/config/afk.env', mgr, true)).decision).not.toBe('block');
+    expect(hook(ctx('echo x > C:\\Users\\alice\\.afk\\config\\afk.env', mgr, true)).decision).toBe('block');
+    expect(hook(ctx('echo x >> /c/Users/alice/.afk/config/mcp.json', mgr, true)).decision).toBe('block');
+    expect(hook(ctx('cp x ~/.afk/config/afk.env', mgr, true)).decision).toBe('block');
   });
 });
 
@@ -201,29 +179,11 @@ describe('bash-restriction hook under win32 semantics — 8.3 short-name home (#
     expect(hook(ctx(command, mgr)).decision).toBe('block');
   });
 
-  it('a grant spelled with the short-name home lifts the realpath-keyed root', async () => {
-    // Same directory, two spellings: the read denylist keys .ssh to the long
-    // form while `/allow-dir ~/.ssh` resolves through the raw short home.
-    const mod = await import('./bash-restriction-hook.js');
-    const granted = mod.createBashRestrictionHook({ disableInterpreterGuard: true });
-    const grantedMgr = winGrants('C:\\Users\\ALICE~1\\.ssh');
-    expect(granted(ctx('cat ~/.ssh/id_rsa', grantedMgr)).decision).not.toBe('block');
-    expect(granted(ctx('cat C:\\Users\\alice.long\\.ssh\\id_rsa', grantedMgr)).decision).not.toBe('block');
-    expect(granted(ctx('cat ~/.aws/credentials', grantedMgr)).decision).toBe('block');
+  it('interactive: a write to the AFK config dir blocks in the short-name and long spellings', () => {
+    expect(hook(ctx('echo x >> /c/Users/ALICE~1/.afk/config/afk.env', mgr, true)).decision).toBe('block');
+    expect(hook(ctx('cp x ~/.afk/config/afk.env', mgr, true)).decision).toBe('block');
+    expect(hook(ctx('cat ~/.ssh/id_rsa', mgr, true)).decision).not.toBe('block');
   });
-
-  it('a grant on an unrelated MSYS-looking dir cannot lift the floor', async () => {
-    const mod = await import('./bash-restriction-hook.js');
-    const granted = mod.createBashRestrictionHook({ disableInterpreterGuard: true });
-    const grantedMgr = winGrants('C:\\c');
-    expect(granted(ctx('cat /c/Users/alice.long/.ssh/id_rsa', grantedMgr)).decision).toBe('block');
-  });
-
-  // Carve-out readability under an 8.3 home is deliberately NOT asserted here:
-  // read-denylist-carveout.ts keys CARVEOUT_PIERCED_SOURCE to the raw
-  // homedir() while the builtin roots are realpath'd, so the typed-tool layer
-  // gates those carve-outs out (fail-CLOSED, over-block) before this hook sees
-  // them. That is a separate, pre-existing issue outside this regression.
 });
 
 describe('restrictedRootSpellings — POSIX roots are a byte-identical no-op', () => {
