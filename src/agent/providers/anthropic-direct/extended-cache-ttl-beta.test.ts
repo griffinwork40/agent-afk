@@ -218,3 +218,111 @@ describe('api-key session — 1h TTL request carries the activating beta', () =>
     expect(first.headers?.['User-Agent']).toBeUndefined();
   });
 });
+
+// --- (a)+(b)+(c) wire-level: forked child uses 5m messages / 1h system ---
+// Covers the three verification points from issue #5415:
+//   (a) a provider request with subagentId (forked child) stamps 5m on
+//       messages and 1h on system without any env override.
+//   (b) cost accounting prices writes by the TTL actually used — the API
+//       returns the split directly; pricing.ts has golden-rate tests for it.
+//   (c) AFK_PROMPT_CACHE_TTL=1h forces 1h on the messages block even for a
+//       forked child, proving operator override wins.
+
+describe('forked child — 5m messages breakpoint, 1h system breakpoint', () => {
+  beforeEach(() => {
+    messagesCreateMock.mockReset();
+    __setAnthropicClientFactory(
+      (opts) => new MockAnthropic(opts) as unknown as Anthropic,
+    );
+  });
+
+  afterEach(() => {
+    __setAnthropicClientFactory(null);
+    vi.unstubAllEnvs();
+  });
+
+  it('(a) stamps 5m on messages and 1h on system when subagentId is set', async () => {
+    const captured: { params: Record<string, unknown> }[] = [];
+    messagesCreateMock.mockImplementation((params: Record<string, unknown>) => {
+      captured.push({ params });
+      return fromArray(makeTextStream('hi'));
+    });
+
+    const provider = new AnthropicDirectProvider();
+    await collect(
+      provider.query({
+        prompt: singleInput('hello'),
+        config: {
+          model: 'claude-sonnet-4-5',
+          apiKey: 'sk-ant-api03-FAKE',
+          subagentId: 'sub-123',
+        } as never,
+      }),
+    );
+
+    expect(captured.length).toBeGreaterThan(0);
+    const first = captured[0]!;
+
+    // System breakpoint must still use 1h (shared framework prefix).
+    const system = first.params['system'] as
+      | { cache_control?: { ttl?: string } }[]
+      | undefined;
+    const sysTtls = (system ?? [])
+      .map((b) => b.cache_control?.ttl)
+      .filter((t): t is string => typeof t === 'string');
+    expect(sysTtls).toContain('1h');
+    expect(sysTtls).not.toContain('5m');
+
+    // Messages breakpoint must use 5m for the forked child.
+    const messages = first.params['messages'] as
+      | { content?: { cache_control?: { ttl?: string } }[] | string }[]
+      | undefined;
+    const msgTtls: string[] = [];
+    for (const msg of messages ?? []) {
+      if (Array.isArray(msg.content)) {
+        for (const blk of msg.content) {
+          if (blk.cache_control?.ttl) msgTtls.push(blk.cache_control.ttl);
+        }
+      }
+    }
+    expect(msgTtls).toContain('5m');
+    expect(msgTtls).not.toContain('1h');
+  });
+
+  it('(c) AFK_PROMPT_CACHE_TTL=1h forces 1h on messages even for a forked child', async () => {
+    vi.stubEnv('AFK_PROMPT_CACHE_TTL', '1h');
+
+    const captured: { params: Record<string, unknown> }[] = [];
+    messagesCreateMock.mockImplementation((params: Record<string, unknown>) => {
+      captured.push({ params });
+      return fromArray(makeTextStream('hi'));
+    });
+
+    const provider = new AnthropicDirectProvider();
+    await collect(
+      provider.query({
+        prompt: singleInput('hello'),
+        config: {
+          model: 'claude-sonnet-4-5',
+          apiKey: 'sk-ant-api03-FAKE',
+          subagentId: 'sub-456',
+        } as never,
+      }),
+    );
+
+    expect(captured.length).toBeGreaterThan(0);
+    const messages = captured[0]!.params['messages'] as
+      | { content?: { cache_control?: { ttl?: string } }[] | string }[]
+      | undefined;
+    const msgTtls: string[] = [];
+    for (const msg of messages ?? []) {
+      if (Array.isArray(msg.content)) {
+        for (const blk of msg.content) {
+          if (blk.cache_control?.ttl) msgTtls.push(blk.cache_control.ttl);
+        }
+      }
+    }
+    // Operator override: messages also at 1h even though subagentId is set.
+    expect(msgTtls).toContain('1h');
+  });
+});

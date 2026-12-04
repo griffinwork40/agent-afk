@@ -6,7 +6,8 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdirSync, rmSync, existsSync } from 'fs';
+import { mkdirSync, existsSync } from 'fs';
+import { rmSyncRetry } from '../../__test-utils__/rm-sync-retry.js';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import Database from 'better-sqlite3';
@@ -34,7 +35,7 @@ afterEach(() => {
   // On Windows, an open file handle causes rmSync to throw EBUSY.
   store.close();
   if (existsSync(tmpDir)) {
-    rmSync(tmpDir, { recursive: true, force: true });
+    rmSyncRetry(tmpDir);
   }
 });
 
@@ -210,7 +211,7 @@ describe('SQLite connection setup — WAL-mode concurrency', () => {
       try { s.close(); } catch { /* already closed or never fully opened */ }
     }
     vi.restoreAllMocks();
-    if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+    if (existsSync(dir)) rmSyncRetry(dir);
   });
 
   /** Capture every pragma source string while still executing the real pragma. */
@@ -324,7 +325,7 @@ describe('schema migration — sessions.actor (v2 → v3)', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
-    if (existsSync(migDir)) rmSync(migDir, { recursive: true, force: true });
+    if (existsSync(migDir)) rmSyncRetry(migDir);
   });
 
   /** Seed a minimal pre-v4 database (user_version = 2): the pre-v3 sessions
@@ -599,6 +600,100 @@ describe('schema migration — sessions.actor (v2 → v3)', () => {
       check2.close();
       healed.close();
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Graceful degradation when memory.db schema is newer than this build (#4834)
+// ---------------------------------------------------------------------------
+
+describe('graceful degradation — schema newer than build', () => {
+  let degradedDir: string;
+
+  beforeEach(() => {
+    degradedDir = join(
+      tmpdir(),
+      `afk-memory-degraded-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    );
+    mkdirSync(degradedDir, { recursive: true });
+    // Seed a DB stamped with a future schema version that this build cannot handle.
+    const seed = new Database(join(degradedDir, 'memory.db'));
+    seed.pragma('user_version = 9999');
+    seed.close();
+  });
+
+  afterEach(() => {
+    rmSyncRetry(degradedDir);
+  });
+
+  it('does not throw on construction — returns a degraded store', () => {
+    const s = new MemoryStore(degradedDir);
+    // Close immediately so the FacetFtsStore releases its lock on
+    // facets-fts.db before afterEach rmSync (EBUSY on Windows).
+    s.close();
+  });
+
+  it('sets isDegraded to true and schemaVersionWarning to a non-null string', () => {
+    const s = new MemoryStore(degradedDir);
+    try {
+      expect(s.isDegraded).toBe(true);
+      expect(typeof s.schemaVersionWarning).toBe('string');
+      expect(s.schemaVersionWarning).toMatch(/restart this session/);
+      expect(s.schemaVersionWarning).toMatch(/9999/);
+    } finally {
+      s.close();
+    }
+  });
+
+  it('storeFact returns -1 (no-op) in degraded mode', () => {
+    const s = new MemoryStore(degradedDir);
+    try {
+      const id = s.storeFact({ category: 'preference', content: 'x', source_surface: 'test' });
+      expect(id).toBe(-1);
+    } finally {
+      s.close();
+    }
+  });
+
+  it('searchFacts returns [] in degraded mode', () => {
+    const s = new MemoryStore(degradedDir);
+    try {
+      expect(s.searchFacts('anything')).toEqual([]);
+    } finally {
+      s.close();
+    }
+  });
+
+  it('search returns [] in degraded mode', () => {
+    const s = new MemoryStore(degradedDir);
+    try {
+      expect(s.search('anything')).toEqual([]);
+    } finally {
+      s.close();
+    }
+  });
+
+  it('getEpisodes returns [] in degraded mode', () => {
+    const s = new MemoryStore(degradedDir);
+    try {
+      expect(s.getEpisodes()).toEqual([]);
+    } finally {
+      s.close();
+    }
+  });
+
+  it('startSession is a no-op in degraded mode (does not throw)', () => {
+    const s = new MemoryStore(degradedDir);
+    try {
+      expect(() => s.startSession({ session_id: 'x', surface: 'cli' })).not.toThrow();
+    } finally {
+      s.close();
+    }
+  });
+
+  it('close does not throw in degraded mode', () => {
+    const s = new MemoryStore(degradedDir);
+    expect(() => s.close()).not.toThrow();
   });
 });
 
@@ -953,7 +1048,7 @@ describe('search() — session results survive when facts fill the limit', () =>
   afterEach(() => {
     sessionStore.close();
     if (existsSync(sessionDir)) {
-      rmSync(sessionDir, { recursive: true, force: true });
+      rmSyncRetry(sessionDir);
     }
   });
 

@@ -16,6 +16,7 @@ import { getRuntimeStateTool } from '../../awareness/index.js';
 import { stateToolSchemas, stateReadToolSchemas } from '../../state/state-schemas.js';
 import type { AnthropicDirectProviderOptions } from './provider-options.js';
 import { readOnlyGitSchemas } from '../../tools/readonly-git-surface.js';
+import { desktopSchemas } from '../../tools/desktop-surface.js';
 import type { AnthropicToolDef } from '../../tools/types.js';
 
 /**
@@ -42,7 +43,8 @@ import type { AnthropicToolDef } from '../../tools/types.js';
  */
 export function buildProviderSchemas(opts: AnthropicDirectProviderOptions): AnthropicToolDef[] {
   // `git_read` (#3754) joins the builtins only while AFK_READONLY_GIT_TOOL is on.
-  const schemas = [...builtinToolSchemas, ...readOnlyGitSchemas()];
+  // `desktop_screenshot` joins only while AFK_DESKTOP_ENABLED is on (desktop-surface.ts).
+  const schemas = [...builtinToolSchemas, ...readOnlyGitSchemas(), ...desktopSchemas()];
   // Recon sessions (readOnlyMemory=true) get only `memory_search`. Child
   // sessions (readOnlyMemory=false, readOnlyState=true) get search +
   // memory_update; hot-write is blocked at hook time, not schema time. Full
@@ -83,7 +85,17 @@ export function buildProviderSchemas(opts: AnthropicDirectProviderOptions): Anth
   // the fewest cached tokens. The executor supplies the `agent` tool def so
   // a named-agent registry can advertise its types; optional chaining lets
   // test stubs without describeAgentTool fall back to the static schema.
-  if (opts.subagentExecutor) schemas.push(opts.subagentExecutor.describeAgentTool?.() ?? agentTool);
+  if (opts.subagentExecutor) {
+    // describeAgentTool() has three return states (#4873):
+    //   undefined  — method absent (test stub); fall back to static schema.
+    //   null       — allowlist is empty (scoped child must not dispatch agents); omit entirely.
+    //   object     — registry-described schema; push as-is.
+    // `?? agentTool` must NOT be used here: nullish coalescing treats null and
+    // undefined identically, destroying the null sentinel before the guard runs.
+    const agentToolDef = opts.subagentExecutor.describeAgentTool?.();
+    if (agentToolDef === undefined) schemas.push(agentTool);
+    else if (agentToolDef !== null) schemas.push(agentToolDef);
+  }
   if (opts.skillExecutor) schemas.push(skillTool);
   if (opts.composeExecutor) schemas.push(opts.subagentExecutor?.describeComposeTool?.() ?? composeTool);
   // Custom (consumer-registered) tool schemas are appended last so their
