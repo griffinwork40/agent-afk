@@ -13,7 +13,26 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 ## [Unreleased]
 
 ### Added
-- Show `afk — <cwd basename> · needs input` in the terminal title while a REPL prompt waits for a human response mid-turn. The idle and running title strings are unchanged, but model turns started by slash commands now show `· running`; previously, the title stayed idle during those turns.
+- Show `afk — <cwd basename> · needs input` in the terminal title while a REPL prompt waits for a human response mid-turn. The idle and running title strings are unchanged, but model turns started by slash commands now show `· running`; previously, the title stayed idle during those turns. (392daf0cd)
+
+### Fixed
+- Guard streak history against future `createdAt` and deduplicate telemetry reads (#5227) (3a27e12ec)
+- Restore the cursor with DECSC/DECRC so Apple Terminal keeps the screen (#5445) (664323467)
+- Add bounds guards to word-boundary loops and document `_cancelling` lifetime (#5224) (bb8f91bd8)
+- Log streak decisions and include task output in escalation notices (#5223) (87d880581)
+- Validate artifact TTL, fix global quota model message, and default inline media type (#5226) (9087f7394)
+- Align FooterStub comment with Pick and extract cast helper (#5222) (ac97550cf)
+- Reset compositor geometry on `/clear` so the footer is not duplicated (#5451) (5623e42ec)
+- Teach `extractCandidatePath`/`extractAllPaths` to handle JSON-string changes (48297d4b7)
+- Normalise blank optional params and JSON-encoded arrays in tool input (#4877) (729922fd6)
+- Correct README answer-handling claim and note missing test coverage (bde353c3e)
+- Remove stale HMAC channel refs and orphaned `getSessionKeyPath` (#5300) (702148543)
+- Document routing and extend no-duplicates test to `RECON_ALLOWED_TOOLS` (#5301) (d5e83a851)
+- Correct stale runtime claims in shipped prompt text (#5314) (d085b52d8)
+- Wrap `session.close()` in try/finally across continuation-run tests (#5306) (0c050a851)
+- Resolve six conflicting guidance pairs in assembled prompt (#5315) (1852eca2a)
+- Session-map lock, record pruning, dangling-symlink guard, doc fixes (#5192) (e56d2afba)
+- Hoist `_BEHAVIOUR_ERRORS` to module level and verify error-pattern order (#5158) (0cc94feaf)
 
 ## [7.1.0] - 2026-12-04
 
