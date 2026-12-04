@@ -35,6 +35,7 @@ import { contentMargin } from './render/measure.js';
 import { ResizeBus } from './terminal-size.js';
 import { isPlainOutputRequested } from '../config/env.js';
 import { contextLimitFor } from './model-limits.js';
+import { CURSOR_SAVE, CURSOR_RESTORE } from './cup-frame-renderer.escapes.js';
 
 export interface HealthRailOptions {
   stream?: NodeJS.WriteStream;
@@ -401,7 +402,7 @@ export class HealthRail {
     // Content centering (AFK_CENTER_CONTENT): prepend left margin so the
     // health rail floats at the same horizontal position as other content.
     const pad = contentMargin();
-    this.stream.write('\x1b[s');
+    this.stream.write(CURSOR_SAVE);
     // Erase the ghost left by a pane GROW: `preResizePaintedRow` holds the
     // pre-SIGWINCH row captured by the immediate channel before stream.rows
     // changed. Only erase when the old row differs from the new paint row AND
@@ -416,7 +417,7 @@ export class HealthRail {
     this.stream.write(`\x1b[${paintRow};1H`);
     this.stream.write('\x1b[2K');
     this.stream.write(pad + formatHealthRail(fields, Math.max(4, maxW - pad.length)));
-    this.stream.write('\x1b[u');
+    this.stream.write(CURSOR_RESTORE);
     this.lastPaintedRow = paintRow;
   }
 
@@ -425,10 +426,10 @@ export class HealthRail {
     const totalRows = this.stream.rows ?? 24;
     const extraRows = this.getExtraRows();
     const paintRow = Math.max(1, totalRows - extraRows + 1);
-    this.stream.write('\x1b[s');
+    this.stream.write(CURSOR_SAVE);
     this.stream.write(`\x1b[${paintRow};1H`);
     this.stream.write('\x1b[2K');
-    this.stream.write('\x1b[u');
+    this.stream.write(CURSOR_RESTORE);
   }
 }
 

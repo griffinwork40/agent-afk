@@ -7,6 +7,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { StatusLine } from './status-line.js';
+import { CURSOR_SAVE, CURSOR_RESTORE } from './cup-frame-renderer.escapes.js';
 
 interface MockStream {
   writes: string[];
@@ -34,7 +35,7 @@ function lastJoined(s: MockStream): string {
   return s.writes.join('');
 }
 
-const BROAD_ANSI_RE = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
+const BROAD_ANSI_RE = /\x1B(?:[78@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
 
 describe('StatusLine', () => {
   let stream: MockStream;
@@ -47,10 +48,10 @@ describe('StatusLine', () => {
     const status = new StatusLine({ stream: stream as unknown as NodeJS.WriteStream });
     status.start();
     const out = lastJoined(stream);
-    expect(out).toContain('\x1b[s');
+    expect(out).toContain(CURSOR_SAVE);
     // Scroll region: ESC[1;23r (rows-1 = 23)
     expect(out).toContain('\x1b[1;23r');
-    expect(out).toContain('\x1b[u');
+    expect(out).toContain(CURSOR_RESTORE);
   });
 
   it('start() is a no-op on non-TTY streams', () => {
@@ -69,10 +70,10 @@ describe('StatusLine', () => {
     stream.writes.length = 0;
     status.repaint({ model: 'sonnet', cost: 0.42, tokens: 1200, contextPct: 0.15 });
     const out = lastJoined(stream);
-    expect(out).toContain('\x1b[s');       // save cursor
+    expect(out).toContain(CURSOR_SAVE);       // save cursor
     expect(out).toContain('\x1b[24;1H');   // move to bottom row
     expect(out).toContain('\x1b[2K');      // clear line
-    expect(out).toContain('\x1b[u');       // restore cursor
+    expect(out).toContain(CURSOR_RESTORE);       // restore cursor
     expect(out).toContain('sonnet');
     expect(out).toContain('15%');          // percent is still in the bar widget
     expect(out).toContain('$0.42');
@@ -106,11 +107,11 @@ describe('StatusLine', () => {
     stream.writes.length = 0;
     status.stop();
     const out = lastJoined(stream);
-    expect(out).toContain('\x1b[s');
+    expect(out).toContain(CURSOR_SAVE);
     expect(out).toContain('\x1b[24;1H');   // move to bottom row
     expect(out).toContain('\x1b[2K');      // clear line
     expect(out).toContain('\x1b[r');       // reset scroll region
-    expect(out).toContain('\x1b[u');
+    expect(out).toContain(CURSOR_RESTORE);
   });
 
   it('start() is idempotent', () => {
@@ -217,7 +218,7 @@ describe('StatusLine.withFullScrollRegion', () => {
   // its scrollback line from (1,1), clobbering the banner — and the next
   // log-update repaint started from (1,1) too, doubling the damage. Every
   // other DECSTBM site in this file already brackets the emit with
-  // `\x1b[s` / `\x1b[u`; this method must too.
+  // CURSOR_SAVE / CURSOR_RESTORE; this method must too.
   it('brackets each DECSTBM emit with cursor save/restore so fn() resumes from the caller cursor', () => {
     const status = new StatusLine({
       stream: stream as unknown as NodeJS.WriteStream,
@@ -236,13 +237,13 @@ describe('StatusLine.withFullScrollRegion', () => {
     const idxOf = (needle: string): number => ordered.indexOf(needle);
 
     // First toggle: save → reset → restore, all before the inner write.
-    const saveBeforeResetIdx = idxOf('\x1b[s');
+    const saveBeforeResetIdx = idxOf(CURSOR_SAVE);
     const resetIdx = idxOf('\x1b[r');
     expect(saveBeforeResetIdx).toBeGreaterThanOrEqual(0);
     expect(resetIdx).toBeGreaterThan(saveBeforeResetIdx);
-    // The restore that pairs with the reset is the next `\x1b[u` after it.
+    // The restore that pairs with the reset is the next CURSOR_RESTORE after it.
     const restoreAfterResetIdx = ordered.findIndex(
-      (s, i) => i > resetIdx && s === '\x1b[u',
+      (s, i) => i > resetIdx && s === CURSOR_RESTORE,
     );
     expect(restoreAfterResetIdx).toBeGreaterThan(resetIdx);
 
@@ -254,13 +255,13 @@ describe('StatusLine.withFullScrollRegion', () => {
     // Second toggle: save → re-arm → restore, all after the inner write and
     // before the trailing status flush.
     const saveBeforeReArmIdx = ordered.findIndex(
-      (s, i) => i > innerIdx && s === '\x1b[s',
+      (s, i) => i > innerIdx && s === CURSOR_SAVE,
     );
     const reArmIdx = idxOf('\x1b[1;23r');
     expect(saveBeforeReArmIdx).toBeGreaterThan(innerIdx);
     expect(reArmIdx).toBeGreaterThan(saveBeforeReArmIdx);
     const restoreAfterReArmIdx = ordered.findIndex(
-      (s, i) => i > reArmIdx && s === '\x1b[u',
+      (s, i) => i > reArmIdx && s === CURSOR_RESTORE,
     );
     expect(restoreAfterReArmIdx).toBeGreaterThan(reArmIdx);
 
@@ -285,12 +286,12 @@ describe('StatusLine.withFullScrollRegion', () => {
     const ordered = stream.writes;
     // The entry-side save → reset → restore must still emit BEFORE fn()
     // throws (and therefore appears in the recorded write stream).
-    const firstSaveIdx = ordered.indexOf('\x1b[s');
+    const firstSaveIdx = ordered.indexOf(CURSOR_SAVE);
     const firstResetIdx = ordered.indexOf('\x1b[r');
     expect(firstSaveIdx).toBeGreaterThanOrEqual(0);
     expect(firstResetIdx).toBeGreaterThan(firstSaveIdx);
     const firstRestoreIdx = ordered.findIndex(
-      (s, i) => i > firstResetIdx && s === '\x1b[u',
+      (s, i) => i > firstResetIdx && s === CURSOR_RESTORE,
     );
     expect(firstRestoreIdx).toBeGreaterThan(firstResetIdx);
 
@@ -299,12 +300,12 @@ describe('StatusLine.withFullScrollRegion', () => {
     const reArmIdx = ordered.indexOf('\x1b[1;23r');
     expect(reArmIdx).toBeGreaterThan(firstRestoreIdx);
     const saveBeforeReArmIdx = ordered.findIndex(
-      (s, i) => i < reArmIdx && i > firstRestoreIdx && s === '\x1b[s',
+      (s, i) => i < reArmIdx && i > firstRestoreIdx && s === CURSOR_SAVE,
     );
     expect(saveBeforeReArmIdx).toBeGreaterThan(firstRestoreIdx);
     expect(saveBeforeReArmIdx).toBeLessThan(reArmIdx);
     const restoreAfterReArmIdx = ordered.findIndex(
-      (s, i) => i > reArmIdx && s === '\x1b[u',
+      (s, i) => i > reArmIdx && s === CURSOR_RESTORE,
     );
     expect(restoreAfterReArmIdx).toBeGreaterThan(reArmIdx);
   });

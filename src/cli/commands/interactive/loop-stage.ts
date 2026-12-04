@@ -36,7 +36,7 @@
  * `LoopStageBar` pins the stage rail as its own reserved footer row above
  * the status line, using the same DECSTBM extra-row reservation mechanism
  * as `BackgroundStatusBar`. It paints directly via CUP (cursor absolute
- * positioning) inside `\x1b[s` / `\x1b[u` save/restore brackets, leaving
+ * positioning) inside DECSC/DECRC (`CURSOR_SAVE` / `CURSOR_RESTORE`) save/restore brackets, leaving
  * the compositor's scroll region and overlay frame entirely undisturbed.
  *
  * Lifecycle: construct → `start()` → `repaint(stage)` on each stage
@@ -49,6 +49,7 @@ import { palette } from '../../palette.js';
 import { isPlainOutputRequested } from '../../../config/env.js';
 import { contentBand } from '../../render/measure.js';
 import { truncateDisplayWidth } from '../../display.js';
+import { CURSOR_SAVE, CURSOR_RESTORE } from '../../cup-frame-renderer.escapes.js';
 
 export type LoopStage = 'observing' | 'modeling' | 'choosing' | 'acting' | 'updating';
 
@@ -229,7 +230,7 @@ export function formatStageRail(
  *   status line row 24
  *
  * The bar paints using CUP (`\x1b[${paintRow};1H`) bracketed by
- * `\x1b[s` / `\x1b[u` (save/restore cursor), mirroring the technique in
+ * `CURSOR_SAVE` / `CURSOR_RESTORE` (DECSC/DECRC), mirroring the technique in
  * `BackgroundStatusBar.repaint()`. It renders exactly one row.
  *
  * Visibility: renders whenever `started === true` and the stream is a TTY.
@@ -333,7 +334,7 @@ export class LoopStageBar {
     // BackgroundStatusBar rows (or immediately above the status line when the
     // bg bar is empty).
     const paintRow = Math.max(1, totalRows - extraRows);
-    this.stream.write('\x1b[s');
+    this.stream.write(CURSOR_SAVE);
     // Erase the ghost left by a pane GROW: `preResizePaintedRow` holds the
     // pre-SIGWINCH row captured by the immediate channel before `stream.rows`
     // changed. When the pane grows, the rail moves DOWN so the old row sits
@@ -365,7 +366,7 @@ export class LoopStageBar {
     this.stream.write(
       pad + RAIL_INDENT + truncateDisplayWidth(railContent, maxRailW),
     );
-    this.stream.write('\x1b[u');
+    this.stream.write(CURSOR_RESTORE);
     this.lastPaintedRow = paintRow;
   }
 
@@ -386,9 +387,9 @@ export class LoopStageBar {
     // Use the pre-stop extraRows (still includes our 1 row at this point).
     const extraRows = this.getExtraRows();
     const paintRow = Math.max(1, totalRows - extraRows);
-    this.stream.write('\x1b[s');
+    this.stream.write(CURSOR_SAVE);
     this.stream.write(`\x1b[${paintRow};1H`);
     this.stream.write('\x1b[2K');
-    this.stream.write('\x1b[u');
+    this.stream.write(CURSOR_RESTORE);
   }
 }
