@@ -12,6 +12,8 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [7.1.0] - 2026-12-04
+
 ### Added
 - surface /plan and Shift+Tab as plan mode entry points (#5444) (7225db6ce)
 
