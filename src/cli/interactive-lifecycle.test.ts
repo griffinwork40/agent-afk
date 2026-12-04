@@ -120,15 +120,12 @@ describe('interactive bootstrap status line hooks', () => {
       budgetUsd: 1.25,
     });
 
-    // Regression: clearScreen must zero the persistent compositor's overlay
-    // AND committed band before the physical clear. bootstrap leaves
-    // getCompositor unset (it is wired by repl-loop.ts:270 at runtime); wire a
-    // mock the same way so the closure reaches a live compositor and we can
-    // assert both resets fire (and are ordered before the raw clear).
+    // The REPL installs getCompositor after bootstrap. Verify the late-bound
+    // wipe prepares the compositor before it erases the old screen.
     const setOverlay = vi.fn();
-    const resetCommittedBand = vi.fn();
+    const prepareForScreenWipe = vi.fn();
     ctx.slashCtx.getCompositor = () =>
-      ({ setOverlay, resetCommittedBand }) as unknown as TerminalCompositor;
+      ({ setOverlay, prepareForScreenWipe }) as unknown as TerminalCompositor;
 
     const stopOrderBeforeClear = statusLine.stop.mock.invocationCallOrder.length;
     ctx.slashCtx.ui.clearScreen();
@@ -139,10 +136,7 @@ describe('interactive bootstrap status line hooks', () => {
     // Overlay reset fired, and BEFORE the raw screen-clear escape — otherwise
     // the subsequent commitAbove repaint would re-paint the stale overlay.
     expect(setOverlay).toHaveBeenCalledWith('');
-    // Committed-band reset fired too — otherwise the stale transcript band
-    // survives the wipe and repositionCommittedBand re-pins it on the next
-    // shrink repaint (slash menu open→collapse), resurrecting prior history.
-    expect(resetCommittedBand).toHaveBeenCalledTimes(1);
+    expect(prepareForScreenWipe).toHaveBeenCalledOnce();
     expect(statusLine.repaint).toHaveBeenLastCalledWith({
       model: 'opus',
       cost: 1.25,
@@ -160,10 +154,9 @@ describe('interactive bootstrap status line hooks', () => {
     ]!;
     expect(statusLine.stop.mock.invocationCallOrder.at(-1)).toBeLessThan(clearCall);
     expect(clearCall).toBeLessThan(statusLine.start.mock.invocationCallOrder.at(-1)!);
-    // The overlay reset must precede the raw clear so no stale overlay survives.
-    expect(setOverlay.mock.invocationCallOrder.at(-1)!).toBeLessThan(clearCall);
-    // Same ordering guarantee for the band reset.
-    expect(resetCommittedBand.mock.invocationCallOrder.at(-1)!).toBeLessThan(clearCall);
+    const prepareCall = prepareForScreenWipe.mock.invocationCallOrder[0]!;
+    expect(setOverlay.mock.invocationCallOrder.at(-1)!).toBeLessThan(prepareCall);
+    expect(prepareCall).toBeLessThan(clearCall);
   });
 });
 
