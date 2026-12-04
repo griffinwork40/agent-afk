@@ -7,6 +7,8 @@
  *   - error_tail   : 3+ consecutive isError tool events ending the session
  *   - verification : test/lint/build command ran after last write, exit status
  *   - in_session_correction : later user turn with correction keywords
+ *   - ungrounded_reversal : reply retracts an earlier statement with 0 tool calls
+ *                    (lf-reversal.ts; zero vote, never changes the label)
  *   - self_report  : parse final Done/Blocked/Asking/Interrupted block
  *
  * All I/O (trace reads) is behind injectable functions so unit tests need no FS.
@@ -20,6 +22,7 @@ import {
 } from './verification-patterns.js';
 import { classifyBashCommand } from '../tools/readonly-bash.js';
 import { parseTerminalState } from './terminal-state.js';
+import { lfUngroundedReversal } from './lf-reversal.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -506,6 +509,10 @@ export function runImmediateLFs(
   // in_session_correction
   const correction = lfInSessionCorrection(turns, now);
   if (correction !== null) votes.push(correction);
+
+  // ungrounded_reversal (observation only: vote 0)
+  const reversal = lfUngroundedReversal(turns, now, stripMachineContent);
+  if (reversal !== null) votes.push(reversal);
 
   // self_report
   const { selfReport, vote: srVote } = lfSelfReport(turns, now);

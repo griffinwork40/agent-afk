@@ -14,6 +14,7 @@ vi.mock('./keychain.js', () => ({
 vi.mock('../agent/auth/keychain.js', () => ({
   loadClaudeCodeOauthToken: () => undefined,
   refreshClaudeCodeOauthToken: () => Promise.resolve(undefined),
+  refreshClaudeCodeOauthTokenWithStatus: () => Promise.resolve({ token: undefined, status: 'no-login' }),
   parseAccountIdentifier: () => undefined,
 }));
 

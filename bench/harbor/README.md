@@ -36,6 +36,26 @@ The `variant=minimal` arm sets:
 Result: **no framework prompt, no delegation tools; builtin tools and any cwd AFK.md overlay remain.**  
 Task directories are benchmark-controlled and typically contain no `afk.config.json`, so the overlay is usually absent too.
 
+## God arm description
+
+The `variant=god` arm runs the full AFK framework (same env as `full`) but prefixes every task
+instruction with `/god --yes ` before passing it to `afk chat`. This routes the agent through
+the [`/god` meta-orchestrator skill](../../src/skills/god/SKILL.md), which classifies the task
+shape and composes the installed skill set into a staged pipeline.
+
+Purpose: **measure skill-pipeline effectiveness** — the delta between `god` and `full` on the
+same tasks isolates the value added by the meta-orchestrator and the installed skill library.
+
+Key differences from `full`:
+- Instruction is prefixed: `/god --yes <task>` — the `--yes` flag suppresses the plan-approval
+  gate so the pipeline runs unattended in the benchmark container.
+- Nesting is **enabled** (same as `full`; `AFK_MAX_NESTING_DEPTH` is not set).
+- Full framework prompt is loaded (same as `full`; `AFK_FRAMEWORK_PROMPT_FILE` is not set).
+- `max_budget_usd` is raised to `$5.00` (vs `$2.00` for `full`) to accommodate sub-agent fan-out.
+- `agent_timeout_sec` is raised to `1800` (vs `900`) to accommodate the longer pipeline.
+
+Nightly spec: [`nightly-god.json`](nightly-god.json).
+
 ## Verified oracle baseline: Terminal-Bench
 
 The oracle agent confirms the benchmark harness and Docker environment work. Verified 2026-09-30 on arm64 macOS with Docker Desktop 8 GB:
@@ -281,6 +301,12 @@ error class, and all-task mean. Missing trials/rewards count as zero and mark
 the run invalid, never disappear from the denominator. Timeout trials retain
 the verifier reward, including a pass achieved before the agent was stopped.
 Raw Harbor logs/configs are **not uploaded** because they may contain secrets.
+When the agent command exits non-zero, the task also gets an `exit_reason`
+(`bench/harbor/exit_reason.py`): a category from a fixed list (for example
+`no_credential`, `auth_rejected`, `usage_limit`, `unknown_option`), the exit
+code, the phase (`setup` or `run`), and for `unknown_option` the flag name if
+it is one the adapter passes. It never contains agent output. It is additive:
+validity and comparability are unchanged.
 The sanitized record artifact is retained 30 days; branch history is durable.
 Job summaries contain the per-task table and regression decision.
 
