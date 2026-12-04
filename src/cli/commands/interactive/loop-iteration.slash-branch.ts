@@ -106,6 +106,11 @@ export async function handleSlashCommand(
     }
   }
 
+  // Contract: handled slash commands return 'continue', which skips the
+  // pendingStopInjection drain in the main loop. Clear the injection here
+  // to prevent stale delivery at the next model turn. The gate regenerates
+  // a fresh injection on the next unbacked Done if needed.
+  clearStopInjection();
   ctx.statusLine.rearm();
   return { action: 'continue' };
 }
