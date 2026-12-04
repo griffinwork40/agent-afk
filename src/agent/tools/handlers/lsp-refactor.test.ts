@@ -28,7 +28,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await getLspPool().disposeAll();
   vi.unstubAllEnvs();
-  await rm(dir, { recursive: true, force: true });
+  await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 function server(config: FakeServerConfig = {}) { writeFakeLspServer(script, { ...config, logFile: log }); }
 function run(input: Partial<LspRefactorInput> & Pick<LspRefactorInput, 'subcommand'>) {
