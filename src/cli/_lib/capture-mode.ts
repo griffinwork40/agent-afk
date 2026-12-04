@@ -197,19 +197,20 @@ export function detectTurnSeparator(env: NodeJS.ProcessEnv = process.env): boole
 
 /**
  * Compose the OSC 2 terminal-title string for a given working directory and
- * running state. Pure string builder — no I/O, no TTY/env gating.
+ * turn state. Pure string builder — no I/O, no TTY/env gating.
  *
  *   running=true  → `afk — <basename(cwd)> · running`
  *   running=false → `afk — <basename(cwd)>`
+ *   'needs input' → `afk — <basename(cwd)> · needs input`
  *
  * Uses an em dash (—) as the brand separator and a middle dot (·) before the
  * running badge, matching the status-line / footer typography used elsewhere
  * in the REPL. `basename` is computed with `path.basename`, so a trailing
  * slash or a root path collapses to a sensible label.
  */
-export function formatTerminalTitle(cwd: string, running: boolean): string {
+export function formatTerminalTitle(cwd: string, state: boolean | 'needs input'): string {
   const base = path.basename(cwd) || cwd;
-  return running ? `afk — ${base} · running` : `afk — ${base}`;
+  return state ? `afk — ${base} · ${state === true ? 'running' : state}` : `afk — ${base}`;
 }
 
 // Contract: OSC 2/9 emitters below own the TTY + feature gate for the two
