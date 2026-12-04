@@ -33,6 +33,7 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 - Resolve six conflicting guidance pairs in assembled prompt (#5315) (1852eca2a)
 - Session-map lock, record pruning, dangling-symlink guard, doc fixes (#5192) (e56d2afba)
 - Hoist `_BEHAVIOUR_ERRORS` to module level and verify error-pattern order (#5158) (0cc94feaf)
+- Narrow chmod `BASH_HIGH` to block only permission-widening modes (#5293) (10800139c)
 
 ## [7.1.0] - 2026-12-04
 
