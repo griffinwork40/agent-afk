@@ -3,6 +3,7 @@ import { OpenAICompatibleProvider } from '../agent/providers/openai-compatible/i
 import { XaiProvider } from '../agent/providers/xai/index.js';
 import { resolveXaiConstructionAuthMode } from '../agent/providers/xai/force-mode.js';
 import type { ModelProvider } from '../agent/provider.js';
+import type { GrantSeedTarget } from '../agent/permissions-store.js';
 import { env } from '../config/env.js';
 import { BUILTIN_TOOL_NAMES } from '../agent/tools/schemas.js';
 import { desktopToolNames } from '../agent/tools/desktop-surface.js';
@@ -69,7 +70,7 @@ export type ParseProviderOptions = {
 export function parseProvider(
   raw: string | undefined,
   opts?: ParseProviderOptions,
-): ModelProvider | undefined {
+): (ModelProvider & GrantSeedTarget) | undefined {
   // Auto-route: when --provider is omitted but a model hint is available,
   // consult the model-router so HF-style local model ids (mlx-community/…,
   // TheBloke/…) and GPT/o-series default to openai-compatible without the

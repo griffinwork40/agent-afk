@@ -1,4 +1,5 @@
 import type { ModelProvider } from '../../../agent/provider.js';
+import type { GrantSeedTarget } from '../../../agent/permissions-store.js';
 import type { MemoryStore } from '../../../agent/memory/index.js';
 import type { StateStore } from '../../../agent/state/state-store.js';
 import type { WorkspaceStore } from '../../../agent/workspace/workspace-store.js';
@@ -52,11 +53,11 @@ export function createReplProviders(a: {
   workspaceStore?: WorkspaceStore;
   mcpManager: McpManager | undefined;
   fastModeController: FastModeController;
-}): { providerFactory: (m: string | undefined) => ModelProvider; startupProvider: ModelProvider } {
+}): { providerFactory: (m: string | undefined) => ModelProvider; startupProvider: ModelProvider & GrantSeedTarget } {
   // The MCP tool wire names are stable for the manager lifetime, so they can be
   // captured once in the closure without re-querying on every build.
   const mcpToolWireNames = a.mcpManager?.getMcpToolWireNames() ?? [];
-  const buildProvider = (model: string | undefined): ModelProvider =>
+  const buildProvider = (model: string | undefined): ModelProvider & GrantSeedTarget =>
     parseProvider(a.options.provider, {
       subagentExecutor: a.subagentExecutor,
       skillExecutor: a.skillExecutor,

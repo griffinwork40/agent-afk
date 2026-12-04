@@ -30,12 +30,12 @@ import type { ModelProvider } from '../../../agent/provider.js';
  * @returns A factory that returns the cached provider for a model's family,
  *   building (and caching) it on first use.
  */
-export function createMemoizedProviderFactory(
-  buildProvider: (model: string | undefined) => ModelProvider,
+export function createMemoizedProviderFactory<P extends ModelProvider>(
+  buildProvider: (model: string | undefined) => P,
   keyForModel: (model: string | undefined) => string,
-): (model: string | undefined) => ModelProvider {
-  const cache = new Map<string, ModelProvider>();
-  return (model: string | undefined): ModelProvider => {
+): (model: string | undefined) => P {
+  const cache = new Map<string, P>();
+  return (model: string | undefined): P => {
     const key = keyForModel(model);
     const cached = cache.get(key);
     if (cached !== undefined) return cached;

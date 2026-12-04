@@ -2239,98 +2239,6 @@ describe('SessionToolDispatcher grant API', () => {
     expect(grants.writeRoots).toEqual([]);
   });
 
-  it('addReadRoot adds to readRoots only', () => {
-    const d = makeDispatcher({ cwd: '/base' });
-    d.addReadRoot('/extra/read');
-    const grants = d.getGrants();
-    expect(grants.readRoots).toContain(path.resolve('/extra/read'));
-    expect(grants.writeRoots).not.toContain(path.resolve('/extra/read'));
-  });
-
-  it('addReadRoot is idempotent', () => {
-    const d = makeDispatcher({ cwd: '/base' });
-    d.addReadRoot('/extra');
-    d.addReadRoot('/extra');
-    const grants = d.getGrants();
-    const resolved = path.resolve('/extra');
-    expect(grants.readRoots.filter((r) => r === resolved)).toHaveLength(1);
-  });
-
-  it('addWriteRoot adds to both readRoots and writeRoots', () => {
-    const d = makeDispatcher({ cwd: '/base' });
-    d.addWriteRoot('/extra/rw');
-    const grants = d.getGrants();
-    expect(grants.readRoots).toContain(path.resolve('/extra/rw'));
-    expect(grants.writeRoots).toContain(path.resolve('/extra/rw'));
-  });
-
-  it('revokeRoot removes from both lists', () => {
-    const d = makeDispatcher({ cwd: '/base' });
-    d.addWriteRoot('/extra');
-    d.revokeRoot('/extra');
-    const grants = d.getGrants();
-    expect(grants.readRoots).not.toContain(path.resolve('/extra'));
-    expect(grants.writeRoots).not.toContain(path.resolve('/extra'));
-  });
-
-  it('revokeRoot does NOT remove resolveBase', () => {
-    const d = makeDispatcher({ cwd: '/base' });
-    d.revokeRoot('/base');
-    const grants = d.getGrants();
-    // resolveBase is non-revocable — still present in readRoots/writeRoots
-    expect(grants.readRoots).toContain('/base');
-    expect(grants.writeRoots).toContain('/base');
-  });
-
-  // --- Finding 1: per-call sessionId threads through dispatcher wrappers ---
-
-  it('addReadRoot threads optional per-call sessionId through to grant manager', () => {
-    // Smoke-test: the 3-arg overload must exist and not throw. Audit-attribution
-    // correctness is verified at the PathGrantManager layer; here we just confirm
-    // the wrapper accepts the parameter without TypeScript error.
-    const d = makeDispatcher({ cwd: '/base', sessionId: 'ctor-session' });
-    expect(() => d.addReadRoot('/extra', 'per-call-session')).not.toThrow();
-    expect(d.getGrants().readRoots).toContain(path.resolve('/extra'));
-  });
-
-  it('addWriteRoot threads optional per-call sessionId through to grant manager', () => {
-    const d = makeDispatcher({ cwd: '/base', sessionId: 'ctor-session' });
-    expect(() => d.addWriteRoot('/extra', 'per-call-session')).not.toThrow();
-    expect(d.getGrants().writeRoots).toContain(path.resolve('/extra'));
-  });
-
-  it('revokeRoot threads optional per-call sessionId through to grant manager', () => {
-    const d = makeDispatcher({ cwd: '/base', sessionId: 'ctor-session' });
-    d.addWriteRoot('/extra');
-    expect(() => d.revokeRoot('/extra', 'per-call-session')).not.toThrow();
-    expect(d.getGrants().readRoots).not.toContain(path.resolve('/extra'));
-  });
-
-  // --- Finding 2: migrating-anchor policy (Option A) ---
-
-  // --- Finding 3: revokeRoot must not audit on no-op (tested via grant state) ---
-
-  it('revokeRoot is idempotent — double-revoking is a no-op (Finding 3)', () => {
-    // Verifies the "no audit on no-op" fix is consistent: revoking a path that
-    // is already gone must not change grant state or throw.
-    const d = makeDispatcher({ cwd: '/base' });
-    d.addWriteRoot('/extra');
-    d.revokeRoot('/extra'); // first revoke — real removal
-    expect(d.getGrants().readRoots).not.toContain(path.resolve('/extra'));
-    // Second revoke of the same (now-absent) path must be a no-op.
-    expect(() => d.revokeRoot('/extra')).not.toThrow();
-    expect(d.getGrants().readRoots).not.toContain(path.resolve('/extra'));
-  });
-
-  it('revokeRoot on the anchor is a no-op even when the anchor IS in readRoots', () => {
-    // The anchor guard fires before the splice — anchor stays in readRoots.
-    const d = makeDispatcher({ cwd: '/base' });
-    d.revokeRoot('/base');
-    expect(d.getGrants().readRoots).toContain('/base');
-    // Double-revoke of the anchor also must not throw.
-    expect(() => d.revokeRoot('/base')).not.toThrow();
-  });
-
   it('getGrants.resolveBase migrates with setResolveBase (Option A)', () => {
     // The anchor used by getProtectedRoot (and surfaced in getGrants) must be
     // the CURRENT cwd — after migration the new worktree root is the anchor.
@@ -2339,34 +2247,8 @@ describe('SessionToolDispatcher grant API', () => {
     expect(d.getGrants().resolveBase).toBe('/new/worktree'); // anchor migrated
   });
 
-  it('current cwd is the non-revocable anchor (migrates on setResolveBase)', () => {
-    // After migration, revoking the NEW cwd must be silently ignored.
-    const d = makeDispatcher({ cwd: '/launch/dir' });
-    d.setResolveBase('/new/worktree');
-    d.revokeRoot('/new/worktree');
-    expect(d.getGrants().readRoots).toContain('/new/worktree');
-  });
-
-  it('old cwd becomes revocable after setResolveBase migrates the anchor (Option A)', () => {
-    // Option A invariant: after setResolveBase('/new'), the OLD cwd is no longer
-    // the protected anchor. revokeRoot on the old dir must succeed, proving the
-    // anchor migrated away from it.
-    //
-    // Counterpart to the test above: that test proves NEW cwd is protected;
-    // this test proves OLD cwd is no longer protected.
-    const d = makeDispatcher({ cwd: '/old/worktree' });
-    d.setResolveBase('/new/worktree');
-    // setResolveBase spliced /old/worktree out of _readRoots. Re-grant it so
-    // revokeRoot has something to remove (simulates a grant added after migration).
-    d.addReadRoot('/old/worktree');
-    // Revoke must succeed — /old/worktree is no longer the anchor.
-    d.revokeRoot('/old/worktree');
-    expect(d.getGrants().readRoots).not.toContain(path.resolve('/old/worktree'));
-    // New anchor remains intact.
-    expect(d.getGrants().readRoots).toContain('/new/worktree');
-  });
-
   it('handlerContext snapshot reflects mutations', async () => {
+    const sharedReadRoots: string[] = ['/base'];
     let capturedContext: import('./types.js').ToolHandlerContext | undefined;
     const capturingHandler: import('./types.js').ToolHandler = async (_input, _signal, ctx) => {
       capturedContext = ctx;
@@ -2377,9 +2259,11 @@ describe('SessionToolDispatcher grant API', () => {
       schemas: [],
       permissions: { allowedTools: ['capture'] },
       cwd: '/base',
+      readRoots: sharedReadRoots,
     });
 
-    d.addReadRoot('/extra');
+    // Provider sharing pattern: the owner mutates the shared array in place.
+    sharedReadRoots.push(path.resolve('/extra'));
     await d.execute(makeCall({ name: 'capture' }));
 
     expect(capturedContext?.readRoots).toContain('/base');
@@ -2508,9 +2392,13 @@ describe('SessionToolDispatcher.setResolveBase', () => {
   });
 
   it('preserves path-approval grants accumulated under the old cwd', () => {
-    const d = makeDispatcher({ cwd: '/old/worktree' });
-    d.addReadRoot('/extra/read');
-    d.addWriteRoot('/extra/rw');
+    const d = new SessionToolDispatcher({
+      handlers: new Map(),
+      schemas: [],
+      cwd: '/old/worktree',
+      readRoots: ['/old/worktree', path.resolve('/extra/read'), path.resolve('/extra/rw')],
+      writeRoots: ['/old/worktree', path.resolve('/extra/rw')],
+    });
 
     d.setResolveBase('/new/worktree');
 
@@ -2554,31 +2442,6 @@ describe('SessionToolDispatcher.setResolveBase', () => {
     expect(sharedReadRoots).toEqual(['/cwd', '/extra']);
   });
 
-  it('revokeRoot guard tracks the CURRENT resolveBase (anchor policy: Option A — migrating)', () => {
-    // The NON-REVOCABLE anchor is the CURRENT resolveBase (Option A: migrating
-    // anchor). After setResolveBase the new cwd becomes the protected root —
-    // provider semantics match (_currentCwd migrates the same way via setCwd).
-    //
-    // Scenario: add an extra root, then migrate. After migration:
-    //   - revoking /old/worktree is a no-op: setResolveBase already spliced it
-    //     out of _readRoots, so there is nothing to remove (the anchor guard
-    //     does NOT fire here — /old/worktree no longer matches resolveBase).
-    //   - the extra root (not the anchor) must still be revocable normally.
-    const d = makeDispatcher({ cwd: '/old/worktree' });
-    d.addReadRoot('/extra/grant');
-    d.setResolveBase('/new/worktree');
-
-    // /old/worktree was migrated out of _readRoots by setResolveBase — revoking
-    // it is a structural no-op (path not in list). The anchor is now /new/worktree.
-    d.revokeRoot('/old/worktree');
-    // /new/worktree (migrated in) and /extra/grant (unchanged) remain in readRoots.
-    expect(d.getGrants().readRoots).toContain('/new/worktree');
-    expect(d.getGrants().readRoots).toContain(path.resolve('/extra/grant'));
-
-    // The extra root (NOT the anchor) must be revocable normally.
-    d.revokeRoot('/extra/grant');
-    expect(d.getGrants().readRoots).not.toContain(path.resolve('/extra/grant'));
-  });
 });
 
 describe('SessionToolDispatcher — repeat-loop circuit breaker', () => {

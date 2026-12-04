@@ -1,11 +1,7 @@
 import * as readline from 'node:readline';
-import { palette } from '../../palette.js';
 import { elicitationRouter } from '../../../agent/elicitation-router.js';
 import { makeReplElicitationHandler } from '../../elicitation-repl.js';
-import type { ModelProvider } from '../../../agent/provider.js';
-import { seedPersistedGrants } from '../../../agent/permissions-store.js';
-import { isGrantManager } from '../../shared-helpers.js';
-import { env } from '../../../config/env.js';
+import { seedPersistedGrants, type GrantSeedTarget } from '../../../agent/permissions-store.js';
 import type { CompletionWriter } from './shared.js';
 import { TrustedSkillLedger } from '../../trusted-skill-ledger.js';
 import {
@@ -73,10 +69,10 @@ export function wireTrustedSkillEvents(
  *
  * We seed once here and do not re-seed on `/model` swaps: a Claude→GPT→Claude
  * swap reuses the cached Claude instance with its roots intact (a first switch
- * to a new family starts from that family's own cwd roots). The duck-type
- * guard (`isGrantManager`) covers AnthropicDirectProvider,
- * OpenAICompatibleProvider and XaiProvider — and any future provider that
- * exposes the GrantManager surface — without naming each.
+ * to a new family starts from that family's own cwd roots). The provider
+ * factory only builds grant-capable providers (AnthropicDirectProvider,
+ * OpenAICompatibleProvider, XaiProvider), so the type is narrowed to the two
+ * add methods seeding uses — no runtime capability probe is needed.
  *
  * The former `pathApprovalGrantRef` parameter has been retired (#528): the
  * path-approval and bash-restriction hooks now read the grant manager
@@ -84,21 +80,11 @@ export function wireTrustedSkillEvents(
  * dispatcher since #527), so there is no process-global ref to populate.
  */
 export function wireProviderGrants(
-  startupProvider: ModelProvider,
+  startupProvider: GrantSeedTarget,
 ): void {
-  if (isGrantManager(startupProvider)) {
-    // Seed read/write roots from persisted `persist` grants so the prompt's
-    // "future sessions inherit it" promise actually holds. No-op when none.
-    seedPersistedGrants(startupProvider);
-  } else if (env.AFK_DISABLE_PATH_APPROVAL !== '1') {
-    // Emit a one-time advisory when path-approval is enabled but the active
-    // provider does not expose the GrantManager API. This makes fail-open
-    // explicit rather than silent: the path-approval hook reads the grant
-    // manager from the provider, so without it the approval prompt never
-    // fires and persisted grants are not restored.
-    // eslint-disable-next-line no-console
-    console.warn(palette.warning('[path-approval] active provider does not implement GrantManager — path-approval elicitation will not fire and persisted grants are not restored.'));
-  }
+  // Seed read/write roots from persisted `persist` grants so the prompt's
+  // "future sessions inherit it" promise actually holds. No-op when none.
+  seedPersistedGrants(startupProvider);
 }
 
 /**

@@ -1,4 +1,6 @@
 import { EventEmitter } from 'node:events';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TerminalCompositor } from './terminal-compositor.js';
 
@@ -76,9 +78,6 @@ describe('interactive bootstrap status line hooks', () => {
       loadSystemPrompt: vi.fn(() => undefined),
       loadConfigSystemPrompt: vi.fn(() => undefined),
       resolveBaseSystemPrompt: vi.fn(() => ({ prompt: undefined, source: 'none' })),
-      // Required since bootstrap.ts now calls isGrantManager — return false so
-      // the pre-existing tests don't care about grant wiring.
-      isGrantManager: vi.fn(() => false),
       activateDumpPrompt: vi.fn(),
     }));
     vi.doMock('./status-line.js', () => ({
@@ -228,9 +227,6 @@ function applyCommonMocks(): void {
     loadSystemPrompt: vi.fn(() => undefined),
     loadConfigSystemPrompt: vi.fn(() => undefined),
     resolveBaseSystemPrompt: vi.fn(() => ({ prompt: undefined, source: 'none' })),
-    // Required since bootstrap.ts now calls isGrantManager — return false so
-    // these tests don't care about grant wiring.
-    isGrantManager: vi.fn(() => false),
     activateDumpPrompt: vi.fn(),
   }));
   vi.doMock('./status-line.js', () => ({
@@ -1144,8 +1140,8 @@ describe('interactive signal-handler wiring (PR #486)', () => {
  * read the grant manager from `context.grantManager` (per-session, injected
  * by the dispatcher). The observable wiring behavior is now:
  *   - `wireProviderGrants` is called with the startup provider;
- *   - when that provider is a GrantManager it seeds persisted grants onto it
- *     (`seedPersistedGrants`), otherwise it warns.
+ *   - persisted grants in permissions.json land on that provider instance
+ *     (`seedPersistedGrants`).
  * These are the observable guarantees this suite pins.
  */
 describe('interactive bootstrap — path-approval grant wiring for OpenAI-compatible providers', () => {
@@ -1166,7 +1162,7 @@ describe('interactive bootstrap — path-approval grant wiring for OpenAI-compat
   function makeOpenAICompatStub() {
     const readRoots: string[] = [];
     return {
-      // GrantManager surface — the methods isGrantManager checks for
+      // GrantManager surface — seeding uses the two add methods
       addReadRoot: vi.fn((absPath: string) => { readRoots.push(absPath); }),
       addWriteRoot: vi.fn(),
       revokeRoot: vi.fn(),
@@ -1229,14 +1225,14 @@ describe('interactive bootstrap — path-approval grant wiring for OpenAI-compat
         },
       };
     });
-    // Mock shared-helpers — BUT keep isGrantManager real and parseProvider
-    // returning the OpenAI-compatible stub so the wiring block fires.
+    // Mock shared-helpers with parseProvider returning the OpenAI-compatible
+    // stub so the wiring block fires.
     vi.doMock('./shared-helpers.js', () => ({
       parseThinking: vi.fn(() => undefined),
       parseEffort: vi.fn(() => undefined),
       parseMaxOutputTokens: vi.fn(() => undefined),
       // parseProvider returns our stub — this causes the memoized factory to
-      // build stub as startupProvider, which then passes isGrantManager.
+      // build stub as startupProvider, which is what grants get seeded onto.
       parseProvider: vi.fn(() => stub),
       getApiKey: vi.fn(() => 'test-key'),
       getApiKeyForModel: vi.fn(() => 'test-key'),
@@ -1252,17 +1248,6 @@ describe('interactive bootstrap — path-approval grant wiring for OpenAI-compat
       loadSystemPrompt: vi.fn(() => undefined),
       loadConfigSystemPrompt: vi.fn(() => undefined),
       resolveBaseSystemPrompt: vi.fn(() => ({ prompt: undefined, source: 'none' })),
-      // isGrantManager is the guard under test — keep the real structural check.
-      isGrantManager: (p: unknown): boolean => {
-        if (p === null || typeof p !== 'object') return false;
-        const obj = p as Record<string, unknown>;
-        return (
-          typeof obj['addReadRoot'] === 'function' &&
-          typeof obj['addWriteRoot'] === 'function' &&
-          typeof obj['revokeRoot'] === 'function' &&
-          typeof obj['getGrants'] === 'function'
-        );
-      },
       activateDumpPrompt: vi.fn(),
     }));
     vi.doMock('./status-line.js', () => ({
@@ -1278,33 +1263,29 @@ describe('interactive bootstrap — path-approval grant wiring for OpenAI-compat
     return { wireGrantsSpy };
   }
 
-  it('calls wireProviderGrants when the startup provider implements GrantManager (OpenAI-compat path)', async () => {
+  it('seeds persisted grants onto the startup provider instance (OpenAI-compat path)', async () => {
     const stub = makeOpenAICompatStub();
     const { wireGrantsSpy } = applyGrantWiringMocks(stub);
+    // Persist one read grant into the per-file redirected AFK_HOME so the
+    // real seedPersistedGrants has something to restore.
+    // Removed in `finally` so later bootstraps in this file (whose stubs lack
+    // the add methods) still see an empty store.
+    const { appendGrant, revokeGrantById } = await vi.importActual<typeof import('../agent/permissions-store.js')>('../agent/permissions-store.js');
+    const grantPath = path.join(os.tmpdir(), 'afk-lifecycle-persisted-grant');
+    const grant = appendGrant({ path: grantPath, mode: 'read', decision: 'allow', source: 'manual' });
+    try {
+      // Use importActual to bypass any cached mock for bootstrap — other tests
+      // in this file register vi.doMock('./commands/interactive/bootstrap.js', ...)
+      // which persists in the mock registry and would shadow the real import.
+      const { bootstrapSession } = await vi.importActual<typeof import('./commands/interactive/bootstrap.js')>('./commands/interactive/bootstrap.js');
+      await bootstrapSession({ model: 'gpt-4o', maxTurns: '10' });
 
-    // Use importActual to bypass any cached mock for bootstrap — other tests
-    // in this file register vi.doMock('./commands/interactive/bootstrap.js', ...)
-    // which persists in the mock registry and would shadow the real import.
-    const { bootstrapSession } = await vi.importActual<typeof import('./commands/interactive/bootstrap.js')>('./commands/interactive/bootstrap.js');
-    await bootstrapSession({ model: 'gpt-4o', maxTurns: '10' });
-
-    // wireProviderGrants must have been called with the stub provider.
-    expect(wireGrantsSpy).toHaveBeenCalledWith(stub);
-  });
-
-  it('calls wireProviderGrants even when the startup provider lacks GrantManager methods', async () => {
-    // A stub that has close() but NONE of the four GrantManager methods.
-    // wireProviderGrants still fires — it just hits the warn branch instead
-    // of seeding persisted grants.
-    const noGrantsStub = { close: vi.fn() } as unknown as ReturnType<typeof makeOpenAICompatStub>;
-    const { wireGrantsSpy } = applyGrantWiringMocks(noGrantsStub);
-
-    const { bootstrapSession } = await vi.importActual<typeof import('./commands/interactive/bootstrap.js')>('./commands/interactive/bootstrap.js');
-    await bootstrapSession({ model: 'gpt-4o', maxTurns: '10' });
-
-    // wireProviderGrants was called but with a non-GrantManager provider —
-    // it takes the warn branch, so wireGrantsSpy still saw the call.
-    expect(wireGrantsSpy).toHaveBeenCalledWith(noGrantsStub);
+      expect(wireGrantsSpy).toHaveBeenCalledWith(stub);
+      // Real effect: the persisted grant ended up on the provider instance.
+      expect(stub.getGrants().readRoots).toContain(grantPath);
+    } finally {
+      revokeGrantById(grant.id);
+    }
   });
 });
 

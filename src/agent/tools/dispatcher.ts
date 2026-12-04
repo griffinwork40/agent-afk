@@ -137,9 +137,9 @@ export class SessionToolDispatcher implements ToolDispatcher {
   // anchor). After a `setResolveBase` call the anchor migrates with the cwd
   // so the NEW worktree root is protected, matching provider semantics.
   private resolveBase: string | undefined;
-  /** Mutable read-root list. Mutated in place by `addReadRoot`/`revokeRoot`/`setResolveBase`. */
+  /** Mutable read-root list. Mutated in place by `setResolveBase` (or by the provider owning a shared array). */
   private readonly _readRoots: string[];
-  /** Mutable write-root list. Mutated in place by `addWriteRoot`/`revokeRoot`/`setResolveBase`. */
+  /** Mutable write-root list. Mutated in place by `setResolveBase` (or by the provider owning a shared array). */
   private readonly _writeRoots: string[];
   /**
    * When true, all path containment is bypassed (bypassPermissions mode).
@@ -255,11 +255,10 @@ export class SessionToolDispatcher implements ToolDispatcher {
 
 
   /**
-   * Shared grant-state machine (issues #361/#362). The hooks bind the
-   * dispatcher's per-consumer behavior: CURRENT `resolveBase` as the
-   * non-revocable anchor (migrates on `setResolveBase`), live `_allowAll`
-   * boolean for the bypass flag, and the construction-bound `sessionId` for
-   * audit entries. See grant-manager.ts for the divergence catalogue.
+   * Shared grant-state machine (issues #361/#362), used here only for the
+   * `getGrants()` snapshot. The hooks bind the dispatcher's view: CURRENT
+   * `resolveBase` as the anchor (migrates on `setResolveBase`) and the live
+   * `_allowAll` bypass flag. See grant-manager.ts for the divergence catalogue.
    */
   private readonly grantManager: PathGrantManager;
 
@@ -321,7 +320,6 @@ export class SessionToolDispatcher implements ToolDispatcher {
       // See grant-manager-divergence.md §Finding 2.
       getProtectedRoot: () => this.resolveBase,
       getAllowAll: () => this._allowAll,
-      getDefaultSessionId: () => this.sessionId,
     });
   }
 
@@ -373,39 +371,9 @@ export class SessionToolDispatcher implements ToolDispatcher {
   }
 
   // ---------------------------------------------------------------------------
-  // Grant API — delegates to the shared PathGrantManager (see grant-manager.ts).
+  // Grant API — read-only snapshot via the PathGrantManager (see grant-manager.ts).
+  // Path-approval mutations go through the provider's `sessionGrantManager`.
   // ---------------------------------------------------------------------------
-
-  /**
-   * Grant read access to `absPath`. No-op if already present.
-   * `resolveBase` is always implicitly readable and need not be added.
-   *
-   * Invariant: the audit append fires ONLY when the path is newly added —
-   * see {@link PathGrantManager.addReadRoot} for the 196x dedup rationale.
-   */
-  addReadRoot(absPath: string, sessionId?: string): void {
-    this.grantManager.addReadRoot(absPath, sessionId);
-  }
-
-  /**
-   * Grant read + write access to `absPath`. Ensures path is in BOTH lists.
-   * Audits `grant-write` only when the path is newly added to `_writeRoots` —
-   * see {@link PathGrantManager.addWriteRoot}.
-   */
-  addWriteRoot(absPath: string, sessionId?: string): void {
-    this.grantManager.addWriteRoot(absPath, sessionId);
-  }
-
-  /**
-   * Remove `absPath` from both root lists. The CURRENT `resolveBase` is
-   * non-revocable: attempts to revoke it are silently ignored. After a
-   * `setResolveBase` call the new cwd becomes the protected root (Option A /
-   * migrating anchor), matching provider semantics. See grant-manager.ts
-   * module header and the `getProtectedRoot` hook at `grantManager` construction.
-   */
-  revokeRoot(absPath: string, sessionId?: string): void {
-    this.grantManager.revokeRoot(absPath, sessionId);
-  }
 
   /**
    * Snapshot of current grant state plus this session's floor surface. Read by

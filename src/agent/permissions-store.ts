@@ -255,6 +255,17 @@ export function allowedPathsForMode(
 }
 
 /**
+ * The only grant surface persisted-grant seeding needs: the two add methods.
+ * A structural subset of `GrantManager` (`agent/tools/grant-manager.ts`) that
+ * every bundled provider implements, so surfaces type their startup provider
+ * with it instead of probing for the wider mutation API.
+ */
+export type GrantSeedTarget = {
+  addReadRoot(absPath: string): void;
+  addWriteRoot(absPath: string): void;
+};
+
+/**
  * Seed a grant manager's read/write roots from the persisted `allow` grants in
  * permissions.json. Call ONCE at interactive-session bootstrap, right after
  * the grant manager is wired to the provider — this is what makes the
@@ -273,10 +284,7 @@ export function allowedPathsForMode(
  * methods (Telegram, web) can pass their provider without a cast.
  */
 export function seedPersistedGrants(
-  grantManager: {
-    addReadRoot(absPath: string): void;
-    addWriteRoot(absPath: string): void;
-  },
+  grantManager: GrantSeedTarget,
   filePath: string = getPermissionsStorePath(),
 ): void {
   for (const p of allowedPathsForMode('read', filePath)) {

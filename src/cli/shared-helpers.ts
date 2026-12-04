@@ -4,7 +4,6 @@ import type { ProviderRouteHints } from '../agent/providers/index.js';
 import type { AgentModelInput, ThinkingConfig, EffortLevel } from '../agent/types.js';
 import { loadOpenAICredential, resolveCredentialForModel } from '../agent/auth/credential-resolver.js';
 import { env } from '../config/env.js';
-import type { GrantManager } from '../agent/tools/grant-manager.js';
 
 export {
   composeSystemPrompt,
@@ -295,27 +294,6 @@ export function parseMaxToolUseIterations(raw: string | undefined): number | und
  */
 export function getMaxToolUseIterations(): number | undefined {
   return parseMaxToolUseIterations(env.AFK_MAX_TOOL_USE_ITERATIONS);
-}
-
-/**
- * Structural type guard for the {@link GrantManager} interface.
- *
- * Invariant: the guard checks function presence only — it does NOT validate
- * return-type shapes or implementation correctness. Any provider that exposes
- * the four GrantManager methods (addReadRoot, addWriteRoot, revokeRoot,
- * getGrants) will pass, regardless of its concrete class. This intentionally
- * avoids `instanceof` so future providers are wired automatically without
- * touching the bootstrap gate.
- */
-export function isGrantManager(p: unknown): p is GrantManager {
-  if (p === null || typeof p !== 'object') return false;
-  const obj = p as Record<string, unknown>;
-  return (
-    typeof obj['addReadRoot'] === 'function' &&
-    typeof obj['addWriteRoot'] === 'function' &&
-    typeof obj['revokeRoot'] === 'function' &&
-    typeof obj['getGrants'] === 'function'
-  );
 }
 
 /**

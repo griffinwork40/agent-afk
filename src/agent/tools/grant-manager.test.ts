@@ -4,8 +4,8 @@
  * These tests exercise the implementation DIRECTLY (not via SessionToolDispatcher
  * or provider wrappers) to verify the three divergences reconciled in issue #500:
  *
- *   Finding 1 — per-call sessionId threading: per-call `sessionId?` argument
- *               wins over `getDefaultSessionId` hook; hook fires as fallback.
+ *   Finding 1 — per-call sessionId threading: the per-call `sessionId?`
+ *               argument is recorded; absent, the entry carries `null`.
  *   Finding 2 — non-revocable anchor policy: `getProtectedRoot()` is called
  *               fresh on each `revokeRoot()`, so a migrating anchor (Option A /
  *               current cwd) is always honoured.
@@ -32,7 +32,6 @@ function makeHooks(opts?: {
   initialRead?: string[];
   initialWrite?: string[];
   protectedRoot?: string;
-  getDefaultSessionId?: () => string | undefined;
 }): PathGrantManagerHooks & {
   _readRoots: string[];
   _writeRoots: string[];
@@ -54,7 +53,6 @@ function makeHooks(opts?: {
     getWriteRoots: () => _writeRoots,
     getProtectedRoot: () => _protectedRoot,
     getAllowAll: () => false,
-    getDefaultSessionId: opts?.getDefaultSessionId,
   };
 }
 
@@ -347,27 +345,16 @@ describe('PathGrantManager — audit log (Finding 1: sessionId, Finding 3: no-op
 
   // --- Finding 1: per-call sessionId threading ---
 
-  it('(Finding 1) per-call sessionId wins over getDefaultSessionId hook', () => {
-    const hooks = makeHooks({ getDefaultSessionId: () => 'hook-default' });
-    const gm = new PathGrantManager(hooks);
+  it('(Finding 1) records the per-call sessionId', () => {
+    const gm = new PathGrantManager(makeHooks());
     gm.addReadRoot('/p', 'per-call-id');
     const entries = readAuditEntries();
     expect(entries.length).toBe(1);
-    const last = entries[entries.length - 1]!;
-    expect(last['sessionId']).toBe('per-call-id'); // per-call wins
+    expect(entries[0]!['sessionId']).toBe('per-call-id');
   });
 
-  it('(Finding 1) getDefaultSessionId hook fires when no per-call sessionId given', () => {
-    const hooks = makeHooks({ getDefaultSessionId: () => 'ctor-default' });
-    const gm = new PathGrantManager(hooks);
-    gm.addReadRoot('/p'); // no 3rd arg
-    const entries = readAuditEntries();
-    const last = entries[entries.length - 1]!;
-    expect(last['sessionId']).toBe('ctor-default'); // hook fallback
-  });
-
-  it('(Finding 1) sessionId is null when neither per-call nor hook provides one', () => {
-    const hooks = makeHooks(); // no getDefaultSessionId
+  it('(Finding 1) sessionId is null when no per-call sessionId is given', () => {
+    const hooks = makeHooks();
     const gm = new PathGrantManager(hooks);
     gm.addReadRoot('/p'); // no per-call sessionId either
     const entries = readAuditEntries();
@@ -377,7 +364,7 @@ describe('PathGrantManager — audit log (Finding 1: sessionId, Finding 3: no-op
   });
 
   it('(Finding 1) threads per-call sessionId through addWriteRoot', () => {
-    const hooks = makeHooks({ getDefaultSessionId: () => 'hook-default' });
+    const hooks = makeHooks();
     const gm = new PathGrantManager(hooks);
     gm.addWriteRoot('/p', 'write-per-call');
     const entries = readAuditEntries();
@@ -387,13 +374,13 @@ describe('PathGrantManager — audit log (Finding 1: sessionId, Finding 3: no-op
   });
 
   it('(Finding 1) threads per-call sessionId through revokeRoot', () => {
-    const hooks = makeHooks({ getDefaultSessionId: () => 'hook-default' });
+    const hooks = makeHooks();
     const gm = new PathGrantManager(hooks);
     gm.addReadRoot('/p', 'grant-id');
     gm.revokeRoot('/p', 'revoke-id');
     const entries = readAuditEntries();
     const revoke = entries.find((e) => e['action'] === 'revoke')!;
-    expect(revoke['sessionId']).toBe('revoke-id'); // per-call wins
+    expect(revoke['sessionId']).toBe('revoke-id');
   });
 
   // --- Finding 3: no-op revoke must not emit audit entry ---

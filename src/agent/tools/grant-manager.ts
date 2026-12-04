@@ -22,11 +22,9 @@
  *      protected root. Parameterized via `getProtectedRoot`, which also
  *      supplies the `resolveBase` field of `getGrants()` (read by the
  *      path-approval hook to anchor relative paths).
- *   3. Audit sessionId sourcing — the dispatcher binds a sessionId at
- *      construction (`this.sessionId ?? null`), the providers thread a
- *      per-call `sessionId?` argument (`entry.sessionId ?? null`).
- *      Parameterized via the per-call argument with fallback to the optional
- *      `getDefaultSessionId` hook.
+ *   3. Audit sessionId sourcing — callers (the path-approval flow via the
+ *      providers) thread a per-call `sessionId?` argument; the audit entry
+ *      records `entry.sessionId ?? null`.
  *
  * `allowAll` in `getGrants()` likewise differs per consumer (dispatcher: live
  * `setAllowAll` boolean — the file-tool half of `/bypass`; providers: derived
@@ -103,12 +101,6 @@ export interface PathGrantManagerHooks {
   getProtectedRoot(): string | undefined;
   /** The `allowAll` value reported by `getGrants()` (see module header). */
   getAllowAll(): boolean;
-  /**
-   * Fallback sessionId for audit entries when no per-call sessionId is given.
-   * Dispatcher: the construction-bound sessionId. Providers: omitted (their
-   * callers thread sessionId per call).
-   */
-  getDefaultSessionId?(): string | undefined;
 }
 
 /**
@@ -223,15 +215,14 @@ export class PathGrantManager {
       mkdirSync(dirname(logPath), { recursive: true });
       // Contract: emit a stable `{ timestamp, sessionId, action, path }`
       // shape — `sessionId` key is always present, coalesced to `null` when
-      // neither a per-call sessionId nor a consumer default is bound. This
-      // preserves the schema symmetry the three pre-consolidation emission
-      // sites converged on (see dispatcher-audit-log.test.ts). The former
+      // no per-call sessionId is given. This preserves the schema symmetry the three pre-consolidation emission
+      // sites converged on (see grant-manager.test.ts). The former
       // `source` field ('slash' | 'tool') went with the removed slash command:
       // every remaining mutation comes from the path-approval flow, and no
       // code reads the log (see agent/log-retention.ts).
       const line = JSON.stringify({
         timestamp: new Date().toISOString(),
-        sessionId: entry.sessionId ?? this.hooks.getDefaultSessionId?.() ?? null,
+        sessionId: entry.sessionId ?? null,
         action: entry.action,
         path: entry.path,
       });
