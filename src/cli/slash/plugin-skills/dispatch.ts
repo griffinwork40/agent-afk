@@ -238,6 +238,7 @@ export async function registerPluginSkills(
     ...(c.source ? { source: c.source } : {}),
     ...(c.category ? { category: c.category } : {}),
     ...(c.flags && c.flags.length > 0 ? { flags: c.flags } : {}),
+    ...(c.aliases && c.aliases.length > 0 ? { aliases: c.aliases } : {}),
   }));
   // Reserved names = registry skills that are ACTUALLY VISIBLE at the
   // current tier. Internal-tier skills (forge, audit-fit) that are hidden
@@ -289,6 +290,16 @@ export async function registerPluginSkills(
     // No collision — register at the SDK-given name (which may already be
     // namespaced like `example-plugin:mint`).
     registerOrReplace(makeForwardHandler(skill, flags));
+
+    // Register alias slash commands so e.g. `/verify` works as `/shadow-verify`.
+    if (skill.aliases) {
+      for (const alias of skill.aliases) {
+        const aliasSlash = `/${alias}`;
+        if (CORE_COMMANDS.has(aliasSlash) || reservedBareNames.has(alias)) continue;
+        const aliasSkill: DiscoveredSkill = { ...skill, name: alias };
+        registerOrReplace(makeForwardHandler(aliasSkill, flags));
+      }
+    }
   }
 
   setState({ discovered, collisions, shadowedBareNames });

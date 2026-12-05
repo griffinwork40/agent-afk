@@ -70,6 +70,12 @@ interface ParsedSkillMd {
    * Parsed from `disable-model-invocation: true` in SKILL.md frontmatter.
    */
   disableModelInvocation?: boolean;
+  /**
+   * Alternative names for this skill, parsed from `aliases:` frontmatter.
+   * Forwarded to `SkillMetadata.aliases` so the alias registry is populated
+   * on registration.
+   */
+  aliases?: readonly string[];
 }
 
 /**
@@ -158,6 +164,17 @@ function parseUserSkillMd(content: string, dirname: string): ParsedSkillMd | nul
   // the model-facing manifest while keeping it slash-invocable.
   const rawDMI = parsed.frontmatter['disable-model-invocation'];
   if (rawDMI === 'true') out.disableModelInvocation = true;
+  // Aliases: comma-separated or YAML flow-sequence inline value from frontmatter.
+  const rawAliases = parsed.frontmatter['aliases'];
+  if (rawAliases && rawAliases.length > 0) {
+    // Strip surrounding brackets for flow-sequence form `[verify, check]`.
+    const stripped = rawAliases.trim().replace(/^\[|\]$/g, '');
+    const aliases = stripped
+      .split(',')
+      .map((a) => a.trim().replace(/^["']|["']$/g, ''))
+      .filter((a) => a.length > 0);
+    if (aliases.length > 0) out.aliases = aliases;
+  }
   return out;
 }
 
@@ -370,6 +387,7 @@ export function scanSkillsFromDir(
     if (parsed.whenToUse) meta.whenToUse = parsed.whenToUse;
     if (parsed.flags && parsed.flags.length > 0) meta.flags = parsed.flags;
     if (parsed.disableModelInvocation) meta.disableModelInvocation = true;
+    if (parsed.aliases && parsed.aliases.length > 0) meta.aliases = parsed.aliases;
     // Narrow the raw frontmatter string to the SkillCategory union. OOV values
     // are dropped (undefined) — the listing's F1 clamping only helps at render
     // time; rejecting here keeps the registry clean.

@@ -142,7 +142,7 @@ const PINNED_HASHES = {
   // Hash re-bumped: search-surface sharing + explicit verifier budgets (#995).
   // Full rationale: docs/bundled-plugins.md#shadow-verify-52
   'shadow-verify':
-    '23526494dffc575b6202a99920b4e57763764f81d6adff0c98b2f174d63c0bc3',
+    '8289b4afde218f588ad1bb8b543c8cf6452b1dfcaf200714edddb290da59d5e9',
   // Hash bumped 2026-06: Phase 4 (commit) + Phase 8 (PR) switched from the
   // `--body "$(cat <<'EOF' … EOF)"` heredoc-in-command-substitution antipattern
   // to the file-based form (`git commit -F` / `gh pr create --body-file`). The

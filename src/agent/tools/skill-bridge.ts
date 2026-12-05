@@ -81,6 +81,12 @@ export interface SkillManifestEntry {
    * listing without repeating the config-read logic.
    */
   disableModelInvocation?: boolean;
+  /**
+   * Alternative names for this skill. When present, the manifest renderer
+   * appends "(aliases: /verify)" to the skill's description line so the model
+   * knows these names resolve to the same skill.
+   */
+  aliases?: readonly string[];
 }
 
 /**
@@ -159,7 +165,12 @@ export function buildSkillManifest(
   const lines: string[] = [];
   for (const e of entries) {
     const hint = e.argumentHint ? `${e.argumentHint}` : '';
-    const mainLine = hint ? `- \`${e.name} ${hint}\`: ${e.description}` : `- ${e.name}: ${e.description}`;
+    const aliasNote = e.aliases && e.aliases.length > 0
+      ? ` (alias: ${e.aliases.map((a) => `/${a}`).join(', ')})`
+      : '';
+    const mainLine = hint
+      ? `- \`${e.name} ${hint}\`: ${e.description}${aliasNote}`
+      : `- ${e.name}: ${e.description}${aliasNote}`;
     lines.push(mainLine);
     if (e.whenToUse) {
       lines.push(`  When to use: ${e.whenToUse}`);
@@ -369,6 +380,10 @@ export function collectSkillEntries(
     if (skill.flags && skill.flags.length > 0) entry.flags = skill.flags;
     if (skill.category) entry.category = skill.category;
     if (dmi) entry.disableModelInvocation = true;
+    if (skill.aliases && skill.aliases.length > 0) {
+      entry.aliases = skill.aliases;
+      for (const alias of skill.aliases) seen.add(alias);
+    }
     entries.push(entry);
     seen.add(name);
     if (name.includes(':')) seen.add(name.split(':').pop()!); // bare name for plugin-walk dedup
@@ -404,6 +419,10 @@ export function collectSkillEntries(
       if (skill.flags && skill.flags.length > 0) entry.flags = skill.flags;
       if (skill.category) entry.category = skill.category;
       if (dmi) entry.disableModelInvocation = true;
+      if (skill.aliases && skill.aliases.length > 0) {
+        entry.aliases = skill.aliases;
+        for (const alias of skill.aliases) seen.add(alias);
+      }
       entries.push(entry);
       seen.add(skill.name);
     }
@@ -484,14 +503,21 @@ export function discoverPluginSkillBodies(
     const skills = discoverPluginSkillsAndCommands(plugin.path, knownToolNames);
     for (const skill of skills) {
       if (skill.name && skill.body && skill.body.length > 0 && !bodies.has(skill.name)) {
-        bodies.set(skill.name, {
+        const bodyEntry: PluginSkillBody = {
           body: skill.body,
           pluginPath: plugin.path,
           ...(skill.allowedTools !== undefined ? { allowedTools: skill.allowedTools } : {}),
           ...(skill.context !== undefined ? { context: skill.context } : {}),
           ...(skill.readOnly === true ? { readOnly: true } : {}),
           ...(skill.model !== undefined ? { model: skill.model } : {}),
-        });
+        };
+        bodies.set(skill.name, bodyEntry);
+        // Register aliases so lookups by alias name resolve the same body.
+        if (skill.aliases) {
+          for (const alias of skill.aliases) {
+            if (!bodies.has(alias)) bodies.set(alias, bodyEntry);
+          }
+        }
       }
     }
   }
