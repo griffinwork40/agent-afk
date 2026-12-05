@@ -5,13 +5,21 @@
  * `query()` returns an async-iterable of {@link OutputEvent}s and owns the full
  * session lifecycle (construct → stream → close), so library callers do not have
  * to manage `new AgentSession(...)` / `close()` themselves. `queryText()` is the
- * non-streaming convenience that resolves to the final assistant text.
+ * non-streaming convenience that resolves to the final assistant text. `run()`
+ * is the zero-config convenience that works out of the box with agent/skill/compose
+ * tools auto-wired.
+ *
+ * All entry points auto-wire executors (agent/skill/compose tools) when the
+ * caller omits `executors` from options. Pass a custom `executors` bundle from
+ * {@link createWiredExecutors} to override, or pass `autoWireExecutors: false`
+ * to get a bare session without subagent/skill/compose capabilities.
  *
  * @module agent/query
  */
 
 import type { ZodType } from 'zod';
 import { AgentSession } from './session.js';
+import { createWiredExecutors } from './session/create-wired-executors.js';
 import type {
   AgentConfig,
   AgentModelInput,
@@ -25,29 +33,48 @@ import type { TraceWriter } from './trace/index.js';
 const DEFAULT_QUERY_MODEL: AgentModelInput = 'sonnet';
 
 /**
- * Options for {@link query} / {@link queryText}. Every {@link AgentConfig} field
- * is accepted; `model` is optional here (defaults to {@link DEFAULT_QUERY_MODEL})
- * whereas it is required on the bare config. Pass `abortSignal` to cancel, or
- * `provider` to inject a custom/mock {@link ModelProvider}.
+ * Options for {@link query} / {@link queryText} / {@link run}. Every
+ * {@link AgentConfig} field is accepted; `model` is optional here (defaults to
+ * {@link DEFAULT_QUERY_MODEL}) whereas it is required on the bare config.
  *
- * Pass `ownedTraceWriter` to grant seal ownership to the session — mirrors the
- * second `AgentSession` constructor arg. Without it, a `traceWriter` in the
- * config is write-only and the session will not seal the trace on `close()`.
- *
- * Pass `executors` (from `createWiredExecutors`) to expose the `agent` /
- * `skill` / `compose` tools; the bundle binds to the one-shot session and is
- * drained by its `close()` when the call returns. Build a fresh bundle per call.
+ * By default, executors (agent/skill/compose tools) are auto-wired when omitted.
+ * Pass a custom `executors` bundle from {@link createWiredExecutors} to override,
+ * or set `autoWireExecutors: false` to get a bare session without subagent
+ * dispatch capabilities.
  */
 export type QueryOptions = Partial<Omit<AgentConfig, 'model'>> & {
   model?: AgentModelInput;
   /** Owner-only trace handle; forwarded as the 2nd `AgentSession` constructor arg. */
   ownedTraceWriter?: TraceWriter;
+  /**
+   * When `true` (the default), auto-wire agent/skill/compose executors if the
+   * caller does not supply `executors`. Set to `false` for a bare session that
+   * cannot spawn subagents or invoke skills.
+   */
+  autoWireExecutors?: boolean;
 };
 
-/** Build a fresh session from query options, applying the default model. */
-function sessionFor(options: QueryOptions): AgentSession {
-  const { model = DEFAULT_QUERY_MODEL, ownedTraceWriter, ...rest } = options;
-  return new AgentSession({ model, ...rest }, ownedTraceWriter);
+/**
+ * Build a fresh session, auto-wiring executors when the caller omits them.
+ * Returns the session plus an optional `dispose` for auto-wired executor cleanup.
+ */
+function sessionFor(options: QueryOptions): { session: AgentSession; dispose?: () => Promise<void> } {
+  const { model = DEFAULT_QUERY_MODEL, ownedTraceWriter, autoWireExecutors = true, ...rest } = options;
+
+  // Contract: auto-wire executors when the caller omits them and hasn't opted out.
+  // Skip when a custom provider is injected — the provider owns its own executors,
+  // and AgentSession throws if both `executors` and `provider` are set.
+  // Uses `unattended: true` so no hook registry is required from SDK consumers.
+  // Invariant: exactly one `new AgentSession` call — the surface-capability-census
+  // scanner counts AST constructor sites and a duplicate breaks the census.
+  let dispose: (() => Promise<void>) | undefined;
+  if (rest.executors === undefined && autoWireExecutors && rest.provider === undefined) {
+    const wired = createWiredExecutors({ model, ...rest }, { unattended: true });
+    rest.executors = wired.executors;
+    dispose = () => wired.dispose();
+  }
+
+  return { session: new AgentSession({ model, ...rest }, ownedTraceWriter), dispose };
 }
 
 /**
@@ -56,6 +83,9 @@ function sessionFor(options: QueryOptions): AgentSession {
  * normally, the caller `break`s early, or an error propagates (the `finally`
  * runs on generator return). Cancel mid-stream by passing `abortSignal` in
  * `options`.
+ *
+ * Agent/skill/compose tools are auto-wired unless the caller supplies `executors`
+ * or sets `autoWireExecutors: false`.
  *
  * @example
  * for await (const event of query('Summarize README.md', { model: 'sonnet' })) {
@@ -66,11 +96,12 @@ export async function* query(
   prompt: string,
   options: QueryOptions = {},
 ): AsyncGenerator<OutputEvent, void, void> {
-  const session = sessionFor(options);
+  const { session, dispose } = sessionFor(options);
   try {
     yield* session.sendMessageStream(prompt);
   } finally {
     await session.close();
+    await dispose?.();
   }
 }
 
@@ -79,6 +110,9 @@ export async function* query(
  * the session lifecycle like {@link query}. Use this for the common
  * "ask once, get the answer" case where streaming is not needed.
  *
+ * Agent/skill/compose tools are auto-wired unless the caller supplies `executors`
+ * or sets `autoWireExecutors: false`.
+ *
  * @example
  * const answer = await queryText('What is 2 + 2?', { model: 'haiku' });
  */
@@ -86,13 +120,31 @@ export async function queryText(
   prompt: string,
   options: QueryOptions = {},
 ): Promise<string> {
-  const session = sessionFor(options);
+  const { session, dispose } = sessionFor(options);
   try {
     const message: Message = await session.sendMessage(prompt);
     return message.content;
   } finally {
     await session.close();
+    await dispose?.();
   }
+}
+
+/**
+ * Zero-config convenience: run a single prompt with full agent capabilities
+ * and resolve to the final assistant text. Equivalent to {@link queryText}
+ * but named for discoverability — `run()` communicates "this is a fully
+ * capable agent" rather than "this is a text query."
+ *
+ * @example
+ * import { run } from 'agent-afk';
+ * const answer = await run('Fix the bug in auth.ts');
+ */
+export async function run(
+  prompt: string,
+  options: QueryOptions = {},
+): Promise<string> {
+  return queryText(prompt, options);
 }
 
 /**
@@ -102,6 +154,9 @@ export async function queryText(
  * and validated, with bounded re-prompting on a schema mismatch (see
  * {@link StructuredMessageOptions.maxRetries}). Throws if the schema is never
  * satisfied within the retry budget.
+ *
+ * Agent/skill/compose tools are auto-wired unless the caller supplies `executors`
+ * or sets `autoWireExecutors: false`.
  *
  * @example
  * const schema = z.object({ sentiment: z.enum(['pos', 'neg']) });
@@ -114,7 +169,7 @@ export async function queryStructured<T>(
   options: QueryOptions & { maxRetries?: number; injectSchemaPrompt?: boolean } = {},
 ): Promise<T> {
   const { maxRetries, injectSchemaPrompt, ...rest } = options;
-  const session = sessionFor(rest);
+  const { session, dispose } = sessionFor(rest);
   const structuredOpts: StructuredMessageOptions = {};
   if (maxRetries !== undefined) structuredOpts.maxRetries = maxRetries;
   if (injectSchemaPrompt !== undefined) structuredOpts.injectSchemaPrompt = injectSchemaPrompt;
@@ -122,5 +177,6 @@ export async function queryStructured<T>(
     return await session.sendMessageStructured(prompt, schema, structuredOpts);
   } finally {
     await session.close();
+    await dispose?.();
   }
 }
