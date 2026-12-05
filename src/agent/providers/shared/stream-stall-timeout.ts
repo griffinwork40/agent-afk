@@ -85,14 +85,18 @@ import { clampTimerDelayMs, MAX_TIMER_DELAY_MS } from './timer-limits.js';
  *   p99.9  =    233,734 ms
  *   max    =  1,111,064 ms  (18.5 min — a real, healthy, progressing round)
  *
- * 20 minutes sits above the observed maximum TOTAL stream duration, so no
- * historical round could have tripped it even if it had spent its entire
- * duration in one silent gap (≈9.9× p99.9, ≈5.1× the `loop_end`-derived p99).
- * It is also far below the 38.9 / 63.5-minute hangs of issue #762, so the
- * defect is bounded. Raise it (or set `0`) for workloads that legitimately
- * stall longer than this between tokens.
+ * 2 minutes (120,000 ms) is the default (issue #5499). The stall window is a
+ * SLIDING bound that resets on every SSE content event (including thinking
+ * tokens), so a legitimately long, actively-streaming round survives
+ * indefinitely — only a gap BETWEEN tokens is measured. A 2-minute inter-token
+ * gap is very likely a dead connection, not legitimate processing. Extended
+ * thinking tokens reset the timer, so long thinking phases are safe. The
+ * previous 20-minute default (1,200,000 ms) sat above the observed maximum
+ * TOTAL stream duration, making it effectively non-functional as a stall guard.
+ * Raise it (or set `0`) for workloads that legitimately stall longer than this
+ * between tokens. Once partial-content rescue ships (#5498), 30 s is safe.
  */
-export const DEFAULT_MODEL_STALL_TIMEOUT_MS = 1_200_000;
+export const DEFAULT_MODEL_STALL_TIMEOUT_MS = 120_000;
 
 /**
  * Resolve the configured stall window from `AFK_MODEL_STALL_TIMEOUT_MS`.
