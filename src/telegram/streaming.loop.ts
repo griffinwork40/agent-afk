@@ -228,7 +228,9 @@ export async function processInlineEvent(
     await ctx.telegram.sendMessage(route.chatId, event.text, sendOptions(route)).then(() => {
       debugLog('[telegram] model-fallback notice delivered to chatId', route.chatId, '—', event.text);
     }).catch((err: unknown) => {
-      debugLog('[telegram] model-fallback notice send failed:', err);
+      // Always log a failed notice — debugLog is gated on AFK_DEBUG and would
+      // silently swallow this in production (#5017).
+      console.error('[telegram] model-fallback notice send failed:', err);
     });
     return false;
   }
