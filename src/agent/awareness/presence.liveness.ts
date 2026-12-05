@@ -115,7 +115,7 @@ export const START_TIME_PROBE_CACHE_TTL_MS = 30_000;
 
 /**
  * Short-lived cache of probe results keyed by `(pid, recorded identity)`.
- * Exists because the Telegram auto-subscribe loop reads live presence every 5s,
+ * Exists because live-presence reads can be frequent (e.g. /watch polling),
  * and on macOS each uncached read spawns `ps`. Unknown results are never
  * cached, so a transient probe failure is retried on the next read. Liveness
  * (`kill(pid, 0)`) is NOT cached: a dead pid is still hidden immediately.
