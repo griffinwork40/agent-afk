@@ -73,14 +73,14 @@ export async function handleLspRefactor(
         const raw = await ctx.client.request('textDocument/hover', {
           textDocument: { uri: ctx.sync.uri },
           position: { line: (input.line ?? 1) - 1, character: (input.col ?? 1) - 1 },
-        }, { timeoutMs: ctx.remainingMs(), signal });
+        }, { timeoutMs: ctx.remainingMs(), signal: operationSignal });
         const hover = raw as { contents?: unknown } | null;
         if (!hover) return { content: '[LSP] No hover information at this position' };
         const contents = hover.contents;
         let text: string;
         if (typeof contents === 'string') {
           text = contents;
-        } else if (contents !== null && typeof contents === 'object' && !Array.isArray(contents)) {
+        } else if (contents != null && typeof contents === 'object' && !Array.isArray(contents)) {
           const c = contents as { value?: unknown; language?: unknown };
           text = typeof c.value === 'string' ? c.value : JSON.stringify(contents);
         } else if (Array.isArray(contents)) {
@@ -94,7 +94,7 @@ export async function handleLspRefactor(
         return { content: text || '[LSP] No hover information at this position' };
       }
       const raw = await ctx.client.request('textDocument/documentSymbol', { textDocument: { uri: ctx.sync.uri } },
-        { timeoutMs: ctx.remainingMs(), signal });
+        { timeoutMs: ctx.remainingMs(), signal: operationSignal });
       return { content: JSON.stringify({ symbols: symbolRows(raw, ctx.sync.uri, context, cwd), limit: 1000 }) };
     });
   } catch (err) {
