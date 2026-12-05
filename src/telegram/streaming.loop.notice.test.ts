@@ -2,11 +2,11 @@
  * Tests for model-fallback notice handling in processInlineEvent (#4940).
  *
  * Covers:
- *  - F1: dropped notice logs via debugLog (no silent swallow)
- *  - F2: undefined route is logged, notice is not sent
+ *  - F1: dropped notice logs via console.error (always visible in production)
+ *  - F2: undefined route is logged via debugLog, notice is not sent
  *  - F4: delivered notice is logged via debugLog
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const mockDebugLog = vi.hoisted(() => vi.fn());
 vi.mock('../utils/debug.js', () => ({ debugLog: mockDebugLog }));
@@ -41,7 +41,12 @@ function makeCtx(chatId: number | undefined): Context {
 
 const livePreview = () => 'preview';
 
-beforeEach(() => { mockDebugLog.mockClear(); });
+let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
+beforeEach(() => {
+  mockDebugLog.mockClear();
+  consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe('processInlineEvent — model-fallback notice', () => {
   it('F4: logs delivery when route resolves', async () => {
@@ -74,7 +79,7 @@ describe('processInlineEvent — model-fallback notice', () => {
     expect((ctx.telegram.sendMessage as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(0);
   });
 
-  it('F1: logs when sendMessage rejects (dropped notice)', async () => {
+  it('F1: logs via console.error when sendMessage rejects (dropped notice)', async () => {
     const ctx = makeCtx(777);
     const sendErr = new Error('network error');
     (ctx.telegram.sendMessage as ReturnType<typeof vi.fn>).mockRejectedValue(sendErr);
@@ -83,9 +88,15 @@ describe('processInlineEvent — model-fallback notice', () => {
     await expect(
       processInlineEvent(event, makeState(), makeRun(), ctx, 777, livePreview),
     ).resolves.toBe(false);
-    expect(mockDebugLog).toHaveBeenCalledWith(
+    // Failure is always visible in production (not gated on AFK_DEBUG).
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
       expect.stringContaining('send failed'),
       sendErr,
+    );
+    // The debug log should NOT be called for the failure (we use console.error).
+    expect(mockDebugLog).not.toHaveBeenCalledWith(
+      expect.stringContaining('send failed'),
+      expect.anything(),
     );
   });
 

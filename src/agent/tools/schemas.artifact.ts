@@ -43,7 +43,7 @@ export const artifactReadTool: AnthropicToolDef = {
 
 export const artifactPublishTool: AnthropicToolDef = {
   name: 'artifact_publish', category: 'write', concurrencySafe: false,
-  description: 'Register a local file or inline UTF-8 content in the content-addressed artifact registry, returning a stable ID and metadata. Accepts either `path` (an existing file the model already has read access to) or `content` (inline string, max 64 KiB). Exactly one must be supplied. Path authorization uses the existing session read roots — IDs do not grant new access. Per-actor session publish cap controlled by AFK_ARTIFACT_SESSION_LIMIT (default 50); calls without a session ID share a process-wide allowance.',
+  description: 'Register a local file or inline UTF-8 content in the content-addressed artifact registry, returning a stable ID and metadata. Accepts either `path` (an existing file the model already has read access to) or `content` (inline string, max 64 KiB). Exactly one must be supplied. Path authorization uses the existing session read roots — IDs do not grant new access. Per-actor session publish cap controlled by AFK_ARTIFACT_SESSION_LIMIT (default 50); calls without a session ID share a process-wide allowance. Every call is recorded in the effect ledger for audit.',
   input_schema: {
     type: 'object',
     properties: {

@@ -520,6 +520,38 @@
       "category": "misc"
     },
     {
+      "name": "AFK_GMAIL_ACCOUNTS",
+      "description": "Comma-separated allowlist of permitted Gmail account identifiers. When set, any account value outside this list is rejected before the CLI is invoked.",
+      "type": "string",
+      "required": false,
+      "example": "alice@example.com,work@example.com",
+      "category": "misc"
+    },
+    {
+      "name": "AFK_GMAIL_ALLOW_SEND",
+      "description": "Set to 1 to allow Gmail send operations (gmail_send, gmail_reply, gmail_forward). Send tools are blocked by default; this flag must be explicitly set to enable them.",
+      "type": "string",
+      "required": false,
+      "example": "1",
+      "category": "misc"
+    },
+    {
+      "name": "AFK_GMAIL_DEFAULT_ACCOUNT",
+      "description": "Default Gmail account identifier used by gmail_* tools when the model does not supply an explicit account parameter.",
+      "type": "string",
+      "required": false,
+      "example": "alice@example.com",
+      "category": "misc"
+    },
+    {
+      "name": "AFK_GMAIL_NO_SEND",
+      "description": "Set to 1 to block all Gmail send operations (gmail_send, gmail_reply, gmail_forward). Belt-and-suspenders companion to the default-deny posture.",
+      "type": "string",
+      "required": false,
+      "example": "1",
+      "category": "misc"
+    },
+    {
       "name": "AFK_GOBLIN_MASCOT",
       "description": "Reacting goblin mini-sprite in the reserved footer band while the agent runs tools (3 rows, animated). 1 = on, unset/0 = off (default). Claims terminal rows, so it is opt-in.",
       "type": "boolean",
@@ -533,6 +565,15 @@
       "type": "boolean",
       "required": false,
       "example": "0",
+      "category": "misc"
+    },
+    {
+      "name": "AFK_GOG_BIN",
+      "description": "Absolute path to the gog CLI binary used by the Gmail adapter tools. Defaults to /opt/homebrew/bin/gog.",
+      "type": "string",
+      "required": false,
+      "default": "/opt/homebrew/bin/gog",
+      "example": "/usr/local/bin/gog",
       "category": "misc"
     },
     {
@@ -1653,7 +1694,7 @@
     },
     {
       "name": "AFK_TTY_TRACE",
-      "description": "Absolute path for the asciinema v2 cast file the interactive REPL writes when stdout is a TTY. Every byte sent to stdout/stderr is tee-d to this file in real time using a sync fd so a crash loses nothing. Terminal resize events are recorded as resize (\"r\") events. Unset (the default) means off with zero overhead. Use to capture a reproducer for stale-row rendering bugs in tmux/multiplexer sessions. Replay with: pnpm exec tsx scripts/tty-replay.ts <cast>",
+      "description": "Absolute path for the asciinema v2 cast file the interactive REPL writes when stdout is a TTY. Every byte sent to stdout/stderr is tee-d to this file in real time using a sync fd so a crash loses at most the chunk in progress. Terminal resize events are recorded as resize (\"r\") events; rapid resize bursts are coalesced over 50 ms, so a crash during a resize storm may lose the pending coalesced event. Unset (the default) means off with zero overhead. Use to capture a reproducer for stale-row rendering bugs in tmux/multiplexer sessions. Replay with: pnpm exec tsx scripts/tty-replay.ts <cast>",
       "type": "string",
       "required": false,
       "example": "~/afk-tty.cast",

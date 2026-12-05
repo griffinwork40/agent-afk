@@ -14,6 +14,12 @@ import {
   readOptionalNumber,
   readOptionalString,
 } from './optional-input.js';
+import type { EffortLevel } from '../../types/sdk-types.js';
+
+/** Valid effort level values (kept in sync with EffortLevel union). */
+const VALID_EFFORT_LEVELS: ReadonlySet<string> = new Set<EffortLevel>([
+  'low', 'medium', 'high', 'xhigh', 'max',
+]);
 import {
   parseAttachments,
   parseCwd,
@@ -167,6 +173,17 @@ export interface AgentInput {
   host?: string;
   /** Runtime-minted continuation chain id (docs/subagent-continuation.md, D7). */
   continuation_chain_id?: string;
+  /**
+   * Thinking effort for the subagent. When set, overrides the model-specific
+   * default chosen by `resolveEffort`. Omitted when absent so the child's
+   * provider applies the per-model default.
+   *
+   * Precedence: per-call effort (this field) > named-agent frontmatter effort
+   * (applied in buildBaseChildConfig) > model-specific default.
+   * The parent's own effort is intentionally NOT inherited — the orchestrator
+   * chooses explicitly.
+   */
+  effort?: EffortLevel;
 }
 
 /**
@@ -301,6 +318,21 @@ export function parseAgentInput(input: unknown): AgentInput {
   const host = hostRaw;
   const continuation_chain_id = readOptionalString(agentInput, 'continuation_chain_id');
 
+  // effort: optional enum. Unknown strings reject loudly — a typo would
+  // silently run at the wrong depth, exactly the surprise this feature is
+  // built to avoid. Blank / null normalizes to absent (model serializer padding).
+  let effort: EffortLevel | undefined;
+  const effortRaw = readOptional(agentInput, 'effort');
+  if (effortRaw !== undefined) {
+    if (typeof effortRaw !== 'string' || !VALID_EFFORT_LEVELS.has(effortRaw)) {
+      throw new Error(
+        `Agent tool effort must be one of "low", "medium", "high", "xhigh", "max", ` +
+        `got: ${JSON.stringify(effortRaw)}`,
+      );
+    }
+    effort = effortRaw as EffortLevel;
+  }
+
   return {
     prompt,
     ...(attachments !== undefined ? { attachments } : {}),
@@ -320,5 +352,6 @@ export function parseAgentInput(input: unknown): AgentInput {
     ...(progress_events !== undefined ? { progress_events } : {}),
     ...(host !== undefined ? { host } : {}),
     ...(continuation_chain_id !== undefined ? { continuation_chain_id } : {}),
+    ...(effort !== undefined ? { effort } : {}),
   };
 }

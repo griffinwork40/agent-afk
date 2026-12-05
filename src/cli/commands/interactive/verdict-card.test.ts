@@ -1096,6 +1096,40 @@ describe('renderVerdictCard — secondary-tier edge cases (#4777)', () => {
       expect(beforeSep).toContain('done');
     });
   });
+  it('collapses secondary section when total wrapped lines exceed threshold', () => {
+    withCols(80, () => {
+      const state: TerminalState = {
+        kind: 'done',
+        whatWasDone: 'shipped it',
+        worthDoing: 'A very long recommendation that should wrap across many lines inside the value column to push the total secondary line count above the collapse threshold.',
+        assumptions: 'The deploy target was staging, not production, so rollback is cheap and fast.',
+        undoSteps: 'Revert the commit with git revert HEAD, then redeploy the previous version.',
+        rawBody: '',
+      };
+      const out = stripAnsi(renderVerdictCard(state));
+      // The collapsed hint must name the fields.
+      expect(out).toContain('worth doing');
+      expect(out).toContain('see afk trace show');
+      // The full secondary values should NOT appear in the card.
+      expect(out).not.toContain('staging');
+      expect(out).not.toContain('Revert the commit');
+    });
+  });
+
+  it('renders secondary section normally when under the collapse threshold', () => {
+    withCols(80, () => {
+      const state: TerminalState = {
+        kind: 'done',
+        whatWasDone: 'shipped it',
+        worthDoing: 'Short recommendation',
+        rawBody: '',
+      };
+      const out = stripAnsi(renderVerdictCard(state));
+      expect(out).toContain('worth doing');
+      expect(out).toContain('Short recommendation');
+      expect(out).not.toContain('see afk trace show');
+    });
+  });
 });
 
 // ────────────────────────────────────────────────────────────────────────────

@@ -813,3 +813,8 @@ export { getArtifactRegistryDir, getArtifactStoreDir, getArtifactIndexPath } fro
 export { getWorkspaceExperimentDir } from './paths.experiments.js';
 export { getGlobalChatDir, getGlobalChatIdentityPath, getGlobalChatMutesPath } from './paths.global-chat.js';
 
+// ---------------------------------------------------------------------------
+// CLI adapter — gog binary path (extracted to paths.cli-adapter.ts)
+// ---------------------------------------------------------------------------
+export { getGogBinPath } from './paths.cli-adapter.js';
+

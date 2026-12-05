@@ -456,53 +456,84 @@ export class TurnStreamRunner {
    * ledger, broadcast. Returns the output to yield, or null. Shared by the live
    * loop and abandoned-turn settlement so a turn's events are processed the
    * same way whether or not a consumer is still reading.
+   *
+   * R1.8 (#5174): non-terminal events (every `delta.text`, `tool.output`, etc.)
+   * take a synchronous fast-path — `transformProviderEvent`, `observeProviderEvent`,
+   * `recordEvent`, and `push` are all synchronous, so there is nothing to await.
+   * Only the terminal `done` event needs to suspend for `dispatchTurnStop`.
+   * The function signature stays `Promise<OutputEvent | null>` to satisfy the
+   * `ProviderTurnHooks.consume` interface and the abandoned-turn settlement loop;
+   * the fast-path returns an already-resolved Promise that the engine can inline
+   * without suspending the caller's microtask queue.
    */
-  private async consumeProviderEvent(
+  private consumeProviderEvent(
     event: ProviderEvent,
     deps: TransformDeps,
   ): Promise<OutputEvent | null> {
     this.deps.observeProviderEvent?.(event);
     const output = transformProviderEvent(event, deps);
-    if (!output) return null;
+    if (!output) return Promise.resolve(null);
 
     if (output.type === 'done') {
-      this.deps.incTurnCount();
-      // A completed turn clears a prior error so the seal status
-      // reflects the FINAL turn's outcome, not any earlier error.
-      this.deps.accounting.clearProviderError();
+      // Terminal path: the only one that needs to await (dispatchTurnStop).
+      // Extracted to a separate async helper so the non-terminal fast-path
+      // above never touches the microtask queue for `await`.
+      return this.consumeDoneEvent(output, deps);
+    }
 
-      // Contract: Stop fires exactly once per top-level turn, from the
-      // session layer, so every surface (REPL, Telegram, daemon/cron,
-      // chat) gets it. It runs BEFORE `done` is yielded, so a surface
-      // never finalizes a turn whose Stop hooks are still running; the
-      // wait is bounded by STOP_HOOK_HANDLER_TIMEOUT_MS. Forks and
-      // un-wired surfaces are no-ops inside dispatchTurnStop.
-      //
-      // Finding 2: when the provider exposes setBeforeTurnEnd AND stop
-      // wiring is active, the provider seam (stop-hook-continuation.ts)
-      // already dispatched Stop BEFORE turn.completed was yielded —
-      // dispatching it again here would fire Stop twice per turn.
-      // Skip dispatchTurnStop in that case.
-      // Finding 2: use the runtime flag set by buildBeforeTurnEnd
-      // when the seam actually fired this turn. The old static check
-      // (`setBeforeTurnEnd !== undefined`) wrongly suppressed dispatch
-      // when the provider exposed the seam but it never ran.
-      const seamAlreadyDispatched =
-        this.deps.getStopWiring?.()?.stopDispatchedBySeam === true;
-      if (!seamAlreadyDispatched) {
-        await dispatchTurnStop({
-          config: this.deps.getConfig(),
-          wiring: this.deps.getStopWiring?.(),
-          sessionId: this.deps.getSessionId(),
-          signal: this.deps.getAbortController().signal,
-          conversationHistory: this.deps.conversationHistory,
-          toolEvents: deps._turnToolEvents ?? [],
-        });
-      }
-    } else if (output.type === 'error') {
+    if (output.type === 'error') {
       // Terminal-cause flag: a per-turn provider error must flip the
       // eventual clean close from `succeeded` to `failed`.
       this.deps.accounting.markProviderError();
+    }
+    // Synchronous fast-path for all non-terminal events (delta.text, tool.output,
+    // tool.use.start, assistant.message, progress, notice, …). No await needed.
+    this.deps.ledger.recordEvent(output);
+    this.deps.outputBroadcast.push(output);
+    return Promise.resolve(output);
+  }
+
+  /**
+   * Async terminal handler for `done` events. Called only once per turn.
+   * Extracted from {@link consumeProviderEvent} so the non-terminal fast-path
+   * is a plain synchronous function that returns an already-resolved Promise.
+   */
+  private async consumeDoneEvent(
+    output: Extract<OutputEvent, { type: 'done' }>,
+    deps: TransformDeps,
+  ): Promise<OutputEvent> {
+    this.deps.incTurnCount();
+    // A completed turn clears a prior error so the seal status
+    // reflects the FINAL turn's outcome, not any earlier error.
+    this.deps.accounting.clearProviderError();
+
+    // Contract: Stop fires exactly once per top-level turn, from the
+    // session layer, so every surface (REPL, Telegram, daemon/cron,
+    // chat) gets it. It runs BEFORE `done` is yielded, so a surface
+    // never finalizes a turn whose Stop hooks are still running; the
+    // wait is bounded by STOP_HOOK_HANDLER_TIMEOUT_MS. Forks and
+    // un-wired surfaces are no-ops inside dispatchTurnStop.
+    //
+    // Finding 2: when the provider exposes setBeforeTurnEnd AND stop
+    // wiring is active, the provider seam (stop-hook-continuation.ts)
+    // already dispatched Stop BEFORE turn.completed was yielded —
+    // dispatching it again here would fire Stop twice per turn.
+    // Skip dispatchTurnStop in that case.
+    // Finding 2: use the runtime flag set by buildBeforeTurnEnd
+    // when the seam actually fired this turn. The old static check
+    // (`setBeforeTurnEnd !== undefined`) wrongly suppressed dispatch
+    // when the provider exposed the seam but it never ran.
+    const seamAlreadyDispatched =
+      this.deps.getStopWiring?.()?.stopDispatchedBySeam === true;
+    if (!seamAlreadyDispatched) {
+      await dispatchTurnStop({
+        config: this.deps.getConfig(),
+        wiring: this.deps.getStopWiring?.(),
+        sessionId: this.deps.getSessionId(),
+        signal: this.deps.getAbortController().signal,
+        conversationHistory: this.deps.conversationHistory,
+        toolEvents: deps._turnToolEvents ?? [],
+      });
     }
     this.deps.ledger.recordEvent(output);
     this.deps.outputBroadcast.push(output);

@@ -145,7 +145,14 @@ function _flushResize(): void {
   if (event !== null) _writeLine(JSON.stringify(event));
 }
 
-/** Coalesce resize storms: synchronous disk writes otherwise block the REPL. */
+/**
+ * Coalesce resize storms: synchronous disk writes otherwise block the REPL.
+ *
+ * Only the final size in each 50 ms window is recorded — intermediate sizes
+ * during a drag are dropped. This means replay may miss reflow artefacts that
+ * only appeared at an intermediate width; if precise mid-drag reflow matters,
+ * replay the cast with a fixed `--cols` that matches the size in question.
+ */
 function _recordResize(): void {
   if (_fd === null || _disabled || _pauseDepth > 0) return;
   _clearResize();
