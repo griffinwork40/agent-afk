@@ -22,11 +22,11 @@
  *
  * History: presence was previously gated on `config.sessionId`, which is
  * populated only under `--resume`/`--continue`. Every fresh top-level CLI
- * session therefore wrote NO presence file, leaving the Telegram bot's
- * presence-driven auto-subscribe loop structurally blind to it and making
- * bidirectional AFK (inline Yes/No buttons on the operator's phone) impossible
- * for any non-resumed session. The real id was minted downstream of the gate,
- * inside query construction, from the *different* `config.resume` field.
+ * session therefore wrote NO presence file, making the session invisible to
+ * Telegram watchers and preventing bidirectional AFK (inline Yes/No buttons on
+ * the operator's phone) for any non-resumed session. The real id was minted
+ * downstream of the gate, inside query construction, from the *different*
+ * `config.resume` field.
  *
  * Known gap (deliberately not closed here): this module keys presence off ONE
  * provider instance's memo, so it cannot see a second instance. A cross-family
@@ -34,13 +34,11 @@
  * (`router/provider-router.ts`), which mints a second id and advertises a
  * second record, while the swallowed `session.init` leaves the ledger pinned to
  * the pre-swap id — so the orphan advertises a directory nothing creates.
- * Bounded, and fails closed on both readers that could act on it: the orphan
- * carries `afk: false`, and auto-subscribe requires `afk === true`
- * (`telegram/bot.ts`), while `/watch` selection re-checks `ledgerExists`
- * (`telegram/watch.ts`). Closing it means threading the live session id into
- * the router's inner construction so every inner resolves through the
- * explicit-id branch above; that touches swap/init semantics this module does
- * not own, so it is tracked separately rather than bundled here.
+ * Bounded, and fails closed on the main reader: `/watch` selection re-checks
+ * `ledgerExists` (`telegram/watch.ts`). Closing it means threading the live
+ * session id into the router's inner construction so every inner resolves
+ * through the explicit-id branch above; that touches swap/init semantics this
+ * module does not own, so it is tracked separately rather than bundled here.
  *
  * @module agent/providers/shared/presence-lifecycle
  */

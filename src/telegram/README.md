@@ -281,54 +281,6 @@ Covered:
 - `setup-wizard.test.ts` — `getMe` validation, `getUpdates` parsing,
   poll-with-early-stop
 
-## Bidirectional control — daemon role
-
-> **Status:** nothing arms the REPL side of this channel at present. The session
-> key, the ledger elicitation handler and the abort watcher were started by the
-> `/afk on` toggle, which was removed together with autonomous mode. The Telegram
-> `/abort` command was removed with it. The daemon-side code described below is
-> retained but is not reachable until the REPL side is armed again.
-
-The daemon can serve as the **phone-side half** of a bidirectional elicitation channel
-when watching a REPL session. The two processes communicate **only through the
-per-session ledger file** (`~/.afk/state/sessions/<id>/events.jsonl`) — no sockets,
-no shared memory, no second Telegram poller.
-
-Use `/watch <session-id>` to start watching a session. Automatic session discovery
-no longer runs; you must supply the session ID explicitly.
-
-### Rendering elicitations to the phone
-
-When the daemon's `SessionWatchManager._run` tail sees an `elicitation` record, it
-invokes `makeTelegramElicitationHandler` (from `elicitation-handler.ts`) to render the
-question interactively:
-
-- **`text` / open-ended questions** — sends a plain message and waits for the next
-  text reply from the operator.
-- **`choice` / `confirm` questions** — renders Telegram inline-keyboard buttons; the
-  operator taps an option.
-
-The message-handler bypasses the `state === 'idle'` guard for ledger-originated
-elicitations via `ledgerOriginatedPendingChats` (a `Set<number>` in
-`handlers/message.ts`) so phone replies are delivered even though no `AgentSession` is
-running inside the daemon for this session.
-
-### Answer handling
-
-After the operator answers, the daemon resolves the pending elicitation locally
-but discards the result — the REPL does not receive the answer. Restoring this
-path requires `ensureSessionKey` and `makeLedgerChannelHandler` (tracked in
-#5189). No test currently covers this intercept path; coverage is tracked in
-#5189.
-
-### Security boundary
-
-Telegram ingress is gated by the existing `AFK_TELEGRAM_ALLOWED_CHAT_IDS`
-allowlist. A remote reply is an input to the agent's reasoning, never a way
-around a blocking hook.
-
----
-
 ## Design decisions
 
 1. **One session per chat.** Simpler than per-user; works for both
