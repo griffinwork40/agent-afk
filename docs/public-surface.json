@@ -1043,6 +1043,11 @@
     },
     {
       "kind": "env",
+      "name": "AFK_DESKTOP_ENABLED",
+      "source": "src/config/env.desktop.ts"
+    },
+    {
+      "kind": "env",
       "name": "AFK_DIFF_LINES",
       "source": "src/config/env.misc.ts"
     },
@@ -1155,6 +1160,11 @@
       "kind": "env",
       "name": "AFK_FRAMEWORK_PROMPT_FILE",
       "source": "src/config/env.whatif.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_GLOBAL_CHAT_URL",
+      "source": "src/config/env.global-chat.ts"
     },
     {
       "kind": "env",
@@ -1640,11 +1650,6 @@
       "kind": "env",
       "name": "AFK_SKILL_STREAM_VERBOSE",
       "source": "src/config/env.ui.ts"
-    },
-    {
-      "kind": "env",
-      "name": "AFK_SMOKE_TEXT",
-      "source": "src/config/env.display.ts"
     },
     {
       "kind": "env",
@@ -2235,6 +2240,16 @@
       "kind": "env",
       "name": "VITEST",
       "source": "src/config/env.debug.ts"
+    },
+    {
+      "kind": "env",
+      "name": "WSL_DISTRO_NAME",
+      "source": "src/config/env.desktop.ts"
+    },
+    {
+      "kind": "env",
+      "name": "WSL_INTEROP",
+      "source": "src/config/env.desktop.ts"
     },
     {
       "kind": "env",
@@ -4488,6 +4503,11 @@
     },
     {
       "kind": "slash",
+      "name": "/global",
+      "source": "src/cli/slash/commands/global.ts"
+    },
+    {
+      "kind": "slash",
       "name": "/goal",
       "source": "src/cli/slash/commands/goal.ts"
     },
@@ -4820,6 +4840,11 @@
       "kind": "tool",
       "name": "create_schedule",
       "source": "src/agent/tools/schemas.schedule.ts"
+    },
+    {
+      "kind": "tool",
+      "name": "desktop_screenshot",
+      "source": "src/agent/tools/schemas.desktop-tools.ts"
     },
     {
       "kind": "tool",

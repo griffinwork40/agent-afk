@@ -16,7 +16,7 @@ import { sessionLabelFromTracePath } from '../../paths.js';
 import { SessionLedgerWriter } from '../session-ledger.js';
 import type { OutputEvent } from '../types.js';
 import type { ElicitationRequest } from '../types/sdk-types.js';
-import { captureGitHead, writeSessionMeta, type SessionStart } from './session-meta.js';
+import { captureGitHead, writeSessionMeta, type GitHeadSnapshot } from './session-meta.js';
 
 /**
  * Inputs for {@link LedgerLifecycle.ensure}. `getMetadata` is a lazy accessor so
@@ -43,20 +43,22 @@ export class LedgerLifecycle {
   private writer: SessionLedgerWriter | null = null;
   /** Set true once ledger creation has been attempted (success or not). */
   private initAttempted = false;
-  private start: { cwd: string; gitHead: SessionStart } | undefined;
+  private start: { cwd: string; gitHead: GitHeadSnapshot } | undefined;
   /** In-flight session-meta.json write; {@link seal} awaits it (#4959). */
   private metaWrite: Promise<void> | null = null;
   /** The most recent seal; a later seal waits for it. */
   private sealing: Promise<void> | undefined;
   /** Last-chance writer hook; see {@link setBeforeSeal}. */
-  private beforeSeal: (() => void) | null = null;
+  private beforeSeal: ((reason: string) => void) | null = null;
 
   /**
    * Register the one hook that runs synchronously at the start of every
    * {@link seal}, while the writer is still open: the last chance to record
-   * into the ledger being sealed. Must not throw.
+   * into the ledger being sealed. Receives the seal `reason` so the hook can
+   * distinguish terminal seals (close, abort) from non-terminal ones (reset /
+   * rewind). Must not throw.
    */
-  setBeforeSeal(hook: () => void): void {
+  setBeforeSeal(hook: (reason: string) => void): void {
     this.beforeSeal = hook;
   }
 
@@ -152,7 +154,7 @@ export class LedgerLifecycle {
    * settled, so nothing writes into `sessions/<id>/` after close (#4959).
    */
   async seal(reason: string): Promise<void> {
-    this.beforeSeal?.();
+    this.beforeSeal?.(reason);
     const writer = this.writer;
     const metaWrite = this.metaWrite;
     this.metaWrite = null;

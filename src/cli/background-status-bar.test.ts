@@ -7,6 +7,7 @@ import type {
   BackgroundRegistryEvents,
 } from '../agent/background-registry.js';
 import { __flushResizeBusForTests } from './terminal-size.js';
+import { CURSOR_SAVE, CURSOR_RESTORE } from './cup-frame-renderer.escapes.js';
 
 // ---------------------------------------------------------------------------
 // Minimal fake BackgroundAgentRegistry for testing — extends the same
@@ -500,7 +501,7 @@ describe('BackgroundStatusBar', () => {
 
   // -------------------------------------------------------------------------
   // 13. H-C1 bonus: totalRows ≤ 1 yields newRowCount = 0 → early-return
-  //     prevents the \x1b[s / \x1b[u escape pair from leaking when no rows
+  //     prevents the CURSOR_SAVE / CURSOR_RESTORE escape pair from leaking when no rows
   //     are paintable.
   // -------------------------------------------------------------------------
   it('skips ANSI save/restore escapes when terminal too small to paint any row', () => {
@@ -525,8 +526,8 @@ describe('BackgroundStatusBar', () => {
       .join('');
 
     // No save-cursor escape, no restore-cursor escape, no row-positioning escapes.
-    expect(writes).not.toContain('\x1b[s');
-    expect(writes).not.toContain('\x1b[u');
+    expect(writes).not.toContain(CURSOR_SAVE);
+    expect(writes).not.toContain(CURSOR_RESTORE);
     expect(writes).not.toMatch(/\x1b\[\d+;1H/);
 
     bar.stop();

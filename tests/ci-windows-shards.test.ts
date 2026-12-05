@@ -89,20 +89,36 @@ describe('Windows CI sharding contract', () => {
     expect(conditions).toEqual(["${{ !cancelled() && needs.test-windows-shards.result != 'cancelled' }}"]);
   });
 
-  it('keeps both coverage platforms, commands, artifact names and floors', () => {
+  it('keeps the ubuntu coverage gate, command, artifact name and floors', () => {
     const coverage = job('test');
-    expect(coverage).toContain('name: Test (${{ matrix.os }})');
-    expect(coverage).toContain('os: [ubuntu-latest, macos-latest]');
-    expect(coverage).not.toMatch(/^\s+include:/m);
-    expect(coverage).toContain('test-cmd: [pnpm test:coverage]');
-    expect(coverage).toContain('run: ${{ matrix.test-cmd }}');
-    expect(coverage).toContain('name: coverage-report-${{ matrix.os }}');
+    expect(coverage).toContain('name: Test (ubuntu-latest)');
+    expect(coverage).toContain('runs-on: ubuntu-latest');
+    expect(coverage).not.toMatch(/^\s+matrix:/m);
+    expect(coverage).toMatch(/^        run: pnpm test:coverage$/m);
+    expect(coverage).toContain('name: coverage-report-ubuntu');
     expect(coverage).toContain('retention-days: 14');
     expect(coverage).toContain('node-version: 22');
     const config = readFileSync(resolve(root, 'vitest.config.ts'), 'utf8');
     for (const floor of ['statements: 84', 'branches: 78', 'functions: 84', 'lines: 86']) expect(config).toContain(floor);
     expect(config).toContain("pool: 'forks'");
     expect(config).not.toContain('isolate: false');
+  });
+
+  it('runs exactly two macOS assertion shards behind the stable Test (macos-latest) check', () => {
+    const shards = job('test-macos-shards');
+    expect(shards).toContain('name: Test (macos-latest, shard ${{ matrix.shard }}/2)');
+    expect(shards).toContain('runs-on: macos-latest');
+    expect(shards).toContain('fail-fast: false');
+    expect(shards).toMatch(/^        shard: \[1, 2\]$/m);
+    expect(shards).toMatch(/^        run: pnpm test --shard=\$\{\{ matrix.shard \}\}\/2$/m);
+    expect(shards).not.toMatch(/^\s+(?:if|continue-on-error|needs):/m);
+    const gate = job('test-macos');
+    expect(gate).toContain('name: Test (macos-latest)');
+    expect(workflow.match(/^    name: Test \(macos-latest\)$/gm)).toHaveLength(1);
+    expect(gate).toContain('needs: test-macos-shards');
+    expect(gate).toMatch(/^    if: \$\{\{ always\(\) \}\}$/m);
+    expect(gate).toContain('SHARD_RESULT: ${{ needs.test-macos-shards.result }}');
+    expect(gate).not.toContain('continue-on-error:');
   });
 
   it('retains independent compatibility, PTY, smoke, build, docs and dashboard checks', () => {

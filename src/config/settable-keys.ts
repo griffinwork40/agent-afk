@@ -90,6 +90,10 @@ export const PROTECTED_ENV_KEYS: ReadonlySet<string> = new Set([
   'AFK_BROWSER_ALLOWED_DOMAINS',
   'AFK_BROWSER_BLOCKED_DOMAINS',
   'AFK_BROWSER_CONFIG',
+  // Desktop computer-use capability gate + per-app consent lists.
+  // The agent must not be able to enable desktop tools on its own or
+  // modify the app allow/block lists — these are operator-only decisions.
+  'AFK_DESKTOP_ENABLED',
   // Capability / tier gates the agent must not flip on itself.
   'AFK_ALLOW_PROJECT_MCP',
   'AFK_INTERNAL',
@@ -116,6 +120,10 @@ export const PROTECTED_ENV_KEYS: ReadonlySet<string> = new Set([
   'AFK_FRAMEWORK_DIR',
   'TELEGRAM_DATA_DIR',
   'AFK_TELEGRAM_CWD',
+  // Global-chat relay endpoint -- agent must not redirect messages to an
+  // attacker-controlled relay (same rationale as the *_BASE_URL suffix rule:
+  // an endpoint redirect carries the full conversation to wherever it points).
+  'AFK_GLOBAL_CHAT_URL',
 ]);
 
 export type EnvKeyClass = 'settable' | 'secret' | 'protected' | 'non-config' | 'unknown';
@@ -317,7 +325,7 @@ export const CONFIG_KEY_SPECS: readonly ConfigKeySpec[] = [
   { path: 'interactive.worktreeOnExit', tier: 'human', type: 'enum', enumValues: ['ask', 'keep', 'remove'], description: 'Clean-worktree quit policy (ask | keep | remove).' },
   { path: 'daemon.task', tier: 'human', type: 'string', description: 'Daemon task prompt.' },
   { path: 'daemon.taskId', tier: 'human', type: 'string', description: 'Daemon task id.' },
-  { path: 'daemon.verifyDone', tier: 'human', type: 'boolean', description: 'Daemon-surface "Done" verification gate (default: true): a cron-tick completion push whose response self-certifies "Done" with no corroborating evidence (a successful file write/edit or executed command) is relabelled "⚠️ Done (unverified)" with a caveat line. Set to false to disable. The daemon analog of telegram.verifyDone (which is REPL-only); the daemon is single-turn-per-tick, so the only honest enforcement is relabelling the outgoing push rather than bouncing a next turn. Human-tier: a self-honesty check on the agent\'s own completion reporting — the agent must not be able to disable it on its own config, same rationale as telegram.verifyDone.' },
+  { path: 'daemon.verifyDone', tier: 'human', type: 'boolean', description: 'Daemon-surface "Done" verification gate (default: true): a cron-tick completion push whose response self-certifies "Done" with no corroborating evidence (a successful file write/edit or executed command) is relabelled "⚠️ Done (unverified)" with a caveat line. Set to false to disable. The daemon is single-turn-per-tick, so the only honest enforcement is relabelling the outgoing push rather than bouncing a next turn. Human-tier: a self-honesty check on the agent\'s own completion reporting — the agent must not be able to disable it on its own config.' },
   // Human-tier: only the user may grant a plugin access to additional env vars.
   // A plugin manifest must never be able to grant itself access — only the
   // user\'s config counts. The agent tool must not be able to set this key either,

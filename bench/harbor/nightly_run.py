@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tomllib
 
+from bench.harbor.exit_reason import annotate
 from bench.harbor.nightly_report import build_record
 
 
@@ -36,8 +37,10 @@ def main():
     parser.add_argument('--tasks', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--prepare-only', action='store_true')
+    parser.add_argument('--spec', type=Path, default=None,
+                        help='Path to spec JSON (default: nightly.json next to this file)')
     args = parser.parse_args()
-    spec_path = Path(__file__).with_name('nightly.json')
+    spec_path = args.spec if args.spec is not None else Path(__file__).with_name('nightly.json')
     spec = json.loads(spec_path.read_text())
     # Verify exact names before starting paid work. Harbor's task_names uses glob
     # matching; these literal names contain no wildcard characters.
@@ -64,6 +67,8 @@ def main():
                     run_url=f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
                     event=os.environ['GITHUB_EVENT_NAME'])
     record = build_record(args.output / 'nightly', spec, metadata)
+    # Closed-vocabulary reason only; never agent output (bench/harbor/exit_reason.py).
+    annotate(record, args.output / 'nightly')
     if completed.returncode:
         record['valid_for_comparison'] = False
         record['harness_error'] = 'HarborNonZeroExit'

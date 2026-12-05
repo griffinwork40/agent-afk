@@ -32,6 +32,7 @@ import { displayWidth, truncateDisplayWidth } from '../../display.js';
 import { ResizeBus, getTerminalWidth } from '../../terminal-size.js';
 import { isPlainOutputRequested } from '../../../config/env.js';
 import { contentBand, contentMargin } from '../../render/measure.js';
+import { CURSOR_SAVE, CURSOR_RESTORE } from '../../cup-frame-renderer.escapes.js';
 
 /**
  * Compact glyph + tone for a terminal kind on the ledger rail.
@@ -160,21 +161,21 @@ export function createVerdictLedger(opts: VerdictLedgerOptions = {}): VerdictLed
     // Pass cols explicitly so the margin is derived from the same width used
     // by renderRail() above — both must agree on the band geometry.
     const pad = contentMargin(cols);
-    stream!.write('\x1b[s');
+    stream!.write(CURSOR_SAVE);
     stream!.write(`\x1b[${row};1H`);
     stream!.write('\x1b[2K');
     stream!.write(pad + line!);
-    stream!.write('\x1b[u');
+    stream!.write(CURSOR_RESTORE);
   }
 
   function doClearRow(): void {
     if (!stream?.isTTY) return;
     const totalRows = currentTotalRows();
     const row = paintRow(totalRows);
-    stream!.write('\x1b[s');
+    stream!.write(CURSOR_SAVE);
     stream!.write(`\x1b[${row};1H`);
     stream!.write('\x1b[2K');
-    stream!.write('\x1b[u');
+    stream!.write(CURSOR_RESTORE);
   }
 
   // ── Rail content renderer ────────────────────────────────────────────────────

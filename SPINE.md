@@ -6,7 +6,7 @@
 ## Invariants
 
 - **INV-001** (2026-09-17, spine-init): Long comment blocks (≥15 lines) must open with `// Invariant:`, `// Contract:`, or `// History:` (reinforced 2026-09-18)
-- **INV-002** (2026-09-17, spine-init): Every DECSTBM emit must be bracketed by `\x1b[s`/`\x1b[u` save/restore or carry a comment explaining why cursor-home is safe at that site (DEC VT spec: CSI r always homes the cursor to (1,1)) (`src/cli/status-line.ts:286-290`)
+- **INV-002** (2026-09-17, spine-init): Every DECSTBM emit must be bracketed by a DECSC/DECRC (`\x1b7`/`\x1b8`, the shared `CURSOR_SAVE`/`CURSOR_RESTORE` constants) save/restore or carry a comment explaining why cursor-home is safe at that site (DEC VT spec: CSI r always homes the cursor to (1,1)). Amended 2026-12-03: the SCO pair `\x1b[s`/`\x1b[u` is not honored by Apple Terminal after CSI r, so it is no longer an acceptable bracket (`src/cli/cup-frame-renderer.escapes.ts`, guarded by `src/cli/cursor-save-restore.guard.test.ts`)
 - **INV-003** (2026-09-17, spine-init): Before first `log-update.render()` of a session, cursor must be at the target row (typically `stdout.rows - 1`)
 - **INV-004** (2026-09-17, spine-init): Lifecycle flag must be set synchronously before any `await` that could trigger interval timer or resize handler re-entry
 - **INV-005** (2026-09-17, spine-init): Published npm artifact must not ship test scaffolding or stray internal-tier IP
@@ -59,7 +59,7 @@
 - **INV-052** (2026-09-22, 40d6aa9a-531d-4970-9c68-38ea62305453): pinnedReadRoots suppresses parent inheritance; extraReadRoots composes additively. Field name signals semantics to callers (`src/agent/dag-subagent.ts:57-82`)
 - **INV-053** (2026-09-22, 4bfcc723-17a3-457b-8cfc-192ac9cccc71): Confined subagents must be granted read access to the skills directory to discover sibling skill definitions.
 - **INV-054** (2026-09-23, 9b0972da-73c1-42b1-a75c-12d1ef18452a): Compose node agent-type resolution must fail the entire DAG eagerly before any subagent forks. (reinforced 2026-09-23)
-- **INV-055** (2026-09-23, 9b0972da-73c1-42b1-a75c-12d1ef18452a): Compose node tool restriction must be mechanically enforced via canUseTool callback, not just telemetry labels. (reinforced 2026-09-23)
+- **INV-055** (2026-09-23, 9b0972da-73c1-42b1-a75c-12d1ef18452a): Compose node tool restriction must be mechanically enforced via canUseTool callback, not just telemetry labels. (partially weakened 2026-11-24)
 - **INV-056** (2026-09-23, 23cc6bb4-4b31-48ce-a66b-1b927d56037f): Compose node system prompt and model defaults must flow through resolveComposeNodeAgent() return object, not inline lookups. (`src/agent/tools/compose-agent-resolve.ts`)
 - **INV-057** (2026-09-23, 71ae57b4-d945-46ad-9edb-b437c9fd8008): Attachment resolution in compose nodes uses per-node async Promise.all with try/catch sentinels; pre-failed nodes are excluded from the DAG via edge filtering. (`src/agent/tools/compose-executor.ts`)
 - **INV-059** (2026-10-04, 65e2fdea-f644-4160-b1b2-c8cc79fb4ab3): Signal handlers must write exitReason to a mutable ref BEFORE calling rl.close(), so the session saver can record the reason alongside endedAt. ExitReasonRef type enforces union type safety (`src/cli/commands/interactive/interactive.cleanup.ts:112-116, 138-143`)

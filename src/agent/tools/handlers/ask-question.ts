@@ -129,6 +129,7 @@ export const askQuestionHandler: ToolHandler = async (input, signal, context) =>
     ...(obj['allow_custom'] !== undefined && { allowCustom: Boolean(obj['allow_custom']) }),
   };
 
+  const elicitationStart = Date.now();
   const result = await elicitationRouter.route(request, {
     signal,
     // Marks this session's presence file as blocked-on-human for the duration of
@@ -141,6 +142,7 @@ export const askQuestionHandler: ToolHandler = async (input, signal, context) =>
     // the shared global slot, eliminating the concurrent-task race condition.
     ...(context?.sessionId !== undefined ? { sessionKey: context.sessionId } : {}),
   });
+  context?.turnTrace?.addAwaitingUser(Date.now() - elicitationStart);
   // Contract: only `decline` (no handler installed) and `cancel` (user
   // interrupted) are surfaced to the agent as tool errors. `accept` and
   // `skip` are both successful outcomes — `skip` is the deliberate
@@ -148,8 +150,9 @@ export const askQuestionHandler: ToolHandler = async (input, signal, context) =>
   // `allow_skip: true`), and the agent receives `{ action: 'skip' }` in
   // the JSON content. The system prompt in agent/routing-directive.ts
   // documents this distinction: "skip (optional question skipped)" is a
-  // listed action, while "After a `cancel` or `decline`, stop and tell the
-  // user what information you need" only fires for the two error actions.
+  // listed action, while after a `cancel` or `decline` the agent must not
+  // re-ask — it should either proceed on a stated assumption (reversible
+  // work) or end with a Blocked terminal state (irreversible work).
   //
   // The `isError: true` is preserved (the model must still stop on a decline),
   // but it is tagged `failureClass: 'elicitation-declined'` so the

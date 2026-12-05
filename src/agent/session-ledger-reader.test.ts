@@ -20,7 +20,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('tailLedger generation resets', () => {
-  it('survives a reset seal and follows repeated atomic replacement, even larger than old offset', async () => {
+  it.each(['reset', 'rewind'])('survives a %s seal and follows repeated atomic replacement, even larger than old offset', async (reason) => {
     writeFileSync(getSessionLedgerPath(id), line('old'));
     const abort = new AbortController();
     const seen: LedgerRecord[] = [];
@@ -30,7 +30,7 @@ describe('tailLedger generation resets', () => {
     })();
     try {
       await vi.waitFor(() => expect(seen).toHaveLength(1));
-      appendFileSync(getSessionLedgerPath(id), JSON.stringify({ v: 1, ts: Date.now(), kind: 'closed', reason: 'reset' }) + '\n');
+      appendFileSync(getSessionLedgerPath(id), JSON.stringify({ v: 1, ts: Date.now(), kind: 'closed', reason }) + '\n');
       // Let a real polling cycle consume the seal BEFORE the new inode exists.
       await new Promise((resolve) => setTimeout(resolve, 300));
       replace(line('new'.repeat(1000)));

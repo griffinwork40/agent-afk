@@ -41,7 +41,7 @@ export interface SharedChatOptionOverrides {
   worktreeBaseDescriptionSuffix?: string;
   /**
    * Override description for --dangerously-skip-permissions.
-   * Interactive mentions the live Shift+Tab toggle; chat omits it.
+   * Interactive appends toggle/persist instructions; chat uses a shorter form.
    */
   dangerouslySkipPermissionsDescription?: string;
 }
@@ -54,6 +54,7 @@ const WORKTREE_BASE_BASE =
 
 const DSP_BASE =
   'Force unrestricted mode (already the default for new installs): skip path-approval prompts; read/write ANY path with no confirmation';
+
 
 /**
  * Register the options shared by `afk chat` and `afk interactive` onto `cmd`.
@@ -126,5 +127,8 @@ export function applySharedChatOptions(
         return value;
       },
     )
-    .option('--dangerously-skip-permissions', dangerouslySkipPermissionsDescription);
+    .option(
+      '--dangerously-skip-permissions',
+      dangerouslySkipPermissionsDescription,
+    );
 }
