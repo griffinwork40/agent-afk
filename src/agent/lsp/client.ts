@@ -276,8 +276,11 @@ export class LspClient {
     if (this.workspaceEditHandler) throw new LspClientError('response', 'Another workspace edit is active');
     let active = true;
     let pending: Promise<unknown> = Promise.resolve();
+    let editCount = 0;
+    const MAX_EDITS = 25;
     this.workspaceEditHandler = (edit) => {
       if (!active) return Promise.resolve({ applied: false, failureReason: 'Command has completed' });
+      if (++editCount > MAX_EDITS) return Promise.resolve({ applied: false, failureReason: `Command pushed more than ${MAX_EDITS} edits` });
       // Sequential edits use the disk/version produced by their predecessor.
       const task = pending.then(() => active
         ? handler(edit)
