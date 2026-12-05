@@ -17,6 +17,7 @@
  */
 
 import type { Command } from 'commander';
+import { basename, dirname } from 'path';
 import { existsSync, readFileSync } from 'fs';
 import { writeJsonFile } from '../../utils/json-file.js';
 import { createInterface } from 'node:readline/promises';
@@ -41,8 +42,8 @@ interface MigrateOptions {
 export function registerMigrateCommand(program: Command): void {
   program
     .command('migrate [binary]')
-    .description('Import plugins, skills, and MCP servers from Claude Code / Codex into AFK')
-    .option('--from <binary>', 'Source binary to import from (claude-code | codex)')
+    .description('Import plugins, skills, and MCP servers from Claude Code / Codex / Hermes into AFK')
+    .option('--from <binary>', 'Source binary to import from (claude-code | codex | hermes)')
     .option('--dry-run', 'Show what would be imported without writing config')
     .option('--mcp', 'Also import MCP servers (off by default — discloses each command first)')
     .option('-y, --yes', 'Apply without the interactive confirmation (non-interactive / CI)')
@@ -72,10 +73,7 @@ export function registerMigrateCommand(program: Command): void {
       let selectedHermesCategories: string[] | undefined;
       if (hermesTarget !== undefined && hermesTarget.skills.length > 0) {
         const allCategories = [...new Set(
-          hermesTarget.skills.map((s) => {
-            const parts = s.path.split('/');
-            return parts[parts.length - 2] ?? '';
-          }).filter((c) => c.length > 0),
+          hermesTarget.skills.map((s) => basename(dirname(s.path))).filter((c) => c.length > 0),
         )].sort();
 
         if (opts.yes === true || !process.stdin.isTTY) {
@@ -183,8 +181,7 @@ function printSourceSummary(src: DetectedSource, includeMcp: boolean): void {
     const byCategory = new Map<string, string[]>();
     for (const skill of src.skills) {
       // skill.path is <hermesHome>/skills/<category>/<skillName>
-      const parts = skill.path.split('/');
-      const category = parts[parts.length - 2] ?? 'unknown';
+      const category = basename(dirname(skill.path)) || 'unknown';
       const existing = byCategory.get(category) ?? [];
       existing.push(skill.name);
       byCategory.set(category, existing);
@@ -241,10 +238,7 @@ export function buildImportBlock(
       const categories = hermesCategories !== undefined
         ? hermesCategories
         : [...new Set(
-            src.skills.map((s) => {
-              const parts = s.path.split('/');
-              return parts[parts.length - 2] ?? '';
-            }).filter((c) => c.length > 0),
+            src.skills.map((s) => basename(dirname(s.path))).filter((c) => c.length > 0),
           )].sort();
       block[src.binary] = {
         plugins: false,
