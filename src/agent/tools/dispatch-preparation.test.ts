@@ -4,12 +4,20 @@ vi.mock('../auth/credential-resolver.js', () => ({
   resolveCredentialForModel: vi.fn(() => 'fresh-default-key'),
 }));
 
+vi.mock('../routing-telemetry.js', () => ({
+  appendRoutingDecision: vi.fn(() => Promise.resolve()),
+}));
+
 import { resolveCredentialForModel } from '../auth/credential-resolver.js';
 import { defaultTierModelFallback } from '../subagent/resolve-child-model.js';
 import { prepareDispatchModel, resolveChildMaxDepth, type DispatchCredentialPolicy } from './dispatch-preparation.js';
 import { buildChildConfigWithoutNesting, type BuildChildConfigArgs } from './subagent/child-config.js';
 import { buildComposeDagNode, type BuildComposeDagNodeArgs } from './compose-executor.node-build.js';
 import type { SubagentDAGNode } from '../dag-subagent.js';
+import { preflightComposeCall } from './compose-executor.preflight.js';
+import { SkillExecutor } from './skill-executor.js';
+import type { ComposeExecutorContext } from './compose-executor.context.js';
+import type { SkillExecutorContext } from './skill-executor/types.js';
 
 const policies: DispatchCredentialPolicy[] = ['skip-openai-resolution', 'resolve-then-omit-openai'];
 
@@ -202,29 +210,59 @@ describe('resolveChildMaxDepth (#4042 Stage 3 — shared depth preparation)', ()
     vi.unstubAllEnvs();
   });
 
-  it('agent and compose callers produce the same maxDepth for the same input (parity)', () => {
-    // Previously this test called resolveChildMaxDepth on both sides, which
-    // compared the helper with itself and could not detect the two callers being
-    // wired differently.  Replaced with executor-level boundary assertions:
-    // subagent-executor.execute-once and compose-executor.preflight both call
-    // resolveChildMaxDepth(ctx.maxDepth); the skill executor's depth-gate uses
-    // the same expression.  We verify that the value each executor would derive
-    // matches the helper's output for the same ctx.maxDepth input, confirming
-    // end-to-end wiring parity.
-    vi.stubEnv('AFK_MAX_NESTING_DEPTH', '4');
-    const envDefault = 4; // what resolveMaxNestingDepth() returns for '4'
+  it('compose and skill executors enforce the same depth cap as the helper (parity)', async () => {
+    // Exercises real executor entry points so a wiring regression (e.g. an
+    // executor computing depth inline instead of via resolveChildMaxDepth)
+    // would be caught.  The previous version called resolveChildMaxDepth on
+    // both sides, comparing the helper with itself.
 
-    // Absent ctx.maxDepth: all three executors fall back to env default.
-    expect(resolveChildMaxDepth(undefined)).toBe(envDefault); // subagent-executor path
-    expect(resolveChildMaxDepth(undefined)).toBe(envDefault); // compose-executor path
-    // skill-executor uses the same expression: ctx.maxDepth ?? resolveMaxNestingDepth()
-    // which is exactly resolveChildMaxDepth(ctx.maxDepth) — same result.
-    expect(resolveChildMaxDepth(undefined)).toBe(envDefault); // skill-executor path
+    const ac = new AbortController();
+    const fakeSession = { sessionId: 'test-session', abortSignal: ac.signal };
 
-    // Explicit ctx.maxDepth: all executors honour it unchanged.
-    expect(resolveChildMaxDepth(2)).toBe(2); // subagent-executor path
-    expect(resolveChildMaxDepth(2)).toBe(2); // compose-executor path
-    expect(resolveChildMaxDepth(2)).toBe(2); // skill-executor path
-    vi.unstubAllEnvs();
+    // --- compose executor (preflightComposeCall is sync, no network needed) ---
+    const composeCtx: ComposeExecutorContext = {
+      parentSession: fakeSession as ComposeExecutorContext['parentSession'],
+      defaultSubagentModel: 'sonnet',
+      apiKey: 'sk-ant-test',
+      systemPrompt: 'test',
+      depth: 2,      // at the cap
+      maxDepth: 2,   // cap = 2  →  depth >= maxDepth → refusal
+    };
+    const composeCall = {
+      id: 'test-compose',
+      input: { nodes: [{ id: 'n1', prompt: 'hi', depends_on: [] }] },
+      signal: ac.signal,
+    };
+    const composeResult = preflightComposeCall(composeCall as Parameters<typeof preflightComposeCall>[0], composeCtx);
+    expect(composeResult.ok).toBe(false);
+    if (!composeResult.ok) {
+      expect(composeResult.result.isError).toBe(true);
+      expect(composeResult.result.content).toMatch(/depth/i);
+    }
+
+    // compose with depth below cap → preflight passes the depth gate
+    const composeCtxUnder = { ...composeCtx, depth: 1, maxDepth: 2 };
+    const composeResultUnder = preflightComposeCall(
+      composeCall as Parameters<typeof preflightComposeCall>[0],
+      composeCtxUnder,
+    );
+    expect(composeResultUnder.ok).toBe(true);
+    if (composeResultUnder.ok) {
+      expect(composeResultUnder.maxDepth).toBe(2);
+    }
+
+    // --- skill executor (SkillExecutor.execute returns refusal at depth cap) ---
+    const skillCtx: SkillExecutorContext = {
+      parentSession: fakeSession as SkillExecutorContext['parentSession'],
+      defaultSubagentModel: 'sonnet',
+      depth: 3,      // at the cap
+      maxDepth: 3,   // cap = 3  →  depth >= maxDepth → refusal
+    };
+    const skillExecutor = new SkillExecutor(skillCtx);
+    const skillCall = { id: 'test-skill', input: { name: 'some-skill' }, signal: ac.signal };
+    const skillResult = await skillExecutor.execute(skillCall as Parameters<SkillExecutor['execute']>[0]);
+    expect(skillResult.isError).toBe(true);
+    expect(typeof skillResult.content).toBe('string');
+    expect(skillResult.content as string).toMatch(/depth/i);
   });
 });
