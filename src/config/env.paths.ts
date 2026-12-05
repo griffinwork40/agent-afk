@@ -25,6 +25,13 @@ export const PATHS_ENV_REGISTRY = [
     category: 'paths',
   },
   {
+    name: 'HERMES_HOME',
+    description: 'Hermes configuration and skill directory used for imports. Defaults to ~/.hermes.',
+    type: 'string',
+    required: false,
+    category: 'paths',
+  },
+  {
     name: 'AFK_HOME',
     description: 'Override the AFK home directory. Default: ~/.afk/.',
     type: 'string',
