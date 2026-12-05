@@ -394,4 +394,30 @@ describe('applyFallbackModel', () => {
     applyFallbackModel('haiku', withJournal);
     expect(markModelSwitch).toHaveBeenCalledTimes(1);
   });
+
+  it('with notice: writes model and modelFallback in a single merged metadata call (#4904 #10)', () => {
+    vi.mocked(resolveModelId).mockReturnValue('claude-haiku-4-5');
+    const { deps, stateManager } = makeMockDeps({ config: { model: 'sonnet' } });
+    let callCount = 0;
+    const originalSet = stateManager.setSessionMetadata.bind(stateManager);
+    vi.spyOn(stateManager, 'setSessionMetadata').mockImplementation((updater) => {
+      callCount++;
+      return originalSet(updater);
+    });
+    applyFallbackModel('haiku', deps, {
+      from: 'sonnet',
+      to: 'haiku',
+      reason: 'usage-limit',
+      text: 'Switched to haiku due to usage limit.',
+    });
+    expect(callCount).toBe(1);
+    const meta = stateManager.getSessionMetadata();
+    expect(meta.model).toBe('claude-haiku-4-5');
+    expect(meta.modelFallback).toEqual({
+      from: 'sonnet',
+      to: 'haiku',
+      reason: 'usage-limit',
+      text: 'Switched to haiku due to usage limit.',
+    });
+  });
 });
