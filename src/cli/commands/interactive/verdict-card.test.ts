@@ -15,6 +15,7 @@ import {
 } from './verdict-card.js';
 import { createVerdictLedger } from './verdict-ledger.js';
 import { parseTerminalState, type TerminalState } from './terminal-state.js';
+import { CURSOR_SAVE, CURSOR_RESTORE } from '../../cup-frame-renderer.escapes.js';
 import { displayWidth, stripAnsi as displayStripAnsi } from '../../display.js';
 
 const stripAnsi = (s: string): string => s.replace(/\x1b\[[0-9;]*m/g, '');
@@ -401,8 +402,8 @@ describe('createVerdictLedger — pinned footer painter', () => {
     // CUP to row 9 = totalRows(10) - status(1) - adjacentRows(0) = 9
     expect(writes).toContain('\x1b[9;1H');
     // Must save/restore cursor
-    expect(writes).toContain('\x1b[s');
-    expect(writes).toContain('\x1b[u');
+    expect(writes).toContain(CURSOR_SAVE);
+    expect(writes).toContain(CURSOR_RESTORE);
     // Must erase the line before painting
     expect(writes).toContain('\x1b[2K');
 

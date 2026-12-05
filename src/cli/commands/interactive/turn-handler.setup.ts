@@ -20,7 +20,6 @@ import { isDebugEnabled } from '../../../utils/debug.js';
 import { createConsoleWriter } from '../../slash/writer.js';
 import { ttfbRendererOptions, type TurnTtfbState } from './turn-handler.ttfb.js';
 import { syncCapturePathRef } from './turn-handler.capture-sync.js';
-import { setTerminalTitleIfEnabled, formatTerminalTitle } from '../../_lib/capture-mode.js';
 
 // ─── Renderer options builder ────────────────────────────────────────────────
 
@@ -212,12 +211,12 @@ export async function teardownTurn(params: {
   completionWriter: CompletionWriter | undefined;
   pickerRef: PausedPickerRef;
   disposeRendererOnce: () => Promise<void>;
+  endTitleTurn: () => void;
 }): Promise<void> {
-  const { h, completionWriter, pickerRef, disposeRendererOnce } = params;
+  const { h, completionWriter, pickerRef, disposeRendererOnce, endTitleTurn } = params;
 
   await disposeRendererOnce();
-  // OSC 2 title: reset "· running" on EVERY exit path (clean, ESC, error).
-  setTerminalTitleIfEnabled(process.stdout, formatTerminalTitle(process.cwd(), false));
+  endTitleTurn();
 
   if (completionWriter) {
     // Restore the idle sink (routes through compositor.commitAbove on the

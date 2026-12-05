@@ -244,5 +244,10 @@ export async function buildComposeDagNode(args: BuildComposeDagNodeArgs): Promis
       : {}),
     // Per-node resolved attachments; depth+1/maxDepth for preamble (#2266).
     ...(resolvedAttachments !== undefined ? { resolvedAttachments } : {}), depth: depth + 1, maxDepth,
+    // Per-node effort: thread from the parsed compose node into the DAG node
+    // spec so dag-subagent.dispatch.ts can forward it into the fork config.
+    // Precedence (applied in buildBaseChildConfig for agent-tool path; here
+    // for compose): per-node effort > named-agent frontmatter effort > model default.
+    ...(n.effort !== undefined ? { effort: n.effort } : {}),
   };
 }

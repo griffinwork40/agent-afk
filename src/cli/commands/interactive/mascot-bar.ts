@@ -42,6 +42,7 @@ import {
 import { detectGoblinMascot } from '../../_lib/capture-mode.js';
 import { contentMargin } from '../../render/measure.js';
 import type { LoopStage } from './loop-stage.js';
+import { CURSOR_SAVE, CURSOR_RESTORE } from '../../cup-frame-renderer.escapes.js';
 
 /** Rows the band occupies while the mascot is visible. */
 export const MASCOT_BAR_ROWS = MINI_MASCOT_HEIGHT;
@@ -254,14 +255,14 @@ export class MascotBar {
   private clearBand(): void {
     if (!this.stream.isTTY || this.lastRowCount <= 0) return;
     const totalRows = this.stream.rows ?? 24;
-    this.stream.write('\x1b[s');
+    this.stream.write(CURSOR_SAVE);
     for (let i = 0; i < this.lastRowCount; i++) {
       const row = this.lastStartRow + i;
       if (row < 1 || row > totalRows) continue;
       this.stream.write(`\x1b[${row};1H`);
       this.stream.write('\x1b[2K');
     }
-    this.stream.write('\x1b[u');
+    this.stream.write(CURSOR_RESTORE);
     this.lastRowCount = 0;
     this.lastStartRow = 0;
   }
@@ -332,14 +333,14 @@ export class MascotBar {
     // If idle but still holding the reservation, blank the rows and return.
     // The band stays reserved (no DECSTBM change) but visually empty.
     if (!wantSprite) {
-      this.stream.write('\x1b[s');
+      this.stream.write(CURSOR_SAVE);
       for (let i = 0; i < desired; i++) {
         const row = startRow + i;
         if (row < 1 || row > totalRows) continue;
         this.stream.write(`\x1b[${row};1H`);
         this.stream.write('\x1b[2K');
       }
-      this.stream.write('\x1b[u');
+      this.stream.write(CURSOR_RESTORE);
       this.lastStartRow = startRow;
       this.lastRowCount = desired;
       return;
@@ -358,7 +359,7 @@ export class MascotBar {
     const spritePrefix = this.spriteInMargin
       ? ' '.repeat(Math.max(0, Math.floor((pad.length - MINI_MASCOT_WIDTH) / 2)))
       : pad + GUTTER;
-    this.stream.write('\x1b[s');
+    this.stream.write(CURSOR_SAVE);
     for (let i = 0; i < desired; i++) {
       const row = startRow + i;
       if (row < 1 || row > totalRows) continue;
@@ -366,7 +367,7 @@ export class MascotBar {
       this.stream.write('\x1b[2K');
       this.stream.write(spritePrefix + (lines[i] ?? ''));
     }
-    this.stream.write('\x1b[u');
+    this.stream.write(CURSOR_RESTORE);
     this.lastStartRow = startRow;
     this.lastRowCount = desired;
   }
@@ -382,7 +383,7 @@ export class MascotBar {
    * `MINI_MASCOT_WIDTH + GUTTER.length` columns starting at column 1. Requiring
    * only that many columns lets the sprite's last cell land in the terminal's
    * final column, arming DECAWM's pending-wrap state — the save/restore
-   * (`\x1b[s`/`\x1b[u`) around the paint does not reset that per-row flag. The
+   * (`CURSOR_SAVE`/`CURSOR_RESTORE`) around the paint does not reset that per-row flag. The
    * old right-aligned band reserved a trailing `RIGHT_MARGIN` column for the
    * same reason; this is that guard's left-aligned equivalent: require one
    * spare column past the sprite's own width so the last written cell is never
