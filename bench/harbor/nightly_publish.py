@@ -19,24 +19,34 @@ def command(*args, cwd=None):
 
 def publish(record: dict, remote: str, work: Path) -> tuple[str, dict]:
     """Use a separate repository; no checkout, merge or push to main is possible."""
+    return publish_records([record], remote, work)[0]
+
+
+def publish_records(records: list[dict], remote: str, work: Path) -> list[tuple[str, dict]]:
+    """Append both arms in a single fast-forward push before reporting alerts."""
     command('git', 'init', '--initial-branch', BRANCH, str(work))
     command('git', 'remote', 'add', 'origin', remote, cwd=work)
     exists = command('git', 'ls-remote', '--heads', 'origin', f'refs/heads/{BRANCH}', cwd=work)
     if exists:
         command('git', 'fetch', '--depth=1', 'origin', f'refs/heads/{BRANCH}', cwd=work)
         command('git', 'checkout', '--detach', 'FETCH_HEAD', cwd=work)
-    history, appended = append_history(work / 'history.jsonl', record)
-    decision = regression(history) if appended else dict(alert=False, reason='Already recorded')
-    text = summary(record, decision)
-    command('git', 'config', 'user.name', 'AFK Agent', cwd=work)
-    command('git', 'config', 'user.email', 'agent@agentafk.com', cwd=work)
-    command('git', 'add', 'history.jsonl', cwd=work)
-    changed = subprocess.run(['git', 'diff', '--cached', '--quiet'], cwd=work).returncode
+    reports = []
+    changed = False
+    for record in records:
+        history, appended = append_history(work / 'history.jsonl', record)
+        changed |= appended
+        decision = regression(history) if appended else dict(alert=False, reason='Already recorded')
+        reports.append((summary(record, decision), decision))
     if changed:
-        subprocess.run(['git', 'commit', '-F', '-'], cwd=work, input=f"eval: {record['metadata']['date']} {record['metadata']['run_id']}\n", text=True, check=True)
+        command('git', 'config', 'user.name', 'AFK Agent', cwd=work)
+        command('git', 'config', 'user.email', 'agent@agentafk.com', cwd=work)
+        command('git', 'add', 'history.jsonl', cwd=work)
+        meta = records[0]['metadata']
+        subprocess.run(['git', 'commit', '-F', '-'], cwd=work,
+                       input=f"eval: {meta['date']} {meta['run_id']}\n", text=True, check=True)
         # Fast-forward only. Any concurrent writer fails visibly, never overwrites history.
         command('git', 'push', 'origin', f'HEAD:refs/heads/{BRANCH}', cwd=work)
-    return text, decision
+    return reports
 
 
 def report_issue(text: str, repo: str, body: Path):
@@ -57,19 +67,20 @@ def report_issue(text: str, repo: str, body: Path):
 
 def main():
     parser = argparse.ArgumentParser(__doc__)
-    parser.add_argument('--record', type=Path, required=True)
+    parser.add_argument('--record', type=Path, action='append', required=True)
     args = parser.parse_args()
-    record = json.loads(args.record.read_text())
+    records = [json.loads(path.read_text()) for path in args.record]
     repo = os.environ['GITHUB_REPOSITORY']
     remote = f"https://github.com/{repo}.git"
     # gh configures git authentication from GH_TOKEN; no secret in URL/argv/history.
     command('gh', 'auth', 'setup-git')
     with tempfile.TemporaryDirectory() as directory:
-        text, decision = publish(record, remote, Path(directory) / 'results')
+        reports = publish_records(records, remote, Path(directory) / 'results')
         with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a') as stream:
-            stream.write(text)
-        if decision['alert']:
-            report_issue(text, repo, Path(directory) / 'issue.md')
+            stream.writelines(text + '\n' for text, _ in reports)
+        alerts = [text for text, decision in reports if decision['alert']]
+        if alerts:
+            report_issue('\n'.join(alerts), repo, Path(directory) / 'issue.md')
             raise SystemExit('Nightly behaviour regression: tracking issue updated')
 
 

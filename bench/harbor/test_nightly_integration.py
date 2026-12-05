@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -11,10 +12,11 @@ import pytest
 from bench.harbor.afk_agent import AfkAgent
 from bench.harbor.nightly_run import harbor_config
 from bench.harbor.nightly_report import build_record
-from bench.harbor.nightly_publish import publish, report_issue
+from bench.harbor.nightly_publish import publish, publish_records, report_issue
 
 SPEC = json.loads(Path(__file__).with_name('nightly.json').read_text())
 SPEC_GOD = json.loads(Path(__file__).with_name('nightly-god.json').read_text())
+SPEC_MINIMAL = json.loads(Path(__file__).with_name('nightly-minimal.json').read_text())
 
 
 def test_harbor_config(tmp_path, monkeypatch):
@@ -125,6 +127,7 @@ def test_spec_required_keys(spec, spec_name):
 @pytest.mark.parametrize('spec,spec_name', [
     (SPEC, 'nightly.json'),
     (SPEC_GOD, 'nightly-god.json'),
+    (SPEC_MINIMAL, 'nightly-minimal.json'),
 ])
 def test_harbor_config_reflects_spec(spec, spec_name, tmp_path, monkeypatch):
     """harbor_config() must wire spec fields into the job config correctly."""
@@ -184,6 +187,33 @@ def test_prepare_only_writes_config(tmp_path, monkeypatch):
     assert cfg['agents'][0]['kwargs']['variant'] == 'god'
 
 
+def test_runner_uses_shared_utc_date_and_attempt(tmp_path, monkeypatch):
+    from bench.harbor.nightly_run import main
+
+    tasks, output = tmp_path / 'tasks', tmp_path / 'out'
+    for name in SPEC_MINIMAL['tasks']:
+        (tasks / name).mkdir(parents=True)
+        (tasks / name / 'task.toml').write_text(
+            f'[environment]\nbuild_timeout_sec = {SPEC_MINIMAL["build_timeout_sec"]}\n')
+    for key, value in dict(NIGHTLY_DATE='2026-01-23', ANTHROPIC_API_KEY='fake-api',
+                           GITHUB_SHA='a'*40, GITHUB_RUN_ID='42', GITHUB_RUN_ATTEMPT='2',
+                           GITHUB_SERVER_URL='https://github.com', GITHUB_REPOSITORY='test/test',
+                           GITHUB_EVENT_NAME='schedule').items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(sys, 'argv', ['nightly_run', '--spec',
+                        str(Path(__file__).with_name('nightly-minimal.json')),
+                        '--package', str(tmp_path / 'package.tgz'), '--tasks', str(tasks),
+                        '--output', str(output)])
+    with patch('bench.harbor.nightly_run.subprocess.run', return_value=MagicMock(returncode=0)):
+        with pytest.raises(SystemExit, match='infrastructure failure'):
+            main()  # No trials produced by the mock; still emit a sanitized record.
+    record = json.loads((output / 'record.json').read_text())
+    assert record['variant'] == 'minimal'
+    assert record['metadata']['date'] == '2026-01-23'
+    assert record['metadata']['run_id'] == '42-2'
+    assert not record['valid_for_comparison'] and record['usage_incomplete']
+
+
 def test_actual_baseagent_connection_exists():
     # Guard the inheritance chain; pure mocked fixtures alone could hide API drift.
     from harbor.agents.installed.base import BaseInstalledAgent
@@ -234,3 +264,24 @@ def test_publish_duplicate_no_double_alert(tmp_path):
     _, decision2 = publish(record, str(remote), tmp_path / 'second')
     assert decision2['alert'] is False
     assert decision2['reason'] == 'Already recorded'
+
+
+def test_publish_batch_same_attempt_as_one_commit_and_replay(tmp_path):
+    remote = tmp_path / 'remote.git'
+    subprocess.run(['git', 'init', '--bare', str(remote)], check=True, capture_output=True)
+    meta = dict(date='2026-11-18', sha='a'*40, afk_version='5.359.0', run_id='123-1',
+                run_url='https://github.com/test/actions/runs/123', event='schedule')
+    full = build_record(tmp_path, SPEC, meta)
+    minimal = build_record(tmp_path, SPEC_MINIMAL, meta)
+    reports = publish_records([full, minimal], str(remote), tmp_path / 'first')
+    assert [text.splitlines()[0] for text, _ in reports] == [
+        '## Nightly Terminal-Bench — full — 2026-11-18',
+        '## Nightly Terminal-Bench — minimal — 2026-11-18',
+    ]
+    del full['variant']  # Recognize an already-published full in the legacy format.
+    outcomes = publish_records([full, minimal], str(remote), tmp_path / 'replay')
+    assert all(d['reason'] == 'Already recorded' and not d['alert'] for _, d in outcomes)
+    git = ('git', '--git-dir', str(remote))
+    history = subprocess.check_output([*git, 'show', 'harbor-results:history.jsonl'], text=True)
+    assert [json.loads(line)['variant'] for line in history.splitlines()] == ['full', 'minimal']
+    assert subprocess.check_output([*git, 'rev-list', '--count', 'harbor-results'], text=True).strip() == '1'
