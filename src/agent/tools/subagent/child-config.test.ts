@@ -923,6 +923,42 @@ describe('buildChildConfig', () => {
   });
 });
 
+describe('effort threading', () => {
+  it('sets effort on childConfig when parsed.effort is provided', () => {
+    const { childConfig } = buildChildConfig(baseArgs({ parsed: parsed({ effort: 'low' }) }));
+    expect(childConfig.effort).toBe('low');
+  });
+
+  it('omits effort from childConfig when parsed.effort is absent', () => {
+    const { childConfig } = buildChildConfig(baseArgs({ parsed: parsed() }));
+    expect(Object.prototype.hasOwnProperty.call(childConfig, 'effort')).toBe(false);
+  });
+
+  it('uses named-agent frontmatter effort when per-call effort is absent', () => {
+    const { childConfig } = buildChildConfig(
+      baseArgs({ namedAgent: namedAgent({ effort: 'medium' }) }),
+    );
+    expect(childConfig.effort).toBe('medium');
+  });
+
+  it('per-call effort overrides named-agent frontmatter effort', () => {
+    const { childConfig } = buildChildConfig(
+      baseArgs({
+        parsed: parsed({ effort: 'high' }),
+        namedAgent: namedAgent({ effort: 'low' }),
+      }),
+    );
+    expect(childConfig.effort).toBe('high');
+  });
+
+  it('omits effort when neither call-site nor named-agent provide it', () => {
+    const { childConfig } = buildChildConfig(
+      baseArgs({ namedAgent: namedAgent({}) }),
+    );
+    expect(Object.prototype.hasOwnProperty.call(childConfig, 'effort')).toBe(false);
+  });
+});
+
 describe('permission-mode inheritance (ADR-0001 premise — previously pinned by ZERO tests)', () => {
   // Invariant: a forked child must NOT inherit a bypassed parent's permission
   // mode. docs/decisions/0001-bash-tool-path-containment.md states the premise

@@ -75,6 +75,18 @@ export const agentTool: AnthropicToolDef = {
           '1M-context variants. OpenAI family aliases: `sol`, `luna`, `astra`, `terra` ' +
           '(pinned to a concrete flagship in each family). Full model IDs are also accepted.',
       },
+      effort: {
+        type: 'string',
+        enum: ['low', 'medium', 'high', 'xhigh', 'max'],
+        description:
+          'Thinking effort for the subagent. Controls reasoning depth. ' +
+          'Default: model-specific (Haiku gets none, Sonnet/Opus get max). ' +
+          'Use "low" or "medium" for narrow lookups and simple tasks; "high" or "max" ' +
+          'for complex reasoning. Lowering effort on parallel research agents saves ' +
+          'rate-limit budget without hurting quality on focused tasks.\n\n' +
+          'Precedence: per-call effort > named-agent frontmatter effort > model default. ' +
+          'The parent\'s own effort is NOT inherited — the orchestrator chooses explicitly.',
+      },
       max_turns: {
         type: 'number',
         description:
@@ -270,6 +282,7 @@ export const composeTool: AnthropicToolDef = {
             id: { type: 'string', description: 'Unique node identifier.' },
             prompt: { type: 'string', description: 'Task prompt for this subagent.' },
             model: { type: 'string', description: 'Model override (default: sonnet).' },
+            effort: { type: 'string', enum: ['low', 'medium', 'high', 'xhigh', 'max'], description: 'Thinking effort for this node. Same semantics as the `agent` tool\'s `effort` parameter. Default: model-specific. Lower effort on focused nodes to save rate-limit budget.' },
             cwd: { type: 'string', description: 'Absolute path for this node to run in (same semantics as `agent` tool cwd). Defaults to parent session cwd.' },
             readRoots: { type: 'array', items: { type: 'string' }, description: 'Optional extra read roots to pre-grant to this node. Each entry must be an absolute path with no `..` segments (and not a filesystem root or your home dir). Composed WITH (never replaces) the inherited parent read scope in confined sessions only. Nodes of an unconfined session without an explicit cwd or worktree isolation inherit unconfined access; these roots have no effect and do not request confinement. Grandchildren must be re-granted (not inherited).' },
             writeRoots: { type: 'array', items: { type: 'string' }, description: 'Optional extra write roots to pre-grant to this node. Each entry must be an absolute path with no `..` segments. Composed WITH (never replaces) the child cwd in confined sessions only. Nodes of an unconfined session without an explicit cwd or worktree isolation inherit unconfined access; these roots have no effect and do not request confinement.' },
