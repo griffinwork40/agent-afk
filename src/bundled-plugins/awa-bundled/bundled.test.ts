@@ -139,7 +139,7 @@ const PINNED_HASHES = {
   // Hash re-bumped: resolve PR #5479 review findings — TOCTOU race (mktemp -u),
   // path-safety checks hoisted before both cleanup paths, Git ≥2.17 version gate,
   // LFS pointer detection after worktree creation.
-  review: '4f9c5fd8d897e538b908ac35844c91f690a10780ad7eddebba263c72d134ef1d',
+  review: '6c8850ac14f7da39b436f9641ba968ebfb5cd281f6c51e50a9ca68c46d121acc',
   // History: /shadow-verify gained the confidence-trigger + composition-axis
   // verdicts (#52, #187).
   // Hash re-bumped: search-surface sharing + explicit verifier budgets (#995).
