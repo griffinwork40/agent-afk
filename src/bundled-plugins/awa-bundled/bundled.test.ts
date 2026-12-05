@@ -136,7 +136,10 @@ const PINNED_HASHES = {
 
 
 
-  review: 'd8f4590f5b99a94896127f6ca5c86aa2b30b4383f85d08d7bf7d14bbb5954cd5',
+  // Hash re-bumped: resolve PR #5479 review findings — TOCTOU race (mktemp -u),
+  // path-safety checks hoisted before both cleanup paths, Git ≥2.17 version gate,
+  // LFS pointer detection after worktree creation.
+  review: '6c8850ac14f7da39b436f9641ba968ebfb5cd281f6c51e50a9ca68c46d121acc',
   // History: /shadow-verify gained the confidence-trigger + composition-axis
   // verdicts (#52, #187).
   // Hash re-bumped: search-surface sharing + explicit verifier budgets (#995).
@@ -245,9 +248,10 @@ describe('bundled skills', () => {
     it('review prepares and cleans up a snapshot at the reviewed ref (#5414)', () => {
       const content = readBundled('review');
       expect(content).toContain('git cat-file -e <sha>^{commit}');
-      expect(content).toContain('GIT_INDEX_FILE="$index_path" git read-tree "$reviewed_ref"');
-      expect(content).toContain('GIT_INDEX_FILE="$index_path" git checkout-index -a --prefix="$snapshot_dir/"');
-      expect(content).toContain('`mktemp -d`');
+      // Worktree-based snapshot: mktemp -u (no TOCTOU race) + git worktree add --detach.
+      expect(content).toContain('git worktree add --detach "$snapshot_dir" "$reviewed_ref"');
+      expect(content).toContain('`mktemp -u`');
+      expect(content).toContain('TOCTOU race');
       const fetchCommand = content.match(/`(git fetch [^`]+)`/)?.[1];
       expect(fetchCommand).toMatch(/ --no-auto-maintenance(?= )/);
       expect(fetchCommand).toMatch(/ --no-write-fetch-head(?= )/);
@@ -256,13 +260,20 @@ describe('bundled skills', () => {
       expect(content).toMatch(
         /\*\*Snapshot cleanup \(mandatory\):\*\*[^\n]*wait until all dispatched Wave 1 reviewers have returned or failed/,
       );
-      // Guard: resolve both paths to canonical forms; reject if snapshot is the repo, inside it, or an ancestor.
+      // Guard: path-safety checks hoisted BEFORE both cleanup paths (git worktree remove AND rm -rf).
+      expect(content).toContain('Before ANY cleanup path');
       expect(content).toContain('resolve both the snapshot path and the repository root to canonical absolute paths');
       expect(content).toContain('the snapshot is not the repository, is not inside the repository, and is not an ancestor of the repository');
       expect(content).toContain('compare as directory boundaries on the resolved paths');
       // Reject on unconfirmed symlink or unconfirmable paths; fail closed.
       expect(content).toContain('Reject if either path contains a final symlink component or if the canonical forms cannot be confirmed');
       expect(content).toContain('fail closed: skip deletion and record that cleanup was skipped and why');
+      // Git version gate: ≥2.17 required for worktree add --detach + remove --force.
+      expect(content).toContain('git_version_too_old');
+      expect(content).toContain('requires ≥2.17');
+      // LFS pointer detection after worktree creation.
+      expect(content).toContain('git lfs ls-files');
+      expect(content).toContain('git lfs pull');
       // Success-path cleanup is after Wave 1.5, before Wave 2 (early-exit/fallback paths run it sooner).
       expect(content).toContain('**Before Wave 2:** If a snapshot was created and cleanup has not already run');
     });
