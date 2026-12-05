@@ -33,8 +33,17 @@ function observedSpeed(usage: Usage): AnthropicSpeed | undefined {
  * Prefers the API's own `usage.cache_creation` breakdown — that is what was
  * actually billed, and it is the only source that stays right when a request
  * mixes TTLs. Falls back to attributing every write token to the locally
- * configured TTL (`getCacheTtl()`), which is correct for this provider because
- * `cache-policy.ts` stamps every breakpoint in a request with that one TTL.
+ * configured TTL (`getCacheTtl()`).
+ *
+ * **Known degraded-mode inaccuracy (tracked in #5419):** forked child sessions
+ * stamp `1h` on the system/tools breakpoint and `5m` on the message-history
+ * breakpoint (see `getMessagesTtl` in `cache-policy.ts`), so a single request
+ * can mix TTLs. The fallback has no way to split that mix — it attributes the
+ * entire `cache_creation_input_tokens` total to the globally configured TTL
+ * (`getCacheTtl()`, default `1h`). For a forked child whose message writes were
+ * stamped `5m`, this over-reports cost for that call; nothing about what is
+ * sent or billed changes. The primary branch (API-supplied `cache_creation`
+ * breakdown) is unaffected and is the normal path in production.
  * The fallback matters: without it an endpoint that omits `cache_creation`
  * would be priced at 5m rates while `AFK_PROMPT_CACHE_TTL` defaults to `1h`.
  */
