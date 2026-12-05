@@ -245,8 +245,7 @@ export function renderVerdictCard(state: TerminalState, meta?: VerdictMeta): str
 
     // Secondary section: collapse to a hint line when the total wrapped
     // height exceeds the threshold, keeping the card glanceable. The full
-    // content is always available in scrollback (streamed above the card)
-    // and in the session facet.
+    // content is always available in the session facet.
     if (secondaryRows.length > 0) {
       if (primaryRows.length > 0) lines.push(blankRow);
 
@@ -260,10 +259,10 @@ export function renderVerdictCard(state: TerminalState, meta?: VerdictMeta): str
       }
 
       if (totalSecondaryLines > MAX_SECONDARY_LINES) {
-        // Collapse: list field names so the user knows what to look for
-        // in scrollback.
+        // Collapse: list field names so the user knows where to find
+        // the full values.
         const fieldNames = secondaryRows.map(r => r.label).join(', ');
-        const hint = palette.dim(`${fieldNames} (in scrollback above)`);
+        const hint = palette.dim(`${fieldNames} (see afk trace show)`);
         const truncatedHint = truncateDisplayWidth(hint, innerW);
         lines.push(
           pipe + '  ' + padDisplayRight(truncatedHint, innerW) + '  ' + pipe,

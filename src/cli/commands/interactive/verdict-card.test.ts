@@ -1109,7 +1109,7 @@ describe('renderVerdictCard — secondary-tier edge cases (#4777)', () => {
       const out = stripAnsi(renderVerdictCard(state));
       // The collapsed hint must name the fields.
       expect(out).toContain('worth doing');
-      expect(out).toContain('in scrollback above');
+      expect(out).toContain('see afk trace show');
       // The full secondary values should NOT appear in the card.
       expect(out).not.toContain('staging');
       expect(out).not.toContain('Revert the commit');
@@ -1127,7 +1127,7 @@ describe('renderVerdictCard — secondary-tier edge cases (#4777)', () => {
       const out = stripAnsi(renderVerdictCard(state));
       expect(out).toContain('worth doing');
       expect(out).toContain('Short recommendation');
-      expect(out).not.toContain('in scrollback above');
+      expect(out).not.toContain('see afk trace show');
     });
   });
 });
