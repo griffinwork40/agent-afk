@@ -43,6 +43,13 @@ export interface CliToolArgDef {
    * Required when `positional` is false/absent.
    */
   flag?: string;
+  /**
+   * When true, this argument is consumed by the executor layer (e.g. to select
+   * a subcommand) and must NOT be forwarded to `buildArgv`. It has neither a
+   * `flag` nor `positional: true`, so without this marker `buildArgv` would
+   * return a manifest error when the model supplies a value.
+   */
+  executorOnly?: boolean;
   /** Default value surfaced in the JSON Schema. */
   default?: string | number | boolean;
   /** Allowed values — renders as `enum` in the JSON Schema. */
