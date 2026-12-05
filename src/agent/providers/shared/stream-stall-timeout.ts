@@ -69,32 +69,14 @@ import { env } from '../../../config/env.js';
 import { clampTimerDelayMs, MAX_TIMER_DELAY_MS } from './timer-limits.js';
 
 /**
- * Default post-first-byte stall window (ms).
+ * Default post-first-byte stall window (ms): 2 minutes (issue #5499).
  *
- * Empirically derived from 12,381 witness traces under `~/.afk/state/witness/`
- * (712,701 events), measuring the POST-first-byte stream phase as
- * `model_ttfb` → the round's first `tool_call` event. That span contains the
- * whole streamed response and NO tool-execution time (tools dispatch only after
- * the stream loop closes), so it is a strict upper bound on any single silent
- * gap inside those rounds — the quantity this watchdog actually measures.
- *
- *   n = 86,076 rounds
- *   p50    =      3,309 ms
- *   p95    =     61,021 ms
- *   p99    =    121,777 ms
- *   p99.9  =    233,734 ms
- *   max    =  1,111,064 ms  (18.5 min — a real, healthy, progressing round)
- *
- * 2 minutes (120,000 ms) is the default (issue #5499). The stall window is a
- * SLIDING bound that resets on every SSE content event (including thinking
- * tokens), so a legitimately long, actively-streaming round survives
- * indefinitely — only a gap BETWEEN tokens is measured. A 2-minute inter-token
- * gap is very likely a dead connection, not legitimate processing. Extended
- * thinking tokens reset the timer, so long thinking phases are safe. The
- * previous 20-minute default (1,200,000 ms) sat above the observed maximum
- * TOTAL stream duration, making it effectively non-functional as a stall guard.
- * Raise it (or set `0`) for workloads that legitimately stall longer than this
- * between tokens. Once partial-content rescue ships (#5498), 30 s is safe.
+ * The window measures the silent gap between consecutive stream events, not the
+ * total round duration. It resets on every SSE content event (including thinking
+ * tokens), so a long but actively-streaming round is never cut off. Two minutes
+ * with no output during active streaming is treated as a stall, since it is most
+ * likely a dead connection. Raise it (or set `0`) for workloads that legitimately
+ * pause longer between tokens. Once partial-content rescue ships (#5498), 30 s is safe.
  */
 export const DEFAULT_MODEL_STALL_TIMEOUT_MS = 120_000;
 
