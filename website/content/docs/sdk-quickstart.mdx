@@ -56,6 +56,8 @@ process.stdout.write('\n');
 
 Breaking out of the loop early is safe. The session closes in a `finally` block.
 
+Other `chunk` sub-types (`tool_use_detail`, `tool_result`, `thinking`) carry tool activity and reasoning; ignore or handle them separately.
+
 ## Level 2: give the agent its built-in tools
 
 The bare SDK session exposes no `agent`, `skill`, or `compose` tools. To enable them, build an executor bundle with `createWiredExecutors()` and pass it to the one-shot helper. Build a fresh bundle for each call, because a bundle binds to exactly one session.
@@ -148,7 +150,7 @@ Three rules to remember at this level:
 
 ## Opt out and override
 
-Each level is opt-in. A bare `new AgentSession({ model: 'sonnet' })` has no executors and no MCP servers, and it cannot run a shell or spawn children. Add what you need from the list above and leave the rest off.
+Each level is opt-in. A bare `new AgentSession({ model: 'sonnet' })` has no executors and no MCP servers. It cannot spawn child agents, but it retains the full built-in tool surface — including `bash`, `write_file`, and the filesystem tools — by default. Use `canUseTool` or `tools.disabled` to restrict those tools before passing untrusted input. Add what you need from the list above and leave the rest off.
 
 To restrict what the agent may do, use the `canUseTool` hook. The config's tool allow and deny lists are not a security boundary on the direct SDK path. The hook receives every tool call. See [Permissions](/configuration/permissions) for the full model.
 
