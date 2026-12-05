@@ -92,6 +92,9 @@ export const waitForTool: AnthropicToolDef = {
         description:
           'For command type: condition is met when the command exits 0 AND its stdout ' +
           'contains this substring. Evaluated in Node on the raw stdout bytes decoded as UTF-8. ' +
+          'An empty string always matches (every string contains the empty string). ' +
+          'Note: stdout is matched raw (not trimmed) — unlike stdout_equals, which trims ' +
+          'leading/trailing whitespace before comparing. ' +
           'Example: stdout_contains set to "completed" with command "gh run list --limit 1 --json status --jq \'.[0].status\'".',
       },
       stdout_equals: {
@@ -99,6 +102,8 @@ export const waitForTool: AnthropicToolDef = {
         description:
           'For command type: condition is met when the command exits 0 AND its stdout ' +
           '(trimmed of leading/trailing whitespace) equals this string exactly. ' +
+          'Note: stdout is trimmed before comparing — unlike stdout_contains, which matches ' +
+          'the raw untrimmed stdout. ' +
           'Example: stdout_equals set to "1.2.3" with command "npm view my-pkg@1.2.3 version" ' +
           'to wait for a package version to appear on the registry after publish.',
       },
