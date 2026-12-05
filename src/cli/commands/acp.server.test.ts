@@ -3,7 +3,7 @@
  * lanes (translate, permission, session-load) and acp.session are mocked;
  * golden transcripts from tests/fixtures/acp drive the protocol scenarios.
  */
-import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import { PassThrough } from 'node:stream';
 import { readFileSync, mkdtempSync, realpathSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -454,6 +454,14 @@ describe('ACP server — cancel and close', () => {
 });
 
 describe('ACP server — shutdown bound (D17)', () => {
+  let sigintBefore = 0;
+  let sigtermBefore = 0;
+  afterEach(() => {
+    // Guard: remove any SIGINT/SIGTERM listeners installed by tests that threw before h.end().
+    // Count down to the pre-test baseline; removeListener is a no-op if already removed.
+    while (process.listenerCount('SIGINT') > sigintBefore) process.removeAllListeners('SIGINT');
+    while (process.listenerCount('SIGTERM') > sigtermBefore) process.removeAllListeners('SIGTERM');
+  });
   it('EOF closes sessions concurrently; a hung close is abandoned at the deadline', async () => {
     let n = 0;
     mBuild.mockImplementation(async () => ({ ...(fakeHandle() as object), tag: ++n }) as never);
@@ -482,6 +490,7 @@ describe('ACP server — shutdown bound (D17)', () => {
     expect(exit).toHaveBeenCalledWith(0);
   });
   it('SIGINT routes into the bounded teardown: sessions are released and handlers are removed', async () => {
+    sigintBefore = process.listenerCount('SIGINT');
     script = async function* () { await waitInterrupt(); };
     const h = startServer({ shutdownDeadlineMs: 200 });
     h.send(init); h.send(newSession());
@@ -497,10 +506,11 @@ describe('ACP server — shutdown bound (D17)', () => {
     });
     expect(mClose).toHaveBeenCalledTimes(1);
     expect(h.logs.join('\n')).toMatch(/signal received/);
-    // Listener must be removed after teardown — a second emit must not trigger another destroy.
-    expect(process.listenerCount('SIGINT')).toBe(0);
+    // Listener must be removed after teardown — restored to pre-test count.
+    expect(process.listenerCount('SIGINT')).toBe(sigintBefore);
   });
   it('SIGTERM routes into the bounded teardown and removes its listener', async () => {
+    sigtermBefore = process.listenerCount('SIGTERM');
     const h = startServer({ shutdownDeadlineMs: 200 });
     h.send(init); h.send(newSession());
     await h.waitFor(2);
@@ -510,7 +520,8 @@ describe('ACP server — shutdown bound (D17)', () => {
       h.end().then(() => { clearTimeout(t); resolve(); }, reject);
     });
     expect(mClose).toHaveBeenCalledTimes(1);
-    expect(process.listenerCount('SIGTERM')).toBe(0);
+    // Listener must be removed after teardown — restored to pre-test count.
+    expect(process.listenerCount('SIGTERM')).toBe(sigtermBefore);
   });
 });
 

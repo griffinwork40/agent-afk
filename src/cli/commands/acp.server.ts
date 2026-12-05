@@ -140,6 +140,7 @@ async function runConnection(options: AcpServerOptions): Promise<void> {
   // input stream so the for-await loop exits, then the finally block calls shutdown().
   let signalReceived = false;
   const onSignal = (): void => {
+    if (signalReceived) return;
     log('[acp] signal received; shutting down');
     signalReceived = true;
     options.input.destroy();
@@ -168,7 +169,9 @@ async function runConnection(options: AcpServerOptions): Promise<void> {
       }
     }
   } catch (err) {
-    if (!outputBroken && !signalReceived) throw err;
+    const code = (err as NodeJS.ErrnoException).code;
+    const isExpectedSignalError = code === 'ERR_STREAM_DESTROYED' || code === 'ERR_STREAM_PREMATURE_CLOSE';
+    if (!outputBroken && !(signalReceived && isExpectedSignalError)) throw err;
   } finally {
     process.removeListener('SIGINT', onSignal);
     process.removeListener('SIGTERM', onSignal);
