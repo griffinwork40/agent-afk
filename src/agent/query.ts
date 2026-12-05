@@ -60,21 +60,21 @@ export type QueryOptions = Partial<Omit<AgentConfig, 'model'>> & {
  */
 function sessionFor(options: QueryOptions): { session: AgentSession; dispose?: () => Promise<void> } {
   const { model = DEFAULT_QUERY_MODEL, ownedTraceWriter, autoWireExecutors = true, ...rest } = options;
-  const config = { model, ...rest };
 
   // Contract: auto-wire executors when the caller omits them and hasn't opted out.
   // Skip when a custom provider is injected — the provider owns its own executors,
   // and AgentSession throws if both `executors` and `provider` are set.
   // Uses `unattended: true` so no hook registry is required from SDK consumers.
-  if (config.executors === undefined && autoWireExecutors && config.provider === undefined) {
+  // Invariant: exactly one `new AgentSession` call — the surface-capability-census
+  // scanner counts AST constructor sites and a duplicate breaks the census.
+  let dispose: (() => Promise<void>) | undefined;
+  if (rest.executors === undefined && autoWireExecutors && rest.provider === undefined) {
     const wired = createWiredExecutors({ model, ...rest }, { unattended: true });
-    return {
-      session: new AgentSession({ ...config, executors: wired.executors }, ownedTraceWriter),
-      dispose: () => wired.dispose(),
-    };
+    rest.executors = wired.executors;
+    dispose = () => wired.dispose();
   }
 
-  return { session: new AgentSession(config, ownedTraceWriter) };
+  return { session: new AgentSession({ model, ...rest }, ownedTraceWriter), dispose };
 }
 
 /**
