@@ -86,6 +86,35 @@ describe('openaiCompactionOps.renderMessage', () => {
     const r = openaiCompactionOps.renderMessage(msg);
     expect(r).toContain('some text');
     expect(r).toContain('[image]');
+    // Exactly one placeholder for exactly one image part.
+    expect((r.match(/\[image\]/g) ?? []).length).toBe(1);
+  });
+
+  it('renders one [image] placeholder per image part (count)', () => {
+    const msg: OpenAIMessage = {
+      role: 'tool',
+      tool_call_id: 'c',
+      content: [
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,a' } },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,b' } },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,c' } },
+      ],
+    };
+    const r = openaiCompactionOps.renderMessage(msg);
+    expect((r.match(/\[image\]/g) ?? []).length).toBe(3);
+  });
+
+  it('renders a non-empty result for an image-only tool message', () => {
+    // A tool message whose content is a single image part must not render as
+    // an empty string — the [image] placeholder must be present.
+    const msg: OpenAIMessage = {
+      role: 'tool',
+      tool_call_id: 'c',
+      content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,abc' } }],
+    };
+    const r = openaiCompactionOps.renderMessage(msg);
+    expect(r).toContain('[image]');
+    expect(r.trim()).not.toBe('');
   });
 
 
