@@ -15,7 +15,9 @@ is an intentional global install, not a dry run. They may leave the installed
 package, npm cache, a log, and an adjacent `.onboarding-home-*` directory. They do
 not remove an existing installation. Use a fresh account, not your daily account.
 The observation scripts themselves never request credentials, send a model message,
-enable services, update the package, or change system policy. (afk, once installed,
+enable services, or change system policy. They do not update the package during
+the first (baseline) pass; a repeat run on the same account reuses the installed
+version rather than reinstalling, so a repeat pass is not an independent cold result. (afk, once installed,
 will prompt for credentials on first use — that prompt is part of what you are
 observing.) The scripts use an isolated AFK home and close stdin for bare launch. Each command has a timeout (15 minutes for install, one minute
 for other steps); timeout and exit status are findings and do not stop later steps.
@@ -51,8 +53,11 @@ kit folder, run:
 If policy blocks this downloaded script, do not bypass it or change policy. Copy
 and retain the exact error (D11). With consent, open the reviewed script in a text
 editor and paste its contents — omitting the `param(...)` block at the top —
-into Windows PowerShell, keeping the helper file beside it. The script will run
-with the default log path (`onboarding-windows.log` in the current directory).
+into Windows PowerShell, keeping the helper file beside it. Note that `$PSScriptRoot`
+is empty when code is pasted rather than run from a file, so any path that relies
+on it (helper file resolution) will not work; the script uses an explicit `-LogPath`
+parameter instead, so the default log path (`onboarding-windows.log` in the current
+directory) still applies.
 If that cannot run, send the error and starting state; this is evidence, not
 participant failure. An
 alternative is to have the maintainer observe these commands directly and record
