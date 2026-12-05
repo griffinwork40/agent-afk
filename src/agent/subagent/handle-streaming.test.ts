@@ -9,7 +9,7 @@ import type { IAgentSession, Message, OutputEvent } from '../types.js';
 import { SubagentHandleImpl } from './handle.js';
 import { STREAM_INCOMPLETE } from './result.js';
 import { AbortGraph } from '../abort-graph.js';
-import { TimeoutError } from '../../utils/errors.js';
+import { StreamIncompleteError, TimeoutError } from '../../utils/errors.js';
 import { runWithSink, getCurrentSink } from '../_lib/skill-sink-channel.js';
 
 /**
@@ -593,6 +593,142 @@ describe('SubagentHandle streaming', () => {
 
       await expect(handle.run('p')).rejects.toThrow(/upstream stream failure/);
       expect(handle.status).toBe('failed');
+    });
+
+    // --- #5498: rescue partial content on mid-stream drop budget exhaustion ---
+
+    it('rescues partial content as STREAM_INCOMPLETE when StreamIncompleteError arrives with buffered text', async () => {
+      // Regression guard for #5498: when the stream-incomplete retry budget is
+      // exhausted, the provider yields an `error` event (not `turn.completed`).
+      // resolveStreamResult must NOT throw when the error is a mid-stream cut
+      // AND the handle has buffered assistant text — it must salvage the partial.
+      const streamError = new StreamIncompleteError('stream ended without terminal message');
+      const events: OutputEvent[] = [
+        { type: 'chunk', chunk: { type: 'content', content: 'partial findings from long run' } },
+        { type: 'error', error: streamError },
+      ];
+
+      const session = createDeterministicMockSession(events, {
+        role: 'assistant',
+        content: 'unused',
+        timestamp: new Date(),
+      });
+      const handle = new SubagentHandleImpl(
+        'subagent-stream-incomplete-rescue-test',
+        session,
+        controller,
+        abortGraph,
+        undefined,
+        5000,
+        undefined,
+        vi.fn(),
+      );
+
+      const result = await handle.runToResult('p');
+      // Must succeed (partial salvaged), not fail.
+      expect(result.status).toBe('succeeded');
+      // stopReason must be STREAM_INCOMPLETE so annotateIfIncomplete fires.
+      expect(result.stopReason).toBe(STREAM_INCOMPLETE);
+      // The streamed text is preserved as the message content.
+      expect(result.message?.content).toBe('partial findings from long run');
+      // No error on the success path.
+      expect(result.error).toBeUndefined();
+    });
+
+    it('rescues partial content when a network termination (TypeError: terminated) arrives with buffered text', async () => {
+      // Same as above but with the undici `TypeError: terminated` transport error
+      // that isMidStreamNetworkTermination matches — the other half of isMidStreamCut.
+      const socketErr = Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' });
+      const terminated = Object.assign(new TypeError('terminated'), { cause: socketErr });
+      const events: OutputEvent[] = [
+        { type: 'chunk', chunk: { type: 'content', content: 'accumulated review output' } },
+        { type: 'error', error: terminated },
+      ];
+
+      const session = createDeterministicMockSession(events, {
+        role: 'assistant',
+        content: 'unused',
+        timestamp: new Date(),
+      });
+      const handle = new SubagentHandleImpl(
+        'subagent-network-terminated-rescue-test',
+        session,
+        controller,
+        abortGraph,
+        undefined,
+        5000,
+        undefined,
+        vi.fn(),
+      );
+
+      const result = await handle.runToResult('p');
+      expect(result.status).toBe('succeeded');
+      expect(result.stopReason).toBe(STREAM_INCOMPLETE);
+      expect(result.message?.content).toBe('accumulated review output');
+    });
+
+    it('still throws a mid-stream cut error when NO text was buffered (zero-output stays failed)', async () => {
+      // Guard: a budget-exhausted drop with an EMPTY buffer must still fail —
+      // there is nothing to salvage. The fix must not turn a zero-output
+      // stream-incomplete into a false success.
+      const streamError = new StreamIncompleteError('stream ended without terminal message');
+      const events: OutputEvent[] = [
+        { type: 'error', error: streamError },
+      ];
+
+      const session = createDeterministicMockSession(events, {
+        role: 'assistant',
+        content: 'unused',
+        timestamp: new Date(),
+      });
+      const handle = new SubagentHandleImpl(
+        'subagent-zero-output-stream-incomplete-test',
+        session,
+        controller,
+        abortGraph,
+        undefined,
+        5000,
+        undefined,
+        vi.fn(),
+      );
+
+      const result = await handle.runToResult('p');
+      // Zero output: must resolve failed, not salvaged.
+      expect(result.status).toBe('failed');
+      // The error is preserved on the failed result.
+      expect(result.error?.message).toMatch(/stream ended without terminal message/);
+    });
+
+    it('still throws a non-mid-stream-cut error even when partial text was buffered', async () => {
+      // Guard: a fatal error (auth failure, stall timeout, etc.) must NOT be
+      // rescued by the mid-stream cut path — only StreamIncompleteError and
+      // isMidStreamNetworkTermination qualify.
+      const fatalError = new Error('upstream stream failure — this was already tested');
+      const events: OutputEvent[] = [
+        { type: 'chunk', chunk: { type: 'content', content: 'partial text' } },
+        { type: 'error', error: fatalError },
+      ];
+
+      const session = createDeterministicMockSession(events, {
+        role: 'assistant',
+        content: 'unused',
+        timestamp: new Date(),
+      });
+      const handle = new SubagentHandleImpl(
+        'subagent-fatal-error-no-rescue-test',
+        session,
+        controller,
+        abortGraph,
+        undefined,
+        5000,
+        undefined,
+        vi.fn(),
+      );
+
+      const result = await handle.runToResult('p');
+      expect(result.status).toBe('failed');
+      // The partial text is still accessible via partialOutput (existing behavior).
+      expect(result.partialOutput).toBe('partial text');
     });
   });
 
