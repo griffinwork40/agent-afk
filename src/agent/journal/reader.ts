@@ -194,6 +194,34 @@ export function findToolResult(
   return best.subagentId !== undefined ? { block, subagentId: best.subagentId } : { block };
 }
 
+/**
+ * Read the `cwd` from the first `meta` record of the session's journal.
+ * Returns `undefined` when the journal is absent, the first record is not a
+ * meta, or the meta carries no `cwd`. Never throws.
+ *
+ * Used by the ACP load path to enforce the original working directory for
+ * sessions that ACP did not create (item 4 of #5192).
+ */
+export function readJournalMetaCwd(sessionId: string): string | undefined {
+  const path = locate(sessionId, {});
+  if (!path) return undefined;
+  try {
+    const text = fs.readFileSync(path, 'utf8');
+    const firstLine = text.slice(0, text.indexOf('\n') === -1 ? text.length : text.indexOf('\n'));
+    if (!firstLine.trim()) return undefined;
+    const rec: unknown = JSON.parse(firstLine);
+    if (rec !== null && typeof rec === 'object' && !Array.isArray(rec)) {
+      const o = rec as Record<string, unknown>;
+      if (o['kind'] === 'meta' && typeof o['cwd'] === 'string' && o['cwd'] !== '') {
+        return o['cwd'] as string;
+      }
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Subagent ids that have a journal under this session. */
 export function listSubagentJournals(sessionId: string): string[] {
   if (typeof sessionId !== 'string' || !isSafeLedgerSessionId(sessionId)) return [];

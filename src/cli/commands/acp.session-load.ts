@@ -29,7 +29,7 @@
 
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
-import { checkJournalExists } from '../../agent/journal/reader.js';
+import { checkJournalExists, readJournalMetaCwd } from '../../agent/journal/reader.js';
 import type { AcpClientPeer, LoadSessionRequest } from './acp.wire.js';
 import { AcpInvalidParams, convertMcpServers } from './acp.params.js';
 import type { AcpSessionHandle, AcpSessionOptions } from './acp.session.js';
@@ -79,6 +79,18 @@ export async function loadAcpSession(
     throw new AcpInvalidParams('session restored with a different cwd');
   }
 
+  // Item 4 (#5192): sessions ACP did not create have no record to compare.
+  // When no record exists, check the journal's own meta cwd (written when the
+  // session was started by any AFK path that records it). If the journal
+  // carries a cwd, the client must supply the same directory. If the journal
+  // has no cwd (older sessions), accept the client's cwd and backfill below.
+  if (storedCwd === undefined) {
+    const journalCwd = readJournalMetaCwd(afkId);
+    if (journalCwd !== undefined && canonicalDir(journalCwd) !== canonicalDir(cwd)) {
+      throw new AcpInvalidParams('session restored with a different cwd');
+    }
+  }
+
   // Build the session with resume=afkId so the provider seeds resumeMessages
   // from the journal, and sessionId=acpId so the wire id stays stable.
   const converted = convertMcpServers(mcpServers);
@@ -91,8 +103,9 @@ export async function loadAcpSession(
       sessionId: acpId,
       mcpServers: converted,
     });
-    // No record: the session predates the check. Write its record before
-    // returning so later loads are checked; a failed write fails the load.
+    // No record: the session predates the check (or was not created by ACP).
+    // Write its record before returning so later loads are checked; a failed
+    // write fails the load.
     if (storedCwd === undefined) writeAcpSessionRecord(acpId, { cwd: canonicalDir(cwd) });
     return handle;
   } catch (err) {

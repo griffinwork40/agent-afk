@@ -15,6 +15,7 @@ vi.mock('./acp.session.js', () => ({ buildAcpSession: vi.fn(), closeAcpSession: 
 vi.mock('../../agent/journal/reader.js', () => ({
   journalExists: vi.fn(() => true),
   checkJournalExists: vi.fn(() => 'exists' as const),
+  readJournalMetaCwd: vi.fn(() => undefined),
 }));
 vi.mock('./acp.replay.js', () => ({ emitReplayUpdates: vi.fn(async () => undefined) }));
 // The real writer, wrapped so one test can make the backfill write fail.

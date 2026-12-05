@@ -18,6 +18,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 const mockJournalExists = vi.fn((_id: string): boolean => true);
 const mockCheckJournalExists = vi.fn((_id: string): 'exists' | 'enoent' | 'error' => 'exists');
+const mockReadJournalMetaCwd = vi.fn((_id: string): string | undefined => undefined);
 const mockBuildAcpSession = vi.fn(async (_opts: unknown) => ({
   session: { close: vi.fn().mockResolvedValue(undefined) },
   memoryStore: { close: vi.fn() },
@@ -33,6 +34,7 @@ const mockPruneRecord = vi.fn((_id: string): void => undefined);
 vi.mock('../../agent/journal/reader.js', () => ({
   journalExists: (id: string) => mockJournalExists(id),
   checkJournalExists: (id: string) => mockCheckJournalExists(id),
+  readJournalMetaCwd: (id: string) => mockReadJournalMetaCwd(id),
 }));
 
 vi.mock('./acp.session.js', () => ({
@@ -78,6 +80,7 @@ beforeEach(() => {
   mockReadRecord.mockReturnValue(undefined);
   mockWriteRecord.mockReturnValue(undefined);
   mockPruneRecord.mockReturnValue(undefined);
+  mockReadJournalMetaCwd.mockReturnValue(undefined);
   mockDeleteAcpMapping.mockResolvedValue(undefined);
   mockBuildAcpSession.mockResolvedValue({
     session: { close: vi.fn().mockResolvedValue(undefined) },
@@ -292,5 +295,48 @@ describe('loadAcpSession — original cwd required', () => {
     mockReadRecord.mockReturnValue({ cwd: root });
     await loadAcpSession({ ...BASE_PARAMS, cwd: link }, BASE_OPTS);
     expect(mockBuildAcpSession).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// loadAcpSession — journal meta cwd for sessions ACP did not create (item 4)
+// ---------------------------------------------------------------------------
+
+describe('loadAcpSession — journal meta cwd (item 4 #5192)', () => {
+  it('accepts the journal cwd when it matches the requested cwd', async () => {
+    mockReadRecord.mockReturnValue(undefined);
+    mockReadJournalMetaCwd.mockReturnValue('/workspace');
+    await expect(loadAcpSession({ ...BASE_PARAMS, cwd: '/workspace' }, BASE_OPTS)).resolves.toBeDefined();
+    expect(mockBuildAcpSession).toHaveBeenCalledOnce();
+  });
+
+  it('rejects a different cwd when the journal meta has a cwd (before building)', async () => {
+    mockReadRecord.mockReturnValue(undefined);
+    mockReadJournalMetaCwd.mockReturnValue('/workspace');
+    await expect(loadAcpSession({ ...BASE_PARAMS, cwd: '/other' }, BASE_OPTS)).rejects.toBeInstanceOf(AcpInvalidParams);
+    expect(mockBuildAcpSession).not.toHaveBeenCalled();
+  });
+
+  it('accepts any cwd when the journal meta has no cwd (older sessions)', async () => {
+    mockReadRecord.mockReturnValue(undefined);
+    mockReadJournalMetaCwd.mockReturnValue(undefined);
+    await expect(loadAcpSession({ ...BASE_PARAMS, cwd: '/any-cwd' }, BASE_OPTS)).resolves.toBeDefined();
+    expect(mockBuildAcpSession).toHaveBeenCalledOnce();
+  });
+
+  it('uses the afkId (resolved id) to read the journal meta, not the acpId', async () => {
+    mockReadRecord.mockReturnValue(undefined);
+    mockResolveAcpId.mockReturnValue('mapped-afk-id');
+    mockReadJournalMetaCwd.mockReturnValue('/workspace');
+    await loadAcpSession({ ...BASE_PARAMS, cwd: '/workspace' }, BASE_OPTS);
+    expect(mockReadJournalMetaCwd).toHaveBeenCalledWith('mapped-afk-id');
+  });
+
+  it('journal meta cwd check is skipped when an ACP record already exists', async () => {
+    mockReadRecord.mockReturnValue({ cwd: '/workspace' });
+    mockReadJournalMetaCwd.mockReturnValue('/other');
+    // ACP record matches → succeeds; journal meta cwd is not consulted
+    await expect(loadAcpSession({ ...BASE_PARAMS, cwd: '/workspace' }, BASE_OPTS)).resolves.toBeDefined();
+    expect(mockReadJournalMetaCwd).not.toHaveBeenCalled();
   });
 });
