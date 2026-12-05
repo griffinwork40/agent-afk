@@ -231,6 +231,13 @@ describe('isVerificationCommand', () => {
     // Python
     ['python -m pytest', true],
     ['python3 -m unittest', true],
+    // Cause 1 (#5408): prefixed verification commands — cd, env assignments, time, parens
+    ['cd /home/me/project && pnpm lint', true],
+    ['(pnpm lint 2>&1 | tail -n 12)', true],
+    ['CI=1 pnpm test', true],
+    ['time pnpm test', true],
+    ['cd website && pnpm build', true],
+    ['NODE_ENV=test pnpm run typecheck', true],
     // NON-verification commands
     ['ls -la', false],
     ['cat src/foo.ts', false],
@@ -420,6 +427,37 @@ describe('doneHasCorroboratingEvidence', () => {
   // Subagent-only coordinator: no tool events from DONE_EVIDENCE_TOOLS
   it('is false for subagent-only coordinator turn (delegation tools are not evidence)', () => {
     expect(doneHasCorroboratingEvidence([tool('agent'), tool('compose')])).toBe(false);
+  });
+});
+
+describe('formatTerminalStateForTelegram — assumptions field (#5385)', () => {
+  it('renders Assumptions in Telegram output when present', () => {
+    const msg = formatTerminalStateForTelegram(
+      done({ whatWasDone: 'wired the flag', assumptions: 'proceeded on main; no ask declined' }),
+    );
+    expect(msg).toContain('Assumptions: proceeded on main; no ask declined');
+  });
+
+  it('omits Assumptions line when field is absent', () => {
+    const msg = formatTerminalStateForTelegram(done({ whatWasDone: 'wired the flag' }));
+    expect(msg).not.toContain('Assumptions:');
+  });
+
+  it('assumptions appears between Worth doing and Not checked in output order', () => {
+    const msg = formatTerminalStateForTelegram(
+      done({
+        whatWasDone: 'shipped',
+        worthDoing: 'High value',
+        assumptions: 'used default branch',
+        notChecked: 'integration tests',
+      }),
+    );
+    const worthAt = msg.indexOf('Worth doing:');
+    const assumAt = msg.indexOf('Assumptions:');
+    const notAt = msg.indexOf('Not checked:');
+    expect(worthAt).toBeGreaterThan(-1);
+    expect(assumAt).toBeGreaterThan(worthAt);
+    expect(notAt).toBeGreaterThan(assumAt);
   });
 });
 

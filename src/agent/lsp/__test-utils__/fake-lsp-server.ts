@@ -36,6 +36,8 @@ export interface FakeServerConfig {
   publishDelays?: Record<string, number>;
   /** Spawn a long-lived grandchild at startup and log its pid as `grandchild`. */
   spawnGrandchild?: boolean;
+  /** Exit immediately after spawning the grandchild (simulate crash-first). */
+  exitAfterGrandchild?: boolean;
   /** Definition result echoes this file's open copy, falling back to disk. */
   readFileUri?: string;
   capabilities?: Record<string, unknown>;
@@ -50,6 +52,8 @@ export interface FakeServerConfig {
   workspaceSymbols?: unknown[];
   codeActions?: unknown[];
   resolvedCodeAction?: unknown;
+  /** Result for textDocument/hover. null means no hover info. */
+  hoverResult?: unknown;
   /** workspace/applyEdit sent during executeCommand; command completes after its reply. */
   commandEdit?: unknown;
   /**
@@ -72,6 +76,7 @@ if (cfg.crashOnStart) process.exit(1);
 if (cfg.spawnGrandchild) {
   const gc = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
   log({ grandchild: gc.pid });
+  if (cfg.exitAfterGrandchild) process.exit(0);
 }
 const texts = new Map();
 const versions = new Map();
@@ -103,6 +108,7 @@ const handle = (m) => {
     'workspace/symbol': cfg.workspaceSymbols || [],
     'textDocument/codeAction': cfg.codeActions || [],
     'codeAction/resolve': cfg.resolvedCodeAction || null,
+    'textDocument/hover': cfg.hoverResult === undefined ? null : cfg.hoverResult,
   };
   if (Object.prototype.hasOwnProperty.call(results, m.method) || m.method === 'workspace/executeCommand') {
     if (cfg.crashOnRequest) process.exit(1);

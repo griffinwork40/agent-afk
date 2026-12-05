@@ -8,6 +8,10 @@ import json
 import math
 from pathlib import Path
 
+# Time-limited and budget-capped agent work is behaviour;
+# auth/setup/verifier failures are not.
+_BEHAVIOUR_ERRORS = {"AgentTimeoutError", "AfkBudgetCapError"}
+
 
 def build_record(job_dir: Path, spec: dict, metadata: dict) -> dict:
     """Never lose failed/missing tasks from the denominator or persist raw logs."""
@@ -40,9 +44,6 @@ def build_record(job_dir: Path, spec: dict, metadata: dict) -> dict:
             raise ValueError(f"Invalid reward for {name}")
         if not math.isfinite(reward) or reward not in (0, 1):
             raise ValueError(f"Nonbinary reward for {name}")
-        # Time-limited and budget-capped agent work is behaviour;
-        # auth/setup/verifier failures are not.
-        _BEHAVIOUR_ERRORS = {"AgentTimeoutError", "AfkBudgetCapError"}
         if error and error not in _BEHAVIOUR_ERRORS:
             valid = False
         tasks[name] = {"reward": float(reward), "error": error}
@@ -117,13 +118,17 @@ def regression(history: list[dict]) -> dict:
 
 
 def summary(record: dict, decision: dict) -> str:
+    try:  # local import: this file also runs as a plain script (publish-local)
+        from bench.harbor.exit_reason import describe
+    except ModuleNotFoundError:
+        from exit_reason import describe
     meta = record["metadata"]
     lines = [f"## Nightly Terminal-Bench — {meta['date']}",
              f"[Run]({meta['run_url']}) · `{meta['sha']}` · afk `{meta['afk_version']}`",
              f"Model: `{record['spec']['model']}` · Mean: **{record['mean']:.1%}**",
              f"Complete: {record['complete']} · Comparable: {record['valid_for_comparison']}",
              "", "| Task | Reward | Error class |", "|---|---:|---|"]
-    lines += [f"| {name} | {t['reward']:g} | {t['error'] or '—'} |" for name, t in record['tasks'].items()]
+    lines += [f"| {name} | {t['reward']:g} | {describe(t)} |" for name, t in record['tasks'].items()]
     lines += ["", decision["reason"], "", "**REGRESSION**" if decision["alert"] else "No regression alert."]
     return "\n".join(lines) + "\n"
 

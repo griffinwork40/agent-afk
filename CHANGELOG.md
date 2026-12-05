@@ -12,6 +12,190 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [7.2.0] - 2026-12-04
+
+### Added
+- Show `afk — <cwd basename> · needs input` in the terminal title while a REPL prompt waits for a human response mid-turn. The idle and running title strings are unchanged, but model turns started by slash commands now show `· running`; previously, the title stayed idle during those turns. (392daf0cd)
+
+### Fixed
+- Guard streak history against future `createdAt` and deduplicate telemetry reads (#5227) (3a27e12ec)
+- Restore the cursor with DECSC/DECRC so Apple Terminal keeps the screen (#5445) (664323467)
+- Add bounds guards to word-boundary loops and document `_cancelling` lifetime (#5224) (bb8f91bd8)
+- Log streak decisions and include task output in escalation notices (#5223) (87d880581)
+- Validate artifact TTL, fix global quota model message, and default inline media type (#5226) (9087f7394)
+- Align FooterStub comment with Pick and extract cast helper (#5222) (ac97550cf)
+- Reset compositor geometry on `/clear` so the footer is not duplicated (#5451) (5623e42ec)
+- Teach `extractCandidatePath`/`extractAllPaths` to handle JSON-string changes (48297d4b7)
+- Normalise blank optional params and JSON-encoded arrays in tool input (#4877) (729922fd6)
+- Correct README answer-handling claim and note missing test coverage (bde353c3e)
+- Remove stale HMAC channel refs and orphaned `getSessionKeyPath` (#5300) (702148543)
+- Document routing and extend no-duplicates test to `RECON_ALLOWED_TOOLS` (#5301) (d5e83a851)
+- Correct stale runtime claims in shipped prompt text (#5314) (d085b52d8)
+- Wrap `session.close()` in try/finally across continuation-run tests (#5306) (0c050a851)
+- Resolve six conflicting guidance pairs in assembled prompt (#5315) (1852eca2a)
+- Session-map lock, record pruning, dangling-symlink guard, doc fixes (#5192) (e56d2afba)
+- Hoist `_BEHAVIOUR_ERRORS` to module level and verify error-pattern order (#5158) (0cc94feaf)
+- Narrow chmod `BASH_HIGH` to block only permission-widening modes (#5293) (10800139c)
+
+## [7.1.0] - 2026-12-04
+
+### Added
+- surface /plan and Shift+Tab as plan mode entry points (#5444) (7225db6ce)
+
+### Fixed
+- correct stale test-typecheck baseline (2652 → 2653) (#5448) (e23e7fa0c)
+- show answer-received acknowledgment after ask_question (#5442) (4863e0c67)
+
+## [7.0.0] - 2026-12-03
+
+### Added
+- auto-create feature branch when `/ship` is invoked on main (#5439) (04b5a6f9d)
+- add god-routed evaluation arm to nightly Terminal-Bench harness (12010c037)
+- add observation-only `ungrounded_reversal` labeling function (dc2523e5e)
+- record `awaitingUserMs` and `pausedMs` on `loop_end` separately from `durationMs` (becc615a4)
+- add `stdout_contains`/`stdout_equals` to `wait_for` command conditions and npm view allowlist (d286516c4)
+- add per-task `model` and `maxBudgetUsd` to scheduled tasks (be37efc30)
+- add CI job for relay test suite (#5287) (8d19b1027)
+- answer daemon handoffs by replying to the question in Telegram (#5379) (cbef511ce)
+
+### Fixed
+- use `resolveAnthropicCredential()` in experiment runner pre-flight (#5356) (64d905f6e)
+- use bracket notation for index-signature properties (c6e94027d)
+- resolve workspace-ab-runner EventEmitter type regressions (8cbcbc166)
+- remove false claim that pending status was eliminated (dce5dc208)
+- address advisory findings 1,2,3,5,7,8 from #5305 (90e903aa8)
+- tell unbounded children their limits; align handoff contract reply shape (#5402) (ef8426a20)
+- override cross-spawn to >=7.1.0 (GHSA-ghv9-86vm-4v8m) (dfc8de62c)
+- harden Windows CI test teardown against SQLite EBUSY flakes (dc74bf949)
+- use getter for `ownerSessionId` so filter tracks through `/resume` and deferred init (1b1fe720a)
+- raise e2e connect timeouts to tolerate loaded CI runners (df4161714)
+- model null-clear plumbing + tool schema `model`/`maxBudgetUsd` fields (010310fc9)
+- wire `stdout_contains`/`stdout_equals` through `parseInput`; fix basename bypass; add integration tests (16c1dec03)
+- index `questionId` to `taskId` to avoid O(N) scan on button tap (b704e5b0d)
+- forward `setTurnTrace` in wrapper; wire `addPaused` at both inter-round call sites (70b909efc)
+- suppress child-session background-job injection in top-level REPL (e911e6c87)
+- wire assumptions field into verdict-card and Telegram push renderers (0c9615f4c)
+- fallback to `origin/<branch>` in `probeUnpushedCommits` when `@{upstream}` unset (a45755316)
+- bind Telegram handoff buttons to their question (86c011a91)
+- allow worktree remove without force when commits are already pushed (6cd82ca9a)
+- add cross-turn repeat-failure suppression consumer and latency bench (#4476) (6aef1e195)
+- filter agent type listing by nested allowlist (#4873) (e6789f93b)
+- stop release-boundary and safe-destruct from blocking grep/rg/echo with quoted guarded phrases (#4827) (5409966d0)
+- scope login-status to session's own prime, not process-global (#5278) (9f5789fe1)
+- use Symbol property for prime result to survive config spread (79c92b509)
+- honour `prefers-color-scheme`; remove hard-coded `class="dark"` (#4333) (fc0acf060)
+- fix ANSI dark-mode media-query gap and code-block flash (#4333) (56459aad3)
+- handle null sentinel from `describeAgentTool()` in both provider-schemas (73160eca5)
+- reword skill fork kickoff to prevent self-dispatch (#4874) (a071a613d)
+- add `classifyRmRisk` secondary predicate (#5292) (59a48a36b)
+- omit background mode from agent tool in sessions without registry (#4876) (6b97ebb9a)
+- write skipped/disabled telemetry when cron callback fires after unregister (#4831) (1255eb5d8)
+- restore `sessionConfig` overrides and fix disabled-skip `notifyOn` (#5371) (4e10fec2f)
+- use task `notifyOn` policy in disabled-skip guard (#4831) (99507f903)
+
+### Removed
+- **Breaking (ACP clients):** `session/request_permission` is no longer emitted. External ACP clients that implemented a permission-approval UI will silently stop receiving this method. Seven wire types defined in the upstream schema (`RequestPermissionRequest`, `RequestPermissionResponse`, `RequestPermissionOutcome`, and related) remain in the schema document but are unused by AFK. `--dangerously-skip-permissions` was removed in 6.2.1 (`protocolVersion` stays `1` as this is an AFK-profile change, not an ACP spec version change). (#5305)
+
+## [6.6.0] - 2026-11-30
+
+### Added
+- emit drain_timeout and settle_error session_phase trace events (R1.7) (#5404) (d5ea387dd)
+- tell the agent how to recall prior sessions (#5380) (c38718c70)
+
+### Fixed
+- show live turn/tool/elapsed state on health rail during active turns (#5418) (17c312195)
+- use 5m cache TTL for message-history breakpoint in forked children (#5417) (d58aee33c)
+- export the review snapshot through a temporary index (#5414) (b2ab04218)
+- run review agents from the reviewed snapshot (#5414) (ad05c993e)
+- enforce prefetched-files injection before Wave 1 dispatch in /review (#5414) (46b6efaed)
+- fix four terminal-state gate misclassification causes (#5409) (e258753ef)
+- explain thinking omissions once per session (#5113) (8d7ed0938)
+- skip AFK-internal artifact writes in done-evidence gate (#5407) (5f0f10b27)
+- add tiered dispatch model to routing directive (#5352) (a64f0a032)
+- add locked guard to keep, test double-collision, add --no-optional-locks (#5395) (5424c8fd2)
+- test coverage, trace logging, MAX_DRAFT_RETRY_AFTER_MS cap (#5401) (aaba9e770)
+- add command-layer tests for /goal undo and bare-text guard (#5392) (23caa3871)
+- fix unreachable removeListener, add token scrub, wrap store close in try/finally (#5399) (b3572cc0c)
+- guard stale notifyChat alias in startup recovery and test never-handoff invariant (#5397) (a34897ed3)
+- add channel-post test row for undefined ctx.from in slash dispatch (#5396) (ccb27a314)
+- replace non-falsifiable assertion in spawn-failure test (#5393) (2494b446b)
+- correct enforceDoneEvidence scope description in unattended-runs guide (#5391) (af2f0632c)
+- implement hover subcommand for code_symbols tool (#5361) (6143cef8b)
+- pass --permission-mode instead of the removed skip-permissions flag (#5376) (6d5fed734)
+- stamp lastDraftAt on non-429 error so throttle gate fires (#5291) (fa0ba6135)
+- add degraded-mode guard and test for removeFact handler (#5351) (481656986)
+- restore empty-string normalization in mapBulletsToFields (#5363) (9d0e8dec7)
+- surface degraded-mode writes as isError in memory handler (#5351) (2467f876d)
+- drop no-op || undefined, remove unused rawChar, replace SHA comments (#4804) (17f87049b)
+- reap helper processes when LSP server root crashes first (#4309) (b858362d4)
+- degrade gracefully when memory.db schema is newer than current build (#4834) (81cbc93a5)
+- handle existing branch in worktree create and unlocked state in release (#4875) (83dc6867e)
+- harden streaming draft lifecycle (#5291) (12634f7f8)
+- close TOCTOU gap, deduplicate hash, harden pip hash parsing (#5303) (54c92635c)
+- replace --no-index with direct wheel path install (#5324) (651583a7f)
+- confine unterminated frame strings to their row (#5111) (afe969e46)
+- sanitize live-frame controls before wrapping (#5111) (0787415b6)
+- name POSIX exit listener so forget() removeListener targets the right function (#4309) (b3d159dde)
+- treat undefined depth as top-level in LSP install eligibility (#5015) (3ba2c2812)
+- correct LSP workspace-edit guard comments and error reporting (#5015) (a74a68cc3)
+- fix stale comment and add missing orphan/dropped-entry tests (#5359) (01b66b2c6)
+- allow CLI to set protected env keys (#5334) (3e0ebc965)
+- remove stale --dangerously-skip-permissions references (#5323) (f273b296e)
+- add slot-with-own-key skip-rule test for credential prime (#5332) (c2b80369b)
+- update workspace A/B doc to reflect harness-complete status (#5355) (9c2ad9149)
+- remove stale permission-bridge references (findings 4, 6, 9, 10) (#5319) (b0992ca6e)
+
+### Changed
+- remove deprecated SessionStart alias and unexport NEW_FILE_SENTINEL (#5354) (bca7fcbd7)
+- remove AFK_SMOKE_TEXT smoke-text animation (#5383) (2c4fa14b1)
+- refuse future-version object-wrapper in write path (Scenario 5) (#5353) (26c6d0459)
+- delete orphaned background-block test (#5389) (#5390) (16cdc45b5)
+
+## [6.5.0] - 2026-11-27
+
+### Added
+- add wipe guard with single-slot undo (#5382) (1720d0d97)
+
+### Fixed
+- add no-clobber test for POST/PUT/PATCH in idempotency hook (#5358) (b473cbf1b)
+- pass sharedMemoryStore to injectEpisodeRecall in chat.session-setup (#5364) (5c131e881)
+- tighten assertCapValid regex and guard against || ranges (f7114ff0c)
+- use $RUNNER_TEMP instead of /tmp in Report failure step (f9b6b8f83)
+- harden exit-reason reads and type guards after review (3b658aee1)
+- record a redacted exit reason for non-zero agent exits (7a7183092)
+- parse Assumptions bullet in Done terminal state (9d66169f2)
+- correct stale pnpm dev comment and clarify subagent budget line in AFK.md (a23a392c7)
+- factor cap assertion into assertCapValid helper, add regression tests (31cf9fd76)
+- add REPL-only note to enforceDoneEvidence; backtick daemon.verifyDone (7f18fa182)
+- accurately describe daemon.verifyDone tool-name-only check (8e90dd433)
+- align describe block, contract comment, and step-3 comment with allow assertion (c27c362ef)
+- remove stale telegram.verifyDone references in docs and config (f6c227567)
+- strengthen fast-uri drift test coverage (611dc2cdc)
+
+## [6.4.1] - 2026-11-27
+
+### Fixed
+- center pre-compositor startup lines under AFK_CENTER_CONTENT (#5372) (5042eda19)
+- attribute typed handoff answers to the sender (#5337) (a05da4dc1)
+- add toolUseId to tool_error events in events.jsonl (#5346) (be0a60fe8)
+- add desktop_screenshot test coverage and timing fix (#5343) (e4727b8ec)
+- increase spawnSync timeout for macOS CI flake (#5342) (c4816d094)
+- deliver cron questions with Telegram answer buttons (#5339) (33bf023bc)
+- complete Telegram startup while long polling runs (#5338) (a53efd815)
+
+### Changed
+- extract tag-only Telegram configuration (7e0aa71f7)
+
+## [6.4.0] - 2026-11-26
+
+### Added
+- desktop_screenshot behind AFK_DESKTOP_ENABLED (computer use, tranche 1) (#5185) (06f405be7)
+
+### Fixed
+- pass permission allowlist to all Telegram provider families (07cdf28b8)
+- scope child prompts to granted tools and depth (#5309, #5310, #5311, #5312, #5313) (#5317) (5c36e7db2)
+- key credential-floor hint on matched presence and clarify doc wording (6e340960b)
+
 ## [6.3.0] - 2026-11-25
 
 ### Added

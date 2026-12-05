@@ -221,7 +221,7 @@ describe('runFirstRunDetector', () => {
     let refreshed = false;
     vi.mocked(preloadClaudeKeychainOAuth).mockImplementation(async () => {
       refreshed = true;
-      return 'sk-ant-oat01-fresh';
+      return { token: 'sk-ant-oat01-fresh', status: 'refreshed' as const };
     });
     vi.mocked(loadCredential).mockImplementation(() =>
       refreshed ? 'sk-ant-oat01-fresh' : undefined,
@@ -240,7 +240,7 @@ describe('runFirstRunDetector', () => {
 
   it('uses the refreshed token when credential-store write-back fails', async () => {
     vi.mocked(providerForModel).mockReturnValue('anthropic-direct');
-    vi.mocked(preloadClaudeKeychainOAuth).mockResolvedValue('sk-ant-oat01-fresh');
+    vi.mocked(preloadClaudeKeychainOAuth).mockResolvedValue({ token: 'sk-ant-oat01-fresh', status: 'refreshed' as const });
     vi.mocked(loadCredential).mockReturnValue(undefined);
     Object.defineProperty(process.stdin, 'isTTY', {
       value: false,
