@@ -283,10 +283,9 @@ describe('assembleSystemPrompt', () => {
       expect(END_OF_TURN_DIRECTIVE).toContain('**Interrupted**');
     });
 
-    it('requires Not checked always and Undo only for changes outside the conversation', () => {
+    it('makes Not checked and Undo omittable when trivially empty', () => {
       expect(END_OF_TURN_DIRECTIVE).toContain('- Not checked:');
-      expect(END_OF_TURN_DIRECTIVE).toContain('always include');
-      expect(END_OF_TURN_DIRECTIVE).toContain('nothing material');
+      expect(END_OF_TURN_DIRECTIVE).toContain('omit this bullet when nothing material');
       expect(END_OF_TURN_DIRECTIVE).toContain('- Undo:');
       expect(END_OF_TURN_DIRECTIVE).toContain('irreversible');
       expect(END_OF_TURN_DIRECTIVE).toContain('omit this bullet otherwise');
