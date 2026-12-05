@@ -667,6 +667,50 @@ describe('SubagentHandle streaming', () => {
       expect(result.message?.content).toBe('accumulated review output');
     });
 
+    it('stream_retry discards only the failed attempt — prior-round text is NOT contaminated', async () => {
+      // Regression guard for the stream_retry buffer-contamination bug: when a
+      // provider retries a mid-stream drop, _lastStreamedContent was never reset,
+      // causing the salvage path to return "pre-retry post-retry findings" instead
+      // of just the post-retry content. The fix records roundStartLen at run-start
+      // (and after each progress event) and truncates back to that snapshot on
+      // stream_retry, mirroring capped-handoff.ts:33 (`roundText = ''`).
+      //
+      // Event sequence: chunk 'pre-retry ' → stream_retry → chunk 'post-retry findings'
+      // → stream ends incomplete (StreamIncompleteError via error event).
+      // Expected: salvaged content is 'post-retry findings', NOT 'pre-retry post-retry findings'.
+      const streamError = new StreamIncompleteError('stream ended without terminal message');
+      const events: OutputEvent[] = [
+        { type: 'chunk', chunk: { type: 'content', content: 'pre-retry ' } },
+        { type: 'stream_retry' },
+        { type: 'chunk', chunk: { type: 'content', content: 'post-retry findings' } },
+        { type: 'error', error: streamError },
+      ];
+
+      const session = createDeterministicMockSession(events, {
+        role: 'assistant',
+        content: 'unused',
+        timestamp: new Date(),
+      });
+      const handle = new SubagentHandleImpl(
+        'subagent-stream-retry-contamination-test',
+        session,
+        controller,
+        abortGraph,
+        undefined,
+        5000,
+        undefined,
+        vi.fn(),
+      );
+
+      const result = await handle.runToResult('p');
+      // The post-retry content is salvaged, not the concatenation of both attempts.
+      expect(result.message?.content).toBe('post-retry findings');
+      // stopReason must be STREAM_INCOMPLETE so annotateIfIncomplete fires.
+      expect(result.stopReason).toBe(STREAM_INCOMPLETE);
+      // Salvaged as a succeeded partial (buffer non-empty after retry truncation).
+      expect(result.status).toBe('succeeded');
+    });
+
     it('still throws a mid-stream cut error when NO text was buffered (zero-output stays failed)', async () => {
       // Guard: a budget-exhausted drop with an EMPTY buffer must still fail —
       // there is nothing to salvage. The fix must not turn a zero-output

@@ -75,6 +75,13 @@ async function consumeStream<T>(
   // previous version got dropped on the floor when the iterator threw.
   handle._lastStreamedContent = '';
   handle._currentTrace = createEmptyTrace();
+  // Track the buffer length at the start of each tool-use round so that a
+  // mid-round stream_retry can truncate back to the round boundary, discarding
+  // only the failed attempt's text while preserving all prior-round content.
+  // Mirrors capped-handoff.ts:33 (`this.roundText = ''` on stream_retry) but
+  // operates on the cumulative _lastStreamedContent string rather than a
+  // per-round local.
+  let roundStartLen = 0;
 
   const activeSink = sinkOverride ?? handle._progressSink ?? getCurrentSink();
 
@@ -141,6 +148,18 @@ async function consumeStream<T>(
 
       handoff.onEvent(event);
       streamRounds = countRuntimeRounds(handle, event, streamRounds);
+      // On a mid-round provider retry, discard the failed attempt's accumulated
+      // text by truncating back to the snapshot taken at the round boundary.
+      // Text from all prior completed rounds (roundStartLen) is preserved.
+      // Mirrors capped-handoff.ts:33 which resets roundText on stream_retry.
+      if (event.type === 'stream_retry') {
+        handle._lastStreamedContent = handle._lastStreamedContent.slice(0, roundStartLen);
+      }
+      // After each completed round (progress event carries roundsUsed), advance
+      // the snapshot so the NEXT retry only discards the current round's text.
+      if (event.type === 'progress' && typeof event.progress.roundsUsed === 'number') {
+        roundStartLen = handle._lastStreamedContent.length;
+      }
       if (event.type === 'chunk') {
         processChunkEvent(handle, event.chunk);
       }
