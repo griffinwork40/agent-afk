@@ -142,7 +142,7 @@ export function registerGmailCommand(program: Command): void {
       for (const acc of result.accounts) {
         const statusMark = acc.valid ? palette.success('✓') : palette.error('✗');
         const gmailTag = acc.hasGmail ? palette.success(' [gmail]') : palette.warning(' [no-gmail]');
-        console.log(`  ${statusMark} ${acc.email}${gmailTag}`);
+        console.log(`  ${statusMark} ${acc.email}${gmailTag}`); // console-ok
         if (acc.scopes.length > 0) {
           console.log(palette.dim(`     scopes: ${acc.scopes.join(', ')}`));
         }
