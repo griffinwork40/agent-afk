@@ -196,7 +196,7 @@ export async function executeCliTool(
 
   // --- Determine effective cmd (reply_all may switch subcommand) ---------------
   let cmd = entry.cmd;
-  if (entry.name === 'gmail_reply' && rec['reply_all'] === true) {
+  if (entry.name === 'gmail_reply' && (rec['reply_all'] === true || rec['reply_all'] === 'true')) {
     cmd = ['gmail', 'reply-all'];
   }
 
