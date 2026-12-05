@@ -155,12 +155,15 @@ describe('code action command edits (staleness and reporting)', () => {
   }
 
   it('rejects a delayed pushed edit when a concurrent query re-syncs the open document to new text', async () => {
-    server({ codeActions: [{ title: 'Fix', command }], commandEdit: edit(), commandDelayMs: 300 });
+    const holdFile = path.join(dir, 'hold-edit.signal');
+    server({ codeActions: [{ title: 'Fix', command }], commandEdit: edit(), commandHoldFile: holdFile });
     const pending = run({ subcommand: 'code_actions', apply: true, action_index: 0 });
     await untilLogged('workspace/executeCommand');
     await writeFile(source, 'const xyz = 1;\n');
     // Re-syncs the open document to the new disk text while the command is outstanding.
     expect((await run({ subcommand: 'document_symbols' })).isError).not.toBe(true);
+    // Signal the fake server to push its edit now that the re-sync is complete.
+    await writeFile(holdFile, '');
     const result = await pending;
     expect(result.isError).toBe(true);
     expect(result.content).toContain('changed during request');
