@@ -1055,6 +1055,15 @@
       "category": "model"
     },
     {
+      "name": "AFK_NO_ADVISORIES",
+      "description": "Set to 1 to suppress interactive-REPL advisories — the cooldown-gated sky-blue ℹ notices shown in the startup banner and between turns (e.g. \"Plugin updates may be available — run afk plugin update\", \"N stale worktrees — run afk worktree list to review\"). Default: advisories on.",
+      "type": "boolean",
+      "required": false,
+      "default": "0",
+      "example": "1",
+      "category": "misc"
+    },
+    {
       "name": "AFK_NO_EPISODE_RECALL",
       "description": "Per-session override to suppress episode recall even when AFK_EPISODE_RECALL=1 or AFK_EPISODE_RECALL=dry-run is set globally. Set to 1 for sessions where injecting episode context is unwanted (e.g. a fresh-start session, CI, or a session in an unrelated directory). The /recall slash command is unaffected — it always shows scored candidates regardless of this flag.",
       "type": "boolean",
