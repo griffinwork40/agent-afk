@@ -31,6 +31,8 @@ jobs:
     needs:
       - lint-build
       - test
+      - test-macos-shards
+      - test-macos
       - test-windows-shards
       - test-windows
       - test-node26
@@ -294,30 +296,19 @@ jobs:
         run: pnpm build
 
   test:
-    name: Test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    # Linux/macOS coverage gates; Windows assertions run in shards below.
-    # All platforms remain REQUIRED gates with no continue-on-error (Windows is
-    # mediated through the ubuntu-based `test-windows` proxy job).
-    # fail-fast: false so one OS failing never cancels another.
+    name: Test (ubuntu-latest)
+    runs-on: ubuntu-latest
+    # Ubuntu coverage gate; macOS assertions run in shards below (test-macos-shards).
+    # Windows assertions also run in shards (test-windows-shards).
     #
     # Coverage policy: ubuntu runs `pnpm test:coverage` (enforces the stmts 84 /
-    # branch 78 floors). macOS also runs coverage. Windows gates on assertions
-    # only (`pnpm test`, no coverage floor) because ~110 platform-gated tests
-    # leave win32-skipped branches uncovered; requiring coverage floors on Windows
-    # would mask assertion failures behind coverage noise. The ubuntu leg is the
-    # authoritative coverage gate.
+    # branch 78 floors). macOS and Windows gate on assertions only (`pnpm test`,
+    # no coverage floor) — macOS via 2 shards, Windows via 2 shards. The ubuntu
+    # leg is the authoritative coverage gate.
     #
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-        test-cmd: [pnpm test:coverage]
-    # macOS runners are ~1.5× slower than ubuntu; recent runs hit 9-13 min and
-    # occasionally cancel at the 15-min wall. Raise to 25 min to give headroom.
     # ubuntu-latest hit 13m48s (#4976) leaving <1 min of headroom at 15 min;
     # raised to 20 min to prevent spurious cancellations (issue #5020).
-    timeout-minutes: ${{ matrix.os == 'macos-latest' && 25 || 20 }}
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -357,17 +348,68 @@ jobs:
           # Fail (not skip) the sandbox runtime tests when no bwrap backend is found.
           # Combined with the bubblewrap install above, this ensures the enforcement
           # tests actually exercise kernel sandboxing on Linux CI (issue #4590).
-          AFK_SANDBOX_REQUIRED: ${{ runner.os == 'Linux' && '1' || '' }}
-        run: ${{ matrix.test-cmd }}
+          AFK_SANDBOX_REQUIRED: '1'
+        run: pnpm test:coverage
 
       - name: Upload coverage report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          # Per-OS name — a matrix can't upload multiple artifacts under one immutable name.
-          name: coverage-report-${{ matrix.os }}
+          name: coverage-report-ubuntu
           path: coverage/
           retention-days: 14
+
+  test-macos-shards:
+    name: Test (macos-latest, shard ${{ matrix.shard }}/2)
+    runs-on: macos-latest
+    # macOS runners are ~1.5× slower than ubuntu. Sharding into 2 parallel runners
+    # cuts wall-clock from ~23 min to ~12 min. No coverage gate — ubuntu is the
+    # authoritative coverage leg; macOS gates on assertions only.
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Test shard
+        # Vitest partitions the full suite deterministically; retain forks/isolation.
+        run: pnpm test --shard=${{ matrix.shard }}/2
+
+  test-macos:
+    # Preserve the existing check name for consumers and branch protection.
+    name: Test (macos-latest)
+    needs: test-macos-shards
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every macOS shard to pass
+        if: ${{ !cancelled() && needs.test-macos-shards.result != 'cancelled' }}
+        env:
+          SHARD_RESULT: ${{ needs.test-macos-shards.result }}
+        shell: bash
+        run: |
+          if [ "$SHARD_RESULT" != "success" ]; then
+            echo "::error::macOS shards did not all pass: $SHARD_RESULT"
+            exit 1
+          fi
 
   test-windows-shards:
     name: Test (windows-2022, shard ${{ matrix.shard }}/2)
