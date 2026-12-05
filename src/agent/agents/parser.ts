@@ -14,7 +14,11 @@
  * @module agent/agents/parser
  */
 
-import type { AgentDefinition } from '../types/sdk-types.js';
+import type { AgentDefinition, EffortLevel } from '../types/sdk-types.js';
+
+const VALID_EFFORT_LEVELS: ReadonlySet<string> = new Set<EffortLevel>([
+  'low', 'medium', 'high', 'xhigh', 'max',
+]);
 import { parseToolsField } from '../plugins/tool-injector.js';
 import { splitFrontmatter } from '../../utils/split-frontmatter.js';
 
@@ -40,7 +44,6 @@ const RECOGNIZED_UNSUPPORTED_KEYS: ReadonlySet<string> = new Set([
   'hooks',
   'memory',
   'background',
-  'effort',
   'isolation',
   'color',
   'initialprompt',
@@ -121,6 +124,7 @@ export function parseAgentMarkdown(
   let maxTurns: number | undefined;
   let maxToolUseIterations: number | undefined;
   let bashReadOnly: boolean | undefined;
+  let effort: EffortLevel | undefined;
   let tools: string[] | undefined;
   let disallowedTools: string[] | undefined;
   const ignoredKeys: string[] = [];
@@ -188,6 +192,17 @@ export function parseAgentMarkdown(
         else warn(`unrecognized bash value ${JSON.stringify(inline.trim())} — ignored`);
         break;
       }
+      case 'effort': {
+        // AFK extension: sets the default thinking effort for this named agent.
+        // Per-call effort on the `agent` tool overrides this frontmatter value.
+        const value = stripQuotes(inline).toLowerCase();
+        if (VALID_EFFORT_LEVELS.has(value)) {
+          effort = value as EffortLevel;
+        } else {
+          warn(`unrecognized effort value ${JSON.stringify(inline.trim())} — ignored (valid: low, medium, high, xhigh, max)`);
+        }
+        break;
+      }
       default: {
         if (RECOGNIZED_UNSUPPORTED_KEYS.has(keyLower)) {
           ignoredKeys.push(key);
@@ -221,6 +236,7 @@ export function parseAgentMarkdown(
     ...(model !== undefined ? { model } : {}),
     ...(maxTurns !== undefined ? { maxTurns } : {}),
     ...(maxToolUseIterations !== undefined ? { maxToolUseIterations } : {}),
+    ...(effort !== undefined ? { effort } : {}),
   };
 
   return {

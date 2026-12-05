@@ -154,6 +154,7 @@ export async function dispatchDagNode(
           ? { maxToolUseIterations: spec.maxToolUseIterations }
           : {}),
         ...(spec.maxTurns !== undefined ? { maxTurns: spec.maxTurns } : {}),
+        ...(spec.effort !== undefined ? { effort: spec.effort } : {}),
         // Workspace provider: when present, the compose executor has built a
         // workspace-aware provider via buildComposeNodeProvider so that this
         // node can call workspace_publish / workspace_query. Without it the
