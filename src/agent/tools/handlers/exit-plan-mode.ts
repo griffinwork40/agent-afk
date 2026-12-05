@@ -5,10 +5,10 @@
  * model judges its plan ready, it calls `exit_plan_mode`; the handler runs an
  * elicitation picker so the USER chooses how to proceed:
  *   - approve → implement, RESTORING the mode the user was in before plan mode
- *     (default / bypass / acceptEdits / …), captured by `AgentSession` on the
+ *     (default / unrestricted / acceptEdits / …), captured by `AgentSession` on the
  *     flip into plan and read here via `PlanExitControls.getPrePlanMode()`
  *   - approve → escalate to `bypassPermissions` (offered unless the restored
- *     mode is already bypass — that would be a redundant duplicate row)
+ *     mode is already unrestricted — that would be a redundant duplicate row)
  *   - keep planning (stay in plan; refine)
  *   - type revision feedback (the picker's custom-answer row): stay in plan and
  *     revise with the user's text returned to the model — never an approval
@@ -237,7 +237,7 @@ export function createExitPlanModeHandler(controls: PlanExitControls): ToolHandl
     // to the post-turn drain boundary (loop-iteration.ts → takePendingPlanExitSeed)
     // so the gate stays locked in plan mode for the remainder of this turn —
     // closing the mid-turn TOCTOU window where the model could issue write tools
-    // in bypass mode before actually ending its turn.
+    // in unrestricted mode before actually ending its turn.
     const plansDir = getProjectPlansDir(context?.resolveBase ?? process.cwd());
     controls.requestImplementSeed(buildPlanExitPrompt(plansDir), mode);
 
