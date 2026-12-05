@@ -144,7 +144,7 @@ try {
 
 Three rules to remember at this level:
 
-- **MCP is passed in, not declared on the session.** On the executor path, `mcpServers` in the config is ignored. Build the manager with `McpManager.fromConfig()` and pass it as `mcpManager`. `session.close()` never disconnects a manager you supplied, so call `disconnectAll()` yourself.
+- **MCP is passed in, not declared on the session.** On the executor path, `mcpServers` in the config is silently ignored (no warning is emitted unless you pass a `warn` callback to `createWiredExecutors`). Build the manager with `McpManager.fromConfig()` and pass it as `mcpManager`. `session.close()` never disconnects a manager you supplied, so call `disconnectAll()` yourself.
 - **One bundle per session.** Reusing a bundle throws when it is bound to a second session.
 - **Budgets are tree-wide.** `maxBudgetUsd` covers the root turn and the recorded cost of successful child agents. A child that is still running can overshoot before its cost is recorded.
 
