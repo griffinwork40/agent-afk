@@ -2124,6 +2124,13 @@
       "category": "process"
     },
     {
+      "name": "HERMES_HOME",
+      "description": "Hermes configuration and skill directory used for imports. Defaults to ~/.hermes.",
+      "type": "string",
+      "required": false,
+      "category": "paths"
+    },
+    {
       "name": "HOME",
       "description": "Standard Unix home directory. Used as the fallback when AFK_HOME is unset.",
       "type": "string",

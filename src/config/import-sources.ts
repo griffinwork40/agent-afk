@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'fs';
 import { homedir } from 'os';
-import { isAbsolute, join } from 'path';
+import { basename, isAbsolute, join } from 'path';
 import { readMcpServers } from './import-mcp-discovery.js';
 export { readMcpServers } from './import-mcp-discovery.js';
 import { env } from './env.js';
@@ -20,16 +20,19 @@ import { debugLog } from '../utils/debug.js';
 // ── Types ────────────────────────────────────────────────────────────────
 
 /** Known source binaries AFK can import assets from. */
-export type ImportSourceBinary = 'claude-code' | 'codex';
+export type ImportSourceBinary = 'claude-code' | 'codex' | 'hermes';
 
-export const KNOWN_IMPORT_BINARIES: readonly ImportSourceBinary[] = ['claude-code', 'codex'];
+export const KNOWN_IMPORT_BINARIES: readonly ImportSourceBinary[] = ['claude-code', 'codex', 'hermes'];
 
 /** Per-asset-type import toggles for a single trusted source binary. */
 export interface ImportAssetToggles {
   /** Live-read the binary's plugin roots (`.claude-plugin/plugin.json` dirs). */
   plugins: boolean;
-  /** Live-read the binary's `SKILL.md` skills. */
-  skills: boolean;
+  /**
+   * Live-read the binary's `SKILL.md` skills.
+   * For Hermes: `string[]` = only those category dirs; `true` = all; `false` = none.
+   */
+  skills: boolean | string[];
   /**
    * Live-read the binary's MCP servers. Off by default even for a trusted
    * binary: MCP servers auto-run a `command`+`env` on session start, so this
@@ -93,6 +96,39 @@ function codexHome(home: string): string {
   return join(home, '.codex');
 }
 
+/** Returns the Hermes home directory: `HERMES_HOME` env override, or `~/.hermes`. */
+function hermesHome(home: string): string {
+  const override = env.HERMES_HOME?.trim();
+  if (override && isAbsolute(override)) return override;
+  if (override) {
+    debugLog(`[import-sources] HERMES_HOME="${override}" is not absolute — ignoring and falling back to ~/.hermes`);
+  }
+  return join(home, '.hermes');
+}
+
+/**
+ * Return each immediate subdirectory of `~/.hermes/skills/` that does not
+ * start with `.` — these are the Hermes category dirs, each containing
+ * `<skill>/SKILL.md` one level deep (the shape `findSkillDirs` already handles).
+ */
+function hermesSkillRoots(home: string): string[] {
+  const skillsDir = join(hermesHome(home), 'skills');
+  let entries;
+  try {
+    entries = readdirSync(skillsDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  for (const entry of entries) {
+    if (entry.name.startsWith('.')) continue;
+    if (entry.isDirectory() || entry.isSymbolicLink()) {
+      out.push(join(skillsDir, entry.name));
+    }
+  }
+  return out;
+}
+
 const SOURCE_MAPS: Record<ImportSourceBinary, SourcePathMap> = {
   'claude-code': {
     label: 'Claude Code',
@@ -116,12 +152,21 @@ const SOURCE_MAPS: Record<ImportSourceBinary, SourcePathMap> = {
     mcpFormat: 'toml',
     pluginEnabledState: (home) => readCodexEnabledPlugins(codexHome(home)),
   },
+  hermes: {
+    label: 'Hermes',
+    pluginRoots: () => [],
+    skillRoots: (home) => hermesSkillRoots(home),
+    mcpConfigCandidates: () => [],
+    mcpFormat: 'json',
+    pluginEnabledState: () => new Map(),
+  },
 };
 
 /** Display labels keyed by binary, for CLI / doctor output. */
 export const KNOWN_SOURCE_LABELS: Record<ImportSourceBinary, string> = {
   'claude-code': SOURCE_MAPS['claude-code'].label,
   codex: SOURCE_MAPS.codex.label,
+  hermes: SOURCE_MAPS.hermes.label,
 };
 
 
@@ -147,9 +192,18 @@ export function parseImportFromConfig(raw: unknown): ImportFromConfig | undefine
     if (val === false) continue; // explicit opt-out — same as absent
     if (typeof val === 'object' && val !== null && !Array.isArray(val)) {
       const obj = val as Record<string, unknown>;
+      const rawSkills = obj['skills'];
+      let skills: boolean | string[];
+      if (Array.isArray(rawSkills)) {
+        // string[] = selected categories; [] treated as false (no skills)
+        const arr = rawSkills.filter((s): s is string => typeof s === 'string');
+        skills = arr.length > 0 ? arr : false;
+      } else {
+        skills = rawSkills === true;
+      }
       out[binary] = {
         plugins: obj['plugins'] === true,
-        skills: obj['skills'] === true,
+        skills,
         mcp: obj['mcp'] === true,
       };
     }
@@ -233,9 +287,14 @@ export function resolveImportedRoots(
         if (existsSync(root)) out.pluginRoots.push({ dir: root, binary });
       }
     }
-    if (toggles.skills) {
+    if (toggles.skills !== false && toggles.skills !== undefined) {
       const origin: ImportedSkillOrigin = `imported:${binary}`;
-      for (const dir of map.skillRoots(home)) {
+      const allRoots = map.skillRoots(home);
+      const selectedRoots =
+        Array.isArray(toggles.skills)
+          ? allRoots.filter((r) => (toggles.skills as string[]).includes(basename(r)))
+          : allRoots;
+      for (const dir of selectedRoots) {
         if (existsSync(dir)) out.skillRoots.push({ dir, origin });
       }
     }
