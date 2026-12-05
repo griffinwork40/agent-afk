@@ -42,6 +42,12 @@ describe('classifyToolCall — always-external tools', () => {
     expect(c.isExternal).toBe(true);
     expect(c.operationType).toBe('mcp_write:MCP__someserver__write');
   });
+
+  it('artifact_publish is always external (durable store write)', () => {
+    const c = classifyToolCall('artifact_publish', { content: 'hello', media_type: 'text/plain' });
+    expect(c.isExternal).toBe(true);
+    expect(c.operationType).toBe('artifact_publish');
+  });
 });
 
 // ---------------------------------------------------------------------------
