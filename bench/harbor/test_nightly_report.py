@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
-from bench.harbor.nightly_report import build_record, append_history, regression, _sign_flip_p
+from bench.harbor.nightly_report import build_record, append_history, regression, summary, _sign_flip_p
 
 SPEC = {"tasks": [f"task-{i}" for i in range(10)], "model": "fixed-model"}
 META = dict(date="2026-01-01", sha="a" * 40, afk_version="5.359.0", run_id="1",
@@ -142,6 +142,71 @@ def test_append_idempotent_corrupt_fails(tmp_path):
         stream.write('{invalid\n')
     with pytest.raises(ValueError):
         append_history(path, records[0])
+
+
+def test_regression_is_same_arm_and_legacy_full_counts(tmp_path):
+    rows = history(tmp_path, [[1] * 10] * 7 + [[0] * 10] * 3)
+    for row in rows[:2]:
+        del row['variant']
+    assert regression(rows)['alert']
+    # Even a record which claims the same fingerprint cannot cross arms.
+    other = {**rows[-1], 'variant': 'minimal'}
+    assert not regression(rows[:-1] + [other])['alert']
+    others = [{**r, 'variant': 'minimal'} for r in rows[:2]]
+    assert not regression(others + rows[2:])['alert']
+
+
+@pytest.mark.parametrize('changes', [{'complete': False}, {'tasks': {'task-0': {'agent_crash': True}}}])
+def test_paired_only_night_not_used_in_regression(tmp_path, changes):
+    rows = history(tmp_path, [[1] * 10] * 7 + [[0] * 10] * 3)
+    rows[-1].update(changes)
+    assert not regression(rows)['alert']
+
+
+@pytest.mark.parametrize('error', ['AgentTimeoutError', 'AfkBudgetCapError'])
+def test_behaviour_missing_reward_is_valid_but_incomplete(tmp_path, error):
+    trials(tmp_path, [None] + [0] * 9, error)
+    record = build_record(tmp_path, SPEC, META)
+    assert record['valid_for_comparison'] and not record['complete']
+    assert record['tasks']['task-0'] == dict(reward=0., error=error, missing_reward=True)
+    assert 'Missing rewards: 1' in summary(record, regression([record]))
+
+
+@pytest.mark.parametrize('phase, message, code, crash', [
+    ('run', '', 139, True),
+    ('run', 'Authentication failed.', 1, False),
+    ('setup', '', 139, False),
+    ('run', '', 1, False),
+])
+def test_nonzero_exit_requires_run_phase_crash_evidence(tmp_path, phase, message, code, crash):
+    trials(tmp_path)
+    path = tmp_path / 'task-0/result.json'
+    raw = json.loads(path.read_text())
+    raw.update(agent_execution={'started_at': 'start'} if phase == 'run' else None,
+               exception_info=dict(exception_type='NonZeroAgentExitCodeError',
+                                   exception_message=f'Command failed (exit {code}): OMIT\nstdout: {message}'),
+               verifier_result=None)
+    path.write_text(json.dumps(raw))
+    record = build_record(tmp_path, SPEC, META)
+    assert record['valid_for_comparison'] is crash
+    assert record['tasks']['task-0'].get('agent_crash', False) is crash
+    assert record['tasks']['task-0']['reward'] == 0
+    assert 'OMIT' not in json.dumps(record)
+
+
+@pytest.mark.parametrize('missing_key', [None, 'cost_usd', 'n_output_tokens'])
+def test_usage_marker_accepts_zero_but_not_missing_cost_or_tokens(tmp_path, missing_key):
+    trials(tmp_path)
+    complete_usage = dict(cost_usd=0, n_input_tokens=0, n_output_tokens=0, n_cache_tokens=0)
+    for i, path in enumerate(sorted(tmp_path.glob('*/result.json'))):
+        usage = dict(complete_usage, extras='OMIT')
+        if i == 0 and missing_key:
+            del usage[missing_key]
+        path.write_text(json.dumps({**json.loads(path.read_text()), 'agent_result': usage}))
+    record = build_record(tmp_path, SPEC, META)
+    assert record['usage_incomplete'] is bool(missing_key)
+    assert record['usage_incomplete_trials'] == int(bool(missing_key))
+    assert 'OMIT' not in json.dumps(record)
 
 
 def test_sign_flip():

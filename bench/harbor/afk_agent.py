@@ -44,6 +44,7 @@ Container safety vars (all verified in src/config/env.ts or env.paths.ts):
 from __future__ import annotations
 
 import json
+import math
 import shlex
 from pathlib import Path
 from typing import Any, Literal, override
@@ -319,18 +320,21 @@ class AfkAgent(BaseInstalledAgent):
             return
 
         cost = meta.get("totalCostUsd")
-        if isinstance(cost, (int, float)):
+        if type(cost) in (int, float) and math.isfinite(cost) and cost >= 0:
             context.cost_usd = float(cost)
 
-        usage = meta.get("usage") or {}
-        input_tokens = usage.get("input_tokens", 0) or 0
-        output_tokens = usage.get("output_tokens", 0) or 0
-        cache_read = usage.get("cache_read_input_tokens", 0) or 0
-        cache_creation = usage.get("cache_creation_input_tokens", 0) or 0
-
-        context.n_input_tokens = int(input_tokens + cache_creation)
-        context.n_output_tokens = int(output_tokens)
-        context.n_cache_tokens = int(cache_read)
+        usage = meta.get("usage")
+        if not isinstance(usage, dict):
+            return
+        keys = ("input_tokens", "output_tokens", "cache_read_input_tokens",
+                "cache_creation_input_tokens")
+        tokens = [usage.get(key) for key in keys]
+        if not all(type(value) is int and value >= 0 for value in tokens):
+            return  # Missing accounting is not zero usage.
+        input_tokens, output_tokens, cache_read, cache_creation = tokens
+        context.n_input_tokens = input_tokens + cache_creation
+        context.n_output_tokens = output_tokens
+        context.n_cache_tokens = cache_read
 
     # ------------------------------------------------------------------
     # Helpers
