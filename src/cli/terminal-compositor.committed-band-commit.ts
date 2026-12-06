@@ -432,9 +432,9 @@ export function forgetCommittedBand(self: CommittedBandHost): void {
 /**
  * Drop the retained above-frame committed band + commit-presence flags
  * WITHOUT tearing down the arm cycle (input core, autocomplete, paste and
- * resize state all stay live). Called from the REPL `/clear` path
- * (clearScreen, bootstrap.ts) so a physical screen wipe also discards the
- * stale transcript band.
+ * resize state all stay live). Called from the REPL `/clear` path via
+ * TerminalCompositor.prepareForScreenWipe() so a physical screen wipe also
+ * discards the stale transcript band.
  *
  * Invariant: must run BEFORE the `\x1b[3J\x1b[2J\x1b[H` wipe. A band that
  * survives the clear is CUP-painted back onto the freshly-cleared screen by
@@ -445,8 +445,9 @@ export function forgetCommittedBand(self: CommittedBandHost): void {
  */
 export function resetCommittedBand(self: CommittedBandHost): void {
   self.hasCommitted = false;
-  // Reset placement to cursor-follow so a /clear yields the same
-  // banner-adjacent prompt as a fresh session start.
+  // Reset placement to cursor-follow so a /clear yields a clean prompt
+  // at the top of the viewport (prepareForScreenWipe forces anchorRow to 1,
+  // so there is no banner to sit next to).
   self.placementMode = 'cursor-follow';
   clearCommittedBand(self);
   self.commitInFlight = false;
