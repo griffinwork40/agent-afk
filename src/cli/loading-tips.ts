@@ -53,7 +53,7 @@ const STATIC_TIPS: readonly LoadingTip[] = [
   },
   {
     id: 'kbd:shift-tab',
-    text: 'Shift+Tab toggles between bypass and plan mode. /plan accepts a prompt to start planning immediately.',
+    text: 'Shift+Tab cycles permission modes: plan ↔ unrestricted.',
     source: 'static',
   },
   {

@@ -110,6 +110,10 @@ export function registerInteractiveCommand(program: Command): void {
           'dirty worktrees are always preserved.',
         worktreeBaseDescriptionSuffix:
           ', or interactive.worktreeBase in afk.config.json.',
+        dangerouslySkipPermissionsDescription:
+          'Force unrestricted mode (already the default for new installs): skip path-approval prompts; ' +
+          'read/write ANY path with no confirmation. Toggle live with Shift+Tab (permission-mode cycle); ' +
+          'disable persistently with `afk config set permissionMode plan`. Does not affect ask_question.',
       },
     ),
   ).action(async (input: string[], options: CliOptions) => {

@@ -24,7 +24,7 @@ export function registerWebCommand(program: Command): void {
     .option('-m, --model <model>', 'model for sessions started from the browser')
     .option(
       '--bypass-permissions',
-      'run browser-started sessions without tool approvals (they are approved automatically)',
+      'run browser-started sessions in unrestricted mode (tool approvals are automatic)',
     )
     .action(
       async (options: {
