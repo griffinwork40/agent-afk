@@ -33,7 +33,7 @@ import { DiagnosticsStore } from './diagnostics-store.js';
 import { exitPromise, forceKillRoot, killServerTree, killServerTreeAndWait, killServerTreeSync, spawnServer, waitForExit } from './client-process.js';
 
 /** Failure kinds surfaced to handlers so they can map to their error strings. */
-export type LspFailureKind = 'timeout' | 'aborted' | 'exited' | 'spawn' | 'response';
+export type LspFailureKind = 'timeout' | 'aborted' | 'exited' | 'spawn' | 'response' | 'disabled';
 
 /** Error thrown by `LspClient` operations. `kind` drives handler messages. */
 export class LspClientError extends Error {
@@ -69,6 +69,7 @@ export class LspClient {
   readonly diagnostics = new DiagnosticsStore();
   private dead = false;
   private readonly exitListeners = new Set<() => void>();
+  private readonly timeoutListeners = new Set<() => void>();
   private readonly deathWaiters = new Set<(err: LspClientError) => void>();
   private inFlight = 0;
   private lastActivity = Date.now();
@@ -205,6 +206,12 @@ export class LspClient {
     return () => this.exitListeners.delete(cb);
   }
 
+  /** Subscribe to requests whose deadline wins (not aborts or process death). */
+  onRequestTimeout(cb: () => void): () => void {
+    this.timeoutListeners.add(cb);
+    return () => this.timeoutListeners.delete(cb);
+  }
+
   /** Send a request. Rejects with `LspClientError`; never hangs past timeout/abort/death. */
   async request<R = unknown>(method: string, params: unknown, opts: RequestOptions = {}): Promise<R> {
     if (this.dead) throw new LspClientError('exited', 'LSP server exited before responding');
@@ -240,7 +247,16 @@ export class LspClient {
       try {
         return await Promise.race([response, guard]);
       } catch (err) {
-        if (err instanceof LspClientError) throw err;
+        if (err instanceof LspClientError) {
+          // Report only the winning outcome, once per request. A timer firing
+          // after abort/death/response must not manufacture another incident.
+          if (err.kind === 'timeout') {
+            for (const cb of this.timeoutListeners) {
+              try { cb(); } catch { /* observers cannot change the request outcome */ }
+            }
+          }
+          throw err;
+        }
         throw new LspClientError('response', 'LSP server returned an error');
       }
     } finally {
@@ -260,8 +276,11 @@ export class LspClient {
     if (this.workspaceEditHandler) throw new LspClientError('response', 'Another workspace edit is active');
     let active = true;
     let pending: Promise<unknown> = Promise.resolve();
+    let editCount = 0;
+    const MAX_EDITS = 25;
     this.workspaceEditHandler = (edit) => {
       if (!active) return Promise.resolve({ applied: false, failureReason: 'Command has completed' });
+      if (++editCount > MAX_EDITS) return Promise.resolve({ applied: false, failureReason: `Command pushed more than ${MAX_EDITS} edits` });
       // Sequential edits use the disk/version produced by their predecessor.
       const task = pending.then(() => active
         ? handler(edit)
@@ -392,6 +411,10 @@ export class LspClient {
       try { cb(); } catch { /* listener errors never propagate */ }
     }
     this.exitListeners.clear();
+    // timeoutListeners are silently dropped on death: there is no guarantee
+    // they will fire (a request timeout racing a process exit may lose the
+    // race). Callers that need death notification should use onExit instead.
+    this.timeoutListeners.clear();
     try { this.conn.dispose(); } catch { /* ignore */ }
     if (reason !== 'disposed') killServerTree(this.proc);
   }

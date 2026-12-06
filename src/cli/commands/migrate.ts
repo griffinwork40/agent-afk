@@ -17,6 +17,7 @@
  */
 
 import type { Command } from 'commander';
+import { basename, dirname } from 'path';
 import { existsSync, readFileSync } from 'fs';
 import { writeJsonFile } from '../../utils/json-file.js';
 import { createInterface } from 'node:readline/promises';
@@ -41,8 +42,8 @@ interface MigrateOptions {
 export function registerMigrateCommand(program: Command): void {
   program
     .command('migrate [binary]')
-    .description('Import plugins, skills, and MCP servers from Claude Code / Codex into AFK')
-    .option('--from <binary>', 'Source binary to import from (claude-code | codex)')
+    .description('Import plugins, skills, and MCP servers from Claude Code / Codex / Hermes into AFK')
+    .option('--from <binary>', 'Source binary to import from (claude-code | codex | hermes)')
     .option('--dry-run', 'Show what would be imported without writing config')
     .option('--mcp', 'Also import MCP servers (off by default — discloses each command first)')
     .option('-y, --yes', 'Apply without the interactive confirmation (non-interactive / CI)')
@@ -60,14 +61,54 @@ export function registerMigrateCommand(program: Command): void {
         if (requested) {
           console.log(palette.dim(`${labelFor(requested)} not detected on this machine (looked for its plugins/skills/MCP config).`));
         } else {
-          console.log(palette.dim('No supported source tools detected (looked for Claude Code and Codex).'));
+          console.log(palette.dim('No supported source tools detected (looked for Claude Code, Codex, and Hermes).'));
         }
         process.exit(0);
       }
 
       for (const src of targets) printSourceSummary(src, opts.mcp === true);
 
-      const importBlock = buildImportBlock(targets, opts.mcp === true);
+      // For Hermes: interactively ask which categories to import (unless --yes).
+      const hermesTarget = targets.find((t) => t.binary === 'hermes');
+      let selectedHermesCategories: string[] | undefined;
+      if (hermesTarget !== undefined && hermesTarget.skills.length > 0) {
+        const allCategories = [...new Set(
+          hermesTarget.skills.map((s) => basename(dirname(s.path))).filter((c) => c.length > 0),
+        )].sort();
+
+        if (opts.yes === true || !process.stdin.isTTY) {
+          selectedHermesCategories = allCategories;
+        } else {
+          const rl = createInterface({ input: process.stdin, output: process.stdout });
+          try {
+            console.log(''); // console-ok
+            console.log(palette.bold(`Hermes categories available: ${allCategories.join(', ')}`));
+            const answer = (
+              await rl.question(
+                palette.bold(`  Which categories to import? (comma-separated, or 'all') [all] `),
+              )
+            ).trim();
+            if (answer === '' || answer.toLowerCase() === 'all') {
+              selectedHermesCategories = allCategories;
+            } else {
+              const requested2 = answer.split(',').map((s) => s.trim()).filter((s) => s.length > 0);
+              selectedHermesCategories = requested2.filter((c) => allCategories.includes(c));
+              const unknown = requested2.filter((c) => !allCategories.includes(c));
+              if (unknown.length > 0) {
+                console.log(palette.warning(`  Unknown categories ignored: ${unknown.join(', ')}`));
+              }
+              if (selectedHermesCategories.length === 0) {
+                console.log(palette.dim('No valid categories selected — skipping Hermes.'));
+                selectedHermesCategories = [];
+              }
+            }
+          } finally {
+            rl.close();
+          }
+        }
+      }
+
+      const importBlock = buildImportBlock(targets, opts.mcp === true, selectedHermesCategories);
 
       if (opts.dryRun === true) {
         console.log(''); // console-ok
@@ -127,18 +168,38 @@ export function normalizeBinary(value: string | undefined): ImportSourceBinary |
 }
 
 function labelFor(binary: ImportSourceBinary): string {
-  return binary === 'claude-code' ? 'Claude Code' : 'Codex';
+  if (binary === 'claude-code') return 'Claude Code';
+  if (binary === 'codex') return 'Codex';
+  return 'Hermes';
 }
 
 function printSourceSummary(src: DetectedSource, includeMcp: boolean): void {
   console.log(''); // console-ok
   console.log(palette.bold(`${src.label}`));
-  console.log(palette.dim(`  ${src.plugins.length} plugin(s), ${src.skills.length} skill(s)`));
-  if (src.plugins.length > 0) {
-    console.log(palette.dim(`    plugins: ${src.plugins.map((p) => p.name).join(', ')}`));
-  }
-  if (src.skills.length > 0) {
-    console.log(palette.dim(`    skills:  ${src.skills.map((s) => s.name).join(', ')}`));
+  if (src.binary === 'hermes') {
+    // Group skills by parent category dir (the skillRoots are category dirs)
+    const byCategory = new Map<string, string[]>();
+    for (const skill of src.skills) {
+      // skill.path is <hermesHome>/skills/<category>/<skillName>
+      const category = basename(dirname(skill.path)) || 'unknown';
+      const existing = byCategory.get(category) ?? [];
+      existing.push(skill.name);
+      byCategory.set(category, existing);
+    }
+    const categories = [...byCategory.keys()].sort();
+    console.log(palette.dim(`  ${categories.length} category(ies), ${src.skills.length} skill(s) total`));
+    for (const cat of categories) {
+      const names = byCategory.get(cat) ?? [];
+      console.log(palette.dim(`    ${cat}: ${names.length} skill(s)`));
+    }
+  } else {
+    console.log(palette.dim(`  ${src.plugins.length} plugin(s), ${src.skills.length} skill(s)`));
+    if (src.plugins.length > 0) {
+      console.log(palette.dim(`    plugins: ${src.plugins.map((p) => p.name).join(', ')}`));
+    }
+    if (src.skills.length > 0) {
+      console.log(palette.dim(`    skills:  ${src.skills.map((s) => s.name).join(', ')}`));
+    }
   }
   if (src.mcpServers.length > 0) {
     if (includeMcp) {
@@ -160,20 +221,59 @@ function printSourceSummary(src: DetectedSource, includeMcp: boolean): void {
  * Build the `importFrom` block to record. plugins+skills are imported whenever
  * present; mcp is imported only when `--mcp` is passed AND the binary's MCP
  * config is in a loadable format (JSON — Codex's TOML is detection-only today).
+ *
+ * For Hermes, `skills` is a `string[]` of selected category basenames derived
+ * from the skill paths (each skill path is `<hermesHome>/skills/<cat>/<name>`),
+ * or `false` when no skills were detected.
  */
 export function buildImportBlock(
   targets: DetectedSource[],
   includeMcp: boolean,
-): Record<ImportSourceBinary, { plugins: boolean; skills: boolean; mcp: boolean }> {
-  const block = {} as Record<ImportSourceBinary, { plugins: boolean; skills: boolean; mcp: boolean }>;
+  hermesCategories?: string[],
+): Record<ImportSourceBinary, { plugins: boolean; skills: boolean | string[]; mcp: boolean }> {
+  const block = {} as Record<ImportSourceBinary, { plugins: boolean; skills: boolean | string[]; mcp: boolean }>;
   for (const src of targets) {
-    block[src.binary] = {
-      plugins: src.plugins.length > 0,
-      skills: src.skills.length > 0,
-      mcp: includeMcp && src.mcpFormat === 'json' && src.mcpServers.length > 0,
-    };
+    if (src.binary === 'hermes') {
+      // Use caller-supplied category selection when provided; otherwise derive from skills
+      const categories = hermesCategories !== undefined
+        ? hermesCategories
+        : [...new Set(
+            src.skills.map((s) => basename(dirname(s.path))).filter((c) => c.length > 0),
+          )].sort();
+      block[src.binary] = {
+        plugins: false,
+        skills: categories.length > 0 ? categories : false,
+        mcp: false,
+      };
+    } else {
+      block[src.binary] = {
+        plugins: src.plugins.length > 0,
+        skills: src.skills.length > 0,
+        mcp: includeMcp && src.mcpFormat === 'json' && src.mcpServers.length > 0,
+      };
+    }
   }
   return block;
+}
+
+/**
+ * Merge skills toggles additively. Rules:
+ *   - If either side is `true`, result is `true` (all categories).
+ *   - If both sides are `string[]`, union them (sorted, deduplicated).
+ *   - If one side is `string[]` and the other is `false`, keep the array.
+ *   - If both are `false`, result is `false`.
+ */
+function mergeSkills(
+  prior: boolean | string[],
+  next: boolean | string[],
+): boolean | string[] {
+  if (prior === true || next === true) return true;
+  if (Array.isArray(prior) && Array.isArray(next)) {
+    return [...new Set([...prior, ...next])].sort();
+  }
+  if (Array.isArray(prior)) return prior;
+  if (Array.isArray(next)) return next;
+  return false;
 }
 
 /**
@@ -182,7 +282,7 @@ export function buildImportBlock(
  */
 export function writeImportFrom(
   configPath: string,
-  importBlock: Record<string, { plugins: boolean; skills: boolean; mcp: boolean }>,
+  importBlock: Record<string, { plugins: boolean; skills: boolean | string[]; mcp: boolean }>,
 ): void {
   let existing: Record<string, unknown> = {};
   if (existsSync(configPath)) {
@@ -220,7 +320,7 @@ export function writeImportFrom(
     };
     merged[binary] = {
       plugins: priorToggles.plugins || newToggles.plugins,
-      skills: priorToggles.skills || newToggles.skills,
+      skills: mergeSkills(priorToggles.skills, newToggles.skills),
       mcp: priorToggles.mcp || newToggles.mcp,
     };
   }

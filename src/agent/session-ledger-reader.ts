@@ -137,9 +137,10 @@ export async function* tailLedger(
       for (const line of lineReader.feed(readBuf.toString('utf8', 0, bytesRead))) {
         const rec = parseRecord(line);
         if (!rec) continue;
-        // /clear seals the old writer before replacing the file. Existing
-        // readers must stay alive through that interval, not send session_end.
-        if (rec.kind === 'closed' && rec.reason === 'reset') continue;
+        // /clear ('reset') and web rewind ('rewind') seal the old writer before
+        // replacing the file. Existing readers must stay alive through that
+        // interval, not send session_end.
+        if (rec.kind === 'closed' && (rec.reason === 'reset' || rec.reason === 'rewind')) continue;
         if (rec.kind === 'closed') sawClosed = true;
         yield rec;
         if (sawClosed) return;

@@ -2,7 +2,7 @@ import { hiddenArchivedRows } from './terminal-compositor.archived-reveal.js';
 import type { CommittedBandHost } from './terminal-compositor.committed-band-commit.js';
 import type { CommitGeometry } from './terminal-compositor.commit-geometry.js';
 import type { CommitRoute } from './terminal-compositor.commit-route.js';
-import { eraseAndPaintRow, paintRowText } from './terminal-compositor.scrollback.js';
+import { compositorTermWidth, eraseAndPaintRow, paintRowText } from './terminal-compositor.scrollback.js';
 import { clearCommittedBand } from './terminal-compositor.committed-band-commit.js';
 import { compositorBand } from './terminal-compositor.content-band.js';
 import { retainedArchivedPrefix } from './terminal-compositor.band-archived-prefix.js';
@@ -150,7 +150,7 @@ export function commitPhase3Band(
       // CURRENT terminal width so painted rows adapt on resize. The band stores
       // raw (unpadded) content; padding is applied at paint time only.
       const pad = compositorBand(self.stdout).margin;
-      const termCols = self.stdout.columns ?? 0;
+      const termCols = compositorTermWidth(self.stdout);
       for (let i = 0; i < painted.length; i++) {
         const row = bandTop + i;
         if (row >= newTopRow) break; // Never overwrite the live frame.
@@ -176,7 +176,7 @@ export function commitPhase3Band(
       const pad = compositorBand(self.stdout).margin;
       const room = Math.max(0, newTopRow - anchorFloor);
       const startIdx = Math.max(0, textLines.length - room);
-      const termCols = self.stdout.columns ?? 0;
+      const termCols = compositorTermWidth(self.stdout);
       for (let i = startIdx; i < textLines.length; i++) {
         const row = anchorFloor + (i - startIdx);
         if (row >= newTopRow) break;

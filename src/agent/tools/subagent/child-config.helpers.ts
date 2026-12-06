@@ -13,10 +13,13 @@ import { composeUnnamedWorkerPrompt } from '../system-prompt.js';
 import { isChildReplaySafe } from './retry-safety.js';
 import { isChildWriteCapable } from './write-capability.js';
 import { SubagentManager } from '../../subagent.js';
+import { agentChildOrigin, chainCanUseTool, childGateFor } from '../nesting.can-use-tool.js';
+import type { CanUseTool } from '../../types.js';
 import type { RegisteredAgent, AgentRegistry } from '../../agents/index.js';
 import type { AgentDefinition } from '../../types/sdk-types.js';
 import type { IAgentSession } from '../../types.js';
 import type { AgentConfig } from '../../types/config-types.js';
+import type { EffortLevel } from '../../types/sdk-types.js';
 import type { ReadScopeInputs } from '../../subagent-read-scope.js';
 import type { SubagentExecutor, SubagentExecutorContext } from '../subagent-executor.js';
 import type { AgentInput } from './input-parse.js';
@@ -134,8 +137,23 @@ export function resolveChildBudgets(
  * Construct the base `AgentConfig` object from resolved fields. Provider
  * wiring happens separately in `wireChildNesting`.
  */
+/**
+ * Whether an effective tool allowlist has no write or shell tools, making the
+ * agent read-only for the purposes of tool-convention prompt selection (#5312).
+ *
+ * "Write/shell" is defined as any of: edit_file, write_file, patch_apply,
+ * bash, Bash (Claude-Code alias), Edit (Claude-Code alias), Write
+ * (Claude-Code alias). An undefined allowlist (inherit-all) is treated as
+ * NOT read-only — the agent may have write access.
+ */
+function isReadOnlyToolSurface(allowedTools: string[] | undefined): boolean {
+  if (allowedTools === undefined) return false;
+  const WRITE_OR_SHELL = new Set(['edit_file', 'write_file', 'patch_apply', 'bash', 'Bash', 'Edit', 'Write']);
+  return !allowedTools.some((t) => WRITE_OR_SHELL.has(t));
+}
+
 export function buildBaseChildConfig(
-  parsed: Pick<AgentInput, 'cwd' | 'writeRoots' | 'readRoots'>,
+  parsed: Pick<AgentInput, 'cwd' | 'writeRoots' | 'readRoots' | 'effort'>,
   namedAgent: RegisteredAgent | undefined,
   defaultConfig: SubagentExecutorContext['defaultConfig'],
   childModel: string,
@@ -145,11 +163,28 @@ export function buildBaseChildConfig(
   effectiveMaxToolUseIterations: number,
   depth: number,
   maxDepth: number,
+  effectiveAllowedTools?: string[] | undefined,
 ): AgentConfig {
   const systemPromptParts =
     namedAgent !== undefined
-      ? { systemPrompt: namedAgent.definition.prompt }
+      ? {
+          systemPrompt: namedAgent.definition.prompt,
+          isNamedAgent: true as const,
+          ...(isReadOnlyToolSurface(effectiveAllowedTools) ? { isReadOnlyAgent: true as const } : {}),
+          // Capture effective tool list so assemblers can derive memory-prompt
+          // tier from the actual grant (memory_update absent → search-only) #5310.
+          ...(effectiveAllowedTools !== undefined ? { namedAgentGrantedTools: effectiveAllowedTools } : {}),
+        }
       : { systemPrompt: composeUnnamedWorkerPrompt(defaultConfig.operatorOverlay), isUnnamedWorker: true as const };
+
+  // Effort precedence: per-call > named-agent frontmatter > model default (undefined).
+  // The parent's own effort is intentionally NOT inherited.
+  const effectiveEffort: EffortLevel | undefined =
+    parsed.effort ??
+    (namedAgent?.definition.effort !== undefined &&
+     typeof namedAgent.definition.effort === 'string'
+      ? namedAgent.definition.effort as EffortLevel
+      : undefined);
 
   return {
     model: childModel,
@@ -164,6 +199,7 @@ export function buildBaseChildConfig(
     ...(parsed.cwd !== undefined ? { cwd: parsed.cwd } : {}),
     ...(parsed.writeRoots !== undefined ? { writeRoots: parsed.writeRoots } : {}),
     ...(parsed.readRoots !== undefined ? { extraReadRoots: parsed.readRoots } : {}),
+    ...(effectiveEffort !== undefined ? { effort: effectiveEffort } : {}),
     ...(namedAgent === undefined && defaultConfig.skillDispatchName !== undefined
       ? { skillDispatchName: defaultConfig.skillDispatchName }
       : {}),
@@ -252,12 +288,18 @@ export function wireChildNesting(w: WireChildNestingArgs): WireChildNestingResul
       ...(childConfig.customTools !== undefined && childConfig.customTools.length > 0
         ? { customTools: childConfig.customTools }
         : {}),
+      origin: agentChildOrigin(depth + 1, args.namedAgent?.name, args.parsed.id_prefix, currentCwd), // surface gate label + child cwd
     });
     childConfig.provider = rebuildProvider(String(childConfig.model));
 
     return { childParentSession, childManager, rebuildProvider };
   }
 
+  // Depth-cap / no-factory child: surface gate looked up from the factory
+  // (absent => undefined). Fresh callback per construction, as on the factory path.
+  const capGate = (): CanUseTool | undefined =>
+    childGateFor(args.childProviderFactory, agentChildOrigin(depth + 1, args.namedAgent?.name, args.parsed.id_prefix, currentCwd));
+  const gateArg = (g: CanUseTool | undefined): [CanUseTool] | [] => (g !== undefined ? [g] : []);
   if (effectiveAllowedTools !== undefined || effectiveReadOnlyBash) {
     const rebuildProvider = (model: string): ModelProvider => buildSkillRestrictedProvider(
       effectiveAllowedTools ?? [...CHILD_ALLOWED_TOOLS],
@@ -265,11 +307,15 @@ export function wireChildNesting(w: WireChildNestingArgs): WireChildNestingResul
       effectiveReadOnlyBash,
       args.defaultConfig.openaiBaseUrl,
       args.workspaceStore,
+      ...gateArg(capGate()), // trailing arg only when a surface gate is configured
     );
     childConfig.provider = rebuildProvider(String(childConfig.model));
     return { childParentSession: undefined, childManager: undefined, rebuildProvider };
   }
 
+  const gate = capGate();
+  // No prebuilt provider: the session's bare resolver reads config.canUseTool.
+  if (gate !== undefined) childConfig.canUseTool = chainCanUseTool(childConfig.canUseTool, gate);
   return { childParentSession: undefined, childManager: undefined };
 }
 

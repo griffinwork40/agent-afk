@@ -26,6 +26,7 @@ import {
   BackgroundAgentStartedPayloadSchema,
 } from './background-agent-schema.js';
 import { BrowserEventPayloadSchema } from './events.browser.js';
+import { DesktopEventPayloadSchema } from './events.desktop.js';
 import { SessionBillingSchema } from './events.billing.js';
 import { CompactionPayloadInputSchema, CompactionPayloadPersistedSchema } from './events.compaction.js';
 import { SessionPhasePayloadSchema } from './events.session-phase.js';
@@ -54,6 +55,7 @@ export {
   BrowserEventTargetSchema,
   BrowserEventPayloadSchema,
 } from './events.browser.js';
+export { DesktopEventToolSchema, DesktopEventPayloadSchema } from './events.desktop.js';
 export {
   CompactionTriggerSchema,
   CompactionSidecarRefSchema,
@@ -147,7 +149,10 @@ export const HookDecisionPayloadSchema = z.object({
   injectedContextBytes: z.number().int().nonnegative().optional(),
   /** Set only by the AFK high-risk approval gate. Wall-clock ms from gate entry to decision. */
   durationMs: z.number().nonnegative().optional(),
-  /** Set only by the AFK high-risk approval gate. Fine-grained approval outcome. */
+  /**
+   * Legacy: written only by the removed AFK high-risk approval gate. Nothing
+   * writes it now; kept so traces recorded before the removal still parse.
+   */
   approvalOutcome: z
     .enum(['carve-out', 'approved', 'denied', 'unrecognised', 'timeout', 'decline', 'cancel', 'hard-block'])
     .optional(),
@@ -344,6 +349,7 @@ export const TraceEventInputSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('closure'), payload: ClosurePayloadSchema }),
   z.object({ kind: z.literal('claim'), payload: ClaimPayloadSchema }),
   z.object({ kind: z.literal('browser_event'), payload: BrowserEventPayloadSchema }),
+  z.object({ kind: z.literal('desktop_event'), payload: DesktopEventPayloadSchema }),
   z.object({ kind: z.literal('queued_user_message'), payload: QueuedUserMessagePayloadSchema }),
   z.object({ kind: z.literal('peer_message'), payload: PeerMessagePayloadSchema }),
   z.object({ kind: z.literal('session_phase'), payload: SessionPhasePayloadSchema }),
@@ -416,6 +422,12 @@ export const TraceEventSchema = z.discriminatedUnion('kind', [
     seq: z.number().int().nonnegative(),
     kind: z.literal('browser_event'),
     payload: BrowserEventPayloadSchema,
+  }),
+  z.object({
+    ts: z.string().datetime(),
+    seq: z.number().int().nonnegative(),
+    kind: z.literal('desktop_event'),
+    payload: DesktopEventPayloadSchema,
   }),
   z.object({
     ts: z.string().datetime(),

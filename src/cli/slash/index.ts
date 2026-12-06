@@ -10,7 +10,6 @@ import { register, registerIfAbsent, resetRegistry } from './registry.js';
 import { coreCommands } from './commands/core.js';
 import { infoCommands } from './commands/info.js';
 import { planCmd } from './commands/plan.js';
-import { afkCmd } from './commands/afk.js';
 import { todoCmd } from './commands/todo.js';
 import { goalCmd } from './commands/goal.js';
 import { nameCmd } from './commands/name.js';
@@ -54,6 +53,7 @@ import { handoffsCommands } from './commands/handoffs.js';
 import { whereCmd } from './commands/where.js';
 import { branchesCmd } from './commands/branches.js';
 import { recallCmd } from './commands/recall.js';
+import { globalCmd } from './commands/global-wiring.js';
 import '../trusted-skills-registered.js';
 
 export function registerAll(): void {
@@ -61,7 +61,6 @@ export function registerAll(): void {
   for (const cmd of coreCommands) register(cmd);
   for (const cmd of infoCommands) register(cmd);
   register(planCmd);
-  register(afkCmd);
   register(todoCmd);
   register(goalCmd);
   register(nameCmd);
@@ -101,6 +100,7 @@ export function registerAll(): void {
   register(whereCmd);
   register(branchesCmd);
   register(recallCmd);
+  register(globalCmd);
   // Placeholders for plugin-backed commands. The real lists get registered
   // after `session.waitForInitialization()` resolves, via
   // `registerPluginSkills(session)` / `registerPluginAgents(session)` in

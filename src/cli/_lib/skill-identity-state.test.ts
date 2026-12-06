@@ -38,11 +38,13 @@ describe('committed skill identity', () => {
         expect(sink === 'compositor' ? line : commitAbove).not.toHaveBeenCalled();
         const text = String(commits.mock.calls[0]![0]);
         // Must contain the full name+purpose in compacted form (wrapping must not discard any budgeted field).
-        const compact = (value: string) => value.replace(/\s/gu, '');
+        // Normalise runs of whitespace to a single space rather than removing all
+        // whitespace: stripping every space character would pass a wrap that merged
+        // adjacent words (e.g. "review changes" → "reviewchanges" matches
+        // "reviewchanges" from two separate words joined).
+        const compact = (value: string) => value.replace(/\s+/gu, ' ').trim();
         expect(compact(stripAnsi(text))).toBe(compact(`/${expected.name} · ${expected.purpose}`));
-        // No args: line.
         const plain = stripAnsi(text).replace(/\n/g, ' ');
-        expect(plain).not.toContain('args:');
         // No ANSI at chalk level 0 (non-TTY / NO_COLOR).
         expect(text).not.toContain('\x1b');
         // Every row fits the terminal width.

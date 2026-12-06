@@ -66,6 +66,26 @@ export function journalExists(sessionId: string, loc: JournalLocator = {}): bool
   }
 }
 
+/**
+ * Check whether the journal exists, distinguishing a true ENOENT from transient
+ * errors (EACCES, EIO, …).
+ *
+ * Returns:
+ *   'exists' — journal file is present and accessible.
+ *   'enoent' — journal definitively does not exist (ENOENT / unsafe id / path error).
+ *   'error'  — journal may exist but is currently inaccessible (EACCES, EIO, …).
+ */
+export function checkJournalExists(sessionId: string, loc: JournalLocator = {}): 'exists' | 'enoent' | 'error' {
+  const p = locate(sessionId, loc);
+  if (!p) return 'enoent';
+  try {
+    return fs.statSync(p).isFile() ? 'exists' : 'enoent';
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return 'enoent';
+    return 'error';
+  }
+}
+
 /** Parse every record; malformed lines are skipped (reported via fold anomalies). */
 export function readJournalRecords(sessionId: string, loc: JournalLocator = {}): JournalRecord[] {
   return readFile(sessionId, loc)?.records ?? [];
@@ -172,6 +192,34 @@ export function findToolResult(
   if (!best) return null;
   const block = hydrateBlock(best.block) as ToolResultBlock;
   return best.subagentId !== undefined ? { block, subagentId: best.subagentId } : { block };
+}
+
+/**
+ * Read the `cwd` from the first `meta` record of the session's journal.
+ * Returns `undefined` when the journal is absent, the first record is not a
+ * meta, or the meta carries no `cwd`. Never throws.
+ *
+ * Used by the ACP load path to enforce the original working directory for
+ * sessions that ACP did not create (item 4 of #5192).
+ */
+export function readJournalMetaCwd(sessionId: string): string | undefined {
+  const path = locate(sessionId, {});
+  if (!path) return undefined;
+  try {
+    const text = fs.readFileSync(path, 'utf8');
+    const firstLine = text.slice(0, text.indexOf('\n') === -1 ? text.length : text.indexOf('\n'));
+    if (!firstLine.trim()) return undefined;
+    const rec: unknown = JSON.parse(firstLine);
+    if (rec !== null && typeof rec === 'object' && !Array.isArray(rec)) {
+      const o = rec as Record<string, unknown>;
+      if (o['kind'] === 'meta' && typeof o['cwd'] === 'string' && o['cwd'] !== '') {
+        return o['cwd'] as string;
+      }
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Subagent ids that have a journal under this session. */

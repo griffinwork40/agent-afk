@@ -26,7 +26,8 @@ import { getSkill } from '../../skills/skill-registry.js';
 import type { IAgentSession } from '../types.js';
 import type { ToolCall, ToolResult } from './types.js';
 import { collectSkillEntries, discoverPluginSkillBodies, type PluginSkillBody } from './skill-bridge.js';
-import { DEFAULT_READ_ONLY_SKILLS, resolveMaxNestingDepth } from './nesting.js';
+import { DEFAULT_READ_ONLY_SKILLS } from './nesting.js';
+import { resolveChildMaxDepth } from './dispatch-preparation.js';
 import { buildSkillMaxDepthRefusal } from './skill-depth-message.js';
 import { appendRoutingDecision } from '../routing-telemetry.js';
 import { isTrustedSkill } from '../_lib/trusted-skill-registry.js';
@@ -36,6 +37,7 @@ import type { SkillExecutorContext, SkillExecutorInternals, SkillInput } from '.
 import { isGateSkill, sessionIdentity, truncateTelemetryString } from './skill-executor/telemetry.js';
 import { executeLoadedPluginSkill, executeLoadedRegistrySkill } from './skill-executor/load-mode.js';
 import { executeForkedRegistrySkill, executePluginSkill } from './skill-executor/fork-dispatch.js';
+import { inlineChildGateOpt } from './nesting.can-use-tool.js';
 import { errorMessage } from '../../utils/errors.js';
 import { skillAllowlistRefusal } from './skill-executor/allowlist.js';
 import type { SdkPluginConfig } from '../types/sdk-types.js';
@@ -148,7 +150,7 @@ export class SkillExecutor {
     }
 
     const depth = this.ctx.depth ?? 0;
-    const maxDepth = this.ctx.maxDepth ?? resolveMaxNestingDepth();
+    const maxDepth = resolveChildMaxDepth(this.ctx.maxDepth);
     if (depth >= maxDepth) {
       // Best-effort: surface a name for the telemetry payload without
       // changing the error precedence (parse errors still come later).
@@ -411,6 +413,13 @@ export class SkillExecutor {
           ...(this.ctx.workspaceStore !== undefined
             ? { workspaceStore: this.ctx.workspaceStore }
             : {}),
+          // Surface approval gate for the handler's own forks (absent => no key).
+          // Pass currentCwd so the gate origin carries the directory the child
+          // will actually run in — the gate can then resolve relative paths.
+          ...inlineChildGateOpt(this.ctx.childProviderFactory, depth + 1, this.currentCwd),
+          // The session's working directory for the handler's own forks. Absent
+          // when the executor has no anchored cwd (older surfaces, test stubs).
+          ...(this.currentCwd !== undefined ? { sessionCwd: this.currentCwd } : {}),
         },
       );
     } catch (err) {

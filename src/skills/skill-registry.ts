@@ -41,20 +41,41 @@ export function isSkillVisible(
 const registry = new Map<string, SkillMetadata>();
 
 /**
+ * Alias → canonical name mapping. Populated by `registerSkill` for entries
+ * that carry an `aliases` array; evicted by `evictSkillsByOrigin` and
+ * `_resetRegistry`. Lookup in `getSkill` falls through to this map on a
+ * primary-registry miss so every caller gets alias resolution for free.
+ */
+const aliasRegistry = new Map<string, string>();
+
+/**
  * Register a skill in the global registry.
  */
 export function registerSkill(meta: SkillMetadata): void {
   registry.set(meta.name, meta);
+  if (meta.aliases) {
+    for (const alias of meta.aliases) {
+      aliasRegistry.set(alias, meta.name);
+    }
+  }
 }
 
 /**
- * Get a registered skill by name.
+ * Get a registered skill by name. Falls back to the alias registry when the
+ * primary name is not found, so callers transparently resolve alias names.
  * @throws Error if skill not found, with list of available skills
  */
 export function getSkill(name: string): SkillMetadata {
   const skill = registry.get(name);
   if (skill) {
     return skill;
+  }
+
+  // Alias fallback: resolve alias → canonical name → skill.
+  const canonical = aliasRegistry.get(name);
+  if (canonical !== undefined) {
+    const aliased = registry.get(canonical);
+    if (aliased !== undefined) return aliased;
   }
 
   const available = Array.from(registry.keys()).sort();
@@ -105,6 +126,12 @@ export function evictSkillsByOrigin(origin: SkillMetadata['origin']): number {
     if (meta.origin === origin) {
       registry.delete(key);
       removed++;
+      // Also evict any aliases this skill registered.
+      if (meta.aliases) {
+        for (const alias of meta.aliases) {
+          aliasRegistry.delete(alias);
+        }
+      }
     }
   }
   return removed;
@@ -116,4 +143,5 @@ export function evictSkillsByOrigin(origin: SkillMetadata['origin']): number {
  */
 export function _resetRegistry(): void {
   registry.clear();
+  aliasRegistry.clear();
 }

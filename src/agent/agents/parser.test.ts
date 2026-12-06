@@ -144,6 +144,44 @@ prompt`;
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('totally-made-up'));
   });
 
+  it('parses effort frontmatter into definition.effort', () => {
+    for (const level of ['low', 'medium', 'high', 'xhigh', 'max']) {
+      const doc = `---
+name: effort-agent
+description: with effort
+effort: ${level}
+---
+prompt body`;
+      const parsed = parseAgentMarkdown(doc);
+      expect(parsed?.definition.effort).toBe(level);
+    }
+  });
+
+  it('ignores an unrecognized effort value with a warning', () => {
+    const warn = vi.fn();
+    const doc = `---
+name: bad-effort
+description: bad effort value
+effort: ultra
+---
+prompt`;
+    const parsed = parseAgentMarkdown(doc, warn);
+    expect(parsed?.definition.effort).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('unrecognized effort value'));
+  });
+
+  it('effort is no longer in ignoredKeys (it is now parsed)', () => {
+    const doc = `---
+name: effort-agent2
+description: effort is parsed now
+effort: high
+---
+prompt`;
+    const parsed = parseAgentMarkdown(doc);
+    expect(parsed?.definition.effort).toBe('high');
+    expect(parsed?.ignoredKeys ?? []).not.toContain('effort');
+  });
+
   it('joins folded multi-line descriptions', () => {
     const doc = `---
 name: folded

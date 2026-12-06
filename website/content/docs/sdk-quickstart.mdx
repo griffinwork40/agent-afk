@@ -1,0 +1,161 @@
+---
+title: "SDK quickstart"
+description: "Install agent-afk and run your first agent from TypeScript in about five minutes, then add executors, MCP servers, and custom tools one level at a time."
+---
+
+This page takes you from `npm install` to a running agent. Each level adds one capability, and you stop at the level you need. For the full API reference, see [Build with the SDK](/sdk).
+
+## Set up
+
+```bash
+npm install agent-afk zod
+export ANTHROPIC_API_KEY=sk-ant-...   # or pass apiKey from your own secret store
+```
+
+Requires Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`. Without `ANTHROPIC_API_KEY`, an Anthropic session falls back to the Claude Code login stored on the machine. See [Configure your provider credential](/sdk#install) for details.
+
+Save each example as a `.mjs` file (or `.ts` if your project already compiles TypeScript) and run it with `node`.
+
+## Level 1: one prompt, one answer
+
+`queryText()` takes a prompt and returns the final text. It creates a session, runs the turn, and closes the session before it returns.
+
+```ts
+// hello.mjs
+import { queryText } from 'agent-afk';
+
+const answer = await queryText('In one sentence, what is a monorepo?', {
+  model: 'sonnet',
+});
+console.log(answer);
+```
+
+Options use the same bag as the rest of the SDK. Set `systemPrompt`, `maxTurns`, or `maxBudgetUsd` to cap spend:
+
+```ts
+const answer = await queryText('Summarize the README in this directory.', {
+  model: 'sonnet',
+  systemPrompt: 'You are a terse assistant. Answer in under 50 words.',
+  maxBudgetUsd: 0.25,
+});
+```
+
+To stream output as it arrives, use `query()`. It yields events, and text arrives in `chunk` events:
+
+```ts
+// stream.mjs
+import { query } from 'agent-afk';
+
+for await (const event of query('Write a haiku about compilers.', { model: 'sonnet' })) {
+  if (event.type === 'chunk' && event.chunk.type === 'content') {
+    process.stdout.write(event.chunk.content);
+  }
+}
+process.stdout.write('\n');
+```
+
+Breaking out of the loop early is safe. The session closes in a `finally` block.
+
+Other `chunk` sub-types (`tool_use_detail`, `tool_result`, `thinking`) carry tool activity and reasoning; ignore or handle them separately.
+
+## Level 2: give the agent its built-in tools
+
+The bare SDK session exposes no `agent`, `skill`, or `compose` tools. To enable them, build an executor bundle with `createWiredExecutors()` and pass it to the one-shot helper. Build a fresh bundle for each call, because a bundle binds to exactly one session.
+
+```ts
+// with-executors.mjs
+import { createWiredExecutors, queryText } from 'agent-afk';
+
+const { executors } = createWiredExecutors(
+  { model: 'sonnet' },
+  {
+    agent: true,      // delegate to child sessions
+    skill: true,      // run discovered skills
+    compose: true,    // run a DAG of subagents
+    unattended: true, // no hook registry; required when you pass no registry
+  },
+);
+
+const answer = await queryText('List the TypeScript files changed in the last commit.', {
+  model: 'sonnet',
+  executors,
+});
+console.log(answer);
+```
+
+Turning on a tool with an option (`agent: true`) is the only switch. When you pass an options object, any toggle you leave out stays off. `queryText()` drains the bundle when it closes the session.
+
+`unattended: true` tells the factory to skip the `SubagentStart`/`SubagentStop` hooks. If you have a hook registry, pass it as `hookRegistry` instead and leave `unattended` off. Without one or the other, the factory throws. This is deliberate: it stops audit hooks from being dropped silently.
+
+## Level 3: a stateful session with MCP and custom tools
+
+Use `AgentSession` when you need a conversation that persists across turns, your own tools, or MCP servers.
+
+```ts
+// full.mjs
+import { AgentSession, McpManager, createWiredExecutors, tool } from 'agent-afk';
+import { z } from 'zod';
+
+// 1. A custom tool. Input is validated against the Zod schema before your handler runs.
+const now = tool(
+  'now',
+  'Return the current ISO timestamp.',
+  z.object({}),
+  async () => ({ content: new Date().toISOString() }),
+);
+
+// 2. An MCP manager you own. Connect it up front and disconnect it yourself.
+const mcpManager = await McpManager.fromConfig({
+  // Any stdio or HTTP MCP server. This example runs the reference filesystem server.
+  filesystem: {
+    command: 'npx',
+    args: ['-y', '@modelcontextprotocol/server-filesystem', process.cwd()],
+  },
+});
+
+// 3. Executors. On this path, MCP tools come from the manager you pass in.
+const { executors } = createWiredExecutors(
+  { model: 'sonnet', mcpManager },
+  { agent: true, skill: true, compose: true, unattended: true },
+);
+
+// 4. The session. Constructing it is synchronous; the first send awaits setup.
+const session = new AgentSession({
+  model: 'sonnet',
+  systemPrompt: 'You are a concise assistant. Use tools when they help.',
+  customTools: [now],
+  executors,
+  mcpManager,
+  maxBudgetUsd: 0.5,
+});
+
+try {
+  const a = await session.sendMessage('What time is it right now?');
+  console.log(a.content);
+
+  // Turn 2 sees turn 1, because the session keeps its history.
+  const b = await session.sendMessage('How many minutes until the next full hour?');
+  console.log(b.content);
+} finally {
+  await session.close();
+  await mcpManager.disconnectAll(); // not closed by session.close(); the caller owns it
+}
+```
+
+Three rules to remember at this level:
+
+- **MCP is passed in, not declared on the session.** On the executor path, `mcpServers` in the config is silently ignored (no warning is emitted unless you pass a `warn` callback to `createWiredExecutors`). Build the manager with `McpManager.fromConfig()` and pass it as `mcpManager`. `session.close()` never disconnects a manager you supplied, so call `disconnectAll()` yourself.
+- **One bundle per session.** Reusing a bundle throws when it is bound to a second session.
+- **Budgets are tree-wide.** `maxBudgetUsd` covers the root turn and the recorded cost of successful child agents. A child that is still running can overshoot before its cost is recorded.
+
+## Opt out and override
+
+Each level is opt-in. A bare `new AgentSession({ model: 'sonnet' })` has no executors and no MCP servers. It cannot spawn child agents, but it retains the full built-in tool surface — including `bash`, `write_file`, and the filesystem tools — by default. Use `canUseTool` or `tools.disabled` to restrict those tools before passing untrusted input. Add what you need from the list above and leave the rest off.
+
+To restrict what the agent may do, use the `canUseTool` hook. The config's tool allow and deny lists are not a security boundary on the direct SDK path. The hook receives every tool call. See [Permissions](/configuration/permissions) for the full model.
+
+## Next steps
+
+- [Build with the SDK](/sdk): one-shot vs. stateful sessions, structured output, journal resume, subagents, and provider routing.
+- [Subagents & Delegation](/guides/subagents): what the `agent`, `skill`, and `compose` tools do inside a session.
+- [Models & Providers](/configuration/models-providers): non-Anthropic backends and local runners.

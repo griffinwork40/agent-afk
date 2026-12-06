@@ -2,7 +2,7 @@ import { hiddenArchivedRows } from './terminal-compositor.archived-reveal.js';
 import type { CommittedBandHost } from './terminal-compositor.committed-band-commit.js';
 import type { CommitGeometry } from './terminal-compositor.commit-geometry.js';
 import type { CommitRoute } from './terminal-compositor.commit-route.js';
-import { paintRowText } from './terminal-compositor.scrollback.js';
+import { compositorTermWidth, paintRowText } from './terminal-compositor.scrollback.js';
 import { compositorBand } from './terminal-compositor.content-band.js';
 import { retainedArchivedPrefix } from './terminal-compositor.band-archived-prefix.js';
 import { stripAnsi } from './display.js';
@@ -87,7 +87,7 @@ export function commitPhase3Hold(
   // terminal width so painted rows adapt on resize. The band stores raw (unpadded)
   // content; padding is applied at paint time only.
   const pad = compositorBand(self.stdout).margin;
-  const termCols = self.stdout.columns ?? 0;
+  const termCols = compositorTermWidth(self.stdout);
   let out = '';
   for (let i = 0; i < paintedCount; i++) {
     const row = bandTop + i;

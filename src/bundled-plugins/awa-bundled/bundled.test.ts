@@ -136,13 +136,16 @@ const PINNED_HASHES = {
 
 
 
-  review: '9ba6d2f1d7b2307e7fa33d921ba842e7603d2b463b0e66698a56236fedf6a722',
+  // Hash re-bumped: resolve PR #5479 review findings — TOCTOU race (mktemp -u),
+  // path-safety checks hoisted before both cleanup paths, Git ≥2.17 version gate,
+  // LFS pointer detection after worktree creation.
+  review: '6c8850ac14f7da39b436f9641ba968ebfb5cd281f6c51e50a9ca68c46d121acc',
   // History: /shadow-verify gained the confidence-trigger + composition-axis
   // verdicts (#52, #187).
   // Hash re-bumped: search-surface sharing + explicit verifier budgets (#995).
   // Full rationale: docs/bundled-plugins.md#shadow-verify-52
   'shadow-verify':
-    '23526494dffc575b6202a99920b4e57763764f81d6adff0c98b2f174d63c0bc3',
+    '8289b4afde218f588ad1bb8b543c8cf6452b1dfcaf200714edddb290da59d5e9',
   // Hash bumped 2026-06: Phase 4 (commit) + Phase 8 (PR) switched from the
   // `--body "$(cat <<'EOF' … EOF)"` heredoc-in-command-substitution antipattern
   // to the file-based form (`git commit -F` / `gh pr create --body-file`). The
@@ -151,7 +154,7 @@ const PINNED_HASHES = {
   // git/gh ran, failing the call or recording a mangled/truncated body. The
   // file-based form matches the safe convention already used in src/agent/gh.ts.
   // BACK-PORT GAP: the same fix should still land in the upstream /ship skill.
-  ship: '1f8c0601b750cf89b04a2c9974068acdd748693226ea380a8019be8b346e7103',
+  ship: '41bc96dc75475feaa148a1dcae24af2f73fd32071efea0b04ea2262f70865b26',
   // simplify is bundled-only (no upstream counterpart).
   simplify:
     'a984a507872949e17c87ab72979cb089524ba1da899f38af80fd0e725ebff667',
@@ -160,7 +163,7 @@ const PINNED_HASHES = {
   // current session and dispatches a single read-only research sub-agent.
   // No upstream counterpart in the public plugin — bundled-only.
   orient: 'decf46404d299d84c590773b8e4a672c02b6c93fd5ce7c5334ae5fe8b33be318',
-  spec: '167e7cbb84de5b716efa11bb9f20a6e4b940f6f9a6d1812a7fbd735dae4f67dd',
+  spec: 'd4a71cec881a6c9d5940b19e34e4ee43a4b8d773bea664b14255963dbaad5c2d',
 } as const;
 
 type SkillName = keyof typeof PINNED_HASHES;
@@ -242,6 +245,49 @@ describe('bundled skills', () => {
       expect(withoutInvariant).not.toMatch(gitCommand);
     });
 
+    it('review prepares and cleans up a snapshot at the reviewed ref (#5414)', () => {
+      const content = readBundled('review');
+      expect(content).toContain('git cat-file -e <sha>^{commit}');
+      // Worktree-based snapshot: mktemp -u (no TOCTOU race) + git worktree add --detach.
+      expect(content).toContain('git worktree add --detach "$snapshot_dir" "$reviewed_ref"');
+      expect(content).toContain('`mktemp -u`');
+      expect(content).toContain('TOCTOU race');
+      const fetchCommand = content.match(/`(git fetch [^`]+)`/)?.[1];
+      expect(fetchCommand).toMatch(/ --no-auto-maintenance(?= )/);
+      expect(fetchCommand).toMatch(/ --no-write-fetch-head(?= )/);
+      expect(fetchCommand).toMatch(/ --refmap=(?= )/);
+      expect(content).toContain('**Inline fallback (`prefetched-files`).**');
+      expect(content).toMatch(
+        /\*\*Snapshot cleanup \(mandatory\):\*\*[^\n]*wait until all dispatched Wave 1 reviewers have returned or failed/,
+      );
+      // Guard: path-safety checks hoisted BEFORE both cleanup paths (git worktree remove AND rm -rf).
+      expect(content).toContain('Before ANY cleanup path');
+      expect(content).toContain('resolve both the snapshot path and the repository root to canonical absolute paths');
+      expect(content).toContain('the snapshot is not the repository, is not inside the repository, and is not an ancestor of the repository');
+      expect(content).toContain('compare as directory boundaries on the resolved paths');
+      // Reject on unconfirmed symlink or unconfirmable paths; fail closed.
+      expect(content).toContain('Reject if either path contains a final symlink component or if the canonical forms cannot be confirmed');
+      expect(content).toContain('fail closed: skip deletion and record that cleanup was skipped and why');
+      // Git version gate: ≥2.17 required for worktree add --detach + remove --force.
+      expect(content).toContain('git_version_too_old');
+      expect(content).toContain('requires ≥2.17');
+      // LFS pointer detection after worktree creation.
+      expect(content).toContain('git lfs ls-files');
+      expect(content).toContain('git lfs pull');
+      // Success-path cleanup is after Wave 1.5, before Wave 2 (early-exit/fallback paths run it sooner).
+      expect(content).toContain('**Before Wave 2:** If a snapshot was created and cleanup has not already run');
+    });
+
+    it('review gates both Wave 1 regimes on snapshot cwd or inline fallback (#5414)', () => {
+      const content = readBundled('review');
+      expect(content).toMatch(
+        /\*\*Pre-dispatch gate \(mandatory, full and light\)\.\*\*[^\n]*snapshot directory exists and is passed as `cwd`, or the inline `prefetched-files` block/,
+      );
+      expect(content).toContain('Set `cwd: <snapshot-dir>` on every Wave 1 `agent` dispatch');
+      expect(content).toContain('set `cwd: <snapshot-dir>` in snapshot mode or include `prefetched-files` in inline fallback mode');
+      expect(content).toContain('`readRoots`');
+    });
+
     // Invariant: severity and disposition are separate axes (#937). The two
     // never-overridable medium classes and the pre-downgrade assignment order
     // are the whole point of the split — a later edit that drops either one
@@ -300,6 +346,14 @@ describe('bundled skills', () => {
       expect(content).toContain('addressed since prior review');
       // Assert the prior-feedback capture section exists
       expect(content).toContain('Capture prior reviewer feedback');
+    });
+
+    it('review epistemic scope discloses snapshot vs inline fallback mode (#5416)', () => {
+      const content = readBundled('review');
+      expect(content).toContain('Whether file access used **snapshot mode** or **inline fallback**');
+      expect(content).toContain('fetch_error');
+      expect(content).toContain('sha_missing_after_fetch');
+      expect(content).toContain('File access: inline fallback');
     });
 
     // Invariant: #4622 — diagnose ships a behavioral reference file

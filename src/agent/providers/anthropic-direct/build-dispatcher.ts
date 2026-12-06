@@ -66,6 +66,8 @@ export interface BuildDispatcherOptions {
   writeRoots?: string[];
   env?: Record<string, string>;
   sessionId?: string;
+  /** Per-session elicitation-handler key ({@link AgentConfig.elicitationKey}). */
+  elicitationKey?: string;
   parentSessionId?: string;
   /**
    * Root (depth-0) session id, forwarded from {@link AgentConfig.rootSessionId}.
@@ -336,10 +338,8 @@ export function buildDispatcher(
     // grant manager above is wired on every surface, so it cannot carry this.
     ...(opts?.isNonInteractive === true ? { isNonInteractive: true } : {}),
     ...(opts?.lspInstallAllowed === true ? { lspInstallAllowed: true } : {}),
-    // Path-containment bypass: bypassPermissions (explicit) AND autonomous
-    // (AFK) both carry allowAll:true so path containment + the path-approval
-    // prompt are disabled per-call. In AFK the afk-mode-gate is the safety
-    // ceiling (see agent/permission-policy.ts).
+    // Path-containment bypass: bypassPermissions carries allowAll:true so
+    // path containment and the path-approval prompt are disabled per-call.
     allowAll: pathContainmentBypassed(permissionMode),
     // Constraint (semantic invariant): MCP schemas appended AFTER builtins
     // so builtin tool names always take precedence in any overlap. The
@@ -378,6 +378,7 @@ export function buildDispatcher(
     writeRoots: opts?.writeRoots,
     ...(opts?.env !== undefined ? { env: opts.env } : {}),
     sessionId: opts?.sessionId,
+    ...(opts?.elicitationKey !== undefined ? { elicitationKey: opts.elicitationKey } : {}),
     parentSessionId: opts?.parentSessionId,
     ...(opts?.rootSessionId !== undefined ? { rootSessionId: opts.rootSessionId } : {}),
     ...(opts?.subagentId !== undefined ? { subagentId: opts.subagentId } : {}),

@@ -22,6 +22,8 @@ export interface BuildDispatcherOpts {
   readRoots?: string[];
   writeRoots?: string[];
   sessionId?: string;
+  /** Per-session elicitation-handler key — parity with anthropic-direct. */
+  elicitationKey?: string;
   parentSessionId?: string;
   /**
    * Root (depth-0) session id, forwarded from {@link AgentConfig.rootSessionId}.

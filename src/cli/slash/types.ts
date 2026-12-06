@@ -132,11 +132,11 @@ export interface SessionStats {
   model: AgentModelInput;
   /**
    * Current REPL permission mode — the single source of truth the prompt
-   * marker, status line, and the plan/AFK gate getters all read. `'plan'`
-   * gates writes (plan mode); `'autonomous'` is AFK mode (the operator is away
-   * — autonomous work + Telegram reporting, with a high-risk gate); `'default'`
-   * is normal interactive operation. Mutually exclusive by construction (one
-   * field), which is why AFK is not a separate boolean alongside plan.
+   * marker, status line, and permission-gate getters all read. `'plan'` gates
+   * writes (plan mode); `'bypassPermissions'` disables path containment and
+   * the path-approval prompt; `'default'` is normal interactive operation.
+   * Mutually exclusive by construction (one field). `'autonomous'` was removed
+   * in #5165.
    */
   permissionMode: PermissionMode;
   /**
@@ -233,6 +233,8 @@ export interface UiSurface {
 
 /** What the handler sees when invoked. */
 export interface SlashContext {
+  /** Origin of this invocation, independent of where the session started. */
+  invocation?: { surface: 'telegram' | 'repl'; responderIdentity?: string };
   /** Explicit surface support. Absent on legacy contexts during migration. */
   capabilities?: ReadonlySet<SurfaceCapability>;
   /** Surface adapters own presentation and cancellation; handlers use JSON-safe messages. */
@@ -355,6 +357,8 @@ export interface SlashContext {
    * surfaces that never install a stdin handler.
    */
   stdinElicitationHandler?: ElicitationHandler;
+  /** REPL-only title lifecycle for slash commands that run a model turn. */
+  startTitleTurn?: () => () => void;
   suspendFooter?: () => void; // pause periodic footer writers for pager/editor handoff
   resumeFooter?: () => void;  // resume after child exit
 }

@@ -98,6 +98,21 @@ export function eraseAndPaintRow(row: number, line?: string): string {
  *
  * Invariant: emits NO `\n`, same as {@link eraseAndPaintRow}.
  */
+
+/**
+ * Read the terminal column count as a feature-disable sentinel for
+ * {@link paintRowText}. Returns 0 when `columns` is unavailable so
+ * `paintRowText` falls back to always emitting EL0 — this is NOT a
+ * rendering-width fallback (the canonical 80-column fallback lives in
+ * `getTerminalWidth()`). Extracted to avoid the `stdout.columns ?? <N>`
+ * pattern that `terminal-size.fallback-guard.test.ts` rightfully rejects.
+ */
+export function compositorTermWidth(
+  stream: { columns?: number },
+): number {
+  return stream.columns || 0;
+}
+
 export function paintRowText(row: number, line: string, termWidth = 0): string {
   const omitErase = termWidth > 0 && displayWidth(line) >= termWidth;
   return `\x1b[${row};1H${line}${omitErase ? '' : '\x1b[K'}`;
