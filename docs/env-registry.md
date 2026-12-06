@@ -2,7 +2,7 @@
 
 Generated from `src/config/env.ts`. Do not edit by hand — run `pnpm scan:env` after changing the registry source.
 
-**288 vars** across 13 categories. Every `process.env[...]` read in `src/` outside `src/config/env.ts` is a CI failure (enforced by `pnpm audit:env:check`).
+**289 vars** across 13 categories. Every `process.env[...]` read in `src/` outside `src/config/env.ts` is a CI failure (enforced by `pnpm audit:env:check`).
 
 To add a var: edit `src/config/env.ts` (add a getter on `env` + an entry in `ENV_REGISTRY`), then run `pnpm scan:env`.
 
@@ -305,6 +305,7 @@ Platform support: macOS uses sandbox-exec (deprecated API, still functional as o
 | `AFK_GMAIL_ALLOW_SEND` | string |  |  | `1` | Set to 1 to allow Gmail send operations (gmail_send, gmail_reply, gmail_forward). Send tools are blocked by default; this flag must be explicitly set to enable them. |
 | `AFK_GMAIL_DEFAULT_ACCOUNT` | string |  |  | `alice@example.com` | Default Gmail account identifier used by gmail_* tools when the model does not supply an explicit account parameter. |
 | `AFK_GMAIL_NO_SEND` | string |  |  | `1` | Set to 1 to block all Gmail send operations (gmail_send, gmail_reply, gmail_forward). Belt-and-suspenders companion to the default-deny posture. |
+| `AFK_GOAL_CHECKS` | string |  |  | `pnpm test:pnpm lint` | Colon-separated list of shell commands that must all exit 0 before a goal is considered complete (Phase 2a quality gates). Each command is executed in the session working directory via the platform shell. An empty or unset value skips all checks (vacuously passing). Example: `pnpm test:pnpm lint` runs the test suite and then the linter. Commands that contain a literal colon must be expressed using an alternative form (limitation of the colon separator). |
 | `AFK_GOBLIN_MASCOT` | boolean |  |  | `1` | Reacting goblin mini-sprite in the reserved footer band while the agent runs tools (3 rows, animated). 1 = on, unset/0 = off (default). Claims terminal rows, so it is opt-in. |
 | `AFK_GOBLIN_SPINNER` | boolean |  |  | `0` | Goblin-themed working spinner (olive frames + goblin verbs) while the agent runs tools. 1 = on (default), 0 = classic dim spinner. |
 | `AFK_GOG_BIN` | string |  | `/opt/homebrew/bin/gog` | `/usr/local/bin/gog` | Absolute path to the gog CLI binary used by the Gmail adapter tools. Defaults to /opt/homebrew/bin/gog. |
