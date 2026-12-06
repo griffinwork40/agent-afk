@@ -11,20 +11,16 @@
  *   node scripts/post-changelog.mjs 3.25.2 --dry-run
  *
  * Requires:
- *   - `threads` CLI on PATH (symlink at /usr/local/bin/threads → ~/.afk/skills/threads-api/scripts/threads)
  *   - Either AFK_RELEASE_THREADS_TOKEN env var (preferred for CI — routes to a
  *     release-dedicated account) OR ~/.config/threads-cli/config.json (default
- *     fallback for ad-hoc terminal use). The threads CLI's get_token() in
- *     client.py:41 already honors THREADS_ACCESS_TOKEN first, so we forward
- *     AFK_RELEASE_THREADS_TOKEN through as THREADS_ACCESS_TOKEN when set.
+ *     fallback for ad-hoc terminal use).
  *     Keeping the env-var name distinct (AFK_RELEASE_*) prevents accidental
  *     bleed from local shells that already export THREADS_ACCESS_TOKEN.
  *
  * Optional:
- *   - AFK_RELEASE_THREADS_TOPIC_TAG env var — when set, appends --topic-tag
- *     <value> to the threads CLI argv. Meta-curated tags only (e.g. "Agent AFK").
- *     Invalid/unknown tag values surface as a non-zero exit from the CLI with
- *     the API error in stderr; the existing failure path handles that.
+ *   - AFK_RELEASE_THREADS_TOPIC_TAG env var — when set, passes topic_tag to
+ *     the Threads API container-create call. Meta-curated tags only (e.g.
+ *     "Agent AFK"). Invalid/unknown tags surface as a 400 from the API.
  *
  * Idempotency:
  *   Already-posted versions are tracked in ~/.local/share/threads-data/posted-versions.json.
@@ -32,11 +28,10 @@
  *
  * Exit codes:
  *   0 — posted successfully, or already posted (idempotent no-op)
- *   1 — failure (parse error, CLI error, etc.)
+ *   1 — failure (parse error, API error, etc.)
  */
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
@@ -277,68 +272,72 @@ if (dryRun) {
 }
 
 // ---------------------------------------------------------------------------
-// Post to Threads via CLI
+// Post to Threads via API (native fetch, no Python CLI dependency)
 // ---------------------------------------------------------------------------
 
-// Invariant: AFK_RELEASE_THREADS_TOKEN, when set, MUST route the post to a
-// release-dedicated account — not the default ~/.config/threads-cli/config.json
-// token. The threads CLI's get_token() (client.py:41) honors THREADS_ACCESS_TOKEN
-// first; we forward AFK_RELEASE_THREADS_TOKEN under that name and ONLY for this
-// spawn. Keeping the AFK_RELEASE_* name distinct in our process env prevents
-// accidental bleed from a developer shell that already exports
-// THREADS_ACCESS_TOKEN for ad-hoc use.
+const API_BASE = 'https://graph.threads.net/v1.0';
+
+// Resolve access token: AFK_RELEASE_THREADS_TOKEN (CI, release-dedicated
+// account) → THREADS_ACCESS_TOKEN → ~/.config/threads-cli/config.json.
 const releaseToken = process.env['AFK_RELEASE_THREADS_TOKEN'];
-const tokenSource = releaseToken ? 'AFK_RELEASE_THREADS_TOKEN' : '~/.config/threads-cli/config.json (default)';
-// Optional topic tag — passed to the threads CLI as --topic-tag. Meta's API
-// rejects unknown/uncurated tags with a 400; when the spawn returns non-zero
-// the existing error path surfaces the stderr verbatim, so debugging an
-// invalid tag value is straightforward.
+const token = releaseToken
+  || process.env['THREADS_ACCESS_TOKEN']
+  || (() => {
+    try {
+      const cfgPath = resolve(homedir(), '.config', 'threads-cli', 'config.json');
+      return JSON.parse(readFileSync(cfgPath, 'utf8')).access_token;
+    } catch { return null; }
+  })();
+
+if (!token) {
+  fail('No access token: set AFK_RELEASE_THREADS_TOKEN, THREADS_ACCESS_TOKEN, or save one to ~/.config/threads-cli/config.json');
+}
+
+const tokenSource = releaseToken
+  ? 'AFK_RELEASE_THREADS_TOKEN'
+  : process.env['THREADS_ACCESS_TOKEN']
+    ? 'THREADS_ACCESS_TOKEN'
+    : '~/.config/threads-cli/config.json (default)';
+
 const topicTag = (process.env['AFK_RELEASE_THREADS_TOPIC_TAG'] ?? '').trim();
 const tagSuffix = topicTag ? ` with topic tag "${topicTag}"` : '';
 console.log(`Posting v${version} to Threads via ${tokenSource}${tagSuffix}...`);
 
-const spawnEnv = { ...process.env };
-if (releaseToken) {
-  spawnEnv['THREADS_ACCESS_TOKEN'] = releaseToken;
-}
+// Step 1: Resolve user ID
+const meRes = await fetch(`${API_BASE}/me?fields=id&access_token=${encodeURIComponent(token)}`);
+const meData = await meRes.json();
+if (meData.error) fail(`API error (me): ${meData.error.message}`);
+const userId = meData.id;
 
-// Build argv. spawnSync's array form means each element is passed literally;
-// the topic tag value can contain spaces ("Agent AFK") without any quoting
-// or escaping concern — it's argv[3], not a shell token.
-const spawnArgs = ['post', postText];
-if (topicTag) {
-  spawnArgs.push('--topic-tag', topicTag);
-}
-
-// Invariant: pass postText as an argv element via spawnSync, NOT as part of a
-// shell command string. Two bugs the old execSync(`threads post "${escaped}"`)
-// path produced:
-//   1. Shell metacharacters in the body (backticks, $, \) were evaluated by
-//      /bin/sh even though wrapped in double quotes. A changelog bullet like
-//      `truncated` flag for overflow produced `truncated: command not found`
-//      and silently stripped the word from the published post.
-//   2. The threads CLI's publish_flow does a hardcoded time.sleep(30) between
-//      container-create and publish for TEXT posts (threads_cli/publish.py:81).
-//      With the prior 30_000ms execSync timeout, Node killed the subprocess at
-//      exactly t=30s — the moment Python finished its sleep — so the publish
-//      API call never executed. Every text post failed with ETIMEDOUT.
-// Fix: spawnSync with an array (no shell interpolation) + 60_000ms timeout
-// (30s sleep + publish call + headroom). When the upstream CLI's sleep is
-// reduced, this timeout can come back down.
-const result = spawnSync('threads', spawnArgs, {
-  encoding: 'utf8',
-  timeout: 60_000,
-  env: spawnEnv,
+// Step 2: Create container
+const containerParams = new URLSearchParams({
+  text: postText,
+  media_type: 'TEXT',
+  access_token: token,
 });
-if (result.error) {
-  fail(`threads CLI failed: ${result.error.message}`);
-}
-if (result.status !== 0) {
-  const stderr = (result.stderr ?? '').trim();
-  const stdout = (result.stdout ?? '').trim();
-  fail(`threads CLI exited ${result.status}: ${stderr || stdout || '(no output)'}`);
-}
-console.log(`Posted: ${(result.stdout ?? '').trim()}`);
+if (topicTag) containerParams.set('topic_tag', topicTag);
+
+const createRes = await fetch(`${API_BASE}/${userId}/threads`, {
+  method: 'POST',
+  body: containerParams,
+});
+const createData = await createRes.json();
+if (createData.error) fail(`API error (create container): ${createData.error.message}`);
+const containerId = createData.id;
+
+// Step 3: Publish (no wait needed for TEXT posts — the old Python CLI's
+// 30-second sleep was unnecessary and caused timeout bugs)
+const publishRes = await fetch(`${API_BASE}/${userId}/threads_publish`, {
+  method: 'POST',
+  body: new URLSearchParams({
+    creation_id: containerId,
+    access_token: token,
+  }),
+});
+const publishData = await publishRes.json();
+if (publishData.error) fail(`API error (publish): ${publishData.error.message}`);
+
+console.log(`Posted: thread ${publishData.id}`);
 
 // ---------------------------------------------------------------------------
 // Record idempotency

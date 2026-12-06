@@ -13,7 +13,7 @@
 - **INV-006** (2026-09-17, spine-init): package.json advertises dist/index.d.ts as the public types entry point
 - **INV-007** (2026-09-17, spine-init): Audit scripts run against PREPARED SOURCE TREE, not compiled `dist/*.mjs`
 - **INV-008** (2026-09-17, spine-init): Audit contracts throw with every offending file:line on first failure; return success only when all pass
-- **INV-009** (2026-09-17, spine-init): File code-line ceiling is 350 LOC (comments/blanks excluded), ratcheted against `.filesize-baseline.json` (partially weakened to advisory/non-blocking in #1003; gate still emits violations but does not fail CI)
+- **INV-009** (2026-09-17, spine-init): File code-line ceiling is 350 LOC (comments/blanks excluded), ratcheted against `.filesize-baseline.json` (partially weakened to advisory/non-blocking in #1003; gate still emits violations but does not fail CI) (partially weakened 2026-12-05)
 - **INV-010** (2026-09-17, spine-init): Footer URL must be visible on every post regardless of content length
 - **INV-011** (2026-09-17, spine-init): When `AFK_RELEASE_THREADS_TOKEN` is set, it MUST route posts to the designated thread
 - **INV-012** (2026-09-17, spine-init): Pass postText to spawnSync as an argv element, NOT as part of a shell command string
@@ -75,7 +75,7 @@
 
 ## Explicitly Rejected Patterns
 
-- **REJ-001** (2026-09-17, spine-init): No raw process.env reads outside src/config/env.ts (reinforced 2026-11-20)
+- **REJ-001** (2026-09-17, spine-init): No raw process.env reads outside src/config/env.ts (reinforced 2026-12-05)
 - **REJ-002** (2026-09-17, spine-init): No raw chalk.<color> calls outside src/cli/palette.ts
 - **REJ-003** (2026-09-17, spine-init): No hard wrap enabled in thinking-paragraph rendering (reverted in #1454 fix attempt)
 - **REJ-004** (2026-09-17, spine-init): Do not extract sessionSummary and costTokenLine as separate render components (reverted in #1401)
@@ -108,3 +108,4 @@
 - **TST-016** (2026-10-21, 10c1d01e-2460-4b60-b3d7-c6f489ee0844): Dashboard command outputs are client-local, keyed by session id, and carry afterCount so they render at the transcript position where the command ran rather than pinned to the bottom (dashboard/src/hooks/use-command-outputs.ts; dashboard/src/app.tsx)
 - **TST-017** (2026-10-21, 10c1d01e-2460-4b60-b3d7-c6f489ee0844): Slash autocomplete contract: Tab always completes the active suggestion; Enter completes only while the typed token is a partial match and falls through to submit once it equals the active suggestion (dashboard/src/components/slash-autocomplete.tsx handleAutocompleteKey)
 - **TST-018** (2026-11-20, 5675dc0a5): The generic pattern-based secret redactor (`redactSecrets`) is intentionally removed — on a single-user local process the pattern-matching adds maintenance burden and false-positive friction with no security value, since the full session transcript already contains raw secrets in the provider API calls. Network-facing credential paths (Telegram bot-token URL redactors) and field-level redaction (`redactSensitiveFields`) are retained as the sanctioned redaction surface (src/agent/redact-secrets.ts:1-15)
+- **TST-019** (2026-12-05, d22ac562-ebbf-424d-9d5f-15133f6060a3): Post-changelog publishing uses native fetch against the Threads Graph API (create container → publish) rather than shelling out to the Python threads CLI (scripts/post-changelog.mjs)
