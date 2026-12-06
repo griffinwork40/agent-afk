@@ -478,6 +478,11 @@
     },
     {
       "kind": "command",
+      "name": "afk serve",
+      "source": "src/cli/commands/serve.ts"
+    },
+    {
+      "kind": "command",
       "name": "afk service",
       "source": "src/cli/commands/service.ts"
     },
@@ -1233,6 +1238,11 @@
     },
     {
       "kind": "env",
+      "name": "AFK_JWT_SECRET",
+      "source": "src/config/env.hosted.ts"
+    },
+    {
+      "kind": "env",
       "name": "AFK_LEASE_TTL_MS",
       "source": "src/config/env.misc.ts"
     },
@@ -1895,6 +1905,11 @@
       "kind": "env",
       "name": "AFK_USER_CARD_MAX_ROWS",
       "source": "src/config/env.misc.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_USER_STORE_PATH",
+      "source": "src/config/env.hosted.ts"
     },
     {
       "kind": "env",
@@ -3780,6 +3795,31 @@
       "kind": "flag",
       "name": "afk schedule remove --help",
       "source": "src/cli/commands/schedule.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk serve --help",
+      "source": "src/cli/commands/serve.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk serve --host",
+      "source": "src/cli/commands/serve.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk serve --model",
+      "source": "src/cli/commands/serve.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk serve --port",
+      "source": "src/cli/commands/serve.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk serve --token",
+      "source": "src/cli/commands/serve.ts"
     },
     {
       "kind": "flag",

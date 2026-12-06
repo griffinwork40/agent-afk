@@ -1,0 +1,189 @@
+/**
+ * WebSocket transport for ACP v1 JSON-RPC.
+ *
+ * Adapts a `ws` WebSocket connection into the Readable/Writable pair that
+ * `runAcpServer()` expects, letting the same ACP handlers serve both stdio
+ * and WebSocket clients without modification.
+ *
+ * Contract: one ACP server instance per WebSocket connection. Each connection
+ * gets its own isolated session context (the ACP `ServerContext.sessions` map
+ * is per-connection, not shared). This matches the stdio model where each
+ * process has exactly one ACP peer.
+ *
+ * @module web-server/ws-transport
+ */
+
+import { Readable, Writable } from 'node:stream';
+import type { Server, IncomingMessage } from 'node:http';
+import type { Duplex } from 'node:stream';
+import { WebSocketServer, WebSocket } from 'ws';
+import { runAcpServer } from '../cli/commands/acp.server.js';
+import { bearerFromHeader, tokensMatch } from './auth.js';
+import { verifyAccessToken } from './auth-jwt.js';
+
+/** How often to send WebSocket ping frames (ms). */
+const PING_INTERVAL_MS = 30_000;
+
+export interface WsTransportOptions {
+  /** The HTTP server to attach the WebSocket upgrade handler to. */
+  server: Server;
+  /** Bearer token for connection authentication. */
+  token: string;
+  /** Default model for new ACP sessions created over this transport. */
+  model: string;
+  /** Default max turns per session (0 = unlimited). */
+  maxTurns?: number;
+  /** Diagnostic logger; defaults to stderr. */
+  log?: (line: string) => void;
+  /**
+   * JWT signing secret for hosted mode. When set, WebSocket upgrade accepts a
+   * valid JWT in addition to the static bearer token.
+   */
+  jwtSecret?: string;
+}
+
+/**
+ * Wire a WebSocket upgrade handler onto an existing HTTP server at `/ws`.
+ *
+ * Returns a teardown function that terminates all active connections and
+ * closes the WebSocket server. Call it from the HTTP server's `stop()` path.
+ */
+export function wireWsTransport(options: WsTransportOptions): () => Promise<void> {
+  const { server, token, model, maxTurns = 0, jwtSecret } = options;
+  const log = options.log ?? ((line: string) => {
+    process.stderr.write(line.endsWith('\n') ? line : `${line}\n`);
+  });
+
+  const wss = new WebSocketServer({ noServer: true });
+  const connections = new Set<WebSocket>();
+  const sessions = new Set<Promise<void>>();
+
+  // Contract: authenticate on the HTTP upgrade request, not after the
+  // WebSocket handshake completes. A rejected upgrade never reaches the
+  // `connection` event, so an unauthenticated client cannot send frames.
+  server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const pathname = extractPathname(req.url);
+    if (pathname !== '/ws') return;
+
+    const provided = bearerFromHeader(req.headers.authorization);
+
+    // JWT path: if a secret is configured, try JWT verification first.
+    let jwtAccepted = false;
+    if (jwtSecret && provided) {
+      jwtAccepted = verifyAccessToken(provided, jwtSecret) !== null;
+    }
+
+    if (!jwtAccepted && !tokensMatch(token, provided)) {
+      log('[ws] upgrade rejected: invalid or missing bearer token');
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit('connection', ws, req);
+    });
+  });
+
+  wss.on('connection', (ws: WebSocket) => {
+    connections.add(ws);
+    log('[ws] client connected');
+
+    const { input, output } = createStreamPair(ws, log);
+    const pingTimer = startPingTimer(ws);
+
+    const cleanup = (): void => {
+      clearInterval(pingTimer);
+      connections.delete(ws);
+    };
+
+    ws.on('close', () => {
+      log('[ws] client disconnected');
+      input.push(null);
+      cleanup();
+    });
+
+    ws.on('error', (err: Error) => {
+      log(`[ws] socket error: ${err.message}`);
+      input.destroy(err);
+      cleanup();
+    });
+
+    const session = runAcpServer({ model, maxTurns, input, output, log: wsLog(log) })
+      .catch((err: unknown) => {
+        log(`[ws:acp] server error: ${err instanceof Error ? err.message : String(err)}`);
+      })
+      .finally(() => {
+        sessions.delete(session);
+        if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+          ws.close(1000, 'session ended');
+        }
+        cleanup();
+      });
+    sessions.add(session);
+  });
+
+  return async () => {
+    for (const ws of connections) ws.terminate();
+    connections.clear();
+    await Promise.allSettled([...sessions]);
+    wss.close();
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/**
+ * Create a Readable/Writable pair bridging a WebSocket to the NDJSON streams
+ * that `runAcpServer` expects.
+ *
+ * Contract: ACP over stdio uses newline-delimited JSON (`acp.lines.ts`
+ * splits on `\n`). Each WebSocket text frame is a complete JSON-RPC message,
+ * so the Readable appends `\n` when absent and the Writable sends each
+ * written chunk as a text frame.
+ */
+function createStreamPair(
+  ws: WebSocket,
+  log: (line: string) => void,
+): { input: Readable; output: Writable } {
+  const input = new Readable({ read() { /* data pushed externally via ws.on('message') */ } });
+
+  const output = new Writable({
+    write(chunk: Buffer, _encoding: BufferEncoding, callback: (error?: Error | null) => void) {
+      if (ws.readyState !== WebSocket.OPEN) {
+        callback();
+        return;
+      }
+      ws.send(chunk.toString('utf8'), (err) => callback(err ?? null));
+    },
+  });
+
+  ws.on('message', (data: Buffer | ArrayBuffer | Buffer[]) => {
+    try {
+      const text = Buffer.isBuffer(data) ? data.toString('utf8') : Buffer.from(data as ArrayBuffer).toString('utf8');
+      input.push(text.endsWith('\n') ? text : `${text}\n`);
+    } catch (err) {
+      log(`[ws] failed to decode message: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  return { input, output };
+}
+
+function startPingTimer(ws: WebSocket): ReturnType<typeof setInterval> {
+  return setInterval(() => {
+    if (ws.readyState === WebSocket.OPEN) ws.ping();
+  }, PING_INTERVAL_MS);
+}
+
+function extractPathname(url: string | undefined): string {
+  if (!url) return '/';
+  const qIndex = url.indexOf('?');
+  return qIndex === -1 ? url : url.slice(0, qIndex);
+}
+
+function wsLog(parentLog: (line: string) => void): (line: string) => void {
+  return (line: string) => parentLog(`[ws:acp] ${line}`);
+}
