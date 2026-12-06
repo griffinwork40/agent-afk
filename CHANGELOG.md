@@ -12,6 +12,28 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+### Added
+- Add scoped-negative behavioral check (#5523) (77106ce64)
+- Auto-wire executors in query/queryText/run for batteries-included SDK (#5466) (8a89a11ac)
+- Add artifact_id field to workspace entries with format guard and migration (#1415) (0f9deda61)
+
+### Changed
+- Rename "bypass" to "unrestricted" across all user-facing surfaces (#5260) (ec0be581a)
+
+### Fixed
+- Extract shared applyRootOverrides helper for cwd/writeRoots/readRoots (#5120) (23a7be824)
+- Centralize sensitive-root candidate derivation into shared helper (#5124) (ad0876277)
+- Stop trimming worktree exclude entries and surface write failures at lock sites (#5045) (9a10d256a)
+- Route daemon ask_question by explicit elicitation key (#5507) (550be4801)
+- Add mandatory critic wave before presenting spec to user (dad30e7dd)
+- Harden readJournalMetaCwd with version gate, bounded read, and preamble scan (#5468) (1e11a1511)
+- Handle modelFallback notice on already-current model path (#4904) (767ef7780)
+- Fix compositor byte-order: full-width EL0 guard, rearm flush order, paint-before-erase sequencing, and footer repaint (#4908) (71e10c62f)
+
+### Removed
+- Remove Threads cross-posting script (#5532) (8b313d87c)
+- Remove dead pushTerminalStateToTelegram and its rate-limit helpers (#5187) (0d0e64a50)
+
 ## [7.3.0] - 2026-12-06
 
 ### Added
