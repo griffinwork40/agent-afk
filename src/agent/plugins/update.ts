@@ -135,6 +135,11 @@ export async function updatePlugin(
           version: null,
         };
       case 'up-to-date':
+        upsertPlugin(
+          name,
+          { ...entry, lastCheckedAt: now().toISOString() },
+          indexPath,
+        );
         return {
           name,
           status: 'up-to-date',
@@ -180,9 +185,17 @@ export async function updatePlugin(
   );
 
   if (!result.changed) {
-    if (options.ref !== undefined) {
-      upsertPlugin(name, { ...entry, ref: result.targetRef, commit: result.commit, pinnedRef: true, updatedAt: now().toISOString() }, indexPath);
-    }
+    upsertPlugin(
+      name,
+      {
+        ...entry,
+        ref: result.targetRef,
+        commit: result.commit,
+        lastCheckedAt: now().toISOString(),
+        ...(options.ref !== undefined ? { pinnedRef: true, updatedAt: now().toISOString() } : {}),
+      },
+      indexPath,
+    );
     return {
       name,
       status: 'up-to-date',
@@ -199,6 +212,7 @@ export async function updatePlugin(
     ref: result.targetRef,
     commit: result.commit,
     updatedAt: ts,
+    lastCheckedAt: ts,
     ...(options.ref !== undefined ? { pinnedRef: true } : {}),
   };
   upsertPlugin(name, updated, indexPath);
@@ -209,6 +223,7 @@ export async function updateAll(
   deps: UpdateDeps = {},
 ): Promise<UpdateOutcome[]> {
   const indexPath = deps.indexPath ?? getPluginsIndexPath();
+  const now = deps.now ?? (() => new Date());
   const idx: PluginIndex = readIndex(indexPath);
   const results: UpdateOutcome[] = [];
 
@@ -277,7 +292,11 @@ export async function updateAll(
             });
           }
           break;
-        case 'up-to-date':
+        case 'up-to-date': {
+          const pluginEntry = idx.plugins[name];
+          if (pluginEntry) {
+            upsertPlugin(name, { ...pluginEntry, lastCheckedAt: now().toISOString() }, indexPath);
+          }
           results.push({
             name,
             status: 'up-to-date',
@@ -286,6 +305,7 @@ export async function updateAll(
             version: null,
           });
           break;
+        }
         case 'skipped-local':
           results.push({ name, status: 'skipped-local' });
           break;

@@ -53,6 +53,8 @@ export interface PluginIndexEntry {
   installedAt: string;
   /** ISO timestamp of most recent install/update. */
   updatedAt: string;
+  /** ISO timestamp of the most recent update attempt (set on every `afk plugin update` call, even when already up-to-date). Used by the staleness advisory in preference to `updatedAt`. */
+  lastCheckedAt?: string;
   /** Manifest `name` from `.claude-plugin/plugin.json`, if different from dir name. */
   manifestName?: string;
   /** For `sourceType: 'marketplace'`, the marketplace this plugin came from. */

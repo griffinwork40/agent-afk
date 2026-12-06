@@ -101,10 +101,11 @@ describe('updatePlugin', () => {
   it('updates to a newer tag', async () => {
     seed('my-plugin', { ref: 'v1.0.0' });
     const { runner } = makeRunner(['v2.0.0', 'v1.0.0'], 'newsha');
+    const now = new Date('2026-05-01T00:00:00Z');
     const outcome = await updatePlugin(
       'my-plugin',
       {},
-      { pluginsDir, indexPath, gitRunner: runner, now: () => new Date('2026-05-01T00:00:00Z') },
+      { pluginsDir, indexPath, gitRunner: runner, now: () => now },
     );
     expect(outcome).toEqual({
       name: 'my-plugin',
@@ -117,17 +118,23 @@ describe('updatePlugin', () => {
     const idx = readIndex(indexPath);
     expect(idx.plugins['my-plugin'].ref).toBe('v2.0.0');
     expect(idx.plugins['my-plugin'].commit).toBe('newsha');
+    // lastCheckedAt must equal updatedAt after a real update.
+    expect(idx.plugins['my-plugin'].lastCheckedAt).toBe(now.toISOString());
+    expect(idx.plugins['my-plugin'].updatedAt).toBe(now.toISOString());
   });
 
   it('reports up-to-date when the latest tag matches the index ref', async () => {
     seed('my-plugin', { ref: 'v2.0.0' });
     const { runner } = makeRunner(['v2.0.0'], 'samesha');
+    const now = new Date('2026-06-01T00:00:00Z');
     const outcome = await updatePlugin(
       'my-plugin',
       {},
-      { pluginsDir, indexPath, gitRunner: runner, now: () => new Date() },
+      { pluginsDir, indexPath, gitRunner: runner, now: () => now },
     );
     expect(outcome.status).toBe('up-to-date');
+    // lastCheckedAt must be stamped even when nothing changed.
+    expect(readIndex(indexPath).plugins['my-plugin'].lastCheckedAt).toBe(now.toISOString());
   });
 
   it('skips local plugins', async () => {

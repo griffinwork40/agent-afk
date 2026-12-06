@@ -39,14 +39,15 @@ export function advisoriesDisabled(): boolean {
 
 /**
  * `plugin-staleness`: any enabled, updatable (non-local) plugin whose
- * `updatedAt` is older than {@link PLUGIN_STALE_AGE_MS}.
+ * `lastCheckedAt` (falling back to `updatedAt`) is older than {@link PLUGIN_STALE_AGE_MS}.
  */
 export function checkPluginStaleness(now: number = Date.now(), indexPath?: string): string | null {
   const index = indexPath === undefined ? readIndex() : readIndex(indexPath);
   const stale = Object.values(index.plugins).some((entry) => {
     if (!entry.enabled || entry.sourceType === 'local') return false;
-    const updated = Date.parse(entry.updatedAt);
-    return Number.isFinite(updated) && now - updated > PLUGIN_STALE_AGE_MS;
+    const checked = entry.lastCheckedAt ? Date.parse(entry.lastCheckedAt) : NaN;
+    const ts = Number.isFinite(checked) ? checked : Date.parse(entry.updatedAt);
+    return Number.isFinite(ts) && now - ts > PLUGIN_STALE_AGE_MS;
   });
   return stale ? 'ℹ Plugin updates may be available — run afk plugin update' : null;
 }

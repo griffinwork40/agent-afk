@@ -20,10 +20,11 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-function writePluginIndex(entries: Record<string, { updatedAt: string; sourceType?: string; enabled?: boolean }>): string {
+function writePluginIndex(entries: Record<string, { updatedAt: string; lastCheckedAt?: string; sourceType?: string; enabled?: boolean }>): string {
   const plugins = Object.fromEntries(Object.entries(entries).map(([name, e]) => [name, {
     source: `owner/${name}`, sourceType: e.sourceType ?? 'github', ref: 'v1.0.0', commit: 'abc',
     enabled: e.enabled ?? true, installedAt: e.updatedAt, updatedAt: e.updatedAt,
+    ...(e.lastCheckedAt !== undefined ? { lastCheckedAt: e.lastCheckedAt } : {}),
   }]));
   const path = join(dir, 'index.json');
   writeFileSync(path, JSON.stringify({ version: 2, plugins, marketplaces: {} }));
@@ -60,6 +61,14 @@ describe('checkPluginStaleness', () => {
 
   it('returns null when no index exists', () => {
     expect(checkPluginStaleness(NOW, join(dir, 'missing.json'))).toBeNull();
+  });
+
+  it('uses lastCheckedAt over updatedAt when present', () => {
+    const old = new Date(NOW - PLUGIN_STALE_AGE_MS - 1).toISOString();
+    const fresh = new Date(NOW - 1000).toISOString();
+    // updatedAt is stale but lastCheckedAt is fresh — should NOT fire the advisory.
+    const path = writePluginIndex({ p: { updatedAt: old, lastCheckedAt: fresh } });
+    expect(checkPluginStaleness(NOW, path)).toBeNull();
   });
 });
 
