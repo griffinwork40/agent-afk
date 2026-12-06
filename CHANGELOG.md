@@ -12,6 +12,8 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [7.3.0] - 2026-12-06
+
 ### Added
 - Add Hermes as import source with category-level skill selection (#5502) (0aaef7ab6)
 - Add skill aliases support; register `/verify` → `shadow-verify` (#5482) (083fc45f4)
