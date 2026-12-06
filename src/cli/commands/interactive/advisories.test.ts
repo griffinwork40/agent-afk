@@ -116,4 +116,48 @@ describe('createAdvisoryNotices', () => {
     const repo = makeRepoWithWorktrees(Array(5).fill(WORKTREE_STALE_AGE_MS + 1) as number[]);
     expect(createAdvisoryNotices(() => repo, { cacheDir: join(dir, 'cache') })(0)).toEqual([]);
   });
+
+  it('surfaces a plugin-staleness advisory when a stale plugin index is passed', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'afk-adv-stale-'));
+    try {
+      const staleTs = new Date(Date.now() - PLUGIN_STALE_AGE_MS - 1).toISOString();
+      const plugins = {
+        myplugin: {
+          source: 'owner/myplugin', sourceType: 'github', ref: 'v1.0.0', commit: 'abc',
+          enabled: true, installedAt: staleTs, updatedAt: staleTs,
+        },
+      };
+      const indexPath = join(tmp, 'index.json');
+      writeFileSync(indexPath, JSON.stringify({ version: 2, plugins, marketplaces: {} }));
+      const notices = createAdvisoryNotices(
+        () => tmp,
+        { cacheDir: join(tmp, 'cache'), pluginIndexPath: indexPath },
+      )();
+      expect(notices.some((l) => l.includes('afk plugin update'))).toBe(true);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('emits no plugin-staleness advisory when the plugin index is fresh', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'afk-adv-fresh-'));
+    try {
+      const freshTs = new Date(Date.now() - 1000).toISOString();
+      const plugins = {
+        myplugin: {
+          source: 'owner/myplugin', sourceType: 'github', ref: 'v1.0.0', commit: 'abc',
+          enabled: true, installedAt: freshTs, updatedAt: freshTs,
+        },
+      };
+      const indexPath = join(tmp, 'index.json');
+      writeFileSync(indexPath, JSON.stringify({ version: 2, plugins, marketplaces: {} }));
+      const notices = createAdvisoryNotices(
+        () => tmp,
+        { cacheDir: join(tmp, 'cache'), pluginIndexPath: indexPath },
+      )();
+      expect(notices.some((l) => l.includes('afk plugin update'))).toBe(false);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });

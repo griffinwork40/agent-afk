@@ -17,7 +17,7 @@
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { env } from '../../../config/env.js';
 import { isExplicitlyEnabled } from '../../../config/env-helpers.js';
 import { readIndex } from '../../../agent/plugins/index-store.js';
@@ -54,6 +54,7 @@ export function checkPluginStaleness(now: number = Date.now(), indexPath?: strin
 
 /** Nearest ancestor of `cwd` (inclusive) holding a `.git` entry; worktree paths resolve to their host repo. */
 export function findRepoRoot(cwd: string): string | undefined {
+  cwd = resolve(cwd);
   const marker = '/.afk-worktrees/';
   const idx = cwd.replace(/\\/g, '/').indexOf(marker);
   let dir = idx === -1 ? cwd : cwd.slice(0, idx);
@@ -104,10 +105,10 @@ export function checkStaleWorktrees(cwd: string, now: number = Date.now()): stri
  */
 export function createAdvisoryNotices(
   getCwd: () => string,
-  opts: TurnNoticeOpts = {},
+  opts: TurnNoticeOpts & { pluginIndexPath?: string } = {},
 ): (max?: number) => string[] {
   const notices = [
-    createTurnNotice('plugin-staleness', () => checkPluginStaleness(), ADVISORY_INTERVAL_MS, opts),
+    createTurnNotice('plugin-staleness', () => checkPluginStaleness(Date.now(), opts.pluginIndexPath), ADVISORY_INTERVAL_MS, opts),
     createTurnNotice('stale-worktrees', () => checkStaleWorktrees(getCwd()), ADVISORY_INTERVAL_MS, opts),
   ];
   return (max = Number.POSITIVE_INFINITY) => {
