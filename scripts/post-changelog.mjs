@@ -325,8 +325,32 @@ const createData = await createRes.json();
 if (createData.error) fail(`API error (create container): ${createData.error.message}`);
 const containerId = createData.id;
 
-// Step 3: Publish (no wait needed for TEXT posts — the old Python CLI's
-// 30-second sleep was unnecessary and caused timeout bugs)
+// Step 2.5: Poll container status until FINISHED
+// Threads API requires the container to reach FINISHED status before publish.
+const MAX_POLL_ATTEMPTS = 12;
+const POLL_INTERVAL_MS = 5000;
+let containerReady = false;
+for (let attempt = 1; attempt <= MAX_POLL_ATTEMPTS; attempt++) {
+  await new Promise(resolve => setTimeout(resolve, POLL_INTERVAL_MS));
+  const statusRes = await fetch(
+    `${API_BASE}/${containerId}?fields=status,error_message&access_token=${token}`,
+  );
+  const statusData = await statusRes.json();
+  if (statusData.error) fail(`API error (poll container): ${statusData.error.message}`);
+  if (statusData.status === 'FINISHED') {
+    containerReady = true;
+    break;
+  }
+  if (statusData.status === 'ERROR') {
+    fail(`Container failed with error: ${statusData.error_message ?? 'unknown'}`);
+  }
+  // status is IN_PROGRESS or similar — keep polling
+}
+if (!containerReady) {
+  fail(`Container ${containerId} did not reach FINISHED status after ${MAX_POLL_ATTEMPTS * POLL_INTERVAL_MS / 1000}s`);
+}
+
+// Step 3: Publish after container is confirmed FINISHED
 const publishRes = await fetch(`${API_BASE}/${userId}/threads_publish`, {
   method: 'POST',
   body: new URLSearchParams({
