@@ -10,9 +10,11 @@
  *     manifest, dispatch still runs
  *   - Renderer lifecycle: dispose always runs, even on stream error
  *   - Errors propagate to caller for per-skill formatting
+ *   - Terminal title lifecycle, including prompts and surfaces without the title hook
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { basename } from 'node:path';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources';
 import type { SkillMetadata } from '../../../skills/skill-registry.js';
 import type { ImageAttachment } from '../../input/attachments.js';
@@ -20,6 +22,8 @@ import type { SlashContext, SessionStats } from '../types.js';
 import type { OutputEvent } from '../../../agent/types.js';
 import { runSkillDispatchTurn } from './run-skill-dispatch-turn.js';
 import { saveSession } from '../../session-store.js';
+import { setReplTitle, startReplTitleTurn } from '../../_lib/repl-terminal-title.js';
+import { makeReplElicitationHandler } from '../../elicitation/repl-handler.js';
 
 vi.mock('../../session-store.js', () => ({ saveSession: vi.fn() }));
 
@@ -59,7 +63,7 @@ function makeStats(): SessionStats {
     turnTokens: [],
     turns: [],
     model: 'sonnet',
-    permissionMode: 'default',
+    permissionMode: 'bypassPermissions',
   };
 }
 
@@ -270,6 +274,81 @@ describe('runSkillDispatchTurn — error propagation', () => {
         args: '',
       }),
     ).rejects.toThrow('stream blew up');
+  });
+});
+
+describe('runSkillDispatchTurn — terminal title', () => {
+  const base = `afk — ${basename(process.cwd())}`;
+  const running = `\x1b]2;${base} · running\x07`;
+  const needsInput = `\x1b]2;${base} · needs input\x07`;
+  const idle = `\x1b]2;${base}\x07`;
+  const params = { skillName: 'mint', skillMeta: makeSkill(), args: '' };
+  const originalTTY = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
+  const titles: string[] = [];
+  let restoreWrite: () => void;
+
+  beforeEach(() => {
+    titles.length = 0;
+    vi.stubEnv('AFK_TERM_TITLE', undefined);
+    Object.defineProperty(process.stdout, 'isTTY', { configurable: true, value: true });
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation((data) => {
+      if (typeof data === 'string' && data.startsWith('\x1b]2;')) titles.push(data);
+      return true;
+    });
+    restoreWrite = () => write.mockRestore();
+  });
+
+  afterEach(() => {
+    setReplTitle('closed');
+    restoreWrite();
+    vi.unstubAllEnvs();
+    if (originalTTY) Object.defineProperty(process.stdout, 'isTTY', originalTTY);
+    else Reflect.deleteProperty(process.stdout, 'isTTY');
+  });
+
+  it('sets running then idle on success', async () => {
+    const { ctx } = makeCtx(fakeSession([fakeAssistantMessage('done'), fakeDone()]));
+    ctx.startTitleTurn = startReplTitleTurn;
+
+    await expect(runSkillDispatchTurn(ctx, params)).resolves.toBe('done');
+    expect(titles).toEqual([running, idle]);
+  });
+
+  it('restores idle when the stream throws', async () => {
+    const session = fakeSession();
+    session.sendMessageStream.mockImplementation(async function* () {
+      throw new Error('stream blew up');
+    });
+    const { ctx } = makeCtx(session);
+    ctx.startTitleTurn = startReplTitleTurn;
+
+    await expect(runSkillDispatchTurn(ctx, params)).rejects.toThrow('stream blew up');
+    expect(titles).toEqual([running, idle]);
+  });
+
+  it.each([true, false])('writes prompt titles only with the title hook (present: %s)', async (withHook) => {
+    const session = fakeSession();
+    let titlesAtPrompt: string[] = [];
+    const prompt = makeReplElicitationHandler({
+      readLine: async () => {
+        titlesAtPrompt = [...titles];
+        return 'Alice';
+      },
+      writer: { line: () => {} },
+      pendingCount: () => 0,
+    });
+    session.sendMessageStream.mockImplementation(async function* () {
+      await prompt({
+        serverName: 'agent', origin: 'agent', type: 'text', message: 'What is your name?',
+      }, { signal: new AbortController().signal });
+      yield fakeDone();
+    });
+    const { ctx } = makeCtx(session);
+    if (withHook) ctx.startTitleTurn = startReplTitleTurn;
+
+    await runSkillDispatchTurn(ctx, params);
+    expect(titlesAtPrompt).toEqual(withHook ? [running, needsInput] : []);
+    expect(titles).toEqual(withHook ? [running, needsInput, running, idle] : []);
   });
 });
 

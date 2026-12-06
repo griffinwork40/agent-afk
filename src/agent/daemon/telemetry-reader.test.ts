@@ -43,7 +43,7 @@ describe('readTelemetryHistory', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('round-trips recovered success and legacy blocked records without dropping additive fields', async () => {
+  it('round-trips legacy gate-era records (recovered success, blocked) without dropping their fields', async () => {
     const recovered = {
       taskId: 't', status: 'success', gateBlocks: 1,
       gateRecoveryNote: 'Recovered after 1 AFK gate block(s) (declared Done; not verified).',
@@ -52,6 +52,13 @@ describe('readTelemetryHistory', () => {
     const legacy = { taskId: 't', status: 'blocked', gateBlocks: 1 };
     writeFileSync(telemetryPath, [legacy, recovered].map((r) => JSON.stringify(r)).join('\n') + '\n');
     expect(await readTelemetryHistory(telemetryPath, { taskId: 't' })).toEqual([legacy, recovered]);
+  });
+
+  it('excludes delivery records before applying the history limit', async () => {
+    const run = { taskId: 't', status: 'error', triggeredAt: '2026-01-01', failureStreak: { count: 1 } };
+    const delivery = { recordType: 'notification-delivery', taskId: 't', triggeredAt: '2026-01-01', outcome: 'failed' };
+    writeFileSync(telemetryPath, [run, delivery].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    expect(await readTelemetryHistory(telemetryPath, { taskId: 't', limit: 1 })).toEqual([run]);
   });
 
   // ── ENOENT ────────────────────────────────────────────────────────────────

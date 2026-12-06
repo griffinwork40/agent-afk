@@ -21,7 +21,6 @@ import type { HookRegistry } from '../hooks.js';
 import type { ProviderQuery, ProviderEvent } from '../provider.js';
 import type { QueryInputStream } from './input-iterable.js';
 import { buildMcpDisconnectNotice, failedMcpServers, oauthPendingMcpServers } from '../mcp/failure-notice.js';
-import { redactSecrets } from '../redact-secrets.js';
 import type { OutputEvent } from '../types/session-types.js';
 
 /** Mutable slots on AgentSession that `buildSessionRunner` reads and writes. */
@@ -156,6 +155,12 @@ export function buildSessionInitPromise(opts: BuildInitPromiseOptions): Promise<
   // is already in the Phase-1 provider, so Phase 2 must not rebuild for it:
   // doing so ran `provider.query()` twice per session (land round 3, #4069).
   const phase1Manager = opts.getConfig().mcpManager;
+  // A failed start reaches output-stream subscribers as an `error` event (send
+  // paths report it via SessionStateManager.getInitializationError), so a host
+  // that never calls waitForInitialization() still learns why. No-op once closed.
+  opts.stateManager.waitForInitialization().catch((err: unknown) => {
+    opts.pushSidebandEvent({ type: 'error', error: ensureError(err) });
+  });
   return opts.mcpInitPromise.then(
     async () => {
       // Item 3: skip Phase-2 provider rebuild if session was closed while MCP
@@ -216,7 +221,7 @@ export function buildSessionInitPromise(opts: BuildInitPromiseOptions): Promise<
             type: 'mcp_server_status',
             serverName,
             status: 'disconnected',
-            reason: redactSecrets(reason),
+            reason: reason,
           });
         };
 

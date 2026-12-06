@@ -21,6 +21,7 @@ import { resolveSoftDeadlineMs } from './providers/shared/soft-deadline.js';
 import { resolveSubagentTimeoutMs } from './subagent/constants.js';
 import type { DelegationBudget } from './tools/delegation-budget.js';
 import type { ImageBlockAttachment } from './content/image-blocks.js';
+import type { EffortLevel } from './types/sdk-types.js';
 
 import { dispatchDagNode } from './dag-subagent.dispatch.js';
 import { recoverDagNode } from './dag-subagent.recovery.js';
@@ -170,6 +171,12 @@ export interface SubagentDAGNode {
    * compose input.
    */
   resolvedAttachments?: ImageBlockAttachment[];
+  /**
+   * Thinking effort for this node's subagent session. When set, forwarded
+   * into the fork config as `AgentConfig.effort`. Omit to let the provider
+   * apply the per-model default.
+   */
+  effort?: EffortLevel;
 }
 
 export interface SubagentDAGOptions {

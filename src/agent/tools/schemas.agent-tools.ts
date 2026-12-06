@@ -75,6 +75,18 @@ export const agentTool: AnthropicToolDef = {
           '1M-context variants. OpenAI family aliases: `sol`, `luna`, `astra`, `terra` ' +
           '(pinned to a concrete flagship in each family). Full model IDs are also accepted.',
       },
+      effort: {
+        type: 'string',
+        enum: ['low', 'medium', 'high', 'xhigh', 'max'],
+        description:
+          'Thinking effort for the subagent. Controls reasoning depth. ' +
+          'Default: model-specific (Haiku gets none, Sonnet/Opus get max). ' +
+          'Use "low" or "medium" for narrow lookups and simple tasks; "high" or "max" ' +
+          'for complex reasoning. Lowering effort on parallel research agents saves ' +
+          'rate-limit budget without hurting quality on focused tasks.\n\n' +
+          'Precedence: per-call effort > named-agent frontmatter effort > model default. ' +
+          'The parent\'s own effort is NOT inherited — the orchestrator chooses explicitly.',
+      },
       max_turns: {
         type: 'number',
         description:
@@ -125,11 +137,13 @@ export const agentTool: AnthropicToolDef = {
           'at dispatch time — a non-existent path surfaces as an error on the ' +
           "child's first cwd-relative tool call. Does not auto-propagate to " +
           'further nested subagents — each `agent` call must specify `cwd` ' +
-          'explicitly to operate in a worktree. To NOT set a cwd, omit the field ' +
-          'entirely; a blank value is treated as omitted, never as a path. A ' +
-          'filesystem root, your home directory, or an ancestor of it is refused; ' +
-          'when the child only needs to READ files outside its tree, keep cwd and ' +
-          'add readRoots instead of relocating cwd.',
+          'explicitly to operate in a worktree. Must be absolute (no relative ' +
+          'paths) and must not contain `..` segments. A filesystem root, your ' +
+          'home directory, or an ancestor of it is refused; when the child only ' +
+          'needs to READ files outside its tree, keep cwd and add readRoots ' +
+          'instead of relocating cwd.',
+          // Note: blank/null cwd is normalised to absent at the parse layer;
+          // no need to document the behaviour in the description.
       },
       writeRoots: {
         type: 'array',
@@ -179,7 +193,7 @@ export const agentTool: AnthropicToolDef = {
           '(`user@host`, an `~/.ssh/config` alias). ' +
           'Refused when this session is itself a remote run ' +
           '(`AFK_REMOTE_DEPTH` set) — remote agents cannot fan out further. ' +
-          'Risk class `high`: autonomous mode holds for approval and plan mode refuses it. ' +
+          'Risk class `high`: no approval gate holds it; plan mode refuses it. ' +
           'Incompatible with `isolation:"worktree"` (isolation creates a local worktree). ' +
           'Background mode is supported.',
       },
@@ -268,6 +282,7 @@ export const composeTool: AnthropicToolDef = {
             id: { type: 'string', description: 'Unique node identifier.' },
             prompt: { type: 'string', description: 'Task prompt for this subagent.' },
             model: { type: 'string', description: 'Model override (default: sonnet).' },
+            effort: { type: 'string', enum: ['low', 'medium', 'high', 'xhigh', 'max'], description: 'Thinking effort for this node. Same semantics as the `agent` tool\'s `effort` parameter. Default: model-specific. Lower effort on focused nodes to save rate-limit budget.' },
             cwd: { type: 'string', description: 'Absolute path for this node to run in (same semantics as `agent` tool cwd). Defaults to parent session cwd.' },
             readRoots: { type: 'array', items: { type: 'string' }, description: 'Optional extra read roots to pre-grant to this node. Each entry must be an absolute path with no `..` segments (and not a filesystem root or your home dir). Composed WITH (never replaces) the inherited parent read scope in confined sessions only. Nodes of an unconfined session without an explicit cwd or worktree isolation inherit unconfined access; these roots have no effect and do not request confinement. Grandchildren must be re-granted (not inherited).' },
             writeRoots: { type: 'array', items: { type: 'string' }, description: 'Optional extra write roots to pre-grant to this node. Each entry must be an absolute path with no `..` segments. Composed WITH (never replaces) the child cwd in confined sessions only. Nodes of an unconfined session without an explicit cwd or worktree isolation inherit unconfined access; these roots have no effect and do not request confinement.' },

@@ -27,8 +27,11 @@ The path is explicitly user-selected, like a shell redirect: **an existing file
 at that path is truncated**, even if it is not a cast file. Use a new filename
 for each capture; there is no home-directory restriction or overwrite prompt.
 
-Resize bursts are coalesced over 50 ms. Pending resizes are recorded before the
-next output or normal shutdown, preserving the size associated with that output.
+Resize bursts are coalesced over 50 ms — only the final size in each window is
+recorded, so intermediate sizes during a window-drag are dropped. This means
+replay may miss reflow artefacts that only appeared at an intermediate width.
+Pending resizes are flushed before the next output or normal shutdown, preserving
+the size associated with that output.
 
 When `AFK_TTY_TRACE` is unset (the default), the recorder adds zero overhead —
 no wrappers are installed, no file is opened.

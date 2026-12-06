@@ -31,6 +31,7 @@ import type { CanUseTool } from '../types/sdk-types.js';
 import { PathGrantManager, type GrantSnapshot, type GrantManager } from './grant-manager.js';
 
 import type { TraceSink } from '../trace/index.js';
+import type { TurnTrace } from '../providers/shared/turn-trace.js';
 import { defaultConcurrencyClassifier } from './dispatch-batching.js';
 
 import type { SuspectedLoopWindow } from './suspected-loop-detector.js';
@@ -148,6 +149,7 @@ export class SessionToolDispatcher implements ToolDispatcher {
   /** Optional per-session env injected into the Bash handler's spawn env. */
   private readonly _env: Record<string, string> | undefined;
   private readonly sessionId: string | undefined;
+  private readonly elicitationKey: string | undefined;
   private readonly parentSessionId: string | undefined;
   private readonly rootSessionId: string | undefined;
   private readonly subagentId: string | undefined;
@@ -190,6 +192,12 @@ export class SessionToolDispatcher implements ToolDispatcher {
   private readonly bashOutputTailReporter:
     | ((toolUseId: string) => (tail: string | undefined) => void)
     | undefined;
+  /**
+   * The active turn's witness bracket. Set per-turn by the provider loop via
+   * {@link setTurnTrace}; cleared (undefined) between turns. Injected onto the
+   * handler context so elicitation handlers can record awaiting-user time.
+   */
+  private _turnTrace: TurnTrace | undefined;
   /**
    * Mutable state for the pre-dispatch gate chain. Owned by the dispatcher;
    * passed by reference into {@link PreDispatchGateDeps} on each call so the
@@ -275,6 +283,7 @@ export class SessionToolDispatcher implements ToolDispatcher {
     this.resolveBase = opts.cwd;
     this._env = opts.env;
     this.sessionId = opts.sessionId;
+    this.elicitationKey = opts.elicitationKey;
     this.parentSessionId = opts.parentSessionId;
     this.rootSessionId = opts.rootSessionId;
     this.subagentId = opts.subagentId;
@@ -345,10 +354,13 @@ export class SessionToolDispatcher implements ToolDispatcher {
       // Lets human-blocking handlers tell the elicitation router WHICH session's
       // presence file to mark as waiting-on-a-human.
       ...(this.sessionId !== undefined ? { sessionId: this.sessionId } : {}),
+      ...(this.elicitationKey !== undefined ? { elicitationKey: this.elicitationKey } : {}),
       // #1430: PID registry gates wait_for process condition to session-owned PIDs.
       ...(this.spawnedPidRegistry !== undefined ? { spawnedPidRegistry: this.spawnedPidRegistry } : {}),
       // File-checkpoint registry for rewindFiles; swapped per-turn by the provider.
       ...this.fileCheckpointWiring.contextSpread(),
+      // Witness bracket: lets elicitation handlers record awaiting-user time.
+      ...(this._turnTrace !== undefined ? { turnTrace: this._turnTrace } : {}),
     };
   }
 
@@ -409,6 +421,16 @@ export class SessionToolDispatcher implements ToolDispatcher {
    */
   setAllowAll(allow: boolean): void {
     this._allowAll = allow;
+  }
+
+  /**
+   * Attach the current turn's {@link TurnTrace} so elicitation handlers can
+   * accumulate awaiting-user time via {@link TurnTrace.addAwaitingUser}.
+   * Called by the provider loop immediately after constructing a `TurnTrace`
+   * and cleared (via `setTurnTrace(undefined)`) in the loop's `finally`.
+   */
+  setTurnTrace(trace: TurnTrace | undefined): void {
+    this._turnTrace = trace;
   }
 
   /**
@@ -551,6 +573,7 @@ export class SessionToolDispatcher implements ToolDispatcher {
       blockDestructiveGit: this.blockDestructiveGit,
       repeatFailureGuard: this.repeatFailureGuard,
       sessionId: this.sessionId,
+      elicitationKey: this.elicitationKey,
       parentSessionId: this.parentSessionId,
       subagentId: this.subagentId,
       sessionGrantManager: this.sessionGrantManager,
@@ -559,6 +582,10 @@ export class SessionToolDispatcher implements ToolDispatcher {
       traceWriter: this.traceWriter,
       isRegisteredTool: (name) => _isRegisteredTool(name, cDeps),
       denialReason: (name, reason) => _denialReason(name, reason, cDeps),
+      // Cross-turn repeat-failure suppression (#4476 item 3): thread the
+      // session-scoped ledger reader so runPreDispatchGates can consult prior
+      // error observations spanning multiple turns.
+      toolCallLedger: this._toolCallLedger,
     };
   }
 

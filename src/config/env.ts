@@ -72,6 +72,9 @@ import { PROMPT_EXPERIMENT_ENV_REGISTRY } from './env.prompt-experiment.js';
 import { SANDBOX_ENV_REGISTRY } from './env.sandbox.js';
 import { EPISODE_ENV_REGISTRY } from './env.episode.js';
 import { TTY_TRACE_ENV_REGISTRY } from './env.tty-trace.js';
+import { DESKTOP_ENV_REGISTRY } from './env.desktop.js';
+import { GLOBAL_CHAT_ENV_REGISTRY } from './env.global-chat.js';
+import { CLI_ADAPTER_ENV_REGISTRY } from './env.cli-adapter.js';
 
 export type EnvVarType = 'string' | 'number' | 'boolean' | 'json';
 
@@ -163,7 +166,7 @@ export const ENV_REGISTRY = [
 
   // ── UI / output (env.ui.ts) ────────────────────────────────────────────────
   ...UI_ENV_REGISTRY,
-  // Entries live in env.display.ts (text measure, centering, smoke text;
+  // Entries live in env.display.ts (text measure, centering;
   // extracted for the 350-line ceiling).
   ...DISPLAY_ENV_REGISTRY,
 
@@ -205,6 +208,15 @@ export const ENV_REGISTRY = [
 
   // ── TTY trace recorder (env.tty-trace.ts) ───────────────────────────────
   ...TTY_TRACE_ENV_REGISTRY,
+
+  // ── Desktop computer-use tools (env.desktop.ts) ───────────────────────────
+  ...DESKTOP_ENV_REGISTRY,
+
+  // ── Global chat relay URL (env.global-chat.ts) ───────────────────────────
+  ...GLOBAL_CHAT_ENV_REGISTRY,
+
+  // ── CLI adapter (gog / Gmail tools, env.cli-adapter.ts) ──────────────────
+  ...CLI_ADAPTER_ENV_REGISTRY,
 ] as const satisfies readonly EnvVarMeta[];
 
 /**

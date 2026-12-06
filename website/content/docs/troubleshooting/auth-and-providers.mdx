@@ -133,7 +133,7 @@ AFK_MODEL_TTFB_TIMEOUT_MS=300000 afk
 
 Set it to `0` to disable the first-content watchdog, but only after checking that the request is genuinely slow rather than stuck. This setting is specific to the Anthropic streaming loop, not a universal OpenAI timeout knob.
 
-After content begins, a separate progress-aware `AFK_MODEL_STALL_TIMEOUT_MS` window detects silence. Its default is 20 minutes; active streaming resets it. Changing TTFB does not fix a stream that stalls after producing content.
+After content begins, a separate progress-aware `AFK_MODEL_STALL_TIMEOUT_MS` window detects silence. Its default is 2 minutes (`120000` milliseconds); active streaming resets it. Changing TTFB does not fix a stream that stalls after producing content.
 
 ## Related
 

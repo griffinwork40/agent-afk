@@ -17,6 +17,7 @@
  * @module agent/daemon/schedule-store
  */
 
+import { assertFailureStreakThreshold } from './failure-streak-threshold.js';
 import {
   closeSync,
   existsSync,
@@ -241,6 +242,12 @@ export interface ScheduledTaskConfig {
   /** Backoff base (ms) between retry attempts; threaded to `ScheduledTask.retryDelayMs`. */
   retryDelayMs?: number;
   /**
+   * Consecutive-failure count before the scheduler sends an escalation alert.
+   * Default 3. Set to 1 to alert on the first failure. See issue #5146.
+   * Threaded to `ScheduledTask.failureStreakThreshold`.
+   */
+  failureStreakThreshold?: number;
+  /**
    * One-shot fire time (ISO 8601). When set, the task fires once at or after
    * this instant and is automatically disabled afterward. Mutually exclusive
    * with a recurring `cron` expression — use one or the other, not both.
@@ -256,6 +263,22 @@ export interface ScheduledTaskConfig {
    * also automatically disabled so it never fires again.
    */
   expiresAt?: string;
+  /**
+   * Optional model override for this task. When set, the spawned agent session
+   * uses this model instead of the daemon default or global default.
+   * Resolved as: task.model → daemon default → global default.
+   * Applies to `executor: 'agent'` tasks only; shell/builtin tasks ignore it.
+   */
+  model?: string;
+  /**
+   * Optional per-run cost ceiling in USD for this task. When set, the agent
+   * session aborts when cumulative cost reaches this limit — the same
+   * mechanism as `AFK_MAX_BUDGET_USD` / `--max-budget-usd` but scoped to
+   * one scheduled task. Prevents a single runaway task from consuming the
+   * daemon's whole budget envelope.
+   * Applies to `executor: 'agent'` tasks only.
+   */
+  maxBudgetUsd?: number;
   /** ISO 8601 creation timestamp. */
   createdAt: string;
   /** ISO 8601 last-update timestamp. */
@@ -415,6 +438,7 @@ export function addSchedule(
   config: Omit<ScheduledTaskConfig, 'id' | 'createdAt' | 'updatedAt'>,
   path?: string,
 ): ScheduledTaskConfig {
+  assertFailureStreakThreshold(config.failureStreakThreshold);
   if (config.runAt !== undefined && !isValidIsoDate(config.runAt)) {
     throw new Error(`addSchedule: runAt must be a valid ISO 8601 date string, got: ${String(config.runAt)}`);
   }
@@ -471,7 +495,13 @@ export function getSchedule(id: string, path?: string): ScheduledTaskConfig | un
 }
 
 /** Patchable fields for `updateSchedule`. Excludes `id` and `createdAt`. */
-export type SchedulePatch = Partial<Omit<ScheduledTaskConfig, 'id' | 'createdAt' | 'updatedAt' | 'cwd' | 'runAt' | 'expiresAt'>> & {
+export type SchedulePatch = Partial<Omit<ScheduledTaskConfig, 'id' | 'createdAt' | 'updatedAt' | 'cwd' | 'runAt' | 'expiresAt' | 'failureStreakThreshold' | 'maxBudgetUsd' | 'model'>> & {
+  /** Set or clear the per-task model override. Pass `null` to clear (fall back to daemon/global default). */
+  model?: string | null;
+  /** Set or clear the per-task budget ceiling. Pass `null` to clear. */
+  maxBudgetUsd?: number | null;
+  /** Set or clear the per-task streak threshold. Pass null to clear (fall back to default 3). */
+  failureStreakThreshold?: number | null;
   /** Set a new directory path, or pass `null`/`""` to clear the existing one. */
   cwd?: string | null;
   /** Set or clear the one-shot fire time. Pass `null` to clear. */
@@ -498,6 +528,7 @@ export function updateSchedule(
   patch: SchedulePatch,
   path?: string,
 ): ScheduledTaskConfig | undefined {
+  assertFailureStreakThreshold(patch.failureStreakThreshold === null ? undefined : patch.failureStreakThreshold);
   if (patch.runAt !== undefined && patch.runAt !== null && !isValidIsoDate(patch.runAt)) {
     throw new Error(`updateSchedule: runAt must be a valid ISO 8601 date string, got: ${String(patch.runAt)}`);
   }
@@ -521,6 +552,9 @@ export function updateSchedule(
       ...(patch.notifyChat !== undefined ? { notifyChat: patch.notifyChat } : {}),
       ...(patch.maxAttempts !== undefined ? { maxAttempts: patch.maxAttempts } : {}),
       ...(patch.retryDelayMs !== undefined ? { retryDelayMs: patch.retryDelayMs } : {}),
+      ...(patch.failureStreakThreshold !== undefined && patch.failureStreakThreshold !== null ? { failureStreakThreshold: patch.failureStreakThreshold } : {}),
+      ...(patch.model !== undefined && patch.model !== null ? { model: patch.model } : {}),
+      ...(patch.maxBudgetUsd !== undefined && patch.maxBudgetUsd !== null ? { maxBudgetUsd: patch.maxBudgetUsd } : {}),
       ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
       ...(patch.cwd !== undefined && patch.cwd !== null ? { cwd: patch.cwd } : {}),
       ...(patch.runAt !== undefined && patch.runAt !== null ? { runAt: patch.runAt } : {}),
@@ -533,6 +567,12 @@ export function updateSchedule(
     // runAt/expiresAt: null means "clear" — remove the field entirely.
     if (patch.runAt === null) delete updated.runAt;
     if (patch.expiresAt === null) delete updated.expiresAt;
+    // failureStreakThreshold: null means "clear" — fall back to default.
+    if (patch.failureStreakThreshold === null) delete updated.failureStreakThreshold;
+    // model: null means "clear" — fall back to daemon/global default.
+    if (patch.model === null) delete updated.model;
+    // maxBudgetUsd: null means "clear" — fall back to daemon/global default.
+    if (patch.maxBudgetUsd === null) delete updated.maxBudgetUsd;
     schedules[idx] = updated;
     saveSchedules(schedules, storePath);
     return updated;
@@ -605,8 +645,11 @@ export function toScheduledTask(config: ScheduledTaskConfig): ScheduledTask {
     ...(config.notifyChat !== undefined ? { notifyChat: config.notifyChat } : {}),
     ...(config.maxAttempts !== undefined ? { maxAttempts: config.maxAttempts } : {}),
     ...(config.retryDelayMs !== undefined ? { retryDelayMs: config.retryDelayMs } : {}),
+    ...(config.failureStreakThreshold !== undefined ? { failureStreakThreshold: config.failureStreakThreshold } : {}),
     ...(config.cwd !== undefined ? { cwd: expandCwd(config.cwd) } : {}),
     ...(config.runAt !== undefined ? { runAt: config.runAt } : {}),
     ...(config.expiresAt !== undefined ? { expiresAt: config.expiresAt } : {}),
+    ...(config.model !== undefined ? { model: config.model } : {}),
+    ...(config.maxBudgetUsd !== undefined ? { maxBudgetUsd: config.maxBudgetUsd } : {}),
   };
 }

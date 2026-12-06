@@ -104,7 +104,7 @@ function simulateObserve(event: ProviderEvent, deps: ConfigDeps, planObserve: ()
     event.kind === 'model-fallback' &&
     event.fallback?.to !== undefined
   ) {
-    applyFallbackModel(event.fallback.to, deps);
+    applyFallbackModel(event.fallback.to, deps, { ...event.fallback, text: event.text });
   }
 }
 
@@ -128,6 +128,12 @@ describe('observeProviderEvent: model-fallback notice observation', () => {
     };
     simulateObserve(event, deps, () => {});
     expect(stateManager.getSessionMetadata().model).toBe('haiku');
+    expect(stateManager.getSessionMetadata().modelFallback).toEqual({
+      from: 'sonnet',
+      to: 'haiku',
+      reason: 'usage-limit',
+      text: 'Switched to haiku (usage-limit)',
+    });
   });
 
   it('a model-fallback notice writes exactly one journal mark', () => {

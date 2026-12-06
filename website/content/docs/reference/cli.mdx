@@ -38,7 +38,7 @@ Usage: `afk [options] [command]`
 | `status` | Check agent connection status |
 | `usage` | Show API usage per provider/account: per-minute headroom, 429 freezes, 5h/7d windows, data age |
 | `doctor` | Check system health and configuration |
-| `migrate` | Import plugins, skills, and MCP servers from Claude Code / Codex into AFK |
+| `migrate` | Import plugins, skills, and MCP servers from Claude Code / Codex / Hermes into AFK |
 | `provider` | Provider diagnostics and configuration |
 | `completion` | Emit shell completion script (zsh\|bash\|fish) |
 | `telegram` | Manage the Agent AFK Telegram bot (setup, start, stop, status) |
@@ -62,7 +62,7 @@ Usage: `afk [options] [command]`
 | `captures` | List bash output captures — full output files written when a command produces more than 100 KB. Captures live under the witness directory and are evicted automatically by the 30-day / 2 GiB retention sweep. |
 | `defects` | Show top recurring pre-existing defects from the session ledger |
 | `receipt` | Manage run receipts — human- and machine-readable session summaries. |
-| `acp` | Start an Agent Client Protocol (ACP) JSON-RPC 2.0 server over stdio (compatible with Zed, JetBrains, and other ACP clients) |
+| `acp` | Start an Agent Client Protocol (ACP) JSON-RPC 2.0 server over stdio (compatible with Zed and other ACP v1 clients; Zed configuration verified against Zed docs) |
 | `pause` | Freeze all running AFK sessions in place (write pause.lock) |
 | `resume` | Unfreeze all paused AFK sessions (remove pause.lock) |
 
@@ -99,8 +99,7 @@ Guide: [chat](/surfaces/chat)
 | `--mcp-config <path>` | Path to an additional MCP config file (highest priority — merges over ~/.afk/config/mcp.json, project-local .mcp.json, and plugin-contributed configs). File format identical to mcp.json. |  |
 | `--resume <id>` | Resume a persisted session by id |  |
 | `--continue` | Continue the most recent persisted session in cwd |  |
-| `--permission-mode <mode>` | Permission mode: default\|acceptEdits\|bypassPermissions\|plan\|dontAsk\|auto\|autonomous. Overrides afk.config.json permissionMode. Does not affect ask_question. |  |
-| `--dangerously-skip-permissions` | Force bypass mode (already the default for new installs): skip path-approval prompts; read/write ANY path with no confirmation (permissionMode=bypassPermissions). Disable persistently with `afk config set permissionMode default`. Does not affect ask_question. |  |
+| `--permission-mode <mode>` | Permission mode: acceptEdits\|bypassPermissions\|plan\|dontAsk\|auto. Overrides afk.config.json permissionMode. Does not affect ask_question. |  |
 | `-s, --stream` | [no-op] reserved; use --format stream-json for headless streaming | `false` |
 | `-f, --format <format>` | Output format (text\|json\|stream-json) | `"text"` |
 | `--max-budget-usd <usd>` | Hard session cost ceiling in USD. Env: AFK_MAX_BUDGET_USD |  |
@@ -511,8 +510,7 @@ Guide: [repl](/surfaces/repl)
 | `--mcp-config <path>` | Path to an additional MCP config file (highest priority — merges over ~/.afk/config/mcp.json, project-local .mcp.json, and plugin-contributed configs). File format identical to mcp.json. |  |
 | `--resume <id>` | Resume a persisted session by id |  |
 | `--continue` | Continue the most recent persisted session in cwd |  |
-| `--permission-mode <mode>` | Permission mode: default\|acceptEdits\|bypassPermissions\|plan\|dontAsk\|auto\|autonomous. Overrides afk.config.json permissionMode. Does not affect ask_question. |  |
-| `--dangerously-skip-permissions` | Force bypass mode (already the default for new installs): skip path-approval prompts; read/write ANY path with no confirmation. Toggle live with Shift+Tab (permission-mode cycle); disable persistently with `afk config set permissionMode default`. Does not affect ask_question. |  |
+| `--permission-mode <mode>` | Permission mode: acceptEdits\|bypassPermissions\|plan\|dontAsk\|auto. Overrides afk.config.json permissionMode. Does not affect ask_question. |  |
 | `--thinking-ui <mode>` | Thinking display mode: summary\|live\|digest\|off. Default live. Also: AFK_THINKING_UI env, or interactive.thinkingUi in afk.config.json. |  |
 | `--debug` | Show SDK init metadata on startup; enables /debug command | `false` |
 | `--worktree-on-exit <ask\|keep\|remove>` | Clean-worktree quit policy. Default: ask on TTY, remove otherwise. Also: AFK_WORKTREE_ON_EXIT, or interactive.worktreeOnExit in afk.config.json. |  |
@@ -527,6 +525,8 @@ Guide: [repl](/surfaces/repl)
 Save an Anthropic API key or OAuth token for afk to use
 
 Usage: `afk login [options] [token]`
+
+Aliases: `setup`
 
 Guide: [api-keys](/configuration/api-keys)
 
@@ -910,7 +910,7 @@ Guide: [troubleshooting](/troubleshooting)
 
 ## `afk migrate`
 
-Import plugins, skills, and MCP servers from Claude Code / Codex into AFK
+Import plugins, skills, and MCP servers from Claude Code / Codex / Hermes into AFK
 
 Usage: `afk migrate [options] [binary]`
 
@@ -926,7 +926,7 @@ Guide: [migrate](/guides/migrate)
 
 | Flags | Description | Default |
 | --- | --- | --- |
-| `--from <binary>` | Source binary to import from (claude-code \| codex) |  |
+| `--from <binary>` | Source binary to import from (claude-code \| codex \| hermes) |  |
 | `--dry-run` | Show what would be imported without writing config |  |
 | `--mcp` | Also import MCP servers (off by default — discloses each command first) |  |
 | `-y, --yes` | Apply without the interactive confirmation (non-interactive / CI) |  |
@@ -1386,11 +1386,12 @@ Guide: [scheduling](/guides/scheduling)
 | Command | Description |
 | --- | --- |
 | `add` | Add a new scheduled task |
-| `list` | List all scheduled tasks |
+| `list` | List all scheduled tasks with last-run status |
 | `remove` | Permanently remove a scheduled task |
 | `enable` | Enable a scheduled task |
 | `disable` | Disable a scheduled task |
 | `logs` | Show recent execution history for a task |
+| `health` | Show tasks in a consecutive-failure streak; exits non-zero when any breach the threshold |
 
 ## `afk schedule add`
 
@@ -1410,13 +1411,14 @@ Guide: [scheduling](/guides/scheduling)
 | `--executor <type>` | agent \| shell (default: agent) | `"agent"` |
 | `--trigger <mode>` | cron \| sessionstart \| both | `"cron"` |
 | `--notify <when>` | failure \| always \| never | `"failure"` |
+| `--failure-streak-threshold <n>` | Consecutive failures before escalation (positive integer; default 3) |  |
 | `--cwd <path>` | Per-task working directory (absolute path or ~/…) |  |
 | `--disabled` | Add in disabled state | `false` |
 | `-h, --help` | display help for command |  |
 
 ## `afk schedule list`
 
-List all scheduled tasks
+List all scheduled tasks with last-run status
 
 Usage: `afk schedule list [options]`
 
@@ -1507,6 +1509,21 @@ Guide: [scheduling](/guides/scheduling)
 | Flags | Description | Default |
 | --- | --- | --- |
 | `-n, --limit <n>` | Number of records to show | `"10"` |
+| `-h, --help` | display help for command |  |
+
+## `afk schedule health`
+
+Show tasks in a consecutive-failure streak; exits non-zero when any breach the threshold
+
+Usage: `afk schedule health [options]`
+
+Guide: [scheduling](/guides/scheduling)
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `--threshold <n>` | Fallback streak threshold (default 3) | `"3"` |
 | `-h, --help` | display help for command |  |
 
 ## `afk bg`
@@ -1633,8 +1650,6 @@ Guide: [observability](/guides/observability)
 | `-n, --limit <number>` | Show only the last N events |  |
 | `--results` | Print each tool call's full result (from the message journal) under its row | `false` |
 | `--results-lines <number>` | Max lines per result with --results (0 = no limit, default 40) |  |
-| `--evasion` | Run the block-evasion and lost-work analyzer and print its report | `false` |
-| `--evasion-window <number>` | Tool-call window size for evasion detection (default 10) |  |
 | `-h, --help` | display help for command |  |
 
 ## `afk trace list`
@@ -2652,7 +2667,7 @@ Usage: `afk receipt regenerate [options]`
 
 ## `afk acp`
 
-Start an Agent Client Protocol (ACP) JSON-RPC 2.0 server over stdio (compatible with Zed, JetBrains, and other ACP clients)
+Start an Agent Client Protocol (ACP) JSON-RPC 2.0 server over stdio (compatible with Zed and other ACP v1 clients; Zed configuration verified against Zed docs)
 
 Usage: `afk acp [options]`
 
@@ -2661,8 +2676,7 @@ Usage: `afk acp [options]`
 | Flags | Description | Default |
 | --- | --- | --- |
 | `-m, --model <model>` | model to use for sessions (default: configured default) |  |
-| `--max-turns <n>` | maximum agent turns per prompt (default: 10) | `"10"` |
-| `--dangerously-skip-permissions` | Force bypass mode: skip all permission prompts for all sessions created by this server |  |
+| `--max-turns <n>` | maximum messages sent per session (0 = uncapped; default: 0) | `"0"` |
 | `-h, --help` | display help for command |  |
 
 ## `afk pause`

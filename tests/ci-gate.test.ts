@@ -27,15 +27,16 @@ describe('aggregate CI gate', () => {
     // No current job can legitimately skip. Adding conditional jobs requires
     // revisiting the skip policy, not silently accepting every skipped job.
     for (const [id, block] of blocks) {
-      if (id !== 'ci-gate' && id !== 'test-windows') expect(block).not.toMatch(/^    if:/m);
+      if (id !== 'ci-gate' && id !== 'test-windows' && id !== 'test-macos') expect(block).not.toMatch(/^    if:/m);
     }
     expect(blocks.get('test-windows')).toMatch(/^    if: \$\{\{ always\(\) \}\}$/m);
+    expect(blocks.get('test-macos')).toMatch(/^    if: \$\{\{ always\(\) \}\}$/m);
   });
 
   it.each(['success', 'failure', 'cancelled', 'skipped', '', 'unexpected'])(
     'executes the actual inline gate for dependency result %j', (result) => {
       const outcomes = Object.fromEntries([...blocks.keys()].filter((id) => id !== 'ci-gate')
-        .map((id) => [id, { result: id === 'test-windows-shards' ? result : 'success' }]));
+        .map((id) => [id, { result: (id === 'test-windows-shards' || id === 'test-macos-shards') ? result : 'success' }]));
       const execution = execute(outcomes);
       expect(execution.error).toBeUndefined();
       expect(execution.status).toBe(result === 'success' ? 0 : 1);

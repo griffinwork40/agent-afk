@@ -98,9 +98,7 @@ function restoreChoiceLabel(mode: PermissionMode): string {
     case 'dontAsk':
     case 'auto':
       return 'Approve — implement now (restore your previous mode: no approval prompts)';
-    case 'default':
     case 'plan':
-    case 'autonomous':
     default:
       return 'Approve — implement now (restore default mode: writes ask for confirmation, contained to the workspace)';
   }
@@ -168,9 +166,9 @@ export function createExitPlanModeHandler(controls: PlanExitControls): ToolHandl
       return { content: PLAN_TEXT_REFUSAL };
     }
 
-    // Restore the mode the user was in before plan mode (falls back to 'default'
-    // when none was captured). This is the PRIMARY approve choice.
-    const prevMode: PermissionMode = controls.getPrePlanMode() ?? 'default';
+    // Restore the mode the user was in before plan mode (falls back to
+    // 'bypassPermissions' when none was captured). This is the PRIMARY approve choice.
+    const prevMode: PermissionMode = controls.getPrePlanMode() ?? 'bypassPermissions';
     const restoreChoice = restoreChoiceLabel(prevMode);
 
     // Offer an explicit bypass ESCALATION too — unless the restore choice is
@@ -193,12 +191,14 @@ export function createExitPlanModeHandler(controls: PlanExitControls): ToolHandl
       allowCustom: true,
     };
 
+    const elicitationStart = Date.now();
     const result = await elicitationRouter.route(request, {
       signal,
       // Marks this session's presence file as blocked-on-human while the operator
       // decides (no-op when the dispatcher supplied no id).
       ...(context?.sessionId !== undefined ? { sessionId: context.sessionId } : {}),
     });
+    context?.turnTrace?.addAwaitingUser(Date.now() - elicitationStart);
 
     // No human reachable (no handler) or the user interrupted → stay in plan
     // mode and let the model keep refining. Not an error: declining to exit is

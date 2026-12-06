@@ -18,6 +18,7 @@ import { palette } from './palette.js';
 import { formatDuration } from './format-utils.js';
 import { ResizeBus } from './terminal-size.js';
 import { isPlainOutputRequested } from '../config/env.js';
+import { CURSOR_SAVE, CURSOR_RESTORE } from './cup-frame-renderer.escapes.js';
 
 const SPINNER_FRAMES = ['◐', '◑', '◒', '◓'] as const;
 
@@ -261,7 +262,7 @@ export class BackgroundStatusBar {
     // Background-status bar stays full-width (design doc §3.10.3, Appendix B:
     // "Background-status bar rows — No — full-width informational"). Centering
     // would reduce the field count and trigger field-shedding on wide terminals.
-    this.stream.write('\x1b[s');
+    this.stream.write(CURSOR_SAVE);
     for (let i = 0; i < newRowCount; i++) {
       const item = items[i]!;
       const row = startRow + i;
@@ -269,7 +270,7 @@ export class BackgroundStatusBar {
       this.stream.write('\x1b[2K');
       this.stream.write(this.formatItemLine(item));
     }
-    this.stream.write('\x1b[u');
+    this.stream.write(CURSOR_RESTORE);
   }
 
   private clearRows(): void {
@@ -281,12 +282,12 @@ export class BackgroundStatusBar {
     const visibleCount = Math.min(this.rowCount, totalRows - 1 - adjacentRows);
     const startRow = Math.max(1, totalRows - visibleCount - adjacentRows);
 
-    this.stream.write('\x1b[s');
+    this.stream.write(CURSOR_SAVE);
     for (let i = 0; i < visibleCount; i++) {
       this.stream.write(`\x1b[${startRow + i};1H`);
       this.stream.write('\x1b[2K');
     }
-    this.stream.write('\x1b[u');
+    this.stream.write(CURSOR_RESTORE);
   }
 
   /**
@@ -320,12 +321,12 @@ export class BackgroundStatusBar {
       if (row <= totalRows) rows.push(row);
     }
     if (rows.length === 0) return;
-    this.stream.write('\x1b[s');
+    this.stream.write(CURSOR_SAVE);
     for (const row of rows) {
       this.stream.write(`\x1b[${row};1H`);
       this.stream.write('\x1b[2K');
     }
-    this.stream.write('\x1b[u');
+    this.stream.write(CURSOR_RESTORE);
   }
 
   /** Format a unified BackgroundItem row. */

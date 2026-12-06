@@ -8,6 +8,10 @@ import json
 import math
 from pathlib import Path
 
+# Time-limited and budget-capped agent work is behaviour;
+# auth/setup/verifier failures are not.
+_BEHAVIOUR_ERRORS = {"AgentTimeoutError", "AfkBudgetCapError"}
+
 
 def build_record(job_dir: Path, spec: dict, metadata: dict) -> dict:
     """Never lose failed/missing tasks from the denominator or persist raw logs."""
@@ -40,8 +44,7 @@ def build_record(job_dir: Path, spec: dict, metadata: dict) -> dict:
             raise ValueError(f"Invalid reward for {name}")
         if not math.isfinite(reward) or reward not in (0, 1):
             raise ValueError(f"Nonbinary reward for {name}")
-        # Time-limited agent work is behaviour; auth/setup/verifier failures are not.
-        if error and error != "AgentTimeoutError":
+        if error and error not in _BEHAVIOUR_ERRORS:
             valid = False
         tasks[name] = {"reward": float(reward), "error": error}
     safe_meta = {k: metadata[k] for k in
@@ -57,14 +60,20 @@ def load_history(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text().splitlines() if line] if path.exists() else []
 
 
-def append_history(path: Path, record: dict) -> list[dict]:
+def append_history(path: Path, record: dict) -> tuple[list[dict], bool]:
+    """Append *record* to the JSONL history file if its run_id is new.
+
+    Returns ``(history, appended)`` where *appended* is ``True`` only when
+    the record was actually written.  Callers must gate ``regression()`` on
+    *appended* to prevent re-alerting on a duplicate publish run.
+    """
     history = load_history(path)
     if any(r["metadata"]["run_id"] == record["metadata"]["run_id"] for r in history):
-        return history
+        return history, False
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as stream:
         stream.write(json.dumps(record, sort_keys=True) + "\n")
-    return history + [record]
+    return history + [record], True
 
 
 def _sign_flip_p(deltas: list[float]) -> float:
@@ -109,13 +118,17 @@ def regression(history: list[dict]) -> dict:
 
 
 def summary(record: dict, decision: dict) -> str:
+    try:  # local import: this file also runs as a plain script (publish-local)
+        from bench.harbor.exit_reason import describe
+    except ModuleNotFoundError:
+        from exit_reason import describe
     meta = record["metadata"]
     lines = [f"## Nightly Terminal-Bench — {meta['date']}",
              f"[Run]({meta['run_url']}) · `{meta['sha']}` · afk `{meta['afk_version']}`",
              f"Model: `{record['spec']['model']}` · Mean: **{record['mean']:.1%}**",
              f"Complete: {record['complete']} · Comparable: {record['valid_for_comparison']}",
              "", "| Task | Reward | Error class |", "|---|---:|---|"]
-    lines += [f"| {name} | {t['reward']:g} | {t['error'] or '—'} |" for name, t in record['tasks'].items()]
+    lines += [f"| {name} | {t['reward']:g} | {describe(t)} |" for name, t in record['tasks'].items()]
     lines += ["", decision["reason"], "", "**REGRESSION**" if decision["alert"] else "No regression alert."]
     return "\n".join(lines) + "\n"
 
@@ -135,9 +148,9 @@ def main() -> None:
         args.output.write_text(json.dumps(record, indent=2))
     else:
         record = json.loads(args.record.read_text())
-        history = append_history(args.history, record)
+        history, appended = append_history(args.history, record)
         # A rerun of an already-published run must not re-alert stale history.
-        decision = regression(history) if history[-1] == record else dict(alert=False, reason="Already recorded")
+        decision = regression(history) if appended else dict(alert=False, reason="Already recorded")
         args.summary.write_text(summary(record, decision))
         args.decision.write_text(json.dumps(decision, indent=2))
 

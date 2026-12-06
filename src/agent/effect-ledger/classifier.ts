@@ -38,6 +38,11 @@ const ALWAYS_EXTERNAL_TOOLS = new Set<string>([
   // the remote session is still running (the run id and session id are embedded
   // in the error text for that verification).
   'remote_agent',
+  // artifact_publish writes a content-addressed blob to the artifact store and
+  // appends a record to the index — a durable side effect that persists across
+  // the session boundary (retention=permanent) or until the session is swept.
+  // Ledgering it lets operators audit published artifacts in the effect log.
+  'artifact_publish',
   // MCP write tools match the `mcp__*` prefix pattern — see classifyToolCall.
 ]);
 

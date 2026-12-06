@@ -910,7 +910,7 @@ describe('Config Loader', () => {
     });
   });
 
-  describe('telegram.verifyDone (afk.config.json parsing)', () => {
+  describe('telegram block (afk.config.json parsing)', () => {
     const mockedExistsSync = () => vi.mocked(fs.existsSync);
     const mockedReadFileSync = () => vi.mocked(fs.readFileSync);
     const cwdConfigJson = join(process.cwd(), 'afk.config.json');
@@ -936,26 +936,6 @@ describe('Config Loader', () => {
       _resetConfigCache();
       mockedExistsSync().mockImplementation(realFsModule.__realExistsSync);
       mockedReadFileSync().mockImplementation(realFsModule.__realReadFileSync);
-    });
-
-    it('parses telegram.verifyDone: true', () => {
-      mockConfig({ telegram: { verifyDone: true } });
-      expect(loadConfig().telegram?.verifyDone).toBe(true);
-    });
-
-    it('parses telegram.verifyDone: false', () => {
-      mockConfig({ telegram: { verifyDone: false } });
-      expect(loadConfig().telegram?.verifyDone).toBe(false);
-    });
-
-    it('defaults to undefined (off) when verifyDone is absent', () => {
-      mockConfig({ telegram: { notify: { mode: 'primary' } } });
-      expect(loadConfig().telegram?.verifyDone).toBeUndefined();
-    });
-
-    it('ignores a non-boolean verifyDone (defensive parse → undefined)', () => {
-      mockConfig({ telegram: { verifyDone: 'yes' } });
-      expect(loadConfig().telegram?.verifyDone).toBeUndefined();
     });
 
     it('parses telegram.tagOnlyChats: [-100123, 456]', () => {
@@ -1463,9 +1443,9 @@ describe('loadConfig() — permissionMode default (new-install bypass)', () => {
     expect(loadConfig().permissionMode).toBe(DEFAULT_CLI_PERMISSION_MODE);
   });
 
-  it('honors an explicit permissionMode: "default" (re-enable containment)', () => {
-    mockConfig({ permissionMode: 'default' });
-    expect(loadConfig().permissionMode).toBe('default');
+  it('honors an explicit permissionMode: "bypassPermissions"', () => {
+    mockConfig({ permissionMode: 'bypassPermissions' });
+    expect(loadConfig().permissionMode).toBe('bypassPermissions');
   });
 
   it('honors an explicit permissionMode: "plan"', () => {
@@ -1478,9 +1458,9 @@ describe('loadConfig() — permissionMode default (new-install bypass)', () => {
     expect(loadConfig().permissionMode).toBe('bypassPermissions');
   });
 
-  it('an explicit overrides.permissionMode still wins over the default', () => {
-    mockConfig({});
-    expect(loadConfig({ permissionMode: 'default' }).permissionMode).toBe('default');
+  it('an explicit overrides.permissionMode still wins over the json config', () => {
+    mockConfig({ permissionMode: 'plan' });
+    expect(loadConfig({ permissionMode: 'bypassPermissions' }).permissionMode).toBe('bypassPermissions');
   });
 
   it('resolveCliPermissionMode() returns the bypass default when unset, and the config value when set', () => {

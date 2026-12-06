@@ -77,6 +77,11 @@ export const createScheduleTool: AnthropicToolDef = {
           'The resolved chat must be allowlisted (AFK_TELEGRAM_ALLOWED_CHAT_IDS) — otherwise the ' +
           'daemon ignores the override and uses the default target. Omit for default routing.',
       },
+      failureStreakThreshold: {
+        type: 'integer',
+        minimum: 1,
+        description: 'Consecutive failures before streak escalation. Default 3. notifyOn never still suppresses all streak notices.',
+      },
       maxAttempts: {
         type: 'integer',
         minimum: 1,
@@ -105,6 +110,19 @@ export const createScheduleTool: AnthropicToolDef = {
           'Pins this task\'s spawned session to a specific directory instead of the daemon-wide ' +
           'AFK_DAEMON_CWD. Precedence: task cwd → AFK_DAEMON_CWD → process.cwd(). ' +
           'Must be an existing directory. Tilde (~) is expanded at save time.',
+      },
+      model: {
+        type: 'string',
+        description:
+          'Model for the agent task (slot name, alias, or full model id). ' +
+          'When set, overrides the daemon default and global default for this task. ' +
+          'Applies to executor "agent" tasks only; shell tasks ignore it.',
+      },
+      maxBudgetUsd: {
+        type: 'number',
+        description:
+          'Optional per-run cost ceiling in USD. When set, the agent session aborts when ' +
+          'cumulative cost reaches this limit. Applies to executor "agent" tasks only.',
       },
     },
     required: ['name', 'command'],
@@ -173,6 +191,11 @@ export const updateScheduleTool: AnthropicToolDef = {
           'A number (or numeric string) is a raw Telegram chat id; ' +
           'a non-numeric string is a chat alias name from afk.config.json `telegram.chatAliases`.',
       },
+      failureStreakThreshold: {
+        type: ['integer', 'null'],
+        minimum: 1,
+        description: 'Consecutive failures before escalation; null clears the override (default 3).',
+      },
       maxAttempts: {
         type: 'integer',
         minimum: 1,
@@ -196,6 +219,20 @@ export const updateScheduleTool: AnthropicToolDef = {
           'Must be an existing directory. Tilde (~) is expanded at save time. ' +
           'Omit to leave unchanged. Pass null or "" to clear a previously-set ' +
           'cwd and fall back to the daemon-wide AFK_DAEMON_CWD default.',
+      },
+      model: {
+        type: ['string', 'null'],
+        description:
+          'Model for the agent task (slot name, alias, or full model id). ' +
+          'Omit to leave unchanged. Pass null to clear a previously-set model ' +
+          'and fall back to the daemon/global default.',
+      },
+      maxBudgetUsd: {
+        type: ['number', 'null'],
+        description:
+          'Optional per-run cost ceiling in USD. When set, the agent session aborts when ' +
+          'cumulative cost reaches this limit. Pass null to clear a previously-set ceiling ' +
+          'and fall back to the daemon/env default.',
       },
     },
     required: ['taskId'],

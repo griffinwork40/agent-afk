@@ -30,11 +30,10 @@
 
 import { env } from '../../../config/env.js';
 import { debugLog } from '../../../utils/debug.js';
-import { redactSecrets } from '../../redact-secrets.js';
 import { emitSessionPhase } from '../../trace/emit.js';
 import type { HookRegistry, StopContext } from '../../hooks.js';
 import { dispatchStopHook } from '../../session/hooks-dispatch.js';
-import { classifyDoneEvidence, doneHasCorroboratingEvidence, type ToolEventMin } from '../../done-evidence.js';
+import { classifyDoneEvidence, doneHasCorroboratingEvidence, isPatchApplyDryRun, type ToolEventMin } from '../../done-evidence.js';
 import { parseTerminalState } from '../../outcomes/terminal-state.js';
 import type { AgentConfig } from '../../types.js';
 import type { Message } from '../../types.js';
@@ -168,7 +167,7 @@ function buildStopContext(ctx: BeforeTurnEndContext): StopContext {
   const terminalKind = parseTerminalState(text)?.kind;
   const isDone = terminalKind === 'done';
   const successfulToolNames = ctx.toolEvents
-    .filter((e) => !e.isError)
+    .filter((e) => !e.isError && !(e.toolName === 'patch_apply' && isPatchApplyDryRun(e)))
     .map((e) => e.toolName);
   return {
     event: 'Stop' as const,
@@ -286,7 +285,7 @@ export async function runBeforeTurnEnd(ctx: BeforeTurnEndContext): Promise<Befor
   const rawReasonHead = reasonText.length > REASON_HEAD_MAX
     ? reasonText.slice(0, REASON_HEAD_MAX) + '… (truncated)'
     : reasonText;
-  const reasonHead = redactSecrets(rawReasonHead.replace(/\r?\n/g, ' '));
+  const reasonHead = rawReasonHead.replace(/\r?\n/g, ' ');
 
   void emitSessionPhase(ctx.config.traceWriter, {
     phase: 'stop_hook_continuation',

@@ -11,5 +11,5 @@ import { rmSync } from 'node:fs';
  * @param path - Directory (or file) to remove.
  */
 export function rmSyncRetry(path: string): void {
-  rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  rmSync(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }

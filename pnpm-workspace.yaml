@@ -84,3 +84,7 @@ overrides:
   # character classes (moderate); arrives via vitest/coverage-v8 (dev-only).
   # GHSA-c2c7-rcm5-vvqj, GHSA-3v7f-55p6-f55p — first fully-clean release 4.0.4
   picomatch: ">=4.0.4"
+
+  # cross-spawn: command injection on Windows when spawning batch files (critical)
+  # GHSA-ghv9-86vm-4v8m — via @modelcontextprotocol/sdk > cross-spawn
+  cross-spawn: ">=7.1.0 <8"

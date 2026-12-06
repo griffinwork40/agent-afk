@@ -25,6 +25,8 @@ export interface DiscoveredSkill {
   flags?: readonly string[];
   /** Job-to-be-done hint authored in SKILL.md frontmatter `when-to-use` field. */
   whenToUse?: string;
+  /** Alternative slash names that resolve to this skill. */
+  aliases?: readonly string[];
 }
 
 /** Track collisions detected at registration time so /skills can render alts and boot can notify. */

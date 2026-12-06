@@ -6,12 +6,15 @@ from pathlib import Path
 import subprocess
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
 from bench.harbor.afk_agent import AfkAgent
 from bench.harbor.nightly_run import harbor_config
 from bench.harbor.nightly_report import build_record
 from bench.harbor.nightly_publish import publish, report_issue
 
 SPEC = json.loads(Path(__file__).with_name('nightly.json').read_text())
+SPEC_GOD = json.loads(Path(__file__).with_name('nightly-god.json').read_text())
 
 
 def test_harbor_config(tmp_path, monkeypatch):
@@ -97,6 +100,90 @@ def test_publish_real_git_twice(tmp_path):
     assert identity.strip() == 'AFK Agent <agent@agentafk.com>'
 
 
+# ---------------------------------------------------------------------------
+# Tests: spec files — required keys and harbor_config integration
+# ---------------------------------------------------------------------------
+
+_REQUIRED_SPEC_KEYS = {
+    'name', 'harbor_version', 'dataset', 'task_repository', 'task_commit',
+    'tasks', 'model', 'concurrency', 'agent_timeout_sec', 'setup_timeout_sec',
+    'verifier_timeout_sec', 'build_timeout_sec', 'max_turns', 'max_budget_usd',
+    'variant',
+}
+
+
+@pytest.mark.parametrize('spec,spec_name', [
+    (SPEC, 'nightly.json'),
+    (SPEC_GOD, 'nightly-god.json'),
+])
+def test_spec_required_keys(spec, spec_name):
+    """Both spec files must contain all required keys."""
+    missing = _REQUIRED_SPEC_KEYS - spec.keys()
+    assert not missing, f"{spec_name} missing keys: {missing}"
+
+
+@pytest.mark.parametrize('spec,spec_name', [
+    (SPEC, 'nightly.json'),
+    (SPEC_GOD, 'nightly-god.json'),
+])
+def test_harbor_config_reflects_spec(spec, spec_name, tmp_path, monkeypatch):
+    """harbor_config() must wire spec fields into the job config correctly."""
+    from harbor.models.job.config import JobConfig
+    monkeypatch.setenv('ANTHROPIC_API_KEY', 'fake-api')
+    monkeypatch.delenv('CLAUDE_CODE_OAUTH_TOKEN', raising=False)
+    config = harbor_config(spec, tmp_path / 'pkg.tgz', tmp_path, tmp_path)
+    resolved = JobConfig.model_validate(config)
+    agent = resolved.agents[0]
+    assert agent.override_timeout_sec == spec['agent_timeout_sec']
+    assert agent.override_setup_timeout_sec == spec['setup_timeout_sec']
+    assert resolved.verifier.override_timeout_sec == spec['verifier_timeout_sec']
+    assert resolved.n_concurrent_trials == spec['concurrency']
+    assert resolved.datasets[0].task_names == spec['tasks']
+    # variant and max_turns must flow through to agent kwargs
+    assert config['agents'][0]['kwargs']['variant'] == spec['variant']
+    assert config['agents'][0]['kwargs']['max_turns'] == spec['max_turns']
+
+
+def test_prepare_only_writes_config(tmp_path, monkeypatch):
+    """--prepare-only with --spec nightly-god.json must write config.json."""
+    import sys
+    from unittest.mock import patch as mpatch
+
+    spec_path = Path(__file__).with_name('nightly-god.json')
+    output = tmp_path / 'out'
+    output.mkdir()
+
+    # Build a fake tasks tree that satisfies the manifest check
+    spec = json.loads(spec_path.read_text())
+    for name in spec['tasks']:
+        task_dir = tmp_path / 'tasks' / name
+        task_dir.mkdir(parents=True)
+        (task_dir / 'task.toml').write_text(
+            f'[environment]\nbuild_timeout_sec = {spec["build_timeout_sec"]}\n'
+        )
+
+    pkg = tmp_path / 'pkg.tgz'
+    pkg.write_bytes(b'fake')
+
+    monkeypatch.setenv('ANTHROPIC_API_KEY', 'fake-api')
+    argv = [
+        'nightly_run',
+        '--spec', str(spec_path),
+        '--package', str(pkg),
+        '--tasks', str(tmp_path / 'tasks'),
+        '--output', str(output),
+        '--prepare-only',
+    ]
+    with mpatch.object(sys, 'argv', argv):
+        from bench.harbor.nightly_run import main
+        main()
+
+    config_path = output / 'config.json'
+    assert config_path.exists(), '--prepare-only must write config.json'
+    cfg = json.loads(config_path.read_text())
+    assert cfg['agents'][0]['kwargs']['variant'] == 'god'
+
+
 def test_actual_baseagent_connection_exists():
     # Guard the inheritance chain; pure mocked fixtures alone could hide API drift.
     from harbor.agents.installed.base import BaseInstalledAgent
@@ -111,3 +198,39 @@ def test_tracking_issue_reuses_closed(tmp_path):
         assert any('reopen' in call for call in calls)
         assert any('comment' in call for call in calls)
         assert not any(call[:3] == ('gh', 'issue', 'create') for call in calls)
+
+
+def test_tracking_issue_uses_newest_when_multiple(tmp_path):
+    """gh returns newest first; issues[0] must be selected, not issues[-1]."""
+    with patch('bench.harbor.nightly_publish.command') as command:
+        # Two issues: newest (99, OPEN) first, oldest (1, CLOSED) last
+        command.side_effect = [
+            '',
+            '[{"number":99,"state":"OPEN"},{"number":1,"state":"CLOSED"}]',
+            '',
+        ]
+        report_issue('regression', 'owner/repo', tmp_path / 'issue.md')
+        calls = [call.args for call in command.call_args_list]
+        # Must comment on issue 99 (newest), not reopen/comment on 1 (oldest)
+        assert any('99' in str(call) and 'comment' in call for call in calls)
+        assert not any('reopen' in call for call in calls)
+
+
+def test_publish_duplicate_no_double_alert(tmp_path):
+    """Publishing the same record twice must not trigger regression the second time."""
+    remote = tmp_path / 'remote.git'
+    subprocess.run(['git', 'init', '--bare', str(remote)], check=True, capture_output=True)
+    job = tmp_path / 'job'
+    for name in SPEC['tasks']:
+        trial = job / name
+        trial.mkdir(parents=True)
+        (trial / 'result.json').write_text(json.dumps(dict(task_name=name,
+            verifier_result={'rewards': {'reward': 1}})))
+    meta = dict(date='2026-11-18', sha='a'*40, afk_version='5.359.0', run_id='dup-1',
+                run_url='https://github.com/test/actions/runs/1', event='schedule')
+    record = build_record(job, SPEC, meta)
+    _, decision1 = publish(record, str(remote), tmp_path / 'first')
+    # Second publish with the same run_id must not alert
+    _, decision2 = publish(record, str(remote), tmp_path / 'second')
+    assert decision2['alert'] is False
+    assert decision2['reason'] == 'Already recorded'
