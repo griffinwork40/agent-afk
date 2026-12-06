@@ -19,6 +19,7 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, WebSocket } from 'ws';
 import { runAcpServer } from '../cli/commands/acp.server.js';
 import { bearerFromHeader, tokensMatch } from './auth.js';
+import { verifyAccessToken } from './auth-jwt.js';
 
 /** How often to send WebSocket ping frames (ms). */
 const PING_INTERVAL_MS = 30_000;
@@ -34,6 +35,11 @@ export interface WsTransportOptions {
   maxTurns?: number;
   /** Diagnostic logger; defaults to stderr. */
   log?: (line: string) => void;
+  /**
+   * JWT signing secret for hosted mode. When set, WebSocket upgrade accepts a
+   * valid JWT in addition to the static bearer token.
+   */
+  jwtSecret?: string;
 }
 
 /**
@@ -43,7 +49,7 @@ export interface WsTransportOptions {
  * closes the WebSocket server. Call it from the HTTP server's `stop()` path.
  */
 export function wireWsTransport(options: WsTransportOptions): () => Promise<void> {
-  const { server, token, model, maxTurns = 0 } = options;
+  const { server, token, model, maxTurns = 0, jwtSecret } = options;
   const log = options.log ?? ((line: string) => {
     process.stderr.write(line.endsWith('\n') ? line : `${line}\n`);
   });
@@ -59,7 +65,14 @@ export function wireWsTransport(options: WsTransportOptions): () => Promise<void
     if (pathname !== '/ws') return;
 
     const provided = bearerFromHeader(req.headers.authorization);
-    if (!tokensMatch(token, provided)) {
+
+    // JWT path: if a secret is configured, try JWT verification first.
+    let jwtAccepted = false;
+    if (jwtSecret && provided) {
+      jwtAccepted = verifyAccessToken(provided, jwtSecret) !== null;
+    }
+
+    if (!jwtAccepted && !tokensMatch(token, provided)) {
       log('[ws] upgrade rejected: invalid or missing bearer token');
       socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
       socket.destroy();

@@ -11,7 +11,11 @@
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources';
-import { bearerFromHeader, checkBind, mintToken, originAllowed, tokensMatch } from './auth.js';
+import { checkBind, mintToken, originAllowed } from './auth.js';
+import { UserStore, defaultUserStorePath } from './user-store.js';
+import { isJwtAuthEnabled, authenticateRequest } from './auth-jwt.js';
+import { handleSignup, handleLogin, handleRefresh } from './routes.auth.js';
+import { env } from '../config/env.js';
 import { serveStatic, type StaticAuth } from './static-assets.js';
 import { HandoffNonces } from './handoff.js';
 import { WebElicitationBridge } from './elicitation-web.js';
@@ -134,6 +138,8 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
   // longer the same predicate — `tokenExplicit: true` with no token is now
   // expressible, and reading the token off that flag would yield `undefined`.
   const token = hasToken ? (options.token as string) : mintToken();
+  const jwtSecret = isJwtAuthEnabled() ? env.AFK_JWT_SECRET : undefined;
+  const userStore = jwtSecret !== undefined ? new UserStore(defaultUserStorePath()) : undefined;
   // Invariant: minted independently of `token` and never compared against it.
   // This is the ONLY value the reload cookie carries, so a sibling loopback
   // port that captures the cookie gains the static bundle and nothing more.
@@ -192,7 +198,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
 
   const server = createServer((req, res) => {
     const auth: StaticAuth = { token, docKey, nonces };
-    void dispatch(req, res, ctx, auth, host, actualPort(server), streams, options.owner).catch((err: unknown) => {
+    void dispatch(req, res, ctx, auth, host, actualPort(server), streams, options.owner, userStore, jwtSecret).catch((err: unknown) => {
       if (res.headersSent) {
         res.end();
         return;
@@ -211,6 +217,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
     server,
     token,
     model: options.owner?.defaultModel ?? 'sonnet',
+    jwtSecret,
   });
 
   const port = await listen(server, options.port ?? DEFAULT_WEB_PORT, host);
@@ -293,18 +300,43 @@ async function dispatch(
   port: number,
   streams: Set<AbortController>,
   owner?: SessionOwner,
+  userStore?: UserStore,
+  jwtSecret?: string,
 ): Promise<void> {
   const rawUrl = req.url ?? '/';
   const path = rawUrl.split('?')[0] ?? '/';
   const method = req.method ?? 'GET';
 
-  if (!path.startsWith('/api/')) {
+  if (!path.startsWith('/api/') && !path.startsWith('/auth/')) {
     await serveStatic(req, res, path, rawUrl, auth);
     return;
   }
 
-  // ---- auth: bearer required on every API route -------------------------
-  if (!tokensMatch(auth.token, bearerFromHeader(header(req, 'authorization')))) {
+  // ---- unauthenticated auth routes (must come before bearer check) --------
+  if (userStore !== undefined && jwtSecret !== undefined) {
+    if (path === '/auth/signup' && method === 'POST') {
+      handleSignup(res, await readBody(req), userStore, jwtSecret);
+      return;
+    }
+    if (path === '/auth/login' && method === 'POST') {
+      handleLogin(res, await readBody(req), userStore, jwtSecret);
+      return;
+    }
+    if (path === '/auth/refresh' && method === 'POST') {
+      handleRefresh(res, await readBody(req), userStore, jwtSecret);
+      return;
+    }
+  }
+
+  // ---- for /auth/* paths with no store, fall through to 404 ---------------
+  if (path.startsWith('/auth/')) {
+    sendJson(res, 404, { error: 'not_found', message: `no route for ${method} ${path}` });
+    return;
+  }
+
+  // ---- auth: bearer or JWT required on every API route -------------------
+  const authResult = authenticateRequest(header(req, 'authorization'), auth.token, jwtSecret);
+  if (!authResult.authenticated) {
     sendJson(res, 401, { error: 'unauthorized', message: 'missing or invalid bearer token' });
     return;
   }

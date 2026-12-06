@@ -75,6 +75,7 @@ import { TTY_TRACE_ENV_REGISTRY } from './env.tty-trace.js';
 import { DESKTOP_ENV_REGISTRY } from './env.desktop.js';
 import { GLOBAL_CHAT_ENV_REGISTRY } from './env.global-chat.js';
 import { CLI_ADAPTER_ENV_REGISTRY } from './env.cli-adapter.js';
+import { HOSTED_ENV_REGISTRY } from './env.hosted.js';
 
 export type EnvVarType = 'string' | 'number' | 'boolean' | 'json';
 
@@ -217,6 +218,9 @@ export const ENV_REGISTRY = [
 
   // ── CLI adapter (gog / Gmail tools, env.cli-adapter.ts) ──────────────────
   ...CLI_ADAPTER_ENV_REGISTRY,
+
+  // ── Hosted mode (env.hosted.ts) ───────────────────────────────────────────
+  ...HOSTED_ENV_REGISTRY,
 ] as const satisfies readonly EnvVarMeta[];
 
 /**
