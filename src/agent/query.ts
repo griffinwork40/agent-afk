@@ -58,23 +58,39 @@ export type QueryOptions = Partial<Omit<AgentConfig, 'model'>> & {
  * Build a fresh session, auto-wiring executors when the caller omits them.
  * Returns the session plus an optional `dispose` for auto-wired executor cleanup.
  */
-function sessionFor(options: QueryOptions): { session: AgentSession; dispose?: () => Promise<void> } {
+async function sessionFor(options: QueryOptions): Promise<{ session: AgentSession; dispose?: () => Promise<void> }> {
   const { model = DEFAULT_QUERY_MODEL, ownedTraceWriter, autoWireExecutors = true, ...rest } = options;
 
   // Contract: auto-wire executors when the caller omits them and hasn't opted out.
-  // Skip when a custom provider is injected — the provider owns its own executors,
-  // and AgentSession throws if both `executors` and `provider` are set.
+  // Skip when a custom provider or providerFactory is injected — the provider owns
+  // its own executors, and AgentSession throws if both `executors` and `provider`
+  // (or `providerFactory`) are set.
   // Uses `unattended: true` so no hook registry is required from SDK consumers.
   // Invariant: exactly one `new AgentSession` call — the surface-capability-census
   // scanner counts AST constructor sites and a duplicate breaks the census.
   let dispose: (() => Promise<void>) | undefined;
-  if (rest.executors === undefined && autoWireExecutors && rest.provider === undefined) {
-    const wired = createWiredExecutors({ model, ...rest }, { unattended: true });
+  if (
+    rest.executors === undefined &&
+    autoWireExecutors &&
+    rest.provider === undefined &&
+    rest.providerFactory === undefined
+  ) {
+    const wired = createWiredExecutors(
+      { model, ...rest },
+      { unattended: true, agent: true, skill: true, compose: true },
+    );
     rest.executors = wired.executors;
     dispose = () => wired.dispose();
   }
 
-  return { session: new AgentSession({ model, ...rest }, ownedTraceWriter), dispose };
+  let session: AgentSession;
+  try {
+    session = new AgentSession({ model, ...rest }, ownedTraceWriter);
+  } catch (err) {
+    await dispose?.();
+    throw err;
+  }
+  return { session, dispose };
 }
 
 /**
@@ -96,7 +112,7 @@ export async function* query(
   prompt: string,
   options: QueryOptions = {},
 ): AsyncGenerator<OutputEvent, void, void> {
-  const { session, dispose } = sessionFor(options);
+  const { session, dispose } = await sessionFor(options);
   try {
     yield* session.sendMessageStream(prompt);
   } finally {
@@ -120,7 +136,7 @@ export async function queryText(
   prompt: string,
   options: QueryOptions = {},
 ): Promise<string> {
-  const { session, dispose } = sessionFor(options);
+  const { session, dispose } = await sessionFor(options);
   try {
     const message: Message = await session.sendMessage(prompt);
     return message.content;
@@ -169,7 +185,7 @@ export async function queryStructured<T>(
   options: QueryOptions & { maxRetries?: number; injectSchemaPrompt?: boolean } = {},
 ): Promise<T> {
   const { maxRetries, injectSchemaPrompt, ...rest } = options;
-  const { session, dispose } = sessionFor(rest);
+  const { session, dispose } = await sessionFor(rest);
   const structuredOpts: StructuredMessageOptions = {};
   if (maxRetries !== undefined) structuredOpts.maxRetries = maxRetries;
   if (injectSchemaPrompt !== undefined) structuredOpts.injectSchemaPrompt = injectSchemaPrompt;

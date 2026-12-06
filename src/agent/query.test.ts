@@ -108,6 +108,6 @@ describe('auto-wiring', () => {
     }
     expect(createWiredExecutors).toHaveBeenCalledOnce();
     const callArgs = vi.mocked(createWiredExecutors).mock.calls[0]!;
-    expect(callArgs[1]).toEqual({ unattended: true });
+    expect(callArgs[1]).toEqual({ unattended: true, agent: true, skill: true, compose: true });
   });
 });
