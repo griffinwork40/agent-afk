@@ -1360,7 +1360,7 @@ describe('deriveSessionFacet', () => {
         startedAt: 0,
         savedAt: 1000,
         totalTurns: 1,
-        turns: [{ toolEvents: events }],
+        turns: [{ user: '', assistant: '', toolEvents: events }],
       };
     }
 
