@@ -273,6 +273,8 @@ Use `/help` and the [slash-command reference](/reference/slash-commands) for the
 
 Choose `dark`, `light`, `umber`, or `auto` with `--theme`, `AFK_THEME`, the `theme` config key, or `/theme` during a session. `auto` uses `COLORFGBG` and falls back to dark; it never selects umber. `/theme light` restyles the active frame and future output, not existing scrollback. Persist a choice with `afk config set theme light`.
 
+Every theme sets its own colors instead of borrowing your terminal's color scheme, so AFK looks the same in any truecolor terminal. Three things still come from the terminal: the background, the default text color, and how faint dimmed text appears. Pick the theme that matches your background; `umber` is tuned for Goblin Portal's warm brown. A 256-color terminal shows the closest available match for each color, and a 16-color terminal falls back to its own sixteen.
+
 Prose normally wraps at 80 columns and wider unbordered content, including code, at 100. `AFK_PROSE_MEASURE` changes prose width. An explicitly set `AFK_TEXT_MEASURE` overrides it for compatibility. Set `AFK_TEXT_MEASURE=full` to use the terminal's full width. Width controls affect display, not model behavior.
 
 ### Titles, notifications, and upgrades
