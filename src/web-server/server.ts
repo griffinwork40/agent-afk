@@ -334,7 +334,7 @@ async function dispatch(
 
   // ---- unauthenticated health check (load balancer probes) -----------------
   if (path === '/health' && method === 'GET') {
-    sendJson(res, 200, { status: 'ok', uptime: process.uptime() });
+    sendJson(res, 200, { status: 'ok' });
     return;
   }
 

@@ -11,7 +11,7 @@
  * @module web-server/user-store
  */
 
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { atomicWriteFile } from '../utils/atomic-write.js';
@@ -44,6 +44,12 @@ export interface UserStoreData {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+function safeTokenEqual(a: string, b: string): boolean {
+  const ba = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return ba.length === bb.length && timingSafeEqual(ba, bb);
+}
 
 /** Default store path: <AFK_STATE_DIR>/users.json (overrideable via env). */
 export function defaultUserStorePath(): string {
@@ -105,6 +111,10 @@ export class UserStore {
     return data.users.find((u) => u.email === email);
   }
 
+  findById(id: string): User | undefined {
+    return this.load().users.find((u) => u.id === id);
+  }
+
   createUser(email: string, password: string): User {
     const data = this.load();
     const salt = randomBytes(16).toString('hex');
@@ -122,7 +132,10 @@ export class UserStore {
 
   validatePassword(user: User, password: string): boolean {
     const hash = hashPassword(password, user.salt);
-    return hash === user.passwordHash;
+    const ba = Buffer.from(hash);
+    const bb = Buffer.from(user.passwordHash);
+    if (ba.length !== bb.length) return false;
+    return timingSafeEqual(ba, bb);
   }
 
   // ---- Refresh token operations ---------------------------------------------
@@ -139,12 +152,12 @@ export class UserStore {
 
   findRefreshToken(token: string): RefreshToken | undefined {
     const data = this.load();
-    return data.refreshTokens.find((rt) => rt.token === token);
+    return data.refreshTokens.find((rt) => safeTokenEqual(rt.token, token));
   }
 
   removeRefreshToken(token: string): void {
     const data = this.load();
-    data.refreshTokens = data.refreshTokens.filter((rt) => rt.token !== token);
+    data.refreshTokens = data.refreshTokens.filter((rt) => !safeTokenEqual(rt.token, token));
     this.save(data);
   }
 }

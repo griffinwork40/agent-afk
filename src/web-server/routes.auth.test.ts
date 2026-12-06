@@ -38,18 +38,18 @@ function makeResWithCapture(): { res: ServerResponse; get: () => ResCapture } {
 
 type StoreMock = {
   findByEmail: ReturnType<typeof vi.fn>;
+  findById: ReturnType<typeof vi.fn>;
   createUser: ReturnType<typeof vi.fn>;
   validatePassword: ReturnType<typeof vi.fn>;
   storeRefreshToken: ReturnType<typeof vi.fn>;
   findRefreshToken: ReturnType<typeof vi.fn>;
   removeRefreshToken: ReturnType<typeof vi.fn>;
-  // Internal load() used by getAllUsers in routes.auth.ts
-  load: ReturnType<typeof vi.fn>;
 };
 
 function makeStore(overrides: Partial<StoreMock> = {}): UserStore {
   const store: StoreMock = {
     findByEmail: vi.fn().mockReturnValue(undefined),
+    findById: vi.fn().mockReturnValue(undefined),
     createUser: vi.fn().mockReturnValue({
       id: 'uid-001',
       email: 'new@example.com',
@@ -61,7 +61,6 @@ function makeStore(overrides: Partial<StoreMock> = {}): UserStore {
     storeRefreshToken: vi.fn(),
     findRefreshToken: vi.fn().mockReturnValue(undefined),
     removeRefreshToken: vi.fn(),
-    load: vi.fn().mockReturnValue({ users: [], refreshTokens: [] }),
     ...overrides,
   };
   return store as unknown as UserStore;
@@ -258,10 +257,7 @@ describe('handleRefresh', () => {
     return makeStore({
       findRefreshToken: vi.fn().mockReturnValue(storedToken),
       removeRefreshToken: vi.fn(),
-      load: vi.fn().mockReturnValue({
-        users: [{ id: userId, email: userEmail }],
-        refreshTokens: [storedToken],
-      }),
+      findById: vi.fn().mockReturnValue({ id: userId, email: userEmail }),
     });
   }
 
@@ -327,11 +323,11 @@ describe('handleRefresh', () => {
 
   it('returns 401 when user is not found after token lookup', () => {
     const { res, get } = makeResWithCapture();
-    // Token exists but user list is empty
+    // Token exists but findById returns undefined
     const store = makeStore({
       findRefreshToken: vi.fn().mockReturnValue(storedToken),
       removeRefreshToken: vi.fn(),
-      load: vi.fn().mockReturnValue({ users: [], refreshTokens: [] }),
+      findById: vi.fn().mockReturnValue(undefined),
     });
     handleRefresh(res, { refreshToken: rawToken }, store, JWT_SECRET);
     expect(get().status).toBe(401);
