@@ -12,6 +12,41 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+### Added
+- Add Hermes as import source with category-level skill selection (#5502) (0aaef7ab6)
+- Add skill aliases support; register `/verify` → `shadow-verify` (#5482) (083fc45f4)
+- Make verdict card less bulky with prompt omit + secondary collapse (85a5f23ea)
+- Add per-subagent `effort` parameter to agent and compose tools (#5478) (2ef851208)
+- Add generic CLI adapter + Gmail tools (6942c2d51)
+- Add SDK quickstart guide (#5477) (be02f0f16)
+
+### Fixed
+- Reset `_lastStreamedContent` on stream retry to prevent buffer contamination (73db439cb)
+- Rescue partial content on mid-stream drop budget exhaustion (0fadcb41c)
+- Lower default stream-stall timeout from 20 min to 2 min (751f6d1ae)
+- Wrap tree objects in temporary commit for `--staged` worktree creation (f95641263)
+- Replace false "in scrollback above" hint with "see `afk trace show`" (70b86e4cf)
+- Enforce journal meta cwd for sessions ACP did not create (#5468) (6bc12947d)
+- Merge dual `setSessionMetadata` calls into one on fallback (#5474) (5f05c7133)
+- Address remaining LSP wave 2 advisory findings (#5473) (0914d42b6)
+- Add `artifact_publish` to effect-ledger `ALWAYS_EXTERNAL_TOOLS` (#5470) (5a782f6fb)
+- Route SIGINT and SIGTERM into the ACP server's bounded teardown (#5198) (88bf9f8bf)
+- Replace prompt-driven snapshot with `git worktree add --detach` for review (9b8872b93)
+- Route background bash spawns through the OS-level sandbox (#5085) (a0f38a9a4)
+- Distinguish latch-suppressed alerts, null fallback target, and document runId contract (c598e8309)
+- Coerce `reply_all` string `'true'` in Gmail subcommand switch (743a63473)
+- Add clarifying comments on worktree teardown redundancy and origin assumption (7000cbd06)
+- Keep ledger tail readers alive across 'rewind' seals (c75698111)
+- Use 'rewind' reason in `sealEventLedger`; guard on `reason !== 'rewind'` (287a5b041)
+- Skip ProviderTurns send cancellation on non-terminal seals (c035a2008)
+
+### Changed
+- Sync fast-path for non-terminal provider events (137b9d0fe)
+- Shard macOS tests 2× and drop macOS coverage (#5448) (33cb819bb)
+- Remove stale comments and docs for deleted remote-control channel (#5467) (2272c3023)
+- Replace self-compare parity test with executor-level boundary assertions (#5472) (2772008f5)
+- Add Decision comment for git LFS / filter-driver choice (#5191) (ac0fdf354)
+
 ## [7.2.0] - 2026-12-04
 
 ### Added
