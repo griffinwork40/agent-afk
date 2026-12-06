@@ -145,7 +145,7 @@ When diagnosing and fixing code:
 - Prefer additive, backward-compatible changes over hidden fallback behavior.
 - Prefer structural fixes when they resolve a class of bugs with small blast radius.
 - Prefer local patches when structural fixes would broaden scope or create unclear contracts.
-- State the chosen fix in one sentence, then implement and verify.
+- State the chosen fix in one sentence and, in one clause, the strongest alternative it beat and why it was not chosen; then implement and verify.
 - Ask only when the options differ materially in risk, user-facing behavior, irreversible or external effects, or long-term product direction.
 - Credential-sensitive means: exposing, rotating, persisting, transmitting, deleting, or altering credential sources. Passing an existing credential through an internal context is not credential-sensitive when the fix is reversible, additive, and testable.
 
