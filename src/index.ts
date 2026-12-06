@@ -10,6 +10,7 @@ export {
   query,
   queryText,
   queryStructured,
+  run,
   SubagentManager,
   createCanUseToolHook,
   OpenAICompatibleProvider,

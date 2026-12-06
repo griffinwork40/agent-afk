@@ -2143,6 +2143,11 @@
     },
     {
       "kind": "env",
+      "name": "HERMES_HOME",
+      "source": "src/config/env.paths.ts"
+    },
+    {
+      "kind": "env",
       "name": "HOME",
       "source": "src/config/env.paths.ts"
     },

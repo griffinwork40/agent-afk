@@ -158,11 +158,11 @@ export async function spawnDaemonSession(taskId: string, options: DaemonSpawnOpt
   /** Archive the cross-surface registry handle. Called by runOnce on close. */
   dispose: () => void;
   /**
-   * The per-tick session label derived from `daemonTraceLabel(taskId)`. This
-   * value is also threaded into the dispatcher as `context.sessionId` so
-   * `ask-question.ts` can pass it to `elicitationRouter.route()` as a lookup
-   * key. Returned here so the caller can register a per-session elicitation
-   * handler under this exact key, eliminating the single-slot race (#3619).
+   * The per-tick label from `daemonTraceLabel(taskId)`, also set as
+   * `config.elicitationKey` so the dispatcher surfaces it to the ask-question
+   * gate and tool as `context.elicitationKey`. The caller installs the
+   * per-session elicitation handler under this exact key (#3619). It is not
+   * the session id: the provider mints that independently.
    */
   elicitationKey: string;
 }> {
@@ -269,6 +269,9 @@ export async function spawnDaemonSession(taskId: string, options: DaemonSpawnOpt
     // overwritten by the daemon-wide one. agentCwd already encodes the correct
     // precedence (taskCwd ?? sessionConfig.cwd ?? daemonDefaultCwd()).
     cwd: agentCwd,
+    // After the spread so sessionConfig can never desync it from the key the
+    // scheduler installs the handler under (see `elicitationKey` above).
+    elicitationKey: sessionId,
   };
   try {
     const traceOwner = options.sessionConfig?.traceWriter === undefined ? hookTraceWriter : undefined;

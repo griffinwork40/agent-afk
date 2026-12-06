@@ -129,6 +129,7 @@ export const askQuestionHandler: ToolHandler = async (input, signal, context) =>
     ...(obj['allow_custom'] !== undefined && { allowCustom: Boolean(obj['allow_custom']) }),
   };
 
+  const handlerKey = context?.elicitationKey ?? context?.sessionId;
   const elicitationStart = Date.now();
   const result = await elicitationRouter.route(request, {
     signal,
@@ -136,11 +137,10 @@ export const askQuestionHandler: ToolHandler = async (input, signal, context) =>
     // the prompt (no-op when the dispatcher supplied no id).
     ...(context?.sessionId !== undefined ? { sessionId: context.sessionId } : {}),
     // Per-session handler lookup (#3619): daemon tasks install their elicitation
-    // handler under the daemonTraceLabel key, which equals context.sessionId
-    // (both originate from the same spawnDaemonSession call). Passing it as
-    // sessionKey lets route() resolve the correct per-task handler instead of
-    // the shared global slot, eliminating the concurrent-task race condition.
-    ...(context?.sessionId !== undefined ? { sessionKey: context.sessionId } : {}),
+    // handler under the daemonTraceLabel key and thread that same key in as
+    // context.elicitationKey (AgentConfig.elicitationKey). It is NOT the
+    // session id, which the provider mints separately. Same key the gate probes.
+    ...(handlerKey !== undefined ? { sessionKey: handlerKey } : {}),
   });
   context?.turnTrace?.addAwaitingUser(Date.now() - elicitationStart);
   // Contract: only `decline` (no handler installed) and `cancel` (user

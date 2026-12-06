@@ -30,8 +30,6 @@ That's it. You're in.
 
 Never used a terminal? Start here: [docs.agentafk.com/terminal-basics](https://docs.agentafk.com/terminal-basics)
 
-**Try without installing:** `npx agent-afk chat "hello"` runs a one-shot turn with zero global install.
-
 **Already using Claude Code or Codex?** `afk login` detects your existing credentials. `afk migrate` imports your plugins, skills, and MCP servers.
 
 <details>

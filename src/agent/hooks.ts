@@ -251,6 +251,8 @@ export interface SubagentStopContext {
 export interface PreToolUseContext {
   event: 'PreToolUse';
   sessionId?: string;
+  /** {@link AgentConfig.elicitationKey}; the ask-question gate prefers it over `sessionId`. */
+  elicitationKey?: string;
   subagentId?: string;
   /**
    * Parent session id when the tool call originates inside a forked subagent

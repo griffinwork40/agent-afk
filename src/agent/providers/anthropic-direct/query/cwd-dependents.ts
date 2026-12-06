@@ -133,6 +133,7 @@ export function createCwdDependentsFactory(args: CwdDependentsFactoryArgs): CwdD
       writeRoots: args.sharedWriteRoots,
       ...(args.config.env !== undefined ? { env: args.config.env } : {}),
       sessionId: args.resolvedSessionId,
+      ...(args.config.elicitationKey !== undefined ? { elicitationKey: args.config.elicitationKey } : {}),
       parentSessionId: args.config.parentSessionId,
       // #2442: keep root attribution across a cwd re-anchor (parity with
       // dispatcher-wiring.ts), else a depth-2 child's artifacts are lost.

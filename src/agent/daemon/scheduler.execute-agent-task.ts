@@ -214,11 +214,10 @@ async function runAgentAttempt(
   let stateStore: StateStore | null = null;
   let mcpManager: McpManager | null = null;
   let disposeRegistration: (() => void) | null = null;
-  // elicitationKey is set after spawnSession returns — it equals the
-  // daemonTraceLabel that spawnDaemonSession threads into the dispatcher as
-  // context.sessionId. Using this value as the router key means ask-question.ts
-  // can look up the correct per-session handler via context.sessionId without
-  // any additional plumbing (#3619).
+  // elicitationKey is set after spawnSession returns — it is the
+  // daemonTraceLabel that spawnDaemonSession also sets as
+  // config.elicitationKey, which the dispatcher surfaces to the ask-question
+  // gate and tool as context.elicitationKey (#3619).
   let elicitationKey = '';
   let handlerInstalled = false;
   try {
@@ -241,8 +240,8 @@ async function runAgentAttempt(
     // shared global slot (install / uninstall). Two concurrent cron tasks
     // each get their own slot (keyed by elicitationKey = daemonTraceLabel,
     // which is unique per tick). Uninstalling one slot never affects another.
-    // ask-question.ts resolves the right handler via context.sessionId, which
-    // equals elicitationKey (both come from daemonTraceLabel in session-spawn.ts).
+    // The gate and ask-question.ts resolve it via context.elicitationKey, which
+    // equals this key (both come from daemonTraceLabel in session-spawn.ts).
     if (trigger === 'pull') {
       elicitationRouter.installForSession(elicitationKey, makeDaemonElicitationHandler({
         taskId: task.taskId,

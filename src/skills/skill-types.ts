@@ -250,6 +250,18 @@ export interface SkillMetadata {
    */
   disableModelInvocation?: boolean;
   /**
+   * Alternative names that resolve to this skill.
+   *
+   * When a caller passes an alias name to `getSkill()` or any lookup that goes
+   * through the alias registry, the canonical skill is returned. Aliases are
+   * registered in the global `aliasRegistry` map inside `skill-registry.ts`
+   * and evicted alongside the canonical entry when `evictSkillsByOrigin` runs.
+   *
+   * Example: `aliases: ['verify']` on `shadow-verify` lets `/verify` resolve to
+   * the shadow-verify skill through every lookup path.
+   */
+  aliases?: readonly string[];
+  /**
    * Job-to-be-done category for grouping in the `/skills` listing.
    *
    * Authored at the source (in SKILL.md frontmatter or registerSkill calls),
