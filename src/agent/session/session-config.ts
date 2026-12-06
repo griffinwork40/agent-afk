@@ -77,7 +77,16 @@ export function applyFallbackModel(
   const resolved = resolveModelId(model);
   if (!resolved) return;
   const previous = deps.getStateManager().getSessionMetadata().model;
-  if (resolved === previous) return;
+  if (resolved === previous) {
+    // Even when the model hasn't changed, a notice must still be persisted —
+    // a deferred-setModel race can deliver a fallback whose target is already
+    // current, but modelFallback metadata was never written.
+    if (notice !== undefined) {
+      const modelFallback: SessionMetadata['modelFallback'] = { from: notice.from, to: notice.to, reason: notice.reason, text: notice.text };
+      deps.getStateManager().setSessionMetadata((prev) => ({ ...prev, modelFallback }));
+    }
+    return;
+  }
   if (notice !== undefined) {
     const modelFallback: SessionMetadata['modelFallback'] = { from: notice.from, to: notice.to, reason: notice.reason, text: notice.text };
     deps.getStateManager().setSessionMetadata((prev) => ({ ...prev, model: resolved, modelFallback }));
