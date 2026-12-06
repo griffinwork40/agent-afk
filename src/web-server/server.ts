@@ -49,12 +49,10 @@ import { resumeStoredSessionById } from './session-owner.lifecycle.js';
 import { wireWsTransport } from './ws-transport.js';
 
 import { errorMessage } from '../utils/errors.js';
+import { readBody } from './server.body.js';
 
 export const DEFAULT_WEB_PORT = 4141;
 export const DEFAULT_WEB_HOST = '127.0.0.1';
-
-/** Cap on a request body; prompts are text, so this is generous. */
-const MAX_BODY_BYTES = 1_000_000;
 
 export interface WebServerOptions {
   port?: number;
@@ -291,6 +289,33 @@ function actualPort(server: Server): number {
   return typeof addr === 'object' && addr !== null ? addr.port : 0;
 }
 
+/**
+ * Dispatch unauthenticated /auth/* routes (signup, login, refresh).
+ *
+ * Contract: called BEFORE the bearer-token check so these routes remain
+ * accessible to unauthenticated clients. Returns true when the response was
+ * handled (caller should return immediately), false to continue dispatching.
+ */
+async function dispatchAuthRoutes(
+  req: IncomingMessage,
+  res: ServerResponse,
+  path: string,
+  method: string,
+  userStore: UserStore | undefined,
+  jwtSecret: string | undefined,
+): Promise<boolean> {
+  if (userStore !== undefined && jwtSecret !== undefined) {
+    if (path === '/auth/signup' && method === 'POST') { handleSignup(res, await readBody(req), userStore, jwtSecret); return true; }
+    if (path === '/auth/login' && method === 'POST') { handleLogin(res, await readBody(req), userStore, jwtSecret); return true; }
+    if (path === '/auth/refresh' && method === 'POST') { handleRefresh(res, await readBody(req), userStore, jwtSecret); return true; }
+  }
+  if (path.startsWith('/auth/')) {
+    sendJson(res, 404, { error: 'not_found', message: `no route for ${method} ${path}` });
+    return true;
+  }
+  return false;
+}
+
 async function dispatch(
   req: IncomingMessage,
   res: ServerResponse,
@@ -307,32 +332,19 @@ async function dispatch(
   const path = rawUrl.split('?')[0] ?? '/';
   const method = req.method ?? 'GET';
 
+  // ---- unauthenticated health check (load balancer probes) -----------------
+  if (path === '/health' && method === 'GET') {
+    sendJson(res, 200, { status: 'ok', uptime: process.uptime() });
+    return;
+  }
+
   if (!path.startsWith('/api/') && !path.startsWith('/auth/')) {
     await serveStatic(req, res, path, rawUrl, auth);
     return;
   }
 
   // ---- unauthenticated auth routes (must come before bearer check) --------
-  if (userStore !== undefined && jwtSecret !== undefined) {
-    if (path === '/auth/signup' && method === 'POST') {
-      handleSignup(res, await readBody(req), userStore, jwtSecret);
-      return;
-    }
-    if (path === '/auth/login' && method === 'POST') {
-      handleLogin(res, await readBody(req), userStore, jwtSecret);
-      return;
-    }
-    if (path === '/auth/refresh' && method === 'POST') {
-      handleRefresh(res, await readBody(req), userStore, jwtSecret);
-      return;
-    }
-  }
-
-  // ---- for /auth/* paths with no store, fall through to 404 ---------------
-  if (path.startsWith('/auth/')) {
-    sendJson(res, 404, { error: 'not_found', message: `no route for ${method} ${path}` });
-    return;
-  }
+  if (await dispatchAuthRoutes(req, res, path, method, userStore, jwtSecret)) return;
 
   // ---- auth: bearer or JWT required on every API route -------------------
   const authResult = authenticateRequest(header(req, 'authorization'), auth.token, jwtSecret);
@@ -489,19 +501,4 @@ async function dispatch(
   sendJson(res, 404, { error: 'not_found', message: `no route for ${method} ${path}` });
 }
 
-async function readBody(req: IncomingMessage): Promise<unknown> {
-  const chunks: Buffer[] = [];
-  let total = 0;
-  for await (const chunk of req) {
-    const buf = chunk as Buffer;
-    total += buf.byteLength;
-    if (total > MAX_BODY_BYTES) throw new Error('request body too large');
-    chunks.push(buf);
-  }
-  if (chunks.length === 0) return undefined;
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
-  } catch {
-    return undefined;
-  }
-}
+

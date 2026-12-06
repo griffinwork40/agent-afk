@@ -478,6 +478,11 @@
     },
     {
       "kind": "command",
+      "name": "afk serve",
+      "source": "src/cli/commands/serve.ts"
+    },
+    {
+      "kind": "command",
       "name": "afk service",
       "source": "src/cli/commands/service.ts"
     },
@@ -3790,6 +3795,31 @@
       "kind": "flag",
       "name": "afk schedule remove --help",
       "source": "src/cli/commands/schedule.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk serve --help",
+      "source": "src/cli/commands/serve.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk serve --host",
+      "source": "src/cli/commands/serve.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk serve --model",
+      "source": "src/cli/commands/serve.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk serve --port",
+      "source": "src/cli/commands/serve.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk serve --token",
+      "source": "src/cli/commands/serve.ts"
     },
     {
       "kind": "flag",

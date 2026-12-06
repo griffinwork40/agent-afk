@@ -29,6 +29,7 @@ Usage: `afk [options] [command]`
 | `config` | View or edit AFK configuration (afk.config.json + afk.env) |
 | `daemon` | Run agent-afk as a daemon that fires scheduled tasks (e.g. /forge-friction --auto) |
 | `web` | Serve a local web UI for live agent sessions |
+| `serve` | Run AFK in hosted server mode |
 | `queue` | Manage the pull-trigger task queue (used with `afk daemon --trigger pull`) |
 | `events` | Event ingress producers that write into the pull queue (Part of #3896) |
 | `interactive` | Start interactive chat session |
@@ -329,6 +330,22 @@ Guide: [web](/surfaces/web)
 | `--no-open` | do not open a browser window |  |
 | `-m, --model <model>` | model for sessions started from the browser |  |
 | `--bypass-permissions` | run browser-started sessions without tool approvals (they are approved automatically) |  |
+| `-h, --help` | display help for command |  |
+
+## `afk serve`
+
+Run AFK in hosted server mode
+
+Usage: `afk serve [options]`
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `-p, --port <port>` | port to listen on (default 8080, or AFK_WEB_PORT) | `"8080"` |
+| `-H, --host <host>` | bind address (default 0.0.0.0, or AFK_WEB_HOST) | `"0.0.0.0"` |
+| `--token <token>` | bearer token (required: non-loopback bind needs an explicit token) |  |
+| `-m, --model <model>` | model for sessions started from the server |  |
 | `-h, --help` | display help for command |  |
 
 ## `afk queue`
