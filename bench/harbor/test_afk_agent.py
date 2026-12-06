@@ -401,6 +401,18 @@ class TestPopulateContextPostRun:
         assert ctx.n_output_tokens == 567
         assert ctx.n_cache_tokens == 200
 
+    @pytest.mark.parametrize('usage', [None, {}, {'input_tokens': 12, 'output_tokens': 3}])
+    def test_missing_token_usage_is_not_zero(self, usage):
+        from harbor.models.agent.context import AgentContext
+        fixture = _make_agent()
+        inner = fixture._agent
+        inner._last_done_metadata = {'totalCostUsd': 0, 'usage': usage}
+        ctx = AgentContext()
+        inner.populate_context_post_run(ctx)
+        assert ctx.cost_usd == 0
+        assert ctx.n_input_tokens is ctx.n_output_tokens is ctx.n_cache_tokens is None
+        fixture.stop()
+
     def test_noop_when_no_metadata(self):
         fixture = _make_agent()
         inner = fixture._agent

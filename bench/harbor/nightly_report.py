@@ -11,6 +11,25 @@ from pathlib import Path
 # Time-limited and budget-capped agent work is behaviour;
 # auth/setup/verifier failures are not.
 _BEHAVIOUR_ERRORS = {"AgentTimeoutError", "AfkBudgetCapError"}
+_CRASH_REASONS = {"agent_started_unclassified", "stream_error_unclassified"}
+
+
+def variant(record: dict) -> str:
+    return record.get("variant", record["spec"].get("variant", "full"))
+
+
+def spec_fingerprint(spec: dict) -> str:
+    return hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()
+
+
+def _usage_available(data: dict) -> bool:
+    usage = data.get("agent_result")
+    if not isinstance(usage, dict):
+        return False
+    cost = usage.get("cost_usd")
+    return (type(cost) in (int, float) and math.isfinite(cost) and cost >= 0
+            and all(type(usage.get(key)) is int and usage[key] >= 0
+                    for key in ("n_input_tokens", "n_output_tokens", "n_cache_tokens")))
 
 
 def build_record(job_dir: Path, spec: dict, metadata: dict) -> dict:
@@ -28,31 +47,54 @@ def build_record(job_dir: Path, spec: dict, metadata: dict) -> dict:
         if name not in expected or name in found:
             raise ValueError(f"Unexpected or duplicate task: {name}")
         found[name] = data
+    try:  # also support direct script invocation
+        from bench.harbor.exit_reason import exit_reasons
+    except ModuleNotFoundError:
+        from exit_reason import exit_reasons
+    reasons = exit_reasons(job_dir, expected)
     tasks = {}
     complete = True
     valid = True
+    usage_incomplete_trials = 0
     for name in expected:
         data = found.get(name, {})
         error = (data.get("exception_info") or {}).get("exception_type")
         reward = ((data.get("verifier_result") or {}).get("rewards") or {}).get("reward")
-        if reward is None:
+        reason = reasons.get(name, {})
+        # A generic non-zero is ambiguous: require evidence of a run-phase
+        # crash and do not count recognized auth/setup/provider errors as failures.
+        crash = (error == "NonZeroAgentExitCodeError" and reason.get("phase") == "run"
+                 and (reason.get("category") in _CRASH_REASONS
+                      or (reason.get("category") in {"no_output", "unclassified"}
+                          and reason.get("exit_code") in {134, 137, 139})))
+        behavioural = error in _BEHAVIOUR_ERRORS or crash
+        missing = reward is None
+        if missing:
             complete = False
-            valid = False
             error = error or ("MissingReward" if data else "MissingTrial")
             reward = 0
         if isinstance(reward, bool) or not isinstance(reward, (int, float)):
             raise ValueError(f"Invalid reward for {name}")
         if not math.isfinite(reward) or reward not in (0, 1):
             raise ValueError(f"Nonbinary reward for {name}")
-        if error and error not in _BEHAVIOUR_ERRORS:
+        if error and not behavioural:
             valid = False
-        tasks[name] = {"reward": float(reward), "error": error}
+        task = tasks[name] = {"reward": float(reward), "error": error}
+        if reason:
+            task["exit_reason"] = reason
+        if crash:
+            task["agent_crash"] = True
+        if missing:
+            task["missing_reward"] = True
+        usage_incomplete_trials += not _usage_available(data)
     safe_meta = {k: metadata[k] for k in
                  ("date", "sha", "afk_version", "run_id", "run_url", "event")}
-    fingerprint = hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()
-    return dict(schema=1, spec=spec, spec_fingerprint=fingerprint, metadata=safe_meta,
+    return dict(schema=1, variant=spec.get("variant", "full"), spec=spec,
+                spec_fingerprint=spec_fingerprint(spec), metadata=safe_meta,
                 tasks=tasks, mean=sum(t["reward"] for t in tasks.values()) / len(expected),
-                complete=complete, valid_for_comparison=valid)
+                complete=complete, valid_for_comparison=valid,
+                usage_incomplete=usage_incomplete_trials > 0,
+                usage_incomplete_trials=usage_incomplete_trials)
 
 
 def load_history(path: Path) -> list[dict]:
@@ -61,14 +103,15 @@ def load_history(path: Path) -> list[dict]:
 
 
 def append_history(path: Path, record: dict) -> tuple[list[dict], bool]:
-    """Append *record* to the JSONL history file if its run_id is new.
+    """Append *record* if its (run_id, variant) is new.
 
     Returns ``(history, appended)`` where *appended* is ``True`` only when
     the record was actually written.  Callers must gate ``regression()`` on
     *appended* to prevent re-alerting on a duplicate publish run.
     """
     history = load_history(path)
-    if any(r["metadata"]["run_id"] == record["metadata"]["run_id"] for r in history):
+    if any(r["metadata"]["run_id"] == record["metadata"]["run_id"]
+           and variant(r) == variant(record) for r in history):
         return history, False
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as stream:
@@ -82,6 +125,13 @@ def _sign_flip_p(deltas: list[float]) -> float:
                for signs in itertools.product((-1, 1), repeat=len(deltas))) / 2 ** len(deltas)
 
 
+def _regression_eligible(record: dict) -> bool:
+    # Keep the original reward-based signal comparable to the pre-pilot history.
+    return (record["valid_for_comparison"] and record["complete"]
+            and record["metadata"]["event"] == "schedule"
+            and not any(t.get("agent_crash") for t in record["tasks"].values()))
+
+
 def regression(history: list[dict]) -> dict:
     """Latest3 vs prior7 distinct scheduled dates, paired on fixed tasks.
 
@@ -93,12 +143,13 @@ def regression(history: list[dict]) -> dict:
     if not history:
         return result
     current = history[-1]
-    if current["metadata"]["event"] != "schedule" or not current["valid_for_comparison"]:
-        return {**result, "reason": "Manual or infrastructure-invalid run: not compared"}
+    if not _regression_eligible(current):
+        return {**result, "reason": "Manual, invalid, missing rewards or agent crashes: not compared for regression"}
     by_date = {}
     for record in history:
-        if (record["spec_fingerprint"] == current["spec_fingerprint"]
-                and record["valid_for_comparison"] and record["metadata"]["event"] == "schedule"):
+        if (variant(record) == variant(current)
+                and record["spec_fingerprint"] == current["spec_fingerprint"]
+                and _regression_eligible(record)):
             # Append order is execution order; one scheduled observation per UTC date.
             by_date[record["metadata"]["date"]] = record
     dates = sorted(by_date)[-10:]
@@ -123,10 +174,19 @@ def summary(record: dict, decision: dict) -> str:
     except ModuleNotFoundError:
         from exit_reason import describe
     meta = record["metadata"]
-    lines = [f"## Nightly Terminal-Bench — {meta['date']}",
+    usage = ("unknown (legacy record)" if "usage_incomplete" not in record else
+             f"incomplete ({record['usage_incomplete_trials']} trials)"
+             if record["usage_incomplete"] else "complete")
+    trials = record["tasks"].values()
+    missing = sum(bool(t.get("missing_reward")) or t.get("error") in {"MissingReward", "MissingTrial"}
+                  for t in trials)
+    timeouts = sum(t.get("error") == "AgentTimeoutError" for t in trials)
+    crashes = sum(bool(t.get("agent_crash")) for t in trials)
+    lines = [f"## Nightly Terminal-Bench — {variant(record)} — {meta['date']}",
              f"[Run]({meta['run_url']}) · `{meta['sha']}` · afk `{meta['afk_version']}`",
              f"Model: `{record['spec']['model']}` · Mean: **{record['mean']:.1%}**",
-             f"Complete: {record['complete']} · Comparable: {record['valid_for_comparison']}",
+             f"Complete: {record['complete']} · Comparable: {record['valid_for_comparison']} · Usage: {usage}",
+             f"Missing rewards: {missing} · Agent timeouts: {timeouts} · Agent crashes: {crashes}",
              "", "| Task | Reward | Error class |", "|---|---:|---|"]
     lines += [f"| {name} | {t['reward']:g} | {describe(t)} |" for name, t in record['tasks'].items()]
     lines += ["", decision["reason"], "", "**REGRESSION**" if decision["alert"] else "No regression alert."]

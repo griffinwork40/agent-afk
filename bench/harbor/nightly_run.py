@@ -11,7 +11,6 @@ import subprocess
 import sys
 import tomllib
 
-from bench.harbor.exit_reason import annotate
 from bench.harbor.nightly_report import build_record
 
 
@@ -58,7 +57,7 @@ def main():
         return
     if not any(os.environ.get(k) for k in ('CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY')):
         raise ValueError('Add repository secret CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY')
-    started = datetime.now(timezone.utc).date().isoformat()
+    started = os.environ.get('NIGHTLY_DATE') or datetime.now(timezone.utc).date().isoformat()
     # No credentials in argv or printed config; Harbor expands ${ENV} placeholders.
     completed = subprocess.run(['harbor', 'run', '-c', str(config_path)], check=False)
     metadata = dict(date=started, sha=os.environ['GITHUB_SHA'],
@@ -67,8 +66,6 @@ def main():
                     run_url=f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
                     event=os.environ['GITHUB_EVENT_NAME'])
     record = build_record(args.output / 'nightly', spec, metadata)
-    # Closed-vocabulary reason only; never agent output (bench/harbor/exit_reason.py).
-    annotate(record, args.output / 'nightly')
     if completed.returncode:
         record['valid_for_comparison'] = False
         record['harness_error'] = 'HarborNonZeroExit'
