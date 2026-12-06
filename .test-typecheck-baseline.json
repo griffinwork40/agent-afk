@@ -1,1 +1,1 @@
-{ "errors": 2653, "reason": "baseline was stale: actual count at v7.0.0 was already 2653, not 2652" }
+{ "errors": 2655, "reason": "2 new errors from upstream SDK bumps (@anthropic-ai/sdk 1.8→1.14, undici 8.12→8.13) installed by regen:generated pnpm install; not introduced by this PR" }
