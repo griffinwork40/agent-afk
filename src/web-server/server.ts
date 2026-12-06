@@ -42,6 +42,7 @@ import { handleChoiceAnswer } from './routes.choices.js';
 import { handleResumeSession } from './routes.resume.js';
 import { handleRewind } from './routes.rewind.js';
 import { resumeStoredSessionById } from './session-owner.lifecycle.js';
+import { wireWsTransport } from './ws-transport.js';
 
 import { errorMessage } from '../utils/errors.js';
 
@@ -203,6 +204,15 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
     });
   });
 
+  // Contract: wire the WebSocket upgrade handler BEFORE listen() so it is
+  // active from the first connection. The ACP handlers are transport-agnostic
+  // (Readable/Writable); ws-transport adapts WebSocket frames to that contract.
+  const stopWs = wireWsTransport({
+    server,
+    token,
+    model: options.owner?.defaultModel ?? 'sonnet',
+  });
+
   const port = await listen(server, options.port ?? DEFAULT_WEB_PORT, host);
   const displayHost = host === '0.0.0.0' ? '127.0.0.1' : host;
 
@@ -229,6 +239,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
       // controller ends its response, which lets `close()` complete promptly.
       for (const controller of [...streams]) controller.abort();
       streams.clear();
+      await stopWs();
       // Invariant: abort -> close() -> closeAllConnections(), in that order.
       // Aborting ends the event-stream RESPONSE, but this route sets
       // `connection: keep-alive`, so the SOCKET survives the response and
