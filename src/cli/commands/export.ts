@@ -54,12 +54,12 @@ export function registerExportCommand(program: Command): void {
   program
     .command('export <session>')
     .description('Export a saved session by name, id, witness label, or latest as a self-contained file')
-    .option('--format <format>', 'Output format (md or html)', 'md')
+    .option('--format <format>', 'Output format (md or html)', (v: string) => {
+      if (v !== 'md' && v !== 'html') throw new InvalidArgumentError(`Invalid format "${v}". Allowed values: md, html.`);
+      return v as ExportFormat;
+    }, 'md')
     .option('--out <path>', 'Destination file (default: AFK_HOME/exports/<session>.md or .html)')
     .action(async (session: string, options: { format: ExportFormat; out?: string }) => {
-      if (options.format !== 'md' && options.format !== 'html') {
-        throw new InvalidArgumentError(`Invalid format "${options.format}". Allowed values: md, html.`);
-      }
       try {
         const outPath = await exportSavedSession(session, options);
         process.stdout.write(`Exported ${options.format.toUpperCase()} → ${outPath}\n`);

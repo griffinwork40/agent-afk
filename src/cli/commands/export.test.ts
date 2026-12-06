@@ -20,7 +20,7 @@ function fixture(id = 'saved-id') {
     sessionId: id, name: 'my-conversation', sessionStartTime: startedAt,
     totalTurns: 1, totalCostUsd: 0.25, totalDurationMs: 1234,
     turns: [{
-      user: 'secret sk-ant-api03-supersecretkey1234', assistant: '<b>Answer</b>', timestamp: startedAt,
+      user: 'OPENAI_API_KEY=sk-ant-api03-supersecretkey1234', assistant: '<b>Answer</b>', timestamp: startedAt,
       toolEvents: [{ toolName: 'bash', toolUseId: 'tool-1', input: '{"command":"ls"}', result: 'files' }],
     }],
   });
@@ -72,7 +72,7 @@ describe('afk export', () => {
     expect(content.replace(/\*Exported by AFK.*\n/, '')).toBe(renderSessionExport(stats, 'md').replace(/\*Exported by AFK.*\n/, ''));
     expect(content).toContain('bash');
     expect(content).toContain('files');
-    expect(content).toContain('[REDACTED]');
+    expect(content).toContain('<REDACTED');
     expect(content).not.toContain('sk-ant-api03-supersecretkey1234');
   });
 
