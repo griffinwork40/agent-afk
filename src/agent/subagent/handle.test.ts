@@ -651,6 +651,7 @@ describe('_beforeNextRound — combined steering + workspace path (#1564)', () =
       agent_id: null,
       relates_to: null,
       relation_type: null,
+      artifact_id: null,
       created_at: new Date().toISOString(),
       seq: id,
     };
