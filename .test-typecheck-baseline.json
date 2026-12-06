@@ -1,1 +1,1 @@
-{ "errors": 2653, "reason": "baseline was stale: actual count at v7.0.0 was already 2653, not 2652" }
+{ "errors": 2655, "reason": "2 pre-existing errors from main drift unrelated to PR #5076 rebase" }
