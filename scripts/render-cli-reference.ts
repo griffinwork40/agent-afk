@@ -11,6 +11,7 @@ import { registerUsageCommand } from '../src/cli/commands/usage.js';
 import { registerConfigCommand } from '../src/cli/commands/config-command.js';
 import { registerDaemonCommand } from '../src/cli/commands/daemon.js';
 import { registerWebCommand } from '../src/cli/commands/web.js';
+import { registerServeCommand } from '../src/cli/commands/serve.js';
 import { registerQueueCommand } from '../src/cli/commands/queue.js';
 import { registerEventsCommand } from '../src/cli/commands/events.js';
 import { registerLoginCommand } from '../src/cli/commands/login-command.js';
@@ -102,6 +103,7 @@ export function buildCli(): Command {
   registerConfigCommand(program);
   registerDaemonCommand(program);
   registerWebCommand(program);
+  registerServeCommand(program);
   registerQueueCommand(program);
   registerEventsCommand(program);
   registerInteractiveCommand(program);
