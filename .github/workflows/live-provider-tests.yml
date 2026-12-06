@@ -118,13 +118,6 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
-          # The Anthropic live test reads CLAUDE_CODE_OAUTH_TOKEN at module
-          # scope. If only ANTHROPIC_API_KEY is set, promote it so the test
-          # finds a credential under the name it expects.
-          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] && [ -n "$ANTHROPIC_API_KEY" ]; then
-            CLAUDE_CODE_OAUTH_TOKEN="$ANTHROPIC_API_KEY"
-            export CLAUDE_CODE_OAUTH_TOKEN
-          fi
           pnpm exec vitest run \
             src/agent/providers/anthropic-direct.live.test.ts \
             src/agent/providers/openai-compatible/openai-compatible.live.test.ts

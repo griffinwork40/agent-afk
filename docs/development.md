@@ -82,7 +82,7 @@ Opt in with `RUN_LIVE_API=1`:
 
 ```bash
 # Anthropic direct provider (needs ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN)
-RUN_LIVE_API=1 ANTHROPIC_API_KEY=<key> \
+RUN_LIVE_API=1 ANTHROPIC_API_KEY=sk-ant-... \
   pnpm exec vitest run src/agent/providers/anthropic-direct.live.test.ts
 
 # OpenAI-compatible provider (needs OPENAI_API_KEY)
