@@ -629,14 +629,26 @@ jobs:
             Write-Host "::error::afk chat exited $exitCode on Windows"
             exit 1
           }
+          # Progress and receipt lines can surround the JSON in the merged output.
+          $start = $output.IndexOf('{')
+          $end = $output.LastIndexOf('}')
+          if ($start -lt 0 -or $end -le $start) {
+            Write-Host "::error::afk chat returned no JSON object on Windows"
+            exit 1
+          }
           try {
-            $response = $output | ConvertFrom-Json
+            $json = $output.Substring($start, $end - $start + 1)
+            $response = ConvertFrom-Json -InputObject $json -ErrorAction Stop
           } catch {
             Write-Host "::error::afk chat returned malformed JSON on Windows"
             exit 1
           }
-          if ($output -notmatch '\bOK\b') {
-            Write-Host "::error::afk chat response did not contain OK on Windows"
+          if ($response.success -isnot [bool] -or -not $response.success) {
+            Write-Host "::error::afk chat response did not report success on Windows"
+            exit 1
+          }
+          if ($response.message -isnot [string] -or $response.message -notmatch '\bOK\b') {
+            Write-Host "::error::afk chat response message did not contain OK on Windows"
             exit 1
           }
           Write-Host "Windows chat smoke test passed."

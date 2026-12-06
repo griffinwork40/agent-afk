@@ -81,8 +81,8 @@ Live tests hit real provider APIs (billed). They are excluded from `pnpm test` b
 Opt in with `RUN_LIVE_API=1`:
 
 ```bash
-# Anthropic direct provider (needs CLAUDE_CODE_OAUTH_TOKEN)
-RUN_LIVE_API=1 CLAUDE_CODE_OAUTH_TOKEN=<token> \
+# Anthropic direct provider (needs ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN)
+RUN_LIVE_API=1 ANTHROPIC_API_KEY=sk-ant-... \
   pnpm exec vitest run src/agent/providers/anthropic-direct.live.test.ts
 
 # OpenAI-compatible provider (needs OPENAI_API_KEY)
@@ -95,12 +95,14 @@ automatically using repository secrets. On failure it opens (or comments on) a
 GitHub issue labelled `live-test-failure`; it does **not** block PR checks.
 
 Repository secrets for the nightly workflow:
-- `CLAUDE_CODE_OAUTH_TOKEN` — Anthropic Claude OAuth token
+- `ANTHROPIC_API_KEY` — Anthropic API key (preferred)
+- `CLAUDE_CODE_OAUTH_TOKEN` — Anthropic Claude OAuth token (fallback; either suffices)
 - `OPENAI_API_KEY` — OpenAI API key
 
-Both must be set for the tests to run. If either is missing, the workflow's
-`gate` job names the missing secret in the run summary and the `live-tests`
-job is skipped. A skipped run means nothing was tested; it is not a pass.
+At least one Anthropic credential and `OPENAI_API_KEY` must be set for the
+tests to run. If either side is missing, the workflow's `gate` job names what
+is absent in the run summary and the `live-tests` job is skipped. A skipped
+run means nothing was tested; it is not a pass.
 
 **What to test:**
 - New provider events and stream transitions
