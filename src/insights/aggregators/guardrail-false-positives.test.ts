@@ -675,6 +675,19 @@ describe('aggregateGuardrailFalsePositives — resilience', () => {
 // Tests: denialBreakerTripEpisodes — distinct trip-episode count (#3849)
 // ---------------------------------------------------------------------------
 
+function sessionIdAssignedEvent(seq: number, afkVersion = '5.100.0'): string {
+  return JSON.stringify({
+    ts: NOW_ISO,
+    seq,
+    kind: 'session_phase',
+    payload: {
+      phase: 'session_id_assigned',
+      sessionId: `sess-id-${seq}`,
+      afkVersion,
+    },
+  });
+}
+
 function denialCircuitBreakerTrippedEvent(seq: number, subagentId?: string): string {
   return JSON.stringify({
     ts: NOW_ISO,
@@ -709,23 +722,23 @@ describe('aggregateGuardrailFalsePositives — denialBreakerTripEpisodes (#3849)
     expect(result.denialBreakerTripEpisodes).toBeNull();
   });
 
-  it('is 0 when a trace contains other session_phase events but no breaker trips', () => {
+  it('is 0 when a supported trace has no denial_circuit_breaker_tripped events', () => {
     // Simulate a #5093+ trace that has never tripped the breaker.
-    // We model this as a trace that has an arbitrary non-breaker session_phase
-    // event PLUS a denial-breaker tagged failure (i.e. the event kind is simply
-    // absent). The aggregator should leave denialBreakerTripEpisodes as null
-    // in this case — it only upgrades null→0 on first *observation* of the event.
+    // A `session_id_assigned` event with `afkVersion` is the capability signal
+    // that marks this trace as post-#5093. The trace also has a denial-breaker
+    // tagged tool_call failure (not a session_phase event), which should NOT
+    // affect the episode count — that field counts trip events only.
     writeSession('sess-breaker-zero');
-    // Write a trace with a denial-breaker tagged failure but no trip event —
-    // this represents a build that has #5093 but the breaker never fired.
-    // The expected result is null (the event was never seen), which correctly
-    // indicates "unknown / not observed" rather than "0 trips confirmed".
+    // Write a trace with a session_id_assigned (proving #5093+ build) and a
+    // denial-breaker tagged failure, but no denial_circuit_breaker_tripped event.
+    // The aggregator should upgrade null→0 based on the capability signal.
     writeTrace('sess-breaker-zero', [
-      denialBreakerTaggedFailureEvent(1),
+      sessionIdAssignedEvent(1),
+      denialBreakerTaggedFailureEvent(2),
     ]);
     const result = aggregateGuardrailFalsePositives(opts());
-    // null because the session_phase event was never emitted in this trace.
-    expect(result.denialBreakerTripEpisodes).toBeNull();
+    // 0 because the trace is from a #5093+ build but the breaker never fired.
+    expect(result.denialBreakerTripEpisodes).toBe(0);
   });
 
   it('counts one episode when a single denial_circuit_breaker_tripped event is present', () => {

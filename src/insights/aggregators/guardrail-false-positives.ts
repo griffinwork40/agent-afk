@@ -145,11 +145,12 @@ export interface GuardrailFalsePositiveAggregates {
    * Each event represents one distinct breaker trip episode (the emitter fires
    * exactly once per trip, at `breaker.count === DENIAL_CIRCUIT_BREAKER_THRESHOLD`).
    * This is the episode count the issue asked to surface alongside the tagged-failure
-   * count. `null` means no traces in the window contained the event at all —
-   * either no breaker trips occurred, or the traces predate PR #5093 which added
-   * the event; callers should render these two cases differently from zero.
+   * count. `null` means no traces in the window contained a `session_id_assigned`
+   * event with an `afkVersion` string — i.e. all traces predate PR #5093 which
+   * added the breaker event; callers should render this differently from zero.
    *
-   * Zero means the event kind is present in at least one trace but no trips fired.
+   * Zero means at least one trace in the window is from a #5093+ build
+   * (detected via `session_id_assigned` + `afkVersion`) but no trips fired.
    */
   denialBreakerTripEpisodes: number | null;
 }
@@ -250,6 +251,18 @@ export function aggregateGuardrailFalsePositives(
 
     agg.sessionsScanned++;
 
+    // Detect whether this trace was produced by a build that includes PR #5093
+    // (which added the `denial_circuit_breaker_tripped` session-phase event).
+    // A `session_id_assigned` event carrying a string `afkVersion` field is the
+    // reliable capability signal: pre-#5093 builds also emit session_phase events
+    // (e.g. `hook_block_repeat_tripped`), so "any session_phase" is too broad.
+    const isPostFiftyNinetyThree = events.some(
+      (ev) =>
+        ev.kind === 'session_phase' &&
+        (ev.payload as SessionPhasePayload).phase === 'session_id_assigned' &&
+        typeof (ev.payload as SessionPhasePayload).afkVersion === 'string',
+    );
+
     // Collect hook_block_repeat_tripped events.
     const trips = collectTrips(events);
 
@@ -262,6 +275,13 @@ export function aggregateGuardrailFalsePositives(
           agg.falsePositiveTrips++;
         }
       }
+    }
+
+    // If this trace is from a #5093+ build, the absence of
+    // `denial_circuit_breaker_tripped` events means zero trips (not unknown).
+    // Upgrade null→0 now so the per-event loop only needs to increment.
+    if (isPostFiftyNinetyThree) {
+      agg.denialBreakerTripEpisodes ??= 0;
     }
 
     // Harvest PreToolUse block counts from hook_summary, per-ruleId counts

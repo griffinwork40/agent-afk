@@ -53,6 +53,8 @@ export function renderGuardrailFalsePositives(agg: InsightAggregates): string {
   // 0 means #5093+ traces present but no trips fired, >0 is the episode count.
   const episodeVal =
     gfp.denialBreakerTripEpisodes === null ? 'unknown' : safeNum(gfp.denialBreakerTripEpisodes);
+  // static literals only — intentional raw interpolation (one branch contains
+  // <code> markup that must render as HTML; neither branch is user-controlled).
   const episodeCaption =
     gfp.denialBreakerTripEpisodes === null
       ? 'Traces in this window predate the <code>denial_circuit_breaker_tripped</code> event (added in PR #5093). Episode count is unknown.'
