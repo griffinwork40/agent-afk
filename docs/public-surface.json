@@ -1233,6 +1233,11 @@
     },
     {
       "kind": "env",
+      "name": "AFK_JWT_SECRET",
+      "source": "src/config/env.hosted.ts"
+    },
+    {
+      "kind": "env",
       "name": "AFK_LEASE_TTL_MS",
       "source": "src/config/env.misc.ts"
     },
@@ -1895,6 +1900,11 @@
       "kind": "env",
       "name": "AFK_USER_CARD_MAX_ROWS",
       "source": "src/config/env.misc.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_USER_STORE_PATH",
+      "source": "src/config/env.hosted.ts"
     },
     {
       "kind": "env",
