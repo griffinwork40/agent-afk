@@ -55,7 +55,9 @@ export async function handleLspRefactor(
     const opts = { root: resolved.root, timeoutMs: getSymbolsTimeoutMs(), signal };
     if (input.subcommand === 'workspace_symbols') {
       return await withPooledWorkspace(resolved.spec, opts, async (ctx) => {
-        const raw = await ctx.client.request('workspace/symbol', { query: input.query ?? '' }, { timeoutMs: ctx.remainingMs(), signal });
+        const deadlineSignal = AbortSignal.timeout(ctx.remainingMs());
+        const operationSignal = signal ? AbortSignal.any([signal, deadlineSignal]) : deadlineSignal;
+        const raw = await ctx.client.request('workspace/symbol', { query: input.query ?? '' }, { timeoutMs: ctx.remainingMs(), signal: operationSignal });
         return { content: JSON.stringify({ symbols: symbolRows(raw, undefined, context, cwd), limit: 1000 }) };
       });
     }
