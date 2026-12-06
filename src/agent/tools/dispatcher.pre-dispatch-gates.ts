@@ -128,6 +128,8 @@ export interface PreDispatchGateDeps {
   repeatFailureGuard: RepeatFailureGuard;
   /** Session id; used in PreToolUse context and presence-file marking. */
   sessionId: string | undefined;
+  /** Per-session elicitation-handler key, surfaced on the PreToolUse context. */
+  elicitationKey?: string | undefined;
   /** Parent session id; used to scope fork-only gates. */
   parentSessionId: string | undefined;
   /** This fork's subagent id, stamped on `hook_decision` events. */
@@ -590,6 +592,7 @@ export async function runPreDispatchGates(
       // Lets the path-approval prompt mark THIS session's presence file as
       // blocked-on-human while the operator decides.
       ...(deps.sessionId !== undefined ? { sessionId: deps.sessionId } : {}),
+      ...(deps.elicitationKey !== undefined ? { elicitationKey: deps.elicitationKey } : {}),
       ...(deps.resolveBase !== undefined ? { cwd: deps.resolveBase } : {}),
       ...(deps.parentSessionId !== undefined
         ? { parentSessionId: deps.parentSessionId }
