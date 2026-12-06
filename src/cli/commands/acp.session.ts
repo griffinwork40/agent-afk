@@ -53,7 +53,7 @@ export interface AcpSessionHandle {
 
 export async function buildAcpSession(opts: AcpSessionOptions): Promise<AcpSessionHandle> {
   const { model, maxTurns } = opts;
-  const permissionMode = 'bypassPermissions' as const;
+  const permissionMode = 'bypassPermissions';
   const cwd = opts.cwd ?? process.cwd();
   const resources = new AcpSessionResources();
   try {
