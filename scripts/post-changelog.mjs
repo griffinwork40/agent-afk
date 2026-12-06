@@ -303,8 +303,11 @@ const topicTag = (process.env['AFK_RELEASE_THREADS_TOPIC_TAG'] ?? '').trim();
 const tagSuffix = topicTag ? ` with topic tag "${topicTag}"` : '';
 console.log(`Posting v${version} to Threads via ${tokenSource}${tagSuffix}...`);
 
+const authHeader = { Authorization: `Bearer ${token}` };
+
 // Step 1: Resolve user ID
-const meRes = await fetch(`${API_BASE}/me?fields=id&access_token=${encodeURIComponent(token)}`);
+const meRes = await fetch(`${API_BASE}/me?fields=id`, { headers: authHeader });
+if (!meRes.ok) fail(`API error (me): HTTP ${meRes.status}`);
 const meData = await meRes.json();
 if (meData.error) fail(`API error (me): ${meData.error.message}`);
 const userId = meData.id;
@@ -313,14 +316,15 @@ const userId = meData.id;
 const containerParams = new URLSearchParams({
   text: postText,
   media_type: 'TEXT',
-  access_token: token,
 });
 if (topicTag) containerParams.set('topic_tag', topicTag);
 
 const createRes = await fetch(`${API_BASE}/${userId}/threads`, {
   method: 'POST',
+  headers: authHeader,
   body: containerParams,
 });
+if (!createRes.ok) fail(`API error (create container): HTTP ${createRes.status}`);
 const createData = await createRes.json();
 if (createData.error) fail(`API error (create container): ${createData.error.message}`);
 const containerId = createData.id;
@@ -331,10 +335,11 @@ const MAX_POLL_ATTEMPTS = 12;
 const POLL_INTERVAL_MS = 5000;
 let containerReady = false;
 for (let attempt = 1; attempt <= MAX_POLL_ATTEMPTS; attempt++) {
-  await new Promise(resolve => setTimeout(resolve, POLL_INTERVAL_MS));
   const statusRes = await fetch(
-    `${API_BASE}/${containerId}?fields=status,error_message&access_token=${token}`,
+    `${API_BASE}/${containerId}?fields=status,error_message`,
+    { headers: authHeader },
   );
+  if (!statusRes.ok) fail(`API error (poll container): HTTP ${statusRes.status}`);
   const statusData = await statusRes.json();
   if (statusData.error) fail(`API error (poll container): ${statusData.error.message}`);
   if (statusData.status === 'FINISHED') {
@@ -344,7 +349,8 @@ for (let attempt = 1; attempt <= MAX_POLL_ATTEMPTS; attempt++) {
   if (statusData.status === 'ERROR') {
     fail(`Container failed with error: ${statusData.error_message ?? 'unknown'}`);
   }
-  // status is IN_PROGRESS or similar — keep polling
+  // status is IN_PROGRESS or similar — wait before next check
+  await new Promise(resolve => setTimeout(resolve, POLL_INTERVAL_MS));
 }
 if (!containerReady) {
   fail(`Container ${containerId} did not reach FINISHED status after ${MAX_POLL_ATTEMPTS * POLL_INTERVAL_MS / 1000}s`);
@@ -353,11 +359,10 @@ if (!containerReady) {
 // Step 3: Publish after container is confirmed FINISHED
 const publishRes = await fetch(`${API_BASE}/${userId}/threads_publish`, {
   method: 'POST',
-  body: new URLSearchParams({
-    creation_id: containerId,
-    access_token: token,
-  }),
+  headers: authHeader,
+  body: new URLSearchParams({ creation_id: containerId }),
 });
+if (!publishRes.ok) fail(`API error (publish): HTTP ${publishRes.status}`);
 const publishData = await publishRes.json();
 if (publishData.error) fail(`API error (publish): ${publishData.error.message}`);
 
