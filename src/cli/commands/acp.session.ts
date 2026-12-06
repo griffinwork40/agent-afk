@@ -15,7 +15,6 @@ import { getApiKeyForModel, getModel, getDefaultSubagentModel } from '../shared-
 import type { AgentModelInput } from '../../agent/types.js';
 import type { AgentConfig } from '../../agent/types/config-types.js';
 import type { CanUseTool } from './acp.wire.js';
-import type { PermissionMode } from '../../agent/types/sdk-types.js';
 import type { ChildCanUseToolFactory } from '../../agent/tools/nesting.can-use-tool.js';
 import { connectAcpMcp } from './acp.session.mcp.js';
 import { resolveAcpPrompt } from './acp.session.prompt.js';
@@ -42,12 +41,6 @@ export interface AcpSessionOptions {
    * that bypass `parseSessionSetup` are responsible for their own mode guard.
    */
   systemPrompt?: string;
-  /**
-   * Override the per-session permissionMode. When provided, takes precedence
-   * over the hardcoded 'bypassPermissions' default. Sourced from the server-level
-   * --dangerously-skip-permissions flag via HandlerOptions → AcpSessionOptions.
-   */
-  permissionMode?: PermissionMode;
 }
 
 export interface AcpSessionHandle {
@@ -60,7 +53,7 @@ export interface AcpSessionHandle {
 
 export async function buildAcpSession(opts: AcpSessionOptions): Promise<AcpSessionHandle> {
   const { model, maxTurns } = opts;
-  const permissionMode: PermissionMode = opts.permissionMode ?? 'bypassPermissions';
+  const permissionMode = 'bypassPermissions';
   const cwd = opts.cwd ?? process.cwd();
   const resources = new AcpSessionResources();
   try {

@@ -8,7 +8,6 @@
 
 import { randomUUID } from 'node:crypto';
 import type { AgentModelInput } from '../../agent/types.js';
-import type { PermissionMode } from '../../agent/types/sdk-types.js';
 import { MODEL_CONTEXT_LIMITS, contextLimitFor } from '../../agent/model-limits.js';
 import { resolveModelInput } from '../../agent/session/model-slots.js';
 import { getVersion } from '../version.js';
@@ -41,8 +40,6 @@ export interface HandlerOptions {
   maxTurns: number;
   /** Turn-cancel drain window; tests shorten it. */
   cancelGraceMs?: number;
-  /** When set, overrides the per-session permissionMode (e.g. from --dangerously-skip-permissions). */
-  permissionMode?: PermissionMode;
 }
 
 export interface ServerContext {
@@ -121,7 +118,6 @@ function prepareLive(ctx: ServerContext, id: string, setup: SessionSetup): { liv
     sessionId: id,
     mcpServers: setup.mcpServers,
     ...(setup.systemPrompt !== undefined ? { systemPrompt: setup.systemPrompt } : {}),
-    ...(ctx.opts.permissionMode !== undefined ? { permissionMode: ctx.opts.permissionMode } : {}),
   };
   return { live, options };
 }

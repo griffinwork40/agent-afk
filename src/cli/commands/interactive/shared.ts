@@ -203,12 +203,6 @@ export interface CliOptions {
    */
   permissionMode?: PermissionMode;
   /**
-   * `--dangerously-skip-permissions` flag. When true, forces
-   * `permissionMode = 'bypassPermissions'` regardless of the
-   * `--permission-mode` flag or `afk.config.json` `permissionMode`.
-   */
-  dangerouslySkipPermissions?: boolean;
-  /**
    * `--worktree [branch]` flag. `true` when the flag was passed without a value
    * (auto-named branch). String when the user supplied a branch name.
    * `undefined` when the flag was not passed.

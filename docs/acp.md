@@ -25,7 +25,6 @@ afk acp
 |---|---|---|
 | `-m, --model <model>` | configured default | Model for every session created by this server |
 | `--max-turns <n>` | `0` | Maximum messages sent per session (`0` means no cap; a negative or non-numeric value is rejected); a prompt past the cap returns `stopReason: "max_turn_requests"` |
-| `--dangerously-skip-permissions` | off | Skip all permission prompts for every session on this server (see [Permissions](#permissions)) |
 
 ## What AFK currently supports on this surface
 
@@ -287,7 +286,6 @@ requires consent.
 | `git_read` metadata (status, branch and tag names, commit subjects, stats, file names) or content limited to paths inside `cwd` | Auto-allow |
 | `worktree` with action `list` | Auto-allow |
 | Write tools, `bash`, `test_run`, web tools, delegation tools, MCP tools, unknown tools | Ask |
-| `--dangerously-skip-permissions` | Skip the bridge entirely |
 
 `options` always includes `allow_once` and `reject_once`. `allow_always` is
 offered only for the file editing tools `write_file`, `edit_file` and
@@ -364,10 +362,6 @@ When you cancel during an outstanding permission request (from
 // server: prompt ends cancelled
 {"jsonrpc":"2.0","id":3,"result":{"stopReason":"cancelled"}}
 ```
-
-**The `--dangerously-skip-permissions` flag is a server-wide setting.** Every
-session on this server runs without permission prompts. Use only in a trusted,
-externally sandboxed environment. The flag provides no sandbox of its own.
 
 ## Cancellation
 

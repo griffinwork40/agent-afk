@@ -10,7 +10,6 @@
 
 import type { Readable, Writable } from 'node:stream';
 import type { AgentModelInput } from '../../agent/types.js';
-import type { PermissionMode } from '../../agent/types/sdk-types.js';
 import { createAcpRpcPeer } from './acp.rpc-peer.js';
 import { readLines } from './acp.lines.js';
 import { installAcpConsoleRedirect } from './acp.server.console.js';
@@ -37,8 +36,6 @@ export interface AcpServerOptions {
   cancelGraceMs?: number;
   /** D17: bound on EOF teardown per phase (in-flight replies, then session close); tests shorten it. */
   shutdownDeadlineMs?: number;
-  /** When set, overrides the per-session permissionMode (e.g. from --dangerously-skip-permissions). */
-  permissionMode?: PermissionMode;
 }
 
 /**
@@ -97,7 +94,6 @@ async function runConnection(options: AcpServerOptions): Promise<void> {
     opts: {
       model: options.model, maxTurns: options.maxTurns,
       ...(options.cancelGraceMs !== undefined ? { cancelGraceMs: options.cancelGraceMs } : {}),
-      ...(options.permissionMode !== undefined ? { permissionMode: options.permissionMode } : {}),
     },
     peer, initialized: false,
     sessions: new Map(), restoring: new Set(), promptWrites: new Map(), log,
