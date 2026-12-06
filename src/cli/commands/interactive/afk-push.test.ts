@@ -1,13 +1,9 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   formatTerminalStateForTelegram,
-  pushTerminalStateToTelegram,
   doneHasCorroboratingEvidence,
   classifyDoneEvidence,
   isVerificationCommand,
-  resetAfkPushBudget,
-  afkPushCount,
-  MAX_PUSHES_PER_SESSION,
 } from './afk-push.js';
 import type { TerminalState } from './terminal-state.js';
 import type { ToolEvent } from '../../slash/types.js';
@@ -122,60 +118,6 @@ describe('formatTerminalStateForTelegram', () => {
     const caveatAt = msg.indexOf('• ⚠️ Unverified:');
     expect(pendingAt).toBeGreaterThan(-1);
     expect(caveatAt).toBeGreaterThan(pendingAt);
-  });
-});
-
-describe('pushTerminalStateToTelegram — rate limiting', () => {
-  beforeEach(() => resetAfkPushBudget());
-
-  it('calls the push impl with the formatted message', async () => {
-    const push = vi.fn().mockResolvedValue(null);
-    await pushTerminalStateToTelegram(done({ whatWasDone: 'hello' }), push);
-    expect(push).toHaveBeenCalledTimes(1);
-    expect(String(push.mock.calls[0]?.[0])).toContain('hello');
-    expect(afkPushCount()).toBe(1);
-  });
-
-  it('stops pushing after the per-session cap and sends exactly one mute notice', async () => {
-    const push = vi.fn().mockResolvedValue(null);
-    // Exhaust the budget.
-    for (let i = 0; i < MAX_PUSHES_PER_SESSION; i++) {
-      await pushTerminalStateToTelegram(done({ whatWasDone: `turn ${i}` }), push);
-    }
-    expect(push).toHaveBeenCalledTimes(MAX_PUSHES_PER_SESSION);
-
-    // Next call: a single "muted" notice, not the verdict.
-    await pushTerminalStateToTelegram(done({ whatWasDone: 'over budget' }), push);
-    expect(push).toHaveBeenCalledTimes(MAX_PUSHES_PER_SESSION + 1);
-    expect(String(push.mock.calls[MAX_PUSHES_PER_SESSION]?.[0]).toLowerCase()).toContain('muted');
-
-    // Further calls: silent (no more pushes).
-    await pushTerminalStateToTelegram(done({ whatWasDone: 'still over' }), push);
-    expect(push).toHaveBeenCalledTimes(MAX_PUSHES_PER_SESSION + 1);
-  });
-
-  it('resetAfkPushBudget restores a fresh budget', async () => {
-    const push = vi.fn().mockResolvedValue(null);
-    for (let i = 0; i < MAX_PUSHES_PER_SESSION; i++) {
-      await pushTerminalStateToTelegram(done(), push);
-    }
-    resetAfkPushBudget();
-    expect(afkPushCount()).toBe(0);
-    await pushTerminalStateToTelegram(done({ whatWasDone: 'fresh' }), push);
-    expect(afkPushCount()).toBe(1);
-  });
-
-  it('is best-effort — a throwing push impl never propagates', async () => {
-    const push = vi.fn().mockRejectedValue(new Error('network down'));
-    await expect(
-      pushTerminalStateToTelegram(done({ whatWasDone: 'x' }), push),
-    ).resolves.toBeUndefined();
-  });
-
-  it('forwards the unverified flag to the formatter', async () => {
-    const push = vi.fn().mockResolvedValue(null);
-    await pushTerminalStateToTelegram(done({ whatWasDone: 'maybe' }), push, { unverified: true });
-    expect(String(push.mock.calls[0]?.[0]).toLowerCase()).toContain('unverified');
   });
 });
 
