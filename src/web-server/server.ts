@@ -137,6 +137,12 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
   // expressible, and reading the token off that flag would yield `undefined`.
   const token = hasToken ? (options.token as string) : mintToken();
   const jwtSecret = isJwtAuthEnabled() ? env.AFK_JWT_SECRET : undefined;
+  if (jwtSecret !== undefined) {
+    process.stderr.write(
+      '[web-server] JWT auth active (AFK_JWT_SECRET set); ' +
+      'static bearer token remains accepted as fallback.\n'
+    );
+  }
   const userStore = jwtSecret !== undefined ? new UserStore(defaultUserStorePath()) : undefined;
   // Invariant: minted independently of `token` and never compared against it.
   // This is the ONLY value the reload cookie carries, so a sibling loopback

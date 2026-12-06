@@ -78,7 +78,7 @@ export function handleSignup(
     return;
   }
   if (store.findByEmail(email) !== undefined) {
-    sendJson(res, 409, { error: 'conflict', message: 'email already registered' });
+    sendJson(res, 400, { error: 'bad_request', message: 'unable to register with the provided details' });
     return;
   }
   const user = store.createUser(email, password);
@@ -154,8 +154,8 @@ export function handleRefresh(
   store.removeRefreshToken(refreshToken);
   // Find the user to get their email for the new access token.
   // We stored userId; look it up via a scan (MVP: tiny user set).
-  const data = getAllUsers(store);
-  const user = data.find((u) => u.id === stored.userId);
+  const allUsers = store.listUsers();
+  const user = allUsers.find((u) => u.id === stored.userId);
   if (user === undefined) {
     sendJson(res, 401, { error: 'unauthorized', message: 'user not found' });
     return;
@@ -163,21 +163,4 @@ export function handleRefresh(
   tokenResponse(res, store, jwtSecret, user.id, user.email);
 }
 
-// ---------------------------------------------------------------------------
-// Internal helpers
-// ---------------------------------------------------------------------------
 
-/**
- * Access the user list via the public UserStore API.
- * We scan by id — MVP assumption is a tiny user set.
- */
-function getAllUsers(store: UserStore): Array<{ id: string; email: string }> {
-  // UserStore exposes findByEmail and createUser but not list().
-  // We exploit the fact that findRefreshToken returns userId, then
-  // look up by probing internal state via a type-cast on the private field.
-  // Instead, expose a minimal interface via casting to the internal shape.
-  const internal = store as unknown as {
-    load(): { users: Array<{ id: string; email: string }> };
-  };
-  return internal.load().users;
-}

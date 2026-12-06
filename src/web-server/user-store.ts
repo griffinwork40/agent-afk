@@ -11,7 +11,7 @@
  * @module web-server/user-store
  */
 
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { atomicWriteFile } from '../utils/atomic-write.js';
@@ -105,6 +105,14 @@ export class UserStore {
     return data.users.find((u) => u.email === email);
   }
 
+  findById(id: string): User | undefined {
+    return this.load().users.find((u) => u.id === id);
+  }
+
+  listUsers(): Array<{ id: string; email: string }> {
+    return this.load().users.map(({ id, email }) => ({ id, email }));
+  }
+
   createUser(email: string, password: string): User {
     const data = this.load();
     const salt = randomBytes(16).toString('hex');
@@ -122,7 +130,9 @@ export class UserStore {
 
   validatePassword(user: User, password: string): boolean {
     const hash = hashPassword(password, user.salt);
-    return hash === user.passwordHash;
+    const a = Buffer.from(hash, 'hex');
+    const b = Buffer.from(user.passwordHash, 'hex');
+    return a.length === b.length && timingSafeEqual(a, b);
   }
 
   // ---- Refresh token operations ---------------------------------------------
@@ -139,7 +149,12 @@ export class UserStore {
 
   findRefreshToken(token: string): RefreshToken | undefined {
     const data = this.load();
-    return data.refreshTokens.find((rt) => rt.token === token);
+    const b = Buffer.from(token);
+    for (const rt of data.refreshTokens) {
+      const a = Buffer.from(rt.token);
+      if (a.length === b.length && timingSafeEqual(a, b)) return rt;
+    }
+    return undefined;
   }
 
   removeRefreshToken(token: string): void {
