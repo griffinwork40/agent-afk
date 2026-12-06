@@ -163,7 +163,7 @@ const PINNED_HASHES = {
   // current session and dispatches a single read-only research sub-agent.
   // No upstream counterpart in the public plugin — bundled-only.
   orient: 'decf46404d299d84c590773b8e4a672c02b6c93fd5ce7c5334ae5fe8b33be318',
-  spec: '167e7cbb84de5b716efa11bb9f20a6e4b940f6f9a6d1812a7fbd735dae4f67dd',
+  spec: 'd4a71cec881a6c9d5940b19e34e4ee43a4b8d773bea664b14255963dbaad5c2d',
 } as const;
 
 type SkillName = keyof typeof PINNED_HASHES;
