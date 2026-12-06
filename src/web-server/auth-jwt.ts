@@ -41,7 +41,7 @@ const ACCESS_TOKEN_TTL_S = 3600; // 1 hour
  * Sign a short-lived access token (1h) for the given user.
  */
 export function signAccessToken(userId: string, email: string, secret: string): string {
-  return jwt.sign({ sub: userId, email, iss: JWT_ISSUER }, secret, {
+  return jwt.sign({ sub: userId, email }, secret, {
     expiresIn: ACCESS_TOKEN_TTL_S,
     issuer: JWT_ISSUER,
   });

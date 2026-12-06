@@ -25,8 +25,8 @@ export function registerServeCommand(program: Command): void {
   program
     .command('serve')
     .description('Run AFK in hosted server mode')
-    .option('-p, --port <port>', 'port to listen on (default 8080, or AFK_WEB_PORT)', '8080')
-    .option('-H, --host <host>', 'bind address (default 0.0.0.0, or AFK_WEB_HOST)', '0.0.0.0')
+    .option('-p, --port <port>', 'port to listen on (default: 8080, or AFK_WEB_PORT)')
+    .option('-H, --host <host>', 'bind address (default: 0.0.0.0, or AFK_WEB_HOST)')
     .requiredOption('--token <token>', 'bearer token (required: non-loopback bind needs an explicit token)')
     .option('-m, --model <model>', 'model for sessions started from the server')
     .action(
@@ -37,8 +37,18 @@ export function registerServeCommand(program: Command): void {
         model?: string;
       }) => {
         try {
-          const port = resolveWebPort(options.port ?? '8080');
-          const host = resolveWebHost(options.host ?? '0.0.0.0');
+          // Contract: flag → env → serve-specific default (8080/0.0.0.0, not
+          // afk web's 4141/127.0.0.1). Commander no longer supplies a default,
+          // so options.port/host are undefined when no flag is passed — letting
+          // the env var be checked before falling back to the serve defaults.
+          const SERVE_PORT = 8080;
+          const SERVE_HOST = '0.0.0.0';
+          const port = options.port !== undefined
+            ? resolveWebPort(options.port)
+            : env.AFK_WEB_PORT ? resolveWebPort() : SERVE_PORT;
+          const host = options.host !== undefined
+            ? resolveWebHost(options.host)
+            : env.AFK_WEB_HOST ? resolveWebHost() : SERVE_HOST;
           // token is required via .requiredOption(); resolveWebToken picks it up.
           const { token, explicit: tokenExplicit } = resolveWebToken(options.token);
 

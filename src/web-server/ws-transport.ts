@@ -56,6 +56,7 @@ export function wireWsTransport(options: WsTransportOptions): () => Promise<void
 
   const wss = new WebSocketServer({ noServer: true });
   const connections = new Set<WebSocket>();
+  const sessions = new Set<Promise<void>>();
 
   // Contract: authenticate on the HTTP upgrade request, not after the
   // WebSocket handshake completes. A rejected upgrade never reaches the
@@ -108,21 +109,24 @@ export function wireWsTransport(options: WsTransportOptions): () => Promise<void
       cleanup();
     });
 
-    void runAcpServer({ model, maxTurns, input, output, log: wsLog(log) })
+    const session = runAcpServer({ model, maxTurns, input, output, log: wsLog(log) })
       .catch((err: unknown) => {
         log(`[ws:acp] server error: ${err instanceof Error ? err.message : String(err)}`);
       })
       .finally(() => {
+        sessions.delete(session);
         if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
           ws.close(1000, 'session ended');
         }
         cleanup();
       });
+    sessions.add(session);
   });
 
   return async () => {
     for (const ws of connections) ws.terminate();
     connections.clear();
+    await Promise.allSettled([...sessions]);
     wss.close();
   };
 }
