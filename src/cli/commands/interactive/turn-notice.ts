@@ -42,6 +42,7 @@ export interface TurnNoticeOpts {
 
 /** Absolute path of the cache file for advisory `id`. */
 export function turnNoticeCachePath(id: string, cacheDir: string = getAfkCacheDir()): string {
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) throw new Error(`Invalid advisory id: ${JSON.stringify(id)}`);
   return join(cacheDir, `advisory-${id}.json`);
 }
 

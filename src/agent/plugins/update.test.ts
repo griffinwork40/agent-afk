@@ -116,11 +116,11 @@ describe('updatePlugin', () => {
       version: null,
     });
     const idx = readIndex(indexPath);
-    expect(idx.plugins['my-plugin'].ref).toBe('v2.0.0');
-    expect(idx.plugins['my-plugin'].commit).toBe('newsha');
+    expect(idx.plugins['my-plugin']!.ref).toBe('v2.0.0');
+    expect(idx.plugins['my-plugin']!.commit).toBe('newsha');
     // lastCheckedAt must equal updatedAt after a real update.
-    expect(idx.plugins['my-plugin'].lastCheckedAt).toBe(now.toISOString());
-    expect(idx.plugins['my-plugin'].updatedAt).toBe(now.toISOString());
+    expect(idx.plugins['my-plugin']!.lastCheckedAt).toBe(now.toISOString());
+    expect(idx.plugins['my-plugin']!.updatedAt).toBe(now.toISOString());
   });
 
   it('reports up-to-date when the latest tag matches the index ref', async () => {
@@ -134,7 +134,7 @@ describe('updatePlugin', () => {
     );
     expect(outcome.status).toBe('up-to-date');
     // lastCheckedAt must be stamped even when nothing changed.
-    expect(readIndex(indexPath).plugins['my-plugin'].lastCheckedAt).toBe(now.toISOString());
+    expect(readIndex(indexPath).plugins['my-plugin']!.lastCheckedAt).toBe(now.toISOString());
   });
 
   it('skips local plugins', async () => {
@@ -191,8 +191,8 @@ describe('updatePlugin — branch-tracked installs (no semver tags)', () => {
       version: null,
     });
     const idx = readIndex(indexPath);
-    expect(idx.plugins['branch-plugin'].ref).toBe('main');
-    expect(idx.plugins['branch-plugin'].commit).toBe('newsha');
+    expect(idx.plugins['branch-plugin']!.ref).toBe('main');
+    expect(idx.plugins['branch-plugin']!.commit).toBe('newsha');
     // Must detach at the fetched REMOTE ref, never the bare branch name
     // (which `--detach` would resolve to the stale local branch).
     const checkout = calls.find((c) => c.includes('checkout'));
@@ -645,8 +645,8 @@ describe('updatePlugin — pinnedRef branch: bare update follows pin, ignores se
     expect(calls.some((c) => c.includes('checkout') && c.includes('v2.0.0'))).toBe(false);
     // Index must record the pinned branch, not the tag.
     const idx = readIndex(indexPath);
-    expect(idx.plugins['afk-plugin'].ref).toBe('afk');
-    expect(idx.plugins['afk-plugin'].pinnedRef).toBe(true);
+    expect(idx.plugins['afk-plugin']!.ref).toBe('afk');
+    expect(idx.plugins['afk-plugin']!.pinnedRef).toBe(true);
   });
 
   it('reports up-to-date when pinned branch tip already matches local HEAD', async () => {
@@ -728,8 +728,8 @@ describe('updatePlugin — --ref on update re-pins', () => {
     expect(outcome.status).toBe('updated');
     if (outcome.status === 'updated') expect(outcome.toRef).toBe('afk');
     const idx = readIndex(indexPath);
-    expect(idx.plugins['plugin'].pinnedRef).toBe(true);
-    expect(idx.plugins['plugin'].ref).toBe('afk');
+    expect(idx.plugins['plugin']!.pinnedRef).toBe(true);
+    expect(idx.plugins['plugin']!.ref).toBe('afk');
   });
 });
 

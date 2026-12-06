@@ -282,6 +282,10 @@ export async function updateAll(
           if (mpOutcome.removedPlugins.includes(barePluginName)) {
             results.push({ name, status: 'removed-by-marketplace', marketplace: mpName });
           } else {
+            const pluginEntry = idx.plugins[name];
+            if (pluginEntry) {
+              upsertPlugin(name, { ...pluginEntry, lastCheckedAt: now().toISOString() }, indexPath);
+            }
             results.push({
               name,
               status: 'updated',

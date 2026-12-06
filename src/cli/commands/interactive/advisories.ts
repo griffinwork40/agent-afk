@@ -67,7 +67,9 @@ export function findRepoRoot(cwd: string): string | undefined {
 
 function worktreeCreatedAt(path: string): number {
   try {
-    const meta = JSON.parse(readFileSync(join(path, '.afk-worktree-meta.json'), 'utf8')) as { createdAt?: unknown };
+    const raw = JSON.parse(readFileSync(join(path, '.afk-worktree-meta.json'), 'utf8')) as unknown;
+    if (!raw || typeof raw !== 'object') return statSync(path).mtimeMs;
+    const meta = raw as { createdAt?: unknown };
     if (typeof meta.createdAt === 'string') {
       const parsed = Date.parse(meta.createdAt);
       if (Number.isFinite(parsed)) return parsed;
