@@ -8,15 +8,11 @@ import { createDefaultTraceWriter } from '../../../agent/trace/factory.js';
 function makeArgs(overrides: {
   optionPermissionMode?: CliOptions['permissionMode'];
   configPermissionMode?: CliConfig['permissionMode'];
-  dangerouslySkipPermissions?: boolean;
 } = {}) {
   const options: CliOptions = {
     model: 'sonnet',
     maxTurns: '100',
     permissionMode: overrides.optionPermissionMode,
-    ...(overrides.dangerouslySkipPermissions !== undefined
-      ? { dangerouslySkipPermissions: overrides.dangerouslySkipPermissions }
-      : {}),
   };
   const cliConfig = {
     permissionMode: 'configPermissionMode' in overrides
@@ -58,30 +54,4 @@ describe('createReplSurface — initialPermissionMode precedence', () => {
   });
 });
 
-describe('createReplSurface — --dangerously-skip-permissions precedence', () => {
-  it('forces bypassPermissions when dangerouslySkipPermissions is true, overriding config', () => {
-    const result = createReplSurface(makeArgs({
-      dangerouslySkipPermissions: true,
-      configPermissionMode: 'plan',
-    }));
-    expect(result.initialPermissionMode).toBe('bypassPermissions');
-    expect(result.stats.permissionMode).toBe('bypassPermissions');
-  });
 
-  it('forces bypassPermissions when dangerouslySkipPermissions is true, overriding --permission-mode', () => {
-    const result = createReplSurface(makeArgs({
-      dangerouslySkipPermissions: true,
-      optionPermissionMode: 'acceptEdits',
-      configPermissionMode: 'plan',
-    }));
-    expect(result.initialPermissionMode).toBe('bypassPermissions');
-  });
-
-  it('does not force bypassPermissions when dangerouslySkipPermissions is false', () => {
-    const result = createReplSurface(makeArgs({
-      dangerouslySkipPermissions: false,
-      configPermissionMode: 'plan',
-    }));
-    expect(result.initialPermissionMode).toBe('plan');
-  });
-});

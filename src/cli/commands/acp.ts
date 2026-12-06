@@ -16,7 +16,6 @@ import { exitAfterServer, runAcpServer } from './acp.server.js';
 import { handleCommandError } from '../errors/index.js';
 import { getModel } from '../shared-helpers.js';
 import type { AgentModelInput } from '../../agent/types.js';
-import type { PermissionMode } from '../../agent/types/sdk-types.js';
 
 /**
  * `--max-turns` value: a non-negative integer, 0 meaning no cap. A negative or
@@ -44,15 +43,10 @@ export function registerAcpCommand(program: Command): void {
       parseMaxTurns,
       '0',
     )
-    .option(
-      '--dangerously-skip-permissions',
-      'Force unrestricted mode: skip all permission prompts for all sessions created by this server',
-    )
     .action(
       async (options: {
         model?: AgentModelInput;
         maxTurns: string;
-        dangerouslySkipPermissions?: boolean;
       }) => {
         try {
           await runAcpServer({
@@ -60,7 +54,6 @@ export function registerAcpCommand(program: Command): void {
             maxTurns: Number(options.maxTurns),
             input: process.stdin,
             output: process.stdout,
-            ...(options.dangerouslySkipPermissions ? { permissionMode: 'bypassPermissions' as PermissionMode } : {}),
           });
           // D17: every session is closed (journal closed, trace sealed) or
           // abandoned at its deadline; a timer left by session close must not
