@@ -55,7 +55,7 @@ The conversation and completed tool output become scrollback. The live area show
 
 | Signal | Meaning |
 | --- | --- |
-| Model and working directory | Which model is active and where tools operate. |
+| Model and working directory | Which model is active and where tools operate. The model name is copper for Anthropic (e.g. `sonnet`) and teal for OpenAI (e.g. `astra`). The color follows the resolved model, not the endpoint: local, third-party, and unrecognized IDs keep the usual brand color. With color disabled, the name is unchanged. |
 | `⎇ branch #123` | Current git branch and its open pull request, when available. PR lookup needs a working `gh` installation and may appear after the branch. |
 | `○ default`, `● plan`, `⚡ bypass`, `◐ AFK` | Current permission mode. |
 | Context bar, tokens, and cost | Context occupancy and session usage. Turn and budget caps appear when configured. |
