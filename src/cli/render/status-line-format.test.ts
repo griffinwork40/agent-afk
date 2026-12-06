@@ -8,9 +8,18 @@
  * TTY stream, no scroll-region management, just the pure string function.
  */
 
-import { describe, it, expect } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import chalk from 'chalk';
+import { DEFAULT_SLOT_BINDINGS, resetSlotBindings, setSlotBindings } from '../../agent/session/model-slots.js';
 import { formatStatusLine } from './status-line-format.js';
 import { displayWidth } from '../display.js';
+
+// Chalk selects hex SGR encodings when palette roles are constructed, not
+// when they render. Pin truecolor before the palette module is evaluated.
+vi.mock('chalk', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('chalk')>();
+  return { ...actual, default: new actual.Chalk({ level: 3 }) };
+});
 
 // Use the broad ANSI regex from the existing test suite for completeness.
 const ANSI_RE = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
@@ -568,5 +577,39 @@ describe('formatStatusLine — edge cases', () => {
     expect(stripAll(result)).toContain('sonnet');
     // No separators when there's only one part.
     expect(stripAll(result)).not.toContain('·');
+  });
+});
+
+describe('foreground model chip', () => {
+  const originalLevel = chalk.level;
+  beforeEach(() => {
+    chalk.level = 3;
+    // Deliberately route via a shim: routing must not decide the color.
+    vi.stubEnv('AFK_PROVIDER', 'openai-compatible');
+    setSlotBindings({ ...DEFAULT_SLOT_BINDINGS, small: { id: 'gpt-4o', name: 'quick' } });
+  });
+  afterEach(() => {
+    chalk.level = originalLevel;
+    vi.unstubAllEnvs();
+    resetSlotBindings();
+  });
+
+  it.each([
+    ['sonnet', '228;154;122'],
+    ['astra', '97;201;188'],
+    ['small', '97;201;188'],
+    ['quick', '97;201;188'],
+    ['local-llama', '230;126;76'],
+    ['deepseek-v4-pro', '230;126;76'],
+    ['constructor', '230;126;76'],
+    ['Qwen/Qwen3', '230;126;76'],
+    ['unknown-model', '230;126;76'],
+  ])('styles the displayed %s chip with the resolved model family', (model, rgb) => {
+    expect(formatStatusLine({ model }, 100)).toContain(`\x1b[38;2;${rgb}m${model}\x1b[39m`);
+  });
+
+  it.each(['sonnet', 'astra'])('keeps the %s name unchanged with color disabled', (model) => {
+    chalk.level = 0;
+    expect(formatStatusLine({ model }, 100).trim()).toBe(model);
   });
 });

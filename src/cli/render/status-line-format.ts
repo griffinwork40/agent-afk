@@ -18,6 +18,7 @@ import { formatContextBar } from './context-bar.js';
 import { formatQuotaIndicator, type QuotaWindows } from '../quota-indicator.js';
 import { formatCwd } from '../format-cwd.js';
 import { formatTokens } from '../format-utils.js';
+import { resolveBinding } from '../../agent/session/model-slots.js';
 
 export interface StatusLineFields {
   model: string;
@@ -132,6 +133,17 @@ export interface StatusLineFields {
   usageAwarenessOff?: boolean;
 }
 
+// The status field carries the session's display name (alias, slot, or raw ID).
+// Resolve against in-memory bindings; an endpoint or protocol is not a maker.
+function modelChipColor(model: string) {
+  const { id: resolved } = resolveBinding(model);
+  if (typeof resolved !== 'string') return palette.brand;
+  const id = resolved.trim().toLowerCase();
+  if (/^claude-[\w.-]+$/.test(id)) return palette.modelProviderAnthropic;
+  if (/^(?:gpt-[\w.-]+|o\d+(?:-[\w.-]+)?|codex(?:-[\w.-]+)?)$/.test(id)) return palette.modelProviderOpenAI;
+  return palette.brand;
+}
+
 // ── Helpers ──────────────────────────────────────────────────────────
 
 interface Part {
@@ -187,7 +199,7 @@ export function formatStatusLine(f: StatusLineFields, maxW: number): string {
   // Model chip: never-drop, leftmost. Placing it first protects it from
   // right-edge truncation -- any right-edge shear always hits the rightmost
   // fields (tokens, cost, context) first (#1343).
-  parts.push({ text: palette.brand(f.model) });
+  parts.push({ text: modelChipColor(f.model)(f.model) });
 
   // Invariant: afk-worktree cwd/branch dedupe. `.afk-worktrees/<slug>`
   // directories are named by replacing `/` with `-` in the branch that
