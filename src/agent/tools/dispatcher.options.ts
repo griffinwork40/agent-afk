@@ -92,6 +92,8 @@ export interface SessionToolDispatcherOptions {
   getMcpServerStates?: GetMcpServerStates;
   /** Stable session identifier written to audit-log entries. */
   sessionId?: string;
+  /** {@link AgentConfig.elicitationKey}: per-session elicitation-handler key. */
+  elicitationKey?: string;
   /**
    * Parent session id when this dispatcher belongs to a forked subagent.
    * Surfaced on every PreToolUse context so session-scoped gates (e.g. the

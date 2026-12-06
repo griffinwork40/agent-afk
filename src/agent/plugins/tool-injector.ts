@@ -117,6 +117,13 @@ export interface PluginSkillMetadata {
    * frontmatter field (Claude Code parity). Absent = false (visible to model).
    */
   disableModelInvocation?: boolean;
+  /**
+   * Alternative names for this skill, parsed from `aliases:` frontmatter.
+   * Supports inline YAML flow-sequence form: `aliases: [verify, check]`.
+   * Each alias is registered in the global alias registry so lookups by alias
+   * name transparently resolve to this skill.
+   */
+  aliases?: string[];
 }
 
 /**
@@ -440,6 +447,15 @@ export function parseSkillMetadata(
         // registry-skill `model` field, which is also unvalidated.
         const raw = value.replace(/^["']|["']$/g, '').trim();
         if (raw.length > 0) metadata.model = raw;
+      } else if (key === 'aliases') {
+        // Inline YAML flow-sequence: `aliases: [verify, check]`
+        // Also handles comma-separated inline: `aliases: verify, check`
+        const remainingLines = lines.slice(i + 1);
+        const rawTokens = parseToolsField(value, remainingLines);
+        const parsed = rawTokens
+          .map((t) => t.replace(/^["']|["']$/g, '').trim())
+          .filter((t) => t.length > 0);
+        if (parsed.length > 0) metadata.aliases = parsed;
       }
     }
 

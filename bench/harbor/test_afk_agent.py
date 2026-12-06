@@ -10,10 +10,13 @@ environment — they only exercise pure-Python logic.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import re
+import shlex
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 import pytest
 
 # ---------------------------------------------------------------------------
@@ -127,8 +130,41 @@ class TestBuildCliFlags:
         agent = _make_agent(max_turns=100, model_name="anthropic/claude-sonnet-4-5")
         flags = agent._build_cli_flags()
         assert "--max-turns 100" in flags
-        assert "--dangerously-skip-permissions" in flags
+        assert "--permission-mode bypassPermissions" in flags
         assert "--model claude-sonnet-4-5" in flags
+
+    def test_emitted_options_are_registered_for_chat(self):
+        """Keep Harbor's generated command aligned with the public CLI registry."""
+        repo_root = Path(__file__).parents[2]
+        surface = json.loads((repo_root / "docs/public-surface.json").read_text())
+        registered = {
+            entry["name"].removeprefix("afk chat ")
+            for entry in surface["symbols"]
+            if entry["kind"] == "flag" and entry["name"].startswith("afk chat --")
+        }
+        emitted: set[str] = {"--format"}
+        emitted_permission_modes: set[str] = set()
+        for variant in ("full", "minimal", "god"):
+            flags = shlex.split(_make_agent(
+                variant=variant,
+                max_turns=200,
+                model_name="anthropic/claude-sonnet-4-5",
+                effort="high",
+                max_budget_usd="3.50",
+            )._build_cli_flags())
+            emitted.update(flag for flag in flags if flag.startswith("--"))
+            permission_mode_index = flags.index("--permission-mode")
+            emitted_permission_modes.add(flags[permission_mode_index + 1])
+
+        valid_modes_source = (repo_root / "src/agent/types/sdk-types.ts").read_text()
+        modes_match = re.search(
+            r"VALID_PERMISSION_MODES[\s\S]*?new Set<PermissionMode>\(\[([\s\S]*?)\]\)",
+            valid_modes_source,
+        )
+        assert modes_match, "could not read VALID_PERMISSION_MODES from its source of truth"
+        valid_modes = set(re.findall(r"'([^']+)'", modes_match.group(1)))
+        assert emitted_permission_modes <= valid_modes
+        assert emitted <= registered, f"unregistered afk chat options: {sorted(emitted - registered)}"
 
     def test_effort_included(self):
         agent = _make_agent(effort="high", model_name=None)
@@ -571,3 +607,117 @@ class TestBuildConfigWriteCommand:
         cfg = json.loads(match.group(1))
         assert cfg["models"]["local"]["id"] == "qwen-3.8-27b"
         assert cfg["models"]["local"]["contextWindow"] == 128000
+
+
+# ---------------------------------------------------------------------------
+# Tests: god variant — instruction prefix and env
+# ---------------------------------------------------------------------------
+
+class TestGodVariant:
+    def _fake_env(self, agent):
+        return agent._build_env(environment=MagicMock())
+
+    def test_god_prefixes_instruction(self):
+        """variant=god must prepend '/god --yes ' to the instruction.
+
+        Calls production run() with exec_as_agent mocked and verifies the
+        HARBOR_AFK_INSTRUCTION env var received by the main run call contains
+        the /god prefix — not just that the string manipulation is correct.
+        """
+        fixture = _make_agent(variant="god", model_name=None)
+        agent = fixture._agent
+        agent._prompt_template_path = None
+        agent._parse_done_metadata = MagicMock(return_value=None)
+        agent.exec_as_agent = AsyncMock()
+
+        asyncio.run(agent.run("solve this task", MagicMock(), MagicMock()))
+
+        # exec_as_agent is called twice for god: once for skill provisioning
+        # (install is not called here, but run() itself only calls it once).
+        # Find the call that carries HARBOR_AFK_INSTRUCTION in its env kwarg.
+        instruction_calls = [
+            c for c in agent.exec_as_agent.call_args_list
+            if "HARBOR_AFK_INSTRUCTION" in (c.kwargs.get("env") or {})
+        ]
+        assert instruction_calls, "exec_as_agent never received HARBOR_AFK_INSTRUCTION env"
+        env = instruction_calls[0].kwargs["env"]
+        assert env["HARBOR_AFK_INSTRUCTION"] == "/god --yes solve this task"
+
+    def test_god_prefix_with_empty_instruction(self):
+        """variant=god prepends '/god --yes ' even to an empty instruction."""
+        fixture = _make_agent(variant="god", model_name=None)
+        agent = fixture._agent
+        agent._prompt_template_path = None
+        agent._parse_done_metadata = MagicMock(return_value=None)
+        agent.exec_as_agent = AsyncMock()
+
+        asyncio.run(agent.run("", MagicMock(), MagicMock()))
+
+        instruction_calls = [
+            c for c in agent.exec_as_agent.call_args_list
+            if "HARBOR_AFK_INSTRUCTION" in (c.kwargs.get("env") or {})
+        ]
+        assert instruction_calls
+        env = instruction_calls[0].kwargs["env"]
+        assert env["HARBOR_AFK_INSTRUCTION"].startswith("/god --yes ")
+
+    def test_god_nesting_enabled(self):
+        """variant=god must NOT set AFK_MAX_NESTING_DEPTH=0 (nesting enabled)."""
+        agent = _make_agent(variant="god")
+        env = self._fake_env(agent)
+        assert env.get("AFK_MAX_NESTING_DEPTH") != "0"
+        assert "AFK_MAX_NESTING_DEPTH" not in env
+
+    def test_god_no_empty_framework_prompt(self):
+        """variant=god must NOT set AFK_FRAMEWORK_PROMPT_FILE (full framework)."""
+        agent = _make_agent(variant="god")
+        env = self._fake_env(agent)
+        assert "AFK_FRAMEWORK_PROMPT_FILE" not in env
+
+    def test_god_shares_full_env_otherwise(self):
+        """god arm env must otherwise match full arm env."""
+        full_env = _make_agent(variant="full")._build_env(environment=MagicMock())
+        god_env = _make_agent(variant="god")._build_env(environment=MagicMock())
+        assert full_env == god_env
+
+    def test_variant_god_stored(self):
+        agent = _make_agent(variant="god")
+        assert agent._variant == "god"
+
+
+# ---------------------------------------------------------------------------
+# Tests: AfkBudgetCapError — ERROR_PATTERNS classification
+# ---------------------------------------------------------------------------
+
+class TestAfkBudgetCapError:
+    """AfkBudgetCapError must be in AfkAgent.ERROR_PATTERNS so that the
+    budget-cap exit message is classified as behaviour, not infra failure."""
+
+    def test_budget_cap_in_error_patterns(self):
+        from bench.harbor.afk_agent import AfkAgent, AfkBudgetCapError
+        pattern_exceptions = [p.exception for p in AfkAgent.ERROR_PATTERNS]
+        assert AfkBudgetCapError in pattern_exceptions
+
+    def test_budget_cap_pattern_matches_afk_message(self):
+        import re
+        from bench.harbor.afk_agent import AfkAgent, AfkBudgetCapError
+        # Find the pattern for AfkBudgetCapError
+        pattern = next(
+            p.pattern for p in AfkAgent.ERROR_PATTERNS
+            if p.exception is AfkBudgetCapError
+        )
+        compiled = re.compile(pattern, re.IGNORECASE)
+        # Exact message from src/cli/errors/classifier.ts:120
+        msg = "Session stopped: cost ceiling reached ($3.1416 of $5.0000 limit)."
+        assert compiled.search(msg), f"Pattern {pattern!r} did not match: {msg!r}"
+
+    def test_budget_cap_pattern_does_not_match_unrelated(self):
+        import re
+        from bench.harbor.afk_agent import AfkAgent, AfkBudgetCapError
+        pattern = next(
+            p.pattern for p in AfkAgent.ERROR_PATTERNS
+            if p.exception is AfkBudgetCapError
+        )
+        compiled = re.compile(pattern, re.IGNORECASE)
+        assert not compiled.search("Session stopped: timeout after 900s")
+        assert not compiled.search("API Error: 500 Internal server error")

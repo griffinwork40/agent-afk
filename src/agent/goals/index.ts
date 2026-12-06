@@ -1,4 +1,4 @@
-export { getGoal, setGoal, pauseGoal, resumeGoal, completeGoal, clearGoal } from './goal-store.js';
+export { getGoal, setGoal, pauseGoal, resumeGoal, completeGoal, clearGoal, getArchivedGoal, restoreGoal } from './goal-store.js';
 export type { Goal, GoalStatus } from './goal-store.js';
 export { buildGoalPromptFragment } from './goal-prompt.js';
 export { injectGoalPrompt } from './inject.js';
@@ -15,6 +15,6 @@ export type {
   GateResult,
   GateReport,
   SpawnResult,
-  SpawnFn,
+  GateSpawnFn,
   RunGatesOptions,
 } from './goal-quality-gate.js';

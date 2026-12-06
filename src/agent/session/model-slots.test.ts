@@ -66,7 +66,7 @@ function makeSlots(over: Partial<Record<'local' | 'small' | 'medium' | 'large' |
     small: { id: over.small ?? DEFAULT_SLOT_BINDINGS.small.id },
     medium: { id: over.medium ?? DEFAULT_SLOT_BINDINGS.medium.id },
     large: { id: over.large ?? DEFAULT_SLOT_BINDINGS.large.id },
-    subagent: { id: '' },
+    subagent: { id: over.subagent ?? DEFAULT_SLOT_BINDINGS.subagent.id },
   };
 }
 
@@ -130,6 +130,11 @@ describe('resolveModelInput', () => {
     expect(resolveModelInput('small', bindings)).toBe('gpt-4o-mini');
     // `haiku` is a fixed identity alias — a rebound `small` tier must NOT drag it.
     expect(resolveModelInput('haiku', bindings)).toBe(CLAUDE_HAIKU_ID);
+  });
+
+  it('resolves the subagent override supplied by makeSlots', () => {
+    const bindings = makeSlots({ subagent: 'gpt-4o-mini' });
+    expect(resolveModelInput('subagent', bindings)).toBe('gpt-4o-mini');
   });
 
   it('passes through raw ids, the auto sentinel, and undefined', () => {
@@ -218,16 +223,16 @@ describe('OpenAI family aliases (sol/luna/astra/terra)', () => {
   });
 
   it('resolves each family alias to its pinned wire id (case-insensitive)', () => {
-    expect(resolveModelInput('sol')).toBe('gpt-6.1-sol');
-    expect(resolveModelInput('SOL')).toBe('gpt-6.1-sol');
+    expect(resolveModelInput('sol')).toBe('gpt-6.2-sol');
+    expect(resolveModelInput('SOL')).toBe('gpt-6.2-sol');
     expect(resolveModelInput('Luna')).toBe('gpt-6-luna');
-    expect(resolveModelInput('  astra  ')).toBe('gpt-6-astra');
-    expect(resolveBinding('terra')).toEqual({ id: 'gpt-5.6-terra' });
+    expect(resolveModelInput('  astra  ')).toBe('gpt-6.2-astra');
+    expect(resolveBinding('terra')).toEqual({ id: 'gpt-6.1-terra' });
   });
 
   it('stays pinned regardless of tier rebindings', () => {
     const rebound = makeSlots({ medium: 'claude-sonnet-4-6', large: 'claude-opus-5-5' });
-    expect(resolveModelInput('sol', rebound)).toBe('gpt-6.1-sol');
+    expect(resolveModelInput('sol', rebound)).toBe('gpt-6.2-sol');
     expect(resolveModelInput('luna', rebound)).toBe('gpt-6-luna');
   });
 
@@ -272,6 +277,7 @@ describe('MODEL_ALIASES_HINT (single source of truth for the /model picker)', ()
       'opus', 'opus_1m', 'opus-5.5', 'opus-5.5_1m', 'sonnet', 'sonnet_1m', 'haiku', 'fable', 'grok',
       'sol', 'luna', 'astra', 'terra',
       // Curated OpenAI wire ids (OPENAI_MODEL_HINTS)
+      'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra',
       'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna',
       'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna',
       'gpt-5.5',
@@ -369,6 +375,19 @@ describe('computeSlotBindings', () => {
     process.env['AFK_MODEL_SMALL'] = 'o4-mini';
     const out = computeSlotBindings({ small: { id: 'gpt-4o-mini', name: 'fast' } });
     expect(out.small).toEqual({ id: 'o4-mini', name: 'fast' });
+  });
+
+  it('activates the subagent binding from env alone', () => {
+    process.env['AFK_MODEL_SUBAGENT'] = 'gpt-4o-mini';
+    process.env['AFK_MODEL_SUBAGENT_BASE_URL'] = 'http://localhost:1234/v1';
+    process.env['AFK_MODEL_SUBAGENT_API_KEY'] = 'subagent-test-key';
+    const bindings = computeSlotBindings();
+    expect(bindings.subagent).toEqual({
+      id: 'gpt-4o-mini',
+      baseUrl: 'http://localhost:1234/v1',
+      apiKey: 'subagent-test-key',
+    });
+    expect(resolveModelInput('subagent', bindings)).toBe('gpt-4o-mini');
   });
 
   it('ignores blank env values', () => {

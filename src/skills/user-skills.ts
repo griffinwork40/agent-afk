@@ -29,6 +29,7 @@
  * lockstep with the plugin surface.
  */
 
+import { forkConfigGate } from '../agent/tools/nesting.can-use-tool.js';
 import { readdirSync, readFileSync } from 'fs';
 import { errorMessage, isEnoent } from '../utils/errors.js';
 import { join } from 'path';
@@ -69,6 +70,12 @@ interface ParsedSkillMd {
    * Parsed from `disable-model-invocation: true` in SKILL.md frontmatter.
    */
   disableModelInvocation?: boolean;
+  /**
+   * Alternative names for this skill, parsed from `aliases:` frontmatter.
+   * Forwarded to `SkillMetadata.aliases` so the alias registry is populated
+   * on registration.
+   */
+  aliases?: readonly string[];
 }
 
 /**
@@ -157,6 +164,17 @@ function parseUserSkillMd(content: string, dirname: string): ParsedSkillMd | nul
   // the model-facing manifest while keeping it slash-invocable.
   const rawDMI = parsed.frontmatter['disable-model-invocation'];
   if (rawDMI === 'true') out.disableModelInvocation = true;
+  // Aliases: comma-separated or YAML flow-sequence inline value from frontmatter.
+  const rawAliases = parsed.frontmatter['aliases'];
+  if (rawAliases && rawAliases.length > 0) {
+    // Strip surrounding brackets for flow-sequence form `[verify, check]`.
+    const stripped = rawAliases.trim().replace(/^\[|\]$/g, '');
+    const aliases = stripped
+      .split(',')
+      .map((a) => a.trim().replace(/^["']|["']$/g, ''))
+      .filter((a) => a.length > 0);
+    if (aliases.length > 0) out.aliases = aliases;
+  }
   return out;
 }
 
@@ -178,24 +196,34 @@ function makeUserSkillHandler(parsed: ParsedSkillMd): SkillMetadata['handler'] {
     // "which skill?" ambiguity; sending it unconditionally stops args from
     // REPLACING it, which left the fork with only a task brief it could satisfy
     // by re-dispatching the skill it already was.
-    const anchor = `Run the ${parsed.name} skill now, following the instructions in your system prompt.`;
+    const anchor = `You are now executing the ${parsed.name} skill. Its instructions are in your system prompt. Start the work directly with your tools; do not call the \`skill\` tool for ${parsed.name}.`;
     const userMessage =
       typeof input === 'string' && input.length > 0 ? `${anchor}\n\nSkill arguments:\n${input}` : anchor;
 
     const manager = new SubagentManager({
       parentAbortSignal: parentSession?.abortSignal,
+      // Forward the parent session's working directory so the forked child
+      // runs in the right project directory, not the server's process.cwd().
+      // On surfaces where the two are the same (REPL, daemon, CLI) this has
+      // no visible effect. On `afk acp` a GUI client names the session
+      // directory independently of the server launch directory, so this is
+      // load-bearing. See SkillExecutionContext.sessionCwd.
+      //
+      // Read-scope note (#547): passing cwd here confines the fork's write
+      // scope to the session directory. The read scope remains open (no
+      // parentReadRoots seeded) so an arbitrary user SKILL.md can still read
+      // outside the worktree (e.g. its own ~/.afk/skills/<name> dir) — the
+      // child ⊇ parent read-scope invariant (#544/#547) is already satisfied
+      // for any parent because read scope is not narrowed.
+      // A handler invoked directly (no executor-built context) still has the
+      // parent session's own cwd, as the /mint phases use; fall back to it.
+      ...((ctx?.sessionCwd ?? parentSession?.cwd) !== undefined
+        ? { cwd: (ctx?.sessionCwd ?? parentSession?.cwd) as string }
+        : {}),
       // Forward the parent's witness writer (when ctx supplies one) so this
       // user-skill's forked sub-agent inherits it and its tool activity —
       // including any permission-denials a restricted user SKILL.md produces —
       // lands in the parent trace. See skills/index.ts SkillExecutionContext.traceWriter.
-      //
-      // Read-scope note (#547): this manager passes no `cwd`, so its fork is
-      // read-open — which already satisfies the child ⊇ parent read-scope
-      // invariant (#544/#547) for any parent. Seeding parentReadRoots from a
-      // CONFINED session would only NARROW the fork (an arbitrary user SKILL.md
-      // may legitimately read outside the worktree, e.g. its own
-      // `~/.afk/skills/<name>` dir), so it is intentionally omitted. Worktree
-      // isolation for user skills (passing cwd) is a separate, pre-existing gap.
       ...(ctx?.traceWriter !== undefined ? { traceWriter: ctx.traceWriter } : {}),
       // Workspace READ channel: threaded for the same reason as traceWriter, and
       // unaffected by the read-scope note above — the store is ephemeral
@@ -251,6 +279,8 @@ function makeUserSkillHandler(parsed: ParsedSkillMd): SkillMetadata['handler'] {
         // the fork can read its own catalogue entry and re-dispatch itself.
         // Bare name is safe: skill-bridge's `endsWith(':<name>')` filter covers `user:<name>` / `project:<name>` aliases (#744).
         skillDispatchName: parsed.name,
+        // Surface approval gate (ctx.childGate); absent => no key.
+        ...forkConfigGate(ctx?.childGate, `user-skill-${parsed.name}`),
       },
       idPrefix: `user-skill-${parsed.name}`,
       agentType: `user-skill-${parsed.name}`,
@@ -357,6 +387,7 @@ export function scanSkillsFromDir(
     if (parsed.whenToUse) meta.whenToUse = parsed.whenToUse;
     if (parsed.flags && parsed.flags.length > 0) meta.flags = parsed.flags;
     if (parsed.disableModelInvocation) meta.disableModelInvocation = true;
+    if (parsed.aliases && parsed.aliases.length > 0) meta.aliases = parsed.aliases;
     // Narrow the raw frontmatter string to the SkillCategory union. OOV values
     // are dropped (undefined) — the listing's F1 clamping only helps at render
     // time; rejecting here keeps the registry clean.

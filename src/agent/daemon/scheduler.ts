@@ -12,7 +12,9 @@
  * @module agent/daemon/scheduler
  */
 
-import { appendFileSync } from 'node:fs';
+import { writeRunTelemetry } from './scheduler.telemetry.js';
+import { stampLatchSuppressed, type CompletionCallback, type NotificationDecision } from './scheduler.notification.js';
+import type { StreakSnapshot } from './scheduler.streak-history.js';
 import * as cron from 'node-cron';
 import { IdleDetector } from './idle-detector.js';
 import { recoverDaemonQueues } from './pull-recovery.js';
@@ -20,7 +22,6 @@ import { startHandoffMaintenance, type HandoffMaintenanceHandle, type HandoffMai
 import { getQueueDir, getTelemetryPath } from '../../paths.js';
 import type { ScheduledTask as CronTask } from 'node-cron';
 import type { TraceWriter } from '../trace/index.js';
-import type { GateRecoveryFields } from './scheduler-gate-recovery.js';
 import type { AgentSession } from '../session/agent-session.js';
 import type { AgentConfig } from '../types.js';
 import type { Telegraf } from 'telegraf';
@@ -43,14 +44,14 @@ import {
   executePullTick,
   fireOnTaskComplete,
   type PullTickContext,
-  type FireOnTaskCompleteOptions,
 } from './scheduler.pull-tick.js';
-import { errorMessage } from '../../utils/errors.js';
-import { makeCwdErrorRecord, snapshotInFlightTasks, makeOverlapSkipRecord, makeSessionStartSkipRecord, makeBudgetSkipRecord, makeTelemetryUnwritableSkipRecord, OverlapAlertLatch, formatOverlapAlertMessage } from './scheduler.overlap-guard.js';
+import { makeCwdErrorRecord, snapshotInFlightTasks, makeOverlapSkipRecord, makeSessionStartSkipRecord, makeBudgetSkipRecord, makeTelemetryUnwritableSkipRecord, makeDisabledSkipRecord, OverlapAlertLatch, formatOverlapAlertMessage } from './scheduler.overlap-guard.js';
 import { BudgetAlertLatch, evaluateBudgetGate, formatBudgetSkipMessage, resolveDaemonUsageTarget } from './budget-gate.js';
 import { ensureTelemetrySink, probeTelemetryWritable, TelemetryAlertLatch } from './telemetry-write-guard.js';
+import { FailureStreakTracker } from './scheduler.failure-streak.js';
 import { evaluateRunAtGate, applyAutoDisable, warnMalformedDate } from './scheduler.runat-gate.js';
 import { overlapKeyOf } from './handoff-resume-context.js';
+import { buildSpawnOptions } from './scheduler.spawn-options.js';
 
 export interface SchedulerOptions {
   /** Per-tick session config; merged with defaults at spawn time. */
@@ -80,7 +81,7 @@ export interface SchedulerOptions {
    * record may not have been persisted to the telemetry file. Callers that require
    * durability guarantees must verify the write independently.
    */
-  onTaskComplete?: (record: TelemetryRecord, details?: TaskCompletionDetails) => void | Promise<void>;
+  onTaskComplete?: CompletionCallback;
   /**
    * Poll interval (ms) for the pull-trigger queue. When > 0, `startPullLoop()`
    * will set up a `setInterval` that dequeues one task per tick when idle.
@@ -119,7 +120,7 @@ export interface SchedulerOptions {
    * Telegraf bot instance for rich elicitation in daemon tasks. When provided
    * together with `primaryChatId`, daemon ask_question calls use
    * `sendHandoffQuestion` (inline keyboards, reply-to matching) instead of
-   * falling back to the plain `pushIfConfigured` text notification path.
+   * using the raw Telegram push path when no bot is available.
    * Applies to both pull tasks and cron/sessionstart tasks (#3243 item 2).
    * Has no effect when absent — fallback is always preserved.
    */
@@ -149,9 +150,16 @@ export interface SchedulerOptions {
 }
 
 export type TelemetryTrigger = 'cron' | 'sessionstart' | 'pull';
+/**
+ * `'blocked'` is legacy: only the removed autonomous-mode gate wrote it. New
+ * runs never record it, but readers still accept it in old telemetry rows.
+ */
 type TelemetryStatus = 'success' | 'error' | 'skipped' | 'blocked';
 
-export interface TelemetryRecord extends GateRecoveryFields, ModelFallbackFields {
+export interface TelemetryRecord extends ModelFallbackFields {
+  runId?: string;
+  failureStreak?: StreakSnapshot;
+  notificationDecision?: NotificationDecision;
   taskId: string;
   command: string;
   trigger: TelemetryTrigger;
@@ -178,6 +186,12 @@ export interface TelemetryRecord extends GateRecoveryFields, ModelFallbackFields
    * into retries (`maxAttempts > 1`); absent = single attempt, as before.
    */
   attempts?: number;
+  /** Legacy decision marker, read for migration only; never proof of delivery.
+   * New run rows use notificationDecision and separate notification-delivery rows.
+   */
+  notifySent?: 'failure' | 'escalation' | 're-escalation' | 'recovery' | 'none';
+  /** Compatibility alias for failureStreak.failingSince, including first failures and skips. */
+  failingSince?: string;
 }
 
 export interface TaskCompletionDetails {
@@ -236,6 +250,8 @@ export class CronScheduler {
   private readonly overlapAlerts = new OverlapAlertLatch();
   /** One Telegram alert per daemon process for a non-writable telemetry file. */
   private readonly telemetryAlerts = new TelemetryAlertLatch();
+  /** Per-task consecutive-failure streak tracker (#5146). Snapshots are stamped on telemetry rows and read by `readStreakHistory`. */
+  readonly failureStreaks = new FailureStreakTracker();
   /** Aborted by `stop()` so an in-progress retry backoff ends promptly (#3243). */
   private shutdownController = new AbortController();
   // TODO(#337-hook): hook-driven dequeue path will share isDequeuing mutex
@@ -283,6 +299,7 @@ export class CronScheduler {
       void Promise.resolve(entry.cronTask.destroy()).catch(() => undefined);
     }
     this.registry.delete(taskId);
+    this.failureStreaks.forget(taskId);
   }
 
   list(): ScheduledTask[] {
@@ -425,6 +442,7 @@ export class CronScheduler {
       queueDir: this.queueDir,
       ...(this.options.handoffsDir !== undefined && { handoffsDir: this.options.handoffsDir }),
       ...(this.options.bot !== undefined && { bot: this.options.bot }),
+      resolveNotifyChat: this.options.resolveNotifyChat,
       ...(intervalMs !== undefined && { intervalMs }),
       drainResumeQueue: (resumeDir: string) => this.pullTick(resumeDir),
       ...((this.options.pullPollIntervalMs ?? 0) > 0 && { recoverMainQueue: () => recoverDaemonQueues(this.queueDir) }),
@@ -471,10 +489,18 @@ export class CronScheduler {
       // so a slow task does not spam once per cron interval.
       const shouldAlert = this.overlapAlerts.shouldAlert(overlapKey);
       const notifyTask = { ...task, notifyOn: shouldAlert ? ('always' as const) : ('never' as const) };
-      this.writeTelemetry(record, notifyTask, shouldAlert
-        ? { responseText: formatOverlapAlertMessage(task.taskId, record.command, task.cronExpression) }
-        : undefined);
+      this.writeTelemetry(
+        shouldAlert ? record : stampLatchSuppressed(record),
+        notifyTask,
+        shouldAlert
+          ? { responseText: formatOverlapAlertMessage(task.taskId, record.command, task.cronExpression) }
+          : undefined,
+      );
       return record;
+    }
+    // Disabled mid-window guard — see handleDisabledMidWindowGuard (#4831 item 1).
+    if (trigger === 'cron' && !this.registry.has(task.taskId)) {
+      return this.handleDisabledMidWindowGuard(task, trigger);
     }
     this.inFlightTasks.set(overlapKey, this.now());
     // Hoisted so the finally block can guard on kind:'pass' without a
@@ -507,8 +533,7 @@ export class CronScheduler {
     // form. Remove after one major release cycle (safe to drop when the field
     // 'executor' is universally present in persisted schedules.json files).
     const isLegacySentinel = task.command === '__BUILTIN_WORKTREE_PRUNE__';
-    const executor = task.executor
-      ?? (isLegacySentinel ? 'builtin' as const : 'agent' as const);
+    const executor = task.executor ?? (isLegacySentinel ? 'builtin' as const : 'agent' as const);
     if (executor === 'builtin') {
       warnIfBuiltinHasCwd(task);
       // Normalize the legacy sentinel to the canonical builtin name here --
@@ -540,10 +565,8 @@ export class CronScheduler {
         // (service-installed daemon) don't implicitly inherit the home directory as cwd.
         const shellCwd = task.cwd ?? this.options.sessionConfig?.cwd ?? daemonDefaultCwd();
         return await runShellTask(
-          { ...task, cwd: shellCwd },
-          trigger,
-          { now: this.now, writeTelemetry: (r) => this.writeTelemetry(r, task) },
-        );
+          { ...task, cwd: shellCwd }, trigger,
+          { now: this.now, writeTelemetry: (r) => this.writeTelemetry(r, task) });
       } finally { this.idleDetector.decrement(); }
     }
 
@@ -561,10 +584,11 @@ export class CronScheduler {
       // operator hears about it, 'never' for the rest so a full window does
       // not page once per scheduled tick.
       const alert = this.budgetAlerts.shouldAlert(budgetResult);
-      const notifyTask = { ...task, notifyOn: alert ? ('always' as const) : ('never' as const) };
-      this.writeTelemetry(record, notifyTask, {
-        responseText: formatBudgetSkipMessage(budgetResult, task.taskId, this.now()),
-      });
+      this.writeTelemetry(
+        alert ? record : stampLatchSuppressed(record),
+        { ...task, notifyOn: alert ? ('always' as const) : ('never' as const) },
+        { responseText: formatBudgetSkipMessage(budgetResult, task.taskId, this.now()) },
+      );
       return record;
     }
 
@@ -574,7 +598,7 @@ export class CronScheduler {
         queueDir: leaseQueueDir,
         idleDetector: this.idleDetector,
         now: this.now,
-        spawnSession: (t, tr, gbc) => this.spawnSession(t, tr, gbc),
+        spawnSession: (t, tr) => this.spawnSession(t, tr),
         writeTelemetry: (r, t, d) => this.writeTelemetry(r, t, d),
         shutdownSignal: this.shutdownController.signal,
         // Unregistered/replaced mid-run → no further retry attempts. Pull
@@ -582,10 +606,7 @@ export class CronScheduler {
         isCancelled: () => trigger !== 'pull' && this.registry.get(task.taskId)?.task !== task,
         ...(this.options.retrySleep !== undefined ? { retrySleep: this.options.retrySleep } : {}),
         ...(this.options.handoffsDir !== undefined ? { handoffsDir: this.options.handoffsDir } : {}),
-      },
-      task,
-      trigger,
-    );
+      }, task, trigger);
     } finally {
       this.inFlightTasks.delete(overlapKey);
       // Any non-overlap run (success or error) ends the overlap episode for
@@ -604,39 +625,25 @@ export class CronScheduler {
   private async spawnSession(
     task: ScheduledTask,
     trigger: TelemetryTrigger = 'cron',
-    gateBlockCounter?: import('./scheduler-gate-recovery.js').GateBlockCounter,
   ): ReturnType<typeof spawnDaemonSession> {
-    return spawnDaemonSession(task.taskId, {
-      ...this.options,
-      trigger,
-      // Per-task cwd takes precedence over the daemon-wide sessionConfig.cwd.
-      ...(task.cwd !== undefined ? { taskCwd: task.cwd } : {}),
-      ...(gateBlockCounter !== undefined ? { gateBlockCounter } : {}),
-    });
+    return spawnDaemonSession(task.taskId, buildSpawnOptions(this.options, task, trigger));
+  }
+
+  /** Disabled mid-window guard: write skipped/disabled telemetry when a cron
+   * callback fires after the task was unregistered. See #4831 item 1. */
+  private handleDisabledMidWindowGuard(task: ScheduledTask, trigger: TelemetryTrigger): TelemetryRecord {
+    const record = makeDisabledSkipRecord(task, trigger, this.now());
+    this.writeTelemetry(record, task);
+    return record;
   }
 
   private telemetryPath(): string {
     return this.options.telemetryPath ?? getTelemetryPath();
   }
 
-  private writeTelemetry(
-    record: TelemetryRecord,
-    task?: ScheduledTask,
-    details?: TaskCompletionDetails,
-  ): void {
-    // Persist doneUnverified (#2307): only written when true; absent = not unverified.
-    const persistedRecord: TelemetryRecord = details?.doneUnverified === true ? { ...record, doneUnverified: true } : record;
-    try {
-      appendFileSync(this.telemetryPath(), `${JSON.stringify(persistedRecord)}\n`, 'utf-8');
-    } catch (err) {
-      // Telemetry write failure must not crash the daemon or suppress the
-      // completion push — log and fall through so fireOnTaskComplete still runs.
-      // eslint-disable-next-line no-console
-      console.error(`[daemon] telemetry write failed: ${errorMessage(err)}`);
-    }
-    // Contract: persistedRecord is passed unconditionally — if appendFileSync
-    // threw above, the record may not be on disk (see CronSchedulerOptions.onTaskComplete).
-    const opts: FireOnTaskCompleteOptions = { onTaskComplete: this.options.onTaskComplete };
-    fireOnTaskComplete(persistedRecord, opts, task, details);
+  private writeTelemetry(record: TelemetryRecord, task?: ScheduledTask, details?: TaskCompletionDetails): void {
+    writeRunTelemetry(this.telemetryPath(), this.failureStreaks, this.options.onTaskComplete, record, task, details);
+    if (!this.registry.has(record.taskId)) this.failureStreaks.forget(record.taskId);
   }
+
 }

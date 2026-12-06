@@ -16,6 +16,7 @@
 
 import { env } from '../../../config/env.js';
 import type { CliConfig } from '../../config.js';
+import { palette } from '../../palette.js';
 import type { CliOptions, ThinkingUiMode } from './shared.js';
 import type { UpdateInfo } from '../../update-checker.js';
 import type { SkipReason } from './worktree-autoname.js';
@@ -142,7 +143,7 @@ export function isAutonameEnabled(options: CliOptions, config: CliConfig): boole
  * Pure + exported so the content is unit-testable without booting a session.
  */
 export function startupHintLine(): string {
-  return '/help · /model · @ for files · Shift+Tab mode · Esc to interrupt · /exit to quit · /keys for shortcuts';
+  return '/help · /model · @ for files · ' + palette.info('/plan or Shift+Tab') + ' · Esc to interrupt · /exit to quit · /keys for shortcuts';
 }
 
 // ---------------------------------------------------------------------------

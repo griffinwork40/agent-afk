@@ -1300,6 +1300,47 @@ describe('parseAgentInput', () => {
     });
   });
 
+  describe('effort', () => {
+    it('defaults to omitted (no field) when absent', () => {
+      const result = parseAgentInput({ prompt: 'p' });
+      expect(result.effort).toBeUndefined();
+      expect('effort' in result).toBe(false);
+    });
+
+    it('accepts each valid effort level', () => {
+      for (const level of ['low', 'medium', 'high', 'xhigh', 'max'] as const) {
+        const result = parseAgentInput({ prompt: 'p', effort: level });
+        expect(result.effort).toBe(level);
+      }
+    });
+
+    it('rejects an unknown effort value loudly', () => {
+      expect(() => parseAgentInput({ prompt: 'p', effort: 'ultra' })).toThrow(
+        /effort must be one of/,
+      );
+    });
+
+    it('includes the offending value in the error message', () => {
+      expect(() => parseAgentInput({ prompt: 'p', effort: 'ultra' })).toThrow(/"ultra"/);
+    });
+
+    it('rejects a non-string effort (number)', () => {
+      expect(() => parseAgentInput({ prompt: 'p', effort: 3 })).toThrow(/effort must be one of/);
+    });
+
+    it('treats null effort as absent (model serializer padding)', () => {
+      const result = parseAgentInput({ prompt: 'p', effort: null });
+      expect(result.effort).toBeUndefined();
+      expect('effort' in result).toBe(false);
+    });
+
+    it('treats empty-string effort as absent', () => {
+      const result = parseAgentInput({ prompt: 'p', effort: '' });
+      expect(result.effort).toBeUndefined();
+      expect('effort' in result).toBe(false);
+    });
+  });
+
   // Finding 5: isValidSshTarget validation at parse time
   describe('host validation', () => {
     it('accepts a valid user@host SSH target', () => {

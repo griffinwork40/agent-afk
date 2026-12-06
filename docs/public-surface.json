@@ -458,6 +458,11 @@
     },
     {
       "kind": "command",
+      "name": "afk schedule health",
+      "source": "src/cli/commands/schedule.ts"
+    },
+    {
+      "kind": "command",
       "name": "afk schedule list",
       "source": "src/cli/commands/schedule.ts"
     },
@@ -833,11 +838,6 @@
     },
     {
       "kind": "config",
-      "name": "telegram.verifyDone",
-      "source": "src/config/settable-keys.ts"
-    },
-    {
-      "kind": "config",
       "name": "temperature",
       "source": "src/config/settable-keys.ts"
     },
@@ -860,6 +860,11 @@
       "kind": "env",
       "name": "AFK_ALLOW_PROJECT_MCP",
       "source": "src/config/env.mcp.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_ARTIFACT_SESSION_LIMIT",
+      "source": "src/config/env.auth.ts"
     },
     {
       "kind": "env",
@@ -1038,6 +1043,11 @@
     },
     {
       "kind": "env",
+      "name": "AFK_DESKTOP_ENABLED",
+      "source": "src/config/env.desktop.ts"
+    },
+    {
+      "kind": "env",
       "name": "AFK_DIFF_LINES",
       "source": "src/config/env.misc.ts"
     },
@@ -1153,6 +1163,31 @@
     },
     {
       "kind": "env",
+      "name": "AFK_GLOBAL_CHAT_URL",
+      "source": "src/config/env.global-chat.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_GMAIL_ACCOUNTS",
+      "source": "src/config/env.cli-adapter.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_GMAIL_ALLOW_SEND",
+      "source": "src/config/env.cli-adapter.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_GMAIL_DEFAULT_ACCOUNT",
+      "source": "src/config/env.cli-adapter.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_GMAIL_NO_SEND",
+      "source": "src/config/env.cli-adapter.ts"
+    },
+    {
+      "kind": "env",
       "name": "AFK_GOAL_CHECKS",
       "source": "src/config/env.misc.ts"
     },
@@ -1165,6 +1200,11 @@
       "kind": "env",
       "name": "AFK_GOBLIN_SPINNER",
       "source": "src/config/env.ui.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_GOG_BIN",
+      "source": "src/config/env.cli-adapter.ts"
     },
     {
       "kind": "env",
@@ -1643,11 +1683,6 @@
     },
     {
       "kind": "env",
-      "name": "AFK_SMOKE_TEXT",
-      "source": "src/config/env.display.ts"
-    },
-    {
-      "kind": "env",
       "name": "AFK_SPINNER_TIPS",
       "source": "src/config/env.ui.ts"
     },
@@ -2108,6 +2143,11 @@
     },
     {
       "kind": "env",
+      "name": "HERMES_HOME",
+      "source": "src/config/env.paths.ts"
+    },
+    {
+      "kind": "env",
       "name": "HOME",
       "source": "src/config/env.paths.ts"
     },
@@ -2238,6 +2278,16 @@
     },
     {
       "kind": "env",
+      "name": "WSL_DISTRO_NAME",
+      "source": "src/config/env.desktop.ts"
+    },
+    {
+      "kind": "env",
+      "name": "WSL_INTEROP",
+      "source": "src/config/env.desktop.ts"
+    },
+    {
+      "kind": "env",
       "name": "XAI_API_KEY",
       "source": "src/config/env.auth.ts"
     },
@@ -2265,11 +2315,6 @@
       "kind": "flag",
       "name": "afk --version",
       "source": "src/cli/index.ts"
-    },
-    {
-      "kind": "flag",
-      "name": "afk acp --dangerously-skip-permissions",
-      "source": "src/cli/commands/acp.ts"
     },
     {
       "kind": "flag",
@@ -2419,11 +2464,6 @@
     {
       "kind": "flag",
       "name": "afk chat --continue",
-      "source": "src/cli/commands/shared-command-options.ts"
-    },
-    {
-      "kind": "flag",
-      "name": "afk chat --dangerously-skip-permissions",
       "source": "src/cli/commands/shared-command-options.ts"
     },
     {
@@ -3223,11 +3263,6 @@
     },
     {
       "kind": "flag",
-      "name": "afk interactive --dangerously-skip-permissions",
-      "source": "src/cli/commands/shared-command-options.ts"
-    },
-    {
-      "kind": "flag",
       "name": "afk interactive --debug",
       "source": "src/cli/commands/interactive.register-helpers.ts"
     },
@@ -3688,6 +3723,11 @@
     },
     {
       "kind": "flag",
+      "name": "afk schedule add --failure-streak-threshold",
+      "source": "src/cli/commands/schedule.ts"
+    },
+    {
+      "kind": "flag",
       "name": "afk schedule add --help",
       "source": "src/cli/commands/schedule.ts"
     },
@@ -3714,6 +3754,16 @@
     {
       "kind": "flag",
       "name": "afk schedule enable --help",
+      "source": "src/cli/commands/schedule.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk schedule health --help",
+      "source": "src/cli/commands/schedule.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk schedule health --threshold",
       "source": "src/cli/commands/schedule.ts"
     },
     {
@@ -3899,16 +3949,6 @@
     {
       "kind": "flag",
       "name": "afk trace show --all",
-      "source": "src/cli/commands/trace.ts"
-    },
-    {
-      "kind": "flag",
-      "name": "afk trace show --evasion",
-      "source": "src/cli/commands/trace.ts"
-    },
-    {
-      "kind": "flag",
-      "name": "afk trace show --evasion-window",
       "source": "src/cli/commands/trace.ts"
     },
     {
@@ -4348,11 +4388,6 @@
     },
     {
       "kind": "slash",
-      "name": "/afk",
-      "source": "src/cli/slash/commands/afk.ts"
-    },
-    {
-      "kind": "slash",
       "name": "/afk-md",
       "source": "src/cli/slash/commands/afk-md.ts"
     },
@@ -4485,6 +4520,11 @@
       "kind": "slash",
       "name": "/ghost",
       "source": "src/cli/slash/commands/ghost.ts"
+    },
+    {
+      "kind": "slash",
+      "name": "/global",
+      "source": "src/cli/slash/commands/global.ts"
     },
     {
       "kind": "slash",
@@ -4733,6 +4773,11 @@
     },
     {
       "kind": "tool",
+      "name": "artifact_publish",
+      "source": "src/agent/tools/schemas.artifact.ts"
+    },
+    {
+      "kind": "tool",
       "name": "artifact_read",
       "source": "src/agent/tools/schemas.artifact.ts"
     },
@@ -4815,6 +4860,11 @@
       "kind": "tool",
       "name": "create_schedule",
       "source": "src/agent/tools/schemas.schedule.ts"
+    },
+    {
+      "kind": "tool",
+      "name": "desktop_screenshot",
+      "source": "src/agent/tools/schemas.desktop-tools.ts"
     },
     {
       "kind": "tool",

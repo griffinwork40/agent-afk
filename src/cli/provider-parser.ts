@@ -5,6 +5,7 @@ import { resolveXaiConstructionAuthMode } from '../agent/providers/xai/force-mod
 import type { ModelProvider } from '../agent/provider.js';
 import { env } from '../config/env.js';
 import { BUILTIN_TOOL_NAMES } from '../agent/tools/schemas.js';
+import { desktopToolNames } from '../agent/tools/desktop-surface.js';
 import { MEMORY_TOOL_NAMES } from '../agent/memory/index.js';
 import { AWARENESS_TOOL_NAMES } from '../agent/awareness/index.js';
 import { EXIT_PLAN_MODE_TOOL_NAME } from '../agent/tools/handlers/exit-plan-mode.js';
@@ -42,6 +43,8 @@ export type ParseProviderOptions = {
    */
   openaiBaseUrl?: string;
   fastModeController?: import('../agent/fast-mode.js').FastModeController;
+  /** Surface-owned approval bridge; preserved for every provider family. */
+  canUseTool?: import('../agent/types/sdk-types.js').CanUseTool;
 };
 
 /**
@@ -100,6 +103,7 @@ export function parseProvider(
     // tool is not registered (the dispatcher just never routes to it).
     const list = [
       ...BUILTIN_TOOL_NAMES,
+      ...desktopToolNames(),
       ...MEMORY_TOOL_NAMES,
       ...AWARENESS_TOOL_NAMES,
       ...WORKSPACE_TOOL_NAMES,
@@ -118,6 +122,7 @@ export function parseProvider(
   if (effective === 'anthropic' || effective === 'anthropic-direct') {
     return new AnthropicDirectProvider({
       permissions: { allowedTools: allowedToolsFor() },
+      ...(opts?.canUseTool !== undefined ? { canUseTool: opts.canUseTool } : {}),
       subagentExecutor: opts?.subagentExecutor,
       skillExecutor: opts?.skillExecutor,
       composeExecutor: opts?.composeExecutor,
@@ -133,6 +138,7 @@ export function parseProvider(
     // agent/skill/compose when executors are injected.
     return new OpenAICompatibleProvider({
       permissions: { allowedTools: allowedToolsFor() },
+      ...(opts?.canUseTool !== undefined ? { canUseTool: opts.canUseTool } : {}),
       ...(opts?.subagentExecutor !== undefined ? { subagentExecutor: opts.subagentExecutor } : {}),
       ...(opts?.skillExecutor !== undefined ? { skillExecutor: opts.skillExecutor } : {}),
       ...(opts?.composeExecutor !== undefined ? { composeExecutor: opts.composeExecutor } : {}),
@@ -150,6 +156,7 @@ export function parseProvider(
     const authMode = resolveXaiConstructionAuthMode(effective, wasExplicitProvider);
     return new XaiProvider({
       permissions: { allowedTools: allowedToolsFor() },
+      ...(opts?.canUseTool !== undefined ? { canUseTool: opts.canUseTool } : {}),
       ...(authMode !== undefined ? { authMode } : {}),
       ...(opts?.subagentExecutor !== undefined ? { subagentExecutor: opts.subagentExecutor } : {}),
       ...(opts?.skillExecutor !== undefined ? { skillExecutor: opts.skillExecutor } : {}),

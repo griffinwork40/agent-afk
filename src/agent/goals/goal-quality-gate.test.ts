@@ -12,20 +12,20 @@ import {
   runGoalQualityGates,
   MAX_OUTPUT_BYTES,
   CHECKS_SEPARATOR,
-  type SpawnFn,
+  type GateSpawnFn,
 } from './goal-quality-gate.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-function alwaysPassFn(stdout = ''): SpawnFn {
+function alwaysPassFn(stdout = ''): GateSpawnFn {
   return (_command, _opts) => ({ status: 0, stdout, stderr: '' });
 }
 
-function alwaysFailFn(stderr = 'error', exitCode = 1): SpawnFn {
+function alwaysFailFn(stderr = 'error', exitCode = 1): GateSpawnFn {
   return (_command, _opts) => ({ status: exitCode, stdout: '', stderr });
 }
 
-function timeoutFn(): SpawnFn {
+function timeoutFn(): GateSpawnFn {
   const err = Object.assign(new Error('spawnSync ETIMEDOUT'), { code: 'ETIMEDOUT' });
   return (_command, _opts) => ({
     status: null,
@@ -35,19 +35,32 @@ function timeoutFn(): SpawnFn {
   });
 }
 
-function signalKillFn(signal = 'SIGKILL'): SpawnFn {
+function signalKillFn(signal = 'SIGKILL'): GateSpawnFn {
   return (_command, _opts) => ({ status: null, stdout: '', stderr: '', signal });
 }
 
-function spawnErrorFn(code: string, message: string): SpawnFn {
+function spawnErrorFn(code: string, message: string): GateSpawnFn {
   const err = Object.assign(new Error(message), { code });
   return (_command, _opts) => ({ status: null, stdout: '', stderr: '', error: err });
+}
+
+function maxBufferFn(): GateSpawnFn {
+  const err = Object.assign(
+    new Error('stdout maxBuffer length exceeded'),
+    { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' },
+  );
+  return (_command, _opts) => ({
+    status: null,
+    stdout: 'partial output',
+    stderr: '',
+    error: err,
+  });
 }
 
 /** Build a stub that returns different results keyed by command string. */
 function perCommandFn(
   responses: Record<string, { status: number; stdout?: string; stderr?: string }>,
-): SpawnFn {
+): GateSpawnFn {
   return (command, _opts) => {
     const r = responses[command];
     if (!r) return { status: 0, stdout: '', stderr: '' };
@@ -94,15 +107,15 @@ describe('parseChecksEnv', () => {
 // ── runGoalQualityGates — empty checks ───────────────────────────────────────
 
 describe('runGoalQualityGates — no checks configured', () => {
-  it('returns passed=true with empty results when checks is []', async () => {
-    const report = await runGoalQualityGates([], { spawnFn: alwaysPassFn() });
+  it('returns passed=true with empty results when checks is []', () => {
+    const report = runGoalQualityGates([], { spawnFn: alwaysPassFn() });
     expect(report.passed).toBe(true);
     expect(report.results).toHaveLength(0);
     expect(report.completedAt).toBeTruthy();
   });
 
-  it('sets commitSha to null when git fails', async () => {
-    const report = await runGoalQualityGates([], {
+  it('sets commitSha to null when git fails', () => {
+    const report = runGoalQualityGates([], {
       spawnFn: alwaysFailFn('not a repo', 128),
       cwd: '/fake',
     });
@@ -113,8 +126,8 @@ describe('runGoalQualityGates — no checks configured', () => {
 // ── runGoalQualityGates — single passing command ─────────────────────────────
 
 describe('runGoalQualityGates — single passing command', () => {
-  it('returns passed=true when exit code is 0', async () => {
-    const report = await runGoalQualityGates(['pnpm test'], {
+  it('returns passed=true when exit code is 0', () => {
+    const report = runGoalQualityGates(['pnpm test'], {
       spawnFn: alwaysPassFn('all tests passed'),
       cwd: '/fake',
     });
@@ -126,8 +139,8 @@ describe('runGoalQualityGates — single passing command', () => {
     expect(report.results[0]!.durationMs).toBeGreaterThanOrEqual(0);
   });
 
-  it('captures stdout in output', async () => {
-    const report = await runGoalQualityGates(['pnpm test'], {
+  it('captures stdout in output', () => {
+    const report = runGoalQualityGates(['pnpm test'], {
       spawnFn: alwaysPassFn('Test suite passed'),
       cwd: '/fake',
     });
@@ -138,8 +151,8 @@ describe('runGoalQualityGates — single passing command', () => {
 // ── runGoalQualityGates — single failing command ──────────────────────────────
 
 describe('runGoalQualityGates — single failing command', () => {
-  it('returns passed=false when exit code is non-zero', async () => {
-    const report = await runGoalQualityGates(['pnpm test'], {
+  it('returns passed=false when exit code is non-zero', () => {
+    const report = runGoalQualityGates(['pnpm test'], {
       spawnFn: alwaysFailFn('3 tests failed', 1),
       cwd: '/fake',
     });
@@ -148,8 +161,8 @@ describe('runGoalQualityGates — single failing command', () => {
     expect(report.results[0]!.exitCode).toBe(1);
   });
 
-  it('captures stderr in output', async () => {
-    const report = await runGoalQualityGates(['pnpm test'], {
+  it('captures stderr in output', () => {
+    const report = runGoalQualityGates(['pnpm test'], {
       spawnFn: alwaysFailFn('3 tests failed'),
       cwd: '/fake',
     });
@@ -160,12 +173,12 @@ describe('runGoalQualityGates — single failing command', () => {
 // ── runGoalQualityGates — multiple commands ───────────────────────────────────
 
 describe('runGoalQualityGates — multiple commands', () => {
-  it('runs all commands and reports each result', async () => {
+  it('runs all commands and reports each result', () => {
     const spawnFn = perCommandFn({
       'pnpm test': { status: 0, stdout: 'ok' },
       'pnpm lint': { status: 0, stdout: 'lint ok' },
     });
-    const report = await runGoalQualityGates(['pnpm test', 'pnpm lint'], {
+    const report = runGoalQualityGates(['pnpm test', 'pnpm lint'], {
       spawnFn,
       cwd: '/fake',
     });
@@ -175,12 +188,12 @@ describe('runGoalQualityGates — multiple commands', () => {
     expect(report.results[1]!.command).toBe('pnpm lint');
   });
 
-  it('returns passed=false if any command fails', async () => {
+  it('returns passed=false if any command fails', () => {
     const spawnFn = perCommandFn({
       'pnpm test': { status: 0, stdout: 'ok' },
       'pnpm lint': { status: 1, stderr: 'lint error' },
     });
-    const report = await runGoalQualityGates(['pnpm test', 'pnpm lint'], {
+    const report = runGoalQualityGates(['pnpm test', 'pnpm lint'], {
       spawnFn,
       cwd: '/fake',
     });
@@ -189,12 +202,12 @@ describe('runGoalQualityGates — multiple commands', () => {
     expect(report.results[1]!.status).toBe('failed');
   });
 
-  it('continues running subsequent commands even after a failure', async () => {
+  it('continues running subsequent commands even after a failure', () => {
     const spawnFn = perCommandFn({
       'pnpm test': { status: 1, stderr: 'fail' },
       'pnpm lint': { status: 0, stdout: 'lint ok' },
     });
-    const report = await runGoalQualityGates(['pnpm test', 'pnpm lint'], {
+    const report = runGoalQualityGates(['pnpm test', 'pnpm lint'], {
       spawnFn,
       cwd: '/fake',
     });
@@ -206,8 +219,8 @@ describe('runGoalQualityGates — multiple commands', () => {
 // ── runGoalQualityGates — timeout ─────────────────────────────────────────────
 
 describe('runGoalQualityGates — timeout', () => {
-  it('records failed status with null exitCode on ETIMEDOUT', async () => {
-    const report = await runGoalQualityGates(['pnpm test'], {
+  it('records failed status with null exitCode on ETIMEDOUT', () => {
+    const report = runGoalQualityGates(['pnpm test'], {
       spawnFn: timeoutFn(),
       cwd: '/fake',
       timeoutMs: 100,
@@ -222,18 +235,18 @@ describe('runGoalQualityGates — timeout', () => {
 // ── runGoalQualityGates — output truncation ───────────────────────────────────
 
 describe('runGoalQualityGates — output truncation', () => {
-  it('truncates combined output exceeding MAX_OUTPUT_BYTES', async () => {
+  it('truncates combined output exceeding MAX_OUTPUT_BYTES', () => {
     const bigOutput = 'x'.repeat(MAX_OUTPUT_BYTES + 100);
-    const spawnFn: SpawnFn = () => ({ status: 0, stdout: bigOutput, stderr: '' });
-    const report = await runGoalQualityGates(['pnpm test'], { spawnFn, cwd: '/fake' });
+    const spawnFn: GateSpawnFn = () => ({ status: 0, stdout: bigOutput, stderr: '' });
+    const report = runGoalQualityGates(['pnpm test'], { spawnFn, cwd: '/fake' });
     expect(report.results[0]!.output).toContain('truncated');
     expect(report.results[0]!.output.length).toBeLessThan(MAX_OUTPUT_BYTES + 200);
   });
 
-  it('does not truncate output within MAX_OUTPUT_BYTES', async () => {
+  it('does not truncate output within MAX_OUTPUT_BYTES', () => {
     const smallOutput = 'all good';
-    const spawnFn: SpawnFn = () => ({ status: 0, stdout: smallOutput, stderr: '' });
-    const report = await runGoalQualityGates(['pnpm test'], { spawnFn, cwd: '/fake' });
+    const spawnFn: GateSpawnFn = () => ({ status: 0, stdout: smallOutput, stderr: '' });
+    const report = runGoalQualityGates(['pnpm test'], { spawnFn, cwd: '/fake' });
     expect(report.results[0]!.output).toBe(smallOutput);
   });
 });
@@ -241,11 +254,11 @@ describe('runGoalQualityGates — output truncation', () => {
 // ── runGoalQualityGates — commitSha ───────────────────────────────────────────
 
 describe('runGoalQualityGates — commitSha', () => {
-  it('populates commitSha when git rev-parse succeeds', async () => {
+  it('populates commitSha when git rev-parse succeeds', () => {
     const fakeSha = 'abc1234def5678901234567890123456789012345';
     let callCount = 0;
     // Contract: first call is git rev-parse HEAD; subsequent calls are the checks.
-    const spawnFn: SpawnFn = (_command) => {
+    const spawnFn: GateSpawnFn = (_command) => {
       callCount++;
       if (callCount === 1) {
         // git rev-parse HEAD
@@ -253,13 +266,13 @@ describe('runGoalQualityGates — commitSha', () => {
       }
       return { status: 0, stdout: '', stderr: '' };
     };
-    const report = await runGoalQualityGates(['pnpm test'], { spawnFn, cwd: '/fake' });
+    const report = runGoalQualityGates(['pnpm test'], { spawnFn, cwd: '/fake' });
     expect(report.commitSha).toBe(fakeSha);
   });
 
-  it('sets commitSha to null when git fails', async () => {
-    const spawnFn: SpawnFn = () => ({ status: 128, stdout: '', stderr: 'not a git repo' });
-    const report = await runGoalQualityGates(['pnpm test'], { spawnFn, cwd: '/fake' });
+  it('sets commitSha to null when git fails', () => {
+    const spawnFn: GateSpawnFn = () => ({ status: 128, stdout: '', stderr: 'not a git repo' });
+    const report = runGoalQualityGates(['pnpm test'], { spawnFn, cwd: '/fake' });
     expect(report.commitSha).toBeNull();
   });
 });
@@ -267,8 +280,8 @@ describe('runGoalQualityGates — commitSha', () => {
 // ── runGoalQualityGates — signal kill ────────────────────────────────────────
 
 describe('runGoalQualityGates — signal kill', () => {
-  it('records signal name and failed status when process is signal-killed', async () => {
-    const report = await runGoalQualityGates(['pnpm test'], {
+  it('records signal name and failed status when process is signal-killed', () => {
+    const report = runGoalQualityGates(['pnpm test'], {
       spawnFn: signalKillFn('SIGKILL'),
       cwd: '/fake',
     });
@@ -279,8 +292,8 @@ describe('runGoalQualityGates — signal kill', () => {
     expect(report.results[0]!.output).toContain('SIGKILL');
   });
 
-  it('does not label a signal kill as timed out', async () => {
-    const report = await runGoalQualityGates(['pnpm test'], {
+  it('does not label a signal kill as timed out', () => {
+    const report = runGoalQualityGates(['pnpm test'], {
       spawnFn: signalKillFn('SIGTERM'),
       cwd: '/fake',
     });
@@ -292,8 +305,8 @@ describe('runGoalQualityGates — signal kill', () => {
 // ── runGoalQualityGates — spawn errors (ENOENT, ENOBUFS) ─────────────────────
 
 describe('runGoalQualityGates — spawn errors', () => {
-  it('labels ENOENT as spawn error, not timed out', async () => {
-    const report = await runGoalQualityGates(['pnpm test'], {
+  it('labels ENOENT as spawn error, not timed out', () => {
+    const report = runGoalQualityGates(['pnpm test'], {
       spawnFn: spawnErrorFn('ENOENT', 'spawn pnpm ENOENT'),
       cwd: '/fake',
     });
@@ -304,8 +317,8 @@ describe('runGoalQualityGates — spawn errors', () => {
     expect(report.results[0]!.output).toContain('ENOENT');
   });
 
-  it('labels ENOBUFS as spawn error, not timed out', async () => {
-    const report = await runGoalQualityGates(['pnpm test'], {
+  it('labels ENOBUFS as spawn error, not timed out', () => {
+    const report = runGoalQualityGates(['pnpm test'], {
       spawnFn: spawnErrorFn('ENOBUFS', 'spawnSync ENOBUFS'),
       cwd: '/fake',
     });
@@ -315,14 +328,30 @@ describe('runGoalQualityGates — spawn errors', () => {
   });
 });
 
+// ── runGoalQualityGates — maxBuffer exceeded ─────────────────────────────────
+
+describe('runGoalQualityGates — maxBuffer exceeded', () => {
+  it('labels ERR_CHILD_PROCESS_STDIO_MAXBUFFER with distinct diagnostic', () => {
+    const report = runGoalQualityGates(['pnpm test'], {
+      spawnFn: maxBufferFn(),
+      cwd: '/fake',
+    });
+    expect(report.passed).toBe(false);
+    expect(report.results[0]!.status).toBe('failed');
+    expect(report.results[0]!.output).toContain('maxBuffer');
+    expect(report.results[0]!.output).not.toContain('timed out');
+    expect(report.results[0]!.output).not.toContain('spawn error');
+  });
+});
+
 // ── runGoalQualityGates — spawn throws ───────────────────────────────────────
 
 describe('runGoalQualityGates — spawn throws', () => {
-  it('records failed result when spawnFn throws', async () => {
-    const spawnFn: SpawnFn = () => {
+  it('records failed result when spawnFn throws', () => {
+    const spawnFn: GateSpawnFn = () => {
       throw new Error('spawn failed: ENOENT');
     };
-    const report = await runGoalQualityGates(['pnpm test'], { spawnFn, cwd: '/fake' });
+    const report = runGoalQualityGates(['pnpm test'], { spawnFn, cwd: '/fake' });
     expect(report.passed).toBe(false);
     expect(report.results[0]!.status).toBe('failed');
     expect(report.results[0]!.exitCode).toBeNull();

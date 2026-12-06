@@ -270,11 +270,12 @@ export type SessionPhaseName =
   // Server dropped one or more thinking blocks via `input_transformations`
   // (thinking-binding-controls-2026-08-01 beta, `drop_block` policy). Emitted
   // per drop-bearing frame (both message_start and message_delta paths) so the
-  // witness layer records each frame's droppedCount and source independently.
-  // Distinct from the process-global warn cap — the trace event fires on
-  // every drop-bearing frame so operators can correlate per-session without
-  // depending on the bounded console output.
-  // metadata: { droppedCount, source ('message_start'|'message_delta') }
+  // witness layer records each frame independently, even after the session's
+  // single console notice. Metadata: droppedCount, source ('message_start' |
+  // 'message_delta'), and flat numeric reason_<code> tallies (nonzero only),
+  // e.g. reason_prefix_binding_mismatch: 3. Unknown identifier codes are kept;
+  // malformed/missing reasons use reason_unknown_reason. Scalar fields support
+  // witness where filters such as payload.metadata.reason_model_binding_mismatch.
   // No path values, thinking text, or signatures are recorded.
   | 'thinking_block_dropped'
   // Background process lifecycle — emitted by `bash run_in_background` so
@@ -300,6 +301,17 @@ export type SessionPhaseName =
   | 'compose_leaf_tools_stripped'
   /** Hook-block repeat breaker trip (#3736). metadata: { tool, count, fork }. */
   | 'hook_block_repeat_tripped'
+  /**
+   * Denial circuit breaker trip (#3849). Emitted exactly once when a forked
+   * sub-agent accumulates {@link DENIAL_CIRCUIT_BREAKER_THRESHOLD} consecutive
+   * path-approval containment read denials with no successful tool call in
+   * between, and the breaker aborts the fork fast.
+   * `metadata`: `{ count, fork, deniedPaths }` where `count` is the total
+   * consecutive denials at trip time, `fork` is always `true` (only forks
+   * trip this breaker), and `deniedPaths` is a comma-separated list of the
+   * distinct denied path strings accumulated so far.
+   */
+  | 'denial_circuit_breaker_tripped'
   // Per-endpoint concurrency semaphore wait (#3886). Emitted when a model
   // request queued behind the semaphore and the wait was non-zero. A single
   // event (no paired start); `durationMs` is the queue wait in ms. `metadata`
@@ -365,7 +377,20 @@ export type SessionPhaseName =
   // `metadata.outcome`: 'refresh-null' | 'replay-failed' | 'replayed'.
   // `metadata.status`: HTTP status (401 or 403).
   // `metadata.authMode`: 'oauth' | 'api-key'. PURE OBSERVABILITY.
-  | 'auth_retry_outcome';
+  | 'auth_retry_outcome'
+  // Abandoned-turn drain timed out waiting for a settling turn to end (R1.7,
+  // Refs #5174). Emitted from `ProviderTurns.drain()` when the
+  // `SETTLE_DRAIN_TIMEOUT_MS` race fires before `turn.ended` resolves, i.e.
+  // the provider never yielded a terminal after interrupt. The stuck turn is
+  // force-ended so the waiting send can proceed. `durationMs` is the timeout
+  // value that fired. PURE OBSERVABILITY.
+  | 'drain_timeout'
+  // Abandoned-turn settlement ended on a provider-level error (R1.7,
+  // Refs #5174). Emitted from `settleAbandonedTurn()` when the settlement
+  // catch block fires, carrying the error message in `metadata.error`.
+  // The send waiting behind this turn is not affected — settlement always
+  // resolves, never rejects. PURE OBSERVABILITY.
+  | 'settle_error';
 
 export interface SessionPhasePayload {
   /** Which lifecycle milestone this record marks. */
@@ -375,6 +400,20 @@ export interface SessionPhasePayload {
    * Present on all `*_done` variants; absent on `*_start` variants.
    */
   durationMs?: number;
+  /**
+   * Milliseconds of `durationMs` spent waiting for a human response —
+   * i.e. inside `ask_question`, `exit_plan_mode`, or `clipboard`
+   * elicitation calls. Present on `loop_end` only when at least one
+   * elicitation call occurred this turn; absent otherwise. The difference
+   * `durationMs - awaitingUserMs - pausedMs` is the active working time.
+   */
+  awaitingUserMs?: number;
+  /**
+   * Milliseconds of `durationMs` spent in an operator-pause or provider-
+   * backoff park. Present on `loop_end` only when at least one park
+   * occurred this turn; absent otherwise.
+   */
+  pausedMs?: number;
   /** Phase-specific diagnostic context (e.g. MCP server count on connect). */
   metadata?: Record<string, string | number | boolean>;
   /**

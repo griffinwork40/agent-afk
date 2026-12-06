@@ -36,6 +36,7 @@ function writeSkill(root: string, name: string): void {
 
 beforeEach(() => {
   vi.stubEnv('CODEX_HOME', '');
+  vi.stubEnv('HERMES_HOME', '');
   home = join(tmpdir(), `afk-import-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   mkdirSync(home, { recursive: true });
 });
@@ -72,6 +73,24 @@ describe('parseImportFromConfig', () => {
   it('drops unknown binary keys', () => {
     expect(parseImportFromConfig({ cursor: true, 'claude-code': true })).toEqual({
       'claude-code': { plugins: true, skills: true, mcp: true },
+    });
+  });
+
+  it('handles skills as a string[] (selected categories)', () => {
+    expect(parseImportFromConfig({ hermes: { plugins: false, skills: ['github', 'research'], mcp: false } })).toEqual({
+      hermes: { plugins: false, skills: ['github', 'research'], mcp: false },
+    });
+  });
+
+  it('handles skills: true (all categories, backward compat)', () => {
+    expect(parseImportFromConfig({ hermes: { plugins: false, skills: true, mcp: false } })).toEqual({
+      hermes: { plugins: false, skills: true, mcp: false },
+    });
+  });
+
+  it('handles skills: [] as false (no skills)', () => {
+    expect(parseImportFromConfig({ hermes: { plugins: false, skills: [], mcp: false } })).toEqual({
+      hermes: { plugins: false, skills: false, mcp: false },
     });
   });
 });
@@ -118,6 +137,27 @@ describe('resolveImportedRoots', () => {
     expect(resolved.pluginRoots).toEqual([]);
     expect(resolved.skillRoots).toEqual([]);
     expect(resolved.mcpConfigs).toEqual([]);
+  });
+
+  it('hermes: includes only selected category dirs when skills is a string[]', () => {
+    // Create two category dirs under ~/.hermes/skills/
+    const githubDir = join(home, '.hermes', 'skills', 'github');
+    const researchDir = join(home, '.hermes', 'skills', 'research');
+    mkdirSync(githubDir, { recursive: true });
+    mkdirSync(researchDir, { recursive: true });
+    // Only select 'github'
+    const resolved = resolveImportedRoots({ hermes: { plugins: false, skills: ['github'], mcp: false } }, home);
+    expect(resolved.skillRoots).toEqual([{ dir: githubDir, origin: 'imported:hermes' }]);
+    expect(resolved.skillRoots.map((r) => r.dir)).not.toContain(researchDir);
+  });
+
+  it('hermes: includes all category dirs when skills is true', () => {
+    const githubDir = join(home, '.hermes', 'skills', 'github');
+    const researchDir = join(home, '.hermes', 'skills', 'research');
+    mkdirSync(githubDir, { recursive: true });
+    mkdirSync(researchDir, { recursive: true });
+    const resolved = resolveImportedRoots({ hermes: { plugins: false, skills: true, mcp: false } }, home);
+    expect(resolved.skillRoots.map((r) => r.dir).sort()).toEqual([githubDir, researchDir].sort());
   });
 });
 

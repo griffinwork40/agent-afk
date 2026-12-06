@@ -6,7 +6,7 @@ import { runCleanupFunctions } from '../../utils/cleanupRegistry.js';
 import { activateDumpPrompt } from '../shared-helpers.js';
 import { applySharedChatOptions } from './shared-command-options.js';
 import { palette } from '../palette.js';
-import { setTerminalTitleIfEnabled, formatTerminalTitle } from '../_lib/capture-mode.js';
+import { setReplTitle } from '../_lib/repl-terminal-title.js';
 import { formatCwd } from '../format-cwd.js';
 import { bootstrapSession } from './interactive/bootstrap.js';
 import { drainBootWarnings } from './interactive/boot-warnings.js';
@@ -60,7 +60,7 @@ async function handleRlClose(
   saveCurrentSession: () => string | undefined,
 ): Promise<void> {
   ctx.statusLine.stop();
-  setTerminalTitleIfEnabled(process.stdout, '');
+  setReplTitle('closed');
   ctx.exitReasonRef!.current ??= 'eof';
   printExitSummary(ctx, worktreeHandle, saveCurrentSession);
   console.log(palette.info('ℹ ') + 'Goodbye!');
@@ -110,10 +110,6 @@ export function registerInteractiveCommand(program: Command): void {
           'dirty worktrees are always preserved.',
         worktreeBaseDescriptionSuffix:
           ', or interactive.worktreeBase in afk.config.json.',
-        dangerouslySkipPermissionsDescription:
-          'Force bypass mode (already the default for new installs): skip path-approval prompts; ' +
-          'read/write ANY path with no confirmation. Toggle live with Shift+Tab (permission-mode cycle); ' +
-          'disable persistently with `afk config set permissionMode default`. Does not affect ask_question.',
       },
     ),
   ).action(async (input: string[], options: CliOptions) => {
@@ -269,7 +265,7 @@ export function registerInteractiveCommand(program: Command): void {
       );
 
       ctx.preArmAnchorRow = anchorRow;
-      setTerminalTitleIfEnabled(process.stdout, formatTerminalTitle(process.cwd(), false));
+      setReplTitle('idle');
       ctx.statusLine.start();
       ctx.slashCtx.ui.repaintStatusLine();
 

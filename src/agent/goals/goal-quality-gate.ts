@@ -25,11 +25,18 @@
  * - **Cross-platform shell.** Uses `resolveShell()` (not a hardcoded binary)
  *   so Windows CI routes through Git Bash / PowerShell correctly.
  *
+ * Security: `AFK_GOAL_CHECKS` commands are operator-trusted — they are set
+ * via the host environment, like all other `AFK_*` env vars. No runtime
+ * sanitization is applied; the operator is responsible for the content.
+ * Output is passed through `redactInlineSecrets` before storage to prevent
+ * accidental credential leakage in evidence packets / Telegram notifications.
+ *
  * @module agent/goals/goal-quality-gate
  */
 
 import { spawnSync } from 'node:child_process';
 import { resolveShell } from '../../utils/resolve-shell.js';
+import { redactInlineSecrets } from '../session/prompt-dump.js';
 
 /** Maximum bytes of combined stdout+stderr retained per gate command. */
 export const MAX_OUTPUT_BYTES = 4096;
@@ -84,10 +91,12 @@ export interface SpawnResult {
 }
 
 /**
- * Injectable spawn function. The default wraps Node's `spawnSync` with
- * `encoding: 'utf8'`. Tests supply a stub to avoid forking real processes.
+ * Injectable spawn function for goal quality gates. Named `GateSpawnFn` to
+ * avoid collision with the async `SpawnFn` in `whatif/runner/afk-runner.run.ts`.
+ * The default wraps Node's `spawnSync` with `encoding: 'utf8'`. Tests supply
+ * a stub to avoid forking real processes.
  */
-export type SpawnFn = (
+export type GateSpawnFn = (
   command: string,
   opts: {
     shell: string | boolean;
@@ -96,6 +105,7 @@ export type SpawnFn = (
     encoding: 'utf8';
     stdio: ['ignore', 'pipe', 'pipe'];
     maxBuffer?: number;
+    env?: NodeJS.ProcessEnv;
   },
 ) => SpawnResult;
 
@@ -105,7 +115,7 @@ export interface RunGatesOptions {
    * Override the shell-spawn function. When omitted the real `spawnSync` is
    * used. Tests supply a stub to avoid forking real processes.
    */
-  spawnFn?: SpawnFn;
+  spawnFn?: GateSpawnFn;
   /**
    * Override the per-command timeout in milliseconds.
    * Defaults to `DEFAULT_TIMEOUT_MS`.
@@ -138,8 +148,12 @@ export function parseChecksEnv(raw: string | undefined): string[] {
 /**
  * Retrieve the HEAD commit SHA for the working tree at `cwd`.
  * Returns `null` when git is unavailable or the directory is not a repo.
+ *
+ * Security: passes `GIT_CONFIG_GLOBAL=/dev/null` and
+ * `GIT_CONFIG_SYSTEM=/dev/null` to prevent a crafted `.git/config` from
+ * injecting commands via `core.fsmonitor` or similar hooks.
  */
-function resolveCommitSha(cwd: string, spawnFn: SpawnFn): string | null {
+function resolveCommitSha(cwd: string, spawnFn: GateSpawnFn): string | null {
   try {
     const { shell } = resolveShell();
     const result = spawnFn('git rev-parse HEAD', {
@@ -148,6 +162,11 @@ function resolveCommitSha(cwd: string, spawnFn: SpawnFn): string | null {
       timeout: 5_000,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
+      env: {
+        ...process.env,
+        GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_CONFIG_SYSTEM: '/dev/null',
+      },
     });
     if (result.status === 0) {
       return result.stdout.trim() || null;
@@ -172,11 +191,17 @@ function truncateTail(text: string, maxBytes: number): string {
 
 /**
  * Default spawn wrapper around Node's `spawnSync` with `encoding: 'utf8'`.
+ *
  * Invariant: the command string is passed directly to the shell; the args
  * array is always empty because `shell: true` (or `shell: <path>`) handles
  * argument parsing via the platform shell.
+ *
+ * History: `spawnSync` does not support `detached` — descendant processes
+ * spawned by the check command may survive a timeout kill. This is a known
+ * limitation of the synchronous spawn API. Phase 2d (async goal-completion
+ * loop) can switch to the async `spawn` + process-group kill pattern.
  */
-const defaultSpawnFn: SpawnFn = (command, opts) => {
+const defaultSpawnFn: GateSpawnFn = (command, opts) => {
   const result = spawnSync(command, [], {
     shell: opts.shell,
     cwd: opts.cwd,
@@ -184,6 +209,7 @@ const defaultSpawnFn: SpawnFn = (command, opts) => {
     encoding: opts.encoding,
     stdio: opts.stdio,
     maxBuffer: opts.maxBuffer ?? 32 * 1024 * 1024,
+    env: opts.env,
   });
   return {
     status: result.status,
@@ -193,6 +219,10 @@ const defaultSpawnFn: SpawnFn = (command, opts) => {
     signal: result.signal ?? null,
   };
 };
+
+// Invariant: MAXBUFFER error code from Node child_process when stdout/stderr
+// exceeds the configured maxBuffer limit.
+const MAXBUFFER_CODE = 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
 
 /**
  * Run the configured quality-gate checks for a goal.
@@ -257,15 +287,20 @@ export function runGoalQualityGates(
 
     // Merge stdout + stderr for the retained evidence tail.
     const combined = result.stdout + result.stderr;
-    const output = truncateTail(combined, MAX_OUTPUT_BYTES);
+    const truncated = truncateTail(combined, MAX_OUTPUT_BYTES);
+    // Contract: run output through secret redaction before storing to prevent
+    // accidental credential leakage in evidence packets / Telegram pushes.
+    const output = redactInlineSecrets(truncated);
 
     // Invariant: spawnSync sets status=null when the process is killed by a
-    // signal or when the timeout fires. We distinguish timeout (ETIMEDOUT)
-    // from other errors (ENOENT, ENOBUFS, signal kills) so each gets a
-    // correctly labelled diagnostic prefix.
+    // signal or when the timeout fires. We distinguish timeout (ETIMEDOUT),
+    // maxBuffer exceeded (ERR_CHILD_PROCESS_STDIO_MAXBUFFER), signal kills,
+    // and other spawn errors (ENOENT, EACCES) so each gets a correctly
+    // labelled diagnostic prefix.
     const spawnError = result.error as NodeJS.ErrnoException | undefined;
     const timedOut =
       result.status === null && spawnError?.code === 'ETIMEDOUT';
+    const maxBufferExceeded = spawnError?.code === MAXBUFFER_CODE;
 
     const signalName = result.signal ?? null;
 
@@ -274,6 +309,8 @@ export function runGoalQualityGates(
     let labelledOutput: string;
     if (timedOut) {
       labelledOutput = `[timed out after ${timeoutMs}ms]\n${output}`;
+    } else if (maxBufferExceeded) {
+      labelledOutput = `[output exceeded maxBuffer limit]\n${output}`;
     } else if (signalName != null) {
       labelledOutput = `[killed by ${signalName}]\n${output}`;
     } else if (result.status === null && result.error != null) {
