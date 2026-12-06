@@ -126,6 +126,14 @@ export async function updatePlugin(
         if (mpOutcome.removedPlugins.includes(barePluginName)) {
           return { name, status: 'removed-by-marketplace', marketplace: mpName };
         }
+        // Stamp lastCheckedAt so the staleness advisory resets after a
+        // marketplace update — the up-to-date case below already does this,
+        // but this path returned without it. (PR#5492)
+        upsertPlugin(
+          name,
+          { ...entry, lastCheckedAt: now().toISOString() },
+          indexPath,
+        );
         return {
           name,
           status: 'updated',
@@ -274,6 +282,10 @@ export async function updateAll(
     }
     // Refresh scan cache once per marketplace update. (F2)
     _resetPluginScanCache();
+    // Re-read the index after updateMarketplace so per-plugin upserts use
+    // the on-disk entry (which updateMarketplace may have mutated with new
+    // ref/commit/updatedAt) instead of the stale snapshot. (PR#5492)
+    const freshIdx = readIndex(indexPath);
     for (const name of pluginNames) {
       const barePluginName = name.includes(':') ? name.split(':').slice(1).join(':') : name;
       switch (mpOutcome.status) {
@@ -282,10 +294,9 @@ export async function updateAll(
           if (mpOutcome.removedPlugins.includes(barePluginName)) {
             results.push({ name, status: 'removed-by-marketplace', marketplace: mpName });
           } else {
-            const pluginEntry = idx.plugins[name];
-            if (pluginEntry) {
-              upsertPlugin(name, { ...pluginEntry, lastCheckedAt: now().toISOString() }, indexPath);
-            }
+            const pluginEntry: PluginIndexEntry =
+              freshIdx.plugins[name] ?? idx.plugins[name]!;
+            upsertPlugin(name, { ...pluginEntry, lastCheckedAt: now().toISOString() }, indexPath);
             results.push({
               name,
               status: 'updated',
@@ -297,10 +308,9 @@ export async function updateAll(
           }
           break;
         case 'up-to-date': {
-          const pluginEntry = idx.plugins[name];
-          if (pluginEntry) {
-            upsertPlugin(name, { ...pluginEntry, lastCheckedAt: now().toISOString() }, indexPath);
-          }
+          const pluginEntry: PluginIndexEntry =
+            freshIdx.plugins[name] ?? idx.plugins[name]!;
+          upsertPlugin(name, { ...pluginEntry, lastCheckedAt: now().toISOString() }, indexPath);
           results.push({
             name,
             status: 'up-to-date',
