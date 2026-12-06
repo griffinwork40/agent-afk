@@ -69,6 +69,7 @@ export function collectSupportedCommands(scope?: SupportedCommandsScope): Promis
         if (e.flags && e.flags.length > 0) info.flags = e.flags;
         if (e.category) info.category = e.category;
         if (e.source) info.source = e.source;
+        if (e.aliases && e.aliases.length > 0) info.aliases = e.aliases;
         return info;
       }),
     );

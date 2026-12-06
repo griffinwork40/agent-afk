@@ -36,6 +36,8 @@ export interface FakeServerConfig {
   publishDelays?: Record<string, number>;
   /** Spawn a long-lived grandchild at startup and log its pid as `grandchild`. */
   spawnGrandchild?: boolean;
+  /** Exit immediately after spawning the grandchild (simulate crash-first). */
+  exitAfterGrandchild?: boolean;
   /** Definition result echoes this file's open copy, falling back to disk. */
   readFileUri?: string;
   capabilities?: Record<string, unknown>;
@@ -50,6 +52,8 @@ export interface FakeServerConfig {
   workspaceSymbols?: unknown[];
   codeActions?: unknown[];
   resolvedCodeAction?: unknown;
+  /** Result for textDocument/hover. null means no hover info. */
+  hoverResult?: unknown;
   /** workspace/applyEdit sent during executeCommand; command completes after its reply. */
   commandEdit?: unknown;
   /**
@@ -59,6 +63,12 @@ export interface FakeServerConfig {
   commandEdits?: unknown[];
   /** Delay (ms) between receiving executeCommand and pushing the first edit. */
   commandDelayMs?: number;
+  /**
+   * Path to a file the server polls for (100 ms interval) before pushing the
+   * first edit. Use instead of `commandDelayMs` for deterministic tests: the
+   * test creates the file once the concurrent work it needs to complete is done.
+   */
+  commandHoldFile?: string;
 }
 
 /** Write the fake server script to `scriptPath`. */
@@ -72,6 +82,7 @@ if (cfg.crashOnStart) process.exit(1);
 if (cfg.spawnGrandchild) {
   const gc = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
   log({ grandchild: gc.pid });
+  if (cfg.exitAfterGrandchild) process.exit(0);
 }
 const texts = new Map();
 const versions = new Map();
@@ -103,6 +114,7 @@ const handle = (m) => {
     'workspace/symbol': cfg.workspaceSymbols || [],
     'textDocument/codeAction': cfg.codeActions || [],
     'codeAction/resolve': cfg.resolvedCodeAction || null,
+    'textDocument/hover': cfg.hoverResult === undefined ? null : cfg.hoverResult,
   };
   if (Object.prototype.hasOwnProperty.call(results, m.method) || m.method === 'workspace/executeCommand') {
     if (cfg.crashOnRequest) process.exit(1);
@@ -110,6 +122,10 @@ const handle = (m) => {
     if (cfg.requestError) return send({ id: m.id, error: { code: -32601, message: 'nope' } });
     if (m.method === 'workspace/executeCommand' && commandEdits) {
       commandId = m.id;
+      if (cfg.commandHoldFile) {
+        const poll = () => fs.existsSync(cfg.commandHoldFile) ? pushEdit(1) : setTimeout(poll, 100);
+        return void setTimeout(poll, 0);
+      }
       return cfg.commandDelayMs ? void setTimeout(() => pushEdit(1), cfg.commandDelayMs) : pushEdit(1);
     }
     return send({ id: m.id, result: results[m.method] === undefined ? null : results[m.method] });

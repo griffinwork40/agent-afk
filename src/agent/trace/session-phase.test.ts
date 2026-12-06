@@ -398,6 +398,8 @@ describe('SessionPhaseName union ↔ SessionPhaseNameSchema parity', () => {
     context_pressure_wind_down: true,
     catalog_model_upgrade: true,
     hook_block_repeat_tripped: true,
+    endpoint_semaphore_wait: true,
+    denial_circuit_breaker_tripped: true,
     billing_settled: true,
     subagent_model_fallback: true,
     model_fallback: true,
@@ -406,6 +408,8 @@ describe('SessionPhaseName union ↔ SessionPhaseNameSchema parity', () => {
     prompt_fragment_sizes: true,
     ratelimit_unified_state: true,
     auth_retry_outcome: true,
+    drain_timeout: true,
+    settle_error: true,
   };
 
   it('the Zod enum contains exactly the union members (no drift either way)', () => {

@@ -236,10 +236,10 @@ The non-TUI model listing marks unavailable aliases with `needs sign-in`. The cu
 
 ## Plan safely and manage tasks
 
-**Shift+Tab** cycles `default → plan → bypassPermissions → default`. In autonomous mode it exits AFK and lands on `default`; it never enters AFK. Use `/afk` to enter autonomous operation. The status line and transient mode notice show the active mode.
+**Shift+Tab** toggles between `bypassPermissions` and `plan` mode. `/plan` or `/plan <prompt>` enters plan mode directly. The status line and transient mode notice show the active mode.
 
 <Callout type="warn">
-`bypassPermissions` removes path-approval prompts and containment. Do not treat Shift+Tab as only a plan toggle: cycling from plan lands in bypass. See [Permissions](/configuration/permissions).
+`bypassPermissions` removes path-approval prompts and containment. Shift+Tab from plan lands in bypass. See [Permissions](/configuration/permissions).
 </Callout>
 
 `/plan on` enters a read-only planning conversation: writes and mutating shell commands are refused, while read-only investigation runs. `/plan off` returns to default mode and starts a turn to save the plan under `.afk/plans/` and implement it. Shift+Tab changes modes without seeding implementation.
@@ -254,7 +254,7 @@ Other slash-command highlights, grouped by task:
 | --- | --- |
 | Inspect the session | `/stats`, `/tools`, `/mcp`, `/debug`, `/doctor`. |
 | Manage context and goals | `/compact`, `/goal`, `/todo`, `/spine`. |
-| Control access | `/allow-dir`, `/afk`, Shift+Tab. |
+| Control access | `/allow-dir`, Shift+Tab. |
 | Discover extensions | `/skills`, `/agents`, `/reload-plugins`. |
 | Start guided work | `/get-started`, `/mint`, `/diagnose`, `/service-setup`, `/telegram-setup`. |
 | Project maintenance | `/init`. |
@@ -277,7 +277,9 @@ Prose normally wraps at 80 columns and wider unbordered content, including code,
 
 ### Titles, notifications, and upgrades
 
-On a TTY, AFK sets the terminal title to include the project and adds `running` during turns. `AFK_TERM_TITLE=0` leaves your title alone. Completion notifications through OSC 9 are opt-in with `AFK_NOTIFY=1` and require terminal support.
+On a TTY, the terminal title is `afk — <cwd basename>` when idle, `afk — <cwd basename> · running` during a model turn (including turns started by slash commands, which previously left the title idle), and `afk — <cwd basename> · needs input` while a REPL prompt waits for a human response mid-turn. AFK clears the title on exit. `AFK_TERM_TITLE=0` leaves your title alone.
+
+Completion notifications through OSC 9 are opt-in with `AFK_NOTIFY=1` and require terminal support.
 
 If AFK is upgraded while this REPL is running, a notice identifies the installed and running versions. The running process does not restart automatically. Save your work and restart the session to load the new version.
 

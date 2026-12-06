@@ -26,8 +26,8 @@ export function observeFallbackNotice(event: ProviderEvent, getConfigDeps: () =>
     event.fallback?.to !== undefined
   ) {
     const deps = getConfigDeps();
-    applyFallbackModel(event.fallback.to, deps);
-    const modelFallback = { ...event.fallback, text: event.text };
-    deps.getStateManager().setSessionMetadata((prev) => ({ ...prev, modelFallback }));
+    // Pass the full notice so applyFallbackModel writes `model` and
+    // `modelFallback` in a single setSessionMetadata call (#10, #4904).
+    applyFallbackModel(event.fallback.to, deps, { ...event.fallback, text: event.text });
   }
 }

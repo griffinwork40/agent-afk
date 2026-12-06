@@ -73,6 +73,16 @@ export interface SessionOwnerOptions {
    * directory the operator launched the server in.
    */
   allowArbitraryCwd?: boolean;
+  /**
+   * Enable per-turn file checkpointing for /rewind (#4271).
+   *
+   * Default: `true` (on). Pass `false` to opt out, matching the REPL's
+   * `fileCheckpoints: false` mechanism. When enabled, `write_file`, `edit_file`,
+   * `patch_apply`, and bash calls in git repos snapshot file bytes each turn so
+   * `/rewind → files | both` can restore them. Setting this to `false` leaves
+   * conversation-only rewind available but prevents any file restoration.
+   */
+  fileCheckpoints?: boolean;
 }
 
 /** Owns the lifecycle of every session this process can actually drive. */
@@ -157,7 +167,16 @@ export class SessionOwner {
 
     // Hook registry with the shared memory store so session-end writes land in
     // the same instance the provider's memory tools read from.
-    const getPermissionMode = () => session?.getSessionMetadata().permissionMode ?? (this.options.permissionMode ?? 'default');
+    // No hooksAtSessionCwd / userHooks: loadHooksConfig is not called here.
+    // The web surface runs inside a long-lived server process that may serve
+    // sessions for many different cwds; loading project-scoped hook files at
+    // session-create time would run untrusted code from an arbitrary directory
+    // chosen by the browser. User-scope hooks (~/.afk/hooks/) are similarly
+    // omitted: the web server has no concept of "the current user's config dir"
+    // relative to a browser-supplied session cwd. Both gaps are recorded in the
+    // surface capability census (surface-capability-census.test.ts) under the
+    // 'web' surface as intentional omissions.
+    const getPermissionMode = () => session?.getSessionMetadata().permissionMode ?? (this.options.permissionMode ?? 'bypassPermissions');
     const { registry } = createDefaultHookRegistry(
       undefined, 'web', wiring.memoryStore, getPermissionMode, undefined,
       { cwd, traceWriter: wiring.traceWriter },
@@ -169,14 +188,17 @@ export class SessionOwner {
       apiKey,
       cwd,
       hookRegistry: registry,
-      permissionMode: this.options.permissionMode ?? 'default',
+      permissionMode: this.options.permissionMode ?? 'bypassPermissions',
       provider: wiring.provider,
+      ...(wiring.providerFactory !== undefined ? { providerFactory: wiring.providerFactory } : {}),
       drainSubagents: wiring.drainSubagents,
       getPendingChildTerminalWrites: wiring.getPendingChildTerminalWrites,
       getPendingChildBillingStreams: wiring.getPendingChildBillingStreams,
       ...(wiring.systemPrompt !== undefined ? { systemPrompt: wiring.systemPrompt } : {}),
       ...(wiring.systemPromptSource !== undefined ? { systemPromptSource: wiring.systemPromptSource } : {}),
       ...(wiring.traceWriter !== undefined ? { traceWriter: wiring.traceWriter } : {}),
+      // File checkpointing for /rewind (#4271): default on, opt-out via fileCheckpoints:false.
+      enableFileCheckpointing: this.options.fileCheckpoints !== false,
       // Resume/fork fields — only safe resume-specific keys merged here.
       ...(resumeConfig.resume !== undefined ? { resume: resumeConfig.resume } : {}),
       ...(resumeConfig.sessionId !== undefined ? { sessionId: resumeConfig.sessionId } : {}),

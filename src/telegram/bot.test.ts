@@ -7,7 +7,7 @@ import { TelegramBot } from './bot';
 import { isRateLimitError, isNetworkError } from './error-utils';
 import * as skillBridge from '../agent/tools/skill-bridge.js';
 import type { IAgentSession, AgentConfig, SessionState, OutputEvent } from '../agent/types';
-import type { Context } from 'telegraf';
+import type { Context, Telegraf } from 'telegraf';
 
 // Mock agent session with streaming
 class MockAgentSession implements IAgentSession {
@@ -367,269 +367,6 @@ describe('TelegramBot', () => {
     });
   });
 
-  describe('auto-subscribe watch output topic threading', () => {
-    test('auto-subscribe send callback passes sendOptions to sendMessage (General = no thread id)', async () => {
-      // Regression for #1023: auto-subscribe sent to sendMessage(chatId, part)
-      // with no options, so watch output always landed in General regardless of
-      // the watched session's topic. The fix threads sendOptions(route) through.
-      //
-      // When no session data exists for the chat (getActiveRouteForChat returns
-      // undefined), the fallback { chatId } is used. General produces sendOptions
-      // = {}, so the third argument is {} (not undefined/absent) — non-topic
-      // chats receive byte-identical sends; the option is present but has no
-      // thread id key.
-      const sendMessageMock = vi.fn(async () => ({ message_id: 1, text: '', date: 0, chat: { id: 12345 } }));
-      (bot as any).bot.telegram.sendMessage = sendMessageMock;
-
-      const presence = await import('../agent/awareness/presence.js');
-      const presenceSpy = vi.spyOn(presence, 'readLivePresenceFiles').mockResolvedValue([
-        { surface: 'cli', afk: true, sessionId: 'session-abc', cwd: '/tmp', model: 'claude', pid: 1, startedAt: '' },
-      ] as Awaited<ReturnType<typeof presence.readLivePresenceFiles>>);
-
-      // Stub watchManager so it calls the send callback we capture.
-      let capturedSend: ((msg: string) => Promise<void>) | undefined;
-      const watchManagerSpy = vi.spyOn((bot as any).watchManager, 'start').mockImplementation(
-        (_chatId: number, _sessionId: string, send: (msg: string) => Promise<void>) => {
-          capturedSend = send;
-        },
-      );
-      vi.spyOn((bot as any).watchManager, 'watching').mockReturnValue(undefined);
-      vi.spyOn((bot as any).watchManager, 'getWatched').mockReturnValue(undefined);
-
-      try {
-        await (bot as any).runAutoSubscribeTick();
-
-        // The watch was started.
-        expect(watchManagerSpy).toHaveBeenCalledTimes(1);
-        expect(capturedSend).toBeDefined();
-
-        // Now fire the send callback and verify sendMessage received options.
-        await capturedSend!('hello from CLI');
-
-        expect(sendMessageMock).toHaveBeenCalledTimes(1);
-        const [calledChatId, calledText, calledOpts] = sendMessageMock.mock.calls[0] as [number, string, unknown];
-        expect(calledChatId).toBe(12345);
-        expect(calledText).toBe('hello from CLI');
-        // General topic → sendOptions returns {} (no message_thread_id key).
-        expect(calledOpts).toEqual({});
-        expect(calledOpts).not.toHaveProperty('message_thread_id');
-      } finally {
-        presenceSpy.mockRestore();
-        watchManagerSpy.mockRestore();
-      }
-    });
-
-    test('auto-subscribe send callback uses chatId from allowed set, not hardcoded', async () => {
-      // Verify the send callback captures the loop's chatId, not a stale outer ref.
-      const sendMessageMock = vi.fn(async () => ({ message_id: 1, text: '', date: 0, chat: { id: 12345 } }));
-      (bot as any).bot.telegram.sendMessage = sendMessageMock;
-
-      const presence = await import('../agent/awareness/presence.js');
-      const presenceSpy = vi.spyOn(presence, 'readLivePresenceFiles').mockResolvedValue([
-        { surface: 'cli', afk: true, sessionId: 'session-xyz', cwd: '/tmp', model: 'claude', pid: 2, startedAt: '' },
-      ] as Awaited<ReturnType<typeof presence.readLivePresenceFiles>>);
-
-      let capturedSend: ((msg: string) => Promise<void>) | undefined;
-      vi.spyOn((bot as any).watchManager, 'start').mockImplementation(
-        (_chatId: number, _sessionId: string, send: (msg: string) => Promise<void>) => {
-          capturedSend = send;
-        },
-      );
-      vi.spyOn((bot as any).watchManager, 'watching').mockReturnValue(undefined);
-      vi.spyOn((bot as any).watchManager, 'getWatched').mockReturnValue(undefined);
-
-      try {
-        await (bot as any).runAutoSubscribeTick();
-        expect(capturedSend).toBeDefined();
-        await capturedSend!('msg');
-
-        // The chatId forwarded to sendMessage must match the allowed chat.
-        expect(sendMessageMock.mock.calls[0]![0]).toBe(12345);
-      } finally {
-        presenceSpy.mockRestore();
-        vi.restoreAllMocks();
-      }
-    });
-
-    test('auto-subscribe resolves the complete active route when each message is sent (#1222)', async () => {
-      const sendMessageMock = vi.fn(async () => ({ message_id: 1, text: '', date: 0, chat: { id: 12345 } }));
-      (bot as any).bot.telegram.sendMessage = sendMessageMock;
-
-      const presence = await import('../agent/awareness/presence.js');
-      const presenceSpy = vi.spyOn(presence, 'readLivePresenceFiles').mockResolvedValue([
-        { surface: 'cli', afk: true, sessionId: 'session-topic', cwd: '/tmp', model: 'claude', pid: 3, startedAt: '' },
-      ] as Awaited<ReturnType<typeof presence.readLivePresenceFiles>>);
-
-      // #1267 supplies the complete active route; #1270 requires that route to
-      // be resolved at send time so a long-lived watch follows topic changes.
-      const activeRouteSpy = vi.spyOn((bot as any).sessionManager, 'getActiveRouteForChat').mockReturnValue(
-        { chatId: 12345, threadId: 42 },
-      );
-
-      let capturedSend: ((msg: string) => Promise<void>) | undefined;
-      let capturedRoute: (() => { chatId: number; threadId?: number }) | undefined;
-      const watchManagerSpy = vi.spyOn((bot as any).watchManager, 'start').mockImplementation(
-        (
-          _chatId: number,
-          _sessionId: string,
-          send: (msg: string) => Promise<void>,
-          route: () => { chatId: number; threadId?: number },
-        ) => {
-          capturedSend = send;
-          capturedRoute = route;
-        },
-      );
-      vi.spyOn((bot as any).watchManager, 'watching').mockReturnValue(undefined);
-      vi.spyOn((bot as any).watchManager, 'getWatched').mockReturnValue(undefined);
-
-      try {
-        await (bot as any).runAutoSubscribeTick();
-        expect(watchManagerSpy).toHaveBeenCalledTimes(1);
-        expect(capturedSend).toBeDefined();
-        expect(capturedRoute).toBeDefined();
-
-        activeRouteSpy.mockReturnValue({ chatId: 12345, threadId: 77 });
-        await capturedSend!('watch output');
-
-        expect(sendMessageMock).toHaveBeenCalledWith(
-          12345,
-          'watch output',
-          { message_thread_id: 77 },
-        );
-        expect(capturedRoute!()).toEqual({ chatId: 12345, threadId: 77 });
-      } finally {
-        presenceSpy.mockRestore();
-        activeRouteSpy.mockRestore();
-        watchManagerSpy.mockRestore();
-        vi.restoreAllMocks();
-      }
-    });
-
-    test('auto-subscribe falls back to General when no active route exists (#1222 backward-compat)', async () => {
-      const sendMessageMock = vi.fn(async () => ({ message_id: 1, text: '', date: 0, chat: { id: 12345 } }));
-      (bot as any).bot.telegram.sendMessage = sendMessageMock;
-      vi.spyOn((bot as any).sessionManager, 'getActiveRouteForChat').mockReturnValue(undefined);
-
-      const presence = await import('../agent/awareness/presence.js');
-      const presenceSpy = vi.spyOn(presence, 'readLivePresenceFiles').mockResolvedValue([
-        { surface: 'cli', afk: true, sessionId: 'session-no-topic', cwd: '/tmp', model: 'claude', pid: 4, startedAt: '' },
-      ] as Awaited<ReturnType<typeof presence.readLivePresenceFiles>>);
-
-      let capturedSend: ((msg: string) => Promise<void>) | undefined;
-      vi.spyOn((bot as any).watchManager, 'start').mockImplementation(
-        (_chatId: number, _sessionId: string, send: (msg: string) => Promise<void>) => {
-          capturedSend = send;
-        },
-      );
-      vi.spyOn((bot as any).watchManager, 'watching').mockReturnValue(undefined);
-      vi.spyOn((bot as any).watchManager, 'getWatched').mockReturnValue(undefined);
-
-      try {
-        await (bot as any).runAutoSubscribeTick();
-        expect(capturedSend).toBeDefined();
-        await capturedSend!('general watch');
-
-        const [, , calledOpts] = sendMessageMock.mock.calls[0] as [number, string, unknown];
-        expect(calledOpts).toEqual({});
-      } finally {
-        presenceSpy.mockRestore();
-        vi.restoreAllMocks();
-      }
-    });
-
-    test('auto-subscribe send uses live thread id resolved at send time, not tick time (#1271 F3)', async () => {
-      // Regression for #1271 F3: previously autoRoute was captured once when
-      // the watch was registered (tick time). If the active thread changed
-      // between the tick and the next send, the stale value was used. The fix
-      // resolves getActiveRouteForChat lazily inside `send` via a closure.
-      //
-      // This test verifies live resolution: getActiveRouteForChat returns route
-      // with threadId 42 on the first send and threadId 99 on the second. Each
-      // `send` invocation must observe the CURRENT return value — not a snapshot
-      // from tick time.
-      const sendMessageMock = vi.fn(async () => ({ message_id: 1, text: '', date: 0, chat: { id: 12345 } }));
-      (bot as any).bot.telegram.sendMessage = sendMessageMock;
-
-      // Returns different routes on successive calls to prove lazy resolution.
-      let callCount = 0;
-      vi.spyOn((bot as any).sessionManager, 'getActiveRouteForChat').mockImplementation(() => {
-        callCount += 1;
-        return callCount === 1 ? { chatId: 12345, threadId: 42 } : { chatId: 12345, threadId: 99 };
-      });
-
-      const presence = await import('../agent/awareness/presence.js');
-      const presenceSpy = vi.spyOn(presence, 'readLivePresenceFiles').mockResolvedValue([
-        { surface: 'cli', afk: true, sessionId: 'session-live-route', cwd: '/tmp', model: 'claude', pid: 5, startedAt: '' },
-      ] as Awaited<ReturnType<typeof presence.readLivePresenceFiles>>);
-
-      let capturedSend: ((msg: string) => Promise<void>) | undefined;
-      vi.spyOn((bot as any).watchManager, 'start').mockImplementation(
-        (_chatId: number, _sessionId: string, send: (msg: string) => Promise<void>) => {
-          capturedSend = send;
-        },
-      );
-      vi.spyOn((bot as any).watchManager, 'watching').mockReturnValue(undefined);
-      vi.spyOn((bot as any).watchManager, 'getWatched').mockReturnValue(undefined);
-
-      try {
-        await (bot as any).runAutoSubscribeTick();
-        expect(capturedSend).toBeDefined();
-
-        // First send — callCount becomes 1 → thread 42.
-        await capturedSend!('first message');
-        expect(sendMessageMock.mock.calls[0]![2]).toEqual({ message_thread_id: 42 });
-
-        // Second send — callCount becomes 2 → thread 99 (simulates thread change).
-        await capturedSend!('second message');
-        expect(sendMessageMock.mock.calls[1]![2]).toEqual({ message_thread_id: 99 });
-      } finally {
-        presenceSpy.mockRestore();
-        vi.restoreAllMocks();
-      }
-    });
-
-    test('auto-subscribe treats threadId === 0 as General (#1271 F4)', async () => {
-      // Regression for #1271 F4: threadId === 0 is not a valid Telegram topic id.
-      // getActiveRouteForChat returning a route with threadId 0 must fall through
-      // to General (no thread id in sendOptions) rather than emitting
-      // { message_thread_id: 0 } which Telegram rejects.
-      const sendMessageMock = vi.fn(async () => ({ message_id: 1, text: '', date: 0, chat: { id: 12345 } }));
-      (bot as any).bot.telegram.sendMessage = sendMessageMock;
-
-      vi.spyOn((bot as any).sessionManager, 'getActiveRouteForChat').mockReturnValue({ chatId: 12345, threadId: 0 });
-
-      const presence = await import('../agent/awareness/presence.js');
-      const presenceSpy = vi.spyOn(presence, 'readLivePresenceFiles').mockResolvedValue([
-        { surface: 'cli', afk: true, sessionId: 'session-zero-thread', cwd: '/tmp', model: 'claude', pid: 6, startedAt: '' },
-      ] as Awaited<ReturnType<typeof presence.readLivePresenceFiles>>);
-
-      let capturedSend: ((msg: string) => Promise<void>) | undefined;
-      vi.spyOn((bot as any).watchManager, 'start').mockImplementation(
-        (_chatId: number, _sessionId: string, send: (msg: string) => Promise<void>) => {
-          capturedSend = send;
-        },
-      );
-      vi.spyOn((bot as any).watchManager, 'watching').mockReturnValue(undefined);
-      vi.spyOn((bot as any).watchManager, 'getWatched').mockReturnValue(undefined);
-
-      try {
-        await (bot as any).runAutoSubscribeTick();
-        expect(capturedSend).toBeDefined();
-
-        await capturedSend!('zero-thread message');
-
-        expect(sendMessageMock).toHaveBeenCalledTimes(1);
-        const [, , calledOpts] = sendMessageMock.mock.calls[0] as [number, string, unknown];
-        // threadId 0 → General → sendOptions must return {} (no message_thread_id).
-        expect(calledOpts).toEqual({});
-        expect(calledOpts).not.toHaveProperty('message_thread_id');
-      } finally {
-        presenceSpy.mockRestore();
-        vi.restoreAllMocks();
-      }
-    });
-  });
-
   describe('wave resumption offer routing', () => {
     test('sends an offer to the session topic', () => {
       const sendMessageMock = vi.fn(async () => ({ message_id: 1 }));
@@ -662,10 +399,83 @@ describe('TelegramBot', () => {
   });
 
   describe('lifecycle', () => {
+    test('finishes startup while launch remains pending', async () => {
+      const inner = (bot as unknown as { bot: Telegraf }).bot;
+      vi.spyOn(inner.telegram, 'callApi').mockImplementation(() => new Promise(() => {}));
+      const launch = vi.spyOn(inner, 'launch').mockImplementation(async () => {
+        await inner.telegram.callApi('getUpdates', { timeout: 50 });
+      });
+      const setCommands = vi.spyOn(inner.telegram, 'setMyCommands').mockResolvedValue(true);
+      const stop = vi.spyOn(inner, 'stop').mockImplementation(() => {});
+      const log = vi.spyOn(bot as unknown as { log: (...args: unknown[]) => void }, 'log');
+      const started = bot.start();
+      void started.catch(() => {});
+
+      await vi.waitFor(() => expect(setCommands).toHaveBeenCalledOnce());
+      await started;
+      expect(launch).toHaveBeenCalledOnce();
+      expect(bot.getStats().running).toBe(true);
+      expect(log).toHaveBeenCalledWith('Bot started successfully');
+      await bot.stop();
+      expect(stop).toHaveBeenCalledOnce();
+    });
+
+    test('stops the real Telegraf polling loop with a mocked API', async () => {
+      const inner = (bot as unknown as { bot: Telegraf }).bot;
+      const methods: string[] = [];
+      let pollAborted = false;
+      vi.spyOn(inner.telegram, 'callApi').mockImplementation(async (method, _payload, options) => {
+        methods.push(method);
+        const signal = options?.signal;
+        if (method === 'getUpdates' && signal) {
+          return new Promise<never>((_resolve, reject) => {
+            signal.addEventListener('abort', () => {
+              pollAborted = true;
+              reject(Object.assign(new Error('poll aborted'), { name: 'AbortError' }));
+            });
+          });
+        }
+        if (method === 'getMe') return { id: 1, username: 'testbot' } as never;
+        if (method === 'deleteWebhook' || method === 'setMyCommands') return true as never;
+        if (method === 'getUpdates') return [] as never; // Final offset sync.
+        throw new Error(`Unexpected Telegram call: ${method}`);
+      });
+
+      const { polling } = await bot.start();
+      expect(methods).toEqual(['getMe', 'deleteWebhook', 'getUpdates', 'setMyCommands']);
+      await bot.stop();
+      await polling;
+      expect(pollAborted).toBe(true);
+      expect(bot.getStats().running).toBe(false);
+    });
+
+    test.each(['getMe', 'deleteWebhook'] as const)('fails startup when %s rejects', async (method) => {
+      const inner = (bot as unknown as { bot: Telegraf }).bot;
+      const failure = new Error(`${method} failed`);
+      const api = vi.spyOn(inner.telegram, 'callApi').mockImplementation(async (name) => {
+        if (name === method) throw failure;
+        throw new Error(`Unexpected Telegram call: ${name}`);
+      });
+      if (method === 'deleteWebhook') {
+        vi.spyOn(inner.telegram, 'getMe').mockResolvedValue({
+          id: 1, is_bot: true, first_name: 'Test', username: 'testbot',
+          can_join_groups: false, can_read_all_group_messages: false, supports_inline_queries: false,
+        });
+      }
+
+      await expect(bot.start()).rejects.toBe(failure);
+      expect(api).toHaveBeenCalledTimes(1);
+      expect(inner.telegram.callApi).toBe(api);
+      expect(bot.getStats().running).toBe(false);
+    });
+
     test('should not allow starting twice', async () => {
-      // Mock Telegraf network calls reached in start()
-      (bot as any).bot.launch = vi.fn(async () => {});
-      (bot as any).bot.telegram.setMyCommands = vi.fn(async () => {});
+      const inner = (bot as unknown as { bot: Telegraf }).bot;
+      vi.spyOn(inner.telegram, 'callApi').mockImplementation(() => new Promise(() => {}));
+      vi.spyOn(inner, 'launch').mockImplementation(async () => {
+        await inner.telegram.callApi('getUpdates', { timeout: 50 });
+      });
+      vi.spyOn(inner.telegram, 'setMyCommands').mockResolvedValue(true);
 
       await bot.start();
       await expect(bot.start()).rejects.toThrow('already running');
@@ -687,10 +497,13 @@ describe('TelegramBot', () => {
         .mockImplementation(async () => {
           order.push('entrypoints');
         });
-      (bot as any).bot.launch = vi.fn(async () => {
+      const inner = (bot as unknown as { bot: Telegraf }).bot;
+      vi.spyOn(inner.telegram, 'callApi').mockImplementation(() => new Promise(() => {}));
+      vi.spyOn(inner, 'launch').mockImplementation(async () => {
         order.push('launch');
+        await inner.telegram.callApi('getUpdates', { timeout: 50 });
       });
-      (bot as any).bot.telegram.setMyCommands = vi.fn(async () => {});
+      vi.spyOn(inner.telegram, 'setMyCommands').mockResolvedValue(true);
 
       await bot.start();
       await bot.stop();

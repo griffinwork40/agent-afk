@@ -92,6 +92,9 @@ export async function runOneTurn(
 
   const { verdictLedger, loopStageBar, mascotBar, healthRail } = footer;
   const capture: TerminalCapture = { kind: undefined, doneHasEvidence: undefined, doneClassification: undefined };
+  // Tracks mid-turn tool events seen via onToolEvent so onContextProgress can
+  // pass the live count to healthRail.update() before recordTurn() fires.
+  let midTurnToolCount = 0;
 
   // Enable and reset the code-block register so `/copy N` indices match
   // blocks rendered in THIS turn, not a prior one. Idempotent after first call.
@@ -105,6 +108,10 @@ export async function runOneTurn(
     });
   });
   momentumTicker.start();
+  // Signal to the health rail that a turn is starting so it shows T(n+1)
+  // immediately rather than waiting for the completed-turn update().
+  healthRail?.markTurnStart();
+  midTurnToolCount = 0;
   // Contract: pass rawUserText (pre-injection) so activity.promptHead records
   // what the operator typed, never peer message bodies or bg-result content.
   markPresenceTurn(ctx.stats.sessionId, 'busy', rawUserText);
@@ -119,7 +126,13 @@ export async function runOneTurn(
         ctx.stats.model = to as typeof ctx.stats.model;
         ctx.statusLine.repaint(formatStatusFields(ctx.stats, ctx.contextSampler, ctx.gitStatusSampler, maxTurnsNum));
       },
-      onToolEvent: (event) => footer.bgResultNotifier.observeToolEvent(event),
+      onToolEvent: (event) => {
+        footer.bgResultNotifier.observeToolEvent(event);
+        // Count every tool_use_detail event (tool start) for the mid-turn
+        // display. tool_result events update the same ToolEvent object in-place,
+        // so counting starts is correct — it matches what recordTurn will count.
+        if (event.result === undefined) midTurnToolCount++;
+      },
       ...(ctx.subagentControl ? { subagentControl: ctx.subagentControl } : {}),
       // #2542/#2735: Forward the detach registry so the Ctrl+B handler can
       // free the model's turn while a bash process keeps running.
@@ -150,6 +163,7 @@ export async function runOneTurn(
       },
       async onAfterTurn() {
         momentumTicker.stop();
+        midTurnToolCount = 0;
         await ctx.contextSampler.onTurn(ctx.stats.totalTurns);
         await ctx.gitStatusSampler.refresh();
         ctx.statusLine.repaint(formatStatusFields(ctx.stats, ctx.contextSampler, ctx.gitStatusSampler, maxTurnsNum));
@@ -187,7 +201,7 @@ export async function runOneTurn(
       async onContextProgress() {
         await ctx.contextSampler.refresh();
         ctx.statusLine.repaint(formatStatusFields(ctx.stats, ctx.contextSampler, ctx.gitStatusSampler, maxTurnsNum));
-        healthRail?.update(ctx.stats, ctx.contextSampler.getRatio());
+        healthRail?.update(ctx.stats, ctx.contextSampler.getRatio(), midTurnToolCount);
       },
       ...(loopStageBar
         ? {

@@ -355,7 +355,14 @@ export async function removeManagedWorktreeGuarded(
     }
     const ahead = await managedWorktreeCommitsAhead(execFile, repoRoot, worktreePath);
     if (ahead > 0) {
-      return { removed: false, reason: 'commits-ahead', commitsAhead: ahead };
+      // Allow removal when every commit is already reachable from the upstream
+      // tracking ref (i.e. the branch was pushed or merged). The work is durable
+      // on the remote, so the checkout is safe to drop without force (#4829).
+      const unpushed = await probeUnpushedCommits(execFile, worktreePath);
+      if (unpushed) {
+        return { removed: false, reason: 'commits-ahead', commitsAhead: ahead };
+      }
+      // All commits are upstream-reachable — fall through to removal.
     }
   }
   const gitArgs = ['-C', repoRoot, 'worktree', 'remove'];
@@ -481,7 +488,18 @@ async function probeUnpushedCommits(execFile: ExecFileFn, worktreePath: string):
   try {
     const r = await execFile('git', ['--no-optional-locks', '-C', worktreePath, 'log', '--oneline', '@{upstream}..HEAD']);
     return r.stdout.trim();
-  } catch { return 'probe-failed'; }
+  } catch {
+    // @{upstream} is not configured (branch was pushed without -u). Fall back to
+    // origin/<branch> if we can determine the current branch name.
+    // Assumes 'origin' remote; non-standard remote names fail safe to 'probe-failed'.
+    try {
+      const b = await execFile('git', ['--no-optional-locks', '-C', worktreePath, 'branch', '--show-current']);
+      const branch = b.stdout.trim();
+      if (!branch) return 'probe-failed'; // detached HEAD — fail safe
+      const r2 = await execFile('git', ['--no-optional-locks', '-C', worktreePath, 'log', '--oneline', `origin/${branch}..HEAD`]);
+      return r2.stdout.trim();
+    } catch { return 'probe-failed'; }
+  }
 }
 
 /**
@@ -495,6 +513,11 @@ async function probeUnpushedCommits(execFile: ExecFileFn, worktreePath: string):
  * we re-query the upstream to catch the race where a subagent pushed its branch
  * but the teardown still sees stale commitsAhead data. If the re-probe finds the
  * remote holds all commits, the tree is removed rather than preserved.
+ *
+ * Note (post-#5367): `removeManagedWorktreeGuarded` now calls `probeUnpushedCommits`
+ * internally before returning `commits-ahead`, so the Layer 3 re-probe below is
+ * technically redundant. The double probe is harmless (two cheap `git log` calls)
+ * and narrows the race window slightly, but could be removed in a future cleanup.
  */
 export async function teardownIsolatedWorktree(args: {
   execFile?: ExecFileFn;
@@ -510,8 +533,11 @@ export async function teardownIsolatedWorktree(args: {
       force: false,
     });
     if (outcome.removed) return { removed: true, preserved: false };
-    // Layer 3: when guard refused due to commits-ahead, re-probe push status.
-    // The subagent may have pushed after the commitsAhead check ran.
+    // Layer 3: re-probe push status when guard refused due to commits-ahead.
+    // NOTE: as of #5367, removeManagedWorktreeGuarded already probes internally,
+    // so this re-probe is redundant. It is kept for defence-in-depth (the race
+    // window between the guard's internal probe and this point is narrow but real)
+    // and can be removed in a future cleanup pass.
     if (outcome.reason === 'commits-ahead') {
       const unpushed = await probeUnpushedCommits(execFile, args.worktreePath);
       if (!unpushed) {

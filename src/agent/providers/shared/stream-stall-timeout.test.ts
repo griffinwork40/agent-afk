@@ -24,9 +24,9 @@ describe('resolveStallTimeoutMs', () => {
     else process.env[KEY] = saved;
   });
 
-  it('defaults to 20 minutes when unset', () => {
+  it('defaults to 2 minutes when unset', () => {
     expect(resolveStallTimeoutMs()).toBe(DEFAULT_MODEL_STALL_TIMEOUT_MS);
-    expect(DEFAULT_MODEL_STALL_TIMEOUT_MS).toBe(1_200_000);
+    expect(DEFAULT_MODEL_STALL_TIMEOUT_MS).toBe(120_000);
   });
 
   it('defaults when empty / whitespace', () => {

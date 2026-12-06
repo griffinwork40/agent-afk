@@ -22,6 +22,9 @@
  * @module agent/trace/types
  */
 
+import type { DesktopEventPayload } from './events.desktop.js';
+export type { DesktopEventPayload } from './events.desktop.js';
+
 /** All trace event kinds — must match the contract doc. */
 export type TraceEventKind =
   | 'tool_call'
@@ -35,6 +38,7 @@ export type TraceEventKind =
   | 'closure'
   | 'claim'
   | 'browser_event'
+  | 'desktop_event'
   | 'queued_user_message'
   | 'peer_message'
   | 'session_phase'
@@ -232,9 +236,9 @@ export interface ToolCallCompletedPayload {
    * First ≤200 characters of the error text when `isError` is true and the
    * result carried a non-empty content string. Absent on success, absent when
    * the error content is empty. Truncated with `… (truncated)` when the raw
-   * text exceeds the cap; newlines collapsed to spaces; passed through
-   * {@link import('../redact-secrets.js').redactSecrets} so common token
-   * shapes are replaced with `[REDACTED]`.
+   * text exceeds the cap; newlines collapsed to spaces. Common token
+   * shapes (Bearer tokens, sk-ant-* keys, AKIA*, long opaque hex/base64)
+   * are replaced with `[REDACTED]` by inline pattern matching.
    *
    * Design tradeoff: traces are local-only files under `~/.afk/state/witness/`
    * so egress is not a concern, but tool output can contain incidental secrets
@@ -336,7 +340,10 @@ export interface HookDecisionPayload {
   injectedContextBytes?: number;
   /** Set only by the AFK high-risk approval gate. Wall-clock ms from gate entry to decision. */
   durationMs?: number;
-  /** Set only by the AFK high-risk approval gate. Fine-grained approval outcome. */
+  /**
+   * Legacy: written only by the removed AFK high-risk approval gate. Nothing
+   * writes it now; kept so traces recorded before the removal still parse.
+   */
   approvalOutcome?: AfkApprovalOutcome;
   /**
    * Named risk category from the classifier — the stable "why" dimension for
@@ -904,6 +911,7 @@ export type TraceEventInput =
   | { kind: 'closure'; payload: ClosurePayload }
   | { kind: 'claim'; payload: ClaimPayload }
   | { kind: 'browser_event'; payload: BrowserEventPayload }
+  | { kind: 'desktop_event'; payload: DesktopEventPayload }
   | { kind: 'queued_user_message'; payload: QueuedUserMessagePayload }
   | { kind: 'peer_message'; payload: PeerMessagePayload }
   | { kind: 'session_phase'; payload: SessionPhasePayload };
@@ -923,6 +931,7 @@ export type TraceEvent =
   | { ts: string; seq: number; kind: 'closure'; payload: ClosurePayload }
   | { ts: string; seq: number; kind: 'claim'; payload: ClaimPayload }
   | { ts: string; seq: number; kind: 'browser_event'; payload: BrowserEventPayload }
+  | { ts: string; seq: number; kind: 'desktop_event'; payload: DesktopEventPayload }
   | { ts: string; seq: number; kind: 'queued_user_message'; payload: QueuedUserMessagePayload }
   | { ts: string; seq: number; kind: 'peer_message'; payload: PeerMessagePayload }
   | { ts: string; seq: number; kind: 'session_phase'; payload: SessionPhasePayload }

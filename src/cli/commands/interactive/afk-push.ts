@@ -1,13 +1,11 @@
 /**
- * AFK-mode terminal-state push.
+ * Terminal-state Telegram push.
  *
- * In AFK mode (`permissionMode === 'autonomous'`) the operator is away from
- * keyboard and the transcript is unwatched. At the end of each turn the REPL
- * pushes the turn's parsed terminal state to Telegram so the operator can
- * review asynchronously. This module owns the *formatting*, *scrubbing*, and
+ * At the end of each turn the REPL may push the turn's parsed terminal state
+ * to Telegram. This module owns the *formatting*, *scrubbing*, and
  * *rate-limiting* of that push; the trigger lives in `turn-handler.ts`.
  *
- * Two safety properties, both required by design (see `.afk/plans/afk-mode.md`):
+ * Two safety properties, both required by design:
  *
  *   1. Allowlist by construction. The message is built ONLY from the structured
  *      fields of the parsed {@link TerminalState} (the Done/Blocked/Asking/
@@ -17,12 +15,6 @@
  *   2. Secondary secret scrub. Even the structured fields are passed through
  *      `redactInlineSecrets` before sending, so an API key the model happened to
  *      echo into a bullet is masked before it leaves the machine over HTTPS.
- *
- * Rate limiting: at most one push per turn (one terminal state per turn) plus a
- * per-AFK-session cap (`MAX_PUSHES_PER_SESSION`). On hitting the cap a single
- * "further pushes muted" notice is sent, then pushes stop until the budget is
- * reset (the `/afk` toggle resets it whenever AFK mode is switched ON, so each
- * AFK session gets a fresh budget).
  *
  * @module cli/commands/interactive/afk-push
  */
@@ -69,6 +61,7 @@ const KIND_FIELDS: Record<TerminalKind, ReadonlyArray<readonly [string, keyof Te
     ['Evidence', 'evidence'],
     ['Pending', 'deferred'],
     ['Worth doing', 'worthDoing'],
+    ['Assumptions', 'assumptions'],
     ['Not checked', 'notChecked'],
     ['Undo', 'undoSteps'],
   ],
@@ -90,7 +83,7 @@ const KIND_FIELDS: Record<TerminalKind, ReadonlyArray<readonly [string, keyof Te
 };
 
 // ---------------------------------------------------------------------------
-// "Done" verification (opt-in via telegram.verifyDone)
+// "Done" evidence helpers (re-exported for callers in daemon and turn-handler)
 // ---------------------------------------------------------------------------
 
 // Contract: tools whose SUCCESSFUL invocation is observable corroboration that
@@ -142,10 +135,14 @@ export function doneHasCorroboratingEvidence(toolEvents: readonly ToolEvent[]): 
  *
  * When `opts.unverified` is true AND the kind is `done`, the header is
  * downgraded to "⚠️ Done (unverified)" and a trailing caveat line is appended —
- * the caller sets this only when `telegram.verifyDone` is on and the turn
+ * the caller sets this only when `daemon.verifyDone` is on and the turn
  * produced no corroborating evidence ({@link doneHasCorroboratingEvidence}):
  * either no evidence tools fired at all, or code changed without a subsequent
  * verification step.
+ *
+ * A done with structured fields but no Pending bullet gets `• Pending: not
+ * stated`: "not stated" is not "none", and the operator cannot tell them apart
+ * if the model simply left the bullet out.
  */
 export function formatTerminalStateForTelegram(
   state: TerminalState,
@@ -165,13 +162,18 @@ export function formatTerminalStateForTelegram(
   // Use the model's own terminal-state body (not tool output) as a last resort.
   // Clip to MAX_RAW_BODY_FALLBACK_CHARS so an oversized model body cannot carry
   // unbounded prose into the Telegram push channel.
-  if (lines.length === 0 && state.rawBody.trim().length > 0) {
+  const hasStructuredLines = lines.length > 0;
+  if (!hasStructuredLines && state.rawBody.trim().length > 0) {
     const raw = state.rawBody.trim();
     lines.push(
       raw.length > MAX_RAW_BODY_FALLBACK_CHARS
         ? `${raw.slice(0, MAX_RAW_BODY_FALLBACK_CHARS)}… [truncated]`
         : raw,
     );
+  }
+  const pendingStated = typeof state.deferred === 'string' && state.deferred.trim().length > 0;
+  if (state.kind === 'done' && hasStructuredLines && !pendingStated) {
+    lines.push('• Pending: not stated');
   }
   if (downgraded) {
     lines.push(

@@ -24,10 +24,7 @@ import {
   teardownTurn,
   syncCapturePathRef,
 } from './turn-handler.setup.js';
-import {
-  setTerminalTitleIfEnabled,
-  formatTerminalTitle,
-} from '../../_lib/capture-mode.js';
+import { startReplTitleTurn } from '../../_lib/repl-terminal-title.js';
 
 export { formatToolLine, formatToolResultLine, ToolLane } from './tool-lane.js';
 
@@ -60,8 +57,6 @@ export async function runTurn(
   const turnStartedAt = Date.now();
   const turnTtfb = createTurnTtfbState(turnStartedAt);
   emitPlainTtfbWaiting(completionWriter, process.stdout, turnTtfb);
-  // OSC 2 terminal title: show "· running" while the turn is in flight.
-  setTerminalTitleIfEnabled(process.stdout, formatTerminalTitle(process.cwd(), true));
 
   // Mutable turn state — mutated in place by processStreamEvent.
   // See turn-handler.stream-events.ts for the StreamEventState type.
@@ -118,6 +113,7 @@ export async function runTurn(
   const armAndWire = (): Promise<void> =>
     doArmAndWire({ getRenderer: () => renderer, completionWriter, h });
 
+  const endTitleTurn = startReplTitleTurn();
   try {
     // Blank line separating user input from agent output.
     // Borrowed compositor: route through commitAbove so log-update's line
@@ -191,6 +187,9 @@ export async function runTurn(
         // tool call that blocks this loop does not create a dead-ESC window.
         // Orphaned tool_use records from a mid-loop break are healed by
         // repairOrphanToolUses before the next request (see query.ts).
+        // The rest of the turn's events are read by the session itself, so
+        // the next send never receives them (see
+        // agent/session/turn-stream-runner.abandoned-turn.ts).
         if (state.softStopRequested || state.pauseInterruptRequested) {
           break;
         }
@@ -219,7 +218,7 @@ export async function runTurn(
     }
   } finally {
     if (h.capturePathRef) syncCapturePathRef(h.capturePathRef, renderer); // must precede dispose (#1505)
-    await teardownTurn({ h, completionWriter, pickerRef, disposeRendererOnce });
+    await teardownTurn({ h, completionWriter, pickerRef, disposeRendererOnce, endTitleTurn });
   }
 }
 
