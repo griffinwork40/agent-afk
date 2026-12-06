@@ -492,6 +492,15 @@ export interface AgentConfig {
   /** Override or seed the SDK session ID */
   sessionId?: string;
 
+  /**
+   * Contract: the key a surface installed this session's elicitation handler
+   * under (`elicitationRouter.installForSession`). The ask-question gate and
+   * tool look the handler up by this key, falling back to the session id.
+   * Daemon ticks set it to their trace label. Identity-neutral: it never
+   * changes the session id, journal, resume, presence or receipts.
+   */
+  elicitationKey?: string;
+
   /** Resume a persisted session at a specific assistant message UUID */
   resumeSessionAt?: string;
 

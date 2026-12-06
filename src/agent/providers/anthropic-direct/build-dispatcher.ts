@@ -66,6 +66,8 @@ export interface BuildDispatcherOptions {
   writeRoots?: string[];
   env?: Record<string, string>;
   sessionId?: string;
+  /** Per-session elicitation-handler key ({@link AgentConfig.elicitationKey}). */
+  elicitationKey?: string;
   parentSessionId?: string;
   /**
    * Root (depth-0) session id, forwarded from {@link AgentConfig.rootSessionId}.
@@ -376,6 +378,7 @@ export function buildDispatcher(
     writeRoots: opts?.writeRoots,
     ...(opts?.env !== undefined ? { env: opts.env } : {}),
     sessionId: opts?.sessionId,
+    ...(opts?.elicitationKey !== undefined ? { elicitationKey: opts.elicitationKey } : {}),
     parentSessionId: opts?.parentSessionId,
     ...(opts?.rootSessionId !== undefined ? { rootSessionId: opts.rootSessionId } : {}),
     ...(opts?.subagentId !== undefined ? { subagentId: opts.subagentId } : {}),

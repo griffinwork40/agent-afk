@@ -116,6 +116,8 @@ export interface ToolHandlerContext {
    * without a session id, in which case the blocked marker is simply not written.
    */
   sessionId?: string;
+  /** {@link AgentConfig.elicitationKey}; ask_question routes by it before `sessionId`. */
+  elicitationKey?: string;
   /** Trusted top-level interactive install eligibility; still requires live human consent. */
   lspInstallAllowed?: boolean;
   /**
