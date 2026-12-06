@@ -164,6 +164,10 @@ const darkPaletteDef = {
    * active but subordinate."
    */
   dimCompleted: chalk.dim,
+  /** Copper for Anthropic model names in the status line. */
+  modelProviderAnthropic: chalk.hex('#E49A7A'),
+  /** Teal for OpenAI model names, irrespective of transport. */
+  modelProviderOpenAI: chalk.hex('#61C9BC'),
 };
 
 /**
@@ -256,6 +260,10 @@ const lightPaletteDef: ThemePalette = {
   activeAgent: chalk.hex('#5A6470'),
   /** Dim-completed — semantic alias for dim (theme-agnostic). */
   dimCompleted: chalk.dim,
+  /** Darker copper — Anthropic provider chip on white bg. Hue-matched to dark `#E49A7A`, darkened for contrast. */
+  modelProviderAnthropic: chalk.hex('#A44F32'),
+  /** Darker teal — OpenAI provider chip on white bg. Hue-matched to dark `#61C9BC`, darkened for contrast. */
+  modelProviderOpenAI: chalk.hex('#08766E'),
 };
 
 /**
@@ -358,6 +366,10 @@ const umberPaletteDef: ThemePalette = {
   activeAgent: chalk.hex('#D3CDC5'),
   /** Dim-completed — semantic alias for dim (theme-agnostic). */
   dimCompleted: chalk.dim,
+  /** Warm copper — Anthropic provider chip on Umber's dark bg. Same hue as dark theme; Umber's warm cast makes it land slightly richer. */
+  modelProviderAnthropic: chalk.hex('#E49A7A'),
+  /** Warm teal — OpenAI provider chip on Umber's dark bg. Same hue as dark theme; sits cleanly against the warm brown background. */
+  modelProviderOpenAI: chalk.hex('#61C9BC'),
 };
 
 /** Canonical dark tones (named export for `theme.ts` + tests). */
