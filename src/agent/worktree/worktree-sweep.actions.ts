@@ -181,7 +181,18 @@ export async function probeCandidate(
         const countResult = await execFile('git', revListArgs);
         commitsAhead = parseInt(countResult.stdout.trim(), 10) || 0;
       }
-    } catch { commitsAhead = 0; }
+    } catch (err) {
+      // INV-037: commitsUnpushed fails SAFE — never derive from commitsAhead===0
+      // on git error. Treat the worktree as having unpushed work so it is
+      // preserved rather than removed. The sentinel value (1) makes the
+      // classifier assign stale-clean (preserved) rather than empty/dead-owner
+      // (removed). commitsUnpushed will be initialised to 1 below and never
+      // lowered (the upstream probe is skipped when commitsAhead===0).
+      commitsAhead = 1;
+      warnings.push(
+        `[WARN] commits-ahead check failed for ${entryPath} — preserving (${errorMessage(err)})`,
+      );
+    }
   }
 
   // --- commits unpushed ---
