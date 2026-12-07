@@ -5,6 +5,7 @@ import type { ToolCall, ToolResult } from '../types.js';
 export async function cancelBackgroundJob(
   registry: BackgroundAgentRegistry | undefined,
   call: ToolCall,
+  callerSessionId?: string,
 ): Promise<ToolResult> {
   const input = call.input as Record<string, unknown>;
   const jobId = typeof input['jobId'] === 'string' ? input['jobId'].trim() : '';
@@ -28,6 +29,14 @@ export async function cancelBackgroundJob(
   }
   if (job.status !== 'running') {
     return { content: `Background job ${jobId} is already ${job.status}; nothing to cancel.` };
+  }
+  // Cross-session ownership check: mirrors the same guard in send-message.ts.
+  // A model in session A must not cancel a job dispatched by session B.
+  if (callerSessionId && job.parentSessionId !== callerSessionId) {
+    return {
+      content: `Refused: background job ${jobId} belongs to a different session.`,
+      isError: true,
+    };
   }
   if (job.provenance !== 'model') {
     // The model did not own this job — it is either a foreground subagent the

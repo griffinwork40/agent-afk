@@ -321,6 +321,6 @@ export class RemoteSubagentHandle implements SubagentHandle<string> {
   /** No-op: remote handles have no local message queue. */
   sendMessage(_text: string): void { /* no-op */ }
 
-  /** No-op: inter-round steering requires an in-process provider loop. */
-  steer(_text: string): void { /* no-op */ }
+  /** No-op: inter-round steering requires an in-process provider loop. Always returns false. */
+  steer(_text: string): boolean { return false; }
 }
