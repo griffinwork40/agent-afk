@@ -114,11 +114,11 @@ export function warnPermissionModeRemoval(mode: RemovedPermissionMode): void {
   }
 }
 
-export function warnPermissionModeNotConfigurable(value: string): void {
+export function warnPermissionModeNotConfigurable(value: string, source: string = 'afk.config.json'): void {
   if (warnedNotConfigurableModes.has(value)) return;
   warnedNotConfigurableModes.add(value);
   const message =
-    `[afk] permissionMode "${value}" is a valid mode for --permission-mode but is not accepted in afk.config.json. Valid config modes: plan, bypassPermissions.`;
+    `[afk] permissionMode "${value}" is a valid mode for --permission-mode but is not accepted in ${source}. Valid config modes: plan, bypassPermissions.`;
   if (deferredPermissionModeWarnings !== null) {
     deferredPermissionModeWarnings.push(message);
   } else {

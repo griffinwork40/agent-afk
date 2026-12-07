@@ -108,7 +108,7 @@ export function parseJsonConfigFile(configPath: string): ParsedJsonConfigFile | 
       warnPermissionModeRemoval(pm as RemovedPermissionMode);
     } else if (kind === 'valid') {
       // Valid SDK mode but not accepted in config files
-      warnPermissionModeNotConfigurable(pm);
+      warnPermissionModeNotConfigurable(pm, 'afk.config.json');
     } else {
       warnPermissionModeUnknown(pm);
     }

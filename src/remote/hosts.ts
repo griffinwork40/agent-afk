@@ -20,11 +20,9 @@ import type { PermissionMode } from '../agent/types/sdk-types.js';
 import {
   classifyPermissionMode,
   isConfigPermissionMode,
-  warnPermissionModeRemoval,
   warnPermissionModeNotConfigurable,
   warnPermissionModeUnknown,
 } from '../utils/permission-mode.js';
-import type { RemovedPermissionMode } from '../utils/permission-mode.js';
 
 export interface RemoteHost {
   name: string;
@@ -34,7 +32,9 @@ export interface RemoteHost {
   unlockKeychain?: boolean;
   /**
    * Permission mode pinned on every remote `afk chat` run for this host.
-   * Accepts any value accepted by `afk chat --permission-mode`.
+   * Accepts `plan` and `bypassPermissions` only (same set enforced by
+   * `settable-keys.ts`). The wider SDK modes (`acceptEdits`, `dontAsk`,
+   * `auto`) are available only via the `--permission-mode` CLI flag.
    * When absent the remote resolves its own default.
    */
   permissionMode?: PermissionMode;
@@ -85,10 +85,9 @@ export async function loadHosts(path: string = getRemoteHostsPath()): Promise<Re
       if (kind === 'valid' && isConfigPermissionMode(pm)) {
         host.permissionMode = pm as PermissionMode;
       } else if (kind === 'removed') {
-        warnPermissionModeRemoval(pm as RemovedPermissionMode);
-        // field is dropped; host continues to load without a pinned mode
+        throw new Error(`hosts.json: permissionMode "${pm}" was removed in v6. Use "plan" or "bypassPermissions".`);
       } else if (kind === 'valid') {
-        warnPermissionModeNotConfigurable(pm);
+        warnPermissionModeNotConfigurable(pm, 'hosts.json');
         // field is dropped; host continues to load without a pinned mode
       } else {
         warnPermissionModeUnknown(pm);

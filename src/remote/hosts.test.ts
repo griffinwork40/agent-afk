@@ -53,36 +53,28 @@ describe('loadHosts — permissionMode validation', () => {
     expect(hosts['myhost']!.permissionMode).toBeUndefined();
     expect(warnSpy).toHaveBeenCalledOnce();
     expect(warnSpy.mock.calls[0]![0]).toContain('"acceptEdits"');
-    expect(warnSpy.mock.calls[0]![0]).toContain('not accepted in afk.config.json');
+    expect(warnSpy.mock.calls[0]![0]).toContain('not accepted in hosts.json');
     expect(warnSpy.mock.calls[0]![0]).toContain('Valid config modes: plan, bypassPermissions');
   });
 
-  it('drops removed permissionMode "autonomous" with a removal warning', async () => {
+  it('throws for removed permissionMode "autonomous"', async () => {
     const p = await writeHosts({ myhost: { ssh: 'user@host', permissionMode: 'autonomous' } });
-    const hosts = await loadHosts(p);
-    expect(hosts['myhost']!.permissionMode).toBeUndefined();
-    expect(warnSpy).toHaveBeenCalledOnce();
-    expect(warnSpy.mock.calls[0]![0]).toContain('"autonomous"');
-    expect(warnSpy.mock.calls[0]![0]).toContain('was removed');
+    await expect(loadHosts(p)).rejects.toThrow('was removed in v6');
+    await expect(loadHosts(p)).rejects.toThrow('"autonomous"');
   });
 
-  it('drops removed permissionMode "default" with a removal warning', async () => {
+  it('throws for removed permissionMode "default"', async () => {
     const p = await writeHosts({ myhost: { ssh: 'user@host', permissionMode: 'default' } });
-    const hosts = await loadHosts(p);
-    expect(hosts['myhost']!.permissionMode).toBeUndefined();
-    expect(warnSpy).toHaveBeenCalledOnce();
-    expect(warnSpy.mock.calls[0]![0]).toContain('"default"');
-    expect(warnSpy.mock.calls[0]![0]).toContain('was removed');
+    await expect(loadHosts(p)).rejects.toThrow('was removed in v6');
+    await expect(loadHosts(p)).rejects.toThrow('"default"');
   });
 
-  it('a stale entry does not break other hosts in the same file', async () => {
+  it('a removed mode in one entry throws and prevents loading the whole file', async () => {
     const p = await writeHosts({
       broken: { ssh: 'user@broken', permissionMode: 'autonomous' },
       good: { ssh: 'user@good', permissionMode: 'bypassPermissions' },
     });
-    const hosts = await loadHosts(p);
-    expect(hosts['broken']!.permissionMode).toBeUndefined();
-    expect(hosts['good']!.permissionMode).toBe('bypassPermissions');
+    await expect(loadHosts(p)).rejects.toThrow('was removed in v6');
   });
 
   it('allows omitting permissionMode entirely', async () => {
