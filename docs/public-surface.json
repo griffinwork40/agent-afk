@@ -693,7 +693,42 @@
     },
     {
       "kind": "config",
+      "name": "daemon.toolHealth.cron",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.toolHealth.enabled",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
       "name": "daemon.verifyDone",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.worktreePrune.cron",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.worktreePrune.enabled",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.worktreePrune.maxAgeDaysClean",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.worktreePrune.maxAgeDaysDirty",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.worktreePrune.scope",
       "source": "src/config/settable-keys.ts"
     },
     {
