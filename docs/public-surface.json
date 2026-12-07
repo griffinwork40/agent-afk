@@ -1613,6 +1613,11 @@
     },
     {
       "kind": "env",
+      "name": "AFK_SCOPED_NEGATIVE_GATE",
+      "source": "src/config/env.hooks.ts"
+    },
+    {
+      "kind": "env",
       "name": "AFK_SDK_SURFACE_WARN",
       "source": "src/config/env.misc.ts"
     },
