@@ -345,7 +345,17 @@ export async function removeManagedWorktreeGuarded(
     // existed (or whose create-time write failed) then stop reading dirty for
     // that file alone. Does not opt older trees into disposable scratch: the
     // probe still requires their own creation-time metadata.
-    await ensureAfkExcludes(execFile, worktreePath);
+    const excludesOk = await ensureAfkExcludes(execFile, worktreePath);
+    if (!excludesOk) {
+      // The write failed — the meta file or scratch dir may still appear dirty,
+      // so warn here rather than leaving the user to wonder why the worktree was
+      // kept. The subsequent dirty-check is still run: if the tree is otherwise
+      // clean, git will have cached the patterns from an earlier successful write.
+      console.warn(
+        `[worktree] Warning: could not write afk exclude entries for ${worktreePath}. ` +
+        `If the worktree is kept, this may be why.`,
+      );
+    }
     if (await isManagedWorktreeDirty(execFile, worktreePath)) {
       return { removed: false, reason: 'dirty' };
     }
@@ -491,6 +501,7 @@ async function probeUnpushedCommits(execFile: ExecFileFn, worktreePath: string):
   } catch {
     // @{upstream} is not configured (branch was pushed without -u). Fall back to
     // origin/<branch> if we can determine the current branch name.
+    // Assumes 'origin' remote; non-standard remote names fail safe to 'probe-failed'.
     try {
       const b = await execFile('git', ['--no-optional-locks', '-C', worktreePath, 'branch', '--show-current']);
       const branch = b.stdout.trim();
@@ -512,6 +523,11 @@ async function probeUnpushedCommits(execFile: ExecFileFn, worktreePath: string):
  * we re-query the upstream to catch the race where a subagent pushed its branch
  * but the teardown still sees stale commitsAhead data. If the re-probe finds the
  * remote holds all commits, the tree is removed rather than preserved.
+ *
+ * Note (post-#5367): `removeManagedWorktreeGuarded` now calls `probeUnpushedCommits`
+ * internally before returning `commits-ahead`, so the Layer 3 re-probe below is
+ * technically redundant. The double probe is harmless (two cheap `git log` calls)
+ * and narrows the race window slightly, but could be removed in a future cleanup.
  */
 export async function teardownIsolatedWorktree(args: {
   execFile?: ExecFileFn;
@@ -527,8 +543,11 @@ export async function teardownIsolatedWorktree(args: {
       force: false,
     });
     if (outcome.removed) return { removed: true, preserved: false };
-    // Layer 3: when guard refused due to commits-ahead, re-probe push status.
-    // The subagent may have pushed after the commitsAhead check ran.
+    // Layer 3: re-probe push status when guard refused due to commits-ahead.
+    // NOTE: as of #5367, removeManagedWorktreeGuarded already probes internally,
+    // so this re-probe is redundant. It is kept for defence-in-depth (the race
+    // window between the guard's internal probe and this point is narrow but real)
+    // and can be removed in a future cleanup pass.
     if (outcome.reason === 'commits-ahead') {
       const unpushed = await probeUnpushedCommits(execFile, args.worktreePath);
       if (!unpushed) {

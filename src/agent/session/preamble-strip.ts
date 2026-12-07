@@ -18,8 +18,19 @@
  *
  * `extractUserContent()` peels the known boilerplate sections and returns
  * whatever the user actually typed, or `undefined` when the record is pure
- * boilerplate with no user content. Three strategies, in order:
+ * boilerplate with no user content. Strategies, in order:
  *
+ *   0. Harness envelope: a record that opens with the exact token
+ *      `<framework-context>` is cut through the first `</framework-context>`
+ *      (see framework-context-envelope.ts). The remainder loses only a switch
+ *      notice, a preflight manifest and a skill breadcrumb; the strategies
+ *      below never run on it. They serve older records and are kept
+ *      byte-identical for them.
+ *
+ * Rule B: an envelope can exist only in text recorded after the drain
+ * (journal, provider history, ledger `text`). Text recorded before it (ledger
+ * `input`, session sidecar turns, the caller's own content) goes through the
+ * `PreDrain` variants, which never apply strategy 0.
  *   1. Bridge-tail marker: "Read any referenced file for deeper context before
  *      acting" — everything after that line is user text.
  *   2. XML-tagged skill dispatch (`<command-name>`/`<command-args>` tags).
@@ -28,20 +39,34 @@
  * @module agent/session/preamble-strip
  */
 
+import { textAfterFrameworkContext } from './framework-context-envelope.js';
+import { peelSwitchNotice } from './model-switch-notice.js';
+
+/** Legacy opener shapes: bracketed or XML tags, never the harness envelope. */
+const LEGACY_PREAMBLE_RE = /^\s*(\[[\w-]+[:\s]|\[[a-z][a-z0-9]*(?:-[a-z0-9]+)+\]|<(preflight-context|command-name)\b)/;
+
 /**
  * Detect plugin/skill preamble text injected as a synthetic first user turn.
  * These start with a bracketed tag like `[agent-workflow-amplifiers: unlocked]`
  * or `[skill-routing: active]`, OR with an XML tag like
- * `<preflight-context ...>` or `<command-name>` from skill dispatch.
+ * `<preflight-context ...>` or `<command-name>` from skill dispatch, or with
+ * the exact harness `<framework-context>` token. Use only on text recorded
+ * after the drain; see {@link isPreDrainPreamble}.
  */
 export function isPreamble(text: string): boolean {
+  return isPreDrainPreamble(text) || textAfterFrameworkContext(text) !== undefined;
+}
+
+/**
+ * {@link isPreamble} for text recorded BEFORE the drain (the caller's own
+ * message): no harness envelope can exist there, so a leading tag is typed.
+ */
+export function isPreDrainPreamble(text: string): boolean {
   // The kebab-case `[label]` arm covers bare tags with no colon or space,
   // e.g. `[placeholder-prevent]`, which leads every first turn since the
   // placeholder-prevent SessionStart hook landed. It requires a hyphen so a
   // human-typed `[note]` is not mistaken for a preamble.
-  return /^\s*(\[[\w-]+[:\s]|\[[a-z][a-z0-9]*(?:-[a-z0-9]+)+\]|<(preflight-context|command-name)\b)/.test(
-    text,
-  );
+  return LEGACY_PREAMBLE_RE.test(text);
 }
 
 /**
@@ -91,6 +116,35 @@ function extractSkillTitle(text: string): string | undefined {
  * collecting lines after the last bracketed section header.
  */
 export function extractUserContent(text: string): string | undefined {
+  // Strategy 0: the harness envelope marks the boundary explicitly. Exactly
+  // one envelope is peeled, so a later envelope stays user text. The rest is
+  // read by extractRemainderUserContent alone (Rule C), never by the legacy
+  // strategies: a Telegram `[in reply to ...] question` stays whole.
+  const afterEnvelope = textAfterFrameworkContext(text);
+  if (afterEnvelope === undefined) return extractPreDrainUserContent(text);
+  return afterEnvelope ? extractRemainderUserContent(afterEnvelope) : undefined;
+}
+
+/**
+ * Read the text after one harness envelope. Hook context is always queued, so
+ * only harness shapes with an exact frame can precede the caller's text: the
+ * router's switch notice, one complete preflight manifest, and a skill
+ * breadcrumb (rendered as "/<skill> <args>"). Everything else is returned
+ * whole; the legacy bridge-marker and bracket-header strategies never run.
+ */
+function extractRemainderUserContent(rest: string): string | undefined {
+  let text = peelSwitchNotice(rest.trim()).trim();
+  const manifest = /^<preflight-context\b[^>]*>[\s\S]*?<\/preflight-context>/.exec(text);
+  if (manifest) text = text.slice(manifest[0].length).trim();
+  if (text.startsWith('<command-name>')) return extractSkillTitle(text) ?? text;
+  return text || undefined;
+}
+
+/**
+ * {@link extractUserContent} for text recorded BEFORE the drain: the legacy
+ * strategies 1 to 3 only, never the envelope cut.
+ */
+export function extractPreDrainUserContent(text: string): string | undefined {
   // Strategy 1: find the bridge-tail marker and take everything after it.
   // The user message is appended either on the same line (after "not full
   // content.") or on the lines that follow.
@@ -164,5 +218,12 @@ export function extractUserContent(text: string): string | undefined {
  * nothing user-authored survives the strip.
  */
 export function stripPreamble(text: string): string {
-  return isPreamble(text) ? (extractUserContent(text) ?? text) : text;
+  const afterEnvelope = textAfterFrameworkContext(text);
+  if (afterEnvelope === undefined) return stripPreDrainPreamble(text);
+  return (afterEnvelope && extractRemainderUserContent(afterEnvelope)) || text;
+}
+
+/** {@link stripPreamble} for text recorded BEFORE the drain. */
+export function stripPreDrainPreamble(text: string): string {
+  return isPreDrainPreamble(text) ? (extractPreDrainUserContent(text) ?? text) : text;
 }

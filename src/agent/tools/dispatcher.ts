@@ -149,6 +149,7 @@ export class SessionToolDispatcher implements ToolDispatcher {
   /** Optional per-session env injected into the Bash handler's spawn env. */
   private readonly _env: Record<string, string> | undefined;
   private readonly sessionId: string | undefined;
+  private readonly elicitationKey: string | undefined;
   private readonly parentSessionId: string | undefined;
   private readonly rootSessionId: string | undefined;
   private readonly subagentId: string | undefined;
@@ -282,6 +283,7 @@ export class SessionToolDispatcher implements ToolDispatcher {
     this.resolveBase = opts.cwd;
     this._env = opts.env;
     this.sessionId = opts.sessionId;
+    this.elicitationKey = opts.elicitationKey;
     this.parentSessionId = opts.parentSessionId;
     this.rootSessionId = opts.rootSessionId;
     this.subagentId = opts.subagentId;
@@ -352,6 +354,7 @@ export class SessionToolDispatcher implements ToolDispatcher {
       // Lets human-blocking handlers tell the elicitation router WHICH session's
       // presence file to mark as waiting-on-a-human.
       ...(this.sessionId !== undefined ? { sessionId: this.sessionId } : {}),
+      ...(this.elicitationKey !== undefined ? { elicitationKey: this.elicitationKey } : {}),
       // #1430: PID registry gates wait_for process condition to session-owned PIDs.
       ...(this.spawnedPidRegistry !== undefined ? { spawnedPidRegistry: this.spawnedPidRegistry } : {}),
       // File-checkpoint registry for rewindFiles; swapped per-turn by the provider.
@@ -570,6 +573,7 @@ export class SessionToolDispatcher implements ToolDispatcher {
       blockDestructiveGit: this.blockDestructiveGit,
       repeatFailureGuard: this.repeatFailureGuard,
       sessionId: this.sessionId,
+      elicitationKey: this.elicitationKey,
       parentSessionId: this.parentSessionId,
       subagentId: this.subagentId,
       sessionGrantManager: this.sessionGrantManager,

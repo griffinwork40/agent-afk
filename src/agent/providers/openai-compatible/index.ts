@@ -451,6 +451,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
     if (opts.readRoots !== undefined) dispatcherOpts.readRoots = opts.readRoots;
     if (opts.writeRoots !== undefined) dispatcherOpts.writeRoots = opts.writeRoots;
     if (opts.sessionId !== undefined) dispatcherOpts.sessionId = opts.sessionId;
+    if (opts.elicitationKey !== undefined) dispatcherOpts.elicitationKey = opts.elicitationKey;
     if (opts.parentSessionId !== undefined) dispatcherOpts.parentSessionId = opts.parentSessionId;
     if (opts.rootSessionId !== undefined) dispatcherOpts.rootSessionId = opts.rootSessionId;
     if (opts.subagentId !== undefined) dispatcherOpts.subagentId = opts.subagentId;

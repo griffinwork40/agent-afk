@@ -1168,6 +1168,26 @@
     },
     {
       "kind": "env",
+      "name": "AFK_GMAIL_ACCOUNTS",
+      "source": "src/config/env.cli-adapter.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_GMAIL_ALLOW_SEND",
+      "source": "src/config/env.cli-adapter.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_GMAIL_DEFAULT_ACCOUNT",
+      "source": "src/config/env.cli-adapter.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_GMAIL_NO_SEND",
+      "source": "src/config/env.cli-adapter.ts"
+    },
+    {
+      "kind": "env",
       "name": "AFK_GOBLIN_MASCOT",
       "source": "src/config/env.ui.ts"
     },
@@ -1175,6 +1195,11 @@
       "kind": "env",
       "name": "AFK_GOBLIN_SPINNER",
       "source": "src/config/env.ui.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_GOG_BIN",
+      "source": "src/config/env.cli-adapter.ts"
     },
     {
       "kind": "env",
@@ -1464,6 +1489,11 @@
     {
       "kind": "env",
       "name": "AFK_NOTIFY",
+      "source": "src/config/env.ui.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_NO_ADVISORIES",
       "source": "src/config/env.ui.ts"
     },
     {
@@ -2110,6 +2140,11 @@
       "kind": "env",
       "name": "FORCE_COLOR",
       "source": "src/config/env.ui.ts"
+    },
+    {
+      "kind": "env",
+      "name": "HERMES_HOME",
+      "source": "src/config/env.paths.ts"
     },
     {
       "kind": "env",

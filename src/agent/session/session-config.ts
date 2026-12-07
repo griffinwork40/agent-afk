@@ -19,7 +19,8 @@
 import { debugLog } from '../../utils/debug.js';
 import type { AgentModelInput, OutputEvent, PermissionMode } from '../types.js';
 import type { AgentConfig } from '../types.js';
-import type { ProviderQuery } from '../provider.js';
+import type { SessionMetadata } from '../types/session-types.js';
+import type { ProviderQuery, ModelFallbackReason } from '../provider.js';
 import type { SessionStateManager } from './session-state.js';
 import type { PlanExitBridge } from './plan-exit-bridge.js';
 import type { JournalLifecycle } from './journal-lifecycle.js';
@@ -63,13 +64,35 @@ export async function setModel(model: AgentModelInput | undefined, deps: ConfigD
  * call `providerQuery.setModel` here — that would trigger a redundant rebuild.
  * Idempotent: when the resolved id matches the current metadata model, nothing
  * is written (no metadata mutation, no journal mark).
+ *
+ * When `notice` is supplied the `modelFallback` metadata field is updated in
+ * the same `setSessionMetadata` call as `model` — a single atomic in-memory
+ * write instead of two sequential ones (finding #10, issue #4904).
  */
-export function applyFallbackModel(model: string, deps: ConfigDeps): void {
+export function applyFallbackModel(
+  model: string,
+  deps: ConfigDeps,
+  notice?: { from: string; to: string; reason: ModelFallbackReason; text: string },
+): void {
   const resolved = resolveModelId(model);
   if (!resolved) return;
   const previous = deps.getStateManager().getSessionMetadata().model;
-  if (resolved === previous) return;
-  deps.getStateManager().setSessionMetadata((prev) => ({ ...prev, model: resolved }));
+  if (resolved === previous) {
+    // Even when the model hasn't changed, a notice must still be persisted —
+    // a deferred-setModel race can deliver a fallback whose target is already
+    // current, but modelFallback metadata was never written.
+    if (notice !== undefined) {
+      const modelFallback: SessionMetadata['modelFallback'] = { from: notice.from, to: notice.to, reason: notice.reason, text: notice.text };
+      deps.getStateManager().setSessionMetadata((prev) => ({ ...prev, modelFallback }));
+    }
+    return;
+  }
+  if (notice !== undefined) {
+    const modelFallback: SessionMetadata['modelFallback'] = { from: notice.from, to: notice.to, reason: notice.reason, text: notice.text };
+    deps.getStateManager().setSessionMetadata((prev) => ({ ...prev, model: resolved, modelFallback }));
+  } else {
+    deps.getStateManager().setSessionMetadata((prev) => ({ ...prev, model: resolved }));
+  }
   deps.getJournal?.().markModelSwitch(resolved);
 }
 

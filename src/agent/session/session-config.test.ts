@@ -394,4 +394,67 @@ describe('applyFallbackModel', () => {
     applyFallbackModel('haiku', withJournal);
     expect(markModelSwitch).toHaveBeenCalledTimes(1);
   });
+
+  it('with notice + already-current model: writes modelFallback even when model unchanged', () => {
+    vi.mocked(resolveModelId).mockReturnValue('sonnet');
+    const { deps, stateManager } = makeMockDeps({ config: { model: 'sonnet' } });
+    applyFallbackModel('sonnet', deps, {
+      from: 'opus',
+      to: 'sonnet',
+      reason: 'usage-limit',
+      text: 'Switched to sonnet due to usage limit.',
+    });
+    // Model stays the same.
+    expect(stateManager.getSessionMetadata().model).toBe('sonnet');
+    // But modelFallback IS written — the notice must not be silently dropped.
+    expect(stateManager.getSessionMetadata().modelFallback).toEqual({
+      from: 'opus',
+      to: 'sonnet',
+      reason: 'usage-limit',
+      text: 'Switched to sonnet due to usage limit.',
+    });
+  });
+
+  it('with notice + already-current model: does not write a journal mark', () => {
+    vi.mocked(resolveModelId).mockReturnValue('sonnet');
+    const markModelSwitch = vi.fn();
+    const { deps } = makeMockDeps({ config: { model: 'sonnet' } });
+    const withJournal: ConfigDeps = {
+      ...deps,
+      getJournal: () => ({ markModelSwitch }) as unknown as JournalLifecycle,
+    };
+    applyFallbackModel('sonnet', withJournal, {
+      from: 'opus',
+      to: 'sonnet',
+      reason: 'usage-limit',
+      text: 'Switched to sonnet due to usage limit.',
+    });
+    expect(markModelSwitch).not.toHaveBeenCalled();
+  });
+
+  it('with notice: writes model and modelFallback in a single merged metadata call (#4904 #10)', () => {
+    vi.mocked(resolveModelId).mockReturnValue('claude-haiku-4-5');
+    const { deps, stateManager } = makeMockDeps({ config: { model: 'sonnet' } });
+    let callCount = 0;
+    const originalSet = stateManager.setSessionMetadata.bind(stateManager);
+    vi.spyOn(stateManager, 'setSessionMetadata').mockImplementation((updater) => {
+      callCount++;
+      return originalSet(updater);
+    });
+    applyFallbackModel('haiku', deps, {
+      from: 'sonnet',
+      to: 'haiku',
+      reason: 'usage-limit',
+      text: 'Switched to haiku due to usage limit.',
+    });
+    expect(callCount).toBe(1);
+    const meta = stateManager.getSessionMetadata();
+    expect(meta.model).toBe('claude-haiku-4-5');
+    expect(meta.modelFallback).toEqual({
+      from: 'sonnet',
+      to: 'haiku',
+      reason: 'usage-limit',
+      text: 'Switched to haiku due to usage limit.',
+    });
+  });
 });

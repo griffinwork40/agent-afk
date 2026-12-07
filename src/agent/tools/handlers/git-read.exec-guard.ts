@@ -8,6 +8,24 @@
  * query (which executes nothing) and every one is overridden at command scope
  * through `GIT_CONFIG_COUNT` (no quoting limits on driver names, unlike `-c`).
  *
+ * Decision (#5191 item 1 — Git LFS and other filter drivers):
+ *   Current behaviour: every configured filter driver is neutralised for the
+ *   duration of the call. `clean`, `smudge`, and `process` are overridden to
+ *   empty (pass-through), and `required` is set to `false` so a driver that has
+ *   no command cannot abort the read. LFS-tracked files therefore show as
+ *   pointer text rather than hydrated content.
+ *
+ *   Decision: keep — neutralise all drivers, fail closed on enumeration error.
+ *   Rationale: allowing any filter driver to run would let repository-controlled
+ *   config execute an arbitrary program (the driver command) in the agent's
+ *   process environment. Git LFS and similar drivers are explicitly included:
+ *   if the agent needs to read LFS content it should use a tool that
+ *   intentionally opts in to network I/O and large-object transfer. Showing
+ *   pointer text is the safe default; it is unambiguous (the agent can see the
+ *   pointer) and reversible by the user via a named allowlist if that trade-off
+ *   is ever re-evaluated. An allowlist would require an explicit operator-level
+ *   grant naming trusted driver names — a future opt-in, not the default.
+ *
  * @module agent/tools/handlers/git-read.exec-guard
  */
 

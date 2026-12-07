@@ -654,6 +654,8 @@ export interface ProviderCommandInfo {
    * free of a dependency on the heavy skill-discovery module.
    */
   source?: 'builtin' | 'user' | 'project' | 'plugin' | 'imported' | 'command';
+  /** Alternative slash names that resolve to this skill. */
+  aliases?: readonly string[];
 }
 
 /** Loose structural shape for model catalog entries. */

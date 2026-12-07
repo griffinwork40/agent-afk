@@ -38,7 +38,7 @@ Usage: `afk [options] [command]`
 | `status` | Check agent connection status |
 | `usage` | Show API usage per provider/account: per-minute headroom, 429 freezes, 5h/7d windows, data age |
 | `doctor` | Check system health and configuration |
-| `migrate` | Import plugins, skills, and MCP servers from Claude Code / Codex into AFK |
+| `migrate` | Import plugins, skills, and MCP servers from Claude Code / Codex / Hermes into AFK |
 | `provider` | Provider diagnostics and configuration |
 | `completion` | Emit shell completion script (zsh\|bash\|fish) |
 | `telegram` | Manage the Agent AFK Telegram bot (setup, start, stop, status) |
@@ -328,7 +328,7 @@ Guide: [web](/surfaces/web)
 | `--token <token>` | bearer token (default: randomly minted per run) |  |
 | `--no-open` | do not open a browser window |  |
 | `-m, --model <model>` | model for sessions started from the browser |  |
-| `--bypass-permissions` | run browser-started sessions without tool approvals (they are approved automatically) |  |
+| `--bypass-permissions` | run browser-started sessions in unrestricted mode (tool approvals are automatic) |  |
 | `-h, --help` | display help for command |  |
 
 ## `afk queue`
@@ -910,7 +910,7 @@ Guide: [troubleshooting](/troubleshooting)
 
 ## `afk migrate`
 
-Import plugins, skills, and MCP servers from Claude Code / Codex into AFK
+Import plugins, skills, and MCP servers from Claude Code / Codex / Hermes into AFK
 
 Usage: `afk migrate [options] [binary]`
 
@@ -926,7 +926,7 @@ Guide: [migrate](/guides/migrate)
 
 | Flags | Description | Default |
 | --- | --- | --- |
-| `--from <binary>` | Source binary to import from (claude-code \| codex) |  |
+| `--from <binary>` | Source binary to import from (claude-code \| codex \| hermes) |  |
 | `--dry-run` | Show what would be imported without writing config |  |
 | `--mcp` | Also import MCP servers (off by default — discloses each command first) |  |
 | `-y, --yes` | Apply without the interactive confirmation (non-interactive / CI) |  |

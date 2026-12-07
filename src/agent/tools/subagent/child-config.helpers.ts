@@ -14,11 +14,13 @@ import { isChildReplaySafe } from './retry-safety.js';
 import { isChildWriteCapable } from './write-capability.js';
 import { SubagentManager } from '../../subagent.js';
 import { agentChildOrigin, chainCanUseTool, childGateFor } from '../nesting.can-use-tool.js';
+import { applyRootOverrides } from '../dispatch-preparation.js';
 import type { CanUseTool } from '../../types.js';
 import type { RegisteredAgent, AgentRegistry } from '../../agents/index.js';
 import type { AgentDefinition } from '../../types/sdk-types.js';
 import type { IAgentSession } from '../../types.js';
 import type { AgentConfig } from '../../types/config-types.js';
+import type { EffortLevel } from '../../types/sdk-types.js';
 import type { ReadScopeInputs } from '../../subagent-read-scope.js';
 import type { SubagentExecutor, SubagentExecutorContext } from '../subagent-executor.js';
 import type { AgentInput } from './input-parse.js';
@@ -152,7 +154,7 @@ function isReadOnlyToolSurface(allowedTools: string[] | undefined): boolean {
 }
 
 export function buildBaseChildConfig(
-  parsed: Pick<AgentInput, 'cwd' | 'writeRoots' | 'readRoots'>,
+  parsed: Pick<AgentInput, 'cwd' | 'writeRoots' | 'readRoots' | 'effort'>,
   namedAgent: RegisteredAgent | undefined,
   defaultConfig: SubagentExecutorContext['defaultConfig'],
   childModel: string,
@@ -176,6 +178,15 @@ export function buildBaseChildConfig(
         }
       : { systemPrompt: composeUnnamedWorkerPrompt(defaultConfig.operatorOverlay), isUnnamedWorker: true as const };
 
+  // Effort precedence: per-call > named-agent frontmatter > model default (undefined).
+  // The parent's own effort is intentionally NOT inherited.
+  const effectiveEffort: EffortLevel | undefined =
+    parsed.effort ??
+    (namedAgent?.definition.effort !== undefined &&
+     typeof namedAgent.definition.effort === 'string'
+      ? namedAgent.definition.effort as EffortLevel
+      : undefined);
+
   return {
     model: childModel,
     apiKey: childIsOpenAI ? undefined : resolvedChildApiKey,
@@ -186,9 +197,8 @@ export function buildBaseChildConfig(
     maxToolUseIterations: effectiveMaxToolUseIterations,
     depth: depth + 1,
     maxDepth,
-    ...(parsed.cwd !== undefined ? { cwd: parsed.cwd } : {}),
-    ...(parsed.writeRoots !== undefined ? { writeRoots: parsed.writeRoots } : {}),
-    ...(parsed.readRoots !== undefined ? { extraReadRoots: parsed.readRoots } : {}),
+    ...applyRootOverrides(parsed),
+    ...(effectiveEffort !== undefined ? { effort: effectiveEffort } : {}),
     ...(namedAgent === undefined && defaultConfig.skillDispatchName !== undefined
       ? { skillDispatchName: defaultConfig.skillDispatchName }
       : {}),

@@ -19,7 +19,7 @@ import {
   isSafeLedgerSessionId,
 } from '../../paths.js';
 import { hydrateBlock, hydrateMessage } from './hydrate.js';
-import { readJournalFile, type JournalFileRead } from './records.js';
+import { parseJournalLine, readJournalFile, type JournalFileRead } from './records.js';
 import type { JournalBlock, JournalMessage, JournalRecord, ToolResultLookup } from './types.js';
 import { isMessageJournalDisabled } from './noop.js';
 
@@ -192,6 +192,48 @@ export function findToolResult(
   if (!best) return null;
   const block = hydrateBlock(best.block) as ToolResultBlock;
   return best.subagentId !== undefined ? { block, subagentId: best.subagentId } : { block };
+}
+
+// Contract: readJournalMetaCwd reads only a small prefix of the journal file
+// (not the whole file) and delegates parsing to parseJournalLine so the
+// JOURNAL_VERSION gate is enforced.  It scans forward through lines until it
+// finds kind === 'meta' to tolerate non-meta preamble in external journals.
+
+/** Maximum bytes to read from the journal head (enough for any meta line). */
+const META_READ_BYTES = 8192;
+
+/**
+ * Read the `cwd` from the first `meta` record of the session's journal.
+ * Returns `undefined` when the journal is absent, no meta record appears in
+ * the first {@link META_READ_BYTES} bytes, or the meta carries no `cwd`.
+ * Never throws.
+ *
+ * Used by the ACP load path to enforce the original working directory for
+ * sessions that ACP did not create (item 4 of #5192).
+ */
+export function readJournalMetaCwd(sessionId: string): string | undefined {
+  const p = locate(sessionId, {});
+  if (!p) return undefined;
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(p, 'r');
+    const buf = Buffer.alloc(META_READ_BYTES);
+    const bytesRead = fs.readSync(fd, buf, 0, META_READ_BYTES, 0);
+    if (bytesRead === 0) return undefined;
+    const head = buf.toString('utf8', 0, bytesRead);
+    for (const line of head.split('\n')) {
+      const rec = parseJournalLine(line);
+      if (!rec) continue;
+      if (rec.kind === 'meta') {
+        return typeof rec.cwd === 'string' && rec.cwd !== '' ? rec.cwd : undefined;
+      }
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) try { fs.closeSync(fd); } catch { /* non-throwing */ }
+  }
 }
 
 /** Subagent ids that have a journal under this session. */

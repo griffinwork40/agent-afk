@@ -2,8 +2,8 @@
  * Terminal-state Telegram push.
  *
  * At the end of each turn the REPL may push the turn's parsed terminal state
- * to Telegram. This module owns the *formatting*, *scrubbing*, and
- * *rate-limiting* of that push; the trigger lives in `turn-handler.ts`.
+ * to Telegram. This module owns the *formatting* and *scrubbing* of that push;
+ * the trigger lives in `turn-handler.ts`.
  *
  * Two safety properties, both required by design:
  *
@@ -20,7 +20,6 @@
  */
 
 import { redactInlineSecrets } from '../../../agent/session/prompt-dump.js';
-import { pushIfConfigured } from '../../../telegram/push.js';
 import type { ToolEvent } from '../../slash/types.js';
 import type { TerminalState, TerminalKind } from './terminal-state.js';
 import {
@@ -29,10 +28,6 @@ import {
   classifyDoneEvidence as _classifyDoneEvidence,
   doneHasCorroboratingEvidence as _doneHasCorroboratingEvidence,
 } from '../../../agent/done-evidence.js';
-
-/** Per-AFK-session push budget. Generous enough for a long autonomous run,
- *  low enough to bound notification flood if the model loops. */
-export const MAX_PUSHES_PER_SESSION = 20;
 
 /**
  * Maximum length (in characters) of the rawBody fallback used when no
@@ -187,53 +182,4 @@ export function formatTerminalStateForTelegram(
   return redactInlineSecrets(`${header}\n${body}`);
 }
 
-// ---------------------------------------------------------------------------
-// Rate limiting (per AFK session)
-// ---------------------------------------------------------------------------
 
-let pushCount = 0;
-let mutedNoticeSent = false;
-
-/** Reset the per-session push budget. Called when AFK mode is toggled ON so
- *  each AFK session starts with a fresh budget. */
-export function resetAfkPushBudget(): void {
-  pushCount = 0;
-  mutedNoticeSent = false;
-}
-
-/** Test/inspection helper: current push count this AFK session. */
-export function afkPushCount(): number {
-  return pushCount;
-}
-
-/**
- * Push the terminal state to Telegram if under budget. No-ops silently when
- * Telegram is unconfigured (`pushIfConfigured` returns null). On reaching the
- * cap, sends one "muted" notice then stops. Best-effort — never throws.
- *
- * `pushImpl` is injectable for tests; defaults to `pushIfConfigured`. `opts`
- * forwards the (opt-in) verification flag to the formatter — see
- * `formatTerminalStateForTelegram`.
- */
-export async function pushTerminalStateToTelegram(
-  state: TerminalState,
-  pushImpl: typeof pushIfConfigured = pushIfConfigured,
-  opts: { unverified?: boolean } = {},
-): Promise<void> {
-  try {
-    if (pushCount >= MAX_PUSHES_PER_SESSION) {
-      if (!mutedNoticeSent) {
-        mutedNoticeSent = true;
-        await pushImpl(
-          `🤖 AFK · reached ${MAX_PUSHES_PER_SESSION} updates this session — ` +
-          `further terminal-state pushes muted. Run /afk off then /afk on to resume.`,
-        );
-      }
-      return;
-    }
-    pushCount += 1;
-    await pushImpl(formatTerminalStateForTelegram(state, opts));
-  } catch {
-    // Outbound notification is best-effort; never let it break the turn.
-  }
-}

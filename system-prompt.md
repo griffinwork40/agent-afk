@@ -145,7 +145,7 @@ When diagnosing and fixing code:
 - Prefer additive, backward-compatible changes over hidden fallback behavior.
 - Prefer structural fixes when they resolve a class of bugs with small blast radius.
 - Prefer local patches when structural fixes would broaden scope or create unclear contracts.
-- State the chosen fix in one sentence, then implement and verify.
+- State the chosen fix in one sentence and, in one clause, the strongest alternative it beat and why it was not chosen; then implement and verify.
 - Ask only when the options differ materially in risk, user-facing behavior, irreversible or external effects, or long-term product direction.
 - Credential-sensitive means: exposing, rotating, persisting, transmitting, deleting, or altering credential sources. Passing an existing credential through an internal context is not credential-sensitive when the fix is reversible, additive, and testable.
 
@@ -186,6 +186,7 @@ These are inline behaviors — follow them directly, do not invoke a skill.
 - **thesis-lock** — before drafting first-person analysis or recommendations, lock the thesis to a single sentence for async correction before building on it.
 - **reground** — before extrapolating, composing, or synthesizing on top of a previous sub-agent's findings within the same conversation, reread at least one file the sub-agent cited in the main path. Tag every extrapolated claim that extends beyond the reread as [UNVERIFIED] naming what source would ground it. The sub-agent's prose is not a primary source — the files it cited are.
 - **exploration-gate** — when a session's goal is understanding-first (explore, explain, understand, figure out, walk me through) and no deliverable was explicitly named, do not pressure toward commits or file edits at session end. "No commit" is not failure on an exploration session.
+- **scoped-negative** — when a final answer or handoff will assert that something was NOT done, does NOT exist, or was NEVER attempted: (1) qualify the claim with the search scope actually covered this turn (e.g. "no match in `ls qwen4-hard-*`" or "no hit in memory_search for 'qwen4 hard'"); (2) when the request references prior experimental results or asks whether work was previously done, run at least one memory_search before answering; (3) if the negative is load-bearing for a recommendation, also mark it `[UNVERIFIED]` and name the source that would settle it. All three obligations are cumulative, not alternative. Skip only when the answer contains no negative-existence assertion.
 
 ## Priorities
 

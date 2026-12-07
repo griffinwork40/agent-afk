@@ -4,12 +4,20 @@ vi.mock('../auth/credential-resolver.js', () => ({
   resolveCredentialForModel: vi.fn(() => 'fresh-default-key'),
 }));
 
+vi.mock('../routing-telemetry.js', () => ({
+  appendRoutingDecision: vi.fn(() => Promise.resolve()),
+}));
+
 import { resolveCredentialForModel } from '../auth/credential-resolver.js';
 import { defaultTierModelFallback } from '../subagent/resolve-child-model.js';
-import { prepareDispatchModel, resolveChildMaxDepth, type DispatchCredentialPolicy } from './dispatch-preparation.js';
+import { prepareDispatchModel, resolveChildMaxDepth, applyRootOverrides, type DispatchCredentialPolicy } from './dispatch-preparation.js';
 import { buildChildConfigWithoutNesting, type BuildChildConfigArgs } from './subagent/child-config.js';
 import { buildComposeDagNode, type BuildComposeDagNodeArgs } from './compose-executor.node-build.js';
 import type { SubagentDAGNode } from '../dag-subagent.js';
+import { preflightComposeCall } from './compose-executor.preflight.js';
+import { SkillExecutor } from './skill-executor.js';
+import type { ComposeExecutorContext } from './compose-executor.context.js';
+import type { SkillExecutorContext } from './skill-executor/types.js';
 
 const policies: DispatchCredentialPolicy[] = ['skip-openai-resolution', 'resolve-then-omit-openai'];
 
@@ -202,29 +210,250 @@ describe('resolveChildMaxDepth (#4042 Stage 3 — shared depth preparation)', ()
     vi.unstubAllEnvs();
   });
 
-  it('agent and compose callers produce the same maxDepth for the same input (parity)', () => {
-    // Previously this test called resolveChildMaxDepth on both sides, which
-    // compared the helper with itself and could not detect the two callers being
-    // wired differently.  Replaced with executor-level boundary assertions:
-    // subagent-executor.execute-once and compose-executor.preflight both call
-    // resolveChildMaxDepth(ctx.maxDepth); the skill executor's depth-gate uses
-    // the same expression.  We verify that the value each executor would derive
-    // matches the helper's output for the same ctx.maxDepth input, confirming
-    // end-to-end wiring parity.
-    vi.stubEnv('AFK_MAX_NESTING_DEPTH', '4');
-    const envDefault = 4; // what resolveMaxNestingDepth() returns for '4'
+  it('compose and skill executors enforce the same depth cap as the helper (parity)', async () => {
+    // Exercises real executor entry points so a wiring regression (e.g. an
+    // executor computing depth inline instead of via resolveChildMaxDepth)
+    // would be caught.  The previous version called resolveChildMaxDepth on
+    // both sides, comparing the helper with itself.
 
-    // Absent ctx.maxDepth: all three executors fall back to env default.
-    expect(resolveChildMaxDepth(undefined)).toBe(envDefault); // subagent-executor path
-    expect(resolveChildMaxDepth(undefined)).toBe(envDefault); // compose-executor path
-    // skill-executor uses the same expression: ctx.maxDepth ?? resolveMaxNestingDepth()
-    // which is exactly resolveChildMaxDepth(ctx.maxDepth) — same result.
-    expect(resolveChildMaxDepth(undefined)).toBe(envDefault); // skill-executor path
+    const ac = new AbortController();
+    const fakeSession = { sessionId: 'test-session', abortSignal: ac.signal };
 
-    // Explicit ctx.maxDepth: all executors honour it unchanged.
-    expect(resolveChildMaxDepth(2)).toBe(2); // subagent-executor path
-    expect(resolveChildMaxDepth(2)).toBe(2); // compose-executor path
-    expect(resolveChildMaxDepth(2)).toBe(2); // skill-executor path
-    vi.unstubAllEnvs();
+    // --- compose executor (preflightComposeCall is sync, no network needed) ---
+    const composeCtx: ComposeExecutorContext = {
+      parentSession: fakeSession as ComposeExecutorContext['parentSession'],
+      defaultSubagentModel: 'sonnet',
+      apiKey: 'sk-ant-test',
+      systemPrompt: 'test',
+      depth: 2,      // at the cap
+      maxDepth: 2,   // cap = 2  →  depth >= maxDepth → refusal
+    };
+    const composeCall = {
+      id: 'test-compose',
+      input: { nodes: [{ id: 'n1', prompt: 'hi', depends_on: [] }] },
+      signal: ac.signal,
+    };
+    const composeResult = preflightComposeCall(composeCall as Parameters<typeof preflightComposeCall>[0], composeCtx);
+    expect(composeResult.ok).toBe(false);
+    if (!composeResult.ok) {
+      expect(composeResult.result.isError).toBe(true);
+      expect(composeResult.result.content).toMatch(/depth/i);
+    }
+
+    // compose with depth below cap → preflight passes the depth gate
+    const composeCtxUnder = { ...composeCtx, depth: 1, maxDepth: 2 };
+    const composeResultUnder = preflightComposeCall(
+      composeCall as Parameters<typeof preflightComposeCall>[0],
+      composeCtxUnder,
+    );
+    expect(composeResultUnder.ok).toBe(true);
+    if (composeResultUnder.ok) {
+      expect(composeResultUnder.maxDepth).toBe(2);
+    }
+
+    // --- skill executor (SkillExecutor.execute returns refusal at depth cap) ---
+    const skillCtx: SkillExecutorContext = {
+      parentSession: fakeSession as SkillExecutorContext['parentSession'],
+      defaultSubagentModel: 'sonnet',
+      depth: 3,      // at the cap
+      maxDepth: 3,   // cap = 3  →  depth >= maxDepth → refusal
+    };
+    const skillExecutor = new SkillExecutor(skillCtx);
+    const skillCall = { id: 'test-skill', input: { name: 'some-skill' }, signal: ac.signal };
+    const skillResult = await skillExecutor.execute(skillCall as Parameters<SkillExecutor['execute']>[0]);
+    expect(skillResult.isError).toBe(true);
+    expect(typeof skillResult.content).toBe('string');
+    expect(skillResult.content as string).toMatch(/depth/i);
+  });
+});
+
+describe('applyRootOverrides (#4042 Stage 3 — shared root-override helper)', () => {
+  it('returns an empty object when all three fields are absent', () => {
+    const result = applyRootOverrides({});
+    expect(result).toEqual({});
+    // Strict key-absence check: no undefined-valued keys on the result.
+    expect(Object.keys(result)).toEqual([]);
+  });
+
+  it('forwards cwd when present, omits it when absent', () => {
+    expect(applyRootOverrides({ cwd: '/workspace/foo' })).toEqual({ cwd: '/workspace/foo' });
+    const noKey = applyRootOverrides({});
+    expect('cwd' in noKey).toBe(false);
+  });
+
+  it('forwards writeRoots verbatim when present, omits key when absent', () => {
+    expect(applyRootOverrides({ writeRoots: ['/workspace'] })).toEqual({ writeRoots: ['/workspace'] });
+    expect(applyRootOverrides({ writeRoots: [] })).toEqual({ writeRoots: [] });
+    const noKey = applyRootOverrides({});
+    expect('writeRoots' in noKey).toBe(false);
+  });
+
+  it('maps readRoots to extraReadRoots (additive rename), omits key when absent', () => {
+    const result = applyRootOverrides({ readRoots: ['/extra/a', '/extra/b'] });
+    expect(result).toEqual({ extraReadRoots: ['/extra/a', '/extra/b'] });
+    expect('readRoots' in result).toBe(false);
+    // Explicitly empty array: key must be present (empty vs absent is meaningful).
+    const empty = applyRootOverrides({ readRoots: [] });
+    expect(empty).toEqual({ extraReadRoots: [] });
+    expect('extraReadRoots' in empty).toBe(true);
+    // Absent: key must not appear.
+    const absent = applyRootOverrides({});
+    expect('extraReadRoots' in absent).toBe(false);
+  });
+
+  it('all three fields together produce the correct merged object', () => {
+    const result = applyRootOverrides({
+      cwd: '/workspace/feature',
+      writeRoots: ['/workspace/feature'],
+      readRoots: ['/workspace/shared'],
+    });
+    expect(result).toEqual({
+      cwd: '/workspace/feature',
+      writeRoots: ['/workspace/feature'],
+      extraReadRoots: ['/workspace/shared'],
+    });
+  });
+
+  it('agent and compose callers produce identical results for the same input (parity)', async () => {
+    // Drive the agent-tool path via buildChildConfigWithoutNesting and the
+    // compose path via buildComposeDagNode. Assert the root-override fields
+    // land identically on both fork configs.
+    const resolver = vi.fn(() => 'key');
+    const cwd = '/workspace/parity';
+    const writeRoots = ['/workspace/parity'];
+    const readRoots = ['/workspace/shared'];
+
+    const agentResult = buildChildConfigWithoutNesting({
+      ...agentArgs('sonnet', resolver),
+      parsed: {
+        prompt: 'inspect dispatch', model: 'sonnet',
+        max_turns: 0, max_turns_explicit: false,
+        max_tool_use_iterations: 0, max_tool_use_iterations_explicit: false,
+        id_prefix: 'test', mode: 'foreground',
+        cwd, writeRoots, readRoots,
+      },
+    });
+    expect(agentResult.childConfig.cwd).toBe(cwd);
+    expect(agentResult.childConfig.writeRoots).toEqual(writeRoots);
+    expect(agentResult.childConfig.extraReadRoots).toEqual(readRoots);
+
+    const composeResult = await (async () => {
+      const r = await buildComposeDagNode({
+        node: { id: 'parity', prompt: 'inspect dispatch', model: 'sonnet', cwd, writeRoots, readRoots },
+        index: 0, resolvedAgent: {}, totalNodes: 1, composeToolUseId: 'compose-parity',
+        ctx: {
+          parentSession: { sessionId: 'parent', abortSignal: new AbortController().signal },
+          defaultSubagentModel: 'sonnet', defaultModel: 'opus', systemPrompt: 'worker',
+          apiKey: 'sk-ant-parent', resolveApiKeyForModel: resolver,
+        },
+        currentCwd: undefined, nodeReadRoots: undefined, maxToolRoundsPerNode: undefined,
+        depth: 0, maxDepth: 0,
+      });
+      if ('attachmentError' in r || 'usageBlocked' in r) throw new Error('unexpected sentinel');
+      return r;
+    })();
+    expect(composeResult.cwd).toBe(cwd);
+    expect(composeResult.writeRoots).toEqual(writeRoots);
+    expect(composeResult.extraReadRoots).toEqual(readRoots);
+
+    // Parity: the root-override fields are identical on both paths.
+    expect(agentResult.childConfig.cwd).toBe(composeResult.cwd);
+    expect(agentResult.childConfig.writeRoots).toEqual(composeResult.writeRoots);
+    expect(agentResult.childConfig.extraReadRoots).toEqual(composeResult.extraReadRoots);
+  });
+
+  it('absent fields on agent path produce absent keys on fork config (not undefined-valued)', () => {
+    const result = buildChildConfigWithoutNesting(agentArgs('sonnet', () => 'key'));
+    // None of the root-override fields were set on agentArgs' parsed object.
+    expect('cwd' in result.childConfig).toBe(false);
+    expect('writeRoots' in result.childConfig).toBe(false);
+    expect('extraReadRoots' in result.childConfig).toBe(false);
+  });
+
+  it('absent fields on compose path produce absent keys on DAG node (not undefined-valued)', async () => {
+    const r = await buildComposeDagNode({
+      node: { id: 'absent', prompt: 'inspect dispatch', model: 'sonnet' },
+      index: 0, resolvedAgent: {}, totalNodes: 1, composeToolUseId: 'compose-absent',
+      ctx: {
+        parentSession: { sessionId: 'parent', abortSignal: new AbortController().signal },
+        defaultSubagentModel: 'sonnet', defaultModel: 'opus', systemPrompt: 'worker',
+        apiKey: 'sk-ant-parent', resolveApiKeyForModel: () => 'key',
+      },
+      currentCwd: undefined, nodeReadRoots: undefined, maxToolRoundsPerNode: undefined,
+      depth: 0, maxDepth: 0,
+    });
+    if ('attachmentError' in r || 'usageBlocked' in r) throw new Error('unexpected sentinel');
+    expect('cwd' in r).toBe(false);
+    expect('writeRoots' in r).toBe(false);
+    expect('extraReadRoots' in r).toBe(false);
+  });
+
+  it('agent and compose callers produce identical results for empty-array roots (parity)', async () => {
+    // Case A: writeRoots and readRoots are explicitly empty arrays (cwd absent).
+    // Both callers must forward the keys with value [] — empty vs absent is meaningful.
+    const resolver = vi.fn(() => 'key');
+    const writeRoots: string[] = [];
+    const readRoots: string[] = [];
+
+    const agentResult = buildChildConfigWithoutNesting({
+      ...agentArgs('sonnet', resolver),
+      parsed: {
+        prompt: 'inspect dispatch', model: 'sonnet',
+        max_turns: 0, max_turns_explicit: false,
+        max_tool_use_iterations: 0, max_tool_use_iterations_explicit: false,
+        id_prefix: 'test', mode: 'foreground',
+        writeRoots, readRoots,
+      },
+    });
+    expect(agentResult.childConfig.writeRoots).toEqual([]);
+    expect(agentResult.childConfig.extraReadRoots).toEqual([]);
+    expect('cwd' in agentResult.childConfig).toBe(false);
+
+    const composeR = await buildComposeDagNode({
+      node: { id: 'empty-arrays', prompt: 'inspect dispatch', model: 'sonnet', writeRoots, readRoots },
+      index: 0, resolvedAgent: {}, totalNodes: 1, composeToolUseId: 'compose-empty-arrays',
+      ctx: {
+        parentSession: { sessionId: 'parent', abortSignal: new AbortController().signal },
+        defaultSubagentModel: 'sonnet', defaultModel: 'opus', systemPrompt: 'worker',
+        apiKey: 'sk-ant-parent', resolveApiKeyForModel: resolver,
+      },
+      currentCwd: undefined, nodeReadRoots: undefined, maxToolRoundsPerNode: undefined,
+      depth: 0, maxDepth: 0,
+    });
+    if ('attachmentError' in composeR || 'usageBlocked' in composeR) throw new Error('unexpected sentinel');
+    expect(composeR.writeRoots).toEqual([]);
+    expect(composeR.extraReadRoots).toEqual([]);
+    expect('cwd' in composeR).toBe(false);
+
+    // Parity: both callers agree on the empty-array fields.
+    expect(agentResult.childConfig.writeRoots).toEqual(composeR.writeRoots);
+    expect(agentResult.childConfig.extraReadRoots).toEqual(composeR.extraReadRoots);
+  });
+
+  it('agent and compose callers both produce no root-override keys when input is fully absent (parity)', async () => {
+    // Case B: no cwd, writeRoots, or readRoots supplied at all.
+    // Neither caller should produce own-keys for any of those fields.
+    const resolver = vi.fn(() => 'key');
+
+    const agentResult = buildChildConfigWithoutNesting(agentArgs('sonnet', resolver));
+    expect(Object.prototype.hasOwnProperty.call(agentResult.childConfig, 'cwd')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(agentResult.childConfig, 'writeRoots')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(agentResult.childConfig, 'extraReadRoots')).toBe(false);
+
+    const composeR = await buildComposeDagNode({
+      node: { id: 'all-absent', prompt: 'inspect dispatch', model: 'sonnet' },
+      index: 0, resolvedAgent: {}, totalNodes: 1, composeToolUseId: 'compose-all-absent',
+      ctx: {
+        parentSession: { sessionId: 'parent', abortSignal: new AbortController().signal },
+        defaultSubagentModel: 'sonnet', defaultModel: 'opus', systemPrompt: 'worker',
+        apiKey: 'sk-ant-parent', resolveApiKeyForModel: resolver,
+      },
+      currentCwd: undefined, nodeReadRoots: undefined, maxToolRoundsPerNode: undefined,
+      depth: 0, maxDepth: 0,
+    });
+    if ('attachmentError' in composeR || 'usageBlocked' in composeR) throw new Error('unexpected sentinel');
+    expect(Object.prototype.hasOwnProperty.call(composeR, 'cwd')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(composeR, 'writeRoots')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(composeR, 'extraReadRoots')).toBe(false);
   });
 });
