@@ -61,7 +61,6 @@ export function createReplSurface(a: {
   // config key). Stamped on stats so the status-line badge + the plan/AFK/bypass
   // gate getters reflect it from turn 1; the session is constructed with the same
   // value via sharedDeps. The `!== undefined` guard is retained defensively.
-  // Precedence: --permission-mode <mode> > afk.config.json permissionMode.
   const initialPermissionMode = a.options.permissionMode ?? a.cliConfig.permissionMode;
   if (initialPermissionMode !== undefined) {
     stats.permissionMode = initialPermissionMode;

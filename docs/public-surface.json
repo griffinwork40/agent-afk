@@ -1493,6 +1493,11 @@
     },
     {
       "kind": "env",
+      "name": "AFK_NO_ADVISORIES",
+      "source": "src/config/env.ui.ts"
+    },
+    {
+      "kind": "env",
       "name": "AFK_NO_EPISODE_RECALL",
       "source": "src/config/env.episode.ts"
     },

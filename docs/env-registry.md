@@ -2,7 +2,7 @@
 
 Generated from `src/config/env.ts`. Do not edit by hand — run `pnpm scan:env` after changing the registry source.
 
-**288 vars** across 13 categories. Every `process.env[...]` read in `src/` outside `src/config/env.ts` is a CI failure (enforced by `pnpm audit:env:check`).
+**289 vars** across 13 categories. Every `process.env[...]` read in `src/` outside `src/config/env.ts` is a CI failure (enforced by `pnpm audit:env:check`).
 
 To add a var: edit `src/config/env.ts` (add a getter on `env` + an entry in `ENV_REGISTRY`), then run `pnpm scan:env`.
 
@@ -320,6 +320,7 @@ Platform support: macOS uses sandbox-exec (deprecated API, still functional as o
 | `AFK_MEMORY_EVIDENCE_GATE` | boolean |  | `1` | `0` | Evidence gate for durable memory writes. When enabled, a codebase fact (memory_update category "convention") stored without an evidence citation is recalled as [unverified], and memory_search results carry a verification verdict. User preferences and agent reflections are never gated. On by default. Set to 0 to disable. |
 | `AFK_MEMORY_GC_MIN_AGE_DAYS` | number |  | `30` | `60` | Minimum age in days for a never-accessed fact to become a GC candidate. Only meaningful when AFK_MEMORY_GC_SWEEP_ENABLE=1. Default 30. Age is counted only for facts created since tracking began. Must be a positive number; invalid values fall back to the default. |
 | `AFK_MEMORY_GC_SWEEP_ENABLE` | boolean |  | `0` | `1` | Enable the periodic soft-delete GC sweep for the fact archive. When set to 1, never-accessed facts older than AFK_MEMORY_GC_MIN_AGE_DAYS are marked superseded (soft-deleted) at most once every 24 hours at session start. Off by default — enable only when archive noise becomes measurable. "preference" facts and facts predating this database's tracking-start marker are always excluded regardless of this setting. |
+| `AFK_NO_ADVISORIES` | boolean |  | `0` | `1` | Set to 1 to suppress interactive-REPL advisories — the cooldown-gated sky-blue ℹ notices shown in the startup banner and between turns (e.g. "Plugin updates may be available — run afk plugin update", "N stale worktrees — run afk worktree list to review"). Default: advisories on. |
 | `AFK_NO_EPISODE_RECALL` | boolean |  | `0` | `1` | Per-session override to suppress episode recall even when AFK_EPISODE_RECALL=1 or AFK_EPISODE_RECALL=dry-run is set globally. Set to 1 for sessions where injecting episode context is unwanted (e.g. a fresh-start session, CI, or a session in an unrelated directory). The /recall slash command is unaffected — it always shows scored candidates regardless of this flag. |
 | `AFK_NOTIFY` | boolean |  |  | `1` | Emit a desktop completion notification (OSC 9) on turn completion, for terminals that map OSC 9 to system notifications (iTerm2, kitty, WezTerm). Opt-in and off by default (intrusive). 1 = on. TTY-only. |
 | `AFK_OTLP_ENDPOINT` | string |  |  | `http://localhost:4318/v1/traces` | OTLP/HTTP endpoint URL for live trace export (e.g. http://localhost:4318/v1/traces). When set, `afk trace export-otlp` POSTs the converted OTLP/JSON payload to this endpoint after converting the witness trace. A dead or unreachable endpoint never blocks or fails the command — the error is printed to stderr and the command still exits 0. Equivalent to passing `--endpoint <url>` on the command line; the flag takes precedence when both are provided. |
