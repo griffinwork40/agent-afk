@@ -47,6 +47,13 @@ interface KindStyle {
 // in place by `applyTheme()` (palette.ts), but this map is built at module
 // scope — ESM hoists it above the first `applyTheme()` call, so capturing
 // `color: palette.success` would freeze the card on the dark tones forever.
+/**
+ * Maximum number of wrapped terminal lines the secondary section may occupy
+ * before it collapses to a single hint line. Mirrors MAX_FALLBACK_LINES in
+ * purpose and is placed here so both thresholds are discoverable together.
+ */
+const MAX_SECONDARY_LINES = 4;
+
 const STYLES: Record<TerminalKind, KindStyle> = {
   done: {
     color: (s) => palette.success(s),
@@ -249,14 +256,16 @@ export function renderVerdictCard(state: TerminalState, meta?: VerdictMeta): str
     if (secondaryRows.length > 0) {
       if (primaryRows.length > 0) lines.push(blankRow);
 
-      const MAX_SECONDARY_LINES = 4;
-      let totalSecondaryLines = 0;
-      for (const row of secondaryRows) {
+      // Pre-render each secondary row once and cache the result. The cached
+      // wrapped lines are reused directly in the non-collapsed path, avoiding
+      // a second renderMarkdownToTerminal + wrapToWidth pass per row.
+      const secondaryCache = secondaryRows.map(row => {
         const rendered = renderMarkdownToTerminal(row.value, { maxWidth: valueW });
         const wrapped = wrapToWidth(rendered, valueW, { breakLongWords: true }).split('\n');
         while (wrapped.length > 0 && wrapped[wrapped.length - 1] === '') wrapped.pop();
-        totalSecondaryLines += wrapped.length;
-      }
+        return { row, wrapped };
+      });
+      const totalSecondaryLines = secondaryCache.reduce((sum, c) => sum + c.wrapped.length, 0);
 
       if (totalSecondaryLines > MAX_SECONDARY_LINES) {
         // Collapse: list field names so the user knows where to find
@@ -268,7 +277,20 @@ export function renderVerdictCard(state: TerminalState, meta?: VerdictMeta): str
           pipe + '  ' + padDisplayRight(truncatedHint, innerW) + '  ' + pipe,
         );
       } else {
-        for (const row of secondaryRows) renderRow(row);
+        // Emit cached wrapped lines directly — no re-render needed.
+        for (const { row, wrapped } of secondaryCache) {
+          const label = palette.dim(padDisplayRight(row.label, labelW));
+          const valueStyled = (s: string) => palette.dim(s);
+          const first = wrapped[0] ?? '';
+          lines.push(
+            pipe + '  ' + label + '  ' + padDisplayRight(valueStyled(first), valueW) + '  ' + pipe,
+          );
+          for (const cont of wrapped.slice(1)) {
+            lines.push(
+              pipe + '  ' + ' '.repeat(labelW) + '  ' + padDisplayRight(valueStyled(cont), valueW) + '  ' + pipe,
+            );
+          }
+        }
       }
     }
   }
