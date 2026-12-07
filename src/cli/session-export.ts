@@ -1,6 +1,6 @@
 /** Shared export formatting and destination policy for the REPL and CLI. */
 import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve, relative } from 'node:path';
 import { getAfkHome } from '../paths.js';
 import { renderSessionMarkdown } from './slash/commands/export.render-md.js';
 import { renderSessionHtml } from './slash/commands/export.render-html.js';
@@ -18,7 +18,17 @@ export async function resolveExportOutputPath(
   sessionId: string | undefined,
 ): Promise<string> {
   const ext = `.${format}`;
-  if (explicit) return explicit.endsWith(ext) ? explicit : explicit + ext;
+  if (explicit) {
+    const resolved = resolve(explicit);
+    const cwd = process.cwd();
+    const home = getAfkHome();
+    const relToCwd = relative(cwd, resolved);
+    const relToHome = relative(home, resolved);
+    if (relToCwd.startsWith('..') && relToHome.startsWith('..')) {
+      throw new Error(`--out path must be inside the current directory or AFK_HOME`);
+    }
+    return resolved;
+  }
   const exportDir = join(getAfkHome(), 'exports');
   await mkdir(exportDir, { recursive: true });
   return join(exportDir, `${sessionId ?? `session-${Date.now()}`}${ext}`);

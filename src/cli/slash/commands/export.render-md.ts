@@ -165,7 +165,8 @@ export function renderSessionMarkdown(stats: SessionStats): string {
     lines.push('|---|---|---|');
     const sorted = [...byTool.entries()].sort((a, b) => b[1].calls - a[1].calls);
     for (const [name, entry] of sorted) {
-      lines.push(`| \`${name}\` | ${entry.calls} | ${entry.errors} |`);
+      const safeName = name.replace(/\r?\n/g, ' ').replace(/\|/g, '\\|');
+      lines.push(`| \`${safeName}\` | ${entry.calls} | ${entry.errors} |`);
     }
     lines.push('');
   }

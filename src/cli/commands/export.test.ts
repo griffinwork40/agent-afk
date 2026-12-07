@@ -80,10 +80,12 @@ describe('afk export', () => {
     fixture();
     const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
     const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-    const out = join(root, 'review with spaces');
+    const exportsDir = join(getAfkHome(), 'exports');
+    mkdirSync(exportsDir, { recursive: true });
+    const out = join(exportsDir, 'review with spaces');
     await program().parseAsync(['export', 'saved-id', '--out', out], { from: 'user' });
-    expect(readFileSync(out + '.md', 'utf8')).toContain('# AFK Session Export');
-    expect(stdout).toHaveBeenCalledWith(expect.stringContaining(out + '.md'));
+    expect(readFileSync(out, 'utf8')).toContain('# AFK Session Export');
+    expect(stdout).toHaveBeenCalledWith(expect.stringContaining(out));
     expect(stderr).toHaveBeenCalledWith(expect.stringContaining('Review before sharing'));
   });
 
@@ -91,12 +93,22 @@ describe('afk export', () => {
     fixture();
     vi.spyOn(process.stdout, 'write').mockReturnValue(true);
     vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-    const out = join(root, 'review.html');
+    const exportsDir = join(getAfkHome(), 'exports');
+    mkdirSync(exportsDir, { recursive: true });
+    const out = join(exportsDir, 'review.html');
     await program().parseAsync(['export', 'saved-id', '--format', 'html', '--out', out], { from: 'user' });
     const content = readFileSync(out, 'utf8');
     expect(content).toContain('<!DOCTYPE html>');
     expect(content).toContain('&lt;b&gt;Answer&lt;/b&gt;');
     expect(existsSync(out + '.html')).toBe(false);
+  });
+
+  it('rejects --out paths outside cwd and AFK_HOME (traversal guard)', async () => {
+    fixture();
+    // /tmp/outside is outside both process.cwd() and getAfkHome()
+    await expect(
+      exportSavedSession('saved-id', { format: 'md', out: '/tmp/outside-afk-export-test' }),
+    ).rejects.toThrow('--out path must be inside the current directory or AFK_HOME');
   });
 
   it('resolves witness labels through trace show session_id_assigned candidates', async () => {
@@ -139,7 +151,9 @@ describe('afk export', () => {
 
   it('replaces an existing file atomically with owner-only POSIX permissions', async () => {
     fixture();
-    const out = join(root, 'out.md');
+    const exportsDir = join(getAfkHome(), 'exports');
+    mkdirSync(exportsDir, { recursive: true });
+    const out = join(exportsDir, 'out.md');
     writeFileSync(out, 'old', { mode: 0o644 });
     await exportSavedSession('saved-id', { format: 'md', out });
     expect(readFileSync(out, 'utf8')).toContain('# AFK Session Export');
@@ -148,9 +162,11 @@ describe('afk export', () => {
 
   it('keeps slash and CLI output in parity for both formats', async () => {
     const stats = fixture();
+    const exportsDir = join(getAfkHome(), 'exports');
+    mkdirSync(exportsDir, { recursive: true });
     for (const format of ['md', 'html'] as const) {
-      const slashOut = join(root, `slash.${format}`);
-      const cliOut = join(root, `cli.${format}`);
+      const slashOut = join(exportsDir, `slash.${format}`);
+      const cliOut = join(exportsDir, `cli.${format}`);
       const writer = { success: vi.fn(), warn: vi.fn(), error: vi.fn(), info: vi.fn() };
       await exportCmd.handler({ stats, out: writer } as unknown as SlashContext, `${format} ${slashOut}`);
       await exportSavedSession('saved-id', { format, out: cliOut });
