@@ -304,7 +304,8 @@ export async function managedWorktreeCommitsAhead(
     const count = await execFile('git', [
       '--no-optional-locks', '-C', repoRoot, 'rev-list', `${metaBaseSha}..${head.stdout.trim()}`, '--count',
     ]);
-    return { ahead: parseInt(count.stdout.trim(), 10) || 0 };
+    const n = parseInt(count.stdout.trim(), 10);
+    return { ahead: Number.isInteger(n) && n >= 0 ? n : 1 };
   } catch (err) {
     // INV-037: rev-list failed — preserve by reporting ahead=1, never 0.
     return { ahead: 1, errorMessage: errorMessage(err) };
