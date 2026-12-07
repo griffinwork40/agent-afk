@@ -160,8 +160,11 @@ describe('LspServerPool', () => {
     const { spec } = setup({ silent: true });
     const guard = new CrashLoopGuard({ now: () => Date.now() });
     // Short startClient timeout (200 ms) so the test does not wait 30 s.
+    // warmingKillMultiplier: 0 suppresses the 2×callerBudget cap so the entry
+    // stays alive until the client's own 200 ms deadline fires (not 2×50=100 ms).
     const pool = newPool({
       guardFor: () => guard,
+      warmingKillMultiplier: 0,
       startClient: (s, root) => LspClient.start(s, root, { timeoutMs: 200 }),
     });
     const err = await pool.acquire(spec, tempDir, { timeoutMs: 50 }).catch((e: unknown) => e);

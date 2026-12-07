@@ -74,6 +74,15 @@ export interface LspServerPoolOptions {
   readonly idleShutdownMs?: number;
   /** Override `ABANDONED_START_GRACE_MS` (tests). */
   readonly abandonedStartGraceMs?: number;
+  /**
+   * Override the multiplier applied to the last acquirer's `timeoutMs` to
+   * compute how long a timeout-abandoned start may keep warming before it is
+   * killed. Default: 2 (i.e. `2 × callerBudget`, minimum `ABANDONED_START_GRACE_MS`).
+   * Tests that use a custom `startClient` with its own short `timeoutMs` can
+   * set this to 0 to suppress the cap entirely and rely on the client's own
+   * deadline instead.
+   */
+  readonly warmingKillMultiplier?: number;
   /** Override client construction (tests). */
   readonly startClient?: (spec: ServerSpec, root: string) => Promise<LspClient>;
   /**
@@ -311,6 +320,27 @@ export class LspServerPool {
         // available to the next caller. Unref the process so it won't hold
         // a finished one-shot `afk chat` process open.
         entry.unrefStart.abort();
+        // Bound the warming window to the caller's intent: kill after
+        // `warmingKillMultiplier × callerBudget` (default 2×), floored at
+        // ABANDONED_START_GRACE_MS. Without this cap a 300 ms diagnostics
+        // budget would let the process warm for up to 30 s (DEFAULT_INIT_TIMEOUT_MS).
+        // Set multiplier to 0 to suppress the cap (e.g. when startClient
+        // supplies its own short deadline).
+        const multiplier = this.opts.warmingKillMultiplier ?? 2;
+        if (multiplier > 0 && opts.timeoutMs !== undefined && opts.timeoutMs > 0) {
+          const warmMs = Math.max(
+            this.opts.abandonedStartGraceMs ?? ABANDONED_START_GRACE_MS,
+            multiplier * opts.timeoutMs,
+          );
+          entry.abandonTimer = setTimeout(() => {
+            entry.abandonTimer = null;
+            if (entry.starting && entry.waiters === 0 && this.entries.get(entry.key) === entry) {
+              entry.abortStart.abort();
+              this.evict(entry);
+            }
+          }, warmMs);
+          entry.abandonTimer.unref();
+        }
       } else if (isLast) {
         // Every acquirer aborted (no timeout): short grace then kill.
         // Grace-killed starts are never incidents: callers' patience says
