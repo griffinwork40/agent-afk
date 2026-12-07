@@ -90,6 +90,14 @@ export function renderCompactFlushChildren(
   const indentColored = colorizeIndent(indent, g, ancestorIsLast.length);
   const lines: string[] = [];
 
+  // Depth-graded connector chrome: the '╰─ ' connector before the Done summary
+  // dims progressively at deeper nesting so completed structural scaffolding
+  // recedes further as depth increases. The Done SUMMARY TEXT itself (pre-styled
+  // by summaryWithBatchBadge via formatDoneSummary) is not affected — only the
+  // tree connector glyph is depth-dimmed. Error children use the same grading.
+  const depthIdx = Math.min(ancestorIsLast.length, 2) as 0 | 1 | 2;
+  const connectorTone = depthIdx === 0 ? palette.spineTone0 : depthIdx === 1 ? palette.spineTone1 : palette.spineTone2;
+
   // Collect only the tool children that errored (including nested ones).
   const errorChildren = collectErrorChildren(children, childMap);
 
@@ -110,10 +118,12 @@ export function renderCompactFlushChildren(
   if (siblings.length === 0) return lines;
 
   // Assign connectors manually (last gets lastConnector, all others get midConnector).
+  // Use connectorTone (depth-graded) instead of palette.dim so the structural
+  // chrome recedes progressively at deeper nesting levels.
   for (let i = 0; i < siblings.length; i++) {
     const isLast = i === siblings.length - 1;
     const rawConnector = isLast ? g.lastConnector : g.midConnector;
-    const connector = palette.dim(rawConnector);
+    const connector = connectorTone(rawConnector);
 
     const sibling = siblings[i]!;
     if (sibling.kind === 'resultSummary') {

@@ -21,6 +21,7 @@ import {
   activeToolBadge,
   childFailureBadge,
 } from './tool-lane-format.js';
+import { resolveModelTier, modelTierPaletteRole } from './tool-lane-model-tier.js';
 import { pushOutcomeRows } from './tool-lane-outcome-rows.js';
 import { truncateDisplayWidth, displayWidth } from '../../display.js';
 import { formatElapsed } from '../../terminal-compositor.scrollback.js';
@@ -38,6 +39,26 @@ import type { ToolLaneFlash } from './tool-lane-flash.js';
 type ChildMap = ReturnType<typeof buildChildMap>;
 type Glyphs = ReturnType<typeof getGlyphs>;
 type ActiveTools = { activeCount: number; toolUseIds: Set<string>; toolIndex?: Map<string, number> } | null;
+
+/**
+ * Return the styled `◉  ` glyph for an **in-flight** Agent entry, colored by
+ * the entry's model tier when known, or `palette.activeAgent` as fallback.
+ *
+ * The color applies ONLY to the 3-cell `g.turnRoot` glyph — not to the prefix
+ * (agent name + args) that follows it.
+ */
+function activeTurnRoot(entry: ToolEntry, g: Glyphs): string {
+  const role = modelTierPaletteRole(resolveModelTier(entry.model));
+  return role !== null ? palette[role](g.turnRoot) : palette.activeAgent(g.turnRoot);
+}
+
+/**
+ * Return the styled `◉  ` glyph for a **completed** Agent entry — always
+ * dimmed regardless of tier, so completed rows recede behind active content.
+ */
+function completedTurnRoot(g: Glyphs): string {
+  return palette.dimCompleted(g.turnRoot);
+}
 
 /**
  * Render a NESTING root that still has in-lane children (the common Agent/skill
@@ -78,18 +99,18 @@ export function renderNestingWithChildren(
   if (entry.headerEmitted) {
     // Anonymous anchor: marker only, no label body. The committed label lives
     // in scrollback above. Dim the marker — pure geometry, not identity.
-    lines.push(clamp(palette.dimCompleted(g.turnRoot) + childFailureBadge(entry.failedChildCount)));
+    lines.push(clamp(completedTurnRoot(g) + childFailureBadge(entry.failedChildCount)));
   } else if (entry.result) {
     // Completed nesting root whose children are still in the lane:
     // addResult() sets entry.result before the next overlay repaint, so a
     // completed parent must use dimCompleted — not activeAgent — to maintain
     // the active-vs-completed distinction.
-    lines.push(clamp(palette.dimCompleted(g.turnRoot) + entry.prefix + childFailureBadge(entry.failedChildCount)));
+    lines.push(clamp(completedTurnRoot(g) + entry.prefix + childFailureBadge(entry.failedChildCount)));
   } else {
-    // Active (in-flight) nesting root: use activeAgent for the ◉ marker so
-    // the whole row is clearly readable. entry.prefix (agent name + args) is
+    // Active (in-flight) nesting root: color the ◉ marker by model tier so
+    // the tier is immediately visible. entry.prefix (agent name + args) is
     // already colorized by formatToolLine with color.bold(name).
-    lines.push(clamp(palette.activeAgent(g.turnRoot) + entry.prefix + childFailureBadge(entry.failedChildCount)));
+    lines.push(clamp(activeTurnRoot(entry, g) + entry.prefix + childFailureBadge(entry.failedChildCount)));
   }
 
   renderOverlayChildren(children, childMap, lines, cols, undefined, g, undefined);
@@ -153,7 +174,7 @@ export function renderNestingChildless(
     // pushOutcomeRows: status beats label on the head row; continuation rows
     // get the full row width.
     const head = {
-      lead: palette.dimCompleted(g.turnRoot),
+      lead: completedTurnRoot(g),
       label: entry.prefix,
       sep: palette.dimCompleted(' — ') + doneGlyph(entry.result.isError, entry.result.failureClass) + ' ',
       suffix: batchBadge(entry.result) + childFailureBadge(entry.failedChildCount),
@@ -164,15 +185,12 @@ export function renderNestingChildless(
       toolName: entry.toolName,
     });
   } else {
-    // Active (in-flight) nesting entry: use activeAgent for ◉ so the agent
-    // name row is clearly readable. The ' …' tail is structural/informational
-    // — keep it dim so it recedes behind the agent identity.
-    // Live elapsed counter: computed at repaint time so the counter ticks on
-    // every overlay refresh without a dedicated timer. Grace period
-    // (ELAPSED_GRACE_MS = 2s) suppresses the counter for fast tools.
+    // Active (in-flight) nesting entry: color the ◉ marker by model tier.
+    // The ' …' tail is structural/informational — keep it dim so it recedes
+    // behind the agent identity. Live elapsed counter ticks on every repaint.
     lines.push(
       clamp(
-        palette.activeAgent(g.turnRoot) +
+        activeTurnRoot(entry, g) +
           entry.prefix +
           palette.dim(' …') +
           formatElapsed(entry.startedAt) +

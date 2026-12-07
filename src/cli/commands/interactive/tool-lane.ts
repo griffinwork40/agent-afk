@@ -153,6 +153,7 @@ export class ToolLane {
     toolInput: string,
     agentContext: string | undefined,
     maxWidth?: number,
+    model?: string,
   ): void {
     // Drop events whose agentContext was absorbed by a prior flushSource.
     // The parent's lane row no longer exists; creating a child under it would
@@ -168,10 +169,11 @@ export class ToolLane {
       existing.toolInput = safeInput;             // stripped, untruncated — preserved for flush()
       existing.prefix = formatToolLine(toolName + safeInput, maxWidth);  // truncated prefix for overlay
       if (agentContext !== undefined) existing.agentContext = agentContext;
+      if (model !== undefined) existing.model = model;
       return;
     }
     const prefix = formatToolLine(toolName + safeInput, maxWidth);
-    const entry = freshToolEntry(toolUseId, toolName, safeInput, prefix, agentContext);
+    const entry = freshToolEntry(toolUseId, toolName, safeInput, prefix, agentContext, model);
     this.entries.set(toolUseId, entry);
     this.order.push(toolUseId);
   }
@@ -200,6 +202,12 @@ export class ToolLane {
 
   mergeAgentLabel(parentToolUseId: string, label: string, maxWidth?: number): boolean {
     return mergeAgentLabel(this.entries, parentToolUseId, label, maxWidth);
+  }
+
+  /** Attach the resolved model string to an existing entry for ◉ tier coloring. */
+  setModel(toolUseId: string, model: string): void {
+    const entry = this.entries.get(toolUseId);
+    if (entry?.kind === 'tool') entry.model = model;
   }
 
   /** Update display only; never mutate the actual tool invocation. */

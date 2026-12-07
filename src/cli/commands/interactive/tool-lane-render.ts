@@ -76,6 +76,14 @@ interface ToolEntryFields {
   result?: ToolResultChunk;
   agentContext?: string;
   /**
+   * Resolved model string for `Agent` entries — forwarded from
+   * `SourceState.model` at the `addStartWithAgentContext` call site.
+   * Used by the overlay and scrollback renderers to color the `◉` glyph
+   * by model tier. Absent for non-Agent entries and when the model is
+   * not yet known at dispatch time.
+   */
+  model?: string;
+  /**
    * Optional summary line appended after the children of an `Agent` entry
    * during {@link ToolLane.flush}. Used by the streaming renderer to attach
    * a `Done (N tools · M tok · Xs)` line to synthesized concurrent-mode
@@ -200,6 +208,7 @@ export function freshToolEntry(
   toolInput: string,
   prefix: string,
   agentContext?: string,
+  model?: string,
 ): ToolEntry {
   const entry: ToolEntry = {
     kind: 'tool',
@@ -210,6 +219,7 @@ export function freshToolEntry(
     startedAt: Date.now(),
   };
   if (agentContext !== undefined) entry.agentContext = agentContext;
+  if (model !== undefined) entry.model = model;
   return entry;
 }
 

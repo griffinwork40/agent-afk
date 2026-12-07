@@ -297,6 +297,9 @@ export interface SubagentProgressMeta {
   subagentId: string;
   parentId?: string;
   agentType?: string;
+  /** Resolved model string for the subagent (e.g. `'claude-sonnet-4-6'`). Used
+   * by the REPL renderer to color the `◉` turn-root glyph by model tier. */
+  model?: string;
 }
 
 /** Ambient sink function for subagent progress streaming. */

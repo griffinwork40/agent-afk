@@ -88,4 +88,12 @@ export const lightTones: ThemeTones = {
   modelProviderAnthropic: { fg: '#A44F32' },
   /** Darker teal — OpenAI provider chip on white bg. Hue-matched to dark `#61C9BC`, darkened for contrast. */
   modelProviderOpenAI: { fg: '#08766E' },
+  /** Heavy-tier model marker (opus, o3, o4, gpt-4o class) — dark warm gold for legibility on white. */
+  modelTierHeavy: { fg: '#8B6220' },
+  /** Medium-tier model marker (sonnet, gpt-4o-mini class) — dark copper-brown on white. */
+  modelTierMedium: { fg: '#7A4E38' },
+  /** Light-tier model marker (haiku, gpt-4.1-mini class) — dark teal-sage on white. */
+  modelTierLight: { fg: '#3E6B65' },
+  /** Local-tier model marker (q36, llama, qwen, local) — dark olive-green on white. */
+  modelTierLocal: { fg: '#4F5E32' },
 };
