@@ -14,7 +14,8 @@ import { palette } from '../../palette.js';
 
 /**
  * Drain and render all pending human-visible notifications: shell-job
- * completions, background-subagent completions, and context-pane changes.
+ * completions, background-subagent completions, ambient advisories, and
+ * context-pane changes.
  *
  * Shell-job notifications are one-line summaries of backgrounded `!&cmd`
  * processes. Background-subagent notifications are one-line summaries of
@@ -38,6 +39,9 @@ export function drainLoopNotifications(ctx: InteractiveCtx, footer: FooterSubsys
   for (const line of footer.processJobNotifier?.drainNotices() ?? []) {
     ctx.replRenderer.writeLine(palette.dim(line));
   }
+  // Ambient advisories: each self-suppresses inside its cooldown (sync cache
+  // reads only — this drain is void) and AFK_NO_ADVISORIES=1 silences all.
+  for (const line of footer.advisoryNotices?.() ?? []) ctx.replRenderer.writeLine(palette.dim(line));
 
   const paneLines = contextPane.renderIfChanged(ctx.stats.sessionId);
   if (paneLines.length > 0) {
