@@ -558,8 +558,20 @@ export class BackgroundAgentRegistry extends EventEmitter<BackgroundRegistryEven
     // Issue all cancellations concurrently, then wait for each job's
     // terminal callback to settle before returning. This guarantees trace
     // events are flushed even if the trace writer closes immediately after.
+    //
+    // Both the cancel() call AND the terminal-callback wait are raced against
+    // CANCEL_DRAIN_TIMEOUT_MS. A provider that never yields after abort would
+    // otherwise hang teardown forever in the cancel() await (the timeout race
+    // in the second Promise.allSettled is never reached if cancel() hangs).
     for (const j of running) j.cancelSource = 'cascade';
-    await Promise.allSettled(running.map((j) => j.handle.cancel()));
+    await Promise.allSettled(
+      running.map((j) => {
+        const timeout = new Promise<void>((resolve) =>
+          setTimeout(resolve, CANCEL_DRAIN_TIMEOUT_MS).unref(),
+        );
+        return Promise.race([j.handle.cancel(), timeout]);
+      }),
+    );
     await Promise.allSettled(
       running.map((j) => {
         const timeout = new Promise<void>((resolve) =>
