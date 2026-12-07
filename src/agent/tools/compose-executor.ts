@@ -130,6 +130,11 @@ export class ComposeExecutor {
     this.currentCwd = cwd;
   }
 
+  /** Update the default model for future compose DAG dispatches (mid-session /subagent-model). */
+  setDefaultSubagentModel(model: import('../types.js').AgentModelInput): void {
+    this.ctx.defaultSubagentModel = model;
+  }
+
   /**
    * Re-point the trace writer compose DAG nodes inherit, after a REPL
    * `/resume` replaced the session that owned the previous writer. Only nodes

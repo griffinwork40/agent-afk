@@ -112,6 +112,11 @@ export class SkillExecutor {
     this.pluginBodies = null;
   }
 
+  /** Update the default model for future subagent dispatches (mid-session /subagent-model). */
+  setDefaultSubagentModel(model: import('../types.js').AgentModelInput): void {
+    this.ctx.defaultSubagentModel = model;
+  }
+
   /**
    * The executor-tree scope this executor was constructed with (#3442):
    * `pluginConfigs` (undefined => scan every plugin root) and `skillAllowlist`

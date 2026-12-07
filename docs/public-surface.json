@@ -4678,6 +4678,11 @@
     },
     {
       "kind": "slash",
+      "name": "/subagent-model",
+      "source": "src/cli/slash/commands/subagent-model.ts"
+    },
+    {
+      "kind": "slash",
       "name": "/suggestions",
       "source": "src/cli/slash/commands/suggestions.ts"
     },

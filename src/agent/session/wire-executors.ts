@@ -208,6 +208,8 @@ export interface WiredExecutors {
    * own `dispose()`.
    */
   continuationRegistry: ContinuationRegistry;
+  /** Broadcast a new default subagent model to all three executors. */
+  setDefaultSubagentModel: (model: AgentModelInput) => void;
 }
 
 /**
@@ -507,5 +509,11 @@ export function wireExecutors(opts: WireExecutorsOptions): WiredExecutors {
     ...gateOpt, // surface approval gate for compose DAG nodes
   });
 
-  return { rootManager, subagentExecutor, skillExecutor, composeExecutor, continuationRegistry };
+  const setDefaultSubagentModel = (m: AgentModelInput): void => {
+    subagentExecutor.setDefaultSubagentModel(m);
+    skillExecutor.setDefaultSubagentModel(m);
+    composeExecutor.setDefaultSubagentModel(m);
+  };
+
+  return { rootManager, subagentExecutor, skillExecutor, composeExecutor, continuationRegistry, setDefaultSubagentModel };
 }
