@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { LspClient, LspClientError } from './client.js';
-import { LspServerPool, poolKey, TIMEOUT_EXIT_FALLOUT_MS } from './pool.js';
+import { LspServerPool, poolKey, TIMEOUT_EXIT_FALLOUT_MS, MIN_COUNTABLE_TIMEOUT_MS } from './pool.js';
 import { CrashLoopGuard } from './crash-loop-guard.js';
 import { TYPESCRIPT_SERVER_DEFINITION } from './typescript-default.js';
 import { writeFakeLspServer, type FakeServerConfig } from './__test-utils__/fake-lsp-server.js';
@@ -443,6 +443,33 @@ describe('pooled request timeout incidents', () => {
     }
     expect(guard.recentCrashes).toBe(0);
     expect(guard.failed).toBe(false);
+    vi.useRealTimers();
+    await client.dispose();
+  });
+
+  it('timeout below MIN_COUNTABLE_TIMEOUT_MS threshold (49 ms) is not counted (#5132 item 1b)', async () => {
+    // budgetMs < MIN_COUNTABLE_TIMEOUT_MS must be skipped by the guard.
+    const { pool, spec, root, guard } = setup();
+    const client = await pool.acquire(spec, root);
+    vi.useFakeTimers();
+    const result = client.request('textDocument/definition', {}, { timeoutMs: MIN_COUNTABLE_TIMEOUT_MS - 1 }).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(MIN_COUNTABLE_TIMEOUT_MS - 1);
+    expect(await result).toMatchObject({ kind: 'timeout' });
+    expect(guard.recentCrashes).toBe(0);
+    expect(guard.failed).toBe(false);
+    vi.useRealTimers();
+    await client.dispose();
+  });
+
+  it('timeout at MIN_COUNTABLE_TIMEOUT_MS threshold (50 ms) is counted (#5132 item 1c)', async () => {
+    // budgetMs === MIN_COUNTABLE_TIMEOUT_MS must be recorded as a crash-loop incident.
+    const { pool, spec, root, guard } = setup();
+    const client = await pool.acquire(spec, root);
+    vi.useFakeTimers();
+    const result = client.request('textDocument/definition', {}, { timeoutMs: MIN_COUNTABLE_TIMEOUT_MS }).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(MIN_COUNTABLE_TIMEOUT_MS);
+    expect(await result).toMatchObject({ kind: 'timeout' });
+    expect(guard.recentCrashes).toBe(1);
     vi.useRealTimers();
     await client.dispose();
   });
