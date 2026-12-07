@@ -22,11 +22,12 @@ import {
 vi.mock('../../elicitation-router.js', () => ({
   elicitationRouter: {
     route: vi.fn(),
+    routeWithMeta: vi.fn(),
   },
 }));
 
 import { elicitationRouter } from '../../elicitation-router.js';
-const mockRoute = vi.mocked(elicitationRouter.route);
+const mockRouteWithMeta = vi.mocked(elicitationRouter.routeWithMeta);
 
 const SIGNAL = new AbortController().signal;
 
@@ -38,20 +39,26 @@ afterEach(() => {
 
 /** Accept confirmation with `true` (operator clicked "yes"). */
 function acceptConfirm() {
-  mockRoute.mockResolvedValueOnce({
-    action: 'accept',
-    content: { value: true },
+  mockRouteWithMeta.mockResolvedValueOnce({
+    result: { action: 'accept', content: { value: true } },
+    waitedForHuman: true,
   });
 }
 
 /** Decline confirmation (no handler / auto-decline). */
 function declineConfirm() {
-  mockRoute.mockResolvedValueOnce({ action: 'decline' });
+  mockRouteWithMeta.mockResolvedValueOnce({
+    result: { action: 'decline' },
+    waitedForHuman: false,
+  });
 }
 
 /** Operator cancelled the prompt. */
 function cancelConfirm() {
-  mockRoute.mockResolvedValueOnce({ action: 'cancel' });
+  mockRouteWithMeta.mockResolvedValueOnce({
+    result: { action: 'cancel' },
+    waitedForHuman: true,
+  });
 }
 
 // ── clipboard_write tests ─────────────────────────────────────────────────────
@@ -165,7 +172,7 @@ describe('clipboard_read handler', () => {
       acceptConfirm(); // must call elicitation again
       await handler({}, SIGNAL);
 
-      expect(mockRoute).toHaveBeenCalledTimes(2);
+      expect(mockRouteWithMeta).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -286,7 +293,7 @@ describe('clipboard_read handler', () => {
 
       await handler({}, SIGNAL, { sessionId: 'test-session-id' } as never);
 
-      expect(mockRoute).toHaveBeenCalledWith(
+      expect(mockRouteWithMeta).toHaveBeenCalledWith(
         expect.objectContaining({ message: expect.stringContaining('clipboard') }),
         expect.objectContaining({ sessionId: 'test-session-id' }),
       );
@@ -298,7 +305,7 @@ describe('clipboard_read handler', () => {
 
       await handler({}, SIGNAL);
 
-      expect(mockRoute).toHaveBeenCalledWith(
+      expect(mockRouteWithMeta).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'confirm' }),
         expect.anything(),
       );
