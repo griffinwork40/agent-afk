@@ -182,7 +182,7 @@ describe('pooled request timeout incidents', () => {
     // 4th acquire is blocked by the tripped guard.
     vi.useRealTimers();
     await expect(pool.acquire(spec, root)).rejects.toMatchObject({
-      kind: 'exited', message: 'LSP server disabled: crash-loop guard tripped',
+      kind: 'disabled', message: 'LSP server disabled: crash-loop guard tripped',
     });
     expect(pool.spawned).toBe(3); // no 4th spawn
     expect(record).toHaveBeenCalledTimes(3);

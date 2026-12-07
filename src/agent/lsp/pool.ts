@@ -86,6 +86,13 @@ export interface LspServerPoolOptions {
 interface Entry {
   readonly key: string;
   client: LspClient | null;
+  /**
+   * Set as soon as the in-flight start promise resolves, before the validity
+   * check that decides whether to promote to `client`. Lets `killAll()` call
+   * `killSync()` on a still-warming entry whose `client` is not yet set.
+   * Cleared when the entry is evicted.
+   */
+  warmingClient: LspClient | null;
   starting: Promise<LspClient> | null;
   /** Acquirers currently waiting on `starting`. */
   waiters: number;
@@ -161,7 +168,7 @@ export class LspServerPool {
 
   private createEntry(key: string, spec: ServerSpec, root: string, guard: CrashLoopGuard): Entry {
     const entry: Entry = {
-      key, client: null, starting: null, waiters: 0, timedOutWaiters: 0,
+      key, client: null, warmingClient: null, starting: null, waiters: 0, timedOutWaiters: 0,
       abortStart: new AbortController(), unrefStart: new AbortController(),
       idleTimer: null, abandonTimer: null,
       lastAcquiredAt: Date.now(),
@@ -184,10 +191,15 @@ export class LspServerPool {
     entry.starting = start.then(
       (client) => {
         entry.starting = null;
+        // Record the resolved client so killAll() can killSync() it even
+        // while it is still being validated (entry.client not yet set).
+        entry.warmingClient = client;
         if (this.entries.get(key) !== entry || entry.abortStart.signal.aborted || !client.alive) {
+          entry.warmingClient = null;
           void client.dispose();
           throw new LspClientError('exited', 'LSP server exited before responding');
         }
+        entry.warmingClient = null;
         entry.client = client;
         entry.lastAcquiredAt = Date.now();
         // Each timed-out request counts; an exit shortly after one is its
@@ -354,6 +366,7 @@ export class LspServerPool {
     // Clean up the unref listener in case evict fires before unrefStart was
     // triggered (e.g. disposeAll aborts the start directly).
     entry.unrefStart.abort();
+    entry.warmingClient = null;
     const client = entry.client;
     entry.client = null;
     if (client) {
@@ -377,7 +390,11 @@ export class LspServerPool {
     for (const entry of this.entries.values()) {
       entry.abortStart.abort();
       entry.unrefStart.abort();
-      const client = entry.client;
+      // Kill the fully-ready client if present; otherwise kill a client that
+      // resolved but is still being validated (warmingClient). An entry whose
+      // start has not yet resolved at all is covered by the abortStart signal
+      // above — the process is killed when that signal fires inside LspClient.
+      const client = entry.client ?? entry.warmingClient;
       if (client) client.killSync();
     }
     this.entries.clear();
