@@ -97,6 +97,58 @@ describe('WorkspaceStore', () => {
       expect(entry?.artifact_id).toBeNull();
     });
 
+    it('additive migration: ALTER TABLE upgrade path adds artifact_id to pre-existing DB', () => {
+      // Exercises the ALTER TABLE branch: create a DB without artifact_id,
+      // insert a row, then open a new WorkspaceStore against that DB to trigger
+      // _applyMigrations() — confirming the column is added and existing rows
+      // read back with artifact_id === null.
+      const db = rawDatabase(store);
+
+      // Drop artifact_id to simulate a schema that pre-dates #5119.
+      // SQLite does not support DROP COLUMN before 3.35, so we recreate the table.
+      db.exec(`
+        CREATE TABLE workspace_entries_old AS SELECT
+          id, session_id, type, subject, content, evidence, confidence,
+          agent_id, relates_to, relation_type, created_at, seq
+        FROM workspace_entries;
+        DROP TABLE workspace_entries;
+        ALTER TABLE workspace_entries_old RENAME TO workspace_entries;
+      `);
+      // Confirm artifact_id is gone.
+      const colsBefore = (db.pragma('table_info(workspace_entries)') as Array<{ name: string }>)
+        .map((c) => c.name);
+      expect(colsBefore).not.toContain('artifact_id');
+
+      // Insert a legacy row directly.
+      db.prepare(
+        `INSERT INTO workspace_entries
+           (session_id, type, content, confidence, created_at, seq)
+         VALUES ('legacy-sess', 'finding', 'legacy content', 1.0, datetime('now'), 1)`,
+      ).run();
+
+      // Open a new WorkspaceStore against the same DB path — but since this is
+      // :memory: we drive _applyMigrations directly on the existing db instance
+      // by calling the private method via Reflect to replicate what the
+      // constructor does on a file-backed open of the older DB.
+      Reflect.apply(
+        Reflect.get(WorkspaceStore.prototype, '_applyMigrations') as (...args: unknown[]) => void,
+        store,
+        [],
+      );
+
+      // artifact_id column must now exist.
+      const colsAfter = (db.pragma('table_info(workspace_entries)') as Array<{ name: string }>)
+        .map((c) => c.name);
+      expect(colsAfter).toContain('artifact_id');
+
+      // Existing legacy row must read back with artifact_id === null.
+      const rows = db
+        .prepare('SELECT * FROM workspace_entries WHERE session_id = ?')
+        .all('legacy-sess') as Array<{ artifact_id: unknown }>;
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.artifact_id).toBeNull();
+    });
+
     it('defaults confidence to 1.0', () => {
       const id = store.publish({ session_id: 'sess-1', type: 'status', content: 'OK' });
       const entries = store.queryAll('sess-1');

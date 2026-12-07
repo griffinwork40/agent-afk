@@ -18,6 +18,9 @@ import type { WorkspaceSubscription } from './workspace-subscription.js';
 import { notifySubscribers } from './workspace-subscription.js';
 import { configureSqliteConnection } from '../storage/sqlite.js';
 
+/** Artifact ID format: `art_` followed by exactly 32 lowercase hex characters. */
+export const ARTIFACT_ID_PATTERN = /^art_[0-9a-f]{32}$/;
+
 // ── Types ────────────────────────────────────────────────────────────────────
 
 export type WorkspaceEntryType =
@@ -185,7 +188,7 @@ export class WorkspaceStore {
    * path (subscriptions use pure in-memory JS filter checks).
    */
   publish(entry: WorkspacePublishInput): number {
-    if (entry.artifact_id !== undefined && !/^art_[0-9a-f]{32}$/.test(entry.artifact_id)) {
+    if (entry.artifact_id !== undefined && !ARTIFACT_ID_PATTERN.test(entry.artifact_id)) {
       throw new Error(`Invalid artifact_id format: must match art_<32 hex chars>, got "${entry.artifact_id}"`);
     }
     let insertedEntry: WorkspaceEntry | undefined;

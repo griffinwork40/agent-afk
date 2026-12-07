@@ -105,8 +105,12 @@ export function formatWorkspaceDeliveryEnvelope(
             ? ` subject="${escapeAttr(e.subject)}"`
             : '';
         const confidenceAttr = ` confidence="${e.confidence.toFixed(2)}"`;
+        const artifactIdAttr =
+          e.artifact_id !== null && e.artifact_id !== undefined
+            ? ` artifact_id="${escapeAttr(e.artifact_id)}"`
+            : '';
         return (
-          `<entry id="${e.id}" type="${escapeAttr(e.type)}"${subjectAttr}${confidenceAttr}>` +
+          `<entry id="${e.id}" type="${escapeAttr(e.type)}"${subjectAttr}${confidenceAttr}${artifactIdAttr}>` +
           escapeXmlBody(e.content) +
           `</entry>`
         );

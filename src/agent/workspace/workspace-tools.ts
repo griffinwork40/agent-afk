@@ -15,7 +15,7 @@
 
 import type { AnthropicToolDef, ToolHandler } from '../tools/types.js';
 import type { WorkspaceEntry, WorkspacePublishInput, WorkspaceRelationType } from './workspace-store.js';
-import { WorkspaceStore } from './workspace-store.js';
+import { WorkspaceStore, ARTIFACT_ID_PATTERN } from './workspace-store.js';
 import { errorMessage } from '../../utils/errors.js';
 
 /**
@@ -294,8 +294,7 @@ const VALID_RELATION_TYPES = new Set([
   'supersedes',
 ]);
 
-/** Artifact ID format: `art_` followed by exactly 32 lowercase hex characters. */
-const ARTIFACT_ID_PATTERN = /^art_[0-9a-f]{32}$/;
+// ARTIFACT_ID_PATTERN is imported from workspace-store.ts (single source of truth).
 
 interface ParsedPublishInput {
   type: WorkspacePublishInput['type'];
@@ -397,13 +396,8 @@ function parsePublishInput(input: unknown): ParsedPublishInput {
       : undefined;
 
   const artifactIdRaw = raw['artifact_id'];
-  if (artifactIdRaw !== undefined && artifactIdRaw !== null) {
-    if (typeof artifactIdRaw !== 'string' || !ARTIFACT_ID_PATTERN.test(artifactIdRaw)) {
-      throw new Error(
-        `workspace_publish: artifact_id must match /^art_[0-9a-f]{32}$/ (got ${JSON.stringify(artifactIdRaw)})`,
-      );
-    }
-  }
+  // Silently drop malformed artifact_id values rather than surfacing an error
+  // (spec: "malformed IDs are silently dropped").
   const artifact_id =
     typeof artifactIdRaw === 'string' && ARTIFACT_ID_PATTERN.test(artifactIdRaw)
       ? artifactIdRaw

@@ -691,6 +691,7 @@ Publish a structured finding to the shared session workspace. Entries are visibl
 | `confidence` | number | | Confidence level 0 through 1 (default 1.0). |
 | `relates_to` | array | | IDs of related workspace entries. |
 | `relation_type` | string | | Relationship to `relates_to` entries: `supports`, `contradicts`, `depends_on`, or `supersedes`. |
+| `artifact_id` | string | | Stable artifact ID (`art_<32hex>`) linking this entry to a registered artifact. Malformed IDs are silently dropped. |
 
 ### `workspace_query`
 
