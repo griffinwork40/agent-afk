@@ -464,8 +464,8 @@ export class TurnStreamRunner {
    * Only the terminal `done` event needs to suspend for `dispatchTurnStop`.
    * The function signature stays `Promise<OutputEvent | null>` to satisfy the
    * `ProviderTurnHooks.consume` interface and the abandoned-turn settlement loop;
-   * the fast-path returns an already-resolved Promise that the engine can inline
-   * without suspending the caller's microtask queue.
+   * the fast-path returns an already-resolved Promise that reduces async
+   * allocation overhead per non-terminal token.
    */
   private consumeProviderEvent(
     event: ProviderEvent,
@@ -487,6 +487,7 @@ export class TurnStreamRunner {
       // eventual clean close from `succeeded` to `failed`.
       this.deps.accounting.markProviderError();
     }
+    // fall through — ledger + broadcast for all non-done events
     // Synchronous fast-path for all non-terminal events (delta.text, tool.output,
     // tool.use.start, assistant.message, progress, notice, …). No await needed.
     this.deps.ledger.recordEvent(output);
@@ -526,18 +527,23 @@ export class TurnStreamRunner {
     // when the provider exposed the seam but it never ran.
     const seamAlreadyDispatched =
       this.deps.getStopWiring?.()?.stopDispatchedBySeam === true;
-    if (!seamAlreadyDispatched) {
-      await dispatchTurnStop({
-        config: this.deps.getConfig(),
-        wiring: this.deps.getStopWiring?.(),
-        sessionId: this.deps.getSessionId(),
-        signal: this.deps.getAbortController().signal,
-        conversationHistory: this.deps.conversationHistory,
-        toolEvents: deps._turnToolEvents ?? [],
-      });
+    // Finding 2 (#5486): record `done` in a `finally` block so it lands in the
+    // ledger and is broadcast even when `dispatchTurnStop` throws.
+    try {
+      if (!seamAlreadyDispatched) {
+        await dispatchTurnStop({
+          config: this.deps.getConfig(),
+          wiring: this.deps.getStopWiring?.(),
+          sessionId: this.deps.getSessionId(),
+          signal: this.deps.getAbortController().signal,
+          conversationHistory: this.deps.conversationHistory,
+          toolEvents: deps._turnToolEvents ?? [],
+        });
+      }
+    } finally {
+      this.deps.ledger.recordEvent(output);
+      this.deps.outputBroadcast.push(output);
     }
-    this.deps.ledger.recordEvent(output);
-    this.deps.outputBroadcast.push(output);
     return output;
   }
 
