@@ -165,8 +165,12 @@ export const agentTool: AnthropicToolDef = {
           "child in the parent's working tree. \"worktree\" creates a fresh " +
           'afk-managed git worktree + branch under .afk-worktrees/ and runs the ' +
           'child there, so several parallel write-capable subagents (e.g. ' +
-          'speculative fixes, refactor lanes) never corrupt each other\'s edits ' +
-          'or test runs. The worktree is torn down when the child finishes; a ' +
+          'speculative fixes, refactor lanes) each get their own checkout, ' +
+          'reducing edit collisions and test-run interference. ' +
+          'Note: worktree isolation is a separate working tree, not a write ' +
+          'boundary — children default to bypassPermissions and can still write ' +
+          'outside the worktree via typed-file tools; bash is never confined ' +
+          '(ADR-0001). The worktree is torn down when the child finishes; a ' +
           'dirty or commits-ahead tree is preserved and locked instead of ' +
           'removed, so work in progress is never destroyed (recover it via the ' +
           '`worktree` tool). Mutually exclusive with `cwd` (the runtime owns the ' +
@@ -290,7 +294,7 @@ export const composeTool: AnthropicToolDef = {
             max_turns: { type: 'number', description: 'Per-node turn budget. Positive integer.' },
             agent_type: { type: 'string', description: 'Named agent type for this node (e.g. "research-agent"). The compose executor resolves the agent definition from the registry and applies its system prompt, tool allowlist, and model defaults — identical to the `agent` tool\'s agent_type resolution. Fails with a clear error naming available types when the type is unknown.' },
             attachments: { type: 'array', items: { type: 'string' }, maxItems: 8, description: 'Optional inbound image ids shown as [image img_xxxxxx · …] or absolute image paths. Bytes are resolved by the runtime — NEVER paste base64 into the tool call.' },
-            isolation: { type: 'string', enum: ['none', 'worktree'], description: 'Filesystem isolation for this node. "none" (default) runs the node in the shared parent tree. "worktree" creates a fresh managed git worktree for this node so its writes/tests never collide with sibling nodes. Mutually exclusive with cwd — a node cannot pin a cwd and also request an isolated worktree (the worktree path IS the cwd).' },
+            isolation: { type: 'string', enum: ['none', 'worktree'], description: 'Filesystem isolation for this node. "none" (default) runs the node in the shared parent tree. "worktree" creates a fresh managed git worktree for this node so each gets its own checkout, reducing edit collisions and test-run interference with sibling nodes. Note: worktree isolation is a separate working tree, not a write boundary — nodes default to bypassPermissions and can still write outside the worktree. Mutually exclusive with cwd — a node cannot pin a cwd and also request an isolated worktree (the worktree path IS the cwd).' },
             task_slug: { type: 'string', description: 'Optional, used only with isolation:"worktree": a 2-5 word kebab-case summary of this node\'s work, e.g. `issue-4112-telegram-retry`. Becomes the node\'s worktree branch name `afk/iso-<task_slug>-<suffix>` (cleaned to lowercase a-z0-9 and hyphens, truncated to 48 chars, plus a random suffix). Ignored without isolation. Never put secrets here: branch names are public once pushed.' },
             // host: not supported on compose nodes (use the agent tool with host for remote dispatch)
           }, required: ['id', 'prompt'], additionalProperties: false,
