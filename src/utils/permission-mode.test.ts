@@ -7,9 +7,15 @@
  * by necessity. This test is the only enforcement that keeps them in sync.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { VALID_PERMISSION_MODES } from '../agent/types/sdk-types.js';
-import { VALID_PERMISSION_MODE_SET, CONFIG_PERMISSION_MODES, classifyPermissionMode } from './permission-mode.js';
+import {
+  VALID_PERMISSION_MODE_SET,
+  CONFIG_PERMISSION_MODES,
+  classifyPermissionMode,
+  warnPermissionModeNotConfigurable,
+  _resetPermissionModeWarnCache,
+} from './permission-mode.js';
 
 describe('classifyPermissionMode', () => {
   it.each([
@@ -24,6 +30,34 @@ describe('classifyPermissionMode', () => {
     ['', 'unknown'],
   ] as const)('classifyPermissionMode(%j) → %j', (input, expected) => {
     expect(classifyPermissionMode(input)).toBe(expected);
+  });
+});
+
+describe('warnPermissionModeNotConfigurable — warn-once per (value, source)', () => {
+  beforeEach(() => {
+    _resetPermissionModeWarnCache();
+  });
+
+  it('same value, different sources → warns twice', () => {
+    const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      warnPermissionModeNotConfigurable('acceptEdits', 'afk.config.json');
+      warnPermissionModeNotConfigurable('acceptEdits', 'hosts.json');
+      expect(spy).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('same value, same source → warns once', () => {
+    const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      warnPermissionModeNotConfigurable('acceptEdits', 'afk.config.json');
+      warnPermissionModeNotConfigurable('acceptEdits', 'afk.config.json');
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

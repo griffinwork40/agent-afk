@@ -21,7 +21,9 @@ import {
   classifyPermissionMode,
   isConfigPermissionMode,
   warnPermissionModeNotConfigurable,
+  warnPermissionModeRemoval,
   warnPermissionModeUnknown,
+  type RemovedPermissionMode,
 } from '../utils/permission-mode.js';
 
 export interface RemoteHost {
@@ -85,7 +87,8 @@ export async function loadHosts(path: string = getRemoteHostsPath()): Promise<Re
       if (kind === 'valid' && isConfigPermissionMode(pm)) {
         host.permissionMode = pm as PermissionMode;
       } else if (kind === 'removed') {
-        throw new Error(`hosts.json: permissionMode "${pm}" was removed in v6. Use "plan" or "bypassPermissions".`);
+        warnPermissionModeRemoval(pm as RemovedPermissionMode);
+        // field is dropped; host continues to load without a pinned mode
       } else if (kind === 'valid') {
         warnPermissionModeNotConfigurable(pm, 'hosts.json');
         // field is dropped; host continues to load without a pinned mode
