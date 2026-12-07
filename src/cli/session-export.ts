@@ -1,6 +1,6 @@
 /** Shared export formatting and destination policy for the REPL and CLI. */
 import { mkdir } from 'node:fs/promises';
-import { join, resolve, relative } from 'node:path';
+import { join, resolve, relative, isAbsolute } from 'node:path';
 import { getAfkHome } from '../paths.js';
 import { renderSessionMarkdown } from './slash/commands/export.render-md.js';
 import { renderSessionHtml } from './slash/commands/export.render-html.js';
@@ -24,7 +24,10 @@ export async function resolveExportOutputPath(
     const home = getAfkHome();
     const relToCwd = relative(cwd, resolved);
     const relToHome = relative(home, resolved);
-    if (relToCwd.startsWith('..') && relToHome.startsWith('..')) {
+    if (
+      (relToCwd.startsWith('..') || isAbsolute(relToCwd)) &&
+      (relToHome.startsWith('..') || isAbsolute(relToHome))
+    ) {
       throw new Error(`--out path must be inside the current directory or AFK_HOME`);
     }
     return resolved;

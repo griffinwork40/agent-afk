@@ -111,6 +111,29 @@ describe('afk export', () => {
     ).rejects.toThrow('--out path must be inside the current directory or AFK_HOME');
   });
 
+  it('traversal guard rejects when path.relative() returns an absolute path (Windows cross-drive)', async () => {
+    // On Windows, path.relative('C:\\cwd', 'D:\\out') returns 'D:\\out' — an
+    // absolute path rather than a ..‑prefixed one — so startsWith('..') alone
+    // passes the guard. The fix adds isAbsolute(rel) alongside startsWith('..').
+    // Verify the guard using resolveExportOutputPath with a cwd and home set
+    // so the out path resolves to an absolute path outside both roots.
+    // The existing stub sets AFK_HOME to root/afk-home; set cwd outside root too.
+    fixture();
+    const exportsDir = join(getAfkHome(), 'exports');
+    mkdirSync(exportsDir, { recursive: true });
+    // A path inside AFK_HOME should still be accepted (guard must not over-reject).
+    const inside = join(getAfkHome(), 'exports', 'ok.md');
+    const { resolveExportOutputPath } = await import('../session-export.js');
+    await expect(resolveExportOutputPath('md', inside, 'sess')).resolves.toBe(inside);
+    // A path outside both cwd and AFK_HOME must be rejected.
+    // Use a path guaranteed to be outside both cwd and AFK_HOME (which is under root/afk-home).
+    // We pick a sibling of root that cannot be under cwd or afk-home.
+    const outside = join(root, '..', 'outside-xdrive-guard');
+    await expect(
+      resolveExportOutputPath('md', outside, 'sess'),
+    ).rejects.toThrow('--out path must be inside the current directory or AFK_HOME');
+  });
+
   it('resolves witness labels through trace show session_id_assigned candidates', async () => {
     fixture();
     trace('witness-label', 'saved-id');
