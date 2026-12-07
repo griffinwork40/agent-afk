@@ -398,6 +398,7 @@ describe('applyFallbackModel', () => {
   it('with notice + already-current model: writes modelFallback even when model unchanged', () => {
     vi.mocked(resolveModelId).mockReturnValue('sonnet');
     const { deps, stateManager } = makeMockDeps({ config: { model: 'sonnet' } });
+    const setMetaSpy = vi.spyOn(stateManager, 'setSessionMetadata');
     applyFallbackModel('sonnet', deps, {
       from: 'opus',
       to: 'sonnet',
@@ -413,6 +414,8 @@ describe('applyFallbackModel', () => {
       reason: 'usage-limit',
       text: 'Switched to sonnet due to usage limit.',
     });
+    // Written exactly once — no redundant metadata mutations.
+    expect(setMetaSpy).toHaveBeenCalledTimes(1);
   });
 
   it('with notice + already-current model: does not write a journal mark', () => {
