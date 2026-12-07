@@ -11,7 +11,7 @@
  *
  * Coverage:
  *  - isClosed()-after-delay emits auth_retry_outcome(replay-failed, cacheBypass:true)
- *  - cache-bypass-delay trace phase is emitted before the setTimeout
+ *  - auth_retry_cache_bypass phase is emitted before the setTimeout (distinct from auth_retry_outcome)
  *  - replay1NonErrorEvents keeps non-retryable errors (non-401 errors pass through)
  */
 
@@ -102,6 +102,11 @@ function collectPhases(writer: InMemoryTraceWriter): Array<{ phase: string; meta
     });
 }
 
+/** Collect only `auth_retry_cache_bypass` phase events (the pre-delay sentinel). */
+function collectBypassPhases(writer: InMemoryTraceWriter): Array<{ phase: string; metadata?: Record<string, unknown> }> {
+  return collectPhases(writer).filter((p) => p.phase === 'auth_retry_cache_bypass');
+}
+
 // ---------------------------------------------------------------------------
 
 beforeEach(() => {
@@ -157,18 +162,18 @@ describe('turnWithAuthRetry — isClosed()-after-delay branch', () => {
         return secondRefreshGate;
       });
 
-    // Poll the traceWriter concurrently. The cache-bypass-delay phase is emitted
-    // synchronously BEFORE the 150ms setTimeout — so it appears in traceWriter
-    // while the generator is suspended at `await setTimeout`. Closing the query
-    // during that window sets isClosed()=true for the post-delay check.
+    // Poll the traceWriter concurrently. The auth_retry_cache_bypass phase is
+    // emitted synchronously BEFORE the 150ms setTimeoutPromise — so it appears
+    // in traceWriter while the generator is suspended at `await setTimeoutPromise`.
+    // Closing the query during that window sets isClosed()=true for the
+    // post-delay check.
     const events: ProviderEvent[] = [];
     const drivePromise = collect(query).then((evs) => { events.push(...evs); });
 
     await (async () => {
       for (let i = 0; i < 50; i++) {
         await new Promise<void>((r) => setTimeout(r, 5));
-        const phases = collectPhases(traceWriter);
-        if (phases.some((p) => p.metadata?.['outcome'] === 'cache-bypass-delay')) {
+        if (collectBypassPhases(traceWriter).length > 0) {
           query.close();
           unblockSecondRefresh(null);
           break;
@@ -178,12 +183,11 @@ describe('turnWithAuthRetry — isClosed()-after-delay branch', () => {
 
     await drivePromise;
 
-    // The terminal auth_retry_outcome must have cacheBypass:true + outcome:'replay-failed'.
+    // The terminal auth_retry_outcome must have outcome:'replay-failed'.
     const phases = collectPhases(traceWriter);
     const terminalOutcome = phases.find(
       (p) => p.phase === 'auth_retry_outcome' &&
-             p.metadata?.['cacheBypass'] === true &&
-             p.metadata?.['outcome'] !== 'cache-bypass-delay',
+             p.metadata?.['outcome'] === 'replay-failed',
     );
     expect(terminalOutcome).toBeDefined();
     expect(terminalOutcome?.metadata?.['outcome']).toBe('replay-failed');
@@ -195,9 +199,11 @@ describe('turnWithAuthRetry — isClosed()-after-delay branch', () => {
     expect(refreshCallIdx).toBe(1);
   }, 10_000);
 
-  it('cache-bypass-delay trace phase is emitted before setTimeout (traceability)', async () => {
-    // Contract: auth_retry_outcome{ outcome:'cache-bypass-delay', cacheBypass:true }
-    // must appear in the trace before the terminal replayed/replay-failed phase.
+  it('auth_retry_cache_bypass phase is emitted before setTimeoutPromise (traceability)', async () => {
+    // Contract: a distinct `auth_retry_cache_bypass` phase (not `auth_retry_outcome`)
+    // must appear in the trace before the terminal `auth_retry_outcome{replayed}`
+    // phase, confirming the pre-delay sentinel uses a separate phase name so
+    // analytics can filter terminal outcomes without excluding this sentinel.
     // Call sequence: 401, 401 (replay), success (second replay).
     let callIdx = 0;
     messagesCreateMock.mockImplementation(() => {
@@ -220,16 +226,21 @@ describe('turnWithAuthRetry — isClosed()-after-delay branch', () => {
     await collect(query);
 
     const phases = collectPhases(traceWriter);
-    const delayPhase = phases.find(
+
+    // Pre-delay sentinel: must be auth_retry_cache_bypass (distinct phase name).
+    const bypassPhase = collectBypassPhases(traceWriter);
+    expect(bypassPhase).toHaveLength(1);
+    expect(bypassPhase[0]?.metadata?.['authMode']).toBeDefined();
+
+    // No auth_retry_outcome event should have outcome:'cache-bypass-delay' (old sentinel).
+    const oldSentinel = phases.find(
       (p) => p.phase === 'auth_retry_outcome' && p.metadata?.['outcome'] === 'cache-bypass-delay',
     );
-    expect(delayPhase).toBeDefined();
-    expect(delayPhase?.metadata?.['cacheBypass']).toBe(true);
+    expect(oldSentinel).toBeUndefined();
 
+    // Terminal outcome must be auth_retry_outcome{replayed}.
     const terminalPhase = phases.find(
-      (p) => p.phase === 'auth_retry_outcome' &&
-             p.metadata?.['cacheBypass'] === true &&
-             p.metadata?.['outcome'] !== 'cache-bypass-delay',
+      (p) => p.phase === 'auth_retry_outcome' && p.metadata?.['outcome'] === 'replayed',
     );
     expect(terminalPhase).toBeDefined();
     expect(terminalPhase?.metadata?.['outcome']).toBe('replayed');

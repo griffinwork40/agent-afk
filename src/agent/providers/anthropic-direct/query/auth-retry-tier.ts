@@ -29,6 +29,7 @@
  * @module agent/providers/anthropic-direct/query/auth-retry-tier
  */
 
+import { setTimeout as setTimeoutPromise } from 'node:timers/promises';
 import type { ProviderEvent } from '../../../provider.js';
 import { runTurn } from '../loop.js';
 import type { RunTurnInput } from '../types.js';
@@ -96,7 +97,13 @@ export async function* turnWithAuthRetry(
   let authError: ProviderEvent | null = null;
 
   for await (const event of runTurn(runInput)) {
-    if (isClosed()) return;
+    if (isClosed()) {
+      void emitSessionPhase(runInput.traceWriter, {
+        phase: 'auth_retry_outcome',
+        metadata: { outcome: 'closed', authMode: ctx.authMode },
+      });
+      return;
+    }
     if (
       event.type === 'error' &&
       (isRetryableAuth(ctx, event.error) || isRefreshablePermissionDenied(ctx, event.error))
@@ -154,10 +161,10 @@ export async function* turnWithAuthRetry(
   if (replayAuth401 && !isClosed()) {
     // Brief delay: give a concurrent keychain write-back time to complete.
     void emitSessionPhase(runInput.traceWriter, {
-      phase: 'auth_retry_outcome',
-      metadata: { outcome: 'cache-bypass-delay', status: triggerStatus, authMode: ctx.authMode, cacheBypass: true },
+      phase: 'auth_retry_cache_bypass',
+      metadata: { status: triggerStatus, authMode: ctx.authMode },
     });
-    await new Promise<void>((resolve) => setTimeout(resolve, CACHE_BYPASS_DELAY_MS));
+    await setTimeoutPromise(CACHE_BYPASS_DELAY_MS);
 
     if (isClosed()) {
       void emitSessionPhase(runInput.traceWriter, {

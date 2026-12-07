@@ -22,14 +22,18 @@ import { collectWorktreeContext } from './foreground-handoff.js';
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** Set up execFileSync to return sequentially: branch, sha, status. */
+/**
+ * Set up execFileSync to return for the new 2-call structure:
+ *   call 1: `git status --porcelain=v1 -b` → header line + dirty lines
+ *   call 2: `git rev-parse HEAD` → sha
+ */
 function mockGitSuccess(branch: string, sha: string, statusOutput: string): void {
+  // statusOutput is the porcelain dirty lines (after the header), e.g. '' or ' M foo.ts\n'
   let callIdx = 0;
   execFileSyncMock.mockImplementation(() => {
     callIdx += 1;
-    if (callIdx === 1) return `${branch}\n`;
-    if (callIdx === 2) return `${sha}\n`;
-    return statusOutput;
+    if (callIdx === 1) return `## ${branch}\n${statusOutput}`;
+    return `${sha}\n`;
   });
 }
 
@@ -57,7 +61,8 @@ describe('collectWorktreeContext', () => {
       headSha: 'abc123def456',
       dirtyCount: 0,
     });
-    expect(execFileSyncMock).toHaveBeenCalledTimes(3);
+    // Now 2 calls: status --porcelain=v1 -b (branch+dirty) + rev-parse HEAD (sha).
+    expect(execFileSyncMock).toHaveBeenCalledTimes(2);
   });
 
   it('includes dirtyCount > 0 when status has lines', () => {
@@ -66,13 +71,13 @@ describe('collectWorktreeContext', () => {
     expect(result.dirtyCount).toBe(2);
   });
 
-  it('omits branch when first git call throws', () => {
+  it('omits branch for detached HEAD (branch === "HEAD")', () => {
     let callIdx = 0;
     execFileSyncMock.mockImplementation(() => {
       callIdx += 1;
-      if (callIdx === 1) throw new Error('not a git repo');
-      if (callIdx === 2) return 'abc123\n';
-      return '';
+      // status -b header for detached HEAD: "## HEAD (no branch)"
+      if (callIdx === 1) return '## HEAD (no branch)\n';
+      return 'abc123\n';
     });
     const result = collectWorktreeContext('/workspace/repo');
     expect(result.branch).toBeUndefined();
@@ -80,13 +85,25 @@ describe('collectWorktreeContext', () => {
     expect(result.dirtyCount).toBe(0);
   });
 
-  it('omits headSha when second git call throws', () => {
+  it('omits branch and dirtyCount when first git call (status -b) throws', () => {
     let callIdx = 0;
     execFileSyncMock.mockImplementation(() => {
       callIdx += 1;
-      if (callIdx === 1) return 'my-branch\n';
-      if (callIdx === 2) throw new Error('detached HEAD');
-      return '';
+      if (callIdx === 1) throw new Error('not a git repo');
+      return 'abc123\n';
+    });
+    const result = collectWorktreeContext('/workspace/repo');
+    expect(result.branch).toBeUndefined();
+    expect(result.dirtyCount).toBeUndefined();
+    expect(result.headSha).toBe('abc123');
+  });
+
+  it('omits headSha when second git call (rev-parse) throws', () => {
+    let callIdx = 0;
+    execFileSyncMock.mockImplementation(() => {
+      callIdx += 1;
+      if (callIdx === 1) return '## my-branch\n';
+      throw new Error('rev-parse failed');
     });
     const result = collectWorktreeContext('/workspace/repo');
     expect(result.branch).toBe('my-branch');
@@ -94,21 +111,7 @@ describe('collectWorktreeContext', () => {
     expect(result.dirtyCount).toBe(0);
   });
 
-  it('omits dirtyCount when third git call throws', () => {
-    let callIdx = 0;
-    execFileSyncMock.mockImplementation(() => {
-      callIdx += 1;
-      if (callIdx === 1) return 'main\n';
-      if (callIdx === 2) return 'abc123\n';
-      throw new Error('status error');
-    });
-    const result = collectWorktreeContext('/workspace/repo');
-    expect(result.branch).toBe('main');
-    expect(result.headSha).toBe('abc123');
-    expect(result.dirtyCount).toBeUndefined();
-  });
-
-  it('returns cwd-only when all three calls throw', () => {
+  it('returns cwd-only when both calls throw', () => {
     execFileSyncMock.mockImplementation(() => { throw new Error('no git'); });
     const result = collectWorktreeContext('/workspace/repo');
     expect(result).toEqual({ cwd: '/workspace/repo' });
@@ -117,23 +120,21 @@ describe('collectWorktreeContext', () => {
   it('uses GIT_TIMEOUT_MS of 750ms (not 3000ms) for each call', () => {
     mockGitSuccess('main', 'abc123', '');
     collectWorktreeContext('/abs/path');
+    expect(execFileSyncMock).toHaveBeenCalledTimes(2);
     for (const call of execFileSyncMock.mock.calls) {
       const opts = call[2] as { timeout?: number };
       expect(opts.timeout).toBe(750);
     }
   });
 
-  it('trims whitespace from branch and sha', () => {
-    execFileSyncMock.mockImplementation(() => {
-      return '  my-branch  \n';
-    });
-    // All three calls return the same value; only branch/sha are trimmed
+  it('trims whitespace from sha (branch is parsed from header, not trimmed separately)', () => {
     let callIdx = 0;
     execFileSyncMock.mockImplementation(() => {
       callIdx += 1;
-      if (callIdx === 1) return '  feature/foo  \n';
-      if (callIdx === 2) return '  cafebabe  \n';
-      return ''; // clean status
+      // status call: branch header with no extra whitespace
+      if (callIdx === 1) return '## feature/foo\n';
+      // rev-parse call: sha with trailing newline
+      return '  cafebabe  \n';
     });
     const result = collectWorktreeContext('/abs/path');
     expect(result.branch).toBe('feature/foo');

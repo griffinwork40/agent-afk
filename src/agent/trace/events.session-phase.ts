@@ -168,6 +168,11 @@ export const SessionPhaseNameSchema = z.enum([
   // 401/403 trigger; metadata carries outcome, status, authMode. See
   // SessionPhaseName JSDoc in types.session-phase.ts for the full contract.
   'auth_retry_outcome',
+  // Pre-delay sentinel for the cache-bypass second-refresh path (#5558).
+  // Emitted before setTimeoutPromise so analytics can filter terminal outcomes
+  // without special-casing a sentinel outcome string. Must mirror
+  // SessionPhaseName union in types.session-phase.ts.
+  'auth_retry_cache_bypass',
   // Closed-router credential rotation attempt (#5048). Single event emitted
   // fire-and-forget by `tryClosedRouterRotate` on every failure path. Only
   // emitted on failure; a successful rotation is visible via the subsequent
