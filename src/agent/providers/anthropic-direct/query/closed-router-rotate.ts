@@ -7,9 +7,10 @@
  * this module exits immediately without spawning any subprocess — zero overhead
  * on the hot 429 path.
  *
- * Contract: never throws. All failures are caught and logged to stderr; the
- * caller always receives a typed result and falls through to the normal park
- * behavior on any non-success kind.
+ * Contract: never throws. All failures are caught and emitted as
+ * `closed_router_rotate` session_phase trace events; the caller always
+ * receives a typed result and falls through to the normal park behavior on
+ * any non-success kind.
  *
  * @module agent/providers/anthropic-direct/query/closed-router-rotate
  */
