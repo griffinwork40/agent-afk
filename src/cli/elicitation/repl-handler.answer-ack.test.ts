@@ -153,6 +153,7 @@ describe('answer-received acknowledgment — ask_question (agent origin)', () =>
     await promise;
 
     expect(callOrder).toContain('resume');
+    expect(callOrder).toEqual(['suspend', 'resume']);
   });
 
   it('resume always fires even when ack is emitted (accept path)', async () => {
@@ -162,5 +163,6 @@ describe('answer-received acknowledgment — ask_question (agent origin)', () =>
     await promise;
 
     expect(callOrder).toContain('resume');
+    expect(callOrder).toEqual(['suspend', 'resume']);
   });
 });
