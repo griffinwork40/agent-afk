@@ -934,14 +934,15 @@ describe('runReplLoop — Stop injection delivery across plugin-forward slash tu
   it('consumes injection on fall-through path (handled:false)', async () => {
     // Repro for stale-injection false positive: Turn 1 fires a Stop injection,
     // Turn 2 is a plugin-forward slash command (e.g. /research). The injection
-    // should be consumed at Turn 2 (prepended to its runText), NOT persist to
-    // Turn 3. If Turn 2 skips the drain, the injection arrives one turn late
-    // and refers to stale context — the false positive observed in session
-    // d54d189b-9869-4063-932e-db4490003824.
+    // should be consumed at Turn 2 — delivered via queueFrameworkContext on the
+    // session envelope, NOT prepended to runText (that is not how Stop injections
+    // are delivered; see routes onStopInjectContext test). It must NOT persist
+    // to Turn 3. The false positive observed in session d54d189b was the
+    // injection skipping Turn 2's envelope drain and arriving stale at Turn 3.
     surfaceState.readLineQueue = [
       { text: 'first turn', attachments: [] },        // Turn 1: triggers injection
       { text: '/research foo', attachments: [] },      // Turn 2: plugin-forward (fall-through)
-      { text: 'third turn', attachments: [] },         // Turn 3: should NOT carry stale injection
+      { text: 'third turn', attachments: [] },         // Turn 3: injection must NOT arrive here
       { text: '/exit', attachments: [] },
     ];
 
@@ -963,15 +964,18 @@ describe('runReplLoop — Stop injection delivery across plugin-forward slash tu
 
     await runReplLoop(ctx, makeTranscript() as never, makeTurnState(), vi.fn());
 
-    // Turn 2 (plugin-forward) should carry the injection.
+    // 3 model turns: first turn, /research foo (plugin-forward), third turn.
     expect(vi.mocked(runTurn)).toHaveBeenCalledTimes(3);
     const turn2Text = (vi.mocked(runTurn).mock.calls[1]?.[0] as { text: string }).text;
     const turn3Text = (vi.mocked(runTurn).mock.calls[2]?.[0] as { text: string }).text;
 
-    // If the drain works for plugin-forward, turn 2 carries it and turn 3 is clean.
-    // If the drain is skipped, turn 2 is clean and turn 3 carries the stale injection.
-    expect(turn2Text).toContain('STALE_INJECTION');
-    expect(turn3Text).not.toContain('STALE_INJECTION');
+    // Turn 2 text is unmodified (injection goes to envelope, not text).
+    expect(turn2Text).toBe('/research foo');
+    expect(turn3Text).toBe('third turn');
+
+    // The injection was delivered on Turn 2 via the framework envelope —
+    // exactly one queueFrameworkContext call, containing the injection.
+    expect(queued(ctx)).toEqual(['STALE_INJECTION']);
   });
 
   it('clears injection on handled:true continue path to prevent stale delivery', async () => {
