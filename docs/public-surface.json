@@ -4138,6 +4138,11 @@
     },
     {
       "kind": "flag",
+      "name": "afk whatif --dry-run",
+      "source": "src/cli/commands/whatif.ts"
+    },
+    {
+      "kind": "flag",
       "name": "afk whatif --effort",
       "source": "src/cli/commands/whatif.ts"
     },
