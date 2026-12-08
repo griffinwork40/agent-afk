@@ -18,8 +18,8 @@ import type { FastModeController } from '../agent/fast-mode.js';
  * provider class.
  */
 interface GrantableProvider extends ModelProvider {
-  addReadRoot(absPath: string, source: 'slash' | 'tool'): void;
-  addWriteRoot(absPath: string, source: 'slash' | 'tool'): void;
+  addReadRoot(absPath: string, source: 'slash' | 'tool', sessionId?: string): void;
+  addWriteRoot(absPath: string, source: 'slash' | 'tool', sessionId?: string): void;
 }
 
 /**
@@ -44,12 +44,12 @@ class SeededGrantsProvider implements GrantableProvider {
     seedPersistedGrants(this);
     return result;
   }
-  complete: ModelProvider['complete'] = (...args) => this.inner.complete?.(...args) as ReturnType<NonNullable<ModelProvider['complete']>>;
-  completeWithStop: ModelProvider['completeWithStop'] = (...args) => this.inner.completeWithStop?.(...args) as ReturnType<NonNullable<ModelProvider['completeWithStop']>>;
+  get complete(): ModelProvider['complete'] { return this.inner.complete ? (...args) => this.inner.complete!(...args) : undefined; }
+  get completeWithStop(): ModelProvider['completeWithStop'] { return this.inner.completeWithStop ? (...args) => this.inner.completeWithStop!(...args) : undefined; }
   close(): void | Promise<void> { return this.inner.close?.(); }
   grantsTool(toolName: string): boolean { return this.inner.grantsTool?.(toolName) ?? true; }
-  addReadRoot(absPath: string, source: 'slash' | 'tool'): void { this.inner.addReadRoot(absPath, source); }
-  addWriteRoot(absPath: string, source: 'slash' | 'tool'): void { this.inner.addWriteRoot(absPath, source); }
+  addReadRoot(absPath: string, source: 'slash' | 'tool', sessionId?: string): void { this.inner.addReadRoot(absPath, source, sessionId); }
+  addWriteRoot(absPath: string, source: 'slash' | 'tool', sessionId?: string): void { this.inner.addWriteRoot(absPath, source, sessionId); }
 }
 
 interface WebProviderOptions {
