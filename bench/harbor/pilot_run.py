@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tarfile
 
-from bench.harbor.pilot_draw import SPEC_PATH, TASK_NAME, check_draw
+from bench.harbor.pilot_draw import SPEC_PATH, TASK_NAME, UNIVERSE_PATH, check_draw, check_universe
 
 API_KEY = "ANTHROPIC_API_KEY"
 OAUTH_TOKEN = "CLAUDE_CODE_OAUTH_TOKEN"
@@ -47,8 +47,16 @@ def select_credential(environ: Mapping[str, str], *, required: bool) -> str | No
     return key
 
 
+def selected_tasks(spec: dict, task: str | None) -> list[str]:
+    if task is None:
+        return spec["tasks"]
+    if not TASK_NAME.fullmatch(task) or task not in spec["tasks"]:
+        raise ValueError("Shard task must be a literal name from the frozen pilot draw")
+    return [task]
+
+
 def harbor_config(spec: dict, package: Path, tasks: Path, output: Path,
-                  *, credential: str | None = None) -> dict:
+                  *, credential: str | None = None, task: str | None = None) -> dict:
     if credential not in (None, API_KEY, OAUTH_TOKEN):
         raise ValueError("Unknown pilot credential type")
     shared_env = {credential: "${" + credential + "}"} if credential else {}
@@ -70,12 +78,12 @@ def harbor_config(spec: dict, package: Path, tasks: Path, output: Path,
         # DatasetConfig(path=...) enumerates Path.iterdir() order. Explicit local
         # tasks preserve the frozen order and avoid glob matching.
         tasks=[{"path": str(tasks.resolve() / name), "source": spec["dataset"]}
-               for name in spec["tasks"]],
+               for name in selected_tasks(spec, task)],
         agents=agents,
     )
 
 
-def validate_spec_and_tasks(spec: dict, tasks: Path) -> None:
+def validate_spec(spec: dict) -> None:
     if not spec["tasks"]:
         raise ValueError("PILOT DRAW NOT FROZEN")
     if [arm["label"] for arm in spec["arms"]] != ["afk-full", "claude-code"]:
@@ -86,14 +94,25 @@ def validate_spec_and_tasks(spec: dict, tasks: Path) -> None:
     if (len(selected) != len(spec["tasks"]) or len(selected) != spec["draw"]["sample_size"]
             or selected.intersection(spec["excluded_tasks"])):
         raise ValueError("Invalid frozen task selection")
+    if spec["n_attempts"] != 2 or spec["max_retries"] != 0:
+        raise ValueError("The pilot requires two attempts per arm, with no Harbor retries")
     cap = Decimal(spec["max_budget_usd"])
     slots = len(spec["tasks"]) * len(spec["arms"]) * spec["n_attempts"]
     stop = Decimal(spec["total_stop_usd"])
     if (not cap.is_finite() or not stop.is_finite() or cap <= 0 or slots <= 0
             or cap * slots > stop):
         raise ValueError("Trial caps exceed the preregistered aggregate stop")
+    if (spec["version"] != 2 or spec["host_runner"] != "ubuntu-latest"
+            or spec["sharding"] != "per-task" or spec["concurrency"] != 2
+            or spec["max_parallel_shards"] != 2 or not 1 <= spec["shard_timeout_minutes"] <= 350):
+        raise ValueError("Invalid hosted shard configuration")
+    check_universe(spec, json.loads(UNIVERSE_PATH.read_text(encoding="utf-8")))
+
+
+def validate_spec_and_tasks(spec: dict, tasks: Path) -> None:
+    validate_spec(spec)
     for name in spec["tasks"]:
-        if not TASK_NAME.fullmatch(name) or not (tasks / name / "task.toml").is_file():
+        if not (tasks / name / "task.toml").is_file():
             raise ValueError(f"Missing or invalid pinned task: {name}")
 
 
@@ -123,8 +142,8 @@ def package_digest(package: Path, package_version: str) -> str:
         return hashlib.file_digest(reader, "sha256").hexdigest()
 
 
-def launch(spec: dict, config: dict, package: Path, tasks: Path, output: Path,
-           credential: str) -> int:
+def preflight(spec: dict, config: dict, package: Path, tasks: Path) -> str:
+    """Validate a prepared job without launching Harbor or expanding credentials."""
     try:
         installed_harbor = version("harbor")
     except PackageNotFoundError:
@@ -139,13 +158,23 @@ def launch(spec: dict, config: dict, package: Path, tasks: Path, output: Path,
     for name in spec["tasks"]:
         if not Task.is_valid_dir(tasks / name):
             raise ValueError(f"Harbor cannot load the pinned task: {name}")
-    scorer = SPEC_PATH.with_name("compare.py")
-    help_text = subprocess.check_output([sys.executable, str(scorer), "--help"], text=True)
-    if not all(flag in help_text for flag in ("--arm-by", "--manifest", "--baseline", "--json")):
-        raise ValueError("The manifest-aware paired scorer must merge before launch")
+    return package_digest(package, spec["arms"][0]["package_version"])
 
+
+def require_scorer() -> None:
+    scorer = SPEC_PATH.with_name("compare.py")
+    # The pre-manifest scorer exits 1 on --help, not 0 like argparse does.
+    probe = subprocess.run([sys.executable, str(scorer), "--help"],
+                           capture_output=True, text=True, check=False)
+    if probe.returncode != 0 or not all(
+        flag in probe.stdout for flag in ("--arm-by", "--manifest", "--baseline", "--json")
+    ):
+        raise ValueError("compare.py lacks the manifest-aware CLI (--manifest); merge PR #5646 before launch")
+
+
+def launch(spec: dict, config: dict, digest: str, output: Path, credential: str) -> int:
+    require_scorer()
     afk = spec["arms"][0]
-    digest = package_digest(package, afk["package_version"])
     output.mkdir(parents=True, exist_ok=True)
     if (output / config["job_name"]).exists():
         raise ValueError("Pilot job already exists; do not resume or retry")
@@ -173,18 +202,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--package", type=Path, required=True, help="Pinned agent-afk .tgz")
     parser.add_argument("--tasks", type=Path, required=True, help="Pinned Terminal-Bench checkout")
     parser.add_argument("--output", type=Path, required=True, help="New launch output directory")
-    parser.add_argument("--prepare-only", action="store_true", help="Print config; never start Harbor")
+    parser.add_argument("--task", help="One task from the frozen draw (required to launch)")
+    parser.add_argument("--prepare-only", action="store_true", help="Validate and print config without starting Harbor")
     args = parser.parse_args(argv)
     try:
         spec = json.loads(SPEC_PATH.read_text(encoding="utf-8"))
         validate_spec_and_tasks(spec, args.tasks)
         credential = select_credential(os.environ, required=not args.prepare_only)
-        config = harbor_config(spec, args.package, args.tasks, args.output, credential=credential)
+        if not args.prepare_only and args.task is None:
+            raise ValueError("A hosted pilot launch requires --task")
+        config = harbor_config(spec, args.package, args.tasks, args.output,
+                               credential=credential, task=args.task)
+        digest = preflight(spec, config, args.package, args.tasks)
         if args.prepare_only:
             print(json.dumps(config, indent=2))
             return 0
         assert credential is not None
-        return launch(spec, config, args.package, args.tasks, args.output, credential)
+        return launch(spec, config, digest, args.output, credential)
     except (ValueError, InvalidOperation, OSError, tarfile.TarError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))
 
