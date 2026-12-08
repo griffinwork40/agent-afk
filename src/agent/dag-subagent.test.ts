@@ -1079,6 +1079,45 @@ describe('runSubagentDAG', () => {
       const dagResult = await runDAG({ nodes: [], edges: [] }, new AbortController().signal);
       expect(dagResult.partial).toEqual([]);
     });
+
+    // #5542: schema-output branch must not accept a wind-down synthesis as a
+    // final verdict. Before this fix, result.output !== undefined caused an
+    // early return that skipped isIncompleteStopReason entirely.
+    it('schema-output node with SOFT_DEADLINE_WIND_DOWN fails the DAG node (#5542)', async () => {
+      handles.push(makeFakeHandle('', { status: 'PASS', issues: [] }, SOFT_DEADLINE_WIND_DOWN));
+      const manager = managerFromQueue();
+
+      const result = await runSubagentDAG({
+        manager,
+        parentSession: makeParent(),
+        nodes: [{ id: 'A', systemPrompt: 's', promptBuilder: () => 'p' }],
+        edges: [],
+      });
+
+      // The wind-down schema-output node must be treated as a failure, not a success.
+      expect(result.failed).toHaveLength(1);
+      expect(result.failed[0]!.id).toBe('A');
+      const err = result.failed[0]!.error as Error;
+      expect(err.message).toMatch(/incomplete schema-output result/);
+      expect(err.message).toMatch(SOFT_DEADLINE_WIND_DOWN);
+      // Output must NOT be passed through — the wind-down synthesis is not final.
+      expect(result.outputs['A']).toBeUndefined();
+    });
+
+    it('schema-output node with clean end_turn stopReason succeeds normally (#5542)', async () => {
+      handles.push(makeFakeHandle('', { status: 'PASS', issues: [] }, 'end_turn'));
+      const manager = managerFromQueue();
+
+      const result = await runSubagentDAG({
+        manager,
+        parentSession: makeParent(),
+        nodes: [{ id: 'A', systemPrompt: 's', promptBuilder: () => 'p' }],
+        edges: [],
+      });
+
+      expect(result.failed).toHaveLength(0);
+      expect(result.outputs['A']).toEqual({ status: 'PASS', issues: [] });
+    });
   });
 
   // ---------------------------------------------------------------------------

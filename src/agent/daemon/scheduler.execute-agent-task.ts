@@ -243,6 +243,8 @@ async function runAgentAttempt(
     // The gate and ask-question.ts resolve it via context.elicitationKey, which
     // equals this key (both come from daemonTraceLabel in session-spawn.ts).
     if (trigger === 'pull') {
+      // asyncHandoff: true — this handler writes a handoff record and returns
+      // decline immediately without waiting for a human reply (#5514).
       elicitationRouter.installForSession(elicitationKey, makeDaemonElicitationHandler({
         taskId: task.taskId,
         originalCommand: redactInlineSecrets(task.command),
@@ -251,7 +253,7 @@ async function runAgentAttempt(
         ...(ctx.options.bot !== undefined ? { bot: ctx.options.bot } : {}),
         ...(ctx.options.primaryChatId !== undefined ? { chatId: ctx.options.primaryChatId } : {}),
         ...(ctx.options.primaryThreadId !== undefined ? { threadId: ctx.options.primaryThreadId } : {}),
-      }));
+      }), { asyncHandoff: true });
       handlerInstalled = true;
     } else {
       // Targets are resolved inside the handler BEFORE any send: an explicit
@@ -260,6 +262,9 @@ async function runAgentAttempt(
       // The bot's primaryChatId is never a target by itself — it only scopes
       // primaryThreadId to that chat when it is also a resolved target (#3637).
       const overrideChatId = ctx.options.resolveNotifyChat?.(task.notifyChat, task.taskId);
+      // asyncHandoff: true — this handler writes a handoff record, sends the
+      // notification, and returns decline immediately without waiting for a
+      // human reply (#5514).
       elicitationRouter.installForSession(elicitationKey, makeCronElicitationHandler({
         taskId: task.taskId,
         originalCommand: redactInlineSecrets(task.command),
@@ -271,7 +276,7 @@ async function runAgentAttempt(
         ...(ctx.options.primaryChatId !== undefined ? { primaryChatId: ctx.options.primaryChatId } : {}),
         ...(ctx.options.primaryThreadId !== undefined ? { primaryThreadId: ctx.options.primaryThreadId } : {}),
         onHandoffWritten,
-      }));
+      }), { asyncHandoff: true });
       handlerInstalled = true;
     }
 
