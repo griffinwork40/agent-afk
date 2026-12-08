@@ -44,9 +44,10 @@ function definitiveFailure(context: HookContext): boolean {
   const text = typeof output === 'string' ? output : JSON.stringify(output);
   // Definitive pre-send rejections: the remote effect was never applied.
   // artifact_publish: per-session quota exhausted before any write occurs.
-  // image_generate / image_edit: auth missing or daemon-blocked before the
-  // OpenAI API call is made.
-  return /^(?:web_request blocked:|web_request credential error:|Telegram is not configured|artifact_publish: per-session publish cap reached|image_generate requires OpenAI auth|image_generate is blocked in daemon|image_edit requires OpenAI auth|image_edit is blocked in daemon|image_edit does not support ChatGPT)/i.test(text);
+  // image_generate / image_edit: auth missing, daemon-blocked, session context
+  // missing (sessionId missing), or ChatGPT subscription token expired — all
+  // fire before the OpenAI API call is made.
+  return /^(?:web_request blocked:|web_request credential error:|Telegram is not configured|artifact_publish: per-session publish cap reached|image_generate requires OpenAI auth|image_generate is blocked in daemon|image_generate requires a session context|image_edit requires OpenAI auth|image_edit is blocked in daemon|image_edit does not support ChatGPT|image_edit requires a session context|ChatGPT subscription token from)/i.test(text);
 }
 
 function outcome(context: HookContext): Exclude<EffectStatus, 'pending'> {

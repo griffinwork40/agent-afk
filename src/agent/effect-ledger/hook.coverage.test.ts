@@ -72,6 +72,19 @@ describe('legacy behavior coverage: classification, redaction and dedup', () => 
     expect(records[0]).toMatchObject({ operationType: 'artifact_publish', status: 'executed', sessionId: 's' });
   });
 
+  it.each([
+    ['image_edit', 'image_edit requires a session context (sessionId missing)'],
+    ['image_generate', 'image_generate requires a session context (sessionId missing)'],
+    ['image_edit', 'ChatGPT subscription token from ~/.codex/auth.json is expired. Re-run `codex` to refresh it.'],
+    ['image_generate', 'ChatGPT subscription token from ~/.codex/auth.json is expired. Re-run `codex` to refresh it.'],
+  ])('records %s pre-send rejection "%s" as failed', async (toolName, message) => {
+    const hooks = createEffectLedgerHooks(store);
+    const args = { prompt: 'a cat' };
+    await hooks.pre(pre(toolName, args, 'img1'));
+    await hooks.post({ ...post(toolName, args, 'img1'), isError: true, output: message });
+    expect((await store.all())[0]?.status).toBe('failed');
+  });
+
   it('records artifact_publish quota error as failed (definitive pre-send rejection)', async () => {
     const hooks = createEffectLedgerHooks(store);
     const args = { content: 'hello', media_type: 'text/plain' };
