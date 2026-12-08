@@ -279,6 +279,7 @@ export function wireChildNesting(w: WireChildNestingArgs): WireChildNestingResul
           args.namedAgent === undefined ? args.defaultConfig.skillDispatchName : undefined,
           childParentSession,
           args.parentRootSessionId,
+          effectiveAllowedTools, // L4-02 (#5546): thread caller cage into nested SkillExecutor
         )
       : undefined;
 

@@ -292,6 +292,7 @@ export function buildForkedChildConfig(
         childReadScope,
         baseConfig.skillDispatchName, journalView, // Fix A (#skill-recursion); journal view
         rootSessionId, // #2442
+        effectiveAllowed, // L4-02 (#5546): thread caller cage into nested SkillExecutor
       )
     : undefined;
   // Pass `model` so the factory routes between AnthropicDirect /

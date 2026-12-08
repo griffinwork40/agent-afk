@@ -457,7 +457,7 @@ describe('L3-03 (#5548) — formatRemoteOutcome threads incomplete stop reasons'
 // L6-02 (#5546): restricted caller + agent_type remote dispatch refusal
 // ---------------------------------------------------------------------------
 
-describe('L6-02 (#5546) — restricted caller with agent_type refused for remote dispatch', () => {
+describe('L6-02 (#5546) — restricted caller refused for all remote dispatch', () => {
   beforeEach(() => {
     vi.stubEnv('AFK_REMOTE_DEPTH', '');
   });
@@ -471,18 +471,18 @@ describe('L6-02 (#5546) — restricted caller with agent_type refused for remote
     );
     expect(result.isError).toBe(true);
     expect(result.content).toMatch(/restricted tool allowlist/);
-    expect(result.content).toMatch(/research-agent/);
   });
 
-  it('allows when callerAllowedTools is set but agent_type is absent (bare dispatch)', async () => {
+  it('refuses when callerAllowedTools is set even without agent_type (bare dispatch)', async () => {
     const result = await executeRemoteAgentDispatch(
       { host: 'test-host', prompt: 'task' }, // no agent_type
       ABORT.signal,
-      makeDeps({}, doneEvent('ok')),
-      ['read_file', 'grep'], // restricted caller cage — allowed for bare dispatch
+      makeDeps(),
+      ['read_file', 'grep'], // restricted caller cage — now refused for all remote
     );
-    expect(result.isError).toBeUndefined();
-    expect(result.content).toContain('ok');
+    expect(result.isError).toBe(true);
+    expect(result.content).toMatch(/restricted tool allowlist/);
+    expect(result.content).toMatch(/remote session would run unrestricted/);
   });
 
   it('allows when callerAllowedTools is undefined even with agent_type', async () => {
@@ -496,11 +496,11 @@ describe('L6-02 (#5546) — restricted caller with agent_type refused for remote
     expect(result.content).toContain('ok');
   });
 
-  it('checkAndRunRemoteDispatch threads callerAllowedTools and returns refusal', async () => {
+  it('checkAndRunRemoteDispatch threads callerAllowedTools and returns refusal for bare dispatch', async () => {
     const rollback = vi.fn();
     const receipt = { release: vi.fn(), rollback } as never;
     const result = await checkAndRunRemoteDispatch(
-      { host: 'test-host', prompt: 'task', agent_type: 'research-agent' },
+      { host: 'test-host', prompt: 'task' }, // bare dispatch — still refused
       ABORT.signal,
       receipt,
       'call-l602',
