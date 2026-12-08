@@ -12,6 +12,8 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [7.5.0] - 2026-12-08
+
 ### Added
 - Add `/subagent-model` slash command for mid-session default switch (#5597) (5a6285340)
 - Add `--dry-run` to `afk whatif` / `/whatif` (#4870) (45a88a07d)
