@@ -12,6 +12,8 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [7.4.0] - 2026-12-08
+
 ### Added
 - Add daemon worktree-prune and tool-health config keys to /config menu with cron validation and drift-detection test (#5599) (45d4f5d14)
 - Design every dark-theme tone and render it faithfully at each colour depth (#5534) (278442e30)
