@@ -64,6 +64,8 @@ export interface ServerContext {
   restoring: Set<string>;
   /** Per-session promise that settles once the active prompt's response is written. */
   promptWrites: Map<string, Promise<void>>;
+  /** Count of session constructions that have passed checkSessionCap but not yet called ctx.sessions.set. */
+  pendingSessions: number;
   log(line: string): void;
 }
 
@@ -143,7 +145,7 @@ function internal(ctx: ServerContext, what: string, err: unknown): AcpError {
 /** Throw if the session cap is exceeded. 0 means unlimited. */
 function checkSessionCap(ctx: ServerContext): void {
   const max = readMaxSessions();
-  if (max > 0 && ctx.sessions.size >= max) {
+  if (max > 0 && ctx.sessions.size + ctx.pendingSessions >= max) {
     throw new AcpError(RESOURCE_EXHAUSTED, `session cap of ${max} reached`);
   }
 }
@@ -151,27 +153,32 @@ function checkSessionCap(ctx: ServerContext): void {
 export async function handleSessionNew(ctx: ServerContext, params: unknown): Promise<{ sessionId: string }> {
   requireInit(ctx);
   checkSessionCap(ctx);
+  ctx.pendingSessions++;
   const setup = parseSetup(params, 'new');
   const sessionId = randomUUID();
   const { live, options } = prepareLive(ctx, sessionId, setup);
   try {
-    live.handle = await buildAcpSession(options);
-  } catch (err) {
-    throw internal(ctx, 'session construction failed', err);
+    try {
+      live.handle = await buildAcpSession(options);
+    } catch (err) {
+      throw internal(ctx, 'session construction failed', err);
+    }
+    // Profile §2: load/resume require the original canonical cwd, so it is stored
+    // in the session's own record before the session is registered or answered.
+    // A session this version creates therefore always has a record.
+    try {
+      writeAcpSessionRecord(sessionId, { cwd: setup.cwd });
+    } catch (err) {
+      await releaseSession(ctx, live);
+      throw internal(ctx, 'session construction failed', err);
+    }
+    ctx.sessions.set(sessionId, live);
+    const recording = recordProviderId(ctx, live);
+    if (recording) await recording;
+    return { sessionId };
+  } finally {
+    ctx.pendingSessions--;
   }
-  // Profile §2: load/resume require the original canonical cwd, so it is stored
-  // in the session's own record before the session is registered or answered.
-  // A session this version creates therefore always has a record.
-  try {
-    writeAcpSessionRecord(sessionId, { cwd: setup.cwd });
-  } catch (err) {
-    await releaseSession(ctx, live);
-    throw internal(ctx, 'session construction failed', err);
-  }
-  ctx.sessions.set(sessionId, live);
-  const recording = recordProviderId(ctx, live);
-  if (recording) await recording;
-  return { sessionId };
 }
 
 /**
@@ -233,6 +240,7 @@ export async function handleRestore(
   const existing = ctx.sessions.get(id);
   if (existing) return reopenLive(ctx, existing, setup, (params as Record<string, unknown>)['mcpServers'], mode);
   checkSessionCap(ctx);
+  ctx.pendingSessions++;
   ctx.restoring.add(id);
   try {
     const { live, options } = prepareLive(ctx, id, setup);
@@ -258,6 +266,7 @@ export async function handleRestore(
     return {};
   } finally {
     ctx.restoring.delete(id);
+    ctx.pendingSessions--;
   }
 }
 

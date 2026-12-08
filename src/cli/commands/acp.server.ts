@@ -99,6 +99,7 @@ async function runConnection(options: AcpServerOptions): Promise<void> {
   let outputBroken = false;
   const onOutputError = (): void => {
     outputBroken = true;
+    wakeDrainWaiters();
     // Wake the pending input read; the finally block owns the same bounded teardown as EOF.
     options.input.destroy();
   };
@@ -115,13 +116,17 @@ async function runConnection(options: AcpServerOptions): Promise<void> {
       ...(options.cancelGraceMs !== undefined ? { cancelGraceMs: options.cancelGraceMs } : {}),
     },
     peer, initialized: false,
-    sessions: new Map(), restoring: new Set(), promptWrites: new Map(), log,
+    sessions: new Map(), restoring: new Set(), promptWrites: new Map(), pendingSessions: 0, log,
   };
   const queueMax = options.maxWriteQueue ?? readMaxWriteQueue();
   const inflight = new Set<Promise<void>>();
   let queueDepth = 0;
   // Resolvers waiting for the queue to drain below queueMax.
   const drainWaiters: Array<() => void> = [];
+  /** Flush all pending drain waiters so a stalled queue cannot block shutdown. */
+  const wakeDrainWaiters = (): void => {
+    while (drainWaiters.length > 0) drainWaiters.shift()!();
+  };
   const onWriteSettled = (): void => {
     queueDepth--;
     if (drainWaiters.length > 0 && (queueMax === 0 || queueDepth < queueMax)) {
@@ -175,6 +180,7 @@ async function runConnection(options: AcpServerOptions): Promise<void> {
     if (signalReceived) return;
     log('[acp] signal received; shutting down');
     signalReceived = true;
+    wakeDrainWaiters();
     options.input.destroy();
   };
   process.on('SIGINT', onSignal);
@@ -183,25 +189,46 @@ async function runConnection(options: AcpServerOptions): Promise<void> {
   try {
     for await (const line of readLines(options.input, MAX_LINE_BYTES)) {
       if (outputBroken) break;
-      // Backpressure: pause reading when write queue is at capacity.
-      const capacity = waitForQueueCapacity();
-      if (capacity) await capacity;
-      if (outputBroken) break;
-      if (line.kind === 'oversize') { track(send(errorResponse(null, INVALID_REQUEST))); continue; }
-      if (line.kind === 'bad-utf8') { track(send(errorResponse(null, PARSE_ERROR))); continue; }
+      if (line.kind === 'oversize') {
+        // Oversize frames consume a queue slot — apply backpressure before tracking.
+        const capacity = waitForQueueCapacity();
+        if (capacity) await capacity;
+        if (outputBroken) break;
+        track(send(errorResponse(null, INVALID_REQUEST))); continue;
+      }
+      if (line.kind === 'bad-utf8') {
+        const capacity = waitForQueueCapacity();
+        if (capacity) await capacity;
+        if (outputBroken) break;
+        track(send(errorResponse(null, PARSE_ERROR))); continue;
+      }
       const text = line.text.trim();
       if (!text) continue;
       const frame = classifyLine(text);
       switch (frame.kind) {
-        case 'error': track(send(frame.response)); break;
+        case 'error': {
+          // Error frames consume a queue slot — apply backpressure.
+          const capacity = waitForQueueCapacity();
+          if (capacity) await capacity;
+          if (outputBroken) break;
+          track(send(frame.response)); break;
+        }
         case 'response':
+          // Responses do not call track(); dispatch immediately without capacity gate.
           if (!peer.handleResponse(frame.frame)) log(`[acp] ignored response for unknown id ${String(frame.frame.id)}`);
           break;
         case 'notification':
+          // Notifications do not call track(); dispatch immediately without capacity gate.
           if (frame.method === 'session/cancel') handleCancel(ctx, frame.params);
           else log(`[acp] ignored notification ${frame.method}`);
           break;
-        case 'request': handleRequest(frame.frame); break;
+        case 'request': {
+          // Requests call track() — apply backpressure before dispatching.
+          const capacity = waitForQueueCapacity();
+          if (capacity) await capacity;
+          if (outputBroken) break;
+          handleRequest(frame.frame); break;
+        }
       }
     }
   } catch (err) {
