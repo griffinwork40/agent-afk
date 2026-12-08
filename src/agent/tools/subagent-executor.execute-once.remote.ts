@@ -125,9 +125,10 @@ export interface RemoteAgentDispatchDeps {
 }
 
 export async function executeRemoteAgentDispatch(
-  parsed: Pick<AgentInput, 'host' | 'prompt' | 'model' | 'isolation' | 'cwd'>,
+  parsed: Pick<AgentInput, 'host' | 'prompt' | 'model' | 'isolation' | 'cwd' | 'agent_type'>,
   signal: AbortSignal,
   deps: RemoteAgentDispatchDeps = {},
+  callerAllowedTools?: string[],
 ): Promise<ToolResult> {
   const hostArg = parsed.host!; // caller guards this
 
@@ -144,6 +145,21 @@ export async function executeRemoteAgentDispatch(
     return fail(
       'isolation:"worktree" is incompatible with `host` — worktrees are local. ' +
         'Omit isolation when dispatching to a remote host.',
+    );
+  }
+
+  // L6-02 (#5546): a restricted caller (callerAllowedTools is defined) that
+  // names an agent_type cannot have its tool policy carried to the remote host
+  // because full remote policy propagation is out of scope.  Refuse clearly so
+  // the caller can remove `host` or use a non-restricted dispatch instead.
+  // A bare dispatch (no agent_type) is allowed: the remote session runs with
+  // its own bypassPermissions default and the caller accepted that by supplying
+  // `host`.
+  if (callerAllowedTools !== undefined && parsed.agent_type !== undefined) {
+    return fail(
+      `refused: this session runs under a restricted tool allowlist and cannot ` +
+        `propagate the tool policy for agent_type "${parsed.agent_type}" to the remote host. ` +
+        `Omit agent_type or remove host to dispatch locally where the allowlist is enforced.`,
     );
   }
 
