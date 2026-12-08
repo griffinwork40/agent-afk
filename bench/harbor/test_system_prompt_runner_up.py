@@ -24,18 +24,29 @@ import pytest
 REPO_ROOT = Path(__file__).parents[2]
 SYSTEM_PROMPT = (REPO_ROOT / "system-prompt.md").read_text()
 
-# Isolate the Decision commitment section lines
-_COMMITMENT_MATCH = re.search(
-    r"## Decision commitment\s+([\s\S]+?)(?=\n## |\Z)",
-    SYSTEM_PROMPT,
-)
-assert _COMMITMENT_MATCH, "Could not locate '## Decision commitment' section in system-prompt.md"
-COMMITMENT_SECTION = _COMMITMENT_MATCH.group(1)
+
+@pytest.fixture(scope="session")
+def commitment_section() -> str:
+    """Extract the '## Decision commitment' section from system-prompt.md.
+
+    Fails with a clear pytest message instead of a bare module-level assert,
+    so a renamed heading produces a named FAILED test rather than a collection
+    ERROR.
+    """
+    match = re.search(
+        r"## Decision commitment\s+([\s\S]+?)(?=\n## |\Z)",
+        SYSTEM_PROMPT,
+    )
+    if not match:
+        pytest.fail(
+            "Could not locate '## Decision commitment' section in system-prompt.md"
+        )
+    return match.group(1)
 
 
-def _bullet_containing(pattern: str) -> str | None:
-    """Return the first bullet line in COMMITMENT_SECTION that matches *pattern*."""
-    for line in COMMITMENT_SECTION.splitlines():
+def _bullet_containing(section: str, pattern: str) -> str | None:
+    """Return the first bullet line in *section* that matches *pattern*."""
+    for line in section.splitlines():
         if re.search(pattern, line):
             return line
     return None
@@ -48,17 +59,17 @@ def _bullet_containing(pattern: str) -> str | None:
 class TestRunnerUpClauseMultipleFixes:
     """When multiple viable fixes exist the agent must name the runner-up."""
 
-    def test_runner_up_bullet_exists(self):
+    def test_runner_up_bullet_exists(self, commitment_section: str):
         """The bullet that governs the runner-up clause is present."""
-        bullet = _bullet_containing(r"runner-up|alternative.*beat|strongest alternative")
+        bullet = _bullet_containing(commitment_section, r"runner-up|alternative.*beat|strongest alternative")
         assert bullet is not None, (
             "No bullet found in '## Decision commitment' that mentions naming the "
             "runner-up / strongest alternative."
         )
 
-    def test_multiple_fixes_triggers_alternative_clause(self):
+    def test_multiple_fixes_triggers_alternative_clause(self, commitment_section: str):
         """The bullet must condition the alternative clause on multiple viable fixes."""
-        bullet = _bullet_containing(r"runner-up|alternative.*beat|strongest alternative")
+        bullet = _bullet_containing(commitment_section, r"runner-up|alternative.*beat|strongest alternative")
         assert bullet is not None
         # Must contain some conditional language scoping it to multiple-fix situations
         assert re.search(
@@ -78,9 +89,9 @@ class TestRunnerUpClauseMultipleFixes:
 class TestRunnerUpClauseSingleFix:
     """When only one viable fix exists the alternative clause must be omittable."""
 
-    def test_single_fix_escape_present(self):
+    def test_single_fix_escape_present(self, commitment_section: str):
         """The bullet must explicitly permit omitting the clause for a single fix."""
-        bullet = _bullet_containing(r"runner-up|alternative.*beat|strongest alternative")
+        bullet = _bullet_containing(commitment_section, r"runner-up|alternative.*beat|strongest alternative")
         assert bullet is not None
         assert re.search(
             r"only one viable|omit.*alternative|if only one|single.*viable",
@@ -101,16 +112,16 @@ class TestMenuProhibitionVsRunnerUp:
     without logical contradiction.  A clarifying note distinguishing them is
     required."""
 
-    def test_menu_prohibition_bullet_exists(self):
-        bullet = _bullet_containing(r"menu of fixes|present a menu")
+    def test_menu_prohibition_bullet_exists(self, commitment_section: str):
+        bullet = _bullet_containing(commitment_section, r"menu of fixes|present a menu")
         assert bullet is not None, (
             "Could not find the menu-prohibition bullet in '## Decision commitment'."
         )
 
-    def test_runner_up_bullet_distinct_from_menu(self):
+    def test_runner_up_bullet_distinct_from_menu(self, commitment_section: str):
         """The runner-up bullet must include language that distinguishes it from
         presenting a menu (the accountability / post-commit framing)."""
-        bullet = _bullet_containing(r"runner-up|alternative.*beat|strongest alternative")
+        bullet = _bullet_containing(commitment_section, r"runner-up|alternative.*beat|strongest alternative")
         assert bullet is not None
         assert re.search(
             r"not a menu|distinct from.*menu|accountability|after committing",
@@ -121,10 +132,10 @@ class TestMenuProhibitionVsRunnerUp:
             f"got: {bullet!r}"
         )
 
-    def test_menu_prohibition_does_not_mention_runner_up(self):
+    def test_menu_prohibition_does_not_mention_runner_up(self, commitment_section: str):
         """The menu-prohibition bullet itself should NOT be modified to absorb the
         runner-up logic — the two bullets must remain separate."""
-        menu_bullet = _bullet_containing(r"menu of fixes|present a menu")
+        menu_bullet = _bullet_containing(commitment_section, r"menu of fixes|present a menu")
         assert menu_bullet is not None
         # The menu bullet should not contain runner-up language (they're separate)
         assert not re.search(
