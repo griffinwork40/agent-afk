@@ -28,6 +28,7 @@ import {
   neutraliseRemoteOutput,
   MAX_REPLY_CHARS,
 } from './handlers/remote-agent.js';
+import { annotateIfIncomplete, incompleteToolResultFields } from '../subagent/result.js';
 import { loadHosts, resolveHost } from '../../remote/hosts.js';
 import { readUnlockPassword } from '../../remote/keychain-unlock.js';
 import { defaultSshRunner } from '../../remote/ssh-runner.js';
@@ -73,6 +74,9 @@ export function formatRemoteOutcome(
     return fail(`${reason}${detail}.${lostNote} (${where})${partial}`);
   }
   // kind === 'done'
+  const stopReason = typeof outcome.metadata?.['stopReason'] === 'string'
+    ? outcome.metadata['stopReason']
+    : undefined;
   const footer = `\n\n[agent[host]: ${where}; pass resume="${sessionId}" to continue there]`;
   const rawReply =
     outcome.message.trim() === ''
@@ -82,9 +86,21 @@ export function formatRemoteOutcome(
   const clipped = truncated
     ? `${rawReply.slice(0, MAX_REPLY_CHARS)}\n… [truncated at ${MAX_REPLY_CHARS} chars]`
     : rawReply;
-  const reply = frameRemote(clipped);
-  if (truncated) return { content: `${reply}${footer}`, truncated: true };
-  return { content: `${reply}${footer}` };
+  // Annotate the reply if the remote child ended with an incomplete stop reason
+  // (soft deadline, content-safety refusal, etc.) so the parent model does not
+  // treat the partial text as a final answer (#5548 L3-03).
+  const annotated = annotateIfIncomplete(frameRemote(clipped), stopReason);
+  if (truncated) {
+    return {
+      content: `${annotated}${footer}`,
+      truncated: true,
+      ...incompleteToolResultFields(stopReason),
+    };
+  }
+  return {
+    content: `${annotated}${footer}`,
+    ...incompleteToolResultFields(stopReason),
+  };
 }
 
 // ---------------------------------------------------------------------------

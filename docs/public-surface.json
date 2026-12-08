@@ -693,7 +693,42 @@
     },
     {
       "kind": "config",
+      "name": "daemon.toolHealth.cron",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.toolHealth.enabled",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
       "name": "daemon.verifyDone",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.worktreePrune.cron",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.worktreePrune.enabled",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.worktreePrune.maxAgeDaysClean",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.worktreePrune.maxAgeDaysDirty",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.worktreePrune.scope",
       "source": "src/config/settable-keys.ts"
     },
     {
@@ -1610,6 +1645,11 @@
       "kind": "env",
       "name": "AFK_SANDBOX_REQUIRED",
       "source": "src/config/env.sandbox.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_SCOPED_NEGATIVE_GATE",
+      "source": "src/config/env.hooks.ts"
     },
     {
       "kind": "env",

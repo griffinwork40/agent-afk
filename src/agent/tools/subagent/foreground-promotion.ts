@@ -203,6 +203,19 @@ export async function runForegroundWithPromotion(args: RunForegroundArgs): Promi
   const { abortListener, startedAt, promotionSignal, resolveJob } = prepareForegroundRun(args);
   let promoted = false;
 
+  // L2-01: Check signal.aborted AFTER prepareForegroundRun installs the abort listener.
+  // forkSubagent is multi-step (hook dispatch, read-scope lookup, usage gate, isolation
+  // setup, telemetry append) — an abort landing during those awaits sets signal.aborted
+  // but the listener installed by prepareForegroundRun was not yet present to fire
+  // handle.cancel(). Checking here — after the listener is wired — closes the window:
+  // the already-aborted signal never delivers a future 'abort' event, so we cancel
+  // explicitly and bail before starting the run.
+  if (signal.aborted) {
+    signal.removeEventListener('abort', abortListener);
+    void handle.cancel();
+    return { content: 'Agent tool call aborted before run started', isError: true };
+  }
+
   // Invariant (in-turn SubagentStop delivery): SubagentStop fires from `handle.teardown()` in the
   // `finally` below, BEFORE execute() resolves, so a foreground `agent` fork carries the stop
   // hook's `injectContext` in-turn. We hoist into `toolResult` and append after teardown.
