@@ -148,7 +148,7 @@ describe('cwd-dependents elicitationKey threading after cwd re-anchor', () => {
 
   it('gate passes after cwd rebuild: per-session handler is reached via elicitationKey', async () => {
     const elicitationKey = 'ad-daemon-task-cwd-rebuild-gate';
-    const { registry: hookRegistry } = createDefaultHookRegistry();
+    const { registry: hookRegistry, memoryStore } = createDefaultHookRegistry();
     const deps = makeDeps(hookRegistry);
 
     // Install a per-session handler under elicitationKey (scheduler pattern).
@@ -184,6 +184,7 @@ describe('cwd-dependents elicitationKey threading after cwd re-anchor', () => {
       });
     } finally {
       elicitationRouter.uninstallForSession(elicitationKey);
+      memoryStore.close();
     }
 
     // 1. No global handler was present.
@@ -197,7 +198,7 @@ describe('cwd-dependents elicitationKey threading after cwd re-anchor', () => {
   });
 
   it('gate blocks after cwd rebuild when elicitationKey is absent (control)', async () => {
-    const { registry: hookRegistry } = createDefaultHookRegistry();
+    const { registry: hookRegistry, memoryStore } = createDefaultHookRegistry();
     const deps = makeDeps(hookRegistry);
 
     // No handler, no elicitationKey — gate MUST block.
@@ -218,5 +219,7 @@ describe('cwd-dependents elicitationKey threading after cwd re-anchor', () => {
     });
 
     expect(result?.content).toContain(ASK_QUESTION_GATE_REASON);
+
+    memoryStore.close();
   });
 });

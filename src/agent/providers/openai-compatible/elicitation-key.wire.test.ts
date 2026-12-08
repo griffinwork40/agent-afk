@@ -87,6 +87,7 @@ async function* oneTurn(content: string): AsyncIterable<ProviderUserTurn> {
 let dir: string;
 let saved: Record<string, string | undefined>;
 let provider: OpenAICompatibleProvider;
+let memoryStore: ReturnType<typeof createDefaultHookRegistry>['memoryStore'];
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'afk-oai-ekey-'));
@@ -99,13 +100,15 @@ beforeEach(() => {
   process.env['AFK_ALLOW_PROJECT_MCP'] = '0';
   process.env['AFK_TRACE_DISABLED'] = '1';
   elicitationRouter.uninstall();
-  const { registry } = createDefaultHookRegistry();
-  provider = new OpenAICompatibleProvider({ surface: 'daemon', hookRegistry: registry });
+  const result = createDefaultHookRegistry();
+  memoryStore = result.memoryStore;
+  provider = new OpenAICompatibleProvider({ surface: 'daemon', hookRegistry: result.registry });
 });
 
 afterEach(() => {
   __setOpenAIClientFactory(null);
   provider.close();
+  memoryStore.close();
   for (const [k, v] of Object.entries(saved)) {
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
