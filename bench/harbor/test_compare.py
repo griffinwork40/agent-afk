@@ -116,6 +116,37 @@ class TestSlots:
         assert [(s["task"], s["status"], s["passed"]) for s in result["slots"]] == [
             ("task-x", "unreadable", False)]
 
+    def test_unreadable_only_task_not_dropped_arm_by_agent(self, tmp_path):
+        """Regression: build_slots() must not silently drop tasks whose only trials are
+        unreadable under --arm-by agent (arm=None).  Before the fix, the task set was
+        derived from trials where arm in arms, excluding arm=None, so an all-unreadable
+        task vanished from the schedule entirely -- never scored, never in the denominator.
+
+        Under --arm-by agent the unreadable trial has arm=None (no agent label was
+        readable), so it cannot be attributed to a specific arm.  The slot is therefore
+        scored as "missing" (not "unreadable") but the task stays in the denominator.
+        """
+        job = tmp_path / "some-job"
+        job.mkdir()
+        # One readable trial for arm "afk" so the arm is known.
+        _write_trial(job, "good__1", "good", 1.0, agent="afk")
+        # One unreadable trial for a different task; arm will be None under --arm-by agent.
+        bad = job / "broken__1"
+        bad.mkdir()
+        (bad / "result.json").write_text("{not valid json")
+        trials = load_trials(job, arm_by="agent")
+        assert any(t["task"] == "broken" and t["arm"] is None for t in trials), \
+            "unreadable trial should have arm=None under --arm-by agent"
+        result = build_slots(trials, ["afk"])
+        tasks_in_slots = {s["task"] for s in result["slots"]}
+        assert "broken" in tasks_in_slots, \
+            "task with only unreadable trials must still appear in the slot schedule"
+        # The slot can't be attributed to an arm, so it scores as missing (not unreadable),
+        # but it is present in the denominator and counts as a failure.
+        broken_slot = next(s for s in result["slots"] if s["task"] == "broken")
+        assert broken_slot["passed"] is False
+        assert pass_rate(result["slots"], "afk") == (1, 2)
+
     def test_manifest_schedules_slot_with_no_trial_dir(self, job):
         _write_trial(job, "a__1", "a", 1.0)
         result = build_slots(load_trials(job), ["arm"], tasks=["a", "b"], n_attempts=2)

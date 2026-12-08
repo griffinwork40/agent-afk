@@ -189,16 +189,22 @@ def build_slots(trials: list[dict], arms: list[str] | None = None,
     if arms is None:
         arms = sorted({t["arm"] for t in trials if t["arm"] is not None})
     if tasks is None:
-        tasks = sorted({t["task"] for t in trials if t["arm"] in arms})
+        tasks = sorted({t["task"] for t in trials if t["arm"] in arms or t["arm"] is None})
     groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
     unscheduled = 0
+    # Count unreadable (arm=None) trials per task so attempt inference treats a task
+    # that has only unreadable trials as having at least 1 attempt rather than 0.
+    unattributed_per_task: dict[str, int] = Counter()
     for t in trials:
         if t["arm"] in arms and t["task"] in tasks:
             groups[(t["arm"], t["task"])].append(t)
+        elif t["arm"] is None and t["task"] in tasks:
+            unattributed_per_task[t["task"]] += 1
         elif t["arm"] is not None:
             unscheduled += 1
     attempts = {task: n_attempts if n_attempts is not None
-                else max((len(groups[(a, task)]) for a in arms), default=0)
+                else max(max((len(groups[(a, task)]) for a in arms), default=0),
+                         unattributed_per_task.get(task, 0))
                 for task in tasks}
     slots, surplus = [], Counter()
     for arm in arms:
