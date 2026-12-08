@@ -199,7 +199,7 @@ export const agentTool: AnthropicToolDef = {
           '(`AFK_REMOTE_DEPTH` set) — remote agents cannot fan out further. ' +
           'Risk class `high`: no approval gate holds it; plan mode refuses it. ' +
           'Incompatible with `isolation:"worktree"` (isolation creates a local worktree). ' +
-          'Background mode is supported.',
+          'Background mode is not yet supported with `host` — use foreground (the default).',
       },
       continuation_chain_id: {
         type: 'string',

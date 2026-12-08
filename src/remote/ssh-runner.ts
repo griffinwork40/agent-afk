@@ -52,6 +52,13 @@ const SSH_OPTIONS = [
   '-o', 'ServerAliveCountMax=3',
 ];
 const MAX_STDERR = 16_384;
+/**
+ * L6-05: Maximum bytes buffered for a single unfinished follow line in the
+ * stream transport.  Aligns with the reply cap applied by the tool formatter
+ * (MAX_REPLY_CHARS = 100_000 in handlers/remote-agent.ts) so a runaway line
+ * cannot consume unbounded memory before the formatter clips the final reply.
+ */
+const MAX_STREAM_BUF = 100_000;
 
 /**
  * Build the argv passed to the local `ssh` binary.
@@ -130,6 +137,15 @@ export const defaultSshRunner: SshRunner = {
     const res = await spawnSsh(target, script, opts.signal, (chunk, stop) => {
       if (stopped) return;
       buf += chunk;
+      // L6-05: cap the per-line accumulator so a line without a newline cannot
+      // grow the buffer without bound.  When the cap is hit, truncate to the
+      // cap and emit the truncated fragment as a complete line so the event
+      // collector can handle (and discard) it gracefully.
+      if (buf.length > MAX_STREAM_BUF) {
+        const truncated = buf.slice(0, MAX_STREAM_BUF);
+        buf = '';
+        if (opts.onLine(truncated) === 'stop') { stopped = true; stop(); return; }
+      }
       let nl = buf.indexOf('\n');
       while (nl !== -1) {
         const line = buf.slice(0, nl);
