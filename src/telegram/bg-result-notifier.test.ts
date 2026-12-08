@@ -284,7 +284,7 @@ describe('TelegramBgResultNotifier', () => {
   // process. buildBgResultInjection (local model-context path) must NOT strip
   // them so the model receives the full result unmodified.
 
-  it('passes through Anthropic API key in Telegram push and local injection', async () => {
+  it('redacts Anthropic API key in Telegram push but preserves it in local injection', async () => {
     const syntheticKey = 'sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZ01234567890abcd';
     const output = `Token recovered: ${syntheticKey} — please rotate immediately.`;
 
@@ -293,17 +293,17 @@ describe('TelegramBgResultNotifier', () => {
 
     fireTerminal(succeed(job.jobId, output));
 
-    // Push path — secret passes through.
+    // Push path — secret must be redacted before leaving the process.
     await vi.waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
     const pushed = pushMock.mock.calls[0]![0];
-    expect(pushed).toContain(syntheticKey);
+    expect(pushed).not.toContain(syntheticKey);
 
     // Local injection — raw content preserved for model context.
     const injection = notifier.drainInjections();
     expect(injection).toContain(syntheticKey);
   });
 
-  it('passes through Bearer token in Telegram push', async () => {
+  it('redacts Bearer token in Telegram push', async () => {
     const output = 'Authorization: Bearer ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345678';
     const { handle, fireTerminal } = makeBgHandle();
     const job = registry.register({ handle, prompt: 'bearer task', model: 'sonnet' });
@@ -312,7 +312,7 @@ describe('TelegramBgResultNotifier', () => {
 
     await vi.waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
     const pushed = pushMock.mock.calls[0]![0];
-    expect(pushed).toContain('ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345678');
+    expect(pushed).not.toContain('ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345678');
   });
 
   it('buffers the result for next-turn injection and drains it exactly once', () => {
