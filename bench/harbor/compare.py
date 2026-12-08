@@ -168,8 +168,10 @@ def score_slot(arm: str, task: str, attempt: int, trial: dict | None) -> dict:
                                else "infrastructure")
     elif slot["status"] != "ok":
         slot["error_class"] = "infrastructure"
-    # A slot without a valid reward is never clean evidence, even after a timeout.
-    slot["sensitivity_excluded"] = slot["status"] != "ok" or slot["error_class"] == "infrastructure"
+    # Sensitivity drops infrastructure only. A behaviour stop (timeout, budget cap)
+    # is a genuine failure and stays in as 0 even when it left no valid reward;
+    # a reward-less slot with no behaviour stop was labelled infrastructure above.
+    slot["sensitivity_excluded"] = slot["error_class"] == "infrastructure"
     return slot
 
 

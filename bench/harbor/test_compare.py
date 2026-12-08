@@ -187,6 +187,24 @@ class TestComparison:
         assert comp["sensitivity"]["n_pairs"] == 1
         assert comp["sensitivity"]["dropped_pairs"] == 2
 
+    def test_behaviour_stop_without_reward_stays_in_sensitivity(self, tmp_path):
+        a, b = tmp_path / "A", tmp_path / "B"
+        for task in ("t1", "t2"):
+            _write_trial(a, f"{task}__1", task, 1.0)
+        _write_trial(b, "t1__1", "t1", error="AgentTimeoutError")   # timeout, no reward
+        _write_trial(b, "t2__1", "t2", error="AfkBudgetCapError")   # budget stop, no reward
+        result = run([a, b], "dir")
+        for task in ("t1", "t2"):
+            slot = _slot(result, "B", task)
+            assert slot["status"] == "no_reward"
+            assert slot["error_class"] == "behaviour"
+            assert slot["passed"] is False
+            assert slot["sensitivity_excluded"] is False
+        comp = result["comparisons"][0]
+        assert comp["sensitivity"]["n_pairs"] == 2
+        assert comp["sensitivity"]["dropped_pairs"] == 0
+        assert comp["sensitivity"]["effect_pp"] == pytest.approx(-100.0)
+
     def test_single_attempt_reports_exact_mcnemar(self, tmp_path):
         a, b = tmp_path / "A", tmp_path / "B"
         for i in range(5):
