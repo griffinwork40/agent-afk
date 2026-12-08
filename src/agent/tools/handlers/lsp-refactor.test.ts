@@ -258,6 +258,12 @@ describe('hover', () => {
     expect(result.isError).not.toBe(true);
     expect(result.content).toContain('No hover information');
   });
+  it('returns no-hover message when contents is undefined', async () => {
+    server({ hoverResult: { contents: undefined } });
+    const result = await run({ subcommand: 'hover', line: 1, col: 1 });
+    expect(result.isError).not.toBe(true);
+    expect(result.content).toContain('No hover information');
+  });
   it('sends textDocument/hover with correct position', async () => {
     server({ hoverResult: { contents: { kind: 'plaintext', value: 'x' } } });
     await run({ subcommand: 'hover', line: 2, col: 3 });
