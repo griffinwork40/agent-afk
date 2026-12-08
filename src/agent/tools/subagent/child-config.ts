@@ -95,6 +95,10 @@ export interface BuildChildConfigArgs {
     // Root (depth-0) session id for child-attribution (#2442); becomes the
     // nested executor's `parentRootSessionId`.
     rootSessionId?: string,
+    // L4-02 (#5546): caller's effective allowlist (the cage). Threaded into the
+    // nested SkillExecutor so its `ctx.allowedTools` is set and
+    // `buildForkedChildConfig` intersects skill tool lists with it.
+    callerAllowedTools?: string[],
   ) => SkillExecutor;
   surface?: Surface;
   allowedTools?: string[];
