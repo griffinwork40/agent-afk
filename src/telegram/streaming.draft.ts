@@ -212,6 +212,29 @@ async function callDraftApi(
         state.draftId = null;
         debugLog('[draft] retry exhausted chatId=%d draftId=%d err=%s', chatId, draftId, String(retryErr));
       }
+    } else if (
+      e instanceof TelegramError &&
+      e.code === 400 &&
+      /can't parse entities/i.test(e.description ?? '')
+    ) {
+      // Entity-parse fallback: Bot API rejected the HTML (e.g. formatter emitted
+      // an unclosed tag). Retry the same draft update as plain text so at least
+      // the content reaches the user. This mirrors the resilience pattern of
+      // `finalizeDraft` and `deliverClean` in sender.ts.
+      // Strip parse_mode so Telegram renders the text verbatim.
+      const plainParams = { ...params, parse_mode: undefined as unknown as 'HTML', text: html };
+      try {
+        await (ctx.telegram as unknown as { callApi: (method: string, params: unknown) => Promise<unknown> })
+          .callApi('sendMessageDraft', plainParams);
+        state.lastDraftAt = Date.now();
+        state.isDraftMode = true;
+        debugLog('[draft] entity-parse fallback ok chatId=%d draftId=%d', chatId, draftId);
+      } catch (plainErr) {
+        // Plain-text retry also failed; lose this draft update but continue.
+        state.draftId = null;
+        state.lastDraftAt = Date.now();
+        debugLog('[draft] entity-parse fallback failed chatId=%d draftId=%d err=%s', chatId, draftId, String(plainErr));
+      }
     } else {
       // Non-429 errors (e.g. chat type mismatch): clear draftId and stamp
       // lastDraftAt so the throttle gate (keyed on lastDraftAt > 0) blocks the
