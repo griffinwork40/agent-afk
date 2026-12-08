@@ -143,7 +143,7 @@ export const defaultSshRunner: SshRunner = {
       // collector can handle (and discard) it gracefully.
       if (buf.length > MAX_STREAM_BUF) {
         const truncated = buf.slice(0, MAX_STREAM_BUF);
-        buf = '';
+        buf = buf.slice(MAX_STREAM_BUF);
         if (opts.onLine(truncated) === 'stop') { stopped = true; stop(); return; }
       }
       let nl = buf.indexOf('\n');
