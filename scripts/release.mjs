@@ -154,8 +154,8 @@ sh(`git push origin ${branch}`, { mutates: true, inherit: true });
     console.log('[dry-run] would poll gh run list --commit <sha> for CI conclusion');
   } else {
     // Poll up to CI_POLL_ATTEMPTS × CI_POLL_INTERVAL_MS for all runs to conclude.
-    const rawAttempts = Number(process.env.CI_POLL_ATTEMPTS ?? 20);
-    const rawInterval = Number(process.env.CI_POLL_INTERVAL_MS ?? 30_000);
+    const rawAttempts = Number(process.env.CI_POLL_ATTEMPTS || 20);
+    const rawInterval = Number(process.env.CI_POLL_INTERVAL_MS || 30_000);
     if (!Number.isInteger(rawAttempts) || rawAttempts < 1) {
       fail(`CI_POLL_ATTEMPTS must be a positive integer, got '${process.env.CI_POLL_ATTEMPTS}'.`);
     }
