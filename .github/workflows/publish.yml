@@ -95,7 +95,15 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
+      # Build the macOS .app wrapper and zip it for the GitHub Release.
+      # Uses png2icns (icnsutils) on Linux since iconutil is macOS-only.
+      - name: Build macOS .app bundle
+        run: |
+          sudo apt-get install -y --no-install-recommends librsvg2-bin icnsutils zip
+          bash packaging/macos/build-app.sh --zip
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           generate_release_notes: true
+          files: packaging/macos/build/Agent-AFK.app.zip

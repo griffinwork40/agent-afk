@@ -1,26 +1,46 @@
 #!/bin/bash
 # Contract: build Agent AFK.app from the repo's existing brand assets.
-# Requires: rsvg-convert (librsvg), iconutil (ships with Xcode CLT), sips.
-# Usage: ./packaging/macos/build-app.sh [--out DIR]
+# Requires: rsvg-convert (librsvg). On macOS uses iconutil; on Linux uses
+# png2icns (icnsutils). Pass --zip to produce a .zip alongside the .app.
 #
+# Usage: ./packaging/macos/build-app.sh [--zip] [--out DIR]
 # Produces: Agent AFK.app in the output directory (default: packaging/macos/build/).
 
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT_DIR="$REPO_ROOT/packaging/macos"
-OUT_DIR="${1:-$SCRIPT_DIR/build}"
+ZIP=false
+OUT_DIR=""
+
+for arg in "$@"; do
+  case "$arg" in
+    --zip) ZIP=true ;;
+    *)     OUT_DIR="$arg" ;;
+  esac
+done
+OUT_DIR="${OUT_DIR:-$SCRIPT_DIR/build}"
 
 # ── preflight ────────────────────────────────────────────────────────
-for cmd in rsvg-convert iconutil sips; do
-  if ! command -v "$cmd" &>/dev/null; then
-    echo "error: $cmd not found" >&2
-    if [ "$cmd" = "rsvg-convert" ]; then
-      echo "  install with: brew install librsvg" >&2
-    fi
-    exit 1
+if ! command -v rsvg-convert &>/dev/null; then
+  echo "error: rsvg-convert not found" >&2
+  if [ "$(uname)" = "Darwin" ]; then
+    echo "  install with: brew install librsvg" >&2
+  else
+    echo "  install with: apt-get install librsvg2-bin" >&2
   fi
-done
+  exit 1
+fi
+
+# icns tool: iconutil on macOS, png2icns on Linux
+if command -v iconutil &>/dev/null; then
+  ICNS_TOOL="iconutil"
+elif command -v png2icns &>/dev/null; then
+  ICNS_TOOL="png2icns"
+else
+  echo "error: neither iconutil (macOS) nor png2icns (icnsutils) found" >&2
+  exit 1
+fi
 
 SVG="$REPO_ROOT/website/public/favicon.svg"
 if [ ! -f "$SVG" ]; then
@@ -29,10 +49,10 @@ if [ ! -f "$SVG" ]; then
 fi
 
 # ── render icon ──────────────────────────────────────────────────────
-ICONSET_DIR=$(mktemp -d)/AppIcon.iconset
+TMPDIR_ROOT=$(mktemp -d)
+ICONSET_DIR="$TMPDIR_ROOT/AppIcon.iconset"
 mkdir -p "$ICONSET_DIR"
 
-# macOS iconset requires these exact filenames and pixel sizes
 echo "Rendering icon sizes from favicon.svg..."
 for entry in \
   "icon_16x16.png:16" \
@@ -50,9 +70,19 @@ for entry in \
   rsvg-convert -w "$size" -h "$size" "$SVG" -o "$ICONSET_DIR/$name"
 done
 
-echo "Creating .icns..."
-ICNS_PATH="$ICONSET_DIR/../AppIcon.icns"
-iconutil -c icns "$ICONSET_DIR" -o "$ICNS_PATH"
+echo "Creating .icns via $ICNS_TOOL..."
+ICNS_PATH="$TMPDIR_ROOT/AppIcon.icns"
+if [ "$ICNS_TOOL" = "iconutil" ]; then
+  iconutil -c icns "$ICONSET_DIR" -o "$ICNS_PATH"
+else
+  # png2icns accepts individual PNGs (subset of sizes it supports)
+  png2icns "$ICNS_PATH" \
+    "$ICONSET_DIR/icon_16x16.png" \
+    "$ICONSET_DIR/icon_32x32.png" \
+    "$ICONSET_DIR/icon_128x128.png" \
+    "$ICONSET_DIR/icon_256x256.png" \
+    "$ICONSET_DIR/icon_512x512.png"
+fi
 
 # ── assemble .app ────────────────────────────────────────────────────
 APP_DIR="$OUT_DIR/Agent AFK.app"
@@ -66,10 +96,17 @@ chmod +x                     "$APP_DIR/Contents/MacOS/launch"
 cp "$ICNS_PATH"              "$APP_DIR/Contents/Resources/AppIcon.icns"
 
 # Cleanup temp
-rm -rf "$(dirname "$ICONSET_DIR")"
+rm -rf "$TMPDIR_ROOT"
 
 echo ""
 echo "✓ Built: $APP_DIR"
+
+if [ "$ZIP" = true ]; then
+  ZIP_PATH="$OUT_DIR/Agent-AFK.app.zip"
+  (cd "$OUT_DIR" && zip -qr "Agent-AFK.app.zip" "Agent AFK.app")
+  echo "✓ Zipped: $ZIP_PATH"
+fi
+
 echo ""
 echo "To install:"
 echo "  cp -r \"$APP_DIR\" /Applications/"
