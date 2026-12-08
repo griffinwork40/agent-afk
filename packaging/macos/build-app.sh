@@ -105,13 +105,18 @@ ICNS_PATH="$TMPDIR_ROOT/AppIcon.icns"
 if [ "$ICNS_TOOL" = "iconutil" ]; then
   iconutil -c icns "$ICONSET_DIR" -o "$ICNS_PATH"
 else
+  # Pass both @1x and @2x slots; png2icns maps by pixel size to icns resource types
   # png2icns accepts individual PNGs (subset of sizes it supports)
   png2icns "$ICNS_PATH" \
     "$ICONSET_DIR/icon_16x16.png" \
     "$ICONSET_DIR/icon_32x32.png" \
     "$ICONSET_DIR/icon_128x128.png" \
     "$ICONSET_DIR/icon_256x256.png" \
-    "$ICONSET_DIR/icon_512x512.png"
+    "$ICONSET_DIR/icon_512x512.png" \
+    "$ICONSET_DIR/icon_16x16@2x.png" \
+    "$ICONSET_DIR/icon_128x128@2x.png" \
+    "$ICONSET_DIR/icon_256x256@2x.png" \
+    "$ICONSET_DIR/icon_512x512@2x.png"
 fi
 
 # ── assemble .app ────────────────────────────────────────────────────

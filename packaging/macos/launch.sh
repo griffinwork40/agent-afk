@@ -20,12 +20,23 @@ resolve_afk() {
     /usr/local/bin/afk \
     "$HOME/.local/bin/afk" \
     "$HOME/.npm-global/bin/afk" \
-    "$HOME/.volta/bin/afk" \
-    "$HOME/.nvm/current/bin/afk" \
-    "$HOME/.fnm/current/bin/afk"; do
+    "$HOME/.volta/bin/afk"; do
     if [ -x "$candidate" ]; then
       echo "$candidate"; return 0
     fi
+  done
+
+  # nvm: active version lives under versions/node/<version>/bin/
+  # fnm: active version lives under node-versions/<version>/installation/bin/
+
+  # nvm glob probe
+  for candidate in "$HOME"/.nvm/versions/node/*/bin/afk; do
+    if [ -x "$candidate" ]; then echo "$candidate"; return 0; fi
+  done
+  # fnm glob probe
+  for candidate in "${FNM_DIR:-$HOME/.local/share/fnm}"/node-versions/*/installation/bin/afk \
+                   "$HOME/Library/Application Support/fnm"/node-versions/*/installation/bin/afk; do
+    if [ -x "$candidate" ]; then echo "$candidate"; return 0; fi
   done
 
   return 1
@@ -84,13 +95,14 @@ end run
 APPLESCRIPT
     ;;
   warp)
-    # History: Finding #2 (HIGH security) — the original used keystroke injection
-    # via System Events to type the command into Warp, which is a race condition
-    # (delay-dependent, can misfire if the user types) and an escalation vector.
-    # Warp supports `warp-cli` or simply opening with a command argument.
-    # Fall back to opening Warp and letting the user type the command, with a
-    # notification of what to run.
-    open -a Warp
+    # Warp deep-link URI passes the command directly; falls back to open -a Warp if encoding fails
+    local encoded_cmd
+    encoded_cmd=$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))" "$AFK_BIN" 2>/dev/null) || encoded_cmd="$AFK_BIN"
+    if [ -n "$encoded_cmd" ]; then
+      open "warp://action/new_tab?command=${encoded_cmd}"
+    else
+      open -a Warp
+    fi
     osascript - "$AFK_BIN" <<'APPLESCRIPT'
 on run argv
   set afkPath to item 1 of argv
@@ -104,11 +116,12 @@ APPLESCRIPT
     if command -v ghostty &>/dev/null; then
       ghostty -e "$AFK_BIN" &
     else
+      # Ghostty does not accept a command via 'open -a'; user must run afk manually
       open -a Ghostty
       osascript - "$AFK_BIN" <<'APPLESCRIPT'
 on run argv
   set afkPath to item 1 of argv
-  display notification "Run: " & afkPath with title "Agent AFK" subtitle "Ghostty opened"
+  display notification "Run: " & afkPath with title "Agent AFK" subtitle "Type in new window:"
 end run
 APPLESCRIPT
     fi
@@ -118,7 +131,8 @@ APPLESCRIPT
     open -a kitty --args "$AFK_BIN"
     ;;
   alacritty)
-    open -a Alacritty --args -e "$AFK_BIN"
+    # Alacritty removed -e in v0.13.0; --command is the stable flag
+    open -a Alacritty --args --command "$AFK_BIN"
     ;;
   *)
     # Terminal.app — pass AFK_BIN as an argv argument to the osascript
