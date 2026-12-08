@@ -50,7 +50,7 @@ export const subagentModelCmd: SlashCommand = {
     }
 
     ctx.out.success(
-      `Default subagent model switched to ${palette.brand(target)}. ` +
+      `Default subagent model switched to ${palette.brand(result.model)}. ` +
       `Takes effect on next dispatch.`,
     );
     return 'continue';

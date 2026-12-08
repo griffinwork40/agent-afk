@@ -22,7 +22,7 @@ export function setDefaultSubagentModel(
   if (!isValidModelArg(model)) {
     return {
       ok: false,
-      message: `Unknown model: ${model}. Aliases: ${MODEL_ALIASES_HINT.join(', ')}  (or a full model id)`,
+      message: `Unknown model. Aliases: ${MODEL_ALIASES_HINT.join(', ')}  (or a full model id)`,
     };
   }
   const unconfigured = unconfiguredSlotError(model);
