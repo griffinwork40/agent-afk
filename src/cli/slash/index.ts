@@ -20,7 +20,6 @@ import { tasksCommands } from './commands/tasks.js';
 import { shCmd } from './commands/sh.js';
 import { initCmd } from './commands/init.js';
 import { statsCmd } from './commands/stats.js';
-import { fontSizeCmd } from './commands/font-size.js';
 import { thinkingCmd } from './commands/thinking.js';
 import { fastCmd } from './commands/fast.js';
 import { themeCmd } from './commands/theme.js';
@@ -71,7 +70,6 @@ export function registerAll(): void {
   register(shCmd);
   register(initCmd);
   register(statsCmd);
-  register(fontSizeCmd);
   register(thinkingCmd);
   register(fastCmd);
   register(themeCmd);

@@ -4543,11 +4543,6 @@
     },
     {
       "kind": "slash",
-      "name": "/font-size",
-      "source": "src/cli/slash/commands/font-size.ts"
-    },
-    {
-      "kind": "slash",
       "name": "/fork",
       "source": "src/cli/slash/commands/fork.ts"
     },
@@ -4868,11 +4863,6 @@
     },
     {
       "kind": "tool",
-      "name": "clipboard_read",
-      "source": "src/agent/tools/schemas.interaction-tools.ts"
-    },
-    {
-      "kind": "tool",
       "name": "clipboard_write",
       "source": "src/agent/tools/schemas.interaction-tools.ts"
     },
@@ -5058,11 +5048,6 @@
     },
     {
       "kind": "tool",
-      "name": "state_cas",
-      "source": "src/agent/state/state-schemas.ts"
-    },
-    {
-      "kind": "tool",
       "name": "state_delete",
       "source": "src/agent/state/state-schemas.ts"
     },
@@ -5080,11 +5065,6 @@
       "kind": "tool",
       "name": "state_query",
       "source": "src/agent/state/state-schemas.ts"
-    },
-    {
-      "kind": "tool",
-      "name": "terminal_font_size",
-      "source": "src/agent/tools/schemas.worktree-tools.ts"
     },
     {
       "kind": "tool",

@@ -391,8 +391,7 @@ describe('AnthropicDirectProvider — skill-dispatch ask_question suppression', 
 // --------------------------------------------------------------------------
 // Daemon, scheduler/cron, and one-shot `afk chat` install no elicitation
 // handler, so ask_question can only auto-decline. Stripping it pre-emptively
-// stops the model burning a turn on an unanswerable prompt. Narrower than the
-// skill-dispatch strip: terminal_font_size is RETAINED here.
+// stops the model burning a turn on an unanswerable prompt.
 
 describe('AnthropicDirectProvider — non-interactive surface ask_question suppression', () => {
   beforeEach(() => {
@@ -419,72 +418,9 @@ describe('AnthropicDirectProvider — non-interactive surface ask_question suppr
     const toolNames = extractToolNames((firstCall[0] as { tools?: unknown }).tools);
     // No human can answer on a headless surface, so the escape hatch is gone…
     expect(toolNames).not.toContain('ask_question');
-    // …but this strip is NARROWER than skill-dispatch: terminal_font_size stays,
-    // and the rest of the toolset is intact (precise filtering, not blanket).
-    expect(toolNames).toContain('terminal_font_size');
+    // …the rest of the toolset is intact.
     expect(toolNames).toContain('read_file');
     expect(toolNames).toContain('bash');
-  });
-});
-
-// --------------------------------------------------------------------------
-// AnthropicDirectProvider — terminal_font_size stripped for skill-dispatch sub-agents
-// --------------------------------------------------------------------------
-// A bare numeric skill arg (e.g. /review 621) can lure a confused model into
-// calling terminal_font_size(<n>) — the only numeric-input tool — instead of
-// running the skill. Strip it for skill-dispatch sub-agents alongside ask_question.
-// Verified safe: no bundled/registry/user skill calls terminal_font_size.
-
-describe('AnthropicDirectProvider — skill-dispatch terminal_font_size suppression', () => {
-  beforeEach(() => {
-    messagesCreateMock.mockReset();
-    __setAnthropicClientFactory(null);
-    installFactory();
-    messagesCreateMock.mockImplementation(() => fromArray(makeTextStream('ok')));
-  });
-
-  it('regular session: terminal_font_size IS offered as a tool', async () => {
-    const provider = new AnthropicDirectProvider();
-    const query = provider.query({
-      prompt: singleInput('hello'),
-      config: {
-        model: 'claude-haiku-4-5',
-        apiKey: 'sk-ant-oat01-test',
-        // isSkillDispatch omitted → defaults to false → terminal_font_size retained
-      },
-    });
-
-    await drainQuery(query);
-
-    const firstCall = messagesCreateMock.mock.calls[0]!;
-    const toolNames = extractToolNames((firstCall[0] as { tools?: unknown }).tools);
-    expect(toolNames).toContain('terminal_font_size');
-    // Sanity: rest of the builtin toolset is present.
-    expect(toolNames).toContain('read_file');
-  });
-
-  it('skill-dispatch sub-agent (isSkillDispatch=true): terminal_font_size is STRIPPED', async () => {
-    const provider = new AnthropicDirectProvider();
-    const query = provider.query({
-      prompt: singleInput(
-        'Run the review skill now, following the instructions in your system prompt.',
-      ),
-      config: {
-        model: 'claude-haiku-4-5',
-        apiKey: 'sk-ant-oat01-test',
-        isSkillDispatch: true,
-        systemPrompt: 'You are the review skill. Analyze the diff.',
-      },
-    });
-
-    await drainQuery(query);
-
-    const firstCall = messagesCreateMock.mock.calls[0]!;
-    const toolNames = extractToolNames((firstCall[0] as { tools?: unknown }).tools);
-    // The environment tool must be gone for skill sub-agents…
-    expect(toolNames).not.toContain('terminal_font_size');
-    // …but the rest of the toolset must remain intact (precise filtering, not blanket strip).
-    expect(toolNames).toContain('read_file');
   });
 });
 

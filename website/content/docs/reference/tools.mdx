@@ -778,19 +778,6 @@ Write or update a document. Creates on first write (version starts at 1) and inc
 | `ttl_ms` | number | | Time-to-live in milliseconds from the write time. Expired documents are excluded from reads. |
 | `metadata` | any | | Optional JSON-serializable audit metadata, not returned by `state_get`. |
 
-### `state_cas`
-
-Compare-and-swap write. Updates the document only when its current version matches `expected_version`. Returns `{ matched: false }` on version mismatch.
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `namespace` | string | ✓ | Document namespace. |
-| `key` | string | ✓ | Document key. |
-| `expected_version` | number | ✓ | Version the document must currently have for the update to succeed. |
-| `value` | any | ✓ | New value to store if the CAS matches. |
-| `ttl_ms` | number | | Optional TTL in milliseconds from the write time. |
-| `metadata` | any | | Optional JSON-serializable audit metadata, not returned by `state_get`. |
-
 ### `state_delete`
 
 Delete a document. Returns `{ deleted: true }` if it existed, `{ deleted: false }` if it did not.
@@ -834,16 +821,6 @@ Edit allowed AFK configuration. Changes persist for future sessions only; the cu
 | `key` | string | ✓ | Dotted config path (e.g. `"model"`) or env var name (e.g. `"AFK_EFFORT"`). |
 | `action` | string | | `set` (default, writes `value`) or `unset` (removes the key). |
 | `value` | any | | Required for `set`. String, number, boolean, or schema-supported array. Model slots also accept an object with `id`, `provider`, and `name`; credentials and endpoint changes remain human-gated. |
-
-### `terminal_font_size`
-
-Get or set the terminal font size in VS Code and Cursor settings. Writes are atomic. Aborts on JSONC settings files to avoid corrupting comments.
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `action` | string | ✓ | `get` (read current size) or `set` (write new size). |
-| `size` | number | | Font size to set (6 through 60). Required when `action` is `set`. |
-| `editor` | string | | Restrict to a specific editor: `cursor`, `vscode`, or `vscodeinsiders`. |
 
 ---
 
@@ -1054,12 +1031,6 @@ Two modes: pass `tool_use_id` to fetch the full hydrated output of one specific 
 Signal that an implementation plan is ready for human approval. Available in interactive root plan mode when plan-exit controls are wired. The agent must first write the plan as visible assistant text in the same response; hidden reasoning and collapsed tool output do not count. The picker lets you approve, keep planning, or type revision feedback. Approval schedules a separate implementation turn and does not unlock writes in the current turn. No parameters.
 
 ## Clipboard
-
-### `clipboard_read`
-
-Read the current clipboard as text, after explicit operator confirmation on every call. Decline or cancellation prevents the read. Returned text passes through secret redaction before the 100,000-byte cap; this is best-effort protection, not a reason to approve sensitive clipboard contents. Reading uses native clipboard utilities and returns a graceful error when none works or no human can approve.
-
-No parameters.
 
 ### `clipboard_write`
 
