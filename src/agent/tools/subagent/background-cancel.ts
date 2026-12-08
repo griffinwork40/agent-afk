@@ -30,14 +30,6 @@ export async function cancelBackgroundJob(
   if (job.status !== 'running') {
     return { content: `Background job ${jobId} is already ${job.status}; nothing to cancel.` };
   }
-  // Cross-session ownership check: mirrors the same guard in send-message.ts.
-  // A model in session A must not cancel a job dispatched by session B.
-  if (callerSessionId && job.parentSessionId !== callerSessionId) {
-    return {
-      content: `Refused: background job ${jobId} belongs to a different session.`,
-      isError: true,
-    };
-  }
   if (job.provenance !== 'model') {
     // The model did not own this job — it is either a foreground subagent the
     // user Ctrl+B'd into the background ('user-backgrounded') or a job the user
@@ -57,6 +49,14 @@ export async function cancelBackgroundJob(
       content:
         `Refused: background job ${jobId} was started directly by the user and is user-owned. ` +
         `The model may not cancel it. Ask the user to run: /bgsub:cancel ${jobId}`,
+      isError: true,
+    };
+  }
+  // Cross-session ownership check: mirrors the same guard in send-message.ts.
+  // A model in session A must not cancel a job dispatched by session B.
+  if (callerSessionId && job.parentSessionId !== callerSessionId) {
+    return {
+      content: `Refused: background job ${jobId} belongs to a different session.`,
       isError: true,
     };
   }
