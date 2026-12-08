@@ -86,6 +86,7 @@ async function* oneTurn(content: string): AsyncIterable<ProviderUserTurn> {
 
 let dir: string;
 let saved: Record<string, string | undefined>;
+let provider: OpenAICompatibleProvider;
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'afk-oai-ekey-'));
@@ -98,10 +99,13 @@ beforeEach(() => {
   process.env['AFK_ALLOW_PROJECT_MCP'] = '0';
   process.env['AFK_TRACE_DISABLED'] = '1';
   elicitationRouter.uninstall();
+  const { registry } = createDefaultHookRegistry();
+  provider = new OpenAICompatibleProvider({ surface: 'daemon', hookRegistry: registry });
 });
 
 afterEach(() => {
   __setOpenAIClientFactory(null);
+  provider.close();
   for (const [k, v] of Object.entries(saved)) {
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
@@ -132,12 +136,6 @@ describe('openai-compatible elicitationKey threading', () => {
     // A daemon-like top-level session: real default hook registry (which
     // registers createAskQuestionGate), with the elicitationKey the scheduler
     // stamps onto AgentConfig.
-    const { registry } = createDefaultHookRegistry();
-    const provider = new OpenAICompatibleProvider({
-      surface: 'daemon',
-      hookRegistry: registry,
-    });
-
     const wire = scripted([askQuestionTurn(), doneTurn]);
     __setOpenAIClientFactory(wire.factory);
 
@@ -174,12 +172,6 @@ describe('openai-compatible elicitationKey threading', () => {
 
   it('without elicitationKey the gate blocks (control: elicitationKey is load-bearing)', async () => {
     // No handler installed, no elicitationKey — gate MUST block.
-    const { registry } = createDefaultHookRegistry();
-    const provider = new OpenAICompatibleProvider({
-      surface: 'daemon',
-      hookRegistry: registry,
-    });
-
     const wire = scripted([askQuestionTurn(), doneTurn]);
     __setOpenAIClientFactory(wire.factory);
 
