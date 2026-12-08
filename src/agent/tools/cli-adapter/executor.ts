@@ -212,8 +212,12 @@ export async function executeCliTool(
   // Forced flags first
   args.push(...entry.forcedFlags);
 
-  // Belt-and-suspenders: add --gmail-no-send unless explicitly allowed
-  if (entry.risk === 'send' && env.AFK_GMAIL_ALLOW_SEND !== '1') {
+  // Belt-and-suspenders: add --gmail-no-send on every send-risk call.
+  // The send-risk gate above already blocks execution when ALLOW_SEND is not
+  // set, so reaching this line means ALLOW_SEND=1; the flag is still appended
+  // unconditionally so the gog binary itself enforces the same no-send posture
+  // as a second line of defence even when invoked in send-allowed mode.
+  if (entry.risk === 'send') {
     args.push('--gmail-no-send');
   }
 
