@@ -12,8 +12,48 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+### Added
+- Add `/subagent-model` slash command for mid-session default switch (#5597) (5a6285340)
+- Add `--dry-run` to `afk whatif` / `/whatif` (#4870) (45a88a07d)
+- Add non-interactive session export command (#4909) (cca8e19e1)
+- Add `AFK_SCOPED_NEGATIVE_GATE` stop hook (#5524) (3f63f21c9)
+- Add beta/prerelease publish pipeline (#5600) (87646b4ea)
+- Add nightly CI schedule as platform-test safety net (#5642) (440d08492)
+
 ### Changed
-- Remove `--dangerously-skip-permissions` analogy from README bypass-mode description (#5535)
+- Remove `--dangerously-skip-permissions` analogy from README bypass-mode description (#5535) (fb2be6e8d)
+- Extract replyForError to unify error-to-reply classification (#5586) (bcfe0b961)
+
+### Fixed
+- Fix crash-loop guard accounting for zero budget, monotonic clock, boundary, and start failures (#5132) (8fcf06535)
+- Thread allowedTools through skill factory and block all restricted remote dispatch (#5546) (ba71099df)
+- Carry tool allowlists across dispatch hops (#5546) (c9b9b01a0)
+- Close four cancellation windows in subagent lifecycle (#5545) (ac2a37388)
+- Steering acks dropped messages, cancel ownership check, bg failures hide chain id (#5549) (15a2b740e)
+- Bound drain turns with wall-clock timeout, surface errors, single terminal row (#5544) (93d9ccb2b)
+- Remote dispatch abort cancellation, buffer bounds, background mode guard (#5550) (497ecd4ab)
+- Preserve stream buffer tail past MAX_STREAM_BUF cap in remote dispatch (#5550) (ba45646ac)
+- Thread remote stopReason, classify refusal/content_filter as incomplete, add tool-failure notice (#5548) (86a1a4c0c)
+- Drain stale watchdog tool ids on retry, document soft-deadline asymmetry (#5547) (9857cdc12)
+- Skip dependents of attachment-error nodes, randomize output fence, add schema bounds (#5551) (d2a38fa43)
+- ESM crypto import and thread preSkippedNodeIds through compose detach path (#5551) (382a94aa8)
+- Skip awaitingUser accounting for async handoff handlers (#5514) (794c89254)
+- Register exhaustion-path release write and merge release writes on Telegram/web surfaces (#4958) (348c68143)
+- Collect dispose-path release writes before trace seal (#4958) (a868dfc88)
+- Bound kept-worktree release waits and trace outcomes (#4958) (54a326e54)
+- Address blocking session-export findings: XSS, format validation, secret redaction (#4909) (c817453d8)
+- Replace Option import with .option() and runtime format guard (#4909) (132469582)
+- Distinguish journal-meta cwd rejection message from ACP-record check (#5494) (7f559e425)
+- Fix WCAG AA color-contrast on session-detail-placeholder chips (#4333) (3f8c4551e)
+- Guard audit-fit classifyInspectorResult against incomplete stop reasons (#5542) (125b87e2c)
+- Add MAX_EDITS cap test and commandHoldFile JSDoc priority note (#5487) (b2a182d09)
+- Address remaining LSP wave 2 advisory findings (#5015) (46c45e8c5)
+- Snapshot pendingStopInjection before dispatchSlash; clear only if unchanged (#5453) (8b4ec8c7f)
+- Clear stale Stop injection on handled slash continue path (#5453) (d7c19beff)
+- Harden traversal guard for Windows cross-drive paths (4f5783edd)
+- Escape backslashes before pipes in GFM table cells (#4925) (e26892309)
+- Dim discriminator tag in message author display (65fa71e13)
+- Add regression test for contents: undefined hover edge case (#5537) (bf5fc07bc)
 
 ## [7.4.0] - 2026-12-08
 
