@@ -12,6 +12,9 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+### Changed
+- Remove `--dangerously-skip-permissions` analogy from README bypass-mode description (#5535)
+
 ## [7.4.0] - 2026-12-08
 
 ### Added
