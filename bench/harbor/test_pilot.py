@@ -3,10 +3,13 @@
 from collections import Counter
 from copy import deepcopy
 from decimal import Decimal
+import hashlib
+import io
 import json
 from pathlib import Path
 import shlex
 import subprocess
+import tarfile
 from uuid import UUID
 
 import pytest
@@ -127,6 +130,8 @@ def test_cap_arithmetic_and_rejection(tmp_path):
     assert Decimal(SPEC["max_budget_usd"]) * slots == Decimal(SPEC["total_stop_usd"]) == Decimal("192.00")
     with pytest.raises(ValueError, match="aggregate stop"):
         pilot_run.validate_spec_and_tasks({**SPEC, "max_budget_usd": "3.01"}, tmp_path)
+    with pytest.raises(ValueError, match="aggregate stop"):
+        pilot_run.validate_spec_and_tasks({**SPEC, "total_stop_usd": "193.00"}, tmp_path)
 
 
 def test_harbor_model_and_trial_expansion(tmp_path, monkeypatch):
@@ -275,3 +280,92 @@ def test_unfrozen_spec_cannot_launch(tmp_path):
     spec["tasks"].clear()
     with pytest.raises(ValueError, match="NOT FROZEN"):
         pilot_run.validate_spec_and_tasks(spec, tmp_path)
+
+
+def _make_tgz(path: Path, pkg_json: bytes) -> Path:
+    """Build a minimal .tgz with package/package.json at the given path."""
+    with tarfile.open(path, "w:gz") as archive:
+        info = tarfile.TarInfo(name="package/package.json")
+        info.size = len(pkg_json)
+        archive.addfile(info, io.BytesIO(pkg_json))
+    return path
+
+
+def test_package_digest_happy_path(tmp_path):
+    pkg_json = json.dumps({"name": "agent-afk", "version": "1.2.3"}).encode()
+    tgz = _make_tgz(tmp_path / "build.tgz", pkg_json)
+    digest = pilot_run.package_digest(tgz, "1.2.3")
+    assert digest == hashlib.sha256(tgz.read_bytes()).hexdigest()
+
+
+def test_package_digest_wrong_suffix(tmp_path):
+    p = tmp_path / "build.tar.gz"
+    p.write_bytes(b"")
+    with pytest.raises(ValueError, match="Supply a local .tgz"):
+        pilot_run.package_digest(p, "1.0.0")
+
+
+def test_package_digest_wrong_version(tmp_path):
+    pkg_json = json.dumps({"name": "agent-afk", "version": "1.2.3"}).encode()
+    tgz = _make_tgz(tmp_path / "build.tgz", pkg_json)
+    with pytest.raises(ValueError, match="not the pinned agent-afk"):
+        pilot_run.package_digest(tgz, "9.9.9")
+
+
+def test_package_digest_wrong_name(tmp_path):
+    pkg_json = json.dumps({"name": "other-pkg", "version": "1.0.0"}).encode()
+    tgz = _make_tgz(tmp_path / "build.tgz", pkg_json)
+    with pytest.raises(ValueError, match="not the pinned agent-afk"):
+        pilot_run.package_digest(tgz, "1.0.0")
+
+
+def test_verify_task_checkout_happy_path(tmp_path, monkeypatch):
+    tasks = tmp_path / "tasks"
+    tasks.mkdir()
+    # check_draw needs the full universe (all 73 tasks including excluded ones)
+    for name in UNIVERSE:
+        (tasks / name).mkdir()
+        (tasks / name / "task.toml").touch()
+
+    calls = []
+    def fake_check_output(argv, *, text):
+        calls.append(argv)
+        subcmd = argv[3]  # git -C <tasks> <subcmd> ...
+        if subcmd == "rev-parse" and "--show-toplevel" in argv:
+            return str(tasks) + "\n"
+        if subcmd == "rev-parse" and "HEAD" in argv:
+            return SPEC["task_commit"] + "\n"
+        if subcmd == "status":
+            return ""
+        raise AssertionError(f"Unexpected git call: {argv}")
+
+    monkeypatch.setattr(pilot_run.subprocess, "check_output", fake_check_output)
+    # check_draw reads SPEC universe_sha256; we just ensure no exception
+    pilot_run.verify_task_checkout(SPEC, tasks)
+    # All calls used -C <tasks>
+    assert all(argv[2] == str(tasks) for argv in calls)
+
+
+@pytest.mark.parametrize("bad_case,git_responses", [
+    ("wrong_toplevel", {"--show-toplevel": "/other/path", "HEAD": "", "status": ""}),
+    ("wrong_head",     {"--show-toplevel": None, "HEAD": "0" * 40, "status": ""}),
+    ("dirty_tree",     {"--show-toplevel": None, "HEAD": None, "status": " M task.toml"}),
+])
+def test_verify_task_checkout_rejects(tmp_path, monkeypatch, bad_case, git_responses):
+    tasks = tmp_path / "tasks"
+    tasks.mkdir()
+
+    def fake_check_output(argv, *, text):
+        if "--show-toplevel" in argv:
+            val = git_responses["--show-toplevel"]
+            return (str(tasks) if val is None else val) + "\n"
+        if "HEAD" in argv and "status" not in argv:
+            val = git_responses["HEAD"]
+            return (SPEC["task_commit"] if val is None else val) + "\n"
+        if "status" in argv:
+            return git_responses["status"]
+        raise AssertionError(f"Unexpected: {argv}")
+
+    monkeypatch.setattr(pilot_run.subprocess, "check_output", fake_check_output)
+    with pytest.raises(ValueError, match="clean checkout"):
+        pilot_run.verify_task_checkout(SPEC, tasks)

@@ -8,6 +8,7 @@ from importlib.metadata import PackageNotFoundError, version
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tarfile
@@ -100,7 +101,7 @@ def validate_spec(spec: dict) -> None:
     slots = len(spec["tasks"]) * len(spec["arms"]) * spec["n_attempts"]
     stop = Decimal(spec["total_stop_usd"])
     if (not cap.is_finite() or not stop.is_finite() or cap <= 0 or slots <= 0
-            or cap * slots > stop):
+            or cap * slots != stop):
         raise ValueError("Trial caps exceed the preregistered aggregate stop")
     if (spec["version"] != 2 or spec["host_runner"] != "ubuntu-latest"
             or spec["sharding"] != "per-task" or spec["concurrency"] != 2
@@ -135,7 +136,10 @@ def package_digest(package: Path, package_version: str) -> str:
         if manifest is None:
             raise ValueError("Missing package.json in the AFK tarball")
         with manifest:
-            metadata = json.load(manifest)
+            raw = manifest.read(65 * 1024)
+        if len(raw) >= 65 * 1024:
+            raise ValueError("package.json in the AFK tarball exceeds 64 KiB")
+        metadata = json.loads(raw)
     if (metadata.get("name"), metadata.get("version")) != ("agent-afk", package_version):
         raise ValueError("The tarball is not the pinned agent-afk package version")
     with package.open("rb") as reader:
@@ -163,12 +167,13 @@ def preflight(spec: dict, config: dict, package: Path, tasks: Path) -> str:
 
 def require_scorer() -> None:
     scorer = SPEC_PATH.with_name("compare.py")
+    if not scorer.is_file():
+        raise ValueError(f"Scorer script not found: {scorer}")
     # The pre-manifest scorer exits 1 on --help, not 0 like argparse does.
     probe = subprocess.run([sys.executable, str(scorer), "--help"],
                            capture_output=True, text=True, check=False)
-    if probe.returncode != 0 or not all(
-        flag in probe.stdout for flag in ("--arm-by", "--manifest", "--baseline", "--json")
-    ):
+    missing = [flag for flag in ("--arm-by", "--manifest", "--baseline") if flag not in probe.stdout]
+    if probe.returncode != 0 or missing or not re.search(r"--json(?![\w-])", probe.stdout):
         raise ValueError("compare.py lacks the manifest-aware CLI (--manifest); merge PR #5646 before launch")
 
 
