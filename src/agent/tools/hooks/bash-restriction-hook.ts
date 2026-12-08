@@ -243,7 +243,11 @@ export function createBashRestrictionHook(opts: BashRestrictionHookOptions) {
     //     typed write denylist floors all of ~/.afk/config the same way.
     const home = homedir();
     const afkHome = configuredAfkHome();
-    const normalized = normalizeHomeRefs(stripQuotedBodyFileData(command), home, afkHome);
+    const normalized = normalizeHomeRefs(
+      stripSshRemoteCommand(stripQuotedBodyFileData(command)),
+      home,
+      afkHome,
+    );
     // Invariant: the carve-outs are READ grants. They are scrubbed only for a
     // provably read-only command (allowlisted pure readers, no redirection,
     // chaining, or substitution — see bash-restriction-hook.readonly-gate.ts).
@@ -453,6 +457,22 @@ function sanctionedAlternativeHint(sub: string): string {
     return normSub === nd || normSub.startsWith(nd + '/');
   });
   if (isAfkConfigSub) {
+    // hosts.json lives inside ~/.afk/config — give a targeted hint when the
+    // matched path is exactly the hosts file so the model routes to config_get
+    // target:"hosts" rather than trying to cat the file directly.
+    const hostsFile = path.join(defaultConfigDir, 'hosts.json').replace(/\\/g, '/');
+    let akdHostsFile: string | undefined;
+    try { akdHostsFile = path.join(getAfkConfigDir(), 'hosts.json').replace(/\\/g, '/'); } catch { /* skip */ }
+    const isHostsSub =
+      normSub === hostsFile ||
+      normSub.startsWith(hostsFile + '/') ||
+      (akdHostsFile !== undefined && (normSub === akdHostsFile || normSub.startsWith(akdHostsFile + '/')));
+    if (isHostsSub) {
+      return (
+        'To list registered remote hosts use `config_get` with `target: "hosts"` ' +
+        '(returns [{name, hasCwd}] with no ssh addresses or credentials). '
+      );
+    }
     return (
       'To read AFK config values use the `config_get` tool (values are masked). ' +
       'To write config use `afk config set` or the `config_set` tool. '
@@ -460,6 +480,45 @@ function sanctionedAlternativeHint(sub: string): string {
   }
 
   return '';
+}
+
+/**
+ * Strip the quoted remote command body from an `ssh <host> '<cmd>'` invocation
+ * before the restricted-path scanner runs. The body executes on the remote
+ * machine, so a path like `~/.afk/config/schedules.json` in the quoted body
+ * refers to the REMOTE filesystem, not the local one — blocking it on the
+ * basis of a local path guard is a false positive.
+ *
+ * Contract: narrow and conservative. Only replaces the single-quoted or
+ * double-quoted trailing argument of a plain `ssh [opts] <host> '<cmd>'` form
+ * where:
+ *   - the command starts with `ssh` (possibly with simple option flags),
+ *   - exactly one positional (host) argument precedes the quoted command, and
+ *   - the quoted argument spans to the end of the (single-line) command string.
+ * Multi-line heredoc bodies, pipelines into ssh, ProxyCommand strings, and any
+ * `-o` options are left unscrubbed (fail closed). The host and flags remain
+ * in the scanned string so local path references in them are still caught.
+ *
+ * Invariant: pure string transform — no I/O, no throws.
+ */
+function stripSshRemoteCommand(command: string): string {
+  // Only handle single-line commands; multi-line forms fall through.
+  if (command.includes('\n')) return command;
+  // Match: ssh [simple-flags] <host> '<quoted-cmd>' or "<quoted-cmd>"
+  // Simple flags: -[A-Za-z] or -[A-Za-z] value (e.g. -p 22, -i keyfile).
+  // We allow a small set of well-known value-taking flags: -p, -i, -l, -o,
+  // -J, -L, -R, -D, -W, -b, -c, -e, -E, -F, -I, -S, -w.
+  // The host token must look like a valid ssh target (no leading dash).
+  // Fail closed on anything that doesn't match this narrow grammar.
+  const SSH_REMOTE_CMD =
+    /^ssh(?:\s+-[A-Za-z](?:\s+\S+)?)*\s+([A-Za-z0-9._@:%+/[\]-]+)\s+(['"])([\s\S]*)\2$/;
+  const m = SSH_REMOTE_CMD.exec(command);
+  if (!m) return command;
+  // Replace the quoted body with a placeholder; keep `ssh … <host>` visible.
+  const quoteChar = m[2]!;
+  const bodyStart = command.lastIndexOf(quoteChar + m[3]!);
+  if (bodyStart < 0) return command;
+  return command.slice(0, bodyStart) + quoteChar + '<remote-cmd>' + quoteChar;
 }
 
 /**

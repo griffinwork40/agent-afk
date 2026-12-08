@@ -1425,4 +1425,43 @@ describe('createBashRestrictionHook — sanctioned-alternative hints in block re
     expect(decision.reason).not.toContain('afk service install');
     expect(decision.reason).not.toContain('config_get');
   });
+
+  // #4835: hosts.json hint
+  it('hosts.json block reason names config_get target:"hosts"', () => {
+    const decision = hook(ctx(`cat ${home}/.afk/config/hosts.json`));
+    expect(decision.decision).toBe('block');
+    expect(decision.reason).toContain('config_get');
+    expect(decision.reason).toContain('hosts');
+  });
+});
+
+describe('createBashRestrictionHook — ssh remote-command stripping (#4835)', () => {
+  const hook = createBashRestrictionHook({});
+  const home = homedir();
+
+  it('allows ssh <host> with a quoted remote body that names ~/.afk/config (remote path, not local)', () => {
+    // The path is on the remote machine; the local guard should not fire.
+    const decision = hook(
+      ctx(`ssh myhost 'cat ~/.afk/config/schedules.json'`),
+    );
+    expect(decision.decision).not.toBe('block');
+  });
+
+  it('allows ssh with a double-quoted remote body naming ~/.afk/config', () => {
+    const decision = hook(
+      ctx(`ssh user@remote.host "cat ~/.afk/config/afk.env"`),
+    );
+    expect(decision.decision).not.toBe('block');
+  });
+
+  it('still blocks ssh when the LOCAL part (not the quoted body) names a restricted path', () => {
+    // No quoted body — just `ssh` with a local path argument; should still block.
+    const decision = hook(ctx(`ssh ${home}/.afk/config/afk.env`));
+    expect(decision.decision).toBe('block');
+  });
+
+  it('still blocks cat of a local ~/.afk/config path (no ssh prefix)', () => {
+    const decision = hook(ctx(`cat ${home}/.afk/config/afk.env`));
+    expect(decision.decision).toBe('block');
+  });
 });
