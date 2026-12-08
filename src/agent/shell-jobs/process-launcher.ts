@@ -105,7 +105,7 @@ function spawnLeader(opts: LaunchOptions): ChildProcess {
     // Mirror the foreground bash path (bash.spawn.ts): prefer the child env's
     // own TMPDIR/TMP/TEMP so a job whose env carries a custom temp dir gets a
     // sandbox write grant to that directory, not the host's os.tmpdir().
-    const childTemp = opts.env['TMPDIR'] ?? opts.env['TMP'] ?? opts.env['TEMP'] ?? os.tmpdir();
+    const childTemp = opts.env['TMPDIR'] || opts.env['TMP'] || opts.env['TEMP'] || os.tmpdir();
     const sandboxed = buildSandboxedCommand(opts.command, opts.sandboxPolicy, effectiveCwd, childTemp);
     debugLog(
       `[process-launcher] sandbox spawn: ${sandboxDescription(opts.sandboxPolicy)}` +
