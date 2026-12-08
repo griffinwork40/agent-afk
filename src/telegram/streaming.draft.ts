@@ -100,7 +100,7 @@ export async function sendOrEditDraft(
   }
 
   const html = markdownToTelegramHtml(text || '…');
-  await callDraftApi(ctx, chatId, state.draftId, html, state);
+  await callDraftApi(ctx, chatId, state.draftId, html, text || '…', state);
 }
 
 /**
@@ -169,6 +169,7 @@ async function callDraftApi(
   chatId: number,
   draftId: number,
   html: string,
+  rawText: string,
   state: DraftState,
 ): Promise<void> {
   const params = {
@@ -222,7 +223,10 @@ async function callDraftApi(
       // the content reaches the user. This mirrors the resilience pattern of
       // `finalizeDraft` and `deliverClean` in sender.ts.
       // Strip parse_mode so Telegram renders the text verbatim.
-      const plainParams = { ...params, parse_mode: undefined as unknown as 'HTML', text: html };
+      void (params.parse_mode);
+      const { parse_mode: _pm, ...baseParams } = params;
+      void _pm;
+      const plainParams = { ...baseParams, text: rawText };
       try {
         await (ctx.telegram as unknown as { callApi: (method: string, params: unknown) => Promise<unknown> })
           .callApi('sendMessageDraft', plainParams);
