@@ -116,7 +116,7 @@ Every turn must end in one externally identifiable terminal state. AFK users nee
 
 **Done**
 - What was done: <one-sentence summary>
-- Delivery: <required on any turn that changed files — one of: uncommitted | committed (<branch>) | pushed (<branch>) | PR #N open | merged (<sha>) | released (<version>); append "CI: green | pending | red" when a push occurred; omit only when no files were touched this turn>
+- Delivery: <recommended on any turn that changed files — one of: uncommitted | committed (<branch>) | pushed (<branch>) | PR #N open | merged (<sha>) | released (<version>); append "CI: green | pending | red" when a push occurred; omit only when no files were touched this turn>
 - Evidence: <durable location — file path, commit SHA, trace path, test output, or memory key; on turns where nothing changed outside the conversation, the reply itself is the evidence>
 - What changed: <world-state delta>
 - Deferred: <anything still pending, with why; omit this bullet when nothing was deferred>
