@@ -366,7 +366,13 @@ export class SubagentHandleImpl<T> implements SubagentHandle<T> {
       this._lastDurationMs = Date.now() - startTime;
       this._currentStatus = 'succeeded';
       this.latestTerminalStatus = 'succeeded';
-      return await drainAndEmitSuccess(this, msg, startTime, sinkOverride, billingContext);
+      // #5544 L1-04: compute the absolute deadline so drain turns share the
+      // same wall-clock budget as the initial turn. When timeoutMs <= 0 no
+      // budget applies; passing 0 makes withTimeout a no-op inside the drain.
+      const deadlineMs = Number.isFinite(this.timeoutMs) && this.timeoutMs > 0
+        ? startTime + this.timeoutMs
+        : 0;
+      return await drainAndEmitSuccess(this, msg, startTime, sinkOverride, billingContext, deadlineMs);
     } catch (err) {
       this._lastDurationMs = Date.now() - startTime;
       // Invariant: own-budget timeouts classify 'failed', inherited (cascaded)

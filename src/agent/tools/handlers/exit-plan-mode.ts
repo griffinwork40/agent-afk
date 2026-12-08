@@ -193,13 +193,14 @@ export function createExitPlanModeHandler(controls: PlanExitControls): ToolHandl
     };
 
     const elicitationStart = Date.now();
-    const result = await elicitationRouter.route(request, {
+    const { result, waitedForHuman } = await elicitationRouter.routeWithMeta(request, {
       signal,
       // Marks this session's presence file as blocked-on-human while the operator
       // decides (no-op when the dispatcher supplied no id).
       ...(context?.sessionId !== undefined ? { sessionId: context.sessionId } : {}),
     });
-    context?.turnTrace?.addAwaitingUser(Date.now() - elicitationStart);
+    // Only charge awaiting-user time when a human was actually waited on.
+    if (waitedForHuman) context?.turnTrace?.addAwaitingUser(Date.now() - elicitationStart);
 
     // No human reachable (no handler) or the user interrupted → stay in plan
     // mode and let the model keep refining. Not an error: declining to exit is
