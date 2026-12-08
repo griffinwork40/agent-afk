@@ -103,7 +103,7 @@ export function renderSessionMarkdown(stats: SessionStats): string {
   lines.push(`|---|---|`);
   // Invariant: pipe characters in the model name would break the GFM table cell;
   // escape them so the table renders correctly for models with org/name separators.
-  const safeModel = String(model).replace(/\|/g, '\\|');
+  const safeModel = String(model).replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
   const costCell = unpricedTurns > 0
     ? `${formatCost(totalCostUsd)} *(+${unpricedTurns} unpriced turn${unpricedTurns === 1 ? '' : 's'})*`
     : formatCost(totalCostUsd);
@@ -112,7 +112,10 @@ export function renderSessionMarkdown(stats: SessionStats): string {
   lines.push(`| Duration | ${formatDuration(totalDurationMs)} |`);
   lines.push(`| Cost | ${costCell} |`);
   lines.push(`| Turns | ${turns.length} |`);
-  if (stats.name) lines.push(`| Session | ${stats.name} |`);
+  if (stats.name) {
+    const safeName = String(stats.name).replace(/\r?\n/g, ' ').replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
+    lines.push(`| Session | ${safeName} |`);
+  }
   lines.push('');
   lines.push('> ⚠ This file may contain code, file paths, and command output. Review before sharing.');
   lines.push('');
@@ -165,7 +168,7 @@ export function renderSessionMarkdown(stats: SessionStats): string {
     lines.push('|---|---|---|');
     const sorted = [...byTool.entries()].sort((a, b) => b[1].calls - a[1].calls);
     for (const [name, entry] of sorted) {
-      const safeName = name.replace(/\r?\n/g, ' ').replace(/\|/g, '\\|');
+      const safeName = name.replace(/\r?\n/g, ' ').replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
       lines.push(`| \`${safeName}\` | ${entry.calls} | ${entry.errors} |`);
     }
     lines.push('');
