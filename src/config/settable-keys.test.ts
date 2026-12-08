@@ -5,6 +5,7 @@ import {
   classifyConfigKey,
   getConfigKeySpec,
   coerceConfigValue,
+  CONFIG_KEY_SPECS,
   getAtPath,
   setAtPath,
   unsetAtPath,
@@ -333,6 +334,203 @@ describe('coerceConfigValue — object type', () => {
     const result = coerceConfigValue(spec, 'my-plugin=SECRET_A');
     expect(result.ok).toBe(false);
     expect((result as { ok: false; error: string }).error).toMatch(/expects an object/);
+  });
+});
+
+// ── Cron coercion ───────────────────────────────────────────────────────────
+
+describe('coerceConfigValue — cron type', () => {
+  const spec = getConfigKeySpec('daemon.worktreePrune.cron')!;
+
+  it('spec is registered as human-tier cron', () => {
+    expect(spec).toBeDefined();
+    expect(spec.tier).toBe('human');
+    expect(spec.type).toBe('cron');
+  });
+
+  it('accepts a valid 5-field cron expression', () => {
+    expect(coerceConfigValue(spec, '0 4 * * *')).toEqual({ ok: true, value: '0 4 * * *' });
+    expect(coerceConfigValue(spec, '*/15 * * * *')).toEqual({ ok: true, value: '*/15 * * * *' });
+    expect(coerceConfigValue(spec, '0 0 1,15 * *')).toEqual({ ok: true, value: '0 0 1,15 * *' });
+    expect(coerceConfigValue(spec, '17 * * * *')).toEqual({ ok: true, value: '17 * * * *' });
+  });
+
+  it('trims whitespace', () => {
+    expect(coerceConfigValue(spec, '  0 4 * * *  ')).toEqual({ ok: true, value: '0 4 * * *' });
+  });
+
+  it('accepts named shortcuts (@hourly, @daily, etc.)', () => {
+    expect(coerceConfigValue(spec, '@hourly')).toEqual({ ok: true, value: '@hourly' });
+    expect(coerceConfigValue(spec, '@daily')).toEqual({ ok: true, value: '@daily' });
+    expect(coerceConfigValue(spec, '@weekly')).toEqual({ ok: true, value: '@weekly' });
+    expect(coerceConfigValue(spec, '@monthly')).toEqual({ ok: true, value: '@monthly' });
+    expect(coerceConfigValue(spec, '@yearly')).toEqual({ ok: true, value: '@yearly' });
+    expect(coerceConfigValue(spec, '@annually')).toEqual({ ok: true, value: '@annually' });
+    expect(coerceConfigValue(spec, '@reboot')).toEqual({ ok: true, value: '@reboot' });
+  });
+
+  it('rejects too few fields', () => {
+    const r = coerceConfigValue(spec, '0 4 * *');
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toMatch(/4/); // "got 4"
+  });
+
+  it('rejects too many fields', () => {
+    const r = coerceConfigValue(spec, '0 4 * * * 2026');
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toMatch(/6/); // "got 6"
+  });
+
+  it('rejects fields with shell metacharacters', () => {
+    expect(coerceConfigValue(spec, '0 4 * * $(id)').ok).toBe(false);
+    expect(coerceConfigValue(spec, '0 4 * * `id`').ok).toBe(false);
+    expect(coerceConfigValue(spec, '0 4 * * ;rm').ok).toBe(false);
+  });
+
+  it('rejects empty string', () => {
+    expect(coerceConfigValue(spec, '').ok).toBe(false);
+    expect(coerceConfigValue(spec, '   ').ok).toBe(false);
+  });
+
+  it('rejects non-string input', () => {
+    expect(coerceConfigValue(spec, 42).ok).toBe(false);
+    expect(coerceConfigValue(spec, true).ok).toBe(false);
+  });
+
+  it('rejects unknown named shortcuts', () => {
+    expect(coerceConfigValue(spec, '@never').ok).toBe(false);
+  });
+
+  it('rejects degenerate fields (bare punctuation)', () => {
+    expect(coerceConfigValue(spec, '- - - - -').ok).toBe(false);
+    expect(coerceConfigValue(spec, '/ / / / /').ok).toBe(false);
+    expect(coerceConfigValue(spec, ',,, * * * *').ok).toBe(false);
+    expect(coerceConfigValue(spec, '1- * * * *').ok).toBe(true); // '1-' starts with digit
+  });
+
+  it('normalises internal whitespace (tabs/newlines collapsed to spaces)', () => {
+    const r = coerceConfigValue(spec, '0\t4\t*\t*\t*');
+    expect(r).toEqual({ ok: true, value: '0 4 * * *' });
+  });
+});
+
+describe('daemon.worktreePrune.scope is an enum', () => {
+  const spec = getConfigKeySpec('daemon.worktreePrune.scope')!;
+
+  it('accepts the three valid scope values', () => {
+    expect(coerceConfigValue(spec, 'all')).toEqual({ ok: true, value: 'all' });
+    expect(coerceConfigValue(spec, 'interactive')).toEqual({ ok: true, value: 'interactive' });
+    expect(coerceConfigValue(spec, 'diagnose')).toEqual({ ok: true, value: 'diagnose' });
+  });
+
+  it('rejects typos and unknown values', () => {
+    expect(coerceConfigValue(spec, 'everything').ok).toBe(false);
+    expect(coerceConfigValue(spec, 'daemon').ok).toBe(false);
+  });
+});
+
+describe('new daemon keys are human-tier', () => {
+  const paths = [
+    'daemon.worktreePrune.enabled',
+    'daemon.worktreePrune.cron',
+    'daemon.worktreePrune.maxAgeDaysClean',
+    'daemon.worktreePrune.maxAgeDaysDirty',
+    'daemon.worktreePrune.scope',
+    'daemon.toolHealth.enabled',
+    'daemon.toolHealth.cron',
+  ];
+
+  for (const path of paths) {
+    it(`${path} is registered as human-tier`, () => {
+      expect(classifyConfigKey(path)).toBe('human');
+    });
+  }
+});
+
+// ── Drift detection ─────────────────────────────────────────────────────────
+//
+// Contract: CONFIG_KEY_SPECS and LOADER_KEYS must stay in sync. This test
+// checks list consistency — every spec path must be in LOADER_KEYS and
+// vice versa (or explicitly excluded). LOADER_KEYS is hand-maintained, so
+// a new parser key must be added here manually; the test catches the case
+// where someone adds a key to one list but not the other.
+
+/** All dotted config paths the JSON tier parsers read (json-tier-parse.ts
+ *  + daemon/interactive/telegram sub-parsers). Maintained in sync with the
+ *  parse functions; any new parser key must be added here. */
+const LOADER_KEYS: readonly string[] = [
+  // json-tier-parse.ts top-level
+  'model', 'maxTokens', 'temperature', 'systemPrompt', 'permissionMode',
+  'autoRouting.interactive', 'autoRouting.chat', 'autoRouting.telegram',
+  'updatePolicy', 'theme', 'autoResumeOnUsageLimit',
+  'enforceDoneEvidence', 'fileCheckpoints',
+  'bgSummaries', 'maxSummaryCallsPerSession',
+  'hooks', 'enableShellHooks', 'enablePluginHooks',
+  'importFrom', 'skills.hidden',
+  // json-tier-parse.ts models block
+  'models.local', 'models.small', 'models.medium', 'models.large',
+  'models.subagent', 'models.fallback',
+  // json-tier-parse.daemon.ts
+  'daemon.task', 'daemon.taskId', 'daemon.verifyDone',
+  'daemon.worktreePrune.enabled', 'daemon.worktreePrune.cron',
+  'daemon.worktreePrune.maxAgeDaysClean', 'daemon.worktreePrune.maxAgeDaysDirty',
+  'daemon.worktreePrune.scope',
+  'daemon.toolHealth.enabled', 'daemon.toolHealth.cron',
+  // json-tier-parse.telegram.ts
+  'telegram.notify.mode', 'telegram.notify.primaryChatId', 'telegram.notify.targets',
+  'telegram.tagOnlyChats', 'telegram.chatAliases',
+  // json-tier-parse.interactive.ts
+  'interactive.worktreeAutoname', 'interactive.worktreeBranchPrefix',
+  'interactive.worktreeBase', 'interactive.worktreeOnExit',
+  'interactive.suggestGhost', 'interactive.thinkingUi',
+  // config-menu-tools.ts (operator tool deny)
+  'tools.usageAwareness', 'tools.disabled', 'tools.disabledBySlot',
+  // Human-tier object keys
+  'pluginHookEnv', 'disabledPluginHooks',
+];
+
+/**
+ * Keys the loader reads but that are deliberately NOT in CONFIG_KEY_SPECS.
+ * Each entry documents WHY — a future contributor must read the rationale
+ * before moving a key out of this set.
+ */
+const EXCLUDED_FROM_MENU: Readonly<Record<string, string>> = {
+  'telegram.chatAliases': 'Object type; parseTelegramBlock silently drops non-numeric values — no good TUI editor',
+  'importFrom': 'Trust grant honored only from user-global config (importFromConfigPaths); TUI could write to project-local where guard silently ignores it',
+  'tools.disabledBySlot': 'Hard-blocked in mutate.ts:55-59; dedicated Tools submenu exists (config-menu-tools.ts)',
+  'tools.disabled': 'Managed via dedicated Tools submenu (config-menu-tools.ts), not a plain config key',
+  'hooks': 'Complex nested structure; managed via enableShellHooks/enablePluginHooks toggles',
+};
+
+describe('config-key drift detection', () => {
+  it('every loader-known key is registered in CONFIG_KEY_SPECS or explicitly excluded', () => {
+    for (const key of LOADER_KEYS) {
+      const inSpec = getConfigKeySpec(key) !== undefined;
+      const excluded = key in EXCLUDED_FROM_MENU;
+      expect(
+        inSpec || excluded,
+        `"${key}" is read by the loader but neither in CONFIG_KEY_SPECS nor EXCLUDED_FROM_MENU — register it or exclude it with rationale`,
+      ).toBe(true);
+    }
+  });
+
+  it('every CONFIG_KEY_SPECS path is in the loader-known list', () => {
+    const specPaths = CONFIG_KEY_SPECS.map((s) => s.path);
+    for (const path of specPaths) {
+      expect(
+        LOADER_KEYS.includes(path),
+        `"${path}" is in CONFIG_KEY_SPECS but not in LOADER_KEYS — add it to the loader-known list`,
+      ).toBe(true);
+    }
+  });
+
+  it('no excluded key is also in CONFIG_KEY_SPECS (exclusion is redundant)', () => {
+    for (const key of Object.keys(EXCLUDED_FROM_MENU)) {
+      expect(
+        getConfigKeySpec(key),
+        `"${key}" is in both EXCLUDED_FROM_MENU and CONFIG_KEY_SPECS — remove it from one`,
+      ).toBeUndefined();
+    }
   });
 });
 
