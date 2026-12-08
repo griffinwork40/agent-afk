@@ -60,6 +60,13 @@ function hashPassword(password: string, salt: string): string {
   return createHash('sha256').update(password + salt).digest('hex');
 }
 
+/** Constant-time token comparison to prevent timing attacks. */
+function tokensEqual(a: string, b: string): boolean {
+  const aBuf = Buffer.from(a);
+  const bBuf = Buffer.from(b);
+  return aBuf.length === bBuf.length && timingSafeEqual(aBuf, bBuf);
+}
+
 // ---------------------------------------------------------------------------
 // UserStore
 // ---------------------------------------------------------------------------
@@ -95,7 +102,7 @@ export class UserStore {
   }
 
   private save(data: UserStoreData): void {
-    atomicWriteFile(this.path, JSON.stringify(data, null, 2));
+    atomicWriteFile(this.path, JSON.stringify(data, null, 2), { mode: 0o600 });
   }
 
   // ---- User operations -------------------------------------------------------
@@ -149,17 +156,15 @@ export class UserStore {
 
   findRefreshToken(token: string): RefreshToken | undefined {
     const data = this.load();
-    const b = Buffer.from(token);
     for (const rt of data.refreshTokens) {
-      const a = Buffer.from(rt.token);
-      if (a.length === b.length && timingSafeEqual(a, b)) return rt;
+      if (tokensEqual(rt.token, token)) return rt;
     }
     return undefined;
   }
 
   removeRefreshToken(token: string): void {
     const data = this.load();
-    data.refreshTokens = data.refreshTokens.filter((rt) => rt.token !== token);
+    data.refreshTokens = data.refreshTokens.filter((rt) => !tokensEqual(rt.token, token));
     this.save(data);
   }
 }
