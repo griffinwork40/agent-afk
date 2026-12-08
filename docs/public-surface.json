@@ -899,7 +899,7 @@
     {
       "kind": "env",
       "name": "AFK_ARTIFACT_SESSION_LIMIT",
-      "source": "src/config/env.auth.ts"
+      "source": "src/config/env.misc.ts"
     },
     {
       "kind": "env",
