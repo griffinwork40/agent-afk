@@ -221,6 +221,7 @@ export async function runInputLoop(
     if (text.startsWith('/')) {
       const slashResult = await handleSlashCommand(
         text, attachments ?? [], ctx, transcript, verdictLedger,
+        () => pendingStopInjection,
         () => { pendingStopInjection = undefined; },
       );
       if (slashResult.action === 'exit') return;
