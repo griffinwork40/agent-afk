@@ -120,6 +120,14 @@ export class TurnStreamRunner {
    */
   private _activeDeps: TransformDeps | null = null;
   /**
+   * Set by `consumeDoneEvent`'s `finally` block when the real `done` has been
+   * recorded to the ledger. Read by `runStream`'s outer `finally` to avoid a
+   * double-done when `dispatchTurnStop` throws: the real `done` is already in
+   * the ledger so `recordSyntheticDone` must be suppressed. Reset at the top
+   * of each turn.
+   */
+  private _doneRecordedThisTurn = false;
+  /**
    * The provider turn in flight and the send waiting behind it. The single
    * source of truth for "is a provider turn still running?", which session
    * state is not. See turn-stream-runner.abandoned-turn.ts.
@@ -382,6 +390,7 @@ export class TurnStreamRunner {
     // turn so events.jsonl readers always record cost/duration/stopReason.
     let doneYielded = false;
     let threw = false;
+    this._doneRecordedThisTurn = false;
 
     // Record the wall-clock start of this turn so the synthetic `done` can
     // carry a partial elapsed duration even when the provider never reported one.
@@ -447,7 +456,7 @@ export class TurnStreamRunner {
         // single terminal while events.jsonl readers always see a `done` with
         // stopReason / durationMs. See turn-stream-runner.fatal-done.ts for the
         // stopReason mapping.
-        if (!doneYielded) this.recordSyntheticDone(turnStartMs, turn.interrupted && !turn.hadProviderError);
+        if (!doneYielded && !this._doneRecordedThisTurn) this.recordSyntheticDone(turnStartMs, turn.interrupted && !turn.hadProviderError);
       }
     }
   }
@@ -541,6 +550,7 @@ export class TurnStreamRunner {
         });
       }
     } finally {
+      this._doneRecordedThisTurn = true;
       this.deps.ledger.recordEvent(output);
       this.deps.outputBroadcast.push(output);
     }

@@ -77,7 +77,7 @@ describe('Finding 4 (#5486): consumeDoneEvent — done recorded even when dispat
     const records = await collectLedger(sessionId);
     const doneRecords = records.filter((r) => r.kind === 'done');
     // The finally block must have written done regardless of the hook throw.
-    expect(doneRecords.length).toBeGreaterThanOrEqual(1);
+    expect(doneRecords.length).toBe(1);
   });
 
   it('broadcasts done to output stream even when a Stop hook throws', async () => {
