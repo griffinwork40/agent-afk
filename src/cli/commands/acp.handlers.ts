@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import type { AgentModelInput } from '../../agent/types.js';
 import { MODEL_CONTEXT_LIMITS, contextLimitFor } from '../../agent/model-limits.js';
 import { resolveModelInput } from '../../agent/session/model-slots.js';
+import { env } from '../../config/env.js';
 import { getVersion } from '../version.js';
 import { buildAcpSession, closeAcpSession, type AcpSessionOptions } from './acp.session.js';
 import { AcpNotFoundError, loadAcpSession, replayHistory } from './acp.session-load.js';
@@ -19,9 +20,21 @@ import { createTranslatorState } from './acp.translate.js';
 import { AcpInvalidParams, parseSessionSetup, type SessionSetup } from './acp.params.js';
 import { cancelTurn, runPromptTurn, type LiveSession } from './acp.prompt-turn.js';
 import {
-  INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, RESOURCE_NOT_FOUND, normalizePrompt,
+  INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, RESOURCE_EXHAUSTED, RESOURCE_NOT_FOUND,
+  normalizePrompt,
 } from './acp.server.protocol.js';
 import type { AcpRpcPeer, InitializeResponse, PromptResponse, StopReason } from './acp.wire.js';
+
+/** Default maximum concurrent sessions; override with AFK_ACP_MAX_SESSIONS. */
+export const DEFAULT_MAX_SESSIONS = 20;
+
+/** Read the session cap from env, returning 0 (unlimited) on invalid/unset. */
+export function readMaxSessions(): number {
+  const raw = env.AFK_ACP_MAX_SESSIONS;
+  if (raw === undefined || raw === '') return DEFAULT_MAX_SESSIONS;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 ? n : DEFAULT_MAX_SESSIONS;
+}
 
 export class AcpError extends Error {
   /** D16: `data` carries only the client's own session id, never internal detail. */
@@ -127,8 +140,17 @@ function internal(ctx: ServerContext, what: string, err: unknown): AcpError {
   return new AcpError(INTERNAL_ERROR, what);
 }
 
+/** Throw if the session cap is exceeded. 0 means unlimited. */
+function checkSessionCap(ctx: ServerContext): void {
+  const max = readMaxSessions();
+  if (max > 0 && ctx.sessions.size >= max) {
+    throw new AcpError(RESOURCE_EXHAUSTED, `session cap of ${max} reached`);
+  }
+}
+
 export async function handleSessionNew(ctx: ServerContext, params: unknown): Promise<{ sessionId: string }> {
   requireInit(ctx);
+  checkSessionCap(ctx);
   const setup = parseSetup(params, 'new');
   const sessionId = randomUUID();
   const { live, options } = prepareLive(ctx, sessionId, setup);
@@ -210,6 +232,7 @@ export async function handleRestore(
   if (ctx.restoring.has(id)) throw new AcpError(INVALID_REQUEST, 'restore already in progress');
   const existing = ctx.sessions.get(id);
   if (existing) return reopenLive(ctx, existing, setup, (params as Record<string, unknown>)['mcpServers'], mode);
+  checkSessionCap(ctx);
   ctx.restoring.add(id);
   try {
     const { live, options } = prepareLive(ctx, id, setup);

@@ -10,6 +10,7 @@
 
 import type { Readable, Writable } from 'node:stream';
 import type { AgentModelInput } from '../../agent/types.js';
+import { env } from '../../config/env.js';
 import { createAcpRpcPeer } from './acp.rpc-peer.js';
 import { readLines } from './acp.lines.js';
 import { installAcpConsoleRedirect } from './acp.server.console.js';
@@ -25,6 +26,17 @@ import {
 } from './acp.server.protocol.js';
 import type { RpcFrame, RpcRequest } from './acp.wire.js';
 
+/** Default maximum pending outbound writes before backpressure kicks in. */
+export const DEFAULT_MAX_WRITE_QUEUE = 64;
+
+/** Read the write queue cap from env, returning the default on invalid/unset. */
+export function readMaxWriteQueue(): number {
+  const raw = env.AFK_ACP_MAX_WRITE_QUEUE;
+  if (raw === undefined || raw === '') return DEFAULT_MAX_WRITE_QUEUE;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 ? n : DEFAULT_MAX_WRITE_QUEUE;
+}
+
 export interface AcpServerOptions {
   model: AgentModelInput;
   maxTurns: number;
@@ -36,6 +48,13 @@ export interface AcpServerOptions {
   cancelGraceMs?: number;
   /** D17: bound on EOF teardown per phase (in-flight replies, then session close); tests shorten it. */
   shutdownDeadlineMs?: number;
+  /**
+   * Maximum pending outbound writes before backpressure is applied to inbound
+   * line processing. When the queue depth reaches this threshold the read loop
+   * awaits the oldest pending write before dispatching the next line. 0 = no
+   * limit. Defaults to readMaxWriteQueue() (env AFK_ACP_MAX_WRITE_QUEUE or 64).
+   */
+  maxWriteQueue?: number;
 }
 
 /**
@@ -98,10 +117,26 @@ async function runConnection(options: AcpServerOptions): Promise<void> {
     peer, initialized: false,
     sessions: new Map(), restoring: new Set(), promptWrites: new Map(), log,
   };
+  const queueMax = options.maxWriteQueue ?? readMaxWriteQueue();
   const inflight = new Set<Promise<void>>();
+  let queueDepth = 0;
+  // Resolvers waiting for the queue to drain below queueMax.
+  const drainWaiters: Array<() => void> = [];
+  const onWriteSettled = (): void => {
+    queueDepth--;
+    if (drainWaiters.length > 0 && (queueMax === 0 || queueDepth < queueMax)) {
+      drainWaiters.shift()!();
+    }
+  };
+  /** Wait until the write queue has capacity (no-op when queueMax is 0). */
+  const waitForQueueCapacity = (): Promise<void> | undefined => {
+    if (queueMax === 0 || queueDepth < queueMax) return undefined;
+    return new Promise<void>((resolve) => { drainWaiters.push(resolve); });
+  };
   const track = (p: Promise<void>): void => {
+    queueDepth++;
     inflight.add(p);
-    void p.finally(() => inflight.delete(p));
+    void p.finally(() => { inflight.delete(p); onWriteSettled(); });
   };
   const send = (frame: RpcFrame): Promise<void> =>
     write(frame).catch((err: unknown) => log(`[acp] write failed: ${String(err)}`));
@@ -147,6 +182,10 @@ async function runConnection(options: AcpServerOptions): Promise<void> {
   options.output.on('error', onOutputError);
   try {
     for await (const line of readLines(options.input, MAX_LINE_BYTES)) {
+      if (outputBroken) break;
+      // Backpressure: pause reading when write queue is at capacity.
+      const capacity = waitForQueueCapacity();
+      if (capacity) await capacity;
       if (outputBroken) break;
       if (line.kind === 'oversize') { track(send(errorResponse(null, INVALID_REQUEST))); continue; }
       if (line.kind === 'bad-utf8') { track(send(errorResponse(null, PARSE_ERROR))); continue; }

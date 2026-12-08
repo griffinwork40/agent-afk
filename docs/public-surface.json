@@ -893,6 +893,16 @@
     },
     {
       "kind": "env",
+      "name": "AFK_ACP_MAX_SESSIONS",
+      "source": "src/config/env.misc.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_ACP_MAX_WRITE_QUEUE",
+      "source": "src/config/env.misc.ts"
+    },
+    {
+      "kind": "env",
       "name": "AFK_ALLOW_PROJECT_MCP",
       "source": "src/config/env.mcp.ts"
     },
