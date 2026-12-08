@@ -53,6 +53,7 @@ import {
   isDuplicateDiff,
   persistDiffFingerprint,
 } from './spine-hook.diff.js';
+import { writeSpineFactToMemory } from './spine-hook.memory.js';
 
 // ---------------------------------------------------------------------------
 // Options
@@ -145,8 +146,11 @@ export function createSpineSessionEndHook(options: SpineHookOptions = {}): HookH
       for (const item of result.items) {
         if (item.label === 'new-addition') {
           const isoDate = new Date().toISOString().slice(0, 10);
-          addEntry(doc, item.prefix, sessionId, item.description, isoDate);
+          const newId = addEntry(doc, item.prefix, sessionId, item.description, isoDate);
           dirty = true;
+          // Dual-write: also store as a cross-session memory fact so the entry
+          // is discoverable via memory_search without running /ground-state.
+          writeSpineFactToMemory(item.prefix, newId, item.description);
           continue;
         }
 
