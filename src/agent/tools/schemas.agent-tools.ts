@@ -290,7 +290,7 @@ export const composeTool: AnthropicToolDef = {
             cwd: { type: 'string', description: 'Absolute path for this node to run in (same semantics as `agent` tool cwd). Defaults to parent session cwd.' },
             readRoots: { type: 'array', items: { type: 'string' }, description: 'Optional extra read roots to pre-grant to this node. Each entry must be an absolute path with no `..` segments (and not a filesystem root or your home dir). Composed WITH (never replaces) the inherited parent read scope in confined sessions only. Nodes of an unconfined session without an explicit cwd or worktree isolation inherit unconfined access; these roots have no effect and do not request confinement. Grandchildren must be re-granted (not inherited).' },
             writeRoots: { type: 'array', items: { type: 'string' }, description: 'Optional extra write roots to pre-grant to this node. Each entry must be an absolute path with no `..` segments. Composed WITH (never replaces) the child cwd in confined sessions only. Nodes of an unconfined session without an explicit cwd or worktree isolation inherit unconfined access; these roots have no effect and do not request confinement.' },
-            max_tool_rounds: { type: 'number', description: 'Per-node tool-round budget (1–1000). Overrides compose-level max_tool_rounds_per_node.' },
+            max_tool_rounds: { type: 'number', minimum: 1, maximum: 1000, description: 'Per-node tool-round budget (1–1000). Overrides compose-level max_tool_rounds_per_node.' },
             max_turns: { type: 'number', description: 'Per-node turn budget. Positive integer.' },
             agent_type: { type: 'string', description: 'Named agent type for this node (e.g. "research-agent"). The compose executor resolves the agent definition from the registry and applies its system prompt, tool allowlist, and model defaults — identical to the `agent` tool\'s agent_type resolution. Fails with a clear error naming available types when the type is unknown.' },
             attachments: { type: 'array', items: { type: 'string' }, maxItems: 8, description: 'Optional inbound image ids shown as [image img_xxxxxx · …] or absolute image paths. Bytes are resolved by the runtime — NEVER paste base64 into the tool call.' },
@@ -327,10 +327,20 @@ export const composeTool: AnthropicToolDef = {
       },
       max_tool_rounds_per_node: {
         type: 'number',
+        // L5-04: enforce the 1-1000 bounds documented in the description so
+        // out-of-range values are caught by the JSON Schema validator, not only
+        // by the runtime parser (compose-input-parse.ts).
+        minimum: 1,
+        maximum: 1000,
         description:
           'Per-node tool-use ROUND budget applied to every node in this compose call. Each node gets its OWN budget (not shared). ' +
           'A round with N parallel tool calls costs 1, not N. On cap, the node gets one tools-stripped wind-down round to synthesize — not killed. ' +
-          'Default: 50. Per-node `max_tool_rounds` overrides this compose-level value. Must be 1-1000.\n\n' +
+          // L5-03: the "Default: 50" here is advisory only — the actual default
+          // is supplied by SUBAGENT_DEFAULT_MAX_TOOL_USE_ITERATIONS in
+          // src/agent/tools/subagent/fork-child-config.ts and can change
+          // independently. When omitted, compose-input-parse.ts emits
+          // maxToolRoundsPerNode=undefined and the fork inherits the constant.
+          'Default: 50 (from SUBAGENT_DEFAULT_MAX_TOOL_USE_ITERATIONS). Per-node `max_tool_rounds` overrides this compose-level value. Must be 1-1000.\n\n' +
           'Budget guidance — set based on the heaviest node:\n' +
           '- Narrow read-only research or a small review: 30-50 (default is fine).\n' +
           '- Multi-dimension review of a large diff (>300 lines): ~80 — such nodes exhaust the default 50 often.\n' +
