@@ -111,6 +111,12 @@ interface InternalJob extends BackgroundJob {
   /** Post-settlement synchronous callback, forwarded from RegisterArgs. */
   onSettled?: () => void;
   /**
+   * L2-06: The handle's abort signal, captured at job creation so
+   * markTerminalImpl can detect the cancel-races-stream-end window.
+   * Optional because legacy paths may not supply it.
+   */
+  handleSignal?: AbortSignal;
+  /**
    * StateStore key for the project whose goal was snapshotted at dispatch.
    * Forwarded from `RegisterArgs.projectKey`; used by the delivery path to
    * call `getGoal(projectKey)` for the same project rather than the global
@@ -417,6 +423,10 @@ export class BackgroundAgentRegistry extends EventEmitter<BackgroundRegistryEven
       onCleanup: args.onCleanup,
       onSettled: args.onSettled,
       projectKey: args.projectKey,
+      // L2-06: Capture the handle's abort signal so markTerminalImpl can detect
+      // the cancel-races-stream-end window. _controller is @internal on the
+      // concrete SubagentHandleImpl; the cast is intentional and contained here.
+      handleSignal: (args.handle as unknown as { _controller?: AbortController })._controller?.signal,
       // Snapshot the active goal text at dispatch time so the delivery path
       // can detect whether the operator changed the goal while this job ran.
       // Uses args.projectKey when provided (project-scoped goal), falling back
