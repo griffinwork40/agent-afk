@@ -23,6 +23,7 @@ export const CATEGORY_ORDER = [
   'Interactive',
   'Session',
   'Telegram',
+  'Daemon',
   'Advanced',
 ] as const;
 
@@ -44,7 +45,7 @@ export function categoryOf(path: string): (typeof CATEGORY_ORDER)[number] {
   }
   if (path.startsWith('interactive.')) return 'Interactive';
   if (path.startsWith('telegram.')) return 'Telegram';
-  if (path.startsWith('daemon.')) return 'Advanced';
+  if (path.startsWith('daemon.')) return 'Daemon';
   if (
     path === 'systemPrompt' ||
     path === 'permissionMode' ||
@@ -123,7 +124,9 @@ export function editorFor(spec: ConfigKeySpec): EditorPlan {
     return { kind: 'pick', options: [...spec.enumValues] };
   }
   let help = 'enter to save · esc to cancel';
-  if (spec.type === 'number' && spec.clamp) {
+  if (spec.type === 'cron') {
+    help = 'cron (5 fields: min hr dom mon dow) · enter to save · esc to cancel';
+  } else if (spec.type === 'number' && spec.clamp) {
     const range = `[${spec.clamp.min}..${spec.clamp.max}]${spec.clamp.integer ? ' integer' : ''}`;
     help = `number ${range} · enter to save · esc to cancel`;
   } else if (spec.type === 'number') {

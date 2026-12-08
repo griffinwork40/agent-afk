@@ -252,7 +252,13 @@ export class RemoteSubagentHandle implements SubagentHandle<string> {
         // kind === 'done'
         this._status = 'succeeded';
         const msg: Message = { content: outcome.message, role: 'assistant' } as Message;
-        return buildResultFromMessage<string>(this.id, 'succeeded', msg, undefined, createEmptyTrace());
+        // Thread the remote stop reason so the parent receives a PARTIAL RESULT
+        // banner when the remote child ended with a non-clean stop (soft deadline,
+        // content-safety refusal, etc.) (#5548 L3-03).
+        const stopReason = typeof outcome.metadata?.['stopReason'] === 'string'
+          ? outcome.metadata['stopReason']
+          : undefined;
+        return buildResultFromMessage<string>(this.id, 'succeeded', msg, undefined, createEmptyTrace(), stopReason);
       } catch (err) {
         this._durationMs = Date.now() - start;
         if (this._status === 'running') this._status = 'failed';
@@ -321,6 +327,6 @@ export class RemoteSubagentHandle implements SubagentHandle<string> {
   /** No-op: remote handles have no local message queue. */
   sendMessage(_text: string): void { /* no-op */ }
 
-  /** No-op: inter-round steering requires an in-process provider loop. */
-  steer(_text: string): void { /* no-op */ }
+  /** No-op: inter-round steering requires an in-process provider loop. Always returns false. */
+  steer(_text: string): boolean { return false; }
 }

@@ -37,11 +37,27 @@ import type { SkillExecutorContext, SkillExecutorInternals, SkillInput } from '.
 import { isGateSkill, sessionIdentity, truncateTelemetryString } from './skill-executor/telemetry.js';
 import { executeLoadedPluginSkill, executeLoadedRegistrySkill } from './skill-executor/load-mode.js';
 import { executeForkedRegistrySkill, executePluginSkill } from './skill-executor/fork-dispatch.js';
+import { renderForkOutcome } from './skill-executor/fork-result.js';
 import { inlineChildGateOpt } from './nesting.can-use-tool.js';
 import { errorMessage } from '../../utils/errors.js';
 import { skillAllowlistRefusal } from './skill-executor/allowlist.js';
 import type { SdkPluginConfig } from '../types/sdk-types.js';
 import { runWithPluginSessionContext } from '../plugins/plugin-session-context.js';
+import type { SubagentResult } from '../subagent/result.js';
+
+/**
+ * True when `value` is a SubagentResult returned by a user/project fork-skill
+ * handler (makeUserSkillHandler). These handlers call handle.runToResult() and
+ * return the raw SubagentResult; we detect it here so the inline executor path
+ * can route through renderForkOutcome instead of JSON.stringify. Duck-typed on
+ * the two fields that are always set by buildResultFromMessage / buildResultFromError
+ * and are unlikely to appear together on any other handler return value.
+ */
+function isSubagentResult(value: unknown): value is SubagentResult {
+  if (typeof value !== 'object' || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return typeof v['id'] === 'string' && typeof v['status'] === 'string';
+}
 
 export type { SkillExecutorContext } from './skill-executor/types.js';
 
@@ -441,10 +457,18 @@ export class SkillExecutor {
       // Emit completion telemetry. Mirrors subagent-executor's privacy
       // contract: content_chars on success, truncated error_message on
       // failure — never the result body or the full error.
+      // When the handler returned a SubagentResult (user/project fork skill),
+      // read the child's own status and error so telemetry reflects the fork
+      // outcome rather than the handler's throw-or-not status.
+      const forkResult = handlerError === undefined && isSubagentResult(result) ? result : undefined;
+      const effectiveStatus =
+        handlerError !== undefined ? 'failed'
+        : forkResult !== undefined ? forkResult.status
+        : 'succeeded';
       const errorMsg =
         handlerError !== undefined
           ? errorMessage(handlerError)
-          : undefined;
+          : forkResult?.error?.message;
       const contentChars =
         handlerError === undefined
           ? typeof result === 'string'
@@ -458,7 +482,7 @@ export class SkillExecutor {
         event: 'skill.completed',
         requested_name: skill.name,
         parent_session_id: this.ctx.parentSession.sessionId,
-        status: handlerError !== undefined ? 'failed' : 'succeeded',
+        status: effectiveStatus,
         duration_ms: durationMs,
         depth,
         ...(contentChars !== undefined ? { content_chars: contentChars } : {}),
@@ -471,6 +495,16 @@ export class SkillExecutor {
     if (handlerError !== undefined) {
       const message = errorMessage(handlerError);
       return { content: `Skill execution error: ${message}`, isError: true };
+    }
+    // When the handler returned a SubagentResult (user/project fork skill with
+    // context: fork), route through renderForkOutcome so failures, partial
+    // output, and incomplete banners are surfaced correctly — mirroring what
+    // executeForkedRegistrySkill and executePluginSkill already do via
+    // runForkedSkillToResult. Without this, a failed/cancelled fork would
+    // JSON.stringify the SubagentResult with no isError, losing the error
+    // message (Error serialises as {}) and skipping the size cap. (#5541)
+    if (isSubagentResult(result)) {
+      return renderForkOutcome(result, 'Forked skill failed with no output');
     }
     const content = typeof result === 'string'
       ? result

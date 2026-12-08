@@ -48,7 +48,9 @@ describe('Windows CI sharding contract', () => {
     expect(shards).toMatch(/^        run: pnpm test --shard=\$\{\{ matrix.shard \}\}\/2$/m);
     expect(shards).toContain('node-version: 22');
     expect(shards).toContain('run: pnpm install --frozen-lockfile');
-    expect(shards).not.toMatch(/^\s+(?:if|continue-on-error|needs):/m);
+    // Platform shards skip on push to main (batch-merge optimisation); other weakening flags are still disallowed.
+    expect(shards).toContain('if: github.event_name != \'push\'');
+    expect(shards).not.toMatch(/^\s+(?:continue-on-error|needs):/m);
     const actions = [...shards.matchAll(/uses: (\S+)/g)].map((match) => match[1]);
     const coverageActions = [...job('test').matchAll(/uses: (\S+)/g)].map((match) => match[1]);
     expect(actions).toHaveLength(3);
@@ -86,7 +88,7 @@ describe('Windows CI sharding contract', () => {
     const step = gate.match(/      - name: Require every Windows shard to pass\n([\s\S]*?)        run: \|/)?.[1];
     expect(step).toBeDefined();
     const conditions = [...step!.matchAll(/^        if: (.*)$/gm)].map((match) => match[1]);
-    expect(conditions).toEqual(["${{ !cancelled() && needs.test-windows-shards.result != 'cancelled' }}"]);
+    expect(conditions).toEqual(["${{ !cancelled() && needs.test-windows-shards.result != 'cancelled' && needs.test-windows-shards.result != 'skipped' }}"]);
   });
 
   it('keeps the ubuntu coverage gate, command, artifact name and floors', () => {
@@ -111,7 +113,9 @@ describe('Windows CI sharding contract', () => {
     expect(shards).toContain('fail-fast: false');
     expect(shards).toMatch(/^        shard: \[1, 2\]$/m);
     expect(shards).toMatch(/^        run: pnpm test --shard=\$\{\{ matrix.shard \}\}\/2$/m);
-    expect(shards).not.toMatch(/^\s+(?:if|continue-on-error|needs):/m);
+    // Platform shards skip on push to main (batch-merge optimisation); other weakening flags are still disallowed.
+    expect(shards).toContain('if: github.event_name != \'push\'');
+    expect(shards).not.toMatch(/^\s+(?:continue-on-error|needs):/m);
     const gate = job('test-macos');
     expect(gate).toContain('name: Test (macos-latest)');
     expect(workflow.match(/^    name: Test \(macos-latest\)$/gm)).toHaveLength(1);

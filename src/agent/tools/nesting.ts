@@ -639,7 +639,11 @@ export function createChildSkillExecutorFactory(
     skillDispatchName?: string,
     journalParent?: JournalParent,
     rootSessionId?: string,
-  ) => SkillExecutor = (depth, maxDepth, signal, inheritedCwd, inheritedReadScope, skillDispatchName, journalParent, rootSessionId) => {
+    // L4-02 (#5546): caller's effective allowlist — threaded into the nested
+    // SkillExecutor so `ctx.allowedTools` is populated and
+    // `buildForkedChildConfig` intersects skill tool lists with it.
+    callerAllowedTools?: string[],
+  ) => SkillExecutor = (depth, maxDepth, signal, inheritedCwd, inheritedReadScope, skillDispatchName, journalParent, rootSessionId, callerAllowedTools) => {
     // Invariant: the closure-captured `cwd` is frozen at bootstrap. For
     // born-named `afk -w` worktrees it is `undefined` (the worktree is
     // created on turn 1 via worktree-autoname, after bootstrap). A later
@@ -746,6 +750,11 @@ export function createChildSkillExecutorFactory(
       // #3961: propagate root's billing-stream registry so depth-2+ abandoned streams
       // from skill-fork managers surface in rootManager.getPendingChildBillingStreams().
       ...(parentBillingStreams !== undefined ? { parentBillingStreams } : {}),
+      // L4-02 (#5546): caller's effective allowlist. Without this, ctx.allowedTools
+      // is always undefined in nested SkillExecutors and the three-branch intersection
+      // in buildForkedChildConfig falls through — a restricted agent can fork a skill
+      // whose tool list exceeds its own cage.
+      ...(callerAllowedTools !== undefined ? { allowedTools: callerAllowedTools } : {}),
     });
   };
   return factory;

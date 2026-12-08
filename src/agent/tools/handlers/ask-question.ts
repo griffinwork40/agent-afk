@@ -131,7 +131,7 @@ export const askQuestionHandler: ToolHandler = async (input, signal, context) =>
 
   const handlerKey = context?.elicitationKey ?? context?.sessionId;
   const elicitationStart = Date.now();
-  const result = await elicitationRouter.route(request, {
+  const { result, waitedForHuman } = await elicitationRouter.routeWithMeta(request, {
     signal,
     // Marks this session's presence file as blocked-on-human for the duration of
     // the prompt (no-op when the dispatcher supplied no id).
@@ -142,7 +142,10 @@ export const askQuestionHandler: ToolHandler = async (input, signal, context) =>
     // session id, which the provider mints separately. Same key the gate probes.
     ...(handlerKey !== undefined ? { sessionKey: handlerKey } : {}),
   });
-  context?.turnTrace?.addAwaitingUser(Date.now() - elicitationStart);
+  // Only charge awaiting-user time when a human was actually waited on.
+  // Async handoff handlers (e.g. the daemon cron handler) write a record and
+  // return immediately — that I/O time must not be attributed to human wait.
+  if (waitedForHuman) context?.turnTrace?.addAwaitingUser(Date.now() - elicitationStart);
   // Contract: only `decline` (no handler installed) and `cancel` (user
   // interrupted) are surfaced to the agent as tool errors. `accept` and
   // `skip` are both successful outcomes — `skip` is the deliberate

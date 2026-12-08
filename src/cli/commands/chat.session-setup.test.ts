@@ -16,7 +16,7 @@ vi.mock('../../agent/session/wire-executors.js', () => ({
     },
     subagentExecutor: {}, skillExecutor: {},
     composeExecutor: { getPendingChildBillingStreams: () => [] },
-    continuationRegistry: { dispose: mocks.dispose },
+    continuationRegistry: { dispose: mocks.dispose, getPendingReleaseWrites: () => [] },
   }),
 }));
 vi.mock('../../agent/tools/skill-bridge.js', () => ({ ensurePluginEntrypointsLoaded: async () => {} }));

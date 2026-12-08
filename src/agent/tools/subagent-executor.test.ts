@@ -1992,6 +1992,7 @@ describe('SubagentExecutor', () => {
         prompt: 'obsolete work',
         model: 'sonnet',
         provenance: 'model',
+        parentSessionId: 'parent-session-id',
       });
       const userJob = registry.register({
         handle: userHandle.handle,
@@ -2165,7 +2166,7 @@ describe('SubagentExecutor', () => {
 
     it('send_message_to_agent: steers user-backgrounded (Ctrl+B) jobs', async () => {
       const registry = new BackgroundAgentRegistry({});
-      const steerMock = vi.fn();
+      const steerMock = vi.fn().mockReturnValue(true);
       const handle = {
         ...bgHandle('user-owned').handle,
         steer: steerMock,

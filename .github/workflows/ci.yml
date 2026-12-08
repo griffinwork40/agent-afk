@@ -6,6 +6,11 @@ on:
     types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
+  # Nightly platform-test safety net: push-to-main skips macOS/Windows
+  # shards (see test-macos-shards/test-windows-shards `if:`), so run the
+  # full matrix once a day to catch any platform-specific regressions.
+  schedule:
+    - cron: '0 6 * * *'
   # Manual runs from the Actions tab.
   workflow_dispatch:
 
@@ -49,16 +54,25 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Require every CI job to pass
-        # No job is conditionally optional: only individual steps can skip.
-        # Reject skipped/cancelled jobs too (including the raw Windows shards).
+        # No job is conditionally optional except platform shard jobs on push-
+        # to-main (see pushSkippable below). Reject skipped/cancelled for all others.
         # tests/ci-gate.test.ts guards this needs list against new-job drift.
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
+          EVENT_NAME: ${{ github.event_name }}
         shell: bash
         run: |
           node <<'NODE'
           const jobs = Object.entries(JSON.parse(process.env.NEEDS_JSON));
-          const failed = jobs.filter(([, job]) => job.result !== 'success');
+          // Platform shard jobs are skipped on push-to-main: PRs already
+          // validated them; re-running on every merge floods the runner pool.
+          // Guard: only tolerate the skip on push events, not on PRs.
+          const isPush = process.env.EVENT_NAME === 'push';
+          const pushSkippable = new Set(['test-macos-shards', 'test-windows-shards']);
+          const failed = jobs.filter(([id, job]) => {
+            if (isPush && job.result === 'skipped' && pushSkippable.has(id)) return false;
+            return job.result !== 'success';
+          });
           for (const [id, job] of failed) console.error(`::error::${id}: ${job.result}`);
           if (jobs.length === 0 || failed.length > 0) process.exit(1);
           NODE
@@ -361,6 +375,9 @@ jobs:
 
   test-macos-shards:
     name: Test (macos-latest, shard ${{ matrix.shard }}/2)
+    # Platform tests are validated on the PR; re-running them on every push
+    # to main floods GitHub's scarce macOS runner pool during batch merges.
+    if: github.event_name != 'push'
     runs-on: macos-latest
     # macOS runners are ~1.5× slower than ubuntu. Sharding into 2 parallel runners
     # cuts wall-clock from ~23 min to ~12 min. No coverage gate — ubuntu is the
@@ -401,7 +418,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Require every macOS shard to pass
-        if: ${{ !cancelled() && needs.test-macos-shards.result != 'cancelled' }}
+        # Skipped shards (push-to-main) and cancelled shards (#4962) pass through.
+        if: ${{ !cancelled() && needs.test-macos-shards.result != 'cancelled' && needs.test-macos-shards.result != 'skipped' }}
         env:
           SHARD_RESULT: ${{ needs.test-macos-shards.result }}
         shell: bash
@@ -415,6 +433,9 @@ jobs:
     name: Test (windows-2022, shard ${{ matrix.shard }}/2)
     # node-gyp <=10.3.1 cannot recognise VS 2025 on windows-latest; keep VS 2022.
     # Track https://github.com/nodejs/node-gyp/issues/2911 before changing images.
+    # Platform tests are validated on the PR; re-running them on every push
+    # to main floods GitHub's scarce Windows runner pool during batch merges.
+    if: github.event_name != 'push'
     runs-on: windows-2022
     timeout-minutes: 30
     strategy:
@@ -457,11 +478,12 @@ jobs:
         # shards `cancelled` (a shard that hits timeout-minutes also reports
         # `cancelled`, not `failure`), and the job-level always() still starts
         # this gate, so the check below would leave a false failed check on the
-        # PR. Skip the step for a `cancelled` shard result only; `failure`,
-        # `skipped` and any other result still reach the check and fail the gate.
+        # PR. Skip the step for a `cancelled` shard result only; `failure`
+        # and any other result still reach the check and fail the gate.
         # A step-level `cancelled()` cannot detect this: it reflects this job,
         # which was never cancelled, not the run (observed live on run 43982827089).
-        if: ${{ !cancelled() && needs.test-windows-shards.result != 'cancelled' }}
+        # Skipped shards (push-to-main) also pass through.
+        if: ${{ !cancelled() && needs.test-windows-shards.result != 'cancelled' && needs.test-windows-shards.result != 'skipped' }}
         env:
           SHARD_RESULT: ${{ needs.test-windows-shards.result }}
         shell: bash

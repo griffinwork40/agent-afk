@@ -12,15 +12,36 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+### Changed
+- Remove `--dangerously-skip-permissions` analogy from README bypass-mode description (#5535)
+
+## [7.4.0] - 2026-12-08
+
 ### Added
+- Add daemon worktree-prune and tool-health config keys to /config menu with cron validation and drift-detection test (#5599) (45d4f5d14)
+- Design every dark-theme tone and render it faithfully at each colour depth (#5534) (278442e30)
 - Add scoped-negative behavioral check (#5523) (77106ce64)
+- Color the status-line model name by model family (1aa2bb3ed)
 - Auto-wire executors in query/queryText/run for batteries-included SDK (#5466) (8a89a11ac)
+- Surface runner-up alternative in code-fix recommendations (e2cefd6c2)
+- Cooldown-gated advisory notices at startup and between turns (3926d394f)
 - Add artifact_id field to workspace entries with format guard and migration (#1415) (0f9deda61)
 
 ### Changed
 - Rename "bypass" to "unrestricted" across all user-facing surfaces (#5260) (ec0be581a)
+- Clarify worktree isolation is a separate checkout, not a write boundary (#5543) (cd174f66d)
 
 ### Fixed
+- Route user/project fork skills through renderForkOutcome; guard schema-output wind-down (#5542) (#5555) (ae11c82ac)
+- Zero stale frame rows in prepareForScreenWipe and update stale comments (#5460) (0be9d3226)
+- Document mixed-TTL over-count in cache write split fallback (#5461) (11129c4a9)
+- Guard basename bypass in poll allowlist and document stdout matching behavior (#5458) (fbc8236e1)
+- Honor abort in closed-router rotation shell-out, correct trace event, and surface failures (#5048) (f3d463895)
+- Race cancel() against drain timeout; preserve worktree on rev-list error (#5539, #5540) (22e2db0f0)
+- Surface denial-circuit-breaker trip episodes in insights panel (#3849) (#5123) (1e1865808)
+- Mark framework context with a harness envelope and queue/withdraw hook context correctly (#4955) (1c95470e2)
+- Stamp lastCheckedAt on marketplace updated path, fix stale idx in updateAll (52b1b8353)
+- Remove --dangerously-skip-permissions flag accidentally re-added by #5260 (#5533) (ecaba3288)
 - Extract shared applyRootOverrides helper for cwd/writeRoots/readRoots (#5120) (23a7be824)
 - Centralize sensitive-root candidate derivation into shared helper (#5124) (ad0876277)
 - Stop trimming worktree exclude entries and surface write failures at lock sites (#5045) (9a10d256a)
@@ -29,6 +50,10 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 - Harden readJournalMetaCwd with version gate, bounded read, and preamble scan (#5468) (1e11a1511)
 - Handle modelFallback notice on already-current model path (#4904) (767ef7780)
 - Fix compositor byte-order: full-width EL0 guard, rearm flush order, paint-before-erase sequencing, and footer repaint (#4908) (71e10c62f)
+- Add delayed auth retry and include worktree context in child failures (#5022) (749aad201)
+- Unify LSP signal path for hover and handle undefined contents (#5405) (a80ed6162)
+- Simplify answer-ack placement and add suspend/resume order assertion (#5443) (aa23006c2)
+- Restore green CI: Windows chat smoke step, test type-check ratchet (#5516) (08a2fa709)
 
 ### Removed
 - Remove Threads cross-posting script (#5532) (8b313d87c)

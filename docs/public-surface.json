@@ -178,6 +178,11 @@
     },
     {
       "kind": "command",
+      "name": "afk export",
+      "source": "src/cli/commands/export.ts"
+    },
+    {
+      "kind": "command",
       "name": "afk farm",
       "source": "src/cli/commands/farm.ts"
     },
@@ -693,7 +698,42 @@
     },
     {
       "kind": "config",
+      "name": "daemon.toolHealth.cron",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.toolHealth.enabled",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
       "name": "daemon.verifyDone",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.worktreePrune.cron",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.worktreePrune.enabled",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.worktreePrune.maxAgeDaysClean",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.worktreePrune.maxAgeDaysDirty",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.worktreePrune.scope",
       "source": "src/config/settable-keys.ts"
     },
     {
@@ -1610,6 +1650,11 @@
       "kind": "env",
       "name": "AFK_SANDBOX_REQUIRED",
       "source": "src/config/env.sandbox.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_SCOPED_NEGATIVE_GATE",
+      "source": "src/config/env.hooks.ts"
     },
     {
       "kind": "env",
@@ -2863,6 +2908,21 @@
     },
     {
       "kind": "flag",
+      "name": "afk export --format",
+      "source": "src/cli/commands/export.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk export --help",
+      "source": "src/cli/commands/export.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk export --out",
+      "source": "src/cli/commands/export.ts"
+    },
+    {
+      "kind": "flag",
       "name": "afk farm --base-ref",
       "source": "src/cli/commands/farm.ts"
     },
@@ -4099,6 +4159,11 @@
     {
       "kind": "flag",
       "name": "afk whatif --disable-skill",
+      "source": "src/cli/commands/whatif.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk whatif --dry-run",
       "source": "src/cli/commands/whatif.ts"
     },
     {
