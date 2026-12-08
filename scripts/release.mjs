@@ -135,6 +135,87 @@ if (dryRun) {
 sh('git add package.json CHANGELOG.md', { mutates: true, inherit: true });
 sh(`git commit -m "chore(release): ${tag}"`, { mutates: true, inherit: true });
 
+// 6b. CI-conclusion check — verify the release commit's CI is green before tagging.
+// Tagging triggers publish.yml; a red or still-running CI on this SHA means the
+// published artefact may be broken, so we abort early rather than let publish run.
+{
+  const releaseSha = sh('git rev-parse HEAD');
+  console.log(`\nChecking CI for release commit ${releaseSha.slice(0, 7)}…`);
+
+  if (dryRun) {
+    console.log('[dry-run] would poll gh run list --commit <sha> for CI conclusion');
+  } else {
+    // Poll up to CI_POLL_ATTEMPTS × CI_POLL_INTERVAL_MS for all runs to conclude.
+    const CI_POLL_ATTEMPTS = Number(process.env.CI_POLL_ATTEMPTS ?? 20);
+    const CI_POLL_INTERVAL_MS = Number(process.env.CI_POLL_INTERVAL_MS ?? 30_000);
+
+    function getCiRuns(sha) {
+      // gh run list exits 0 even when there are no runs; returns [] then.
+      try {
+        const raw = sh(
+          `gh run list --commit ${sha} --json conclusion,status,name,databaseId`,
+        );
+        return JSON.parse(raw || '[]');
+      } catch {
+        // gh not installed or not authenticated — treat as unknown, don't block.
+        console.warn('  ⚠ Could not query GitHub CI (gh not available or not authenticated). Continuing without CI check.');
+        return null;
+      }
+    }
+
+    let runs = getCiRuns(releaseSha);
+
+    if (runs !== null) {
+      if (runs.length === 0) {
+        // No runs found for this SHA. The commit was just created so CI may not
+        // have picked it up yet — wait one poll cycle then check again.
+        console.log('  No CI runs found yet, waiting for CI to pick up the commit…');
+        await new Promise((r) => setTimeout(r, CI_POLL_INTERVAL_MS));
+        runs = getCiRuns(releaseSha);
+      }
+
+      if (runs !== null && runs.length > 0) {
+        for (let attempt = 1; attempt <= CI_POLL_ATTEMPTS; attempt++) {
+          const pending = runs.filter((r) => r.status !== 'completed');
+          if (pending.length === 0) break;
+
+          console.log(
+            `  CI pending (attempt ${attempt}/${CI_POLL_ATTEMPTS}): ` +
+            `${pending.map((r) => r.name).join(', ')} — waiting ${CI_POLL_INTERVAL_MS / 1000}s…`,
+          );
+
+          if (attempt === CI_POLL_ATTEMPTS) {
+            fail(
+              `CI still pending after ${CI_POLL_ATTEMPTS} attempts (${(CI_POLL_ATTEMPTS * CI_POLL_INTERVAL_MS) / 60_000} min). ` +
+              `Aborting. Re-run once CI completes or set CI_POLL_ATTEMPTS/CI_POLL_INTERVAL_MS to adjust the budget.`,
+            );
+          }
+
+          await new Promise((r) => setTimeout(r, CI_POLL_INTERVAL_MS));
+          runs = getCiRuns(releaseSha);
+          if (runs === null) break; // gh became unavailable — skip check
+        }
+
+        if (runs !== null) {
+          const failed = runs.filter(
+            (r) => r.status === 'completed' && r.conclusion !== 'success' && r.conclusion !== 'skipped',
+          );
+          if (failed.length > 0) {
+            fail(
+              `CI is red on ${releaseSha.slice(0, 7)}:\n` +
+              failed.map((r) => `  • ${r.name}: ${r.conclusion} (run ${r.databaseId})`).join('\n') +
+              '\nFix the failures, merge/push, and re-run release.',
+            );
+          }
+          console.log(`  ✓ CI green (${runs.length} run(s) passed/skipped)`);
+        }
+      } else if (runs !== null) {
+        console.log('  ⚠ No CI runs found for this commit — proceeding (CI may not be configured for this branch).');
+      }
+    }
+  }
+}
+
 // 7. Tag
 sh(`git tag -a ${tag} -m "${tag}"`, { mutates: true, inherit: true });
 
