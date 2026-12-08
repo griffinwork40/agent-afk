@@ -51,12 +51,13 @@ export type SlashBranchAction =
  * clear inline (these are single-line side-effects scoped to the dispatch
  * result — moving them into the caller would split the contract).
  *
- * @param text               The raw input line (starts with `/`).
- * @param attachments        Attachments from the current readline result.
- * @param ctx                Interactive session context.
- * @param transcript         Transcript handle (used by `/clear` rotation).
- * @param verdictLedger      Verdict ledger (reset on `/clear`).
- * @param clearStopInjection Side-effect: clear pendingStopInjection on `/clear`.
+ * @param text                  The raw input line (starts with `/`).
+ * @param attachments           Attachments from the current readline result.
+ * @param ctx                   Interactive session context.
+ * @param transcript            Transcript handle (used by `/clear` rotation).
+ * @param verdictLedger         Verdict ledger (reset on `/clear`).
+ * @param getStopInjection      Read the current pendingStopInjection value.
+ * @param clearStopInjection    Side-effect: clear pendingStopInjection.
  */
 export async function handleSlashCommand(
   text: string,
@@ -64,6 +65,7 @@ export async function handleSlashCommand(
   ctx: InteractiveCtx,
   transcript: TranscriptHandle,
   verdictLedger: VerdictLedger,
+  getStopInjection: () => string | undefined,
   clearStopInjection: () => void,
 ): Promise<SlashBranchAction> {
   // Contract: if the command is unknown and plugin skill registration is
@@ -73,6 +75,11 @@ export async function handleSlashCommand(
   if (parsed && !hasSlashCommand(parsed.name) && isPluginInitPending()) {
     await awaitPluginInit(5_000);
   }
+  // Snapshot before dispatch: a skill-dispatch slash turn may produce a fresh
+  // Stop injection during dispatchSlash (via onStopInjectContext). We must only
+  // clear the injection if it was unchanged after dispatch — a fresh injection
+  // must survive to be delivered at the next model turn.
+  const injectionBeforeDispatch = getStopInjection();
   const res = await dispatchSlash(text, ctx.slashCtx, attachments);
   if (!res.handled) return { action: 'fall-through' };
 
@@ -106,6 +113,14 @@ export async function handleSlashCommand(
     }
   }
 
+  // Contract: handled slash commands return 'continue', which skips the
+  // pendingStopInjection drain in the main loop. Clear the injection here
+  // to prevent stale delivery at the next model turn — BUT only if the
+  // injection value is unchanged from before dispatch. A fresh injection
+  // produced during dispatchSlash (e.g. from a skill-dispatch slash turn's
+  // onStopInjectContext callback) must survive to reach the next model turn.
+  // The gate regenerates a fresh injection on the next unbacked Done if needed.
+  if (getStopInjection() === injectionBeforeDispatch) clearStopInjection();
   ctx.statusLine.rearm();
   return { action: 'continue' };
 }
