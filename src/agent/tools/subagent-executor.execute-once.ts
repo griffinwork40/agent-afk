@@ -207,7 +207,7 @@ export async function executeOnce(
     }
     budgetReceipt = ctx.delegationBudget.recordSpawn(ctx.parentSession.sessionId ?? '');
   }
-  { const r = await checkAndRunRemoteDispatch(parsed, call.signal, budgetReceipt, call.id, updateCurrentWaveUnit); if (r !== undefined) return r; }
+  { const r = await checkAndRunRemoteDispatch(parsed, call.signal, budgetReceipt, call.id, updateCurrentWaveUnit, ctx.allowedTools); if (r !== undefined) return r; }
 
   // Resolve child read-scope from the parent manager. See resolveChildInheritedReadRoots
   // in the helpers module for the full collapse-caveat documentation (#4438, #4472).

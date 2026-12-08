@@ -452,3 +452,65 @@ describe('L3-03 (#5548) — formatRemoteOutcome threads incomplete stop reasons'
     expect((result as { incomplete?: boolean }).incomplete).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------------------
+// L6-02 (#5546): restricted caller + agent_type remote dispatch refusal
+// ---------------------------------------------------------------------------
+
+describe('L6-02 (#5546) — restricted caller refused for all remote dispatch', () => {
+  beforeEach(() => {
+    vi.stubEnv('AFK_REMOTE_DEPTH', '');
+  });
+
+  it('refuses when callerAllowedTools is set and agent_type is named', async () => {
+    const result = await executeRemoteAgentDispatch(
+      { host: 'test-host', prompt: 'task', agent_type: 'research-agent' },
+      ABORT.signal,
+      makeDeps(),
+      ['read_file', 'grep'], // restricted caller cage
+    );
+    expect(result.isError).toBe(true);
+    expect(result.content).toMatch(/restricted tool allowlist/);
+  });
+
+  it('refuses when callerAllowedTools is set even without agent_type (bare dispatch)', async () => {
+    const result = await executeRemoteAgentDispatch(
+      { host: 'test-host', prompt: 'task' }, // no agent_type
+      ABORT.signal,
+      makeDeps(),
+      ['read_file', 'grep'], // restricted caller cage — now refused for all remote
+    );
+    expect(result.isError).toBe(true);
+    expect(result.content).toMatch(/restricted tool allowlist/);
+    expect(result.content).toMatch(/remote session would run unrestricted/);
+  });
+
+  it('allows when callerAllowedTools is undefined even with agent_type', async () => {
+    const result = await executeRemoteAgentDispatch(
+      { host: 'test-host', prompt: 'task', agent_type: 'research-agent' },
+      ABORT.signal,
+      makeDeps({}, doneEvent('ok')),
+      undefined, // no cage — unrestricted caller
+    );
+    expect(result.isError).toBeUndefined();
+    expect(result.content).toContain('ok');
+  });
+
+  it('checkAndRunRemoteDispatch threads callerAllowedTools and returns refusal for bare dispatch', async () => {
+    const rollback = vi.fn();
+    const receipt = { release: vi.fn(), rollback } as never;
+    const result = await checkAndRunRemoteDispatch(
+      { host: 'test-host', prompt: 'task' }, // bare dispatch — still refused
+      ABORT.signal,
+      receipt,
+      'call-l602',
+      (() => {}) as never,
+      ['read_file'], // restricted cage
+    );
+    expect(result).toBeDefined();
+    expect(result!.isError).toBe(true);
+    expect(result!.content).toMatch(/restricted tool allowlist/);
+    // Budget slot rolled back because result is an error.
+    expect(rollback).toHaveBeenCalledTimes(1);
+  });
+});

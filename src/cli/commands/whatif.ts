@@ -33,7 +33,7 @@ import {
   buildWhatifRunOptions,
   readDirNames,
 } from '../../whatif/surface.js';
-import type { WhatifReport } from '../../whatif/types.js';
+import type { ChangeSpec, WhatifReport } from '../../whatif/types.js';
 
 // ---------------------------------------------------------------------------
 // Budget error — imported from run.ts once the sibling agent writes it.
@@ -56,6 +56,51 @@ function isBudgetError(err: unknown): err is WhatifBudgetErrorType {
 
 function isMdeError(err: unknown): err is WhatifMdeErrorType {
   return err instanceof Error && err.name === 'WhatifMdeError';
+}
+
+// ---------------------------------------------------------------------------
+// Dry-run plan printer (#4870)
+// ---------------------------------------------------------------------------
+
+/**
+ * Print the resolved ChangeSpec and run plan to stdout, then return.
+ * Called when --dry-run is set; no sandbox, snapshot, prediction, or episode
+ * runs after this point.
+ */
+function printDryRunPlan(
+  spec: ChangeSpec,
+  parsed: import('../../whatif/args.js').ParsedWhatifArgs,
+  agentModel: string,
+  analystModel: string,
+): void {
+  const o = parsed.options;
+  const lines: string[] = [];
+  lines.push('=== whatif dry-run ===');
+  lines.push('');
+  lines.push(`Title   : ${spec.title}`);
+  lines.push('Changes :');
+  for (const ch of spec.changes) {
+    lines.push(`  • ${describeChange(ch)}`);
+  }
+  lines.push('');
+  lines.push('Run plan:');
+  lines.push(`  Agent model    : ${agentModel}`);
+  lines.push(`  Analyst model  : ${analystModel}`);
+  lines.push(`  Verify         : ${o.verify ? 'yes' : 'no'}`);
+  if (o.verify) {
+    lines.push(`  Samples        : ${o.samples}`);
+    lines.push(`  Probes/predict : ${o.probes ?? 6} (default)`);
+    lines.push(`  Max predictions: ${o.maxPredictions ?? '(resolved from probes)'}`);
+    lines.push(`  Real turns     : ${o.turns}`);
+    lines.push(`  Concurrency    : ${o.concurrency}`);
+    lines.push(`  Max turns/ep   : ${o.maxTurns}`);
+    lines.push(`  Timeout        : ${o.episodeTimeoutMs / 1000}s`);
+    lines.push(`  Budget cap     : $${o.maxUsd}`);
+    lines.push(`  Judge          : ${o.judge}`);
+  }
+  lines.push('');
+  lines.push('(dry-run: no sandbox, prediction, or episode ran)');
+  for (const l of lines) process.stdout.write(l + '\n');
 }
 
 // ---------------------------------------------------------------------------
@@ -103,6 +148,7 @@ export function registerWhatifCommand(program: Command): void {
     .option('--yes', 'Skip confirmation of compiled spec')
     .option('--force', 'Bypass the MDE underpowered gate (--verify only)')
     .option('--json', 'Print results as JSON to stdout')
+    .option('--dry-run', 'Resolve spec and print run plan, then exit (no sandbox/episodes)')
     .action(async (changeParts: string[], opts: Record<string, unknown>) => {
       try {
         await runWhatifCommand(changeParts, opts);
@@ -182,6 +228,12 @@ async function runWhatifCommand(
       );
       process.exit(1);
     }
+  }
+
+  // --dry-run: print the resolved spec and run plan, then exit.
+  if (parsed.dryRun) {
+    printDryRunPlan(spec, parsed, agentModel, analystModel);
+    return;
   }
 
   // Run with ora progress spinner (TTY) or plain stderr lines (non-TTY).
@@ -340,6 +392,7 @@ function buildArgvFromOpts(
   push('--force', opts['force']);
   push('--json', opts['json']);
   push('--aa', opts['aa']);
+  push('--dry-run', opts['dryRun']);
 
   return argv;
 }
