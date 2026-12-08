@@ -13,10 +13,33 @@ SCRIPT_DIR="$REPO_ROOT/packaging/macos"
 ZIP=false
 OUT_DIR=""
 
-for arg in "$@"; do
-  case "$arg" in
-    --zip) ZIP=true ;;
-    *)     OUT_DIR="$arg" ;;
+# History: Finding #3 (HIGH correctness) — the original `for arg in "$@"` loop
+# used a bare `*` catch-all, so `--out /tmp/build` set OUT_DIR to "--out" on
+# the first iteration and then overwrote it with "/tmp/build" only by luck of
+# ordering. Proper --out parsing requires consuming the next positional.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --zip)
+      ZIP=true
+      shift
+      ;;
+    --out)
+      if [ $# -lt 2 ]; then
+        echo "error: --out requires a directory argument" >&2
+        exit 1
+      fi
+      OUT_DIR="$2"
+      shift 2
+      ;;
+    --out=*)
+      OUT_DIR="${1#--out=}"
+      shift
+      ;;
+    *)
+      echo "error: unknown argument: $1" >&2
+      echo "usage: $0 [--zip] [--out DIR]" >&2
+      exit 1
+      ;;
   esac
 done
 OUT_DIR="${OUT_DIR:-$SCRIPT_DIR/build}"
@@ -49,16 +72,23 @@ if [ ! -f "$SVG" ]; then
 fi
 
 # ── render icon ──────────────────────────────────────────────────────
+# History: Finding #5 (MEDIUM security) — mktemp dir was left world-readable.
 TMPDIR_ROOT=$(mktemp -d)
+chmod 700 "$TMPDIR_ROOT"
 ICONSET_DIR="$TMPDIR_ROOT/AppIcon.iconset"
 mkdir -p "$ICONSET_DIR"
 
+# Invariant: macOS iconset requires these exact filenames and pixel sizes.
+# History: Finding #4 (HIGH correctness) — the original list was missing
+# icon_64x64 and icon_64x64@2x entries that some macOS versions expect.
 echo "Rendering icon sizes from favicon.svg..."
 for entry in \
   "icon_16x16.png:16" \
   "icon_16x16@2x.png:32" \
   "icon_32x32.png:32" \
   "icon_32x32@2x.png:64" \
+  "icon_64x64.png:64" \
+  "icon_64x64@2x.png:128" \
   "icon_128x128.png:128" \
   "icon_128x128@2x.png:256" \
   "icon_256x256.png:256" \
@@ -112,3 +142,10 @@ echo "To install:"
 echo "  cp -r \"$APP_DIR\" /Applications/"
 echo ""
 echo "Or drag it to your Applications folder in Finder."
+# History: Finding #8 (MEDIUM spec-compliance) — no codesign/notarization.
+# Full codesign requires a paid Apple Developer account and CI secrets.
+# Deferred to a follow-up; warn the user about Gatekeeper.
+echo ""
+echo "Note: The app is not codesigned or notarized."
+echo "On first launch, right-click → Open to bypass Gatekeeper."
+echo "See: https://support.apple.com/en-us/102445"

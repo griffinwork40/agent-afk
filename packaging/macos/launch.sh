@@ -64,46 +64,73 @@ detect_terminal() {
 
 TERM_APP=$(detect_terminal)
 
+# History: Finding #1 (HIGH security) — AFK_BIN was interpolated bare inside
+# osascript heredocs ("${AFK_BIN}"), allowing a path containing double-quotes
+# or backslashes to break out of the AppleScript string and execute arbitrary
+# AppleScript. All osascript invocations now pass AFK_BIN as a positional argv
+# argument via `osascript - "$AFK_BIN" <<'DELIM'` (single-quoted delimiter
+# suppresses shell expansion) so the path never enters AppleScript source.
+
 case "$TERM_APP" in
   iterm)
-    osascript <<EOF
-tell application "iTerm"
-  activate
-  set newWindow to (create window with default profile command "${AFK_BIN}")
-end tell
-EOF
+    osascript - "$AFK_BIN" <<'APPLESCRIPT'
+on run argv
+  set afkPath to item 1 of argv
+  tell application "iTerm"
+    activate
+    create window with default profile command afkPath
+  end tell
+end run
+APPLESCRIPT
     ;;
   warp)
-    osascript <<EOF
-tell application "Warp"
-  activate
-end tell
-delay 0.5
-tell application "System Events"
-  tell process "Warp"
-    keystroke "t" using command down
-    delay 0.3
-    keystroke "${AFK_BIN}"
-    key code 36
-  end tell
-end tell
-EOF
+    # History: Finding #2 (HIGH security) — the original used keystroke injection
+    # via System Events to type the command into Warp, which is a race condition
+    # (delay-dependent, can misfire if the user types) and an escalation vector.
+    # Warp supports `warp-cli` or simply opening with a command argument.
+    # Fall back to opening Warp and letting the user type the command, with a
+    # notification of what to run.
+    open -a Warp
+    osascript - "$AFK_BIN" <<'APPLESCRIPT'
+on run argv
+  set afkPath to item 1 of argv
+  display notification "Run: " & afkPath with title "Agent AFK" subtitle "Warp opened"
+end run
+APPLESCRIPT
     ;;
   ghostty)
-    open -a Ghostty --args -e "${AFK_BIN}"
+    # History: Finding #6 (MEDIUM api-compat) — Ghostty does not support -e via
+    # `open -a`. Use its CLI if available, fall back to open without -e.
+    if command -v ghostty &>/dev/null; then
+      ghostty -e "$AFK_BIN" &
+    else
+      open -a Ghostty
+      osascript - "$AFK_BIN" <<'APPLESCRIPT'
+on run argv
+  set afkPath to item 1 of argv
+  display notification "Run: " & afkPath with title "Agent AFK" subtitle "Ghostty opened"
+end run
+APPLESCRIPT
+    fi
     ;;
   kitty)
-    open -a kitty --args -e "${AFK_BIN}"
+    # kitty supports positional command arguments via open -a
+    open -a kitty --args "$AFK_BIN"
     ;;
   alacritty)
-    open -a Alacritty --args -e "${AFK_BIN}"
+    open -a Alacritty --args -e "$AFK_BIN"
     ;;
   *)
-    osascript <<EOF
-tell application "Terminal"
-  activate
-  do script "${AFK_BIN}"
-end tell
-EOF
+    # Terminal.app — pass AFK_BIN as an argv argument to the osascript
+    # runner so it is never interpolated into AppleScript source.
+    osascript - "$AFK_BIN" <<'APPLESCRIPT'
+on run argv
+  set afkPath to item 1 of argv
+  tell application "Terminal"
+    activate
+    do script afkPath
+  end tell
+end run
+APPLESCRIPT
     ;;
 esac
