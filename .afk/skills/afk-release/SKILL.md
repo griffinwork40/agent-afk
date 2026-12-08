@@ -47,7 +47,7 @@ and forked children auto-decline that tool.
 | 3 | Up to date | `git fetch origin --tags`, then compare `git rev-parse HEAD` with `git rev-parse origin/main` | Behind and check 2 passed: `git pull --ff-only`. Ahead or diverged: BLOCKED |
 | 4 | CI green on that exact SHA | `gh run list --workflow ci.yml --branch main --limit 10 --json headSha,status,conclusion,databaseId,url`, then pick the run whose `headSha` equals origin/main | In progress: `gh run watch <id> --exit-status`. Missing or failed: BLOCKED with the run URL |
 | 5 | No publish in flight | `gh run list --workflow publish.yml --limit 1 --json status,headBranch,conclusion` | Running: wait for it or BLOCKED |
-| 6 | npm matches the last tag | `git describe --tags --abbrev=0` versus `npm view agent-afk version` | Mismatch means the last publish never landed. Go to Recovery, do not cut a new version on top |
+| 6 | npm matches the last stable tag | `git describe --tags --abbrev=0 --exclude '*-*'` versus `npm view agent-afk version` | Mismatch means the last publish never landed. Go to Recovery, do not cut a new version on top. The `--exclude` skips prerelease tags so the comparison targets the last stable release |
 | 7 | Something to release | `git log <last-tag>..HEAD --format='%h %s'`, ignoring `chore(release):` lines | Empty: NOTHING-TO-RELEASE |
 
 ## Phase 2: Choose the bump
