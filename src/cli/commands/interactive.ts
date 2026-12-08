@@ -145,10 +145,12 @@ export function registerInteractiveCommand(program: Command): void {
       // bad resume id never leaks a partially-created worktree directory.
       if (!validateResumeOption(options, spinner).ok) return;
 
-      // Startup session picker (#4692): offer a compact list of recent sessions
-      // to resume before any heavy bootstrap work. No-op when suppressed,
-      // non-TTY, or --resume/--continue already given. See maybeRunStartupPicker.
-      await maybeRunStartupPicker({ options, spinner });
+      // Startup pickers: project picker (home-dir launch) then session picker.
+      // No-op when non-TTY or --resume/--continue already given.
+      // See maybeRunStartupPicker. If a project was selected, process.chdir()
+      // has already been called; pickerCwd carries the new directory so the
+      // banner and recall line reflect it even before a worktree is created.
+      const { projectCwd: pickerCwd } = await maybeRunStartupPicker({ options, spinner });
 
       const cliConfig = loadConfig();
       const worktreeExitPolicy = resolveWorktreeExitPolicy({
@@ -179,7 +181,9 @@ export function registerInteractiveCommand(program: Command): void {
 
       // Mutable ref so helpers (cleanup, disposition) always see the current handle.
       const worktreeHandleRef: { current: WorktreeHandle | undefined } = { current: undefined };
-      let worktreeCwd: string | undefined;
+      // pickerCwd seeds worktreeCwd when no actual worktree is created, so the
+      // banner, recall line, and bootstrapSession all see the selected project.
+      let worktreeCwd: string | undefined = pickerCwd;
       let deferredWorktree: Awaited<ReturnType<typeof setupWorktreeDeferred>> | undefined;
 
       if (options.worktree !== undefined) {
