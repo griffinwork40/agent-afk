@@ -257,8 +257,13 @@ export function wireChildNesting(w: WireChildNestingArgs): WireChildNestingResul
       ...nestedExecutorInherits(args),
       ...(args.delegationBudget !== undefined ? { delegationBudget: args.delegationBudget } : {}),
       ...(args.continuationRegistry !== undefined ? { continuationRegistry: args.continuationRegistry } : {}),
-      ...(args.allowedTools !== undefined ? { allowedTools: args.allowedTools } : {}),
-      ...(args.readOnlyBash ? { readOnlyBash: true } : {}),
+      // L4-01 (#5546): pass the intersected effectiveAllowedTools (def ∩ cage)
+      // rather than the raw args.allowedTools (cage only). Without this, a
+      // restricted named agent that is permitted to dispatch can spawn a
+      // grandchild whose tool surface is wider than the named agent's own
+      // effective allowlist.
+      ...(effectiveAllowedTools !== undefined ? { allowedTools: effectiveAllowedTools } : {}),
+      ...(effectiveReadOnlyBash ? { readOnlyBash: true } : {}),
       ...(args.agentRegistry !== undefined ? { agentRegistry: args.agentRegistry } : {}),
       ...(resolvedAccess?.nestedAgentTypes !== undefined
         ? { nestedAgentAllowlist: resolvedAccess.nestedAgentTypes }
@@ -274,6 +279,7 @@ export function wireChildNesting(w: WireChildNestingArgs): WireChildNestingResul
           args.namedAgent === undefined ? args.defaultConfig.skillDispatchName : undefined,
           childParentSession,
           args.parentRootSessionId,
+          effectiveAllowedTools, // L4-02 (#5546): thread caller cage into nested SkillExecutor
         )
       : undefined;
 
