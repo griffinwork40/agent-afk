@@ -5,11 +5,52 @@ import { resolveXaiConstructionAuthMode } from '../agent/providers/xai/force-mod
 import { seedPersistedGrants } from '../agent/permissions-store.js';
 import { topLevelSurfaceAllowedTools } from '../agent/tools/top-level-allowlist.js';
 import { injectedProviderWiring } from '../cli/provider-fallback-factory.js';
-import type { ModelProvider } from '../agent/provider.js';
+import type { ModelProvider, ProviderQueryArgs, ProviderQuery } from '../agent/provider.js';
 import type { WiredExecutors } from '../agent/session/wire-executors.js';
 import type { McpManager } from '../agent/mcp/index.js';
 import type { WorkspaceStore } from '../agent/workspace/index.js';
 import type { FastModeController } from '../agent/fast-mode.js';
+
+/**
+ * The concrete fallback providers (OpenAICompatibleProvider, XaiProvider) expose
+ * `addReadRoot`/`addWriteRoot` for `seedPersistedGrants`.  Capture that shape
+ * locally so the wrapper can forward the calls without depending on a specific
+ * provider class.
+ */
+interface GrantableProvider extends ModelProvider {
+  addReadRoot(absPath: string, source: 'slash' | 'tool'): void;
+  addWriteRoot(absPath: string, source: 'slash' | 'tool'): void;
+}
+
+/**
+ * Wraps a fallback provider to call `seedPersistedGrants` after each `query()`
+ * initialises cwd roots — restoring persisted permission grants before the
+ * first tool execution (Telegram-surface parity).  Using a wrapper class rather
+ * than monkey-patching `provider.query` means future changes to the
+ * `ModelProvider` interface (new optional methods, etc.) are automatically
+ * forwarded to the inner provider without additional changes here.
+ */
+class SeededGrantsProvider implements GrantableProvider {
+  readonly name: string;
+  constructor(private readonly inner: GrantableProvider) {
+    this.name = inner.name;
+  }
+  query(args: ProviderQueryArgs): ProviderQuery {
+    // query initialises cwd roots synchronously; restore persisted grants
+    // afterwards, before the iterator can execute a tool (Telegram parity).
+    // Pass `this` (the wrapper) so callers that hold a reference to the
+    // wrapper (e.g. AgentSession) see grants applied to the same object.
+    const result = this.inner.query(args);
+    seedPersistedGrants(this);
+    return result;
+  }
+  complete: ModelProvider['complete'] = (...args) => this.inner.complete?.(...args) as ReturnType<NonNullable<ModelProvider['complete']>>;
+  completeWithStop: ModelProvider['completeWithStop'] = (...args) => this.inner.completeWithStop?.(...args) as ReturnType<NonNullable<ModelProvider['completeWithStop']>>;
+  close(): void | Promise<void> { return this.inner.close?.(); }
+  grantsTool(toolName: string): boolean { return this.inner.grantsTool?.(toolName) ?? true; }
+  addReadRoot(absPath: string, source: 'slash' | 'tool'): void { this.inner.addReadRoot(absPath, source); }
+  addWriteRoot(absPath: string, source: 'slash' | 'tool'): void { this.inner.addWriteRoot(absPath, source); }
+}
 
 interface WebProviderOptions {
   model: string;
@@ -55,15 +96,7 @@ export function webProviderWiring(opts: WebProviderOptions) {
       const provider = family === 'xai' || family === 'xai-oauth'
         ? new XaiProvider({ ...shared, ...(authMode !== undefined ? { authMode } : {}) })
         : new OpenAICompatibleProvider(shared);
-      const query = provider.query.bind(provider);
-      provider.query = (args) => {
-        // query initializes cwd roots synchronously; restore persisted grants
-        // afterwards, before the iterator can execute a tool (Telegram parity).
-        const inner = query(args);
-        seedPersistedGrants(provider);
-        return inner;
-      };
-      return provider;
+      return new SeededGrantsProvider(provider);
     },
   });
   return { provider: primary, ...(wiring.providerFactory !== undefined ? { providerFactory: wiring.providerFactory } : {}) };
