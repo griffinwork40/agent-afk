@@ -14,6 +14,7 @@ import { setShellPassthrough } from '../../slash/commands/sh.js';
 import { setShProcessJobs } from '../../slash/commands/sh.process-jobs.js';
 import type { TurnState } from './repl-loop-shared.js';
 import { startFooterPainters } from './footer-painters.js';
+import { createAdvisoryNotices } from './advisories.js';
 
 /**
  * The persistent footer subsystems owned by a single `runReplLoop`. Returned
@@ -33,6 +34,8 @@ export interface FooterSubsystems {
   peerNotifier: PeerInboxNotifier;
   /** Settled `bash run_in_background` jobs; undefined when no registry is wired. */
   processJobNotifier: ProcessJobNotifier | undefined;
+  /** Cooldown-gated ambient advisories (`advisories.ts`); drained between turns. Optional so test doubles may omit it. */
+  advisoryNotices?: () => string[];
 }
 
 /**
@@ -145,5 +148,6 @@ export function setupFooterSubsystems(
     shellPassthrough,
     bgResultNotifier, peerNotifier: buildAndWirePeerNotifier(ctx),
     processJobNotifier: ctx.processJobs !== undefined ? new ProcessJobNotifier(ctx.processJobs) : undefined,
+    advisoryNotices: createAdvisoryNotices(() => ctx.stats.cwd ?? process.cwd()),
   };
 }

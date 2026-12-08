@@ -107,9 +107,65 @@ FS-write-visibility races in `src/agent/worktree-sweep.test.ts` under
 double load (CI and publish on the same laptop). Recovered with
 `gh workflow run publish.yml --ref v3.50.0` once the runners were idle.
 
+## Cutting a beta release
+
+Beta releases publish to the `beta` dist-tag on npm (`npm install
+agent-afk@beta`). They do not modify the CHANGELOG or use `release.mjs`.
+The stable `latest` dist-tag is never touched.
+
+1. Bump `package.json` to a prerelease version:
+
+   ```bash
+   npm version 7.4.0-beta.0 --no-git-tag-version
+   ```
+
+2. Commit and tag:
+
+   ```bash
+   git add package.json
+   git commit -F - <<'EOF'
+   chore(release): v7.4.0-beta.0
+   EOF
+   git tag -a v7.4.0-beta.0 -m "v7.4.0-beta.0"
+   ```
+
+3. Push the branch and tag:
+
+   ```bash
+   git push --atomic origin main refs/tags/v7.4.0-beta.0
+   ```
+
+4. The tag push fires `publish-beta.yml`, which publishes with
+   `--tag beta`. The stable `publish.yml` also triggers on the tag but
+   exits immediately — its guard step rejects prerelease versions.
+
+For subsequent betas, increment the prerelease number:
+`7.4.0-beta.1`, `7.4.0-beta.2`, etc. When the stable release is ready,
+cut it normally with `pnpm release` — the CHANGELOG `[Unreleased]`
+section accumulates all changes across betas and the final stable.
+
+### Pulling a bad beta
+
+```bash
+npm dist-tag rm agent-afk beta
+npm deprecate agent-afk@7.4.0-beta.0 "Known critical bug — upgrade to a newer beta or the stable release"
+```
+
+This removes the `beta` tag so `npm install agent-afk@beta` fails until
+a replacement is published. Users who already installed the specific
+version are unaffected until they update.
+
+### Prerelease tag hygiene
+
+Tools that call `git describe --tags --abbrev=0` (changelog preview,
+engines-node-floor check, afk-release skill preflight) use
+`--exclude '*-*'` so prerelease tags never become the baseline for
+stable-release tooling.
+
 ## Cross-references
 
-- `.github/workflows/publish.yml`: the publish workflow
+- `.github/workflows/publish.yml`: the stable publish workflow
+- `.github/workflows/publish-beta.yml`: the beta/prerelease publish workflow
 - `.github/workflows/ci.yml`: the PR and `main` test gate
 - `scripts/release.mjs`: the release script behind `pnpm release`
 - `scripts/check-engines-node-floor.ts`: manual major-bump check for a

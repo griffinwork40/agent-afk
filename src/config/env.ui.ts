@@ -208,4 +208,18 @@ export const UI_ENV_REGISTRY = [
     example: '0',
     category: 'misc',
   },
+
+  // ── REPL advisories ──────────────────────────────────────────────────────
+  {
+    name: 'AFK_NO_ADVISORIES',
+    description:
+      'Set to 1 to suppress interactive-REPL advisories — the cooldown-gated sky-blue ℹ notices ' +
+      'shown in the startup banner and between turns (e.g. "Plugin updates may be available — run ' +
+      'afk plugin update", "N stale worktrees — run afk worktree list to review"). Default: advisories on.',
+    type: 'boolean',
+    required: false,
+    default: '0',
+    example: '1',
+    category: 'misc',
+  },
 ] as const satisfies readonly EnvVarMeta[];

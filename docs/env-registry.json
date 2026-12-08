@@ -1055,6 +1055,15 @@
       "category": "model"
     },
     {
+      "name": "AFK_NO_ADVISORIES",
+      "description": "Set to 1 to suppress interactive-REPL advisories — the cooldown-gated sky-blue ℹ notices shown in the startup banner and between turns (e.g. \"Plugin updates may be available — run afk plugin update\", \"N stale worktrees — run afk worktree list to review\"). Default: advisories on.",
+      "type": "boolean",
+      "required": false,
+      "default": "0",
+      "example": "1",
+      "category": "misc"
+    },
+    {
       "name": "AFK_NO_EPISODE_RECALL",
       "description": "Per-session override to suppress episode recall even when AFK_EPISODE_RECALL=1 or AFK_EPISODE_RECALL=dry-run is set globally. Set to 1 for sessions where injecting episode context is unwanted (e.g. a fresh-start session, CI, or a session in an unrelated directory). The /recall slash command is unaffected — it always shows scored candidates regardless of this flag.",
       "type": "boolean",
@@ -1251,6 +1260,15 @@
       "description": "CI enforcement mode for the sandbox runtime test suite. When set to \"1\", the bash-sandbox.runtime.test.ts suite fails (instead of silently skipping) if no sandbox backend (sandbox-exec or bwrap) is available on the current platform. Set this on Linux CI runners that install bubblewrap so a broken or uninstalled bwrap cannot cause enforcement tests to vanish. Has no effect on Windows (sandbox-exec/bwrap are POSIX-only). Unset (default): runtime tests skip gracefully when no backend is present.",
       "type": "string",
       "required": false,
+      "example": "1",
+      "category": "misc"
+    },
+    {
+      "name": "AFK_SCOPED_NEGATIVE_GATE",
+      "description": "Opt-in Stop hook that prevents a turn from closing with an unqualified negative-existence claim (\"never run\", \"was not done\", \"doesn't exist\", \"no prior\", \"were not run\") when no scope-establishing evidence tool was called this turn. When set to 1, the hook scans the final assistant text for negative-existence phrases AND checks for the absence of evidence tool calls (memory_search, search_witness, glob, list_directory, bash, read_file, grep). When both conditions are met it injects a correction asking the agent to run a scope-establishing check before closing. Fires at most once per turn. Does not fire when evidence tools were called, or on subagent turns. Default: 0 (off).",
+      "type": "boolean",
+      "required": false,
+      "default": "0",
       "example": "1",
       "category": "misc"
     },

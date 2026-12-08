@@ -23,9 +23,30 @@ import { addressedToBot } from './message.addressed-to-bot.js';
 import { reactionMap } from '../reaction-map.js';
 import { handlePhotoImpl } from './message.photo-handler.js';
 import type { SlashRunnerDeps } from './slash.js';
-import { dispatchTelegramUserPromptSubmit } from './message.ups-dispatch.js';
+import { dispatchTelegramUserPromptSubmit, queueTelegramFrameworkContext } from './message.ups-dispatch.js';
 
 export { addressedToBot };
+
+/**
+ * Map a caught error to the reply text that should be sent to the user, or
+ * `null` when the error should be handled silently (Telegram-side transport
+ * failures). Shared by {@link MessageHandler.handle} and
+ * {@link MessageHandler.processOne} so the classification logic lives in
+ * exactly one place.
+ *
+ * Callers that have additional error classes to handle (e.g. processOne with
+ * its {@link StreamTimeoutError} branch) should check those BEFORE calling this
+ * function and return early.
+ *
+ * Order matters: `isTelegramTransportError` must be checked first because a
+ * Telegram-side 429 flood-control response also matches `isRateLimitError`.
+ */
+export function replyForError(error: unknown): string | null {
+  if (isTelegramTransportError(error)) return null;
+  if (isRateLimitError(error)) return formatRateLimitReply(error);
+  if (isNetworkError(error)) return '🌐 Network error. Please check your connection and try again.';
+  return formatInternalError();
+}
 
 type QueueItem =
   | { type: 'message'; ctx: Context; text: string }
@@ -405,16 +426,8 @@ export class MessageHandler {
       this.log('Message handling error:', error);
       // Note: 'session is busy' is no longer handled here -- that race is covered
       // inside processOne's catch so it applies uniformly to all callers.
-      if (isTelegramTransportError(error)) {
-        // Telegram-side delivery failure -- not a Claude rate limit / network
-        // error. Already logged; stay silent rather than misattribute it.
-      } else if (isRateLimitError(error)) {
-        await ctx.reply(formatRateLimitReply(error));
-      } else if (isNetworkError(error)) {
-        await ctx.reply('🌐 Network error. Please check your connection and try again.');
-      } else {
-        await ctx.reply(formatInternalError());
-      }
+      const reply = replyForError(error);
+      if (reply !== null) await ctx.reply(reply);
     } finally {
       // Only the call that actually reserved the slot releases it -- a losing
       // (already-claimed) call never owned it and must not clear the winner's
@@ -544,6 +557,7 @@ export class MessageHandler {
     // `return` inside the catch path still executes `finally`, which calls drainQueue,
     // which shifts the item we just pushed and calls processOne again -> cascade.
     let reEnqueued = false;
+    let withdrawContext: (() => void) | undefined;
     try {
       const session = await this.sessionManager.getSession(route);
       // Pre-turn UserPromptSubmit hook — mirrors REPL's dispatchUserPromptSubmit.
@@ -551,6 +565,8 @@ export class MessageHandler {
       const ups = await dispatchTelegramUserPromptSubmit(content, session.hookRegistry, session.getSessionMetadata?.().sessionId);
       if (ups.shouldSkip) { if (ups.blockNotice) await ctx.reply(ups.blockNotice).catch(() => {}); return; }
       content = ups.content;
+      // Hook text rides this turn inside the framework envelope, never as typed text.
+      if (ups.injectContext) withdrawContext = queueTelegramFrameworkContext(session.getInputStreamRef(), ups.injectContext);
       // Keep the "typing..." indicator alive for the whole (often multi-minute)
       // streamed turn; a one-shot chat action would expire after ~5s.
       await withTypingIndicator(ctx, () =>
@@ -569,6 +585,7 @@ export class MessageHandler {
       this.log('Message handling error:', error);
       const busyMsg = (error as Error)?.message ?? '';
       if (busyMsg.includes('session is busy')) {
+        withdrawContext?.();
         // Session became busy between the caller's idle-check and our getSession call.
         // Re-enqueue the item so it isn't silently dropped.
         const depth = typeof content === 'string'
@@ -580,21 +597,16 @@ export class MessageHandler {
         reEnqueued = true;
         return;
       }
+      withdrawContext?.();
       if (error instanceof StreamTimeoutError) {
         // Honest timeout -- the message already explains the cause. NOT a network
         // or Claude rate-limit error, so don't misclassify it as one.
         await ctx.reply(`⏱️ ${error.message}`);
-      } else if (isTelegramTransportError(error)) {
-        // A Telegram-side delivery failure (flood-control 429, transient 5xx) --
-        // NOT a Claude problem. Reporting it as a Claude rate limit is the bug.
-        // Already logged above; stay silent (a further reply would likely hit
-        // the same Telegram limit), and let the queue drain normally.
-      } else if (isRateLimitError(error)) {
-        await ctx.reply(formatRateLimitReply(error));
-      } else if (isNetworkError(error)) {
-        await ctx.reply('🌐 Network error. Please check your connection and try again.');
       } else {
-        await ctx.reply(formatInternalError());
+        // Shared classifier: silent for Telegram transport errors, labelled reply
+        // for rate-limit / network / internal errors.
+        const reply = replyForError(error);
+        if (reply !== null) await ctx.reply(reply);
       }
     } finally {
       // Order matters (#603 Item 1): fire drainQueue FIRST, then release. The

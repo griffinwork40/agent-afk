@@ -25,12 +25,14 @@ import {
   type InterruptTarget,
 } from './turn-stream-runner.abandoned-turn.js';
 import { transformProviderEvent, type TransformDeps } from './stream-consumer.js';
+import { prependFrameworkContext } from './framework-context-envelope.js';
 import type { AccountingAccumulator } from './accounting-accumulator.js';
 import type { LedgerLifecycle } from './ledger-lifecycle.js';
 import type { OutputBroadcast } from './output-broadcast.js';
 import type { SessionStateManager } from './session-state.js';
 import type {
   AgentConfig,
+  InputStreamRef,
   OutputEvent,
   ResponseMetadata,
   SessionState,
@@ -205,18 +207,17 @@ export class TurnStreamRunner {
 
   /**
    * Drain queued framework context, prepending it to the outbound content
-   * (FIFO). Clears the queue so context is delivered exactly once.
+   * (FIFO) inside the harness-owned `<framework-context>` envelope so readers
+   * can split it from what the user typed. Clears the queue so context is
+   * delivered exactly once.
    */
   withPendingContext(
     content: string | ContentBlockParam[],
   ): string | ContentBlockParam[] {
     const { getPendingFrameworkContext, setPendingFrameworkContext } = this.deps;
     const pending = getPendingFrameworkContext();
-    if (pending.length === 0) return content;
-    const prefix = pending.join('\n\n');
     setPendingFrameworkContext([]);
-    if (typeof content === 'string') return `${prefix}\n\n${content}`;
-    return [{ type: 'text', text: prefix }, ...content];
+    return prependFrameworkContext(pending, content);
   }
 
   /** Create the session ledger writer on first use. */
@@ -554,6 +555,24 @@ export class TurnStreamRunner {
    * Queue hook-generated framework context for delivery with the next real
    * outbound user message. See the displacement-bug rationale in AgentSession.
    */
+
+  /** Withdraw only the last matching entry that has not yet been drained. */
+  withdrawFrameworkContext(text: string): void {
+    const pending = this.deps.getPendingFrameworkContext();
+    const index = pending.lastIndexOf(text.trim());
+    if (index >= 0) this.deps.setPendingFrameworkContext(pending.filter((_, i) => i !== index));
+  }
+
+  /** Expose input channels without giving callers access to the runner. */
+  createInputStreamRef(pushUserMessage: InputStreamRef['pushUserMessage']): InputStreamRef {
+    return {
+      pushUserMessage,
+      queueFrameworkContext: (text) => this.queueFrameworkContext(text),
+      withdrawFrameworkContext: (text) => this.withdrawFrameworkContext(text),
+    };
+  }
+
+  /** Queue framework context for delivery with the next real outbound user message. */
   queueFrameworkContext(text: string): void {
     const trimmed = text.trim();
     if (trimmed.length === 0) return;

@@ -59,7 +59,7 @@ for now; file a feature request if your use case needs it.
 
 | Field | Type | Description |
 |---|---|---|
-| `prompt` | `string` | The raw text the user submitted before the model processes it. |
+| `prompt` | `string` | The raw text the user submitted before the model processes it. It never includes hook context: pending `Stop` context and this hook's own `additionalContext` are delivered inside the `<framework-context>` envelope on the same turn. |
 
 ### `PreToolUse`
 
@@ -366,7 +366,7 @@ A hook command may write a JSON object to stdout. Recognised fields:
 | `decision: "approve"` | Explicitly approve (skips remaining handlers in the chain). |
 | `continue: false` | Alias for `decision: "block"`. |
 | `reason: "…"` | Human-readable explanation emitted when blocking. |
-| `hookSpecificOutput.additionalContext` | For `Stop` hooks: a string prepended to the next turn's prompt. For `PreToolUse`: appended to the final tool result even when the hook allows execution, including later gate denials and handler errors. Non-blocking notes use a `[PreToolUse context]` banner, survive tool-output capping, and are counted in a separate delivery `hook_decision` event only when attached to a returned result. A dispatch that carries no decision, reason, approval outcome, or injected context writes no `hook_decision` row; it is counted in the session's `hook_summary` event instead. |
+| `hookSpecificOutput.additionalContext` | For `Stop` hooks: a string queued for the next turn's prompt. For `UserPromptSubmit`: a string queued for the turn being submitted. Queued context, including `SessionStart`, is wrapped in one `<framework-context>` envelope ahead of the user's text. For `PreToolUse`: appended to the final tool result even when the hook allows execution, including later gate denials and handler errors. Non-blocking notes use a `[PreToolUse context]` banner, survive tool-output capping, and are counted in a separate delivery `hook_decision` event only when attached to a returned result. A dispatch that carries no decision, reason, approval outcome, or injected context writes no `hook_decision` row; it is counted in the session's `hook_summary` event instead. |
 | `hookSpecificOutput.updatedInput` | **`PreToolUse` only.** A plain JSON object that replaces the tool's input before execution. The rewritten input still goes through the same permission gates and tool-schema validation. Multiple hooks chain in registration order; the last non-blocking hook's value wins. Arrays, primitives, and `null` are ignored. |
 
 Exit code semantics:
@@ -384,6 +384,51 @@ Exit code semantics:
 The harness registers several built-in `Stop` handlers in
 `src/agent/default-hook-registry.ts`. These run as programmatic hook handlers
 (not shell commands) and inject context into the next turn rather than blocking.
+
+### `AFK_SCOPED_NEGATIVE_GATE` — scoped-negative gate (#5524)
+
+**Opt-in.** Set `AFK_SCOPED_NEGATIVE_GATE=1` to enable.
+
+When enabled, this Stop hook fires when the completed turn:
+
+1. Contains a negative-existence phrase in the assistant text — e.g. *"never
+   run"*, *"was not done"*, *"doesn't exist"*, *"no prior record"*, or
+   *"were not run"*.
+2. Has **no** successful evidence tool calls this turn — none of
+   `memory_search`, `search_witness`, `glob`, `list_directory`, `bash`,
+   `read_file`, or `grep`.
+
+When both conditions hold, the hook injects a **scope-verification correction**
+into the next turn, asking the agent to verify the claim by running at least
+one of:
+
+- `memory_search` — search cross-session memory for prior runs or records.
+- `search_witness` — search witness traces across recent sessions.
+- `glob` / `list_directory` — check whether referenced files or directories
+  exist on disk.
+- `bash` (git log) — inspect git history for contradicting evidence.
+
+The agent must qualify the negative claim with the scope actually checked
+before closing.
+
+**Does not fire when:**
+- The flag is off (default).
+- The turn is a subagent turn (`parentSessionId` is set).
+- The turn is already a continuation round (`stopHookActive` is true).
+- Any evidence tool executed successfully this turn.
+- The text contains no negative-existence phrase.
+
+**Design notes:**
+- Uses pure regex matching + tool-name list. Deterministic, no network call.
+  A Jev-based LLM check is a possible future upgrade (noted in issue #5524).
+- Injects context (`injectContext`), not a hard block — the agent gets one
+  continuation round to run the verification step.
+- Fires at most once per turn.
+- Known limitation: regex detection misses paraphrases and implicit negatives;
+  may false-positive on quoted text or hedged language. See issue #5524.
+- Source: `src/agent/scoped-negative-detect.ts`.
+
+---
 
 ### `AFK_UNPROVEN_DIAGNOSIS_GATE` — unproven-diagnosis gate (#2987)
 

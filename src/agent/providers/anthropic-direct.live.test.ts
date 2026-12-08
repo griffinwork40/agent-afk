@@ -1,27 +1,26 @@
 /**
  * Live API smoke test for the `anthropic-direct` provider.
  *
- * Skipped unless `RUN_LIVE_API=1` is set. Verifies that an OAuth token from
- * `CLAUDE_CODE_OAUTH_TOKEN` round-trips through the full provider stack to a
- * real assistant response.
+ * Skipped unless `RUN_LIVE_API=1` is set. Verifies a real assistant response
+ * using `ANTHROPIC_API_KEY` (preferred) or `CLAUDE_CODE_OAUTH_TOKEN` (fallback).
  */
 
 import { describe, it, expect } from 'vitest';
+import { env } from '../../config/env.js';
 import { AnthropicDirectProvider } from './anthropic-direct/index.js';
 import type { ProviderEvent } from '../provider.js';
 
 const SHOULD_RUN = process.env['RUN_LIVE_API'] === '1';
 
-// Capture at module scope — vitest's global beforeEach (clean-config-env.ts)
-// deletes every ENV_REGISTRY key from process.env before each test body runs,
-// so a test-time read of process.env['CLAUDE_CODE_OAUTH_TOKEN'] always yields
-// undefined. Module-scope runs before setupFiles' beforeEach hooks.
-const OAUTH_TOKEN = process.env['CLAUDE_CODE_OAUTH_TOKEN'];
+// Capture at module scope, before Vitest's global beforeEach
+// (clean-config-env.ts) clears both credentials from the environment.
+const API_KEY = env.ANTHROPIC_API_KEY;
+const OAUTH_TOKEN = env.CLAUDE_CODE_OAUTH_TOKEN;
+const CREDENTIAL = API_KEY || OAUTH_TOKEN;
 
 describe.skipIf(!SHOULD_RUN)('AnthropicDirectProvider — live API', () => {
-  it('round-trips a real call using CLAUDE_CODE_OAUTH_TOKEN', async () => {
-    const token = OAUTH_TOKEN;
-    if (!token) throw new Error('CLAUDE_CODE_OAUTH_TOKEN not set');
+  it('round-trips a real call using ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN', async () => {
+    if (!CREDENTIAL) throw new Error('Set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN');
     const provider = new AnthropicDirectProvider();
     async function* once(): AsyncIterable<{ content: string }> {
       yield { content: 'Reply with exactly the word PONG and nothing else.' };
@@ -29,7 +28,7 @@ describe.skipIf(!SHOULD_RUN)('AnthropicDirectProvider — live API', () => {
     const query = provider.query({
       prompt: once(),
       config: {
-        apiKey: token,
+        apiKey: CREDENTIAL,
         model: 'claude-sonnet-5',
         maxOutputTokens: 20,
       },
