@@ -56,7 +56,7 @@
  *   - LOW_ICC  = 0.083   (nearly independent episodes, σ_b ≈ 0.15)
  *   - HIGH_ICC = 0.390   (strongly correlated replays, σ_b ≈ 0.40)
  *
- * These reproduce the original LOW_ICC_SD=0.15 and HIGH_ICC_SD=0.40 points.
+ * These correspond to σ_b values of 0.15 and 0.40 respectively.
  *
  * ## Usage
  *
@@ -146,20 +146,6 @@ export const LOW_ICC = 0.083;
  * behaviour.  Required to expose the Monte Carlo consequence of #2404.
  */
 export const HIGH_ICC = 0.390;
-
-// Legacy σ_b constants retained for compatibility with existing tests.
-
-/**
- * Low ICC between-episode σ.  ICC ≈ 0.15² / (0.15² + 0.25) ≈ 0.083.
- * @deprecated Use LOW_ICC instead.
- */
-export const LOW_ICC_SD = 0.15;
-
-/**
- * High ICC between-episode σ.  ICC ≈ 0.40² / (0.40² + 0.25) ≈ 0.390.
- * @deprecated Use HIGH_ICC instead.
- */
-export const HIGH_ICC_SD = 0.40;
 
 /**
  * Compute the theoretical ICC for a given between-episode σ, assuming
@@ -304,11 +290,6 @@ export interface HarnessOptions {
    */
   icc?: number;
   /**
-   * @deprecated Pass `icc` instead. If both are supplied, `icc` wins.
-   * Between-episode std-dev of latent rates (spread around baseRate).
-   */
-  betweenEpisodeSd?: number;
-  /**
    * Direction of the prediction under test. Only 'added' and 'removed'
    * are calibrated here (symmetric).
    * @default 'added'
@@ -428,12 +409,7 @@ export function runGrid(opts: HarnessOptions = {}): GridCell[] {
     tauValues = [0],
   } = opts;
 
-  // Resolve ICC: explicit `icc` wins over legacy `betweenEpisodeSd`.
-  const resolvedICC = opts.icc !== undefined
-    ? opts.icc
-    : opts.betweenEpisodeSd !== undefined
-      ? theoreticalICC(opts.betweenEpisodeSd)
-      : LOW_ICC;
+  const resolvedICC = opts.icc !== undefined ? opts.icc : LOW_ICC;
 
   const betaParams = betaFromICC(baseRate, resolvedICC);
 
@@ -575,11 +551,7 @@ export function runSignFlipGrid(opts: HarnessOptions = {}): SignFlipCell[] {
     tauValues = [0],
   } = opts;
 
-  const resolvedICC = opts.icc !== undefined
-    ? opts.icc
-    : opts.betweenEpisodeSd !== undefined
-      ? theoreticalICC(opts.betweenEpisodeSd)
-      : LOW_ICC;
+  const resolvedICC = opts.icc !== undefined ? opts.icc : LOW_ICC;
 
   const betaParams = betaFromICC(baseRate, resolvedICC);
   const rand = mulberry32(seed);
