@@ -11,8 +11,10 @@
  *   4. Bump package.json via `npm version --no-git-tag-version` (no auto-tag — we tag ourselves after CHANGELOG rewrite).
  *   5. Rewrite CHANGELOG: rename `[Unreleased]` → `[X.Y.Z] - YYYY-MM-DD`, insert fresh empty `[Unreleased]` block above it.
  *   6. git add + commit `chore(release): vX.Y.Z`.
- *   7. git tag vX.Y.Z.
- *   8. git push --atomic origin <branch> refs/tags/<tag>.
+ *   7. git push origin <branch> (triggers CI on the release commit).
+ *   8. Poll CI until green (or abort on red/timeout).
+ *   9. git tag vX.Y.Z.
+ *  10. git push origin refs/tags/<tag> (triggers publish.yml).
  *
  * The existing .github/workflows/publish.yml fires on the tag push and handles
  * lint, test, npm publish (with provenance), and GitHub Release creation.
@@ -135,7 +137,13 @@ if (dryRun) {
 sh('git add package.json CHANGELOG.md', { mutates: true, inherit: true });
 sh(`git commit -m "chore(release): ${tag}"`, { mutates: true, inherit: true });
 
-// 6b. CI-conclusion check — verify the release commit's CI is green before tagging.
+// 7. Push the branch commit so CI triggers on the pushed SHA.
+// Contract: CI (.github/workflows/ci.yml) triggers on push-to-main, so the
+// commit must be on the remote before we can poll for a green run. The tag is
+// pushed separately in step 9 — only after CI passes.
+sh(`git push origin ${branch}`, { mutates: true, inherit: true });
+
+// 8. CI-conclusion check — verify the release commit's CI is green before tagging.
 // Tagging triggers publish.yml; a red or still-running CI on this SHA means the
 // published artefact may be broken, so we abort early rather than let publish run.
 {
@@ -146,8 +154,16 @@ sh(`git commit -m "chore(release): ${tag}"`, { mutates: true, inherit: true });
     console.log('[dry-run] would poll gh run list --commit <sha> for CI conclusion');
   } else {
     // Poll up to CI_POLL_ATTEMPTS × CI_POLL_INTERVAL_MS for all runs to conclude.
-    const CI_POLL_ATTEMPTS = Number(process.env.CI_POLL_ATTEMPTS ?? 20);
-    const CI_POLL_INTERVAL_MS = Number(process.env.CI_POLL_INTERVAL_MS ?? 30_000);
+    const rawAttempts = Number(process.env.CI_POLL_ATTEMPTS ?? 20);
+    const rawInterval = Number(process.env.CI_POLL_INTERVAL_MS ?? 30_000);
+    if (!Number.isInteger(rawAttempts) || rawAttempts < 1) {
+      fail(`CI_POLL_ATTEMPTS must be a positive integer, got '${process.env.CI_POLL_ATTEMPTS}'.`);
+    }
+    if (!Number.isInteger(rawInterval) || rawInterval < 1000) {
+      fail(`CI_POLL_INTERVAL_MS must be an integer ≥ 1000, got '${process.env.CI_POLL_INTERVAL_MS}'.`);
+    }
+    const CI_POLL_ATTEMPTS = rawAttempts;
+    const CI_POLL_INTERVAL_MS = rawInterval;
 
     function getCiRuns(sha) {
       // gh run list exits 0 even when there are no runs; returns [] then.
@@ -167,8 +183,8 @@ sh(`git commit -m "chore(release): ${tag}"`, { mutates: true, inherit: true });
 
     if (runs !== null) {
       if (runs.length === 0) {
-        // No runs found for this SHA. The commit was just created so CI may not
-        // have picked it up yet — wait one poll cycle then check again.
+        // No runs found for this SHA — CI may need a moment to trigger after the
+        // branch push. Wait one poll cycle then check again.
         console.log('  No CI runs found yet, waiting for CI to pick up the commit…');
         await new Promise((r) => setTimeout(r, CI_POLL_INTERVAL_MS));
         runs = getCiRuns(releaseSha);
@@ -216,11 +232,11 @@ sh(`git commit -m "chore(release): ${tag}"`, { mutates: true, inherit: true });
   }
 }
 
-// 7. Tag
+// 9. Tag — only after CI is confirmed green.
 sh(`git tag -a ${tag} -m "${tag}"`, { mutates: true, inherit: true });
 
-// 8. Push (--atomic needs a remote that advertises atomic capability)
-sh(`git push --atomic origin ${branch} refs/tags/${tag}`, { mutates: true, inherit: true });
+// 10. Push the tag. This triggers publish.yml (npm publish + GitHub Release).
+sh(`git push origin refs/tags/${tag}`, { mutates: true, inherit: true });
 
 console.log(`\n✓ Released ${tag}`);
 console.log(`  → CI: https://github.com/griffinwork40/agent-afk/actions`);
