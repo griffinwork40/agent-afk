@@ -150,7 +150,8 @@ export function registerInteractiveCommand(program: Command): void {
       // See maybeRunStartupPicker. If a project was selected, process.chdir()
       // has already been called; pickerCwd carries the new directory so the
       // banner and recall line reflect it even before a worktree is created.
-      const { projectCwd: pickerCwd } = await maybeRunStartupPicker({ options, spinner });
+      const pickerAbort = new AbortController();
+      const { projectCwd: pickerCwd } = await maybeRunStartupPicker({ options, spinner, signal: pickerAbort.signal });
 
       const cliConfig = loadConfig();
       const worktreeExitPolicy = resolveWorktreeExitPolicy({
@@ -238,7 +239,6 @@ export function registerInteractiveCommand(program: Command): void {
 
       // Invariant: the picker owns raw stdin until it settles, so a signal-driven
       // shutdown MUST be able to cancel it via pickerAbort.
-      const pickerAbort = new AbortController();
       ctx.resolveWorktreeDisposition = buildDispositionResolver({
         ctx,
         pickerAbort,

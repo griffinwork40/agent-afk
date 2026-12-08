@@ -380,6 +380,7 @@ export interface RunStartupPickerParams {
    * `.stop()` or `.start()` are absent from the returned object.
    */
   spinner: { stop?: () => void; start?: (text: string) => void };
+  signal?: AbortSignal;
 }
 
 export interface RunStartupPickerResult {
@@ -410,7 +411,7 @@ export interface RunStartupPickerResult {
 export async function maybeRunStartupPicker(
   params: RunStartupPickerParams,
 ): Promise<RunStartupPickerResult> {
-  const { options, spinner } = params;
+  const { options, spinner, signal } = params;
   if (options.resume || options.continue) return {};
   spinner.stop?.();
 
@@ -418,7 +419,7 @@ export async function maybeRunStartupPicker(
   let projectCwd: string | undefined;
   const projectResult = await runStartupProjectPicker({
     alreadyResuming: false,
-    signal: new AbortController().signal,
+    signal: signal ?? new AbortController().signal,
   });
   if (projectResult.selectedPath !== undefined) {
     try {
@@ -433,7 +434,7 @@ export async function maybeRunStartupPicker(
   // whatever directory is now current (home or the selected project).
   const pickerResult = await runStartupSessionPicker({
     alreadyResuming: false,
-    signal: new AbortController().signal,
+    signal: signal ?? new AbortController().signal,
   });
   if (pickerResult.selectedId !== undefined) {
     options.resume = pickerResult.selectedId;
