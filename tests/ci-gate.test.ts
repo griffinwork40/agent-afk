@@ -45,17 +45,25 @@ describe('aggregate CI gate', () => {
     },
   );
 
+  it('rejects skipped platform shards on non-push events', () => {
+    const outcomes = Object.fromEntries([...blocks.keys()].filter((id) => id !== 'ci-gate')
+      .map((id) => [id, { result: (id === 'test-windows-shards' || id === 'test-macos-shards') ? 'skipped' : 'success' }]));
+    const execution = execute(outcomes, 'pull_request');
+    expect(execution.error).toBeUndefined();
+    expect(execution.status).toBe(1);
+  });
+
   it('fails closed with no dependency results', () => {
     expect(execute({}).status).toBe(1);
   });
 });
 
-function execute(outcomes: Record<string, { result: string }>) {
+function execute(outcomes: Record<string, { result: string }>, eventName = 'push') {
   const script = gate.match(/          node <<'NODE'\n([\s\S]*?)          NODE/)?.[1];
   expect(script).toBeDefined();
   // Run the exact JS from the workflow, on all platforms, without needing a
   // shell or jq in the test environment. GitHub's Ubuntu runner supplies node.
   return spawnSync(process.execPath, ['-e', script!], {
-    encoding: 'utf8', env: { NEEDS_JSON: JSON.stringify(outcomes) },
+    encoding: 'utf8', env: { NEEDS_JSON: JSON.stringify(outcomes), EVENT_NAME: eventName },
   });
 }

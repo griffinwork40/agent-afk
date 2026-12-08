@@ -54,15 +54,18 @@ jobs:
         # tests/ci-gate.test.ts guards this needs list against new-job drift.
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
+          EVENT_NAME: ${{ github.event_name }}
         shell: bash
         run: |
           node <<'NODE'
           const jobs = Object.entries(JSON.parse(process.env.NEEDS_JSON));
           // Platform shard jobs are skipped on push-to-main: PRs already
           // validated them; re-running on every merge floods the runner pool.
+          // Guard: only tolerate the skip on push events, not on PRs.
+          const isPush = process.env.EVENT_NAME === 'push';
           const pushSkippable = new Set(['test-macos-shards', 'test-windows-shards']);
           const failed = jobs.filter(([id, job]) => {
-            if (job.result === 'skipped' && pushSkippable.has(id)) return false;
+            if (isPush && job.result === 'skipped' && pushSkippable.has(id)) return false;
             return job.result !== 'success';
           });
           for (const [id, job] of failed) console.error(`::error::${id}: ${job.result}`);
