@@ -316,7 +316,7 @@ export class ComposeExecutor {
       const spillSessionId = this.ctx.parentSession.sessionId ?? 'unknown-session';
       const outcome = detachRegistry !== undefined && call.id.length > 0 // guard empty string (defensive)
         ? await raceComposeDetach({
-            dagPromise, nodeIds, toolUseId: call.id, attachmentErrors, startedAt,
+            dagPromise, nodeIds, toolUseId: call.id, attachmentErrors, preSkippedNodeIds, startedAt,
             formatResult: (r) => formatDAGResult(r, { sessionId: spillSessionId, callId: call.id }).content,
             teardown: () => this.teardownManager(manager),
             detachRegistry,

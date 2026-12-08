@@ -19,6 +19,7 @@ import {
   resolveComposeAgentPrompt,
   type ResolvedComposeAgent,
 } from './compose-agent-resolve.js';
+import { randomBytes } from 'node:crypto';
 import { ensureError } from '../../utils/errors.js';
 import { evaluateDispatchUsageForModel } from './usage-notice.js';
 import { resolveSubagentAttachments } from './subagent/attachment-resolve.js';
@@ -67,18 +68,9 @@ export function buildComposeUpstreamPrompt(prompt: string, inputs: Record<string
   if (Object.keys(inputs).length === 0) return prompt;
 
   // Generate a random nonce once per invocation so the delimiters are
-  // unguessable by upstream content. crypto.randomBytes is available in
-  // Node ≥15 without import; toString('hex') gives 32 hex chars from 16 bytes.
-  // Fallback to Math.random for environments that lack crypto (tests with
-  // minimal stubs) — collision probability is negligible for this use-case.
-  let nonce: string;
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { randomBytes } = require('crypto') as typeof import('crypto');
-    nonce = randomBytes(8).toString('hex');
-  } catch {
-    nonce = Math.random().toString(36).slice(2, 18).padEnd(16, '0');
-  }
+  // unguessable by upstream content. randomBytes (imported from node:crypto at
+  // module scope) gives 16 hex chars from 8 bytes — cryptographically random.
+  const nonce = randomBytes(8).toString('hex');
 
   const upstreamContext = Object.entries(inputs)
     .map(([upId, val]) => {
