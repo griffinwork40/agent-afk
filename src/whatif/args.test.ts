@@ -419,6 +419,58 @@ describe('tokenizeSlashArgs + parseWhatifArgs integration', () => {
 });
 
 // ---------------------------------------------------------------------------
+// parseWhatifArgs — --dry-run flag (#4870)
+// ---------------------------------------------------------------------------
+
+describe('parseWhatifArgs — --dry-run flag', () => {
+  it('defaults dryRun to false', () => {
+    const r = parseWhatifArgs(['--append', 'text']) as ParsedWhatifArgs;
+    expect(r.dryRun).toBe(false);
+  });
+
+  it('sets dryRun to true when --dry-run is passed', () => {
+    const r = parseWhatifArgs(['--append', 'text', '--dry-run']) as ParsedWhatifArgs;
+    expect(r.dryRun).toBe(true);
+  });
+
+  it('--dry-run can be combined with --verify', () => {
+    const r = parseWhatifArgs(['--append', 'text', '--dry-run', '--verify']) as ParsedWhatifArgs;
+    expect(r.dryRun).toBe(true);
+    expect(r.options.verify).toBe(true);
+  });
+
+  it('--dry-run can be combined with --yes', () => {
+    const r = parseWhatifArgs(['--append', 'text', '--dry-run', '--yes']) as ParsedWhatifArgs;
+    expect(r.dryRun).toBe(true);
+    expect(r.yes).toBe(true);
+  });
+
+  it('--dry-run with --aa returns a conflict error', () => {
+    const r = parseWhatifArgs(['--append', 'text', '--dry-run', '--aa']);
+    expect(typeof r).toBe('string');
+    expect(r as string).toMatch(/--dry-run cannot be combined with --aa/);
+  });
+
+  it('--dry-run with --aa rejects regardless of flag order', () => {
+    const r = parseWhatifArgs(['--aa', '--dry-run']);
+    expect(typeof r).toBe('string');
+    expect(r as string).toMatch(/--dry-run cannot be combined with --aa/);
+  });
+
+  it('--dry-run with plain text is accepted (text will be compiled)', () => {
+    const r = parseWhatifArgs(['turn', 'off', 'auto-routing', '--dry-run']) as ParsedWhatifArgs;
+    expect(r.dryRun).toBe(true);
+    expect(r.text).toBe('turn off auto-routing');
+  });
+
+  it('--dry-run with --spec is accepted', () => {
+    const r = parseWhatifArgs(['--spec', 'my-change.json', '--dry-run']) as ParsedWhatifArgs;
+    expect(r.dryRun).toBe(true);
+    expect(r.specFile).toBe('my-change.json');
+  });
+});
+
+// ---------------------------------------------------------------------------
 // loadSpecFile — schema validation (Medium fix #2295)
 // ---------------------------------------------------------------------------
 
