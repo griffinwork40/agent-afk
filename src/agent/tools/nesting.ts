@@ -615,6 +615,11 @@ export function createChildSkillExecutorFactory(
   // #3961: shared billing-stream registry owned by the root manager. Trailing optional
   // so all existing positional callers remain valid.
   parentBillingStreams?: Set<Promise<void>>,
+  // #5597: mutable ref so /subagent-model updates propagate to nested skill
+  // children at depth ≥ 2 without rebuilding the factory. When present, wins
+  // over the plain `defaultSubagentModel` param captured at bootstrap time.
+  // Trailing optional — all existing positional callers remain valid.
+  defaultSubagentModelRef?: { current: AgentModelInput | undefined },
 ): (
   depth: number,
   maxDepth: number,
@@ -665,7 +670,7 @@ export function createChildSkillExecutorFactory(
       // nested skill child (and the SubagentExecutor it builds) defaults to the
       // parent's provider rather than the Anthropic `sonnet` literal. Falls
       // back to 'sonnet' when the caller omits the arg (legacy/test callers).
-      defaultSubagentModel: defaultSubagentModel ?? 'sonnet',
+      defaultSubagentModel: defaultSubagentModelRef?.current ?? defaultSubagentModel ?? 'sonnet',
       apiKey,
       ...(baseUrl !== undefined ? { baseUrl } : {}),
       // Endpoint threads through every depth (factory closes over openaiBaseUrl,

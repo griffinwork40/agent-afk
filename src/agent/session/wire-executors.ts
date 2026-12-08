@@ -254,17 +254,23 @@ function agentDefaultConfig(
  * store-less executor and its forks lose the preamble); the trailing #3442
  * scope args carry pluginConfigs / skillAllowlist / hookRegistry to every depth.
  */
+/** #5597: return type for buildChildSkillFactory — factory + live model ref. */
+interface ChildSkillFactoryResult {
+  factory: ReturnType<typeof createChildSkillExecutorFactory>;
+  modelRef: { current: AgentModelInput | undefined };
+}
+
 function buildChildSkillFactory(
   opts: WireExecutorsOptions,
   childProviderFactory: ReturnType<typeof createChildProviderFactory>,
   agentRegistry: ReturnType<typeof loadAgentRegistry>,
   delegationBudget: DelegationBudget | undefined,
   onSubagentSucceeded: NonNullable<import('../subagent/fork-types.js').SubagentManagerOptions['onSubagentSucceeded']>,
-  // #3961: shared billing-stream registry threaded from the root manager so
-  // depth-2+ skill-fork managers propagate abandoned streams to the root's set.
+  // #3961: shared billing-stream registry; #5597: ref owned here so wireExecutors stays within ceiling.
   parentBillingStreams?: Set<Promise<void>>,
-): ReturnType<typeof createChildSkillExecutorFactory> {
-  return createChildSkillExecutorFactory(
+): ChildSkillFactoryResult {
+  const modelRef: { current: AgentModelInput | undefined } = { current: opts.defaultSubagentModel };
+  const factory = createChildSkillExecutorFactory(
     opts.model,
     opts.apiKey,
     childProviderFactory,
@@ -285,7 +291,9 @@ function buildChildSkillFactory(
     opts.hookRegistry,
     onSubagentSucceeded,
     parentBillingStreams,
+    modelRef,
   );
+  return { factory, modelRef };
 }
 
 /**
@@ -417,9 +425,8 @@ export function wireExecutors(opts: WireExecutorsOptions): WiredExecutors {
   // 4. Shared by the `agent` and `skill` executors so plugin skill children
   //    nest with identical depth-aware wiring at every hop.
   const onSubagentSucceeded = (usage: import('../subagent/result.js').SubagentTrace['usage'], cost: number | undefined): void => rootManager.reportSubagentCompletion(usage, cost);
-  // #3961: thread the root's billing-stream registry so depth-2+ skill-fork managers
-  // propagate abandoned streams into rootManager.getPendingChildBillingStreams().
-  const childSkillExecutorFactory = buildChildSkillFactory(opts, childProviderFactory, agentRegistry, delegationBudget, onSubagentSucceeded, rootManager.billingStreamRegistry);
+  // #5597: modelRef is owned by buildChildSkillFactory; setDefaultSubagentModel mutates it.
+  const { factory: childSkillExecutorFactory, modelRef: defaultSubagentModelRef } = buildChildSkillFactory(opts, childProviderFactory, agentRegistry, delegationBudget, onSubagentSucceeded, rootManager.billingStreamRegistry);
 
   // 5. `agent` tool.
   const subagentExecutor = new SubagentExecutor({
@@ -510,6 +517,7 @@ export function wireExecutors(opts: WireExecutorsOptions): WiredExecutors {
   });
 
   const setDefaultSubagentModel = (m: AgentModelInput): void => {
+    defaultSubagentModelRef.current = m; // #5597: propagates to depth-≥2 skill closures
     subagentExecutor.setDefaultSubagentModel(m);
     skillExecutor.setDefaultSubagentModel(m);
     composeExecutor.setDefaultSubagentModel(m);
