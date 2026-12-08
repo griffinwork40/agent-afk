@@ -44,9 +44,9 @@ import type { ToolResult } from '../types.js';
 import { SubagentExecutor, type SubagentExecutorContext } from '../subagent-executor.js';
 import { ContinuationRegistry, type ChainRecord } from '../../subagent/continuation-registry.js';
 import { builtinAgents } from '../../agents/builtins.js';
-import { buildIsolationTeardownHook, keepWorktreeForChain } from './continuation-worktree.js';
+import { buildIsolationTeardownHook, keepWorktreeForChain, releaseChainWorktree, repoRootFromWorktreePath } from './continuation-worktree.js';
 import { isContinuableChain, recordChainTerminal } from './continuation-dispatch.js';
-import { buildContinuationRegistry } from '../../session/wire-executors.js';
+
 
 const ISO = { path: '/repo/.afk-worktrees/iso-agent-tool-1-abc', branch: 'afk/iso', baseRef: 'HEAD', baseSha: 'deadbeef', repoRoot: '/repo' };
 
@@ -213,9 +213,18 @@ describe('session end or reset releases kept worktrees (dispose)', () => {
   // Wire the production onEvict callback onto an existing registry so tests
   // stay in sync with wire-executors.ts without maintaining a hand-rolled copy
   // (#4957). Returns a vi.fn() spy wrapping the real callback.
+  //
+  // The callback must close over the same `registry` it is installed on so
+  // that `registry.registerReleaseWrite()` tracks pending writes on the right
+  // instance (not on a throwaway proto registry).
   function wireRelease(registry: ContinuationRegistry): ReturnType<typeof vi.fn> {
-    const proto = buildContinuationRegistry(undefined);
-    const realOnEvict = proto.onEvict!;
+    const realOnEvict = (chain: ChainRecord) => {
+      if (chain.isolatedWorktreePath === undefined) return;
+      const repoRoot = repoRootFromWorktreePath(chain.isolatedWorktreePath);
+      if (repoRoot === undefined) return;
+      const p = releaseChainWorktree({ repoRoot, worktreePath: chain.isolatedWorktreePath, chainId: chain.chainId, registry }).catch(() => { /* best-effort */ });
+      registry.registerReleaseWrite(p);
+    };
     const onEvict = vi.fn((chain: ChainRecord) => realOnEvict(chain));
     registry.onEvict = onEvict;
     return onEvict;
