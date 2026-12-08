@@ -91,21 +91,21 @@ describe('maybeRunStartupPicker', () => {
     const spinner = makeEmptySpinner();
     const options: { resume?: string; continue?: boolean } = {};
     // Must not throw TypeError: spinner.stop is not a function
-    await expect(maybeRunStartupPicker({ options, spinner })).resolves.toBeUndefined();
+    await expect(maybeRunStartupPicker({ options, spinner })).resolves.toEqual({});
   });
 
   it('does NOT throw when spinner has no .start() method (non-TTY stub)', async () => {
     mockPicker.mockResolvedValue({ selectedId: undefined });
     const spinner = { stop: vi.fn() }; // stop present, start absent
     const options: { resume?: string; continue?: boolean } = {};
-    await expect(maybeRunStartupPicker({ options, spinner })).resolves.toBeUndefined();
+    await expect(maybeRunStartupPicker({ options, spinner })).resolves.toEqual({});
   });
 
   it('does NOT throw when spinner is fully empty and a session is selected', async () => {
     mockPicker.mockResolvedValue({ selectedId: 'xyz-789' });
     const spinner = makeEmptySpinner();
     const options: { resume?: string; continue?: boolean } = {};
-    await expect(maybeRunStartupPicker({ options, spinner })).resolves.toBeUndefined();
+    await expect(maybeRunStartupPicker({ options, spinner })).resolves.toEqual({});
     expect(options.resume).toBe('xyz-789');
   });
 });

@@ -210,7 +210,7 @@ export function registerInteractiveCommand(program: Command): void {
       try {
         ctx = await bootstrapSession(options, {
           bootWarnings,
-          ...(worktreeCwd !== undefined ? { cwd: worktreeCwd } : {}),
+          ...(worktreeCwd !== undefined && !options.resume ? { cwd: worktreeCwd } : {}),
         });
       } catch (err) {
         // Constraint: fail → drain → exit (handleCommandError is typed `never`).

@@ -36,6 +36,7 @@ import { existsSync, statSync } from 'node:fs';
 import { palette } from '../../palette.js';
 import { listSessions } from '../../session-store.js';
 import { formatCwd } from '../../format-cwd.js';
+import { sanitizeForDisplay } from '../../../utils/terminal-sanitize.js';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -129,7 +130,7 @@ function collectProjectEntries(home: string): ProjectEntry[] {
     entries.push({
       path: p,
       savedAt,
-      label: formatCwd(p),
+      label: sanitizeForDisplay(formatCwd(p)),
       when: fmtWhen(savedAt),
     });
   }
