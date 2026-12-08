@@ -1464,4 +1464,58 @@ describe('createBashRestrictionHook — ssh remote-command stripping (#4835)', (
     const decision = hook(ctx(`cat ${home}/.afk/config/afk.env`));
     expect(decision.decision).toBe('block');
   });
+
+  // Finding 1: double-quoted bodies with local substitutions must NOT be stripped
+  it('blocks double-quoted body containing $(...) local substitution', () => {
+    const decision = hook(
+      ctx(`ssh myhost "cat $(cat ${home}/.afk/config/afk.env)"`),
+    );
+    expect(decision.decision).toBe('block');
+  });
+
+  it('blocks double-quoted body containing backtick substitution', () => {
+    const decision = hook(
+      ctx(`ssh myhost "cat \`cat ${home}/.afk/config/afk.env\`"`),
+    );
+    expect(decision.decision).toBe('block');
+  });
+
+  it('blocks double-quoted body containing ${...} substitution', () => {
+    const decision = hook(
+      ctx(`ssh myhost "cat \${HOME}/.afk/config/afk.env"`),
+    );
+    expect(decision.decision).toBe('block');
+  });
+
+  // Finding 2: compound operators outside the quoted body must not be stripped
+  it('blocks command with pipe before ssh quoted body', () => {
+    const decision = hook(
+      ctx(`cat ${home}/.afk/config/afk.env | ssh myhost 'cat /tmp/x'`),
+    );
+    expect(decision.decision).toBe('block');
+  });
+
+  it('blocks command with semicolon after ssh (compound)', () => {
+    const decision = hook(
+      ctx(`ssh myhost 'harmless'; cat ${home}/.afk/config/afk.env`),
+    );
+    expect(decision.decision).toBe('block');
+  });
+
+  // Flags: ssh with -p flag should still strip the remote body correctly
+  it('allows ssh with flags and a single-quoted remote body', () => {
+    const decision = hook(
+      ctx(`ssh -p 22 myhost 'cat ~/.afk/config/schedules.json'`),
+    );
+    expect(decision.decision).not.toBe('block');
+  });
+
+  // Multi-line: must fail closed
+  it('blocks multi-line ssh commands (fail closed)', () => {
+    const decision = hook(
+      ctx(`ssh myhost 'cat ~/.afk/config/afk.env\necho done'`),
+    );
+    // Multi-line falls through; the path is still visible so it blocks.
+    expect(decision.decision).toBe('block');
+  });
 });
