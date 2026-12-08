@@ -103,6 +103,11 @@ jobs:
             echo "::error::Untrusted task_repository: $TASK_REPO (expected $ALLOWED_REPO)"
             exit 1
           fi
+          # Validate task_commit is a full 40-hex-char SHA to prevent injection.
+          if ! echo "$TASK_COMMIT" | grep -qE '^[0-9a-f]{40}$'; then
+            echo "::error::task_commit is not a valid 40-char hex SHA: $TASK_COMMIT"
+            exit 1
+          fi
           git init "$RUNNER_TEMP/terminal-bench"
           git -C "$RUNNER_TEMP/terminal-bench" remote add origin "$TASK_REPO"
           git -C "$RUNNER_TEMP/terminal-bench" fetch --depth=1 origin "$TASK_COMMIT"
@@ -185,6 +190,11 @@ jobs:
           ALLOWED_REPO="https://github.com/laude-institute/terminal-bench-2.git"
           if [ "$TASK_REPO" != "$ALLOWED_REPO" ]; then
             echo "::error::Untrusted task_repository: $TASK_REPO (expected $ALLOWED_REPO)"
+            exit 1
+          fi
+          # Validate task_commit is a full 40-hex-char SHA to prevent injection.
+          if ! echo "$TASK_COMMIT" | grep -qE '^[0-9a-f]{40}$'; then
+            echo "::error::task_commit is not a valid 40-char hex SHA: $TASK_COMMIT"
             exit 1
           fi
           git init "$RUNNER_TEMP/terminal-bench-god"
