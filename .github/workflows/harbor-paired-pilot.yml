@@ -7,6 +7,13 @@ on:
         description: Validate all shards without starting Harbor
         type: boolean
         default: true
+      credential:
+        description: Repository secret both arms use (api-key = ANTHROPIC_API_KEY, oauth = CLAUDE_CODE_OAUTH_TOKEN)
+        type: choice
+        options:
+          - api-key
+          - oauth
+        default: api-key
 
 concurrency:
   group: nightly-harbor-eval
@@ -165,14 +172,24 @@ jobs:
       - name: Prepare or launch one paired shard
         timeout-minutes: 330
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          # Only the selected secret is expanded; the other variable is empty.
+          ANTHROPIC_API_KEY: ${{ inputs.credential == 'api-key' && secrets.ANTHROPIC_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.credential == 'oauth' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          PILOT_CREDENTIAL: ${{ inputs.credential }}
           PILOT_TASK: ${{ matrix.task }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          if [[ ! "$ANTHROPIC_API_KEY" =~ [^[:space:]] ]]; then
-            echo '::error::Add repository Actions secret ANTHROPIC_API_KEY (required even for dry runs).'
+          # Both arms get exactly one credential type; pilot_run refuses anything else.
+          case "$PILOT_CREDENTIAL" in
+            api-key) unset CLAUDE_CODE_OAUTH_TOKEN; chosen="${ANTHROPIC_API_KEY:-}"; secret_name=ANTHROPIC_API_KEY ;;
+            oauth) unset ANTHROPIC_API_KEY; chosen="${CLAUDE_CODE_OAUTH_TOKEN:-}"; secret_name=CLAUDE_CODE_OAUTH_TOKEN ;;
+            *) echo '::error::Expected credential input api-key or oauth'; exit 1 ;;
+          esac
+          if [[ ! "$chosen" =~ [^[:space:]] ]]; then
+            echo "::error::Add repository Actions secret $secret_name (required even for dry runs)."
             exit 1
           fi
+          unset chosen
           if [[ ! "$PILOT_TASK" =~ ^[a-z0-9]+([.-][a-z0-9]+)*$ ]]; then
             echo '::error::Invalid pilot task name'
             exit 1

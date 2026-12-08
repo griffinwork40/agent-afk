@@ -56,8 +56,15 @@ Harbor agent-setup default. No per-arm time overrides, added prompt text, or
 operator-injected skills, MCP, settings, or memory. Turn counts are not comparable
 across harnesses; optional internal model/tool choices remain part of the harness.
 
-Both hosted arms receive the same direct `ANTHROPIC_API_KEY` Actions secret, only
-in the launch step. There is no OAuth or endpoint override in the workflow.
+Both hosted arms receive the same single credential, chosen at dispatch with the
+`credential` input: the `ANTHROPIC_API_KEY` Actions secret (`api-key`, the default)
+or the `CLAUDE_CODE_OAUTH_TOKEN` Actions secret (`oauth`). Only the chosen secret
+is expanded, only in the launch step, and the runner refuses to start unless
+exactly one credential type is present. There is no endpoint override. Record the
+credential type with the results. A subscription OAuth token is subject to usage
+limits and expiry: a limit or expiry during the run is an infrastructure failure,
+the affected slots count as 0 in the primary analysis, and they are not rerun.
+Prefer the API key unless the subscription has headroom for all 64 trials.
 Check provider terms, account limits and model access before launch. Use a
 credential with no unrelated concurrent use and no other credentials mounted
 into task environments. The pilot and nightly workflow share a concurrency group.
@@ -138,7 +145,7 @@ including the presence and type of the credential, without starting Harbor or
 calling the model. It does not prove provider access or run the scorer.
 
 ```sh
-gh workflow run harbor-paired-pilot.yml -f dry_run=true
+gh workflow run harbor-paired-pilot.yml -f dry_run=true   # add -f credential=oauth to use CLAUDE_CODE_OAUTH_TOKEN
 ```
 
 **Do not start a paid run until the dry run passes, the manifest-aware scorer
@@ -147,7 +154,7 @@ stops and timeouts from both harnesses.** Review the pins and authorize the
 spend and public reporting first. Dispatch exactly once; do not use Re-run Jobs.
 
 ```sh
-gh workflow run harbor-paired-pilot.yml -f dry_run=false
+gh workflow run harbor-paired-pilot.yml -f dry_run=false  # same -f credential=... as the dry run
 # To stop a running pilot:
 gh run cancel <run-id>
 ```
@@ -182,7 +189,8 @@ Keep the scorer's bootstrap defaults (`--seed 0 --resamples 10000`).
   `gcode-to-text`, `distribution-search`. The task/model/arm/package pins and
   primary and sensitivity rules did not change.
 - **Operation:** manual main-only workflow, dry run by default, one pinned build,
-  explicit per-task launch, one launch-step-only API key, no OAuth injection,
+  explicit per-task launch, one launch-step-only credential (API key by default,
+  or the Claude Code OAuth token when selected at dispatch; never both),
   no overlapping nightly, unattended caps and cancel-to-stop instead of a live
   $80 monitor. Scoring is skipped in dry run and requires the manifest-aware
   scorer for any paid run.

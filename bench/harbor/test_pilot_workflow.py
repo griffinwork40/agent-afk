@@ -7,7 +7,11 @@ WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 PILOT = WORKFLOWS / "harbor-paired-pilot.yml"
 NIGHTLY = WORKFLOWS / "nightly-harbor-eval.yml"
 USES = re.compile(r"^ *(?:- )?uses: *([^\s#]+)(?: +#.*)?$", re.M)
-SECRET = "${{ secrets.ANTHROPIC_API_KEY }}"
+# Exactly one of these expands to a secret per run; the other is the empty string.
+SECRETS = {
+    "ANTHROPIC_API_KEY": "${{ inputs.credential == 'api-key' && secrets.ANTHROPIC_API_KEY || '' }}",
+    "CLAUDE_CODE_OAUTH_TOKEN": "${{ inputs.credential == 'oauth' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}",
+}
 GATE = "github.repository == 'griffinwork40/agent-afk' && github.ref == 'refs/heads/main'"
 
 
@@ -17,6 +21,9 @@ def check_yaml(workflow, nightly):
     assert set(events) == {"workflow_dispatch"}
     dry_run = events["workflow_dispatch"]["inputs"]["dry_run"]
     assert dry_run["type"] == "boolean" and dry_run["default"] is True
+    credential = events["workflow_dispatch"]["inputs"]["credential"]
+    assert credential["type"] == "choice" and credential["options"] == ["api-key", "oauth"]
+    assert credential["default"] == "api-key"
     assert workflow["permissions"] == {"contents": "read"}
     assert workflow["concurrency"] == nightly["concurrency"]
     jobs = workflow["jobs"]
@@ -28,7 +35,7 @@ def check_yaml(workflow, nightly):
     assert all("${{" not in step.get("run", "") for step in steps)
     launch, = (step for step in steps if "secrets." in str(step))
     assert launch in jobs["trial"]["steps"]
-    assert launch["env"]["ANTHROPIC_API_KEY"] == SECRET
+    assert {name: launch["env"][name] for name in SECRETS} == SECRETS
     assert "--prepare-only" in launch["run"]
     assert jobs["trial"]["strategy"]["fail-fast"] is False
     upload, = (step for step in jobs["trial"]["steps"] if "actions/upload-artifact@" in step.get("uses", ""))
@@ -61,7 +68,11 @@ def check_text(text, nightly):
     assert "    permissions: {}\n" in gate and "secrets." not in gate
     trial = jobs["trial"]
     step, = (step for step in re.split(r"^      - ", trial, flags=re.M) if "secrets." in step)
-    assert f"          ANTHROPIC_API_KEY: {SECRET}\n" in step and "--prepare-only" in step
+    assert all(f"          {name}: {expr}\n" in step for name, expr in SECRETS.items())
+    assert "--prepare-only" in step
+    assert re.search(r"^      credential:\n(?:        [^\n]+\n)*?        type: choice\n"
+                     r"        options:\n          - api-key\n          - oauth\n"
+                     r"        default: api-key$", events, re.M)
     assert "      fail-fast: false\n" in trial
     assert "        if: always()\n        uses: actions/upload-artifact@" in trial
     assert "          path: ${{ runner.temp }}/pilot-sanitized/*/*/result.json\n" in trial
@@ -75,7 +86,9 @@ def check_text(text, nightly):
 def test_dispatch_security_contract():
     text = PILOT.read_text(encoding="utf-8")
     nightly = NIGHTLY.read_text(encoding="utf-8")
-    assert text.count("secrets.") == text.count(SECRET) == 1
+    # Two secret references, both in the one launch step, each behind its own input guard.
+    assert text.count("secrets.") == len(SECRETS) == 2
+    assert all(text.count(expr) == 1 for expr in SECRETS.values())
     assert not re.search(r"\bsecrets\s*\[", text)
     try:
         import yaml
