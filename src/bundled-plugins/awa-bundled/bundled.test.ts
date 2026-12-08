@@ -70,7 +70,7 @@ const PINNED_HASHES = {
   // subagent-executor.isolation.test.ts + input-parse.ts confirm it is honored
   // at any depth, incl. nested inside a forked skill). Behavior-preserving prose
   // correction; frontmatter (context: fork) unchanged.
-  diagnose: 'a816ec48c51f523225b59ba7f8f3a033227fc777c7fecae1066978258cf53650',
+  diagnose: '059173dffb13d63de04ef21d90946e70740d57eab60da760b7f2e770f8fa9add',
   // false-completion-gate, fix-pr, polish: high-usage user-scope skills bundled
   // in #943. No upstream counterpart — bundled-only.
   'false-completion-gate':
