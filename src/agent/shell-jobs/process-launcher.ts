@@ -95,9 +95,17 @@ function spawnLeader(opts: LaunchOptions): ChildProcess {
   // using the same mechanism as the foreground bash path. Fail-closed: if the
   // sandbox is unavailable, buildSandboxedCommand throws instead of falling
   // back to an unsandboxed run.
+  //
+  // `'off'` is filtered here rather than delegated to buildSandboxedCommand
+  // because the caller may set sandboxPolicy:'off' to explicitly opt out of
+  // sandboxing while still passing the field through; we must not wrap in that
+  // case. buildSandboxedCommand does not accept 'off' as a valid policy.
   if (opts.sandboxPolicy !== undefined && opts.sandboxPolicy !== 'off') {
     const effectiveCwd = opts.cwd ?? process.cwd();
-    const childTemp = os.tmpdir();
+    // Mirror the foreground bash path (bash.spawn.ts): prefer the child env's
+    // own TMPDIR/TMP/TEMP so a job whose env carries a custom temp dir gets a
+    // sandbox write grant to that directory, not the host's os.tmpdir().
+    const childTemp = opts.env['TMPDIR'] ?? opts.env['TMP'] ?? opts.env['TEMP'] ?? os.tmpdir();
     const sandboxed = buildSandboxedCommand(opts.command, opts.sandboxPolicy, effectiveCwd, childTemp);
     debugLog(
       `[process-launcher] sandbox spawn: ${sandboxDescription(opts.sandboxPolicy)}` +
