@@ -504,26 +504,103 @@ describe('pooled request timeout incidents', () => {
     expect(clientB).toBe(fakeClient);
 
     // The ref taken for B's wait must be released when B's waitForStart
-    // returns: entry.waiters drops to 0 and unrefStart already fired, so
-    // the finally block calls capturedReRef.unref() — completing the
+    // returns: entry.reRefCount drops to 0 and unrefStart already fired, so
+    // the finally block calls liveClient.unref() — completing the
     // ref()/unref() pair and letting the event loop drain once B is done.
     expect(fakeUnref).toHaveBeenCalled();
 
     vi.useRealTimers();
   });
 
+  it('N=3 concurrent waiters joining after unrefStart: exactly one ref/unref pair', async () => {
+    // Regression for N≥3 re-ref imbalance: each waiter independently called
+    // c.ref() but only the last one called c.unref(), leaving N-1 orphaned
+    // refs. The fix uses entry.reRefCount: ref() on first increment (0→1),
+    // unref() on last decrement (1→0).
+    //
+    // Timeline:
+    //   t=0:   A acquires; start begins.
+    //   t=50:  A times out → unrefStart.abort() → createEntry .then() fires
+    //          unref() (via unrefSignal). reRefCount stays 0.
+    //   t=50:  B, C, D each call acquire(); all three enter waitForStart after
+    //          unrefStart has fired. reRefCount increments: 0→1 (B), 1→2 (C),
+    //          2→3 (D). Only one .then() is registered (on first increment).
+    //   t=100: start resolves → .then() fires: reRefCount(3)>0 → c.ref() once.
+    //   B, C, D each receive the client and exit waitForStart:
+    //          reRefCount: 3→2 (B, entry.client set, no unref), 2→1 (C, same),
+    //          1→0 (D, last: calls liveClient.unref()).
+    //
+    // Net: exactly one ref() and one unref() regardless of N.
+    const { root, spec, guard } = setup({ silent: true });
+    const fakeRef = vi.fn();
+    const fakeUnref = vi.fn();
+    let resolveStart!: (c: LspClient) => void;
+    const fakeClient = {
+      unref: fakeUnref,
+      ref: fakeRef,
+      dispose: vi.fn().mockResolvedValue(undefined),
+      alive: true,
+      killSync: vi.fn(),
+      lastActivityAt: Date.now(),
+      pendingRequests: 0,
+      onRequestTimeout: vi.fn(),
+      onExit: vi.fn(),
+      request: vi.fn(),
+    } as unknown as LspClient;
+    const pool = new LspServerPool({
+      guardFor: () => guard,
+      abandonedStartGraceMs: 5_000,
+      startClient: () => new Promise<LspClient>((resolve) => { resolveStart = resolve; }),
+    });
+    pools.push(pool);
+    vi.useFakeTimers();
+
+    // A: times out at t=50ms, the only acquirer → unrefStart fires.
+    const resultA = pool.acquire(spec, root, { timeoutMs: 50 }).catch((err: unknown) => err);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(await resultA).toMatchObject({ kind: 'timeout' });
+    expect(pool.size).toBe(1); // still warming
+    // unrefStart has fired; createEntry wires unref() on the client via .then()
+    // but starting hasn't resolved yet, so fakeUnref not called yet.
+
+    // B, C, D all join at t=50ms after unrefStart has fired.
+    const resultB = pool.acquire(spec, root, { timeoutMs: 500 }).catch((err: unknown) => err);
+    const resultC = pool.acquire(spec, root, { timeoutMs: 500 }).catch((err: unknown) => err);
+    const resultD = pool.acquire(spec, root, { timeoutMs: 500 }).catch((err: unknown) => err);
+
+    // Resolve start at t=100ms: .then() in createEntry fires unref() (unrefStart
+    // already aborted); .then() in waitForStart fires ref() once (reRefCount=3>0).
+    resolveStart(fakeClient);
+    await vi.advanceTimersByTimeAsync(0); // flush microtasks
+
+    // All three should have received the client.
+    expect(await resultB).toBe(fakeClient);
+    expect(await resultC).toBe(fakeClient);
+    expect(await resultD).toBe(fakeClient);
+    await vi.advanceTimersByTimeAsync(0); // flush finally blocks
+
+    // Exactly one ref() was called (on first increment 0→1).
+    expect(fakeRef).toHaveBeenCalledTimes(1);
+    // Exactly one unref() was called on the client by the waiters (last decrement
+    // 1→0). The createEntry unref (from unrefSignal) adds a second call.
+    // Total unref calls = 1 (createEntry unrefSignal) + 1 (last-waiter reRefCount) = 2.
+    expect(fakeUnref).toHaveBeenCalledTimes(2);
+
+    vi.useRealTimers();
+  });
+
   it('does not orphan a c.ref() when acquirer B times out before starting resolves', async () => {
-    // Contract: reRefNeeded flag prevents orphaned c.ref() in the race where B
-    // times out before `starting` resolves.
+    // Contract: reRefCount counter prevents orphaned c.ref() in the race where
+    // B times out before `starting` resolves.
     //   (A) A times out at t=50ms → unrefStart.abort() fires.
-    //   (B) B joins at t=50ms; waitForStart registers:
-    //       `void starting.then((c) => { if (reRefNeeded) { reRefClient = c; c.ref(); } })`
-    //   (C) B times out at t=100ms → finally runs, sets reRefNeeded=false,
-    //       capturedReRef is still null (starting hasn't resolved yet).
-    //   (D) starting resolves at t=150ms → .then() fires but reRefNeeded===false,
+    //   (B) B joins at t=50ms; reRefCount increments 0→1; a single .then() is
+    //       registered to call c.ref() on the first increment.
+    //   (C) B times out at t=100ms → finally decrements reRefCount 1→0.
+    //       The .then() guard (`reRefCount > 0`) is now false.
+    //   (D) starting resolves at t=150ms → .then() fires but reRefCount===0,
     //       so c.ref() is NOT called — no orphaned ref, event loop can drain.
     //
-    // Without the reRefNeeded flag, step D would call c.ref() unconditionally,
+    // Without the counter, step D would call c.ref() unconditionally,
     // leaving a ref with no matching unref and keeping a one-shot process alive.
     const { root, spec, guard } = setup({ silent: true });
     const fakeRef = vi.fn();

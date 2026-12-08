@@ -114,6 +114,22 @@ interface Entry {
    * can exit while the server keeps warming.
    */
   unrefStart: AbortController;
+  /**
+   * Number of active waiters that have called `c.ref()` to keep the warming
+   * process referenced. `c.ref()` is called on the first increment (0→1) and
+   * `c.unref()` on the last decrement (1→0). This ensures exactly one
+   * ref/unref pair regardless of how many waiters join after `unrefStart` has
+   * fired — fixing the N≥3 imbalance where each waiter independently called
+   * `c.ref()` but only the last one called `c.unref()`.
+   */
+  reRefCount: number;
+  /**
+   * Set to `true` the moment `c.ref()` is actually called by the shared re-ref
+   * `.then()` callback. Guards the matching `c.unref()`: if all waiters left
+   * before `starting` resolved (so `reRefCount` dropped to 0 before ref was
+   * ever called), neither ref nor unref should fire.
+   */
+  reRefWasCalled: boolean;
   lastAcquiredAt: number;
   idleTimer: NodeJS.Timeout | null;
   abandonTimer: NodeJS.Timeout | null;
@@ -178,7 +194,7 @@ export class LspServerPool {
   private createEntry(key: string, spec: ServerSpec, root: string, guard: CrashLoopGuard): Entry {
     const entry: Entry = {
       key, client: null, warmingClient: null, starting: null, waiters: 0, timedOutWaiters: 0,
-      abortStart: new AbortController(), unrefStart: new AbortController(),
+      abortStart: new AbortController(), unrefStart: new AbortController(), reRefCount: 0, reRefWasCalled: false,
       idleTimer: null, abandonTimer: null,
       lastAcquiredAt: Date.now(),
     };
@@ -274,15 +290,20 @@ export class LspServerPool {
     // of this wait so a one-shot process cannot drain the event loop while
     // we are still waiting for the server to finish initializing.
     //
-    // reRefNeeded is a synchronous cancellation flag: if this waiter times
-    // out or aborts before `starting` resolves, the finally block sets it to
-    // false so the .then() callback — which may fire after finally — skips
-    // the ref() call, preventing an orphaned c.ref() with no matching unref.
-    let reRefClient: LspClient | null = null;
-    let reRefNeeded = false;
+    // We use a single entry-level `reRefCount` counter rather than per-waiter
+    // flags. The first waiter to join (0→1) calls c.ref(); the last to leave
+    // (1→0) calls c.unref(). With N≥3 concurrent waiters this ensures exactly
+    // one ref/unref pair regardless of how many waiters are in flight.
+    let didReRef = false;
     if (entry.unrefStart.signal.aborted && entry.starting !== null) {
-      reRefNeeded = true;
-      void starting.then((c) => { if (reRefNeeded) { reRefClient = c; c.ref(); } }).catch(() => {});
+      entry.reRefCount++;
+      didReRef = true;
+      if (entry.reRefCount === 1) {
+        // First waiter to join after unrefStart fired: re-ref once the client
+        // is known. If starting has already resolved, the .then() fires as a
+        // microtask; if not, it fires when it eventually resolves.
+        void starting.then((c) => { if (entry.reRefCount > 0) { entry.reRefWasCalled = true; c.ref(); } }).catch(() => {});
+      }
     }
     const cleanups: Array<() => void> = [];
     const guard = new Promise<never>((_, reject) => {
@@ -354,18 +375,31 @@ export class LspServerPool {
         }, this.opts.abandonedStartGraceMs ?? ABANDONED_START_GRACE_MS);
         entry.abandonTimer.unref();
       }
-      // Cancel the pending .then() ref-callback: if starting has not yet
-      // resolved, the flag prevents an orphaned c.ref() with no unref pair.
-      reRefNeeded = false;
-      // Release the re-ref taken for this waiter. If we are the last waiter
-      // and unrefStart already fired, leave the client unref'd (no acquirer
-      // is waiting). If other waiters remain, they hold their own re-refs.
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
-      const capturedReRef = reRefClient as LspClient | null;
-      reRefClient = null;
-      if (capturedReRef !== null) {
-        if (entry.waiters === 0 && entry.unrefStart.signal.aborted) {
-          capturedReRef.unref();
+      // Release this waiter's share of the re-ref count. The last decrement
+      // (reRefCount reaches 0) calls c.unref() so the event loop can drain
+      // once no acquirer is waiting. We call unref() on the already-resolved
+      // client if available, or schedule it for when starting resolves.
+      if (didReRef) {
+        entry.reRefCount--;
+        if (entry.reRefCount === 0 && entry.unrefStart.signal.aborted) {
+          // No more waiters holding a re-ref. Unref the client: use the
+          // already-resolved entry.client if available, otherwise schedule
+          // via starting so we unref the moment it resolves.
+          const liveClient = entry.client;
+          if (liveClient !== null) {
+            // c.ref() was necessarily called before entry.client was set
+            // (the .then() fires before scheduleIdle which runs in the same
+            // microtask chain), so no reRefWasCalled guard needed here.
+            liveClient.unref();
+          } else {
+            // starting hasn't resolved yet. Unref only if ref() was actually
+            // called — if reRefCount dropped to 0 before starting resolved,
+            // the ref .then() saw reRefCount===0 and skipped c.ref(), so
+            // there is nothing to unref.
+            void starting.then((c) => {
+              if (entry.reRefWasCalled && entry.reRefCount === 0 && entry.unrefStart.signal.aborted) c.unref();
+            }).catch(() => {});
+          }
         }
       }
     }
