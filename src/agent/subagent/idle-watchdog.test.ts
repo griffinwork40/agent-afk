@@ -420,6 +420,53 @@ describe('IdleWatchdog', () => {
     wd.dispose();
   });
 
+  it('clearPendingTools() drains stale tool ids and re-arms the idle clock', () => {
+    // Regression: on stream retry the abandoned stream's tool ids are stale —
+    // no matching tool_result arrives in the new stream. Without the drain the
+    // watchdog stays suspended indefinitely. clearPendingTools() fixes this by
+    // clearing inFlightTools and arming a fresh idle window.
+    const controller = new AbortController();
+    const wd = new IdleWatchdog(controller, IDLE, 'child-retry-1');
+
+    // A tool starts (suspends the clock).
+    wd.onEvent(toolStart('stale-id'));
+    vi.advanceTimersByTime(IDLE * 3); // silent — suspended, so no fire
+    expect(controller.signal.aborted).toBe(false);
+
+    // Stream retries: stale id is drained, clock re-arms.
+    wd.clearPendingTools();
+
+    // The re-armed idle window elapses → watchdog fires (stale id is gone).
+    vi.advanceTimersByTime(IDLE);
+    expect(controller.signal.aborted).toBe(true);
+    expect(controller.signal.reason).toBeInstanceOf(IdleWatchdogError);
+
+    wd.dispose();
+  });
+
+  it('clearPendingTools() is a no-op when disabled', () => {
+    const controller = new AbortController();
+    const wd = new IdleWatchdog(controller, 0, 'child-retry-disabled');
+
+    wd.onEvent(toolStart());
+    wd.clearPendingTools(); // should not throw, timer stays absent
+    vi.advanceTimersByTime(IDLE * 2);
+    expect(controller.signal.aborted).toBe(false);
+
+    wd.dispose();
+  });
+
+  it('clearPendingTools() is a no-op after dispose', () => {
+    const controller = new AbortController();
+    const wd = new IdleWatchdog(controller, IDLE, 'child-retry-disposed');
+
+    wd.onEvent(toolStart());
+    wd.dispose();
+    wd.clearPendingTools(); // should not throw or re-arm
+    vi.advanceTimersByTime(IDLE * 2);
+    expect(controller.signal.aborted).toBe(false);
+  });
+
   it('fires at most once (does not re-abort after firing)', () => {
     const controller = new AbortController();
     const onFire = vi.fn();
