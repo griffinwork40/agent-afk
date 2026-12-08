@@ -1,0 +1,77 @@
+{
+  "tasks": [
+    "sqlite-db-truncate",
+    "multi-source-data-merger",
+    "hf-model-inference",
+    "password-recovery",
+    "portfolio-optimization",
+    "regex-log",
+    "mteb-leaderboard",
+    "fix-code-vulnerability",
+    "mteb-retrieve",
+    "dna-insert",
+    "torch-pipeline-parallelism",
+    "build-pov-ray",
+    "extract-moves-from-video",
+    "large-scale-text-editing",
+    "overfull-hbox",
+    "caffe-cifar-10"
+  ],
+  "n_attempts": 2,
+  "arms": [
+    {
+      "label": "afk-full",
+      "import_path": "bench.harbor.afk_agent:AfkAgent",
+      "build_commit": "4b3a12c4bec97e5c87f289c27ea88ddecfb90fea",
+      "package_version": "7.4.0",
+      "kwargs": {"variant": "full", "max_turns": 1000000}
+    },
+    {
+      "label": "claude-code",
+      "name": "claude-code",
+      "kwargs": {"version": "2.1.337", "max_turns": null, "max_thinking_tokens": null},
+      "env": {"DISABLE_AUTOUPDATER": "1"}
+    }
+  ],
+  "name": "terminal-bench-paired-harness-pilot",
+  "version": 1,
+  "harbor_version": "0.23.0",
+  "dataset": "terminal-bench@2.0",
+  "task_repository": "https://github.com/laude-institute/terminal-bench-2.git",
+  "task_commit": "69671fbaac6d67a7ef0dfec016cc38a64ef7a77c",
+  "model": "anthropic/claude-sonnet-4-6",
+  "reasoning_effort": "high",
+  "max_budget_usd": "1.25",
+  "total_stop_usd": "80.00",
+  "timeout_multiplier": 1.0,
+  "concurrency": 2,
+  "max_retries": 0,
+  "environment": "docker",
+  "draw": {
+    "sample_size": 16,
+    "seed": "d7de946b7fa50b5aa439753edf1cbb2e9a210a40e9ceefe35c1c6129788186ed",
+    "procedure": "From the full sorted task universe, remove excluded_tasks. Seed = lowercase hex SHA-256 of the UTF-8 task commit string (no newline). Rank eligible names by (lowercase hex SHA-256 of UTF-8 seed + LF + task name, task name); take the first sample_size in that order.",
+    "source_url": "https://api.github.com/repos/laude-institute/terminal-bench-2/git/trees/69671fbaac6d67a7ef0dfec016cc38a64ef7a77c?recursive=1",
+    "universe_count": 89,
+    "eligible_count": 73,
+    "universe_sha256": "3778b86071c74c8a342222cfff41089916adb5c7338d1afa69f42c9cae21fe3e"
+  },
+  "excluded_tasks": {
+    "break-filter-js-from-html": ["October exploratory tuning set", "nightly tuning set"],
+    "build-cython-ext": ["nightly tuning set"],
+    "cancel-async-tasks": ["nightly tuning set"],
+    "fix-git": ["nightly tuning set"],
+    "git-multibranch": ["nightly tuning set"],
+    "gpt2-codegolf": ["October exploratory tuning set"],
+    "largest-eigenval": ["October exploratory tuning set"],
+    "llm-inference-batching-scheduler": ["October exploratory tuning set"],
+    "log-summary-date-ranges": ["October exploratory tuning set", "nightly tuning set"],
+    "merge-diff-arc-agi-task": ["October exploratory tuning set", "nightly tuning set"],
+    "nginx-request-logging": ["nightly tuning set"],
+    "openssl-selfsigned-cert": ["nightly tuning set"],
+    "pytorch-model-cli": ["October exploratory tuning set"],
+    "reshard-c4-data": ["October exploratory tuning set"],
+    "winning-avg-corewars": ["October exploratory tuning set"],
+    "write-compressor": ["October exploratory tuning set", "nightly tuning set"]
+  }
+}
