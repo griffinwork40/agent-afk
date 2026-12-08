@@ -6,6 +6,11 @@ on:
     types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
+  # Nightly platform-test safety net: push-to-main skips macOS/Windows
+  # shards (see test-macos-shards/test-windows-shards `if:`), so run the
+  # full matrix once a day to catch any platform-specific regressions.
+  schedule:
+    - cron: '0 6 * * *'
   # Manual runs from the Actions tab.
   workflow_dispatch:
 
