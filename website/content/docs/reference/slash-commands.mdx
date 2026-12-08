@@ -669,6 +669,18 @@ Hint: When you want a summary of skill invocations, token usage, and cost for th
 
 Flags: None
 
+### `/subagent-model`
+
+Switch the default model for subagent dispatches
+
+Usage: `/subagent-model [local\|small\|medium\|large\|opus\|sonnet\|haiku\|org/model]`
+
+Aliases: None
+
+Hint: Change which model is used when a dispatched subagent (agent, compose, skill) does not specify an explicit model. Bare `/subagent-model` shows the current default. Takes effect immediately — no restart needed.
+
+Flags: None
+
 ### `/suggestions`
 
 View or manage saved input history (ghost-text source)

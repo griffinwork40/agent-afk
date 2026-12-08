@@ -58,6 +58,11 @@ export class SubagentExecutor implements SubagentControl {
     this.ctx.subagentManager.setCwd(cwd);
   }
 
+  /** Update the default model for future subagent dispatches (mid-session /subagent-model). */
+  setDefaultSubagentModel(model: import('../types.js').AgentModelInput): void {
+    this.ctx.defaultSubagentModel = model;
+  }
+
   /**
    * Re-point the trace writer forked sub-agents inherit, after a REPL
    * `/resume` replaced the session that owned the previous writer. Mirrors

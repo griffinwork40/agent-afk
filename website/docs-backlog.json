@@ -153,6 +153,12 @@
     },
     {
       "kind": "slash",
+      "name": "/subagent-model",
+      "reason": "New slash command for switching the default subagent model mid-session. Document on the interactive-session guide page.",
+      "added": "2026-12-07"
+    },
+    {
+      "kind": "slash",
       "name": "/usage-awareness",
       "reason": "Listed only in the generated slash-command reference; no hand-written guide covers toggling whether the model sees subscription usage info yet.",
       "added": "2026-11-12"
