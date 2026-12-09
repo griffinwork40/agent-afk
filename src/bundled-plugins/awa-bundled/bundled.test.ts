@@ -163,7 +163,13 @@ const PINNED_HASHES = {
   // current session and dispatches a single read-only research sub-agent.
   // No upstream counterpart in the public plugin — bundled-only.
   orient: 'decf46404d299d84c590773b8e4a672c02b6c93fd5ce7c5334ae5fe8b33be318',
-  spec: 'd4a71cec881a6c9d5940b19e34e4ee43a4b8d773bea664b14255963dbaad5c2d',
+  // spec: added in PR #5503 (fix(spec): add mandatory critic wave before presenting
+  // spec to user). Bundled-only skill — no upstream counterpart in the public plugin,
+  // so no parallel upstream PR is required.
+  // Hash re-bumped in #5517: critic now dispatched as research-agent (read-only),
+  // workspace preamble explicitly excluded from critic context, example checks made
+  // domain-neutral, fallback added for critic failure, and /mint cascade gap documented.
+  spec: '7a834cf50e5ed235d96a2f1bfddfbd7eab8f8110d5642cfa51d40c3a7a0f6c33',
 } as const;
 
 type SkillName = keyof typeof PINNED_HASHES;
