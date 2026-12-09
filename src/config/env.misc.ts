@@ -15,6 +15,15 @@
 import type { EnvVarMeta } from './env.js';
 
 export const MISC_ENV_REGISTRY = [
+  // ── Tool publish / generation caps ───────────────────────────────────────
+  {
+    name: 'AFK_ARTIFACT_SESSION_LIMIT',
+    description: 'Maximum number of artifacts the artifact_publish tool may register per session. Prevents unbounded storage growth in autonomous loops. Default: 50.',
+    type: 'string',
+    required: false,
+    category: 'misc',
+  },
+
   // ── Filesystem ────────────────────────────────────────────────────────────
   {
     name: 'AFK_WRITE_DENYLIST',
@@ -323,6 +332,33 @@ export const MISC_ENV_REGISTRY = [
     type: 'string',
     required: false,
     example: 'Authorization=Bearer tok123,X-Org=acme',
+    category: 'misc',
+  },
+
+  // ── ACP server resource caps ──────────────────────────────────────────────
+  {
+    name: 'AFK_ACP_MAX_SESSIONS',
+    description:
+      'Maximum concurrent live sessions the ACP stdio server accepts. ' +
+      'Further session/new, session/load, and session/resume requests are rejected ' +
+      'with -32003 (resource exhausted) until a session is closed. ' +
+      'Default: 20. Set to 0 for no limit.',
+    type: 'number',
+    required: false,
+    default: '20',
+    example: '50',
+    category: 'misc',
+  },
+  {
+    name: 'AFK_ACP_MAX_WRITE_QUEUE',
+    description:
+      'Maximum pending outbound writes the ACP server queues before applying ' +
+      'backpressure to inbound line processing. Prevents unbounded promise ' +
+      'accumulation from a slow client. Default: 64. Set to 0 for no limit.',
+    type: 'number',
+    required: false,
+    default: '64',
+    example: '128',
     category: 'misc',
   },
 

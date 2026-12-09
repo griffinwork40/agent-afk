@@ -431,6 +431,50 @@ describe('teardownIsolatedWorktree — self-healing re-probe (Layer 3)', () => {
     expect(result.preserved).toBe(false);
     expect(mock.calls.some((c) => c.args.includes('remove'))).toBe(true);
     expect(mock.calls.some((c) => c.args.includes('lock'))).toBe(false);
+    // Exactly one `git log` call: removeManagedWorktreeGuarded's internal
+    // probeUnpushedCommits sees an empty result (all pushed) and falls through to
+    // removal, so teardownIsolatedWorktree's Layer 3 re-probe never fires.
+    // This confirms the teardown chain emits the minimum number of log probes.
+    expect(mock.calls.filter((c) => c.args.includes('log')).length).toBe(1);
+  });
+
+  it('removes via Layer 3 re-probe when guard saw unpushed but branch was pushed between probes', async () => {
+    // This exercises the race-window path: guard's internal probe sees unpushed
+    // commits and returns commits-ahead; teardownIsolatedWorktree's Layer 3
+    // re-probe then sees an empty result (branch pushed in the interim) and removes.
+    // Exactly two `git log` calls fire across the full teardown chain.
+    const wtPath = join(repoRoot, '.afk-worktrees', 'iso-race-window');
+    await fs.mkdir(wtPath, { recursive: true });
+    await fs.writeFile(join(wtPath, '.afk-worktree-meta.json'), JSON.stringify({
+      owner: 'agent',
+      createdAt: new Date().toISOString(),
+      baseSha: 'base-race',
+    }));
+
+    let logCallCount = 0;
+    const mock = makeMock((call) => {
+      if (call.args.includes('status')) return { stdout: '', stderr: '' };
+      if (call.args.includes('--ignored')) return { stdout: '', stderr: '' };
+      if (call.args.includes('rev-parse')) return { stdout: 'head-race\n', stderr: '' };
+      if (call.args.includes('rev-list')) return { stdout: '1\n', stderr: '' };
+      if (call.args.includes('log')) {
+        logCallCount += 1;
+        // First call (guard internal): branch still unpushed → preserve
+        // Second call (Layer 3 re-probe): branch now pushed → remove
+        return logCallCount === 1
+          ? { stdout: 'abc123 unpushed\n', stderr: '' }
+          : { stdout: '', stderr: '' };
+      }
+      return { stdout: '', stderr: '' };
+    });
+
+    const result = await teardownIsolatedWorktree({ execFile: mock, repoRoot, worktreePath: wtPath });
+    expect(result.removed).toBe(true);
+    expect(result.preserved).toBe(false);
+    expect(mock.calls.some((c) => c.args.includes('remove'))).toBe(true);
+    expect(mock.calls.some((c) => c.args.includes('lock'))).toBe(false);
+    // Exactly two log probes across the full teardown chain
+    expect(mock.calls.filter((c) => c.args.includes('log')).length).toBe(2);
   });
 
   it('still preserves + locks when re-probe confirms commits are NOT pushed', async () => {

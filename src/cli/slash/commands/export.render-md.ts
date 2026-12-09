@@ -12,7 +12,9 @@
  * @module cli/slash/commands/export.render-md
  */
 
+import { redactInlineSecrets } from '../../../agent/session/prompt-dump.js';
 import { formatCost, formatDuration } from '../../format-utils.js';
+import { escapeHtml } from './export.render-html.js';
 import type { TurnRecord, SessionStats } from '../types.js';
 
 // ---------------------------------------------------------------------------
@@ -60,13 +62,13 @@ function safeFence(content: string): string {
 const MD_RESULT_LIMIT = 4000;
 
 function renderToolBlock(toolName: string, input: string, result: string | undefined, isError: boolean): string {
-  const safeInput = input;
-  const rawResult = result !== undefined ? result : '';
+  const safeInput = redactInlineSecrets(input);
+  const rawResult = result !== undefined ? redactInlineSecrets(result) : '';
   const status = isError ? '❌ error' : '✅ ok';
   const inputFence = safeFence(safeInput);
   const lines: string[] = [
     `<details>`,
-    `<summary><code>${toolName}</code> — ${status}</summary>`,
+    `<summary><code>${escapeHtml(toolName)}</code> — ${status}</summary>`,
     ``,
     `**Args**`,
     ``,
@@ -101,7 +103,7 @@ export function renderSessionMarkdown(stats: SessionStats): string {
   lines.push(`|---|---|`);
   // Invariant: pipe characters in the model name would break the GFM table cell;
   // escape them so the table renders correctly for models with org/name separators.
-  const safeModel = String(model).replace(/\|/g, '\\|');
+  const safeModel = String(model).replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
   const costCell = unpricedTurns > 0
     ? `${formatCost(totalCostUsd)} *(+${unpricedTurns} unpriced turn${unpricedTurns === 1 ? '' : 's'})*`
     : formatCost(totalCostUsd);
@@ -110,7 +112,10 @@ export function renderSessionMarkdown(stats: SessionStats): string {
   lines.push(`| Duration | ${formatDuration(totalDurationMs)} |`);
   lines.push(`| Cost | ${costCell} |`);
   lines.push(`| Turns | ${turns.length} |`);
-  if (stats.name) lines.push(`| Session | ${stats.name} |`);
+  if (stats.name) {
+    const safeName = String(stats.name).replace(/\r?\n/g, ' ').replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
+    lines.push(`| Session | ${safeName} |`);
+  }
   lines.push('');
   lines.push('> ⚠ This file may contain code, file paths, and command output. Review before sharing.');
   lines.push('');
@@ -131,7 +136,7 @@ export function renderSessionMarkdown(stats: SessionStats): string {
     lines.push('');
     lines.push('**User**');
     lines.push('');
-    lines.push(turn.user);
+    lines.push(redactInlineSecrets(turn.user));
     lines.push('');
 
     if (turn.toolEvents && turn.toolEvents.length > 0) {
@@ -145,7 +150,7 @@ export function renderSessionMarkdown(stats: SessionStats): string {
 
     lines.push('**Assistant**');
     lines.push('');
-    lines.push(turn.assistant);
+    lines.push(redactInlineSecrets(turn.assistant));
     lines.push('');
     lines.push('---');
     lines.push('');
@@ -163,7 +168,8 @@ export function renderSessionMarkdown(stats: SessionStats): string {
     lines.push('|---|---|---|');
     const sorted = [...byTool.entries()].sort((a, b) => b[1].calls - a[1].calls);
     for (const [name, entry] of sorted) {
-      lines.push(`| \`${name}\` | ${entry.calls} | ${entry.errors} |`);
+      const safeName = name.replace(/\r?\n/g, ' ').replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
+      lines.push(`| \`${safeName}\` | ${entry.calls} | ${entry.errors} |`);
     }
     lines.push('');
   }

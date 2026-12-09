@@ -615,6 +615,11 @@ export function createChildSkillExecutorFactory(
   // #3961: shared billing-stream registry owned by the root manager. Trailing optional
   // so all existing positional callers remain valid.
   parentBillingStreams?: Set<Promise<void>>,
+  // #5597: mutable ref so /subagent-model updates propagate to nested skill
+  // children at depth ≥ 2 without rebuilding the factory. When present, wins
+  // over the plain `defaultSubagentModel` param captured at bootstrap time.
+  // Trailing optional — all existing positional callers remain valid.
+  defaultSubagentModelRef?: { current: AgentModelInput | undefined },
 ): (
   depth: number,
   maxDepth: number,
@@ -634,7 +639,11 @@ export function createChildSkillExecutorFactory(
     skillDispatchName?: string,
     journalParent?: JournalParent,
     rootSessionId?: string,
-  ) => SkillExecutor = (depth, maxDepth, signal, inheritedCwd, inheritedReadScope, skillDispatchName, journalParent, rootSessionId) => {
+    // L4-02 (#5546): caller's effective allowlist — threaded into the nested
+    // SkillExecutor so `ctx.allowedTools` is populated and
+    // `buildForkedChildConfig` intersects skill tool lists with it.
+    callerAllowedTools?: string[],
+  ) => SkillExecutor = (depth, maxDepth, signal, inheritedCwd, inheritedReadScope, skillDispatchName, journalParent, rootSessionId, callerAllowedTools) => {
     // Invariant: the closure-captured `cwd` is frozen at bootstrap. For
     // born-named `afk -w` worktrees it is `undefined` (the worktree is
     // created on turn 1 via worktree-autoname, after bootstrap). A later
@@ -665,7 +674,7 @@ export function createChildSkillExecutorFactory(
       // nested skill child (and the SubagentExecutor it builds) defaults to the
       // parent's provider rather than the Anthropic `sonnet` literal. Falls
       // back to 'sonnet' when the caller omits the arg (legacy/test callers).
-      defaultSubagentModel: defaultSubagentModel ?? 'sonnet',
+      defaultSubagentModel: defaultSubagentModelRef?.current ?? defaultSubagentModel ?? 'sonnet',
       apiKey,
       ...(baseUrl !== undefined ? { baseUrl } : {}),
       // Endpoint threads through every depth (factory closes over openaiBaseUrl,
@@ -741,6 +750,11 @@ export function createChildSkillExecutorFactory(
       // #3961: propagate root's billing-stream registry so depth-2+ abandoned streams
       // from skill-fork managers surface in rootManager.getPendingChildBillingStreams().
       ...(parentBillingStreams !== undefined ? { parentBillingStreams } : {}),
+      // L4-02 (#5546): caller's effective allowlist. Without this, ctx.allowedTools
+      // is always undefined in nested SkillExecutors and the three-branch intersection
+      // in buildForkedChildConfig falls through — a restricted agent can fork a skill
+      // whose tool list exceeds its own cage.
+      ...(callerAllowedTools !== undefined ? { allowedTools: callerAllowedTools } : {}),
     });
   };
   return factory;

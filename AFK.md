@@ -65,7 +65,7 @@ pnpm telegram:start                          # Telegram bot
 
 The hook then runs `pnpm check:audits`. Audit checks fail open for a broken environment (missing dependencies, Node or pnpm); the main-push guard runs first and does not. Bypass the entire hook: `git push --no-verify`.
 
-Branch rulesets can require the stable **CI Gate** check from `.github/workflows/ci.yml`. It requires every CI job to succeed; no job is legitimately optional (conditional steps do not skip their jobs). Failed, cancelled or skipped jobs block the gate. `tests/ci-gate.test.ts` checks that its dependencies cover every other job.
+Branch rulesets can require the stable **CI Gate** check from `.github/workflows/ci.yml`. Only macOS shard skips on pull requests and both platform shard skips on pushes to `main` are allowed. Nightly and manual runs require every job to succeed. Failed or cancelled jobs block the gate on every event. `tests/ci-gate.test.ts` checks the skip policy and that the gate depends on every other job.
 
 ### Observability & Introspection
 
