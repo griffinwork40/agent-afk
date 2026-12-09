@@ -367,6 +367,7 @@ describe('SessionPhaseName union ↔ SessionPhaseNameSchema parity', () => {
     credential_swap: true,
     overload_pause: true,
     overload_resume: true,
+    network_retry_pause: true,
     idle_watchdog_fired: true,
     pause_extension_granted: true,
     suspected_loop: true,
