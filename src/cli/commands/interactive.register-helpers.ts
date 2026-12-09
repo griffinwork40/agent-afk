@@ -432,10 +432,13 @@ export async function maybeRunStartupPicker(
 
   // Session picker — runs after the project picker so it is scoped to
   // whatever directory is now current (home or the selected project).
+  const startupPickerAbort = new AbortController();
+  const onSigint = (): void => { startupPickerAbort.abort(); };
+  process.once('SIGINT', onSigint);
   const pickerResult = await runStartupSessionPicker({
     alreadyResuming: false,
-    signal: signal ?? new AbortController().signal,
-  });
+    signal: startupPickerAbort.signal,
+  }).finally(() => { process.removeListener('SIGINT', onSigint); });
   if (pickerResult.selectedId !== undefined) {
     options.resume = pickerResult.selectedId;
     // Validate the selected session still exists (it may have been deleted

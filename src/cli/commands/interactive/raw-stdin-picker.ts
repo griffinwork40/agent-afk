@@ -120,6 +120,7 @@ export async function runRawPicker(opts: RawPickerOptions): Promise<number> {
 
   return new Promise<number>((resolve) => {
     if (opts.signal.aborted) {
+      erase(state.renderedLines);
       process.stdout.write(CURSOR_SHOW);
       resolve(sentinelIdx);
       return;
