@@ -528,4 +528,67 @@ describe('HealthRail — live-state changes (frozen-clock fix)', () => {
     const snap = (rail as any).snapshot as { toolCalls: number } | null;
     expect(snap!.toolCalls).toBe(1); // just the 1 completed-turn call
   });
+
+  // LS-4 — markToolProgress() forwards mid-turn count on every tool event
+  //
+  // Verifies the repaint path introduced in #5428: markToolProgress(count)
+  // sets midTurnToolCalls directly and triggers a repaint, so the displayed
+  // tool count reflects mid-turn activity without waiting for onContextProgress.
+  it('LS-4: markToolProgress() sets midTurnToolCalls and triggers repaint', () => {
+    // Use a fake TTY stream so repaint() actually writes output.
+    const writes: string[] = [];
+    const stream = {
+      isTTY: true,
+      rows: 24,
+      columns: 80,
+      write: (s: string) => { writes.push(s); return true; },
+    } as unknown as import('node:stream').Writable;
+
+    const rail = new HealthRail({ getExtraRows: () => 2, stream: stream as NodeJS.WriteStream });
+
+    // Seed a snapshot so repaint() has something to render.
+    const stats = makeStats({ totalTurns: 1, sessionStartTime: Date.now() - 1000 });
+    rail.update(stats); // 0 mid-turn tools; starts the rail implicitly via repaint
+    // Manually start so the tickInterval and started flag are set.
+    rail.start(stats.sessionStartTime);
+
+    // Clear accumulated writes so we can inspect only what markToolProgress emits.
+    writes.length = 0;
+
+    rail.markToolProgress(3);
+
+    // midTurnToolCalls must be set immediately.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((rail as any).midTurnToolCalls).toBe(3);
+
+    // A repaint must have been triggered — the stream should have received
+    // at least one write containing the ANSI cursor-position sequence.
+    expect(writes.length).toBeGreaterThan(0);
+    const output = writes.join('');
+    // repaint() always writes CURSOR_SAVE (\x1b7) as its first byte.
+    expect(output).toContain('\x1b7');
+
+    rail.stop();
+  });
+
+  it('LS-4: markToolProgress() does not repaint when rail has not started', () => {
+    const writes: string[] = [];
+    const stream = {
+      isTTY: true,
+      rows: 24,
+      columns: 80,
+      write: (s: string) => { writes.push(s); return true; },
+    } as unknown as import('node:stream').Writable;
+
+    const rail = new HealthRail({ getExtraRows: () => 2, stream: stream as NodeJS.WriteStream });
+    // Do NOT call rail.start() — rail is not started.
+
+    rail.markToolProgress(2);
+
+    // midTurnToolCalls is still set (available for the first repaint when start fires).
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((rail as any).midTurnToolCalls).toBe(2);
+    // No writes should have been emitted.
+    expect(writes.length).toBe(0);
+  });
 });
