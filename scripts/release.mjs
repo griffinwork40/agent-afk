@@ -212,6 +212,23 @@ sh(`git push origin ${branch}`, { mutates: true, inherit: true });
           if (runs === null) break; // gh became unavailable — skip check
         }
 
+        // Re-fetch once after loop exit to catch runs that were queued while we
+        // were polling. A job that starts after `pending.length === 0` is a
+        // false-green if we don't re-check.
+        if (runs !== null) {
+          const recheck = getCiRuns(releaseSha);
+          if (recheck !== null) {
+            const lateJobs = recheck.filter((r) => r.status !== 'completed');
+            if (lateJobs.length > 0) {
+              fail(
+                `CI jobs queued after poll completed: ${lateJobs.map((r) => r.name).join(', ')}. ` +
+                `Re-run release once all CI jobs complete.`,
+              );
+            }
+            runs = recheck;
+          }
+        }
+
         if (runs !== null) {
           const failed = runs.filter(
             (r) => r.status === 'completed' && r.conclusion !== 'success' && r.conclusion !== 'skipped',
