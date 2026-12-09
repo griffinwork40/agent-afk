@@ -232,6 +232,11 @@ async function callDraftApi(
           .callApi('sendMessageDraft', plainParams);
         state.lastDraftAt = Date.now();
         state.isDraftMode = true;
+        // Clear draftId so the next sendOrEditDraft starts fresh instead of
+        // re-entering with the stale ID, rebuilding HTML, and hitting the same
+        // 400 entity-parse error again.  The 429-exhaustion path (above) and
+        // the plain-text *failure* path (below) already clear it.
+        state.draftId = null;
         debugLog('[draft] entity-parse fallback ok chatId=%d draftId=%d', chatId, draftId);
       } catch (plainErr) {
         // Plain-text retry also failed; lose this draft update but continue.

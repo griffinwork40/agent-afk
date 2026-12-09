@@ -256,6 +256,56 @@ describe('sendOrEditDraft — 429 retry', () => {
 });
 
 // ---------------------------------------------------------------------------
+// sendOrEditDraft — entity-parse fallback clears draftId (PR #5618 fix)
+// ---------------------------------------------------------------------------
+//
+// After a successful plain-text retry on a 400 entity-parse error, draftId
+// must be cleared so the next sendOrEditDraft call starts fresh instead of
+// re-entering with the stale ID, rebuilding HTML, and hitting the same 400.
+
+describe('sendOrEditDraft — entity-parse fallback clears draftId', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('clears draftId after a successful plain-text fallback', async () => {
+    const { ctx, callApi } = makeCtx();
+    const state: DraftState = makeDraftState();
+
+    // First call succeeds to establish a draftId.
+    await sendOrEditDraft(state, ctx, 100, 'first');
+    expect(state.draftId).not.toBeNull();
+    const originalDraftId = state.draftId;
+
+    // Advance past the throttle window so the next call is not suppressed.
+    await vi.advanceTimersByTimeAsync(DRAFT_THROTTLE_MS + 10);
+
+    // Second call: callApi rejects with a 400 entity-parse error on the
+    // first (HTML) attempt, then succeeds on the plain-text retry.
+    let entityParseHit = false;
+    callApi.mockImplementation(async (_method: string, params: Record<string, unknown>) => {
+      if ((params as { parse_mode?: string }).parse_mode === 'HTML') {
+        entityParseHit = true;
+        throw new TelegramError({
+          error_code: 400,
+          description: "can't parse entities: unclosed tag",
+        });
+      }
+      // Plain-text retry (no parse_mode) succeeds.
+      return {};
+    });
+
+    await sendOrEditDraft(state, ctx, 100, 'second');
+
+    // The HTML attempt must have fired (triggering the entity-parse branch).
+    expect(entityParseHit).toBe(true);
+    // draftId must be cleared so the next call does not reuse the stale ID.
+    expect(state.draftId).toBeNull();
+    // Sanity: it was non-null before this call.
+    expect(originalDraftId).not.toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
 // sendOrEditDraft — 429 retry exhaustion throttle (PR #5328 regression guard)
 // ---------------------------------------------------------------------------
 //
