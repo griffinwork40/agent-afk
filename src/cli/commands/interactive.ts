@@ -150,8 +150,8 @@ export function registerInteractiveCommand(program: Command): void {
       // See maybeRunStartupPicker. If a project was selected, process.chdir()
       // has already been called; pickerCwd carries the new directory so the
       // banner and recall line reflect it even before a worktree is created.
-      const pickerAbort = new AbortController();
-      const { projectCwd: pickerCwd } = await maybeRunStartupPicker({ options, spinner, signal: pickerAbort.signal });
+      const startupPickerAbort = new AbortController();
+      const { projectCwd: pickerCwd } = await maybeRunStartupPicker({ options, spinner, signal: startupPickerAbort.signal });
 
       const cliConfig = loadConfig();
       const worktreeExitPolicy = resolveWorktreeExitPolicy({
@@ -182,9 +182,8 @@ export function registerInteractiveCommand(program: Command): void {
 
       // Mutable ref so helpers (cleanup, disposition) always see the current handle.
       const worktreeHandleRef: { current: WorktreeHandle | undefined } = { current: undefined };
-      // pickerCwd seeds worktreeCwd when no actual worktree is created, so the
-      // banner, recall line, and bootstrapSession all see the selected project.
-      let worktreeCwd: string | undefined = pickerCwd;
+      // pickerCwd seeds worktreeCwd only for NEW sessions; resume uses its own cwd.
+      let worktreeCwd: string | undefined = options.resume ? undefined : pickerCwd;
       let deferredWorktree: Awaited<ReturnType<typeof setupWorktreeDeferred>> | undefined;
 
       if (options.worktree !== undefined) {
@@ -237,8 +236,9 @@ export function registerInteractiveCommand(program: Command): void {
         });
       }
 
-      // Invariant: the picker owns raw stdin until it settles, so a signal-driven
-      // shutdown MUST be able to cancel it via pickerAbort.
+      // Disposition picker abort — SEPARATE from startupPickerAbort so a
+      // dismissed startup picker does not leave this one born-aborted.
+      const pickerAbort = new AbortController();
       ctx.resolveWorktreeDisposition = buildDispositionResolver({
         ctx,
         pickerAbort,

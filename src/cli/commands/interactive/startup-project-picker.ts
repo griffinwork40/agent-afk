@@ -230,6 +230,7 @@ async function runRawPicker(
       if (resolved) return;
       resolved = true;
       try { process.stdin.setRawMode?.(false); } catch { /* ok */ }
+      process.stdin.pause();
       process.stdin.removeListener('keypress', onKey);
       signal.removeEventListener('abort', onAbort);
       erase(state.renderedLines);
