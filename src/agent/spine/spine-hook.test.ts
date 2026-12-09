@@ -1804,8 +1804,14 @@ describe('createSpineSessionEndHook — duplicate-fingerprint skips classifyDiff
 // failure does not prevent the SPINE.md update from completing.
 
 describe('createSpineSessionEndHook — dual-write to memory', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
+    // vi.clearAllMocks() resets call counts but NOT mockImplementation. Reset
+    // writeSpine explicitly so a throwing implementation from a prior test
+    // (e.g. "does not persist fingerprint when writeSpine throws") cannot leak
+    // into these tests and prevent the post-write memory flush from running.
+    const { writeSpine } = await import('./spine-store.js');
+    vi.mocked(writeSpine).mockReset();
     clearRepoRootSyncCache();
     delete process.env['AFK_DISABLE_SPINE_UPDATE'];
     _capturedAppendCalls.length = 0;
@@ -2126,5 +2132,112 @@ describe('createSpineSessionEndHook — #3894 regression', () => {
     expect(matches).toHaveLength(1);
 
     expect(writeSpine).toHaveBeenCalled();
+  });
+});
+
+// ── Write-ordering: storeFact must NOT be called when writeSpine throws ───────
+//
+// Regression guard for the bug fixed in this PR: writeSpineFactToMemory was
+// originally called inside the item loop BEFORE writeSpine(). If writeSpine
+// threw (e.g. disk full), the memory fact was already committed but SPINE.md
+// was never updated — permanent store divergence. The fix collects pending
+// tuples during the loop and flushes them only after writeSpine succeeds.
+
+describe('createSpineSessionEndHook — write-ordering: storeFact deferred until writeSpine succeeds', () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    // Reset writeSpine implementation so a throwing mock from a prior test
+    // cannot leak and suppress the post-write memory flush.
+    const { writeSpine } = await import('./spine-store.js');
+    vi.mocked(writeSpine).mockReset();
+    clearRepoRootSyncCache();
+    delete process.env['AFK_DISABLE_SPINE_UPDATE'];
+    _capturedAppendCalls.length = 0;
+    Object.keys(_mockFsStore).forEach((k) => { delete _mockFsStore[k]; });
+  });
+
+  it('storeFact is NOT called when writeSpine throws', async () => {
+    await setupDiffMock();
+
+    const { classifyDiff } = await import('./spine-classifier.js');
+    vi.mocked(classifyDiff).mockResolvedValue({
+      items: [
+        {
+          label: 'new-addition',
+          prefix: 'INV',
+          description: 'All path helpers remain centralized in paths.ts',
+          rationale: 'See src/paths.ts:1',
+        },
+      ],
+      rawOutput: '[]',
+      parsed: true,
+    });
+
+    const { addEntry, writeSpine, readSpine } = await import('./spine-store.js');
+    vi.mocked(readSpine).mockReturnValue({
+      sections: [
+        { name: 'Invariants', prefix: 'INV', entries: [] },
+        { name: 'Explicitly Rejected Patterns', prefix: 'REJ', entries: [] },
+        { name: 'Taste Calls Made', prefix: 'TST', entries: [] },
+      ],
+      trailer: '',
+    });
+    vi.mocked(addEntry).mockReturnValue('INV-001');
+    // Simulate writeSpine failure (e.g. disk full, permissions error).
+    vi.mocked(writeSpine).mockImplementation(() => {
+      throw new Error('ENOSPC: no space left on device');
+    });
+
+    const hook = createSpineSessionEndHook({ repoRoot: '/fake/repo' });
+    // Hook must not throw (best-effort outer catch swallows it).
+    const result = await hook(makeSessionEndContext());
+    expect(result).toEqual({});
+
+    // The critical assertion: storeFact must NOT have been called because
+    // writeSpine threw before the flush loop ran.
+    expect(_mockStoreFact).not.toHaveBeenCalled();
+  });
+
+  it('storeFact IS called when writeSpine succeeds', async () => {
+    // Positive counterpart: confirms the flush loop fires on the happy path.
+    await setupDiffMock();
+
+    const { classifyDiff } = await import('./spine-classifier.js');
+    vi.mocked(classifyDiff).mockResolvedValue({
+      items: [
+        {
+          label: 'new-addition',
+          prefix: 'INV',
+          description: 'All path helpers remain centralized in paths.ts',
+          rationale: 'See src/paths.ts:1',
+        },
+      ],
+      rawOutput: '[]',
+      parsed: true,
+    });
+
+    const { addEntry, readSpine } = await import('./spine-store.js');
+    vi.mocked(readSpine).mockReturnValue({
+      sections: [
+        { name: 'Invariants', prefix: 'INV', entries: [] },
+        { name: 'Explicitly Rejected Patterns', prefix: 'REJ', entries: [] },
+        { name: 'Taste Calls Made', prefix: 'TST', entries: [] },
+      ],
+      trailer: '',
+    });
+    vi.mocked(addEntry).mockReturnValue('INV-001');
+    // writeSpine succeeds (default mock — no throw).
+
+    const hook = createSpineSessionEndHook({ repoRoot: '/fake/repo' });
+    await hook(makeSessionEndContext());
+
+    expect(_mockStoreFact).toHaveBeenCalledOnce();
+    expect(_mockStoreFact).toHaveBeenCalledWith(
+      expect.objectContaining({
+        category: 'convention',
+        content: '[INV-001] All path helpers remain centralized in paths.ts',
+        source_surface: 'spine-hook',
+      }),
+    );
   });
 });

@@ -142,15 +142,18 @@ export function createSpineSessionEndHook(options: SpineHookOptions = {}): HookH
       let dirty = false;
       const contradicts: SpineRelationItem[] = [];
       const weakenedItems: PendingLogEntry[] = [];
+      // Collect dual-write tuples during the loop; flush to memory only AFTER
+      // writeSpine succeeds so memory facts are never committed for an entry
+      // that never made it into SPINE.md (store divergence / duplicate IDs).
+      const memoryPending: Array<{ prefix: string; id: string; description: string }> = [];
 
       for (const item of result.items) {
         if (item.label === 'new-addition') {
           const isoDate = new Date().toISOString().slice(0, 10);
           const newId = addEntry(doc, item.prefix, sessionId, item.description, isoDate);
           dirty = true;
-          // Dual-write: also store as a cross-session memory fact so the entry
-          // is discoverable via memory_search without running /ground-state.
-          writeSpineFactToMemory(item.prefix, newId, item.description);
+          // Dual-write: collect now, flush after writeSpine succeeds.
+          memoryPending.push({ prefix: item.prefix, id: newId, description: item.description });
           continue;
         }
 
@@ -222,6 +225,11 @@ export function createSpineSessionEndHook(options: SpineHookOptions = {}): HookH
       // ── Write auto-items ──────────────────────────────────────────────
       if (dirty) {
         writeSpine(repoRoot, doc);
+        // writeSpine succeeded — now safe to flush dual-write memory facts.
+        // Any memory-write failure is swallowed (best-effort contract).
+        for (const { prefix, id, description } of memoryPending) {
+          writeSpineFactToMemory(prefix, id, description);
+        }
         // Stage SPINE.md so the next commit (this session, next session, or
         // manual) picks it up. Best-effort — never block teardown.
         try {
