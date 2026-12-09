@@ -40,7 +40,7 @@ export async function resolveExportOutputPath(
     // Defense-in-depth: reject traversal sequences before resolve() normalises
     // them. The traversal guard below (relToCwd / relToHome check) is the
     // primary enforcement layer; this is a second independent check.
-    if (explicit.includes('..')) {
+    if (explicit.split(/[/\\]/).some(c => c === '..')) {
       throw new Error(`--out path must not contain traversal sequences (..)`);
     }
     const resolved = resolve(explicit);
