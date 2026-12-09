@@ -67,8 +67,8 @@ jobs:
           const event = process.env.EVENT_NAME;
           const failed = jobs.filter(([id, job]) => {
             if (job.result === 'skipped') {
-              if (id === 'test-macos-shards' && (event === 'push' || event === 'pull_request')) return false;
-              if (id === 'test-windows-shards' && event === 'push') return false;
+              if (id === 'test-macos-shards' && (event === 'push' || event === 'pull_request' || event === 'workflow_call')) return false;
+              if (id === 'test-windows-shards' && (event === 'push' || event === 'workflow_call')) return false;
             }
             return job.result !== 'success';
           });

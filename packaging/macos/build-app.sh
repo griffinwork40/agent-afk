@@ -151,10 +151,19 @@ echo "To install:"
 echo "  cp -r \"$APP_DIR\" /Applications/"
 echo ""
 echo "Or drag it to your Applications folder in Finder."
-# History: Finding #8 (MEDIUM spec-compliance) — no codesign/notarization.
-# Full codesign requires a paid Apple Developer account and CI secrets.
-# Deferred to a follow-up; warn the user about Gatekeeper.
+# ── ad-hoc codesign ─────────────────────────────────────────────────
+# Without a signature, macOS Gatekeeper blocks the .app on first launch.
+# Ad-hoc signing (no Apple Developer ID) clears the quarantine gate for
+# locally-built bundles. Full notarization requires a paid Developer ID
+# certificate and is not yet implemented.
+if command -v codesign &>/dev/null; then
+  echo "Ad-hoc signing Agent AFK.app..."
+  codesign --force --deep --sign - "$APP_DIR"
+  echo "✓ Signed (ad-hoc)"
+else
+  echo "⚠ codesign not found — .app is unsigned; Gatekeeper will block it"
+fi
 echo ""
-echo "Note: The app is not codesigned or notarized."
-echo "On first launch, right-click → Open to bypass Gatekeeper."
+echo "Note: This build uses ad-hoc signing. For distribution outside this"
+echo "machine, the .app needs a Developer ID signature and notarization."
 echo "See: https://support.apple.com/en-us/102445"

@@ -84,11 +84,19 @@ launch_warp() {
   if [ -n "$encoded_cmd" ]; then
     open "warp://action/new_tab?command=${encoded_cmd}"
   else
+    # URI encoding failed (no python3 or scheme changed). Open Warp and
+    # type the command via System Events keystrokes so the REPL always starts.
     open -a Warp
+    sleep 1
     osascript - "$afk_bin" <<'APPLESCRIPT'
 on run argv
   set afkPath to item 1 of argv
-  display notification "Run: " & afkPath with title "Agent AFK" subtitle "Warp opened"
+  tell application "System Events"
+    tell process "Warp"
+      keystroke afkPath
+      key code 36
+    end tell
+  end tell
 end run
 APPLESCRIPT
   fi
@@ -110,7 +118,19 @@ on run argv
   set afkPath to item 1 of argv
   tell application "iTerm"
     activate
-    create window with default profile command afkPath
+    -- iTerm2 ≥3.3 supports `create window with default profile command`.
+    -- Older versions raise AppleScript error -1708; fall back to `do script`
+    -- which opens a tab in the current/new window instead.
+    try
+      create window with default profile command afkPath
+    on error
+      tell current window
+        create tab with default profile
+        tell current session of current tab
+          write text afkPath
+        end tell
+      end tell
+    end try
   end tell
 end run
 APPLESCRIPT
@@ -138,8 +158,9 @@ APPLESCRIPT
     fi
     ;;
   kitty)
-    # kitty supports positional command arguments via open -a
-    open -a kitty --args "$AFK_BIN"
+    # History: kitty ignores --args in .app bundle mode; -e is the
+    # correct flag for running a command in a new kitty instance.
+    open -a kitty -n --args -e "$AFK_BIN"
     ;;
   alacritty)
     # Alacritty removed -e in v0.13.0; --command is the stable flag
