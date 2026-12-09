@@ -53,13 +53,18 @@ export async function abortAllAndDrainImpl(
   doRearm: () => void,
 ): Promise<{ drained: number; timedOut: boolean }> {
   const inFlight = [...active.values()];
+  // L2-03: Always abort the graph root, even when the active map is empty.
+  // forkSubagent is multi-step; a fork that is still inside its awaits (hook
+  // dispatch, worktree lookup, scratch check) has already registered itself in
+  // the abort graph but has not yet been added to `active`. Aborting the root
+  // here cascades to those in-construction nodes so they never start their run.
+  // Rearm replaces the root controller after the drain, so this abort does not
+  // prevent future /clear lifecycle forks.
+  abortGraph.abort(rootId, reason, origin);
   if (inFlight.length === 0) {
     if (rearm) doRearm();
     return { drained: 0, timedOut: false };
   }
-
-  // Cascade first so descendants see the abort while we await their parents.
-  abortGraph.abort(rootId, reason, origin);
 
   // Invariant: cancel() stores its cancellation trace emit in
   // `_pendingCancellationWrite`. Awaiting both cancel() and that promise

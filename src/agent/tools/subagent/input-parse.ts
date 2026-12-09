@@ -312,6 +312,15 @@ export function parseAgentInput(input: unknown): AgentInput {
   if (hostRaw !== undefined && !isValidSshTarget(hostRaw)) {
     throw new Error(`Agent tool \`host\` is not a valid SSH target: ${JSON.stringify(hostRaw)}`);
   }
+  // L6-06: remote background mode is not yet implemented.  Emit a clear error
+  // rather than silently awaiting the remote answer in the foreground and
+  // returning no job handle.
+  if (hostRaw !== undefined && mode === 'background') {
+    throw new Error(
+      'Agent tool `host` with mode:"background" is not yet supported. ' +
+      'Use mode:"foreground" (the default) for remote dispatch.',
+    );
+  }
   // Invariant: the startsWith('-') case is already rejected by the throw
   // above, and isValidSshTarget also rejects it — so hostRaw is always a
   // valid, non-dash-prefixed target at this point.

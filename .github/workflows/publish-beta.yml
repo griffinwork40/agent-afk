@@ -1,0 +1,99 @@
+name: Publish Beta
+
+# Contract: prerelease versions publish here, never through publish.yml.
+# publish.yml has a guard step that rejects prerelease versions, so even
+# if both workflows trigger on the same tag push, the stable workflow
+# fails fast and this one handles the actual publish with --tag beta.
+
+on:
+  push:
+    tags:
+      - 'v*.*.*-*'
+  # Manual trigger for re-fires or non-tag betas.
+  workflow_dispatch:
+
+concurrency:
+  group: publish-beta-${{ github.ref }}
+  cancel-in-progress: false
+
+# Opt JS-based actions into Node.js 24 ahead of the June 2026 default flip.
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  publish-beta:
+    name: Publish beta to npm
+    # GitHub-hosted: npm provenance attestation requires public GitHub Actions.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write    # GitHub Release creation
+      id-token: write    # npm provenance attestation (OIDC)
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Verify version is a prerelease
+        run: |
+          PKG_VERSION=$(jq -r .version package.json)
+          case "$PKG_VERSION" in
+            *-*) ;; # OK — prerelease version
+            *) echo "::error::Version $PKG_VERSION is not a prerelease. Use the stable Publish workflow instead."; exit 1 ;;
+          esac
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: pnpm
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # prepublishOnly -> build:dist -> scripts/build-web-ui.mjs needs these;
+      # mirrors ci.yml and publish.yml.
+      - name: Install dashboard dependencies
+        run: cd dashboard && pnpm install --frozen-lockfile
+
+      - name: Verify triggered from a tag
+        # workflow_dispatch from a branch ref would pass the prerelease check
+        # (package.json may already contain a prerelease version) but fail here
+        # with a confusing "tag does not match" error.  Catch it early.
+        run: |
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            echo "::error::publish-beta.yml must be triggered from a tag ref (got ref_type=$GITHUB_REF_TYPE, ref=$GITHUB_REF_NAME). Re-run from the correct tag in the GitHub UI."
+            exit 1
+          fi
+
+      - name: Verify tag matches package.json version
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          PKG_VERSION=$(jq -r .version package.json)
+          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $PKG_VERSION"
+            exit 1
+          fi
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Test
+        run: pnpm test
+
+      # Invariant: publish with the npm CLI, not `pnpm publish` (see the
+      # matching invariant comment in publish.yml for the full rationale).
+      # --tag beta ensures this never touches the `latest` dist-tag.
+      - name: Publish to npm as beta (with provenance)
+        run: npm publish --provenance --tag beta
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Create GitHub Release (prerelease)
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
+        with:
+          prerelease: true
+          generate_release_notes: true

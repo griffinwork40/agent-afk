@@ -11,6 +11,8 @@ import type { McpManager } from '../../../agent/mcp/index.js';
 import type { createConsoleWriter } from '../../slash/writer.js';
 import { formatStatusFields } from './shared.js';
 import type { FastModeController } from '../../../agent/fast-mode.js';
+import type { AgentModelInput } from '../../../agent/types.js';
+import { getDefaultSubagentModel } from '../../../agent/session/default-subagent-model.js';
 import { resolveModelId } from '../../../agent/session/model-resolution.js';
 import { providerForModel } from '../../../agent/providers/index.js';
 import { isCustomOpenAIEndpoint } from '../../../agent/providers/openai-compatible/query/fast-tier-session.js';
@@ -27,6 +29,8 @@ export function createReplSlashContext(a: {
   ledger: TrustedSkillLedger;
   mcpManager: McpManager | undefined;
   fastModeController: FastModeController;
+  /** Broadcast setter for /subagent-model; wired onto the returned context. */
+  setDefaultSubagentModel?: (model: AgentModelInput) => void;
   anthropicBaseUrl?: string;
   openaiBaseUrl?: string;
   explicitProvider?: string;
@@ -103,7 +107,9 @@ export function createReplSlashContext(a: {
     },
     // Expose mcpManager so `/mcp auth complete` can call completeAuth().
     ...(a.mcpManager !== undefined ? { mcpManager: a.mcpManager } : {}),
+    ...(a.setDefaultSubagentModel !== undefined ? { setDefaultSubagentModel: a.setDefaultSubagentModel } : {}),
   };
+  a.stats.defaultSubagentModel ??= getDefaultSubagentModel(a.stats.model);
   const interactions = createReplInteractions({
     out: a.writer, getCompositor: () => slashCtx.getCompositor?.() ?? null,
   });

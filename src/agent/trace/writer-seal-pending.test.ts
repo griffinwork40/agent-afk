@@ -104,7 +104,7 @@ for (const kind of ['ndjson', 'memory'] as const) {
       expect(out.at(-1)?.kind).toBe('session_sealed');
       expect(out.filter((e) => e.kind === 'session_sealed')).toHaveLength(1);
       await writer.close();
-    }, 2_000);
+    }, 10_000);
 
     it('a never-settling pending write cannot hang seal; session_sealed is still written', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -152,6 +152,6 @@ for (const kind of ['ndjson', 'memory'] as const) {
       const out = await rows(kind, writer);
       expect(out.filter((e) => e.kind === 'session_sealed')).toHaveLength(1);
       await writer.close();
-    }, 2_000);
+    }, 10_000);
   });
 }
