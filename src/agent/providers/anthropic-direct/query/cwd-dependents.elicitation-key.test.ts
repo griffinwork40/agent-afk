@@ -12,14 +12,14 @@
  * #5507) for the anthropic-direct cwd-rebuild path. Closes #5515 path 2.
  *
  * The same assertion as the scheduler test:
- *   - real default hook registry (createHookRegistry()),
+ *   - real default hook registry (createDefaultHookRegistry()),
  *   - real elicitationRouter,
  *   - per-session handler installed under `elicitationKey`,
  *   - no global handler (global slot not set → hasHandler('no-such-session') === false),
  *   - ask_question gate PASSES after a cwd re-anchor.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createCwdDependentsFactory, type CwdDependentsFactoryArgs } from './cwd-dependents.js';
 import { buildStableSystemPrefix } from './system-prompt.js';
 import { buildRuntimeStateSource } from '../../../awareness/index.js';
@@ -115,6 +115,19 @@ function makeFactory(
   });
 }
 
+// Per-test teardown handles the two tests that open a real memoryStore.
+let _memoryStoreToClose: { close(): void } | undefined;
+let _elicitationKeyToUninstall: string | undefined;
+
+afterEach(() => {
+  _memoryStoreToClose?.close();
+  _memoryStoreToClose = undefined;
+  if (_elicitationKeyToUninstall !== undefined) {
+    elicitationRouter.uninstallForSession(_elicitationKeyToUninstall);
+    _elicitationKeyToUninstall = undefined;
+  }
+});
+
 describe('cwd-dependents elicitationKey threading after cwd re-anchor', () => {
   it('elicitationKey is forwarded to the rebuilt dispatcher opts', () => {
     const elicitationKey = 'ad-daemon-task-cwd-rebuild';
@@ -149,6 +162,8 @@ describe('cwd-dependents elicitationKey threading after cwd re-anchor', () => {
   it('gate passes after cwd rebuild: per-session handler is reached via elicitationKey', async () => {
     const elicitationKey = 'ad-daemon-task-cwd-rebuild-gate';
     const { registry: hookRegistry, memoryStore } = createDefaultHookRegistry();
+    _memoryStoreToClose = memoryStore;
+    _elicitationKeyToUninstall = elicitationKey;
     const deps = makeDeps(hookRegistry);
 
     // Install a per-session handler under elicitationKey (scheduler pattern).
@@ -174,18 +189,12 @@ describe('cwd-dependents elicitationKey threading after cwd re-anchor', () => {
     const { dispatcher } = factory(WORKTREE_CWD);
 
     // Execute ask_question through the rebuilt dispatcher.
-    let result: ToolResult | undefined;
-    try {
-      result = await dispatcher.execute({
-        id: 'toolu_cwd_1',
-        name: 'ask_question',
-        input: { question: 'Deploy after cwd switch?', type: 'confirm' },
-        signal: new AbortController().signal,
-      });
-    } finally {
-      elicitationRouter.uninstallForSession(elicitationKey);
-      memoryStore.close();
-    }
+    const result = await dispatcher.execute({
+      id: 'toolu_cwd_1',
+      name: 'ask_question',
+      input: { question: 'Deploy after cwd switch?', type: 'confirm' },
+      signal: new AbortController().signal,
+    });
 
     // 1. No global handler was present.
     expect(globalHandlerSeen).toBe(false);
@@ -199,6 +208,7 @@ describe('cwd-dependents elicitationKey threading after cwd re-anchor', () => {
 
   it('gate blocks after cwd rebuild when elicitationKey is absent (control)', async () => {
     const { registry: hookRegistry, memoryStore } = createDefaultHookRegistry();
+    _memoryStoreToClose = memoryStore;
     const deps = makeDeps(hookRegistry);
 
     // No handler, no elicitationKey — gate MUST block.
@@ -219,7 +229,5 @@ describe('cwd-dependents elicitationKey threading after cwd re-anchor', () => {
     });
 
     expect(result?.content).toContain(ASK_QUESTION_GATE_REASON);
-
-    memoryStore.close();
   });
 });
