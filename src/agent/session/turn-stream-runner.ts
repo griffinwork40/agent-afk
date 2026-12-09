@@ -345,6 +345,24 @@ export class TurnStreamRunner {
         ? effectiveContent
         : this.summarize(effectiveContent);
 
+    // R2.2 (#5562): run all fallible preparation BEFORE pushing to the input
+    // stream. The input stream is a FIFO shared with the provider; once a
+    // message is pushed, a later send that reaches the provider can read it as
+    // its own. If `ensureLedger` throws after the push but before `startTurn`,
+    // no open turn exists to drain the pending message, so it leaks into the
+    // next turn. Guard pattern mirrors R2.1 (onTurnStart throw, issue #5175).
+    try {
+      this.ensureLedger();
+    } catch (err) {
+      this.turns.withdraw(send);
+      throw err;
+    }
+
+    // `content` is the caller's own message; `effectiveContent` may carry
+    // drained framework context in front of it. Record both so the web
+    // session list can title the session from what the user actually typed.
+    const inputSummary = typeof content === 'string' ? content : this.summarize(content);
+
     const userMessage: Message = {
       role: 'user',
       content: historySummary,
@@ -353,11 +371,6 @@ export class TurnStreamRunner {
     this.deps.conversationHistory.push(userMessage);
     inputStream.pushUserMessage(effectiveContent);
 
-    this.ensureLedger();
-    // `content` is the caller's own message; `effectiveContent` may carry
-    // drained framework context in front of it. Record both so the web
-    // session list can title the session from what the user actually typed.
-    const inputSummary = typeof content === 'string' ? content : this.summarize(content);
     this.deps.ledger.recordUser(historySummary, inputSummary);
 
     this.deps.incInboundMessageCount();
