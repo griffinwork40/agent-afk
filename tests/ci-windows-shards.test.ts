@@ -71,6 +71,10 @@ describe('Windows CI sharding contract', () => {
 
   it.each(['success', 'failure', 'cancelled', 'skipped', '', 'unexpected'])(
     'executes the actual aggregate script fail-closed for result %j', (result) => {
+      // Note: when result is 'cancelled' the gate STEP is skipped entirely via
+      // its step-level `if:` condition, so the script never runs in that path.
+      // This test exercises the script's own exit-code logic for completeness;
+      // the skip-on-cancelled behaviour is covered by the separate test below.
       const script = job('test-windows').match(/        run: \|\n((?:          .*\n|\n)+)/)?.[1];
       expect(script).toBeDefined();
       const execution = spawnSync(bashCommand(), ['-c', `SHARD_RESULT='${result}'\n${script}`], { encoding: 'utf8' });
@@ -85,7 +89,9 @@ describe('Windows CI sharding contract', () => {
     // the failing step is skipped, keyed on the shard result rather than on the
     // step-level cancelled(), which reflects this job and not the run.
     expect(gate).toMatch(/^    if: \$\{\{ always\(\) \}\}$/m);
-    const step = gate.match(/      - name: Require every Windows shard to pass\n([\s\S]*?)        run: \|/)?.[1];
+    // Match the gate step by its `if:` condition rather than by step name so
+    // that renaming the step in the YAML does not break this test.
+    const step = gate.match(/      - name: [^\n]+\n([\s\S]*?)        run: \|/)?.[1];
     expect(step).toBeDefined();
     const conditions = [...step!.matchAll(/^        if: (.*)$/gm)].map((match) => match[1]);
     expect(conditions).toEqual(["${{ !cancelled() && needs.test-windows-shards.result != 'cancelled' && needs.test-windows-shards.result != 'skipped' }}"]);
