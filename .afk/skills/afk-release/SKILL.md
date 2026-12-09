@@ -66,6 +66,11 @@ pass and `HEAD` matches `origin/main`.
 3. If no candidate qualifies, run `gh workflow run ci.yml --ref main` once. Take the run ID from the URL it returns. If there is no URL, stop with BLOCKED and report that the CLI did not identify the run; do not guess from the latest run. Use `gh run view <id> --json headSha,url` to confirm the dispatched run is on the expected SHA before waiting. If the run is not visible yet, retry the view every 5 seconds for up to 1 minute. If the run cannot be verified or the SHA differs, stop with BLOCKED and the dispatched URL.
 4. Wait with `gh run watch <id> --exit-status`. If it fails, stop with BLOCKED and the run URL. On success, fetch the results with `gh run view <id> --json headSha,status,conclusion,jobs,url` and apply step 2 again. If any requirement fails, stop with BLOCKED and the run URL.
 
+Check 4 covers the source commit only. The `chore(release)` commit that
+`scripts/release.mjs` creates and tags changes only `package.json` and
+`CHANGELOG.md`, and it gets no macOS or Windows shard run: its push run skips
+both platforms, and `publish.yml` runs lint and tests on Ubuntu.
+
 ## Phase 2: Choose the bump
 
 An explicit `patch|minor|major|x.y.z` argument wins, with one exception:

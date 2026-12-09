@@ -52,6 +52,11 @@ every releasable merge to `main`, has been removed.
    blocks the release. The `afk-release` skill performs this preflight;
    `scripts/release.mjs` does not check CI itself.
 
+   This covers the source commit only. The `chore(release)` commit that
+   `scripts/release.mjs` creates and tags changes only `package.json` and
+   `CHANGELOG.md`. It gets no macOS or Windows shard run: its push run skips
+   both platforms, and `publish.yml` runs lint and tests on Ubuntu.
+
 5. Dry-run, then release:
 
    ```bash
