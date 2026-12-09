@@ -48,8 +48,7 @@ describe('Windows CI sharding contract', () => {
     expect(shards).toMatch(/^        run: pnpm test --shard=\$\{\{ matrix.shard \}\}\/2$/m);
     expect(shards).toContain('node-version: 22');
     expect(shards).toContain('run: pnpm install --frozen-lockfile');
-    // Platform shards skip on push to main (batch-merge optimisation); other weakening flags are still disallowed.
-    expect(shards).toContain('if: github.event_name != \'push\'');
+    expect(shards).toMatch(/^    if: github\.event_name != 'push'$/m);
     expect(shards).not.toMatch(/^\s+(?:continue-on-error|needs):/m);
     const actions = [...shards.matchAll(/uses: (\S+)/g)].map((match) => match[1]);
     const coverageActions = [...job('test').matchAll(/uses: (\S+)/g)].map((match) => match[1]);
@@ -79,7 +78,7 @@ describe('Windows CI sharding contract', () => {
     },
   );
 
-  it('skips only the gate step, and only for a cancelled shard result (#4962)', () => {
+  it('skips the Windows gate step, not the wrapper job, on skipped or cancelled shards (#4962)', () => {
     const gate = job('test-windows');
     // The job keeps always(); a superseded run leaves shards `cancelled`, so only
     // the failing step is skipped, keyed on the shard result rather than on the
@@ -113,8 +112,7 @@ describe('Windows CI sharding contract', () => {
     expect(shards).toContain('fail-fast: false');
     expect(shards).toMatch(/^        shard: \[1, 2\]$/m);
     expect(shards).toMatch(/^        run: pnpm test --shard=\$\{\{ matrix.shard \}\}\/2$/m);
-    // Platform shards skip on push to main (batch-merge optimisation); other weakening flags are still disallowed.
-    expect(shards).toContain('if: github.event_name != \'push\'');
+    expect(shards).toMatch(/^    if: github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'$/m);
     expect(shards).not.toMatch(/^\s+(?:continue-on-error|needs):/m);
     const gate = job('test-macos');
     expect(gate).toContain('name: Test (macos-latest)');
@@ -123,6 +121,13 @@ describe('Windows CI sharding contract', () => {
     expect(gate).toMatch(/^    if: \$\{\{ always\(\) \}\}$/m);
     expect(gate).toContain('SHARD_RESULT: ${{ needs.test-macos-shards.result }}');
     expect(gate).not.toContain('continue-on-error:');
+  });
+
+  it('declares both nightly and manual triggers for the full matrix', () => {
+    const triggers = workflow.match(/^on:\n([\s\S]*?)(?=^\S)/m)?.[1];
+    expect(triggers).toBeDefined();
+    expect(triggers).toMatch(/^  schedule:\n    - cron: '(?:[1-9]|[1-5]\d) \d+ \* \* \*'$/m);
+    expect(triggers).toMatch(/^  workflow_dispatch:$/m);
   });
 
   it('retains independent compatibility, PTY, smoke, build, docs and dashboard checks', () => {

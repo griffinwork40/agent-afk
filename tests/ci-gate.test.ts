@@ -24,9 +24,8 @@ describe('aggregate CI gate', () => {
     expect(gate).toMatch(/^    if: \$\{\{ always\(\) \}\}$/m);
     expect(gate).toContain('NEEDS_JSON: ${{ toJSON(needs) }}');
     expect(gate).not.toMatch(/^        if:|continue-on-error:/m);
-    // Platform shard jobs (macOS, Windows) skip on push-to-main; all others
-    // cannot legitimately skip. Adding new conditional jobs requires revisiting
-    // the skip policy, not silently accepting every skipped job.
+    // Only platform shard jobs can legitimately skip. Adding new conditional
+    // jobs requires revisiting the skip policy.
     for (const [id, block] of blocks) {
       if (id !== 'ci-gate' && id !== 'test-windows' && id !== 'test-macos' && id !== 'test-windows-shards' && id !== 'test-macos-shards') expect(block).not.toMatch(/^    if:/m);
     }
@@ -34,31 +33,46 @@ describe('aggregate CI gate', () => {
     expect(blocks.get('test-macos')).toMatch(/^    if: \$\{\{ always\(\) \}\}$/m);
   });
 
-  it.each(['success', 'failure', 'cancelled', 'skipped', '', 'unexpected'])(
-    'executes the actual inline gate for dependency result %j', (result) => {
-      const outcomes = Object.fromEntries([...blocks.keys()].filter((id) => id !== 'ci-gate')
-        .map((id) => [id, { result: (id === 'test-windows-shards' || id === 'test-macos-shards') ? result : 'success' }]));
-      const execution = execute(outcomes);
+  const mac = 'test-macos-shards';
+  const windows = 'test-windows-shards';
+  const scenarios = [[mac], [windows], [mac, windows], ['test'], []];
+  // Exit codes: macOS skipped, Windows skipped, both skipped, Ubuntu skipped, all success.
+  const skipMatrix = {
+    push: [0, 0, 0, 1, 0],
+    pull_request: [0, 1, 1, 1, 0],
+    schedule: [1, 1, 1, 1, 0],
+    workflow_dispatch: [1, 1, 1, 1, 0],
+    unexpected: [1, 1, 1, 1, 0],
+  };
+  it.each(Object.entries(skipMatrix).flatMap(([event, codes]) =>
+    scenarios.map((skipped, index) => ({ event, skipped, code: codes[index]! })),
+  ))('exits $code on $event with skipped jobs $skipped', ({ event, skipped, code }) => {
+    const execution = execute(dependencyResults(skipped, 'skipped'), event);
+    expect(execution.error).toBeUndefined();
+    expect(execution.status).toBe(code);
+  });
+
+  it.each(['failure', 'cancelled', '', 'unexpected'])(
+    'rejects %j even for platform shards that may skip on push', (result) => {
+      const execution = execute(dependencyResults([mac, windows], result), 'push');
       expect(execution.error).toBeUndefined();
-      // Platform shard jobs are skipped on push-to-main (tolerated by ci-gate).
-      expect(execution.status).toBe(result === 'success' || result === 'skipped' ? 0 : 1);
+      expect(execution.status).toBe(1);
+      expect(execution.stderr).toContain(`::error::${mac}: ${result}`);
+      expect(execution.stderr).toContain(`::error::${windows}: ${result}`);
     },
   );
 
-  it('rejects skipped platform shards on non-push events', () => {
-    const outcomes = Object.fromEntries([...blocks.keys()].filter((id) => id !== 'ci-gate')
-      .map((id) => [id, { result: (id === 'test-windows-shards' || id === 'test-macos-shards') ? 'skipped' : 'success' }]));
-    const execution = execute(outcomes, 'pull_request');
-    expect(execution.error).toBeUndefined();
-    expect(execution.status).toBe(1);
-  });
-
   it('fails closed with no dependency results', () => {
-    expect(execute({}).status).toBe(1);
+    expect(execute({}, 'push').status).toBe(1);
   });
 });
 
-function execute(outcomes: Record<string, { result: string }>, eventName = 'push') {
+function dependencyResults(overrides: string[], result: string) {
+  return Object.fromEntries([...blocks.keys()].filter((id) => id !== 'ci-gate')
+    .map((id) => [id, { result: overrides.includes(id) ? result : 'success' }]));
+}
+
+function execute(outcomes: Record<string, { result: string }>, eventName: string) {
   const script = gate.match(/          node <<'NODE'\n([\s\S]*?)          NODE/)?.[1];
   expect(script).toBeDefined();
   // Run the exact JS from the workflow, on all platforms, without needing a
