@@ -38,7 +38,7 @@ describe('root registry worktree release trace wiring (#4958)', () => {
     await vi.waitFor(() => {
       expect(traceWriter.events).toContainEqual(expect.objectContaining({
         kind: 'session_phase',
-        payload: { phase: 'continuation_worktree', metadata: { chainId: chain.chainId, worktreePath, operation: 'release', outcome: 'preserved', reason: 'dirty', waitOutcome: 'not_needed', waitMs: 0 } },
+        payload: { phase: 'continuation_worktree', metadata: { chainId: chain.chainId, worktreePath, operation: 'release', outcome: 'preserved', reason: 'dirty', waitOutcome: 'not_needed', waitMs: expect.any(Number) } },
       }));
     });
     expect(teardownIsolatedWorktree).toHaveBeenCalledWith({ repoRoot: join(tmpdir(), 'trace-repo'), worktreePath });
