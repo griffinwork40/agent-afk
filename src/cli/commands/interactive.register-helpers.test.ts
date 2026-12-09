@@ -15,6 +15,10 @@ vi.mock('./interactive/startup-session-picker.js', () => ({
   runStartupSessionPicker: vi.fn(),
 }));
 
+vi.mock('./interactive/startup-project-picker.js', () => ({
+  runStartupProjectPicker: vi.fn().mockResolvedValue({ selectedPath: undefined }),
+}));
+
 // Also mock resolveResumeTarget (used by validateResumeOption inside the helper)
 vi.mock('../resume-session.js', () => ({
   resolveResumeTarget: vi.fn(() => ({ stored: true })),
