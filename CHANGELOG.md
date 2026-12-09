@@ -12,15 +12,78 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [7.5.0] - 2026-12-08
+
 ### Added
+- Add `/subagent-model` slash command for mid-session default switch (#5597) (5a6285340)
+- Add `--dry-run` to `afk whatif` / `/whatif` (#4870) (45a88a07d)
+- Add non-interactive session export command (#4909) (cca8e19e1)
+- Add `AFK_SCOPED_NEGATIVE_GATE` stop hook (#5524) (3f63f21c9)
+- Add beta/prerelease publish pipeline (#5600) (87646b4ea)
+- Add nightly CI schedule as platform-test safety net (#5642) (440d08492)
+
+### Changed
+- Remove `--dangerously-skip-permissions` analogy from README bypass-mode description (#5535) (fb2be6e8d)
+- Extract replyForError to unify error-to-reply classification (#5586) (bcfe0b961)
+
+### Fixed
+- Fix crash-loop guard accounting for zero budget, monotonic clock, boundary, and start failures (#5132) (8fcf06535)
+- Thread allowedTools through skill factory and block all restricted remote dispatch (#5546) (ba71099df)
+- Carry tool allowlists across dispatch hops (#5546) (c9b9b01a0)
+- Close four cancellation windows in subagent lifecycle (#5545) (ac2a37388)
+- Steering acks dropped messages, cancel ownership check, bg failures hide chain id (#5549) (15a2b740e)
+- Bound drain turns with wall-clock timeout, surface errors, single terminal row (#5544) (93d9ccb2b)
+- Remote dispatch abort cancellation, buffer bounds, background mode guard (#5550) (497ecd4ab)
+- Preserve stream buffer tail past MAX_STREAM_BUF cap in remote dispatch (#5550) (ba45646ac)
+- Thread remote stopReason, classify refusal/content_filter as incomplete, add tool-failure notice (#5548) (86a1a4c0c)
+- Drain stale watchdog tool ids on retry, document soft-deadline asymmetry (#5547) (9857cdc12)
+- Skip dependents of attachment-error nodes, randomize output fence, add schema bounds (#5551) (d2a38fa43)
+- ESM crypto import and thread preSkippedNodeIds through compose detach path (#5551) (382a94aa8)
+- Skip awaitingUser accounting for async handoff handlers (#5514) (794c89254)
+- Register exhaustion-path release write and merge release writes on Telegram/web surfaces (#4958) (348c68143)
+- Collect dispose-path release writes before trace seal (#4958) (a868dfc88)
+- Bound kept-worktree release waits and trace outcomes (#4958) (54a326e54)
+- Address blocking session-export findings: XSS, format validation, secret redaction (#4909) (c817453d8)
+- Replace Option import with .option() and runtime format guard (#4909) (132469582)
+- Distinguish journal-meta cwd rejection message from ACP-record check (#5494) (7f559e425)
+- Fix WCAG AA color-contrast on session-detail-placeholder chips (#4333) (3f8c4551e)
+- Guard audit-fit classifyInspectorResult against incomplete stop reasons (#5542) (125b87e2c)
+- Add MAX_EDITS cap test and commandHoldFile JSDoc priority note (#5487) (b2a182d09)
+- Address remaining LSP wave 2 advisory findings (#5015) (46c45e8c5)
+- Snapshot pendingStopInjection before dispatchSlash; clear only if unchanged (#5453) (8b4ec8c7f)
+- Clear stale Stop injection on handled slash continue path (#5453) (d7c19beff)
+- Harden traversal guard for Windows cross-drive paths (4f5783edd)
+- Escape backslashes before pipes in GFM table cells (#4925) (e26892309)
+- Dim discriminator tag in message author display (65fa71e13)
+- Add regression test for contents: undefined hover edge case (#5537) (bf5fc07bc)
+
+## [7.4.0] - 2026-12-08
+
+### Added
+- Add daemon worktree-prune and tool-health config keys to /config menu with cron validation and drift-detection test (#5599) (45d4f5d14)
+- Design every dark-theme tone and render it faithfully at each colour depth (#5534) (278442e30)
 - Add scoped-negative behavioral check (#5523) (77106ce64)
+- Color the status-line model name by model family (1aa2bb3ed)
 - Auto-wire executors in query/queryText/run for batteries-included SDK (#5466) (8a89a11ac)
+- Surface runner-up alternative in code-fix recommendations (e2cefd6c2)
+- Cooldown-gated advisory notices at startup and between turns (3926d394f)
 - Add artifact_id field to workspace entries with format guard and migration (#1415) (0f9deda61)
 
 ### Changed
 - Rename "bypass" to "unrestricted" across all user-facing surfaces (#5260) (ec0be581a)
+- Clarify worktree isolation is a separate checkout, not a write boundary (#5543) (cd174f66d)
 
 ### Fixed
+- Route user/project fork skills through renderForkOutcome; guard schema-output wind-down (#5542) (#5555) (ae11c82ac)
+- Zero stale frame rows in prepareForScreenWipe and update stale comments (#5460) (0be9d3226)
+- Document mixed-TTL over-count in cache write split fallback (#5461) (11129c4a9)
+- Guard basename bypass in poll allowlist and document stdout matching behavior (#5458) (fbc8236e1)
+- Honor abort in closed-router rotation shell-out, correct trace event, and surface failures (#5048) (f3d463895)
+- Race cancel() against drain timeout; preserve worktree on rev-list error (#5539, #5540) (22e2db0f0)
+- Surface denial-circuit-breaker trip episodes in insights panel (#3849) (#5123) (1e1865808)
+- Mark framework context with a harness envelope and queue/withdraw hook context correctly (#4955) (1c95470e2)
+- Stamp lastCheckedAt on marketplace updated path, fix stale idx in updateAll (52b1b8353)
+- Remove --dangerously-skip-permissions flag accidentally re-added by #5260 (#5533) (ecaba3288)
 - Extract shared applyRootOverrides helper for cwd/writeRoots/readRoots (#5120) (23a7be824)
 - Centralize sensitive-root candidate derivation into shared helper (#5124) (ad0876277)
 - Stop trimming worktree exclude entries and surface write failures at lock sites (#5045) (9a10d256a)
@@ -29,6 +92,10 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 - Harden readJournalMetaCwd with version gate, bounded read, and preamble scan (#5468) (1e11a1511)
 - Handle modelFallback notice on already-current model path (#4904) (767ef7780)
 - Fix compositor byte-order: full-width EL0 guard, rearm flush order, paint-before-erase sequencing, and footer repaint (#4908) (71e10c62f)
+- Add delayed auth retry and include worktree context in child failures (#5022) (749aad201)
+- Unify LSP signal path for hover and handle undefined contents (#5405) (a80ed6162)
+- Simplify answer-ack placement and add suspend/resume order assertion (#5443) (aa23006c2)
+- Restore green CI: Windows chat smoke step, test type-check ratchet (#5516) (08a2fa709)
 
 ### Removed
 - Remove Threads cross-posting script (#5532) (8b313d87c)

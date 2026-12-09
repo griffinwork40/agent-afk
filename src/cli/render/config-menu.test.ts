@@ -105,7 +105,7 @@ describe('categoryOf', () => {
     expect(categoryOf('interactive.suggestGhost')).toBe('Interactive');
     expect(categoryOf('telegram.notify.mode')).toBe('Telegram');
     expect(categoryOf('permissionMode')).toBe('Advanced');
-    expect(categoryOf('daemon.task')).toBe('Advanced');
+    expect(categoryOf('daemon.task')).toBe('Daemon');
     expect(categoryOf('bgSummaries')).toBe('Session');
   });
 });

@@ -90,12 +90,12 @@ describe('process-launcher sandbox wiring', () => {
       sandboxPolicy: 'workspace-write',
     });
 
-    // sandbox builder must have been called with correct cwd and os.tmpdir()
+    // sandbox builder must have been called with correct cwd and the env-derived temp dir
     expect(mocks.build).toHaveBeenCalledWith(
       'echo hello',
       'workspace-write',
       '/synthetic/cwd',
-      os.tmpdir(),
+      '/synthetic/tmp',
     );
 
     // spawn must receive the sandbox binary and its args, not the raw command
@@ -147,7 +147,7 @@ describe('process-launcher sandbox wiring', () => {
       sandboxPolicy: 'workspace-write',
     });
 
-    expect(mocks.build).toHaveBeenCalledWith('true', 'workspace-write', process.cwd(), os.tmpdir());
+    expect(mocks.build).toHaveBeenCalledWith('true', 'workspace-write', process.cwd(), '/synthetic/tmp');
 
     proc.emit('exit', 0, null);
     proc.emit('close', 0, null);

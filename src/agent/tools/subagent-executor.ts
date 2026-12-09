@@ -58,6 +58,11 @@ export class SubagentExecutor implements SubagentControl {
     this.ctx.subagentManager.setCwd(cwd);
   }
 
+  /** Update the default model for future subagent dispatches (mid-session /subagent-model). */
+  setDefaultSubagentModel(model: import('../types.js').AgentModelInput): void {
+    this.ctx.defaultSubagentModel = model;
+  }
+
   /**
    * Re-point the trace writer forked sub-agents inherit, after a REPL
    * `/resume` replaced the session that owned the previous writer. Mirrors
@@ -210,7 +215,7 @@ export class SubagentExecutor implements SubagentControl {
 
   supportsBackgroundJobs(): boolean { return this.ctx.backgroundRegistry !== undefined; }
   hasPromotableForeground(): boolean { return this.supportsBackgroundJobs() && this.promotionTriggers.size > 0; }
-  async cancelBackgroundJob(call: ToolCall): Promise<ToolResult> { return executeBackgroundCancel(this.ctx.backgroundRegistry, call); }
+  async cancelBackgroundJob(call: ToolCall): Promise<ToolResult> { return executeBackgroundCancel(this.ctx.backgroundRegistry, call, this.ctx.parentSession.sessionId); }
   async sendMessageToAgent(call: ToolCall): Promise<ToolResult> { return executeSendMessage(this.ctx.backgroundRegistry, call, this.ctx.parentSession.sessionId); }
   getBackgroundJobHealth(call: ToolCall): ToolResult { return executeBackgroundHealth(this.ctx.backgroundRegistry, call, this.ctx.parentSession.sessionId); }
   hasActiveForeground(): boolean { return this.activeForegroundHandles.size > 0; }

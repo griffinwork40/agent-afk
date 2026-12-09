@@ -174,6 +174,44 @@ async function handleWhatif(ctx: SlashContext, args: string): Promise<void> {
     return;
   }
 
+  // --dry-run: print the resolved spec and run plan, then return (#4870).
+  if (parsed.dryRun) {
+    const analystModelResolved = parsed.options.analystModel ?? 'claude-sonnet-4-5';
+    const agentModelResolved =
+      parsed.options.agentModel ??
+      (ctx.stats.model as string | undefined) ??
+      (config.model as string) ??
+      'claude-sonnet-4-5';
+    const o = parsed.options;
+    ctx.out.line('=== whatif dry-run ===');
+    ctx.out.line('');
+    ctx.out.line(`Title   : ${spec.title}`);
+    ctx.out.line('Changes :');
+    for (const ch of spec.changes) {
+      ctx.out.line(`  • ${describeChange(ch)}`);
+    }
+    ctx.out.line('');
+    ctx.out.line('Run plan:');
+    ctx.out.line(`  Agent model    : ${agentModelResolved}`);
+    ctx.out.line(`  Analyst model  : ${analystModelResolved}`);
+    ctx.out.line(`  Verify         : ${o.verify ? 'yes' : 'no'}`);
+    if (o.verify) {
+      ctx.out.line(`  Samples        : ${o.samples}`);
+      ctx.out.line(`  Probes/predict : ${o.probes ?? 6}`);
+      ctx.out.line(`  Max predictions: ${o.maxPredictions ?? '(resolved from probes)'}`);
+      ctx.out.line(`  Real turns     : ${o.turns}`);
+      ctx.out.line(`  Concurrency    : ${o.concurrency}`);
+      ctx.out.line(`  Max turns/ep   : ${o.maxTurns}`);
+      ctx.out.line(`  Timeout        : ${o.episodeTimeoutMs / 1000}s`);
+      ctx.out.line(`  Budget cap     : $${o.maxUsd}`);
+      ctx.out.line(`  Judge          : ${o.judge}`);
+    }
+    ctx.out.line('');
+    ctx.out.line('(dry-run: no sandbox, prediction, or episode ran)');
+    ctx.setSoftStopHandler?.(null);
+    return;
+  }
+
   // Register stop handler for the run phase.
   ctx.setSoftStopHandler?.(() => ac.abort());
 
@@ -279,6 +317,7 @@ export const whatifCmd: SlashCommand = {
     '--yes',
     '--force',
     '--json',
+    '--dry-run',
   ],
   async handler(ctx: SlashContext, args: string): Promise<'continue'> {
     if (args.trim() === '' || args.trim() === '--help') {
