@@ -326,6 +326,33 @@ export const MISC_ENV_REGISTRY = [
     category: 'misc',
   },
 
+  // ── ACP server resource caps ──────────────────────────────────────────────
+  {
+    name: 'AFK_ACP_MAX_SESSIONS',
+    description:
+      'Maximum concurrent live sessions the ACP stdio server accepts. ' +
+      'Further session/new, session/load, and session/resume requests are rejected ' +
+      'with -32003 (resource exhausted) until a session is closed. ' +
+      'Default: 20. Set to 0 for no limit.',
+    type: 'number',
+    required: false,
+    default: '20',
+    example: '50',
+    category: 'misc',
+  },
+  {
+    name: 'AFK_ACP_MAX_WRITE_QUEUE',
+    description:
+      'Maximum pending outbound writes the ACP server queues before applying ' +
+      'backpressure to inbound line processing. Prevents unbounded promise ' +
+      'accumulation from a slow client. Default: 64. Set to 0 for no limit.',
+    type: 'number',
+    required: false,
+    default: '64',
+    example: '128',
+    category: 'misc',
+  },
+
   // ── Skill manifest ────────────────────────────────────────────────────────
   {
     name: 'AFK_SKILLS_MANIFEST_ALWAYS',

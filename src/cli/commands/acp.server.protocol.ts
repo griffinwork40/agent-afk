@@ -15,6 +15,7 @@ export const METHOD_NOT_FOUND = -32601;
 export const INVALID_PARAMS = -32602;
 export const INTERNAL_ERROR = -32603;
 export const RESOURCE_NOT_FOUND = -32002;
+export const RESOURCE_EXHAUSTED = -32003;
 
 /** Public messages per profile §9. Never include provider or path details. */
 export const ERROR_MESSAGES: Readonly<Record<number, string>> = {
@@ -24,6 +25,7 @@ export const ERROR_MESSAGES: Readonly<Record<number, string>> = {
   [INVALID_PARAMS]: 'Invalid params',
   [INTERNAL_ERROR]: 'Internal error',
   [RESOURCE_NOT_FOUND]: 'Resource not found',
+  [RESOURCE_EXHAUSTED]: 'Resource exhausted',
 };
 
 /** Maximum inbound line size in bytes, excluding the newline (1 MiB). */
