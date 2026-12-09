@@ -33,8 +33,7 @@ import type { ToolCategory } from '../tool-category.js';
 // All schemas that built-in dispatch covers — closed-world set composed of
 // the canonical `ALL_TOOL_SCHEMAS` (builtins + agent/skill/compose), the
 // separate memory-tools registry, the awareness-layer `getRuntimeStateTool`,
-// and the state-tool schemas (state_get, state_query, state_put, state_cas,
-// state_delete). If any of these gains a new schema, classification invariants
+// and the state-tool schemas (state_get, state_query, state_put, state_delete). If any of these gains a new schema, classification invariants
 // below must hold for it.
 const ALL_BUILTIN_SCHEMAS = [
   ...ALL_TOOL_SCHEMAS,
