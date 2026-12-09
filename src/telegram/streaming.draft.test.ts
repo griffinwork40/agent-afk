@@ -416,6 +416,103 @@ describe('sendOrEditDraft — 429 retry exhaustion throttle', () => {
 });
 
 // ---------------------------------------------------------------------------
+// sendOrEditDraft — entity-parse fallback (callDraftApi 400 branch)
+// ---------------------------------------------------------------------------
+//
+// When Bot API returns 400 "can't parse entities" on a sendMessageDraft call,
+// callDraftApi retries the same draft update as plain text (no parse_mode) so
+// the content reaches the user even when the HTML formatter emits a broken tag.
+// The retry must use the raw markdown text, NOT the HTML string — otherwise
+// literal `<b>`, `&amp;` etc. leak into the visible message.
+
+describe('sendOrEditDraft — entity-parse fallback', () => {
+  function makeEntityParseError(): TelegramError {
+    return new TelegramError({
+      error_code: 400,
+      description: "can't parse entities: unclosed tag at byte offset 42",
+    });
+  }
+
+  it('retries as plain text when the first call gets a 400 entity-parse error', async () => {
+    const { ctx, callApi } = makeCtx();
+    const state: DraftState = makeDraftState();
+    let attempt = 0;
+
+    callApi.mockImplementation(async () => {
+      attempt++;
+      if (attempt === 1) throw makeEntityParseError();
+      return {};
+    });
+
+    await sendOrEditDraft(state, ctx, 100, 'Hello **world**');
+
+    expect(attempt).toBe(2);
+    // The retry call must have no parse_mode (plain text).
+    const retryParams = callApi.mock.calls[1]![1] as Record<string, unknown>;
+    expect(retryParams['parse_mode']).toBeUndefined();
+    // State must reflect success.
+    expect(state.isDraftMode).toBe(true);
+    expect(state.lastDraftAt).toBeGreaterThan(0);
+  });
+
+  it('plain-text retry sends raw text, not HTML', async () => {
+    const { ctx, callApi } = makeCtx();
+    const state: DraftState = makeDraftState();
+    const rawText = 'Hello **world** & <friends>';
+    let attempt = 0;
+
+    callApi.mockImplementation(async () => {
+      attempt++;
+      if (attempt === 1) throw makeEntityParseError();
+      return {};
+    });
+
+    await sendOrEditDraft(state, ctx, 100, rawText);
+
+    // The retry's text param must be the raw input, not the HTML-converted version.
+    // Raw text must NOT contain HTML entities like &amp; or tags like <b>.
+    const retryParams = callApi.mock.calls[1]![1] as Record<string, unknown>;
+    const retryText = retryParams['text'] as string;
+    expect(retryText).toBe(rawText);
+    expect(retryText).not.toContain('&amp;');
+    expect(retryText).not.toContain('<b>');
+  });
+
+  it('clears draftId when both HTML and plain-text attempts fail', async () => {
+    const { ctx, callApi } = makeCtx();
+    const state: DraftState = makeDraftState();
+
+    callApi.mockImplementation(async (_method: string, params: Record<string, unknown>) => {
+      if (params['parse_mode'] === 'HTML') throw makeEntityParseError();
+      // Plain-text retry also fails.
+      throw new TelegramError({ error_code: 400, description: 'Bad Request: message is too long' });
+    });
+
+    // Must not throw — draft updates are cosmetic.
+    await expect(sendOrEditDraft(state, ctx, 100, 'text')).resolves.toBeUndefined();
+    expect(state.draftId).toBeNull();
+    expect(state.isDraftMode).toBe(false);
+    expect(state.lastDraftAt).toBeGreaterThan(0);
+  });
+
+  it('stamps lastDraftAt after successful plain-text fallback', async () => {
+    const { ctx, callApi } = makeCtx();
+    const state: DraftState = makeDraftState();
+    let attempt = 0;
+
+    callApi.mockImplementation(async () => {
+      attempt++;
+      if (attempt === 1) throw makeEntityParseError();
+      return {};
+    });
+
+    const before = Date.now();
+    await sendOrEditDraft(state, ctx, 100, 'text');
+    expect(state.lastDraftAt).toBeGreaterThanOrEqual(before);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // finalizeDraft
 // ---------------------------------------------------------------------------
 
