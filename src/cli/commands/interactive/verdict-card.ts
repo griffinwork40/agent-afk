@@ -321,6 +321,7 @@ function collectRows(state: TerminalState): Row[] {
   switch (state.kind) {
     case 'done':
       push('done', state.whatWasDone);
+      push('delivery', state.delivery);
       push('evidence', state.evidence);
       push('changed', state.whatChanged);
       // Skip a deferred row that merely echoes the done field — models
