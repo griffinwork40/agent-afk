@@ -197,7 +197,10 @@ export function projectOutputEvent(event: OutputEvent): LedgerPayload | null {
     case 'error':
       return { kind: 'error', message: event.error.message };
     case 'paused':
-      return { kind: 'paused', ...(event.resetsAt ? { resetsAt: event.resetsAt.toISOString() } : {}) };
+      return {
+        kind: 'paused',
+        ...(event.reason === 'usage-limit' && event.resetsAt ? { resetsAt: event.resetsAt.toISOString() } : {}),
+      };
     case 'resumed':
       return { kind: 'resumed' };
     case 'notice':
