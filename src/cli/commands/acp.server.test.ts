@@ -70,6 +70,10 @@ interface Harness {
   waitFor(n: number): Promise<unknown[]>;
   end(): Promise<void>;
   rawOutput(): string;
+  /** The promise returned by runAcpServer — resolves when the server exits. */
+  done: Promise<void>;
+  /** The stdin PassThrough fed to the server. */
+  input: PassThrough;
 }
 
 function startServer(opts: Partial<AcpServerOptions> = {}): Harness {
@@ -111,6 +115,8 @@ function startServer(opts: Partial<AcpServerOptions> = {}): Harness {
       await new Promise((r) => setImmediate(r));
     },
     rawOutput: () => raw,
+    done,
+    input,
   };
 }
 
@@ -421,11 +427,19 @@ describe('ACP server — shutdown bound (D17)', () => {
     h.send(init);
     await h.waitFor(1);
     process.emit('SIGINT', 'SIGINT');
+    // Await the server's done promise directly — NOT h.end(), which calls
+    // input.end() and independently unblocks the for-await loop via EOF.
     await new Promise<void>((resolve, reject) => {
       const t = setTimeout(() => reject(new Error('timed out waiting for server to shut down after idle SIGINT')), 1_000);
-      h.end().then(() => { clearTimeout(t); resolve(); }, reject);
+      h.done.then(() => { clearTimeout(t); resolve(); }, reject);
     });
+    // The signal handler must have called input.destroy() to break the loop.
+    // If onSignal's input.destroy() were removed, done would never resolve
+    // (input is still open and the for-await loop would block forever).
+    expect(h.input.destroyed).toBe(true);
     expect(h.logs.join('\n')).toMatch(/signal received/);
+    // Clean up: end the input so the harness is fully torn down.
+    h.input.end();
     expect(process.listenerCount('SIGINT')).toBe(sigintBefore);
   });
   it('SIGINT routes into the bounded teardown: sessions are released and handlers are removed', async () => {
