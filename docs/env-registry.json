@@ -10,6 +10,24 @@
       "category": "process"
     },
     {
+      "name": "AFK_ACP_MAX_SESSIONS",
+      "description": "Maximum concurrent live sessions the ACP stdio server accepts. Further session/new, session/load, and session/resume requests are rejected with -32003 (resource exhausted) until a session is closed. Default: 20. Set to 0 for no limit.",
+      "type": "number",
+      "required": false,
+      "default": "20",
+      "example": "50",
+      "category": "misc"
+    },
+    {
+      "name": "AFK_ACP_MAX_WRITE_QUEUE",
+      "description": "Maximum pending outbound writes the ACP server queues before applying backpressure to inbound line processing. Prevents unbounded promise accumulation from a slow client. Default: 64. Set to 0 for no limit.",
+      "type": "number",
+      "required": false,
+      "default": "64",
+      "example": "128",
+      "category": "misc"
+    },
+    {
       "name": "AFK_ALLOW_PROJECT_MCP",
       "description": "Opt-in to loading + spawning MCP servers declared in <cwd>/.mcp.json. Fail-closed: when unset (or 0), project-local servers are NOT spawned; set to a truthy value (1/true/yes/on) to load them. A project-local .mcp.json spawns arbitrary commands on session start, so it is off by default to prevent code execution when entering an untrusted repo (issue #571). Skipped servers are listed in a startup warning with the opt-in instruction.",
       "type": "boolean",
