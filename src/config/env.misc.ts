@@ -15,6 +15,15 @@
 import type { EnvVarMeta } from './env.js';
 
 export const MISC_ENV_REGISTRY = [
+  // ── Tool publish / generation caps ───────────────────────────────────────
+  {
+    name: 'AFK_ARTIFACT_SESSION_LIMIT',
+    description: 'Maximum number of artifacts the artifact_publish tool may register per session. Prevents unbounded storage growth in autonomous loops. Default: 50.',
+    type: 'string',
+    required: false,
+    category: 'misc',
+  },
+
   // ── Filesystem ────────────────────────────────────────────────────────────
   {
     name: 'AFK_WRITE_DENYLIST',
