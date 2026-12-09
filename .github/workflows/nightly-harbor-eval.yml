@@ -104,7 +104,7 @@ jobs:
             exit 1
           fi
           # Validate task_commit is a full 40-hex-char SHA to prevent injection.
-          if ! echo "$TASK_COMMIT" | grep -qE '^[0-9a-f]{40}$'; then
+          if ! echo "$TASK_COMMIT" | grep -iqE '^[0-9a-f]{40}$'; then
             echo "::error::task_commit is not a valid 40-char hex SHA: $TASK_COMMIT"
             exit 1
           fi
@@ -193,7 +193,7 @@ jobs:
             exit 1
           fi
           # Validate task_commit is a full 40-hex-char SHA to prevent injection.
-          if ! echo "$TASK_COMMIT" | grep -qE '^[0-9a-f]{40}$'; then
+          if ! echo "$TASK_COMMIT" | grep -iqE '^[0-9a-f]{40}$'; then
             echo "::error::task_commit is not a valid 40-char hex SHA: $TASK_COMMIT"
             exit 1
           fi

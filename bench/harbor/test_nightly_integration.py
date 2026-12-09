@@ -84,10 +84,10 @@ def test_install_provisions_god_stub(tmp_path):
     asyncio.run(agent.install(environment))
 
     # Collect all commands passed to exec_as_agent
-    commands = [c.kwargs['command'] for c in agent.exec_as_agent.call_args_list]
+    commands = [c.kwargs.get('command') or c.args[1] for c in agent.exec_as_agent.call_args_list]
 
     # At least one command must reference the god SKILL.md path
-    skill_md_path = '/logs/agent/skills/god/SKILL.md'
+    skill_md_path = str(agent.environment_logs_dir / 'skills/god/SKILL.md')
     stub_cmds = [cmd for cmd in commands if 'SKILL.md' in cmd]
     assert stub_cmds, (
         "install() did not write a god SKILL.md stub; "
