@@ -64,8 +64,8 @@ const NEGATIVE_EXISTENCE_PATTERNS: readonly RegExp[] = [
   /\bnever\s+(?:been\s+)?r(?:un|an)\b/i,
   // "was not done" / "were not done" / "has not been done" / "have not been done"
   /\b(?:was|were|has|have)\s+not\s+(?:been\s+)?done\b/i,
-  // "doesn't exist" / "does not exist" / "did not exist"
-  /\bdoes?\s+not\s+exist\b/i,
+  // "do not exist" / "does not exist" / "did not exist"
+  /\bdo(?:es)?\s+not\s+exist\b/i,
   /\bdoesn'?t\s+exist\b/i,
   /\bdid\s+not\s+exist\b/i,
   /\bdidn'?t\s+exist\b/i,
