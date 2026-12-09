@@ -73,6 +73,27 @@ detect_terminal() {
   echo "terminal"
 }
 
+# History: Finding #1 (HIGH security) — `local` keyword was used bare inside
+# a `case` branch (not a function), which is a bashism that fails on strict
+# POSIX shells. Warp logic extracted into a helper function.
+launch_warp() {
+  local afk_bin="$1"
+  # Warp deep-link URI passes the command directly; falls back to open -a Warp if encoding fails
+  local encoded_cmd
+  encoded_cmd=$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))" "$afk_bin" 2>/dev/null) || encoded_cmd=""
+  if [ -n "$encoded_cmd" ]; then
+    open "warp://action/new_tab?command=${encoded_cmd}"
+  else
+    open -a Warp
+    osascript - "$afk_bin" <<'APPLESCRIPT'
+on run argv
+  set afkPath to item 1 of argv
+  display notification "Run: " & afkPath with title "Agent AFK" subtitle "Warp opened"
+end run
+APPLESCRIPT
+  fi
+}
+
 TERM_APP=$(detect_terminal)
 
 # History: Finding #1 (HIGH security) — AFK_BIN was interpolated bare inside
@@ -95,20 +116,10 @@ end run
 APPLESCRIPT
     ;;
   warp)
-    # Warp deep-link URI passes the command directly; falls back to open -a Warp if encoding fails
-    local encoded_cmd
-    encoded_cmd=$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))" "$AFK_BIN" 2>/dev/null) || encoded_cmd="$AFK_BIN"
-    if [ -n "$encoded_cmd" ]; then
-      open "warp://action/new_tab?command=${encoded_cmd}"
-    else
-      open -a Warp
-    fi
-    osascript - "$AFK_BIN" <<'APPLESCRIPT'
-on run argv
-  set afkPath to item 1 of argv
-  display notification "Run: " & afkPath with title "Agent AFK" subtitle "Warp opened"
-end run
-APPLESCRIPT
+    # History: Finding #2 (HIGH correctness) — Warp branch unconditionally
+    # fell through to an osascript notification even on deep-link success.
+    # Notification now displays only when the deep-link URI is unavailable.
+    launch_warp "$AFK_BIN"
     ;;
   ghostty)
     # History: Finding #6 (MEDIUM api-compat) — Ghostty does not support -e via

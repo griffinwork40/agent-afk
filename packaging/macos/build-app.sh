@@ -125,7 +125,11 @@ rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS"
 mkdir -p "$APP_DIR/Contents/Resources"
 
-cp "$SCRIPT_DIR/Info.plist"  "$APP_DIR/Contents/Info.plist"
+# History: Finding #3 (HIGH correctness) — CFBundleVersion was hardcoded
+# 1.0.0 in Info.plist. Stamp the placeholder with the real version from
+# package.json so Finder, mdls and system_profiler report the correct version.
+AFK_VERSION=$(node -e "process.stdout.write(require('$REPO_ROOT/package.json').version)")
+sed "s/__AFK_VERSION__/$AFK_VERSION/g" "$SCRIPT_DIR/Info.plist" > "$APP_DIR/Contents/Info.plist"
 cp "$SCRIPT_DIR/launch.sh"   "$APP_DIR/Contents/MacOS/launch"
 chmod +x                     "$APP_DIR/Contents/MacOS/launch"
 cp "$ICNS_PATH"              "$APP_DIR/Contents/Resources/AppIcon.icns"
