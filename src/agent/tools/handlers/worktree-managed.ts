@@ -542,15 +542,15 @@ async function probeUnpushedCommits(execFile: ExecFileFn, worktreePath: string):
  * lock`s it so the sweep engine never reaps it out from under work in
  * progress. Best-effort — never throws (teardown runs in a `finally`).
  *
- * History: Layer 3 re-probe added — when the initial guard says `commits-ahead`,
- * we re-query the upstream to catch the race where a subagent pushed its branch
- * but the teardown still sees stale commitsAhead data. If the re-probe finds the
- * remote holds all commits, the tree is removed rather than preserved.
- *
- * Note (post-#5367): `removeManagedWorktreeGuarded` now calls `probeUnpushedCommits`
- * internally before returning `commits-ahead`, so the Layer 3 re-probe below is
- * technically redundant. The double probe is harmless (two cheap `git log` calls)
- * and narrows the race window slightly, but could be removed in a future cleanup.
+ * Layer 3 re-probe: when the initial guard says `commits-ahead`, we re-query
+ * the upstream to catch the race where a subagent pushed its branch but the
+ * teardown still sees stale commitsAhead data. If the re-probe finds the remote
+ * holds all commits, the tree is removed rather than preserved.
+ * Since #5367, `removeManagedWorktreeGuarded` already calls `probeUnpushedCommits`
+ * internally before returning `commits-ahead`, so this second probe is technically
+ * redundant. It is kept for defence-in-depth (the race window between the guard's
+ * internal probe and this point is narrow but real) and can be removed in a future
+ * cleanup pass. The cost is two cheap `git log` calls.
  */
 export async function teardownIsolatedWorktree(args: {
   execFile?: ExecFileFn;

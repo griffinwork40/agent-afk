@@ -140,3 +140,108 @@ describe('collectWorktreeContext', () => {
     expect(result.headSha).toBe('cafebabe');
   });
 });
+
+// ---------------------------------------------------------------------------
+// #5548 L3-07 regression: foregroundCompletionResult must append a tool-failure
+// notice when the succeeded child had tool calls that all errored, so the parent
+// is not misled into trusting an unsupported completion claim.
+// ---------------------------------------------------------------------------
+
+import { foregroundCompletionResult } from './foreground-handoff.js';
+import type { SubagentResult } from '../../subagent/result.js';
+import type { SubagentHandle } from '../../subagent/handle.js';
+import type { IAgentSession } from '../../types/session-types.js';
+
+function makeHandle(id = 'child-1'): SubagentHandle<unknown> {
+  return { id } as unknown as SubagentHandle<unknown>;
+}
+
+function makeResult(overrides: Partial<SubagentResult<unknown>> = {}): SubagentResult<unknown> {
+  return {
+    id: 'child-1',
+    status: 'succeeded',
+    message: { role: 'assistant', content: 'Task complete.', timestamp: new Date() },
+    trace: { toolCalls: [], toolResults: [], thinkingPresent: false, turnCount: 1 },
+    ...overrides,
+  } as SubagentResult<unknown>;
+}
+
+const IDENTITY = {
+  sessionId: 'sess-1',
+  userId: undefined,
+  platform: 'cli' as const,
+};
+
+const BASE_ARGS = {
+  handle: makeHandle(),
+  identity: IDENTITY,
+  parentSessionId: 'parent-1',
+  depth: 1,
+  model: 'sonnet' as const,
+  parentModel: 'sonnet' as const,
+  idPrefix: undefined,
+  childCwd: undefined,
+};
+
+describe('L3-07 (#5548) — foregroundCompletionResult appends tool-failure notice', () => {
+  it('no notice when there are no tool calls', () => {
+    const result = makeResult({
+      trace: { toolCalls: [], toolResults: [], thinkingPresent: false, turnCount: 1 },
+    });
+    const tr = foregroundCompletionResult(BASE_ARGS, result, Date.now());
+    expect(tr.content).not.toContain('tool-failure notice');
+  });
+
+  it('no notice when all tool calls succeeded', () => {
+    const result = makeResult({
+      trace: {
+        toolCalls: [{ id: 't1', name: 'bash' }],
+        toolResults: [{ toolUseId: 't1', isError: false }],
+        thinkingPresent: false,
+        turnCount: 1,
+      },
+    });
+    const tr = foregroundCompletionResult(BASE_ARGS, result, Date.now());
+    expect(tr.content).not.toContain('tool-failure notice');
+  });
+
+  it('appends notice when at least one tool call errored', () => {
+    const result = makeResult({
+      trace: {
+        toolCalls: [{ id: 't1', name: 'bash' }, { id: 't2', name: 'edit_file' }],
+        toolResults: [
+          { toolUseId: 't1', isError: true },
+          { toolUseId: 't2', isError: false },
+        ],
+        thinkingPresent: false,
+        turnCount: 1,
+      },
+    });
+    const tr = foregroundCompletionResult(BASE_ARGS, result, Date.now());
+    expect(tr.content).toContain('tool-failure notice');
+    expect(tr.content).toContain('1 of 2 tool call(s) returned errors');
+    expect(tr.content).toContain('Task complete.');
+  });
+
+  it('notice counts all errored tool calls when all errored', () => {
+    const result = makeResult({
+      trace: {
+        toolCalls: [{ id: 't1', name: 'bash' }, { id: 't2', name: 'bash' }],
+        toolResults: [
+          { toolUseId: 't1', isError: true },
+          { toolUseId: 't2', isError: true },
+        ],
+        thinkingPresent: false,
+        turnCount: 1,
+      },
+    });
+    const tr = foregroundCompletionResult(BASE_ARGS, result, Date.now());
+    expect(tr.content).toContain('2 of 2 tool call(s) returned errors');
+  });
+
+  it('no notice when trace is absent', () => {
+    const result = makeResult({ trace: undefined });
+    const tr = foregroundCompletionResult(BASE_ARGS, result, Date.now());
+    expect(tr.content).not.toContain('tool-failure notice');
+  });
+});

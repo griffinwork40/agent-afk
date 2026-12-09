@@ -154,6 +154,12 @@ async function consumeStream<T>(
       // Mirrors capped-handoff.ts:33 which resets roundText on stream_retry.
       if (event.type === 'stream_retry') {
         handle._lastStreamedContent = handle._lastStreamedContent.slice(0, roundStartLen);
+        // Drain stale in-flight tool ids so the watchdog re-arms for the new
+        // stream. The replacement stream assigns new tool-use ids; any id
+        // registered during the abandoned attempt is never matched by a
+        // tool_result in the retried stream, leaving the watchdog suspended
+        // indefinitely without this drain. See IdleWatchdog.clearPendingTools.
+        idleWatchdog.clearPendingTools();
       }
       // After each completed round (progress event carries roundsUsed), advance
       // the snapshot so the NEXT retry only discards the current round's text.

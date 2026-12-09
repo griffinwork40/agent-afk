@@ -21,7 +21,7 @@ vi.mock('./acp.session-load.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('./acp.session-load.js')>(), loadAcpSession: vi.fn(), replayHistory: vi.fn(),
 }));
 
-import { exitAfterServer, runAcpServer, type AcpServerOptions } from './acp.server.js';
+import { exitAfterServer, readMaxWriteQueue, runAcpServer, type AcpServerOptions } from './acp.server.js';
 import * as acpSession from './acp.session.js';
 import * as translate from './acp.translate.js';
 import * as sessionLoad from './acp.session-load.js';
@@ -535,6 +535,78 @@ describe('ACP server — load and resume', () => {
       { jsonrpc: '2.0', id: 6, result: {} }, nf(7, FIXTURE_ID),
       { jsonrpc: '2.0', id: 8, error: { code: -32602, message: 'Invalid params' } },
       { jsonrpc: '2.0', id: 9, error: { code: -32602, message: 'Invalid params' } }]);
+  });
+});
+
+describe('ACP server — session cap (issue #5190 item 1)', () => {
+  it('session/new returns resource-exhausted (-32003) once the cap is hit', async () => {
+    // randomUUID is mocked to a fixed ID, so each session/new overwrites the
+    // map entry — sessions.size stays 1. Use cap=1 so the SECOND session/new hits it.
+    vi.stubEnv('AFK_ACP_MAX_SESSIONS', '1');
+    try {
+      const { out } = await seq([init, newSession(2), newSession(3)]);
+      expect(out[1]!.result).toBeDefined();
+      expect(out[2]!.error?.code).toBe(-32003);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('after a session is closed a new session can be created under the cap', async () => {
+    vi.stubEnv('AFK_ACP_MAX_SESSIONS', '1');
+    try {
+      const h = startServer();
+      h.send(init); h.send(newSession(2));
+      await h.waitFor(2);
+      // Second session/new hits cap.
+      h.send(newSession(3));
+      await h.waitFor(3);
+      expect((h.frames[2] as Res).error?.code).toBe(-32003);
+      // Close the live session.
+      h.send(req(4, 'session/close', { sessionId: FIXTURE_ID }));
+      await h.waitFor(4);
+      expect((h.frames[3] as Res).result).toEqual({});
+      // Now a new session/new must succeed.
+      h.send(newSession(5));
+      await h.waitFor(5);
+      expect((h.frames[4] as Res).result).toEqual({ sessionId: FIXTURE_ID });
+      await h.end();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe('ACP server — write queue cap (issue #5190 item 2)', () => {
+  it('readMaxWriteQueue returns 64 when env is unset', () => {
+    vi.stubEnv('AFK_ACP_MAX_WRITE_QUEUE', '');
+    expect(readMaxWriteQueue()).toBe(64);
+    vi.unstubAllEnvs();
+  });
+
+  it('readMaxWriteQueue returns 0 (unlimited) when set to 0', () => {
+    vi.stubEnv('AFK_ACP_MAX_WRITE_QUEUE', '0');
+    expect(readMaxWriteQueue()).toBe(0);
+    vi.unstubAllEnvs();
+  });
+
+  it('readMaxWriteQueue falls back to 64 on a non-integer value', () => {
+    vi.stubEnv('AFK_ACP_MAX_WRITE_QUEUE', 'banana');
+    expect(readMaxWriteQueue()).toBe(64);
+    vi.unstubAllEnvs();
+  });
+
+  it('server processes all requests correctly with a tight queue cap (maxWriteQueue=1)', async () => {
+    // Backpressure kicks in after the first queued write; all requests must still complete.
+    const { out } = await seq([init, newSession()], { maxWriteQueue: 1 });
+    expect(out[0]!.result).toBeDefined();
+    expect(out[1]!.result).toEqual({ sessionId: FIXTURE_ID });
+  });
+
+  it('server with maxWriteQueue=0 (unlimited) processes requests without blocking', async () => {
+    const { out } = await seq([init, newSession()], { maxWriteQueue: 0 });
+    expect(out[0]!.result).toBeDefined();
+    expect(out[1]!.result).toEqual({ sessionId: FIXTURE_ID });
   });
 });
 

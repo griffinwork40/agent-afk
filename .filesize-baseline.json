@@ -1,6 +1,6 @@
 {
   "limit": 350,
   "entries": {
-
+    "scripts/audit-layer-imports.allowlist.ts": { "loc": 354, "reason": "added subagent-model.ts layer allowlist entry" }
   }
 }
