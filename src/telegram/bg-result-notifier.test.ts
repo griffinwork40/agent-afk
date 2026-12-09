@@ -315,6 +315,32 @@ describe('TelegramBgResultNotifier', () => {
     expect(pushed).not.toContain('ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345678');
   });
 
+  it('redacts API key in the dispatch label/prompt before push but preserves it in drainInjections', async () => {
+    // Regression for bg-result-notifier.ts:104 — redactForPush(label) is applied
+    // to the header line. A secret in the dispatch prompt (which becomes the job
+    // label) must be stripped from the Telegram push but must still reach the
+    // local model injection so the model can act on credential rotation.
+    const secretKey = 'sk-ant-api03-XXXX_ROTATE_ME_NOW_abcdefghijklmnopqrstuvwxyz';
+    const { handle, fireTerminal } = makeBgHandle();
+    const job = registry.register({
+      handle,
+      prompt: `rotate ${secretKey} immediately`,
+      model: 'sonnet',
+    });
+
+    fireTerminal(succeed(job.jobId, 'rotation task result'));
+
+    // Push path — the label (derived from the prompt) must not expose the key.
+    await vi.waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
+    const pushed = pushMock.mock.calls[0]![0];
+    expect(pushed).not.toContain(secretKey);
+
+    // Local injection path — the model must receive the full unredacted result
+    // so it can act on the rotation request.
+    const injection = notifier.drainInjections();
+    expect(injection).toContain(secretKey);
+  });
+
   it('buffers the result for next-turn injection and drains it exactly once', () => {
     const { handle, fireTerminal } = makeBgHandle();
     const job = registry.register({ handle, prompt: 'inject task', model: 'sonnet' });
