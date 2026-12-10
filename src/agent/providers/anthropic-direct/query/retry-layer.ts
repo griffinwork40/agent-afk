@@ -1,22 +1,26 @@
 /**
  * OAuth-aware retry composition for {@link AnthropicDirectQuery}.
  *
- * Wraps `runTurn` with three retry layers (outermost first):
+ * Wraps `runTurn` with four retry layers (outermost first):
  *
- *   1. **Overload pause** — parks and re-probes after a mid-stream 529
+ *   1. **Network retry** (outermost) — catches transient transport errors
+ *      (ECONNREFUSED, ETIMEDOUT, ENOTFOUND, etc.), emits `paused` with
+ *      `reason: 'network'`, and replays with exponential backoff (5 s→60 s)
+ *      up to 10 attempts or 5 minutes total. See `network-retry-tier.ts`.
+ *   2. **Overload pause** — parks and re-probes after a mid-stream 529
  *      exhausts its in-loop budget. See `overload-pause-tier.ts`.
- *   2. **Usage-limit retry** — intercepts HTTP 429 errors carrying
+ *   3. **Usage-limit retry** — intercepts HTTP 429 errors carrying
  *      a `|<unix-ts>` reset timestamp, emits `paused`, waits via
  *      `waitForReset` (polling for token hot-swap or deadline), emits
  *      `resumed`, and replays the turn. Bounded at 2h reset window. Also
  *      honors transient `retry-after` backoff. See `usage-limit-tier.ts`
  *      and `usage-limit-pause.ts`.
- *   3. **Auth retry** (innermost) — on a single 401 from the SDK, calls
+ *   4. **Auth retry** (innermost) — on a single 401 from the SDK, calls
  *      `tokenRefresher` to obtain a fresh client, swaps it in, rebuilds
  *      headers, and replays the turn once. Subsequent 401s surface. See
  *      `auth-retry-tier.ts`.
  *
- * Both retry tiers deduplicate concurrent refresh / wait calls via
+ * Both inner retry tiers deduplicate concurrent refresh / wait calls via
  * promise fields (`refreshPromise`, `usageLimitWaitPromise`) so multiple
  * sessions racing the same refresh see only one upstream call.
  *
@@ -59,6 +63,7 @@ import type { RetryTierContext, UsageLimitWaitResult } from './retry-context.js'
 import { turnWithAuthRetry } from './auth-retry-tier.js';
 import { turnWithUsageLimitRetry } from './usage-limit-tier.js';
 import { turnWithOverloadPause } from './overload-pause-tier.js';
+import { turnWithNetworkRetry } from './network-retry-tier.js';
 import { adoptFreshClient } from './live-client.js';
 import { catchUpStaleCredential, storeAheadOfClient } from './usage-limit-catch-up.js';
 
@@ -396,11 +401,14 @@ export class RetryLayer {
       // live client's; see `storeAheadOfClient` in usage-limit-catch-up.ts.
       await catchUpStaleCredential(ctx, runInput, 'turn-start');
     }
-    // Tier composition, outermost first: overload pause → usage limit → auth.
+    // Tier composition, outermost first:
+    //   network retry → overload pause → usage limit → auth.
     // Each tier receives the next as an explicit parameter, preserving the
     // nesting the single-file version expressed through direct method calls.
-    yield* turnWithOverloadPause(ctx, runInput, isClosed, (c, input, closed) =>
-      turnWithUsageLimitRetry(c, input, closed, turnWithAuthRetry),
+    yield* turnWithNetworkRetry(ctx, runInput, isClosed, (c, input, closed) =>
+      turnWithOverloadPause(c, input, closed, (c2, input2, closed2) =>
+        turnWithUsageLimitRetry(c2, input2, closed2, turnWithAuthRetry),
+      ),
     );
   }
 }

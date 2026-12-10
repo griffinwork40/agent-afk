@@ -49,7 +49,7 @@ export class PlanExitBridge {
 
   /**
    * Ring-gesture memory for the Shift+Tab permission cycle
-   * (`default → plan → bypassPermissions`, see `cli/permission-mode-cycle.ts`).
+   * (`plan → bypassPermissions`, see `cli/permission-mode-cycle.ts`).
    * `plan`'s only ring-predecessor is `default`, so cycling from a privileged
    * working mode (e.g. bypass) INTO plan necessarily passes through a TRANSIENT
    * `default` hop: bypass → default → plan. Without this,

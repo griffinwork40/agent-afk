@@ -33,6 +33,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      # Contract: prerelease versions (contain a hyphen) must never publish
+      # through this workflow — they would land on the `latest` dist-tag and
+      # reach every `npm install agent-afk` user. The Publish Beta workflow
+      # handles them with an explicit `--tag beta`. This guard runs before
+      # any expensive setup so a dual-triggered prerelease tag fails in <10s.
+      - name: Reject prerelease versions
+        run: |
+          PKG_VERSION=$(jq -r .version package.json)
+          case "$PKG_VERSION" in
+            *-*) echo "::error::Prerelease version $PKG_VERSION cannot publish through the stable workflow. Use the Publish Beta workflow instead."; exit 1 ;;
+          esac
+
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 

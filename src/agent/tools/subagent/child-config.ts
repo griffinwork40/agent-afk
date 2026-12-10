@@ -38,6 +38,7 @@ import type { TraceSink } from '../../trace/index.js';
 import type { SubagentExecutor, SubagentExecutorContext } from '../subagent-executor.js';
 import type { AgentInput } from './input-parse.js';
 import type { ChildProviderFactoryArgs } from '../nesting.js';
+import type { DelegationCeiling } from '../tool-policy.js';
 import {
   resolveChildToolAccess,
   resolveChildBudgets,
@@ -95,10 +96,20 @@ export interface BuildChildConfigArgs {
     // Root (depth-0) session id for child-attribution (#2442); becomes the
     // nested executor's `parentRootSessionId`.
     rootSessionId?: string,
+    // L4-02 (#5546): caller's effective allowlist (the cage). Threaded into the
+    // nested SkillExecutor so its `ctx.allowedTools` is set and
+    // `buildForkedChildConfig` intersects skill tool lists with it.
+    callerAllowedTools?: string[],
   ) => SkillExecutor;
   surface?: Surface;
   allowedTools?: string[];
   readOnlyBash?: boolean;
+  /**
+   * Set only when this dispatch's cage was widened for a scoped delegate
+   * (see {@link scopedDispatchArgs}): the ceiling the child's own executor
+   * carries forward. Absent → the child's ceiling is this dispatch's cage.
+   */
+  delegationCeiling?: DelegationCeiling;
   agentRegistry?: AgentRegistry;
   parentModel?: AgentModelInput;
   /**
