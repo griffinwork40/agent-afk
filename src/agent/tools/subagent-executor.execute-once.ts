@@ -16,7 +16,7 @@ import { deriveOrigin, actorFromDepth, type TraceOrigin, type TraceActor } from 
 import { buildChildConfigWithoutNesting, completeChildConfigNesting, type BuildChildConfigArgs } from './subagent/child-config.js';
 import { backgroundTarget } from './subagent/background-delivery.js';
 import { projectKeyForCwd } from '../goals/goal-utils.js';
-import { runForegroundWithPromotion, type PromotionTrigger } from './subagent/foreground-promotion.js';
+import { runForegroundWithPromotion, type PromotionTrigger, type RunForegroundArgs } from './subagent/foreground-promotion.js';
 import type { StreamCutProbe } from '../subagent/stream-cut-retry.js';
 import { addForegroundNotices } from './subagent-executor.notices.js';
 import { classifyDispatchIntent, checkReadOnlyDispatchIntent } from './subagent-executor.dispatch-intent.js';
@@ -99,6 +99,50 @@ function markWaveUnitOutcome(
   }
 }
 
+/** Assemble the {@link RunForegroundArgs} object for `runForegroundWithPromotion`. */
+function buildForegroundArgs(o: {
+  handle: RunForegroundArgs['handle'];
+  call: ToolCall;
+  promptResult: { prompt: RunForegroundArgs['prompt'] };
+  parsed: { prompt: string; id_prefix?: string };
+  childConfig: { model: string | undefined; cwd?: string };
+  ctx: SubagentExecutorContext;
+  childManager: RunForegroundArgs['childManager'];
+  identity: RunForegroundArgs['identity'];
+  depth: number;
+  promotionTriggers: RunForegroundArgs['promotionTriggers'];
+  activeForegroundHandles: RunForegroundArgs['activeForegroundHandles'];
+  isolationTeardown: RunForegroundArgs['isolationTeardown'];
+  onIsolationTeardown: RunForegroundArgs['onIsolationTeardown'];
+  budgetRelease: RunForegroundArgs['budgetRelease'];
+  promotionTookBudget: { value: boolean };
+  currentCwd: string | undefined;
+}): RunForegroundArgs {
+  return {
+    handle: o.handle,
+    signal: o.call.signal,
+    prompt: o.promptResult.prompt,
+    backgroundPrompt: o.parsed.prompt,
+    idPrefix: o.parsed.id_prefix,
+    model: o.childConfig.model,
+    ...(o.ctx.parentModel !== undefined ? { parentModel: o.ctx.parentModel } : {}),
+    childManager: o.childManager,
+    identity: o.identity,
+    ...(o.ctx.traceWriter !== undefined ? { traceWriter: o.ctx.traceWriter } : {}),
+    depth: o.depth,
+    parentSessionId: o.ctx.parentSession.sessionId,
+    ...backgroundTarget(o.ctx),
+    promotionTriggers: o.promotionTriggers,
+    activeForegroundHandles: o.activeForegroundHandles,
+    ...(o.isolationTeardown !== undefined ? { isolationTeardown: o.isolationTeardown } : {}),
+    ...(o.onIsolationTeardown !== undefined ? { onIsolationTeardown: o.onIsolationTeardown } : {}),
+    ...(o.budgetRelease !== undefined ? { budgetRelease: o.budgetRelease, promotionTookBudget: o.promotionTookBudget } : {}),
+    onPromoted: () => markChainPromoted(o.handle),
+    projectKey: projectKeyForCwd(o.currentCwd ?? o.ctx.cwd),
+    ...(o.childConfig.cwd !== undefined ? { childCwd: o.childConfig.cwd } : {}),
+  };
+}
+
 export async function executeOnce(
   call: ToolCall,
   args: ExecuteOnceArgs,
@@ -163,7 +207,7 @@ export async function executeOnce(
     }
     budgetReceipt = ctx.delegationBudget.recordSpawn(ctx.parentSession.sessionId ?? '');
   }
-  { const r = await checkAndRunRemoteDispatch(parsed, call.signal, budgetReceipt, call.id, updateCurrentWaveUnit); if (r !== undefined) return r; }
+  { const r = await checkAndRunRemoteDispatch(parsed, call.signal, budgetReceipt, call.id, updateCurrentWaveUnit, ctx.allowedTools); if (r !== undefined) return r; }
 
   // Resolve child read-scope from the parent manager. See resolveChildInheritedReadRoots
   // in the helpers module for the full collapse-caveat documentation (#4438, #4472).
@@ -268,29 +312,13 @@ export async function executeOnce(
   const budgetRelease = budgetReceipt?.release;
   const promotionTookBudget = { value: false };
   // #4266: a still-continuable isolated chain keeps its worktree locked for the next link.
-  const onIsolationTeardown = buildIsolationTeardownHook(isolationTeardown, chain, ctx.continuationRegistry, isContinuableChain);
-  const result = await runForegroundWithPromotion({
-    handle,
-    signal: call.signal,
-    prompt: promptResult.prompt,
-    backgroundPrompt: parsed.prompt,
-    idPrefix: parsed.id_prefix,
-    model: childConfig.model,
-    ...(ctx.parentModel !== undefined ? { parentModel: ctx.parentModel } : {}),
-    childManager,
-    identity,
-    ...(ctx.traceWriter !== undefined ? { traceWriter: ctx.traceWriter } : {}),
-    depth,
-    parentSessionId: ctx.parentSession.sessionId,
-    ...backgroundTarget(ctx),
-    promotionTriggers,
-    activeForegroundHandles,
-    ...(isolationTeardown !== undefined ? { isolationTeardown } : {}),
-    ...(onIsolationTeardown !== undefined ? { onIsolationTeardown } : {}),
-    ...(budgetRelease !== undefined ? { budgetRelease, promotionTookBudget } : {}),
-    onPromoted: () => markChainPromoted(handle),
-    projectKey: projectKeyForCwd(currentCwd ?? ctx.cwd),
+  const onIsolationTeardown = buildIsolationTeardownHook(isolationTeardown, chain, ctx.continuationRegistry, isContinuableChain, ctx.traceWriter);
+  const foregroundArgs = buildForegroundArgs({
+    handle, call, promptResult, parsed, childConfig, ctx, childManager, identity,
+    depth, promotionTriggers, activeForegroundHandles, isolationTeardown,
+    onIsolationTeardown, budgetRelease, promotionTookBudget, currentCwd,
   });
+  const result = await runForegroundWithPromotion(foregroundArgs);
   if (!promotionTookBudget.value) budgetRelease?.();
   annotateChainResult(result, chain, plan !== undefined, handle); // D6: chain metadata + line on capped/continuation results (structured only on a promotion payload)
   prependNeedsInputHeader(result); // F-C1: must run AFTER annotateChainResult stamps result.continuation

@@ -73,7 +73,7 @@ function makeHandle(session: IAgentSession): SubagentHandle {
     getLastStopInjectContext: vi.fn(),
     durationMs: undefined,
     sendMessage: vi.fn(),
-    steer: vi.fn(),
+    steer: vi.fn().mockReturnValue(true),
   } as unknown as SubagentHandle;
 }
 
@@ -287,5 +287,42 @@ describe('sendMessageToAgent — job-ID scope on unknown lookup', () => {
     expect(result.isError).toBe(true);
     expect(result.content).toContain('job-a');
     expect(result.content).toContain('job-b');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// L2-05 regression: steer() return value is respected
+// ---------------------------------------------------------------------------
+
+describe('sendMessageToAgent — steer() drop reflected in result (L2-05)', () => {
+  it('returns non-error but NOT "queued" when steer() returns false (handle dropped the message)', async () => {
+    const job = makeJob();
+    const session = makeSession(true);
+    const handle = makeHandle(session);
+    // Simulate an aborted/terminal handle: steer() silently drops and returns false.
+    (handle.steer as ReturnType<typeof vi.fn>).mockReturnValue(false);
+    const registry = makeRegistry(job, handle);
+
+    const result = await sendMessageToAgent(registry, makeCall('job-abc', 'redirect'));
+
+    // Must NOT claim the message was queued.
+    expect(result.content).not.toContain('queued');
+    // Should not be an error (the job state is not an error, just terminal/aborted).
+    expect(result.isError).toBeFalsy();
+    // Should surface a human-readable explanation.
+    expect(result.content).toMatch(/no longer accepting|terminal|aborted/i);
+  });
+
+  it('returns "queued" when steer() returns true (happy path unchanged)', async () => {
+    const job = makeJob();
+    const session = makeSession(true);
+    const handle = makeHandle(session);
+    (handle.steer as ReturnType<typeof vi.fn>).mockReturnValue(true);
+    const registry = makeRegistry(job, handle);
+
+    const result = await sendMessageToAgent(registry, makeCall('job-abc', 'redirect'));
+
+    expect(result.isError).toBeFalsy();
+    expect(result.content).toContain('queued');
   });
 });

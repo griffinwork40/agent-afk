@@ -1,6 +1,6 @@
 {
   "name": "agent-afk",
-  "version": "7.3.0",
+  "version": "7.5.0",
   "description": "Open-source coding-agent harness you can actually change — own the loop (prompts, gates, routing, skills, terminal states), use any model, run long tasks while you're away.",
   "main": "dist/index.mjs",
   "types": "dist/index.d.ts",
@@ -55,6 +55,7 @@
     "audit:env:list": "tsx scripts/audit-env-access.ts --list",
     "audit:chalk": "tsx scripts/audit-chalk-usage.ts",
     "audit:chalk:check": "tsx scripts/audit-chalk-usage.ts --check",
+    "palette:preview": "tsx scripts/palette-preview.ts",
     "audit:chalk:list": "tsx scripts/audit-chalk-usage.ts --list",
     "audit:console": "tsx scripts/audit-console.ts",
     "audit:console:check": "tsx scripts/audit-console.ts --check",

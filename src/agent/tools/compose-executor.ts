@@ -36,7 +36,7 @@ import type { SubagentManager } from '../subagent.js';
 import { buildComposeDagNode, type ComposeNodeBuildResult } from './compose-executor.node-build.js';
 import { preflightComposeCall, startComposeDag, recordComposeCompleted } from './compose-executor.preflight.js';
 import type { ComposeInput } from './compose-input-parse.js';
-import { updateComposeWaveUnits, buildComposeResultContent, filterComposeEdges } from './compose-executor.settle.js';
+import { updateComposeWaveUnits, buildComposeResultContent, resolveRunnableNodes, mergePreFailures } from './compose-executor.settle.js';
 import { evaluateDispatchUsageForModel } from './usage-notice.js';
 
 /**
@@ -128,6 +128,11 @@ export class ComposeExecutor {
    */
   setCwd(cwd: string): void {
     this.currentCwd = cwd;
+  }
+
+  /** Update the default model for future compose DAG dispatches (mid-session /subagent-model). */
+  setDefaultSubagentModel(model: import('../types.js').AgentModelInput): void {
+    this.ctx.defaultSubagentModel = model;
   }
 
   /**
@@ -280,9 +285,7 @@ export class ComposeExecutor {
       // entries alongside attachment errors — siblings on a different model still run.
       const { dagNodes, attachmentErrors, usageBlocks } = splitComposeNodeResults(nodeBuildResults);
 
-      // Surface per-node usage blocks as pre-failed nodes so formatDAGResult
-      // reports them alongside attachment errors. Mirroring the attachment-error
-      // pattern: convert notice string into an Error for uniform downstream handling.
+      // Surface per-node usage blocks as pre-failed nodes (convert to Error for uniform handling).
       for (const block of usageBlocks) {
         attachmentErrors.push({ id: block.id, error: new Error(`Node dispatch refused: usage limit exceeded for this model. ${block.notice}`) });
       }
@@ -298,23 +301,27 @@ export class ComposeExecutor {
       // governed solely by the operator's AFK_MAX_CONCURRENT_SUBAGENT_CALLS
       // ceiling. Adding such a field would let the agent override an operator
       // safety limit, which is why it is absent rather than merely unset here.
-      // Filter edges that reference pre-failed nodes so validateDAG does not
-      // throw "Edge references non-existent node" for an attachment-error node.
-      const dagEdges = filterComposeEdges(parsed.edges, attachmentErrors);
+      //
+      // Fail-fast for attachment-error dependents (#5551 L5-01): resolveRunnableNodes
+      // filters edges touching pre-failed nodes, computes which downstream nodes must
+      // be skipped (all upstreams failed/skipped), and excludes them from the live DAG.
+      const { runnableDagNodes, dagEdges, preSkippedNodeIds } = resolveRunnableNodes(
+        dagNodes, parsed.edges, attachmentErrors, parsed.nodes.map((n) => n.id),
+      );
 
       // Build the DAG promise — not yet awaited so the detach contract can race it.
       // Detach contract (#2542): anchored to ctx.parentSession.abortSignal (Invariant:D3).
       const dagPromise = startComposeDag({
-        manager, ctx: this.ctx, parsed, dagNodes, dagEdges, currentCwd: this.currentCwd,
+        manager, ctx: this.ctx, parsed, dagNodes: runnableDagNodes, dagEdges, currentCwd: this.currentCwd,
       });
       // raceComposeDetach registers with the detach registry, races the DAG, and
       // either returns a detach placeholder (Ctrl+B path) or the normal DAG result.
       // When detachRegistry is absent it returns { kind: 'normal', dagResult } immediately.
-      const nodeIds = dagNodes.map((n) => n.id);
+      const nodeIds = runnableDagNodes.map((n) => n.id);
       const spillSessionId = this.ctx.parentSession.sessionId ?? 'unknown-session';
       const outcome = detachRegistry !== undefined && call.id.length > 0 // guard empty string (defensive)
         ? await raceComposeDetach({
-            dagPromise, nodeIds, toolUseId: call.id, attachmentErrors, startedAt,
+            dagPromise, nodeIds, toolUseId: call.id, attachmentErrors, preSkippedNodeIds, startedAt,
             formatResult: (r) => formatDAGResult(r, { sessionId: spillSessionId, callId: call.id }).content,
             teardown: () => this.teardownManager(manager),
             detachRegistry,
@@ -324,12 +331,10 @@ export class ComposeExecutor {
       if (outcome.kind === 'detached') return outcome.placeholder;
       const dagResult = outcome.dagResult;
 
-      // Merge pre-failed attachment-error nodes into the DAG result so they
-      // appear in the formatted output alongside runtime failures. Prepend so
-      // failed-resolution nodes are listed before any runtime-failed nodes.
-      const result = attachmentErrors.length > 0
-        ? { ...dagResult, failed: [...attachmentErrors, ...dagResult.failed] }
-        : dagResult;
+      // Merge pre-failed attachment-error nodes and pre-skipped downstream nodes
+      // into the DAG result (#5551 L5-01). Extracted to mergePreFailures() to
+      // keep execute() under the 200-line function ceiling (#1865).
+      const result = mergePreFailures(dagResult, attachmentErrors, preSkippedNodeIds);
 
       recordComposeCompleted(identity, this.ctx.parentSession.sessionId, parsed, result, startedAt);
 

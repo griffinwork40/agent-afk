@@ -31,6 +31,7 @@ import { isFirstRun, printFirstRunBanner } from './interactive/first-run.js';
 import { drainBootWarnings } from './interactive/boot-warnings.js';
 import { renderStartupRecall } from './interactive/startup-recall.js';
 import { renderStartupDashboard } from './interactive/startup-dashboard.js';
+import { createAdvisoryNotices } from './interactive/advisories.js';
 import { initTranscript } from './interactive/transcript.js';
 import type { TurnState } from './interactive/repl-loop.js';
 import type { ExitReasonRef } from './interactive/interactive.signal-handlers.js';
@@ -295,6 +296,13 @@ export async function printStartupBanner(params: StartupBannerParams): Promise<v
   if (ctx.resumeTarget) await printResumeBanner(ctx.stats, ctx.completionWriter);
   printFirstRunBanner({ isTTY: tty, isResume });
   drainBootWarnings(ctx.bootWarnings);
+  // Ambient advisories (`advisories.ts`): cooldown-gated, capped at 2 lines so
+  // the prompt stays on screen; the shared cache keeps the between-turn drain
+  // from repeating a line shown here. AFK_NO_ADVISORIES=1 suppresses.
+  if (tty && !firstRun) {
+    const advisories = createAdvisoryNotices(() => worktreeCwd ?? process.cwd())(2);
+    for (const line of advisories) console.log(centerPad + palette.info(`  ${line}`)); // console-ok
+  }
   console.log(); // console-ok
 }
 

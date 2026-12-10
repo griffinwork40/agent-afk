@@ -22,6 +22,8 @@ export function createCodeSymbolsHandler(cwd?: string): ToolHandler | undefined 
     const file_path = typeof i['file_path'] === 'string' ? i['file_path'] : '';
     if (!file_path) return fail('file_path is required');
     if (i['subcommand'] !== undefined && i['subcommand'] !== 'definition' && i['subcommand'] !== 'references') {
+      // Defense-in-depth: hover, rename, document_symbols, workspace_symbols, and code_actions
+      // are routed through handleLspRefactor above and never reach this branch.
       return fail(`invalid subcommand '${String(i['subcommand'])}'. Must be definition, references, rename, document_symbols, workspace_symbols, code_actions, or hover.`);
     }
     const subcommand = (i['subcommand'] as SymbolSubcommand | undefined) ?? 'definition';

@@ -386,17 +386,22 @@ describe('readFileHandler cwd containment', () => {
 
   it('returns an actionable message when file_path is a directory (EISDIR)', async () => {
     // tempDir itself is a directory — reading it should return a helpful error
-    // pointing the caller toward list_directory or glob, not a raw errno string.
+    // pointing the caller toward glob, not a raw errno string.
     const result = await readFileHandler(
       { file_path: tempDir },
       new AbortController().signal,
     );
     expect(result.isError).toBe(true);
     expect(result.content).toContain('is a directory');
-    expect(result.content).toContain('list_directory');
     expect(result.content).toContain('glob');
+    // Must NOT name list_directory: read-only surfaces such as research-agent
+    // have glob but not list_directory, so the hint would name a tool they lack.
+    expect(result.content).not.toContain('list_directory');
     // Must NOT expose the raw EISDIR errno string
     expect(result.content).not.toContain('EISDIR');
+    // A directory handed to a file tool is a caller-supplied bad reference, not
+    // a tool fault: the benign class makes the tool lane render it neutral.
+    expect(result.failureClass).toBe('no-such-target');
   });
 
   it('allows absolute path within context.resolveBase', async () => {

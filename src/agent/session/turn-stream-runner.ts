@@ -25,12 +25,14 @@ import {
   type InterruptTarget,
 } from './turn-stream-runner.abandoned-turn.js';
 import { transformProviderEvent, type TransformDeps } from './stream-consumer.js';
+import { prependFrameworkContext } from './framework-context-envelope.js';
 import type { AccountingAccumulator } from './accounting-accumulator.js';
 import type { LedgerLifecycle } from './ledger-lifecycle.js';
 import type { OutputBroadcast } from './output-broadcast.js';
 import type { SessionStateManager } from './session-state.js';
 import type {
   AgentConfig,
+  InputStreamRef,
   OutputEvent,
   ResponseMetadata,
   SessionState,
@@ -117,6 +119,14 @@ export class TurnStreamRunner {
    * the time the provider calls this seam.
    */
   private _activeDeps: TransformDeps | null = null;
+  /**
+   * Set by `consumeDoneEvent`'s `finally` block when the real `done` has been
+   * recorded to the ledger. Read by `runStream`'s outer `finally` to avoid a
+   * double-done when `dispatchTurnStop` throws: the real `done` is already in
+   * the ledger so `recordSyntheticDone` must be suppressed. Reset at the top
+   * of each turn.
+   */
+  private _doneRecordedThisTurn = false;
   /**
    * The provider turn in flight and the send waiting behind it. The single
    * source of truth for "is a provider turn still running?", which session
@@ -205,18 +215,17 @@ export class TurnStreamRunner {
 
   /**
    * Drain queued framework context, prepending it to the outbound content
-   * (FIFO). Clears the queue so context is delivered exactly once.
+   * (FIFO) inside the harness-owned `<framework-context>` envelope so readers
+   * can split it from what the user typed. Clears the queue so context is
+   * delivered exactly once.
    */
   withPendingContext(
     content: string | ContentBlockParam[],
   ): string | ContentBlockParam[] {
     const { getPendingFrameworkContext, setPendingFrameworkContext } = this.deps;
     const pending = getPendingFrameworkContext();
-    if (pending.length === 0) return content;
-    const prefix = pending.join('\n\n');
     setPendingFrameworkContext([]);
-    if (typeof content === 'string') return `${prefix}\n\n${content}`;
-    return [{ type: 'text', text: prefix }, ...content];
+    return prependFrameworkContext(pending, content);
   }
 
   /** Create the session ledger writer on first use. */
@@ -344,6 +353,24 @@ export class TurnStreamRunner {
         ? effectiveContent
         : this.summarize(effectiveContent);
 
+    // R2.2 (#5562): run all fallible preparation BEFORE pushing to the input
+    // stream. The input stream is a FIFO shared with the provider; once a
+    // message is pushed, a later send that reaches the provider can read it as
+    // its own. If `ensureLedger` throws after the push but before `startTurn`,
+    // no open turn exists to drain the pending message, so it leaks into the
+    // next turn. Guard pattern mirrors R2.1 (onTurnStart throw, issue #5175).
+    try {
+      this.ensureLedger();
+    } catch (err) {
+      this.turns.withdraw(send);
+      throw err;
+    }
+
+    // `content` is the caller's own message; `effectiveContent` may carry
+    // drained framework context in front of it. Record both so the web
+    // session list can title the session from what the user actually typed.
+    const inputSummary = typeof content === 'string' ? content : this.summarize(content);
+
     const userMessage: Message = {
       role: 'user',
       content: historySummary,
@@ -352,11 +379,6 @@ export class TurnStreamRunner {
     this.deps.conversationHistory.push(userMessage);
     inputStream.pushUserMessage(effectiveContent);
 
-    this.ensureLedger();
-    // `content` is the caller's own message; `effectiveContent` may carry
-    // drained framework context in front of it. Record both so the web
-    // session list can title the session from what the user actually typed.
-    const inputSummary = typeof content === 'string' ? content : this.summarize(content);
     this.deps.ledger.recordUser(historySummary, inputSummary);
 
     this.deps.incInboundMessageCount();
@@ -381,6 +403,7 @@ export class TurnStreamRunner {
     // turn so events.jsonl readers always record cost/duration/stopReason.
     let doneYielded = false;
     let threw = false;
+    this._doneRecordedThisTurn = false;
 
     // Record the wall-clock start of this turn so the synthetic `done` can
     // carry a partial elapsed duration even when the provider never reported one.
@@ -446,7 +469,7 @@ export class TurnStreamRunner {
         // single terminal while events.jsonl readers always see a `done` with
         // stopReason / durationMs. See turn-stream-runner.fatal-done.ts for the
         // stopReason mapping.
-        if (!doneYielded) this.recordSyntheticDone(turnStartMs, turn.interrupted && !turn.hadProviderError);
+        if (!doneYielded && !this._doneRecordedThisTurn) this.recordSyntheticDone(turnStartMs, turn.interrupted && !turn.hadProviderError);
       }
     }
   }
@@ -463,8 +486,8 @@ export class TurnStreamRunner {
    * Only the terminal `done` event needs to suspend for `dispatchTurnStop`.
    * The function signature stays `Promise<OutputEvent | null>` to satisfy the
    * `ProviderTurnHooks.consume` interface and the abandoned-turn settlement loop;
-   * the fast-path returns an already-resolved Promise that the engine can inline
-   * without suspending the caller's microtask queue.
+   * the fast-path returns an already-resolved Promise that reduces async
+   * allocation overhead per non-terminal token.
    */
   private consumeProviderEvent(
     event: ProviderEvent,
@@ -486,6 +509,7 @@ export class TurnStreamRunner {
       // eventual clean close from `succeeded` to `failed`.
       this.deps.accounting.markProviderError();
     }
+    // fall through — ledger + broadcast for all non-done events
     // Synchronous fast-path for all non-terminal events (delta.text, tool.output,
     // tool.use.start, assistant.message, progress, notice, …). No await needed.
     this.deps.ledger.recordEvent(output);
@@ -525,18 +549,24 @@ export class TurnStreamRunner {
     // when the provider exposed the seam but it never ran.
     const seamAlreadyDispatched =
       this.deps.getStopWiring?.()?.stopDispatchedBySeam === true;
-    if (!seamAlreadyDispatched) {
-      await dispatchTurnStop({
-        config: this.deps.getConfig(),
-        wiring: this.deps.getStopWiring?.(),
-        sessionId: this.deps.getSessionId(),
-        signal: this.deps.getAbortController().signal,
-        conversationHistory: this.deps.conversationHistory,
-        toolEvents: deps._turnToolEvents ?? [],
-      });
+    // Finding 2 (#5486): record `done` in a `finally` block so it lands in the
+    // ledger and is broadcast even when `dispatchTurnStop` throws.
+    try {
+      if (!seamAlreadyDispatched) {
+        await dispatchTurnStop({
+          config: this.deps.getConfig(),
+          wiring: this.deps.getStopWiring?.(),
+          sessionId: this.deps.getSessionId(),
+          signal: this.deps.getAbortController().signal,
+          conversationHistory: this.deps.conversationHistory,
+          toolEvents: deps._turnToolEvents ?? [],
+        });
+      }
+    } finally {
+      this._doneRecordedThisTurn = true;
+      this.deps.ledger.recordEvent(output);
+      this.deps.outputBroadcast.push(output);
     }
-    this.deps.ledger.recordEvent(output);
-    this.deps.outputBroadcast.push(output);
     return output;
   }
 
@@ -554,6 +584,24 @@ export class TurnStreamRunner {
    * Queue hook-generated framework context for delivery with the next real
    * outbound user message. See the displacement-bug rationale in AgentSession.
    */
+
+  /** Withdraw only the last matching entry that has not yet been drained. */
+  withdrawFrameworkContext(text: string): void {
+    const pending = this.deps.getPendingFrameworkContext();
+    const index = pending.lastIndexOf(text.trim());
+    if (index >= 0) this.deps.setPendingFrameworkContext(pending.filter((_, i) => i !== index));
+  }
+
+  /** Expose input channels without giving callers access to the runner. */
+  createInputStreamRef(pushUserMessage: InputStreamRef['pushUserMessage']): InputStreamRef {
+    return {
+      pushUserMessage,
+      queueFrameworkContext: (text) => this.queueFrameworkContext(text),
+      withdrawFrameworkContext: (text) => this.withdrawFrameworkContext(text),
+    };
+  }
+
+  /** Queue framework context for delivery with the next real outbound user message. */
   queueFrameworkContext(text: string): void {
     const trimmed = text.trim();
     if (trimmed.length === 0) return;

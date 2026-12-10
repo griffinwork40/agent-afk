@@ -82,7 +82,13 @@ export function segmentArgvReason(tokens: readonly string[]): string | undefined
   const cmd = words[0];
   if (cmd === undefined) return undefined;
   const argv = words.slice(1);
-  switch (cmd.split('/').pop()) {
+  // Basename bypass fix: only dispatch into per-family argv allowlists when the
+  // command token is an unqualified name (no '/' present). A path-prefixed binary
+  // like /evil/git shares the basename 'git' but is not the allowlisted binary.
+  // Requiring !cmd.includes('/') closes the bypass without any filesystem resolution
+  // at poll time, matching the same guard already applied in isReadOnlyPoll for npm.
+  if (cmd.includes('/')) return undefined;
+  switch (cmd) {
     case 'git':
       return gitArgvAllowed(argv) ? undefined : 'git subcommand or flag is not on the read-only allowlist';
     case 'curl':

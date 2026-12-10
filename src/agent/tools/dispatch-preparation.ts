@@ -1,4 +1,11 @@
-/** Shared model-intent and credential preparation for agent and compose forks. */
+/**
+ * Shared pre-fork preparation for agent and compose dispatches (#4042).
+ * Covers three responsibilities:
+ *   1. Model-intent resolution and credential preparation.
+ *   2. Child max-depth resolution (env-var default when no explicit cap is set).
+ *   3. Root-override assembly (cwd, write roots, additive read roots) for the
+ *      child fork config.
+ */
 import { providerForModel } from '../providers/index.js';
 import { resolveCredentialForModel } from '../auth/credential-resolver.js';
 import {
@@ -102,4 +109,54 @@ export function prepareDispatchModel(input: DispatchModelPreparationInput): Prep
  */
 export function resolveChildMaxDepth(ctxMaxDepth: number | undefined): number {
   return ctxMaxDepth ?? resolveMaxNestingDepth();
+}
+
+/**
+ * Caller-supplied root overrides from an agent or compose dispatch input.
+ * All three fields are optional; a field being absent is distinct from it
+ * being present with an empty array. The conditional spread logic below keeps
+ * these cases distinct: an absent field produces no key on the output, while
+ * an explicitly empty array produces a key with value `[]`.
+ */
+export interface RootOverrideInput {
+  /** Working-directory override. When present, forwarded verbatim as `AgentConfig.cwd`. */
+  cwd?: string;
+  /** Write-root pins. When present, forwarded verbatim as `AgentConfig.writeRoots`. */
+  writeRoots?: string[];
+  /**
+   * Additive extra read roots. Forwarded as `AgentConfig.extraReadRoots` (the ADDITIVE
+   * field — the fork composes with its inherited read scope rather than replacing it).
+   * Named `readRoots` on both caller inputs; renamed here to signal the forwarding
+   * intent and prevent accidental confusion with `AgentConfig.readRoots` (the
+   * PINNING field used by `afk farm`).
+   */
+  readRoots?: string[];
+}
+
+// Contract: applyRootOverrides is the shared assembly point for a child's
+// read/write scope on the two main dispatch paths:
+//   - buildBaseChildConfig in subagent/child-config.helpers.ts (agent-tool path)
+//   - buildComposeDagNode in compose-executor.node-build.ts (compose path)
+// Any future change — validation, normalization, audit logging — belongs here
+// so both paths pick it up automatically.
+// Note: dag-subagent.dispatch.ts forwards already-assembled spec fields rather
+// than re-deriving them, so it does not call this helper.
+//
+// The returned object uses conditional spreads so that absent input fields
+// produce absent output keys (not undefined-valued keys). This preserves the
+// "key absent vs key present with undefined" distinction in AgentConfig without
+// relying on a compiler flag to enforce it.
+//
+// Parity invariant: the returned object must be strictly identical for the
+// same input regardless of which caller invokes it. Tests in
+// dispatch-preparation.test.ts assert this for absent fields, explicitly
+// empty arrays, and additive read roots.
+export function applyRootOverrides(
+  input: RootOverrideInput,
+): { cwd?: string; writeRoots?: string[]; extraReadRoots?: string[] } {
+  return {
+    ...(input.cwd !== undefined ? { cwd: input.cwd } : {}),
+    ...(input.writeRoots !== undefined ? { writeRoots: input.writeRoots } : {}),
+    ...(input.readRoots !== undefined ? { extraReadRoots: input.readRoots } : {}),
+  };
 }

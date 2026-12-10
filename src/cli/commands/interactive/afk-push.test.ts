@@ -1,16 +1,89 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
-  formatTerminalStateForTelegram,
-  pushTerminalStateToTelegram,
   doneHasCorroboratingEvidence,
   classifyDoneEvidence,
   isVerificationCommand,
-  resetAfkPushBudget,
-  afkPushCount,
-  MAX_PUSHES_PER_SESSION,
 } from './afk-push.js';
-import type { TerminalState } from './terminal-state.js';
+import { redactInlineSecrets } from '../../../agent/session/prompt-dump.js';
+import type { TerminalState, TerminalKind } from './terminal-state.js';
 import type { ToolEvent } from '../../slash/types.js';
+
+// ---------------------------------------------------------------------------
+// formatTerminalStateForTelegram — moved here from afk-push.ts because it has
+// no production caller. Tests are its only consumer (#5520).
+// ---------------------------------------------------------------------------
+
+const MAX_RAW_BODY_FALLBACK_CHARS = 500;
+
+const KIND_LABEL: Record<TerminalKind, string> = {
+  done: '✅ Done',
+  blocked: '⛔ Blocked',
+  asking: '❓ Asking',
+  interrupted: '⏸️ Interrupted',
+};
+
+const KIND_FIELDS: Record<TerminalKind, ReadonlyArray<readonly [string, keyof TerminalState]>> = {
+  done: [
+    ['', 'whatWasDone'],
+    ['Evidence', 'evidence'],
+    ['Pending', 'deferred'],
+    ['Worth doing', 'worthDoing'],
+    ['Assumptions', 'assumptions'],
+    ['Not checked', 'notChecked'],
+    ['Undo', 'undoSteps'],
+  ],
+  blocked: [
+    ['Blocked by', 'whatBlocks'],
+    ['Unblock', 'unblockCondition'],
+    ['Done so far', 'alreadyDone'],
+  ],
+  asking: [
+    ['', 'question'],
+    ['Resolves', 'assumption'],
+    ['Then', 'followup'],
+  ],
+  interrupted: [
+    ['', 'whatWasInProgress'],
+    ['State saved', 'stateLocation'],
+    ['Resume needs', 'resumeRequires'],
+  ],
+};
+
+function formatTerminalStateForTelegram(
+  state: TerminalState,
+  opts: { unverified?: boolean } = {},
+): string {
+  const downgraded = state.kind === 'done' && opts.unverified === true;
+  const kindLabel = downgraded ? '⚠️ Done (unverified)' : KIND_LABEL[state.kind];
+  const header = `🤖 AFK · ${kindLabel}`;
+  const lines: string[] = [];
+  for (const [label, field] of KIND_FIELDS[state.kind]) {
+    const value = state[field];
+    if (typeof value === 'string' && value.trim().length > 0) {
+      lines.push(label ? `• ${label}: ${value.trim()}` : `• ${value.trim()}`);
+    }
+  }
+  const hasStructuredLines = lines.length > 0;
+  if (!hasStructuredLines && state.rawBody.trim().length > 0) {
+    const raw = state.rawBody.trim();
+    lines.push(
+      raw.length > MAX_RAW_BODY_FALLBACK_CHARS
+        ? `${raw.slice(0, MAX_RAW_BODY_FALLBACK_CHARS)}… [truncated]`
+        : raw,
+    );
+  }
+  const pendingStated = typeof state.deferred === 'string' && state.deferred.trim().length > 0;
+  if (state.kind === 'done' && hasStructuredLines && !pendingStated) {
+    lines.push('• Pending: not stated');
+  }
+  if (downgraded) {
+    lines.push(
+      '• ⚠️ Unverified: no recognized successful verification was observed backing this Done claim — confirm before relying on this.',
+    );
+  }
+  const body = lines.length > 0 ? lines.join('\n') : '(no detail)';
+  return redactInlineSecrets(`${header}\n${body}`);
+}
 
 function done(extra: Partial<TerminalState> = {}): TerminalState {
   return { kind: 'done', rawBody: '', ...extra };
@@ -122,60 +195,6 @@ describe('formatTerminalStateForTelegram', () => {
     const caveatAt = msg.indexOf('• ⚠️ Unverified:');
     expect(pendingAt).toBeGreaterThan(-1);
     expect(caveatAt).toBeGreaterThan(pendingAt);
-  });
-});
-
-describe('pushTerminalStateToTelegram — rate limiting', () => {
-  beforeEach(() => resetAfkPushBudget());
-
-  it('calls the push impl with the formatted message', async () => {
-    const push = vi.fn().mockResolvedValue(null);
-    await pushTerminalStateToTelegram(done({ whatWasDone: 'hello' }), push);
-    expect(push).toHaveBeenCalledTimes(1);
-    expect(String(push.mock.calls[0]?.[0])).toContain('hello');
-    expect(afkPushCount()).toBe(1);
-  });
-
-  it('stops pushing after the per-session cap and sends exactly one mute notice', async () => {
-    const push = vi.fn().mockResolvedValue(null);
-    // Exhaust the budget.
-    for (let i = 0; i < MAX_PUSHES_PER_SESSION; i++) {
-      await pushTerminalStateToTelegram(done({ whatWasDone: `turn ${i}` }), push);
-    }
-    expect(push).toHaveBeenCalledTimes(MAX_PUSHES_PER_SESSION);
-
-    // Next call: a single "muted" notice, not the verdict.
-    await pushTerminalStateToTelegram(done({ whatWasDone: 'over budget' }), push);
-    expect(push).toHaveBeenCalledTimes(MAX_PUSHES_PER_SESSION + 1);
-    expect(String(push.mock.calls[MAX_PUSHES_PER_SESSION]?.[0]).toLowerCase()).toContain('muted');
-
-    // Further calls: silent (no more pushes).
-    await pushTerminalStateToTelegram(done({ whatWasDone: 'still over' }), push);
-    expect(push).toHaveBeenCalledTimes(MAX_PUSHES_PER_SESSION + 1);
-  });
-
-  it('resetAfkPushBudget restores a fresh budget', async () => {
-    const push = vi.fn().mockResolvedValue(null);
-    for (let i = 0; i < MAX_PUSHES_PER_SESSION; i++) {
-      await pushTerminalStateToTelegram(done(), push);
-    }
-    resetAfkPushBudget();
-    expect(afkPushCount()).toBe(0);
-    await pushTerminalStateToTelegram(done({ whatWasDone: 'fresh' }), push);
-    expect(afkPushCount()).toBe(1);
-  });
-
-  it('is best-effort — a throwing push impl never propagates', async () => {
-    const push = vi.fn().mockRejectedValue(new Error('network down'));
-    await expect(
-      pushTerminalStateToTelegram(done({ whatWasDone: 'x' }), push),
-    ).resolves.toBeUndefined();
-  });
-
-  it('forwards the unverified flag to the formatter', async () => {
-    const push = vi.fn().mockResolvedValue(null);
-    await pushTerminalStateToTelegram(done({ whatWasDone: 'maybe' }), push, { unverified: true });
-    expect(String(push.mock.calls[0]?.[0]).toLowerCase()).toContain('unverified');
   });
 });
 

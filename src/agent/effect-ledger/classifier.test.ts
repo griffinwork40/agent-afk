@@ -48,6 +48,29 @@ describe('classifyToolCall — always-external tools', () => {
     expect(c.isExternal).toBe(true);
     expect(c.operationType).toBe('artifact_publish');
   });
+
+  it('artifact_publish with identical args produces the same operationType (idempotency-key collision path)', () => {
+    // Two calls with the same input must classify identically so the hook layer
+    // can detect the collision and block or warn on the duplicate.
+    const args = { content: 'hello', media_type: 'text/plain', retention: 'session' };
+    const c1 = classifyToolCall('artifact_publish', args);
+    const c2 = classifyToolCall('artifact_publish', args);
+    expect(c1.isExternal).toBe(true);
+    expect(c2.isExternal).toBe(true);
+    expect(c1.operationType).toBe(c2.operationType);
+  });
+
+  it('image_generate is always external (paid OpenAI API call)', () => {
+    const c = classifyToolCall('image_generate', { prompt: 'a cat', model: 'gpt-image-1' });
+    expect(c.isExternal).toBe(true);
+    expect(c.operationType).toBe('image_generate');
+  });
+
+  it('image_edit is always external (paid OpenAI API call)', () => {
+    const c = classifyToolCall('image_edit', { prompt: 'make it blue', image_paths: ['/tmp/img.png'] });
+    expect(c.isExternal).toBe(true);
+    expect(c.operationType).toBe('image_edit');
+  });
 });
 
 // ---------------------------------------------------------------------------

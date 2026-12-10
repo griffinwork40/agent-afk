@@ -152,6 +152,7 @@ export async function probeCandidate(
 
   // --- commits ahead ---
   let commitsAhead = 0;
+  let commitsAheadFromError = false;
   if (!isDirty && entryHead) {
     // Contract: `commitsAhead > 0` marks a worktree as holding unmerged
     // committed work, which the classifier preserves (`stale-clean`) and
@@ -181,7 +182,19 @@ export async function probeCandidate(
         const countResult = await execFile('git', revListArgs);
         commitsAhead = parseInt(countResult.stdout.trim(), 10) || 0;
       }
-    } catch { commitsAhead = 0; }
+    } catch (err) {
+      // INV-037: commitsUnpushed fails SAFE — never derive from commitsAhead===0
+      // on git error. Treat the worktree as having unpushed work so it is
+      // preserved rather than removed. The sentinel value (1) makes the
+      // classifier assign stale-clean (preserved) rather than empty/dead-owner
+      // (removed). commitsAheadFromError=true prevents the upstream probe from
+      // running, so commitsUnpushed stays at 1 and is never lowered to 0.
+      commitsAhead = 1;
+      commitsAheadFromError = true;
+      warnings.push(
+        `[WARN] commits-ahead check failed for ${entryPath} — preserving (${errorMessage(err)})`,
+      );
+    }
   }
 
   // --- commits unpushed ---
@@ -192,7 +205,7 @@ export async function probeCandidate(
   // classifier preserves the tree exactly as it did before this field
   // existed. Never initialise this to 0.
   let commitsUnpushed = commitsAhead;
-  if (commitsAhead > 0) {
+  if (commitsAhead > 0 && !commitsAheadFromError) {
     try {
       // @{upstream} resolves the branch's configured remote-tracking ref.
       // rev-list @{upstream}..HEAD counts commits present here but not on
