@@ -12,4 +12,9 @@
 # Instead we download the wheel once, verify its hash against the line above,
 # then install directly from the verified local copy (--find-links + --no-index)
 # so pip never re-fetches from PyPI.
+#
+# Blocking findings from #5299 (originally filed against #5284):
+#   1. Hash check was a no-op — fixed in 54c92635c: install verified local wheel,
+#      not `pip install -r requirements-harness.txt` which re-resolves from PyPI.
+#   2. Unanchored grep sha256 — fixed in 54c92635c: anchored to '^--hash=sha256:'.
 harbor==0.23.0

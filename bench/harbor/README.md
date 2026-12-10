@@ -163,7 +163,16 @@ Compare results with the included `compare.py`:
   bench/harbor/jobs/claude-code-YYYYMMDD
 ```
 
-The script reads Harbor's per-trial `result.json` files (at `verifier_result.rewards.reward`) and emits a per-task table + McNemar p-value for the first two arms.
+The script reads Harbor's per-trial `result.json` files (at `verifier_result.rewards.reward`) and scores every scheduled (arm, task, attempt) slot once: a missing trial, unreadable file, or missing/invalid reward scores 0 and stays in the denominator. It prints a per-task table (`k/n` passes per task when there are several attempts), pass rates, per-arm cost/cost-per-solve/tokens/agent wall-clock, and compares each arm to the baseline (first arm, or `--baseline`): mean per-task pass-fraction difference in percentage points with a seeded paired-bootstrap 95% CI, an exact sign-flip p-value, and an exact McNemar p-value when each task has one attempt. A PRIMARY analysis uses every slot; a SENSITIVITY analysis drops (task, attempt) pairs with an infrastructure failure in either arm (timeouts and budget caps count as behaviour). No multiplicity correction is applied across arms. Stdlib only.
+
+For several arms inside one job dir, group by agent label (`agent_info.name` plus `-<variant>`) and pin the schedule with a manifest (`tasks`, `n_attempts`, `arms`; other keys ignored):
+
+```bash
+python bench/harbor/compare.py bench/harbor/jobs/<job> --arm-by agent \
+  --manifest bench/harbor/pilot.json --baseline claude-code --json out.json
+```
+
+See `compare.py --help` for the full rules.
 
 ## GAIA dataset
 

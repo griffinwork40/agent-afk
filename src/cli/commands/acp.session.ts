@@ -97,7 +97,7 @@ export async function buildAcpSession(opts: AcpSessionOptions): Promise<AcpSessi
       // limit (website/content/docs/surfaces/acp.mdx:264); background dispatch
       // is omitted intentionally, not accidentally.
     });
-    const shutdown = withContinuationDispose(managerShutdownConfig(rootManager, composeExecutor), continuationRegistry);
+    const shutdown = withContinuationDispose(managerShutdownConfig(rootManager, composeExecutor, undefined, continuationRegistry), continuationRegistry);
     const drainSubagents = onceAcpShutdown(shutdown.drainSubagents);
     // Invariant: drainSubagents is called twice on a normal close: once by
     // session.close() (which calls it internally via AgentSession) and once

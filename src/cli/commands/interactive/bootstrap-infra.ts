@@ -7,6 +7,7 @@ import {
 } from '../../shared-helpers.js';
 import type { CliConfig } from '../../config.js';
 import { wireExecutors } from '../../../agent/session/wire-executors.js';
+import type { AgentModelInput } from '../../../agent/types.js';
 import type { SubagentExecutor } from '../../../agent/tools/subagent-executor.js';
 import type { SkillExecutor } from '../../../agent/tools/skill-executor.js';
 import type { ComposeExecutor } from '../../../agent/tools/compose-executor.js';
@@ -54,6 +55,8 @@ export interface BootstrapInfra {
    * worktrees kept for continuation chains.
    */
   continuationRegistry: ContinuationRegistry;
+  /** Broadcast a new default subagent model to all three executors. */
+  setDefaultSubagentModel: (model: AgentModelInput) => void;
 }
 
 /**
@@ -172,12 +175,15 @@ export function createBootstrapInfra(a: {
     get messageJournal() { return a.sessionRef.current?.messageJournal; },
   };
 
+  // Computed before wireExecutors so it can be returned for stats seeding.
+  const initialDefaultSubagentModel = getDefaultSubagentModel(a.sessionModel);
+
   // Invariant: ONE root manager per session, shared by all three executors.
   // Constructed here (not earlier) so it can be created together with the
   // executors that close over it; the SubagentManager constructor is pure —
   // it emits no trace events — so this placement does not reorder the
   // witness trace relative to `bootstrap_start` above.
-  const { rootManager, subagentExecutor, skillExecutor, composeExecutor, continuationRegistry } = wireExecutors({
+  const { rootManager, subagentExecutor, skillExecutor, composeExecutor, continuationRegistry, setDefaultSubagentModel } = wireExecutors({
     // Origin attribution: the REPL is a `cli` entrypoint, so forked children
     // inherit origin 'cli' (not 'unknown'). See session-identity.ts.
     surface: 'cli',
@@ -192,7 +198,7 @@ export function createBootstrapInfra(a: {
     // OpenAI-routed parents default dispatched subagents to the parent model
     // rather than the legacy `'sonnet'` literal, which would silently route
     // local-only sessions to api.anthropic.com. Claude parents still get 'sonnet'.
-    defaultSubagentModel: getDefaultSubagentModel(a.sessionModel),
+    defaultSubagentModel: initialDefaultSubagentModel,
     resolveApiKeyForModel: getApiKeyForModel,
     // Raw base prompt (pre-assembly): children and compose nodes stay task
     // workers, without ROUTING_DIRECTIVE / TOOL_SYSTEM_PROMPT.
@@ -253,5 +259,6 @@ export function createBootstrapInfra(a: {
     skillExecutor,
     composeExecutor,
     continuationRegistry,
+    setDefaultSubagentModel,
   };
 }

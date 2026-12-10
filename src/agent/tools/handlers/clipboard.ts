@@ -150,7 +150,7 @@ export function createClipboardReadHandler(
     // The clipboard may contain passwords, tokens, or other sensitive material.
     // Require explicit operator approval on every call; decline or cancel aborts.
     const elicitationStart = Date.now();
-    const confirmation = await elicitationRouter.route(
+    const { result: confirmation, waitedForHuman } = await elicitationRouter.routeWithMeta(
       {
         serverName: 'agent',
         origin: 'agent',
@@ -165,7 +165,8 @@ export function createClipboardReadHandler(
         ...(context?.sessionId !== undefined ? { sessionId: context.sessionId } : {}),
       },
     );
-    context?.turnTrace?.addAwaitingUser(Date.now() - elicitationStart);
+    // Only charge awaiting-user time when a human was actually waited on.
+    if (waitedForHuman) context?.turnTrace?.addAwaitingUser(Date.now() - elicitationStart);
 
     if (confirmation.action !== 'accept' || confirmation.content?.['value'] !== true) {
       return {

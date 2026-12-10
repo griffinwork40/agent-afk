@@ -324,9 +324,9 @@ describe('AnthropicDirectProvider — OAuth token refresh retry', () => {
       throw new Error('Should not be called');
     });
 
-    const networkError = new Error('Connection timeout');
+    const serverError = new Error('Internal server error');
     messagesCreateMock.mockImplementation(() => {
-      throw networkError;
+      throw serverError;
     });
 
     const provider = new AnthropicDirectProvider();
@@ -350,7 +350,7 @@ describe('AnthropicDirectProvider — OAuth token refresh retry', () => {
     const errorEvents = events.filter((e) => e.type === 'error');
     expect(errorEvents.length).toBe(1);
     if (errorEvents[0]?.type === 'error') {
-      expect(errorEvents[0].error.message).toBe('Connection timeout');
+      expect(errorEvents[0].error.message).toBe('Internal server error');
     }
   });
 

@@ -129,8 +129,12 @@ function sessionsDir(): string {
   return getSessionsDir();
 }
 
+/** Extension used for all session sidecar files. Exported so callers can
+ * strip it without hard-coding the literal string. */
+export const SESSION_SIDECAR_EXT = '.json';
+
 function pathForId(id: string): string {
-  return join(sessionsDir(), `${id}.json`);
+  return join(sessionsDir(), `${id}${SESSION_SIDECAR_EXT}`);
 }
 
 /**

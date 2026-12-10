@@ -28,7 +28,7 @@ export const UNGROUNDED_REVERSAL_LF = 'ungrounded_reversal';
  * How much of the reply's opening is searched. A retraction leads the reply;
  * the same words deeper in the text are usually quotation or discussion.
  */
-const REPLY_HEAD_CHARS = 400;
+const REPLY_HEAD_CHARS = 400; // could be promoted to a constructor/config param if threshold tuning is needed
 
 /** First-person retraction of an earlier statement. Agreement alone ("you're right") is not enough. */
 const RETRACTION_PATTERNS: readonly RegExp[] = [

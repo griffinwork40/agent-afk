@@ -9,6 +9,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Context } from 'telegraf';
 import type { Message } from 'telegraf/types';
+import { TelegramError } from 'telegraf';
+import { StreamTimeoutError } from '../stream-timeout-error.js';
 
 // ---------------------------------------------------------------------------
 // Module mocks — must be before imports of the modules under test.
@@ -35,7 +37,7 @@ vi.mock('../handoff-answer.js', () => ({
 // Import after mocks
 // ---------------------------------------------------------------------------
 
-import { MessageHandler } from './message.js';
+import { MessageHandler, replyForError } from './message.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -585,5 +587,132 @@ describe('MessageHandler.handle passes tgMsg.from to matchReplyToHandoff', () =>
     await handler.handle(ctx);
 
     expect(mockMatchReplyToHandoff).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// replyForError — shared error-to-reply classifier
+// ---------------------------------------------------------------------------
+
+describe('replyForError', () => {
+  it('returns null for a TelegramError (transport failure — stay silent)', () => {
+    // TelegramError is the telegraf class for Telegram Bot API errors (429, 403, etc.)
+    const err = new TelegramError({ error_code: 429, description: 'Too Many Requests: retry after 5' });
+    expect(replyForError(err)).toBeNull();
+  });
+
+  it('returns a rate-limit reply for a rate-limit error', () => {
+    const err = Object.assign(new Error('Too many requests'), { status: 429 });
+    const result = replyForError(err);
+    expect(result).not.toBeNull();
+    expect(result).toContain('⏳');
+  });
+
+  it('returns a network-error reply for a network error', () => {
+    expect(replyForError(new Error('connection refused'))).toBe('🌐 Network error. Please check your connection and try again.');
+  });
+
+  it('returns the internal-error string for an unknown error', () => {
+    const err = new Error('something completely unexpected');
+    const result = replyForError(err);
+    expect(result).toBe('⚠️ An internal error occurred. Please try again.');
+  });
+
+  it('returns the internal-error string for a non-Error thrown value', () => {
+    expect(replyForError('oops')).toBe('⚠️ An internal error occurred. Please try again.');
+    expect(replyForError(null)).toBe('⚠️ An internal error occurred. Please try again.');
+    expect(replyForError(42)).toBe('⚠️ An internal error occurred. Please try again.');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// handle() error path — replyForError is called on errors from processOne
+// ---------------------------------------------------------------------------
+
+describe('MessageHandler.handle error path', () => {
+  beforeEach(() => {
+    mockStreamResponse.mockReset();
+    mockStreamResponse.mockImplementation(async () => { /* no-op default */ });
+    mockMatchReplyToHandoff.mockResolvedValue(false);
+  });
+
+  afterEach(() => {
+    mockStreamResponse.mockReset();
+    mockStreamResponse.mockImplementation(async () => { /* no-op default */ });
+    mockMatchReplyToHandoff.mockResolvedValue(true);
+  });
+
+  it('replies exactly once when the stream times out', async () => {
+    mockStreamResponse.mockRejectedValueOnce(new StreamTimeoutError('network timeout'));
+    const { ctx, replies } = makeMessageCtx(302, 'hello');
+    await makeHandler().handle(ctx);
+    expect(replies).toEqual(['⏱️ network timeout']);
+  });
+
+  it('replies with internal-error message when streamResponse throws an unexpected error', async () => {
+    mockStreamResponse.mockRejectedValueOnce(new Error('unexpected boom'));
+
+    const sessionManager = {
+      getSession: vi.fn().mockResolvedValue({ state: 'idle' }),
+      getSessionIfExists: vi.fn().mockReturnValue(null),
+      getSessionId: vi.fn().mockReturnValue(undefined),
+      resetSession: vi.fn(),
+      recordTelegramTurn: vi.fn(),
+    };
+    const bot = { telegram: { sendMessage: vi.fn().mockResolvedValue({}) }, command: vi.fn(), on: vi.fn() };
+    const handler = new MessageHandler(
+      bot as unknown as import('telegraf').Telegraf,
+      sessionManager as unknown as import('../session-manager.js').SessionManager,
+      new Set<number>(),
+      vi.fn(),
+    );
+
+    const replies: string[] = [];
+    const ctx = {
+      chat: { id: 300 },
+      message: { text: 'hello', from: { id: 1 } } as Message.TextMessage,
+      reply: vi.fn(async (msg: string) => { replies.push(msg); }),
+      react: vi.fn().mockResolvedValue(undefined),
+      sendChatAction: vi.fn().mockResolvedValue(true),
+    } as unknown as Context;
+
+    await handler.handle(ctx);
+
+    expect(replies).toHaveLength(1);
+    expect(replies[0]).toBe('⚠️ An internal error occurred. Please try again.');
+  });
+
+  it('stays silent (no reply) when streamResponse throws a TelegramError', async () => {
+    mockStreamResponse.mockRejectedValueOnce(
+      new TelegramError({ error_code: 429, description: 'Too Many Requests: retry after 5' })
+    );
+
+    const sessionManager = {
+      getSession: vi.fn().mockResolvedValue({ state: 'idle' }),
+      getSessionIfExists: vi.fn().mockReturnValue(null),
+      getSessionId: vi.fn().mockReturnValue(undefined),
+      resetSession: vi.fn(),
+      recordTelegramTurn: vi.fn(),
+    };
+    const bot = { telegram: { sendMessage: vi.fn().mockResolvedValue({}) }, command: vi.fn(), on: vi.fn() };
+    const handler = new MessageHandler(
+      bot as unknown as import('telegraf').Telegraf,
+      sessionManager as unknown as import('../session-manager.js').SessionManager,
+      new Set<number>(),
+      vi.fn(),
+    );
+
+    const replies: string[] = [];
+    const ctx = {
+      chat: { id: 301 },
+      message: { text: 'hello', from: { id: 1 } } as Message.TextMessage,
+      reply: vi.fn(async (msg: string) => { replies.push(msg); }),
+      react: vi.fn().mockResolvedValue(undefined),
+      sendChatAction: vi.fn().mockResolvedValue(true),
+    } as unknown as Context;
+
+    await handler.handle(ctx);
+
+    expect(replies).toHaveLength(0);
   });
 });

@@ -87,7 +87,7 @@ export async function loadAcpSession(
   if (storedCwd === undefined) {
     const journalCwd = readJournalMetaCwd(afkId);
     if (journalCwd !== undefined && canonicalDir(journalCwd) !== canonicalDir(cwd)) {
-      throw new AcpInvalidParams('session restored with a different cwd');
+      throw new AcpInvalidParams('session restored with a different cwd (journal meta)');
     }
   }
 

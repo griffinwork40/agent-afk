@@ -59,6 +59,50 @@ def test_local_package_uploaded_in_setup(tmp_path):
     assert 'npm install -g agent-afk' not in cmd
 
 
+def test_install_provisions_god_stub(tmp_path):
+    """install() must write a SKILL.md stub to the skills/god directory for the
+    god variant (F11 — previously untested path added by #5429).
+
+    Verifies:
+    - exec_as_agent is called with a command that creates skills/god/SKILL.md
+    - the stub path is derived from environment_logs_dir (not hardcoded)
+    - the stub content includes 'name: god' so the CLI recognises the slash command
+    """
+    package = tmp_path / 'built.tgz'
+    package.write_bytes(b'fake-package')
+
+    agent = AfkAgent.__new__(AfkAgent)
+    agent._afk_package = package
+    agent._afk_version = None
+    agent._variant = 'god'
+    agent.ensure_system_dependencies = AsyncMock()
+    agent.exec_as_agent = AsyncMock()
+    agent.environment_logs_dir = Path('/logs/agent')
+    environment = MagicMock()
+    environment.upload_file = AsyncMock()
+
+    asyncio.run(agent.install(environment))
+
+    # Collect all commands passed to exec_as_agent
+    commands = [c.kwargs.get('command') or c.args[1] for c in agent.exec_as_agent.call_args_list]
+
+    # At least one command must reference the god SKILL.md path
+    skill_md_path = str(agent.environment_logs_dir / 'skills/god/SKILL.md')
+    stub_cmds = [cmd for cmd in commands if 'SKILL.md' in cmd]
+    assert stub_cmds, (
+        "install() did not write a god SKILL.md stub; "
+        f"exec_as_agent calls: {commands}"
+    )
+    # The path must be derived from environment_logs_dir
+    assert skill_md_path in stub_cmds[0], (
+        f"SKILL.md path {skill_md_path!r} not found in stub command: {stub_cmds[0]!r}"
+    )
+    # The stub must register 'name: god' so /god is a valid slash command
+    assert 'name: god' in stub_cmds[0], (
+        f"'name: god' not found in stub command: {stub_cmds[0]!r}"
+    )
+
+
 def test_run_pipeline_propagates_exit_code(tmp_path):
     # Match the adapter's pipefail construction with fake commands, no afk/model.
     from bench.harbor.test_afk_agent import _make_agent
@@ -182,6 +226,14 @@ def test_prepare_only_writes_config(tmp_path, monkeypatch):
     assert config_path.exists(), '--prepare-only must write config.json'
     cfg = json.loads(config_path.read_text())
     assert cfg['agents'][0]['kwargs']['variant'] == 'god'
+    # F12: verify that the loaded spec actually modifies task selection — not just
+    # that the flag is parsed.  The god spec's task list must appear in the config.
+    assert cfg['datasets'][0]['task_names'] == spec['tasks'], (
+        "--spec nightly-god.json tasks must flow into harbor_config datasets, "
+        "not fall back to the default nightly.json task list"
+    )
+    # Also confirm the god spec selects a different budget/timeout than the full spec
+    assert cfg['agents'][0]['kwargs']['max_budget_usd'] == spec['max_budget_usd']
 
 
 def test_actual_baseagent_connection_exists():
