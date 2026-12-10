@@ -55,9 +55,14 @@ and retain the exact error (D11). With consent, open the reviewed script in a te
 editor and paste its contents — omitting the `param(...)` block at the top —
 into Windows PowerShell, keeping the helper file beside it. Note that `$PSScriptRoot`
 is empty when code is pasted rather than run from a file, so any path that relies
-on it (helper file resolution) will not work; the script uses an explicit `-LogPath`
-parameter instead, so the default log path (`onboarding-windows.log` in the current
-directory) still applies.
+on it (helper file resolution) will not work. Because `$LogPath` is also unset when
+`param(...)` is omitted, add the following as a plain variable assignment at the very
+top of the pasted block before running it:
+
+```powershell
+$LogPath = 'onboarding-windows.log'
+```
+
 If that cannot run, send the error and starting state; this is evidence, not
 participant failure. An
 alternative is to have the maintainer observe these commands directly and record
