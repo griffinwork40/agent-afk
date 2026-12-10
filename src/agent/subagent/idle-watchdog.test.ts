@@ -426,20 +426,52 @@ describe('IdleWatchdog', () => {
     // watchdog stays suspended indefinitely. clearPendingTools() fixes this by
     // clearing inFlightTools and arming a fresh idle window.
     const controller = new AbortController();
-    const wd = new IdleWatchdog(controller, IDLE, 'child-retry-1');
+    const onFire = vi.fn();
+    const wd = new IdleWatchdog(controller, IDLE, 'child-retry-1', onFire);
 
     // A tool starts (suspends the clock).
     wd.onEvent(toolStart('stale-id'));
     vi.advanceTimersByTime(IDLE * 3); // silent — suspended, so no fire
     expect(controller.signal.aborted).toBe(false);
 
-    // Stream retries: stale id is drained, clock re-arms.
+    // Stream retries: stale id is drained, clock re-arms with 'stream_retry'.
     wd.clearPendingTools();
 
     // The re-armed idle window elapses → watchdog fires (stale id is gone).
     vi.advanceTimersByTime(IDLE);
     expect(controller.signal.aborted).toBe(true);
     expect(controller.signal.reason).toBeInstanceOf(IdleWatchdogError);
+
+    // Verify the arm('stream_retry') metadata path: lastEventType must be
+    // 'stream_retry' so the fire callback carries the correct context.
+    expect(onFire).toHaveBeenCalledTimes(1);
+    expect((onFire.mock.calls[0]![0] as { lastEventType: string }).lastEventType).toBe(
+      'stream_retry',
+    );
+
+    wd.dispose();
+  });
+
+  it('clearPendingTools() after the watchdog has already fired is a no-op (no re-arm)', () => {
+    // Guard: once fired === true, clearPendingTools() must not re-arm the
+    // timer. Without the fired-guard the watchdog could arm a second window
+    // after the abort, leaving a live timer that fires again on a disposed or
+    // cancelled controller.
+    const controller = new AbortController();
+    const onFire = vi.fn();
+    const wd = new IdleWatchdog(controller, IDLE, 'child-retry-fired', onFire);
+
+    // Let the watchdog fire naturally.
+    vi.advanceTimersByTime(IDLE);
+    expect(controller.signal.aborted).toBe(true);
+    expect(onFire).toHaveBeenCalledTimes(1);
+
+    // Now call clearPendingTools() — must be a pure no-op.
+    wd.clearPendingTools();
+
+    // No second timer arms and onFire is not called again.
+    vi.advanceTimersByTime(IDLE * 2);
+    expect(onFire).toHaveBeenCalledTimes(1);
 
     wd.dispose();
   });

@@ -12,6 +12,7 @@ import { resolveAgentToolAccess } from '../../agents/index.js';
 import { composeUnnamedWorkerPrompt } from '../system-prompt.js';
 import { isChildReplaySafe } from './retry-safety.js';
 import { isChildWriteCapable } from './write-capability.js';
+import { narrowToCage, scopedDelegateCage } from '../tool-policy.js';
 import { SubagentManager } from '../../subagent.js';
 import { agentChildOrigin, chainCanUseTool, childGateFor } from '../nesting.can-use-tool.js';
 import { applyRootOverrides } from '../dispatch-preparation.js';
@@ -54,13 +55,7 @@ export function resolveChildToolAccess(
       ? resolveAgentToolAccess(namedAgent, CHILD_ALLOWED_TOOLS)
       : undefined;
 
-  let effectiveAllowedTools: string[] | undefined = cageAllowedTools;
-  if (resolvedAccess?.allowedTools !== undefined) {
-    effectiveAllowedTools =
-      cageAllowedTools !== undefined
-        ? resolvedAccess.allowedTools.filter((t) => cageAllowedTools.includes(t))
-        : resolvedAccess.allowedTools;
-  }
+  const effectiveAllowedTools = narrowToCage(resolvedAccess?.allowedTools, cageAllowedTools);
   const effectiveReadOnlyBash =
     cageReadOnlyBash === true || resolvedAccess?.bashReadOnly === true;
 
@@ -93,6 +88,29 @@ export function resolveChildToolAccess(
   }
 
   return { resolvedAccess, effectiveAllowedTools, effectiveReadOnlyBash, childWriteCapable, childSideEffectFree };
+}
+
+/**
+ * Per-dispatch cage override for a scoped delegate (#5638 regression).
+ * When the dispatching executor's owner named `agentType` in a scoped
+ * `Agent(X)` grant and the executor was wired with a ceiling, the target
+ * keeps the tools its own definition declares (bounded by the ceiling; see
+ * `scopedDelegateCage`) and its executor inherits that same ceiling.
+ * Returns `{}` (no override) in every other case, including inherit-all
+ * targets, so the #5546 narrowing stays in force.
+ */
+export function scopedDispatchArgs(
+  ctx: Pick<SubagentExecutorContext, 'allowedTools' | 'nestedAgentAllowlist' | 'delegationCeiling'>,
+  agentType: string | undefined,
+  namedAgent: RegisteredAgent | undefined,
+): Pick<BuildChildConfigArgs, 'allowedTools' | 'delegationCeiling'> {
+  const scope = ctx.nestedAgentAllowlist;
+  if (scope === undefined || agentType === undefined || !scope.includes(agentType)) return {};
+  if (namedAgent === undefined || ctx.delegationCeiling === undefined) return {};
+  const targetTools = resolveAgentToolAccess(namedAgent, CHILD_ALLOWED_TOOLS).allowedTools;
+  if (targetTools === undefined) return {};
+  const cage = scopedDelegateCage(ctx.allowedTools, targetTools, ctx.delegationCeiling);
+  return { ...(cage !== undefined ? { allowedTools: cage } : {}), delegationCeiling: ctx.delegationCeiling };
 }
 
 // ─── Budgets ─────────────────────────────────────────────────────────────────
@@ -265,8 +283,14 @@ export function wireChildNesting(w: WireChildNestingArgs): WireChildNestingResul
       ...(effectiveAllowedTools !== undefined ? { allowedTools: effectiveAllowedTools } : {}),
       ...(effectiveReadOnlyBash ? { readOnlyBash: true } : {}),
       ...(args.agentRegistry !== undefined ? { agentRegistry: args.agentRegistry } : {}),
+      // Scoped delegation ceiling: the bound this child's named delegates may
+      // widen up to. A widened dispatch carries its parent's ceiling forward;
+      // otherwise the cage this child was dispatched under is the ceiling.
       ...(resolvedAccess?.nestedAgentTypes !== undefined
-        ? { nestedAgentAllowlist: resolvedAccess.nestedAgentTypes }
+        ? {
+            nestedAgentAllowlist: resolvedAccess.nestedAgentTypes,
+            delegationCeiling: args.delegationCeiling ?? { tools: args.allowedTools },
+          }
         : {}),
       parentModel: childConfig.model,
       ...(args.parentRootSessionId !== undefined ? { parentRootSessionId: args.parentRootSessionId } : {}),
