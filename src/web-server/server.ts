@@ -14,8 +14,8 @@ import type { ContentBlockParam } from '@anthropic-ai/sdk/resources';
 import { checkBind, mintToken, originAllowed } from './auth.js';
 import { UserStore, defaultUserStorePath } from './user-store.js';
 import { isJwtAuthEnabled, authenticateRequest } from './auth-jwt.js';
-import { handleSignup, handleLogin, handleRefresh } from './routes.auth.js';
 import { env } from '../config/env.js';
+import { dispatchAuthRoutes } from './server.auth-routes.js';
 import { serveStatic, type StaticAuth } from './static-assets.js';
 import { HandoffNonces } from './handoff.js';
 import { WebElicitationBridge } from './elicitation-web.js';
@@ -47,6 +47,7 @@ import { handleResumeSession } from './routes.resume.js';
 import { handleRewind } from './routes.rewind.js';
 import { resumeStoredSessionById } from './session-owner.lifecycle.js';
 import { wireWsTransport } from './ws-transport.js';
+import { RateLimiter } from './rate-limit.js';
 
 import { errorMessage } from '../utils/errors.js';
 import { readBody } from './server.body.js';
@@ -142,6 +143,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
   // This is the ONLY value the reload cookie carries, so a sibling loopback
   // port that captures the cookie gains the static bundle and nothing more.
   const docKey = mintToken();
+  const authLimiter = new RateLimiter();
   const nonces = new HandoffNonces();
   const owned = options.owned ?? options.owner?.owned ?? new Set<string>();
   const bridge = new WebElicitationBridge();
@@ -196,7 +198,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
 
   const server = createServer((req, res) => {
     const auth: StaticAuth = { token, docKey, nonces };
-    void dispatch(req, res, ctx, auth, host, actualPort(server), streams, options.owner, userStore, jwtSecret).catch((err: unknown) => {
+    void dispatch(req, res, ctx, auth, host, actualPort(server), streams, options.owner, userStore, jwtSecret, authLimiter).catch((err: unknown) => {
       if (res.headersSent) {
         res.end();
         return;
@@ -216,6 +218,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
     token,
     model: options.owner?.defaultModel ?? 'sonnet',
     jwtSecret,
+    allowedCwd: process.cwd(),
   });
 
   const port = await listen(server, options.port ?? DEFAULT_WEB_PORT, host);
@@ -230,6 +233,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
     bridge,
     choiceBroker,
     stop: async () => {
+      authLimiter.stop();
       bridge.uninstall();
       choiceBroker.cancelAll();
       options.owner?.setChoiceCancellation?.(undefined);
@@ -289,44 +293,6 @@ function actualPort(server: Server): number {
   return typeof addr === 'object' && addr !== null ? addr.port : 0;
 }
 
-/**
- * Dispatch unauthenticated /auth/* routes (signup, login, refresh).
- *
- * Contract: called BEFORE the bearer-token check so these routes remain
- * accessible to unauthenticated clients. Returns true when the response was
- * handled (caller should return immediately), false to continue dispatching.
- */
-async function dispatchAuthRoutes(
-  req: IncomingMessage,
-  res: ServerResponse,
-  path: string,
-  method: string,
-  userStore: UserStore | undefined,
-  jwtSecret: string | undefined,
-  auth: StaticAuth,
-): Promise<boolean> {
-  if (userStore !== undefined && jwtSecret !== undefined) {
-    // /auth/login and /auth/refresh are open (they produce tokens).
-    if (path === '/auth/login' && method === 'POST') { void handleLogin(res, await readBody(req), userStore, jwtSecret); return true; }
-    if (path === '/auth/refresh' && method === 'POST') { void handleRefresh(res, await readBody(req), userStore, jwtSecret); return true; }
-    // /auth/signup requires the static --token in Authorization (fix #1: open signup gate).
-    if (path === '/auth/signup' && method === 'POST') {
-      const signupAuth = authenticateRequest(req.headers.authorization, auth.token, undefined);
-      if (!signupAuth.authenticated) {
-        sendJson(res, 401, { error: 'unauthorized', message: 'signup requires the server token' });
-        return true;
-      }
-      void handleSignup(res, await readBody(req), userStore, jwtSecret);
-      return true;
-    }
-  }
-  if (path.startsWith('/auth/')) {
-    sendJson(res, 404, { error: 'not_found', message: `no route for ${method} ${path}` });
-    return true;
-  }
-  return false;
-}
-
 async function dispatch(
   req: IncomingMessage,
   res: ServerResponse,
@@ -338,6 +304,7 @@ async function dispatch(
   owner?: SessionOwner,
   userStore?: UserStore,
   jwtSecret?: string,
+  authLimiter?: RateLimiter,
 ): Promise<void> {
   const rawUrl = req.url ?? '/';
   const path = rawUrl.split('?')[0] ?? '/';
@@ -357,7 +324,9 @@ async function dispatch(
   }
 
   // ---- unauthenticated auth routes (must come before bearer check) --------
-  if (await dispatchAuthRoutes(req, res, path, method, userStore, jwtSecret, auth)) return;
+  // authLimiter is always supplied from startWebServer; the optional type is a
+  // dispatch signature convenience — the limiter is non-null at every call site.
+  if (authLimiter && await dispatchAuthRoutes(req, res, path, method, userStore, jwtSecret, auth, authLimiter)) return;
 
   // ---- auth: bearer or JWT required on every API route -------------------
   const authResult = authenticateRequest(header(req, 'authorization'), auth.token, jwtSecret);

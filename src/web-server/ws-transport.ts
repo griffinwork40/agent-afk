@@ -40,6 +40,11 @@ export interface WsTransportOptions {
    * valid JWT in addition to the static bearer token.
    */
   jwtSecret?: string;
+  /**
+   * R1.2: restrict ACP session/new cwd to this prefix.
+   * Defaults to process.cwd() so WS sessions cannot escape the operator workspace.
+   */
+  allowedCwd?: string;
 }
 
 /**
@@ -50,12 +55,16 @@ export interface WsTransportOptions {
  */
 export function wireWsTransport(options: WsTransportOptions): () => Promise<void> {
   const { server, token, model, maxTurns = 0, jwtSecret } = options;
+  const allowedCwd = options.allowedCwd ?? process.cwd();
   const log = options.log ?? ((line: string) => {
     process.stderr.write(line.endsWith('\n') ? line : `${line}\n`);
   });
 
   const wss = new WebSocketServer({ noServer: true });
   const connections = new Set<WebSocket>();
+  // R1.6: map WebSocket instance → userId resolved at upgrade time.
+  // Avoids changing the wss.emit('connection') call signature (which tests assert).
+  const upgradeUserIds = new WeakMap<WebSocket, string>();
 
   // Contract: authenticate on the HTTP upgrade request, not after the
   // WebSocket handshake completes. A rejected upgrade never reaches the
@@ -68,8 +77,13 @@ export function wireWsTransport(options: WsTransportOptions): () => Promise<void
 
     // JWT path: if a secret is configured, try JWT verification first.
     let jwtAccepted = false;
+    let upgradeUserId: string | undefined;
     if (jwtSecret && provided) {
-      jwtAccepted = verifyAccessToken(provided, jwtSecret) !== null;
+      const payload = verifyAccessToken(provided, jwtSecret);
+      if (payload !== null) {
+        jwtAccepted = true;
+        upgradeUserId = payload.sub;
+      }
     }
 
     if (!jwtAccepted && !tokensMatch(token, provided)) {
@@ -80,11 +94,13 @@ export function wireWsTransport(options: WsTransportOptions): () => Promise<void
     }
 
     wss.handleUpgrade(req, socket, head, (ws) => {
+      if (upgradeUserId !== undefined) upgradeUserIds.set(ws, upgradeUserId);
       wss.emit('connection', ws, req);
     });
   });
 
   wss.on('connection', (ws: WebSocket) => {
+    const connUserId = upgradeUserIds.get(ws);
     connections.add(ws);
     log('[ws] client connected');
 
@@ -108,7 +124,8 @@ export function wireWsTransport(options: WsTransportOptions): () => Promise<void
       cleanup();
     });
 
-    void runAcpServer({ model, maxTurns, input, output, log: wsLog(log) })
+    void runAcpServer({ model, maxTurns, input, output, log: wsLog(log), allowedCwd,
+      ...(connUserId !== undefined ? { userId: connUserId } : {}) })
       .catch((err: unknown) => {
         log(`[ws:acp] server error: ${err instanceof Error ? err.message : String(err)}`);
       })

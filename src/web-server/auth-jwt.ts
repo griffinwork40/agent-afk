@@ -123,6 +123,13 @@ export function authenticateRequest(
     }
   }
 
+  // ── JWT format guard (R1.9) ───────────────────────────────────────────
+  // A token that looks like a JWT but failed verification should not
+  // fall through to bearer comparison — reject to prevent identity bypass.
+  if (jwtSecret && provided.includes('.') && provided.split('.').length === 3) {
+    return { authenticated: false };
+  }
+
   // ── Bearer-token fallback (local mode + backward compat) ─────────────
   // Constant-time compare to avoid timing attacks.
   const tokenBuf = Buffer.from(bearerToken, 'utf8');

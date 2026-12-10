@@ -66,6 +66,10 @@ export interface ServerContext {
   promptWrites: Map<string, Promise<void>>;
   /** Count of session constructions that have passed checkSessionCap but not yet called ctx.sessions.set. */
   pendingSessions: number;
+  /** R1.2: pin WS sessions to operator workspace; undefined means no restriction. */
+  allowedCwd?: string;
+  /** R1.6: authenticated user id for audit trail; undefined in local/bearer mode. */
+  userId?: string;
   log(line: string): void;
 }
 
@@ -155,6 +159,12 @@ export async function handleSessionNew(ctx: ServerContext, params: unknown): Pro
   checkSessionCap(ctx);
   ctx.pendingSessions++;
   const setup = parseSetup(params, 'new');
+  // R1.2: reject any cwd that escapes the operator's allowed workspace.
+  if (ctx.allowedCwd !== undefined && setup.cwd !== undefined &&
+      !setup.cwd.startsWith(ctx.allowedCwd)) {
+    ctx.pendingSessions--;
+    throw new AcpError(INVALID_PARAMS, 'cwd outside allowed workspace');
+  }
   const sessionId = randomUUID();
   const { live, options } = prepareLive(ctx, sessionId, setup);
   try {
