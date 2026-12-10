@@ -108,6 +108,7 @@ export function handleCursorAndEdit(self: KeyDispatchHost, key: KeyInfo): boolea
       if (self.onCancel) self.onCancel();
     } else {
       self.history?.resetRecall();
+      if (applyAtomicPlaceholderDelete(self, 'forward')) return true;
       self.applyEdit(InputCore.deleteForward(self.input));
     }
     return true;
