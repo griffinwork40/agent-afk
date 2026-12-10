@@ -138,6 +138,11 @@ export const ALLOWED_PAIRS: ReadonlyArray<AllowedPair> = [
     reason: 'Core→Surface: SessionStats lives in cli/slash/types. Tracked in #4457.',
   },
   {
+    file: 'src/agent/session-control/subagent-model.ts',
+    importContains: 'cli/',
+    reason: 'Core→Surface: SessionStats lives in cli/slash/types. Same pattern as model.ts. Tracked in #4457.',
+  },
+  {
     file: 'src/agent/session-control/preferences.ts',
     importContains: 'cli/',
     reason: 'Core→Surface: imports cli/session-store and cli/session-name. Tracked in #4457.',

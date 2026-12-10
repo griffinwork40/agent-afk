@@ -2,11 +2,13 @@
  * Shared FS error → tool result helper for tool handlers.
  *
  * Converts well-known Node.js filesystem error codes (`ENOENT`, `EACCES`,
- * `ENOTDIR`) into structured tool-result objects. Returns `undefined` for
+ * `ENOTDIR`, `EISDIR`) into structured tool-result objects. Returns `undefined` for
  * unrecognised errors so the caller can rethrow or apply its own fallback.
  *
  * @module agent/tools/handlers/_fs-error
  */
+
+import type { ToolFailureClass } from '../../trace/types.js';
 
 /**
  * Translate a filesystem error into a tool-result object, or return
@@ -19,12 +21,14 @@
  *     ('File', 'Directory', 'Path', …). Defaults to `'Path'`.
  *   - Returns `undefined` for unrecognised errors — the caller is
  *     responsible for rethrowing or producing a generic error result.
+ *   - `EISDIR` results carry `failureClass: 'no-such-target'`. Callers must
+ *     return the object unmodified so the class reaches the tool lane.
  */
 export function fsErrorToToolResult(
   err: unknown,
   path: string,
   entityType: string = 'Path',
-): { content: string; isError: true } | undefined {
+): { content: string; isError: true; failureClass?: ToolFailureClass } | undefined {
   if (!(err instanceof Error)) return undefined;
 
   const code = (err as Error & { code?: string }).code;
@@ -42,9 +46,15 @@ export function fsErrorToToolResult(
   }
 
   if (code === 'EISDIR') {
+    // The hint names only `glob`: several read-only agent surfaces (research-agent
+    // and the forks built from its base tool list) have `glob` but not
+    // `list_directory`, and a hint naming a tool the caller lacks sends it nowhere.
+    // Classified benign because the caller supplied a bad reference, not because a
+    // tool broke: nothing was read or written.
     return {
-      content: `${path} is a directory; use list_directory to list its contents or glob to find files within it`,
+      content: `${path} is a directory, not a file; use glob to find files within it`,
       isError: true,
+      failureClass: 'no-such-target',
     };
   }
 

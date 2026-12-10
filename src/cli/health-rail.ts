@@ -229,6 +229,18 @@ export class HealthRail {
     this.midTurnToolCalls = 0;
   }
 
+  /**
+   * Forward the live mid-turn tool count directly, without rebuilding the full
+   * snapshot. Called from onToolEvent on every tool start so the displayed
+   * count advances immediately — not just on the next onContextProgress tick.
+   *
+   * @param count Current value of midTurnToolCount in loop-iteration.turn-run.ts.
+   */
+  markToolProgress(count: number): void {
+    this.midTurnToolCalls = count;
+    if (this.started) this.repaint();
+  }
+
   stop(): void {
     if (!this.started) return;
     this.started = false;

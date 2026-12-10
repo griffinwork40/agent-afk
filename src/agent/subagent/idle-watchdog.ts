@@ -288,6 +288,29 @@ export class IdleWatchdog {
   }
 
   /**
+   * Drain all stale in-flight tool ids and re-arm the idle timer.
+   *
+   * // Contract: call at every stream-retry boundary (overload 529, stream-
+   * // incomplete cut, TTFB re-drive). The replacement stream assigns NEW
+   * // tool-use ids, so any id registered during the abandoned attempt will
+   * // never be matched by a `tool_result` in the new stream — without this
+   * // drain, `inFlightTools` stays non-empty and the watchdog stays suspended
+   * // indefinitely, blind to genuine stalls for the rest of the turn. The
+   * // caller (handle.streaming.ts, on every `stream_retry` event) decides
+   * // WHEN; the watchdog owns HOW to drain and re-arm safely.
+   *
+   * No-op when the watchdog is disabled, already disposed, or already fired.
+   */
+  clearPendingTools(): void {
+    if (!this.isEnabled() || this.disposed || this.fired) return;
+    this.inFlightTools.clear();
+    // Re-arm a fresh idle window from now — the stream is restarting, so the
+    // child is about to produce new output; treat the retry as ordinary progress
+    // rather than extending a potentially very stale pause window.
+    this.arm(this.idleTimeoutMs, 'stream_retry');
+  }
+
+  /**
    * Release the timer on normal completion. Idempotent; safe to call in a
    * `finally`. Does NOT abort the controller — a disposed watchdog simply stops
    * watching.

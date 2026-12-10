@@ -39,6 +39,7 @@ import { loadAndRegisterConfigHooks } from './hooks/config-bridge.js';
 import { createWhatifEpisodeGate } from './whatif-episode-gate.js';
 import { createEpisodeSessionEndHook } from './episodes/session-end-hook.js';
 import { createUnprovenDiagnosisDetectHook } from './unproven-diagnosis-detect.js';
+import { createScopedNegativeDetectHook } from './scoped-negative-detect.js';
 import { createInlineImageHook } from './tools/hooks/inline-image-hook.js';
 
 export interface SubagentCompleteInfo {
@@ -192,11 +193,18 @@ function registerWhatifEpisodeGate(registry: HookRegistry): void {
  * ladder when the turn closes on an external / cause-unknown diagnosis with no
  * instrumentation evidence. Opt-in via `AFK_UNPROVEN_DIAGNOSIS_GATE=1`. See
  * `unproven-diagnosis-detect.ts`.
+ *
+ * Scoped-negative gate (issue #5524): `Stop` hook — injects a scope-check
+ * correction when the turn closes on an unqualified negative-existence claim
+ * ("never run", "was not done", "doesn't exist", "no prior", "were not run")
+ * with no evidence tool call. Opt-in via `AFK_SCOPED_NEGATIVE_GATE=1`. See
+ * `scoped-negative-detect.ts`.
  */
 function registerPlaceholderAndDiagnosisHooks(registry: HookRegistry): void {
   registry.register('SessionStart', createPlaceholderPreventHook());
   registry.register('Stop', createPlaceholderDetectHook());
   registry.register('Stop', createUnprovenDiagnosisDetectHook());
+  registry.register('Stop', createScopedNegativeDetectHook());
 }
 
 /**

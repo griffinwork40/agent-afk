@@ -93,10 +93,10 @@ function layoutMessage(e: ChatMessageEntry, state: ChatViewState, cols: number, 
   const color = authorColor(e.pubkey, isMe);
   const num = String(e.n);
   const numCol = ' '.repeat(Math.max(0, nWidth - num.length)) + num;
-  const author = `${e.name}#${e.tag}`;
+  const authorPlain = `${e.name}#${e.tag}`;
   const badge = e.badge === 'maintainer' ? ' [maint]' : '';
-  const prefixPlain = `${numCol} ${author}${badge} `;
-  const prefix = `${palette.dim(numCol)} ${color(isMe ? palette.bold(author) : author)}${badge ? palette.info(badge) : ''} `;
+  const prefixPlain = `${numCol} ${authorPlain}${badge} `;
+  const prefix = `${palette.dim(numCol)} ${color(isMe ? palette.bold(e.name) : e.name)}${palette.dim(`#${e.tag}`)}${badge ? palette.info(badge) : ''} `;
   const indent = Math.min(nWidth + 1, Math.floor(cols / 2));
   const firstWidth = cols - displayWidth(prefixPlain);
   const cells = mentionCells(e.text, isMe ? null : state.me?.name ?? null);

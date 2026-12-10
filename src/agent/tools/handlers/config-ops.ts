@@ -34,8 +34,9 @@ import {
   listConfig,
   RESTART_NOTE,
 } from '../../../config/mutate.js';
+import { loadHosts } from '../../../remote/hosts.js';
 
-type Target = 'env' | 'config';
+type Target = 'env' | 'config' | 'hosts';
 
 function asRecord(input: unknown): Record<string, unknown> | undefined {
   return input !== null && typeof input === 'object' && !Array.isArray(input)
@@ -44,7 +45,7 @@ function asRecord(input: unknown): Record<string, unknown> | undefined {
 }
 
 function parseTarget(raw: unknown): Target | undefined {
-  return raw === 'env' || raw === 'config' ? raw : undefined;
+  return raw === 'env' || raw === 'config' || raw === 'hosts' ? raw : undefined;
 }
 
 function errResult(message: string): ToolResult {
@@ -56,11 +57,24 @@ export const configGetHandler: ToolHandler = async (input) => {
   const obj = asRecord(input);
   if (!obj) return errResult('config_get: expected an object input');
   const target = parseTarget(obj['target']);
-  if (!target) return errResult("config_get: `target` must be 'env' or 'config'");
+  if (!target) return errResult("config_get: `target` must be 'env', 'config', or 'hosts'");
   const key = typeof obj['key'] === 'string' ? (obj['key'] as string) : undefined;
   const all = obj['all'] === true;
 
   try {
+    if (target === 'hosts') {
+      // Expose registered host names and whether a cwd is configured.
+      // Deliberately omits `ssh`, `afkPath`, `unlockKeychain`, and
+      // `permissionMode` — those carry user@host addresses and credentials
+      // the agent does not need to see in order to dispatch remote_agent.
+      // `key` and `all` are ignored for this target.
+      const hosts = await loadHosts();
+      const summary = Object.values(hosts).map((h) => ({
+        name: h.name,
+        hasCwd: h.cwd !== undefined,
+      }));
+      return { content: JSON.stringify(summary, null, 2) };
+    }
     if (target === 'env') {
       if (key) {
         const v = getEnvVar(key);
@@ -98,6 +112,7 @@ export const configSetHandler: ToolHandler = async (input) => {
   if (!obj) return errResult('config_set: expected an object input');
   const target = parseTarget(obj['target']);
   if (!target) return errResult("config_set: `target` must be 'env' or 'config'");
+  if (target === 'hosts') return errResult("config_set: 'hosts' is read-only. Edit ~/.afk/config/hosts.json directly to add or remove remote hosts.");
   const key = typeof obj['key'] === 'string' ? (obj['key'] as string) : undefined;
   if (!key) return errResult('config_set: `key` is required');
   const action = obj['action'] === 'unset' ? 'unset' : 'set';
