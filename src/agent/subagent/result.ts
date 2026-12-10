@@ -130,6 +130,12 @@ export function isTerminalStopReason(s: string | undefined): boolean {
  * mid-thought, so a parent must treat it as an incomplete partial, not a
  * conclusion. Without this arm a truncated child got no `[PARTIAL RESULT]`
  * banner while the tool-loop-cap case did.
+ *
+ * `'refusal'` and `'content_filter'` are included for content-safety stops
+ * (#5548 L3-04): when the model declined after emitting some text the run
+ * resolves `succeeded` but the text ends at the safety boundary — the parent
+ * must not treat it as a complete answer. Without these arms a partial-text
+ * refusal silently resolved as a clean success with no banner.
  */
 export function isIncompleteStopReason(stopReason: string | undefined): boolean {
   return (
@@ -138,6 +144,8 @@ export function isIncompleteStopReason(stopReason: string | undefined): boolean 
     stopReason === CONTEXT_PRESSURE_WIND_DOWN ||
     stopReason === STREAM_INCOMPLETE ||
     stopReason === OVERLOAD_EXHAUSTED ||
+    stopReason === 'refusal' ||
+    stopReason === 'content_filter' ||
     isTruncationStopReason(stopReason)
   );
 }
@@ -149,6 +157,8 @@ function incompleteCause(stopReason: string | undefined): string {
     return 'neared its context-window limit and was asked to summarize early (full tool outputs are journaled)';
   }
   if (stopReason === OVERLOAD_EXHAUSTED) return 'was stopped by a sustained upstream overload (HTTP 529) before finishing';
+  if (stopReason === 'refusal') return 'was stopped by a content-safety refusal before finishing (the text below is what it had produced up to the refusal point)';
+  if (stopReason === 'content_filter') return 'was stopped by a content-filter refusal before finishing (the text below is what it had produced up to the filter point)';
   if (isTruncationStopReason(stopReason)) return 'was cut off at the output-token limit before finishing';
   return 'was cut off before finishing (its stream ended without a final message)';
 }

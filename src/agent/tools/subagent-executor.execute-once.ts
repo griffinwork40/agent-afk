@@ -207,7 +207,7 @@ export async function executeOnce(
     }
     budgetReceipt = ctx.delegationBudget.recordSpawn(ctx.parentSession.sessionId ?? '');
   }
-  { const r = await checkAndRunRemoteDispatch(parsed, call.signal, budgetReceipt, call.id, updateCurrentWaveUnit); if (r !== undefined) return r; }
+  { const r = await checkAndRunRemoteDispatch(parsed, call.signal, budgetReceipt, call.id, updateCurrentWaveUnit, ctx.allowedTools); if (r !== undefined) return r; }
 
   // Resolve child read-scope from the parent manager. See resolveChildInheritedReadRoots
   // in the helpers module for the full collapse-caveat documentation (#4438, #4472).
@@ -312,7 +312,7 @@ export async function executeOnce(
   const budgetRelease = budgetReceipt?.release;
   const promotionTookBudget = { value: false };
   // #4266: a still-continuable isolated chain keeps its worktree locked for the next link.
-  const onIsolationTeardown = buildIsolationTeardownHook(isolationTeardown, chain, ctx.continuationRegistry, isContinuableChain);
+  const onIsolationTeardown = buildIsolationTeardownHook(isolationTeardown, chain, ctx.continuationRegistry, isContinuableChain, ctx.traceWriter);
   const foregroundArgs = buildForegroundArgs({
     handle, call, promptResult, parsed, childConfig, ctx, childManager, identity,
     depth, promotionTriggers, activeForegroundHandles, isolationTeardown,

@@ -37,3 +37,17 @@ export const RATE_LIMIT_RETRY_JITTER_MS = 1_000;
 // Each probe is a single cheap rejected request; the loop is bounded at
 // TWO_HOURS_MS total so a never-resetting limit eventually surfaces the error.
 export const NO_TS_RETRY_INTERVAL_MS = 60 * 1000;
+
+// ── Network-retry tier constants ─────────────────────────────────────────────
+// The outermost tier catches transient transport errors (ECONNREFUSED,
+// ETIMEDOUT, ENOTFOUND, etc.) and replays with exponential backoff, capped at
+// NETWORK_RETRY_MAX_WAIT_MS total and NETWORK_RETRY_MAX_ATTEMPTS attempts.
+
+/** Total wall-clock budget for network-error backoff before the error surfaces. */
+export const NETWORK_RETRY_MAX_WAIT_MS = 300_000; // 5 minutes
+/** Initial backoff interval — first sleep after a network error. */
+export const NETWORK_RETRY_BASE_DELAY_MS = 5_000; // 5 seconds
+/** Per-attempt backoff cap — exponential growth is clamped to this. */
+export const NETWORK_RETRY_MAX_DELAY_MS = 60_000; // 60 seconds
+/** Hard cap on retry attempts regardless of elapsed time. */
+export const NETWORK_RETRY_MAX_ATTEMPTS = 10;

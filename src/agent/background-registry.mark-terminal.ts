@@ -40,6 +40,15 @@ export interface MarkTerminalJob {
   modelCancelReason?: string;
   transcriptTail: string;
   touchedFiles: string[];
+  /**
+   * The handle's abort signal. Used by markTerminalImpl to detect the
+   * cancel-races-stream-end window (L2-06): when cancel() was issued before
+   * the stream finished, the signal is already aborted by the time the
+   * natural `succeeded` result arrives — in that case the result must be
+   * reclassified as `cancelled` so the parent does not receive a result it
+   * believed it had discarded.
+   */
+  handleSignal?: AbortSignal;
   handle: { teardown(): Promise<void>; cancel(): Promise<void> };
   settle: (r: SubagentResult) => void;
   onCleanup?: () => Promise<void>;
@@ -88,14 +97,29 @@ export async function markTerminalImpl(
 ): Promise<void> {
   if (job.status !== 'running') return;
 
-  job.result = result;
+  // L2-06: cancel-races-stream-end. void handle.cancel() is fire-and-forget;
+  // AbortController.abort() is synchronous inside abortGraph.abort(), but
+  // runInBackground's onResult callback fires from runToResult's .then() branch
+  // which yields control BEFORE the AbortController is aborted in cancel().
+  // When a background job is cancelled after the stream has already drained to a
+  // natural `succeeded` result, the registry receives status:'succeeded' even
+  // though the caller issued cancel(). Guard: if the handle's abort signal is
+  // already set when this callback fires for a 'succeeded' result, the cancel
+  // won — reclassify to 'cancelled' so the parent sees the cancellation it
+  // requested instead of a spurious completion.
+  const effectiveResult =
+    result.status === 'succeeded' && job.handleSignal?.aborted
+      ? { ...result, status: 'cancelled' as const }
+      : result;
+
+  job.result = effectiveResult;
   job.endedAt = Date.now();
   const durationMs = job.endedAt - job.startedAt;
-  job.status = statusFromResult(result.status);
+  job.status = statusFromResult(effectiveResult.status);
 
   // Map SubagentStatus → BackgroundAgentPayload transition + emit.
   if (job.status === 'completed') {
-    const rawContent = result.message?.content;
+    const rawContent = effectiveResult.message?.content;
     // Invariant: `content` here is the RAW message content, measured BEFORE
     // any `annotateIfIncomplete` / provenance-header pass runs. This method
     // is an observation site only — it never mutates `result` — so
@@ -116,14 +140,14 @@ export async function markTerminalImpl(
       event: 'subagent.completed',
       subagent_id: job.subagentId,
       parent_session_id: job.parentSessionId,
-      status: result.status,
+      status: effectiveResult.status,
       duration_ms: durationMs,
       content_chars: content.length,
-      stop_reason: boundedStopReason(result.stopReason),
+      stop_reason: boundedStopReason(effectiveResult.stopReason),
     });
     emit(job);
   } else if (job.status === 'failed') {
-    const err = result.error;
+    const err = effectiveResult.error;
     void emitBackgroundAgent(traceWriter, {
       transition: 'failed',
       jobId: job.jobId,
@@ -136,10 +160,10 @@ export async function markTerminalImpl(
       event: 'subagent.failed',
       subagent_id: job.subagentId,
       parent_session_id: job.parentSessionId,
-      status: result.status,
+      status: effectiveResult.status,
       duration_ms: durationMs,
       error_message: err?.message,
-      stop_reason: boundedStopReason(result.stopReason),
+      stop_reason: boundedStopReason(effectiveResult.stopReason),
     });
     emit(job);
   } else {
@@ -157,14 +181,14 @@ export async function markTerminalImpl(
       event: 'subagent.failed',
       subagent_id: job.subagentId,
       parent_session_id: job.parentSessionId,
-      status: result.status,
+      status: effectiveResult.status,
       duration_ms: durationMs,
-      stop_reason: boundedStopReason(result.stopReason),
+      stop_reason: boundedStopReason(effectiveResult.stopReason),
     });
     emit(job);
   }
 
-  job.settle(result);
+  job.settle(effectiveResult);
 
   // Finalize the persistent log: update meta with terminal status + endedAt,
   // persist the result body, then close the writer. Fire-and-forget.
