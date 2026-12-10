@@ -37,7 +37,7 @@ export function makeDaemonTurnPersister(model: AgentModelInput): (args: TaskTurn
     // contract). close() seals the sidecar with endedAt + exitReason; without it
     // the sidecar looks like a crashed run (#4841: endedAt is what distinguishes
     // a finished run from a crash). close() is a no-op when sessionId is absent,
-    // so calling it unconditionally is safe (session-autosave.ts:83).
+    // so calling it unconditionally is safe (session-autosave.ts:84).
     saver.saveTurn(userInput, response.content, response.metadata);
     saver.close('task-complete');
   };
