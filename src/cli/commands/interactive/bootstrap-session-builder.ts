@@ -1,6 +1,6 @@
 import { AgentSession } from '../../../agent/session.js';
 import type { PermissionMode } from '../../../agent/types/sdk-types.js';
-import { injectHotMemory, injectGoalPrompt, injectEpisodeRecall } from '../../../agent/memory/index.js';
+import { injectHotMemory, injectGoalPrompt, injectEpisodeRecall, injectProjectRecall } from '../../../agent/memory/index.js';
 import { injectCompanionPrimer } from '../../../agent/companion/index.js';
 import type { ThinkingConfig, EffortLevel } from '../../../agent/types.js';
 import type { AgentConfig } from '../../../agent/types.js';
@@ -95,7 +95,7 @@ export interface BuildAgentSessionDeps {
  * without duplicating the constructor argument list.
  */
 export function buildAgentSession(deps: BuildAgentSessionDeps, sharedMemoryStore?: import('../../../agent/memory/memory-store.js').MemoryStore): AgentSession {
-  return new AgentSession(injectGoalPrompt(injectCompanionPrimer(injectEpisodeRecall(injectHotMemory({
+  return new AgentSession(injectGoalPrompt(injectCompanionPrimer(injectProjectRecall(injectEpisodeRecall(injectHotMemory({
     model: deps.model,
     // User-facing surface for trace `origin` attribution. The REPL is a CLI
     // entrypoint → 'cli'. (Mid-session swap reuses this helper, also 'cli'.)
@@ -149,7 +149,7 @@ export function buildAgentSession(deps: BuildAgentSessionDeps, sharedMemoryStore
     ...(deps.baseUrl !== undefined ? { baseUrl: deps.baseUrl } : {}),
     ...(deps.enableFileCheckpointing !== undefined ? { enableFileCheckpointing: deps.enableFileCheckpointing } : {}),
     providerFactory: deps.providerFactory,
-  }), undefined, undefined, sharedMemoryStore, deps.noRecall ? { noRecall: true } : undefined))), deps.traceWriter);
+  }), undefined, undefined, sharedMemoryStore, deps.noRecall ? { noRecall: true } : undefined), undefined, undefined, sharedMemoryStore))), deps.traceWriter);
 }
 
 /**

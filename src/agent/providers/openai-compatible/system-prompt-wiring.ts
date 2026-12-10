@@ -110,6 +110,7 @@ export interface SystemPromptWiringResult {
     goalPrompt: string;
     manifest: string;
     agentTypeListing: string;
+    projectRecall: string; // runtime always produces a string (empty when disabled)
     episodeRecall: string; // runtime always produces a string (empty when disabled)
   };
 }
@@ -175,6 +176,7 @@ export function buildSystemPromptWiring(args: SystemPromptWiringArgs): SystemPro
     : '';
   const hotMemory = typeof config.hotMemory === 'string' ? config.hotMemory : '';
   const goalPrompt = typeof config.goalPrompt === 'string' ? config.goalPrompt : '';
+  const projectRecall = typeof config.projectRecall === 'string' ? config.projectRecall : '';
   const episodeRecall = typeof config.episodeRecall === 'string' ? config.episodeRecall : '';
   // Fix #3261: use the shared normalizer so a preset { append } is forwarded,
   // not silently dropped. Previously `typeof ... === 'string'` discarded the
@@ -232,6 +234,9 @@ export function buildSystemPromptWiring(args: SystemPromptWiringArgs): SystemPro
     // Agent-type listing is placed after the manifest in the volatile tail so
     // sessions differing only in their agent sets keep a stable prefix (#4217).
     if (agentTypeListing.length > 0) parts.push(agentTypeListing);
+    // Project recall is placed before episode recall in the volatile tail so
+    // per-session fact sets never invalidate the stable-prefix cache.
+    if (projectRecall.length > 0) parts.push(projectRecall);
     // Episode recall is placed last in the volatile tail so per-session episode
     // sets never invalidate the stable-prefix cache (#4680).
     if (episodeRecall.length > 0) parts.push(episodeRecall);
@@ -249,6 +254,7 @@ export function buildSystemPromptWiring(args: SystemPromptWiringArgs): SystemPro
       goalPrompt,
       manifest,
       agentTypeListing,
+      projectRecall,
       episodeRecall,
     },
     rebuildAfterCwdChange: (): string => {
