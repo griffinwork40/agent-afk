@@ -10,7 +10,7 @@ vi.mock('../routing-telemetry.js', () => ({
 
 import { resolveCredentialForModel } from '../auth/credential-resolver.js';
 import { defaultTierModelFallback } from '../subagent/resolve-child-model.js';
-import { prepareDispatchModel, resolveChildMaxDepth, applyRootOverrides, type DispatchCredentialPolicy } from './dispatch-preparation.js';
+import { prepareDispatchModel, resolveChildMaxDepth, applyRootOverrides, resolveDispatchNodeModel, type DispatchCredentialPolicy } from './dispatch-preparation.js';
 import { buildChildConfigWithoutNesting, type BuildChildConfigArgs } from './subagent/child-config.js';
 import { buildComposeDagNode, type BuildComposeDagNodeArgs } from './compose-executor.node-build.js';
 import type { SubagentDAGNode } from '../dag-subagent.js';
@@ -455,5 +455,46 @@ describe('applyRootOverrides (#4042 Stage 3 — shared root-override helper)', (
     expect(Object.prototype.hasOwnProperty.call(composeR, 'cwd')).toBe(false);
     expect(Object.prototype.hasOwnProperty.call(composeR, 'writeRoots')).toBe(false);
     expect(Object.prototype.hasOwnProperty.call(composeR, 'extraReadRoots')).toBe(false);
+  });
+});
+
+describe('resolveDispatchNodeModel (#4042 Stage 3 — shared DAG-layer model resolution)', () => {
+  it('honours callSiteModel at highest precedence', () => {
+    expect(resolveDispatchNodeModel({
+      callSiteModel: 'haiku',
+      defaultSubagentModel: 'sonnet',
+      defaultModel: 'opus',
+    })).toBe('haiku');
+  });
+
+  it('falls back to defaultSubagentModel when callSiteModel is absent', () => {
+    expect(resolveDispatchNodeModel({
+      defaultSubagentModel: 'sonnet',
+      defaultModel: 'opus',
+    })).toBe('sonnet');
+  });
+
+  it('falls back to defaultModel when both callSiteModel and defaultSubagentModel are absent', () => {
+    expect(resolveDispatchNodeModel({ defaultModel: 'opus' })).toBe('opus');
+  });
+
+  it('falls back to the sonnet floor when all tiers are absent', () => {
+    expect(resolveDispatchNodeModel({})).toBe('sonnet');
+  });
+
+  it('dag-subagent.dispatch and compose-executor.node-build produce the same model for identical inputs (parity)', async () => {
+    // The DAG layer (dag-subagent.dispatch.ts) now resolves via
+    // resolveDispatchNodeModel; compose-executor.node-build.ts resolves via
+    // prepareDispatchModel (which wraps the same resolveChildModel chain).
+    // Assert both return the same model string for the same callSiteModel so
+    // a future divergence between the two helper chains is caught here.
+    const callSiteModel = 'haiku';
+    const dagModel = resolveDispatchNodeModel({ callSiteModel, defaultSubagentModel: 'sonnet', defaultModel: 'opus' });
+    const composeResolved = prepareDispatchModel({
+      modelIntent: { callSiteModel, defaultSubagentModel: 'sonnet', defaultModel: 'opus' },
+      credentialPolicy: 'skip-openai-resolution',
+      resolveApiKeyForModel: () => 'key',
+    });
+    expect(dagModel).toBe(composeResolved.model);
   });
 });

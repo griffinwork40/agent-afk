@@ -1,10 +1,12 @@
 /**
  * Shared pre-fork preparation for agent and compose dispatches (#4042).
- * Covers three responsibilities:
+ * Covers four responsibilities:
  *   1. Model-intent resolution and credential preparation.
  *   2. Child max-depth resolution (env-var default when no explicit cap is set).
  *   3. Root-override assembly (cwd, write roots, additive read roots) for the
  *      child fork config.
+ *   4. DAG-layer node model resolution (credential-free tier chain for the
+ *      dag-subagent dispatch layer).
  */
 import { providerForModel } from '../providers/index.js';
 import { resolveCredentialForModel } from '../auth/credential-resolver.js';
@@ -159,4 +161,39 @@ export function applyRootOverrides(
     ...(input.writeRoots !== undefined ? { writeRoots: input.writeRoots } : {}),
     ...(input.readRoots !== undefined ? { extraReadRoots: input.readRoots } : {}),
   };
+}
+
+/**
+ * Fourth shared pre-fork stage (#4042 Stage 3): resolve the effective model
+ * for a DAG node dispatch, applying the same three-tier chain
+ * (callSite → defaultSubagentModel → defaultModel → 'sonnet') that
+ * `dag-subagent.dispatch.ts` previously inlined directly against
+ * `resolveChildModel`.
+ *
+ * Credential resolution is intentionally omitted here: compose pre-resolves
+ * credentials per node in `buildComposeDagNode` (compose-executor.node-build.ts)
+ * and embeds the result as `spec.apiKey`; the DAG dispatch layer merely forwards
+ * it.  Direct library callers (skills, mint phases) that do not pre-resolve
+ * credentials obtain model resolution here, and the fork config inherits the
+ * session-level key via the standard AgentSession credential chain.
+ *
+ * Precondition: at least one of `callSiteModel`, `defaultSubagentModel`, or
+ * `defaultModel` must be defined so resolution does not silently fall to the
+ * hardcoded 'sonnet' floor in production.  The floor is kept as a last resort
+ * for direct-library callers that omit all three tiers.
+ *
+ * Both `dag-subagent.dispatch.ts` and any future DAG-layer caller must use
+ * this helper so a future change to the resolution logic (e.g. a new tier or
+ * a per-provider override) only needs to land in one place.
+ */
+export function resolveDispatchNodeModel(opts: {
+  callSiteModel?: string;
+  defaultSubagentModel?: string;
+  defaultModel?: string;
+}): string {
+  return resolveChildModel({
+    callSiteModel: opts.callSiteModel,
+    defaultSubagentModel: opts.defaultSubagentModel,
+    defaultModel: opts.defaultModel,
+  });
 }
