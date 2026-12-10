@@ -191,14 +191,12 @@ describe('authenticateRequest — JWT path', () => {
     expect(result.userId).toBe(USER_ID);
   });
 
-  it('accepts JWT without Bearer prefix (stripped)', () => {
-    // The function trims the prefix, but also handles the raw token value
+  it('rejects JWT without Bearer prefix (fix #4: bearerFromHeader is strict)', () => {
+    // bearerFromHeader requires the 'Bearer ' prefix (case-insensitive).
+    // A raw JWT sent as the Authorization header value without the prefix is rejected.
     const token = signAccessToken(USER_ID, EMAIL, SECRET);
-    // Raw token without prefix still works (provided is sliced from after 'Bearer ')
     const result = authenticateRequest(token, 'static-token', SECRET);
-    // Without 'Bearer ' prefix, provided = token; JWT path verifies it
-    expect(result.authenticated).toBe(true);
-    expect(result.userId).toBe(USER_ID);
+    expect(result.authenticated).toBe(false);
   });
 
   it('falls through to bearer check when JWT is invalid', () => {

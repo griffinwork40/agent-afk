@@ -77,9 +77,9 @@ describe('defaultUserStorePath', () => {
 // ---------------------------------------------------------------------------
 
 describe('UserStore.createUser', () => {
-  it('returns a user with all required fields', () => {
+  it('returns a user with all required fields', async () => {
     const store = new UserStore(storeFile);
-    const user = store.createUser('alice@example.com', 'hunter2');
+    const user = await store.createUser('alice@example.com', 'hunter2');
     expect(typeof user.id).toBe('string');
     expect(user.id.length).toBeGreaterThan(0);
     expect(user.email).toBe('alice@example.com');
@@ -91,35 +91,35 @@ describe('UserStore.createUser', () => {
     cleanup(storeFile);
   });
 
-  it('persists to the file', () => {
+  it('persists to the file', async () => {
     const store = new UserStore(storeFile);
-    store.createUser('bob@example.com', 'pass');
+    await store.createUser('bob@example.com', 'pass');
     expect(fs.existsSync(storeFile)).toBe(true);
     const raw = JSON.parse(fs.readFileSync(storeFile, 'utf-8')) as { users: unknown[] };
     expect(raw.users.length).toBe(1);
     cleanup(storeFile);
   });
 
-  it('accumulates multiple users', () => {
+  it('accumulates multiple users', async () => {
     const store = new UserStore(storeFile);
-    store.createUser('a@example.com', 'pass1');
-    store.createUser('b@example.com', 'pass2');
+    await store.createUser('a@example.com', 'pass1');
+    await store.createUser('b@example.com', 'pass2');
     const raw = JSON.parse(fs.readFileSync(storeFile, 'utf-8')) as { users: unknown[] };
     expect(raw.users.length).toBe(2);
     cleanup(storeFile);
   });
 
-  it('assigns unique ids to each user', () => {
+  it('assigns unique ids to each user', async () => {
     const store = new UserStore(storeFile);
-    const u1 = store.createUser('x@example.com', 'p1');
-    const u2 = store.createUser('y@example.com', 'p2');
+    const u1 = await store.createUser('x@example.com', 'p1');
+    const u2 = await store.createUser('y@example.com', 'p2');
     expect(u1.id).not.toBe(u2.id);
     cleanup(storeFile);
   });
 
-  it('does not store the plaintext password', () => {
+  it('does not store the plaintext password', async () => {
     const store = new UserStore(storeFile);
-    const user = store.createUser('c@example.com', 'secret123');
+    const user = await store.createUser('c@example.com', 'secret123');
     const raw = fs.readFileSync(storeFile, 'utf-8');
     expect(raw).not.toContain('secret123');
     expect(user.passwordHash).not.toBe('secret123');
@@ -132,18 +132,18 @@ describe('UserStore.createUser', () => {
 // ---------------------------------------------------------------------------
 
 describe('UserStore.findByEmail', () => {
-  it('returns the user for a known email', () => {
+  it('returns the user for a known email', async () => {
     const store = new UserStore(storeFile);
-    store.createUser('found@example.com', 'pw');
+    await store.createUser('found@example.com', 'pw');
     const user = store.findByEmail('found@example.com');
     expect(user).toBeDefined();
     expect(user?.email).toBe('found@example.com');
     cleanup(storeFile);
   });
 
-  it('returns undefined for an unknown email', () => {
+  it('returns undefined for an unknown email', async () => {
     const store = new UserStore(storeFile);
-    store.createUser('real@example.com', 'pw');
+    await store.createUser('real@example.com', 'pw');
     expect(store.findByEmail('ghost@example.com')).toBeUndefined();
     cleanup(storeFile);
   });
@@ -153,9 +153,9 @@ describe('UserStore.findByEmail', () => {
     expect(store.findByEmail('anyone@example.com')).toBeUndefined();
   });
 
-  it('is case-sensitive', () => {
+  it('is case-sensitive', async () => {
     const store = new UserStore(storeFile);
-    store.createUser('Case@example.com', 'pw');
+    await store.createUser('Case@example.com', 'pw');
     expect(store.findByEmail('case@example.com')).toBeUndefined();
     cleanup(storeFile);
   });
@@ -166,31 +166,31 @@ describe('UserStore.findByEmail', () => {
 // ---------------------------------------------------------------------------
 
 describe('UserStore.validatePassword', () => {
-  it('returns true for the correct password', () => {
+  it('returns true for the correct password', async () => {
     const store = new UserStore(storeFile);
-    const user = store.createUser('v@example.com', 'correct-pass');
+    const user = await store.createUser('v@example.com', 'correct-pass');
     expect(store.validatePassword(user, 'correct-pass')).toBe(true);
     cleanup(storeFile);
   });
 
-  it('returns false for a wrong password', () => {
+  it('returns false for a wrong password', async () => {
     const store = new UserStore(storeFile);
-    const user = store.createUser('v2@example.com', 'correct-pass');
+    const user = await store.createUser('v2@example.com', 'correct-pass');
     expect(store.validatePassword(user, 'wrong-pass')).toBe(false);
     cleanup(storeFile);
   });
 
-  it('returns false for an empty string', () => {
+  it('returns false for an empty string', async () => {
     const store = new UserStore(storeFile);
-    const user = store.createUser('v3@example.com', 'correct-pass');
+    const user = await store.createUser('v3@example.com', 'correct-pass');
     expect(store.validatePassword(user, '')).toBe(false);
     cleanup(storeFile);
   });
 
-  it('two users with the same password have different hashes (different salts)', () => {
+  it('two users with the same password have different hashes (different salts)', async () => {
     const store = new UserStore(storeFile);
-    const u1 = store.createUser('s1@example.com', 'samepassword');
-    const u2 = store.createUser('s2@example.com', 'samepassword');
+    const u1 = await store.createUser('s1@example.com', 'samepassword');
+    const u2 = await store.createUser('s2@example.com', 'samepassword');
     expect(u1.passwordHash).not.toBe(u2.passwordHash);
     expect(u1.salt).not.toBe(u2.salt);
     cleanup(storeFile);
@@ -202,12 +202,12 @@ describe('UserStore.validatePassword', () => {
 // ---------------------------------------------------------------------------
 
 describe('UserStore — refresh tokens', () => {
-  it('storeRefreshToken persists and findRefreshToken retrieves it', () => {
+  it('storeRefreshToken persists and findRefreshToken retrieves it', async () => {
     const store = new UserStore(storeFile);
-    const user = store.createUser('rt@example.com', 'pw');
+    const user = await store.createUser('rt@example.com', 'pw');
     const token = 'a'.repeat(128);
     const expiresAt = new Date(Date.now() + 3600_000);
-    store.storeRefreshToken(user.id, token, expiresAt);
+    await store.storeRefreshToken(user.id, token, expiresAt);
 
     const found = store.findRefreshToken(token);
     expect(found).toBeDefined();
@@ -222,32 +222,32 @@ describe('UserStore — refresh tokens', () => {
     expect(store.findRefreshToken('nonexistent-token')).toBeUndefined();
   });
 
-  it('removeRefreshToken deletes the token', () => {
+  it('removeRefreshToken deletes the token', async () => {
     const store = new UserStore(storeFile);
-    const user = store.createUser('del@example.com', 'pw');
+    const user = await store.createUser('del@example.com', 'pw');
     const token = 'b'.repeat(128);
-    store.storeRefreshToken(user.id, token, new Date(Date.now() + 3600_000));
-    store.removeRefreshToken(token);
+    await store.storeRefreshToken(user.id, token, new Date(Date.now() + 3600_000));
+    await store.removeRefreshToken(token);
     expect(store.findRefreshToken(token)).toBeUndefined();
     cleanup(storeFile);
   });
 
-  it('removeRefreshToken only removes the targeted token', () => {
+  it('removeRefreshToken only removes the targeted token', async () => {
     const store = new UserStore(storeFile);
-    const user = store.createUser('multi@example.com', 'pw');
+    const user = await store.createUser('multi@example.com', 'pw');
     const t1 = 'c'.repeat(128);
     const t2 = 'd'.repeat(128);
-    store.storeRefreshToken(user.id, t1, new Date(Date.now() + 3600_000));
-    store.storeRefreshToken(user.id, t2, new Date(Date.now() + 3600_000));
-    store.removeRefreshToken(t1);
+    await store.storeRefreshToken(user.id, t1, new Date(Date.now() + 3600_000));
+    await store.storeRefreshToken(user.id, t2, new Date(Date.now() + 3600_000));
+    await store.removeRefreshToken(t1);
     expect(store.findRefreshToken(t1)).toBeUndefined();
     expect(store.findRefreshToken(t2)).toBeDefined();
     cleanup(storeFile);
   });
 
-  it('removeRefreshToken on a nonexistent token is a no-op', () => {
+  it('removeRefreshToken on a nonexistent token is a no-op', async () => {
     const store = new UserStore(storeFile);
-    expect(() => store.removeRefreshToken('ghost-token')).not.toThrow();
+    await expect(store.removeRefreshToken('ghost-token')).resolves.not.toThrow();
   });
 });
 

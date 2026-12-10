@@ -158,7 +158,15 @@ function createStreamPair(
 
   ws.on('message', (data: Buffer | ArrayBuffer | Buffer[]) => {
     try {
-      const text = Buffer.isBuffer(data) ? data.toString('utf8') : Buffer.from(data as ArrayBuffer).toString('utf8');
+      let text: string;
+      if (Array.isArray(data)) {
+        // Buffer[] — concat before decoding (fix #8).
+        text = Buffer.concat(data as Buffer[]).toString('utf8');
+      } else if (Buffer.isBuffer(data)) {
+        text = data.toString('utf8');
+      } else {
+        text = Buffer.from(data as ArrayBuffer).toString('utf8');
+      }
       input.push(text.endsWith('\n') ? text : `${text}\n`);
     } catch (err) {
       log(`[ws] failed to decode message: ${err instanceof Error ? err.message : String(err)}`);

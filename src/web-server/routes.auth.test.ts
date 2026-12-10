@@ -44,13 +44,16 @@ type StoreMock = {
   storeRefreshToken: ReturnType<typeof vi.fn>;
   findRefreshToken: ReturnType<typeof vi.fn>;
   removeRefreshToken: ReturnType<typeof vi.fn>;
+  rotateRefreshToken: ReturnType<typeof vi.fn>;
 };
 
 function makeStore(overrides: Partial<StoreMock> = {}): UserStore {
   const store: StoreMock = {
     findByEmail: vi.fn().mockReturnValue(undefined),
     findById: vi.fn().mockReturnValue(undefined),
-    createUser: vi.fn().mockReturnValue({
+    // createUser / storeRefreshToken / removeRefreshToken / rotateRefreshToken
+    // are now async (return Promise) — mocks must resolve, not return sync values.
+    createUser: vi.fn().mockResolvedValue({
       id: 'uid-001',
       email: 'new@example.com',
       passwordHash: 'hash',
@@ -58,9 +61,10 @@ function makeStore(overrides: Partial<StoreMock> = {}): UserStore {
       createdAt: new Date().toISOString(),
     } satisfies User),
     validatePassword: vi.fn().mockReturnValue(true),
-    storeRefreshToken: vi.fn(),
+    storeRefreshToken: vi.fn().mockResolvedValue(undefined),
     findRefreshToken: vi.fn().mockReturnValue(undefined),
-    removeRefreshToken: vi.fn(),
+    removeRefreshToken: vi.fn().mockResolvedValue(undefined),
+    rotateRefreshToken: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
   return store as unknown as UserStore;
@@ -78,11 +82,11 @@ beforeEach(() => {
 // ---------------------------------------------------------------------------
 
 describe('handleSignup', () => {
-  it('creates user and returns 200 with tokens', () => {
+  it('creates user and returns 200 with tokens', async () => {
     const { res, get } = makeResWithCapture();
     const store = makeStore();
-    handleSignup(res, { email: 'new@example.com', password: 'pass123' }, store, JWT_SECRET);
-    expect(store.createUser).toHaveBeenCalledWith('new@example.com', 'pass123');
+    await handleSignup(res, { email: 'new@example.com', password: 'password123' }, store, JWT_SECRET);
+    expect(store.createUser).toHaveBeenCalledWith('new@example.com', 'password123');
     expect(store.storeRefreshToken).toHaveBeenCalledOnce();
     const body = get().body as Record<string, unknown>;
     expect(get().status).toBe(200);
@@ -92,7 +96,7 @@ describe('handleSignup', () => {
     expect(body['user']).toMatchObject({ id: 'uid-001', email: 'new@example.com' });
   });
 
-  it('returns 409 when email is already registered', () => {
+  it('returns 409 when email is already registered', async () => {
     const { res, get } = makeResWithCapture();
     const existing: User = {
       id: 'uid-existing',
@@ -102,7 +106,7 @@ describe('handleSignup', () => {
       createdAt: new Date().toISOString(),
     };
     const store = makeStore({ findByEmail: vi.fn().mockReturnValue(existing) });
-    handleSignup(res, { email: 'taken@example.com', password: 'pw' }, store, JWT_SECRET);
+    await handleSignup(res, { email: 'taken@example.com', password: 'password123' }, store, JWT_SECRET);
     expect(get().status).toBe(409);
     expect((get().body as Record<string, string>)['error']).toBe('conflict');
     expect(store.createUser).not.toHaveBeenCalled();
@@ -173,13 +177,13 @@ describe('handleLogin', () => {
     createdAt: new Date().toISOString(),
   };
 
-  it('returns 200 with tokens for valid credentials', () => {
+  it('returns 200 with tokens for valid credentials', async () => {
     const { res, get } = makeResWithCapture();
     const store = makeStore({
       findByEmail: vi.fn().mockReturnValue(existingUser),
       validatePassword: vi.fn().mockReturnValue(true),
     });
-    handleLogin(res, { email: 'login@example.com', password: 'correct' }, store, JWT_SECRET);
+    await handleLogin(res, { email: 'login@example.com', password: 'correct' }, store, JWT_SECRET);
     expect(get().status).toBe(200);
     const body = get().body as Record<string, unknown>;
     expect(typeof body['accessToken']).toBe('string');
@@ -261,17 +265,19 @@ describe('handleRefresh', () => {
     });
   }
 
-  it('rotates tokens and returns 200 for a valid refresh token', () => {
+  it('rotates tokens and returns 200 for a valid refresh token', async () => {
     const { res, get } = makeResWithCapture();
     const store = makeRefreshStore();
-    handleRefresh(res, { refreshToken: rawToken }, store, JWT_SECRET);
-    expect(store.removeRefreshToken).toHaveBeenCalledWith(rawToken);
-    expect(store.storeRefreshToken).toHaveBeenCalledOnce();
+    await handleRefresh(res, { refreshToken: rawToken }, store, JWT_SECRET);
+    // Rotation now uses rotateRefreshToken (atomic: add-then-remove in one op).
+    expect(store.rotateRefreshToken).toHaveBeenCalledOnce();
+    const [oldArg, , newArg] = (store.rotateRefreshToken as ReturnType<typeof vi.fn>).mock.calls[0] as [string, string, string];
+    expect(oldArg).toBe(rawToken);
+    expect(newArg).not.toBe(rawToken);
     const body = get().body as Record<string, unknown>;
     expect(get().status).toBe(200);
     expect(typeof body['accessToken']).toBe('string');
     expect(typeof body['refreshToken']).toBe('string');
-    // New refresh token must differ from the old one
     expect(body['refreshToken']).not.toBe(rawToken);
   });
 
@@ -283,7 +289,7 @@ describe('handleRefresh', () => {
     expect((get().body as Record<string, string>)['error']).toBe('unauthorized');
   });
 
-  it('returns 401 and removes expired token', () => {
+  it('returns 401 and removes expired token', async () => {
     const { res, get } = makeResWithCapture();
     const expiredToken: RefreshToken = {
       token: rawToken,
@@ -292,9 +298,9 @@ describe('handleRefresh', () => {
     };
     const store = makeStore({
       findRefreshToken: vi.fn().mockReturnValue(expiredToken),
-      removeRefreshToken: vi.fn(),
+      removeRefreshToken: vi.fn().mockResolvedValue(undefined),
     });
-    handleRefresh(res, { refreshToken: rawToken }, store, JWT_SECRET);
+    await handleRefresh(res, { refreshToken: rawToken }, store, JWT_SECRET);
     expect(get().status).toBe(401);
     expect(store.removeRefreshToken).toHaveBeenCalledWith(rawToken);
   });
@@ -321,15 +327,15 @@ describe('handleRefresh', () => {
     expect(get().status).toBe(400);
   });
 
-  it('returns 401 when user is not found after token lookup', () => {
+  it('returns 401 when user is not found after token lookup', async () => {
     const { res, get } = makeResWithCapture();
     // Token exists but findById returns undefined
     const store = makeStore({
       findRefreshToken: vi.fn().mockReturnValue(storedToken),
-      removeRefreshToken: vi.fn(),
+      removeRefreshToken: vi.fn().mockResolvedValue(undefined),
       findById: vi.fn().mockReturnValue(undefined),
     });
-    handleRefresh(res, { refreshToken: rawToken }, store, JWT_SECRET);
+    await handleRefresh(res, { refreshToken: rawToken }, store, JWT_SECRET);
     expect(get().status).toBe(401);
   });
 });

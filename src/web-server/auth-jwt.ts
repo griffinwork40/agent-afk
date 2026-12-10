@@ -12,6 +12,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
+import { bearerFromHeader } from './auth.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -111,9 +112,8 @@ export function authenticateRequest(
   bearerToken: string,
   jwtSecret: string | undefined,
 ): AuthResult {
-  const raw = authHeader ?? '';
-  const prefix = 'Bearer ';
-  const provided = raw.startsWith(prefix) ? raw.slice(prefix.length).trim() : raw.trim();
+  // Use bearerFromHeader (case-insensitive) instead of manual prefix strip (fix #4).
+  const provided = bearerFromHeader(authHeader) ?? '';
 
   // ── JWT path (hosted mode) ─────────────────────────────────────────────
   if (jwtSecret && provided.length > 0) {

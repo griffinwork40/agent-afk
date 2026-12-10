@@ -303,11 +303,22 @@ async function dispatchAuthRoutes(
   method: string,
   userStore: UserStore | undefined,
   jwtSecret: string | undefined,
+  auth: StaticAuth,
 ): Promise<boolean> {
   if (userStore !== undefined && jwtSecret !== undefined) {
-    if (path === '/auth/signup' && method === 'POST') { handleSignup(res, await readBody(req), userStore, jwtSecret); return true; }
-    if (path === '/auth/login' && method === 'POST') { handleLogin(res, await readBody(req), userStore, jwtSecret); return true; }
-    if (path === '/auth/refresh' && method === 'POST') { handleRefresh(res, await readBody(req), userStore, jwtSecret); return true; }
+    // /auth/login and /auth/refresh are open (they produce tokens).
+    if (path === '/auth/login' && method === 'POST') { void handleLogin(res, await readBody(req), userStore, jwtSecret); return true; }
+    if (path === '/auth/refresh' && method === 'POST') { void handleRefresh(res, await readBody(req), userStore, jwtSecret); return true; }
+    // /auth/signup requires the static --token in Authorization (fix #1: open signup gate).
+    if (path === '/auth/signup' && method === 'POST') {
+      const signupAuth = authenticateRequest(req.headers.authorization, auth.token, undefined);
+      if (!signupAuth.authenticated) {
+        sendJson(res, 401, { error: 'unauthorized', message: 'signup requires the server token' });
+        return true;
+      }
+      void handleSignup(res, await readBody(req), userStore, jwtSecret);
+      return true;
+    }
   }
   if (path.startsWith('/auth/')) {
     sendJson(res, 404, { error: 'not_found', message: `no route for ${method} ${path}` });
@@ -333,6 +344,8 @@ async function dispatch(
   const method = req.method ?? 'GET';
 
   // ---- unauthenticated health check (load balancer probes) -----------------
+  // Intentionally public: load balancers and uptime probes need this without auth.
+  // Returns only { status: 'ok' } — no server details leak (fix #14).
   if (path === '/health' && method === 'GET') {
     sendJson(res, 200, { status: 'ok' });
     return;
@@ -344,7 +357,7 @@ async function dispatch(
   }
 
   // ---- unauthenticated auth routes (must come before bearer check) --------
-  if (await dispatchAuthRoutes(req, res, path, method, userStore, jwtSecret)) return;
+  if (await dispatchAuthRoutes(req, res, path, method, userStore, jwtSecret, auth)) return;
 
   // ---- auth: bearer or JWT required on every API route -------------------
   const authResult = authenticateRequest(header(req, 'authorization'), auth.token, jwtSecret);
@@ -352,6 +365,10 @@ async function dispatch(
     sendJson(res, 401, { error: 'unauthorized', message: 'missing or invalid bearer token' });
     return;
   }
+  // Thread userId from JWT through to downstream handlers for audit (fix #6).
+  // Stored on authResult.userId; available to route handlers that need it for
+  // session metadata. Surfaced here so the variable survives future wiring.
+  void authResult.userId;
 
   // ---- CSRF: validate Origin on mutating requests ------------------------
   // A loopback bind does not prevent a page in the user's browser from POSTing

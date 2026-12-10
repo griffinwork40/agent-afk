@@ -27,17 +27,17 @@ function isStringRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-function tokenResponse(
+async function tokenResponse(
   res: ServerResponse,
   store: UserStore,
   jwtSecret: string,
   userId: string,
   email: string,
-): void {
+): Promise<void> {
   const accessToken = signAccessToken(userId, email, jwtSecret);
   const refreshToken = signRefreshToken();
   const expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_MS);
-  store.storeRefreshToken(userId, refreshToken, expiresAt);
+  await store.storeRefreshToken(userId, refreshToken, expiresAt);
 
   sendJson(res, 200, {
     accessToken,
@@ -57,12 +57,12 @@ function tokenResponse(
  * Body: { email: string; password: string }
  * Returns: { accessToken, refreshToken, expiresIn, user }
  */
-export function handleSignup(
+export async function handleSignup(
   res: ServerResponse,
   body: unknown,
   store: UserStore,
   jwtSecret: string,
-): void {
+): Promise<void> {
   if (!isStringRecord(body)) {
     sendJson(res, 400, { error: 'bad_request', message: 'body must be JSON object' });
     return;
@@ -77,12 +77,17 @@ export function handleSignup(
     sendJson(res, 400, { error: 'bad_request', message: 'password is required' });
     return;
   }
+  // Minimum password length — signup only (fix #12).
+  if (password.length < 8) {
+    sendJson(res, 400, { error: 'bad_request', message: 'password must be at least 8 characters' });
+    return;
+  }
   if (store.findByEmail(email) !== undefined) {
     sendJson(res, 409, { error: 'conflict', message: 'email already registered' });
     return;
   }
-  const user = store.createUser(email, password);
-  tokenResponse(res, store, jwtSecret, user.id, user.email);
+  const user = await store.createUser(email, password);
+  await tokenResponse(res, store, jwtSecret, user.id, user.email);
 }
 
 /**
@@ -91,12 +96,12 @@ export function handleSignup(
  * Body: { email: string; password: string }
  * Returns: { accessToken, refreshToken, expiresIn, user }
  */
-export function handleLogin(
+export async function handleLogin(
   res: ServerResponse,
   body: unknown,
   store: UserStore,
   jwtSecret: string,
-): void {
+): Promise<void> {
   if (!isStringRecord(body)) {
     sendJson(res, 400, { error: 'bad_request', message: 'body must be JSON object' });
     return;
@@ -116,7 +121,7 @@ export function handleLogin(
     sendJson(res, 401, { error: 'unauthorized', message: 'invalid credentials' });
     return;
   }
-  tokenResponse(res, store, jwtSecret, user.id, user.email);
+  await tokenResponse(res, store, jwtSecret, user.id, user.email);
 }
 
 /**
@@ -125,12 +130,12 @@ export function handleLogin(
  * Body: { refreshToken: string }
  * Returns: { accessToken, refreshToken, expiresIn, user }
  */
-export function handleRefresh(
+export async function handleRefresh(
   res: ServerResponse,
   body: unknown,
   store: UserStore,
   jwtSecret: string,
-): void {
+): Promise<void> {
   if (!isStringRecord(body)) {
     sendJson(res, 400, { error: 'bad_request', message: 'body must be JSON object' });
     return;
@@ -150,13 +155,22 @@ export function handleRefresh(
     sendJson(res, 401, { error: 'unauthorized', message: 'refresh token expired' });
     return;
   }
-  // Rotate: remove old token and issue a new pair.
-  store.removeRefreshToken(refreshToken);
-  // Find the user to get their email for the new access token.
+  // Find user BEFORE rotating so we never drop the old token without a replacement.
   const user = store.findById(stored.userId);
   if (user === undefined) {
+    await store.removeRefreshToken(refreshToken);
     sendJson(res, 401, { error: 'unauthorized', message: 'user not found' });
     return;
   }
-  tokenResponse(res, store, jwtSecret, user.id, user.email);
+  // Atomic rotate: new token stored before old is removed (fix #5).
+  const newRefreshToken = signRefreshToken();
+  const newExpiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_MS);
+  await store.rotateRefreshToken(refreshToken, user.id, newRefreshToken, newExpiresAt);
+  const accessToken = signAccessToken(user.id, user.email, jwtSecret);
+  sendJson(res, 200, {
+    accessToken,
+    refreshToken: newRefreshToken,
+    expiresIn: 3600,
+    user: { id: user.id, email: user.email },
+  });
 }

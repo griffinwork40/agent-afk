@@ -23,6 +23,7 @@ export async function readBody(req: IncomingMessage): Promise<unknown> {
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
   } catch {
-    return undefined;
+    // Return sentinel so callers can distinguish 'no body' from 'bad JSON' (fix #13).
+    return { _parseError: true, message: 'invalid JSON' };
   }
 }
