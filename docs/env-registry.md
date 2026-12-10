@@ -2,7 +2,7 @@
 
 Generated from `src/config/env.ts`. Do not edit by hand — run `pnpm scan:env` after changing the registry source.
 
-**290 vars** across 13 categories. Every `process.env[...]` read in `src/` outside `src/config/env.ts` is a CI failure (enforced by `pnpm audit:env:check`).
+**294 vars** across 13 categories. Every `process.env[...]` read in `src/` outside `src/config/env.ts` is a CI failure (enforced by `pnpm audit:env:check`).
 
 To add a var: edit `src/config/env.ts` (add a getter on `env` + an entry in `ENV_REGISTRY`), then run `pnpm scan:env`.
 
@@ -90,6 +90,7 @@ To add a var: edit `src/config/env.ts` (add a getter on `env` + an entry in `ENV
 | Name | Type | Required | Default | Example | Description |
 |------|------|----------|---------|---------|-------------|
 | `AFK_IMAGE_API_KEY` | string |  |  |  | Dedicated OpenAI API key for the image_generate tool. Checked before OPENAI_API_KEY to keep image billing separate from chat completions. When unset, OPENAI_API_KEY is used as a fallback. Get a key from https://platform.openai.com/api-keys. |
+| `AFK_JWT_SECRET` | string |  |  |  | JWT signing secret for the hosted `afk serve` surface. When set, POST /auth/signup, /auth/login, and /auth/refresh are enabled, and both REST /api/* and WebSocket upgrade accept JWTs in addition to the existing bearer token. When unset, JWT auth is disabled and the server falls back to bearer-only mode (the default for local `afk web`). |
 | `AFK_LOCAL_API_KEY` | string |  | `local` | `local` | Placeholder API key for local Anthropic-compatible servers (vllm-mlx, etc.). Set when AFK_LOCAL_BASE_URL is configured. |
 | `ANTHROPIC_API_KEY` | string |  |  |  | Anthropic API key. Tier-1 credential — overrides keychain OAuth and CLAUDE_CODE_OAUTH_TOKEN. |
 | `CLAUDE_CODE_OAUTH_TOKEN` | string |  |  |  | Claude Code OAuth token. Tier-2 credential — used when ANTHROPIC_API_KEY is unset; falls back to keychain. |
@@ -125,6 +126,7 @@ To add a var: edit `src/config/env.ts` (add a getter on `env` + an entry in `ENV
 | `AFK_FRAMEWORK_DIR` | string |  |  |  | Override the AFK agent-framework directory used for telemetry and briefs. Default: $AFK_HOME/agent-framework/. |
 | `AFK_HOME` | string |  | `~/.afk` | `/opt/afk` | Override the AFK home directory. Default: ~/.afk/. |
 | `AFK_STATE_DIR` | string |  |  |  | Override the entire AFK state tier (sessions/, todos/, transcripts/, memory/, daemon/, etc.), not just one subdirectory. Must be an absolute path (not /). Default: $AFK_HOME/state/. |
+| `AFK_USER_STORE_PATH` | string |  |  |  | Override the default path for the hosted-mode JSON user store (default: <AFK_STATE_DIR>/users.json). Useful for running multiple isolated `afk serve` instances on the same machine. |
 | `CODEX_HOME` | string |  |  |  | Codex configuration, plugin, and skill directory used for imports. Defaults to ~/.codex. |
 | `HERMES_HOME` | string |  |  |  | Hermes configuration and skill directory used for imports. Defaults to ~/.hermes. |
 
@@ -281,6 +283,8 @@ To add a var: edit `src/config/env.ts` (add a getter on `env` + an entry in `ENV
 
 | Name | Type | Required | Default | Example | Description |
 |------|------|----------|---------|---------|-------------|
+| `AFK_ACP_MAX_SESSIONS` | number |  | `20` | `50` | Maximum concurrent live sessions the ACP stdio server accepts. Further session/new, session/load, and session/resume requests are rejected with -32003 (resource exhausted) until a session is closed. Default: 20. Set to 0 for no limit. |
+| `AFK_ACP_MAX_WRITE_QUEUE` | number |  | `64` | `128` | Maximum pending outbound writes the ACP server queues before applying backpressure to inbound line processing. Prevents unbounded promise accumulation from a slow client. Default: 64. Set to 0 for no limit. |
 | `AFK_ARTIFACT_SESSION_LIMIT` | string |  |  |  | Maximum number of artifacts the artifact_publish tool may register per session. Prevents unbounded storage growth in autonomous loops. Default: 50. |
 | `AFK_BANNER_PLAIN` | boolean |  |  | `1` | Suppress the ANSI-colored banner at REPL startup. Useful for non-TTY captures and CI logs. |
 | `AFK_BASH_PREVIEW_HEAD_LINES` | number |  | `0` | `3` | Number of leading non-empty lines shown in the bash output head block of the TUI outcome preview. 0 (default) disables the head block entirely. Accepted range 0–200; non-integer, negative, or out-of-range input falls back to the default. When head + tail >= total non-empty lines, all lines are shown without a hidden-line notice. Keep preview preferences separate from model-context caps (AFK_BASH_PREVIEW_TAIL_LINES). |

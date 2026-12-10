@@ -14,8 +14,7 @@ every releasable merge to `main`, has been removed.
 
 ## Cutting a release
 
-1. Make sure `main` is green in CI and your local `main` matches
-   `origin/main`.
+1. Make sure your local `main` matches `origin/main`.
 2. Fill the `## [Unreleased]` section of `CHANGELOG.md`. Preview
    entries from conventional commits since the last tag with this
    read-only snippet (no build needed):
@@ -40,7 +39,25 @@ every releasable merge to `main`, has been removed.
    pnpm exec tsx scripts/check-engines-node-floor.ts
    ```
 
-4. Dry-run, then release:
+4. Before releasing, verify a completed, successful `ci.yml` run for the
+   exact source commit on `main`, including any changelog prep commit.
+   Both macOS shards and both Windows shards must each conclude `success`.
+   The wrapper checks do not count. macOS shards run only on the nightly
+   schedule or manual dispatch. Windows shards also run on pull requests.
+   A push to `main` skips both platforms' shards.
+
+   If no run qualifies, start `gh workflow run ci.yml --ref main`. Verify
+   that the run's `headSha` matches the source commit, wait for it, and
+   check the workflow and shard conclusions. A failed or incomplete run
+   blocks the release. The `afk-release` skill performs this preflight;
+   `scripts/release.mjs` does not check CI itself.
+
+   This covers the source commit only. The `chore(release)` commit that
+   `scripts/release.mjs` creates and tags changes only `package.json` and
+   `CHANGELOG.md`. It gets no macOS or Windows shard run: its push run skips
+   both platforms, and `publish.yml` runs lint and tests on Ubuntu.
+
+5. Dry-run, then release:
 
    ```bash
    pnpm release:dry patch   # or minor | major | x.y.z
@@ -51,7 +68,7 @@ every releasable merge to `main`, has been removed.
    version heading, commits `chore(release): vX.Y.Z`, tags, and pushes the
    branch and tag with your own credentials.
 
-5. The tag push fires `publish.yml`. Watch it with
+6. The tag push fires `publish.yml`. Watch it with
    `gh run watch` or in the Actions tab.
 
 Choosing the bump is a human decision now. The Conventional Commits
@@ -166,7 +183,8 @@ stable-release tooling.
 
 - `.github/workflows/publish.yml`: the stable publish workflow
 - `.github/workflows/publish-beta.yml`: the beta/prerelease publish workflow
-- `.github/workflows/ci.yml`: the PR and `main` test gate
+- `.github/workflows/ci.yml`: the PR and `main` test gate and the full
+  nightly and manual matrix
 - `scripts/release.mjs`: the release script behind `pnpm release`
 - `scripts/check-engines-node-floor.ts`: manual major-bump check for a
   raised Node floor

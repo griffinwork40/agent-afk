@@ -1,6 +1,6 @@
 ---
 name: afk-release
-description: "Cut a manual agent-afk release end to end. Auto-release was removed in #4146, so merging to main publishes nothing. This skill runs the read-only preflight (clean main equal to origin/main, CI green on that exact SHA, no publish in flight, npm in sync with the last tag), picks the semver bump from conventional commits plus the engines.node floor check, fills CHANGELOG [Unreleased] when it is empty, dry-runs scripts/release.mjs, stops for one explicit confirmation, then runs `pnpm release`, watches publish.yml, and verifies the version on npm and in GitHub Releases. Emits RELEASED / DRY-RUN / NOTHING-TO-RELEASE / BLOCKED / PUBLISH-FAILED."
+description: "Cut a manual agent-afk release end to end. Auto-release was removed in #4146, so merging to main publishes nothing. This skill checks preflight (clean main equal to origin/main, full CI including macOS and Windows green on that exact source SHA, no publish in flight, npm in sync with the last tag), picks the semver bump from conventional commits plus the engines.node floor check, fills CHANGELOG [Unreleased] when it is empty, dry-runs scripts/release.mjs, stops for one explicit confirmation, then runs `pnpm release`, watches publish.yml, and verifies the version on npm and in GitHub Releases. Emits RELEASED / DRY-RUN / NOTHING-TO-RELEASE / BLOCKED / PUBLISH-FAILED."
 when-to-use: "When the operator wants a new agent-afk version on npm: 'cut a release', 'release this', 'ship a patch', 'publish 5.329.0', 'do a release'. Not for opening a PR (/ship) or merging one (/land). Not for retrying a failed publish without a new version (see Recovery; that is a single gh workflow run)."
 argument-hint: "[patch|minor|major|x.y.z] [--dry-run] [--yes]"
 flags: [--dry-run, --yes]
@@ -38,17 +38,38 @@ and forked children auto-decline that tool.
   End with **Asking** and hand the operator `pnpm release <bump>` to run.
 - If `gh` reports "multiple remotes detected", add `-R griffinwork40/agent-afk`.
 
-## Phase 1: Preflight (read-only, run the checks in parallel)
+## Phase 1: Preflight
+
+Run the independent checks in parallel. Run check 4 after checks 1 through 3
+pass and `HEAD` matches `origin/main`.
 
 | # | Check | Command | Fail action |
 |---|-------|---------|-------------|
 | 1 | On `main` | `git rev-parse --abbrev-ref HEAD` | BLOCKED |
 | 2 | No tracked changes (untracked `??` files are fine) | `git status --porcelain \| grep -v '^??'` | BLOCKED, list the paths |
 | 3 | Up to date | `git fetch origin --tags`, then compare `git rev-parse HEAD` with `git rev-parse origin/main` | Behind and check 2 passed: `git pull --ff-only`. Ahead or diverged: BLOCKED |
-| 4 | CI green on that exact SHA | `gh run list --workflow ci.yml --branch main --limit 10 --json headSha,status,conclusion,databaseId,url`, then pick the run whose `headSha` equals origin/main | In progress: `gh run watch <id> --exit-status`. Missing or failed: BLOCKED with the run URL |
-| 5 | No publish in flight | `gh run list --workflow publish.yml --limit 1 --json status,headBranch,conclusion` | Running: wait for it or BLOCKED |
+| 4 | Full CI green on the exact source SHA | Record `git rev-parse origin/main` as the expected SHA. Find and verify a run using the steps below | If no run qualifies, dispatch once and wait as described below. BLOCKED if dispatch or verification fails. Include the run URL whenever available |
+| 5 | No publish in flight | `gh run list --workflow publish.yml --limit 1 --json status,headBranch,conclusion` and `gh run list --workflow publish-beta.yml --limit 1 --json status,headBranch,conclusion` | Running: wait for it or BLOCKED |
 | 6 | npm matches the last stable tag | `git describe --tags --abbrev=0 --exclude '*-*'` versus `npm view agent-afk version` | Mismatch means the last publish never landed. Go to Recovery, do not cut a new version on top. The `--exclude` skips prerelease tags so the comparison targets the last stable release |
-| 7 | Something to release | `git log <last-tag>..HEAD --format='%h %s'`, ignoring `chore(release):` lines | Empty: NOTHING-TO-RELEASE |
+| 7 | Something to release | `git log $(git describe --tags --abbrev=0 --exclude '*-*')..HEAD --format='%h %s'`, ignoring `chore(release):` lines | Empty: NOTHING-TO-RELEASE |
+
+### Check 4: Verify full CI
+
+1. List candidates with `gh run list --workflow ci.yml --branch main --commit <expected-sha> --status success --limit 1000 --json databaseId,headSha,status,conclusion,url`. Inspect candidates in the returned order with `gh run view <id> --json headSha,status,conclusion,jobs,url` and accept the first that passes step 2. If the query fails, stop with BLOCKED.
+2. Require `headSha` equal to the expected SHA, `status` equal to `completed`, and `conclusion` equal to `success`. In `jobs`, require exactly one entry for each of these names and `conclusion: success` on each entry:
+   - `Test (macos-latest, shard 1/2)`
+   - `Test (macos-latest, shard 2/2)`
+   - `Test (windows-2022, shard 1/2)`
+   - `Test (windows-2022, shard 2/2)`
+
+   Missing or skipped shards do not qualify. The wrapper checks and event name are not evidence of shard success. Record the passing run URL and expected SHA.
+3. If no candidate qualifies, run `gh workflow run ci.yml --ref main` once. Take the run ID from the URL it returns. If there is no URL, stop with BLOCKED and report that the CLI did not identify the run; do not guess from the latest run. Use `gh run view <id> --json headSha,url` to confirm the dispatched run is on the expected SHA before waiting. If the run is not visible yet, retry the view every 5 seconds for up to 1 minute. If the run cannot be verified or the SHA differs, stop with BLOCKED and the dispatched URL.
+4. Wait with `gh run watch <id> --exit-status`. If it fails, stop with BLOCKED and the run URL. On success, fetch the results with `gh run view <id> --json headSha,status,conclusion,jobs,url` and apply step 2 again. If any requirement fails, stop with BLOCKED and the run URL.
+
+Check 4 covers the source commit only. The `chore(release)` commit that
+`scripts/release.mjs` creates and tags changes only `package.json` and
+`CHANGELOG.md`, and it gets no macOS or Windows shard run: its push run skips
+both platforms, and `publish.yml` runs lint and tests on Ubuntu.
 
 ## Phase 2: Choose the bump
 
@@ -96,8 +117,9 @@ EOF
 git push origin main
 ```
 
-This commit is docs-only. `publish.yml` re-runs lint and test on the tag, so
-you do not need to wait for CI on it.
+Repeat check 4 on the new `origin/main` SHA after the changelog commit.
+The run for the previous SHA does not qualify, even for a change limited to
+`CHANGELOG.md`.
 
 ## Phase 4: Dry run
 
@@ -118,6 +140,10 @@ commit count, the bump rationale, and the first lines of the changelog in
 approved: `pnpm release <bump>`.
 
 ## Phase 6: Release
+
+Before running the release, `git fetch origin --tags` and compare both
+`git rev-parse HEAD` and `git rev-parse origin/main` with the SHA recorded in
+check 4. If either differs, stop with BLOCKED and restart preflight.
 
 ```bash
 pnpm release <bump>

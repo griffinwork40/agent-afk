@@ -14,15 +14,28 @@
  * Usage:
  *   /export           → md to ~/.afk/exports/<sessionId>.md (default)
  *   /export html      → html to ~/.afk/exports/<sessionId>.html
- *   /export md ./out  → md to ./out.md (extension added if missing)
+ *   /export md ./out  → md to ./out (explicit path used verbatim; a hint is
+ *                         shown when the extension is missing)
  *   /export html /tmp/run.html
  *
  * @module cli/slash/commands/export
  */
 
-import { renderSessionExport, resolveExportOutputPath, type ExportFormat } from '../../session-export.js';
+import { renderSessionExport, resolveExportOutputPath as _resolveExportOutputPath, type ExportFormat } from '../../session-export.js';
 import { atomicWriteFileAsync } from '../../../utils/atomic-write.js';
 import type { SlashCommand } from '../types.js';
+
+/** Wrapper that surfaces the missing-extension hint via out.warn. */
+async function resolveExportOutputPath(
+  format: ExportFormat,
+  explicitPath: string | undefined,
+  sessionId: string | undefined,
+  out: { warn(msg: string): void },
+): Promise<string> {
+  const [resolved, hint] = await _resolveExportOutputPath(format, explicitPath, sessionId, true);
+  if (hint) out.warn(hint);
+  return resolved;
+}
 
 // ---------------------------------------------------------------------------
 // arg parsing
@@ -63,7 +76,7 @@ export const exportCmd: SlashCommand = {
     const { format, outPath: explicitPath } = parseArgs(args);
     let outPath: string;
     try {
-      outPath = await resolveExportOutputPath(format, explicitPath, stats.sessionId);
+      outPath = await resolveExportOutputPath(format, explicitPath, stats.sessionId, out);
     } catch (err) {
       out.error(`Could not resolve export path: ${err instanceof Error ? err.message : String(err)}`);
       return 'continue';

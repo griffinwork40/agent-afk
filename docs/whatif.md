@@ -192,6 +192,7 @@ is no TTY readline prompt in the REPL.
 | `--yes` | off | Skip confirmation of compiled spec. Also suppresses the "Proceed anyway?" prompt when the MDE gate refuses. |
 | `--force` | off | Bypass the MDE underpowered gate and the analyst-estimate headroom gate (`--verify` only). Does not bypass a measured baseline-sample refusal; use `--no-baseline-sample` for that. |
 | `--json` | off | Print JSON to stdout |
+| `--dry-run` | off | Resolve the ChangeSpec and print the resolved spec plus run plan (models, samples, probes, budget), then exit. Plain-English input is still compiled (one analyst call) because the plan needs the spec. No sandbox, prediction, or episode runs (#4870). |
 
 ### Flag combinations
 
@@ -204,6 +205,7 @@ The parser rejects these combinations before anything runs
   ignored. For a verdict-level null test, run `--verify` with a change that has
   no behavioural effect.
 - No text, no change flags, no `--spec`, and no `--aa` ("nothing to predict").
+- `--dry-run` with `--aa`: A/A mode runs no predictions so there is no run plan to preview.
 
 ---
 

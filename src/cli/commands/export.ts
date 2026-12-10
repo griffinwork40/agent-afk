@@ -2,7 +2,7 @@
 import { Command, InvalidArgumentError } from 'commander';
 import { basename } from 'node:path';
 import { handleCommandError } from '../errors/index.js';
-import { findSession, type FoundSession } from '../session-store.js';
+import { findSession, SESSION_SIDECAR_EXT, type FoundSession } from '../session-store.js';
 import { createSessionStats } from '../slash/session-stats.js';
 import { renderSessionExport, resolveExportOutputPath, type ExportFormat } from '../session-export.js';
 import { atomicWriteFileAsync } from '../../utils/atomic-write.js';
@@ -45,15 +45,17 @@ export async function exportSavedSession(
   const content = renderSessionExport(stats, options.format);
   // Use the validated sidecar filename, not an untrusted display name or id
   // embedded in its JSON, as the default output stem.
-  const outPath = await resolveExportOutputPath(options.format, options.out, basename(found.path, '.json'));
+  const [outPath, hint] = await resolveExportOutputPath(options.format, options.out, basename(found.path, SESSION_SIDECAR_EXT), true);
+  if (hint) process.stderr.write(`${hint}\n`);
   await atomicWriteFileAsync(outPath, content, { encoding: 'utf8', mode: 0o600, mkdirp: false });
   return outPath;
 }
 
 export function registerExportCommand(program: Command): void {
   program
-    .command('export <session>')
+    .command('export')
     .description('Export a saved session by name, id, witness label, or latest as a self-contained file')
+    .argument('<session>', 'Session to export: a saved name, session id, witness label, or latest')
     .option('--format <format>', 'Output format (md or html)', (v: string) => {
       if (v !== 'md' && v !== 'html') throw new InvalidArgumentError(`Invalid format "${v}". Allowed values: md, html.`);
       return v as ExportFormat;

@@ -84,6 +84,16 @@ export async function sendMessageToAgent(
   // setBeforeNextRound. The ProviderRouter also forwards it across model
   // swaps. If the session somehow lacks the method, steer() falls back to
   // the background-subagent ring-buffer path, which is always present.
-  handle.steer(message);
+  //
+  // steer() returns false when the message is silently dropped (controller
+  // aborted or handle already terminal). Registry status may not have caught
+  // up yet (the registry transitions to terminal asynchronously), so we
+  // surface a truthful result rather than a false 'queued' confirmation.
+  const accepted = handle.steer(message);
+  if (!accepted) {
+    return {
+      content: `Background job ${jobId} is no longer accepting steering messages (handle is terminal or aborted).`,
+    };
+  }
   return { content: `Steering message queued for background job ${jobId}.` };
 }

@@ -56,6 +56,21 @@ export const TIMEOUT_EXIT_FALLOUT_MS = 5_000;
  * crash-loop incident when it times out immediately.  If `remainingMs()`
  * floors at 0 and the request deadline fires before the server ever gets CPU
  * time, blaming the server is incorrect — the caller had no budget left.
+ *
+ * **Why 50 ms, not `=== 0`?**
+ * Callers such as `query.ts` compute `remainingMs = () => Math.max(0, deadline - Date.now())`
+ * and pass that value as `timeoutMs` at call-site construction time.  By the
+ * time the request actually reaches the event loop the value may already be 0
+ * (or was 1–2 ms and expired during scheduling), so checking `=== 0` only
+ * would still count spurious incidents for near-zero budgets.  The 50 ms
+ * headroom absorbs event-loop scheduling jitter and ensures that only requests
+ * with a realistic chance of succeeding are eligible to trip the guard.
+ *
+ * **Tradeoff:** a legitimately misbehaving server called with a budget of
+ * 1–49 ms will *not* count toward the crash guard.  That is an acceptable
+ * false-negative: at those budgets the server never had a fair chance anyway.
+ * Raise or lower the constant to tune sensitivity; `=== 0` is the tightest
+ * possible predicate if callers enforce a stricter floor upstream.
  */
 export const MIN_COUNTABLE_TIMEOUT_MS = 50;
 
@@ -184,8 +199,10 @@ export class LspServerPool {
         let lastTimeoutAt: number | null = null;
         const unsubTimeout = client.onRequestTimeout((budgetMs) => {
           if (this.entries.get(key) !== entry) return;
-          // Do not count a timeout that fired because the caller had no budget
-          // left (zero-budget send): the server was never given time to answer.
+          // Do not count a timeout that fired because the caller had too little
+          // budget (below MIN_COUNTABLE_TIMEOUT_MS = 50 ms): the server was
+          // never given a realistic chance to answer.  See the constant's JSDoc
+          // for the rationale behind 50 ms vs a strict zero check.
           if (budgetMs !== undefined && budgetMs < MIN_COUNTABLE_TIMEOUT_MS) return;
           lastTimeoutAt = Date.now();
           if (guard.recordCrash()) {

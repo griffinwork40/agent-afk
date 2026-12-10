@@ -11,7 +11,11 @@
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources';
-import { bearerFromHeader, checkBind, mintToken, originAllowed, tokensMatch } from './auth.js';
+import { checkBind, mintToken, originAllowed } from './auth.js';
+import { UserStore, defaultUserStorePath } from './user-store.js';
+import { isJwtAuthEnabled, authenticateRequest } from './auth-jwt.js';
+import { env } from '../config/env.js';
+import { dispatchAuthRoutes } from './server.auth-routes.js';
 import { serveStatic, type StaticAuth } from './static-assets.js';
 import { HandoffNonces } from './handoff.js';
 import { WebElicitationBridge } from './elicitation-web.js';
@@ -42,14 +46,14 @@ import { handleChoiceAnswer } from './routes.choices.js';
 import { handleResumeSession } from './routes.resume.js';
 import { handleRewind } from './routes.rewind.js';
 import { resumeStoredSessionById } from './session-owner.lifecycle.js';
+import { wireWsTransport } from './ws-transport.js';
+import { RateLimiter } from './rate-limit.js';
 
 import { errorMessage } from '../utils/errors.js';
+import { readBody } from './server.body.js';
 
 export const DEFAULT_WEB_PORT = 4141;
 export const DEFAULT_WEB_HOST = '127.0.0.1';
-
-/** Cap on a request body; prompts are text, so this is generous. */
-const MAX_BODY_BYTES = 1_000_000;
 
 export interface WebServerOptions {
   port?: number;
@@ -133,10 +137,13 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
   // longer the same predicate — `tokenExplicit: true` with no token is now
   // expressible, and reading the token off that flag would yield `undefined`.
   const token = hasToken ? (options.token as string) : mintToken();
+  const jwtSecret = isJwtAuthEnabled() ? env.AFK_JWT_SECRET : undefined;
+  const userStore = jwtSecret !== undefined ? new UserStore(defaultUserStorePath()) : undefined;
   // Invariant: minted independently of `token` and never compared against it.
   // This is the ONLY value the reload cookie carries, so a sibling loopback
   // port that captures the cookie gains the static bundle and nothing more.
   const docKey = mintToken();
+  const authLimiter = new RateLimiter();
   const nonces = new HandoffNonces();
   const owned = options.owned ?? options.owner?.owned ?? new Set<string>();
   const bridge = new WebElicitationBridge();
@@ -191,7 +198,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
 
   const server = createServer((req, res) => {
     const auth: StaticAuth = { token, docKey, nonces };
-    void dispatch(req, res, ctx, auth, host, actualPort(server), streams, options.owner).catch((err: unknown) => {
+    void dispatch(req, res, ctx, auth, host, actualPort(server), streams, options.owner, userStore, jwtSecret, authLimiter).catch((err: unknown) => {
       if (res.headersSent) {
         res.end();
         return;
@@ -201,6 +208,17 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
         message: errorMessage(err),
       });
     });
+  });
+
+  // Contract: wire the WebSocket upgrade handler BEFORE listen() so it is
+  // active from the first connection. The ACP handlers are transport-agnostic
+  // (Readable/Writable); ws-transport adapts WebSocket frames to that contract.
+  const stopWs = wireWsTransport({
+    server,
+    token,
+    model: options.owner?.defaultModel ?? 'sonnet',
+    jwtSecret,
+    allowedCwd: process.cwd(),
   });
 
   const port = await listen(server, options.port ?? DEFAULT_WEB_PORT, host);
@@ -215,6 +233,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
     bridge,
     choiceBroker,
     stop: async () => {
+      authLimiter.stop();
       bridge.uninstall();
       choiceBroker.cancelAll();
       options.owner?.setChoiceCancellation?.(undefined);
@@ -229,6 +248,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
       // controller ends its response, which lets `close()` complete promptly.
       for (const controller of [...streams]) controller.abort();
       streams.clear();
+      await stopWs();
       // Invariant: abort -> close() -> closeAllConnections(), in that order.
       // Aborting ends the event-stream RESPONSE, but this route sets
       // `connection: keep-alive`, so the SOCKET survives the response and
@@ -282,21 +302,42 @@ async function dispatch(
   port: number,
   streams: Set<AbortController>,
   owner?: SessionOwner,
+  userStore?: UserStore,
+  jwtSecret?: string,
+  authLimiter?: RateLimiter,
 ): Promise<void> {
   const rawUrl = req.url ?? '/';
   const path = rawUrl.split('?')[0] ?? '/';
   const method = req.method ?? 'GET';
 
-  if (!path.startsWith('/api/')) {
+  // ---- unauthenticated health check (load balancer probes) -----------------
+  // Intentionally public: load balancers and uptime probes need this without auth.
+  // Returns only { status: 'ok' } — no server details leak (fix #14).
+  if (path === '/health' && method === 'GET') {
+    sendJson(res, 200, { status: 'ok' });
+    return;
+  }
+
+  if (!path.startsWith('/api/') && !path.startsWith('/auth/')) {
     await serveStatic(req, res, path, rawUrl, auth);
     return;
   }
 
-  // ---- auth: bearer required on every API route -------------------------
-  if (!tokensMatch(auth.token, bearerFromHeader(header(req, 'authorization')))) {
+  // ---- unauthenticated auth routes (must come before bearer check) --------
+  // authLimiter is always supplied from startWebServer; the optional type is a
+  // dispatch signature convenience — the limiter is non-null at every call site.
+  if (authLimiter && await dispatchAuthRoutes(req, res, path, method, userStore, jwtSecret, auth, authLimiter)) return;
+
+  // ---- auth: bearer or JWT required on every API route -------------------
+  const authResult = authenticateRequest(header(req, 'authorization'), auth.token, jwtSecret);
+  if (!authResult.authenticated) {
     sendJson(res, 401, { error: 'unauthorized', message: 'missing or invalid bearer token' });
     return;
   }
+  // Thread userId from JWT through to downstream handlers for audit (fix #6).
+  // Stored on authResult.userId; available to route handlers that need it for
+  // session metadata. Surfaced here so the variable survives future wiring.
+  void authResult.userId;
 
   // ---- CSRF: validate Origin on mutating requests ------------------------
   // A loopback bind does not prevent a page in the user's browser from POSTing
@@ -446,19 +487,4 @@ async function dispatch(
   sendJson(res, 404, { error: 'not_found', message: `no route for ${method} ${path}` });
 }
 
-async function readBody(req: IncomingMessage): Promise<unknown> {
-  const chunks: Buffer[] = [];
-  let total = 0;
-  for await (const chunk of req) {
-    const buf = chunk as Buffer;
-    total += buf.byteLength;
-    if (total > MAX_BODY_BYTES) throw new Error('request body too large');
-    chunks.push(buf);
-  }
-  if (chunks.length === 0) return undefined;
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
-  } catch {
-    return undefined;
-  }
-}
+

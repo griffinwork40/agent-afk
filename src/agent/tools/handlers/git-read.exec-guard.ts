@@ -11,9 +11,10 @@
  * Decision (#5191 item 1 — Git LFS and other filter drivers):
  *   Current behaviour: every configured filter driver is neutralised for the
  *   duration of the call. `clean`, `smudge`, and `process` are overridden to
- *   empty (pass-through), and `required` is set to `false` so a driver that has
- *   no command cannot abort the read. LFS-tracked files therefore show as
- *   pointer text rather than hydrated content.
+ *   the empty string, disabling the filter, and `required` is set to `false`
+ *   so a driver that has no command cannot abort the read. LFS-tracked files
+ *   therefore show as pointer text in diff/blame output rather than hydrated
+ *   content.
  *
  *   Decision: keep — neutralise all drivers, fail closed on enumeration error.
  *   Rationale: allowing any filter driver to run would let repository-controlled
@@ -99,8 +100,8 @@ export function parseFilterDrivers(stdout: string): FilterDriverParse {
 
 /**
  * Command-scope overrides for every named driver: empty `clean`/`smudge`/
- * `process` make git pass content through unchanged, and `required=false` stops
- * a required driver with no command from aborting the read.
+ * `process` disable the filter entirely, and `required=false` stops a required
+ * driver with no command from aborting the read.
  */
 export function filterNeutralisingEnv(names: readonly string[]): Record<string, string> {
   const env: Record<string, string> = {};
