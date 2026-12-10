@@ -151,7 +151,7 @@ export async function handleRefresh(
     return;
   }
   if (new Date(stored.expiresAt) < new Date()) {
-    store.removeRefreshToken(refreshToken);
+    await store.removeRefreshToken(refreshToken);
     sendJson(res, 401, { error: 'unauthorized', message: 'refresh token expired' });
     return;
   }
