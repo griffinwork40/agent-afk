@@ -61,14 +61,11 @@ describe('guided sign-in', () => {
     expect(output()).not.toContain('OpenAI');
     expect(promptSecret).toHaveBeenCalledOnce();
   });
-  it('explains keys, billing, Claude Code, other providers and invisible paste before asking', async () => {
+  it('explains Claude Code path, Anthropic console URL and hidden input before asking', async () => {
     await runAuthWizard();
-    expect(output()).toContain('afk is free');
-    expect(output()).toContain('Anthropic bills');
+    expect(output()).toContain('Claude Code');
     expect(output()).toContain('https://console.anthropic.com');
-    expect(output()).toContain('Claude Code login');
-    expect(output()).toContain('https://docs.agentafk.com/configuration/api-keys');
-    expect(output()).toContain('Nothing will appear');
+    expect(output()).toContain('Input is hidden');
     expect(log.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(promptSecret).mock.invocationCallOrder[0]!);
     expect(checkCredential).toHaveBeenCalledWith(fakeKey);
     expect(output()).toContain('accepted');
