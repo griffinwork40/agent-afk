@@ -1,5 +1,5 @@
 /**
- * Fix A — the Shift+Tab permission ring (`default → plan → bypassPermissions`)
+ * Fix A — the Shift+Tab permission ring (`plan → bypassPermissions`)
  * must restore the user's real WORKING mode on plan exit, not the transient
  * `default` the ring passes through.
  *

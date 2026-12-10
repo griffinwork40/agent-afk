@@ -293,6 +293,67 @@ describe('parseSelfReport / parseTerminalState parity', () => {
 // not accidentally collapse the two to the same behaviour.
 // ---------------------------------------------------------------------------
 
+// parseTerminalState — delivery field parsing
+// ---------------------------------------------------------------------------
+
+describe('parseTerminalState delivery field', () => {
+  it('parses a canonical Delivery bullet via exact label match', () => {
+    const text = [
+      '**Done**',
+      '- What was done: shipped the feature',
+      '- Delivery: pushed (fix/delivery-field), CI: green',
+      '- Evidence: commit abc123',
+      '- What changed: new delivery field',
+    ].join('\n');
+    const result = parseTerminalState(text);
+    expect(result).not.toBeNull();
+    expect(result!.delivery).toBe('pushed (fix/delivery-field), CI: green');
+  });
+
+  it('parses bold **Delivery:** label', () => {
+    const text = [
+      '**Done**',
+      '- What was done: committed work',
+      '- **Delivery:** committed (main)',
+    ].join('\n');
+    const result = parseTerminalState(text);
+    expect(result).not.toBeNull();
+    expect(result!.delivery).toBe('committed (main)');
+  });
+
+  it('does not set delivery when the bullet is absent', () => {
+    const text = [
+      '**Done**',
+      '- What was done: conversational reply',
+      '- Evidence: the reply itself',
+    ].join('\n');
+    const result = parseTerminalState(text);
+    expect(result).not.toBeNull();
+    expect(result!.delivery).toBeUndefined();
+  });
+
+  it('does not match "Deliverable" or "Deliver" as delivery', () => {
+    const text = [
+      '**Done**',
+      '- What was done: wrote docs',
+      '- Deliverable: the docs themselves',
+      '- Evidence: docs/guide.md',
+    ].join('\n');
+    const result = parseTerminalState(text);
+    expect(result).not.toBeNull();
+    // 'Deliverable' should NOT match the exact 'delivery' label
+    expect(result!.delivery).toBeUndefined();
+  });
+
+  it('parses all delivery status values', () => {
+    for (const status of ['uncommitted', 'committed (main)', 'pushed (main)', 'PR #42 open', 'merged (abc1234)', 'released (v1.2.3)']) {
+      const text = `**Done**\n- What was done: work\n- Delivery: ${status}`;
+      const result = parseTerminalState(text);
+      expect(result?.delivery, `delivery="${status}"`).toBe(status);
+    }
+  });
+});
+
 describe('parseSelfReport / parseTerminalState intentional divergence', () => {
   it('Task complete. **Done** -> parseSelfReport done (legacy fallback), parseTerminalState null', () => {
     const text = 'Task complete. **Done**';
