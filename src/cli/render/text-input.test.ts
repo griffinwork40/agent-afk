@@ -297,6 +297,51 @@ describe('runTextInput — render snapshot', () => {
   });
 });
 
+describe('runTextInput — emoji caret rendering', () => {
+  // 😀 is U+1F600, stored as a surrogate pair (2 UTF-16 code units).
+  // Buffer 'a😀b': indices 0='a', 1-2=😀 surrogate pair, 3='b'.
+
+  it('cursor on emoji: caret contains full emoji, not a broken surrogate', () => {
+    const host = new FakeTextHost();
+    // Seed with 'a😀b', cursor at 1 (on the emoji).
+    void runTextInput(host, { header: [], initial: 'a😀b' });
+    // Move cursor to position 1 (left twice from end: end=4, left→3→1 since
+    // InputCore.moveLeft is grapheme-aware and skips the surrogate pair).
+    host.pressKey('left'); // cursor: 4→3 (past 'b')
+    host.pressKey('left'); // cursor: 3→1 (past 😀, grapheme-aware)
+    const snapshot = host.renderSnapshot();
+    const inputRow = snapshot[0] ?? '';
+    // The rendered row must contain the full emoji.
+    expect(inputRow).toContain('😀');
+    // It must NOT contain a lone high surrogate rendered as replacement char.
+    expect(inputRow).not.toContain('\uFFFD');
+  });
+
+  it('cursor on ascii char before emoji: caret contains "a", emoji is in after', () => {
+    const host = new FakeTextHost();
+    void runTextInput(host, { header: [], initial: 'a😀b' });
+    // Move to position 0 (on 'a'): left three times from end.
+    host.pressKey('left'); // 4→3
+    host.pressKey('left'); // 3→1
+    host.pressKey('left'); // 1→0
+    const snapshot = host.renderSnapshot();
+    const inputRow = snapshot[0] ?? '';
+    expect(inputRow).toContain('a');
+    expect(inputRow).toContain('😀');
+  });
+
+  it('cursor on ascii char after emoji (position 3): caret contains "b"', () => {
+    const host = new FakeTextHost();
+    void runTextInput(host, { header: [], initial: 'a😀b' });
+    // Move left once from end (position 4→3, landing on 'b').
+    host.pressKey('left');
+    const snapshot = host.renderSnapshot();
+    const inputRow = snapshot[0] ?? '';
+    expect(inputRow).toContain('b');
+    expect(inputRow).toContain('😀');
+  });
+});
+
 describe('runTextInput — invariants', () => {
   it('exitPickerMode fires exactly once on confirm', async () => {
     const host = new FakeTextHost();

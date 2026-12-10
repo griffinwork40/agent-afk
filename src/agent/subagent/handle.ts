@@ -106,8 +106,11 @@ export interface SubagentHandle<T = unknown> {
    * The message is buffered in a ring buffer (capacity 3) and delivered by
    * the provider loop's inter-round hook. Silently dropped when the subagent
    * has reached a terminal state or the controller is aborted.
+   *
+   * Returns `true` when the message was accepted into the ring buffer,
+   * `false` when it was silently dropped (terminal status or aborted controller).
    */
-  steer(text: string): void;
+  steer(text: string): boolean;
 }
 
 /**
@@ -675,19 +678,20 @@ export class SubagentHandleImpl<T> implements SubagentHandle<T> {
    * picker (Ctrl+C → Steer) which delivers through the REPL turn loop,
    * not through this method. See `interrupt-picker.ts` for that path.
    */
-  steer(text: string): void {
-    if (!text.trim()) return;
+  steer(text: string): boolean {
+    if (!text.trim()) return false;
     if (
       (this._currentStatus === 'succeeded' ||
         this._currentStatus === 'failed' ||
         this._currentStatus === 'cancelled') &&
       !this._drainingMessages
     ) {
-      return;
+      return false;
     }
-    if (this._controller.signal.aborted) return;
+    if (this._controller.signal.aborted) return false;
     if (this._steeringMessages.length >= 3) this._steeringMessages.shift();
     this._steeringMessages.push(text);
+    return true;
   }
 
   /**

@@ -499,6 +499,23 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
       expect(c.getBuffer().text).toBe('');
     });
 
+    it('Ctrl+D at leading `[` atomically deletes the whole placeholder (not just `[`)', async () => {
+      // Regression for #5560: the Ctrl+D non-empty branch called
+      // InputCore.deleteForward directly, bypassing applyAtomicPlaceholderDelete.
+      // This caused Ctrl+D at the leading `[` of a placeholder to nibble one
+      // character at a time instead of deleting the whole token atomically.
+      mockReadClipboardImage.mockResolvedValue(null);
+      const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
+      await c.arm();
+      // Paste 6 lines → collapses to a `[Pasted text #<nonce> +6 lines]` placeholder.
+      pasteText('a\nb\nc\nd\ne\nf');
+      // Move cursor to the start of the placeholder (leading `[`).
+      stdin.emit('keypress', undefined, { name: 'home' });
+      // Ctrl+D must atomically delete the whole placeholder, leaving an empty buffer.
+      stdin.emit('keypress', undefined, { name: 'd', ctrl: true });
+      expect(c.getBuffer().text).toBe('');
+    });
+
     it('disarm/rearm clears the paste registry between sessions', async () => {
       mockReadClipboardImage.mockResolvedValue(null);
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });

@@ -27,3 +27,4 @@ export * from './context-bar.js';
 export * from './context-sparkline.js';
 export * from './session-summary.js';
 export * from './file-op-summary.js';
+export * from './network-pause-box.js';

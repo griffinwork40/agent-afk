@@ -236,6 +236,41 @@ describe('config_get / config_set handlers', () => {
     });
   });
 
+  describe('config_get target:"hosts" — read-only host registry (#4835)', () => {
+    it('returns an empty array when hosts.json is absent', async () => {
+      // AFK_HOME points at a tmpdir with no hosts.json
+      const r = await configGetHandler({ target: 'hosts' }, signal);
+      expect(r.isError).toBeFalsy();
+      expect(JSON.parse(r.content)).toEqual([]);
+    });
+
+    it('returns [{name, hasCwd}] and omits ssh addresses', async () => {
+      mkdirSync(join(home, 'config'), { recursive: true });
+      writeFileSync(
+        join(home, 'config', 'hosts.json'),
+        JSON.stringify({
+          mini: { ssh: 'user@mini.local', cwd: '~/Projects' },
+          remote: { ssh: 'user@192.168.1.5' },
+        }),
+      );
+      const r = await configGetHandler({ target: 'hosts' }, signal);
+      expect(r.isError).toBeFalsy();
+      const parsed = JSON.parse(r.content) as Array<{ name: string; hasCwd: boolean }>;
+      expect(parsed).toHaveLength(2);
+      expect(parsed).toContainEqual({ name: 'mini', hasCwd: true });
+      expect(parsed).toContainEqual({ name: 'remote', hasCwd: false });
+      // Must never expose the ssh address
+      expect(r.content).not.toContain('user@');
+      expect(r.content).not.toContain('192.168');
+    });
+
+    it('config_set refuses target:"hosts" with a clear message', async () => {
+      const r = await configSetHandler({ target: 'hosts', key: 'mini', value: 'x' }, signal);
+      expect(r.isError).toBe(true);
+      expect(r.content).toMatch(/read.only|hosts\.json/i);
+    });
+  });
+
   describe('categorization + registration wiring', () => {
     it('config_set is WRITE-classed (plan-mode blocked, sequential)', () => {
       expect(categorizeTool('config_set')).toBe('write');

@@ -1,12 +1,89 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
-  formatTerminalStateForTelegram,
   doneHasCorroboratingEvidence,
   classifyDoneEvidence,
   isVerificationCommand,
 } from './afk-push.js';
-import type { TerminalState } from './terminal-state.js';
+import { redactInlineSecrets } from '../../../agent/session/prompt-dump.js';
+import type { TerminalState, TerminalKind } from './terminal-state.js';
 import type { ToolEvent } from '../../slash/types.js';
+
+// ---------------------------------------------------------------------------
+// formatTerminalStateForTelegram — moved here from afk-push.ts because it has
+// no production caller. Tests are its only consumer (#5520).
+// ---------------------------------------------------------------------------
+
+const MAX_RAW_BODY_FALLBACK_CHARS = 500;
+
+const KIND_LABEL: Record<TerminalKind, string> = {
+  done: '✅ Done',
+  blocked: '⛔ Blocked',
+  asking: '❓ Asking',
+  interrupted: '⏸️ Interrupted',
+};
+
+const KIND_FIELDS: Record<TerminalKind, ReadonlyArray<readonly [string, keyof TerminalState]>> = {
+  done: [
+    ['', 'whatWasDone'],
+    ['Evidence', 'evidence'],
+    ['Pending', 'deferred'],
+    ['Worth doing', 'worthDoing'],
+    ['Assumptions', 'assumptions'],
+    ['Not checked', 'notChecked'],
+    ['Undo', 'undoSteps'],
+  ],
+  blocked: [
+    ['Blocked by', 'whatBlocks'],
+    ['Unblock', 'unblockCondition'],
+    ['Done so far', 'alreadyDone'],
+  ],
+  asking: [
+    ['', 'question'],
+    ['Resolves', 'assumption'],
+    ['Then', 'followup'],
+  ],
+  interrupted: [
+    ['', 'whatWasInProgress'],
+    ['State saved', 'stateLocation'],
+    ['Resume needs', 'resumeRequires'],
+  ],
+};
+
+function formatTerminalStateForTelegram(
+  state: TerminalState,
+  opts: { unverified?: boolean } = {},
+): string {
+  const downgraded = state.kind === 'done' && opts.unverified === true;
+  const kindLabel = downgraded ? '⚠️ Done (unverified)' : KIND_LABEL[state.kind];
+  const header = `🤖 AFK · ${kindLabel}`;
+  const lines: string[] = [];
+  for (const [label, field] of KIND_FIELDS[state.kind]) {
+    const value = state[field];
+    if (typeof value === 'string' && value.trim().length > 0) {
+      lines.push(label ? `• ${label}: ${value.trim()}` : `• ${value.trim()}`);
+    }
+  }
+  const hasStructuredLines = lines.length > 0;
+  if (!hasStructuredLines && state.rawBody.trim().length > 0) {
+    const raw = state.rawBody.trim();
+    lines.push(
+      raw.length > MAX_RAW_BODY_FALLBACK_CHARS
+        ? `${raw.slice(0, MAX_RAW_BODY_FALLBACK_CHARS)}… [truncated]`
+        : raw,
+    );
+  }
+  const pendingStated = typeof state.deferred === 'string' && state.deferred.trim().length > 0;
+  if (state.kind === 'done' && hasStructuredLines && !pendingStated) {
+    lines.push('• Pending: not stated');
+  }
+  if (downgraded) {
+    lines.push(
+      '• ⚠️ Unverified: no recognized successful verification was observed backing this Done claim — confirm before relying on this.',
+    );
+  }
+  const body = lines.length > 0 ? lines.join('\n') : '(no detail)';
+  return redactInlineSecrets(`${header}\n${body}`);
+}
 
 function done(extra: Partial<TerminalState> = {}): TerminalState {
   return { kind: 'done', rawBody: '', ...extra };

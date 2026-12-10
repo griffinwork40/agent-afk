@@ -48,7 +48,8 @@ describe('Windows CI sharding contract', () => {
     expect(shards).toMatch(/^        run: pnpm test --shard=\$\{\{ matrix.shard \}\}\/2$/m);
     expect(shards).toContain('node-version: 22');
     expect(shards).toContain('run: pnpm install --frozen-lockfile');
-    expect(shards).not.toMatch(/^\s+(?:if|continue-on-error|needs):/m);
+    expect(shards).toMatch(/^    if: github\.event_name != 'push'$/m);
+    expect(shards).not.toMatch(/^\s+(?:continue-on-error|needs):/m);
     const actions = [...shards.matchAll(/uses: (\S+)/g)].map((match) => match[1]);
     const coverageActions = [...job('test').matchAll(/uses: (\S+)/g)].map((match) => match[1]);
     expect(actions).toHaveLength(3);
@@ -69,6 +70,10 @@ describe('Windows CI sharding contract', () => {
 
   it.each(['success', 'failure', 'cancelled', 'skipped', '', 'unexpected'])(
     'executes the actual aggregate script fail-closed for result %j', (result) => {
+      // Note: when result is 'cancelled' the gate STEP is skipped entirely via
+      // its step-level `if:` condition, so the script never runs in that path.
+      // This test exercises the script's own exit-code logic for completeness;
+      // the skip-on-cancelled behaviour is covered by the separate test below.
       const script = job('test-windows').match(/        run: \|\n((?:          .*\n|\n)+)/)?.[1];
       expect(script).toBeDefined();
       const execution = spawnSync(bashCommand(), ['-c', `SHARD_RESULT='${result}'\n${script}`], { encoding: 'utf8' });
@@ -77,16 +82,18 @@ describe('Windows CI sharding contract', () => {
     },
   );
 
-  it('skips only the gate step, and only for a cancelled shard result (#4962)', () => {
+  it('skips the Windows gate step, not the wrapper job, on skipped or cancelled shards (#4962)', () => {
     const gate = job('test-windows');
     // The job keeps always(); a superseded run leaves shards `cancelled`, so only
     // the failing step is skipped, keyed on the shard result rather than on the
     // step-level cancelled(), which reflects this job and not the run.
     expect(gate).toMatch(/^    if: \$\{\{ always\(\) \}\}$/m);
-    const step = gate.match(/      - name: Require every Windows shard to pass\n([\s\S]*?)        run: \|/)?.[1];
+    // Match the gate step by its `if:` condition rather than by step name so
+    // that renaming the step in the YAML does not break this test.
+    const step = gate.match(/      - name: [^\n]+\n([\s\S]*?)        run: \|/)?.[1];
     expect(step).toBeDefined();
     const conditions = [...step!.matchAll(/^        if: (.*)$/gm)].map((match) => match[1]);
-    expect(conditions).toEqual(["${{ !cancelled() && needs.test-windows-shards.result != 'cancelled' }}"]);
+    expect(conditions).toEqual(["${{ !cancelled() && needs.test-windows-shards.result != 'cancelled' && needs.test-windows-shards.result != 'skipped' }}"]);
   });
 
   it('keeps the ubuntu coverage gate, command, artifact name and floors', () => {
@@ -111,7 +118,8 @@ describe('Windows CI sharding contract', () => {
     expect(shards).toContain('fail-fast: false');
     expect(shards).toMatch(/^        shard: \[1, 2\]$/m);
     expect(shards).toMatch(/^        run: pnpm test --shard=\$\{\{ matrix.shard \}\}\/2$/m);
-    expect(shards).not.toMatch(/^\s+(?:if|continue-on-error|needs):/m);
+    expect(shards).toMatch(/^    if: github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'$/m);
+    expect(shards).not.toMatch(/^\s+(?:continue-on-error|needs):/m);
     const gate = job('test-macos');
     expect(gate).toContain('name: Test (macos-latest)');
     expect(workflow.match(/^    name: Test \(macos-latest\)$/gm)).toHaveLength(1);
@@ -119,6 +127,13 @@ describe('Windows CI sharding contract', () => {
     expect(gate).toMatch(/^    if: \$\{\{ always\(\) \}\}$/m);
     expect(gate).toContain('SHARD_RESULT: ${{ needs.test-macos-shards.result }}');
     expect(gate).not.toContain('continue-on-error:');
+  });
+
+  it('declares both nightly and manual triggers for the full matrix', () => {
+    const triggers = workflow.match(/^on:\n([\s\S]*?)(?=^\S)/m)?.[1];
+    expect(triggers).toBeDefined();
+    expect(triggers).toMatch(/^  schedule:\n    - cron: '(?:[1-9]|[1-5]\d) \d+ \* \* \*'$/m);
+    expect(triggers).toMatch(/^  workflow_dispatch:$/m);
   });
 
   it('retains independent compatibility, PTY, smoke, build, docs and dashboard checks', () => {

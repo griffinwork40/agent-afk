@@ -93,6 +93,11 @@ export type SessionPhaseName =
   // expected, and is always followed by a real `closure`.
   | 'overload_pause'
   | 'overload_resume'
+  // Transient transport-layer error (ECONNREFUSED, ETIMEDOUT, ENOTFOUND, etc.)
+  // caught by the network-retry tier. Single event per retry sequence; metadata
+  // carries `attempt`, `maxAttempts`, `maxWaitMs`, and on completion `outcome`
+  // ('recovered' | 'exhausted') and `durationMs`.
+  | 'network_retry_pause'
   // A progress-aware watchdog fired on unexplained silence. Two sources, told
   // apart by `metadata.source`:
   //   - absent → a forked sub-agent turn: the child produced no observable
