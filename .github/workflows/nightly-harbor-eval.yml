@@ -241,6 +241,13 @@ jobs:
         with:
           name: nightly-eval-record
           path: ${{ runner.temp }}/record
+      - name: Download sanitized god-arm record
+        id: download-god
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nightly-eval-god-record
+          path: ${{ runner.temp }}/record-god
       # This job has no model secret. Benchmark containers never receive the
       # write token; the publisher uses a separate repo and a literal branch ref.
       - name: Append history on harbor-results and update one issue if needed
@@ -248,3 +255,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PYTHONPATH: .
         run: python -m bench.harbor.nightly_publish --record "$RUNNER_TEMP/record/record.json"
+      - name: Append god-arm history on harbor-results
+        if: steps.download-god.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: .
+        run: python -m bench.harbor.nightly_publish --record "$RUNNER_TEMP/record-god/record.json"
