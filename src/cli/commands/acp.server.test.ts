@@ -70,6 +70,10 @@ interface Harness {
   waitFor(n: number): Promise<unknown[]>;
   end(): Promise<void>;
   rawOutput(): string;
+  /** The promise returned by runAcpServer — resolves when the server exits. */
+  done: Promise<void>;
+  /** The stdin PassThrough fed to the server. */
+  input: PassThrough;
 }
 
 function startServer(opts: Partial<AcpServerOptions> = {}): Harness {
@@ -111,6 +115,8 @@ function startServer(opts: Partial<AcpServerOptions> = {}): Harness {
       await new Promise((r) => setImmediate(r));
     },
     rawOutput: () => raw,
+    done,
+    input,
   };
 }
 
@@ -377,6 +383,10 @@ describe('ACP server — cancel and close', () => {
 describe('ACP server — shutdown bound (D17)', () => {
   let sigintBefore = 0;
   let sigtermBefore = 0;
+  beforeEach(() => {
+    sigintBefore = process.listenerCount('SIGINT');
+    sigtermBefore = process.listenerCount('SIGTERM');
+  });
   afterEach(() => {
     // Guard: remove any SIGINT/SIGTERM listeners installed by tests that threw before h.end().
     // Count down to the pre-test baseline; removeListener is a no-op if already removed.
@@ -410,8 +420,29 @@ describe('ACP server — shutdown bound (D17)', () => {
     await exitAfterServer(output, exit);
     expect(exit).toHaveBeenCalledWith(0);
   });
+  it('SIGINT while the for-await loop is idle (no active prompt) resolves h.end()', async () => {
+    // The for-await loop blocks on readLines with no pending work after init.
+    // Emitting SIGINT here exercises the signal path with the loop in its idle state.
+    const h = startServer({ shutdownDeadlineMs: 200 });
+    h.send(init);
+    await h.waitFor(1);
+    process.emit('SIGINT', 'SIGINT');
+    // Await the server's done promise directly — NOT h.end(), which calls
+    // input.end() and independently unblocks the for-await loop via EOF.
+    await new Promise<void>((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('timed out waiting for server to shut down after idle SIGINT')), 1_000);
+      h.done.then(() => { clearTimeout(t); resolve(); }, reject);
+    });
+    // The signal handler must have called input.destroy() to break the loop.
+    // If onSignal's input.destroy() were removed, done would never resolve
+    // (input is still open and the for-await loop would block forever).
+    expect(h.input.destroyed).toBe(true);
+    expect(h.logs.join('\n')).toMatch(/signal received/);
+    // Clean up: end the input so the harness is fully torn down.
+    h.input.end();
+    expect(process.listenerCount('SIGINT')).toBe(sigintBefore);
+  });
   it('SIGINT routes into the bounded teardown: sessions are released and handlers are removed', async () => {
-    sigintBefore = process.listenerCount('SIGINT');
     script = async function* () { await waitInterrupt(); };
     const h = startServer({ shutdownDeadlineMs: 200 });
     h.send(init); h.send(newSession());
@@ -431,7 +462,6 @@ describe('ACP server — shutdown bound (D17)', () => {
     expect(process.listenerCount('SIGINT')).toBe(sigintBefore);
   });
   it('SIGTERM routes into the bounded teardown and removes its listener', async () => {
-    sigtermBefore = process.listenerCount('SIGTERM');
     const h = startServer({ shutdownDeadlineMs: 200 });
     h.send(init); h.send(newSession());
     await h.waitFor(2);

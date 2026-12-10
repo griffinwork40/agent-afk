@@ -25,6 +25,7 @@ import type { DelegationBudget } from '../delegation-budget.js';
 import type { HookRegistry } from '../../hooks.js';
 import type { QueuedNoteClaim } from '../subagent/queued-note.js';
 import type { PromotedSubagentInfo } from '../subagent/foreground-promotion.js';
+import type { DelegationCeiling } from '../tool-policy.js';
 
 export type { PromotedSubagentInfo, QueuedNoteClaim };
 
@@ -248,6 +249,14 @@ export interface SubagentExecutorContext {
    * definition named — each of which is self-caged by its own definition.
    */
   nestedAgentAllowlist?: readonly string[];
+  /**
+   * Hard bound for scoped delegation from this executor (#5638 regression).
+   * Set next to {@link nestedAgentAllowlist} by `wireChildNesting`. When a
+   * dispatch targets a type in the allowlist, the target keeps the tools its
+   * own definition declares, intersected with this ceiling, instead of being
+   * narrowed to {@link allowedTools}. Absent → no widening (fail-closed).
+   */
+  delegationCeiling?: DelegationCeiling;
   /**
    * Session-wide named-agent registry (see `agent/agents/`). When present,
    * the `agent` tool accepts an `agent_type` (alias `subagent_type`) input

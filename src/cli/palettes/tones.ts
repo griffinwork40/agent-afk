@@ -22,8 +22,18 @@ import type { Hex } from './color-math.js';
 
 export type { Hex };
 
-/** The terminal colour slots a tone may fall back to on a 16-colour terminal. */
+/** The foreground terminal colour slots a tone may fall back to on a 16-colour terminal. */
 export type Ansi16Slot = 'black' | 'red' | 'green' | 'yellow' | 'cyan' | 'white' | 'blackBright';
+
+/**
+ * The background terminal colour slots a tone may fall back to on a 16-colour
+ * terminal. These match chalk's `bg*` getter names exactly.
+ */
+export type Ansi16BgSlot =
+  | 'bgBlack' | 'bgRed' | 'bgGreen' | 'bgYellow'
+  | 'bgCyan' | 'bgWhite' | 'bgBlackBright'
+  | 'bgRedBright' | 'bgGreenBright' | 'bgYellowBright' | 'bgBlueBright'
+  | 'bgCyanBright' | 'bgWhiteBright';
 
 export interface Tone {
   /** Foreground colour. Omitted for pure style modifiers (`dim`, `bold`, `italic`). */
@@ -38,8 +48,13 @@ export interface Tone {
    */
   readonly dim?: true;
   /**
-   * Foreground to use instead of `fg` when the terminal has only 16 colours.
-   * `dim` here applies on that terminal only.
+   * Foreground (and optional background) to use instead of `fg`/`bg` when the
+   * terminal has only 16 colours.  `dim` here applies on that terminal only.
+   *
+   * `bg` is optional.  When omitted the tone's `bg` hex falls through to
+   * chalk's own rounding — intentional for the current theme chips, where
+   * chalk's rounding lands on the correct bright slot.  Add an explicit `bg`
+   * slot here to override that rounding.
    */
-  readonly ansi16?: { readonly fg: Ansi16Slot; readonly dim?: true };
+  readonly ansi16?: { readonly fg: Ansi16Slot; readonly bg?: Ansi16BgSlot; readonly dim?: true };
 }

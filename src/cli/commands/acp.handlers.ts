@@ -6,6 +6,7 @@
  * @module cli/commands/acp.handlers
  */
 
+import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { AgentModelInput } from '../../agent/types.js';
 import { MODEL_CONTEXT_LIMITS, contextLimitFor } from '../../agent/model-limits.js';
@@ -66,6 +67,10 @@ export interface ServerContext {
   promptWrites: Map<string, Promise<void>>;
   /** Count of session constructions that have passed checkSessionCap but not yet called ctx.sessions.set. */
   pendingSessions: number;
+  /** R1.2: pin WS sessions to operator workspace; undefined means no restriction. */
+  allowedCwd?: string;
+  /** R1.6: authenticated user id for audit trail; undefined in local/bearer mode. */
+  userId?: string;
   log(line: string): void;
 }
 
@@ -155,6 +160,16 @@ export async function handleSessionNew(ctx: ServerContext, params: unknown): Pro
   checkSessionCap(ctx);
   ctx.pendingSessions++;
   const setup = parseSetup(params, 'new');
+  // R1.2: reject any cwd that escapes the operator's allowed workspace.
+  // Path-boundary check: cwd must equal allowedCwd or be a child of it
+  // (trailing separator prevents sibling-prefix bypass like /work/proj-evil
+  // matching /work/proj).
+  if (ctx.allowedCwd !== undefined && setup.cwd !== undefined &&
+      setup.cwd !== ctx.allowedCwd &&
+      !setup.cwd.startsWith(ctx.allowedCwd + path.sep)) {
+    ctx.pendingSessions--;
+    throw new AcpError(INVALID_PARAMS, 'cwd outside allowed workspace');
+  }
   const sessionId = randomUUID();
   const { live, options } = prepareLive(ctx, sessionId, setup);
   try {
