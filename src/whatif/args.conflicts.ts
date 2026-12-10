@@ -17,6 +17,7 @@ export interface FlagConflictInput {
   text: string | undefined;
   aaMode: boolean;
   verify: boolean;
+  dryRun: boolean;
 }
 
 /**
@@ -25,7 +26,17 @@ export interface FlagConflictInput {
  * user is told about problems; keep the "nothing to predict" rule last.
  */
 export function checkFlagConflicts(input: FlagConflictInput): string | null {
-  const { specFile, changeFlagCount, text, aaMode, verify } = input;
+  const { specFile, changeFlagCount, text, aaMode, verify, dryRun } = input;
+
+  // --dry-run is incompatible with --aa: A/A mode takes no changes and runs no
+  // predictions, so there is no run plan to print. Use --aa alone for the
+  // structural snapshot; use --dry-run on a real change spec to preview it.
+  if (dryRun && aaMode) {
+    return (
+      '--dry-run cannot be combined with --aa: A/A mode runs no predictions so ' +
+      `there is no run plan to preview.\n\n${WHATIF_USAGE}`
+    );
+  }
 
   if (specFile && (changeFlagCount > 0 || text || aaMode)) {
     return `--spec cannot be combined with change flags, plain-text, or --aa\n\n${WHATIF_USAGE}`;

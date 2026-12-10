@@ -41,6 +41,25 @@ export type ElicitationHandler = (
   options: { signal: AbortSignal; sessionId?: string },
 ) => Promise<ElicitationResult>;
 
+/**
+ * Returned by `routeWithMeta()` alongside the normal result.
+ *
+ * `waitedForHuman` is `true` only when the router dispatched to a handler
+ * that is expected to block until a human replies (the interactive REPL,
+ * Telegram bridge, etc.). It is `false` when:
+ *   - no handler was installed (auto-decline / park-and-notify path),
+ *   - the signal was already aborted before or during queue wait,
+ *   - the installed handler was registered with `asyncHandoff: true`
+ *     (e.g. the daemon scheduler's cron elicitation handler, which writes
+ *     a handoff record and returns `decline` without waiting for a reply).
+ *
+ * Callers should skip `turnTrace.addAwaitingUser()` when this is `false`.
+ */
+export interface ElicitationMeta {
+  result: ElicitationResult;
+  waitedForHuman: boolean;
+}
+
 const DECLINE: ElicitationResult = { action: 'decline' };
 
 /**
@@ -109,6 +128,11 @@ function markBlocked(sessionId: string | undefined, blocked: boolean): void {
 class ElicitationRouter {
   private handler: ElicitationHandler | null = null;
   /**
+   * Whether the globally-installed handler is an async handoff (does not wait
+   * for a human reply). Set by `install({ asyncHandoff: true })`.
+   */
+  private handlerIsAsync = false;
+  /**
    * Per-session handlers keyed by an opaque string supplied by the caller
    * (e.g. a per-attempt UUID). Looked up by `options.sessionKey` in `route()`
    * before falling back to the global `handler`. This eliminates the
@@ -117,15 +141,22 @@ class ElicitationRouter {
    * slot, leaving sibling sessions unaffected (#3619).
    */
   private readonly sessionHandlers = new Map<string, ElicitationHandler>();
+  /**
+   * Per-session keys whose handler is an async handoff. Maintained in sync
+   * with `sessionHandlers` via `installForSession` / `uninstallForSession`.
+   */
+  private readonly asyncSessionKeys = new Set<string>();
   private queue: Promise<void> = Promise.resolve();
   private queueDepth = 0;
 
-  install(handler: ElicitationHandler): void {
+  install(handler: ElicitationHandler, opts?: { asyncHandoff?: boolean }): void {
     this.handler = handler;
+    this.handlerIsAsync = opts?.asyncHandoff ?? false;
   }
 
   uninstall(): void {
     this.handler = null;
+    this.handlerIsAsync = false;
   }
 
   /**
@@ -136,9 +167,17 @@ class ElicitationRouter {
    *
    * Pair every `installForSession` with exactly one `uninstallForSession` in a
    * `finally` block to avoid accumulating stale entries in the map.
+   *
+   * Pass `asyncHandoff: true` for handlers that do not wait for a human reply
+   * (e.g. the daemon scheduler's cron elicitation handler). This causes
+   * `routeWithMeta()` to return `waitedForHuman: false` so callers can skip
+   * `turnTrace.addAwaitingUser()` for async handoff handlers.
    */
-  installForSession(key: string, handler: ElicitationHandler): void {
+  installForSession(key: string, handler: ElicitationHandler, opts?: { asyncHandoff?: boolean }): void {
     this.sessionHandlers.set(key, handler);
+    if (opts?.asyncHandoff) {
+      this.asyncSessionKeys.add(key);
+    }
   }
 
   /**
@@ -148,6 +187,7 @@ class ElicitationRouter {
    */
   uninstallForSession(key: string): void {
     this.sessionHandlers.delete(key);
+    this.asyncSessionKeys.delete(key);
   }
 
   /**
@@ -175,33 +215,54 @@ class ElicitationRouter {
     return this.queueDepth;
   }
 
-  route(
+  /**
+   * Route an elicitation request and return a metadata envelope indicating
+   * whether a human was actually waited on.
+   *
+   * `waitedForHuman` is `false` when:
+   *   - the signal was already aborted (fast-path decline),
+   *   - no handler was installed (park-and-notify auto-decline),
+   *   - the signal was aborted while waiting in the queue,
+   *   - the selected handler was registered with `asyncHandoff: true`
+   *     (e.g. the daemon cron handler that writes a handoff record and
+   *     returns `decline` without blocking on a human reply).
+   *
+   * Callers that update `turnTrace.addAwaitingUser()` should use this method
+   * and skip the update when `waitedForHuman` is `false`.
+   */
+  routeWithMeta(
     request: ElicitationRequest,
     options: { signal: AbortSignal; onActive?: () => void; sessionId?: string; sessionKey?: string },
-  ): Promise<ElicitationResult> {
+  ): Promise<ElicitationMeta> {
     // Fast-path: already aborted before entering the queue
-    if (options.signal.aborted) return Promise.resolve(DECLINE);
+    if (options.signal.aborted) return Promise.resolve({ result: DECLINE, waitedForHuman: false });
 
     this.queueDepth += 1;
-    let resolveResult!: (result: ElicitationResult) => void;
-    const resultPromise = new Promise<ElicitationResult>((resolve) => {
-      resolveResult = resolve;
+    let resolveMeta!: (meta: ElicitationMeta) => void;
+    const metaPromise = new Promise<ElicitationMeta>((resolve) => {
+      resolveMeta = resolve;
     });
 
-    // Capture handler at enqueue time so a later install() doesn't affect
-    // requests already in the queue. Per-session handler (keyed by sessionKey)
-    // takes priority over the global handler so concurrent daemon tasks each
-    // get their own handler rather than sharing the last-installed global one.
-    const capturedHandler =
-      (options.sessionKey !== undefined ? this.sessionHandlers.get(options.sessionKey) : undefined)
-      ?? this.handler;
+    // Capture handler and async flag at enqueue time so a later install()
+    // doesn't affect requests already in the queue. Per-session handler (keyed
+    // by sessionKey) takes priority over the global handler so concurrent
+    // daemon tasks each get their own handler rather than sharing the
+    // last-installed global one.
+    const sessionHandler =
+      options.sessionKey !== undefined ? this.sessionHandlers.get(options.sessionKey) : undefined;
+    const capturedHandler = sessionHandler ?? this.handler;
+    // Async flag mirrors whichever slot the handler came from.
+    const capturedIsAsync =
+      sessionHandler !== undefined
+        ? this.asyncSessionKeys.has(options.sessionKey!)
+        : this.handlerIsAsync;
 
     // Chain onto the serial queue; each call waits for all prior calls to finish.
     this.queue = this.queue.then(async () => {
       try {
         // Re-check abort after waiting in queue
         if (options.signal.aborted) {
-          resolveResult(DECLINE);
+          resolveMeta({ result: DECLINE, waitedForHuman: false });
           return;
         }
 
@@ -209,7 +270,7 @@ class ElicitationRouter {
           // No handler = unattended surface. Surface the prompt out-of-band
           // (Telegram) instead of declining silently, then DECLINE to continue.
           notifyUnattendedElicitation(request);
-          resolveResult(DECLINE);
+          resolveMeta({ result: DECLINE, waitedForHuman: false });
           return;
         }
 
@@ -237,34 +298,53 @@ class ElicitationRouter {
           try { options.onActive?.(); } catch { /* observational only */ }
           // Same edge as onActive, and deliberately inside the same try/finally:
           // the on-disk blocked marker is SET only where a human is really about
-          // to be prompted, and the paired CLEAR below runs on every settle path
-          // (answer, skip, decline, handler throw, turn abort). An unpaired set
-          // would strand a stale "waiting on you" marker for the rest of the
-          // session's life, so the two must never be separated.
-          markBlocked(options.sessionId, true);
+          // to be prompted (not for async-handoff handlers), and the paired
+          // CLEAR below runs on every settle path (answer, skip, decline,
+          // handler throw, turn abort). An unpaired set would strand a stale
+          // "waiting on you" marker for the rest of the session's life, so the
+          // two must never be separated.
+          if (!capturedIsAsync) markBlocked(options.sessionId, true);
           const result = await Promise.race([
             capturedHandler(request, options).catch(() => DECLINE),
             abortPromise,
           ]);
-          resolveResult(result);
+          resolveMeta({ result, waitedForHuman: !capturedIsAsync });
         } finally {
-          markBlocked(options.sessionId, false);
+          if (!capturedIsAsync) markBlocked(options.sessionId, false);
           options.signal.removeEventListener('abort', onAbort);
         }
       } finally {
         this.queueDepth -= 1;
-        // Safety net: resultPromise must always resolve so the SDK's
+        // Safety net: metaPromise must always resolve so the SDK's
         // elicitation request never hangs. The inner `.catch(() => DECLINE)`
         // covers handler rejections, but a non-async handler that
         // *synchronously* throws would bubble past the inner try and be
         // swallowed by `.catch(() => {})` on the queue chain, leaving
-        // `resultPromise` pending forever. Idempotent: Promise resolve ignores
+        // `metaPromise` pending forever. Idempotent: Promise resolve ignores
         // later calls, so on the happy path this is a no-op.
-        resolveResult(DECLINE);
+        resolveMeta({ result: DECLINE, waitedForHuman: false });
       }
     }).catch(() => {});
 
-    return resultPromise;
+    return metaPromise;
+  }
+
+  /**
+   * Route an elicitation request and return only the result.
+   *
+   * This is the legacy surface used by the SDK shim
+   * (`buildQueryOptions → options.onElicitation`) where `waitedForHuman`
+   * metadata is not needed. Delegates to `routeWithMeta` and unwraps.
+   *
+   * Callers that maintain `turnTrace.addAwaitingUser()` should switch to
+   * `routeWithMeta()` so they can skip the accounting for async handoff
+   * handlers.
+   */
+  route(
+    request: ElicitationRequest,
+    options: { signal: AbortSignal; onActive?: () => void; sessionId?: string; sessionKey?: string },
+  ): Promise<ElicitationResult> {
+    return this.routeWithMeta(request, options).then((m) => m.result);
   }
 }
 

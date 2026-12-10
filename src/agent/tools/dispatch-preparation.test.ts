@@ -217,7 +217,7 @@ describe('resolveChildMaxDepth (#4042 Stage 3 — shared depth preparation)', ()
     // both sides, comparing the helper with itself.
 
     const ac = new AbortController();
-    const fakeSession = { sessionId: 'test-session', abortSignal: ac.signal };
+    const fakeSession = { sessionId: 'test-session', abortSignal: ac.signal, getInputStreamRef: () => ({ pushUserMessage: () => {} }) };
 
     // --- compose executor (preflightComposeCall is sync, no network needed) ---
     const composeCtx: ComposeExecutorContext = {

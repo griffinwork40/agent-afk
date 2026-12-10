@@ -124,9 +124,11 @@ describe('16 colours (depth 0 and 1)', () => {
     expect(opening(themeAt(darkTones, 1)[role])).toBe(expected);
   });
 
-  it('keeps the danger chip ink in its slot (black on dark, white on light)', () => {
-    expect(opening(themeAt(darkTones, 1).toolVerbDanger).startsWith('\x1b[1m\x1b[30m')).toBe(true);
-    expect(opening(themeAt(lightTones, 1).toolVerbDanger).startsWith('\x1b[1m\x1b[37m')).toBe(true);
+  it('keeps the danger chip ink in its slot and background rounded (black on dark, white on light)', () => {
+    // Full opening: bold + fg slot + chalk-rounded bg (bgHex('#E8913A') → \x1b[103m bright-yellow,
+    // bgHex('#B85C10') → \x1b[41m red at depth 1).
+    expect(opening(themeAt(darkTones, 1).toolVerbDanger)).toBe('\x1b[1m\x1b[30m\x1b[103m');
+    expect(opening(themeAt(lightTones, 1).toolVerbDanger)).toBe('\x1b[1m\x1b[37m\x1b[41m');
   });
 
   it('uses the slot when styles are built before colour is detected (depth 0)', () => {

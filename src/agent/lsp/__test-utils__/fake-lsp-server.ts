@@ -67,6 +67,9 @@ export interface FakeServerConfig {
    * Path to a file the server polls for (100 ms interval) before pushing the
    * first edit. Use instead of `commandDelayMs` for deterministic tests: the
    * test creates the file once the concurrent work it needs to complete is done.
+   * When both `commandHoldFile` and `commandDelayMs` are set, `commandHoldFile`
+   * takes precedence.
+   * @see commandDelayMs
    */
   commandHoldFile?: string;
 }

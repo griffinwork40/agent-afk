@@ -149,6 +149,12 @@ export interface SessionStats {
    */
   thinkingUi?: ThinkingUiMode;
   /**
+   * Current default subagent model. Mutated mid-session via `/subagent-model`.
+   * Seeded at bootstrap from `getDefaultSubagentModel()`. Optional so existing
+   * test fixtures that build SessionStats literals don't need updating.
+   */
+  defaultSubagentModel?: AgentModelInput;
+  /**
    * Whether the model sees subscription usage info (vitals, fan-out notice,
    * get_runtime_state). Toggled mid-session via `/usage-awareness`. Default
    * `true` (on); `false` suppresses all three surfaces.
@@ -350,6 +356,8 @@ export interface SlashContext {
    * swap when absent (keyboard stays live; channel is additive, invariant #3).
    */
   swapElicitationHandler?: (handler: ElicitationHandler | null) => void;
+  /** Mid-session subagent model switch — broadcasts to all executor contexts. */
+  setDefaultSubagentModel?: (model: AgentModelInput) => void;
   /**
    * The surface's default stdin elicitation handler — exposed so the AFK
    * ledger channel can compose it as its always-live keyboard fallback

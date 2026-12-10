@@ -930,6 +930,106 @@ describe('runReplLoop — terminal-state gate integration (#565)', () => {
 
 
 
+describe('runReplLoop — Stop injection delivery across plugin-forward slash turns', () => {
+  it('consumes injection on fall-through path (handled:false)', async () => {
+    // Repro for stale-injection false positive: Turn 1 fires a Stop injection,
+    // Turn 2 is a plugin-forward slash command (e.g. /research). The injection
+    // should be consumed at Turn 2 — delivered via queueFrameworkContext on the
+    // session envelope, NOT prepended to runText (that is not how Stop injections
+    // are delivered; see routes onStopInjectContext test). It must NOT persist
+    // to Turn 3. The false positive observed in session d54d189b was the
+    // injection skipping Turn 2's envelope drain and arriving stale at Turn 3.
+    surfaceState.readLineQueue = [
+      { text: 'first turn', attachments: [] },        // Turn 1: triggers injection
+      { text: '/research foo', attachments: [] },      // Turn 2: plugin-forward (fall-through)
+      { text: 'third turn', attachments: [] },         // Turn 3: injection must NOT arrive here
+      { text: '/exit', attachments: [] },
+    ];
+
+    const ctx = makeCtx();
+    // Turn 1: simulate session-layer Stop injection.
+    let turnCount = 0;
+    vi.mocked(runTurn).mockImplementation(async () => {
+      turnCount++;
+      if (turnCount === 1) {
+        const wireStopHook = vi.mocked(
+          (ctx.session.current as Record<string, unknown>).wireStopHook as ReturnType<typeof vi.fn>,
+        );
+        const wiring = wireStopHook.mock.calls[0]?.[0] as {
+          onStopInjectContext?: (t: string) => void;
+        };
+        wiring.onStopInjectContext?.('STALE_INJECTION');
+      }
+    });
+
+    await runReplLoop(ctx, makeTranscript() as never, makeTurnState(), vi.fn());
+
+    // 3 model turns: first turn, /research foo (plugin-forward), third turn.
+    expect(vi.mocked(runTurn)).toHaveBeenCalledTimes(3);
+    const turn2Text = (vi.mocked(runTurn).mock.calls[1]?.[0] as { text: string }).text;
+    const turn3Text = (vi.mocked(runTurn).mock.calls[2]?.[0] as { text: string }).text;
+
+    // Turn 2 text is unmodified (injection goes to envelope, not text).
+    expect(turn2Text).toBe('/research foo');
+    expect(turn3Text).toBe('third turn');
+
+    // The injection was delivered on Turn 2 via the framework envelope —
+    // exactly one queueFrameworkContext call, containing the injection.
+    expect(queued(ctx)).toEqual(['STALE_INJECTION']);
+  });
+
+  it('clears injection on handled:true continue path to prevent stale delivery', async () => {
+    // Regression test for session d54d189b: a handled slash command (plugin
+    // skill) returns { handled: true } → continue, which used to skip the
+    // pendingStopInjection drain. The injection persisted to the next model
+    // turn and arrived stale — referring to a turn the model could no longer
+    // inspect (a false positive). The fix clears the injection on continue.
+    surfaceState.readLineQueue = [
+      { text: 'first turn', attachments: [] },        // Turn 1: triggers injection
+      { text: '/handled-skill', attachments: [] },     // Handled slash (continue) — clears injection
+      { text: 'third turn', attachments: [] },         // Turn 2: must NOT carry stale injection
+      { text: '/exit', attachments: [] },
+    ];
+
+    const ctx = makeCtx();
+    // Configure dispatch: /handled-skill returns { handled: true } (like a native command).
+    vi.mocked(slashMod.dispatch).mockImplementation(async (text: string) => {
+      if (text === '/exit') return { handled: true, result: 'exit' as const };
+      if (text.startsWith('/handled-skill')) return { handled: true, result: undefined };
+      return { handled: false as const };
+    });
+
+    // Turn 1: simulate session-layer Stop injection.
+    let turnCount = 0;
+    vi.mocked(runTurn).mockImplementation(async () => {
+      turnCount++;
+      if (turnCount === 1) {
+        const wireStopHook = vi.mocked(
+          (ctx.session.current as Record<string, unknown>).wireStopHook as ReturnType<typeof vi.fn>,
+        );
+        const wiring = wireStopHook.mock.calls[0]?.[0] as {
+          onStopInjectContext?: (t: string) => void;
+        };
+        wiring.onStopInjectContext?.('STALE_INJECTION');
+      }
+    });
+
+    await runReplLoop(ctx, makeTranscript() as never, makeTurnState(), vi.fn());
+
+    // Only 2 runTurn calls: Turn 1 (first turn) and Turn 2 (third turn).
+    // The /handled-skill slash returns continue — no model turn.
+    expect(vi.mocked(runTurn)).toHaveBeenCalledTimes(2);
+    const turn1Text = (vi.mocked(runTurn).mock.calls[0]?.[0] as { text: string }).text;
+    const turn2Text = (vi.mocked(runTurn).mock.calls[1]?.[0] as { text: string }).text;
+
+    expect(turn1Text).toBe('first turn');
+    // The injection must NOT persist past the handled slash — it was cleared
+    // on the continue path to prevent stale delivery.
+    expect(turn2Text).not.toContain('STALE_INJECTION');
+    expect(turn2Text).toBe('third turn');
+  });
+});
+
 describe('REPL version warning boundary', () => {
   it('checks after idle input resolves and writes through the renderer before dispatch', async () => {
     const ctx = makeCtx();
