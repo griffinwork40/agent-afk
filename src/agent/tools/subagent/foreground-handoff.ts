@@ -42,7 +42,7 @@ export function collectWorktreeContext(cwd: string): WorktreeContext {
     const lines = statusOut.split('\n');
     // First line: "## <branch>..." or "## HEAD (no branch)" when detached.
     const header = lines[0] ?? '';
-    const branchMatch = /^## ([^.\s]+)/.exec(header);
+    const branchMatch = /^## ([^ ]+?)(?:\.{3}|$)/.exec(header);
     const branch = branchMatch?.[1];
     // Guard: detached HEAD surfaces as "HEAD" — omit rather than mislead consumers.
     if (branch && branch !== 'HEAD') ctx.branch = branch;

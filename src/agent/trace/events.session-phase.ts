@@ -168,6 +168,10 @@ export const SessionPhaseNameSchema = z.enum([
   // 401/403 trigger; metadata carries outcome, status, authMode. See
   // SessionPhaseName JSDoc in types.session-phase.ts for the full contract.
   'auth_retry_outcome',
+  // Early-exit when client is already closed before any 401/403 is seen.
+  // metadata carries authMode only (no status, no outcome). Must mirror
+  // SessionPhaseName union in types.session-phase.ts.
+  'auth_retry_closed',
   // Pre-delay sentinel for the cache-bypass second-refresh path (#5558).
   // Emitted before setTimeoutPromise so analytics can filter terminal outcomes
   // without special-casing a sentinel outcome string. Must mirror

@@ -117,6 +117,95 @@ beforeEach(() => {
 });
 
 // ---------------------------------------------------------------------------
+// Early-exit isClosed() branch (emits auth_retry_closed)
+// ---------------------------------------------------------------------------
+
+describe('turnWithAuthRetry — early-exit isClosed() branch', () => {
+  it('emits auth_retry_closed (not auth_retry_outcome) when closed while streaming a normal turn', async () => {
+    // Contract: when query.close() fires while runTurn is streaming normal
+    // (non-auth-error) events, the isClosed() guard inside the for-await loop
+    // catches it and must emit phase: 'auth_retry_closed' with only authMode in
+    // metadata — no status (no 401/403 was observed), no outcome field.
+    //
+    // Technique (mirrors the isClosed()-after-delay test): gate the stream on a
+    // promise so the for-await body is mid-flight when we call close(). We use
+    // a real streaming response (makeTextStream) blocked mid-way by inserting a
+    // gate promise into the async iterable — this ensures at least one event
+    // reaches the loop body before isClosed() fires, triggering the branch.
+    //
+    // We close the query as soon as we see the first non-phase progress event
+    // land in our collector, which happens while the generator is awaiting the
+    // next chunk. isClosed() is then true on the next loop iteration.
+
+    let unblockStream!: () => void;
+    const streamGate = new Promise<void>((r) => { unblockStream = r; });
+
+    // A streaming response that emits message_start, then blocks, then
+    // completes normally. The block point ensures the for-await loop is
+    // suspended (and isClosed() can be set) before the stream finishes.
+    async function* blockedStream(): AsyncIterable<RawMessageStreamEvent> {
+      const events = makeTextStream('hello');
+      // Yield the first event (message_start) immediately.
+      yield events[0]!;
+      // Block here — give the test a chance to call query.close().
+      await streamGate;
+      // Yield remaining events (the loop body will check isClosed() on the next one).
+      for (let i = 1; i < events.length; i++) yield events[i]!;
+    }
+
+    messagesCreateMock.mockImplementation(() => blockedStream());
+
+    const traceWriter = new InMemoryTraceWriter();
+    const provider = new AnthropicDirectProvider();
+    const query = provider.query({
+      prompt: singleInput('test'),
+      config: { model: 'claude-sonnet-5', apiKey: 'sk-ant-oat01-test', traceWriter },
+    });
+    (query as unknown as { retry: { tokenRefresher?: () => Promise<Anthropic | null> } })
+      .retry.tokenRefresher = vi.fn(async (): Promise<Anthropic | null> =>
+        new MockAnthropic({ authToken: 'sk-ant-oat01-fresh' }) as unknown as Anthropic,
+      );
+
+    // Drive the query concurrently. Close it as soon as the stream is blocked
+    // (i.e. the first event has been processed), then unblock.
+    const events: ProviderEvent[] = [];
+    const drivePromise = collect(query).then((evs) => { events.push(...evs); });
+
+    // Poll until at least one phase event appears (stream_start or similar),
+    // confirming the generator is running and suspended at the gate.
+    await (async () => {
+      for (let i = 0; i < 100; i++) {
+        await new Promise<void>((r) => setTimeout(r, 5));
+        if (traceWriter.events.length > 0 || messagesCreateMock.mock.calls.length > 0) {
+          // Give the first yield a tick to propagate.
+          await new Promise<void>((r) => setTimeout(r, 5));
+          query.close();
+          unblockStream();
+          break;
+        }
+      }
+    })();
+
+    await drivePromise;
+
+    const phases = collectPhases(traceWriter);
+
+    // Must have exactly one auth_retry_closed phase.
+    const closedPhases = phases.filter((p) => p.phase === 'auth_retry_closed');
+    expect(closedPhases).toHaveLength(1);
+    expect(closedPhases[0]?.metadata?.['authMode']).toBeDefined();
+    // No 'outcome' field — it is encoded in the phase name.
+    expect(closedPhases[0]?.metadata?.['outcome']).toBeUndefined();
+    // No 'status' field — no 401/403 was observed.
+    expect(closedPhases[0]?.metadata?.['status']).toBeUndefined();
+
+    // Must NOT emit auth_retry_outcome on this path.
+    const outcomePhases = phases.filter((p) => p.phase === 'auth_retry_outcome');
+    expect(outcomePhases).toHaveLength(0);
+  }, 10_000);
+});
+
+// ---------------------------------------------------------------------------
 // isClosed()-after-delay branch
 // ---------------------------------------------------------------------------
 

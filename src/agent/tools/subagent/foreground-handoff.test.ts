@@ -127,6 +127,24 @@ describe('collectWorktreeContext', () => {
     }
   });
 
+  it('extracts dotted branch name with upstream (release/2.0.1...origin/release/2.0.1)', () => {
+    mockGitSuccess('release/2.0.1...origin/release/2.0.1', 'abc123', '');
+    const result = collectWorktreeContext('/workspace/repo');
+    expect(result.branch).toBe('release/2.0.1');
+  });
+
+  it('extracts dotted branch name with no upstream (v1.2.3-hotfix)', () => {
+    // git status -b with no upstream: "## v1.2.3-hotfix" (no "...")
+    let callIdx = 0;
+    execFileSyncMock.mockImplementation(() => {
+      callIdx += 1;
+      if (callIdx === 1) return '## v1.2.3-hotfix\n';
+      return 'deadbeef\n';
+    });
+    const result = collectWorktreeContext('/workspace/repo');
+    expect(result.branch).toBe('v1.2.3-hotfix');
+  });
+
   it('trims whitespace from sha (branch is parsed from header, not trimmed separately)', () => {
     let callIdx = 0;
     execFileSyncMock.mockImplementation(() => {
