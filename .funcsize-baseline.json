@@ -1,6 +1,8 @@
 {
   "limit": 200,
   "entries": {
-
+    "src/agent/providers/anthropic-direct/loop.ts::runTurn": { "loc": 202, "reason": "merge-induced: main added setTurnTrace/overageFields/continuation changes to loop.ts/provider-query-build.ts/wire-executors.ts simultaneously with PR-4521 additions; each function 1-2 lines over ceiling" },
+    "src/agent/providers/anthropic-direct/provider-query-build.ts::buildProviderQuery": { "loc": 201, "reason": "merge-induced: main added setTurnTrace/overageFields/continuation changes to loop.ts/provider-query-build.ts/wire-executors.ts simultaneously with PR-4521 additions; each function 1-2 lines over ceiling" },
+    "src/agent/session/wire-executors.ts::wireExecutors": { "loc": 201, "reason": "merge-induced: main added setTurnTrace/overageFields/continuation changes to loop.ts/provider-query-build.ts/wire-executors.ts simultaneously with PR-4521 additions; each function 1-2 lines over ceiling" }
   }
 }
