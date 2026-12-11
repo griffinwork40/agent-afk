@@ -340,14 +340,12 @@ export class SessionWatchManager {
             }
           })();
 
-          // TODO(#5189): elicitation write-back (HMAC-signed response over the
-          // ledger) was removed with the /afk toggle in #5165. The elicitation
-          // handler still renders the question to the operator's phone and awaits
-          // a reply, but the result is not written back to the REPL's ledger —
-          // the REPL never receives a phone answer. Re-arming this path requires
-          // restoring the per-session key write (ensureSessionKey) and the REPL
-          // ledger-channel handler (makeLedgerChannelHandler); see issue #5189.
-          void result; // acknowledge the settled result without acting on it
+          // The write-back path (HMAC-signed elicitation_response over the
+          // ledger) was removed in #5165 and the delete path was confirmed in
+          // #5189. The elicitation handler renders the question to the phone and
+          // awaits the operator's reply, but the result is intentionally not
+          // written back — the REPL does not receive phone answers.
+          void result; // result is intentionally discarded (write-back removed)
           // Do not add a push line for elicitation records.
           continue;
         }

@@ -13,10 +13,9 @@ export { buildDaemonSessionFactory } from './daemon-session-factory.js';
 
 /**
  * Caveat line appended to a downgraded "Done (unverified)" daemon push. Kept
- * byte-identical to the REPL's afk-push wording (minus that surface's leading
- * "• " bullet, which the daemon message shape doesn't use) so the operator sees
- * one consistent self-honesty message across surfaces. See
- * `formatTerminalStateForTelegram` in `interactive/afk-push.ts`.
+ * byte-identical to the afk-push wording (minus the leading "• " bullet, which
+ * the daemon message shape doesn't use) so the operator sees one consistent
+ * self-honesty message across surfaces.
  */
 const DAEMON_DONE_UNVERIFIED_CAVEAT =
   '⚠️ Unverified: no file write/edit or successful command recorded this turn — confirm before relying on this.';

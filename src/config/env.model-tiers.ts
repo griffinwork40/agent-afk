@@ -57,13 +57,14 @@ export const MODEL_TIERS_ENV_REGISTRY = [
       'legitimately long, actively-streaming round (large code emission, extended thinking) ' +
       'survives indefinitely, while a stream wedged mid-flight is aborted and surfaces as a real ' +
       'terminal error instead of hanging. Complements AFK_MODEL_TTFB_TIMEOUT_MS, which governs ' +
-      'only the window BEFORE the first token; this one takes over after it. Default 1200000 ' +
-      '(20min) — above the 18.5min maximum post-first-byte stream duration observed across 86,076 ' +
-      'rounds in 12,381 local traces (p99 122s, p99.9 234s), so no healthy round trips it. ' +
+      'only the window BEFORE the first token; this one takes over after it. Default 120000 ' +
+      '(2min) — a 2-minute inter-token gap is very likely a dead connection, not legitimate ' +
+      'processing. The window is sliding and resets on every SSE content event (including ' +
+      'thinking tokens), so healthy long rounds are never cut off (issue #5499). ' +
       'Set to 0 to disable (issue #762).',
     type: 'number',
     required: false,
-    default: '1200000',
+    default: '120000',
     example: '600000',
     category: 'model',
   },

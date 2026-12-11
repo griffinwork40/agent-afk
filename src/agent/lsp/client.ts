@@ -69,7 +69,7 @@ export class LspClient {
   readonly diagnostics = new DiagnosticsStore();
   private dead = false;
   private readonly exitListeners = new Set<() => void>();
-  private readonly timeoutListeners = new Set<() => void>();
+  private readonly timeoutListeners = new Set<(budgetMs: number | undefined) => void>();
   private readonly deathWaiters = new Set<(err: LspClientError) => void>();
   private inFlight = 0;
   private lastActivity = Date.now();
@@ -207,7 +207,7 @@ export class LspClient {
   }
 
   /** Subscribe to requests whose deadline wins (not aborts or process death). */
-  onRequestTimeout(cb: () => void): () => void {
+  onRequestTimeout(cb: (budgetMs: number | undefined) => void): () => void {
     this.timeoutListeners.add(cb);
     return () => this.timeoutListeners.delete(cb);
   }
@@ -252,7 +252,7 @@ export class LspClient {
           // after abort/death/response must not manufacture another incident.
           if (err.kind === 'timeout') {
             for (const cb of this.timeoutListeners) {
-              try { cb(); } catch { /* observers cannot change the request outcome */ }
+              try { cb(opts.timeoutMs); } catch { /* observers cannot change the request outcome */ }
             }
           }
           throw err;
@@ -276,8 +276,11 @@ export class LspClient {
     if (this.workspaceEditHandler) throw new LspClientError('response', 'Another workspace edit is active');
     let active = true;
     let pending: Promise<unknown> = Promise.resolve();
+    let editCount = 0;
+    const MAX_EDITS = 25;
     this.workspaceEditHandler = (edit) => {
       if (!active) return Promise.resolve({ applied: false, failureReason: 'Command has completed' });
+      if (++editCount > MAX_EDITS) return Promise.resolve({ applied: false, failureReason: `Command pushed more than ${MAX_EDITS} edits` });
       // Sequential edits use the disk/version produced by their predecessor.
       const task = pending.then(() => active
         ? handler(edit)

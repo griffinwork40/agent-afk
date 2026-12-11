@@ -129,20 +129,23 @@ export const askQuestionHandler: ToolHandler = async (input, signal, context) =>
     ...(obj['allow_custom'] !== undefined && { allowCustom: Boolean(obj['allow_custom']) }),
   };
 
+  const handlerKey = context?.elicitationKey ?? context?.sessionId;
   const elicitationStart = Date.now();
-  const result = await elicitationRouter.route(request, {
+  const { result, waitedForHuman } = await elicitationRouter.routeWithMeta(request, {
     signal,
     // Marks this session's presence file as blocked-on-human for the duration of
     // the prompt (no-op when the dispatcher supplied no id).
     ...(context?.sessionId !== undefined ? { sessionId: context.sessionId } : {}),
     // Per-session handler lookup (#3619): daemon tasks install their elicitation
-    // handler under the daemonTraceLabel key, which equals context.sessionId
-    // (both originate from the same spawnDaemonSession call). Passing it as
-    // sessionKey lets route() resolve the correct per-task handler instead of
-    // the shared global slot, eliminating the concurrent-task race condition.
-    ...(context?.sessionId !== undefined ? { sessionKey: context.sessionId } : {}),
+    // handler under the daemonTraceLabel key and thread that same key in as
+    // context.elicitationKey (AgentConfig.elicitationKey). It is NOT the
+    // session id, which the provider mints separately. Same key the gate probes.
+    ...(handlerKey !== undefined ? { sessionKey: handlerKey } : {}),
   });
-  context?.turnTrace?.addAwaitingUser(Date.now() - elicitationStart);
+  // Only charge awaiting-user time when a human was actually waited on.
+  // Async handoff handlers (e.g. the daemon cron handler) write a record and
+  // return immediately — that I/O time must not be attributed to human wait.
+  if (waitedForHuman) context?.turnTrace?.addAwaitingUser(Date.now() - elicitationStart);
   // Contract: only `decline` (no handler installed) and `cancel` (user
   // interrupted) are surfaced to the agent as tool errors. `accept` and
   // `skip` are both successful outcomes — `skip` is the deliberate

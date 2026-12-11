@@ -37,7 +37,11 @@ const CATEGORY_ORDER = ['Added', 'Fixed', 'Changed', 'Deprecated', 'Removed', 'S
 export function parseCommits(repoRoot: string): CommitEntry[] {
   let lastTag: string;
   try {
-    lastTag = execFileSync('git', ['describe', '--tags', '--abbrev=0'], {
+    // Contract: exclude prerelease tags (contain a hyphen) so the changelog
+    // base is the last stable release. Without this, a beta tag closer to
+    // HEAD causes the preview to omit commits between the last stable and
+    // the beta.
+    lastTag = execFileSync('git', ['describe', '--tags', '--abbrev=0', '--exclude', '*-*'], {
       cwd: repoRoot,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],

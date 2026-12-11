@@ -70,7 +70,7 @@ const PINNED_HASHES = {
   // subagent-executor.isolation.test.ts + input-parse.ts confirm it is honored
   // at any depth, incl. nested inside a forked skill). Behavior-preserving prose
   // correction; frontmatter (context: fork) unchanged.
-  diagnose: 'a816ec48c51f523225b59ba7f8f3a033227fc777c7fecae1066978258cf53650',
+  diagnose: '059173dffb13d63de04ef21d90946e70740d57eab60da760b7f2e770f8fa9add',
   // false-completion-gate, fix-pr, polish: high-usage user-scope skills bundled
   // in #943. No upstream counterpart — bundled-only.
   'false-completion-gate':
@@ -104,7 +104,7 @@ const PINNED_HASHES = {
   // wave keeps dispatching). The upstream ground-state has neither layer, so
   // both lines are permanent bundled-only divergence.
   'ground-state':
-    '3cc5be5a2c6e30261893de8ff123424dab198583a84dbf223d90cc73b647fd68',
+    '3bb1802f12678cf000e1f7691626b7e7a519e787c45fb5da83e571131c6626a3',
 
   polish:
     '03c7d8d1f593d4aca3327247d5c226e957bae84982b8a438c5834ba74ee4184c',
@@ -136,13 +136,16 @@ const PINNED_HASHES = {
 
 
 
-  review: 'd8f4590f5b99a94896127f6ca5c86aa2b30b4383f85d08d7bf7d14bbb5954cd5',
+  // Hash re-bumped: resolve PR #5479 review findings — TOCTOU race (mktemp -u),
+  // path-safety checks hoisted before both cleanup paths, Git ≥2.17 version gate,
+  // LFS pointer detection after worktree creation.
+  review: '6c8850ac14f7da39b436f9641ba968ebfb5cd281f6c51e50a9ca68c46d121acc',
   // History: /shadow-verify gained the confidence-trigger + composition-axis
   // verdicts (#52, #187).
   // Hash re-bumped: search-surface sharing + explicit verifier budgets (#995).
   // Full rationale: docs/bundled-plugins.md#shadow-verify-52
   'shadow-verify':
-    '23526494dffc575b6202a99920b4e57763764f81d6adff0c98b2f174d63c0bc3',
+    '8289b4afde218f588ad1bb8b543c8cf6452b1dfcaf200714edddb290da59d5e9',
   // Hash bumped 2026-06: Phase 4 (commit) + Phase 8 (PR) switched from the
   // `--body "$(cat <<'EOF' … EOF)"` heredoc-in-command-substitution antipattern
   // to the file-based form (`git commit -F` / `gh pr create --body-file`). The
@@ -160,7 +163,13 @@ const PINNED_HASHES = {
   // current session and dispatches a single read-only research sub-agent.
   // No upstream counterpart in the public plugin — bundled-only.
   orient: 'decf46404d299d84c590773b8e4a672c02b6c93fd5ce7c5334ae5fe8b33be318',
-  spec: '167e7cbb84de5b716efa11bb9f20a6e4b940f6f9a6d1812a7fbd735dae4f67dd',
+  // spec: added in PR #5503 (fix(spec): add mandatory critic wave before presenting
+  // spec to user). Bundled-only skill — no upstream counterpart in the public plugin,
+  // so no parallel upstream PR is required.
+  // Hash re-bumped in #5517: critic now dispatched as research-agent (read-only),
+  // workspace preamble explicitly excluded from critic context, example checks made
+  // domain-neutral, fallback added for critic failure, and /mint cascade gap documented.
+  spec: '7a834cf50e5ed235d96a2f1bfddfbd7eab8f8110d5642cfa51d40c3a7a0f6c33',
 } as const;
 
 type SkillName = keyof typeof PINNED_HASHES;
@@ -245,9 +254,10 @@ describe('bundled skills', () => {
     it('review prepares and cleans up a snapshot at the reviewed ref (#5414)', () => {
       const content = readBundled('review');
       expect(content).toContain('git cat-file -e <sha>^{commit}');
-      expect(content).toContain('GIT_INDEX_FILE="$index_path" git read-tree "$reviewed_ref"');
-      expect(content).toContain('GIT_INDEX_FILE="$index_path" git checkout-index -a --prefix="$snapshot_dir/"');
-      expect(content).toContain('`mktemp -d`');
+      // Worktree-based snapshot: mktemp -u (no TOCTOU race) + git worktree add --detach.
+      expect(content).toContain('git worktree add --detach "$snapshot_dir" "$reviewed_ref"');
+      expect(content).toContain('`mktemp -u`');
+      expect(content).toContain('TOCTOU race');
       const fetchCommand = content.match(/`(git fetch [^`]+)`/)?.[1];
       expect(fetchCommand).toMatch(/ --no-auto-maintenance(?= )/);
       expect(fetchCommand).toMatch(/ --no-write-fetch-head(?= )/);
@@ -256,13 +266,20 @@ describe('bundled skills', () => {
       expect(content).toMatch(
         /\*\*Snapshot cleanup \(mandatory\):\*\*[^\n]*wait until all dispatched Wave 1 reviewers have returned or failed/,
       );
-      // Guard: resolve both paths to canonical forms; reject if snapshot is the repo, inside it, or an ancestor.
+      // Guard: path-safety checks hoisted BEFORE both cleanup paths (git worktree remove AND rm -rf).
+      expect(content).toContain('Before ANY cleanup path');
       expect(content).toContain('resolve both the snapshot path and the repository root to canonical absolute paths');
       expect(content).toContain('the snapshot is not the repository, is not inside the repository, and is not an ancestor of the repository');
       expect(content).toContain('compare as directory boundaries on the resolved paths');
       // Reject on unconfirmed symlink or unconfirmable paths; fail closed.
       expect(content).toContain('Reject if either path contains a final symlink component or if the canonical forms cannot be confirmed');
       expect(content).toContain('fail closed: skip deletion and record that cleanup was skipped and why');
+      // Git version gate: ≥2.17 required for worktree add --detach + remove --force.
+      expect(content).toContain('git_version_too_old');
+      expect(content).toContain('requires ≥2.17');
+      // LFS pointer detection after worktree creation.
+      expect(content).toContain('git lfs ls-files');
+      expect(content).toContain('git lfs pull');
       // Success-path cleanup is after Wave 1.5, before Wave 2 (early-exit/fallback paths run it sooner).
       expect(content).toContain('**Before Wave 2:** If a snapshot was created and cleanup has not already run');
     });

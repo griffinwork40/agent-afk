@@ -21,6 +21,7 @@ import { resolveSoftDeadlineMs } from './providers/shared/soft-deadline.js';
 import { resolveSubagentTimeoutMs } from './subagent/constants.js';
 import type { DelegationBudget } from './tools/delegation-budget.js';
 import type { ImageBlockAttachment } from './content/image-blocks.js';
+import type { EffortLevel } from './types/sdk-types.js';
 
 import { dispatchDagNode } from './dag-subagent.dispatch.js';
 import { recoverDagNode } from './dag-subagent.recovery.js';
@@ -170,6 +171,12 @@ export interface SubagentDAGNode {
    * compose input.
    */
   resolvedAttachments?: ImageBlockAttachment[];
+  /**
+   * Thinking effort for this node's subagent session. When set, forwarded
+   * into the fork config as `AgentConfig.effort`. Omit to let the provider
+   * apply the per-model default.
+   */
+  effort?: EffortLevel;
 }
 
 export interface SubagentDAGOptions {
@@ -293,7 +300,26 @@ export async function runSubagentDAG(options: SubagentDAGOptions): Promise<DAGRu
         throw attachSubagentContext(throwable, { partialOutput: result.partialOutput, subagentId: result.id, setupNotice: result.setupNotice });
       }
       recordIfPartial(partialNodes, originalSpec.id, result.stopReason);
-      if (result.output !== undefined) return result.output;
+      // A schema-output node can still carry an incomplete stopReason when the
+      // child hit its tool-use cap or soft deadline and emitted schema-valid
+      // JSON as its wind-down synthesis. Without this guard the schema branch
+      // returned result.output directly, bypassing annotateIfIncomplete and
+      // allowing a budget-exhausted PASS verdict to reach consumers as final.
+      // Throw so the DAG treats the node as failed — the same posture the
+      // text-output branch already takes via annotateIfIncomplete's banner.
+      // (#5542)
+      if (result.output !== undefined) {
+        if (isIncompleteStopReason(result.stopReason)) {
+          throw attachSubagentContext(
+            new Error(
+              `Subagent ${originalSpec.id} returned an incomplete schema-output result ` +
+                `(stopReason=${result.stopReason})`,
+            ),
+            { subagentId: result.id },
+          );
+        }
+        return result.output;
+      }
       const text = result.message?.content;
       return typeof text === 'string' ? annotateIfIncomplete(text, result.stopReason) : text;
     },

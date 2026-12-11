@@ -203,6 +203,19 @@ export type OutputEvent =
       /** Mirror of {@link import('../provider.js').ProviderEvent.paused.plan}. */
       plan?: string;
     }
+  // Network-retry pause: the network-retry tier is backing off after a transient
+  // transport error. The turn will be replayed automatically; `autoResume: true`
+  // so the UI can render "no need to retype" copy. Mirrors
+  // {@link import('../provider.js').ProviderEvent} `paused` with `reason: 'network'`.
+  | {
+      type: 'paused';
+      reason: 'network';
+      autoResume: true;
+      /** Absolute deadline after which the original error surfaces (5 min). */
+      waitDeadline: Date;
+      /** 1-based attempt count at the time of this pause event. */
+      attempt: number;
+    }
   | {
       type: 'resumed';
       hotSwapped: boolean;
@@ -466,7 +479,7 @@ export interface IAgentSession {
    * `injectContext`) to be prepended to the next real user message so it can
    * never displace one. See `InputStreamRef` for the full contract.
    */
-  getInputStreamRef(): Pick<InputStreamRef, 'pushUserMessage' | 'queueFrameworkContext'>;
+  getInputStreamRef(): Pick<InputStreamRef, 'pushUserMessage' | 'queueFrameworkContext' | 'withdrawFrameworkContext'>;
 
   supportedCommands(): Promise<ProviderCommandInfo[]>;
   supportedModels(): Promise<ModelInfo[]>;

@@ -85,10 +85,10 @@ export interface PresenceFileInfo {
    */
   pidStartTicks?: number;
   /**
-   * AFK remote-control marker (bidirectional Telegram). Reserved for future
-   * re-arming of the remote-control channel (see issue #5189). Currently
-   * unused — the `/afk` toggle and the auto-subscribe loop that read this field
-   * were removed in #5165. Optional/additive: absent on all current sessions.
+   * AFK remote-control marker (bidirectional Telegram). The remote-control
+   * channel was removed in #5165 and the delete path confirmed in #5189.
+   * This field is retained for schema compatibility but is not read by any
+   * active code path. Optional/additive: absent on all current sessions.
    */
   afk?: boolean;
   /**

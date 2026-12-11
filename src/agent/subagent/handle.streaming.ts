@@ -12,6 +12,7 @@
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources';
 import { debugLog } from '../../utils/debug.js';
 import { StreamIncompleteError, TimeoutError } from '../../utils/errors.js';
+import { isMidStreamNetworkTermination } from '../providers/shared/network-termination.js';
 import type { MessageChunk } from '../types/message-types.js';
 import type { OutputEvent, SubagentProgressSink } from '../types/session-types.js';
 import { getCurrentSink } from '../_lib/skill-sink-channel.js';
@@ -74,6 +75,13 @@ async function consumeStream<T>(
   // previous version got dropped on the floor when the iterator threw.
   handle._lastStreamedContent = '';
   handle._currentTrace = createEmptyTrace();
+  // Track the buffer length at the start of each tool-use round so that a
+  // mid-round stream_retry can truncate back to the round boundary, discarding
+  // only the failed attempt's text while preserving all prior-round content.
+  // Mirrors capped-handoff.ts:33 (`this.roundText = ''` on stream_retry) but
+  // operates on the cumulative _lastStreamedContent string rather than a
+  // per-round local.
+  let roundStartLen = 0;
 
   const activeSink = sinkOverride ?? handle._progressSink ?? getCurrentSink();
 
@@ -131,6 +139,16 @@ async function consumeStream<T>(
       // Reset (or extend, on a recognized pause) the idle deadline on every
       // streamed event. This is the ONLY progress signal — a real OutputEvent
       // from the provider loop, never a caller-facing heartbeat.
+      //
+      // Ordering contract (stream_retry): onEvent must be called BEFORE
+      // clearPendingTools() below. When event.type === 'stream_retry',
+      // inFlightTools is still non-empty here (the stale tool ids from the
+      // abandoned stream); onEvent's size > 0 guard silently skips re-arming,
+      // which is correct — clearPendingTools() drains the ids and arms the
+      // fresh window in the same if-block below, so the two calls together
+      // produce exactly one re-arm. Swapping the order would cause onEvent to
+      // re-arm on an already-drained set, then clearPendingTools to arm again —
+      // leaving the watchdog armed twice on each retry.
       idleWatchdog.onEvent(event);
       // Feed the SAME stream to the wall-clock ceiling's extension policy.
       // Unlike the idle watchdog it ignores everything except provider pause
@@ -140,6 +158,24 @@ async function consumeStream<T>(
 
       handoff.onEvent(event);
       streamRounds = countRuntimeRounds(handle, event, streamRounds);
+      // On a mid-round provider retry, discard the failed attempt's accumulated
+      // text by truncating back to the snapshot taken at the round boundary.
+      // Text from all prior completed rounds (roundStartLen) is preserved.
+      // Mirrors capped-handoff.ts:33 which resets roundText on stream_retry.
+      if (event.type === 'stream_retry') {
+        handle._lastStreamedContent = handle._lastStreamedContent.slice(0, roundStartLen);
+        // Drain stale in-flight tool ids so the watchdog re-arms for the new
+        // stream. The replacement stream assigns new tool-use ids; any id
+        // registered during the abandoned attempt is never matched by a
+        // tool_result in the retried stream, leaving the watchdog suspended
+        // indefinitely without this drain. See IdleWatchdog.clearPendingTools.
+        idleWatchdog.clearPendingTools();
+      }
+      // After each completed round (progress event carries roundsUsed), advance
+      // the snapshot so the NEXT retry only discards the current round's text.
+      if (event.type === 'progress' && typeof event.progress.roundsUsed === 'number') {
+        roundStartLen = handle._lastStreamedContent.length;
+      }
       if (event.type === 'chunk') {
         processChunkEvent(handle, event.chunk);
       }
@@ -277,6 +313,33 @@ function resolveStreamResult<T>(
   finalMessage: Message | undefined,
   streamError: Error | undefined,
 ): Message {
+  // Improvement 1 (#5498): rescue partial content on mid-stream drop budget
+  // exhaustion. When the stream-incomplete retry budget is spent the provider
+  // yields an `error` event (not a `turn.completed`), so `streamError` is set
+  // and the buffered-partial branch below is never reached. Guard: if the error
+  // is a mid-stream cut (StreamIncompleteError from a clean SSE close, or a
+  // transport termination like `TypeError: terminated` / ECONNRESET) AND the
+  // handle already accumulated assistant text, salvage that text as a
+  // STREAM_INCOMPLETE partial instead of throwing. This mirrors the
+  // `_lastStreamedContent.length > 0` path below — only the trigger differs
+  // (stream error with content vs. clean stream end with no terminal message).
+  //
+  // Invariant: only mid-stream-cut errors are redirected here. Fatal errors
+  // (auth failures, stall timeouts, unrecognised errors) still throw so they
+  // surface as `status:'failed'` with the original diagnosis intact. The
+  // `_lastStreamedContent` guard ensures a zero-output budget exhaustion still
+  // throws and resolves `failed` — there is nothing to salvage.
+  if (
+    streamError !== undefined &&
+    (streamError instanceof StreamIncompleteError || isMidStreamNetworkTermination(streamError)) &&
+    handle._lastStreamedContent.length > 0
+  ) {
+    // Stamp STREAM_INCOMPLETE unconditionally so annotateIfIncomplete fires and
+    // the parent model treats the salvaged text as an incomplete partial (not a
+    // conclusion). Same rationale as the `_lastStreamedContent` branch below.
+    handle._lastStopReason = STREAM_INCOMPLETE;
+    return { role: 'assistant', content: handle._lastStreamedContent, timestamp: new Date() };
+  }
   if (streamError) throw streamError;
   if (handle._lastStopReason === TOOL_USE_LOOP_CAPPED) {
     return handoff.finish(finalMessage, handle.session);

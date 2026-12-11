@@ -18,6 +18,7 @@ import { formatContextBar } from './context-bar.js';
 import { formatQuotaIndicator, type QuotaWindows } from '../quota-indicator.js';
 import { formatCwd } from '../format-cwd.js';
 import { formatTokens } from '../format-utils.js';
+import { resolveBinding } from '../../agent/session/model-slots.js';
 
 export interface StatusLineFields {
   model: string;
@@ -132,6 +133,41 @@ export interface StatusLineFields {
   usageAwarenessOff?: boolean;
 }
 
+// The status field carries the session's display name (alias, slot, or raw ID).
+// Resolve against in-memory bindings; an endpoint or protocol is not a maker.
+//
+// Memoized: the resolved id is session-stable (slot bindings don't change mid-
+// session), so we cache by display name to avoid re-running resolveBinding on
+// every repaint.
+const _modelChipColorCache = new Map<string, (s: string) => string>();
+/** Clear the memoized chip-color cache. Call in test `afterEach` when slot
+ *  bindings are reset between cases — the cache is session-stable in production
+ *  but must be invalidated whenever `setSlotBindings` / `resetSlotBindings`
+ *  fires in tests (finding 7). */
+export function clearModelChipColorCache(): void {
+  _modelChipColorCache.clear();
+}
+function modelChipColor(model: string) {
+  const cached = _modelChipColorCache.get(model);
+  if (cached) return cached;
+  const { id: resolved } = resolveBinding(model);
+  // Guard: DIRECT_MODEL_ALIASES is a plain object whose prototype carries
+  // built-in keys like `constructor`. When a model name coincides with one of
+  // those keys, resolveBinding returns the prototype property (a Function) not
+  // a string. Treat any non-string id as unrecognised → brand color.
+  let color: (s: string) => string;
+  if (typeof resolved === 'string') {
+    const id = resolved.trim().toLowerCase();
+    if (/^claude-[\w.-]+$/.test(id)) color = palette.modelProviderAnthropic;
+    else if (/^(?:gpt-[\w.-]+|o\d+(?:-[\w.-]+)?|codex(?:-[\w.-]+)?)$/.test(id)) color = palette.modelProviderOpenAI;
+    else color = palette.brand;
+  } else {
+    color = palette.brand;
+  }
+  _modelChipColorCache.set(model, color);
+  return color;
+}
+
 // ── Helpers ──────────────────────────────────────────────────────────
 
 interface Part {
@@ -174,7 +210,7 @@ function buildGitSegment(branch: string, pr: number | undefined): string {
 export function formatStatusLine(f: StatusLineFields, maxW: number): string {
   // Tone hierarchy (all existing palette roles -- no new hex): the row earns a
   // "finished" read from CONTRAST between tiers, not uniform brightness.
-  //   primary   -- model (brand) + mode chip (plan/AFK/bypass): already colored.
+  //   primary   -- model (Anthropic/OpenAI/brand color) + mode chip (plan/AFK/bypass): already colored.
   //   secondary -- branch, cost, tokens, context %: readable `chrome` slate
   //               (lifted from near-invisible `meta`/`dim`) so they're legible.
   //   recessive -- cwd path, separators, `⎇`/bar-track glyphs: stay `dim`/`meta`.
@@ -187,7 +223,7 @@ export function formatStatusLine(f: StatusLineFields, maxW: number): string {
   // Model chip: never-drop, leftmost. Placing it first protects it from
   // right-edge truncation -- any right-edge shear always hits the rightmost
   // fields (tokens, cost, context) first (#1343).
-  parts.push({ text: palette.brand(f.model) });
+  parts.push({ text: modelChipColor(f.model)(f.model) });
 
   // Invariant: afk-worktree cwd/branch dedupe. `.afk-worktrees/<slug>`
   // directories are named by replacing `/` with `-` in the branch that
@@ -230,7 +266,7 @@ export function formatStatusLine(f: StatusLineFields, maxW: number): string {
   if (f.permissionMode === 'plan') {
     parts.push({ text: palette.warning('● plan') });
   } else if (f.permissionMode === 'bypassPermissions') {
-    parts.push({ text: palette.bypass('⚡ bypass') });
+    parts.push({ text: palette.unrestricted('⚡ unrestricted') });
   }
   // 'default' is deprecated; no chip rendered — sessions now baseline at bypassPermissions.
 

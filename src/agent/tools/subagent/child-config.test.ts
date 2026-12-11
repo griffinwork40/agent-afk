@@ -923,6 +923,42 @@ describe('buildChildConfig', () => {
   });
 });
 
+describe('effort threading', () => {
+  it('sets effort on childConfig when parsed.effort is provided', () => {
+    const { childConfig } = buildChildConfig(baseArgs({ parsed: parsed({ effort: 'low' }) }));
+    expect(childConfig.effort).toBe('low');
+  });
+
+  it('omits effort from childConfig when parsed.effort is absent', () => {
+    const { childConfig } = buildChildConfig(baseArgs({ parsed: parsed() }));
+    expect(Object.prototype.hasOwnProperty.call(childConfig, 'effort')).toBe(false);
+  });
+
+  it('uses named-agent frontmatter effort when per-call effort is absent', () => {
+    const { childConfig } = buildChildConfig(
+      baseArgs({ namedAgent: namedAgent({ effort: 'medium' }) }),
+    );
+    expect(childConfig.effort).toBe('medium');
+  });
+
+  it('per-call effort overrides named-agent frontmatter effort', () => {
+    const { childConfig } = buildChildConfig(
+      baseArgs({
+        parsed: parsed({ effort: 'high' }),
+        namedAgent: namedAgent({ effort: 'low' }),
+      }),
+    );
+    expect(childConfig.effort).toBe('high');
+  });
+
+  it('omits effort when neither call-site nor named-agent provide it', () => {
+    const { childConfig } = buildChildConfig(
+      baseArgs({ namedAgent: namedAgent({}) }),
+    );
+    expect(Object.prototype.hasOwnProperty.call(childConfig, 'effort')).toBe(false);
+  });
+});
+
 describe('permission-mode inheritance (ADR-0001 premise — previously pinned by ZERO tests)', () => {
   // Invariant: a forked child must NOT inherit a bypassed parent's permission
   // mode. docs/decisions/0001-bash-tool-path-containment.md states the premise
@@ -945,8 +981,10 @@ describe('permission-mode inheritance (ADR-0001 premise — previously pinned by
 
   it('child defaults to bypassPermissions matching the top-level surface default', () => {
     // Both top-level surfaces and child agents now default to bypassPermissions.
-    // Path containment for sub-agents is enforced via the fork auto-deny in
-    // path-approval-hook.ts (isSubagentContext check), not by pinning 'default'.
+    // Under bypassPermissions the fork auto-deny in path-approval-hook.ts
+    // (isSubagentContext check) does not execute — the shared policy returns
+    // 'allow' first. Worktree isolation gives each child a separate checkout,
+    // not a write boundary. See #5543.
     expect(DEFAULT_CLI_PERMISSION_MODE).toBe('bypassPermissions');
     expect(pathContainmentBypassed(DEFAULT_CLI_PERMISSION_MODE)).toBe(true);
     // Child side: also resolves to 'bypassPermissions'.

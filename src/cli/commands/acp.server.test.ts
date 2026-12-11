@@ -3,7 +3,7 @@
  * lanes (translate, permission, session-load) and acp.session are mocked;
  * golden transcripts from tests/fixtures/acp drive the protocol scenarios.
  */
-import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import { PassThrough } from 'node:stream';
 import { readFileSync, mkdtempSync, realpathSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -21,7 +21,7 @@ vi.mock('./acp.session-load.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('./acp.session-load.js')>(), loadAcpSession: vi.fn(), replayHistory: vi.fn(),
 }));
 
-import { exitAfterServer, runAcpServer, type AcpServerOptions } from './acp.server.js';
+import { exitAfterServer, readMaxWriteQueue, runAcpServer, type AcpServerOptions } from './acp.server.js';
 import * as acpSession from './acp.session.js';
 import * as translate from './acp.translate.js';
 import * as sessionLoad from './acp.session-load.js';
@@ -70,6 +70,10 @@ interface Harness {
   waitFor(n: number): Promise<unknown[]>;
   end(): Promise<void>;
   rawOutput(): string;
+  /** The promise returned by runAcpServer — resolves when the server exits. */
+  done: Promise<void>;
+  /** The stdin PassThrough fed to the server. */
+  input: PassThrough;
 }
 
 function startServer(opts: Partial<AcpServerOptions> = {}): Harness {
@@ -111,6 +115,8 @@ function startServer(opts: Partial<AcpServerOptions> = {}): Harness {
       await new Promise((r) => setImmediate(r));
     },
     rawOutput: () => raw,
+    done,
+    input,
   };
 }
 
@@ -375,6 +381,18 @@ describe('ACP server — cancel and close', () => {
 });
 
 describe('ACP server — shutdown bound (D17)', () => {
+  let sigintBefore = 0;
+  let sigtermBefore = 0;
+  beforeEach(() => {
+    sigintBefore = process.listenerCount('SIGINT');
+    sigtermBefore = process.listenerCount('SIGTERM');
+  });
+  afterEach(() => {
+    // Guard: remove any SIGINT/SIGTERM listeners installed by tests that threw before h.end().
+    // Count down to the pre-test baseline; removeListener is a no-op if already removed.
+    while (process.listenerCount('SIGINT') > sigintBefore) process.removeAllListeners('SIGINT');
+    while (process.listenerCount('SIGTERM') > sigtermBefore) process.removeAllListeners('SIGTERM');
+  });
   it('EOF closes sessions concurrently; a hung close is abandoned at the deadline', async () => {
     let n = 0;
     mBuild.mockImplementation(async () => ({ ...(fakeHandle() as object), tag: ++n }) as never);
@@ -401,6 +419,60 @@ describe('ACP server — shutdown bound (D17)', () => {
     const exit = vi.fn();
     await exitAfterServer(output, exit);
     expect(exit).toHaveBeenCalledWith(0);
+  });
+  it('SIGINT while the for-await loop is idle (no active prompt) resolves h.end()', async () => {
+    // The for-await loop blocks on readLines with no pending work after init.
+    // Emitting SIGINT here exercises the signal path with the loop in its idle state.
+    const h = startServer({ shutdownDeadlineMs: 200 });
+    h.send(init);
+    await h.waitFor(1);
+    process.emit('SIGINT', 'SIGINT');
+    // Await the server's done promise directly — NOT h.end(), which calls
+    // input.end() and independently unblocks the for-await loop via EOF.
+    await new Promise<void>((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('timed out waiting for server to shut down after idle SIGINT')), 1_000);
+      h.done.then(() => { clearTimeout(t); resolve(); }, reject);
+    });
+    // The signal handler must have called input.destroy() to break the loop.
+    // If onSignal's input.destroy() were removed, done would never resolve
+    // (input is still open and the for-await loop would block forever).
+    expect(h.input.destroyed).toBe(true);
+    expect(h.logs.join('\n')).toMatch(/signal received/);
+    // Clean up: end the input so the harness is fully torn down.
+    h.input.end();
+    expect(process.listenerCount('SIGINT')).toBe(sigintBefore);
+  });
+  it('SIGINT routes into the bounded teardown: sessions are released and handlers are removed', async () => {
+    script = async function* () { await waitInterrupt(); };
+    const h = startServer({ shutdownDeadlineMs: 200 });
+    h.send(init); h.send(newSession());
+    await h.waitFor(2);
+    h.send(req(3, 'session/prompt', { sessionId: FIXTURE_ID, prompt: [] }));
+    await new Promise((r) => setTimeout(r, 10));
+    // Emit SIGINT — should trigger the same bounded teardown as EOF.
+    process.emit('SIGINT', 'SIGINT');
+    // runAcpServer should resolve (not hang) and close the session.
+    await new Promise<void>((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('timed out waiting for server to shut down after SIGINT')), 1_000);
+      h.end().then(() => { clearTimeout(t); resolve(); }, reject);
+    });
+    expect(mClose).toHaveBeenCalledTimes(1);
+    expect(h.logs.join('\n')).toMatch(/signal received/);
+    // Listener must be removed after teardown — restored to pre-test count.
+    expect(process.listenerCount('SIGINT')).toBe(sigintBefore);
+  });
+  it('SIGTERM routes into the bounded teardown and removes its listener', async () => {
+    const h = startServer({ shutdownDeadlineMs: 200 });
+    h.send(init); h.send(newSession());
+    await h.waitFor(2);
+    process.emit('SIGTERM', 'SIGTERM');
+    await new Promise<void>((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('timed out waiting for server to shut down after SIGTERM')), 1_000);
+      h.end().then(() => { clearTimeout(t); resolve(); }, reject);
+    });
+    expect(mClose).toHaveBeenCalledTimes(1);
+    // Listener must be removed after teardown — restored to pre-test count.
+    expect(process.listenerCount('SIGTERM')).toBe(sigtermBefore);
   });
 });
 
@@ -493,6 +565,78 @@ describe('ACP server — load and resume', () => {
       { jsonrpc: '2.0', id: 6, result: {} }, nf(7, FIXTURE_ID),
       { jsonrpc: '2.0', id: 8, error: { code: -32602, message: 'Invalid params' } },
       { jsonrpc: '2.0', id: 9, error: { code: -32602, message: 'Invalid params' } }]);
+  });
+});
+
+describe('ACP server — session cap (issue #5190 item 1)', () => {
+  it('session/new returns resource-exhausted (-32003) once the cap is hit', async () => {
+    // randomUUID is mocked to a fixed ID, so each session/new overwrites the
+    // map entry — sessions.size stays 1. Use cap=1 so the SECOND session/new hits it.
+    vi.stubEnv('AFK_ACP_MAX_SESSIONS', '1');
+    try {
+      const { out } = await seq([init, newSession(2), newSession(3)]);
+      expect(out[1]!.result).toBeDefined();
+      expect(out[2]!.error?.code).toBe(-32003);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('after a session is closed a new session can be created under the cap', async () => {
+    vi.stubEnv('AFK_ACP_MAX_SESSIONS', '1');
+    try {
+      const h = startServer();
+      h.send(init); h.send(newSession(2));
+      await h.waitFor(2);
+      // Second session/new hits cap.
+      h.send(newSession(3));
+      await h.waitFor(3);
+      expect((h.frames[2] as Res).error?.code).toBe(-32003);
+      // Close the live session.
+      h.send(req(4, 'session/close', { sessionId: FIXTURE_ID }));
+      await h.waitFor(4);
+      expect((h.frames[3] as Res).result).toEqual({});
+      // Now a new session/new must succeed.
+      h.send(newSession(5));
+      await h.waitFor(5);
+      expect((h.frames[4] as Res).result).toEqual({ sessionId: FIXTURE_ID });
+      await h.end();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe('ACP server — write queue cap (issue #5190 item 2)', () => {
+  it('readMaxWriteQueue returns 64 when env is unset', () => {
+    vi.stubEnv('AFK_ACP_MAX_WRITE_QUEUE', '');
+    expect(readMaxWriteQueue()).toBe(64);
+    vi.unstubAllEnvs();
+  });
+
+  it('readMaxWriteQueue returns 0 (unlimited) when set to 0', () => {
+    vi.stubEnv('AFK_ACP_MAX_WRITE_QUEUE', '0');
+    expect(readMaxWriteQueue()).toBe(0);
+    vi.unstubAllEnvs();
+  });
+
+  it('readMaxWriteQueue falls back to 64 on a non-integer value', () => {
+    vi.stubEnv('AFK_ACP_MAX_WRITE_QUEUE', 'banana');
+    expect(readMaxWriteQueue()).toBe(64);
+    vi.unstubAllEnvs();
+  });
+
+  it('server processes all requests correctly with a tight queue cap (maxWriteQueue=1)', async () => {
+    // Backpressure kicks in after the first queued write; all requests must still complete.
+    const { out } = await seq([init, newSession()], { maxWriteQueue: 1 });
+    expect(out[0]!.result).toBeDefined();
+    expect(out[1]!.result).toEqual({ sessionId: FIXTURE_ID });
+  });
+
+  it('server with maxWriteQueue=0 (unlimited) processes requests without blocking', async () => {
+    const { out } = await seq([init, newSession()], { maxWriteQueue: 0 });
+    expect(out[0]!.result).toBeDefined();
+    expect(out[1]!.result).toEqual({ sessionId: FIXTURE_ID });
   });
 });
 

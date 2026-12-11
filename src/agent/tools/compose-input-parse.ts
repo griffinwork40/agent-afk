@@ -12,6 +12,11 @@ import type { DAGEdge } from '../dag.js';
 import { parseComposeBudgets, parseToolRounds } from './compose-input-parse.budgets.js';
 import { validateRootPath } from './subagent/root-validation.js';
 import { isBlankInput } from './subagent/optional-input.js';
+import type { EffortLevel } from '../types/sdk-types.js';
+
+const VALID_EFFORT_LEVELS: ReadonlySet<string> = new Set<EffortLevel>([
+  'low', 'medium', 'high', 'xhigh', 'max',
+]);
 
 export interface ComposeNodeInput {
   id: string;
@@ -53,6 +58,11 @@ export interface ComposeNodeInput {
   isolation?: 'none' | 'worktree';
   /** Worktree branch name summary for isolation:"worktree" nodes; see agent `task_slug`. */
   task_slug?: string;
+  /**
+   * Thinking effort for this node's subagent. Same precedence as the `agent`
+   * tool: per-node effort > named-agent frontmatter effort > model default.
+   */
+  effort?: EffortLevel;
 }
 
 export interface ComposeInput {
@@ -254,6 +264,18 @@ function parseComposeNode(node: unknown, seenIds: Set<string>): ComposeNodeInput
     throw new Error(`Node "${id}" task_slug must be a string`);
   }
 
+  // effort: optional enum. Unknown strings reject loudly.
+  let nodeEffort: EffortLevel | undefined;
+  if (!isBlankInput(n['effort'])) {
+    if (typeof n['effort'] !== 'string' || !VALID_EFFORT_LEVELS.has(n['effort'])) {
+      throw new Error(
+        `Node "${id}" effort must be one of "low", "medium", "high", "xhigh", "max", ` +
+        `got: ${JSON.stringify(n['effort'])}`,
+      );
+    }
+    nodeEffort = n['effort'] as EffortLevel;
+  }
+
   return {
     id,
     prompt,
@@ -267,6 +289,7 @@ function parseComposeNode(node: unknown, seenIds: Set<string>): ComposeNodeInput
     ...(nodeAttachments !== undefined ? { attachments: nodeAttachments } : {}),
     ...(nodeIsolation !== undefined ? { isolation: nodeIsolation } : {}),
     ...(nodeTaskSlug !== undefined && nodeTaskSlug.trim().length > 0 ? { task_slug: nodeTaskSlug } : {}),
+    ...(nodeEffort !== undefined ? { effort: nodeEffort } : {}),
   };
 }
 

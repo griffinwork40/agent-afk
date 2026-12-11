@@ -142,6 +142,8 @@ class TestBuildCliFlags:
             for entry in surface["symbols"]
             if entry["kind"] == "flag" and entry["name"].startswith("afk chat --")
         }
+        # Seed with --format because it is appended by the run() caller
+        # (afk chat --format stream-json …), not emitted by _build_cli_flags.
         emitted: set[str] = {"--format"}
         emitted_permission_modes: set[str] = set()
         for variant in ("full", "minimal", "god"):

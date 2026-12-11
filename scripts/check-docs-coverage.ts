@@ -71,6 +71,11 @@ export function schemaNames(text: string, filename = 'schema.ts'): string[] {
     if (ts.isObjectLiteralExpression(node) && /(?:^|[/\\])src[/\\]agent[/\\]mcp[/\\]manager\.ts$/.test(filename)
       && parent && ts.isReturnStatement(parent) && owner && ts.isFunctionDeclaration(owner)
       && owner.name?.text === 'mcpToolToAnthropic') return;
+    // The CLI-adapter schema-builder constructs AnthropicToolDef objects from
+    // manifest data at runtime (name: entry.name). Exempt the whole file — it
+    // is not a static tool registry, so its names are not part of the docs
+    // coverage universe. The Gmail tool names are covered by the manifest file.
+    if (/(?:^|[/\\])src[/\\]agent[/\\]tools[/\\]cli-adapter[/\\]schema-builder\.ts$/.test(filename)) return;
     if (ts.isObjectLiteralExpression(node)) {
       const props = node.properties.filter(ts.isPropertyAssignment);
       if (props.some((prop) => propertyName(prop.name) === 'input_schema')) {

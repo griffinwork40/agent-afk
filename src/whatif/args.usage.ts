@@ -72,6 +72,11 @@ RUN OPTIONS
   --yes                        Skip confirmation of compiled spec
   --force                      Bypass the MDE underpowered gate (--verify only)
   --json                       Print results as JSON to stdout
+  --dry-run                    Resolve the ChangeSpec, print the resolved spec and
+                               run plan (models, samples, episodes; cost estimate
+                               when --verify is set), then exit. Plain-English input
+                               is still compiled (one analyst call) because the plan
+                               needs the spec. No sandbox, prediction, or episode runs.
 
 ENV VARS (episode behaviour)
   AFK_WHATIF_KEEP_CONTEXT_HOOKS=1

@@ -75,6 +75,18 @@ export const agentTool: AnthropicToolDef = {
           '1M-context variants. OpenAI family aliases: `sol`, `luna`, `astra`, `terra` ' +
           '(pinned to a concrete flagship in each family). Full model IDs are also accepted.',
       },
+      effort: {
+        type: 'string',
+        enum: ['low', 'medium', 'high', 'xhigh', 'max'],
+        description:
+          'Thinking effort for the subagent. Controls reasoning depth. ' +
+          'Default: model-specific (Haiku gets none, Sonnet/Opus get max). ' +
+          'Use "low" or "medium" for narrow lookups and simple tasks; "high" or "max" ' +
+          'for complex reasoning. Lowering effort on parallel research agents saves ' +
+          'rate-limit budget without hurting quality on focused tasks.\n\n' +
+          'Precedence: per-call effort > named-agent frontmatter effort > model default. ' +
+          'The parent\'s own effort is NOT inherited — the orchestrator chooses explicitly.',
+      },
       max_turns: {
         type: 'number',
         description:
@@ -153,8 +165,12 @@ export const agentTool: AnthropicToolDef = {
           "child in the parent's working tree. \"worktree\" creates a fresh " +
           'afk-managed git worktree + branch under .afk-worktrees/ and runs the ' +
           'child there, so several parallel write-capable subagents (e.g. ' +
-          'speculative fixes, refactor lanes) never corrupt each other\'s edits ' +
-          'or test runs. The worktree is torn down when the child finishes; a ' +
+          'speculative fixes, refactor lanes) each get their own checkout, ' +
+          'reducing edit collisions and test-run interference. ' +
+          'Note: worktree isolation is a separate working tree, not a write ' +
+          'boundary — children default to bypassPermissions and can still write ' +
+          'outside the worktree via typed-file tools; bash is never confined ' +
+          '(ADR-0001). The worktree is torn down when the child finishes; a ' +
           'dirty or commits-ahead tree is preserved and locked instead of ' +
           'removed, so work in progress is never destroyed (recover it via the ' +
           '`worktree` tool). Mutually exclusive with `cwd` (the runtime owns the ' +
@@ -183,7 +199,7 @@ export const agentTool: AnthropicToolDef = {
           '(`AFK_REMOTE_DEPTH` set) — remote agents cannot fan out further. ' +
           'Risk class `high`: no approval gate holds it; plan mode refuses it. ' +
           'Incompatible with `isolation:"worktree"` (isolation creates a local worktree). ' +
-          'Background mode is supported.',
+          'Background mode is not yet supported with `host` — use foreground (the default).',
       },
       continuation_chain_id: {
         type: 'string',
@@ -270,14 +286,15 @@ export const composeTool: AnthropicToolDef = {
             id: { type: 'string', description: 'Unique node identifier.' },
             prompt: { type: 'string', description: 'Task prompt for this subagent.' },
             model: { type: 'string', description: 'Model override (default: sonnet).' },
+            effort: { type: 'string', enum: ['low', 'medium', 'high', 'xhigh', 'max'], description: 'Thinking effort for this node. Same semantics as the `agent` tool\'s `effort` parameter. Default: model-specific. Lower effort on focused nodes to save rate-limit budget.' },
             cwd: { type: 'string', description: 'Absolute path for this node to run in (same semantics as `agent` tool cwd). Defaults to parent session cwd.' },
             readRoots: { type: 'array', items: { type: 'string' }, description: 'Optional extra read roots to pre-grant to this node. Each entry must be an absolute path with no `..` segments (and not a filesystem root or your home dir). Composed WITH (never replaces) the inherited parent read scope in confined sessions only. Nodes of an unconfined session without an explicit cwd or worktree isolation inherit unconfined access; these roots have no effect and do not request confinement. Grandchildren must be re-granted (not inherited).' },
             writeRoots: { type: 'array', items: { type: 'string' }, description: 'Optional extra write roots to pre-grant to this node. Each entry must be an absolute path with no `..` segments. Composed WITH (never replaces) the child cwd in confined sessions only. Nodes of an unconfined session without an explicit cwd or worktree isolation inherit unconfined access; these roots have no effect and do not request confinement.' },
-            max_tool_rounds: { type: 'number', description: 'Per-node tool-round budget (1–1000). Overrides compose-level max_tool_rounds_per_node.' },
+            max_tool_rounds: { type: 'number', minimum: 1, maximum: 1000, description: 'Per-node tool-round budget (1–1000). Overrides compose-level max_tool_rounds_per_node.' },
             max_turns: { type: 'number', description: 'Per-node turn budget. Positive integer.' },
             agent_type: { type: 'string', description: 'Named agent type for this node (e.g. "research-agent"). The compose executor resolves the agent definition from the registry and applies its system prompt, tool allowlist, and model defaults — identical to the `agent` tool\'s agent_type resolution. Fails with a clear error naming available types when the type is unknown.' },
             attachments: { type: 'array', items: { type: 'string' }, maxItems: 8, description: 'Optional inbound image ids shown as [image img_xxxxxx · …] or absolute image paths. Bytes are resolved by the runtime — NEVER paste base64 into the tool call.' },
-            isolation: { type: 'string', enum: ['none', 'worktree'], description: 'Filesystem isolation for this node. "none" (default) runs the node in the shared parent tree. "worktree" creates a fresh managed git worktree for this node so its writes/tests never collide with sibling nodes. Mutually exclusive with cwd — a node cannot pin a cwd and also request an isolated worktree (the worktree path IS the cwd).' },
+            isolation: { type: 'string', enum: ['none', 'worktree'], description: 'Filesystem isolation for this node. "none" (default) runs the node in the shared parent tree. "worktree" creates a fresh managed git worktree for this node so each gets its own checkout, reducing edit collisions and test-run interference with sibling nodes. Note: worktree isolation is a separate working tree, not a write boundary — nodes default to bypassPermissions and can still write outside the worktree. Mutually exclusive with cwd — a node cannot pin a cwd and also request an isolated worktree (the worktree path IS the cwd).' },
             task_slug: { type: 'string', description: 'Optional, used only with isolation:"worktree": a 2-5 word kebab-case summary of this node\'s work, e.g. `issue-4112-telegram-retry`. Becomes the node\'s worktree branch name `afk/iso-<task_slug>-<suffix>` (cleaned to lowercase a-z0-9 and hyphens, truncated to 48 chars, plus a random suffix). Ignored without isolation. Never put secrets here: branch names are public once pushed.' },
             // host: not supported on compose nodes (use the agent tool with host for remote dispatch)
           }, required: ['id', 'prompt'], additionalProperties: false,
@@ -310,10 +327,20 @@ export const composeTool: AnthropicToolDef = {
       },
       max_tool_rounds_per_node: {
         type: 'number',
+        // L5-04: enforce the 1-1000 bounds documented in the description so
+        // out-of-range values are caught by the JSON Schema validator, not only
+        // by the runtime parser (compose-input-parse.ts).
+        minimum: 1,
+        maximum: 1000,
         description:
           'Per-node tool-use ROUND budget applied to every node in this compose call. Each node gets its OWN budget (not shared). ' +
           'A round with N parallel tool calls costs 1, not N. On cap, the node gets one tools-stripped wind-down round to synthesize — not killed. ' +
-          'Default: 50. Per-node `max_tool_rounds` overrides this compose-level value. Must be 1-1000.\n\n' +
+          // L5-03: the "Default: 50" here is advisory only — the actual default
+          // is supplied by SUBAGENT_DEFAULT_MAX_TOOL_USE_ITERATIONS in
+          // src/agent/tools/subagent/fork-child-config.ts and can change
+          // independently. When omitted, compose-input-parse.ts emits
+          // maxToolRoundsPerNode=undefined and the fork inherits the constant.
+          'Default: 50 (from SUBAGENT_DEFAULT_MAX_TOOL_USE_ITERATIONS). Per-node `max_tool_rounds` overrides this compose-level value. Must be 1-1000.\n\n' +
           'Budget guidance — set based on the heaviest node:\n' +
           '- Narrow read-only research or a small review: 30-50 (default is fine).\n' +
           '- Multi-dimension review of a large diff (>300 lines): ~80 — such nodes exhaust the default 50 often.\n' +

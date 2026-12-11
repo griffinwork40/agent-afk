@@ -615,3 +615,136 @@ describe('blockedSince presence marker', () => {
     expect(result.action).toBe('accept');
   });
 });
+
+// ---------------------------------------------------------------------------
+// routeWithMeta — waitedForHuman flag (#5514)
+// ---------------------------------------------------------------------------
+
+describe('routeWithMeta — waitedForHuman', () => {
+  beforeEach(() => {
+    elicitationRouter.uninstall();
+    vi.mocked(operatorNotify).mockClear();
+    vi.mocked(setPresenceBlocked).mockClear();
+  });
+
+  afterEach(() => {
+    elicitationRouter.uninstall();
+  });
+
+  it('waitedForHuman: true when a synchronous (human-blocking) handler accepts', async () => {
+    elicitationRouter.install(vi.fn().mockResolvedValue({ action: 'accept' } as ElicitationResult));
+    const { result, waitedForHuman } = await elicitationRouter.routeWithMeta(URL_REQUEST, {
+      signal: NO_SIGNAL,
+    });
+    expect(result.action).toBe('accept');
+    expect(waitedForHuman).toBe(true);
+  });
+
+  it('waitedForHuman: true when handler declines (synchronous path, e.g. user dismissed)', async () => {
+    elicitationRouter.install(vi.fn().mockResolvedValue({ action: 'decline' } as ElicitationResult));
+    const { waitedForHuman } = await elicitationRouter.routeWithMeta(URL_REQUEST, {
+      signal: NO_SIGNAL,
+    });
+    expect(waitedForHuman).toBe(true);
+  });
+
+  it('waitedForHuman: false when no handler is installed (park-and-notify auto-decline)', async () => {
+    const { result, waitedForHuman } = await elicitationRouter.routeWithMeta(URL_REQUEST, {
+      signal: NO_SIGNAL,
+    });
+    expect(result.action).toBe('decline');
+    expect(waitedForHuman).toBe(false);
+  });
+
+  it('waitedForHuman: false when signal is already aborted (fast-path)', async () => {
+    elicitationRouter.install(vi.fn().mockResolvedValue({ action: 'accept' } as ElicitationResult));
+    const ac = new AbortController();
+    ac.abort();
+    const { result, waitedForHuman } = await elicitationRouter.routeWithMeta(URL_REQUEST, {
+      signal: ac.signal,
+    });
+    expect(result.action).toBe('decline');
+    expect(waitedForHuman).toBe(false);
+  });
+
+  it('waitedForHuman: false for a global async-handoff handler (install with asyncHandoff: true)', async () => {
+    elicitationRouter.install(
+      vi.fn().mockResolvedValue({ action: 'decline' } as ElicitationResult),
+      { asyncHandoff: true },
+    );
+    const { result, waitedForHuman } = await elicitationRouter.routeWithMeta(URL_REQUEST, {
+      signal: NO_SIGNAL,
+    });
+    expect(result.action).toBe('decline');
+    expect(waitedForHuman).toBe(false);
+  });
+
+  it('waitedForHuman: false for a per-session async-handoff handler (installForSession with asyncHandoff: true)', async () => {
+    const key = 'cron-task-key-1';
+    elicitationRouter.installForSession(
+      key,
+      vi.fn().mockResolvedValue({ action: 'decline' } as ElicitationResult),
+      { asyncHandoff: true },
+    );
+    try {
+      const { result, waitedForHuman } = await elicitationRouter.routeWithMeta(URL_REQUEST, {
+        signal: NO_SIGNAL,
+        sessionKey: key,
+      });
+      expect(result.action).toBe('decline');
+      expect(waitedForHuman).toBe(false);
+    } finally {
+      elicitationRouter.uninstallForSession(key);
+    }
+  });
+
+  it('waitedForHuman: true for a per-session non-async handler (installForSession without asyncHandoff)', async () => {
+    const key = 'repl-session-key-1';
+    elicitationRouter.installForSession(
+      key,
+      vi.fn().mockResolvedValue({ action: 'accept' } as ElicitationResult),
+    );
+    try {
+      const { result, waitedForHuman } = await elicitationRouter.routeWithMeta(URL_REQUEST, {
+        signal: NO_SIGNAL,
+        sessionKey: key,
+      });
+      expect(result.action).toBe('accept');
+      expect(waitedForHuman).toBe(true);
+    } finally {
+      elicitationRouter.uninstallForSession(key);
+    }
+  });
+
+  it('async-handoff handler does NOT set the presence blocked marker', async () => {
+    elicitationRouter.install(
+      vi.fn().mockResolvedValue({ action: 'decline' } as ElicitationResult),
+      { asyncHandoff: true },
+    );
+    await elicitationRouter.routeWithMeta(URL_REQUEST, {
+      signal: NO_SIGNAL,
+      sessionId: 'sess-async',
+    });
+    await flush();
+    expect(vi.mocked(setPresenceBlocked)).not.toHaveBeenCalled();
+  });
+
+  it('synchronous handler still sets and clears the presence blocked marker', async () => {
+    elicitationRouter.install(vi.fn().mockResolvedValue({ action: 'accept' } as ElicitationResult));
+    await elicitationRouter.routeWithMeta(URL_REQUEST, {
+      signal: NO_SIGNAL,
+      sessionId: 'sess-sync',
+    });
+    await flush();
+    expect(blockedCalls()).toEqual([
+      ['sess-sync', true],
+      ['sess-sync', false],
+    ]);
+  });
+
+  it('route() (legacy surface) still works and returns only the result', async () => {
+    elicitationRouter.install(vi.fn().mockResolvedValue({ action: 'accept' } as ElicitationResult));
+    const result = await elicitationRouter.route(URL_REQUEST, { signal: NO_SIGNAL });
+    expect(result.action).toBe('accept');
+  });
+});

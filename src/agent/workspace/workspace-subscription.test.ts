@@ -21,8 +21,10 @@ function makeEntry(overrides: Partial<WorkspaceEntry> = {}): WorkspaceEntry {
     agent_id: 'agent-a',
     relates_to: null,
     relation_type: null,
+    artifact_id: null,
     created_at: '2026-09-07T00:00:00Z',
     seq: 1,
+    artifact_id: null,
     ...overrides,
   };
 }

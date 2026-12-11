@@ -10,6 +10,24 @@
       "category": "process"
     },
     {
+      "name": "AFK_ACP_MAX_SESSIONS",
+      "description": "Maximum concurrent live sessions the ACP stdio server accepts. Further session/new, session/load, and session/resume requests are rejected with -32003 (resource exhausted) until a session is closed. Default: 20. Set to 0 for no limit.",
+      "type": "number",
+      "required": false,
+      "default": "20",
+      "example": "50",
+      "category": "misc"
+    },
+    {
+      "name": "AFK_ACP_MAX_WRITE_QUEUE",
+      "description": "Maximum pending outbound writes the ACP server queues before applying backpressure to inbound line processing. Prevents unbounded promise accumulation from a slow client. Default: 64. Set to 0 for no limit.",
+      "type": "number",
+      "required": false,
+      "default": "64",
+      "example": "128",
+      "category": "misc"
+    },
+    {
       "name": "AFK_ALLOW_PROJECT_MCP",
       "description": "Opt-in to loading + spawning MCP servers declared in <cwd>/.mcp.json. Fail-closed: when unset (or 0), project-local servers are NOT spawned; set to a truthy value (1/true/yes/on) to load them. A project-local .mcp.json spawns arbitrary commands on session start, so it is off by default to prevent code execution when entering an untrusted repo (issue #571). Skipped servers are listed in a startup warning with the opt-in instruction.",
       "type": "boolean",
@@ -61,7 +79,7 @@
     },
     {
       "name": "AFK_BASH_SANDBOX",
-      "description": "Opt-in OS-level filesystem write sandbox for foreground bash invocations. Accepted values:\n  workspace-write  – allow reads everywhere; writes confined to the effective cwd/worktree and actual child TMPDIR (TMP/TEMP fallback). The complete write-denylist floor (including relocated AFK paths and custom entries) remains protected; Linux refuses grants overlapping protected paths in either direction, including symlink aliases and absent leaves. Network is unrestricted by default.\n  read-only        – deny regular-file writes everywhere; narrow standard device IO remains available for process/git functionality.\n  off              – disable the sandbox even if a parent session enabled it (inheriting contexts only).\nPlatform support: macOS uses sandbox-exec (deprecated API, still functional as of macOS 15). Linux requires bwrap (bubblewrap); there is no Landlock fallback. Windows and unsupported platforms refuse the spawn. Background bash spawning is not covered yet; do not use this setting as a sandbox for run_in_background commands. Reads and network access are not restricted. This is not a VM boundary: pre-existing hardlinks, bind-mount aliases and concurrent host topology changes are not covered. When explicitly set but the sandbox mechanism is unavailable, the spawn is REFUSED rather than silently running unsandboxed (fail-closed). Unset (default): sandbox disabled; existing string-based path guards remain active. Do not set this to make security claims before measuring real-world soak data — the string guards remain the primary line for accidental-access prevention.",
+      "description": "Opt-in OS-level filesystem write sandbox for foreground bash invocations. Accepted values:\n  workspace-write  – allow reads everywhere; writes confined to the effective cwd/worktree and actual child TMPDIR (TMP/TEMP fallback). The complete write-denylist floor (including relocated AFK paths and custom entries) remains protected; Linux refuses grants overlapping protected paths in either direction, including symlink aliases and absent leaves. Network is unrestricted by default.\n  read-only        – deny regular-file writes everywhere; narrow standard device IO remains available for process/git functionality.\n  off              – disable the sandbox even if a parent session enabled it (inheriting contexts only).\nPlatform support: macOS uses sandbox-exec (deprecated API, still functional as of macOS 15). Linux requires bwrap (bubblewrap); there is no Landlock fallback. Windows and unsupported platforms refuse the spawn. Background bash spawning (run_in_background) is covered via the same mechanism: the sandbox policy is applied at process-launcher level when this variable is set. Reads and network access are not restricted. This is not a VM boundary: pre-existing hardlinks, bind-mount aliases and concurrent host topology changes are not covered. When explicitly set but the sandbox mechanism is unavailable, the spawn is REFUSED rather than silently running unsandboxed (fail-closed). Unset (default): sandbox disabled; existing string-based path guards remain active. Do not set this to make security claims before measuring real-world soak data — the string guards remain the primary line for accidental-access prevention.",
       "type": "string",
       "required": false,
       "example": "workspace-write",
@@ -520,6 +538,38 @@
       "category": "misc"
     },
     {
+      "name": "AFK_GMAIL_ACCOUNTS",
+      "description": "Comma-separated allowlist of permitted Gmail account identifiers. When set, any account value outside this list is rejected before the CLI is invoked.",
+      "type": "string",
+      "required": false,
+      "example": "alice@example.com,work@example.com",
+      "category": "misc"
+    },
+    {
+      "name": "AFK_GMAIL_ALLOW_SEND",
+      "description": "Set to 1 to allow Gmail send operations (gmail_send, gmail_reply, gmail_forward). Send tools are blocked by default; this flag must be explicitly set to enable them.",
+      "type": "string",
+      "required": false,
+      "example": "1",
+      "category": "misc"
+    },
+    {
+      "name": "AFK_GMAIL_DEFAULT_ACCOUNT",
+      "description": "Default Gmail account identifier used by gmail_* tools when the model does not supply an explicit account parameter.",
+      "type": "string",
+      "required": false,
+      "example": "alice@example.com",
+      "category": "misc"
+    },
+    {
+      "name": "AFK_GMAIL_NO_SEND",
+      "description": "Set to 1 to block all Gmail send operations (gmail_send, gmail_reply, gmail_forward). Belt-and-suspenders companion to the default-deny posture.",
+      "type": "string",
+      "required": false,
+      "example": "1",
+      "category": "misc"
+    },
+    {
       "name": "AFK_GOBLIN_MASCOT",
       "description": "Reacting goblin mini-sprite in the reserved footer band while the agent runs tools (3 rows, animated). 1 = on, unset/0 = off (default). Claims terminal rows, so it is opt-in.",
       "type": "boolean",
@@ -533,6 +583,15 @@
       "type": "boolean",
       "required": false,
       "example": "0",
+      "category": "misc"
+    },
+    {
+      "name": "AFK_GOG_BIN",
+      "description": "Absolute path to the gog CLI binary used by the Gmail adapter tools. Defaults to /opt/homebrew/bin/gog.",
+      "type": "string",
+      "required": false,
+      "default": "/opt/homebrew/bin/gog",
+      "example": "/usr/local/bin/gog",
       "category": "misc"
     },
     {
@@ -582,6 +641,14 @@
       "required": false,
       "example": "1",
       "category": "routing"
+    },
+    {
+      "name": "AFK_JWT_SECRET",
+      "description": "JWT signing secret for the hosted `afk serve` surface. When set, POST /auth/signup, /auth/login, and /auth/refresh are enabled, and both REST /api/* and WebSocket upgrade accept JWTs in addition to the existing bearer token. When unset, JWT auth is disabled and the server falls back to bearer-only mode (the default for local `afk web`).",
+      "type": "string",
+      "required": false,
+      "category": "auth",
+      "secret": true
     },
     {
       "name": "AFK_LEASE_TTL_MS",
@@ -973,10 +1040,10 @@
     },
     {
       "name": "AFK_MODEL_STALL_TIMEOUT_MS",
-      "description": "Progress-aware POST-first-byte stall window (ms) for the anthropic-direct streaming loop. Bounds how long a stream that has ALREADY produced content may then go completely silent. Every streamed output event resets the window, so this is NOT a total-round cap: a legitimately long, actively-streaming round (large code emission, extended thinking) survives indefinitely, while a stream wedged mid-flight is aborted and surfaces as a real terminal error instead of hanging. Complements AFK_MODEL_TTFB_TIMEOUT_MS, which governs only the window BEFORE the first token; this one takes over after it. Default 1200000 (20min) — above the 18.5min maximum post-first-byte stream duration observed across 86,076 rounds in 12,381 local traces (p99 122s, p99.9 234s), so no healthy round trips it. Set to 0 to disable (issue #762).",
+      "description": "Progress-aware POST-first-byte stall window (ms) for the anthropic-direct streaming loop. Bounds how long a stream that has ALREADY produced content may then go completely silent. Every streamed output event resets the window, so this is NOT a total-round cap: a legitimately long, actively-streaming round (large code emission, extended thinking) survives indefinitely, while a stream wedged mid-flight is aborted and surfaces as a real terminal error instead of hanging. Complements AFK_MODEL_TTFB_TIMEOUT_MS, which governs only the window BEFORE the first token; this one takes over after it. Default 120000 (2min) — a 2-minute inter-token gap is very likely a dead connection, not legitimate processing. The window is sliding and resets on every SSE content event (including thinking tokens), so healthy long rounds are never cut off (issue #5499). Set to 0 to disable (issue #762).",
       "type": "number",
       "required": false,
-      "default": "1200000",
+      "default": "120000",
       "example": "600000",
       "category": "model"
     },
@@ -1012,6 +1079,15 @@
       "default": "180000",
       "example": "120000",
       "category": "model"
+    },
+    {
+      "name": "AFK_NO_ADVISORIES",
+      "description": "Set to 1 to suppress interactive-REPL advisories — the cooldown-gated sky-blue ℹ notices shown in the startup banner and between turns (e.g. \"Plugin updates may be available — run afk plugin update\", \"N stale worktrees — run afk worktree list to review\"). Default: advisories on.",
+      "type": "boolean",
+      "required": false,
+      "default": "0",
+      "example": "1",
+      "category": "misc"
     },
     {
       "name": "AFK_NO_EPISODE_RECALL",
@@ -1210,6 +1286,15 @@
       "description": "CI enforcement mode for the sandbox runtime test suite. When set to \"1\", the bash-sandbox.runtime.test.ts suite fails (instead of silently skipping) if no sandbox backend (sandbox-exec or bwrap) is available on the current platform. Set this on Linux CI runners that install bubblewrap so a broken or uninstalled bwrap cannot cause enforcement tests to vanish. Has no effect on Windows (sandbox-exec/bwrap are POSIX-only). Unset (default): runtime tests skip gracefully when no backend is present.",
       "type": "string",
       "required": false,
+      "example": "1",
+      "category": "misc"
+    },
+    {
+      "name": "AFK_SCOPED_NEGATIVE_GATE",
+      "description": "Opt-in Stop hook that prevents a turn from closing with an unqualified negative-existence claim (\"never run\", \"was not done\", \"doesn't exist\", \"no prior\", \"were not run\") when no scope-establishing evidence tool was called this turn. When set to 1, the hook scans the final assistant text for negative-existence phrases AND checks for the absence of evidence tool calls (memory_search, search_witness, glob, list_directory, bash, read_file, grep). When both conditions are met it injects a correction asking the agent to run a scope-establishing check before closing. Fires at most once per turn. Does not fire when evidence tools were called, or on subagent turns. Default: 0 (off).",
+      "type": "boolean",
+      "required": false,
+      "default": "0",
       "example": "1",
       "category": "misc"
     },
@@ -1653,7 +1738,7 @@
     },
     {
       "name": "AFK_TTY_TRACE",
-      "description": "Absolute path for the asciinema v2 cast file the interactive REPL writes when stdout is a TTY. Every byte sent to stdout/stderr is tee-d to this file in real time using a sync fd so a crash loses nothing. Terminal resize events are recorded as resize (\"r\") events. Unset (the default) means off with zero overhead. Use to capture a reproducer for stale-row rendering bugs in tmux/multiplexer sessions. Replay with: pnpm exec tsx scripts/tty-replay.ts <cast>",
+      "description": "Absolute path for the asciinema v2 cast file the interactive REPL writes when stdout is a TTY. Every byte sent to stdout/stderr is tee-d to this file in real time using a sync fd so a crash loses at most the chunk in progress. Terminal resize events are recorded as resize (\"r\") events; rapid resize bursts are coalesced over 50 ms, so a crash during a resize storm may lose the pending coalesced event. Unset (the default) means off with zero overhead. Use to capture a reproducer for stale-row rendering bugs in tmux/multiplexer sessions. Replay with: pnpm exec tsx scripts/tty-replay.ts <cast>",
       "type": "string",
       "required": false,
       "example": "~/afk-tty.cast",
@@ -1692,6 +1777,13 @@
       "required": false,
       "example": "24",
       "category": "misc"
+    },
+    {
+      "name": "AFK_USER_STORE_PATH",
+      "description": "Override the default path for the hosted-mode JSON user store (default: <AFK_STATE_DIR>/users.json). Useful for running multiple isolated `afk serve` instances on the same machine.",
+      "type": "string",
+      "required": false,
+      "category": "paths"
     },
     {
       "name": "AFK_VISION_MODELS",
@@ -2081,6 +2173,13 @@
       "required": false,
       "example": "1",
       "category": "process"
+    },
+    {
+      "name": "HERMES_HOME",
+      "description": "Hermes configuration and skill directory used for imports. Defaults to ~/.hermes.",
+      "type": "string",
+      "required": false,
+      "category": "paths"
     },
     {
       "name": "HOME",

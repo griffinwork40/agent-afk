@@ -214,11 +214,10 @@ async function runAgentAttempt(
   let stateStore: StateStore | null = null;
   let mcpManager: McpManager | null = null;
   let disposeRegistration: (() => void) | null = null;
-  // elicitationKey is set after spawnSession returns — it equals the
-  // daemonTraceLabel that spawnDaemonSession threads into the dispatcher as
-  // context.sessionId. Using this value as the router key means ask-question.ts
-  // can look up the correct per-session handler via context.sessionId without
-  // any additional plumbing (#3619).
+  // elicitationKey is set after spawnSession returns — it is the
+  // daemonTraceLabel that spawnDaemonSession also sets as
+  // config.elicitationKey, which the dispatcher surfaces to the ask-question
+  // gate and tool as context.elicitationKey (#3619).
   let elicitationKey = '';
   let handlerInstalled = false;
   try {
@@ -241,9 +240,11 @@ async function runAgentAttempt(
     // shared global slot (install / uninstall). Two concurrent cron tasks
     // each get their own slot (keyed by elicitationKey = daemonTraceLabel,
     // which is unique per tick). Uninstalling one slot never affects another.
-    // ask-question.ts resolves the right handler via context.sessionId, which
-    // equals elicitationKey (both come from daemonTraceLabel in session-spawn.ts).
+    // The gate and ask-question.ts resolve it via context.elicitationKey, which
+    // equals this key (both come from daemonTraceLabel in session-spawn.ts).
     if (trigger === 'pull') {
+      // asyncHandoff: true — this handler writes a handoff record and returns
+      // decline immediately without waiting for a human reply (#5514).
       elicitationRouter.installForSession(elicitationKey, makeDaemonElicitationHandler({
         taskId: task.taskId,
         originalCommand: redactInlineSecrets(task.command),
@@ -252,7 +253,7 @@ async function runAgentAttempt(
         ...(ctx.options.bot !== undefined ? { bot: ctx.options.bot } : {}),
         ...(ctx.options.primaryChatId !== undefined ? { chatId: ctx.options.primaryChatId } : {}),
         ...(ctx.options.primaryThreadId !== undefined ? { threadId: ctx.options.primaryThreadId } : {}),
-      }));
+      }), { asyncHandoff: true });
       handlerInstalled = true;
     } else {
       // Targets are resolved inside the handler BEFORE any send: an explicit
@@ -261,6 +262,9 @@ async function runAgentAttempt(
       // The bot's primaryChatId is never a target by itself — it only scopes
       // primaryThreadId to that chat when it is also a resolved target (#3637).
       const overrideChatId = ctx.options.resolveNotifyChat?.(task.notifyChat, task.taskId);
+      // asyncHandoff: true — this handler writes a handoff record, sends the
+      // notification, and returns decline immediately without waiting for a
+      // human reply (#5514).
       elicitationRouter.installForSession(elicitationKey, makeCronElicitationHandler({
         taskId: task.taskId,
         originalCommand: redactInlineSecrets(task.command),
@@ -272,7 +276,7 @@ async function runAgentAttempt(
         ...(ctx.options.primaryChatId !== undefined ? { primaryChatId: ctx.options.primaryChatId } : {}),
         ...(ctx.options.primaryThreadId !== undefined ? { primaryThreadId: ctx.options.primaryThreadId } : {}),
         onHandoffWritten,
-      }));
+      }), { asyncHandoff: true });
       handlerInstalled = true;
     }
 

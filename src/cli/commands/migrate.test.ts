@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { normalizeBinary, buildImportBlock, writeImportFrom } from './migrate.js';
-import type { DetectedSource } from '../../config/import-sources.js';
+import type { DetectedSource, ImportSourceBinary } from '../../config/import-sources.js';
 
 let tmp: string;
 
@@ -24,12 +24,13 @@ afterEach(() => {
 // ── helpers ──────────────────────────────────────────────────────────────────
 
 function makeSource(
-  binary: 'claude-code' | 'codex',
+  binary: ImportSourceBinary,
   opts: Partial<Pick<DetectedSource, 'plugins' | 'skills' | 'mcpServers' | 'mcpFormat'>> = {},
 ): DetectedSource {
+  const labels: Record<ImportSourceBinary, string> = { 'claude-code': 'Claude Code', codex: 'Codex', hermes: 'Hermes' };
   return {
     binary,
-    label: binary === 'claude-code' ? 'Claude Code' : 'Codex',
+    label: labels[binary],
     present: true,
     plugins: opts.plugins ?? [],
     skills: opts.skills ?? [],
@@ -76,6 +77,11 @@ describe('normalizeBinary', () => {
   it('lowercases before matching', () => {
     expect(normalizeBinary('Claude-Code')).toBe('claude-code');
     expect(normalizeBinary('CODEX')).toBe('codex');
+  });
+
+  it('recognizes hermes', () => {
+    expect(normalizeBinary('hermes')).toBe('hermes');
+    expect(normalizeBinary('HERMES')).toBe('hermes');
   });
 });
 
@@ -129,6 +135,37 @@ describe('buildImportBlock', () => {
     const block = buildImportBlock([claude, codex], false);
     expect(block['claude-code']?.plugins).toBe(true);
     expect(block['codex']?.skills).toBe(true);
+  });
+
+  it('hermes: derives category array from skill paths', () => {
+    const src = makeSource('hermes', {
+      skills: [
+        { name: 'pr-review', path: '/home/.hermes/skills/github/pr-review' },
+        { name: 'create-issue', path: '/home/.hermes/skills/github/create-issue' },
+        { name: 'web-search', path: '/home/.hermes/skills/research/web-search' },
+      ],
+    });
+    const block = buildImportBlock([src], false);
+    expect(block['hermes']?.skills).toEqual(['github', 'research']);
+    expect(block['hermes']?.plugins).toBe(false);
+    expect(block['hermes']?.mcp).toBe(false);
+  });
+
+  it('hermes: uses caller-supplied hermesCategories when provided', () => {
+    const src = makeSource('hermes', {
+      skills: [
+        { name: 'pr-review', path: '/home/.hermes/skills/github/pr-review' },
+        { name: 'web-search', path: '/home/.hermes/skills/research/web-search' },
+      ],
+    });
+    const block = buildImportBlock([src], false, ['github']);
+    expect(block['hermes']?.skills).toEqual(['github']);
+  });
+
+  it('hermes: skills is false when no skills detected', () => {
+    const src = makeSource('hermes', { skills: [] });
+    const block = buildImportBlock([src], false);
+    expect(block['hermes']?.skills).toBe(false);
   });
 });
 
@@ -213,5 +250,40 @@ describe('writeImportFrom', () => {
     const nested = join(tmp, 'a', 'b', 'afk.config.json');
     writeImportFrom(nested, { 'claude-code': { plugins: true, skills: false, mcp: false } });
     expect(existsSync(nested)).toBe(true);
+  });
+
+  it('hermes: writes a category array for skills', () => {
+    const p = configPath();
+    writeImportFrom(p, { hermes: { plugins: false, skills: ['github', 'research'], mcp: false } });
+    const cfg = readConfig();
+    expect((cfg['importFrom'] as Record<string, unknown>)['hermes']).toEqual({
+      plugins: false,
+      skills: ['github', 'research'],
+      mcp: false,
+    });
+  });
+
+  it('hermes: additive re-run unions category arrays (never clears prior categories)', () => {
+    const p = configPath();
+    writeFileSync(p, JSON.stringify({ importFrom: { hermes: { plugins: false, skills: ['github'], mcp: false } } }) + '\n');
+    writeImportFrom(p, { hermes: { plugins: false, skills: ['research'], mcp: false } });
+    const result = readConfig()['importFrom'] as Record<string, { skills: string[] }>;
+    expect(result['hermes']?.skills).toEqual(['github', 'research']);
+  });
+
+  it('hermes: if either side is true, result skills is true', () => {
+    const p = configPath();
+    writeFileSync(p, JSON.stringify({ importFrom: { hermes: { plugins: false, skills: true, mcp: false } } }) + '\n');
+    writeImportFrom(p, { hermes: { plugins: false, skills: ['github'], mcp: false } });
+    const result = readConfig()['importFrom'] as Record<string, { skills: boolean }>;
+    expect(result['hermes']?.skills).toBe(true);
+  });
+
+  it('hermes: array + false keeps the array', () => {
+    const p = configPath();
+    writeFileSync(p, JSON.stringify({ importFrom: { hermes: { plugins: false, skills: ['github'], mcp: false } } }) + '\n');
+    writeImportFrom(p, { hermes: { plugins: false, skills: false, mcp: false } });
+    const result = readConfig()['importFrom'] as Record<string, { skills: string[] }>;
+    expect(result['hermes']?.skills).toEqual(['github']);
   });
 });

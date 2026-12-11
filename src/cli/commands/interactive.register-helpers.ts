@@ -31,12 +31,14 @@ import { isFirstRun, printFirstRunBanner } from './interactive/first-run.js';
 import { drainBootWarnings } from './interactive/boot-warnings.js';
 import { renderStartupRecall } from './interactive/startup-recall.js';
 import { renderStartupDashboard } from './interactive/startup-dashboard.js';
+import { createAdvisoryNotices } from './interactive/advisories.js';
 import { initTranscript } from './interactive/transcript.js';
 import type { TurnState } from './interactive/repl-loop.js';
 import type { ExitReasonRef } from './interactive/interactive.signal-handlers.js';
 import { resolveResumeTarget } from '../resume-session.js';
 import { errorMessage } from '../../utils/errors.js';
 import { runStartupSessionPicker } from './interactive/startup-session-picker.js';
+import { runStartupProjectPicker } from './interactive/startup-project-picker.js';
 
 // ---------------------------------------------------------------------------
 // Option registration
@@ -295,6 +297,13 @@ export async function printStartupBanner(params: StartupBannerParams): Promise<v
   if (ctx.resumeTarget) await printResumeBanner(ctx.stats, ctx.completionWriter);
   printFirstRunBanner({ isTTY: tty, isResume });
   drainBootWarnings(ctx.bootWarnings);
+  // Ambient advisories (`advisories.ts`): cooldown-gated, capped at 2 lines so
+  // the prompt stays on screen; the shared cache keeps the between-turn drain
+  // from repeating a line shown here. AFK_NO_ADVISORIES=1 suppresses.
+  if (tty && !firstRun) {
+    const advisories = createAdvisoryNotices(() => worktreeCwd ?? process.cwd())(2);
+    for (const line of advisories) console.log(centerPad + palette.info(`  ${line}`)); // console-ok
+  }
   console.log(); // console-ok
 }
 
@@ -371,24 +380,65 @@ export interface RunStartupPickerParams {
    * `.stop()` or `.start()` are absent from the returned object.
    */
   spinner: { stop?: () => void; start?: (text: string) => void };
+  signal?: AbortSignal;
+}
+
+export interface RunStartupPickerResult {
+  /**
+   * Absolute path of the project directory the user selected, or undefined
+   * when the user stayed in the home dir or the picker was skipped.
+   * The caller should call `process.chdir(projectCwd)` and pass it as
+   * `extras.cwd` to `bootstrapSession`.
+   */
+  projectCwd?: string;
 }
 
 /**
- * Run the startup session picker when conditions are met, then restart the
- * spinner. If a session is selected, mutates `options.resume` so the
- * existing resume path in `bootstrapSession` picks it up.
+ * Run the startup project picker (home-dir launch) then the session picker,
+ * then restart the spinner.
+ *
+ * Project picker: fires when cwd === homedir() + TTY + not resuming. On
+ * selection calls process.chdir() and returns the path as `projectCwd`.
+ *
+ * Session picker: runs next (now scoped to the chosen project's sessions
+ * when a project was selected). If a session is selected, mutates
+ * `options.resume` so the existing resume path in `bootstrapSession` picks
+ * it up.
  *
  * Extracted from `registerInteractiveCommand` to keep that function within
  * the 200-line AST ceiling (#3478).
  */
-export async function maybeRunStartupPicker(params: RunStartupPickerParams): Promise<void> {
-  const { options, spinner } = params;
-  if (options.resume || options.continue) return;
+export async function maybeRunStartupPicker(
+  params: RunStartupPickerParams,
+): Promise<RunStartupPickerResult> {
+  const { options, spinner, signal } = params;
+  if (options.resume || options.continue) return {};
   spinner.stop?.();
+
+  // Project picker — only fires when launched from home directory.
+  let projectCwd: string | undefined;
+  const projectResult = await runStartupProjectPicker({
+    alreadyResuming: false,
+    signal: signal ?? new AbortController().signal,
+  });
+  if (projectResult.selectedPath !== undefined) {
+    try {
+      process.chdir(projectResult.selectedPath);
+      projectCwd = projectResult.selectedPath;
+    } catch {
+      // chdir failed (permissions, path disappeared) — stay in home dir.
+    }
+  }
+
+  // Session picker — runs after the project picker so it is scoped to
+  // whatever directory is now current (home or the selected project).
+  const startupPickerAbort = new AbortController();
+  const onSigint = (): void => { startupPickerAbort.abort(); };
+  process.once('SIGINT', onSigint);
   const pickerResult = await runStartupSessionPicker({
     alreadyResuming: false,
-    signal: new AbortController().signal,
-  });
+    signal: startupPickerAbort.signal,
+  }).finally(() => { process.removeListener('SIGINT', onSigint); });
   if (pickerResult.selectedId !== undefined) {
     options.resume = pickerResult.selectedId;
     // Validate the selected session still exists (it may have been deleted
@@ -403,9 +453,10 @@ export async function maybeRunStartupPicker(params: RunStartupPickerParams): Pro
     if (!validation.ok) {
       // Session vanished between picker and resume — fall back to new session.
       options.resume = undefined;
-      return;
     }
   }
+
   spinner.start?.('Initializing interactive session...');
+  return projectCwd !== undefined ? { projectCwd } : {};
 }
 

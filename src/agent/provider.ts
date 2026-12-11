@@ -486,6 +486,22 @@ export type ProviderEvent =
       plan?: string;
     }
   | {
+      /**
+       * Emitted by the network-retry tier when a transient transport error
+       * (ECONNREFUSED, ETIMEDOUT, ENOTFOUND, etc.) is detected. The tier will
+       * backoff-retry automatically; `autoResume: true` means no user action is
+       * needed. `waitDeadline` names the absolute cap (5 minutes from first
+       * error). `attempt` is 1-based and counts how many failures have occurred.
+       */
+      type: 'paused';
+      reason: 'network';
+      autoResume: true;
+      /** Wall-clock deadline after which the original error surfaces. */
+      waitDeadline: Date;
+      /** 1-based attempt count at the time of this pause event. */
+      attempt: number;
+    }
+  | {
       type: 'resumed';
       hotSwapped: boolean;
       accountId?: string;
@@ -654,6 +670,8 @@ export interface ProviderCommandInfo {
    * free of a dependency on the heavy skill-discovery module.
    */
   source?: 'builtin' | 'user' | 'project' | 'plugin' | 'imported' | 'command';
+  /** Alternative slash names that resolve to this skill. */
+  aliases?: readonly string[];
 }
 
 /** Loose structural shape for model catalog entries. */

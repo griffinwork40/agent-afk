@@ -37,12 +37,9 @@ function nothingSaved(message: string): never {
 }
 
 function showGuidance(): void {
-  console.log(palette.info('To use Claude, afk needs an Anthropic API key or OAuth token.'));
-  console.log(palette.info('Create an API key in the Anthropic console: https://console.anthropic.com'));
-  console.log(palette.info('afk is free. Anthropic bills for API usage, including this tiny sign-in check.'));
-  console.log(palette.info('An existing Claude Code login is detected automatically; you do not need to paste it.'));
-  console.log(palette.info('Other provider or local model? See https://docs.agentafk.com/configuration/api-keys'));
-  console.log(palette.info('Nothing will appear while you paste. This is normal. Press Enter when finished.'));
+  console.log(palette.info('Easiest: Ctrl+C, install Claude Code, run `claude /login` — afk detects it automatically.'));
+  console.log(palette.info('Or paste an Anthropic API key below (https://console.anthropic.com).'));
+  console.log(palette.info('Input is hidden. Press Enter when finished.'));
 }
 
 /** The only interactive sign-in flow, shared by first-run, login and setup. */

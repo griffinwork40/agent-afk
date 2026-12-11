@@ -220,6 +220,7 @@ function buildQueryTools(args: DispatcherWiringArgs, runtimeStateSource: Runtime
         writeRoots: args.sharedWriteRoots,
         ...(config.env !== undefined ? { env: config.env } : {}),
         sessionId,
+        ...(config.elicitationKey !== undefined ? { elicitationKey: config.elicitationKey } : {}),
         parentSessionId: config.parentSessionId,
         ...(config.rootSessionId !== undefined ? { rootSessionId: config.rootSessionId } : {}),
         ...(config.subagentId !== undefined ? { subagentId: config.subagentId } : {}),

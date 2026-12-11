@@ -120,7 +120,7 @@ export async function setupSurface(
       // Replicated from the user-turn onShiftTab handler below — the
       // persistent compositor uses ONE onShiftTab across both phases
       // (the permission-mode cycle is REPL-global, not turn-scoped). Shift+Tab
-      // advances the ring default → plan → bypass → default (AFK stays on
+      // toggles the two-stop ring plan ↔ bypassPermissions (AFK stays on
       // /afk); cf. `/plan off`, which saves the plan + implements it.
       cyclePermissionMode(ctx.slashCtx).catch(() => {});
       ctx.statusLine.rearm();
