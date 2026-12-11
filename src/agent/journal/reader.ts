@@ -194,10 +194,22 @@ export function findToolResult(
   return best.subagentId !== undefined ? { block, subagentId: best.subagentId } : { block };
 }
 
-// Contract: readJournalMetaCwd reads only a small prefix of the journal file
-// (not the whole file) and delegates parsing to parseJournalLine so the
-// JOURNAL_VERSION gate is enforced.  It scans forward through lines until it
-// finds kind === 'meta' to tolerate non-meta preamble in external journals.
+// readJournalMetaCwd reads only a small prefix of the journal file (not the
+// whole file) and delegates parsing to parseJournalLine so the JOURNAL_VERSION
+// gate is enforced.  It scans forward through lines until it finds
+// kind === 'meta' to tolerate non-meta preamble in external journals.
+//
+// Fail-open behavior (intentional — journal is advisory, never a hard gate):
+//   • v≠1 journals: parseJournalLine returns null for any line whose 'v' field
+//     does not equal JOURNAL_VERSION (currently 1), so readJournalMetaCwd
+//     returns undefined.  The ACP load path then skips the cwd match and
+//     accepts the client-supplied directory.  This keeps older or future-format
+//     journals working without a hard failure.
+//   • Meta line past 8 KiB: if no meta record appears in the first
+//     META_READ_BYTES bytes the function returns undefined and the ACP load
+//     path similarly accepts any cwd.  Journals written by this codebase always
+//     emit the meta record as the first line (well under 8 KiB), so this
+//     boundary is only reached for hand-edited or externally-generated files.
 
 /** Maximum bytes to read from the journal head (enough for any meta line). */
 const META_READ_BYTES = 8192;
@@ -205,8 +217,8 @@ const META_READ_BYTES = 8192;
 /**
  * Read the `cwd` from the first `meta` record of the session's journal.
  * Returns `undefined` when the journal is absent, no meta record appears in
- * the first {@link META_READ_BYTES} bytes, or the meta carries no `cwd`.
- * Never throws.
+ * the first {@link META_READ_BYTES} bytes, the meta carries no `cwd`, or the
+ * journal uses an unrecognised version (v≠1). Never throws.
  *
  * Used by the ACP load path to enforce the original working directory for
  * sessions that ACP did not create (item 4 of #5192).
