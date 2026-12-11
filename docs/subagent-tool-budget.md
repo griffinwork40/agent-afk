@@ -118,9 +118,13 @@ place and replaced with compact placeholder text. The journal records the edit.
 If nothing qualifies, the pass is a no-op. The tool loop then continues
 normally to the next model round with the reduced history.
 
-The limit used is `contextLimitFor(model, false)` on both providers. The
-anthropic-direct path always passes `subscriptionPath=false` because that
-provider never uses the ChatGPT OAuth route.
+The limit is the model's context window from `contextLimitFor`. For Claude
+models that is the full window (1,000,000 tokens at the time of writing), not
+the 200,000-token working budget that turn-boundary auto-compaction applies to
+top-level sessions. Relief on a Claude child therefore fires at about 800,000
+tokens: it is a safety net against the provider's hard limit, not a cost
+control. On a small-window model, such as a 131,072-token local model, it
+fires at about 105,000 tokens and is expected to run routinely on long tasks.
 
 **Scope.** Child-only. Every forked child qualifies on both providers,
 including skill and compose forks. Top-level sessions are never affected.

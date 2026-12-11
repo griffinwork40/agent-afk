@@ -39,6 +39,10 @@ export function projectedContextTokens(lastRoundTokens: number, appendedBytes: n
  * prevents both dead children's fatal requests while cutting the survivor only
  * 1 batch early (82nd of 82 batches). Higher fractions fired too late for
  * dead-6 (real ctx 278k already past the 272k route limit).
+ *
+ * Anthropic-path parity: child relief exists there (anthropic-direct/loop/
+ * context-relief.ts), but this wind-down guard does not. A request that still
+ * overflows on that path surfaces as the provider's HTTP 400.
  */
 export function contextGuardFraction(
   route: 'codex-subscription' | 'anthropic' | 'openai-api',
