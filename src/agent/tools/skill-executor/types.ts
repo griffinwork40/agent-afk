@@ -144,6 +144,10 @@ export interface SkillExecutorContext {
     // Root (depth-0) session id for child-attribution (#2442); becomes the
     // nested executor's `parentRootSessionId`.
     rootSessionId?: string,
+    // L4-02 (#5546): caller's effective allowlist (the cage). Threaded into the
+    // nested SkillExecutor so its `ctx.allowedTools` is set and
+    // `buildForkedChildConfig` intersects skill tool lists with it.
+    callerAllowedTools?: string[],
   ) => SkillExecutor;
   /**
    * Witness-layer trace writer. When provided, the per-call
@@ -254,6 +258,15 @@ export interface SkillExecutorContext {
    * carry no preamble, as before.
    */
   workspaceStore?: import('../../workspace/index.js').WorkspaceStore;
+  /**
+   * Caller's effective tool allowlist (the cage). Set when the invoking agent
+   * runs under a restricted tool surface. Used by {@link buildForkedChildConfig}
+   * to intersect the skill's own tool list with the caller's cage so a
+   * restricted agent that is permitted to invoke `skill` cannot fork a skill
+   * whose tool surface exceeds its own allowlist (L4-02, #5546).
+   * Mirrors {@link SubagentExecutorContext.allowedTools}.
+   */
+  allowedTools?: string[];
   /** Tree-wide delegation budget. Opt-in: undefined when no budget env vars set. */
   delegationBudget?: import('../../tools/delegation-budget.js').DelegationBudget;
   /**

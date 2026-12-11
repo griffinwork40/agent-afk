@@ -57,6 +57,12 @@
     },
     {
       "kind": "command",
+      "name": "afk serve",
+      "reason": "New hosted-server mode command (B3). Binds 0.0.0.0:8080, requires --token, enables bypassPermissions and workspace-write sandbox automatically. No hand-written guide yet.",
+      "added": "2026-12-06"
+    },
+    {
+      "kind": "command",
       "name": "afk trace export-otlp",
       "reason": "Listed only in the generated CLI reference; no hand-written guide covers converting a sealed witness trace to OTLP/JSON yet.",
       "added": "2026-11-12"
@@ -150,6 +156,12 @@
       "name": "/recall",
       "reason": "Listed only in the generated slash-command reference; no hand-written guide covers inspecting scored episode candidates for the current git context yet.",
       "added": "2026-11-12"
+    },
+    {
+      "kind": "slash",
+      "name": "/subagent-model",
+      "reason": "New slash command for switching the default subagent model mid-session. Document on the interactive-session guide page.",
+      "added": "2026-12-07"
     },
     {
       "kind": "slash",

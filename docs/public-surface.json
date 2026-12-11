@@ -178,6 +178,11 @@
     },
     {
       "kind": "command",
+      "name": "afk export",
+      "source": "src/cli/commands/export.ts"
+    },
+    {
+      "kind": "command",
       "name": "afk farm",
       "source": "src/cli/commands/farm.ts"
     },
@@ -475,6 +480,11 @@
       "kind": "command",
       "name": "afk schedule remove",
       "source": "src/cli/commands/schedule.ts"
+    },
+    {
+      "kind": "command",
+      "name": "afk serve",
+      "source": "src/cli/commands/serve.ts"
     },
     {
       "kind": "command",
@@ -893,13 +903,23 @@
     },
     {
       "kind": "env",
+      "name": "AFK_ACP_MAX_SESSIONS",
+      "source": "src/config/env.misc.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_ACP_MAX_WRITE_QUEUE",
+      "source": "src/config/env.misc.ts"
+    },
+    {
+      "kind": "env",
       "name": "AFK_ALLOW_PROJECT_MCP",
       "source": "src/config/env.mcp.ts"
     },
     {
       "kind": "env",
       "name": "AFK_ARTIFACT_SESSION_LIMIT",
-      "source": "src/config/env.auth.ts"
+      "source": "src/config/env.misc.ts"
     },
     {
       "kind": "env",
@@ -1265,6 +1285,11 @@
       "kind": "env",
       "name": "AFK_INTERNAL",
       "source": "src/config/env.daemon.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_JWT_SECRET",
+      "source": "src/config/env.hosted.ts"
     },
     {
       "kind": "env",
@@ -1940,6 +1965,11 @@
       "kind": "env",
       "name": "AFK_USER_CARD_MAX_ROWS",
       "source": "src/config/env.misc.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_USER_STORE_PATH",
+      "source": "src/config/env.hosted.ts"
     },
     {
       "kind": "env",
@@ -2903,6 +2933,21 @@
     },
     {
       "kind": "flag",
+      "name": "afk export --format",
+      "source": "src/cli/commands/export.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk export --help",
+      "source": "src/cli/commands/export.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk export --out",
+      "source": "src/cli/commands/export.ts"
+    },
+    {
+      "kind": "flag",
       "name": "afk farm --base-ref",
       "source": "src/cli/commands/farm.ts"
     },
@@ -3828,6 +3873,31 @@
     },
     {
       "kind": "flag",
+      "name": "afk serve --help",
+      "source": "src/cli/commands/serve.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk serve --host",
+      "source": "src/cli/commands/serve.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk serve --model",
+      "source": "src/cli/commands/serve.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk serve --port",
+      "source": "src/cli/commands/serve.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk serve --token",
+      "source": "src/cli/commands/serve.ts"
+    },
+    {
+      "kind": "flag",
       "name": "afk service --help",
       "source": "src/cli/commands/service.ts"
     },
@@ -4139,6 +4209,11 @@
     {
       "kind": "flag",
       "name": "afk whatif --disable-skill",
+      "source": "src/cli/commands/whatif.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk whatif --dry-run",
       "source": "src/cli/commands/whatif.ts"
     },
     {
@@ -4715,6 +4790,11 @@
       "kind": "slash",
       "name": "/stats",
       "source": "src/cli/slash/commands/stats.ts"
+    },
+    {
+      "kind": "slash",
+      "name": "/subagent-model",
+      "source": "src/cli/slash/commands/subagent-model.ts"
     },
     {
       "kind": "slash",

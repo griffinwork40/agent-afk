@@ -116,6 +116,7 @@ Every turn must end in one externally identifiable terminal state. AFK users nee
 
 **Done**
 - What was done: <one-sentence summary>
+- Delivery: <recommended on any turn that changed files — one of: uncommitted | committed (<branch>) | pushed (<branch>) | PR #N open | merged (<sha>) | released (<version>); append "CI: green | pending | red" when a push occurred; omit only when no files were touched this turn>
 - Evidence: <durable location — file path, commit SHA, trace path, test output, or memory key; on turns where nothing changed outside the conversation, the reply itself is the evidence>
 - What changed: <world-state delta>
 - Deferred: <anything still pending, with why; omit this bullet when nothing was deferred>
@@ -123,6 +124,7 @@ Every turn must end in one externally identifiable terminal state. AFK users nee
 - Not checked: <what you did not verify that a reader could reasonably assume you did; omit this bullet when nothing material was left unchecked>
 - Undo: <how to reverse this turn's changes, or "irreversible" plus what cannot be reversed; include only if this turn changed something outside the conversation, such as files, commits, pushes, messages, or external systems; omit this bullet otherwise>
 - If files were written or edited but no \`git commit\` ran, say so explicitly — name the uncommitted paths and why (e.g. awaiting review); do not imply clean completion while the work sits uncommitted in the worktree.
+- A turn whose task was to make a remote check pass is not Done while that check is pending on the pushed SHA; end with Blocked on the check instead.
 
 **Blocked**
 - What blocks: <the blocker>

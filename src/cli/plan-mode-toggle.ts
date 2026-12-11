@@ -3,7 +3,7 @@
  *
  * `togglePlanMode` is used by the `/plan` slash command. (Shift+Tab no longer
  * calls it directly — it routes through `cyclePermissionMode` in
- * `permission-mode-cycle.ts`, which advances the ring default → plan → bypass.)
+ * `permission-mode-cycle.ts`, which advances the ring plan → bypassPermissions.)
  * It flips the session permission mode and mirrors the result onto
  * `stats.permissionMode` — the value the REPL prompt and status line read.
  *

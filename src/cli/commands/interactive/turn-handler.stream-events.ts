@@ -21,6 +21,7 @@ import { joinAtRoundSeam } from './turn-text-seam.js';
 import { observeFirstContent, type TurnTtfbState } from './turn-handler.ttfb.js';
 import { tickContextProgress } from './turn-handler.context-progress.js';
 import { handlePausedEvent, type PausedPickerRef } from './turn-handler.paused.js';
+import { networkPauseBox } from '../../render/network-pause-box.js';
 import { buildVerificationResultTail } from '../../../agent/outcomes/verification-patterns.js';
 import { handleNoticeEvent } from './turn-handler.notice.js';
 
@@ -180,6 +181,21 @@ export async function processStreamEvent(
   // ── paused ───────────────────────────────────────────────────────────────
 
   if (event.type === 'paused') {
+    // Network-retry pause: render a connectivity card and set paused state so
+    // Enter-during-pause triggers an immediate retry (same mechanism as the
+    // usage-limit pause-interrupt path). The `resumed` event that follows the
+    // successful replay clears the flag.
+    if (event.reason === 'network') {
+      h.setPausedState?.(true);
+      await disposeRendererOnce();
+      const card = networkPauseBox({
+        attempt: event.attempt,
+        maxAttempts: 10,
+        waitDeadline: event.waitDeadline,
+      });
+      (completionWriter ?? { fn: console.log }).fn(card);
+      return 'continue';
+    }
     await handlePausedEvent({
       event,
       session,

@@ -67,8 +67,8 @@ jobs:
           const event = process.env.EVENT_NAME;
           const failed = jobs.filter(([id, job]) => {
             if (job.result === 'skipped') {
-              if (id === 'test-macos-shards' && (event === 'push' || event === 'pull_request' || event === 'workflow_call')) return false;
-              if (id === 'test-windows-shards' && (event === 'push' || event === 'workflow_call')) return false;
+              if (id === 'test-macos-shards' && (event === 'push' || event === 'pull_request')) return false;
+              if (id === 'test-windows-shards' && event === 'push') return false;
             }
             return job.result !== 'success';
           });
@@ -311,13 +311,10 @@ jobs:
   test:
     name: Test (ubuntu-latest)
     runs-on: ubuntu-latest
-    # Ubuntu coverage gate; macOS assertions run in shards below (test-macos-shards).
-    # Windows assertions also run in shards (test-windows-shards).
-    #
-    # Coverage policy: ubuntu runs `pnpm test:coverage` (enforces the stmts 84 /
-    # branch 78 floors). macOS and Windows gate on assertions only (`pnpm test`,
-    # no coverage floor) — macOS via 2 shards, Windows via 2 shards. The ubuntu
-    # leg is the authoritative coverage gate.
+    # Ubuntu is the authoritative coverage gate (`pnpm test:coverage` enforces
+    # the stmts 84 / branch 78 floors). macOS and Windows each run two assertion
+    # shards without a coverage floor. Both run nightly and on manual dispatch;
+    # only Windows shards also run on PRs. Neither runs on pushes to main.
     #
     # ubuntu-latest hit 13m48s (#4976) leaving <1 min of headroom at 15 min;
     # raised to 20 min to prevent spurious cancellations (issue #5020).
@@ -343,7 +340,6 @@ jobs:
       - name: Install bubblewrap (Linux sandbox runtime tests, issue #4590)
         # bwrap is required by bash-sandbox.runtime.test.ts when AFK_SANDBOX_REQUIRED=1.
         # Only Linux supports the bwrap backend; macOS uses sandbox-exec (pre-installed).
-        # Ubuntu runners have apt available; the step is a no-op on macOS runners.
         # Retry loop: apt mirror DNS can fail transiently (observed 2026-11-11, azure.archive.ubuntu.com).
         # We refresh the package index on each retry and fail hard if all attempts are exhausted
         # so the AFK_SANDBOX_REQUIRED guarantee (issue #4590) is never silently bypassed.
@@ -636,23 +632,28 @@ jobs:
         if: ${{ env.ANTHROPIC_API_KEY != '' }}
         shell: pwsh
         run: |
-          $output = (node dist/cli.mjs chat "respond with exactly the word OK" --model haiku -f json 2>&1 | Out-String)
+          # Capture stdout and stderr separately.
+          # -f json guarantees stdout holds only the JSON document; all progress
+          # lines (ora spinner) and the Receipt: line come from stderr, so stdout
+          # can be parsed directly without any brace search.
+          $stderrFile = New-TemporaryFile
+          $stdout = (node dist/cli.mjs chat "respond with exactly the word OK" --model haiku -f json 2>$stderrFile | Out-String)
           $exitCode = $LASTEXITCODE
+          $stderrText = Get-Content $stderrFile -Raw
+          Remove-Item $stderrFile -ErrorAction SilentlyContinue
           Write-Host "afk chat exit code: $exitCode"
-          Write-Host "afk chat output: $output"
+          Write-Host "afk chat stderr: $stderrText"
+          Write-Host "afk chat stdout: $stdout"
           if ($exitCode -ne 0) {
             Write-Host "::error::afk chat exited $exitCode on Windows"
             exit 1
           }
-          # Progress and receipt lines can surround the JSON in the merged output.
-          $start = $output.IndexOf('{')
-          $end = $output.LastIndexOf('}')
-          if ($start -lt 0 -or $end -le $start) {
-            Write-Host "::error::afk chat returned no JSON object on Windows"
+          $json = $stdout.Trim()
+          if (-not $json) {
+            Write-Host "::error::afk chat returned no output on stdout on Windows"
             exit 1
           }
           try {
-            $json = $output.Substring($start, $end - $start + 1)
             $response = ConvertFrom-Json -InputObject $json -ErrorAction Stop
           } catch {
             Write-Host "::error::afk chat returned malformed JSON on Windows"

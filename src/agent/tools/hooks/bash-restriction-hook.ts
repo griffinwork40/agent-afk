@@ -243,7 +243,11 @@ export function createBashRestrictionHook(opts: BashRestrictionHookOptions) {
     //     typed write denylist floors all of ~/.afk/config the same way.
     const home = homedir();
     const afkHome = configuredAfkHome();
-    const normalized = normalizeHomeRefs(stripQuotedBodyFileData(command), home, afkHome);
+    const normalized = normalizeHomeRefs(
+      stripSshRemoteCommand(stripQuotedBodyFileData(command)),
+      home,
+      afkHome,
+    );
     // Invariant: the carve-outs are READ grants. They are scrubbed only for a
     // provably read-only command (allowlisted pure readers, no redirection,
     // chaining, or substitution — see bash-restriction-hook.readonly-gate.ts).
@@ -327,7 +331,7 @@ export function createBashRestrictionHook(opts: BashRestrictionHookOptions) {
 
     for (const sub of restrictedSubstrings) {
       if (mentionsRestrictedRoot(scanned, sub, home)) {
-        return restrictedPathBlock(sub, headless);
+        return restrictedPathBlock(sub, headless, scanned);
       }
     }
 
@@ -355,9 +359,9 @@ export function createBashRestrictionHook(opts: BashRestrictionHookOptions) {
  * All pre-migration allow/deny outcomes are pinned by
  * `bash-restriction-hook.check2-policy.test.ts`.
  */
-function restrictedPathBlock(sub: string, headless: boolean): HookDecision {
+function restrictedPathBlock(sub: string, headless: boolean, scanned?: string): HookDecision {
   const credFloor = decidePathAccess(sub, 'read');
-  const sanctionedHint = sanctionedAlternativeHint(sub);
+  const sanctionedHint = sanctionedAlternativeHint(sub, scanned);
   // Preserve the lexical root; canonical / broader operator matches are context,
   // not a replacement for what the bash scanner matched.
   const floorHint = credFloor.kind === 'deny' && 'matched' in credFloor
@@ -408,7 +412,7 @@ function restrictedPathBlock(sub: string, headless: boolean): HookDecision {
  * lexically against the resolved config dir from {@link getAfkConfigDir} so
  * the comparison is always in normal form and never hand-joins `~/.afk/`.
  */
-function sanctionedAlternativeHint(sub: string): string {
+function sanctionedAlternativeHint(sub: string, scanned?: string): string {
   // LaunchAgents / LaunchDaemons / systemd — managed by `afk service install`.
   if (
     sub.includes('LaunchAgents') ||
@@ -453,6 +457,25 @@ function sanctionedAlternativeHint(sub: string): string {
     return normSub === nd || normSub.startsWith(nd + '/');
   });
   if (isAfkConfigSub) {
+    // hosts.json lives inside ~/.afk/config — give a targeted hint when the
+    // matched path is exactly the hosts file so the model routes to config_get
+    // target:"hosts" rather than trying to cat the file directly.
+    const hostsFile = path.join(defaultConfigDir, 'hosts.json').replace(/\\/g, '/');
+    let akdHostsFile: string | undefined;
+    try { akdHostsFile = path.join(getAfkConfigDir(), 'hosts.json').replace(/\\/g, '/'); } catch { /* skip */ }
+    // `sub` is the denylist ROOT (e.g. ~/.afk/config), not the file path
+    // from the command. Check whether the scanned command text mentions
+    // `hosts.json` to give the targeted hint.
+    const isHostsSub = scanned !== undefined && (
+      scanned.includes(hostsFile) ||
+      (akdHostsFile !== undefined && scanned.includes(akdHostsFile))
+    );
+    if (isHostsSub) {
+      return (
+        'To list registered remote hosts use `config_get` with `target: "hosts"` ' +
+        '(returns [{name, hasCwd}] with no ssh addresses or credentials). '
+      );
+    }
     return (
       'To read AFK config values use the `config_get` tool (values are masked). ' +
       'To write config use `afk config set` or the `config_set` tool. '
@@ -460,6 +483,95 @@ function sanctionedAlternativeHint(sub: string): string {
   }
 
   return '';
+}
+
+/**
+ * Strip the quoted remote command body from an `ssh <host> '<cmd>'` invocation
+ * before the restricted-path scanner runs. The body executes on the remote
+ * machine, so a path like `~/.afk/config/schedules.json` in the quoted body
+ * refers to the REMOTE filesystem, not the local one — blocking it on the
+ * basis of a local path guard is a false positive.
+ *
+ * Contract: narrow and conservative. Uses a linear string-walk tokenizer
+ * (no regex backtracking) to avoid exponential blowup on adversarial input.
+ * Only strips when:
+ *   - the command starts with `ssh` (possibly with simple option flags),
+ *   - exactly one positional (host) argument precedes the quoted command,
+ *   - the quoted argument is single-quoted (no local expansion possible), OR
+ *     double-quoted AND free of local shell substitution syntax (`$(`, backtick,
+ *     `${`) — double-quoted bodies containing those are left unscrubbed
+ *     (fail closed) since the shell evaluates them locally before ssh sees them,
+ *   - no compound operators (`;`, `&`, `|`) appear outside the quoted body.
+ * Multi-line heredoc bodies, pipelines into ssh, and ProxyCommand strings are
+ * left unscrubbed (fail closed). The host and flags remain in the scanned
+ * string so local path references in them are still caught.
+ *
+ * Invariant: pure string transform — no I/O, no throws.
+ */
+function stripSshRemoteCommand(command: string): string {
+  // Only handle single-line commands; multi-line forms fall through.
+  if (command.includes('\n')) return command;
+
+  const trimmed = command.trim();
+  // Must start with `ssh` followed by whitespace (or be exactly `ssh`).
+  if (!trimmed.startsWith('ssh') || (trimmed.length > 3 && !/\s/.test(trimmed[3]!))) {
+    return command;
+  }
+
+  // Walk tokens after `ssh`: consume flag groups, find host, find quoted body.
+  const VALUE_FLAGS = new Set('p i l o J L R D W b c e E F I S w'.split(' '));
+  let pos = 3; // past `ssh`
+  // Skip whitespace after `ssh`.
+  while (pos < trimmed.length && /\s/.test(trimmed[pos]!)) pos++;
+
+  // Consume optional flags: -X or -X value (for value-taking flags).
+  while (pos < trimmed.length && trimmed[pos] === '-') {
+    pos++; // skip '-'
+    if (pos >= trimmed.length || !/[A-Za-z]/.test(trimmed[pos]!)) return command;
+    const flagLetter = trimmed[pos]!;
+    pos++;
+    // Skip whitespace after flag letter.
+    while (pos < trimmed.length && /\s/.test(trimmed[pos]!)) pos++;
+    // If this flag takes a value, skip the value token.
+    if (VALUE_FLAGS.has(flagLetter) && pos < trimmed.length && trimmed[pos] !== '-') {
+      while (pos < trimmed.length && !/\s/.test(trimmed[pos]!)) pos++;
+      while (pos < trimmed.length && /\s/.test(trimmed[pos]!)) pos++;
+    }
+  }
+
+  // Next token is the host. Must look like a valid ssh target.
+  if (pos >= trimmed.length) return command;
+  const hostStart = pos;
+  while (pos < trimmed.length && !/\s/.test(trimmed[pos]!)) pos++;
+  const host = trimmed.slice(hostStart, pos);
+  if (!host || !/^[A-Za-z0-9._@:%+/[\]-]+$/.test(host)) return command;
+
+  // Skip whitespace between host and quoted body.
+  while (pos < trimmed.length && /\s/.test(trimmed[pos]!)) pos++;
+
+  // Remaining text must be a single quoted string to end-of-command.
+  if (pos >= trimmed.length) return command;
+  const quoteChar = trimmed[pos]!;
+  if (quoteChar !== "'" && quoteChar !== '"') return command;
+  if (trimmed[trimmed.length - 1] !== quoteChar || pos === trimmed.length - 1) return command;
+  const body = trimmed.slice(pos + 1, -1);
+
+  // Fail closed: reject if compound operators appear before the quoted body
+  // (indicates a pipeline/chain the tokenizer can't safely split).
+  const beforeQuote = trimmed.slice(0, pos);
+  if (/[;&|]/.test(beforeQuote)) return command;
+
+  // Security: double-quoted bodies may contain local substitutions.
+  // Reject bodies with $(...), `...`, or ${...} — the shell evaluates
+  // these locally before ssh transmits them.
+  if (quoteChar === '"') {
+    if (body.includes('$(') || body.includes('`') || body.includes('${')) {
+      return command;
+    }
+  }
+
+  // Safe: replace the quoted body with a placeholder.
+  return trimmed.slice(0, pos) + quoteChar + '<remote-cmd>' + quoteChar;
 }
 
 /**

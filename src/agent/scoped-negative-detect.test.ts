@@ -74,6 +74,10 @@ describe('hasNegativeExistencePhrase', () => {
     expect(hasNegativeExistencePhrase('the file does not exist')).toBe(true);
   });
 
+  it('matches "do not exist" (plural — previously undetected)', () => {
+    expect(hasNegativeExistencePhrase('these files do not exist')).toBe(true);
+  });
+
   it('matches "did not exist"', () => {
     expect(hasNegativeExistencePhrase('the branch did not exist')).toBe(true);
   });
