@@ -41,6 +41,8 @@ export const SessionPhaseNameSchema = z.enum([
   // JSDoc in types.ts — wall-clock bounded, no reset deadline to key on.
   'overload_pause',
   'overload_resume',
+  // Transient network-error park. See SessionPhaseName JSDoc in types.session-phase.ts.
+  'network_retry_pause',
   'idle_watchdog_fired',
   // A fork's wall-clock ceiling granted a bounded pause extension (see
   // subagent/pause-ceiling.ts). Single event per grant; metadata carries
@@ -157,6 +159,8 @@ export const SessionPhaseNameSchema = z.enum([
   // Continuation chain settling ended degraded (continuation-dispatch.ts).
   // metadata: { chainId, childId, reason }. Must mirror types.session-phase.ts.
   'continuation_settle_degraded',
+  // Kept-chain worktree keep/release outcomes and bounded teardown wait.
+  'continuation_worktree',
   // Per-fragment token-count snapshot at prompt assembly time (#4449).
   // Must mirror the SessionPhaseName union in types.session-phase.ts;
   // session-phase.test.ts parity enforces it.
@@ -168,6 +172,11 @@ export const SessionPhaseNameSchema = z.enum([
   // 401/403 trigger; metadata carries outcome, status, authMode. See
   // SessionPhaseName JSDoc in types.session-phase.ts for the full contract.
   'auth_retry_outcome',
+  // Closed-router credential rotation attempt (#5048). Single event emitted
+  // fire-and-forget by `tryClosedRouterRotate` on every failure path. Only
+  // emitted on failure; a successful rotation is visible via the subsequent
+  // `usage_limit_resume` event. Must mirror types.session-phase.ts.
+  'closed_router_rotate',
   // Abandoned-turn drain timeout (R1.7, Refs #5174). Emitted from
   // ProviderTurns.drain() when SETTLE_DRAIN_TIMEOUT_MS fires before the
   // settling turn ends. `durationMs` is the timeout that fired.

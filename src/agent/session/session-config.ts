@@ -82,13 +82,17 @@ export function applyFallbackModel(
     // a deferred-setModel race can deliver a fallback whose target is already
     // current, but modelFallback metadata was never written.
     if (notice !== undefined) {
-      const modelFallback: SessionMetadata['modelFallback'] = { from: notice.from, to: notice.to, reason: notice.reason, text: notice.text };
+      const modelFallback: SessionMetadata['modelFallback'] = {
+        from: notice.from, to: notice.to, reason: notice.reason, text: notice.text,
+      };
       deps.getStateManager().setSessionMetadata((prev) => ({ ...prev, modelFallback }));
     }
     return;
   }
   if (notice !== undefined) {
-    const modelFallback: SessionMetadata['modelFallback'] = { from: notice.from, to: notice.to, reason: notice.reason, text: notice.text };
+    const modelFallback: SessionMetadata['modelFallback'] = {
+      from: notice.from, to: notice.to, reason: notice.reason, text: notice.text,
+    };
     deps.getStateManager().setSessionMetadata((prev) => ({ ...prev, model: resolved, modelFallback }));
   } else {
     deps.getStateManager().setSessionMetadata((prev) => ({ ...prev, model: resolved }));

@@ -145,10 +145,13 @@ export function registerInteractiveCommand(program: Command): void {
       // bad resume id never leaks a partially-created worktree directory.
       if (!validateResumeOption(options, spinner).ok) return;
 
-      // Startup session picker (#4692): offer a compact list of recent sessions
-      // to resume before any heavy bootstrap work. No-op when suppressed,
-      // non-TTY, or --resume/--continue already given. See maybeRunStartupPicker.
-      await maybeRunStartupPicker({ options, spinner });
+      // Startup pickers: project picker (home-dir launch) then session picker.
+      // No-op when non-TTY or --resume/--continue already given.
+      // See maybeRunStartupPicker. If a project was selected, process.chdir()
+      // has already been called; pickerCwd carries the new directory so the
+      // banner and recall line reflect it even before a worktree is created.
+      const startupPickerAbort = new AbortController();
+      const { projectCwd: pickerCwd } = await maybeRunStartupPicker({ options, spinner, signal: startupPickerAbort.signal });
 
       const cliConfig = loadConfig();
       const worktreeExitPolicy = resolveWorktreeExitPolicy({
@@ -179,7 +182,8 @@ export function registerInteractiveCommand(program: Command): void {
 
       // Mutable ref so helpers (cleanup, disposition) always see the current handle.
       const worktreeHandleRef: { current: WorktreeHandle | undefined } = { current: undefined };
-      let worktreeCwd: string | undefined;
+      // pickerCwd seeds worktreeCwd only for NEW sessions; resume uses its own cwd.
+      let worktreeCwd: string | undefined = options.resume ? undefined : pickerCwd;
       let deferredWorktree: Awaited<ReturnType<typeof setupWorktreeDeferred>> | undefined;
 
       if (options.worktree !== undefined) {
@@ -206,7 +210,7 @@ export function registerInteractiveCommand(program: Command): void {
       try {
         ctx = await bootstrapSession(options, {
           bootWarnings,
-          ...(worktreeCwd !== undefined ? { cwd: worktreeCwd } : {}),
+          ...(worktreeCwd !== undefined && !options.resume ? { cwd: worktreeCwd } : {}),
         });
       } catch (err) {
         // Constraint: fail → drain → exit (handleCommandError is typed `never`).
@@ -232,8 +236,8 @@ export function registerInteractiveCommand(program: Command): void {
         });
       }
 
-      // Invariant: the picker owns raw stdin until it settles, so a signal-driven
-      // shutdown MUST be able to cancel it via pickerAbort.
+      // Disposition picker abort — SEPARATE from startupPickerAbort so a
+      // dismissed startup picker does not leave this one born-aborted.
       const pickerAbort = new AbortController();
       ctx.resolveWorktreeDisposition = buildDispositionResolver({
         ctx,

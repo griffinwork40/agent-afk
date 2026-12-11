@@ -403,3 +403,53 @@ describe('CONTEXT_PRESSURE_WIND_DOWN — a context-pressure wind-down is not a c
     expect(out).not.toContain('iteration cap');
   });
 });
+
+// ---------------------------------------------------------------------------
+// #5548 L3-04 regression: 'refusal' and 'content_filter' must be classified
+// as incomplete so a partial-text refusal gets a [PARTIAL RESULT] banner
+// instead of silently resolving as a clean success.
+// ---------------------------------------------------------------------------
+describe('L3-04 (#5548) — content-safety stops are incomplete, not clean successes', () => {
+  it('classifies refusal as incomplete', () => {
+    expect(isIncompleteStopReason('refusal')).toBe(true);
+  });
+
+  it('classifies content_filter as incomplete', () => {
+    expect(isIncompleteStopReason('content_filter')).toBe(true);
+  });
+
+  it('sets structured ToolResult fields for refusal', () => {
+    expect(incompleteToolResultFields('refusal')).toEqual({
+      incomplete: true,
+      incompleteReason: 'refusal',
+    });
+  });
+
+  it('sets structured ToolResult fields for content_filter', () => {
+    expect(incompleteToolResultFields('content_filter')).toEqual({
+      incomplete: true,
+      incompleteReason: 'content_filter',
+    });
+  });
+
+  it('prepends a PARTIAL banner for a refusal-stopped child with text', () => {
+    const out = annotateIfIncomplete('some partial answer', 'refusal');
+    expect(out).toContain('PARTIAL RESULT');
+    expect(out).toContain('content-safety refusal');
+    expect(out).toContain('some partial answer');
+    expect(out.endsWith('some partial answer')).toBe(true);
+  });
+
+  it('prepends a PARTIAL banner for a content_filter-stopped child with text', () => {
+    const out = annotateIfIncomplete('some partial answer', 'content_filter');
+    expect(out).toContain('PARTIAL RESULT');
+    expect(out).toContain('content-filter');
+    expect(out).toContain('some partial answer');
+    expect(out.endsWith('some partial answer')).toBe(true);
+  });
+
+  it('does not classify refusal as a terminal stop (keeps it in incomplete set)', () => {
+    expect(isTerminalStopReason('refusal')).toBe(false);
+    expect(isTerminalStopReason('content_filter')).toBe(false);
+  });
+});

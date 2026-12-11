@@ -366,6 +366,9 @@ describe('applyFallbackModel', () => {
     applyFallbackModel('sonnet', withJournal);
     expect(stateManager.getSessionMetadata().model).toBe('sonnet');
     expect(markModelSwitch).not.toHaveBeenCalled();
+    // Without a notice, the idempotent early-return skips the modelFallback write
+    // entirely — modelFallback must remain absent (documents the post-#5474 behaviour).
+    expect(stateManager.getSessionMetadata().modelFallback).toBeUndefined();
   });
 
   it('is a no-op when resolveModelId returns undefined', () => {

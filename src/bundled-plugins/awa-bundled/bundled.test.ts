@@ -70,7 +70,7 @@ const PINNED_HASHES = {
   // subagent-executor.isolation.test.ts + input-parse.ts confirm it is honored
   // at any depth, incl. nested inside a forked skill). Behavior-preserving prose
   // correction; frontmatter (context: fork) unchanged.
-  diagnose: 'a816ec48c51f523225b59ba7f8f3a033227fc777c7fecae1066978258cf53650',
+  diagnose: '059173dffb13d63de04ef21d90946e70740d57eab60da760b7f2e770f8fa9add',
   // false-completion-gate, fix-pr, polish: high-usage user-scope skills bundled
   // in #943. No upstream counterpart — bundled-only.
   'false-completion-gate':
@@ -104,7 +104,7 @@ const PINNED_HASHES = {
   // wave keeps dispatching). The upstream ground-state has neither layer, so
   // both lines are permanent bundled-only divergence.
   'ground-state':
-    '3cc5be5a2c6e30261893de8ff123424dab198583a84dbf223d90cc73b647fd68',
+    '3bb1802f12678cf000e1f7691626b7e7a519e787c45fb5da83e571131c6626a3',
 
   polish:
     '03c7d8d1f593d4aca3327247d5c226e957bae84982b8a438c5834ba74ee4184c',
@@ -163,7 +163,13 @@ const PINNED_HASHES = {
   // current session and dispatches a single read-only research sub-agent.
   // No upstream counterpart in the public plugin — bundled-only.
   orient: 'decf46404d299d84c590773b8e4a672c02b6c93fd5ce7c5334ae5fe8b33be318',
-  spec: 'd4a71cec881a6c9d5940b19e34e4ee43a4b8d773bea664b14255963dbaad5c2d',
+  // spec: added in PR #5503 (fix(spec): add mandatory critic wave before presenting
+  // spec to user). Bundled-only skill — no upstream counterpart in the public plugin,
+  // so no parallel upstream PR is required.
+  // Hash re-bumped in #5517: critic now dispatched as research-agent (read-only),
+  // workspace preamble explicitly excluded from critic context, example checks made
+  // domain-neutral, fallback added for critic failure, and /mint cascade gap documented.
+  spec: '7a834cf50e5ed235d96a2f1bfddfbd7eab8f8110d5642cfa51d40c3a7a0f6c33',
 } as const;
 
 type SkillName = keyof typeof PINNED_HASHES;

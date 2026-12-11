@@ -114,7 +114,18 @@ async function launch(
     ...(keychainPassword !== undefined ? { keychainPassword } : {}),
   });
   const res = await runner.exec(req.target, script, { signal, timeoutMs: LAUNCH_TIMEOUT_MS });
-  if (signal.aborted) return { kind: 'aborted' };
+  // L6-04: if abort arrived while the launch call was in flight, check whether
+  // a valid PID was returned before the abort.  If so, attempt the remote
+  // cancel script so the remote process is not left orphaned.
+  if (signal.aborted) {
+    const abortLine = res.stdout.split('\n').find((l) => l.startsWith(PID_MARKER));
+    const abortPid = abortLine !== undefined ? Number(abortLine.slice(PID_MARKER.length).trim()) : NaN;
+    if (Number.isInteger(abortPid) && abortPid > 0) {
+      await runner.exec(req.target, buildCancelScript(req.runId), { timeoutMs: CANCEL_TIMEOUT_MS }).catch(() => undefined);
+      return { kind: 'aborted', pid: abortPid };
+    }
+    return { kind: 'aborted' };
+  }
   const stderr = res.stderr.trim();
   if (res.code === SSH_CONNECT_FAILURE) {
     return { kind: 'error', reason: `host unreachable (${req.target})`, remoteDetail: stderr || 'ssh exit 255' };

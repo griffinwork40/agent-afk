@@ -981,8 +981,10 @@ describe('permission-mode inheritance (ADR-0001 premise — previously pinned by
 
   it('child defaults to bypassPermissions matching the top-level surface default', () => {
     // Both top-level surfaces and child agents now default to bypassPermissions.
-    // Path containment for sub-agents is enforced via the fork auto-deny in
-    // path-approval-hook.ts (isSubagentContext check), not by pinning 'default'.
+    // Under bypassPermissions the fork auto-deny in path-approval-hook.ts
+    // (isSubagentContext check) does not execute — the shared policy returns
+    // 'allow' first. Worktree isolation gives each child a separate checkout,
+    // not a write boundary. See #5543.
     expect(DEFAULT_CLI_PERMISSION_MODE).toBe('bypassPermissions');
     expect(pathContainmentBypassed(DEFAULT_CLI_PERMISSION_MODE)).toBe(true);
     // Child side: also resolves to 'bypassPermissions'.

@@ -94,7 +94,7 @@ export interface ReadWithAutocompleteOpts {
   /**
    * Invoked when the user presses Shift+Tab (sequence `\x1b[Z` or
    * `{ shift: true, name: 'tab' }`). Used by the REPL to cycle permission
-   * modes (default → plan → bypass) without typing a slash command.
+   * modes (plan → bypassPermissions) without typing a slash command.
    *
    * Only fires on the TTY path — non-TTY input never generates keypresses.
    */

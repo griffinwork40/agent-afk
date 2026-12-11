@@ -22,6 +22,7 @@
 
 import { getEnvVarMeta, type EnvVarMeta } from './env.js';
 import { coerceSlotBindingInput, type ModelSlotBinding } from '../agent/session/model-slots.js';
+import { coerceCronValue } from './settable-keys.cron.js';
 
 // ── Env-var classification ───────────────────────────────────────────────────
 
@@ -237,7 +238,7 @@ export function coerceEnvValue(meta: EnvVarMeta, raw: string): CoerceResult {
 // ── Config-key (afk.config.json) classification + validation ──────────────────
 
 export type ConfigKeyTier = 'agent' | 'human';
-export type ConfigKeyType = 'string' | 'number' | 'boolean' | 'enum' | 'number-array' | 'string-array' | 'model-slot' | 'object';
+export type ConfigKeyType = 'string' | 'number' | 'boolean' | 'enum' | 'cron' | 'number-array' | 'string-array' | 'model-slot' | 'object';
 
 export interface ConfigKeySpec {
   /** Dotted path, e.g. `models.large` or `telegram.notify.mode`. */
@@ -326,6 +327,13 @@ export const CONFIG_KEY_SPECS: readonly ConfigKeySpec[] = [
   { path: 'daemon.task', tier: 'human', type: 'string', description: 'Daemon task prompt.' },
   { path: 'daemon.taskId', tier: 'human', type: 'string', description: 'Daemon task id.' },
   { path: 'daemon.verifyDone', tier: 'human', type: 'boolean', description: 'Daemon-surface "Done" verification gate (default: true): a cron-tick completion push whose response self-certifies "Done" with no corroborating evidence (a successful file write/edit or executed command) is relabelled "⚠️ Done (unverified)" with a caveat line. Set to false to disable. The daemon is single-turn-per-tick, so the only honest enforcement is relabelling the outgoing push rather than bouncing a next turn. Human-tier: a self-honesty check on the agent\'s own completion reporting — the agent must not be able to disable it on its own config.' },
+  { path: 'daemon.worktreePrune.enabled', tier: 'human', type: 'boolean', description: 'Enable automatic worktree pruning (default: true when the daemon block exists). Human-tier: controls destructive cleanup of agent workspaces.' },
+  { path: 'daemon.worktreePrune.cron', tier: 'human', type: 'cron', description: 'Cron schedule for worktree pruning (default: "0 4 * * *" — daily at 4 AM). Human-tier: controls daemon scheduling.' },
+  { path: 'daemon.worktreePrune.maxAgeDaysClean', tier: 'human', type: 'number', clamp: { min: 1, max: 365, integer: true }, description: 'Maximum age in days before clean worktrees are swept (default: 14). Human-tier: controls destructive cleanup thresholds.' },
+  { path: 'daemon.worktreePrune.maxAgeDaysDirty', tier: 'human', type: 'number', clamp: { min: 1, max: 365, integer: true }, description: 'Maximum age in days before dirty worktrees are swept (default: 30). Human-tier: controls destructive cleanup thresholds.' },
+  { path: 'daemon.worktreePrune.scope', tier: 'human', type: 'enum', enumValues: ['all', 'interactive', 'diagnose'], description: 'Which worktree owner-types to sweep (default: "all"). Human-tier: controls scope of destructive cleanup.' },
+  { path: 'daemon.toolHealth.enabled', tier: 'human', type: 'boolean', description: 'Enable periodic tool-health checks (default: true when the daemon block exists). Human-tier: controls daemon builtin scheduling.' },
+  { path: 'daemon.toolHealth.cron', tier: 'human', type: 'cron', description: 'Cron schedule for tool-health checks (default: "17 * * * *" — hourly at :17). Human-tier: controls daemon scheduling.' },
   // Human-tier: only the user may grant a plugin access to additional env vars.
   // A plugin manifest must never be able to grant itself access — only the
   // user\'s config counts. The agent tool must not be able to set this key either,
@@ -464,6 +472,8 @@ export function coerceConfigValue(spec: ConfigKeySpec, raw: unknown): ConfigCoer
       if (!res.ok) return { ok: false, error: `${spec.path}: ${res.error}` };
       return { ok: true, value: res.value };
     }
+    case 'cron':
+      return coerceCronValue(spec.path, raw);
     case 'object': {
       if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
         return { ok: false, error: `${spec.path} expects an object (Record<string, …>)` };
