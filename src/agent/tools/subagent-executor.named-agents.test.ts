@@ -355,6 +355,25 @@ describe('SubagentExecutor named-agent dispatch', () => {
       expect(forkSubagent).toHaveBeenCalledTimes(1);
     });
 
+    // #5638 regression: a scoped delegate keeps its own declared tools.
+    const SHELL_LESS_CAGE = ['read_file', 'grep', 'glob', 'agent'];
+    it('an in-scope delegate keeps its own bash behind the read-only gate', async () => {
+      const executor = makeExecutor({
+        nestedAgentAllowlist: ['git-investigator'],
+        allowedTools: SHELL_LESS_CAGE,
+        delegationCeiling: { tools: undefined },
+      });
+      await executor.execute(makeCall({ prompt: 'go', agent_type: 'git-investigator' }));
+      expect(factoryCalls[0]?.['allowedTools']).toEqual(expect.arrayContaining(['bash', 'read_file']));
+      expect(factoryCalls[0]?.['readOnlyBash']).toBe(true);
+    });
+
+    it('does not widen without a wired delegation ceiling (fail-closed)', async () => {
+      const executor = makeExecutor({ nestedAgentAllowlist: ['git-investigator'], allowedTools: SHELL_LESS_CAGE });
+      await executor.execute(makeCall({ prompt: 'go', agent_type: 'git-investigator' }));
+      expect(factoryCalls[0]?.['allowedTools']).not.toContain('bash');
+    });
+
     it('rejects an out-of-scope agent_type without forking', async () => {
       const executor = makeExecutor({ nestedAgentAllowlist: ['git-investigator'] });
       // research-agent IS in the registry (resolves fine) but is out of scope.

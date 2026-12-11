@@ -643,6 +643,14 @@
       "category": "routing"
     },
     {
+      "name": "AFK_JWT_SECRET",
+      "description": "JWT signing secret for the hosted `afk serve` surface. When set, POST /auth/signup, /auth/login, and /auth/refresh are enabled, and both REST /api/* and WebSocket upgrade accept JWTs in addition to the existing bearer token. When unset, JWT auth is disabled and the server falls back to bearer-only mode (the default for local `afk web`).",
+      "type": "string",
+      "required": false,
+      "category": "auth",
+      "secret": true
+    },
+    {
       "name": "AFK_LEASE_TTL_MS",
       "description": "Lease TTL in milliseconds for durable task execution (issue #1411). A leased task whose lease expires before it completes is recovered and re-enqueued (or dead-lettered if maxAttempts is exhausted). Default: 600000 (10 minutes).",
       "type": "number",
@@ -1769,6 +1777,13 @@
       "required": false,
       "example": "24",
       "category": "misc"
+    },
+    {
+      "name": "AFK_USER_STORE_PATH",
+      "description": "Override the default path for the hosted-mode JSON user store (default: <AFK_STATE_DIR>/users.json). Useful for running multiple isolated `afk serve` instances on the same machine.",
+      "type": "string",
+      "required": false,
+      "category": "paths"
     },
     {
       "name": "AFK_VISION_MODELS",

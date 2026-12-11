@@ -35,3 +35,7 @@ Return a well-structured specification (700–1000 words) that a developer can r
 - How to validate success
 
 Be direct and clear. Avoid marketing language; favor technical precision.
+
+## Note on critic wave
+
+This prompt does **not** include a critic wave. The `/spec` skill (`src/bundled-plugins/awa-bundled/skills/spec/SKILL.md`) runs a mandatory read-only critic sub-agent before presenting the spec to the user. `/mint` Phase 1 uses this inline prompt instead of delegating to `/spec`, so the critic wave does not cascade here. If critic coverage for `/mint` specs is desired, add an equivalent critic sub-step to this file.

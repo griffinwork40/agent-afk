@@ -14,6 +14,7 @@ import { resolveChildMaxDepth } from './dispatch-preparation.js';
 import { resolveNamedAgent } from './subagent-executor.execute-once.gates.js';
 import { deriveOrigin, actorFromDepth, type TraceOrigin, type TraceActor } from '../session/session-identity.js';
 import { buildChildConfigWithoutNesting, completeChildConfigNesting, type BuildChildConfigArgs } from './subagent/child-config.js';
+import { scopedDispatchArgs } from './subagent/child-config.helpers.js';
 import { backgroundTarget } from './subagent/background-delivery.js';
 import { projectKeyForCwd } from '../goals/goal-utils.js';
 import { runForegroundWithPromotion, type PromotionTrigger, type RunForegroundArgs } from './subagent/foreground-promotion.js';
@@ -222,7 +223,10 @@ export async function executeOnce(
     parsed, namedAgent, depth, maxDepth, currentCwd,
     ...(childInheritedReadRoots !== undefined ? { childInheritedReadRoots } : {}),
     signal: call.signal, defaultConfig: ctx.defaultConfig, defaultSubagentModel: ctx.defaultSubagentModel,
-    ...inheritedChildConfigArgs(), createChildExecutor: (childCtx) => new SubagentExecutor(childCtx),
+    ...inheritedChildConfigArgs(),
+    // A scoped delegate (parent's `Agent(X)` grant) keeps its own declared tools.
+    ...scopedDispatchArgs(ctx, parsed.agent_type, namedAgent),
+    createChildExecutor: (childCtx) => new SubagentExecutor(childCtx),
   };
   const preNesting = buildChildConfigWithoutNesting(childConfigArgs);
   const { childConfig, childWriteCapable, childSideEffectFree } = preNesting;
