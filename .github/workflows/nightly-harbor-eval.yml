@@ -256,7 +256,7 @@ jobs:
           PYTHONPATH: .
         run: python -m bench.harbor.nightly_publish --record "$RUNNER_TEMP/record/record.json"
       - name: Append god-arm history on harbor-results
-        if: steps.download-god.outcome == 'success'
+        if: ${{ !cancelled() && steps.download-god.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
           PYTHONPATH: .
