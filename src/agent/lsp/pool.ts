@@ -375,7 +375,13 @@ export class LspServerPool {
         // budget would let the process warm for up to 30 s (DEFAULT_INIT_TIMEOUT_MS).
         // Set multiplier to 0 to suppress the cap (e.g. when startClient
         // supplies its own short deadline).
-        const multiplier = this.opts.warmingKillMultiplier ?? 2;
+        // When a custom startClient is provided it supplies its own deadline
+        // (e.g. a test-controlled promise or a mock with a short timeoutMs).
+        // Default to 0 (suppress the 2× cap) so the custom client's own
+        // deadline drives eviction rather than a caller-budget-derived timer.
+        // With multiplier=0 we fall through to the grace-kill timer below so
+        // the entry is not left alive indefinitely.
+        const multiplier = this.opts.warmingKillMultiplier ?? (this.opts.startClient ? 0 : 2);
         if (multiplier > 0 && opts.timeoutMs !== undefined && opts.timeoutMs > 0) {
           const warmMs = Math.max(
             this.opts.abandonedStartGraceMs ?? ABANDONED_START_GRACE_MS,
@@ -388,6 +394,17 @@ export class LspServerPool {
               this.evict(entry);
             }
           }, warmMs);
+          entry.abandonTimer.unref();
+        } else {
+          // multiplier=0: no caller-budget cap; fall back to grace-kill so the
+          // entry is not left alive indefinitely (custom startClient case).
+          entry.abandonTimer = setTimeout(() => {
+            entry.abandonTimer = null;
+            if (entry.starting && entry.waiters === 0 && this.entries.get(entry.key) === entry) {
+              entry.abortStart.abort();
+              this.evict(entry);
+            }
+          }, this.opts.abandonedStartGraceMs ?? ABANDONED_START_GRACE_MS);
           entry.abandonTimer.unref();
         }
       } else if (isLast) {
