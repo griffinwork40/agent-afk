@@ -3,7 +3,7 @@ import { contextWindowTokensUsed } from '../../shared/auto-compact.js';
 import {
   contextGuardFraction,
   contextPressure,
-  contextReliefFraction,
+  contextReliefDue,
   projectedContextTokens,
   traceContextPressure,
   traceContextPressureRelief,
@@ -95,18 +95,15 @@ export function canSynthesizeUnderPressure(ctx: TurnDriverContext, appendedAt: n
  */
 export function relieveChildContextPressure(ctx: TurnDriverContext, appendedAt: number): boolean {
   if (!isForkedChildSession(undefined, ctx.opts.config)) return false;
-  const fraction = contextReliefFraction();
-  if (fraction === null) return false;
   const subscriptionPath = ctx.opts.auth.source === 'chatgpt-oauth';
   const limit = contextLimitFor(ctx.currentModel, subscriptionPath);
-  if (limit <= 0) return false;
   const last = contextWindowTokensUsed(ctx.lastUsage ?? {});
   const appendedBytes = Buffer.byteLength(JSON.stringify(ctx.priorTurns.slice(appendedAt)));
-  const projected = projectedContextTokens(last, appendedBytes);
-  if (projected < limit * fraction) return false;
+  const due = contextReliefDue(last, appendedBytes, limit);
+  if (due === null) return false;
   const result = ctx.journal.microcompactFallback(ctx.priorTurns);
   if (result === null) return false;
   const mc = result.microcompaction ?? { blocksCleared: 0, bytesReclaimed: 0 };
-  traceContextPressureRelief(ctx.traceWriter, projected, limit, fraction, mc.blocksCleared, mc.bytesReclaimed);
+  traceContextPressureRelief(ctx.traceWriter, due.projected, limit, due.fraction, mc.blocksCleared, mc.bytesReclaimed);
   return true;
 }

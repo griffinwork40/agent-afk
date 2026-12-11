@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { contextGuardFraction, contextReliefFraction, contextPressure, projectedContextTokens, traceContextPressure } from './context-pressure.js';
+import { contextGuardFraction, contextReliefDue, contextReliefFraction, contextPressure, projectedContextTokens, traceContextPressure } from './context-pressure.js';
 
 afterEach(() => { vi.unstubAllEnvs(); });
 
@@ -129,6 +129,45 @@ describe('contextReliefFraction', () => {
       vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', v);
       expect(contextReliefFraction(), `value=${v}`).toBe(null);
     }
+  });
+});
+
+describe('contextReliefDue', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('returns null when relief is disabled (AFK_CONTEXT_RELIEF_PCT=0)', () => {
+    vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', '0');
+    expect(contextReliefDue(80_000, 0, 100_000)).toBeNull();
+  });
+
+  it('returns null when limit <= 0', () => {
+    vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', undefined);
+    expect(contextReliefDue(80_000, 0, 0)).toBeNull();
+    expect(contextReliefDue(80_000, 0, -1)).toBeNull();
+  });
+
+  it('returns null when projected is below the threshold', () => {
+    vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', undefined);
+    // 80% of 100_000 = 80_000. projected = ceil(70_000 + 0/3) = 70_000 < 80_000
+    expect(contextReliefDue(70_000, 0, 100_000)).toBeNull();
+  });
+
+  it('returns { projected, fraction } exactly at the threshold', () => {
+    vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', undefined);
+    // 80% of 100_000 = 80_000. projected = 80_000 >= 80_000 -> fires
+    const result = contextReliefDue(80_000, 0, 100_000);
+    expect(result).not.toBeNull();
+    expect(result?.projected).toBe(80_000);
+    expect(result?.fraction).toBe(0.80);
+  });
+
+  it('returns { projected, fraction } above the threshold', () => {
+    vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', undefined);
+    // projected = ceil(85_000 + 3000/3) = 86_000 >= 80_000
+    const result = contextReliefDue(85_000, 3_000, 100_000);
+    expect(result).not.toBeNull();
+    expect(result?.projected).toBe(86_000);
+    expect(result?.fraction).toBe(0.80);
   });
 });
 

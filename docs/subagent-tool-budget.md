@@ -105,9 +105,10 @@ On a 131,072-token model, two implementation children hit the 95%
 context-pressure guard after 88 and 113 tool calls and were forced into the
 wind-down with half-finished work.
 
-To address this, the openai-compatible provider adds a child-only mid-turn
-relief pass that fires in the tool loop on each round, after results are
-committed to the journal and before the round-cap notice is injected.
+To address this, both the openai-compatible and anthropic-direct providers add
+a child-only mid-turn relief pass that fires in the tool loop on each round,
+after results are committed to the journal and before any inter-round steering
+is injected.
 
 **What triggers it.** When a forked child's projected context (last-round
 footprint plus appended bytes divided by 3) crosses a configurable relief
@@ -117,22 +118,32 @@ place and replaced with compact placeholder text. The journal records the edit.
 If nothing qualifies, the pass is a no-op. The tool loop then continues
 normally to the next model round with the reduced history.
 
-**Scope.** Child-only and openai-compatible only. Every forked child
-qualifies, including skill and compose forks. Top-level sessions are never
-affected. The 95% guard, `windDownForContextPressure`, and its wind-down stop
-reason are byte-for-byte unchanged.
+The limit used is `contextLimitFor(model, false)` on both providers. The
+anthropic-direct path always passes `subscriptionPath=false` because that
+provider never uses the ChatGPT OAuth route.
+
+**Scope.** Child-only. Every forked child qualifies on both providers,
+including skill and compose forks. Top-level sessions are never affected.
+
+**Provider difference.** The openai-compatible path retains a separate 95%
+wind-down guard (`windDownForContextPressure`) that fires above the relief
+mark and forces a graceful final-synthesis round. The anthropic-direct path has
+no such guard: if relief cannot keep the projected context below the model
+limit, the next `messages.create` call will fail with an HTTP 400 from the
+provider, the same as before this feature existed.
 
 **What the child sees.** Cleared tool results appear as a one-line placeholder
-noting that the content was compacted; the tool name and tool_call_id are
+noting that the content was compacted; the tool name and tool_use_id are
 preserved so the message pairing stays valid. The child's own next assistant
 message sees the reduced history.
 
 **Configuration.** `AFK_CONTEXT_RELIEF_PCT` (default 80, valid 1 to 99). Set
 to `0`, `off`, `false`, or `no` to disable. Setting it at or above
-`AFK_CONTEXT_GUARD_PCT` (default 95) means the guard fires before relief can,
-so choose a value clearly below the guard threshold.
+`AFK_CONTEXT_GUARD_PCT` (default 95) means the guard fires before relief can
+on the openai-compatible path, so choose a value clearly below the guard
+threshold.
 
 **Idempotence.** Already-cleared results are skipped by
 `microcompactToolResults`, so repeated passes are safe. If relief stops
-reclaiming enough to prevent the projection from climbing to 95%, the
-unchanged guard fires and winds the child down gracefully.
+reclaiming enough to prevent the projection from climbing to 95% (openai) or
+the raw model limit (anthropic), the respective failure path applies.

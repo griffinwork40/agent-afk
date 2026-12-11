@@ -20,8 +20,9 @@ export const CONTEXT_PRESSURE_NOTE =
 //   - relief threshold: child-only early-relief mark below the operational
 //     threshold. Configurable via AFK_CONTEXT_RELIEF_PCT (default 80). When a
 //     forked child crosses this mark, old tool results are cleared in place so
-//     the tool loop continues. Only the openai-compatible provider implements
-//     relief; the 95% guard and its wind-down are unaffected.
+//     the tool loop continues. Both the openai-compatible and anthropic-direct
+//     providers implement relief; the 95% guard and its wind-down (openai-compat
+//     only) are unaffected.
 export function projectedContextTokens(lastRoundTokens: number, appendedBytes: number): number {
   return Math.ceil(lastRoundTokens + appendedBytes / 3);
 }
@@ -38,23 +39,6 @@ export function projectedContextTokens(lastRoundTokens: number, appendedBytes: n
  * prevents both dead children's fatal requests while cutting the survivor only
  * 1 batch early (82nd of 82 batches). Higher fractions fired too late for
  * dead-6 (real ctx 278k already past the 272k route limit).
- *
- * Anthropic-path parity: the same `projectedContextTokens` helper could be
- * used, but wiring it into the Anthropic loop requires non-trivial changes that
- * go beyond a 'small change':
- *   1. `TurnAccumulator.usage.contextWindowTokens` is set AFTER each round
- *      completes (`addRoundUsage`), so a pre-send check must use the previous
- *      round's value — the same stale-by-one-round pattern the OpenAI path uses
- *      for `lastUsage`, but there is no equivalent accessible field in
- *      `RunTurnInput` today.
- *   2. `contextLimitFor(model, false)` (Anthropic never uses the subscription
- *      path) would need to be called with the resolved wire model string from
- *      inside the loop, where `input.model` is available.
- *   3. The injection site is between `runToolRound` and the next `openRound`
- *      inside `loop.ts`, which already exceeds 400 lines; adding a guard block
- *      there would grow it further and require a new sub-module.
- * Net assessment: feasible with a dedicated B3 lane; not a small change to add
- * here without risking regression in the Anthropic-direct loop.
  */
 export function contextGuardFraction(
   route: 'codex-subscription' | 'anthropic' | 'openai-api',
@@ -91,6 +75,30 @@ export function contextPressure(
   fraction = 0.95,
 ): boolean {
   return limit > 0 && projectedContextTokens(lastRoundTokens, appendedBytes) >= limit * fraction;
+}
+
+/**
+ * Shared decision function for child-only mid-turn context relief.
+ *
+ * Returns `{ projected, fraction }` when relief is due, or `null` when:
+ *   - `contextReliefFraction()` is null (disabled via env),
+ *   - `limit <= 0` (unknown model window), or
+ *   - `projectedContextTokens(lastRoundTokens, appendedBytes) < limit * fraction`.
+ *
+ * Both the openai-compatible and anthropic-direct providers call this so the
+ * relief-due decision stays in one place.
+ */
+export function contextReliefDue(
+  lastRoundTokens: number,
+  appendedBytes: number,
+  limit: number,
+): { projected: number; fraction: number } | null {
+  const fraction = contextReliefFraction();
+  if (fraction === null) return null;
+  if (limit <= 0) return null;
+  const projected = projectedContextTokens(lastRoundTokens, appendedBytes);
+  if (projected < limit * fraction) return null;
+  return { projected, fraction };
 }
 
 /**
