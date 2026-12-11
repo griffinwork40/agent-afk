@@ -9,6 +9,7 @@
  */
 
 import { env } from '../../config/env.js';
+import { resolveDelegationProfile } from '../../config/delegation-profiles.js';
 import type { IAgentSession } from '../types.js';
 import type { ModelProvider } from '../provider.js';
 import type { AgentModelInput, CanUseTool } from '../types.js';
@@ -31,6 +32,7 @@ import type { BackgroundAgentRegistry } from '../background-registry.js';
 import type { AgentRegistry } from '../agents/types.js';
 import type { SdkPluginConfig } from '../types/sdk-types.js';
 import type { HookRegistry } from '../hooks.js';
+import { attachChildGate, childGateOpt, type ChildGateArgs, type ChildGateOptions } from './nesting.can-use-tool.js';
 
 export const DEFAULT_MAX_NESTING_DEPTH = 3;
 
@@ -65,17 +67,38 @@ export const MAX_NESTING_DEPTH_CEILING = 6;
  */
 export function resolveMaxNestingDepth(): number {
   const raw = env.AFK_MAX_NESTING_DEPTH;
-  if (raw === undefined) return DEFAULT_MAX_NESTING_DEPTH;
-  const trimmed = raw.trim();
-  if (!/^\d+$/.test(trimmed)) return DEFAULT_MAX_NESTING_DEPTH;
-  const n = Number(trimmed);
-  if (!Number.isInteger(n) || n < 0 || n > MAX_NESTING_DEPTH_CEILING) {
+  // Individual env var wins over any profile value.
+  if (raw !== undefined) {
+    const trimmed = raw.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const n = Number(trimmed);
+      if (Number.isInteger(n) && n >= 0 && n <= MAX_NESTING_DEPTH_CEILING) {
+        return n;
+      }
+      // Parseable but out-of-range (e.g. "7" above the ceiling of 6): the env
+      // var was explicitly set to an invalid value, so the profile must NOT win.
+      // Return the default immediately rather than falling through.
+      return DEFAULT_MAX_NESTING_DEPTH;
+    }
+    // Unparseable (non-decimal, NaN, etc.): the env var was explicitly set but
+    // is not a valid value. Return the default immediately — do NOT fall through
+    // to the profile, because "individual env vars always override profile values".
+    // A set-but-broken var must win over any profile, same as the out-of-range path above.
     return DEFAULT_MAX_NESTING_DEPTH;
   }
-  return n;
+  // Consult the delegation profile when no explicit depth var is set.
+  const profile = resolveDelegationProfile(env.AFK_DELEGATION_PROFILE);
+  if (profile !== undefined) {
+    const profileDepth = profile.maxNestingDepth;
+    // Profile values are internally validated at definition time; clamp anyway.
+    if (profileDepth >= 0 && profileDepth <= MAX_NESTING_DEPTH_CEILING) {
+      return profileDepth;
+    }
+  }
+  return DEFAULT_MAX_NESTING_DEPTH;
 }
 
-export interface ChildProviderFactoryArgs {
+export interface ChildProviderFactoryArgs extends ChildGateArgs {
   childExecutor: SubagentExecutor;
   childSkillExecutor?: SkillExecutor;
   /**
@@ -160,7 +183,26 @@ export function createStubParentSession(
 //
 // 'procedure_write' is deliberately NOT included: there is no analogous safe subset — a
 // procedure is either written or not. Per-skill opt-in remains the intended route.
-export const CHILD_ALLOWED_TOOLS = [...BUILTIN_TOOL_NAMES, ...AWARENESS_TOOL_NAMES, 'memory_search', 'memory_update', ...WORKSPACE_CHILD_TOOL_NAMES, 'agent', 'skill', 'state_get', 'state_query'];
+//
+// desktop_* tools are deliberately excluded (integration-risk I1): desktop tools
+// drive the pointer and keyboard of the host machine. A forked child that can call
+// desktop_screenshot shares the same physical display as its parent and any other
+// sibling — there is no per-child isolation. Any delegation of desktop capability
+// must be explicit and single-owner. The host-wide exclusive ownership lock (Tranche 2)
+// will enforce the single-owner invariant; for now, exclusion from children is the
+// conservative safe default. `desktop_*` tools start with 'desktop_' and are
+// identified by that prefix so future input tools are excluded automatically.
+export const CHILD_ALLOWED_TOOLS = [
+  ...BUILTIN_TOOL_NAMES.filter((t) => !t.startsWith('desktop_')),
+  ...AWARENESS_TOOL_NAMES,
+  'memory_search',
+  'memory_update',
+  ...WORKSPACE_CHILD_TOOL_NAMES,
+  'agent',
+  'skill',
+  'state_get',
+  'state_query',
+];
 
 // Recon allowlist for a READ-ONLY skill's forked child. This is the tool half
 // of read-only-skill enforcement (the bash half is the dispatcher's
@@ -203,6 +245,7 @@ export const RECON_ALLOWED_TOOLS: readonly string[] = [
   ...AWARENESS_TOOL_NAMES,
   'memory_search',
   // Ephemeral per-session workspace publish + query — see this block's header note.
+  // workspace_subscribe excluded: recon children have no SubagentHandle delivery buffer.
   'workspace_publish',
   'workspace_query',
   'agent',
@@ -210,6 +253,7 @@ export const RECON_ALLOWED_TOOLS: readonly string[] = [
   // State store reads — read-only by construction, no repo mutation.
   // Same rationale as memory_search inclusion above.
   'state_get', 'state_query',
+  'artifact_get', 'artifact_list', 'artifact_read',
 ];
 
 // Skills treated as read-only by NAME, independent of their SKILL.md
@@ -229,7 +273,7 @@ export const DEFAULT_READ_ONLY_SKILLS: ReadonlySet<string> = new Set(['ground-st
  * between sibling dispatches — folding them into closure keeps every
  * call site in the executors free of provider-routing detail.
  */
-export interface CreateChildProviderFactoryOptions {
+export interface CreateChildProviderFactoryOptions extends ChildGateOptions {
   /**
    * OpenAI-compatible endpoint URL. Forwarded as `baseURL` when the factory
    * builds an `OpenAICompatibleProvider` for an OpenAI-routed child. Sourced
@@ -245,6 +289,13 @@ export interface CreateChildProviderFactoryOptions {
    * in-memory store as the parent.
    */
   workspaceStore?: WorkspaceStore;
+  /**
+   * Override the default destructive-git gate for child sessions. When
+   * absent or `true` (the default), all child sessions are blocked from
+   * running working-tree-destructive git commands. Pass `false` only for
+   * callers that explicitly need to opt out (e.g. integration test harnesses).
+   */
+  blockDestructiveGit?: boolean;
 }
 
 /**
@@ -265,7 +316,9 @@ export interface CreateChildProviderFactoryOptions {
 export function createChildProviderFactory(
   opts: CreateChildProviderFactoryOptions = {},
 ): (args: ChildProviderFactoryArgs) => ModelProvider {
-  return ({ childExecutor, childSkillExecutor, model, allowedTools, readOnlyBash, customTools, subscribeHandler }) => {
+  // The gate is also registered on the factory itself so depth-cap providers
+  // and inline skill handlers can reach it (nesting.can-use-tool.ts).
+  return attachChildGate(({ childExecutor, childSkillExecutor, model, allowedTools, readOnlyBash, customTools, subscribeHandler, origin }: ChildProviderFactoryArgs): ModelProvider => {
     const providerOpts = {
       // A read-only skill's child passes `allowedTools: RECON_ALLOWED_TOOLS`
       // (no write_file/edit_file); everyone else gets the full CHILD_ALLOWED_TOOLS.
@@ -279,10 +332,15 @@ export function createChildProviderFactory(
       // never write to the state store (state_put/cas/delete). Independent of
       // readOnlyMemory so fact writes remain open while state writes stay closed.
       readOnlyState: true as const,
+      // Destructive-git gate: ALL child sessions are blocked by default; callers
+      // may pass `blockDestructiveGit: false` via opts to opt out explicitly.
+      ...(opts.blockDestructiveGit !== false ? { blockDestructiveGit: true as const } : {}),
+      ...(subscribeHandler !== undefined ? { subscribeHandler } : {}),
       // Custom tools injected at fork time (e.g. emit_progress). The provider
       // constructor is the only read point — config.customTools is not consulted
       // at query time when a pre-built provider is set.
       ...(customTools !== undefined && customTools.length > 0 ? { customTools } : {}),
+      ...childGateOpt(opts.childCanUseTool, origin), // surface approval gate (nesting.can-use-tool.ts)
     };
     const route = providerForModel(typeof model === 'string' ? model : undefined);
     if (route === 'openai-compatible') {
@@ -299,9 +357,8 @@ export function createChildProviderFactory(
     return new AnthropicDirectProvider({
       ...providerOpts,
       ...(opts.workspaceStore !== undefined ? { workspaceStore: opts.workspaceStore } : {}),
-      ...(subscribeHandler !== undefined ? { subscribeHandler } : {}),
     });
-  };
+  }, opts.childCanUseTool);
 }
 
 /**
@@ -350,22 +407,25 @@ export function buildReadOnlyReconProvider(
   // store never grants a tool the allowlist omits (see grantsTool). Undefined
   // when workspace is disabled (AFK_WORKSPACE_DISABLED).
   workspaceStore?: WorkspaceStore,
+  // Surface approval gate (nesting.can-use-tool.ts); runs after the allowlist.
+  canUseTool?: CanUseTool,
 ): ModelProvider {
   // Materialize the allowlist per call so test/runtime mutation of the shared
   // array doesn't bleed across siblings (mirrors buildPhaseRestrictedProvider).
   const permissions = { allowedTools: [...(allowedTools ?? RECON_ALLOWED_TOOLS)] };
   const route = providerForModel(typeof model === 'string' ? model : undefined);
-  const store = workspaceStore !== undefined ? { workspaceStore } : {};
+  const store = { ...(workspaceStore !== undefined ? { workspaceStore } : {}), ...(canUseTool !== undefined ? { canUseTool } : {}) };
   if (route === 'openai-compatible') {
     return new OpenAICompatibleProvider({
       permissions,
       readOnlyBash: true,
       readOnlyMemory: true,
+      blockDestructiveGit: true,
       ...(openaiBaseUrl !== undefined ? { baseURL: openaiBaseUrl } : {}),
       ...store,
     });
   }
-  return new AnthropicDirectProvider({ permissions, readOnlyBash: true, readOnlyMemory: true, ...store });
+  return new AnthropicDirectProvider({ permissions, readOnlyBash: true, readOnlyMemory: true, blockDestructiveGit: true, ...store });
 }
 
 /**
@@ -470,6 +530,7 @@ export function buildComposeNodeProvider(
   const common = {
     permissions: { allowedTools: effectiveAllowedTools },
     readOnlyMemory: true,
+    blockDestructiveGit: true as const,
     ...(workspaceStore !== undefined ? { workspaceStore } : {}),
     ...(readOnlyBash === true ? { readOnlyBash: true } : {}),
     ...(canUseTool !== undefined ? { canUseTool } : {}),
@@ -554,6 +615,11 @@ export function createChildSkillExecutorFactory(
   // #3961: shared billing-stream registry owned by the root manager. Trailing optional
   // so all existing positional callers remain valid.
   parentBillingStreams?: Set<Promise<void>>,
+  // #5597: mutable ref so /subagent-model updates propagate to nested skill
+  // children at depth ≥ 2 without rebuilding the factory. When present, wins
+  // over the plain `defaultSubagentModel` param captured at bootstrap time.
+  // Trailing optional — all existing positional callers remain valid.
+  defaultSubagentModelRef?: { current: AgentModelInput | undefined },
 ): (
   depth: number,
   maxDepth: number,
@@ -573,7 +639,11 @@ export function createChildSkillExecutorFactory(
     skillDispatchName?: string,
     journalParent?: JournalParent,
     rootSessionId?: string,
-  ) => SkillExecutor = (depth, maxDepth, signal, inheritedCwd, inheritedReadScope, skillDispatchName, journalParent, rootSessionId) => {
+    // L4-02 (#5546): caller's effective allowlist — threaded into the nested
+    // SkillExecutor so `ctx.allowedTools` is populated and
+    // `buildForkedChildConfig` intersects skill tool lists with it.
+    callerAllowedTools?: string[],
+  ) => SkillExecutor = (depth, maxDepth, signal, inheritedCwd, inheritedReadScope, skillDispatchName, journalParent, rootSessionId, callerAllowedTools) => {
     // Invariant: the closure-captured `cwd` is frozen at bootstrap. For
     // born-named `afk -w` worktrees it is `undefined` (the worktree is
     // created on turn 1 via worktree-autoname, after bootstrap). A later
@@ -604,7 +674,7 @@ export function createChildSkillExecutorFactory(
       // nested skill child (and the SubagentExecutor it builds) defaults to the
       // parent's provider rather than the Anthropic `sonnet` literal. Falls
       // back to 'sonnet' when the caller omits the arg (legacy/test callers).
-      defaultSubagentModel: defaultSubagentModel ?? 'sonnet',
+      defaultSubagentModel: defaultSubagentModelRef?.current ?? defaultSubagentModel ?? 'sonnet',
       apiKey,
       ...(baseUrl !== undefined ? { baseUrl } : {}),
       // Endpoint threads through every depth (factory closes over openaiBaseUrl,
@@ -680,6 +750,11 @@ export function createChildSkillExecutorFactory(
       // #3961: propagate root's billing-stream registry so depth-2+ abandoned streams
       // from skill-fork managers surface in rootManager.getPendingChildBillingStreams().
       ...(parentBillingStreams !== undefined ? { parentBillingStreams } : {}),
+      // L4-02 (#5546): caller's effective allowlist. Without this, ctx.allowedTools
+      // is always undefined in nested SkillExecutors and the three-branch intersection
+      // in buildForkedChildConfig falls through — a restricted agent can fork a skill
+      // whose tool list exceeds its own cage.
+      ...(callerAllowedTools !== undefined ? { allowedTools: callerAllowedTools } : {}),
     });
   };
   return factory;
@@ -726,9 +801,12 @@ export function buildSkillRestrictedProvider(
   // schemas and the dispatcher gate; grantsTool reports false). Trailing
   // optional so all existing positional callers are unaffected.
   workspaceStore?: WorkspaceStore,
+  // Surface approval gate (nesting.can-use-tool.ts); runs after the allowlist.
+  canUseTool?: CanUseTool,
 ): ModelProvider {
   // Materialise once per fork so runtime array mutations don't bleed across siblings.
   const permissions = { allowedTools: [...allowedTools] };
+  const gate = canUseTool !== undefined ? { canUseTool } : {};
   const route = providerForModel(typeof model === 'string' ? model : undefined);
   // readOnlyBash: forwarded when the restricted surface additionally gates
   // mutating shell (named agents with `bash: read-only`, cage cap paths).
@@ -739,12 +817,14 @@ export function buildSkillRestrictedProvider(
       ...(readOnlyBash ? { readOnlyBash: true } : {}),
       ...(openaiBaseUrl !== undefined ? { baseURL: openaiBaseUrl } : {}),
       ...(workspaceStore !== undefined ? { workspaceStore } : {}),
+      ...gate,
     });
   }
   return new AnthropicDirectProvider({
     permissions,
     ...(readOnlyBash ? { readOnlyBash: true } : {}),
     ...(workspaceStore !== undefined ? { workspaceStore } : {}),
+    ...gate,
   });
 }
 
@@ -776,12 +856,16 @@ export function buildPhaseRestrictedProvider(
   // ephemeral per root session), but the provider only advertises and handles
   // them when it holds a store. Undefined when workspace is disabled.
   workspaceStore?: WorkspaceStore,
+  // The fork config's `canUseTool` (e.g. a surface approval gate). A prebuilt
+  // provider ignores `config.canUseTool`, so it must arrive here; runs after
+  // the phase allowlist. Absent => options unchanged.
+  canUseTool?: CanUseTool,
 ): ModelProvider {
   // The allowlist is materialized once per fork so any test or runtime
   // mutation of the array doesn't bleed across sibling subagents.
   const permissions = { allowedTools: [...READ_ONLY_PHASE_TOOLS] };
   const route = providerForModel(typeof model === 'string' ? model : undefined);
-  const store = workspaceStore !== undefined ? { workspaceStore } : {};
+  const store = { ...(workspaceStore !== undefined ? { workspaceStore } : {}), ...(canUseTool !== undefined ? { canUseTool } : {}) };
   if (route === 'openai-compatible') {
     return new OpenAICompatibleProvider({ permissions, ...store });
   }

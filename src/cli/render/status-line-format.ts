@@ -12,13 +12,13 @@
 
 import { basename, dirname } from 'node:path';
 import type { PermissionMode } from '../../agent/types/sdk-types.js';
-import type { RiskCategory } from '../../agent/risk-classifier.js';
 import { truncateDisplayWidth, displayWidth } from '../display.js';
 import { palette } from '../palette.js';
 import { formatContextBar } from './context-bar.js';
 import { formatQuotaIndicator, type QuotaWindows } from '../quota-indicator.js';
 import { formatCwd } from '../format-cwd.js';
 import { formatTokens } from '../format-utils.js';
+import { resolveBinding } from '../../agent/session/model-slots.js';
 
 export interface StatusLineFields {
   model: string;
@@ -31,22 +31,11 @@ export interface StatusLineFields {
   /**
    * Current REPL permission mode. Renders a never-dropped indicator: `○ default`
    * (default/contained mode, success tone), `● plan` (plan mode, warning tone),
-   * `◐ AFK` (autonomous/AFK mode, info tone), or `⚡ bypass` (bypassPermissions,
-   * bypass tone — a cool "full-power" badge, not a caution glyph).
+   * or `⚡ bypass` (bypassPermissions, bypass tone). Only `plan` and
+   * `bypassPermissions` exist alongside `default` (`autonomous` was removed
+   * in #5165).
    */
   permissionMode?: PermissionMode;
-  /**
-   * Risk category of the last gate decision that was held or escalated in AFK
-   * mode (#3900). Rendered as a bracketed chip immediately after the mode
-   * indicator when in `autonomous` mode — e.g. `◐ AFK [workspace-write]` —
-   * so a reviewer scanning the status line can see at a glance which rule
-   * family last paused the session. Cleared (undefined) between holds.
-   * Uses the `warning` palette tone so it reads as "needs attention" without
-   * alarming (distinct from `error`). Takes droppablePriority 1.5 — shed
-   * after the git branch (priority 1) but before contextPct (priority 2) on
-   * narrow terminals, since the mode chip it annotates is never-drop.
-   */
-  lastHeldCategory?: RiskCategory;
   /**
    * Effective working directory for the session. Rendered leftmost so that
    * right-edge truncation (which strips trailing parts first) preserves the
@@ -144,6 +133,41 @@ export interface StatusLineFields {
   usageAwarenessOff?: boolean;
 }
 
+// The status field carries the session's display name (alias, slot, or raw ID).
+// Resolve against in-memory bindings; an endpoint or protocol is not a maker.
+//
+// Memoized: the resolved id is session-stable (slot bindings don't change mid-
+// session), so we cache by display name to avoid re-running resolveBinding on
+// every repaint.
+const _modelChipColorCache = new Map<string, (s: string) => string>();
+/** Clear the memoized chip-color cache. Call in test `afterEach` when slot
+ *  bindings are reset between cases — the cache is session-stable in production
+ *  but must be invalidated whenever `setSlotBindings` / `resetSlotBindings`
+ *  fires in tests (finding 7). */
+export function clearModelChipColorCache(): void {
+  _modelChipColorCache.clear();
+}
+function modelChipColor(model: string) {
+  const cached = _modelChipColorCache.get(model);
+  if (cached) return cached;
+  const { id: resolved } = resolveBinding(model);
+  // Guard: DIRECT_MODEL_ALIASES is a plain object whose prototype carries
+  // built-in keys like `constructor`. When a model name coincides with one of
+  // those keys, resolveBinding returns the prototype property (a Function) not
+  // a string. Treat any non-string id as unrecognised → brand color.
+  let color: (s: string) => string;
+  if (typeof resolved === 'string') {
+    const id = resolved.trim().toLowerCase();
+    if (/^claude-[\w.-]+$/.test(id)) color = palette.modelProviderAnthropic;
+    else if (/^(?:gpt-[\w.-]+|o\d+(?:-[\w.-]+)?|codex(?:-[\w.-]+)?)$/.test(id)) color = palette.modelProviderOpenAI;
+    else color = palette.brand;
+  } else {
+    color = palette.brand;
+  }
+  _modelChipColorCache.set(model, color);
+  return color;
+}
+
 // ── Helpers ──────────────────────────────────────────────────────────
 
 interface Part {
@@ -186,7 +210,7 @@ function buildGitSegment(branch: string, pr: number | undefined): string {
 export function formatStatusLine(f: StatusLineFields, maxW: number): string {
   // Tone hierarchy (all existing palette roles -- no new hex): the row earns a
   // "finished" read from CONTRAST between tiers, not uniform brightness.
-  //   primary   -- model (brand) + mode chip (plan/AFK/bypass): already colored.
+  //   primary   -- model (Anthropic/OpenAI/brand color) + mode chip (plan/AFK/bypass): already colored.
   //   secondary -- branch, cost, tokens, context %: readable `chrome` slate
   //               (lifted from near-invisible `meta`/`dim`) so they're legible.
   //   recessive -- cwd path, separators, `⎇`/bar-track glyphs: stay `dim`/`meta`.
@@ -199,7 +223,7 @@ export function formatStatusLine(f: StatusLineFields, maxW: number): string {
   // Model chip: never-drop, leftmost. Placing it first protects it from
   // right-edge truncation -- any right-edge shear always hits the rightmost
   // fields (tokens, cost, context) first (#1343).
-  parts.push({ text: palette.brand(f.model) });
+  parts.push({ text: modelChipColor(f.model)(f.model) });
 
   // Invariant: afk-worktree cwd/branch dedupe. `.afk-worktrees/<slug>`
   // directories are named by replacing `/` with `-` in the branch that
@@ -241,30 +265,10 @@ export function formatStatusLine(f: StatusLineFields, maxW: number): string {
   // Permission mode chip (never-drop).
   if (f.permissionMode === 'plan') {
     parts.push({ text: palette.warning('● plan') });
-  } else if (f.permissionMode === 'autonomous') {
-    parts.push({ text: palette.info('◐ AFK') });
   } else if (f.permissionMode === 'bypassPermissions') {
-    parts.push({ text: palette.bypass('⚡ bypass') });
-  } else if (f.permissionMode === 'default') {
-    parts.push({ text: palette.success('○ default') });
+    parts.push({ text: palette.unrestricted('⚡ unrestricted') });
   }
-
-  // Last-held risk category chip (#3900): shown only in autonomous mode so
-  // reviewers of an unattended run see which rule family last paused the gate.
-  // Invariant: permissionMode is checked here rather than relying on the chip
-  // emitted above (lines 235-236) because that block runs unconditionally and
-  // this guard must stay independent. The duplicate condition is intentional.
-  // Invariant: droppablePriority 1.5 and 2.5 are the only non-integer priorities
-  // in this function. 1.5 places the risk-category chip between branch (1) and
-  // context (2); 2.5 places the usage-awareness chip between context (2) and
-  // cost (3). All other priorities are integers; both are load-bearing and must
-  // not be renumbered.
-  if (f.lastHeldCategory !== undefined && f.permissionMode === 'autonomous') {
-    parts.push({
-      text: palette.warning(`[${f.lastHeldCategory}]`),
-      droppablePriority: 1.5,
-    });
-  }
+  // 'default' is deprecated; no chip rendered — sessions now baseline at bypassPermissions.
 
   if (f.usageAwarenessOff) {
     parts.push({ text: palette.dim('usage hidden'), droppablePriority: 2.5 });

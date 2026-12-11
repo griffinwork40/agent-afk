@@ -39,6 +39,12 @@ const PINNED_HASHES = {
   // framework plugin at the time it was bundled.
   automate: '95645aa07d28ea69384f81ff3e694d7899ee153ede53fda8a8c8790e628437e9',
   contract: '0ea822d8124f5fc55103a3e5e6d0fcb43889bf3f089bc722350da02ecf4f960f',
+  // consumer-map: unified merge of blast-radius + impact-map. Takes either a
+  // diff (PR, patch, git diff) or a named target (symbol, module, config key)
+  // and maps the full consumer surface via 3 parallel context-blind probes.
+  // Bundled-only; no upstream counterpart.
+  'consumer-map':
+    '62fcfd8d8bd4fe596b42b5bf29211d7449a771ef3248a1c22828baf041838b9d',
   // Hash re-bumped during PR #187 review: the Merge section now routes the
   // second convergence condition (≥2 critics agree on the same alternative) to
   // Wave 3.5 — prose-consistency fix only; no behavior change to the guard.
@@ -51,7 +57,7 @@ const PINNED_HASHES = {
   // convergence / ≠original+1-critic) explicitly. No frontmatter change
   // (context: load preserved). Bundled-only body; nothing to back-port.
   'devils-advocate':
-    'ae6f17e553e865d7bfb734bed455d89f4cbbcdd6304ef6a8f8a38679a441600e',
+    '41a9e8a81d1e6f8262da74d575d20e3f8d0cc9fcdf5c0a6b383048c3a1378dc6',
   // diagnose is bundled-only (no upstream counterpart). It ships
   // as the agent-driven /diagnose (context: fork) that replaced the retired
   // vendored TS orchestrator (src/skills/diagnose/). Hash bumps need no parallel
@@ -64,7 +70,7 @@ const PINNED_HASHES = {
   // subagent-executor.isolation.test.ts + input-parse.ts confirm it is honored
   // at any depth, incl. nested inside a forked skill). Behavior-preserving prose
   // correction; frontmatter (context: fork) unchanged.
-  diagnose: '32e74b291f913433efdc524d4e98fde4a75a9cbc6c57a11618f9c18366a671b1',
+  diagnose: '059173dffb13d63de04ef21d90946e70740d57eab60da760b7f2e770f8fa9add',
   // false-completion-gate, fix-pr, polish: high-usage user-scope skills bundled
   // in #943. No upstream counterpart — bundled-only.
   'false-completion-gate':
@@ -98,7 +104,7 @@ const PINNED_HASHES = {
   // wave keeps dispatching). The upstream ground-state has neither layer, so
   // both lines are permanent bundled-only divergence.
   'ground-state':
-    '1d0ba01a4c9a3a28713cd1bf1fd7faef57b90b50fd199c0092233049629f9a33',
+    '3bb1802f12678cf000e1f7691626b7e7a519e787c45fb5da83e571131c6626a3',
 
   polish:
     '03c7d8d1f593d4aca3327247d5c226e957bae84982b8a438c5834ba74ee4184c',
@@ -113,7 +119,9 @@ const PINNED_HASHES = {
   // (`pnpm test <file>` / `pnpm test -t "AuthService"`) plus a note to never emit
   // the `--` form. Bundled-only — mirror into the user-scope /refactor at
   // ~/.afk/skills/ if it drifts back.
-  refactor: '3823a970ce2fa7bdf0b2c40713de633e6ed3d450c0ad5665d342764fd51cee26',
+  // #4993: replace the child-blocked checkout discard advice with preservation
+  // and an explicit single-file git-show alternative. Bundled-only child gate.
+  refactor: '66381a9023f9424e4bca97e273e951d7290188c7afb7aafb80959f1054068cad',
   research: '052f8ec6f467f5b9200bea01286bebecf079c7135897a6a503c9cd74a019304b',
   // History: /review Wave 1 no longer mandates a `git show` re-read (#726,
   // #777); severity and disposition split into separate axes with an explicit
@@ -128,13 +136,16 @@ const PINNED_HASHES = {
 
 
 
-  review: '9ba6d2f1d7b2307e7fa33d921ba842e7603d2b463b0e66698a56236fedf6a722',
+  // Hash re-bumped: resolve PR #5479 review findings — TOCTOU race (mktemp -u),
+  // path-safety checks hoisted before both cleanup paths, Git ≥2.17 version gate,
+  // LFS pointer detection after worktree creation.
+  review: '6c8850ac14f7da39b436f9641ba968ebfb5cd281f6c51e50a9ca68c46d121acc',
   // History: /shadow-verify gained the confidence-trigger + composition-axis
   // verdicts (#52, #187).
   // Hash re-bumped: search-surface sharing + explicit verifier budgets (#995).
   // Full rationale: docs/bundled-plugins.md#shadow-verify-52
   'shadow-verify':
-    '23526494dffc575b6202a99920b4e57763764f81d6adff0c98b2f174d63c0bc3',
+    '8289b4afde218f588ad1bb8b543c8cf6452b1dfcaf200714edddb290da59d5e9',
   // Hash bumped 2026-06: Phase 4 (commit) + Phase 8 (PR) switched from the
   // `--body "$(cat <<'EOF' … EOF)"` heredoc-in-command-substitution antipattern
   // to the file-based form (`git commit -F` / `gh pr create --body-file`). The
@@ -143,7 +154,7 @@ const PINNED_HASHES = {
   // git/gh ran, failing the call or recording a mangled/truncated body. The
   // file-based form matches the safe convention already used in src/agent/gh.ts.
   // BACK-PORT GAP: the same fix should still land in the upstream /ship skill.
-  ship: '6b8d1504f825c98c00e3c5b96c131e43113eeafd7cc5fe1b082fd6dd6160bfe2',
+  ship: '41bc96dc75475feaa148a1dcae24af2f73fd32071efea0b04ea2262f70865b26',
   // simplify is bundled-only (no upstream counterpart).
   simplify:
     'a984a507872949e17c87ab72979cb089524ba1da899f38af80fd0e725ebff667',
@@ -152,7 +163,13 @@ const PINNED_HASHES = {
   // current session and dispatches a single read-only research sub-agent.
   // No upstream counterpart in the public plugin — bundled-only.
   orient: 'decf46404d299d84c590773b8e4a672c02b6c93fd5ce7c5334ae5fe8b33be318',
-  spec: '167e7cbb84de5b716efa11bb9f20a6e4b940f6f9a6d1812a7fbd735dae4f67dd',
+  // spec: added in PR #5503 (fix(spec): add mandatory critic wave before presenting
+  // spec to user). Bundled-only skill — no upstream counterpart in the public plugin,
+  // so no parallel upstream PR is required.
+  // Hash re-bumped in #5517: critic now dispatched as research-agent (read-only),
+  // workspace preamble explicitly excluded from critic context, example checks made
+  // domain-neutral, fallback added for critic failure, and /mint cascade gap documented.
+  spec: '7a834cf50e5ed235d96a2f1bfddfbd7eab8f8110d5642cfa51d40c3a7a0f6c33',
 } as const;
 
 type SkillName = keyof typeof PINNED_HASHES;
@@ -234,6 +251,49 @@ describe('bundled skills', () => {
       expect(withoutInvariant).not.toMatch(gitCommand);
     });
 
+    it('review prepares and cleans up a snapshot at the reviewed ref (#5414)', () => {
+      const content = readBundled('review');
+      expect(content).toContain('git cat-file -e <sha>^{commit}');
+      // Worktree-based snapshot: mktemp -u (no TOCTOU race) + git worktree add --detach.
+      expect(content).toContain('git worktree add --detach "$snapshot_dir" "$reviewed_ref"');
+      expect(content).toContain('`mktemp -u`');
+      expect(content).toContain('TOCTOU race');
+      const fetchCommand = content.match(/`(git fetch [^`]+)`/)?.[1];
+      expect(fetchCommand).toMatch(/ --no-auto-maintenance(?= )/);
+      expect(fetchCommand).toMatch(/ --no-write-fetch-head(?= )/);
+      expect(fetchCommand).toMatch(/ --refmap=(?= )/);
+      expect(content).toContain('**Inline fallback (`prefetched-files`).**');
+      expect(content).toMatch(
+        /\*\*Snapshot cleanup \(mandatory\):\*\*[^\n]*wait until all dispatched Wave 1 reviewers have returned or failed/,
+      );
+      // Guard: path-safety checks hoisted BEFORE both cleanup paths (git worktree remove AND rm -rf).
+      expect(content).toContain('Before ANY cleanup path');
+      expect(content).toContain('resolve both the snapshot path and the repository root to canonical absolute paths');
+      expect(content).toContain('the snapshot is not the repository, is not inside the repository, and is not an ancestor of the repository');
+      expect(content).toContain('compare as directory boundaries on the resolved paths');
+      // Reject on unconfirmed symlink or unconfirmable paths; fail closed.
+      expect(content).toContain('Reject if either path contains a final symlink component or if the canonical forms cannot be confirmed');
+      expect(content).toContain('fail closed: skip deletion and record that cleanup was skipped and why');
+      // Git version gate: ≥2.17 required for worktree add --detach + remove --force.
+      expect(content).toContain('git_version_too_old');
+      expect(content).toContain('requires ≥2.17');
+      // LFS pointer detection after worktree creation.
+      expect(content).toContain('git lfs ls-files');
+      expect(content).toContain('git lfs pull');
+      // Success-path cleanup is after Wave 1.5, before Wave 2 (early-exit/fallback paths run it sooner).
+      expect(content).toContain('**Before Wave 2:** If a snapshot was created and cleanup has not already run');
+    });
+
+    it('review gates both Wave 1 regimes on snapshot cwd or inline fallback (#5414)', () => {
+      const content = readBundled('review');
+      expect(content).toMatch(
+        /\*\*Pre-dispatch gate \(mandatory, full and light\)\.\*\*[^\n]*snapshot directory exists and is passed as `cwd`, or the inline `prefetched-files` block/,
+      );
+      expect(content).toContain('Set `cwd: <snapshot-dir>` on every Wave 1 `agent` dispatch');
+      expect(content).toContain('set `cwd: <snapshot-dir>` in snapshot mode or include `prefetched-files` in inline fallback mode');
+      expect(content).toContain('`readRoots`');
+    });
+
     // Invariant: severity and disposition are separate axes (#937). The two
     // never-overridable medium classes and the pre-downgrade assignment order
     // are the whole point of the split — a later edit that drops either one
@@ -294,12 +354,63 @@ describe('bundled skills', () => {
       expect(content).toContain('Capture prior reviewer feedback');
     });
 
+    it('review epistemic scope discloses snapshot vs inline fallback mode (#5416)', () => {
+      const content = readBundled('review');
+      expect(content).toContain('Whether file access used **snapshot mode** or **inline fallback**');
+      expect(content).toContain('fetch_error');
+      expect(content).toContain('sha_missing_after_fetch');
+      expect(content).toContain('File access: inline fallback');
+    });
+
+    // Invariant: #4622 — diagnose ships a behavioral reference file
+    // (skills/diagnose/references/layout-jump-decision-table.md) that is
+    // recursively packaged at build time. The SKILL.md hash above guards the
+    // skill body but not this auxiliary file: a deletion or content change
+    // leaves the skill hash unchanged. These two tests close that gap.
+    it('diagnose reference file exists (#4622)', () => {
+      const refPath = join(
+        __dirname,
+        'skills',
+        'diagnose',
+        'references',
+        'layout-jump-decision-table.md',
+      );
+      // Throws ENOENT if the file is absent — that is the intended failure signal.
+      const content = readFileSync(refPath, 'utf8');
+      expect(content.length).toBeGreaterThan(0);
+    });
+
+    it('diagnose reference file matches pinned hash (#4622)', () => {
+      const refPath = join(
+        __dirname,
+        'skills',
+        'diagnose',
+        'references',
+        'layout-jump-decision-table.md',
+      );
+      const content = readFileSync(refPath, 'utf8');
+      const hash = computeHash(content);
+      // To update: recompute with node -e "require('crypto').createHash('sha256')
+      //   .update(require('fs').readFileSync('<path>', 'utf8').replace(/\r\n/g,'\n'))
+      //   .digest('hex')"
+      expect(hash).toBe(
+        'a5e19cee7598151e3112eb99b79e724e910d02747926eb9d30a5c179f950b620',
+      );
+    });
+
     // Invariant: #1134 — ground-state runs inline reconnaissance only. The skill
     // body explicitly forbids dispatching sub-agents so that every survey is a
     // deterministic read in the same fork, not a spawned child that could stall,
     // hit depth limits, or produce non-deterministic results. A later edit that
     // removes the prohibition or re-introduces `agent`/`skill` dispatch would
     // silently break the no-dispatch guarantee the orchestrator depends on.
+    it('refactor recovery respects the child destructive-git gate (#4993)', () => {
+      const content = readBundled('refactor');
+      expect(content).not.toContain('git checkout -- .');
+      expect(content).toContain('git show <ref>:<path> > <path>');
+      expect(content).toContain('preserve local edits first');
+    });
+
     it('ground-state keeps the no-dispatch invariant (#1134)', () => {
       const content = readBundled('ground-state');
       const inlineRecon = content.match(

@@ -36,7 +36,7 @@ import type {
   BudgetPayload,
   ClaimPayload,
   ClosurePayload,
-  CompactionPayloadInput,
+  DesktopEventPayload,
   HookDecisionPayload,
   HookSummaryPayload,
   PeerMessagePayload,
@@ -46,6 +46,7 @@ import type {
   ToolCallPayload,
   TraceEventInput,
 } from './types.js';
+import type { CompactionPayloadInput } from './types.compaction.js';
 import type { TraceSink } from './writer.js';
 import { isInformativeHookDecision, recordHookDecision } from './hook-tally.js';
 
@@ -117,6 +118,9 @@ export const emitClaim = (w: TraceSink | undefined, p: ClaimPayload) =>
 
 export const emitBrowserEvent = (w: TraceSink | undefined, p: BrowserEventPayload) =>
   emitTrace(w, 'browser_event', p);
+
+export const emitDesktopEvent = (w: TraceSink | undefined, p: DesktopEventPayload) =>
+  emitTrace(w, 'desktop_event', p);
 
 export const emitQueuedUserMessage = (w: TraceSink | undefined, p: QueuedUserMessagePayload) =>
   emitTrace(w, 'queued_user_message', p);

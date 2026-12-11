@@ -36,7 +36,6 @@ import {
   type DomainCheckFn,
 } from '../../../http-client/web-request.js';
 import type { EgressGuardOptions } from '../../../http-client/egress-guard.js';
-import { redactSecrets } from '../../redact-secrets.js';
 import { abortReason, extractEgressBlockedError, fetchFailedMessage } from '../../../utils/errors.js';
 import { createRequestAbortScope, getScopeAbortMessage } from '../../../utils/abort.js';
 
@@ -334,14 +333,11 @@ export function createWebRequestHandler(opts: WebRequestHandlerOptions = {}): To
       }
 
       // -- Format structured response ----------------------------------------
-      // Redact secrets from response body before returning to model context.
-      // JSON responses are parsed objects — serialize, redact, then re-parse so
-      // token patterns embedded in JSON values (e.g. {"key":"sk-ant-…"}) are masked.
+      // JSON responses are parsed objects — serialize then re-parse so the
+      // serialized form is what we store (consistent string representation).
       let responseBody = result.body;
-      if (typeof responseBody === 'string') {
-        responseBody = redactSecrets(responseBody);
-      } else if (typeof responseBody === 'object' && responseBody !== null) {
-        const serialized = redactSecrets(JSON.stringify(responseBody));
+      if (typeof responseBody === 'object' && responseBody !== null) {
+        const serialized = JSON.stringify(responseBody);
         try { responseBody = JSON.parse(serialized); } catch { responseBody = serialized; }
       }
 

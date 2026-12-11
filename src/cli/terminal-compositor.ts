@@ -51,6 +51,7 @@ import * as Reset from './terminal-compositor.reset.js';
 import * as QueuedAccess from './terminal-compositor.queued-access.js';
 import * as Api from './terminal-compositor.api.js';
 import * as ModeNotice from './terminal-compositor.mode-notice.js';
+import * as ClearScreenCtrlL from './terminal-compositor.clear-screen-ctrl-l.js';
 import type { BandReflowCache } from './terminal-compositor.band-reflow.js';
 
 // Re-export public types so existing importers of './terminal-compositor.js'
@@ -166,6 +167,8 @@ export class TerminalCompositor {
    * @internal Relaxed from `private` for the input-dispatch module (KeyDispatchHost).
    */
   onOpenOutputViewer?: () => void;
+  /** @internal Relaxed from `private` for the input-dispatch module (KeyDispatchHost). */
+  onCycleDiffCap?: () => void;
   /**
    * Resolved prompt accessor. Always a function — strings supplied at
    * construction are wrapped in a constant-returning closure so the
@@ -322,6 +325,13 @@ export class TerminalCompositor {
   canceled = false;
   /** @internal Relaxed from `private` for the input-dispatch module (KeyDispatchHost). */
   backgrounded = false;
+  /**
+   * Chord leader state for the Ctrl+X two-key chord sequence.
+   * Set to 'x' when Ctrl+X is pressed; cleared when the second key fires or
+   * any other key is pressed. Undefined between chords.
+   * @internal Relaxed from `private` for the input-dispatch module (KeyDispatchHost).
+   */
+  pendingChordKey: string | undefined = undefined;
   /**
    * True while the current turn is parked in a usage-limit pause (set by the
    * turn handler on the `paused` provider event, cleared on `resumed` / turn
@@ -702,6 +712,7 @@ export class TerminalCompositor {
     this.onTaskView = opts.onTaskView;
     this.onOpenEditor = opts.onOpenEditor;
     this.onOpenOutputViewer = opts.onOpenOutputViewer;
+    this.onCycleDiffCap = opts.onCycleDiffCap;
     // Normalize promptText to a buffer-aware function: string → constant
     // closure; function → use as-is; falsy → dim-chevron fallback.
     const promptOpt = opts.promptText;
@@ -769,10 +780,7 @@ export class TerminalCompositor {
    * Passing `undefined` disables protection (legacy behavior — frame
    * grows to row 1 without evicting).
    */
-  setAnchorRow(row: number | undefined): void {
-    this.anchorRow = row;
-    this.declaredAnchorRow = row;
-  }
+  setAnchorRow(row: number | undefined): void { this.anchorRow = row; this.declaredAnchorRow = row; }
 
   /**
    * Temporarily yield stdin raw-mode and the keypress listener so an
@@ -908,10 +916,7 @@ export class TerminalCompositor {
    * see {@link Lifecycle.arm} for the full arm-ordering invariant and
    * SIGWINCH ghost-erase rationale.
    */
-  async arm(): Promise<void> {
-    assertGeometryConsistent('arm', this);
-    return Lifecycle.arm(this);
-  }
+  async arm(): Promise<void> { assertGeometryConsistent('arm', this); return Lifecycle.arm(this); }
 
   /**
    * Stage 3 (#540 — single end-of-turn flush): commit the entire retained
@@ -1061,12 +1066,19 @@ export class TerminalCompositor {
   }
 
   /**
-   * Drop the retained above-frame committed band + commit-presence flags
-   * without tearing down the arm cycle (REPL `/clear` path). Body extracted to
-   * terminal-compositor.committed-band.ts — see {@link CommittedBand.resetCommittedBand}.
+   * Forget geometry and committed output before a caller wipes the viewport
+   * and homes the cursor. Does not repaint or tear down the arm cycle.
    */
-  resetCommittedBand(): void {
+  prepareForScreenWipe(): void {
     CommittedBand.resetCommittedBand(this);
+    // The banner is gone even on a later re-arm: reset both anchor values.
+    this.setAnchorRow(1);
+    this.logUpdate?.resetGeometry?.();
+    // Clear stale frame geometry so the first post-wipe commit derives its
+    // route decision from row 0 (no prior position) instead of the pre-wipe
+    // frame position. Mirrors the reset in lifecycle.ts (owner-wrote path).
+    this.lastMeasuredFrameTop = 0;
+    this.lastMeasuredFrameBottom = 0;
   }
 
   /**
@@ -1270,28 +1282,12 @@ export class TerminalCompositor {
 
   /**
    * Clear the terminal viewport and repaint the live frame (Ctrl+L binding).
-   *
-   * // Invariant: the physical erase MUST precede repaint(). log-update's
-   * // CupFrameRenderer tracks the last rendered frame's top row; if repaint()
-   * // fires before the erase, it will attempt to cursor-up to a stale row
-   * // position on a screen that has already been cleared, producing garbled
-   * // output. The sequence is: (1) reset log-update geometry so the next
-   * // render() treats the screen as clean, (2) write the erase sequences to
-   * // stdout, (3) call repaint() which then paints at the correct (0,0) origin.
-   * // resetGeometry() is optional (absent on test stubs); if absent, the
-   * // erase-then-repaint still works — CupFrameRenderer simply erases the
-   * // stale ghost region before drawing. Mirrors reader.ts:566-576.
+   * Body extracted to terminal-compositor.clear-screen-ctrl-l.ts —
+   * see {@link ClearScreenCtrlL.clearScreen} for the erase-before-repaint
+   * invariant and the resetGeometry() optional-stub note.
    * @internal Public for the input-dispatch module (KeyDispatchHost).
    */
-  clearScreen(): void {
-    // Step 1: drop tracked geometry so the next render starts from row 0.
-    this.logUpdate?.resetGeometry?.();
-    // Step 2: cursor home + erase entire screen (viewport only — no scrollback
-    // wipe here, unlike the /clear slash command which also sends CSI 3J).
-    this.stdout.write('\x1b[H\x1b[2J');
-    // Step 3: repaint the live frame at the now-clean origin.
-    this.repaint();
-  }
+  clearScreen(): void { ClearScreenCtrlL.clearScreen(this); }
 
   /**
    * Reset all per-cycle state back to its armed-cycle defaults (overlay, input,

@@ -31,6 +31,8 @@ import type { AbortOrigin, TraceSink } from './trace/index.js';
 import type { Surface } from './awareness/types.js';
 import { admitFork, type SpawnReceipt, type DelegationBudget } from './subagent/fork-budget.js';
 import { WorktreeMainRootCache } from './subagent/worktree-main-root-cache.js';
+import { isScratchDisposable } from './worktree/worktree-scratch.js';
+import { extractWorktreePath, isWorktreeCwd } from './manifest/worktree.js';
 import { type ReadScopeInputs } from './subagent-read-scope.js';
 import { resolveReadScope, composeWriteRoots } from './subagent/resolve-fork-scope.js';
 import { providerForModel, type BundledProviderName } from './providers/index.js';
@@ -90,7 +92,7 @@ export class SubagentManager {
   private readonly parentCanUseTool: CanUseTool | undefined;
   private readonly hookRegistry: HookRegistry | undefined;
   private readonly progressSink: SubagentProgressSink | undefined;
-  // Getter: read live at fork time so /reauth is visible to children (#2471).
+  // Getter: read live at fork time so account switches are visible to children (#2471).
   // Plain-string callers are wrapped at construction for backward compat.
   private readonly parentApiKey: (() => string | undefined) | undefined;
   private readonly parentBaseUrl: string | undefined;
@@ -429,6 +431,14 @@ export class SubagentManager {
       // Write-root composition (#435): see ./subagent/resolve-fork-scope.
       const composedWriteRoots = composeWriteRoots(options.config.writeRoots, effectiveChildCwd);
 
+      // Scratch-dir disposability: read the worktree meta once, before
+      // assembleChildConfig, so the identity preamble can gate the
+      // scratch-dir sentence on a confirmed opt-in. Only meaningful for
+      // worktree children; resolves to false for all other paths.
+      // isScratchDisposable never throws (see worktree-scratch.ts invariant).
+      const worktreeRoot = isWorktreeCwd(effectiveChildCwd ?? '') ? extractWorktreePath(effectiveChildCwd ?? '') : undefined;
+      const scratchDisposable = worktreeRoot !== undefined ? await isScratchDisposable(worktreeRoot) : false;
+
       // Assemble the child AgentConfig. All fork-time invariants (seal ownership,
       // output cap, credential gating, anti-hang constraints, scope inheritance,
       // phase-role enforcement) live in assembleChildConfig with their Invariant:/
@@ -449,6 +459,14 @@ export class SubagentManager {
         // agent-tool and skill-fork call sites set yieldEnabled: true; compose/DAG
         // nodes and background children omit it (#4297 F-C2).
         ...(options.yieldEnabled === true ? { yieldEnabled: true } : {}),
+        // Session-start orientation block gate (#4514): forward the resolved
+        // registered type so assembleChildConfig can suppress the orientation
+        // block for named typed agents that carry their own curated prompts.
+        // Absent (undefined) for bare/unnamed dispatches — they receive the block.
+        ...(options.resolvedAgentType !== undefined ? { resolvedAgentType: options.resolvedAgentType } : {}),
+        // Scratch-dir opt-in (#5043): only emit the scratch-dir preamble sentence
+        // when the worktree meta confirms the directory is disposable.
+        ...(scratchDisposable ? { scratchDisposable: true } : {}),
       });
       childConfig = applyContinuationSeed(childConfig, options); // D8: no-op unless a continuation
 

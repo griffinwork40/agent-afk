@@ -53,6 +53,31 @@ describe('CHILD_ALLOWED_TOOLS', () => {
     expect(CHILD_ALLOWED_TOOLS).not.toContain('state_cas');
     expect(CHILD_ALLOWED_TOOLS).not.toContain('state_delete');
   });
+
+  it('contains no duplicate tool names', () => {
+    const seen = new Set<string>();
+    const duplicates: string[] = [];
+    for (const name of CHILD_ALLOWED_TOOLS) {
+      if (seen.has(name)) duplicates.push(name);
+      seen.add(name);
+    }
+    expect(duplicates).toEqual([]);
+  });
+});
+
+describe('RECON_ALLOWED_TOOLS — no-duplicates regression', () => {
+  // Mirrors the CHILD_ALLOWED_TOOLS duplicate guard above (#5301).
+  // RECON_ALLOWED_TOOLS is composed from several spread sources and is subject
+  // to the same class of duplicate-entry error that was fixed in #5283.
+  it('contains no duplicate tool names', () => {
+    const seen = new Set<string>();
+    const duplicates: string[] = [];
+    for (const name of RECON_ALLOWED_TOOLS) {
+      if (seen.has(name)) duplicates.push(name);
+      seen.add(name);
+    }
+    expect(duplicates).toEqual([]);
+  });
 });
 
 describe('buildSkillRestrictedProvider', () => {
@@ -293,7 +318,7 @@ describe('createChildProviderFactory — readOnlyState invariant', () => {
     const stubExecutor = { execute: () => Promise.resolve({ content: [] }) } as unknown as import('./subagent-executor.js').SubagentExecutor;
     const provider = factory({ childExecutor: stubExecutor, model: 'gpt-4o' });
     // OpenAI-compatible provider stores options in providerOpts
-    const opts = (provider as { providerOpts: { readOnlyState?: boolean } }).providerOpts;
+    const opts = (provider as unknown as { providerOpts: { readOnlyState?: boolean } }).providerOpts;
     expect(opts.readOnlyState).toBe(true);
   });
 });
@@ -397,6 +422,24 @@ describe('resolveMaxNestingDepth (AFK_MAX_NESTING_DEPTH)', () => {
     expect(resolveMaxNestingDepth()).toBe(DEFAULT_MAX_NESTING_DEPTH);
     process.env[KEY] = '30';
     expect(resolveMaxNestingDepth()).toBe(DEFAULT_MAX_NESTING_DEPTH);
+  });
+
+  it('ignores AFK_DELEGATION_PROFILE when AFK_MAX_NESTING_DEPTH is parseable but above the ceiling', () => {
+    // Regression guard (F1): a parseable but out-of-range depth (e.g. "7") must
+    // return DEFAULT_MAX_NESTING_DEPTH, NOT the profile depth. Previously the
+    // parseable-but-invalid branch fell through to the profile lookup, so
+    // AFK_MAX_NESTING_DEPTH=7 + AFK_DELEGATION_PROFILE=deep would silently
+    // return 5 (the deep profile\'s maxNestingDepth) instead of 3.
+    const PROFILE_KEY = 'AFK_DELEGATION_PROFILE';
+    const savedProfile = process.env[PROFILE_KEY];
+    process.env[PROFILE_KEY] = 'deep'; // deep profile maxNestingDepth = 5
+    process.env[KEY] = String(MAX_NESTING_DEPTH_CEILING + 1); // "7" — above ceiling
+    try {
+      expect(resolveMaxNestingDepth()).toBe(DEFAULT_MAX_NESTING_DEPTH); // 3, not 5
+    } finally {
+      if (savedProfile !== undefined) process.env[PROFILE_KEY] = savedProfile;
+      else delete process.env[PROFILE_KEY];
+    }
   });
 
   it('falls back to the default on unparseable garbage', () => {

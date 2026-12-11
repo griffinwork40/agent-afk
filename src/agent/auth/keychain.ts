@@ -4,6 +4,7 @@ import { atomicWriteFile } from '../../utils/atomic-write.js';
 import { homedir, userInfo } from 'os';
 import { join } from 'path';
 import { h1ModelFetch } from '../providers/shared/h1-fetch.js';
+import { recordClaudeLoginStatus, type ClaudeLoginRefreshResult } from './claude-login-status.js';
 
 interface ParsedCredentials {
   accessToken: string;
@@ -48,7 +49,7 @@ let _readCacheExpiresAt = 0;
 //     KEYCHAIN_TIMEOUT_BACKOFF_MS (30 s) and return `undefined` instead.
 //     A successful background read clears the backoff.
 //
-//   background: false / absent  (startup, fork-time, /reauth, refresh/write-back)
+//   background: false / absent  (startup, fork-time, refresh/write-back)
 //     No timeout is passed to execFileSync; the OS shows its unlock dialog if
 //     the keychain is locked, and the user can interact with it. The backoff is
 //     also ignored: foreground callers must always reach the live store. A
@@ -73,6 +74,34 @@ export function _resetKeychainReadCache(): void {
 }
 
 /**
+ * Invalidate the keychain read cache so the next `loadClaudeCodeOauthToken`
+ * call reads the live store rather than a stale cached value.
+ *
+ * Call this after an external process (e.g. `closed-router rotate`) writes a
+ * new credential to the keychain — otherwise the 5-second cache window would
+ * cause the replayed turn to send the old token.
+ */
+export function clearKeychainCache(): void {
+  _resetKeychainReadCache();
+}
+
+/**
+ * Invalidate only the token read cache (`_readCacheValue` / `_readCacheExpiresAt`)
+ * without touching the DoS backoff guard (`_readBackoffUntil`).
+ *
+ * Use this inside auth-retry paths where the caller needs a fresh live-store
+ * read on the next call but must not re-enable rapid-fire keychain subprocess
+ * invocations. `clearKeychainCache` / `_resetKeychainReadCache` zero the backoff
+ * too — that is correct for tests (hermetic state) and for external write-back
+ * callers (backoff is no longer warranted), but it creates a DoS window inside a
+ * retry loop where timeouts may already have armed the guard.
+ */
+export function clearTokenCache(): void {
+  _readCacheValue = undefined;
+  _readCacheExpiresAt = 0;
+}
+
+/**
  * Read the Claude Code OAuth access token from its native credential store.
  *
  * Sources, by platform:
@@ -93,8 +122,8 @@ export function _resetKeychainReadCache(): void {
  *     per-turn catch-up, compaction sync, and usage-limit pollers.
  *
  *   `background: false` / absent — no timeout; the OS may show an unlock
- *     dialog; the backoff is ignored. Use for startup, fork-time, /reauth,
- *     and refresh/write-back paths where the user can interact.
+ *     dialog; the backoff is ignored. Use for startup, fork-time, and
+ *     refresh/write-back paths where the user can interact.
  *
  *   `quiet: true` — suppresses the stderr "token is expired" warning.
  *     Always combine with `background: true` for per-turn callers, which
@@ -158,29 +187,66 @@ export function loadClaudeCodeOauthToken(opts: { quiet?: boolean; background?: b
  * credential should use that return value rather than re-reading the store.
  */
 export async function refreshClaudeCodeOauthToken(): Promise<string | undefined> {
+  return (await refreshClaudeCodeOauthTokenWithStatus()).token;
+}
+
+// Invariant: one token refresh in flight per process. The stored refresh
+// token may rotate on every exchange, so two concurrent exchanges (several
+// library sessions starting at once, or a session-start prime racing a 401
+// retry) could each spend the same refresh token and the loser would write a
+// dead one back. Concurrent callers join the in-flight promise instead.
+let _refreshInFlight: Promise<ClaudeLoginRefreshResult> | undefined;
+
+/**
+ * {@link refreshClaudeCodeOauthToken} plus a {@link ClaudeLoginStatus} that
+ * says why no token came back. Single-flight: concurrent callers share one
+ * store read and at most one network exchange. Never throws.
+ */
+export function refreshClaudeCodeOauthTokenWithStatus(): Promise<ClaudeLoginRefreshResult> {
+  if (_refreshInFlight) return _refreshInFlight;
+  const flight = runRefresh().then((result) => {
+    recordClaudeLoginStatus(result.status);
+    return result;
+  }).finally(() => {
+    if (_refreshInFlight === flight) _refreshInFlight = undefined;
+  });
+  _refreshInFlight = flight;
+  return flight;
+}
+
+async function runRefresh(): Promise<ClaudeLoginRefreshResult> {
   const blob = readCredentialsBlob();
-  if (blob === undefined) return undefined;
+  if (blob === undefined) return { status: 'no-login' };
 
   const parsed = parseCredentials(blob);
-  if (parsed === undefined) return undefined;
+  if (parsed === undefined) {
+    // A record whose access token is empty but which still carries a refresh
+    // token can be repaired by a refresh; anything else is unusable.
+    const refreshToken = readRefreshTokenOnly(blob);
+    if (refreshToken === undefined) return { status: hasOauthRecord(blob) ? 'no-token' : 'no-login' };
+    return exchangeAndWriteBack(blob, refreshToken);
+  }
 
   if (parsed.expiresAt !== undefined && parsed.expiresAt > Date.now() + REFRESH_MARGIN_MS) {
-    return parsed.accessToken;
+    return { token: parsed.accessToken, status: 'valid' };
   }
 
   if (!parsed.refreshToken) {
     process.stderr.write(
       'agent-afk: OAuth token expired and no refresh token available. Run `claude login` to refresh.\n',
     );
-    return undefined;
+    return { status: 'expired-no-refresh' };
   }
+  return exchangeAndWriteBack(blob, parsed.refreshToken);
+}
 
-  const refreshed = await postTokenRefresh(parsed.refreshToken);
+async function exchangeAndWriteBack(blob: string, refreshToken: string): Promise<ClaudeLoginRefreshResult> {
+  const refreshed = await postTokenRefresh(refreshToken);
   if (!refreshed) {
     process.stderr.write(
       'agent-afk: OAuth token refresh failed. Run `claude login` to refresh.\n',
     );
-    return undefined;
+    return { status: 'refresh-failed' };
   }
 
   try {
@@ -201,7 +267,7 @@ export async function refreshClaudeCodeOauthToken(): Promise<string | undefined>
     );
   }
 
-  return refreshed.accessToken;
+  return { token: refreshed.accessToken, status: 'refreshed' };
 }
 
 /**
@@ -293,6 +359,26 @@ function parseCredentials(blob: string): ParsedCredentials | undefined {
   return result;
 }
 
+function oauthRecord(blob: string): Record<string, unknown> | undefined {
+  try {
+    const json: unknown = JSON.parse(blob);
+    if (typeof json !== 'object' || json === null) return undefined;
+    const oauth = (json as Record<string, unknown>)['claudeAiOauth'];
+    return typeof oauth === 'object' && oauth !== null ? (oauth as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function hasOauthRecord(blob: string): boolean {
+  return oauthRecord(blob) !== undefined;
+}
+
+function readRefreshTokenOnly(blob: string): string | undefined {
+  const rt = oauthRecord(blob)?.['refreshToken'];
+  return typeof rt === 'string' && rt.length > 0 ? rt : undefined;
+}
+
 interface TokenRefreshResponse {
   accessToken: string;
   refreshToken?: string;
@@ -356,6 +442,11 @@ export function parseAccountIdentifier(token: string): string {
       (typeof claims['preferred_username'] === 'string' && claims['preferred_username']);
     if (id) return id;
   } catch { /* fall through */ }
+  // TODO(#4370): pre-existing leak — the last 8 chars of the raw token are
+  // included in trace events when the JWT decode path fails (non-JWT tokens,
+  // opaque tokens). Not introduced by #4259. A future hardening pass should
+  // replace this with a stable opaque fingerprint (e.g. first 8 chars of a
+  // SHA-256 of the full token) so no token material appears in traces.
   const suffix = token.length >= 8 ? token.slice(-8) : token;
   return `token:${suffix}`;
 }

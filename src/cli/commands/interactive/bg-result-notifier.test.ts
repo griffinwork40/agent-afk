@@ -8,8 +8,12 @@
  * bgsub.test.ts).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import * as os from 'node:os';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 
 import { BackgroundAgentRegistry } from '../../../agent/background-registry.js';
+import { closeStore, setGoal } from '../../../agent/goals/goal-store.js';
 import type { SubagentHandle, SubagentResult } from '../../../agent/subagent.js';
 import type { BackgroundJob } from '../../../agent/background-registry.types.js';
 import {
@@ -290,6 +294,100 @@ describe('BgResultNotifier', () => {
     fireTerminal({ id: 'sub-r2', status: 'cancelled' } as SubagentResult);
     expect(notifier.hasPendingInjections()).toBe(false);
   });
+
+  // ── ownerSessionId filter — item 3 (#5177) ───────────────────────────────
+  // Jobs dispatched by child subagents (depth > 0) have a `parentSessionId`
+  // that differs from the top-level REPL's session id. They must NOT be
+  // injected into the top-level context. `resolveBackgroundDelivery` already
+  // tells the child model its result goes to the root session; this guard
+  // ensures the injection itself is suppressed.
+
+  it('injects a job whose parentSessionId matches the owner session', () => {
+    const ownedNotifier = new BgResultNotifier(registry, undefined, () => 'sess-owner');
+    const { handle, fireTerminal } = makeBgHandle('sub-own-1');
+    registry.register({ handle, prompt: 'owned job', model: 'sonnet', parentSessionId: 'sess-owner' });
+    fireTerminal(succeed('sub-own-1', 'result for owner'));
+    const injection = ownedNotifier.drainInjections();
+    expect(injection).toContain('result for owner');
+    ownedNotifier.dispose();
+  });
+
+  it('suppresses injection for a job dispatched by a different (child) session', () => {
+    const ownedNotifier = new BgResultNotifier(registry, undefined, () => 'sess-owner');
+    const { handle, fireTerminal } = makeBgHandle('sub-child-1');
+    registry.register({ handle, prompt: 'child job', model: 'sonnet', parentSessionId: 'sess-child' });
+    fireTerminal(succeed('sub-child-1', 'result for child'));
+    // No injection — wrong owner.
+    expect(ownedNotifier.drainInjections()).toBe('');
+    // But drainNotifications is also suppressed (whole onSettled returns early).
+    expect(ownedNotifier.drainNotifications()).toHaveLength(0);
+    ownedNotifier.dispose();
+  });
+
+  it('passes through a job with no parentSessionId even when ownerSessionId is set (backward compat)', () => {
+    const ownedNotifier = new BgResultNotifier(registry, undefined, () => 'sess-owner');
+    const { handle, fireTerminal } = makeBgHandle('sub-compat-1');
+    // No parentSessionId — legacy job or model dispatch without session context.
+    registry.register({ handle, prompt: 'legacy job', model: 'sonnet' });
+    fireTerminal(succeed('sub-compat-1', 'legacy result'));
+    expect(ownedNotifier.drainInjections()).toContain('legacy result');
+    ownedNotifier.dispose();
+  });
+
+  it('passes through all jobs when getOwnerSessionId is not provided (no filter)', () => {
+    // `notifier` from beforeEach has no getOwnerSessionId.
+    const { handle, fireTerminal } = makeBgHandle('sub-nofilter-1');
+    registry.register({ handle, prompt: 'any job', model: 'sonnet', parentSessionId: 'sess-child' });
+    fireTerminal(succeed('sub-nofilter-1', 'unfiltered result'));
+    expect(notifier.drainInjections()).toContain('unfiltered result');
+  });
+
+  it('suppressed child job does not fire onInjectable', () => {
+    const ownedNotifier = new BgResultNotifier(registry, undefined, () => 'sess-owner');
+    const spy = vi.fn();
+    ownedNotifier.onInjectable = spy;
+    const { handle, fireTerminal } = makeBgHandle('sub-child-wake');
+    registry.register({ handle, prompt: 'child wake', model: 'sonnet', parentSessionId: 'sess-child' });
+    fireTerminal(succeed('sub-child-wake', 'child result'));
+    expect(spy).not.toHaveBeenCalled();
+    ownedNotifier.dispose();
+  });
+
+  it('tracks sessionId through /resume — getter is re-read at delivery time', () => {
+    let currentSessionId: string | undefined = 'sess-before';
+    const ownedNotifier = new BgResultNotifier(registry, undefined, () => currentSessionId);
+
+    // Job dispatched under the pre-resume session id.
+    const { handle: h1, fireTerminal: fire1 } = makeBgHandle('sub-pre-resume');
+    registry.register({ handle: h1, prompt: 'pre-resume job', model: 'sonnet', parentSessionId: 'sess-before' });
+
+    // Simulate /resume: sessionId changes.
+    currentSessionId = 'sess-after';
+
+    // Job dispatched under the post-resume session id.
+    const { handle: h2, fireTerminal: fire2 } = makeBgHandle('sub-post-resume');
+    registry.register({ handle: h2, prompt: 'post-resume job', model: 'sonnet', parentSessionId: 'sess-after' });
+
+    // The pre-resume job settles — its parentSessionId no longer matches.
+    fire1(succeed('sub-pre-resume', 'stale result'));
+    expect(ownedNotifier.drainInjections()).toBe('');
+
+    // The post-resume job settles — its parentSessionId matches the current getter.
+    fire2(succeed('sub-post-resume', 'fresh result'));
+    expect(ownedNotifier.drainInjections()).toContain('fresh result');
+    ownedNotifier.dispose();
+  });
+
+  it('getter returning undefined on fresh REPL passes all jobs through', () => {
+    let currentSessionId: string | undefined = undefined;
+    const ownedNotifier = new BgResultNotifier(registry, undefined, () => currentSessionId);
+    const { handle, fireTerminal } = makeBgHandle('sub-fresh-repl');
+    registry.register({ handle, prompt: 'early job', model: 'sonnet', parentSessionId: 'sess-child' });
+    fireTerminal(succeed('sub-fresh-repl', 'early result'));
+    // sessionId undefined → filter disabled, job passes through.
+    expect(ownedNotifier.drainInjections()).toContain('early result');
+    ownedNotifier.dispose();
+  });
 });
 
 describe('isAutoDeliverEnabled', () => {
@@ -422,5 +520,110 @@ describe('buildBgResultInjection — attribute escaping', () => {
     const out = buildBgResultInjection(job);
     expect(out).toContain('&lt;script&gt;');
     expect(out.match(/<\/background-subagent-result>/g)).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tests: isSuperseded respects projectKey (issue #4906)
+//
+// A job dispatched under project A must NOT be marked superseded when only
+// project B's goal changes. Each project's goal is independent.
+// ---------------------------------------------------------------------------
+
+describe('isSuperseded — multi-project projectKey isolation', () => {
+  // Use a temp AFK_HOME so goal-store writes don't touch the real ~/.afk/state.
+  let origAFKHome: string | undefined;
+  let tmpHome: string;
+
+  beforeEach(() => {
+    origAFKHome = process.env['AFK_HOME'];
+    tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'afk-notifier-goal-test-'));
+    process.env['AFK_HOME'] = tmpHome;
+    // Reset the goal-store singleton so it picks up the new AFK_HOME.
+    closeStore();
+  });
+
+  afterEach(() => {
+    closeStore();
+    if (origAFKHome !== undefined) {
+      process.env['AFK_HOME'] = origAFKHome;
+    } else {
+      delete process.env['AFK_HOME'];
+    }
+    fs.rmSync(tmpHome, { recursive: true, force: true });
+  });
+
+  it('a job under project A is not superseded when only project B goal changes', () => {
+    const keyA = 'proj.repo-a-aabbccdd';
+    const keyB = 'proj.repo-b-11223344';
+
+    // Set goal for project A — this is the goal active at dispatch time.
+    setGoal('goal for project A', undefined, keyA);
+    // Set a different goal for project B.
+    setGoal('goal for project B', undefined, keyB);
+
+    // Register a job associated with project A.
+    const registry = new BackgroundAgentRegistry({});
+    const { handle, fireTerminal } = makeBgHandle('sub-proj-a');
+    const job = registry.register({
+      handle,
+      prompt: 'do some work',
+      model: 'sonnet',
+      projectKey: keyA,
+    });
+
+    // Confirm goal text was snapshotted correctly.
+    expect(job.projectKey).toBe(keyA);
+    expect(job.goalTextAtDispatch).toBe('goal for project A');
+
+    // Now change project B's goal — project A's goal is unchanged.
+    setGoal('new goal for project B', undefined, keyB);
+
+    // Fire terminal so the job settles.
+    fireTerminal({
+      id: 'sub-proj-a',
+      status: 'succeeded',
+      message: { content: 'done', role: 'assistant' },
+    } as unknown as SubagentResult);
+
+    // Build the injection for the settled job.
+    const settledJob = registry.list()[0]!;
+    const injection = buildBgResultInjection(settledJob);
+
+    // The result must NOT be annotated as superseded — only project B changed.
+    expect(injection).not.toContain('superseded="true"');
+    expect(injection).not.toContain('previous goal');
+  });
+
+  it('a job under project A IS superseded when project A goal changes', () => {
+    const keyA = 'proj.repo-a-aabbccdd';
+
+    setGoal('original goal for project A', undefined, keyA);
+
+    const registry = new BackgroundAgentRegistry({});
+    const { handle, fireTerminal } = makeBgHandle('sub-proj-a2');
+    const job = registry.register({
+      handle,
+      prompt: 'do more work',
+      model: 'sonnet',
+      projectKey: keyA,
+    });
+
+    expect(job.goalTextAtDispatch).toBe('original goal for project A');
+
+    // Change project A's goal after dispatch.
+    setGoal('changed goal for project A', undefined, keyA);
+
+    fireTerminal({
+      id: 'sub-proj-a2',
+      status: 'succeeded',
+      message: { content: 'done', role: 'assistant' },
+    } as unknown as SubagentResult);
+
+    const settledJob = registry.list()[0]!;
+    const injection = buildBgResultInjection(settledJob);
+
+    // The result MUST be annotated as superseded.
+    expect(injection).toContain('superseded="true"');
   });
 });

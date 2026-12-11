@@ -11,6 +11,7 @@ import type { ModelProvider } from '../provider.js';
 import type { WorkspaceStore } from '../workspace/workspace-store.js';
 import type { CanUseTool } from '../types.js';
 import { buildComposeNodeProvider } from './nesting.js';
+import { chainCanUseTool } from './nesting.can-use-tool.js';
 import type { AgentModelInput } from '../types/model-types.js';
 
 /** Named-agent restrictions resolved for one node (compose-agent-resolve.ts). */
@@ -25,6 +26,8 @@ export interface ComposeNodeRestrictions {
   namedAgentAllowedTools?: string[];
   /** `true` blocks mutating bash; the field is absent when not restricted. */
   readOnlyBash?: true;
+  /** Surface approval gate (nesting.can-use-tool.ts), chained AFTER `canUseTool`. */
+  surfaceGate?: CanUseTool;
 }
 
 /**
@@ -41,7 +44,10 @@ export interface ComposeNodeRestrictions {
  * AFK_WORKSPACE_DISABLED fallback (no store) a restricted node still gets a
  * constructed provider, because the bare `resolveProvider` fallback honors
  * `config.canUseTool` but not `readOnlyBash`. Unrestricted nodes without a
- * store keep the legacy no-provider path unchanged.
+ * store keep the legacy no-provider path; the destructive-git gate still
+ * applies there because the fork's bare fallback (`bareProviderResolver` in
+ * session/provider-lifecycle.ts) sets `blockDestructiveGit` for every
+ * `isSubagentFork` config.
  *
  * Safety: `buildComposeNodeProvider` deliberately omits `subagentExecutor`
  * and `skillExecutor`, preserving the invariant that compose nodes cannot
@@ -54,7 +60,8 @@ export function resolveComposeNodeProvider(
   openaiBaseUrl: string | undefined,
   restrictions: ComposeNodeRestrictions = {},
 ): { provider: ModelProvider } | Record<string, never> {
-  const { canUseTool, namedAgentAllowedTools, readOnlyBash } = restrictions;
+  const { namedAgentAllowedTools, readOnlyBash } = restrictions;
+  const canUseTool = chainCanUseTool(restrictions.canUseTool, restrictions.surfaceGate);
   const restricted = canUseTool !== undefined || readOnlyBash === true;
   if (workspaceStore === undefined && !restricted) return {};
   return {

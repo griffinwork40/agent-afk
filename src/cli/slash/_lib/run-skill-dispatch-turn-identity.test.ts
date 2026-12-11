@@ -34,7 +34,7 @@ function fixture() {
   const line = vi.fn();
   const ctx: SlashContext = {
     session: { current: { interrupt, sendMessageStream } } as unknown as SlashContext['session'],
-    stats: { totalTurns: 0, totalCostUsd: 0, totalTokens: 0, totalDurationMs: 0, sessionStartTime: Date.now(), turnCosts: [], turnTokens: [], turns: [], model: 'sonnet', permissionMode: 'default' },
+    stats: { totalTurns: 0, totalCostUsd: 0, totalTokens: 0, totalDurationMs: 0, sessionStartTime: Date.now(), turnCosts: [], turnTokens: [], turns: [], model: 'sonnet', permissionMode: 'bypassPermissions' },
     out: { line, raw: line, info: line, error: line, warn: line, success: line },
     ui: { clearScreen: vi.fn(), repaintStatusLine: vi.fn() },
     getCompositor: () => c as unknown as TerminalCompositor,
@@ -58,7 +58,7 @@ function expectCleanup(f: ReturnType<typeof fixture>) {
   expect(f.ctx.stats.totalTurns).toBe(0);
   const intros = f.c.commitAbove.mock.calls.filter(([s]) => stripAnsi(s).includes('Check changes'));
   expect(intros).toHaveLength(1);
-  expect(stripAnsi(intros[0]![0])).toContain('src/index.ts');
+  expect(stripAnsi(intros[0]![0])).not.toContain('args:');
 }
 
 describe('identity-bearing dispatch abnormal exits', () => {

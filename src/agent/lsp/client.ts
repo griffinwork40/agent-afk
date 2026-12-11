@@ -30,10 +30,10 @@ import type { ServerSpec } from './server-spec.js';
 import { answerServerRequest, CLIENT_CAPABILITIES } from './client-handlers.js';
 import { DocumentSync, type SyncResult } from './document-sync.js';
 import { DiagnosticsStore } from './diagnostics-store.js';
-import { exitPromise, forceKillRoot, killServerTree, killServerTreeAndWait, spawnServer, waitForExit } from './client-process.js';
+import { exitPromise, forceKillRoot, killServerTree, killServerTreeAndWait, killServerTreeSync, spawnServer, waitForExit } from './client-process.js';
 
 /** Failure kinds surfaced to handlers so they can map to their error strings. */
-export type LspFailureKind = 'timeout' | 'aborted' | 'exited' | 'spawn' | 'response';
+export type LspFailureKind = 'timeout' | 'aborted' | 'exited' | 'spawn' | 'response' | 'disabled';
 
 /** Error thrown by `LspClient` operations. `kind` drives handler messages. */
 export class LspClientError extends Error {
@@ -69,12 +69,16 @@ export class LspClient {
   readonly diagnostics = new DiagnosticsStore();
   private dead = false;
   private readonly exitListeners = new Set<() => void>();
+  private readonly timeoutListeners = new Set<(budgetMs: number | undefined) => void>();
   private readonly deathWaiters = new Set<(err: LspClientError) => void>();
   private inFlight = 0;
   private lastActivity = Date.now();
   private disposing: Promise<void> | null = null;
   private holds = 0;
   private initialized = false;
+  /** Capabilities returned by initialize; dynamic registration is not used. */
+  serverCapabilities: Record<string, unknown> = {};
+  private workspaceEditHandler: ((edit: unknown) => Promise<{ applied: boolean; failureReason?: string }>) | undefined;
   private readonly exited: Promise<void>;
   /** Uris an in-flight query is using; never closed underneath it. */
   private readonly docUses = new Map<string, number>();
@@ -93,7 +97,13 @@ export class LspClient {
       new StreamMessageWriter(proc.stdin!),
       SILENT_LOGGER,
     );
-    this.conn.onRequest((method: string, params: unknown) => answerServerRequest(spec.definition, method, params));
+    this.conn.onRequest((method: string, params: unknown) => {
+      if (method === 'workspace/applyEdit' && this.workspaceEditHandler) {
+        return this.workspaceEditHandler((params as { edit?: unknown } | null)?.edit)
+          .catch(() => ({ applied: false, failureReason: 'Workspace edit failed' }));
+      }
+      return answerServerRequest(spec.definition, method, params);
+    });
     this.conn.onNotification('textDocument/publishDiagnostics', (params: unknown) => {
       this.diagnostics.record(params);
     });
@@ -152,7 +162,7 @@ export class LspClient {
 
   private async initialize(opts: RequestOptions): Promise<void> {
     const rootUri = pathToFileURL(this.root).toString();
-    await this.request('initialize', {
+    const result = await this.request<{ capabilities?: Record<string, unknown> }>('initialize', {
       processId: process.pid,
       rootUri,
       rootPath: this.root,
@@ -160,11 +170,13 @@ export class LspClient {
       initializationOptions: this.spec.definition.initializationOptions,
       capabilities: CLIENT_CAPABILITIES,
     }, { timeoutMs: opts.timeoutMs ?? DEFAULT_INIT_TIMEOUT_MS, signal: opts.signal });
+    this.serverCapabilities = result?.capabilities ?? {};
     // LSP spec §3.4.1: `initialized` MUST be sent after the `initialize`
     // response has been received. The `await` above guarantees that, so this
     // notification is spec-compliant. Note: some servers (e.g. typescript-
     // language-server) also tolerate `initialized` arriving before the response
-    // ACK; we rely on the stricter sequencing that `await` gives us here.
+    // (LSP has no separate ACK; "response" is the protocol term per §3.4.1);
+    // we rely on the stricter sequencing that `await` gives us here.
     this.notify('initialized', {});
     this.initialized = true;
   }
@@ -192,6 +204,12 @@ export class LspClient {
     }
     this.exitListeners.add(cb);
     return () => this.exitListeners.delete(cb);
+  }
+
+  /** Subscribe to requests whose deadline wins (not aborts or process death). */
+  onRequestTimeout(cb: (budgetMs: number | undefined) => void): () => void {
+    this.timeoutListeners.add(cb);
+    return () => this.timeoutListeners.delete(cb);
   }
 
   /** Send a request. Rejects with `LspClientError`; never hangs past timeout/abort/death. */
@@ -229,7 +247,16 @@ export class LspClient {
       try {
         return await Promise.race([response, guard]);
       } catch (err) {
-        if (err instanceof LspClientError) throw err;
+        if (err instanceof LspClientError) {
+          // Report only the winning outcome, once per request. A timer firing
+          // after abort/death/response must not manufacture another incident.
+          if (err.kind === 'timeout') {
+            for (const cb of this.timeoutListeners) {
+              try { cb(opts.timeoutMs); } catch { /* observers cannot change the request outcome */ }
+            }
+          }
+          throw err;
+        }
         throw new LspClientError('response', 'LSP server returned an error');
       }
     } finally {
@@ -240,6 +267,38 @@ export class LspClient {
       this.touch();
     }
   }
+
+  /** Grant applyEdit only for the lifetime of one explicitly selected command. */
+  async withWorkspaceEditHandler<T>(
+    handler: (edit: unknown) => Promise<{ applied: boolean; failureReason?: string }>,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    if (this.workspaceEditHandler) throw new LspClientError('response', 'Another workspace edit is active');
+    let active = true;
+    let pending: Promise<unknown> = Promise.resolve();
+    let editCount = 0;
+    const MAX_EDITS = 25;
+    this.workspaceEditHandler = (edit) => {
+      if (!active) return Promise.resolve({ applied: false, failureReason: 'Command has completed' });
+      if (++editCount > MAX_EDITS) return Promise.resolve({ applied: false, failureReason: `Command pushed more than ${MAX_EDITS} edits` });
+      // Sequential edits use the disk/version produced by their predecessor.
+      const task = pending.then(() => active
+        ? handler(edit)
+        : { applied: false, failureReason: 'Command has completed' });
+      pending = task.catch(() => {});
+      return task;
+    };
+    try { return await fn(); }
+    finally {
+      active = false;
+      await pending;
+      this.workspaceEditHandler = undefined;
+    }
+  }
+
+  /** Last synchronized document version (undefined for an unseen document). */
+  documentVersion(uri: string): number | undefined { return this.docs.version(uri); }
+  documentContents(): ReadonlyMap<string, string> { return this.docs.contents(); }
 
   /** Fire-and-forget notification. No-op on a dead client. */
   notify(method: string, params: unknown): void {
@@ -306,6 +365,16 @@ export class LspClient {
     return this.disposing;
   }
 
+  /**
+   * Synchronous best-effort tree kill. Safe to call from a `process.on('exit')`
+   * handler where the event loop is no longer running. Never throws.
+   * Used by `LspServerPool.killAll()` for non-interactive exit paths (#4309 item 2).
+   */
+  killSync(): void {
+    this.markDead('sync-kill');
+    killServerTreeSync(this.proc);
+  }
+
   private async doDispose(): Promise<void> {
     // Only a server that finished initialize gets a graceful `shutdown`; one
     // stuck in initialize is killed immediately.
@@ -342,6 +411,10 @@ export class LspClient {
       try { cb(); } catch { /* listener errors never propagate */ }
     }
     this.exitListeners.clear();
+    // timeoutListeners are silently dropped on death: there is no guarantee
+    // they will fire (a request timeout racing a process exit may lose the
+    // race). Callers that need death notification should use onExit instead.
+    this.timeoutListeners.clear();
     try { this.conn.dispose(); } catch { /* ignore */ }
     if (reason !== 'disposed') killServerTree(this.proc);
   }

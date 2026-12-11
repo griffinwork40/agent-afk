@@ -12,6 +12,1186 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [7.5.0] - 2026-12-08
+
+### Added
+- Add `/subagent-model` slash command for mid-session default switch (#5597) (5a6285340)
+- Add `--dry-run` to `afk whatif` / `/whatif` (#4870) (45a88a07d)
+- Add non-interactive session export command (#4909) (cca8e19e1)
+- Add `AFK_SCOPED_NEGATIVE_GATE` stop hook (#5524) (3f63f21c9)
+- Add beta/prerelease publish pipeline (#5600) (87646b4ea)
+- Add nightly CI schedule as platform-test safety net (#5642) (440d08492)
+
+### Changed
+- Remove `--dangerously-skip-permissions` analogy from README bypass-mode description (#5535) (fb2be6e8d)
+- Extract replyForError to unify error-to-reply classification (#5586) (bcfe0b961)
+
+### Fixed
+- Fix crash-loop guard accounting for zero budget, monotonic clock, boundary, and start failures (#5132) (8fcf06535)
+- Thread allowedTools through skill factory and block all restricted remote dispatch (#5546) (ba71099df)
+- Carry tool allowlists across dispatch hops (#5546) (c9b9b01a0)
+- Close four cancellation windows in subagent lifecycle (#5545) (ac2a37388)
+- Steering acks dropped messages, cancel ownership check, bg failures hide chain id (#5549) (15a2b740e)
+- Bound drain turns with wall-clock timeout, surface errors, single terminal row (#5544) (93d9ccb2b)
+- Remote dispatch abort cancellation, buffer bounds, background mode guard (#5550) (497ecd4ab)
+- Preserve stream buffer tail past MAX_STREAM_BUF cap in remote dispatch (#5550) (ba45646ac)
+- Thread remote stopReason, classify refusal/content_filter as incomplete, add tool-failure notice (#5548) (86a1a4c0c)
+- Drain stale watchdog tool ids on retry, document soft-deadline asymmetry (#5547) (9857cdc12)
+- Skip dependents of attachment-error nodes, randomize output fence, add schema bounds (#5551) (d2a38fa43)
+- ESM crypto import and thread preSkippedNodeIds through compose detach path (#5551) (382a94aa8)
+- Skip awaitingUser accounting for async handoff handlers (#5514) (794c89254)
+- Register exhaustion-path release write and merge release writes on Telegram/web surfaces (#4958) (348c68143)
+- Collect dispose-path release writes before trace seal (#4958) (a868dfc88)
+- Bound kept-worktree release waits and trace outcomes (#4958) (54a326e54)
+- Address blocking session-export findings: XSS, format validation, secret redaction (#4909) (c817453d8)
+- Replace Option import with .option() and runtime format guard (#4909) (132469582)
+- Distinguish journal-meta cwd rejection message from ACP-record check (#5494) (7f559e425)
+- Fix WCAG AA color-contrast on session-detail-placeholder chips (#4333) (3f8c4551e)
+- Guard audit-fit classifyInspectorResult against incomplete stop reasons (#5542) (125b87e2c)
+- Add MAX_EDITS cap test and commandHoldFile JSDoc priority note (#5487) (b2a182d09)
+- Address remaining LSP wave 2 advisory findings (#5015) (46c45e8c5)
+- Snapshot pendingStopInjection before dispatchSlash; clear only if unchanged (#5453) (8b4ec8c7f)
+- Clear stale Stop injection on handled slash continue path (#5453) (d7c19beff)
+- Harden traversal guard for Windows cross-drive paths (4f5783edd)
+- Escape backslashes before pipes in GFM table cells (#4925) (e26892309)
+- Dim discriminator tag in message author display (65fa71e13)
+- Add regression test for contents: undefined hover edge case (#5537) (bf5fc07bc)
+
+## [7.4.0] - 2026-12-08
+
+### Added
+- Add daemon worktree-prune and tool-health config keys to /config menu with cron validation and drift-detection test (#5599) (45d4f5d14)
+- Design every dark-theme tone and render it faithfully at each colour depth (#5534) (278442e30)
+- Add scoped-negative behavioral check (#5523) (77106ce64)
+- Color the status-line model name by model family (1aa2bb3ed)
+- Auto-wire executors in query/queryText/run for batteries-included SDK (#5466) (8a89a11ac)
+- Surface runner-up alternative in code-fix recommendations (e2cefd6c2)
+- Cooldown-gated advisory notices at startup and between turns (3926d394f)
+- Add artifact_id field to workspace entries with format guard and migration (#1415) (0f9deda61)
+
+### Changed
+- Rename "bypass" to "unrestricted" across all user-facing surfaces (#5260) (ec0be581a)
+- Clarify worktree isolation is a separate checkout, not a write boundary (#5543) (cd174f66d)
+
+### Fixed
+- Route user/project fork skills through renderForkOutcome; guard schema-output wind-down (#5542) (#5555) (ae11c82ac)
+- Zero stale frame rows in prepareForScreenWipe and update stale comments (#5460) (0be9d3226)
+- Document mixed-TTL over-count in cache write split fallback (#5461) (11129c4a9)
+- Guard basename bypass in poll allowlist and document stdout matching behavior (#5458) (fbc8236e1)
+- Honor abort in closed-router rotation shell-out, correct trace event, and surface failures (#5048) (f3d463895)
+- Race cancel() against drain timeout; preserve worktree on rev-list error (#5539, #5540) (22e2db0f0)
+- Surface denial-circuit-breaker trip episodes in insights panel (#3849) (#5123) (1e1865808)
+- Mark framework context with a harness envelope and queue/withdraw hook context correctly (#4955) (1c95470e2)
+- Stamp lastCheckedAt on marketplace updated path, fix stale idx in updateAll (52b1b8353)
+- Remove --dangerously-skip-permissions flag accidentally re-added by #5260 (#5533) (ecaba3288)
+- Extract shared applyRootOverrides helper for cwd/writeRoots/readRoots (#5120) (23a7be824)
+- Centralize sensitive-root candidate derivation into shared helper (#5124) (ad0876277)
+- Stop trimming worktree exclude entries and surface write failures at lock sites (#5045) (9a10d256a)
+- Route daemon ask_question by explicit elicitation key (#5507) (550be4801)
+- Add mandatory critic wave before presenting spec to user (dad30e7dd)
+- Harden readJournalMetaCwd with version gate, bounded read, and preamble scan (#5468) (1e11a1511)
+- Handle modelFallback notice on already-current model path (#4904) (767ef7780)
+- Fix compositor byte-order: full-width EL0 guard, rearm flush order, paint-before-erase sequencing, and footer repaint (#4908) (71e10c62f)
+- Add delayed auth retry and include worktree context in child failures (#5022) (749aad201)
+- Unify LSP signal path for hover and handle undefined contents (#5405) (a80ed6162)
+- Simplify answer-ack placement and add suspend/resume order assertion (#5443) (aa23006c2)
+- Restore green CI: Windows chat smoke step, test type-check ratchet (#5516) (08a2fa709)
+
+### Removed
+- Remove Threads cross-posting script (#5532) (8b313d87c)
+- Remove dead pushTerminalStateToTelegram and its rate-limit helpers (#5187) (0d0e64a50)
+
+## [7.3.0] - 2026-12-06
+
+### Added
+- Add Hermes as import source with category-level skill selection (#5502) (0aaef7ab6)
+- Add skill aliases support; register `/verify` → `shadow-verify` (#5482) (083fc45f4)
+- Make verdict card less bulky with prompt omit + secondary collapse (85a5f23ea)
+- Add per-subagent `effort` parameter to agent and compose tools (#5478) (2ef851208)
+- Add generic CLI adapter + Gmail tools (6942c2d51)
+- Add SDK quickstart guide (#5477) (be02f0f16)
+
+### Fixed
+- Reset `_lastStreamedContent` on stream retry to prevent buffer contamination (73db439cb)
+- Rescue partial content on mid-stream drop budget exhaustion (0fadcb41c)
+- Lower default stream-stall timeout from 20 min to 2 min (751f6d1ae)
+- Wrap tree objects in temporary commit for `--staged` worktree creation (f95641263)
+- Replace false "in scrollback above" hint with "see `afk trace show`" (70b86e4cf)
+- Enforce journal meta cwd for sessions ACP did not create (#5468) (6bc12947d)
+- Merge dual `setSessionMetadata` calls into one on fallback (#5474) (5f05c7133)
+- Address remaining LSP wave 2 advisory findings (#5473) (0914d42b6)
+- Add `artifact_publish` to effect-ledger `ALWAYS_EXTERNAL_TOOLS` (#5470) (5a782f6fb)
+- Route SIGINT and SIGTERM into the ACP server's bounded teardown (#5198) (88bf9f8bf)
+- Replace prompt-driven snapshot with `git worktree add --detach` for review (9b8872b93)
+- Route background bash spawns through the OS-level sandbox (#5085) (a0f38a9a4)
+- Distinguish latch-suppressed alerts, null fallback target, and document runId contract (c598e8309)
+- Coerce `reply_all` string `'true'` in Gmail subcommand switch (743a63473)
+- Add clarifying comments on worktree teardown redundancy and origin assumption (7000cbd06)
+- Keep ledger tail readers alive across 'rewind' seals (c75698111)
+- Use 'rewind' reason in `sealEventLedger`; guard on `reason !== 'rewind'` (287a5b041)
+- Skip ProviderTurns send cancellation on non-terminal seals (c035a2008)
+
+### Changed
+- Sync fast-path for non-terminal provider events (137b9d0fe)
+- Shard macOS tests 2× and drop macOS coverage (#5448) (33cb819bb)
+- Remove stale comments and docs for deleted remote-control channel (#5467) (2272c3023)
+- Replace self-compare parity test with executor-level boundary assertions (#5472) (2772008f5)
+- Add Decision comment for git LFS / filter-driver choice (#5191) (ac0fdf354)
+
+## [7.2.0] - 2026-12-04
+
+### Added
+- Show `afk — <cwd basename> · needs input` in the terminal title while a REPL prompt waits for a human response mid-turn. The idle and running title strings are unchanged, but model turns started by slash commands now show `· running`; previously, the title stayed idle during those turns. (392daf0cd)
+
+### Fixed
+- Guard streak history against future `createdAt` and deduplicate telemetry reads (#5227) (3a27e12ec)
+- Restore the cursor with DECSC/DECRC so Apple Terminal keeps the screen (#5445) (664323467)
+- Add bounds guards to word-boundary loops and document `_cancelling` lifetime (#5224) (bb8f91bd8)
+- Log streak decisions and include task output in escalation notices (#5223) (87d880581)
+- Validate artifact TTL, fix global quota model message, and default inline media type (#5226) (9087f7394)
+- Align FooterStub comment with Pick and extract cast helper (#5222) (ac97550cf)
+- Reset compositor geometry on `/clear` so the footer is not duplicated (#5451) (5623e42ec)
+- Teach `extractCandidatePath`/`extractAllPaths` to handle JSON-string changes (48297d4b7)
+- Normalise blank optional params and JSON-encoded arrays in tool input (#4877) (729922fd6)
+- Correct README answer-handling claim and note missing test coverage (bde353c3e)
+- Remove stale HMAC channel refs and orphaned `getSessionKeyPath` (#5300) (702148543)
+- Document routing and extend no-duplicates test to `RECON_ALLOWED_TOOLS` (#5301) (d5e83a851)
+- Correct stale runtime claims in shipped prompt text (#5314) (d085b52d8)
+- Wrap `session.close()` in try/finally across continuation-run tests (#5306) (0c050a851)
+- Resolve six conflicting guidance pairs in assembled prompt (#5315) (1852eca2a)
+- Session-map lock, record pruning, dangling-symlink guard, doc fixes (#5192) (e56d2afba)
+- Hoist `_BEHAVIOUR_ERRORS` to module level and verify error-pattern order (#5158) (0cc94feaf)
+- Narrow chmod `BASH_HIGH` to block only permission-widening modes (#5293) (10800139c)
+
+## [7.1.0] - 2026-12-04
+
+### Added
+- surface /plan and Shift+Tab as plan mode entry points (#5444) (7225db6ce)
+
+### Fixed
+- correct stale test-typecheck baseline (2652 → 2653) (#5448) (e23e7fa0c)
+- show answer-received acknowledgment after ask_question (#5442) (4863e0c67)
+
+## [7.0.0] - 2026-12-03
+
+### Added
+- auto-create feature branch when `/ship` is invoked on main (#5439) (04b5a6f9d)
+- add god-routed evaluation arm to nightly Terminal-Bench harness (12010c037)
+- add observation-only `ungrounded_reversal` labeling function (dc2523e5e)
+- record `awaitingUserMs` and `pausedMs` on `loop_end` separately from `durationMs` (becc615a4)
+- add `stdout_contains`/`stdout_equals` to `wait_for` command conditions and npm view allowlist (d286516c4)
+- add per-task `model` and `maxBudgetUsd` to scheduled tasks (be37efc30)
+- add CI job for relay test suite (#5287) (8d19b1027)
+- answer daemon handoffs by replying to the question in Telegram (#5379) (cbef511ce)
+
+### Fixed
+- use `resolveAnthropicCredential()` in experiment runner pre-flight (#5356) (64d905f6e)
+- use bracket notation for index-signature properties (c6e94027d)
+- resolve workspace-ab-runner EventEmitter type regressions (8cbcbc166)
+- remove false claim that pending status was eliminated (dce5dc208)
+- address advisory findings 1,2,3,5,7,8 from #5305 (90e903aa8)
+- tell unbounded children their limits; align handoff contract reply shape (#5402) (ef8426a20)
+- override cross-spawn to >=7.1.0 (GHSA-ghv9-86vm-4v8m) (dfc8de62c)
+- harden Windows CI test teardown against SQLite EBUSY flakes (dc74bf949)
+- use getter for `ownerSessionId` so filter tracks through `/resume` and deferred init (1b1fe720a)
+- raise e2e connect timeouts to tolerate loaded CI runners (df4161714)
+- model null-clear plumbing + tool schema `model`/`maxBudgetUsd` fields (010310fc9)
+- wire `stdout_contains`/`stdout_equals` through `parseInput`; fix basename bypass; add integration tests (16c1dec03)
+- index `questionId` to `taskId` to avoid O(N) scan on button tap (b704e5b0d)
+- forward `setTurnTrace` in wrapper; wire `addPaused` at both inter-round call sites (70b909efc)
+- suppress child-session background-job injection in top-level REPL (e911e6c87)
+- wire assumptions field into verdict-card and Telegram push renderers (0c9615f4c)
+- fallback to `origin/<branch>` in `probeUnpushedCommits` when `@{upstream}` unset (a45755316)
+- bind Telegram handoff buttons to their question (86c011a91)
+- allow worktree remove without force when commits are already pushed (6cd82ca9a)
+- add cross-turn repeat-failure suppression consumer and latency bench (#4476) (6aef1e195)
+- filter agent type listing by nested allowlist (#4873) (e6789f93b)
+- stop release-boundary and safe-destruct from blocking grep/rg/echo with quoted guarded phrases (#4827) (5409966d0)
+- scope login-status to session's own prime, not process-global (#5278) (9f5789fe1)
+- use Symbol property for prime result to survive config spread (79c92b509)
+- honour `prefers-color-scheme`; remove hard-coded `class="dark"` (#4333) (fc0acf060)
+- fix ANSI dark-mode media-query gap and code-block flash (#4333) (56459aad3)
+- handle null sentinel from `describeAgentTool()` in both provider-schemas (73160eca5)
+- reword skill fork kickoff to prevent self-dispatch (#4874) (a071a613d)
+- add `classifyRmRisk` secondary predicate (#5292) (59a48a36b)
+- omit background mode from agent tool in sessions without registry (#4876) (6b97ebb9a)
+- write skipped/disabled telemetry when cron callback fires after unregister (#4831) (1255eb5d8)
+- restore `sessionConfig` overrides and fix disabled-skip `notifyOn` (#5371) (4e10fec2f)
+- use task `notifyOn` policy in disabled-skip guard (#4831) (99507f903)
+
+### Removed
+- **Breaking (ACP clients):** `session/request_permission` is no longer emitted. External ACP clients that implemented a permission-approval UI will silently stop receiving this method. Seven wire types defined in the upstream schema (`RequestPermissionRequest`, `RequestPermissionResponse`, `RequestPermissionOutcome`, and related) remain in the schema document but are unused by AFK. `--dangerously-skip-permissions` was removed in 6.2.1 (`protocolVersion` stays `1` as this is an AFK-profile change, not an ACP spec version change). (#5305)
+
+## [6.6.0] - 2026-11-30
+
+### Added
+- emit drain_timeout and settle_error session_phase trace events (R1.7) (#5404) (d5ea387dd)
+- tell the agent how to recall prior sessions (#5380) (c38718c70)
+
+### Fixed
+- show live turn/tool/elapsed state on health rail during active turns (#5418) (17c312195)
+- use 5m cache TTL for message-history breakpoint in forked children (#5417) (d58aee33c)
+- export the review snapshot through a temporary index (#5414) (b2ab04218)
+- run review agents from the reviewed snapshot (#5414) (ad05c993e)
+- enforce prefetched-files injection before Wave 1 dispatch in /review (#5414) (46b6efaed)
+- fix four terminal-state gate misclassification causes (#5409) (e258753ef)
+- explain thinking omissions once per session (#5113) (8d7ed0938)
+- skip AFK-internal artifact writes in done-evidence gate (#5407) (5f0f10b27)
+- add tiered dispatch model to routing directive (#5352) (a64f0a032)
+- add locked guard to keep, test double-collision, add --no-optional-locks (#5395) (5424c8fd2)
+- test coverage, trace logging, MAX_DRAFT_RETRY_AFTER_MS cap (#5401) (aaba9e770)
+- add command-layer tests for /goal undo and bare-text guard (#5392) (23caa3871)
+- fix unreachable removeListener, add token scrub, wrap store close in try/finally (#5399) (b3572cc0c)
+- guard stale notifyChat alias in startup recovery and test never-handoff invariant (#5397) (a34897ed3)
+- add channel-post test row for undefined ctx.from in slash dispatch (#5396) (ccb27a314)
+- replace non-falsifiable assertion in spawn-failure test (#5393) (2494b446b)
+- correct enforceDoneEvidence scope description in unattended-runs guide (#5391) (af2f0632c)
+- implement hover subcommand for code_symbols tool (#5361) (6143cef8b)
+- pass --permission-mode instead of the removed skip-permissions flag (#5376) (6d5fed734)
+- stamp lastDraftAt on non-429 error so throttle gate fires (#5291) (fa0ba6135)
+- add degraded-mode guard and test for removeFact handler (#5351) (481656986)
+- restore empty-string normalization in mapBulletsToFields (#5363) (9d0e8dec7)
+- surface degraded-mode writes as isError in memory handler (#5351) (2467f876d)
+- drop no-op || undefined, remove unused rawChar, replace SHA comments (#4804) (17f87049b)
+- reap helper processes when LSP server root crashes first (#4309) (b858362d4)
+- degrade gracefully when memory.db schema is newer than current build (#4834) (81cbc93a5)
+- handle existing branch in worktree create and unlocked state in release (#4875) (83dc6867e)
+- harden streaming draft lifecycle (#5291) (12634f7f8)
+- close TOCTOU gap, deduplicate hash, harden pip hash parsing (#5303) (54c92635c)
+- replace --no-index with direct wheel path install (#5324) (651583a7f)
+- confine unterminated frame strings to their row (#5111) (afe969e46)
+- sanitize live-frame controls before wrapping (#5111) (0787415b6)
+- name POSIX exit listener so forget() removeListener targets the right function (#4309) (b3d159dde)
+- treat undefined depth as top-level in LSP install eligibility (#5015) (3ba2c2812)
+- correct LSP workspace-edit guard comments and error reporting (#5015) (a74a68cc3)
+- fix stale comment and add missing orphan/dropped-entry tests (#5359) (01b66b2c6)
+- allow CLI to set protected env keys (#5334) (3e0ebc965)
+- remove stale --dangerously-skip-permissions references (#5323) (f273b296e)
+- add slot-with-own-key skip-rule test for credential prime (#5332) (c2b80369b)
+- update workspace A/B doc to reflect harness-complete status (#5355) (9c2ad9149)
+- remove stale permission-bridge references (findings 4, 6, 9, 10) (#5319) (b0992ca6e)
+
+### Changed
+- remove deprecated SessionStart alias and unexport NEW_FILE_SENTINEL (#5354) (bca7fcbd7)
+- remove AFK_SMOKE_TEXT smoke-text animation (#5383) (2c4fa14b1)
+- refuse future-version object-wrapper in write path (Scenario 5) (#5353) (26c6d0459)
+- delete orphaned background-block test (#5389) (#5390) (16cdc45b5)
+
+## [6.5.0] - 2026-11-27
+
+### Added
+- add wipe guard with single-slot undo (#5382) (1720d0d97)
+
+### Fixed
+- add no-clobber test for POST/PUT/PATCH in idempotency hook (#5358) (b473cbf1b)
+- pass sharedMemoryStore to injectEpisodeRecall in chat.session-setup (#5364) (5c131e881)
+- tighten assertCapValid regex and guard against || ranges (f7114ff0c)
+- use $RUNNER_TEMP instead of /tmp in Report failure step (f9b6b8f83)
+- harden exit-reason reads and type guards after review (3b658aee1)
+- record a redacted exit reason for non-zero agent exits (7a7183092)
+- parse Assumptions bullet in Done terminal state (9d66169f2)
+- correct stale pnpm dev comment and clarify subagent budget line in AFK.md (a23a392c7)
+- factor cap assertion into assertCapValid helper, add regression tests (31cf9fd76)
+- add REPL-only note to enforceDoneEvidence; backtick daemon.verifyDone (7f18fa182)
+- accurately describe daemon.verifyDone tool-name-only check (8e90dd433)
+- align describe block, contract comment, and step-3 comment with allow assertion (c27c362ef)
+- remove stale telegram.verifyDone references in docs and config (f6c227567)
+- strengthen fast-uri drift test coverage (611dc2cdc)
+
+## [6.4.1] - 2026-11-27
+
+### Fixed
+- center pre-compositor startup lines under AFK_CENTER_CONTENT (#5372) (5042eda19)
+- attribute typed handoff answers to the sender (#5337) (a05da4dc1)
+- add toolUseId to tool_error events in events.jsonl (#5346) (be0a60fe8)
+- add desktop_screenshot test coverage and timing fix (#5343) (e4727b8ec)
+- increase spawnSync timeout for macOS CI flake (#5342) (c4816d094)
+- deliver cron questions with Telegram answer buttons (#5339) (33bf023bc)
+- complete Telegram startup while long polling runs (#5338) (a53efd815)
+
+### Changed
+- extract tag-only Telegram configuration (7e0aa71f7)
+
+## [6.4.0] - 2026-11-26
+
+### Added
+- desktop_screenshot behind AFK_DESKTOP_ENABLED (computer use, tranche 1) (#5185) (06f405be7)
+
+### Fixed
+- pass permission allowlist to all Telegram provider families (07cdf28b8)
+- scope child prompts to granted tools and depth (#5309, #5310, #5311, #5312, #5313) (#5317) (5c36e7db2)
+- key credential-floor hint on matched presence and clarify doc wording (6e340960b)
+
+## [6.3.0] - 2026-11-25
+
+### Added
+- bump sol/astra/terra aliases to latest OpenAI flagships (#5308) (47f06347b)
+- global-chat: default relay URL, add to first-run banner, fix stale docs (#5307) (77edcd302)
+
+### Fixed
+- fix test title, guard empty patch_apply evidence, and exclude dry-runs from stop hook (#5272) (49b3c8da7)
+- fix scratch-dir Windows paths, add missing tests, and log catch (#5268) (e6d3b4a53)
+- strengthen EACCES test, unify truncation paths, and test binaryContentError (#5271) (200d89a7e)
+- add evicted-disposal test, defensive copy, and comment fixes in LSP pool (#5273) (595c59a87)
+- derive streak threshold from constant and add kind assertions (#5266) (cf1d93ab0)
+- add emoji surrogate-pair test for command palette summary cap (#5265) (2ebf6f901)
+- update Windows install message to mention drift-exit restart (#5264) (b2d0bfe17)
+
+### Changed
+- document Windows update EBUSY guard in windows-setup and reference (#5269) (2aeb47eb4)
+- use per-SHA concurrency group on main to prevent run supersession (#5298) (867a1931c)
+
+## [6.2.1] - 2026-11-25
+
+### Fixed
+- address remaining advisory findings — provider comment + runtime tests (#5282) (9eca85c97)
+- address remaining census items — node: subpaths and gap rationales (#5277) (9a868cc88)
+- hash-pin harbor wheel and add bench-harbor PR job (#5126 follow-up) (#5284) (37dce77d6)
+- address remaining two advisory findings from pr-triage batch (#5281) (058bc6f82)
+- read relay URL lazily so `/global` sees afk.env vars (#5295) (ebaf2a75b)
+- increase timeouts for Windows-sensitive tests (#5274) (de6015a77)
+- add Assumptions bullet to Done terminal state for declined `ask_question` proceeds (#5285) (fe39f7228)
+- remove duplicate `artifact_publish` entry from CHILD_ALLOWED_TOOLS (#5283) (699eeb219)
+
+### Removed
+- delete unreachable AFK remote-control channel (delete path, #5189) (#5280) (67bacc290)
+- remove vestigial `--dangerously-skip-permissions` flag (#5296) (300209ce7)
+- remove ACP permission bridge (#5294) (e653ba374)
+
+## [6.2.0] - 2026-11-24
+
+### Added
+- improve Telegram streaming performance with draft API and throttle fixes (#5288) (b41b127df)
+- add `/global` opt-in terminal chat between agent turns for people, when a relay is configured; messages are signed and verified, the relay retains messages with author public keys and display names for 7 days, and identity and mute files live in the AFK config directory under `global-chat/` (7a318f026)
+
+### Fixed
+- prime the stored Claude Code login for SDK sessions (#5217) (afb59b513)
+- use readPresenceFiles + explicit undefined pid guard (95a67641c)
+- fix surrogate-safe summary cap, exhaustive kind partition, and unique item values (#5230) (aedd27bd8)
+- reconcile ask_question decline guidance in routing directive (#5231) (634818619)
+- assert kind is 'disabled' not 'exited' on crash-loop guard trip (9fc3a2e9f)
+- guard live-path synthetic done against provider error race (3a46ad231)
+- pass interrupted flag to synthetic done in live-reader and settle paths (b84480c03)
+- guard Windows updates against running afk processes (3efc32855)
+- exit with code 1 on win32 so RestartOnFailure relaunches the bot after drift (71de5cfd7)
+- address advisory findings from pr-triage batch (#5238) (a6d1ef5d7)
+- track evicted client disposal, unsubscribe timeout listener, and await exit in test (4a70009b0)
+- label crash-loop guard refusal, log trip, add cool-down expiry (fb03231ba)
+- exclude patch previews from daemon Done evidence (0549a6b82)
+- add patch_apply to done-evidence mutation sets (scenario 4) (c6e640112)
+
+## [6.1.0] - 2026-11-22
+
+### Added
+- accept systemPrompt on session/new for editor context injection (#5219) (13d693046)
+
+### Fixed
+- systemPrompt validation ordering and test gaps (#5245) (2dd359166)
+- bound the drain wait behind a settling turn (#5209) (4476dcad6)
+- reject background subagent dispatch from fork-mode skills (#5214) (373ea5299)
+- remove readLegacyAcpCwd and shared-map cwd fallback (#5199) (f42decb8f)
+- tighten surface census runtime and test coverage (#5202) (f25458d78)
+- emit actual permission mode in plan_mode sideband event (#5203) (1d9d3f5a6)
+- tighten Pending not-stated docs and cover Interrupted in exclusion test (#5200) (8ccb1245b)
+- disable git maintenance in bare-repo copy test (#5197) (b6642e0aa)
+- resolve 2 new lint:tests:check errors from #5211 (#5218) (45eb0d85f)
+- protect pending send from onTurnStart throw (R2.1) (#5205) (6c62abc34)
+- log teardown errors and add explicit scratch opt-out test (#5207) (97644123e)
+
+### Changed
+- systemPrompt length cap and injection tracing (#5244) (2dfea3818)
+- remove dead autonomous-mode file and stale comments (#5206) (88ad17b31)
+- remove browser-local redactSecrets copy (#5210) (5ff512fe7)
+- clean up stale redactSecrets references and dead code (#5213) (cd04a910d)
+
+## [6.0.0] - 2026-11-21
+
+### Removed
+
+- **Breaking: `autonomous` (AFK) permission mode removed.** The `autonomous`
+  mode, the `/afk` REPL and Telegram commands, the high-risk approval gate,
+  the phone-approval flow, Telegram `/abort`, automatic Telegram watch, and
+  `afk trace show --evasion` / `--evasion-window` are all gone. Scheduled
+  daemon tasks now run in `bypassPermissions` with no risk-classifier gate;
+  the unconditional blocking hooks (safe-destruct, release-boundary, sensitive
+  paths) remain the only pre-execution refusals on a daemon tick. A config
+  file that still names `autonomous` runs in `bypassPermissions` and prints
+  one warning. Manual `/watch <session-id>` and `/unwatch` still work. (fb4932e53)
+
+- **Breaking: `default` permission mode removed; `bypassPermissions` is now
+  the baseline.** The `default` mode (path containment on, interactive
+  approval prompts on) is no longer accepted as a user-facing choice. Every
+  surface that previously fell back to `default` now resolves to
+  `bypassPermissions`: both providers, session setup, the OpenAI-compatible
+  query normalizer, plan-mode exit, CLI and Telegram AFK-off, Telegram session
+  lifecycle, the web dashboard, session stats and resume. The Shift+Tab ring
+  is now `plan <-> bypassPermissions`. A config file that still sets
+  `"permissionMode": "default"` prints one warning and runs in
+  `bypassPermissions`. (628df60f1)
+
+- **Breaking: generic pattern-based secret redaction removed.** The
+  `redactSecrets` module and all 30+ call sites are stripped. On a
+  single-user local process the pattern-matching redactor added maintenance
+  burden and false-positive friction with no security value, since the full
+  session transcript already contains raw secrets in the provider API calls.
+  What remains: Telegram bot-token URL redactors (network-facing credential
+  paths), `redactSensitiveFields` in `tool-call-trace.ts` (field-level, not
+  pattern), and the browser `sanitize.ts` copy. The `AFK_REDACT_SECRETS` env
+  var is also removed. (5675dc0a5)
+
+### Added
+
+- census surface capability wiring and document known gaps per surface in a living test (894f0673f)
+- `afk setup` alias for `afk login` with guided first-time Anthropic sign-in: explains credentials, billing, hidden paste, Claude Code detection, and validates API keys before saving (8b5c38d0c)
+- onboarding friction observation kit: hosted install workflows for Windows and macOS across Node 20/22/24/26, with ledger, contracts, and dated findings (f443aa78c)
+
+### Changed
+
+- **Breaking: `afk acp` now speaks Agent Client Protocol v1 over stdio.** The
+  previous home-grown JSON-RPC wire format is removed. Any client built against
+  the old format will stop working. Migrate by connecting with any ACP v1
+  compatible client. The normative protocol reference is
+  [agentclientprotocol.com](https://agentclientprotocol.com); the AFK-specific
+  wire contract is in `docs/acp-profile.md`. Key differences from the old
+  format: `initialize` now takes an integer `protocolVersion` (not a string);
+  `session/new` requires `cwd` and `mcpServers` (not optional); `session/prompt`
+  takes a content-block array (not a bare string); `session/cancel` is a
+  notification with no id (not a request); update notifications use
+  `sessionUpdate` as the discriminator (not `type`); the `done` response carries
+  only `stopReason` (not a `costUsd` field). Clients that embedded the old
+  format must rewrite their integration against the profile. See
+  `docs/acp.md` for the user guide and wire examples.
+- **Provider routing:** any model the CLI can route works on the ACP surface.
+  The `--model` flag uses the same provider-routing logic as the terminal; the
+  approval prompt is forwarded for every provider family.
+- **`--max-turns` default changed to `0` (no cap).** The flag counts messages
+  sent per session, not steps within a prompt.
+- **Permission approvals are on by default.** Every session sends
+  `session/request_permission` before executing any consent-requiring tool.
+  The `--dangerously-skip-permissions` flag skips the approval bridge entirely;
+  it no longer implies a different permission mode.
+- **In-process subagent tool calls are asked.** Tool calls made by children
+  forked by `agent`, `skill`, or `compose` at any depth go through the same
+  approval bridge as top-level calls. Each request is prefixed with the
+  subagent's origin so the client can identify it. `remote_agent` runs on a
+  separate machine and is not covered.
+- **Reads and writes outside the session `cwd` are asked.** Read and search
+  tools that target a path outside the session directory are asked rather than
+  auto-allowed, with the absolute path shown. Write tools continue to be asked
+  regardless of path.
+- **`allow_always` is limited to the file editing tools.** Only `write_file`,
+  `edit_file` and `patch_apply` can be always-allowed, and only for a call whose
+  every path is inside `cwd` and that carries no unrecognised argument. Every
+  other tool, including `bash`, delegation tools, `model_complete`, the image
+  tools, `worktree`, web tools and every MCP tool, is asked every time. A
+  remembered grant never covers a call targeting a path outside `cwd` or
+  carrying an unrecognised argument; that call is asked again. This closes a
+  bypass where one harmless always-allow let `model_complete`, `image_edit`,
+  `image_generate` or `worktree` read, upload or overwrite any file unasked.
+- **Subagents in a worktree are asked.** Calls with a relative path or no path
+  made by children of an `agent` or `compose` delegation with worktree
+  isolation, or of a continued `agent` chain, are asked, because their checkout
+  can lie outside the session `cwd`.
+- **Subagents whose directory is unknown are asked.** A child whose working
+  directory the server does not know, such as a `context: fork` user or project
+  skill, has its calls with a relative path or no path asked, without an
+  "always allow" option, and an earlier grant does not cover them.
+- **`git_read` of a ref that may name a file is asked.** Every subcommand that
+  can print file content (`show`, `diff`, `grep`, `blame`, `cat-file`, and
+  `log` with patches) is asked when a revision is not provably a commit,
+  whatever its options or path, because a tag can point at a file outside
+  `cwd`. This closes a bypass where `diff <tag> -- <file>` printed an outside
+  file unasked. `cat-file` is auto-allowed only for `-t`, `-s` or `-e` on one
+  object; `%(raw)` formats are asked.
+- **Writes to git internals and command-running project config are always
+  asked.** A `write_file`, `edit_file` or `patch_apply` target with a `.git`
+  path segment (including a `.git` file), a `.gitattributes` or `.gitmodules`
+  file, `.mcp.json`, `afk.config.json`, `.afk/settings.json` or
+  `.afk/worktree-setup.json` is asked every time, without an "always allow"
+  option, and is never covered by an earlier grant. Case and Windows spelling
+  variants count. The card title says why: `(git internals)` or
+  `(project config that runs commands)`. This closes a bypass where one
+  "always allow" for `write_file` let the agent plant a git filter that a
+  later auto-allowed `git_read` ran.
+- **Writes to agent instructions and definitions are always asked.** Any path
+  with an `.afk` segment (skills, agents, plugins, plans, or anything else
+  under that directory) and `AFK.md` are sensitive write targets. They are
+  asked every time, without an "always allow" option, and are never covered by
+  an earlier grant. The card title says why: `(agent instructions or
+  definitions)`. This closes a bypass where one "always allow" for
+  `write_file` let the agent rewrite its own skill files or the project
+  instruction file without a fresh question.
+- **Approval cards say what is being approved.** Titles now include the shell
+  command for `bash`, method and URL for web tools, pattern and directory for
+  `grep` and `glob`, server and tool for MCP tools, agent type or skill and the
+  first words of the task for delegation tools, and subcommand and arguments
+  for `git_read`. Titles are one line, cut with `…`; a path outside `cwd`
+  stays visible. Replayed history uses the same titles.
+- **Multi-line shell commands show a line count in the approval title.** A
+  `bash` command with more than one non-empty line now shows the count of
+  further lines before the ellipsis: `bash echo hello (+2 more lines)…`. This
+  makes truncation unambiguous: the human sees that the first line is not the
+  whole command. Client implementers should display `rawInput.command` in full
+  for `execute` tool calls.
+- **Bidi and invisible characters in approval titles are made visible.** Unicode
+  direction controls, zero-width characters, the tag block, and any remaining
+  Unicode format or control character that passed the existing control-character
+  filter are replaced with visible escapes of the form `<U+XXXX>` in every
+  string a card shows, including every `locations[].path` entry and any
+  model-supplied subagent prefix; `rawInput` holds the exact path byte-for-byte.
+- **Writes to `.claude` agent definitions are always asked.** Any path with a
+  `.claude` segment (Claude Code compatible project-scoped agent definition
+  files loaded from `<cwd>/.claude/agents/`) is a sensitive write target, asked
+  every time and never covered by a grant, titled `(agent instructions or
+  definitions)`.
+- **Empty message and thought chunks are no longer sent.**
+- **Permission callback semantics tightened.** A permission callback result is
+  treated as allow only when it is an explicit, well-formed allow object.
+  Malformed, missing, or unexpected results are treated as deny.
+- **Client-supplied MCP servers trusted on connect.** MCP servers a client
+  passes in `session/new` are started immediately, before any tool approval, and
+  are trusted the same way as servers named on the command line.
+- **Witness trace written per session.** Every `afk acp` session writes a
+  witness trace viewable with the standard `afk trace` commands.
+- **Session `cwd` is not constrained to the server launch directory.** A
+  client may name any existing absolute directory as the session working
+  directory in `session/new`, `session/load`, or `session/resume`; it no
+  longer has to be the directory `afk acp` was started in or below it.
+- **Loading or resuming an already-open session succeeds.** If a session is
+  live and idle on the connection, `session/load` replays its history and
+  returns without creating a second handle; `session/resume` returns
+  immediately. Reopening with a different `cwd` or `mcpServers` list is
+  invalid params.
+- **Resource-not-found errors for a session carry `data.sessionId`.** When
+  `session/prompt`, `session/load`, or `session/resume` names an unknown or
+  already-closed session id, the `-32002` error response includes
+  `data: { "sessionId": "<the id from the request>" }`.
+- **The process exits promptly when the client closes its end.** On EOF the
+  server cancels and releases every live session within a bounded time and
+  then exits without waiting for stray timers.
+- **`git_read` never runs a program named by repository configuration.**
+  Filter drivers (`filter.<name>.clean`, `smudge`, `process`) from any config
+  source are switched off for each call, so `blame`, `diff` and `status` show
+  the raw stored content of filtered files (Git LFS files appear as their
+  pointer text and may be reported as modified). Repository hooks are not run,
+  and dirty submodules are not entered (`status` and `diff` behave as with
+  `--ignore-submodules=dirty`). If the repository's configuration cannot be
+  read, `git_read` refuses the call instead of running unprotected.
+- **The subagent workspace checkpoint also never runs repository filter drivers.**
+  `captureWorkspaceCheckpoint` enumerates and neutralises filter drivers (via
+  the same `GIT_CONFIG_COUNT` mechanism as `git_read`) before running
+  `git status`, so a checkpoint in a repository with LFS or other filter
+  drivers cannot start an unapproved program. If enumeration fails the
+  checkpoint is marked unavailable and drift checks fail closed.
+- **`git_read` asks before returning file content from outside the session
+  directory.** Calls that can produce file content from elsewhere in the
+  repository (such as `show`, `diff` with patches, or a revision that names
+  a blob) are asked rather than auto-allowed when no pathspec constrains
+  them to the session `cwd`.
+- **A subagent's paths are checked against its own working directory.** When
+  an `agent`, `skill`, or `compose` node is given an explicit `cwd`, the
+  approval policy resolves that child's relative or absent paths against it
+  rather than the session `cwd`. Absolute paths inside the session `cwd`
+  remain auto-allowed.
+
+### Fixed
+
+- add fast-uri override drift test and guard audit floor against the 11 moderate/low CVEs in fast-uri <3.1.9 (0d709ec81)
+- gate scratch-dir system-prompt rule on `scratchDisposable` opt-in so non-worktree forks do not receive stale guidance (5444dcfc0)
+- use wrap-ansi's internal string-width version to decide full-width in the render loop, eliminating stale-cell artifacts from code-point disagreements between string-width 8 and 9 (cd7c443cc)
+- harden pre-push test harness: move `AFK_ALLOW_MAIN_PUSH` into spawnSync env map, add atomic-push shape test, add gpgsig fixture precondition assertion (70de4f406)
+- name refused main-push commits in hook output so the operator can identify the offending SHA and subject (6a14ecb3e)
+- show "Pending: not stated" in `afk-push` output when a Done report omits the Pending field (7bf12facc)
+- clear the session drain timer after close and reset to prevent a stale callback firing on the next session (675d7d23d)
+- one send owns one provider turn: fix ESC-then-send lag and stray-interrupt session death caused by overlapping turn ownership (cf5001365)
+- address advisory findings from pr-triage batch: comments, sentinel literals, and minor logic nits (c1eff1d03)
+- reword rationale comment and replace bare sentinel literals with named constants (f09e0e2aa)
+- patch path-sanitizer boundary, space-in-directory, and UNC path gaps (6bf5ad4db)
+- address 7 of 8 remaining advisory findings: comments, regex correctness, truncation, and test coverage (c3a8d6666)
+- bound artifact publish admission: enforce size, count, and metadata constraints at the admission gate (4ad7808d2)
+- rank recent commands first, group native and skill commands, cap summaries in the ⌘K palette (fc2449511)
+- fix budget-cap exit path, duplicate-alert gate, and `issues[0]` nit in the budget reporter (476495f68)
+- clarify credential-floor diagnostics and narrow policy-scope description in the doctor output (dc17e2241)
+- type `makeFooter`, `makeTranscript`, and `makeSurface` test stubs against their real interfaces (6651a6403)
+- replace parity test self-compare and wire skill executor inline sites to `resolveChildMaxDepth` (5c7422f13)
+- daemon failure-streak escalation, notification delivery telemetry, and schedule health improvements (dc29ef51a)
+- enable web dashboard model fallback when the primary model is unavailable (5e9e10b6c)
+- address advisory findings: comments, regex, truncation, and test corrections (7643dd570)
+- doctor handles fresh stores and encoded install paths without spurious errors (d8109261e)
+- enable file checkpointing by default on the web surface (a56286470)
+- align skills manifest gate across providers and cover the `'true'` branch (bcc280ab8)
+- add LSP crash-restart loop guard: suppress auto-restart after 3 crashes within 120 s (e52f9318f)
+- add scratch-dir create-time exclude write (item 3) and handler+sweep (item 4) tests (554c99fae)
+- add direct unit tests for `safeNum`, `formatPct`, and `htmlEscape` in `html.helpers.ts` (5f5fccf87)
+
+### Documentation
+
+- replace demo video in README with failure geometry hero image (4030c551f)
+- explain onboarding terms, install errors, and Telegram setup in the getting-started guide (a67b4fa55)
+- add a from-zero onboarding path covering clean-machine install through first agent session (4e849060b)
+
+### Tests
+
+- add `TurnStreamRunner` integration test for auth-retry-tier trace events (234b2864e)
+- cover CRLF excludes and tracked `.afk-scratch` teardown paths (e7d162ff4)
+- stop racing registry cleanup in the Telegram watch stream test (d6ff7a2c6)
+
+## [5.360.0] - 2026-11-19
+
+### Added
+- track nightly Harbor behaviour and paired regression alerts (44d3a0387)
+- add artifact_publish model tool with path/content auth, lineage validation, and quota admission (381df43f9)
+
+### Fixed
+- paint the TUI live frame over itself so split writes never blank rows (#5106) (dad8b9055)
+- refuse pid 1 so a process-group kill can never become kill(-1) (#5097) (478e0b799)
+- route bash check-2 credential-floor decision through decidePathAccess (511a1f2c1)
+- require plain literal flags for destructive-git exemptions (d807f3e7a)
+- address destructive-git advisory findings (1e9b21aad)
+- pass --on-limit to closed-router on 429 rotation (aec7a556c)
+- reclassify AFK_CLOSED_ROUTER from auth secret to misc flag (dd334850e)
+- harden subscription overage attribution (3423f781b)
+- address advisory findings from webhook receiver review (8c4a94e54)
+- emit denial_circuit_breaker_tripped session_phase event when breaker trips (#5093) (21c1bea69)
+- emit structured telemetry per github-event-poller tick (#4039) (429cbcdb9)
+- preserve tick telemetry on processing failures (4c0d83532)
+- feed errorClusters into tool-failure-density proposal text (39c008e44)
+- sanitize rendered error cluster labels and samples (f5cd87fdb)
+- cover subagent env activation and warning delivery (d2484e930)
+- update built-in handler count for artifact_publish (ef7d4b5c2)
+- extract resolveChildMaxDepth shared helper (Stage 3 depth step) (#5092) (749387fe4)
+- pin wind-down sentinel exclusion via constants with design rationale (#5095) (4b08040eb)
+- move delivered log to success path and add null metadata test case (533174322)
+- tighten non-call palette detection, move displaced import, document scanner limits (8f0d406e5)
+- aggregate required CI checks and guard direct main pushes (#5084) (8ae38acba)
+- verify advisory findings from 2026-10-23 PR triage, all fixed on HEAD (c59370837)
+- correct unicode escape notation and test title in context-pressure comments (da854598d)
+- correct UTF-8 comment derivation and contradictory test comments (cb3aa226a)
+- correct LSP exit cleanup retry span comment (796592f91)
+- document unconditional stat recording and use delta assertions (d208f0975)
+- harden crash-notifier test isolation in daemon tests (e0e3fe9a6)
+- wrap continuation-run settling assertions in try/finally (cbc0b0f0f)
+- match process.once listener signature in events test mock (#5078) (be750384d)
+- remove unused eventsModule import in events test (0841a2fad)
+- add 12-byte comment and zero/negative budget edge case tests (3df06fb20)
+
+### Changed
+- bump string-width from 8.3.0 to 9.0.0 (f548da150)
+- cover cost-present turn-count-absent path in accumulator (d1ef4763a)
+- strengthen closed-router rotation guard and replay client tests (8afae399e)
+
+## [5.359.0] - 2026-11-18
+
+### Added
+- cross-repo inventory of afk-managed worktrees (e0f73d61b)
+
+### Fixed
+- raise update.lifecycle spawn timeout from 20s to 40s (#5059) (3051aa49f)
+- record auth-retry-tier outcome in witness trace (40e29cf44)
+
+## [5.358.0] - 2026-11-17
+
+### Added
+- integrate closed-router for 429-triggered credential rotation (#5046) (437f48be2)
+- write unified rate-limit headers to usage-headers.json (42ceb5bc7)
+
+### Changed
+- omit skills manifest from system prompt when the skill tool is not granted (9b3ac7b85)
+
+### Fixed
+- stop attributing unrelated PR links and pulled commits to session (5536bd856)
+- prevent test-typecheck baseline from being lowered on feature branches (99b0de15f)
+- add facet v16 history entry, correct cost/turn comment, simplify closure counter (48a91dd12)
+- add no-thread wake-idle test and fix processOne stub signature (fa9f0d004)
+- align projectKey JSDoc and use static imports in bg-result-notifier tests (9750f4594)
+- adjust LSP exit cleanup test timeout and soften backoff comment (60ee68f54)
+- replace timer-based settling assertion with promise-controlled flush (1aa24fe7e)
+- cap fast-uri override to >=3.1.9 <4 inside ajv's range (dbb181643)
+- prevent crash-notifier timer from calling process.exit after test completion (6b0c5686d)
+- raise Test (ubuntu-latest) CI timeout (60c7fec4f)
+- diagnose and guard session mtime pre-screen (67bd878ac)
+- address review-followup nits and test improvements across #5017, #5018, #5035, #5039, #5040 (ccbcc11d7)
+- update vi.fn type parameter syntax in client-setup tests (b679232ee)
+
+## [5.357.0] - 2026-11-17
+
+### Added
+- add .afk-scratch/ so throwaway files stop locking worktrees (#5016) (3fcd2151a)
+- LSP wave 2 — registry + consented install wired in, rename / code actions / document+workspace symbols (#4315) (2d423ea2a)
+- task_slug names isolated worktree branches (#4986) (43942118f)
+- block destructive git commands in child sessions (#4360) (4761d4973)
+
+### Fixed
+- exclude .afk-worktree-meta.json so fresh worktrees read clean (#5023) (a57f823a9)
+- Enter on file picker submits even when buffer already matches candidate (#5041) (248681890)
+- cover fallback edges and retain bounded failure notices (#4984) (09ef6e74d)
+- export buildContinuationRegistry, replace hand-rolled onEvict copies, add run-mode integration tests, broaden ownership guard to alias/property-access callees (#5004) (1f201e07d)
+- harden tty trace lifecycle and privacy guidance (#5005) (ada42a551)
+- log dropped and delivered model-fallback notices in streaming.loop (#5003) (a93be87b1)
+- avoid duplicate exit kills and unsafe lock cleanup (#5000) (6aa91b4ca)
+- join multi-part tool content before excerpting in OpenAI renderer (#4969) (2092db058)
+- make web_scrape binary error advice conditional on content type (#4974) (9d47de173)
+- tighten skill intro assertions in skill-identity-state.test.ts (#4997) (cb46b4735)
+- cover namespaced and imported registry skills in registerPluginSkills (#4999) (7bcd17738)
+- update AFK_PROMPT_EXPERIMENT description to --spec form; document unwired status (#4998) (2559903bb)
+- add close() to SessionAutosaver fakes and document seal-on-error intent (#5002) (c7d3e2e1f)
+- align RemoteSubagentHandle with SubagentHandle interface (#4038 lows) (#4965) (833cfa15f)
+- stop /skills listing every registry skill as its own plugin alt (#4989) (352d65037)
+- record summarizer input cap drops in compaction traces (#4973) (82975c79d)
+- snap vertical-nav landing to grapheme boundaries (#4987) (4f99cc032)
+- fix by-reference spy bug, add PauseController test, remove dead var and unused import (#4964) (58f3a39fc)
+- detect commented tagged stderr and mixed console calls (#4967) (c28ad5c06)
+- raise stale security override floors (13 prod advisories) (#4983) (b373da29a)
+- address advisory findings from pr-triage batch (#4847-#4857) (#4972) (ccb0e58dd)
+- correct OAuth slot key misreporting and narrow credential accessor (#4982) (898e51021)
+- prove post-clear tool and receipt continuity (#4978) (fbf24d5f6)
+- wrap start/onResize in CommitWriteTx, add inverse-nest test, add debug chunk count (#4981) (ac7cf0b1d)
+- pipe-retry clarity fixes — explicit rewritten param, notePrepended flag, combined test cases, schema pointer (#4977) (4fc9a7d2e)
+- report all unknown grep keys in one message; document RUNTIME_INJECTED_KEYS (#4970) (51324d7c6)
+- keep routing sentinel out of requested model names (#4966) (4500868c3)
+- document SPLIT_VALUED global scope, absent -G, and add regression tests (#4975) (43eab0590)
+- move endedAt before variable-length fields in saveSession payload (#4963) (db3876c16)
+- pin CI workflow tokens to read-only contents (#4980) (1851a2226)
+- restore async review guidance and cover invalid schedule filters (#4976) (8c574ed57)
+- add facet v16 entry to version history docs (#4979) (e3ffc1d1c)
+- name missing grandchild marker failures (#4971) (6257c9185)
+- await the session-meta sidecar write in ledger seal (#4990) (f2249cb97)
+- establish env-flag-gated A/B protocol for prompt tuning (#4468) (91bed192e)
+- pool exit cleanup, cross-process install lock, doc-sync counter, registry PATH note (#4518) (3a6567051)
+- style the skill intro as one brand/dim line (#4968) (1bfac13f7)
+
+### Changed
+- API: `NoticeKind` includes `'model-fallback'` for automatic main-session model switches. Consumers with exhaustive notice-kind switches must handle this variant (#4904).
+- stop false Test (windows-2022) failure on superseded runs (#4985) (f830e7800)
+
+### Performance
+- prompt: omit the skills manifest (~19k tokens) from sessions that are denied the `skill` tool (research-agent, git-investigator, Explore, and any child whose tool list excludes `skill`). Sessions that are granted `skill` are unaffected. Set `AFK_SKILLS_MANIFEST_ALWAYS=1` to restore the previous behaviour.
+
+## [5.356.0] - 2026-11-16
+
+### Added
+- daemon: every schedule telemetry row carries the task name, so schedule history shows a label instead of only the task id (refs #4831) (#4953) (12ac09431)
+- subagents: allow continuing worktree-isolated subagent chains (#4266) (#4285) (ed1df0f75)
+- events: HMAC-verified GitHub webhook receiver, `afk events serve` (#3896) (#4519) (3fc5f11e1)
+- tty-trace: opt-in `AFK_TTY_TRACE` recorder and replay for REPL stale-row bugs (#4929) (75bddd083)
+- receipt: `cost.overageCostUsd` and `cost.overageRequests`, the whole-session cost and count of Anthropic responses served from Claude subscription overage (extra usage billed at API rates under the OAuth login), summed from per-response costs and present (possibly 0) only when `anthropic-ratelimit-unified-*` headers were seen; closure events carry the per-session totals and a new `ratelimit_unified_state` session phase records the raw unified header values when they change (#4883) (#4899) (46392a94f)
+- receipt: `cost.overageIncomplete: true` marks `overageCostUsd` and `overageRequests` as lower bounds when the closure set did not account for the whole session cost (`costSource` `closures-incomplete`, or a total filled in from seal figures after a lost root closure or an unclosed child) or the overage sum had to be clamped to `totalCostUsd`; never emitted as `false`. Unified rate-limit header values are normalised to their first comma-separated token, and the `ratelimit_unified_state` record is no longer rewritten when only the representative claim changes (#4883) (#4899) (46392a94f)
+
+### Fixed
+- session: a turn that ends fatally now records a `done` event in the ledger, so every turn has exactly one (#4830) (#4952) (37d822d7d)
+- daemon: seal session sidecars with `endedAt` after each run (#4841) (#4951) (347103350)
+- telegram: enable model fallback for Telegram sessions (#4911) (#4920) (775d954ea)
+- telegram: pass `message_thread_id` to the wake-idle synthetic reply for topic-routed supergroups (#4910) (#4921) (db39c90c5)
+- receipt: correct cost split after crash, late child closure, unsealed trace (#4912) (#4919) (de233d9b1)
+- receipt: add `--force` to receipt regenerate, fix finding-#1 tests, add facet v14/v15 docs (#4914) (#4916) (6af364c40)
+- add mtime pre-screen to skip getOrDeriveFacet for out-of-window sessions (#4913) (#4917) (e4f2b34aa)
+- bound oversized arguments for pressure synthesis (#4905) (#4924) (5c30dfef9)
+- thread projectKey through background job goal snapshot and superseded check (#4906) (#4922) (ecc1f4c26)
+- ci: add check-styled-length gate for `.length`/`.padEnd`/`.padStart` on palette-styled strings (#4907) (#4923) (5e2e1a13a)
+- test: give the slow-journal deadline test room for the git spawn (#4956) (55a632e6a)
+- test: make session-prescreen boundary test independent of utimes precision (#4937) (f0412f3a2)
+- test: retry initial EBUSY during LSP exit test cleanup (#4915) (#4918) (60389a79b)
+
+### Changed
+- banner: remove the newsletter URL from the welcome banner (#4928) (b8c11ece7)
+- deps: bump jsdom from 30.1.3 to 31.0.0 (#4949) (530cef2c2)
+- deps: bump the prod-minor-patch group: @anthropic-ai/sdk 1.8.0, better-sqlite3 13.1.1, commander 15.1.0, dotenv 18.0.10, marked 18.2.0, openai 7.55.0, playwright 1.65.0, undici 8.12.4 (#4947) (34249430b)
+- deps: bump the fumadocs group across 1 directory with 3 updates (#4942) (9b368f2c1)
+- deps: bump next from 16.4.5 to 16.4.6 in /website (#4944) (1ec6c0cf2)
+- deps: bump lucide-react (#4943) (49b0d488e)
+- deps: bump jsdom from 30.1.3 to 31.0.0 in /dashboard (#4946) (eba6a7106)
+- dev-deps: bump the dashboard-dev-minor-patch group across 1 directory with 4 updates (#4945) (687bb2359)
+- dev-deps: bump jscpd (#4948) (4671dd969)
+
+## [5.355.0] - 2026-11-14
+
+### Added
+- models: set a fallback model with `afk config set models.fallback <model>`. When the primary hits a usage limit, runs out of credit, or is rejected before producing any output, the session continues on the fallback instead of pausing or failing, and shows one notice line at the switch. Covers interactive sessions, one-shot `afk chat` (notice on stderr; `--format json` adds `servedModel` and `modelFallback`), and daemon and scheduled runs (noted in the log, on the run record, and in the task notification). Telegram, web and ACP sessions are not covered yet (#4892) (b663d8344)
+- receipt: top-level `credentialSource`, and the session credential source is now provider-aware (a non-Anthropic model never records an Anthropic tier); new ids `openai:*`, `xai:*`, `anthropic:config`; a base URL override records `local` only for a clearly self-hosted host (loopback, RFC1918, link-local, 100.64/10, fc00::/7, a single-label name, `.local`/`.lan`/`.internal`/`.home.arpa`/`.ts.net`), `custom-endpoint` for any other non-official host (billing unknown), and the provider's official API host resolves normally; the fork path never reads the credential store (#4882) (#4895) (035232859)
+- receipt: `subagents.byModel[*].credentialSources` (sorted, unique), from the new `credentialSource` on `subagent_lifecycle` `started` and on `subagent_model_fallback` metadata (#4882) (#4895) (035232859)
+- tools: lead `model_complete` with challenging a conclusion, and route prompt-sized second opinions to it (#4863) (869a059ee)
+
+### Fixed
+- router: a session keeps its id when the provider is rebuilt on another model; switching to a different provider with `/model` used to change the id and leave the message journal under the old one (#4892) (b663d8344)
+- tui: flush scrollback commits as one synchronized write, so a block commit no longer flickers through half-drawn states (#4843) (2ae48b86a)
+- correct multi-cycle REPL cost/turn split and closure attribution (#4898) (c63413eeb)
+- compact: keep surrogate pairs whole at excerpt and cap cuts, and size the summarizer input budget from the connection that sends the summary (#4865) (02d2dfd55)
+- images: enforce the 8000px image limit on every request (#4881) (12ea1dc7b)
+- keep the witness trace open across /clear (#4890) (29e8e03bb)
+- accept empty --format=, split valued options, --ancestry-path, log -S (#4889) (cb8c56074)
+- rerun grep once with \| rewritten to | when first search finds nothing (#4888) (c26263e8d)
+- accept file_path alias and reject unknown keys in grep handler (#4886) (f948edc49)
+- actionable errors and descriptions for five tool audit items (#4885) (3f4b516b6)
+- trim duplicated ask_question answerability block, send_telegram routing prose; add list_schedules filter (#4887) (4e0f5c64d)
+- ci: add explicit permissions: contents: read to docs-lighthouse workflow (#4846) (ca9e9e2fb)
+
+### Changed
+- whatif: document --aa, --force, --no-baseline-sample and pin cost formulas (#4869) (508383bf3)
+
+## [5.354.0] - 2026-11-13
+
+### Added
+- compact: structured summaries, head-and-tail excerpts, input cap, honest trigger and microcompaction reporting (#4842) (ab65485e5)
+- docs: keep the docs site current with a public-surface snapshot, stale-reference check, and PR impact summary (#4107) (faa73b821)
+- tui: UX parity: /keys hint, Ctrl+X D diff verbosity, /bgsub:list, AFK_SESSION_PICKER (#4690) (c43c4046b)
+
+### Fixed
+- tui: gate the startup-recall timing line behind AFK_DEBUG, recall only sealed sessions, and ratchet tagged stderr writes (#4840) (fc0c200d1)
+- case-insensitive credential scrub, aggregate-cap unit test, human-readable byte sizes (#4855) (848e97877)
+- unify shell-fence set, add impact entry-point tests, improve surface-check message (#4849) (99931e7e5)
+- status: pass resolved credential source to describeCredentialSource in the text branch (#4854) (a13285674)
+- guard surface!='unknown', fix comment, name PREFIX_BYTES, type map callbacks (#4850) (31e52c8f3)
+- ci: pass github.base_ref through env instead of inline shell interpolation (#4848) (de9646d62)
+- document compose wiring coupling in test; remove unused beforeEach import (#4853) (2d79fcc6d)
+- bound hot-key entries, document round semantics, narrow ledger accessor (#4857) (b934a832a)
+- add drainMicrotasks helper and multi-value paused variant test (#4856) (0974bd88c)
+- ci: drop cancelled() from Report failure condition (#4847) (371b1d46a)
+- address advisory findings from model-intent dispatch (#4608) (fc7c9981f)
+- docs: add /bgsub:list to the public-surface snapshot and the REPL page (#4866) (d81fc9891)
+- test: capture grandchild PID by marker in bash process-group kill test (#4867) (bec8a46e6)
+
+### Changed
+- wait-for: align analyzeCommand test comment with its retitled assertion (#4825) (764c249be)
+- move SubagentOutcomeSummaryEntry into awareness types and drop the DefectCluster barrel re-export (#4455) (60698e50e)
+
+### Removed
+- slash: remove the /changelog command (#4862) (9c1e28ec6)
+
+## [5.353.1] - 2026-11-12
+
+### Fixed
+- retitle command classifier call-site wiring test (#4675) (0963f9abe)
+- address remaining test-gap and hygiene findings (#4809) (188805c88)
+- add Lighthouse CI gate for docs site perf observability (#4810) (19ff72e74)
+- restore test-typecheck ratchet on main after #4813 baseline drop (#4815) (cdce7ca9c)
+- add missing tests and fix positional assertion fragility (#4813) (0f75365e1)
+- wire ToolCallLedger at the dispatch boundary ("Wired at the dispatch boundary") (#4814) (5dd1d30c3)
+- sync journal after inter-round steering/pause injection in anthropic-direct (#4807) (229ae6a30)
+- make Anthropic credential provenance a loader output (#4808) (baccf0033)
+- credential scrub gaps (DATABASE_URL etc.) + aggregate blob-bytes cap (#4811) (697105da0)
+- add regression tests for stall-watchdog suspend/resume during pause (#4812) (bd5c8fdbb)
+- raise vi.waitFor timeout for /help flake on loaded macOS CI (#4806) (d2dfca54b)
+- clean up CLI_USER_AGENT JSDoc and add version-equality test (#4805) (7260c6d36)
+- count byModel bucket entries per event, not per map entry (#4797) (8dff7de46)
+- map cache_write_tokens to BillingUsage.cacheWrite for openai-compatible (#4794) (8c6c5427a)
+- add table-driven escapeCell tests and byModel edge-case tests (#4795) (ff3ce11e1)
+- correct inverted Anthropic/OpenAI provider detection in classifier (#4798) (fae9138d8)
+- tighten undo needle and add verdict-card echo guards (#4801) (571683fd0)
+- replace lines.length>2 proxy with explicit primaryWritten boolean and add secondary-tier edge-case tests (#4800) (51d18c15c)
+- add (unknown) bucket for model-less starts, restate cost invariant (#4796) (836749c55)
+- address stale comments, type nit, and style items from advisory batch (#4803) (ffcfa2d29)
+- tighten git-helpers test assertions per advisory review (#4802) (8819fac03)
+- pin symlink error message and add unconfined-path comments in artifact.test.ts (#4799) (436947a3d)
+
+### Changed
+- skip the nightly live provider tests when secrets are absent (#4824) (d45e00c96)
+- poll for the verified abort instead of a fixed 200ms sleep (#4789) (#4792) (d9850fe52)
+- retry temp dir teardown to stop Windows EBUSY flake (#4788) (#4791) (347b1a5fa)
+- prime the xcrun cache so sandboxed git cannot time out (#4790) (#4793) (46cb85110)
+
+## [5.353.0] - 2026-11-11
+
+### Added
+- add subagents.byModel per-model rollup to run receipt (#4780) (a023f830c)
+- persist credential source in sidecar and trace (#4779) (3d2802003)
+
+### Fixed
+- address prod dep bump api-compat follow-ups (#4756) (2c869c0ac)
+- retry bubblewrap apt install on transient mirror failures (#4781) (584716488)
+- prefix-cap eviction gaps from episode recall merge (#4754) (700ef60ac)
+
+## [5.352.0] - 2026-11-11
+
+### Added
+- add tier-based visual hierarchy for Done rows (#4774) (1f9bfa53a)
+- add Not checked and Undo to the Done block (#4771) (766810e98)
+
+### Fixed
+- fix TS2556 in acp.session.test mock wrappers, restore baseline to 2674 (fa180ea0d)
+- restore main green (test typecheck ratchet + Windows EBUSY) (#4772) (5d6afaa4f)
+- sync test-typecheck baseline to 2676 after rebase onto main (f091b3d83)
+- extract buildDaemonGetModel, fix TS2339, wire tests through production callback (155848946)
+- address advisory findings in git helpers test suite (c36e4a6bf)
+- address advisory findings in artifact handler tests (118896e9e)
+
+## [5.351.0] - 2026-11-10
+
+### Added
+- add episode recall operational transparency (#4703) (03735a683)
+- default AFK_SESSION_PICKER to disabled (#4751) (d6d6bed8c)
+
+### Fixed
+- inject resume context at model-round boundary for mid-turn pauses (2b6b0937c)
+- bump CLI version claim to 2.1.322 for Fable 5.2 access (#4762) (ad5d31823)
+- add UTF-8 truncation guards and 4-byte test case (316c21723)
+- pass session-scoped store to episode recall in acp (c748e51fa)
+- preserve table top border during tall overlay (#4747) (d776bae04)
+- style, type, and test gaps in resume-all (6a5d50f97)
+- remove dead patchFacetDecisions barrel export (05e75f3ec)
+- address advisory findings from facet surface threading (e098313b1)
+- address advisory findings from episode recall separation (d4da76620)
+- add branch-decay test and hoist Date.now in episode scoring (ae62cfd90)
+- address advisory findings in agent-type listing tests (78253e357)
+- cover read-only invariant and remove dead fallbackSessionId parameter (0aa767b5a)
+- use rmSyncRetry in memory test teardown for Windows EBUSY (#4750) (14bc9fb00)
+- add Case B test and fix misleading comment (#4747) (21cdf5682)
+
+## [5.350.0] - 2026-11-09
+
+### Added
+- FTS union over facet cache for memory_search session results (f85b1656e)
+- bump fable alias to claude-fable-5-2 (#4746) (7b918f900)
+- startup session picker for REPL (467bb903a)
+
+### Fixed
+- address 6 blocking review findings on PR #4708 (95fd7570f)
+- use --version probe for bwrap availability in runtime test (951855017)
+- guard spinner method calls in maybeRunStartupPicker for non-TTY environments (9a40cbd09)
+- split bwrap probe into installed vs functional for CI (0ff3c6759)
+- address 5 blocking review findings on PR #4708 (e527da888)
+- strip UNC/extended-length prefixes in norm(); gate backslash conversion on Windows detection (fb9a0511d)
+- add stat to WorktreeHandlerDeps and add TOCTOU test (4978e4f89)
+- address all 6 review findings on startup session picker (7aecac8f2)
+- add sandbox spawn diagnostics and CI runtime enforcement (#4718) (63ec0b5b1)
+- assert isDirectory() after fs.stat on explicit repo path (b2d679e10)
+- address episode system architectural constraints (hook ordering + dedupe guard) (fc183623a)
+- use path.posix for POSIX platform sandbox path checks (aea2c722a)
+- improve worktree repo parameter validation (91d766550)
+
+### Changed
+- align checkThinkingAnnotation with TTFB pattern and scope THINKING_GRACE_MS (#4704) (456c18584)
+- bump next from 16.4.3 to 16.4.5 in /website (#4732) (b390dd4e7)
+- bump the actions-minor-patch group with 4 updates (#4733) (1a1489300)
+
+## [5.349.0] - 2026-11-09
+
+### Added
+- add model to hook payloads and AFK_HOOK_MODEL env (#4730) (#4742) (d4808fdbd)
+- thread session surface into facet schema for structural daemon filtering (deb1e3d7f)
+- separate episode recall from hotMemory into dedicated config field (93826d21d)
+- show pause duration on `afk resume` (4061b62ec)
+
+### Fixed
+- resolve FAKE_CWD for Windows path compatibility (70e197799)
+- narrow FTS5 catch regex, fix watermark JSDoc (a0620a275)
+- extend FTS5 error regex, fix JSDoc, add tests (51eeb70c8)
+- build highFreqFiles from allEpisodes; document first-file-dir bucketing (898af47ed)
+- truncate skill descriptions to first sentence, fix spacing (2e400268d)
+- wrap agent-type listing in available-agent-types delimiter block (72e108870)
+- add ruleId schema constraint, fix duplicate test, restructure test blocks (7c218a58b)
+- add unconfined artifact handler test and normalize null serialization (be5ea9a81)
+- correct line references and clarify scope in outcome-keying notes (005290dc2)
+- handle pure-boilerplate fallback in episode extraction (51a539fb4)
+- wire abort signal at turn boundary during pause (d17ec7b4e)
+- update stale JSDoc and add trimmedByComment test (c895d5717)
+- add recency decay and basename collision mitigation to episode scoring (0046f8984)
+- add episode archive eviction policy and XML sanitization (32ef63381)
+- wire episode recall into afk acp surface (9c77447e7)
+- harden q-episodes watermark, resource lifecycle, and error handling (798ee496a)
+- remove decisions truncation and stale backflow (328f5eef8)
+- trim incomplete UTF-8 at journal byte truncation boundary (2ab3c48e4)
+
+### Changed
+- bump ora from 9.4.1 to 10.0.0 (593a0d879)
+- bump the dev-minor-patch group with 2 updates (86a504166)
+- bump the dashboard-dev-minor-patch group (3ffaa450e)
+- bump the prod-minor-patch group with 4 updates (491196d59)
+- bump the dashboard-prod-minor-patch group (59a03a91c)
+- bump the fumadocs group in /website with 2 updates (27068b692)
+- add getting-started guide for new users (45b988142)
+- add skill triage guide with tiered categorization (af6f5415d)
+- scope skill guide to publicly shipped skills only (e0ac3a083)
+
+## [5.348.0] - 2026-11-05
+
+### Added
+- wire Q as read-only consumer of episode facts (#4612) (1aecfc063)
+- automatic episode retrieval at session start (#4614) (393a999f0)
+
+### Fixed
+- bracket-notation for index-signature payloads and update stale snapshot (581742f0e)
+- suspend stall watchdog during afk pause and inject resume context (#4691) (a96cb6b98)
+- correct category mismatch and wire inject into session (#4684) (ccde4a7f5)
+- add risk facet to empty-string test and document command guard asymmetry (#4671) (06d0eb75e)
+- address advisory findings for dynamic model param description (#4669) (1215899cb)
+- migrate remaining afterEach/afterAll teardown sites to rmSyncRetry (#4673) (3ecee23e3)
+- raise readLastTickTime limit to prevent window exhaustion by skipped records (#4665) (a4f6ab95c)
+- address summary-mode thinking indicator advisory findings (#4678) (fc4d02841)
+- address workspace subscription parity advisory findings (#4677) (d916a35cb)
+- harden Worth doing pipeline — drop fallback needle, add tests, document omission (#4666) (3d359c5a6)
+- address advisory findings from SubagentHandle test coupling review (#4670) (7748bddfb)
+- harden closeAll ordering test and extract required helper (#4668) (c9f39fdb5)
+
+### Changed
+- commit stale SPINE.md date bump and snapshot update (2f3232594)
+- add Sub-check C for compose-level maxToolRoundsPerNode precedence (#4639) (#4672) (f0f4333ee)
+- protect bundled reference file integrity (#4676) (df2e67b41)
+
+## [5.347.0] - 2026-11-03
+
+### Added
+- named delegation profiles via AFK_DELEGATION_PROFILE (#4313) (339f2086a)
+- add read_journal tool for structured journal access (#4658) (80722d184)
+- add model identifier to session receipts (#4657) (77c6ac4df)
+- subagent orientation context injection at fork time (212d2e8df)
+- enrich afk doctor with subsystem health checks (917f40a6a)
+
+### Fixed
+- address 4 blocking review findings on PR #4659 (5357791c9)
+- remove false read_file tail-return claim in ground-state SKILL.md (8c61607d6)
+- use correct subcommands in CLI orientation block (a841f2467)
+- handle EPERM as alive, add missing hook events, fix bundle path (e77ea8f77)
+- address advisory findings from #4503 review (#4648) (33e0051b0)
+- fix inverted log message, add remoteDetail and size===0 test coverage (#4649) (f5ac931c2)
+- fix stale comment, add @internal tag, and improve session-id test coverage (#4653) (0276d7413)
+- raise maxBuffer to 4096, emit debugLog on signal, add ENOBUFS test, fix docs, rename interface (#4656) (594272a03)
+- fix fail() usage, test description, and add closeAll ordering test (a891a38c0)
+- dynamic model param description with slot and default info (19bba464e)
+- restructure test describe block and add startup quarantine telemetry (#4632) (aac50ec4f)
+- bump episode MAX_TOKENS from 512 to 1024 (1257faf1f)
+- wire "Worth doing" bullet through terminal-state pipeline (#4643) (00a030009)
+- skip daemon sessions and add synthesis canary logging (f8c0c8b1e)
+
+### Changed
+- replace LLM synthesis with deterministic facet bridge (155457e87)
+- guide read_file offset/limit in ground-state eval-pipeline check (3e0dbd951)
+
+## [5.346.0] - 2026-11-02
+
+### Added
+- add afk pause/resume to freeze and unfreeze all sessions (#4566) (bd8a6172f)
+- populate facet decisions from episode synthesis (#4610) (3b152a75e)
+
+### Fixed
+- auto-restore files on /branches switch using on-disk turn log (#4613) (c18fb7306)
+- finite unattended session defaults (bounded partial) (#4548) (ace41b9e2)
+- use renameWithRetrySync to fix Windows EPERM on rename (c1dfc5b96)
+- increase Windows EBUSY retry budget in LSP exit-cleanup test (bb1b48dce)
+- address advisory findings from CI Windows shard PR (5ebe05de5)
+- add agentType + double-cast to fix lint:tests ratchet (+4 errors) (88b15d4be)
+- use rmSyncRetry in useTmpAfkHome to avoid ENOTEMPTY teardown race (61d8ea1fe)
+- reduce test coupling to SubagentHandle internals (880a35ff2)
+- add empty-string facet test, document dropped path, fix declaration order (22478ccbb)
+- correct precedence comment in compose node builder (af833b2a4)
+- add missing test todo and insertion-order comment (56780355e)
+
+## [5.345.0] - 2026-11-02
+
+### Added
+- add layout-jump decision table reference (#4609) (ad468b192)
+- summary-mode thinking indicator and unknown-error hint (a0d82bd1a)
+
+### Fixed
+- harden wrapping across 9 files (#4617) (9c687a5d8)
+- disambiguate Windows EPERM in daemon instance lock (#4605) (7aeba989e)
+- skip preamble-only user records in goal extraction (#4604) (09d08195a)
+- add episode backfill CLI command (10bdd60bf)
+- address advisory findings from workspace subscription parity (877cd86a7)
+- address advisory findings from command classifier facets (94f8e37d3)
+- cap thinking lane on dispose + fix stall test fixture (5b4b4361e)
+
+## [5.344.0] - 2026-11-01
+
+### Added
+- LSP repo map summary for system prompt (#3904, phase 3) (3b5c1d603)
+- console output discipline CI gate (`audit:console:check`) (af289de75)
+- fit-and-finish quality sweep + POSIX guard CI gate (#4594) (8ef8f1b45)
+- worktree tool accepts explicit repo parameter (#4430) (341862851)
+- stamp session cwd on run receipt (#4582) (d4aea92d7)
+
+### Fixed
+- single-instance guard to prevent concurrent daemon execution (#4434) (9e629b249)
+- opt-in OS-level bash sandbox (`sandbox-exec` / `bwrap`) (#4554) (9229778aa)
+- per-rule instrumentation, denial-breaker blindspot, and insights panel (#3849) (8e257ec0c)
+- expose bounded read-only artifact registry tools (#1415) (687024cca)
+- forward opt-in idempotency keys and reconcile uncertain effects (#3714) (f344834e6)
+- prepare canonical workspace experiment storage (#1539) (ac3538cd3)
+- ESLint `import/no-restricted-paths` CI rule for layer contract (#4464) (f27b95dbe)
+- audit-layer non-blocking findings from #4464 review (#4588) (d9df6666e)
+- test runner wrapper for vitest jsdom hang (#4595) (9ecb26831)
+- strip harness preamble from episode goal extraction (#4585) (6868a7e08)
+- Windows test failures in repo-map and bash-sandbox tests (#4593) (ab3704482)
+- bound every bash output viewer row to available width (#4510) (3b623548b)
+- name sanctioned alternatives in restricted-path block reasons (#3850) (4b316bbad)
+- readLedgerHead entry-guard asymmetry and test gaps (#4524) (4014fac71)
+- exercise resume repository filtering and daemon fallback (#4504) (612f7cee2)
+- pin explicit read-root replacement in query setup tests (#4505) (87106cf11)
+- cover newline-only alternate paths (#4511) (8b7a99902)
+
+### Changed
+- route console output through palette across cli, telegram, and improve surfaces (d804b67b9, f6ad97936, bb58b7249)
+
+## [5.343.0] - 2026-10-30
+
+### Added
+- compute outcomes once at SessionEnd for receipt v3 and outcome store (99ee9bb2d)
+- pure computeOutcomes and OutcomesV1 schema with git-range adapter (39e2d5124)
+
+### Fixed
+- receipt schemaVersion v3 + Windows path normalization in outcomes (#4581) (21ea68311)
+- address 4 blocking review findings on PR #4535 (a3f3c98d3)
+- bound git command matching to avoid backtracking (13450fa3c)
+- preserve attributed outcomes and bound teardown input (be3eb5f27)
+- use u flag instead of v flag for FTS5 regex (ES2022 compat) (0ebce56a5)
+- use Unicode-aware boundaries in FTS5 sanitization regex (f59b0e2f5)
+- use Unknown goal sentinel instead of unreachable empty-field guard (a225af857)
+- episode synthesis quality — compaction, promise tracking, tests (69dbf3263)
+- use word boundaries in FTS5 sanitization regex (d490928ca)
+
+## [5.342.0] - 2026-10-30
+
+### Added
+- agent episode synthesis — opt-in, journal-based, deferred (#4565) (c32e1ac4f)
+- consumer-surface annotation + unified skill (#4564) (3d7c0ada4)
+
+### Fixed
+- allowlist gaps causing ground-state errors (#4560) (cb4b700e0)
+
+### Changed
+- remove /reauth slash command and dead-code chain (#4575) (1bb7a2600)
+
+## [5.341.0] - 2026-10-30
+
+### Added
+- keep abandoned conversations as branches and switch with /branches (#4294) (8d4adf1e3)
+- add PTY integration test for type-during-tool-round steering (6e63f85e0)
+- add docs/acp.md — editor integration guide for afk acp (42d68c80f)
+- add /where slash command and enrich AFK.md introspection surface (8fd77f752)
+
+### Fixed
+- canonical paths in credential denials, drop matched from roots variant (72fc000f3)
+- unify daemon allowedTools and wire web backgroundAutoDeliver (#4539) (7d3a5b428)
+- share command analysis facets across security consumers (331530078)
+- share write-floor and actor-root path decisions (637a357fe)
+- share model-intent and credential dispatch preparation (2a25323b4)
+- pill positioning and transcript tab-stop (#4435) (d97a3747d)
+- delete .git-commit-msg.txt and add CLAUDE_CODE_OAUTH_TOKEN test (#4528) (d48726eeb)
+- /where slash command — tests, security, null guard (#4527) (b6a45ad7a)
+- whatif provider cleanup — unused exports, import migration, test (#4531) (564077b6e)
+- add afk receipt regenerate to rebuild v1 receipts as v2 (#4463) (26ea1b44b)
+- prevent ghost branches on failed rewind; add isSafeLedgerSessionId guard and fork tests (#4495) (2e1385a37)
+- add isSameSession guard in handleSwitch; eliminate newId! assertion in forkBeforeRewind (802e509a7)
+- check forkJournal return value; memoize loadSession in collectBranches (c0256be7e)
+- export resolveFromFound; split forkBeforeRewind try/catch with orphan cleanup (e4297d8a9)
+- address 6 review findings — security, correctness, tests (79ca958ee)
+- narrow RegisteredAgent cast to BudgetHint; add maxTurns parity probe (68e3f7edf)
+- correct acp.md — done response shape, AbortController cancel, remove Cursor MCP section (88387da8d)
+- three P0 tool reliability improvements from 30-day audit (#4475) (bfd0affb3)
+- session-meta follow-up cleanups from #4453 sidecar migration (#4460) (5ddb756e1)
+- gate claude login hint on anthropic provider; preserve codex detail (9c45397ae)
+- replace ! non-null assertions with ?? fail() for noUncheckedIndexedAccess (45d7825a6)
+- drop /orient alias collision and guard non-git directories (1ca34fedd)
+- restore claude login hint and stale status tag in formatUsage (d6f4adf31)
+- compose-level max_tool_rounds_per_node wins over named-agent frontmatter budget (4e0fd3d51)
+- surface whatif/ provider imports through stable agent/ public API (33ae3b079)
+- address advisory findings from #4259 auth account switch review (349e51e94)
+
+### Changed
+- shard Windows tests and preserve aggregate check (53a2ccff9)
+- consolidate usage formatter with shared pipeline (2e43da5de)
+- stage 3 — named-agent budget parity in buildComposeDagNode (8ec4ecc49)
+- add introspection reference docs and glossary (f8ee1faca)
+
 ## [5.340.0] - 2026-10-29
 
 ### Added

@@ -19,7 +19,9 @@ Source: pattern card `agents-fail-ordered-sequences-when-constraint-is-externall
 
 **Protocol owner:** VT100/xterm spec — `CSI {top};{bottom}r` sets the scroll region AND unconditionally homes the cursor to `(1,1)`.
 
-**Invariant:** Every DECSTBM emit must either (a) be bracketed by `\x1b[s`/`\x1b[u` save/restore, or (b) carry a comment explaining why cursor-home is intentional at this site.
+**Invariant:** Every DECSTBM emit must either (a) be bracketed by DECSC/DECRC save/restore (`CURSOR_SAVE`/`CURSOR_RESTORE` from `cup-frame-renderer.escapes.ts`, i.e. `ESC 7`/`ESC 8`), or (b) carry a comment explaining why cursor-home is intentional at this site.
+
+**Form:** never the SCO pair `CSI s`/`CSI u` (`\x1b[s`/`\x1b[u`). Apple Terminal does not restore the cursor on `CSI u` after `CSI r` homes it, which wiped the screen on teardown. `cursor-save-restore.guard.test.ts` fails if the SCO literal reappears in non-test source. Save/restore pairs must not nest: xterm and tmux keep a single save slot.
 
 **Recurrence vector:** Author sets a scroll region to wrap an unrelated write, forgets the cursor moves to (1,1), the next thing rendered clobbers content at the top of the screen.
 
@@ -62,6 +64,7 @@ Each site below already carries an `External constraint` comment. **Cite them by
 | readline `onSubmit` echo | `External constraint (DECSTBM contract): the StatusLine reserves` |
 | `StatusLine.withFullScrollRegion()` | `External constraint (VT100/DECSTBM contract)` |
 | `StatusLine` DECSTBM cursor-home rule | `External constraint (DEC VT spec)` |
+| Cursor save/restore form (DECSC/DECRC, not `CSI s`/`CSI u`) | `External constraint (Apple Terminal / DEC VT spec)` |
 
 ### Lifecycle / ordered-operation sequences
 

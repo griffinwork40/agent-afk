@@ -21,8 +21,18 @@ import {
   RATE_LIMIT_TRANSIENT_MAX_RETRIES,
 } from './retry-constants.js';
 import { usageLimitNoTimestampPause, usageLimitResetPause } from './usage-limit-pause.js';
+import { env } from '../../../../config/env.js';
 import { anthropicCreditErrorEvent } from '../usage-limit.error.js';
 import { catchUpStaleCredential } from './usage-limit-catch-up.js';
+import { tryClosedRouterRotate } from './closed-router-rotate.js';
+import { clearKeychainCache } from '../../../auth/keychain.js';
+import { adoptFreshClient } from './live-client.js';
+import {
+  modelFallbackRequest,
+  modelRejectedFallbackRequest,
+  noteOutwardEvent,
+  noteTurnProgress,
+} from './usage-limit-tier.fallback.js';
 
 /**
  * Outer tier: intercept 429 usage-limit errors and (when enabled)
@@ -61,6 +71,10 @@ export async function* turnWithUsageLimitRetry(
   // One stale-credential catch-up per turn (see usage-limit-catch-up.ts), so
   // a replay that re-limits falls through to the normal park, never loops.
   let credentialCatchUpTried = false;
+  // One closed-router rotation attempt per turn — prevents repeated subprocess
+  // calls on every loop iteration when the stale client issue (item 1) would
+  // otherwise cause the same 429 on replay and re-enter this block.
+  let closedRouterTried = false;
 
   for (;;) {
     let transientRetryAfterMs: number | undefined;
@@ -100,16 +114,22 @@ export async function* turnWithUsageLimitRetry(
         // An empty API credit balance is terminal (never parked): surface it
         // with the shared provider-labeled message, status 400 preserved.
         if (c && c.kind === 'credit-exhausted') {
+          const request = modelFallbackRequest(ctx, runInput, isClosed, 'credit-exhausted', event.error);
+          if (request) { yield request; return; }
+          noteTurnProgress(runInput);
           yield anthropicCreditErrorEvent(event);
           continue;
         }
+        const rejected = modelRejectedFallbackRequest(ctx, runInput, isClosed, event.error);
+        if (rejected) { yield rejected; return; }
       }
+      noteOutwardEvent(runInput, event);
       yield event;
     }
 
     // A usage-limit 429 on a client whose token is older than the store
     // means the operator already switched accounts: replay on the new
-    // credential instead of parking on the old one (which needed /reauth).
+    // credential instead of parking on the old one.
     if (pendingErrorEvent && !credentialCatchUpTried) {
       credentialCatchUpTried = true;
       if (isClosed() || runInput.signal.aborted) return;
@@ -118,6 +138,41 @@ export async function* turnWithUsageLimitRetry(
         resetsAt = null;
         noTimestamp = false;
         continue;
+      }
+    }
+
+    // Closed-router rotation: when AFK_CLOSED_ROUTER=1, attempt to rotate to
+    // a fresh OAuth account before entering the multi-hour park loop. On
+    // success, rebuild the SDK client (the old client caches its bearer token
+    // at construction — clearing the keychain cache alone is insufficient) and
+    // replay the turn on the new credential. Guard with closedRouterTried so
+    // the subprocess fires at most once per turn regardless of replay outcome.
+    if (pendingErrorEvent && !closedRouterTried) {
+      if (isClosed() || runInput.signal.aborted) return;
+      closedRouterTried = true;
+      const rotation = await tryClosedRouterRotate(runInput.traceWriter, runInput.signal);
+      if (isClosed() || runInput.signal.aborted) return;
+      if (rotation.rotated) {
+        clearKeychainCache();
+        const adopted = await adoptFreshClient(ctx, runInput);
+        if (adopted) {
+          if (!adopted.swapped) {
+            // rotation returned kind 'reset' but the client ended up on the same
+            // account — no new credential, so there is nothing to replay against;
+            // fall through to the normal park loop.
+          } else {
+            void emitSessionPhase(runInput.traceWriter, {
+              phase: 'usage_limit_resume',
+              durationMs: 0,
+              metadata: { source: 'closed-router-rotate', hotSwapped: adopted.swapped, accountId: adopted.accountId, kind: rotation.kind },
+            });
+            pendingErrorEvent = null;
+            resetsAt = null;
+            noTimestamp = false;
+            continue;
+          }
+        }
+        // adoption failed or no swap — fall through to park loop
       }
     }
 
@@ -159,9 +214,25 @@ export async function* turnWithUsageLimitRetry(
     return;
   }
 
+  // Ordering: decide on the model fallback HERE, after the stale-credential
+  // catch-up above had its chance and BEFORE either park yields `paused` (or
+  // its fail-fast error). Once `paused` is out the turn has visible progress
+  // and can no longer be replayed on another model without a duplicate.
+  if (pendingErrorEvent.type === 'error') {
+    const request = modelFallbackRequest(ctx, runInput, isClosed, 'usage-limit', pendingErrorEvent.error);
+    if (request) { yield request; return; }
+  }
+  noteTurnProgress(runInput);
+
+  // When closed-router is active, shorten the API probe interval from 60 s to
+  // 30 s. This does not change hot-swap pickup latency (waitForHotSwap compares
+  // the keychain token every 30 s regardless); it only doubles the cadence of
+  // replay probes against the exhausted account while the park loop runs.
+  const pollIntervalMs = env.AFK_CLOSED_ROUTER === '1' ? 30_000 : undefined;
+
   // ── oauth-limit-no-ts path ─────────────────────────────────────────────
   if (noTimestamp) {
-    yield* usageLimitNoTimestampPause(ctx, runInput, isClosed, next, pendingErrorEvent);
+    yield* usageLimitNoTimestampPause(ctx, runInput, isClosed, next, pendingErrorEvent, pollIntervalMs);
     return;
   }
 
@@ -170,5 +241,5 @@ export async function* turnWithUsageLimitRetry(
     return;
   }
 
-  yield* usageLimitResetPause(ctx, runInput, isClosed, next, pendingErrorEvent, resetsAt);
+  yield* usageLimitResetPause(ctx, runInput, isClosed, next, pendingErrorEvent, resetsAt, pollIntervalMs);
 }

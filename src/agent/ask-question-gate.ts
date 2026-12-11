@@ -88,9 +88,10 @@ export function createAskQuestionGate(
     if (context.event !== 'PreToolUse') return {};
     if (context.toolName !== 'ask_question') return {};
     // Interactive operator attached — asking (and waiting) is legitimate.
-    // Pass the session's own key so a concurrent session's handler is not
-    // mistaken for this session's handler (#3660).
-    if (hasHandler(context.sessionId)) return {};
+    // Probe with the session's own handler key (the explicit elicitationKey a
+    // daemon tick installed under, else the session id) so a concurrent
+    // session's handler is not mistaken for this session's handler (#3660).
+    if (hasHandler(context.elicitationKey ?? context.sessionId)) return {};
 
     // Park-and-notify parity with the router's unattended path: the block
     // must not cost the operator their async visibility. Best-effort and

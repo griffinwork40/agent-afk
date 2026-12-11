@@ -1,5 +1,6 @@
 import { Command } from 'commander';
 import { env } from '../../config/env.js';
+import { palette } from '../palette.js';
 import { pushIfConfigured } from '../../telegram/push.js';
 import { resolveChatTarget, loadChatAliases } from '../../telegram/notify-routing.js';
 import { parseAllowedChatIds, isChatAllowed } from '../../telegram/allowlist.js';
@@ -12,10 +13,9 @@ export { buildDaemonSessionFactory } from './daemon-session-factory.js';
 
 /**
  * Caveat line appended to a downgraded "Done (unverified)" daemon push. Kept
- * byte-identical to the REPL's afk-push wording (minus that surface's leading
- * "• " bullet, which the daemon message shape doesn't use) so the operator sees
- * one consistent self-honesty message across surfaces. See
- * `formatTerminalStateForTelegram` in `interactive/afk-push.ts`.
+ * byte-identical to the afk-push wording (minus the leading "• " bullet, which
+ * the daemon message shape doesn't use) so the operator sees one consistent
+ * self-honesty message across surfaces.
  */
 const DAEMON_DONE_UNVERIFIED_CAVEAT =
   '⚠️ Unverified: no file write/edit or successful command recorded this turn — confirm before relying on this.';
@@ -40,13 +40,13 @@ export function resolveNotifyChatTarget(
   const resolved = resolveChatTarget(notifyChat, loadChatAliases());
   if (!resolved.ok) {
     // eslint-disable-next-line no-console
-    console.error(`[daemon] task ${taskId}: ignoring notifyChat — ${resolved.message} Falling back to default routing.`);
+    console.error(palette.warning(`[daemon] task ${taskId}: ignoring notifyChat — ${resolved.message} Falling back to default routing.`));
     return undefined;
   }
   const allowlist = parseAllowedChatIds(env.AFK_TELEGRAM_ALLOWED_CHAT_IDS);
   if (!isChatAllowed(resolved.id, allowlist)) {
     // eslint-disable-next-line no-console
-    console.error(`[daemon] task ${taskId}: ignoring notifyChat ${resolved.id} — not in AFK_TELEGRAM_ALLOWED_CHAT_IDS. Falling back to default routing.`);
+    console.error(palette.warning(`[daemon] task ${taskId}: ignoring notifyChat ${resolved.id} — not in AFK_TELEGRAM_ALLOWED_CHAT_IDS. Falling back to default routing.`));
     return undefined;
   }
   return resolved.id;
@@ -94,9 +94,15 @@ export function formatTaskCompletion(
     header,
     `trigger=${record.trigger} duration=${durationSec}s`,
   ];
-  if (record.gateRecoveryNote) lines.push(record.gateRecoveryNote);
+  if (record.modelFallbackNote) lines.push(record.modelFallbackNote);
   if (record.skipReason) lines.push(`skipReason=${record.skipReason}`);
-  if (record.errorMessage) lines.push(`error: ${record.errorMessage.slice(0, 400)}`);
+  if (record.errorMessage) {
+    const msg = record.errorMessage;
+    // Use spread to count Unicode code points so the slice boundary never
+    // falls inside a surrogate pair (e.g. emoji represented as two UTF-16 units).
+    const chars = [...msg];
+    lines.push(`error: ${chars.length > 400 ? `${chars.slice(0, 400).join('')}… [truncated]` : chars.join('')}`);
+  }
   if (hasOutput) {
     lines.push('', responseText as string);
   }

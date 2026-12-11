@@ -23,10 +23,10 @@
  */
 
 import { debugLog } from '../../utils/debug.js';
-import { HookBlockedError, errorMessage } from '../../utils/errors.js';
+import { HookBlockedError } from '../../utils/errors.js';
 import { checkToolPermission, type ToolPermissionConfig } from './permissions.js';
-import { classifyBashCommand } from './readonly-bash.js';
 import { repeatCallFingerprint } from './repeat-circuit-breaker.js';
+import type { ToolCallLedgerReader } from './dispatcher.ledger.js';
 import {
   DENIAL_CIRCUIT_BREAKER_THRESHOLD,
   DENIAL_BREAKER_FAILURE_CLASS,
@@ -47,14 +47,16 @@ import { dispatchPreToolUse } from '../subagent-hooks.js';
 import { emitHookDecision, emitSessionPhase } from '../trace/emit.js';
 import type { HookRegistry, PreToolUseContext } from '../hooks.js';
 import type { ToolCall, ToolResult } from '../providers/anthropic-direct/types.js';
-import type { CanUseTool, PermissionResult } from '../types/sdk-types.js';
+import type { CanUseTool } from '../types/sdk-types.js';
 import type { TraceSink } from '../trace/index.js';
 import type { GrantManager } from './grant-manager.js';
-import { isBackgroundBashLaunch } from './bash-background-flag.js';
-import { isReadOnlyGitToolEnabled, READONLY_BASH_DISABLED_REASON, readOnlyBashDenialOverride } from './readonly-git-surface.js';
+import { readOnlyBashDenialOverride } from './readonly-git-surface.js';
 import { isPeerToolBlocked, peerToolChildDenial } from './peer-tool-gate.js';
 import type { HookBlockRepeatState } from './hook-block-repeat-breaker.js';
 import { applyHookBlockRepeatGate as applyHookBlockRepeat } from './dispatcher.hook-block-repeat-gate.js';
+import { bashCommandDenialReason } from './dispatcher.pre-dispatch-gates.bash.js';
+import { runCanUseTool } from './dispatcher.pre-dispatch-gates.can-use-tool.js';
+export { runCanUseTool } from './dispatcher.pre-dispatch-gates.can-use-tool.js';
 
 // ---------------------------------------------------------------------------
 // Mutable state
@@ -114,10 +116,20 @@ export interface PreDispatchGateDeps {
   canUseTool: CanUseTool | undefined;
   /** When true, mutating `bash` commands are blocked (read-only skill child). */
   readOnlyBash: boolean;
+  /**
+   * When true, working-tree-destructive git commands are blocked for ALL child
+   * sessions (checkout, switch, restore, clean, reset --hard, stash drop/clear/pop).
+   * Set unconditionally for every forked child via `createChildProviderFactory`.
+   * Independent of `readOnlyBash` — that blocks ALL mutating bash; this blocks
+   * only the destructive-git subset for children that can otherwise run bash.
+   */
+  blockDestructiveGit: boolean;
   /** Enforcing repeat-failure guard shared with the batch helpers. */
   repeatFailureGuard: RepeatFailureGuard;
   /** Session id; used in PreToolUse context and presence-file marking. */
   sessionId: string | undefined;
+  /** Per-session elicitation-handler key, surfaced on the PreToolUse context. */
+  elicitationKey?: string | undefined;
   /** Parent session id; used to scope fork-only gates. */
   parentSessionId: string | undefined;
   /** This fork's subagent id, stamped on `hook_decision` events. */
@@ -140,6 +152,14 @@ export interface PreDispatchGateDeps {
   capturePreToolContext?: (call: ToolCall, context: string) => void;
   /** Generates the model-visible message for an allowlist denial. */
   denialReason: (toolName: string, permissionReason: string | undefined) => string;
+  /**
+   * Session-scoped tool-call ledger reader (#4476). Used by
+   * {@link checkCrossTurnRepeatFailure} to detect inter-turn failure spirals
+   * that the per-turn `RepeatFailureGuard` cannot see (it resets each turn).
+   * Optional: when absent the cross-turn check is skipped (backward-compat,
+   * tests that don't need ledger awareness).
+   */
+  toolCallLedger?: ToolCallLedgerReader;
 }
 
 // ---------------------------------------------------------------------------
@@ -191,12 +211,12 @@ export async function emitPreToolUseBlock(
  * successful tool result, so a fork that probes a couple of out-of-scope
  * paths and then makes progress never trips.
  */
-function recordForkReadDenial(
+async function recordForkReadDenial(
   call: ToolCall,
   blockReason: string | undefined,
   blockResult: ToolResult,
   deps: PreDispatchGateDeps,
-): ToolResult {
+): Promise<ToolResult> {
   if (
     deps.parentSessionId === undefined ||
     !READ_PATH_TOOLS.has(call.name) ||
@@ -210,6 +230,20 @@ function recordForkReadDenial(
   if (!breaker.deniedPaths.includes(deniedPath)) breaker.deniedPaths.push(deniedPath);
   deps.state.denialBreaker = breaker;
   if (breaker.count < DENIAL_CIRCUIT_BREAKER_THRESHOLD) return blockResult;
+  // Emit exactly once at trip time so the measurement path in `afk insights`
+  // can count distinct breaker trip episodes (#3849). Mirrors the
+  // `hook_block_repeat_tripped` pattern in dispatcher.hook-block-repeat-gate.ts.
+  if (breaker.count === DENIAL_CIRCUIT_BREAKER_THRESHOLD) {
+    void emitSessionPhase(deps.traceWriter, {
+      phase: 'denial_circuit_breaker_tripped',
+      metadata: {
+        count: breaker.count,
+        fork: true,
+        deniedPaths: breaker.deniedPaths.join(', '),
+        ...(deps.subagentId !== undefined ? { subagentId: deps.subagentId } : {}),
+      },
+    });
+  }
   return {
     content: buildDenialBreakerMessage(breaker.deniedPaths, breaker.count),
     isError: true,
@@ -217,105 +251,8 @@ function recordForkReadDenial(
   };
 }
 
-/**
- * Consult the optional `canUseTool` permission callback for a single call.
- * Returns a permission-denied {@link ToolResult} to short-circuit when the
- * policy denies (or throws — fail-closed), or `null` to proceed. On an
- * `allow` result carrying `updatedInput`, the call's input is rewritten in
- * place so both the handler and the PostToolUse hook observe the new value.
- *
- * Invariant: callers MUST invoke this AFTER `checkToolPermission` (the static
- * allowlist wins) and BEFORE the read-only-bash gate, in BOTH `execute()` and
- * the `executeBatch()` phase-1 loop, so parallel tool calls are gated too.
- */
-async function runCanUseTool(
-  call: ToolCall,
-  deps: PreDispatchGateDeps,
-): Promise<ToolResult | null> {
-  if (!deps.canUseTool) return null;
-  let result: PermissionResult;
-  try {
-    result = await deps.canUseTool(call.name, (call.input ?? {}) as Record<string, unknown>, {
-      signal: call.signal,
-      toolUseID: call.id,
-    });
-  } catch (err) {
-    // Fail closed: a throwing policy denies the call rather than crashing the
-    // turn. The message names the cause so the denial is never silent.
-    const reason = `Tool "${call.name}" denied by canUseTool (threw): ${
-      errorMessage(err)
-    }`;
-    await emitPreToolUseBlock(call.name, reason, deps);
-    return { content: reason, isError: true, failureClass: 'permission-denied' };
-  }
-  if (result.behavior === 'deny') {
-    const reason = result.message || `Tool "${call.name}" denied by permission policy`;
-    await emitPreToolUseBlock(call.name, reason, deps);
-    return { content: reason, isError: true, failureClass: 'permission-denied' };
-  }
-  // allow — apply an optional input rewrite in place.
-  if (result.updatedInput !== undefined) {
-    call.input = result.updatedInput;
-  }
-  return null;
-}
-
-/**
- * Read-only-skill bash gate. Returns an isError {@link ToolResult} when the
- * dispatcher is in `readOnlyBash` mode AND `call` is a `bash` invocation
- * whose command classifies as MUTATING; otherwise returns `null` (allow).
- *
- * Invariant: this runs AFTER the permission check at both call sites
- * (`execute()` single-path and `executeBatch()` phase-1), mirroring a
- * PreToolUse gate but living in the dispatcher because — unlike the hook
- * registry — it needs the raw `call.input.command` string. The input shape
- * is guarded: a non-object input or missing/non-string `command` is treated
- * as a no-op pass-through (the handler will surface its own validation
- * error), so we never throw here.
- */
-async function checkReadOnlyBash(
-  call: ToolCall,
-  deps: PreDispatchGateDeps,
-): Promise<ToolResult | null> {
-  if (!deps.readOnlyBash || call.name !== 'bash') return null;
-  const input = call.input;
-  const command =
-    typeof input === 'object' && input !== null
-      ? (input as Record<string, unknown>)['command']
-      : undefined;
-  // #3754 backstop: with AFK_READONLY_GIT_TOOL on, read-only surfaces get no
-  // shell at all (the allowlist swap normally hides it; this covers any path
-  // that reached the dispatcher with bash still admitted).
-  if (isReadOnlyGitToolEnabled()) {
-    await emitPreToolUseBlock(call.name, READONLY_BASH_DISABLED_REASON, deps);
-    return { content: READONLY_BASH_DISABLED_REASON, isError: true, failureClass: 'permission-denied' };
-  }
-  if (typeof command !== 'string') return null;
-  // A background launch outlives the call and is never read-only recon,
-  // whatever the command text says.
-  if (isBackgroundBashLaunch(call.name, input)) {
-    const bgReason =
-      'Bash command blocked: read-only agents may not start background processes ' +
-      '(run_in_background). Run read-only commands in the foreground instead.';
-    await emitPreToolUseBlock(call.name, bgReason, deps);
-    return { content: bgReason, isError: true, failureClass: 'permission-denied' };
-  }
-  const verdict = classifyBashCommand(command);
-  if (!verdict.mutating) return null;
-  // Reason text is shared by the model-visible result and the trace event so
-  // the two can never drift; the command string itself is deliberately NOT
-  // recorded (ADR 0001 §G.4 keeps raw commands out of telemetry).
-  const reason =
-    `Bash command blocked: read-only skill may not run mutating commands ` +
-    `(${verdict.reason ?? 'mutation detected'}). Allowed: read-only recon ` +
-    `(git status/log/diff/show/ls-remote, ls, cat, find, grep, gh pr view/diff). ` +
-    `For a remote ref you have not fetched, \`gh pr diff <n>\`, \`gh pr view <n>\` ` +
-    `and \`git ls-remote\` need no local ref — \`git fetch\` is blocked. ` +
-    `Do NOT retry variants of a blocked command: if the task genuinely requires a ` +
-    `mutation, stop and report that requirement to your caller instead.`;
-  await emitPreToolUseBlock(call.name, reason, deps);
-  return { content: reason, isError: true, failureClass: 'permission-denied' };
-}
+// Bash-command gates (checkReadOnlyBash, checkDestructiveGitBash) extracted to
+// dispatcher.pre-dispatch-gates.bash.ts.
 
 /**
  * Repeat-loop circuit breaker. Increments a per-dispatcher consecutive-call
@@ -468,12 +405,12 @@ export function resetProgressBreakers(state: PreDispatchGateMutableState): void 
  *
  * @internal
  */
-export function accountDenialBreakerPostGate(
+export async function accountDenialBreakerPostGate(
   call: ToolCall,
   blockReason: string | undefined,
   blockResult: ToolResult,
   deps: PreDispatchGateDeps,
-): ToolResult {
+): Promise<ToolResult> {
   return recordForkReadDenial(call, blockReason, blockResult, deps);
 }
 
@@ -503,6 +440,104 @@ export function replayObserveSuspectedLoopPostGate(
   deps: PreDispatchGateDeps,
 ): void {
   observeSuspectedLoop(call, deps);
+}
+
+// ---------------------------------------------------------------------------
+// Cross-turn repeat-failure suppression (#4476 item 3)
+// ---------------------------------------------------------------------------
+
+/**
+ * Minimum number of cross-turn error observations of the SAME normalized call
+ * required before the cross-turn suppressor fires.
+ *
+ * The per-turn {@link RepeatFailureGuard} already fires at 3 consecutive
+ * within-turn failures. This threshold is set higher (5) so the cross-turn
+ * suppressor catches inter-turn spirals (the same call failing across multiple
+ * rounds, with a fresh per-turn guard each time) without blocking a tool that
+ * occasionally recovers between turns. Five cross-turn failures at the same
+ * fingerprint is a strong signal that the environment problem is persistent,
+ * not transient.
+ */
+export const CROSS_TURN_REPEAT_FAILURE_THRESHOLD = 5;
+
+/**
+ * Cross-turn repeat-failure suppression consumer (#4476 item 3).
+ *
+ * Consults the session-scoped {@link ToolCallLedger} for prior observations of
+ * this exact call. If the call has accumulated at least
+ * {@link CROSS_TURN_REPEAT_FAILURE_THRESHOLD} error results across the last N
+ * turns (the ledger's configured turn window), the call is refused with a hint
+ * that quotes the most recent failure — without executing it again.
+ *
+ * This complements the per-turn {@link RepeatFailureGuard}: that guard resets
+ * between turns and catches within-turn streaks; this one spans turns and
+ * catches cross-turn spirals where the model retries the same failing call in
+ * successive rounds.
+ *
+ * Returns the blocking `ToolResult` when the threshold is reached, or `null`
+ * to proceed. Never throws — a ledger lookup failure degrades gracefully to
+ * `null` (allow the call through).
+ *
+ * Invariant: observe-only gate. It reads the ledger but never writes it;
+ * writes happen only via `noteSettledOutcome` after the call settles.
+ *
+ * @internal Called only from {@link runPreDispatchGates}.
+ */
+function checkCrossTurnRepeatFailure(
+  call: ToolCall,
+  ledger: ToolCallLedgerReader,
+  exempt: ReadonlySet<string>,
+): ToolResult | null {
+  if (exempt.has(call.name)) return null;
+  let history;
+  try {
+    history = ledger.lookup(call);
+  } catch {
+    // Failure-isolated: a throwing ledger must never block execution.
+    return null;
+  }
+  if (history.length < CROSS_TURN_REPEAT_FAILURE_THRESHOLD) return null;
+  // Count only errors AFTER the last success, mirroring RepeatFailureGuard's
+  // "success clears the streak" contract. Without this, 5 alternating
+  // fail/success pairs would trigger the gate even though the most recent call
+  // succeeded — a false positive the per-turn guard explicitly avoids.
+  const lastSuccessIdx = history.reduce(
+    (best, e, i) => (e.result.isError !== true ? i : best),
+    -1,
+  );
+  const tail = lastSuccessIdx === -1 ? history : history.slice(lastSuccessIdx + 1);
+  const errorCount = tail.filter((e) => e.result.isError === true).length;
+  if (errorCount < CROSS_TURN_REPEAT_FAILURE_THRESHOLD) return null;
+  // Quote the most recent error for actionability (same pattern as per-turn guard).
+  // Sanitize before reflecting: strip ANSI escape sequences and C0/C1 control
+  // bytes so adversarial tool output cannot inject terminal sequences through
+  // the gate-issued ToolResult (prompt-injection amplification vector).
+  const lastError = [...tail].reverse().find((e) => e.result.isError === true);
+  const rawSummary = lastError
+    ? lastError.result.content.split('\n').find((l) => l.trim() !== '')?.trim() ?? ''
+    : '';
+  // Strip ESC-prefixed sequences then bare C0/C1/DEL bytes, then collapse spaces.
+  const sanitized = rawSummary
+    // eslint-disable-next-line no-control-regex
+    .replace(/\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, '')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\x00-\x1F\x7F-\x9F]/g, ' ')
+    .replace(/ {2,}/g, ' ')
+    .trim();
+  const truncated = sanitized.length > 240 ? `${sanitized.slice(0, 240)}…` : sanitized;
+  debugLog(
+    `[cross-turn-repeat-failure #4476] refused ${call.name} after ${errorCount} cross-turn errors`,
+  );
+  return {
+    content:
+      `Cross-turn repeat-failure: "${call.name}" has failed ${errorCount} times across recent turns ` +
+      `with the same arguments, so this call was NOT executed again. The last failure was: ` +
+      `${truncated}\n\n` +
+      `Retrying it verbatim will fail the same way. Fix the underlying cause, change the ` +
+      `arguments, use a different tool, or stop and report the blocker.`,
+    isError: true,
+    failureClass: 'repeat-failure',
+  };
 }
 
 /**
@@ -557,6 +592,7 @@ export async function runPreDispatchGates(
       // Lets the path-approval prompt mark THIS session's presence file as
       // blocked-on-human while the operator decides.
       ...(deps.sessionId !== undefined ? { sessionId: deps.sessionId } : {}),
+      ...(deps.elicitationKey !== undefined ? { elicitationKey: deps.elicitationKey } : {}),
       ...(deps.resolveBase !== undefined ? { cwd: deps.resolveBase } : {}),
       ...(deps.parentSessionId !== undefined
         ? { parentSessionId: deps.parentSessionId }
@@ -617,7 +653,7 @@ export async function runPreDispatchGates(
         // Pass err.reason to applyHookBlockRepeat so it can exclude containment
         // denials (isSubagentContainmentDenial) without relying on blockReason,
         // which is only set on the parallelSafe path.
-        const afterDenial = recordForkReadDenial(call, err.reason, blockResult, deps);
+        const afterDenial = await recordForkReadDenial(call, err.reason, blockResult, deps);
         return applyHookBlockRepeat(call, afterDenial, deps, err.reason);
       }
       throw err;
@@ -651,8 +687,16 @@ export async function runPreDispatchGates(
   // 2b. Read-only-skill bash gate. Runs after the permission check so the
   // allowlist denial (if any) takes precedence; blocks mutating bash while
   // letting read-only recon through.
-  const bashBlock = await checkReadOnlyBash(call, deps);
-  if (bashBlock) return bashBlock;
+  // 2b-bis. Destructive-git gate. Runs after readOnlyBash so read-only children
+  // (where all mutating bash is already blocked) never redundantly reach this.
+  // Blocks checkout/switch/restore/clean/reset --hard/stash drop|clear|pop for
+  // ALL child sessions where blockDestructiveGit is true.
+  // Both run inside bashCommandDenialReason, in that order.
+  const bashDenial = bashCommandDenialReason(call, deps);
+  if (bashDenial !== undefined) {
+    await emitPreToolUseBlock(call.name, bashDenial, deps);
+    return { content: bashDenial, isError: true, failureClass: 'permission-denied' };
+  }
 
   // 2c. Repeat-loop circuit breaker. Short-circuits no-progress loops where
   // the model calls the same tool with byte-identical input N times in a row.
@@ -683,6 +727,28 @@ export async function runPreDispatchGates(
       deps.repeatFailureGuard,
     );
     if (failureRefusal) return failureRefusal;
+  }
+
+  // 2c-ter. Cross-turn repeat-failure suppression (#4476 item 3). Consults
+  // the session-scoped ToolCallLedger for prior error observations spanning
+  // multiple turns. The per-turn guard (2c-bis) only sees within-turn
+  // consecutive failures and resets each round; this gate catches inter-turn
+  // spirals where the same call fails across successive rounds. Read-only
+  // from the ledger; writes happen in noteSettledOutcome after the call
+  // settles.
+  // Skipped on the parallel-gate path (parallelSafe) to match the asymmetric
+  // enforcement of sibling gates 2c and 2c-bis, which also skip on
+  // parallelSafe. Although lookup() is a pure read and cannot race, applying
+  // an enforcing gate only on the sequential path keeps the enforcement model
+  // consistent: the gate fires when the sequential path catches it, and the
+  // parallel-safe path runs the full set of calls without interference.
+  if (!opts?.parallelSafe && deps.toolCallLedger !== undefined) {
+    const crossTurnRefusal = checkCrossTurnRepeatFailure(
+      call,
+      deps.toolCallLedger,
+      repeatBreakerExemptTools,
+    );
+    if (crossTurnRefusal) return crossTurnRefusal;
   }
 
   // 2d. OBSERVE-ONLY suspected-loop telemetry (forked children only). Records

@@ -23,17 +23,22 @@ import { formatAutonameSkipReason } from './interactive/interactive.session-init
 import type { InteractiveCtx } from './interactive/shared.js';
 import type { WorktreeHandle, DeferredWorktree } from './interactive/worktree.js';
 import { welcomeBanner } from '../render.js';
+import { contentBand } from '../render/measure.js';
+import { getTerminalWidth } from '../terminal-size.js';
 import { printUpdateBanner } from '../update-checker.js';
 import { getVersion } from '../version.js';
 import { isFirstRun, printFirstRunBanner } from './interactive/first-run.js';
 import { drainBootWarnings } from './interactive/boot-warnings.js';
 import { renderStartupRecall } from './interactive/startup-recall.js';
 import { renderStartupDashboard } from './interactive/startup-dashboard.js';
+import { createAdvisoryNotices } from './interactive/advisories.js';
 import { initTranscript } from './interactive/transcript.js';
 import type { TurnState } from './interactive/repl-loop.js';
 import type { ExitReasonRef } from './interactive/interactive.signal-handlers.js';
 import { resolveResumeTarget } from '../resume-session.js';
 import { errorMessage } from '../../utils/errors.js';
+import { runStartupSessionPicker } from './interactive/startup-session-picker.js';
+import { runStartupProjectPicker } from './interactive/startup-project-picker.js';
 
 // ---------------------------------------------------------------------------
 // Option registration
@@ -63,6 +68,10 @@ export function applyInteractiveOptions(cmd: Command): Command {
     .option(
       '--plain',
       'Force the session to fully behave like a non-TTY surface for rendering: append-only plain-stdout output instead of the live-overlay renderer, AND the input surface downgrades to the simple line reader — even when stdout/stdin ARE a TTY. Full opt-out escape hatch for tmux/SSH/multiplexer sessions. Also: AFK_PLAIN_OUTPUT=1. Non-TTY sessions (pipes, CI) already use this path by default.',
+    )
+    .option(
+      '--no-recall',
+      'Suppress automatic episode recall for this session, even when AFK_EPISODE_RECALL=1 is set globally. Equivalent to AFK_NO_EPISODE_RECALL=1 for this invocation. The /recall slash command is unaffected.',
     );
 }
 
@@ -105,15 +114,9 @@ export function buildFirstTurnHook(
         ? formatAutonameSkipReason(outcome.reason, outcome.detail)
         : undefined;
       const note = reasonText !== undefined ? palette.dim(` — ${reasonText}`) : '';
-      console.log(
-        palette.dim('  ↪ worktree: ') + `${rel} ` +
-        palette.dim(`(branch: ${outcome.branch})`) + note,
-      );
+      console.log(palette.dim('  ↪ worktree: ') + `${rel} ` + palette.dim(`(branch: ${outcome.branch})`) + note);
     } else {
-      console.warn(
-        palette.warning('⚠ ') + `Worktree creation failed: ${outcome.reason}. ` +
-        palette.dim(`Continuing in ${formatCwd(process.cwd(), { maxWidth: 60 })} (no isolation).`),
-      );
+      console.warn(palette.warning('⚠ ') + `Worktree creation failed: ${outcome.reason}. ` + palette.dim(`Continuing in ${formatCwd(process.cwd(), { maxWidth: 60 })} (no isolation).`));
     }
   };
 }
@@ -261,7 +264,7 @@ export async function printStartupBanner(params: StartupBannerParams): Promise<v
   const resumeMeta = ctx.resumeTarget
     ? `Resuming ${ctx.resumeTarget.id} · ${ctx.stats.totalTurns} prior turn${ctx.stats.totalTurns === 1 ? '' : 's'}`
     : undefined;
-  console.log(welcomeBanner({
+  console.log(welcomeBanner({ // console-ok
     mode: 'Interactive Mode',
     model: ctx.stats.model,
     version: getVersion(),
@@ -270,7 +273,10 @@ export async function printStartupBanner(params: StartupBannerParams): Promise<v
     ...(resumeMeta !== undefined ? { metaLine: resumeMeta } : {}),
     hintLine: startupHintLine(),
   }));
-  if (bootPruneNotice !== undefined) console.log(palette.dim(`  ${bootPruneNotice}`));
+  // Content centering (AFK_CENTER_CONTENT): welcomeBanner handles its own
+  // margin; the remaining startup lines need the same margin prepended.
+  const { margin: centerPad } = contentBand(getTerminalWidth());
+  if (bootPruneNotice !== undefined) console.log(centerPad + palette.dim(`  ${bootPruneNotice}`));
 
   // Dynamic startup: recall (last session for this cwd) + ambient dashboard.
   const firstRun = isFirstRun();
@@ -281,17 +287,24 @@ export async function printStartupBanner(params: StartupBannerParams): Promise<v
     isResume, isTTY: tty, isFirstRun: firstRun,
     currentSessionId: ctx.session.current.sessionId,
   });
-  if (recallLine) console.log(recallLine);
+  if (recallLine) console.log(centerPad + recallLine); // console-ok
   const dashboardLines = await renderStartupDashboard({
     isTTY: tty, isFirstRun: firstRun,
     bootPruneStaleCount: bootPruneRemovedCount,
   });
-  for (const line of dashboardLines) console.log(line);
+  for (const line of dashboardLines) console.log(centerPad + line); // console-ok
 
   if (ctx.resumeTarget) await printResumeBanner(ctx.stats, ctx.completionWriter);
   printFirstRunBanner({ isTTY: tty, isResume });
   drainBootWarnings(ctx.bootWarnings);
-  console.log();
+  // Ambient advisories (`advisories.ts`): cooldown-gated, capped at 2 lines so
+  // the prompt stays on screen; the shared cache keeps the between-turn drain
+  // from repeating a line shown here. AFK_NO_ADVISORIES=1 suppresses.
+  if (tty && !firstRun) {
+    const advisories = createAdvisoryNotices(() => worktreeCwd ?? process.cwd())(2);
+    for (const line of advisories) console.log(centerPad + palette.info(`  ${line}`)); // console-ok
+  }
+  console.log(); // console-ok
 }
 
 // ---------------------------------------------------------------------------
@@ -353,5 +366,97 @@ export function resolveWorktreeSetupArg(
   if (branchPrefixOverride !== undefined) opts.branchPrefix = branchPrefixOverride;
   if (worktreeBaseOverride !== undefined) opts.baseRef = worktreeBaseOverride;
   return Object.keys(opts).length > 0 ? opts : undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Startup session picker invocation (#4692)
+// ---------------------------------------------------------------------------
+
+export interface RunStartupPickerParams {
+  options: { resume?: string; continue?: boolean };
+  /**
+   * Spinner instance. Methods are optional so that non-TTY / stub objects
+   * (e.g. the ora silent-mode shim in CI) never cause a TypeError when
+   * `.stop()` or `.start()` are absent from the returned object.
+   */
+  spinner: { stop?: () => void; start?: (text: string) => void };
+  signal?: AbortSignal;
+}
+
+export interface RunStartupPickerResult {
+  /**
+   * Absolute path of the project directory the user selected, or undefined
+   * when the user stayed in the home dir or the picker was skipped.
+   * The caller should call `process.chdir(projectCwd)` and pass it as
+   * `extras.cwd` to `bootstrapSession`.
+   */
+  projectCwd?: string;
+}
+
+/**
+ * Run the startup project picker (home-dir launch) then the session picker,
+ * then restart the spinner.
+ *
+ * Project picker: fires when cwd === homedir() + TTY + not resuming. On
+ * selection calls process.chdir() and returns the path as `projectCwd`.
+ *
+ * Session picker: runs next (now scoped to the chosen project's sessions
+ * when a project was selected). If a session is selected, mutates
+ * `options.resume` so the existing resume path in `bootstrapSession` picks
+ * it up.
+ *
+ * Extracted from `registerInteractiveCommand` to keep that function within
+ * the 200-line AST ceiling (#3478).
+ */
+export async function maybeRunStartupPicker(
+  params: RunStartupPickerParams,
+): Promise<RunStartupPickerResult> {
+  const { options, spinner, signal } = params;
+  if (options.resume || options.continue) return {};
+  spinner.stop?.();
+
+  // Project picker — only fires when launched from home directory.
+  let projectCwd: string | undefined;
+  const projectResult = await runStartupProjectPicker({
+    alreadyResuming: false,
+    signal: signal ?? new AbortController().signal,
+  });
+  if (projectResult.selectedPath !== undefined) {
+    try {
+      process.chdir(projectResult.selectedPath);
+      projectCwd = projectResult.selectedPath;
+    } catch {
+      // chdir failed (permissions, path disappeared) — stay in home dir.
+    }
+  }
+
+  // Session picker — runs after the project picker so it is scoped to
+  // whatever directory is now current (home or the selected project).
+  const startupPickerAbort = new AbortController();
+  const onSigint = (): void => { startupPickerAbort.abort(); };
+  process.once('SIGINT', onSigint);
+  const pickerResult = await runStartupSessionPicker({
+    alreadyResuming: false,
+    signal: startupPickerAbort.signal,
+  }).finally(() => { process.removeListener('SIGINT', onSigint); });
+  if (pickerResult.selectedId !== undefined) {
+    options.resume = pickerResult.selectedId;
+    // Validate the selected session still exists (it may have been deleted
+    // between the picker rendering and the user pressing Enter).
+    const spinnerShim = {
+      fail: (msg: string) => {
+        spinner.stop?.();
+        process.stderr.write(msg + '\n');
+      },
+    };
+    const validation = validateResumeOption({ resume: pickerResult.selectedId }, spinnerShim);
+    if (!validation.ok) {
+      // Session vanished between picker and resume — fall back to new session.
+      options.resume = undefined;
+    }
+  }
+
+  spinner.start?.('Initializing interactive session...');
+  return projectCwd !== undefined ? { projectCwd } : {};
 }
 

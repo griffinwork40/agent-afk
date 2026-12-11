@@ -16,6 +16,7 @@
 import type { ToolHandler, ToolHandlerContext } from '../types.js';
 import { validatePatchChanges, type PatchFileChange } from './patch-validate.js';
 import { applyPatch } from './patch-apply-engine.js';
+import { capturePatchGuard } from './patch-apply-guard.js';
 import { errorMessage } from '../../../utils/errors.js';
 import { isBlankInput } from '../subagent/optional-input.js';
 import { validatedWriteTarget } from '../../file-checkpoint/write-policy.js';
@@ -47,13 +48,23 @@ function parsePatchApplyInput(input: unknown): {
   const raw = input as Record<string, unknown>;
 
   // --- changes ---
-  if (!Array.isArray(raw['changes'])) {
+  // Some models JSON-encode arrays as strings; parse when possible.
+  let changesRaw = raw['changes'];
+  if (typeof changesRaw === 'string') {
+    try {
+      const parsed = JSON.parse(changesRaw);
+      if (Array.isArray(parsed)) changesRaw = parsed;
+    } catch {
+      // fall through to the type error below
+    }
+  }
+  if (!Array.isArray(changesRaw)) {
     throw new Error('Input must have a "changes" field of type array.');
   }
 
   const changes: PatchFileChange[] = [];
-  for (let i = 0; i < raw['changes'].length; i++) {
-    const item = raw['changes'][i];
+  for (let i = 0; i < changesRaw.length; i++) {
+    const item = (changesRaw as unknown[])[i];
     if (typeof item !== 'object' || item === null) {
       throw new Error(`changes[${i}] must be an object.`);
     }
@@ -210,25 +221,48 @@ export function createPatchApplyHandler(cwd?: string): ToolHandler {
     const validation = await validatePatchChanges(changes, resolveBase, context);
 
     if (!validation.valid) {
-      const result = {
+      // Contract: surface a _reread_warning on validation_failed so the model
+      // re-reads stale files before retrying. The audit (2026-10-26) found 75%
+      // of patch_apply errors are instant rejections from stale context, and
+      // agents retry identical patches without re-reading the file first.
+      const stalePaths = validation.errors
+        .filter((e) => e.error === 'hash_mismatch' || e.error === 'edit_not_found')
+        .map((e) => callerPaths.get(e.path ?? '') ?? e.path ?? '')
+        .filter(Boolean);
+      const result: Record<string, unknown> = {
         status: 'validation_failed' as const,
         diff: '',
         files_changed: [],
         errors: validation.errors,
       };
+      if (stalePaths.length > 0) {
+        result['_reread_warning'] =
+          `Your in-context copy of ${stalePaths.length === 1 ? 'this file is' : 'these files are'} stale. ` +
+          `You MUST call read_file on each path before retrying this patch — do not retry with the same content. ` +
+          `Stale paths: ${stalePaths.join(', ')}`;
+      }
       return {
         content: JSON.stringify(result, null, 2),
         isError: true,
       };
     }
 
-    // Snapshot only validated physical destinations, immediately before apply.
-    if (context?.fileCheckpoint && !dry_run) {
-      await Promise.all(
-        Array.from(validation.fileContents.keys()).map((resolvedPath) =>
-          context.fileCheckpoint!.snapshotFile(resolvedPath),
-        ),
-      );
+    // Pin identities before yielding to checkpoint callbacks, then validate the
+    // entire transaction again before allowing even the first temp-file write.
+    let guard: ((path: string) => Promise<void>) | undefined;
+    if (!dry_run) {
+      try {
+        guard = await capturePatchGuard(validation.fileContents, context, resolveBase);
+        if (context?.fileCheckpoint) {
+          await Promise.all(Array.from(validation.fileContents.keys()).map((resolvedPath) =>
+            context.fileCheckpoint!.snapshotFile(resolvedPath),
+          ));
+        }
+        for (const path of validation.fileContents.keys()) await guard(path);
+      } catch (err) {
+        return { content: JSON.stringify({ status: 'validation_failed', diff: '', files_changed: [],
+          errors: [{ error: (err as NodeJS.ErrnoException).code ?? 'path_containment', detail: errorMessage(err) }] }), isError: true };
+      }
     }
 
     // Apply (or dry-run).
@@ -237,6 +271,7 @@ export function createPatchApplyHandler(cwd?: string): ToolHandler {
       validation.fileContents,
       resolveBase,
       dry_run,
+      guard,
     );
 
     const isError =

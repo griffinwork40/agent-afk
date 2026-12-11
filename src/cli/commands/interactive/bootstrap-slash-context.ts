@@ -11,28 +11,14 @@ import type { McpManager } from '../../../agent/mcp/index.js';
 import type { createConsoleWriter } from '../../slash/writer.js';
 import { formatStatusFields } from './shared.js';
 import type { FastModeController } from '../../../agent/fast-mode.js';
+import type { AgentModelInput } from '../../../agent/types.js';
+import { getDefaultSubagentModel } from '../../../agent/session/default-subagent-model.js';
 import { resolveModelId } from '../../../agent/session/model-resolution.js';
 import { providerForModel } from '../../../agent/providers/index.js';
 import { isCustomOpenAIEndpoint } from '../../../agent/providers/openai-compatible/query/fast-tier-session.js';
 import { isCatalogModelPriorityEligible } from '../../../agent/providers/openai-compatible/models-catalog.js';
 
-/**
- * Assemble the `SlashContext` every slash command dispatches through.
- *
- * Ordered-operation invariant (governed comment moved verbatim): `ui.clearScreen`
- * resets the persistent compositor's overlay AND committed band BEFORE the
- * physical clear. At idle the overlay still holds the prior turn's composed
- * slots (stage-rail / progress-banner / live-thinking) because borrow-dispose
- * re-composes via overlayComposer.flush() rather than setOverlay('') (see
- * stream-renderer.ts), and the committed band still retains the prior turn's
- * last above-frame block. Without zeroing both here, the post-clear repaint
- * re-paints stale overlay/band rows onto the freshly-cleared screen — the
- * band leak resurrects the prior transcript when a slash menu opens then
- * collapses (a shrink repaint firing repositionCommittedBand). getCompositor
- * is wired by repl-loop.ts after armCompositor and is reached late-bound at
- * call time; undefined on non-TTY surfaces (daemon/tests) → no-op.
- * setOverlay('') early-returns when the overlay is already empty.
- */
+/** Assemble the `SlashContext` every slash command dispatches through. */
 export function createReplSlashContext(a: {
   sessionRef: SessionRef;
   stats: SessionStats;
@@ -43,6 +29,8 @@ export function createReplSlashContext(a: {
   ledger: TrustedSkillLedger;
   mcpManager: McpManager | undefined;
   fastModeController: FastModeController;
+  /** Broadcast setter for /subagent-model; wired onto the returned context. */
+  setDefaultSubagentModel?: (model: AgentModelInput) => void;
   anthropicBaseUrl?: string;
   openaiBaseUrl?: string;
   explicitProvider?: string;
@@ -67,23 +55,22 @@ export function createReplSlashContext(a: {
     out: a.writer,
     ui: {
       clearScreen: () => {
-        // Ordered-operation invariant: reset the persistent compositor's
-        // overlay AND committed band BEFORE the physical clear. At idle the
-        // overlay still holds the prior turn's composed slots (stage-rail /
-        // progress-banner / live-thinking) because borrow-dispose re-composes
-        // via overlayComposer.flush() rather than setOverlay('') (see
-        // stream-renderer.ts), and the committed band still retains the prior
-        // turn's last above-frame block. Without zeroing both here, the
-        // post-clear repaint re-paints stale overlay/band rows onto the
-        // freshly-cleared screen — the band leak resurrects the prior
-        // transcript when a slash menu opens then collapses (a shrink repaint
-        // firing repositionCommittedBand). getCompositor is wired by
-        // repl-loop.ts after armCompositor and is reached late-bound at call
-        // time; undefined on non-TTY surfaces (daemon/tests) → no-op.
-        // setOverlay('') early-returns when the overlay is already empty.
+        // Invariant: reset the compositor's retained state BEFORE the wipe.
+        // External constraint: CSI erase/home clears terminal cells and homes
+        // the cursor, but cannot invalidate what the compositor remembers.
+        // - Overlay: at idle it still holds the prior turn's composed slots
+        //   (borrow-dispose re-composes via overlayComposer.flush() rather
+        //   than setOverlay('')), so it is zeroed first; that call can repaint.
+        // - Committed band: a surviving band is re-pinned onto the cleared
+        //   screen by the next shrink repaint (slash menu open then collapse).
+        // - Geometry: a stale banner floor and frame top make the first
+        //   post-clear commit scroll the whole screen to "evict" rows that no
+        //   longer exist, dragging a copy of the new footer up with it.
+        // getCompositor is late-bound by the REPL; undefined on non-TTY
+        // surfaces. Restart the footer only after the wipe.
         const compositor = slashCtx.getCompositor?.();
         compositor?.setOverlay('');
-        compositor?.resetCommittedBand();
+        compositor?.prepareForScreenWipe();
         a.statusLine.stop();
         a.contextSampler.reset();
         // CSI 3J clears scrollback, 2J clears viewport, H homes cursor.
@@ -120,7 +107,9 @@ export function createReplSlashContext(a: {
     },
     // Expose mcpManager so `/mcp auth complete` can call completeAuth().
     ...(a.mcpManager !== undefined ? { mcpManager: a.mcpManager } : {}),
+    ...(a.setDefaultSubagentModel !== undefined ? { setDefaultSubagentModel: a.setDefaultSubagentModel } : {}),
   };
+  a.stats.defaultSubagentModel ??= getDefaultSubagentModel(a.stats.model);
   const interactions = createReplInteractions({
     out: a.writer, getCompositor: () => slashCtx.getCompositor?.() ?? null,
   });

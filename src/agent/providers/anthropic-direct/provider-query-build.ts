@@ -42,6 +42,8 @@ export function buildProviderQuery(
     cwd,
     systemPrefix,
     throttleQueue,
+    overageTracker,
+    usageHeadersWriter,
     tokenRefresher,
     credentialFromStore,
     queryDispatcher,
@@ -76,6 +78,7 @@ export function buildProviderQuery(
     : createCwdDependentsFactory({
         stableSystemPrefix,
         config,
+        resolvedSessionId,
         surface: ctx.surface,
         runtimeStateSource,
         getCurrentCwd: () => ctx.getCurrentCwd(),
@@ -176,6 +179,9 @@ export function buildProviderQuery(
     ...(config.autoResumeOnUsageLimit !== undefined
       ? { autoResumeOnUsageLimit: config.autoResumeOnUsageLimit }
       : {}),
+    // Forward the predicate itself, never its current value: the tier reads
+    // it live via `isModelFallbackArmed` at the moment of decision.
+    ...(config.modelFallbackArmed !== undefined ? { modelFallbackArmed: config.modelFallbackArmed } : {}),
     // Overload-pause surface gate (#762): reuse the EXISTING surface signal
     // (the same value stamped as `origin` on session_init_start) rather than
     // inventing a new one, so a daemon session fails fast on upstream capacity
@@ -217,6 +223,7 @@ export function buildProviderQuery(
     // Live-throttle mailbox: the SAME instance wired to the client fetch
     // callback above, so the loop's consumer meets the fetch producer.
     ...(throttleQueue !== undefined ? { throttleQueue } : {}),
+    ...(overageTracker !== undefined ? { overageTracker } : {}), ...(usageHeadersWriter !== undefined ? { usageHeadersWriter } : {}),
     ...(ctx.fastModeController !== undefined ? { fastModeController: ctx.fastModeController } : {}),
     ...(config.enableFileCheckpointing ? { enableFileCheckpointing: true } : {}),
   });

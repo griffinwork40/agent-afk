@@ -22,6 +22,7 @@
 
 import { getEnvVarMeta, type EnvVarMeta } from './env.js';
 import { coerceSlotBindingInput, type ModelSlotBinding } from '../agent/session/model-slots.js';
+import { coerceCronValue } from './settable-keys.cron.js';
 
 // ── Env-var classification ───────────────────────────────────────────────────
 
@@ -90,6 +91,10 @@ export const PROTECTED_ENV_KEYS: ReadonlySet<string> = new Set([
   'AFK_BROWSER_ALLOWED_DOMAINS',
   'AFK_BROWSER_BLOCKED_DOMAINS',
   'AFK_BROWSER_CONFIG',
+  // Desktop computer-use capability gate + per-app consent lists.
+  // The agent must not be able to enable desktop tools on its own or
+  // modify the app allow/block lists — these are operator-only decisions.
+  'AFK_DESKTOP_ENABLED',
   // Capability / tier gates the agent must not flip on itself.
   'AFK_ALLOW_PROJECT_MCP',
   'AFK_INTERNAL',
@@ -105,6 +110,10 @@ export const PROTECTED_ENV_KEYS: ReadonlySet<string> = new Set([
   'AFK_TELEGRAM_TAG_ONLY_CHAT_IDS',
   'AFK_TELEGRAM_NOTIFY_MODE',
   'AFK_TELEGRAM_PRIMARY_CHAT_ID',
+  // Prompt-experiment gating — lets the agent enroll itself in a treatment arm
+  // or activate an experiment by name; human-gated to keep the gate trustworthy.
+  'AFK_PROMPT_EXPERIMENT',
+  'AFK_PROMPT_EXPERIMENT_ARM',
   // State / credential-tree relocation — where AFK's own config, state, memory,
   // or Telegram auth is read from and written to.
   'AFK_HOME',
@@ -112,6 +121,10 @@ export const PROTECTED_ENV_KEYS: ReadonlySet<string> = new Set([
   'AFK_FRAMEWORK_DIR',
   'TELEGRAM_DATA_DIR',
   'AFK_TELEGRAM_CWD',
+  // Global-chat relay endpoint -- agent must not redirect messages to an
+  // attacker-controlled relay (same rationale as the *_BASE_URL suffix rule:
+  // an endpoint redirect carries the full conversation to wherever it points).
+  'AFK_GLOBAL_CHAT_URL',
 ]);
 
 export type EnvKeyClass = 'settable' | 'secret' | 'protected' | 'non-config' | 'unknown';
@@ -225,7 +238,7 @@ export function coerceEnvValue(meta: EnvVarMeta, raw: string): CoerceResult {
 // ── Config-key (afk.config.json) classification + validation ──────────────────
 
 export type ConfigKeyTier = 'agent' | 'human';
-export type ConfigKeyType = 'string' | 'number' | 'boolean' | 'enum' | 'number-array' | 'string-array' | 'model-slot' | 'object';
+export type ConfigKeyType = 'string' | 'number' | 'boolean' | 'enum' | 'cron' | 'number-array' | 'string-array' | 'model-slot' | 'object';
 
 export interface ConfigKeySpec {
   /** Dotted path, e.g. `models.large` or `telegram.notify.mode`. */
@@ -233,6 +246,17 @@ export interface ConfigKeySpec {
   readonly tier: ConfigKeyTier;
   readonly type: ConfigKeyType;
   readonly enumValues?: readonly string[];
+  /**
+   * Optional alias map for enum normalization. When a raw value matches a key
+   * in this map, `coerceConfigValue` returns the mapped canonical value instead
+   * of the raw one. The raw alias must also appear in `enumValues` so the
+   * membership check passes before normalization runs.
+   *
+   * Example: `{ unrestricted: 'bypassPermissions' }` lets a user type
+   * `afk config set permissionMode unrestricted` and have the canonical
+   * `'bypassPermissions'` written to disk.
+   */
+  readonly enumNormalize?: Readonly<Record<string, string>>;
   /** For numeric keys: clamp the accepted range (and require integer). */
   readonly clamp?: { readonly min: number; readonly max: number; readonly integer?: boolean };
   readonly description: string;
@@ -257,6 +281,7 @@ export const CONFIG_KEY_SPECS: readonly ConfigKeySpec[] = [
   { path: 'models.medium', tier: 'agent', type: 'model-slot', description: 'Medium-tier model id. Accepts a bare id string or a { id, provider, name } object (provider: anthropic | openai | chatgpt-oauth | xai | xai-oauth — chatgpt is accepted shorthand; baseUrl/apiKey are human-gated: set them via the AFK_MODEL_<TIER>_BASE_URL / _API_KEY env vars, not here).' },
   { path: 'models.large', tier: 'agent', type: 'model-slot', description: 'Large-tier model id. Accepts a bare id string or a { id, provider, name } object (provider: anthropic | openai | chatgpt-oauth | xai | xai-oauth — chatgpt is accepted shorthand; baseUrl/apiKey are human-gated: set them via the AFK_MODEL_<TIER>_BASE_URL / _API_KEY env vars, not here).' },
   { path: 'models.subagent', tier: 'agent', type: 'model-slot', description: 'Default model for dispatched subagents. When set, overrides the medium tier fallback for agent/skill/compose forks. Accepts a bare id string or a { id, provider, name } object. Use with AFK_MODEL_SUBAGENT_BASE_URL / _API_KEY env vars to route subagent inference to a different provider (Together, Fireworks, Groq, self-hosted vLLM).' },
+  { path: 'models.fallback', tier: 'agent', type: 'model-slot', description: 'Fallback model for the main session: the model it switches to automatically when the primary model hits a usage limit, exhausted credit, or a rejected model id before anything was sent for the turn. One model; sticky for the rest of the session. Accepts an alias (sonnet), a tier name (local, small, medium, large, subagent; the tier\'s per-slot provider/credentials apply), or a model id. Unset = no automatic fallback.' },
   { path: 'maxTokens', tier: 'agent', type: 'number', clamp: { min: 1, max: 1_000_000, integer: true }, description: 'Deprecated and inert: not read by the generation path. Use AFK_MAX_OUTPUT_TOKENS or --max-output-tokens to cap per-response output.' },
   { path: 'temperature', tier: 'agent', type: 'number', clamp: { min: 0, max: 2 }, description: 'Sampling temperature.' },
   { path: 'autoRouting.interactive', tier: 'agent', type: 'boolean', description: 'Auto-route model in the REPL.' },
@@ -266,8 +291,7 @@ export const CONFIG_KEY_SPECS: readonly ConfigKeySpec[] = [
   { path: 'telegram.notify.primaryChatId', tier: 'human', type: 'number', clamp: { min: -1e15, max: 1e15, integer: true }, description: 'Primary Telegram chat id (human-tier: notification-redirect vector).' },
   { path: 'telegram.notify.targets', tier: 'human', type: 'number-array', description: 'Custom Telegram target chat ids (human-tier: notification-redirect vector).' },
   { path: 'telegram.tagOnlyChats', tier: 'human', type: 'number-array', description: 'Chat ids where the bot answers only when addressed (reply to the bot, @mention, or text_mention resolving to the bot). Human-tier: it governs which chats the bot will respond in — a message-routing / who-can-drive-the-bot control, same class as the allowlist and telegram.notify.*. Requires Telegram privacy mode OFF for the bot to matter in groups.' },
-  { path: 'telegram.verifyDone', tier: 'human', type: 'boolean', description: 'Opt-in AFK "Done" verification gate (human-tier: a self-honesty check on the agent\'s own completion reporting — the agent must not be able to disable it on its own config, same rationale as enableShellHooks/permissionMode).' },
-  { path: 'enforceDoneEvidence', tier: 'human', type: 'boolean', description: 'Opt-in AFK terminal-state enforcement gate: in autonomous mode a turn that self-certifies "Done" with no corroborating evidence (a successful file write/edit or executed command) gets a framework correction injected into the next turn, which must substantiate or downgrade the claim (issue #237). Human-tier: a self-honesty check the agent must not be able to disable on its own config, same rationale as telegram.verifyDone. Sibling of telegram.verifyDone (which only relabels the Telegram push; this one bounces the turn).' },
+  { path: 'enforceDoneEvidence', tier: 'human', type: 'boolean', description: 'Opt-in terminal-state enforcement gate, active in every permission mode: a turn that self-certifies "Done" with no corroborating evidence (a successful file write/edit or executed command) gets a framework correction injected into the next turn, which must substantiate or downgrade the claim (issue #237). Human-tier: a self-honesty check the agent must not be able to disable on its own config.' },
   { path: 'fileCheckpoints', tier: 'human', type: 'boolean', description: 'Per-turn file checkpoints behind /rewind → files/both in the interactive REPL (#4271); default on, false opts out. Human-tier: it disables the operator\'s undo of agent file edits, which the agent must not be able to switch off on its own config.' },
   { path: 'interactive.worktreeAutoname', tier: 'agent', type: 'boolean', description: 'Auto-name worktrees.' },
   { path: 'interactive.suggestGhost', tier: 'agent', type: 'boolean', description: 'Ghost-text suggestions in the REPL.' },
@@ -285,7 +309,7 @@ export const CONFIG_KEY_SPECS: readonly ConfigKeySpec[] = [
   // bypassPermissions — path containment + the approval prompt OFF. Human-tier:
   // the agent must NOT be able to escalate its own permissions (set bypass) via
   // config_set; only the human CLI (`afk config set permissionMode <mode>`) can.
-  { path: 'permissionMode', tier: 'human', type: 'enum', enumValues: ['default', 'plan', 'autonomous', 'bypassPermissions'], description: 'Session permission mode for afk chat/interactive (human-tier: privilege-escalation vector). Unset → bypassPermissions (new-install default); set `default` to re-enable path containment + the approval prompt.' },
+  { path: 'permissionMode', tier: 'human', type: 'enum', enumValues: ['plan', 'bypassPermissions', 'unrestricted'], enumNormalize: { unrestricted: 'bypassPermissions' }, description: 'Session permission mode for afk chat/interactive (human-tier: privilege-escalation vector). Unset → unrestricted (new-install default). "unrestricted" is the user-facing name for bypassPermissions; it is normalized to "bypassPermissions" on write.' },
   // enableShellHooks is the TRUST GATE that activates shell hooks at load time
   // (config-loader userGlobalEnabled). Even though the agent cannot define `hooks`,
   // it must not be able to flip the activation gate on its own config — human-only.
@@ -302,7 +326,14 @@ export const CONFIG_KEY_SPECS: readonly ConfigKeySpec[] = [
   { path: 'interactive.worktreeOnExit', tier: 'human', type: 'enum', enumValues: ['ask', 'keep', 'remove'], description: 'Clean-worktree quit policy (ask | keep | remove).' },
   { path: 'daemon.task', tier: 'human', type: 'string', description: 'Daemon task prompt.' },
   { path: 'daemon.taskId', tier: 'human', type: 'string', description: 'Daemon task id.' },
-  { path: 'daemon.verifyDone', tier: 'human', type: 'boolean', description: 'Daemon-surface "Done" verification gate (default: true): a cron-tick completion push whose response self-certifies "Done" with no corroborating evidence (a successful file write/edit or executed command) is relabelled "⚠️ Done (unverified)" with a caveat line. Set to false to disable. The daemon analog of telegram.verifyDone (which is REPL-only); the daemon is single-turn-per-tick, so the only honest enforcement is relabelling the outgoing push rather than bouncing a next turn. Human-tier: a self-honesty check on the agent\'s own completion reporting — the agent must not be able to disable it on its own config, same rationale as telegram.verifyDone.' },
+  { path: 'daemon.verifyDone', tier: 'human', type: 'boolean', description: 'Daemon-surface "Done" verification gate (default: true): a cron-tick completion push whose response self-certifies "Done" with no corroborating evidence (a successful file write/edit or executed command) is relabelled "⚠️ Done (unverified)" with a caveat line. Set to false to disable. The daemon is single-turn-per-tick, so the only honest enforcement is relabelling the outgoing push rather than bouncing a next turn. Human-tier: a self-honesty check on the agent\'s own completion reporting — the agent must not be able to disable it on its own config.' },
+  { path: 'daemon.worktreePrune.enabled', tier: 'human', type: 'boolean', description: 'Enable automatic worktree pruning (default: true when the daemon block exists). Human-tier: controls destructive cleanup of agent workspaces.' },
+  { path: 'daemon.worktreePrune.cron', tier: 'human', type: 'cron', description: 'Cron schedule for worktree pruning (default: "0 4 * * *" — daily at 4 AM). Human-tier: controls daemon scheduling.' },
+  { path: 'daemon.worktreePrune.maxAgeDaysClean', tier: 'human', type: 'number', clamp: { min: 1, max: 365, integer: true }, description: 'Maximum age in days before clean worktrees are swept (default: 14). Human-tier: controls destructive cleanup thresholds.' },
+  { path: 'daemon.worktreePrune.maxAgeDaysDirty', tier: 'human', type: 'number', clamp: { min: 1, max: 365, integer: true }, description: 'Maximum age in days before dirty worktrees are swept (default: 30). Human-tier: controls destructive cleanup thresholds.' },
+  { path: 'daemon.worktreePrune.scope', tier: 'human', type: 'enum', enumValues: ['all', 'interactive', 'diagnose'], description: 'Which worktree owner-types to sweep (default: "all"). Human-tier: controls scope of destructive cleanup.' },
+  { path: 'daemon.toolHealth.enabled', tier: 'human', type: 'boolean', description: 'Enable periodic tool-health checks (default: true when the daemon block exists). Human-tier: controls daemon builtin scheduling.' },
+  { path: 'daemon.toolHealth.cron', tier: 'human', type: 'cron', description: 'Cron schedule for tool-health checks (default: "17 * * * *" — hourly at :17). Human-tier: controls daemon scheduling.' },
   // Human-tier: only the user may grant a plugin access to additional env vars.
   // A plugin manifest must never be able to grant itself access — only the
   // user\'s config counts. The agent tool must not be able to set this key either,
@@ -369,7 +400,8 @@ export function coerceConfigValue(spec: ConfigKeySpec, raw: unknown): ConfigCoer
     }
     case 'enum': {
       if (typeof raw === 'string' && spec.enumValues?.includes(raw)) {
-        return { ok: true, value: raw };
+        const normalized = spec.enumNormalize?.[raw] ?? raw;
+        return { ok: true, value: normalized };
       }
       return { ok: false, error: `${spec.path} expects one of: ${spec.enumValues?.join(', ')}` };
     }
@@ -440,6 +472,8 @@ export function coerceConfigValue(spec: ConfigKeySpec, raw: unknown): ConfigCoer
       if (!res.ok) return { ok: false, error: `${spec.path}: ${res.error}` };
       return { ok: true, value: res.value };
     }
+    case 'cron':
+      return coerceCronValue(spec.path, raw);
     case 'object': {
       if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
         return { ok: false, error: `${spec.path} expects an object (Record<string, …>)` };

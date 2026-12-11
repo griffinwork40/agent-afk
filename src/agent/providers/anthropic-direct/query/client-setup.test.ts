@@ -16,10 +16,17 @@ import type Anthropic from '@anthropic-ai/sdk';
 import type { AgentConfig } from '../../../types/config-types.js';
 import { setUpQueryClient } from './client-setup.js';
 
-const refreshMock = vi.fn<[], Promise<string | null>>();
+const refreshMock = vi.fn<() => Promise<string | null>>();
 
 vi.mock('../../../auth/keychain.js', () => ({
   refreshClaudeCodeOauthToken: () => refreshMock(),
+  parseAccountIdentifier: (token: string) => `acct:${token}`,
+}));
+
+// Base fetch under the tracing wrapper: hermetic, returns canned headers (#4883).
+const baseFetchHeaders: { value: Record<string, string> } = { value: {} };
+vi.mock('../../shared/h1-fetch.js', () => ({
+  h1ModelFetch: async () => new Response('{}', { headers: baseFetchHeaders.value }),
 }));
 
 /** A stand-in client; identity is all these tests compare. */
@@ -149,5 +156,76 @@ describe('setUpQueryClient (#824)', () => {
     // Both clients got a tracing-fetch wrapper (not a bare/undefined fetch).
     expect(typeof fetches[0]).toBe('function');
     expect(typeof fetches[1]).toBe('function');
+  });
+});
+
+describe('setUpQueryClient overage tracker (#4883)', () => {
+  it('feeds response headers to the tracker through the wrapped fetch, even without a trace writer', async () => {
+    let wrapped: typeof fetch | undefined;
+    const setup = setUpQueryClient(
+      baseArgs({
+        factory: (opts) => {
+          wrapped = (opts as { fetch?: typeof fetch }).fetch;
+          return fakeClient('c');
+        },
+      }),
+    );
+    expect(setup.overageTracker).toBeDefined();
+    baseFetchHeaders.value = { 'anthropic-ratelimit-unified-overage-in-use': 'true' };
+    await wrapped!('https://api.anthropic.com/v1/messages', { method: 'POST', body: '{}' });
+    expect(setup.overageTracker!.takeForResponse()).toEqual({ measured: true, overage: true });
+    baseFetchHeaders.value = {};
+  });
+
+  it('is absent in localMode', () => {
+    expect(setUpQueryClient(baseArgs({ localMode: true })).overageTracker).toBeUndefined();
+  });
+});
+
+describe('setUpQueryClient usageHeadersWriter OAuth rebind (#5035 item 2)', () => {
+  // The mock wires parseAccountIdentifier as `acct:${token}` so we can
+  // observe which token the writer is bound to by reading the file it writes.
+  it('usageHeadersWriter is defined for oauth non-local sessions', () => {
+    const setup = setUpQueryClient(baseArgs());
+    expect(setup.usageHeadersWriter).toBeDefined();
+  });
+
+  it('usageHeadersWriter is absent in localMode', () => {
+    expect(setUpQueryClient(baseArgs({ localMode: true })).usageHeadersWriter).toBeUndefined();
+  });
+
+  it('usageHeadersWriter is absent for api-key authMode', () => {
+    expect(setUpQueryClient(baseArgs({ authMode: 'api-key' })).usageHeadersWriter).toBeUndefined();
+  });
+
+  it('tokenRefresher rebinds usageHeadersWriter to fresh token account on success', async () => {
+    // Arrange: fresh token maps to a different account via parseAccountIdentifier mock.
+    refreshMock.mockResolvedValue('sk-ant-oat01-fresh');
+    const setup = setUpQueryClient(baseArgs());
+
+    expect(setup.usageHeadersWriter).toBeDefined();
+    // Before refresh: writer is bound to original token account 'acct:sk-ant-oat01-test'.
+    const rebindSpy = vi.spyOn(setup.usageHeadersWriter!, 'rebindAccount');
+
+    await setup.tokenRefresher!();
+
+    // rebindAccount must have been called with the fresh account id derived
+    // from the fresh token via the mocked parseAccountIdentifier.
+    expect(rebindSpy).toHaveBeenCalledOnce();
+    expect(rebindSpy).toHaveBeenCalledWith('acct:sk-ant-oat01-fresh');
+  });
+
+  it('tokenRefresher does NOT rebind usageHeadersWriter when refresh returns null', async () => {
+    refreshMock.mockResolvedValue(null);
+    const setup = setUpQueryClient(baseArgs());
+
+    expect(setup.usageHeadersWriter).toBeDefined();
+    const rebindSpy = vi.spyOn(setup.usageHeadersWriter!, 'rebindAccount');
+
+    const result = await setup.tokenRefresher!();
+
+    expect(result).toBeNull();
+    // No rebind must occur on a failed/null refresh.
+    expect(rebindSpy).not.toHaveBeenCalled();
   });
 });

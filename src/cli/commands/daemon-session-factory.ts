@@ -1,19 +1,22 @@
 import { env } from '../../config/env.js';
-import { getApiKeyForModel, getDefaultSubagentModel, getMaxToolUseIterations, getMaxBudgetUsd, parseProvider } from '../shared-helpers.js';
+import { resolveUnattendedLimits } from '../../agent/unattended-limits.js';
+import { getApiKeyForModel, getDefaultSubagentModel, parseProvider } from '../shared-helpers.js';
+import { tryCredentialSourceForModel } from '../../agent/auth/credential-source.js';
 import type { AgentConfig, AgentModelInput } from '../../agent/types.js';
 import { AgentSession } from '../../agent/session.js';
 import { managerShutdownConfig } from '../../agent/session/manager-shutdown-config.js';
-import { MemoryStore, MEMORY_TOOL_NAMES, injectHotMemory, injectGoalPrompt } from '../../agent/memory/index.js';
+import { withContinuationDispose } from '../../agent/subagent/continuation-dispose.js';
+import { MemoryStore, injectHotMemory, injectGoalPrompt, injectEpisodeRecall } from '../../agent/memory/index.js';
 import { StateStore } from '../../agent/state/state-store.js';
-import { STATE_TOOL_NAMES } from '../../agent/state/state-tools.js';
 import { getStateDatabasePath } from '../../paths.js';
-import { WORKSPACE_TOOL_NAMES } from '../../agent/workspace/index.js';
 import { injectCompanionPrimer } from '../../agent/companion/index.js';
 import { wireExecutors } from '../../agent/session/wire-executors.js';
+import type { ModelProvider } from '../../agent/provider.js';
+import { cliProviderFamily } from '../provider-selection.js';
+import { injectedProviderWiring } from '../provider-fallback-factory.js';
 import { createStubParentSession } from '../../agent/tools/nesting.js';
 import { AnthropicDirectProvider } from '../../agent/providers/anthropic-direct/index.js';
-import { BUILTIN_TOOL_NAMES } from '../../agent/tools/schemas.js';
-import { AWARENESS_TOOL_NAMES } from '../../agent/awareness/index.js';
+import { topLevelSurfaceAllowedTools } from '../../agent/tools/top-level-allowlist.js';
 import { WorkspaceStore } from '../../agent/workspace/workspace-store.js';
 
 /**
@@ -110,7 +113,7 @@ export function buildDaemonSessionFactory(
     // Skipped when workspace is disabled (AFK_WORKSPACE_DISABLED=1).
     const workspaceStore = env.AFK_WORKSPACE_DISABLED === '1' ? undefined : new WorkspaceStore();
     if (workspaceStore !== undefined) workspaces.add(workspaceStore);
-    const { rootManager, subagentExecutor, skillExecutor, composeExecutor } = wireExecutors({
+    const { rootManager, subagentExecutor, skillExecutor, composeExecutor, continuationRegistry } = wireExecutors({
       surface: 'daemon',
       parentSession: stubParent,
       apiKey: opts.apiKey,
@@ -120,8 +123,17 @@ export function buildDaemonSessionFactory(
       managerParentModel: opts.model,
       defaultSubagentModel: getDefaultSubagentModel(opts.model),
       resolveApiKeyForModel: getApiKeyForModel,
+      // No sessionPrompt / sessionOverlay: daemon tasks receive no session-level
+      // system prompt and no operator overlay. The session is bootstrapped from
+      // the scheduled task config alone; a system prompt would require a cwd
+      // at factory-build time, which is not available until the per-task config
+      // arrives. Scheduled tasks that need a system prompt set it explicitly in
+      // their sessionConfig. See also: spawnDaemonSession in session-spawn.ts,
+      // which wires the per-tick cwd but similarly omits a base prompt.
       // Daemon tasks carry no base prompt: compose nodes get '' (preserved by
       // wireExecutors) and forked children fall back to the handoff contract.
+      // No childOverlay: without a session-level overlay there is nothing to
+      // forward to child agents, so operatorOverlay is not passed to wireExecutors.
       ...(opts.baseUrl !== undefined ? { baseUrl: opts.baseUrl } : {}),
       ...(opts.openaiBaseUrl !== undefined ? { openaiBaseUrl: opts.openaiBaseUrl } : {}),
       // Use the per-session config.cwd (set by session-spawn.ts to the resolved
@@ -144,28 +156,20 @@ export function buildDaemonSessionFactory(
     const mcpManager = config.mcpManager;
     const mcpToolWireNames = mcpManager?.getMcpToolWireNames() ?? [];
 
-    const provider = parseProvider(undefined, {
+    // ONE build function for the task's primary provider and for a
+    // `models.fallback` provider, so a fallback carries the same executors,
+    // stores and MCP manager. Built per session (per task tick), never shared.
+    const routeHints = opts.openaiBaseUrl !== undefined ? { openaiBaseUrl: opts.openaiBaseUrl } : {};
+    const buildProvider = (m: string): ModelProvider => parseProvider(undefined, {
       subagentExecutor,
       skillExecutor,
       composeExecutor,
       memoryStore, stateStore, workspaceStore,
-      model: String(opts.model),
-      ...(opts.openaiBaseUrl !== undefined ? { openaiBaseUrl: opts.openaiBaseUrl } : {}),
+      model: m,
+      ...routeHints,
       ...(mcpManager !== undefined ? { mcpManager } : {}),
     }) ?? new AnthropicDirectProvider({
-      permissions: {
-        allowedTools: [
-          ...BUILTIN_TOOL_NAMES,
-          ...MEMORY_TOOL_NAMES,
-          ...STATE_TOOL_NAMES,
-          ...AWARENESS_TOOL_NAMES,
-          ...WORKSPACE_TOOL_NAMES,
-          'agent',
-          'skill',
-          'compose',
-          ...mcpToolWireNames,
-        ],
-      },
+      permissions: { allowedTools: topLevelSurfaceAllowedTools(mcpToolWireNames) },
       subagentExecutor,
       skillExecutor,
       composeExecutor,
@@ -173,23 +177,18 @@ export function buildDaemonSessionFactory(
       surface: 'daemon',
       ...(mcpManager !== undefined ? { mcpManager } : {}),
     });
+    const providerWiring = injectedProviderWiring({
+      model: String(opts.model),
+      build: buildProvider,
+      familyOf: (m) => cliProviderFamily(undefined, { model: m, ...routeHints }),
+    });
 
-    // Opt-in top-level tool-use-round ceiling. Explicit caller config wins;
-    // AFK_MAX_TOOL_USE_ITERATIONS is the fallback (undefined/<=0 → unlimited, no
-    // behavior change). Resolved after `...config` so an explicit value on the
-    // caller's config takes precedence over the env default. This is the
-    // production chokepoint the scheduler routes every task through, so it also
-    // caps scheduler/cron-spawned top-level sessions.
-    const daemonMaxToolUseIterations = config.maxToolUseIterations ?? getMaxToolUseIterations();
-    // USD budget ceiling. Explicit caller config wins (set by session-spawn.ts
-    // from AFK_MAX_BUDGET_USD); getMaxBudgetUsd() is the re-read fallback so
-    // buildDaemonSessionFactory works in isolation (e.g. tests) without
-    // session-spawn.ts pre-populating config.maxBudgetUsd.
-    // undefined/NaN/negative → undefined = uncapped (no behavior change).
-    const daemonMaxBudgetUsd = config.maxBudgetUsd ?? getMaxBudgetUsd();
-    const session = new AgentSession(injectGoalPrompt(injectCompanionPrimer(injectHotMemory({
+    const unattendedLimits = resolveUnattendedLimits(
+      env.AFK_MAX_TOOL_USE_ITERATIONS, env.AFK_MAX_BUDGET_USD, config,
+    );
+    const session = new AgentSession(injectGoalPrompt(injectCompanionPrimer(injectEpisodeRecall(injectHotMemory({
       ...config,
-      provider,
+      ...providerWiring,
       // Daemon sessions are headless by default: no human watches to answer
       // ask_question. Pull tasks set isNonInteractive: false in the caller's
       // config (scheduler.ts spawnSession) so they keep the ask_question tool
@@ -200,16 +199,15 @@ export function buildDaemonSessionFactory(
       // Cascade-abort and drain in-flight children before the writer seals,
       // so a wave still running when this session ends emits real `cancelled`
       // rows instead of vanishing (#733).
-      ...managerShutdownConfig(rootManager, composeExecutor),
+      // The continuation registry is disposed even when the drain rejects (#4266).
+      ...withContinuationDispose(managerShutdownConfig(rootManager, composeExecutor, undefined, continuationRegistry), continuationRegistry),
       // User-facing surface for trace `origin` attribution. Forced after
       // `...config` for the same reason as `isNonInteractive`: every daemon +
       // scheduler/cron session routes through here → 'daemon'.
       surface: 'daemon',
-      ...(daemonMaxToolUseIterations !== undefined
-        ? { maxToolUseIterations: daemonMaxToolUseIterations }
-        : {}),
-      ...(daemonMaxBudgetUsd !== undefined ? { maxBudgetUsd: daemonMaxBudgetUsd } : {}),
-    }))), ownedTraceWriter);
+      credentialSource: tryCredentialSourceForModel(String(config.model ?? opts.model)),
+      ...unattendedLimits,
+    }), undefined, undefined, memoryStore))), ownedTraceWriter);
     bound = session;
     const close = session.close.bind(session);
     let closing: Promise<void> | undefined;

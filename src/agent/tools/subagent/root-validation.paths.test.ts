@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { rmSyncRetry } from '../../../__test-utils__/rm-sync-retry.js';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { validateRootPath, type RootField, type RootValidationCaller } from './root-validation.js';
@@ -13,7 +14,7 @@ mkdirSync(directory);
 writeFileSync(file, 'ok');
 const homeLink = path.join(scratch, 'home-link');
 symlinkSync(homedir(), homeLink, 'junction');
-afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+afterAll(() => rmSyncRetry(scratch));
 
 const callers: RootValidationCaller[] = [{ kind: 'agent' }, { kind: 'compose', nodeId: 'A' }];
 const fields: RootField[] = ['cwd', 'readRoots', 'writeRoots'];
@@ -51,7 +52,15 @@ describe('validateRootPath shared entry contract', () => {
       for (const value of ['', '  ', null, undefined]) {
         expect(parseAgentInput({ prompt: 'p', [field]: value })[field]).toBeUndefined();
         if (value === undefined) continue;
-        expect(() => parseComposeInput({ nodes: [{ id: 'A', prompt: 'p', [field]: value }] })).toThrow();
+        // cwd blank/null is normalised to absent by the compose parser (mirrors
+        // the agent tool); readRoots/writeRoots have no such leniency and must
+        // still throw so sparse array entries are caught early.
+        if (field === 'cwd') {
+          const { parsed } = parseComposeInput({ nodes: [{ id: 'A', prompt: 'p', [field]: value }] });
+          expect(parsed.nodes[0]!.cwd).toBeUndefined();
+        } else {
+          expect(() => parseComposeInput({ nodes: [{ id: 'A', prompt: 'p', [field]: value }] })).toThrow();
+        }
       }
     }
   });

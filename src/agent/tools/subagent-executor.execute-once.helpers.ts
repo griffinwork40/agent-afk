@@ -10,6 +10,7 @@ import { SubagentManager } from '../subagent.js';
 import type { AgentInput } from './subagent/input-parse.js';
 import { createIsolatedWorktree } from './handlers/worktree-managed.js';
 import { describeWorktreeSetupFailure } from '../worktree/worktree-setup.js';
+import { buildIsolatedSlug } from '../worktree/isolated-slug.js';
 import {
   lockWorktreeForBackground,
   teardownBackgroundWorktree,
@@ -32,6 +33,7 @@ import type { AgentConfig } from '../types/config-types.js';
 import type { ToolResult } from './types.js';
 import { runBackgroundBranch } from './subagent/background-branch.js';
 import { backgroundTarget } from './subagent/background-delivery.js';
+import { projectKeyForCwd } from '../goals/goal-utils.js';
 import { withCatalogNotice } from './subagent-executor.notices.js';
 import { updateWaveUnit } from '../manifest/write.js';
 import type { TraceSink } from '../trace/index.js';
@@ -53,7 +55,7 @@ export interface IsolationWorktreeResult {
 }
 
 export interface SetupIsolationWorktreeArgs {
-  parsed: Pick<AgentInput, 'prompt' | 'mode' | 'agent_type' | 'id_prefix'>;
+  parsed: Pick<AgentInput, 'prompt' | 'mode' | 'agent_type' | 'id_prefix' | 'task_slug'>;
   currentCwd: string | undefined;
   isolationCounterRef: { value: number };
   childConfig: Pick<AgentConfig, 'cwd'>;
@@ -102,9 +104,7 @@ export async function setupIsolationWorktree(
   try {
     const iso = await createIsolatedWorktree({
       cwd: anchorCwd,
-      slugHint: `iso-${parsed.id_prefix}-${++isolationCounterRef.value}-${Math.random()
-        .toString(36)
-        .slice(2, 8)}`,
+      slugHint: buildIsolatedSlug({ taskSlug: parsed.task_slug, idPrefix: parsed.id_prefix, counter: ++isolationCounterRef.value }),
       ...(args.signal !== undefined ? { signal: args.signal } : {}),
     });
     childConfig.cwd = iso.path;
@@ -341,6 +341,8 @@ export interface RunBackgroundDispatchArgs {
   budgetRelease: (() => void) | undefined;
   isolationTeardown: { repoRoot: string; worktreePath: string } | undefined;
   traceWriter: TraceSink | undefined;
+  /** Executor's current working directory; used to derive the project-scoped goal key. */
+  currentCwd: string | undefined;
 }
 
 /**
@@ -351,8 +353,12 @@ export interface RunBackgroundDispatchArgs {
 export function runBackgroundDispatch(args: RunBackgroundDispatchArgs): Promise<ToolResult> {
   const {
     handle, ctx, parsed, childConfig,
-    waveId, callId, budgetRelease, isolationTeardown, traceWriter,
+    waveId, callId, budgetRelease, isolationTeardown, traceWriter, currentCwd,
   } = args;
+
+  // Derive the project-scoped goal key so the registry snapshots and later
+  // compares the goal for the correct project, not the global fallback key.
+  const projectKey = projectKeyForCwd(currentCwd ?? ctx.cwd);
 
   return withCatalogNotice(
     runBackgroundBranch({
@@ -372,6 +378,7 @@ export function runBackgroundDispatch(args: RunBackgroundDispatchArgs): Promise<
           }
         : undefined,
       isolationTeardown,
+      projectKey,
     }),
     childConfig.model,
     traceWriter,
@@ -441,7 +448,7 @@ import { executeRemoteAgentDispatch } from './subagent-executor.execute-once.rem
  * which also omits them; the remote host's own session records those events.
  */
 export async function checkAndRunRemoteDispatch(
-  parsed: Pick<AgentInput, 'host' | 'prompt' | 'model' | 'isolation' | 'cwd'>,
+  parsed: Pick<AgentInput, 'host' | 'prompt' | 'model' | 'isolation' | 'cwd' | 'agent_type'>,
   signal: AbortSignal,
   budgetReceipt: SpawnReceipt | undefined,
   callId: string,
@@ -451,6 +458,10 @@ export async function checkAndRunRemoteDispatch(
     error?: string,
     cwd?: string,
   ) => void,
+  // L6-02 (#5546): caller's effective allowlist — present when the caller is
+  // a restricted agent. Threaded through to executeRemoteAgentDispatch so it
+  // can refuse a restricted+agent_type remote dispatch.
+  callerAllowedTools?: string[],
 ): Promise<ToolResult | undefined> {
   if (parsed.host === undefined) return undefined;
   // Remote runs don't consume local delegation budget — roll it back rather
@@ -460,7 +471,7 @@ export async function checkAndRunRemoteDispatch(
   // (isRemoteRun guard, isolation guard, host-resolve error) the caller never
   // ran, so we must not permanently burn the slot.
   updateCurrentWaveUnit(callId, 'running');
-  const result = await executeRemoteAgentDispatch(parsed, signal);
+  const result = await executeRemoteAgentDispatch(parsed, signal, {}, callerAllowedTools);
   if (result.isError) {
     budgetReceipt?.rollback();
     updateCurrentWaveUnit(callId, 'failed', typeof result.content === 'string' ? result.content.slice(0, 500) : undefined);
@@ -470,3 +481,5 @@ export async function checkAndRunRemoteDispatch(
   }
   return result;
 }
+
+

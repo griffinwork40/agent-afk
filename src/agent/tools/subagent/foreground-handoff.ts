@@ -1,11 +1,13 @@
 /** Synchronous phases of the foreground run; all inputs and lifetime state are explicit. */
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import type { RunForegroundArgs, PromotedSubagentInfo } from './foreground-promotion.js';
 import type { ToolResult } from '../types.js';
 import type { SubagentResult } from '../../subagent/result.js';
 import type { ContinuationResultFields } from './continuation-dispatch.js';
 import type { QueuedNoteClaim } from './queued-note.js';
 import { annotateIfIncomplete, incompleteToolResultFields } from '../../subagent/result.js';
-import { emitTelemetry, truncate, boundedStopReason, measurePartial, buildFailurePayload } from './failure-payload.js';
+import { emitTelemetry, truncate, boundedStopReason, measurePartial, buildFailurePayload, type WorktreeContext } from './failure-payload.js';
 import { capSubagentResult } from './foreground-promotion.result-cap.js';
 import { withProvenanceHeader } from './foreground-promotion.provenance.js';
 import { errorMessage } from '../../../utils/errors.js';
@@ -14,6 +16,45 @@ import { debugLog } from '../../../utils/debug.js';
 import { teardownBackgroundWorktree } from '../handlers/worktree-managed.background.js';
 import { describePreserveReason, type teardownIsolatedWorktree } from '../handlers/worktree-managed.js';
 type RunPromise = ReturnType<RunForegroundArgs['handle']['runToResult']>;
+
+/**
+ * Collect lightweight git state from a child's working directory for inclusion
+ * in the failure payload. Best-effort: any individual read that fails is
+ * silently omitted. Never throws.
+ *
+ * @param cwd - Absolute path to the child's working directory.
+ */
+export function collectWorktreeContext(cwd: string): WorktreeContext {
+  if (!path.isAbsolute(cwd)) return { cwd };
+  const ctx: WorktreeContext = { cwd };
+  const GIT_TIMEOUT_MS = 750;
+  const gitOpts = { cwd, encoding: 'utf8' as const, timeout: GIT_TIMEOUT_MS };
+  try {
+    const branch = execFileSync(
+      'git',
+      ['--no-optional-locks', 'rev-parse', '--abbrev-ref', 'HEAD'],
+      { ...gitOpts, stdio: ['ignore', 'pipe', 'ignore'] },
+    ).trim();
+    if (branch) ctx.branch = branch;
+  } catch { /* best-effort */ }
+  try {
+    const sha = execFileSync(
+      'git',
+      ['--no-optional-locks', 'rev-parse', 'HEAD'],
+      { ...gitOpts, stdio: ['ignore', 'pipe', 'ignore'] },
+    ).trim();
+    if (sha) ctx.headSha = sha;
+  } catch { /* best-effort */ }
+  try {
+    const status = execFileSync(
+      'git',
+      ['--no-optional-locks', 'status', '--porcelain'],
+      { ...gitOpts, stdio: ['ignore', 'pipe', 'ignore'] },
+    );
+    ctx.dirtyCount = status.trim() === '' ? 0 : status.trim().split('\n').length;
+  } catch { /* best-effort */ }
+  return ctx;
+}
 
 export function foregroundPromotionPayload(
   job: { jobId: string; subagentId: string; label: string },
@@ -111,7 +152,7 @@ export function emitForegroundRejection(
 
 /** Synchronous shaping keeps telemetry and result assignment in the race continuation. */
 export function foregroundCompletionResult(
-  args: Pick<RunForegroundArgs, 'handle' | 'identity' | 'parentSessionId' | 'depth' | 'model' | 'parentModel' | 'idPrefix'>,
+  args: Pick<RunForegroundArgs, 'handle' | 'identity' | 'parentSessionId' | 'depth' | 'model' | 'parentModel' | 'idPrefix' | 'childCwd'>,
   result: Awaited<RunPromise>,
   startedAt: number,
 ): ToolResult {
@@ -155,8 +196,23 @@ export function foregroundCompletionResult(
     // dispatch (no-op when child == parent). incompleteToolResultFields adds
     // the structured counterpart to that same banner, alongside it, for
     // non-model consumers.
+    //
+    // L3-07 (#5548): when every tool call failed or was hook-blocked but the
+    // child's final text claims success, the parent model received the text
+    // with no indication that none of its tool work landed. Append a short
+    // diagnostic footer when there were tool failures or permission denials so
+    // the parent can distinguish a genuinely completed child from one whose
+    // task-critical actions all failed.
+    const toolResults = trace?.toolResults ?? [];
+    const failedToolCount = toolResults.filter((r) => r.isError).length;
+    const totalToolCount = toolResults.length;
+    const toolFailureSuffix =
+      failedToolCount > 0
+        ? `\n\n[⚠ tool-failure notice: ${failedToolCount} of ${totalToolCount} tool call(s) returned errors. ` +
+          `The child's conclusion above may not reflect work that actually landed.]`
+        : '';
     const assembled = withProvenanceHeader(
-      annotateIfIncomplete(content, result.stopReason),
+      annotateIfIncomplete(content, result.stopReason) + toolFailureSuffix,
       model,
       parentModel,
     );
@@ -204,12 +260,16 @@ export function foregroundCompletionResult(
   // instead of a plain error string, so the model can distinguish
   // schema mismatch / partial output / hard failure rather than seeing
   // a flattened "Subagent failed: ..." line.
+  const worktreeContext = args.childCwd !== undefined
+    ? collectWorktreeContext(args.childCwd)
+    : undefined;
   const payload = buildFailurePayload({
     status: result.status,
     errorMessage: errorMsg,
     schemaErrorMessage: result.schemaError?.message,
     partialOutput: result.partialOutput,
     subagentId: handle.id,
+    ...(worktreeContext !== undefined ? { worktreeContext } : {}),
   });
   // Invariant: the caller assigns this result before finally appends SubagentStop context.
   // incompleteToolResultFields flags the ZERO-OUTPUT stream_incomplete case
@@ -228,12 +288,12 @@ export function foregroundCompletionResult(
 
 /** No await here: adoption and caller ownership transfer stay in one race continuation. */
 export function adoptForegroundRun(
-  args: Pick<RunForegroundArgs, 'handle' | 'backgroundPrompt' | 'model' | 'parentSessionId' | 'budgetRelease'>,
+  args: Pick<RunForegroundArgs, 'handle' | 'backgroundPrompt' | 'model' | 'parentSessionId' | 'budgetRelease' | 'projectKey'>,
   registry: NonNullable<RunForegroundArgs['registry']>,
   runPromise: RunPromise,
   isoTd: RunForegroundArgs['isolationTeardown'],
 ) {
-  const { handle, backgroundPrompt, model, parentSessionId, budgetRelease } = args;
+  const { handle, backgroundPrompt, model, parentSessionId, budgetRelease, projectKey } = args;
   return registry.adoptRunning({
     handle,
     runPromise,
@@ -249,6 +309,7 @@ export function adoptForegroundRun(
     } : {}),
     // Invariant: budget release belongs to registry settlement, never the foreground return.
     ...(budgetRelease !== undefined ? { onSettled: budgetRelease } : {}),
+    ...(projectKey !== undefined ? { projectKey } : {}),
   });
 }
 

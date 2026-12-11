@@ -16,6 +16,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as path from 'node:path';
 import { runTurn, formatContextUsage, printTurnFooter } from './turn-handler.js';
 import { StreamRenderer } from '../../_lib/stream-renderer.js';
+import { makeReplElicitationHandler } from '../../elicitation-repl.js';
 import { recordQuotaSnapshot, resetQuotaCacheForTests } from '../../../agent/quota-cache.js';
 
 // Only `resolveAutoResumeOnUsageLimit` is stubbed; every other config export
@@ -43,7 +44,7 @@ function makeStats(): SessionStats {
     turnTokens: [],
     turns: [],
     model: 'sonnet',
-    permissionMode: 'default',
+    permissionMode: 'bypassPermissions',
   };
 }
 
@@ -2301,6 +2302,32 @@ describe('runTurn — terminal title (OSC 2) + completion notify (OSC 9)', () =>
     await runTurn({ text: 'test', attachments: [] }, session, makeStats(), h);
     expect(stdoutWriteSpy).toHaveBeenCalledWith(runningTitle);
     expect(stdoutWriteSpy).toHaveBeenCalledWith(idleTitle);
+  });
+
+  it('shows needs input during a permission form and restores running before idle', async () => {
+    stubEnv('AFK_TERM_TITLE', undefined);
+    const prompt = makeReplElicitationHandler({
+      readLine: async () => 'yes',
+      writer: { line: () => {} },
+      pendingCount: () => 0,
+    });
+    const session = streamFrom(doneEvents());
+    const stream = session.sendMessageStream.bind(session);
+    session.sendMessageStream = async function* (input) {
+      await prompt({
+        serverName: 'path-approval',
+        message: 'Allow access?',
+        mode: 'form',
+        requestedSchema: { type: 'object', properties: { allow: { type: 'boolean' } } },
+      }, { signal: new AbortController().signal });
+      yield* stream(input);
+    };
+
+    const { h } = makeHandles();
+    await runTurn({ text: 'test', attachments: [] }, session, makeStats(), h);
+    const titles = stdoutWriteSpy.mock.calls.map(([text]) => text)
+      .filter((text) => typeof text === 'string' && text.startsWith('\x1b]2;'));
+    expect(titles).toEqual([runningTitle, `\x1b]2;afk — ${base} · needs input\x07`, runningTitle, idleTitle]);
   });
 
   it('suppresses the title escapes when AFK_TERM_TITLE=0', async () => {

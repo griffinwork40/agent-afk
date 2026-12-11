@@ -47,6 +47,13 @@ interface KindStyle {
 // in place by `applyTheme()` (palette.ts), but this map is built at module
 // scope — ESM hoists it above the first `applyTheme()` call, so capturing
 // `color: palette.success` would freeze the card on the dark tones forever.
+/**
+ * Maximum number of wrapped terminal lines the secondary section may occupy
+ * before it collapses to a single hint line. Mirrors MAX_FALLBACK_LINES in
+ * purpose and is placed here so both thresholds are discoverable together.
+ */
+const MAX_SECONDARY_LINES = 4;
+
 const STYLES: Record<TerminalKind, KindStyle> = {
   done: {
     color: (s) => palette.success(s),
@@ -213,8 +220,15 @@ export function renderVerdictCard(state: TerminalState, meta?: VerdictMeta): str
       lines.push(pipe + '  ' + padDisplayRight(wl, innerW) + '  ' + pipe);
     }
   } else {
-    for (const row of rows) {
+    // Partition rows into primary and secondary tiers.
+    const primaryRows = rows.filter(r => r.tier !== 'secondary');
+    const secondaryRows = rows.filter(r => r.tier === 'secondary');
+
+    // Render a single row (label + wrapped value) into the card lines.
+    const renderRow = (row: Row) => {
       const label = palette.dim(padDisplayRight(row.label, labelW));
+      const valueStyled = (s: string) =>
+        row.tier === 'secondary' ? palette.dim(s) : s;
       const rendered = renderMarkdownToTerminal(row.value, { maxWidth: valueW });
       const wrapped = wrapToWidth(rendered, valueW, { breakLongWords: true }).split('\n');
       // Filter trailing empty lines from block-level markdown terminators
@@ -224,12 +238,59 @@ export function renderVerdictCard(state: TerminalState, meta?: VerdictMeta): str
       while (wrapped.length > 0 && wrapped[wrapped.length - 1] === '') wrapped.pop();
       const first = wrapped[0] ?? '';
       lines.push(
-        pipe + '  ' + label + '  ' + padDisplayRight(first, valueW) + '  ' + pipe,
+        pipe + '  ' + label + '  ' + padDisplayRight(valueStyled(first), valueW) + '  ' + pipe,
       );
       for (const cont of wrapped.slice(1)) {
         lines.push(
-          pipe + '  ' + ' '.repeat(labelW) + '  ' + padDisplayRight(cont, valueW) + '  ' + pipe,
+          pipe + '  ' + ' '.repeat(labelW) + '  ' + padDisplayRight(valueStyled(cont), valueW) + '  ' + pipe,
         );
+      }
+    };
+
+    // Primary rows render unconditionally.
+    for (const row of primaryRows) renderRow(row);
+
+    // Secondary section: collapse to a hint line when the total wrapped
+    // height exceeds the threshold, keeping the card glanceable. The full
+    // content is always available in the session facet.
+    if (secondaryRows.length > 0) {
+      if (primaryRows.length > 0) lines.push(blankRow);
+
+      // Pre-render each secondary row once and cache the result. The cached
+      // wrapped lines are reused directly in the non-collapsed path, avoiding
+      // a second renderMarkdownToTerminal + wrapToWidth pass per row.
+      const secondaryCache = secondaryRows.map(row => {
+        const rendered = renderMarkdownToTerminal(row.value, { maxWidth: valueW });
+        const wrapped = wrapToWidth(rendered, valueW, { breakLongWords: true }).split('\n');
+        while (wrapped.length > 0 && wrapped[wrapped.length - 1] === '') wrapped.pop();
+        return { row, wrapped };
+      });
+      const totalSecondaryLines = secondaryCache.reduce((sum, c) => sum + c.wrapped.length, 0);
+
+      if (totalSecondaryLines > MAX_SECONDARY_LINES) {
+        // Collapse: list field names so the user knows where to find
+        // the full values.
+        const fieldNames = secondaryRows.map(r => r.label).join(', ');
+        const hint = palette.dim(`${fieldNames} (see afk trace show)`);
+        const truncatedHint = truncateDisplayWidth(hint, innerW);
+        lines.push(
+          pipe + '  ' + padDisplayRight(truncatedHint, innerW) + '  ' + pipe,
+        );
+      } else {
+        // Emit cached wrapped lines directly — no re-render needed.
+        for (const { row, wrapped } of secondaryCache) {
+          const label = palette.dim(padDisplayRight(row.label, labelW));
+          const valueStyled = (s: string) => palette.dim(s);
+          const first = wrapped[0] ?? '';
+          lines.push(
+            pipe + '  ' + label + '  ' + padDisplayRight(valueStyled(first), valueW) + '  ' + pipe,
+          );
+          for (const cont of wrapped.slice(1)) {
+            lines.push(
+              pipe + '  ' + ' '.repeat(labelW) + '  ' + padDisplayRight(valueStyled(cont), valueW) + '  ' + pipe,
+            );
+          }
+        }
       }
     }
   }
@@ -259,6 +320,7 @@ export function renderVerdictCard(state: TerminalState, meta?: VerdictMeta): str
 interface Row {
   label: string;
   value: string;
+  tier?: 'primary' | 'secondary';
 }
 
 /**
@@ -268,7 +330,7 @@ interface Row {
  */
 function collectRows(state: TerminalState): Row[] {
   const rows: Row[] = [];
-  const push = (label: string, value: string | undefined) => {
+  const push = (label: string, value: string | undefined, tier: Row['tier'] = 'primary') => {
     if (!value) return;
     const trimmed = value.trim();
     // Skip values that are purely residual markup noise — orphaned bold/
@@ -276,11 +338,12 @@ function collectRows(state: TerminalState): Row[] {
     // parser's strip pass. They carry no semantic content and would render
     // as literal asterisks in the card.
     if (trimmed.length === 0 || /^(?:\*{2,4}|_{2,4})$/.test(trimmed)) return;
-    rows.push({ label, value: trimmed });
+    rows.push({ label, value: trimmed, tier });
   };
   switch (state.kind) {
     case 'done':
       push('done', state.whatWasDone);
+      push('delivery', state.delivery);
       push('evidence', state.evidence);
       push('changed', state.whatChanged);
       // Skip a deferred row that merely echoes the done field — models
@@ -288,6 +351,17 @@ function collectRows(state: TerminalState): Row[] {
       // duplicate row in the card.
       if (state.deferred?.trim() !== state.whatWasDone?.trim()) {
         push('deferred', state.deferred);
+      }
+      push('worth doing', state.worthDoing, 'secondary');
+      push('assumptions', state.assumptions, 'secondary');
+      // Skip notChecked / undoSteps rows that merely echo whatWasDone —
+      // same guard as deferred above, preventing a confusing duplicate row
+      // when a model emits identical text for two fields.
+      if (state.notChecked?.trim() !== state.whatWasDone?.trim()) {
+        push('not checked', state.notChecked, 'secondary');
+      }
+      if (state.undoSteps?.trim() !== state.whatWasDone?.trim()) {
+        push('undo', state.undoSteps, 'secondary');
       }
       break;
     case 'blocked':

@@ -10,7 +10,6 @@
  * @module agent/daemon/scheduler.execute-agent-task
  */
 
-import { gateBlockReason, gateRecoveryNote, hasRecoveredFromGate, type GateBlockCounter } from './scheduler-gate-recovery.js';
 import { makeDaemonElicitationHandler } from './handoff-wiring.js';
 import { makeCronElicitationHandler } from './scheduler.elicitation-notify.js';
 import { resumeContextFromTask } from './handoff-resume-context.js';
@@ -61,7 +60,7 @@ export interface AgentTaskContext {
   queueDir: string;
   idleDetector: IdleDetector;
   now: () => number;
-  spawnSession: (task: ScheduledTask, trigger: TelemetryTrigger, gateBlockCounter?: GateBlockCounter) => Promise<{
+  spawnSession: (task: ScheduledTask, trigger: TelemetryTrigger) => Promise<{
     session: AgentSession;
     memoryStore: MemoryStore;
     stateStore: StateStore;
@@ -84,10 +83,7 @@ export interface AgentTaskContext {
 /** What one successful attempt hands back to the telemetry writer. */
 interface AttemptResult {
   responseText: string;
-  recovered: boolean;
   doneUnverified: boolean;
-  /** Set when a cron-task elicitation was declined and a handoff written. */
-  elicitationMessage?: string;
 }
 
 /**
@@ -111,24 +107,30 @@ export async function executeAgentTask(
   const startTimeMs = ctx.now();
   const baseRecord: Pick<
     TelemetryRecord,
-    'taskId' | 'command' | 'trigger' | 'cronExpression' | 'triggeredAt'
+    'taskId' | 'command' | 'trigger' | 'cronExpression' | 'triggeredAt' | 'name'
   > = {
     taskId: task.taskId,
     command: redactInlineSecrets(task.command),
     trigger,
     ...(task.cronExpression !== undefined ? { cronExpression: task.cronExpression } : {}),
     triggeredAt: triggeredAt.toISOString(),
+    ...(task.name !== undefined ? { name: task.name } : {}),
   };
   const policy = resolveTaskRetryPolicy(task);
-  // Shared counter incremented by the trace shim on every AFK-gate hard-block
-  // during this run (#3466). A single object is created per executeAgentTask
-  // call (one per tick) and passed through spawnSession so the counting shim
-  // in session-spawn.ts can update it. Retries share the same counter so
-  // gateBlocks reflects the total across all attempts.
-  const gateBlockCounter: GateBlockCounter = { count: 0 };
+  // Keep the latest switch across attempts, including attempts that throw.
+  const fallbackFields: ModelFallbackFields = {};
   ctx.idleDetector.increment();
   try {
-    const outcome = await runWithTaskRetry(() => runAgentAttempt(ctx, task, trigger, gateBlockCounter), {
+    // wroteHandoff tracks whether the FINAL attempt wrote a durable question.
+    // It is reset at the start of every attempt so a handoff written by an
+    // earlier, retried attempt cannot suppress the final attempt's notice.
+    let wroteHandoff = false;
+    const outcome = await runWithTaskRetry(() => {
+      wroteHandoff = false; // reset each attempt so retry starts clean
+      return runAgentAttempt(ctx, task, trigger, fallbackFields, () => {
+        wroteHandoff = true;
+      });
+    }, {
       ...policy,
       signal: ctx.shutdownSignal ?? new AbortController().signal,
       ...(ctx.isCancelled !== undefined ? { isCancelled: ctx.isCancelled } : {}),
@@ -144,9 +146,18 @@ export async function executeAgentTask(
       } : {}),
     });
     const attemptsField = policy.maxAttempts > 1 ? { attempts: outcome.attempts } : {};
-    const gateBlocksField = gateBlockCounter.count > 0 ? {
-      gateBlocks: gateBlockCounter.count,
-      ...(gateBlockCounter.calls?.length ? { gateBlockCalls: gateBlockCounter.calls } : {}),
+    // A durable handoff question owns the run's completion notice: when the
+    // agent asked a question and the task completed successfully, the handoff
+    // is the user-facing artifact — suppress the redundant completion push.
+    // Failure notifications are NEVER suppressed by a handoff: the operator
+    // must know the task errored out regardless of any pending question, so
+    // they can decide whether to answer or investigate.
+    const notificationFields = (wroteHandoff && outcome.ok) ? {
+      notificationDecision: {
+        state: 'suppressed' as const,
+        kind: 'completion' as const,
+        reason: task.notifyOn === 'never' ? 'policy-never' as const : 'handoff-pending' as const,
+      },
     } : {};
     if (!outcome.ok) {
       const record: TelemetryRecord = {
@@ -154,36 +165,36 @@ export async function executeAgentTask(
         durationMs: ctx.now() - startTimeMs,
         status: 'error',
         errorMessage: redactInlineSecrets(errorMessage(outcome.error)),
+        ...fallbackFields,
         ...attemptsField,
-        ...gateBlocksField,
+        ...notificationFields,
       };
       ctx.writeTelemetry(record, task);
       return record;
     }
-    const { responseText, recovered, doneUnverified, elicitationMessage } = outcome.value;
-    const status = gateBlockCounter.count > 0 && !recovered ? 'blocked' : 'success';
-    const recoveryNote = gateBlockCounter.count > 0 && recovered ? gateRecoveryNote(gateBlockCounter) : undefined;
+    const { responseText, doneUnverified } = outcome.value;
     const record: TelemetryRecord = {
       ...baseRecord,
       durationMs: ctx.now() - startTimeMs,
-      status,
-      ...(status === 'blocked' ? { errorMessage: gateBlockReason(gateBlockCounter) } : {}),
-      ...(recoveryNote !== undefined ? { gateRecoveryNote: recoveryNote } : {}),
+      status: 'success',
+      ...fallbackFields,
       responseExcerpt: responseText.length > 280
         ? `${responseText.slice(0, 280)}… [truncated]`
         : responseText,
       ...attemptsField,
-      ...gateBlocksField,
+      ...notificationFields,
     };
-    // When a cron-task elicitation was declined, pass the task-aware
-    // notification message as responseText so onTaskComplete routes it
-    // through the normal notifyOn path (#3243 gap 1 partial).
-    const notifyResponseText = elicitationMessage ?? responseText;
-    ctx.writeTelemetry(record, task, { responseText: notifyResponseText, ...(doneUnverified ? { doneUnverified: true } : {}) });
+    ctx.writeTelemetry(record, task, { responseText, ...(doneUnverified ? { doneUnverified: true } : {}) });
     return record;
   } finally {
     ctx.idleDetector.decrement();
   }
+}
+
+/** Telemetry fields for a run that switched to the `models.fallback` model. */
+export interface ModelFallbackFields {
+  /** Latest switch notice across attempts, capped at 400 chars plus a truncation marker. */
+  modelFallbackNote?: string;
 }
 
 /**
@@ -195,22 +206,22 @@ async function runAgentAttempt(
   ctx: AgentTaskContext,
   task: ScheduledTask,
   trigger: TelemetryTrigger,
-  gateBlockCounter?: GateBlockCounter,
+  fallbackFields: ModelFallbackFields,
+  onHandoffWritten: () => void,
 ): Promise<AttemptResult> {
   let session: AgentSession | null = null;
   let memoryStore: MemoryStore | null = null;
   let stateStore: StateStore | null = null;
   let mcpManager: McpManager | null = null;
   let disposeRegistration: (() => void) | null = null;
-  // elicitationKey is set after spawnSession returns — it equals the
-  // daemonTraceLabel that spawnDaemonSession threads into the dispatcher as
-  // context.sessionId. Using this value as the router key means ask-question.ts
-  // can look up the correct per-session handler via context.sessionId without
-  // any additional plumbing (#3619).
+  // elicitationKey is set after spawnSession returns — it is the
+  // daemonTraceLabel that spawnDaemonSession also sets as
+  // config.elicitationKey, which the dispatcher surfaces to the ask-question
+  // gate and tool as context.elicitationKey (#3619).
   let elicitationKey = '';
   let handlerInstalled = false;
   try {
-    const spawned = await ctx.spawnSession(task, trigger, gateBlockCounter);
+    const spawned = await ctx.spawnSession(task, trigger);
     session = spawned.session;
     memoryStore = spawned.memoryStore;
     stateStore = spawned.stateStore;
@@ -223,19 +234,17 @@ async function runAgentAttempt(
     // uninstalled in the finally block so cron ticks never inherit it.
     // For cron/sessionstart tasks, install a lightweight handler that writes
     // a durable handoff and immediately declines (#3243 gap 1 partial).
-    // Scoped per attempt: only the final retry's elicitation is notified.
-    // Within that attempt the latest persisted question wins; earlier attempts
-    // cannot leak a stale question into the final completion notification.
     //
     // Concurrency invariant (#3619): handlers are installed into a per-session
     // keyed slot (installForSession / uninstallForSession) rather than the
     // shared global slot (install / uninstall). Two concurrent cron tasks
     // each get their own slot (keyed by elicitationKey = daemonTraceLabel,
     // which is unique per tick). Uninstalling one slot never affects another.
-    // ask-question.ts resolves the right handler via context.sessionId, which
-    // equals elicitationKey (both come from daemonTraceLabel in session-spawn.ts).
-    let elicitationMessage: string | undefined;
+    // The gate and ask-question.ts resolve it via context.elicitationKey, which
+    // equals this key (both come from daemonTraceLabel in session-spawn.ts).
     if (trigger === 'pull') {
+      // asyncHandoff: true — this handler writes a handoff record and returns
+      // decline immediately without waiting for a human reply (#5514).
       elicitationRouter.installForSession(elicitationKey, makeDaemonElicitationHandler({
         taskId: task.taskId,
         originalCommand: redactInlineSecrets(task.command),
@@ -244,32 +253,30 @@ async function runAgentAttempt(
         ...(ctx.options.bot !== undefined ? { bot: ctx.options.bot } : {}),
         ...(ctx.options.primaryChatId !== undefined ? { chatId: ctx.options.primaryChatId } : {}),
         ...(ctx.options.primaryThreadId !== undefined ? { threadId: ctx.options.primaryThreadId } : {}),
-      }));
+      }), { asyncHandoff: true });
       handlerInstalled = true;
     } else {
-      // Resolve the task's notifyChat to a concrete chat id for the rich
-      // Telegram handoff path (#3243 item 2). Falls back to primaryChatId
-      // when notifyChat is unset so the operator's default chat is used.
-      const resolvedChatId = ctx.options.resolveNotifyChat !== undefined
-        ? (ctx.options.resolveNotifyChat(task.notifyChat, task.taskId) ?? ctx.options.primaryChatId)
-        : ctx.options.primaryChatId;
-      // resolvedThreadId is intentionally only set for the primary chat: per-chat
-      // thread IDs are specific to a single chat and cannot be safely forwarded
-      // to a different (notifyChat-resolved) chat without risking a wrong-thread
-      // delivery. Non-primary chats get no thread override (#3637).
-      const resolvedThreadId = resolvedChatId === ctx.options.primaryChatId
-        ? ctx.options.primaryThreadId
-        : undefined;
+      // Targets are resolved inside the handler BEFORE any send: an explicit
+      // notifyChat override (alias-resolved + allowlisted here) is the sole
+      // target; otherwise configured notify routing (primary/broadcast/custom).
+      // The bot's primaryChatId is never a target by itself — it only scopes
+      // primaryThreadId to that chat when it is also a resolved target (#3637).
+      const overrideChatId = ctx.options.resolveNotifyChat?.(task.notifyChat, task.taskId);
+      // asyncHandoff: true — this handler writes a handoff record, sends the
+      // notification, and returns decline immediately without waiting for a
+      // human reply (#5514).
       elicitationRouter.installForSession(elicitationKey, makeCronElicitationHandler({
         taskId: task.taskId,
         originalCommand: redactInlineSecrets(task.command),
         resumeContext: resumeContextFromTask(task),
         cronExpression: task.cronExpression,
         ...(ctx.handoffsDir !== undefined ? { handoffsDir: ctx.handoffsDir } : {}),
-        ...(ctx.options.bot !== undefined && resolvedChatId !== undefined
-          ? { bot: ctx.options.bot, chatId: resolvedChatId, ...(resolvedThreadId !== undefined ? { threadId: resolvedThreadId } : {}) }
-          : { onHandoffWritten: (msg) => { elicitationMessage = msg; } }),
-      }));
+        ...(ctx.options.bot !== undefined ? { bot: ctx.options.bot } : {}),
+        ...(overrideChatId !== undefined ? { overrideChatId } : {}),
+        ...(ctx.options.primaryChatId !== undefined ? { primaryChatId: ctx.options.primaryChatId } : {}),
+        ...(ctx.options.primaryThreadId !== undefined ? { primaryThreadId: ctx.options.primaryThreadId } : {}),
+        onHandoffWritten,
+      }), { asyncHandoff: true });
       handlerInstalled = true;
     }
 
@@ -291,11 +298,16 @@ async function runAgentAttempt(
     }
     return {
       responseText,
-      recovered: hasRecoveredFromGate(response, session.abortSignal?.aborted === true),
       doneUnverified: probeDoneUnverified(ctx, responseText, response),
-      elicitationMessage,
     };
   } finally {
+    // Capture before close clears metadata, even when sendMessage rejects.
+    // Nobody watches a daemon run's event stream; logs and telemetry carry it.
+    const modelFallbackNote = session ? readModelFallbackNote(session) : undefined;
+    if (modelFallbackNote !== undefined) {
+      fallbackFields.modelFallbackNote = modelFallbackNote;
+      console.error(`[daemon] task ${task.taskId}: ${modelFallbackNote}`);
+    }
     if (handlerInstalled) elicitationRouter.uninstallForSession(elicitationKey);
     if (session) {
       try {
@@ -316,6 +328,25 @@ async function runAgentAttempt(
     }
     memoryStore?.close();
     stateStore?.close();
+  }
+}
+
+/**
+ * The fallback notice sentence, when the session switched to `models.fallback`.
+ * Fully guarded: the note is informational, so a session without the metadata
+ * accessor, or one that throws from it, must never turn a finished tick into a
+ * failure.
+ */
+function readModelFallbackNote(session: AgentSession): string | undefined {
+  try {
+    const text = session.getSessionMetadata?.().modelFallback?.text;
+    if (typeof text !== 'string' || text.length === 0) return undefined;
+    const redacted = redactInlineSecrets(text);
+    // Spread to Unicode code points so we never cut a surrogate pair in half.
+    const chars = [...redacted];
+    return chars.length > 400 ? `${chars.slice(0, 400).join('')}… [truncated]` : redacted;
+  } catch {
+    return undefined;
   }
 }
 

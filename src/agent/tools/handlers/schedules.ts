@@ -14,9 +14,9 @@
  * @module agent/tools/handlers/schedules
  */
 
+import { parseFailureStreakThreshold } from '../../daemon/failure-streak-threshold.js';
 import type { ToolHandler } from '../types.js';
 import {
-  loadSchedules,
   addSchedule,
   removeSchedule,
   getSchedule,
@@ -35,6 +35,12 @@ import { readTelemetryHistory } from '../../daemon/telemetry-reader.js';
 import { parseTaskRetryFields } from '../../daemon/task-retry.js';
 import { isValidIsoDate } from '../../../utils/iso-date.js';
 import { datePinnedCronWarning } from '../../daemon/schedule-cron-warning.js';
+import {
+  parseCreateModel,
+  parseCreateMaxBudgetUsd,
+  parseUpdateModel,
+  parseUpdateMaxBudgetUsd,
+} from './schedules.model-budget.js';
 
 export type { DaemonSyncResult };
 
@@ -75,6 +81,8 @@ export const createScheduleHandler: ToolHandler = async (input, _signal) => {
     };
   }
 
+  const streak = parseFailureStreakThreshold(obj);
+  if (!streak.ok) return { content: `Invalid input: ${streak.error}`, isError: true };
   const retry = parseTaskRetryFields(obj);
   if (!retry.ok) return { content: `Invalid input: ${retry.error}`, isError: true };
 
@@ -118,6 +126,11 @@ export const createScheduleHandler: ToolHandler = async (input, _signal) => {
     resolvedCwd = cwdResult.resolved;
   }
 
+  const modelResult = parseCreateModel(obj['model']);
+  if (!modelResult.ok) return { content: modelResult.content, isError: true };
+  const budgetResult2 = parseCreateMaxBudgetUsd(obj['maxBudgetUsd']);
+  if (!budgetResult2.ok) return { content: budgetResult2.content, isError: true };
+
   const config = addSchedule({
     name: obj['name'] as string,
     command: obj['command'] as string,
@@ -131,7 +144,10 @@ export const createScheduleHandler: ToolHandler = async (input, _signal) => {
     ...(resolvedCwd !== undefined ? { cwd: resolvedCwd } : {}),
     ...(resolvedRunAt !== undefined ? { runAt: resolvedRunAt } : {}),
     ...(resolvedExpiresAt !== undefined ? { expiresAt: resolvedExpiresAt } : {}),
+    ...(modelResult.value !== undefined ? { model: modelResult.value } : {}),
+    ...(budgetResult2.value !== undefined ? { maxBudgetUsd: budgetResult2.value } : {}),
     ...retry.value,
+    ...streak.value,
     enabled: typeof obj['enabled'] === 'boolean' ? obj['enabled'] : true,
   });
 
@@ -149,6 +165,7 @@ export const createScheduleHandler: ToolHandler = async (input, _signal) => {
         notifyOn: config.notifyOn,
         ...(config.notifyChat !== undefined ? { notifyChat: config.notifyChat } : {}),
         ...(config.cwd !== undefined ? { cwd: config.cwd } : {}),
+        ...(config.failureStreakThreshold !== undefined ? { failureStreakThreshold: config.failureStreakThreshold } : {}),
         ...(config.maxAttempts !== undefined ? { maxAttempts: config.maxAttempts } : {}),
         ...(config.retryDelayMs !== undefined ? { retryDelayMs: config.retryDelayMs } : {}),
         ...(config.runAt !== undefined ? { runAt: config.runAt } : {}),
@@ -232,6 +249,8 @@ export const updateScheduleHandler: ToolHandler = async (input, _signal) => {
     };
   }
 
+  const streak = parseFailureStreakThreshold(obj, true);
+  if (!streak.ok) return { content: `Invalid input: ${streak.error}`, isError: true };
   const retry = parseTaskRetryFields(obj);
   if (!retry.ok) return { content: `Invalid input: ${retry.error}`, isError: true };
 
@@ -285,6 +304,11 @@ export const updateScheduleHandler: ToolHandler = async (input, _signal) => {
     }
   }
 
+  const updateModelResult = parseUpdateModel(obj['model']);
+  if (!updateModelResult.ok) return { content: updateModelResult.content, isError: true };
+  const updateBudgetResult = parseUpdateMaxBudgetUsd(obj['maxBudgetUsd']);
+  if (!updateBudgetResult.ok) return { content: updateBudgetResult.content, isError: true };
+
   // Build the patch from supplied fields only
   type Patch = Parameters<typeof updateSchedule>[1];
   const patch: Patch = {};
@@ -299,7 +323,9 @@ export const updateScheduleHandler: ToolHandler = async (input, _signal) => {
   if (resolvedCwd !== undefined) patch.cwd = resolvedCwd;
   if (patchRunAt !== undefined) patch.runAt = patchRunAt;
   if (patchExpiresAt !== undefined) patch.expiresAt = patchExpiresAt;
-  Object.assign(patch, retry.value);
+  if (updateModelResult.value !== undefined) patch.model = updateModelResult.value as string | null;
+  if (updateBudgetResult.value !== undefined) patch.maxBudgetUsd = updateBudgetResult.value;
+  Object.assign(patch, retry.value, streak.value);
 
   const updated = updateSchedule(taskId, patch);
   if (!updated) {
@@ -330,27 +356,7 @@ export const updateScheduleHandler: ToolHandler = async (input, _signal) => {
   };
 };
 
-export const listSchedulesHandler: ToolHandler = async (_input, _signal) => {
-  const schedules = loadSchedules();
-  return {
-    content: JSON.stringify(
-      schedules.map((s) => ({
-        id: s.id,
-        name: s.name,
-        cron: s.cron,
-        executor: s.executor ?? 'agent',
-        trigger: s.trigger,
-        enabled: s.enabled,
-        notifyOn: s.notifyOn,
-        ...(s.maxAttempts !== undefined ? { maxAttempts: s.maxAttempts } : {}),
-        ...(s.retryDelayMs !== undefined ? { retryDelayMs: s.retryDelayMs } : {}),
-        ...(s.cwd !== undefined ? { cwd: s.cwd } : {}),
-        ...(s.runAt !== undefined ? { runAt: s.runAt } : {}),
-        ...(s.expiresAt !== undefined ? { expiresAt: s.expiresAt } : {}),
-      })),
-    ),
-  };
-};
+export { listSchedulesHandler } from './schedules.list.js';
 
 export const getScheduleHistoryHandler: ToolHandler = async (input, _signal) => {
   if (!input || typeof input !== 'object') {

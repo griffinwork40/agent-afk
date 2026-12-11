@@ -58,13 +58,14 @@ export interface StoredSession {
   endedAt?: number;
   /** Why the session ended. Written alongside `endedAt` on every close-time
    *  save. Absent on legacy sidecars. Values:
-   *  - 'sigint'  — user pressed Ctrl+C twice at the idle prompt
-   *  - 'sigterm' — process received SIGTERM (e.g. kill, OS shutdown)
-   *  - 'sighup'  — controlling terminal closed (e.g. SSH disconnect)
-   *  - 'exit-command' — user typed /exit or /quit
-   *  - 'eof'     — stdin received EOF (pipe closed, non-interactive end)
+   *  - 'sigint'         — user pressed Ctrl+C twice at the idle prompt
+   *  - 'sigterm'        — process received SIGTERM (e.g. kill, OS shutdown)
+   *  - 'sighup'         — controlling terminal closed (e.g. SSH disconnect)
+   *  - 'exit-command'   — user typed /exit or /quit
+   *  - 'eof'            — stdin received EOF (pipe closed, non-interactive end)
+   *  - 'task-complete'  — daemon scheduled task finished its single turn
    */
-  exitReason?: 'sigint' | 'sigterm' | 'sighup' | 'exit-command' | 'eof';
+  exitReason?: 'sigint' | 'sigterm' | 'sighup' | 'exit-command' | 'eof' | 'task-complete';
   totalTurns: number;
   totalCostUsd: number;
   /** Count of turns where cost data was unavailable. Optional for backward compat with legacy sidecars. */
@@ -128,8 +129,12 @@ function sessionsDir(): string {
   return getSessionsDir();
 }
 
+/** Extension used for all session sidecar files. Exported so callers can
+ * strip it without hard-coding the literal string. */
+export const SESSION_SIDECAR_EXT = '.json';
+
 function pathForId(id: string): string {
-  return join(sessionsDir(), `${id}.json`);
+  return join(sessionsDir(), `${id}${SESSION_SIDECAR_EXT}`);
 }
 
 /**
@@ -198,6 +203,13 @@ export function saveSession(
   const id = overrideId ?? stats.sessionId ?? `session-${now}`;
   const payload: StoredSession = {
     sessionId: stats.sessionId,
+    // Invariant: written directly after `sessionId`, ahead of every
+    // variable-length field (name, cwd, repoRoot, …). The REPL startup recall
+    // decides sealed-ness from the first 1024 bytes of the sidecar
+    // (interactive/startup-recall.ts). Placing `endedAt` here guarantees it
+    // is always inside that head window regardless of path lengths.
+    ...(opts?.closeTime ? { endedAt: now } : {}),
+    ...(opts?.closeTime && opts.exitReason ? { exitReason: opts.exitReason } : {}),
     ...(stats.name ? { name: stats.name } : {}),
     // Invariant: written right after `name` (before `turns`) so the web
     // session list's head-only sidecar read sees it (session-name-head.ts).
@@ -212,8 +224,6 @@ export function saveSession(
     model: stats.model,
     startedAt: stats.sessionStartTime,
     savedAt: now,
-    ...(opts?.closeTime ? { endedAt: now } : {}),
-    ...(opts?.closeTime && opts.exitReason ? { exitReason: opts.exitReason } : {}),
     totalTurns: stats.totalTurns,
     totalCostUsd: stats.totalCostUsd,
     unpricedTurns: stats.unpricedTurns,

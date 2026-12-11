@@ -50,6 +50,12 @@ export interface PromptAssemblyArgs {
    * provides `getManifestScope()` for plugin/allowlist scoping.
    */
   skillExecutor?: SkillExecutor;
+  /**
+   * Whether to include the skill manifest. Computed at the call site via
+   * `skillManifestGranted()` so both providers share one decision rule.
+   * When false the manifest is omitted even if a skill executor is present.
+   */
+  includeSkillManifest?: boolean;
   runtimeStateSource: RuntimeStateSource;
   /** User-supplied system prompt, already normalized to a string or null. */
   userSystem: string | null;
@@ -85,8 +91,12 @@ export function assembleQueryPrompt(args: PromptAssemblyArgs): AssembledPrompt {
   // openai-compatible call site — a per-provider divergence here is how a
   // fork on one provider silently keeps the self-entry.
   const { skillExecutor } = args;
-  const manifestScope = skillExecutor?.getManifestScope?.();
-  const manifest = skillExecutor
+  // Gate: include iff executor present AND the call site granted `skill`.
+  // `includeSkillManifest` is computed by `skillManifestGranted()` in
+  // provider-query-setup.ts so both providers share one decision rule.
+  const includeManifest = args.includeSkillManifest !== false && skillExecutor !== undefined;
+  const manifestScope = includeManifest ? skillExecutor?.getManifestScope?.() : undefined;
+  const manifest = includeManifest
     ? buildSkillManifest(undefined, {
         cwd,
         ...(typeof config.skillDispatchName === 'string' &&
@@ -107,13 +117,26 @@ export function assembleQueryPrompt(args: PromptAssemblyArgs): AssembledPrompt {
   // that tag) would push them to ask "which skill?" instead of engaging with
   // their SKILL.md body. The ask_question strip in the dispatcher wiring is
   // the structural backstop for the same failure mode.
-  const toolBase = resolveToolSystemPrompt(config.isSkillDispatch, config.isUnnamedWorker);
+  // Named agents get base-only (or read-only) conventions — never the full
+  // interactive compound which includes slash-command routing, bash-passthrough,
+  // background-subagent result delivery, queued-message flush, and peer-message
+  // blocks that named agents can never receive (#5309, #5312).
+  const toolBase = resolveToolSystemPrompt(
+    config.isSkillDispatch,
+    config.isUnnamedWorker,
+    config.isNamedAgent,
+    config.isReadOnlyAgent,
+  );
   // Read-only memory child sessions get a slimmed prompt that omits write
   // instructions for memory_update / procedure_write — keeps the model from
   // being told about tools it does not have.
   // Child sessions (readOnlyState) can write facts but not hot memory — give
   // them the slimmed child-prompt variant that omits hot-write guidance.
-  const memoryPrompt = resolveMemorySystemPrompt(args.readOnlyMemory, args.readOnlyState);
+  // Named agents: derive tier from the actual tool grant so research-agent
+  // (memory_search only) gets search-only rather than the readonly variant
+  // that still mentions memory_update (#5310).
+  const namedAgentTools = config.isNamedAgent ? config.namedAgentGrantedTools : undefined;
+  const memoryPrompt = resolveMemorySystemPrompt(args.readOnlyMemory, args.readOnlyState, namedAgentTools);
   const workspacePrompt = resolveWorkspaceSystemPrompt(args.workspaceEnabled);
 
   // Awareness identity fields interleaved into the `# Environment` fragment
@@ -148,6 +171,9 @@ export function assembleQueryPrompt(args: PromptAssemblyArgs): AssembledPrompt {
     // Agent-type listing is placed after the manifest in the volatile tail so
     // sessions differing only in their agent sets keep a stable prefix (#4217).
     agentTypeListing: args.agentTypeListing ?? '',
+    // Episode recall is placed last in the volatile tail (after # Environment)
+    // so per-session episode sets never invalidate the stable-prefix cache (#4680).
+    episodeRecall: config.episodeRecall ?? '',
     userSystem: args.userSystem,
   });
 

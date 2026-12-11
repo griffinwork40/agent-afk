@@ -37,6 +37,36 @@ describe('create_schedule handler', () => {
     rmSync(tmpDir, { recursive: true, force: true, maxRetries: 3 });
   });
 
+  it('sets, lists, updates and clears the streak threshold with live-sync parity', async () => {
+    const daemon = await startDaemon({ port: 0, handoffMaintenanceIntervalMs: 0 });
+    try {
+      await createScheduleHandler({ name: 'Streak', command: '/x', cron: '59 23 31 12 *', failureStreakThreshold: 7 }, fakeSignal);
+      expect(loadSchedules()[0]?.failureStreakThreshold).toBe(7);
+      const tasks = async () => await (await fetch(`http://localhost:${daemon.port}/tasks`)).json() as Array<{ failureStreakThreshold?: number }>;
+      expect((await tasks())[0]?.failureStreakThreshold).toBe(7);
+      expect(JSON.parse((await listSchedulesHandler({}, fakeSignal)).content as string)[0].failureStreakThreshold).toBe(7);
+      await updateScheduleHandler({ taskId: 'streak', failureStreakThreshold: 2 }, fakeSignal);
+      expect(loadSchedules()[0]?.failureStreakThreshold).toBe(2);
+      expect((await tasks())[0]?.failureStreakThreshold).toBe(2);
+      await updateScheduleHandler({ taskId: 'streak', failureStreakThreshold: null }, fakeSignal);
+      expect(loadSchedules()[0]?.failureStreakThreshold).toBeUndefined();
+      expect((await tasks())[0]?.failureStreakThreshold).toBeUndefined();
+    } finally { await daemon.stop(); }
+  });
+
+  it.each([0, -1, 1.5, '3', null])('rejects invalid create threshold %s', async (failureStreakThreshold) => {
+    const result = await createScheduleHandler({ name: 'Bad streak', command: '/x', cron: '* * * * *', failureStreakThreshold }, fakeSignal);
+    expect(result.isError).toBe(true);
+    expect(loadSchedules()).toHaveLength(0);
+  });
+
+  it.each([0, -1, 1.5, '3'])('rejects invalid update threshold %s before writing', async (failureStreakThreshold) => {
+    await createScheduleHandler({ name: 'Streak', command: '/x', cron: '* * * * *', failureStreakThreshold: 5 }, fakeSignal);
+    const result = await updateScheduleHandler({ taskId: 'streak', failureStreakThreshold }, fakeSignal);
+    expect(result.isError).toBe(true);
+    expect(loadSchedules()[0]?.failureStreakThreshold).toBe(5);
+  });
+
   it('writes file and returns correct shape', async () => {
     const result = await createScheduleHandler(
       { name: 'Test Task', command: '/test', cron: '0 2 * * *' },
@@ -301,6 +331,75 @@ describe('list_schedules handler', () => {
     expect(parsed[0]?.cron).toBe('30 1 * * *');
     expect(parsed[0]?.enabled).toBe(true);
     expect(parsed[0]?.notifyOn).toBe('always');
+  });
+
+  it('name filter returns only matching tasks (case-insensitive substring)', async () => {
+    await createScheduleHandler({ name: 'Alpha Task', command: '/a', cron: '0 1 * * *' }, fakeSignal);
+    await createScheduleHandler({ name: 'Beta Task', command: '/b', cron: '0 2 * * *' }, fakeSignal);
+    await createScheduleHandler({ name: 'Gamma Run', command: '/c', cron: '0 3 * * *' }, fakeSignal);
+
+    const result = await listSchedulesHandler({ name: 'task' }, fakeSignal);
+    const parsed = JSON.parse(result.content as string) as Array<{ name: string }>;
+    expect(parsed).toHaveLength(2);
+    expect(parsed.map((t) => t.name).sort()).toEqual(['Alpha Task', 'Beta Task']);
+  });
+
+  it('enabled filter: true returns only enabled tasks', async () => {
+    await createScheduleHandler({ name: 'Active Task', command: '/a', cron: '0 1 * * *' }, fakeSignal);
+    await createScheduleHandler({ name: 'Inactive Task', command: '/b', cron: '0 2 * * *', enabled: false }, fakeSignal);
+
+    const result = await listSchedulesHandler({ enabled: true }, fakeSignal);
+    const parsed = JSON.parse(result.content as string) as Array<{ name: string; enabled: boolean }>;
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]?.name).toBe('Active Task');
+    expect(parsed[0]?.enabled).toBe(true);
+  });
+
+  it('enabled filter: false returns only disabled tasks', async () => {
+    await createScheduleHandler({ name: 'Active Task', command: '/a', cron: '0 1 * * *' }, fakeSignal);
+    await createScheduleHandler({ name: 'Inactive Task', command: '/b', cron: '0 2 * * *', enabled: false }, fakeSignal);
+
+    const result = await listSchedulesHandler({ enabled: false }, fakeSignal);
+    const parsed = JSON.parse(result.content as string) as Array<{ name: string; enabled: boolean }>;
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]?.name).toBe('Inactive Task');
+    expect(parsed[0]?.enabled).toBe(false);
+  });
+
+  it('name + enabled filters combine (AND)', async () => {
+    await createScheduleHandler({ name: 'Nightly Backup', command: '/bk', cron: '0 2 * * *' }, fakeSignal);
+    await createScheduleHandler({ name: 'Nightly Report', command: '/rp', cron: '0 3 * * *', enabled: false }, fakeSignal);
+    await createScheduleHandler({ name: 'Daily Sync', command: '/ds', cron: '0 4 * * *' }, fakeSignal);
+
+    const result = await listSchedulesHandler({ name: 'nightly', enabled: true }, fakeSignal);
+    const parsed = JSON.parse(result.content as string) as Array<{ name: string }>;
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]?.name).toBe('Nightly Backup');
+  });
+
+  it.each([
+    ['numeric name', { name: 123 }],
+    ['string enabled', { enabled: 'true' }],
+  ])('ignores a wrongly typed %s filter and returns all tasks', async (_label, input) => {
+    await createScheduleHandler({ name: 'Active Task', command: '/a', cron: '0 1 * * *' }, fakeSignal);
+    await createScheduleHandler({ name: 'Inactive Task', command: '/b', cron: '0 2 * * *', enabled: false }, fakeSignal);
+
+    const result = await listSchedulesHandler(input, fakeSignal);
+    expect(result.isError).toBeUndefined();
+    const parsed = JSON.parse(result.content as string) as Array<{ name: string; enabled: boolean }>;
+    expect(parsed).toHaveLength(2);
+    expect(parsed.map(({ name, enabled }) => ({ name, enabled }))).toEqual([
+      { name: 'Active Task', enabled: true },
+      { name: 'Inactive Task', enabled: false },
+    ]);
+  });
+
+  it('no matching name filter returns empty array', async () => {
+    await createScheduleHandler({ name: 'Some Task', command: '/s', cron: '0 1 * * *' }, fakeSignal);
+
+    const result = await listSchedulesHandler({ name: 'zzz-no-match' }, fakeSignal);
+    const parsed = JSON.parse(result.content as string) as unknown[];
+    expect(parsed).toHaveLength(0);
   });
 });
 
@@ -1074,5 +1173,147 @@ describe('schedule handlers — ISO date validation at tool layer (#3585)', () =
     );
     expect(result.isError).toBe(true);
     expect(result.content).toMatch(/expiresAt must be a valid ISO 8601/);
+  });
+});
+
+describe('schedule handlers — model and maxBudgetUsd fields (#4832)', () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = mkdtempSync(join(tmpdir(), 'schedules-handler-model-budget-'));
+    vi.stubEnv('AFK_HOME', tmpDir);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  // ── create_schedule ─────────────────────────────────────────────────────────
+
+  it('create_schedule persists model and maxBudgetUsd, list_schedules shows them', async () => {
+    const result = await createScheduleHandler(
+      { name: 'Model Budget Task', command: '/r', cron: '0 2 * * *', model: 'claude-haiku-4-5', maxBudgetUsd: 2.5 },
+      fakeSignal,
+    );
+    expect(result.isError).toBeUndefined();
+    // Persisted to store
+    const stored = loadSchedules()[0];
+    expect(stored?.model).toBe('claude-haiku-4-5');
+    expect(stored?.maxBudgetUsd).toBe(2.5);
+    // Surfaced by list_schedules
+    const list = JSON.parse((await listSchedulesHandler({}, fakeSignal)).content as string) as Array<Record<string, unknown>>;
+    expect(list[0]).toMatchObject({ model: 'claude-haiku-4-5', maxBudgetUsd: 2.5 });
+  });
+
+  it('create_schedule without model/maxBudgetUsd omits them from list output', async () => {
+    await createScheduleHandler(
+      { name: 'Plain Task', command: '/r', cron: '0 2 * * *' },
+      fakeSignal,
+    );
+    const list = JSON.parse((await listSchedulesHandler({}, fakeSignal)).content as string) as Array<Record<string, unknown>>;
+    expect(list[0]?.model).toBeUndefined();
+    expect(list[0]?.maxBudgetUsd).toBeUndefined();
+  });
+
+  it('create_schedule accepts maxBudgetUsd: 0 (hard-stop sentinel)', async () => {
+    const result = await createScheduleHandler(
+      { name: 'Zero Budget', command: '/r', cron: '0 2 * * *', maxBudgetUsd: 0 },
+      fakeSignal,
+    );
+    expect(result.isError).toBeUndefined();
+    expect(loadSchedules()[0]?.maxBudgetUsd).toBe(0);
+  });
+
+  it.each([
+    [{ model: 123 }, /model/],
+    [{ maxBudgetUsd: -1 }, /maxBudgetUsd/],
+    [{ maxBudgetUsd: 'five' }, /maxBudgetUsd/],
+    [{ maxBudgetUsd: Infinity }, /maxBudgetUsd/],
+  ])('create_schedule rejects invalid %o', async (extra, pattern) => {
+    const result = await createScheduleHandler(
+      { name: 'Bad Fields', command: '/r', cron: '0 2 * * *', ...extra },
+      fakeSignal,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.content).toMatch(pattern);
+    expect(loadSchedules()).toHaveLength(0);
+  });
+
+  // ── toScheduledTask ─────────────────────────────────────────────────────────
+
+  it('toScheduledTask threads model and maxBudgetUsd from config to ScheduledTask', async () => {
+    await createScheduleHandler(
+      { name: 'Wire Task', command: '/w', cron: '0 3 * * *', model: 'claude-sonnet-4-6', maxBudgetUsd: 3 },
+      fakeSignal,
+    );
+    const { toScheduledTask } = await import('../../daemon/schedule-store.js');
+    const config = loadSchedules()[0]!;
+    const task = toScheduledTask(config);
+    expect(task.model).toBe('claude-sonnet-4-6');
+    expect(task.maxBudgetUsd).toBe(3);
+  });
+
+  // ── update_schedule ─────────────────────────────────────────────────────────
+
+  it('update_schedule sets model and maxBudgetUsd on existing schedule', async () => {
+    await createScheduleHandler(
+      { name: 'Updatable', command: '/u', cron: '0 4 * * *' },
+      fakeSignal,
+    );
+    const result = await updateScheduleHandler(
+      { taskId: 'updatable', model: 'claude-haiku-4-5', maxBudgetUsd: 1.0 },
+      fakeSignal,
+    );
+    expect(result.isError).toBeUndefined();
+    const list = JSON.parse((await listSchedulesHandler({}, fakeSignal)).content as string) as Array<Record<string, unknown>>;
+    expect(list[0]).toMatchObject({ model: 'claude-haiku-4-5', maxBudgetUsd: 1.0 });
+  });
+
+  it('update_schedule clears model when passed null', async () => {
+    await createScheduleHandler(
+      { name: 'Clear Model', command: '/u', cron: '0 4 * * *', model: 'claude-haiku-4-5' },
+      fakeSignal,
+    );
+    expect(loadSchedules()[0]?.model).toBe('claude-haiku-4-5');
+    const result = await updateScheduleHandler(
+      { taskId: 'clear-model', model: null },
+      fakeSignal,
+    );
+    expect(result.isError).toBeUndefined();
+    expect(loadSchedules()[0]?.model).toBeUndefined();
+  });
+
+  it('update_schedule clears maxBudgetUsd when passed null', async () => {
+    await createScheduleHandler(
+      { name: 'Clear Budget', command: '/u', cron: '0 4 * * *', maxBudgetUsd: 5 },
+      fakeSignal,
+    );
+    expect(loadSchedules()[0]?.maxBudgetUsd).toBe(5);
+    const result = await updateScheduleHandler(
+      { taskId: 'clear-budget', maxBudgetUsd: null },
+      fakeSignal,
+    );
+    expect(result.isError).toBeUndefined();
+    expect(loadSchedules()[0]?.maxBudgetUsd).toBeUndefined();
+  });
+
+  it.each([
+    [{ model: 42 }, /model/],
+    [{ maxBudgetUsd: -0.5 }, /maxBudgetUsd/],
+    [{ maxBudgetUsd: NaN }, /maxBudgetUsd/],
+  ])('update_schedule rejects invalid %o before writing', async (extra, pattern) => {
+    await createScheduleHandler(
+      { name: 'Guard Task', command: '/g', cron: '0 5 * * *', maxBudgetUsd: 3 },
+      fakeSignal,
+    );
+    const result = await updateScheduleHandler(
+      { taskId: 'guard-task', ...extra },
+      fakeSignal,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.content).toMatch(pattern);
+    // Original value must be unchanged
+    expect(loadSchedules()[0]?.maxBudgetUsd).toBe(3);
   });
 });

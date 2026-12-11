@@ -60,6 +60,8 @@ const READ_TOOLS = new Set([
   'workspace_query',
   // witness-layer search: read-only scan of trace.jsonl files.
   'read_witness', 'search_witness',
+  // journal reader: read-only access to session conversation content.
+  'read_journal',
   // get_facet — read-only: derives or loads the session facet sidecar; no
   // mutation surface. Schema declares category='read'; this entry makes
   // categorizeTool() agree so the schema-as-source-of-truth test passes.
@@ -76,6 +78,8 @@ const READ_TOOLS = new Set([
   'code_symbols',
   // state-tools.ts — read-only queries against the durable cross-session KV store.
   'state_get', 'state_query',
+  // Existing registry reads; IDs never bypass filesystem authorization.
+  'artifact_get', 'artifact_list', 'artifact_read',
 ]);
 const WRITE_TOOLS = new Set([
   'Write', 'Edit', 'NotebookEdit', 'MultiEdit',
@@ -99,6 +103,8 @@ const WRITE_TOOLS = new Set([
   'state_put', 'state_cas', 'state_delete',
   // clipboard.ts — clipboard_write mutates the operator's system clipboard.
   'clipboard_write',
+  // artifact_publish registers a new artifact in the content-addressed store.
+  'artifact_publish',
 ]);
 // These categorization sets intentionally list BOTH the Claude Code / SDK
 // PascalCase tool names (Bash, Agent, Task, Skill, Compose) and AFK's lowercase
@@ -182,6 +188,11 @@ const BROWSER_TOOLS = new Set([
   'browser_extract',
   'browser_close',
 ]);
+const DESKTOP_TOOLS = new Set([
+  // Tranche 1: screenshot only. Input tools register in Tranche 3M/3W.
+  'desktop_screenshot',
+]);
+
 const PLANNING_TOOLS = new Set([
   'TaskCreate',
   'TaskUpdate',
@@ -278,6 +289,8 @@ export const READ_ONLY_PHASE_TOOLS: readonly string[] = [
   'memory_search',
   // Witness-layer search — read-only NDJSON scan of trace.jsonl files.
   'read_witness', 'search_witness',
+  // Journal reader — read-only access to session conversation content.
+  'read_journal',
   // Shared workspace publish — EPHEMERAL per-root-session state, not persistent
   // like memory. Deliberately admitted despite its WRITE categorization above;
   // see the membership-rule note in this block's header for why the two
@@ -324,7 +337,16 @@ export const STREAM_CUT_RETRY_SAFE_TOOLS: readonly string[] = [
   'agent',
 ];
 
-export function categorizeTool(name: string): ToolCategory {
+/** Input-sensitive mutation predicate shared by policy gates and risk classification. */
+export function isCodeSymbolsMutation(name: string, input: unknown): boolean {
+  if (name.toLowerCase() !== 'code_symbols' || typeof input !== 'object' || input === null) return false;
+  const args = input as Record<string, unknown>;
+  return (args['subcommand'] === 'rename' && args['apply'] !== false)
+    || (args['subcommand'] === 'code_actions' && args['apply'] === true);
+}
+
+export function categorizeTool(name: string, input?: unknown): ToolCategory {
+  if (isCodeSymbolsMutation(name, input)) return 'write';
   if (name.startsWith('mcp__') || name.startsWith('MCP__')) return 'mcp';
   if (hasCI(READ_TOOLS, name)) return 'read';
   if (hasCI(WRITE_TOOLS, name)) return 'write';
@@ -335,6 +357,7 @@ export function categorizeTool(name: string): ToolCategory {
   if (hasCI(DAG_TOOLS, name)) return 'dag';
   if (hasCI(WEB_TOOLS, name)) return 'web';
   if (BROWSER_TOOLS.has(name)) return 'browser';
+  if (DESKTOP_TOOLS.has(name)) return 'desktop';
   if (hasCI(PLANNING_TOOLS, name)) return 'planning';
   if (SCHEDULE_TOOLS.has(name)) return 'schedule';
   return 'other';

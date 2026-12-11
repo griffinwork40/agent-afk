@@ -111,6 +111,34 @@ describe('session_phase payload schema — acceptance', () => {
     expect(parsed.actor).toBeUndefined();
   });
 
+  it('accepts credentialSource on session_init_start (credential attribution anchor)', () => {
+    for (const src of [
+      'ANTHROPIC_API_KEY',
+      'CLAUDE_CODE_OAUTH_TOKEN',
+      'claude-code-keychain',
+      'claude-code-session-refresh',
+      'chatgpt-oauth',
+      'config',
+      'env',
+    ]) {
+      const parsed = SessionPhasePayloadSchema.parse({
+        phase: 'session_init_start',
+        credentialSource: src,
+      });
+      expect(parsed.credentialSource).toBe(src);
+    }
+  });
+
+  it('back-compat: a legacy payload without credentialSource parses, leaving it undefined', () => {
+    const parsed = SessionPhasePayloadSchema.parse({
+      phase: 'session_init_start',
+      model: 'sonnet',
+      origin: 'cli',
+      actor: 'main',
+    });
+    expect(parsed.credentialSource).toBeUndefined();
+  });
+
   it('accepts resolvedModel alone on model_ttfb', () => {
     expect(() =>
       SessionPhasePayloadSchema.parse({
@@ -148,6 +176,16 @@ describe('session_phase payload schema — acceptance', () => {
   it('accepts zero durationMs', () => {
     expect(() =>
       SessionPhasePayloadSchema.parse({ phase: 'loop_end', durationMs: 0 }),
+    ).not.toThrow();
+  });
+
+  it('accepts the model_fallback phase (main-session fallback model switch)', () => {
+    expect(() => SessionPhaseNameSchema.parse('model_fallback')).not.toThrow();
+    expect(() =>
+      SessionPhasePayloadSchema.parse({
+        phase: 'model_fallback',
+        metadata: { fromModel: 'opus', toModel: 'sonnet', reason: 'usage-limit' },
+      }),
     ).not.toThrow();
   });
 
@@ -329,6 +367,7 @@ describe('SessionPhaseName union ↔ SessionPhaseNameSchema parity', () => {
     credential_swap: true,
     overload_pause: true,
     overload_resume: true,
+    network_retry_pause: true,
     idle_watchdog_fired: true,
     pause_extension_granted: true,
     suspected_loop: true,
@@ -342,6 +381,7 @@ describe('SessionPhaseName union ↔ SessionPhaseNameSchema parity', () => {
     stream_accepted_after_drop: true,
     connection_retry: true,
     connection_retry_exhausted: true,
+    endpoint_semaphore_wait: true,
     usage_notice: true,
     tool_degraded: true,
     strategy_nudge_fired: true,
@@ -360,11 +400,20 @@ describe('SessionPhaseName union ↔ SessionPhaseNameSchema parity', () => {
     context_pressure_wind_down: true,
     catalog_model_upgrade: true,
     hook_block_repeat_tripped: true,
+    endpoint_semaphore_wait: true,
+    denial_circuit_breaker_tripped: true,
     billing_settled: true,
     subagent_model_fallback: true,
+    model_fallback: true,
     round_cap_notice_dropped: true,
     continuation_settle_degraded: true,
+    continuation_worktree: true,
     prompt_fragment_sizes: true,
+    ratelimit_unified_state: true,
+    auth_retry_outcome: true,
+    closed_router_rotate: true,
+    drain_timeout: true,
+    settle_error: true,
   };
 
   it('the Zod enum contains exactly the union members (no drift either way)', () => {

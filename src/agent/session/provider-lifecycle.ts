@@ -26,6 +26,12 @@ import { emitSessionIdAssigned } from './session-id-trace.js';
 import { resolveProvider, providerForModel } from '../providers/index.js';
 import { ProviderRouter } from '../providers/router/provider-router.js';
 import { resolveCredentialForModel } from '../auth/credential-resolver.js';
+import { primeSessionCredential } from './credential-prime.js';
+import {
+  getConfiguredFallbackModel,
+  injectedFirstFactory,
+  routesInjectedProviderForFallback,
+} from './fallback-model.js';
 import { dispatchSessionStart } from './hooks-dispatch.js';
 import { HookBlockedError, ensureError} from '../../utils/errors.js';
 import { buildMcpFailureNotice } from '../mcp/failure-notice.js';
@@ -40,7 +46,7 @@ import { QueryInputStream } from './input-iterable.js';
 import type { AccountingAccumulator } from './accounting-accumulator.js';
 import type { SessionShutdown } from './session-shutdown.js';
 import type { AgentConfig } from '../types.js';
-import type { ProviderQuery, ProviderEvent, ProviderUserTurn } from '../provider.js';
+import type { ModelProvider, ProviderQuery, ProviderEvent, ProviderUserTurn } from '../provider.js';
 import type { HookRegistry } from '../hooks.js';
 import type { TransformDeps } from './stream-consumer.js';
 
@@ -75,9 +81,14 @@ function buildProviderQuery(
   promptIterable: AsyncIterable<ProviderUserTurn>,
   label: string,
 ): ProviderQuery {
-  if (config.provider) {
-    debugLog(`🟢 AgentSession: Creating query session via injected provider=${config.provider.name} (${label})`);
-    return config.provider.query({ prompt: promptIterable, config });
+  // An injected provider is called directly unless the surface also supplied a
+  // factory AND a fallback model is configured (see fallback-model.ts): only
+  // the router can switch models, and only a factory yields an equally wired
+  // provider to switch to.
+  const injected = config.provider;
+  if (injected && !routesInjectedProviderForFallback(config)) {
+    debugLog(`🟢 AgentSession: Creating query session via injected provider=${injected.name} (${label})`);
+    return injected.query({ prompt: promptIterable, config });
   }
   debugLog(`🟢 AgentSession: Creating query session via ProviderRouter (${label})`);
   // When config.providerFactory is set, use it as resolveProvider so every
@@ -85,28 +96,50 @@ function buildProviderQuery(
   // subagentExecutor, skillExecutor, composeExecutor, memoryStore,
   // mcpManager, and permission lists). When absent, fall back to the bare
   // resolveProvider which is suitable for one-shot and test paths.
-  const resolveProviderFn = config.providerFactory
-    ? config.providerFactory
-    : (m: string | undefined) =>
-        resolveProvider(m, undefined, {
-          customTools: config.customTools,
-          canUseTool: config.canUseTool,
-          // #3442: opt-in executors ride along on every provider the router
-          // builds, including ones rebuilt by a cross-family model swap.
-          ...(config.executors !== undefined ? { executors: config.executors } : {}),
-          // #4063: forward the resolved MCP manager (caller-supplied or
-          // SDK-built from config.mcpServers) so MCP tools are bridged and
-          // mcpServerStatus() returns the live server states.
-          ...(config.mcpManager !== undefined ? { mcpManager: config.mcpManager } : {}),
-        });
+  const factory = config.providerFactory;
+  const resolveProviderFn = factory
+    ? (injected ? injectedFirstFactory(injected, factory) : factory)
+    : bareProviderResolver(config);
   return new ProviderRouter(
     { prompt: promptIterable, config },
     {
       resolveProvider: resolveProviderFn,
       providerNameForModel: (m) => providerForModel(m),
       resolveApiKey: (m) => resolveCredentialForModel(m),
+      // Read live (per arming check), so a `/config set models.fallback` lands
+      // without a session restart. The router owns eligibility.
+      getFallbackModel: getConfiguredFallbackModel,
+      // Library sessions get the same stored-login refresh the CLI entry
+      // points await at startup (see credential-prime.ts for the skip rules).
+      primeCredential: (m) => primeSessionCredential(config, m),
     },
   );
+}
+
+/**
+ * @internal The bare `resolveProvider` fallback used when a session has
+ * neither an injected provider nor a `providerFactory` (one-shot, test, and
+ * fork paths such as a compose node with the workspace store disabled).
+ *
+ * Invariant: a forked child (`isSubagentFork`) built here carries the
+ * destructive-git gate, the same as every child built by
+ * `createChildProviderFactory` / `buildComposeNodeProvider`; a top-level
+ * session never does.
+ */
+export function bareProviderResolver(config: AgentConfig): (m: string | undefined) => ModelProvider {
+  return (m) =>
+    resolveProvider(m, undefined, {
+      customTools: config.customTools,
+      canUseTool: config.canUseTool,
+      // #3442: opt-in executors ride along on every provider the router
+      // builds, including ones rebuilt by a cross-family model swap.
+      ...(config.executors !== undefined ? { executors: config.executors } : {}),
+      // #4063: forward the resolved MCP manager (caller-supplied or
+      // SDK-built from config.mcpServers) so MCP tools are bridged and
+      // mcpServerStatus() returns the live server states.
+      ...(config.mcpManager !== undefined ? { mcpManager: config.mcpManager } : {}),
+      ...(config.isSubagentFork === true ? { blockDestructiveGit: true } : {}),
+    });
 }
 
 /**
@@ -157,7 +190,7 @@ export function buildProviderLifecycle(config: AgentConfig): ProviderLifecycleRe
     // session id first becomes known or changes (e.g. resumed/forked session).
     // Fire-and-forget: the callback must never propagate errors into
     // updateSessionIdentity — see SessionStateManager for the try/catch.
-    (sid, prior) => void emitSessionIdAssigned(config.traceWriter, sid, prior),
+    (sid, prior) => void emitSessionIdAssigned(config.traceWriter, sid, prior, config.credentialSource),
   );
   const inputStream = new QueryInputStream(() => stateManager.getSessionId());
 

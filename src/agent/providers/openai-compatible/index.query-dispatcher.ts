@@ -31,6 +31,7 @@ export function buildQueryDispatcher(args: {
     ...(args.readRoots !== undefined ? { readRoots: args.readRoots } : {}),
     ...(args.writeRoots !== undefined ? { writeRoots: args.writeRoots } : {}),
     ...(args.sessionId !== undefined ? { sessionId: args.sessionId } : {}),
+    ...(config.elicitationKey !== undefined ? { elicitationKey: config.elicitationKey } : {}),
     ...(config.parentSessionId !== undefined ? { parentSessionId: config.parentSessionId } : {}),
     ...(config.rootSessionId !== undefined ? { rootSessionId: config.rootSessionId } : {}),
     ...(config.subagentId !== undefined ? { subagentId: config.subagentId } : {}),
@@ -42,6 +43,7 @@ export function buildQueryDispatcher(args: {
     runtimeStateSource,
     ...(config.isSkillDispatch ? { isSkillDispatch: true } : {}),
     ...interactivityOpts(config),
+    // lspInstallAllowed forwarded via interactivityOpts (it reads config.lspInstallAllowed).
     ...(config.hookRegistry !== undefined ? { hookRegistry: config.hookRegistry } : {}),
     ...(config.planExitControls !== undefined ? { planExitControls: config.planExitControls } : {}),
   });

@@ -1378,3 +1378,144 @@ describe('createBashRestrictionHook — nonInteractive drives the headless floor
     expect(hook(prodCtx(credEval, true)).decision).not.toBe('block');
   });
 });
+
+describe('createBashRestrictionHook — sanctioned-alternative hints in block reasons (#3850)', () => {
+  // Invariant: the block reason for path-specific restrictions names the
+  // sanctioned alternative so the model immediately routes to the correct
+  // surface instead of guessing. Pins the issue-3850 ask: "Improve the block
+  // reasons to name the sanctioned alternative (config_get, afk service, the
+  // artifact helper)."
+  const hook = createBashRestrictionHook({});
+  const home = homedir();
+
+  it('LaunchAgents block reason names `afk service install`', () => {
+    const decision = hook(ctx(`cat ${home}/Library/LaunchAgents/com.example.plist`));
+    expect(decision.decision).toBe('block');
+    expect(decision.reason).toContain('afk service install');
+  });
+
+  it('LaunchDaemons block reason names `afk service install`', () => {
+    const decision = hook(ctx(`cat /Library/LaunchDaemons/com.example.plist`));
+    expect(decision.decision).toBe('block');
+    expect(decision.reason).toContain('afk service install');
+  });
+
+  it('LaunchAgents hint appears on headless surfaces too', () => {
+    const decision = hook(headlessCtx(`echo x > ${home}/Library/LaunchAgents/com.example.plist`));
+    expect(decision.decision).toBe('block');
+    expect(decision.reason).toContain('afk service install');
+  });
+
+  it('~/.afk/config block reason names `config_get` and `config_set`', () => {
+    const decision = hook(ctx(`cat ${home}/.afk/config/afk.env`));
+    expect(decision.decision).toBe('block');
+    expect(decision.reason).toContain('config_get');
+    expect(decision.reason).toContain('config_set');
+  });
+
+  it('~/.afk/config hint appears on headless surfaces too', () => {
+    const decision = hook(headlessCtx(`cat ${home}/.afk/config/afk.env`));
+    expect(decision.decision).toBe('block');
+    expect(decision.reason).toContain('config_get');
+  });
+
+  it('SSH key block reason does NOT include a service hint (generic path, no alternative named)', () => {
+    const decision = hook(ctx(`cat ${home}/.ssh/id_rsa`));
+    expect(decision.decision).toBe('block');
+    expect(decision.reason).not.toContain('afk service install');
+    expect(decision.reason).not.toContain('config_get');
+  });
+
+  // #4835: hosts.json hint
+  it('hosts.json block reason names config_get target:"hosts"', () => {
+    const decision = hook(ctx(`cat ${home}/.afk/config/hosts.json`));
+    expect(decision.decision).toBe('block');
+    expect(decision.reason).toContain('config_get');
+    expect(decision.reason).toContain('hosts');
+  });
+});
+
+describe('createBashRestrictionHook — ssh remote-command stripping (#4835)', () => {
+  const hook = createBashRestrictionHook({});
+  const home = homedir();
+
+  it('allows ssh <host> with a quoted remote body that names ~/.afk/config (remote path, not local)', () => {
+    // The path is on the remote machine; the local guard should not fire.
+    const decision = hook(
+      ctx(`ssh myhost 'cat ~/.afk/config/schedules.json'`),
+    );
+    expect(decision.decision).not.toBe('block');
+  });
+
+  it('allows ssh with a double-quoted remote body naming ~/.afk/config', () => {
+    const decision = hook(
+      ctx(`ssh user@remote.host "cat ~/.afk/config/afk.env"`),
+    );
+    expect(decision.decision).not.toBe('block');
+  });
+
+  it('still blocks ssh when the LOCAL part (not the quoted body) names a restricted path', () => {
+    // No quoted body — just `ssh` with a local path argument; should still block.
+    const decision = hook(ctx(`ssh ${home}/.afk/config/afk.env`));
+    expect(decision.decision).toBe('block');
+  });
+
+  it('still blocks cat of a local ~/.afk/config path (no ssh prefix)', () => {
+    const decision = hook(ctx(`cat ${home}/.afk/config/afk.env`));
+    expect(decision.decision).toBe('block');
+  });
+
+  // Finding 1: double-quoted bodies with local substitutions must NOT be stripped
+  it('blocks double-quoted body containing $(...) local substitution', () => {
+    const decision = hook(
+      ctx(`ssh myhost "cat $(cat ${home}/.afk/config/afk.env)"`),
+    );
+    expect(decision.decision).toBe('block');
+  });
+
+  it('blocks double-quoted body containing backtick substitution', () => {
+    const decision = hook(
+      ctx(`ssh myhost "cat \`cat ${home}/.afk/config/afk.env\`"`),
+    );
+    expect(decision.decision).toBe('block');
+  });
+
+  it('blocks double-quoted body containing ${...} substitution', () => {
+    const decision = hook(
+      ctx(`ssh myhost "cat \${HOME}/.afk/config/afk.env"`),
+    );
+    expect(decision.decision).toBe('block');
+  });
+
+  // Finding 2: compound operators outside the quoted body must not be stripped
+  it('blocks command with pipe before ssh quoted body', () => {
+    const decision = hook(
+      ctx(`cat ${home}/.afk/config/afk.env | ssh myhost 'cat /tmp/x'`),
+    );
+    expect(decision.decision).toBe('block');
+  });
+
+  it('blocks command with semicolon after ssh (compound)', () => {
+    const decision = hook(
+      ctx(`ssh myhost 'harmless'; cat ${home}/.afk/config/afk.env`),
+    );
+    expect(decision.decision).toBe('block');
+  });
+
+  // Flags: ssh with -p flag should still strip the remote body correctly
+  it('allows ssh with flags and a single-quoted remote body', () => {
+    const decision = hook(
+      ctx(`ssh -p 22 myhost 'cat ~/.afk/config/schedules.json'`),
+    );
+    expect(decision.decision).not.toBe('block');
+  });
+
+  // Multi-line: must fail closed
+  it('blocks multi-line ssh commands (fail closed)', () => {
+    const decision = hook(
+      ctx(`ssh myhost 'cat ~/.afk/config/afk.env\necho done'`),
+    );
+    // Multi-line falls through; the path is still visible so it blocks.
+    expect(decision.decision).toBe('block');
+  });
+});

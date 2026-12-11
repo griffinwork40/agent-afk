@@ -11,6 +11,7 @@ import { registerUsageCommand } from '../src/cli/commands/usage.js';
 import { registerConfigCommand } from '../src/cli/commands/config-command.js';
 import { registerDaemonCommand } from '../src/cli/commands/daemon.js';
 import { registerWebCommand } from '../src/cli/commands/web.js';
+import { registerServeCommand } from '../src/cli/commands/serve.js';
 import { registerQueueCommand } from '../src/cli/commands/queue.js';
 import { registerEventsCommand } from '../src/cli/commands/events.js';
 import { registerLoginCommand } from '../src/cli/commands/login-command.js';
@@ -28,6 +29,8 @@ import { registerUpdateCommand } from '../src/cli/commands/update.js';
 import { registerScheduleCommand } from '../src/cli/commands/schedule.js';
 import { registerBgCommand } from '../src/cli/commands/bg.js';
 import { registerTraceCommand } from '../src/cli/commands/trace.js';
+import { registerExportCommand } from '../src/cli/commands/export.js';
+import { registerEpisodeCommand } from '../src/cli/commands/episode.js';
 import { registerWhatifCommand } from '../src/cli/commands/whatif.js';
 import { registerWitnessCommand } from '../src/cli/commands/witness.js';
 import { registerServiceCommand } from '../src/cli/commands/service.js';
@@ -39,9 +42,12 @@ import { registerTranscriptCommand } from '../src/cli/commands/transcript.js';
 import { registerInsightsCommand } from '../src/cli/commands/insights.js';
 import { registerCapturesCommand } from '../src/cli/commands/captures.js';
 import { registerDefectsCommand } from '../src/cli/commands/defects.js';
+import { registerReceiptCommand } from '../src/cli/commands/receipt.js';
 // jscpd:ignore-start — intentional mirror of src/cli/index.ts registrar block;
 // the renderer must declare the same import to build metadata-only, never execute.
 import { registerAcpCommand } from '../src/cli/commands/acp.js';
+import { registerPauseCommand } from '../src/cli/commands/pause.js';
+import { registerResumeAllCommand } from '../src/cli/commands/resume-all.js';
 // jscpd:ignore-end
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -98,6 +104,7 @@ export function buildCli(): Command {
   registerConfigCommand(program);
   registerDaemonCommand(program);
   registerWebCommand(program);
+  registerServeCommand(program);
   registerQueueCommand(program);
   registerEventsCommand(program);
   registerInteractiveCommand(program);
@@ -118,6 +125,8 @@ export function buildCli(): Command {
   registerScheduleCommand(program);
   registerBgCommand(program);
   registerTraceCommand(program);
+  registerExportCommand(program);
+  registerEpisodeCommand(program);
   registerWhatifCommand(program);
   registerWitnessCommand(program);
   registerServiceCommand(program);
@@ -129,9 +138,12 @@ export function buildCli(): Command {
   registerInsightsCommand(program);
   registerCapturesCommand(program);
   registerDefectsCommand(program);
+  registerReceiptCommand(program);
   // jscpd:ignore-start — intentional mirror of src/cli/index.ts registrar block;
   // the renderer must call the same registrar to expose metadata, never execute.
   registerAcpCommand(program);
+  registerPauseCommand(program);
+  registerResumeAllCommand(program);
   // jscpd:ignore-end
 
   program.commands.find((c) => c.name() === 'chat')?.alias('c');

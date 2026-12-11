@@ -43,6 +43,7 @@ import {
 } from './turn-iteration.js';
 import { runIterationWithOverloadPause } from './overload-pause-tier.js';
 import { runIterationWithQuotaLimitPause } from './usage-limit-tier.js';
+import { isModelFallbackArmed } from '../../shared/model-fallback-armed.js';
 import type { ToolResult } from '../../anthropic-direct/types.js';
 import type { AbortCoordinator } from '../../shared/abort-coordinator.js';
 import { dispatchAndAppendToolCalls } from './dispatch-append.js';
@@ -53,9 +54,11 @@ import type { OpenAIMessage } from '../messages.js';
 import type { OpenAIJournalWiring } from './journal-wiring.js';
 import type { AgentConfig } from '../../../types/config-types.js';
 import type { OpenAIAuthResolution } from '../auth.js';
-import { emitQueuedUserMessage, emitSessionPhase } from '../../../trace/emit.js';
+import { emitSessionPhase } from '../../../trace/emit.js';
+import type { TurnTrace } from '../../shared/turn-trace.js';
 import { emitTurnTerminal } from './turn-driver.emit-terminal.js';
 import { windDownFinalText } from './wind-down-final.js';
+import { applyAndSyncSteering } from './turn-driver.steering.js';
 
 /**
  * Marker text emitted as the final assistant message when context pressure
@@ -71,6 +74,8 @@ export interface TurnDriverContext extends IterationContext, FinishTurnContext {
   /** Abort coordinator — shared with the outer turn loop. */
   readonly abort: AbortCoordinator;
   readonly toolDispatcher: ToolDispatcher | undefined;
+  /** The active turn's witness bracket; set by the provider for each turn. */
+  readonly turnTrace: TurnTrace | undefined;
   readonly traceWriter: TraceSink | undefined;
   /** Options bag — read for config.subagentId, config.maxToolUseIterations, etc. */
   readonly opts: {
@@ -100,51 +105,8 @@ export interface TurnDriverContext extends IterationContext, FinishTurnContext {
   readonly beforeTurnEnd: ((continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined>) | undefined;
 }
 
-/**
- * Inject inter-round steering text from `beforeNextRound()` onto the last
- * tool-result user message, mirroring anthropic-direct/loop/inter-round.ts.
- */
-export function applyBeforeNextRound(
-  priorTurns: OpenAIMessage[],
-  steeringText: string | undefined,
-  traceWriter: TraceSink | undefined,
-  subagentId: string | undefined,
-): void {
-  if (!steeringText) return;
-  const last = priorTurns.at(-1);
-  // Invariant: OpenAI tool results are `role:'tool'` messages, so after an
-  // ordinary tool round the tail is NOT a user message. The callback has
-  // already drained the steering queue, so returning here would lose the
-  // text; append a fresh user turn instead (valid after tool{} messages —
-  // dispatch-append.ts uses the same shape for queued/image follow-ups).
-  if (!last || last.role !== 'user') {
-    priorTurns.push({ role: 'user', content: steeringText } as OpenAIMessage);
-  } else if (typeof last.content === 'string') {
-    last.content = last.content + '\n\n' + steeringText;
-  } else if (Array.isArray(last.content)) {
-    (last.content as Array<{ type: string; text: string }>).push({ type: 'text', text: steeringText });
-  }
-  void emitQueuedUserMessage(traceWriter, {
-    jobId: subagentId ?? '',
-    subagentId: subagentId ?? '',
-    byteLength: Buffer.byteLength(steeringText, 'utf8'),
-  });
-}
-
-/**
- * Apply inter-round steering and immediately sync the journal.
- *
- * Invariant: `dispatchAndAppend` already synced the journal at round-end, but
- * steering text appended AFTER that sync is invisible to JournalSync (same object
- * reference, no diff detected). Syncing here ensures the steering content is
- * persisted before the next model request — mirrors anthropic-direct's
- * inter-round sync (loop/inter-round.ts).
- */
-export function applyAndSyncSteering(ctx: TurnDriverContext): void {
-  const steeringText = ctx.beforeNextRound?.();
-  applyBeforeNextRound(ctx.priorTurns, steeringText, ctx.traceWriter, ctx.opts.config.subagentId);
-  if (steeringText) ctx.journal.sync(ctx.priorTurns);
-}
+// Extracted to turn-driver.steering.ts (350-code-line ceiling).
+export { applyBeforeNextRound, applyAndSyncSteering } from './turn-driver.steering.js';
 
 /**
  * Build a composited iteration factory: quota-limit park (outer) wrapping
@@ -158,10 +120,12 @@ function makeCompositeIteration(
   controller: AbortController,
   vision: boolean,
   windDownReason: typeof TOOL_USE_LOOP_CAPPED | typeof SOFT_DEADLINE_WIND_DOWN | typeof CONTEXT_PRESSURE_WIND_DOWN | null,
+  firstRequestOfTurn: boolean,
+  synthesisTurns?: OpenAIMessage[],
 ): ReturnType<typeof runIterationWithQuotaLimitPause> {
   return runIterationWithQuotaLimitPause(
     () => runIterationWithOverloadPause(
-      () => runIteration(ctx, controller, vision, windDownReason),
+      () => runIteration(ctx, controller, vision, windDownReason, synthesisTurns),
       {
         surface: ctx.opts.config.surface,
         traceWriter: ctx.traceWriter,
@@ -176,6 +140,8 @@ function makeCompositeIteration(
       signal: controller.signal,
       isClosed: () => ctx.closed,
       sessionId: ctx.initSessionId,
+      // Live read: the router's predicate is consulted only when the tier decides.
+      fallback: { firstRequestOfTurn, isArmed: () => isModelFallbackArmed(ctx.opts.config), model: ctx.currentModel },
     },
   );
 }
@@ -292,6 +258,22 @@ async function pushAssistantAndCheckStopHook(
 }
 
 
+/** Run the preflight with the live model/auth settings, keeping the driver bounded. */
+function turnContextOverflow(ctx: TurnDriverContext): Error | null {
+  return checkContextOverflow(
+    ctx.lastUsage,
+    ctx.currentModel,
+    ctx.opts.config.maxOutputTokens,
+    ctx.opts.config.model ?? ctx.currentModel,
+    ctx.opts.auth.source === 'chatgpt-oauth',
+  );
+}
+
+/** Build a request-only relief view without replacing live history or journal slots. */
+function pressureSynthesisTurns(ctx: TurnDriverContext, appendedAt: number): OpenAIMessage[] | undefined {
+  const turns = ctx.priorTurns.slice();
+  return windDownForContextPressure(ctx, appendedAt, turns) ? turns : undefined;
+}
 
 /**
  * Fold one round's provider usage into the running accumulator and update
@@ -338,13 +320,7 @@ export async function* runTurnInner(
 
   // Context-overflow guard (#962): fail fast before the provider rejects
   // with 400. Yields an error event (not throw) so the abort slot is cleared.
-  const overflowErr = checkContextOverflow(
-    ctx.lastUsage,
-    ctx.currentModel,
-    ctx.opts.config.maxOutputTokens,
-    ctx.opts.config.model ?? ctx.currentModel,
-    ctx.opts.auth.source === 'chatgpt-oauth',
-  );
+  const overflowErr = turnContextOverflow(ctx);
   if (overflowErr) {
     ctx.abort.clear(controller);
     yield { type: 'error', error: overflowErr };
@@ -387,6 +363,7 @@ export async function* runTurnInner(
       resultSubtype: 'success',
       isError: false,
     };
+    let synthesisTurns: OpenAIMessage[] | undefined;
     let finalAssistantText = '';
     let finalReasoningText = '';
     let finalReasoningField: 'reasoning_content' | 'reasoning' = 'reasoning_content';
@@ -410,7 +387,10 @@ export async function* runTurnInner(
         return;
       }
 
-      const result = yield* makeCompositeIteration(ctx, controller, vision, windDownReason);
+      // Only the turn's first request may ask for a model fallback: a later
+      // round or Stop-hook segment already yielded output the replay would repeat.
+      const firstRequest = round === 0 && stopHookContinuation === 0;
+      const result = yield* makeCompositeIteration(ctx, controller, vision, windDownReason, firstRequest, synthesisTurns);
       if (result === null) {
         ctx.abort.clear(controller);
         if (controller.signal.aborted || ctx.closed) {
@@ -466,9 +446,10 @@ export async function* runTurnInner(
         return;
       }
 
-      if (windDownForContextPressure(ctx, appendedAt)) {
+      synthesisTurns = pressureSynthesisTurns(ctx, appendedAt);
+      if (synthesisTurns) {
         windDownReason = CONTEXT_PRESSURE_WIND_DOWN;
-        if (!canSynthesizeUnderPressure(ctx, appendedAt)) {
+        if (!canSynthesizeUnderPressure(ctx, appendedAt, synthesisTurns)) {
           // Fix #3963 (B): always overwrite finalAssistantText with the incomplete
           // marker — the ||= would silently pass a stale planning sentence as the
           // answer when an earlier round had text.

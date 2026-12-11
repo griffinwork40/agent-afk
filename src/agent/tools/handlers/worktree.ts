@@ -9,7 +9,7 @@
  * @module agent/tools/handlers/worktree
  */
 
-import { join, resolve, isAbsolute, sep } from 'node:path';
+import { join, resolve, isAbsolute } from 'node:path';
 import { promises as fs } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import type { ToolHandler, ToolResult } from '../types.js';
@@ -24,37 +24,21 @@ import {
   removeManagedWorktreeGuarded,
   resolveAnchorBaseRef,
   type RepoContext,
-  type ManagedWorktreeInfo,
 } from './worktree-managed.js';
-import { describeWorktreeSetupFailure } from '../../worktree/worktree-setup.js';
 import { errorMessage } from '../../../utils/errors.js';
+import { buildCreateNote } from './worktree.create-note.js';
+import {
+  findEntry,
+  resolveManagedWorktree,
+} from './worktree.porcelain.js';
 
 /** Injectable deps for tests. */
 export interface WorktreeHandlerDeps {
   execFile?: ExecFileFn;
   /** Override suffix generator for deterministic tests (#1516). */
   generateSuffix?: () => string;
-}
-
-/**
- * Detect install command from the freshly created worktree's lockfile (#439).
- * Inspects the worktree (not main checkout) so `base` lockfile differences are
- * respected. Falls back to `pnpm install`. Best-effort: never throws.
- */
-async function detectInstallCommand(worktreePath: string): Promise<string> {
-  const lockfiles: Array<[string, string]> = [
-    ['pnpm-lock.yaml', 'pnpm install'],
-    ['package-lock.json', 'npm install'],
-    ['yarn.lock', 'yarn install'],
-    ['bun.lockb', 'bun install'],
-  ];
-  for (const [file, command] of lockfiles) {
-    try {
-      await fs.access(join(worktreePath, file));
-      return command;
-    } catch { /* not this one */ }
-  }
-  return 'pnpm install';
+  /** Override fs.stat for tests (avoids real filesystem hits). */
+  stat?: (path: string) => Promise<import('node:fs').Stats>;
 }
 
 /** Returns undefined when no base was supplied — the caller resolves it (#760). */
@@ -69,74 +53,6 @@ function resolveCreateBaseRef(base: unknown): string | undefined | { error: stri
     return { error: 'Invalid input: base must be a git ref, not an option' };
   }
   return base;
-}
-
-/** True when `child` is `parent` or nested inside it. */
-function isPathWithin(child: string, parent: string): boolean {
-  const c = resolve(child);
-  const p = resolve(parent);
-  return c === p || c.startsWith(p + sep);
-}
-
-interface PorcelainEntry {
-  path: string;
-  branch?: string;
-  locked: boolean;
-}
-
-async function listRegisteredWorktrees(
-  execFile: ExecFileFn,
-  repoRoot: string,
-): Promise<PorcelainEntry[]> {
-  const out = await execFile('git', ['-C', repoRoot, 'worktree', 'list', '--porcelain']);
-  const entries: PorcelainEntry[] = [];
-  let current: PorcelainEntry | undefined;
-  for (const line of out.stdout.split('\n')) {
-    if (line.startsWith('worktree ')) {
-      if (current) entries.push(current);
-      current = { path: line.slice('worktree '.length).trim(), locked: false };
-    } else if (line.startsWith('branch ') && current) {
-      current.branch = line.slice('branch '.length).trim();
-    } else if (line.startsWith('locked') && current) {
-      current.locked = true;
-    }
-  }
-  if (current) entries.push(current);
-  return entries;
-}
-
-/** Find the registered entry for `path`, or undefined. */
-async function findEntry(
-  execFile: ExecFileFn,
-  repoRoot: string,
-  path: string,
-): Promise<PorcelainEntry | undefined> {
-  const entries = await listRegisteredWorktrees(execFile, repoRoot);
-  return entries.find((e) => resolve(e.path) === resolve(path));
-}
-
-/** Resolve a caller-supplied path/slug to a registered entry, or return an error string. */
-async function resolveManagedWorktree(
-  execFile: ExecFileFn,
-  ctx: RepoContext,
-  pathInput: string,
-): Promise<PorcelainEntry | string> {
-  let candidate: string;
-  if (isAbsolute(pathInput)) {
-    candidate = pathInput;
-  } else if (pathInput.startsWith(`.afk-worktrees${sep}`)) {
-    candidate = resolve(ctx.repoRoot, pathInput);
-  } else {
-    candidate = join(ctx.afkWorktreesRoot, pathInput);
-  }
-  if (!isPathWithin(candidate, ctx.afkWorktreesRoot)) {
-    return `Refused: ${pathInput} is outside .afk-worktrees/. Pass a slug (e.g. "my-worktree") or a path under .afk-worktrees/ from a prior create/list result. Do not pass absolute paths outside .afk-worktrees/.`;
-  }
-  const entry = await findEntry(execFile, ctx.repoRoot, candidate);
-  if (!entry) {
-    return `No registered git worktree at ${candidate}. Run action "list" to see all managed worktrees and their current paths.`;
-  }
-  return entry;
 }
 
 /** Build the human-readable detail string for an `ignored-local-state` refusal. */
@@ -154,14 +70,36 @@ interface CreateArgs {
   obj: Record<string, unknown>;
   ctx: RepoContext;
   anchor: string;
+  /** Explicit repo path supplied by the caller; overrides anchor for base-ref resolution (#4430). */
+  explicitRepo?: string;
   execFile: ExecFileFn;
   generateSuffix: () => string;
   signal: AbortSignal;
 }
 
-/** `create` action: confined path, collision auto-suffix (#1516), managed create + setup (#3601). */
+/**
+ * True when `branch` already exists as a local ref in `repoRoot`.
+ * Uses `git rev-parse --verify` which exits non-zero when the ref is absent,
+ * and outputs a non-empty SHA on success. We require non-empty stdout so that
+ * a mock returning `{ stdout: '', stderr: '' }` (unhandled call) is treated as
+ * absent rather than present.
+ */
+async function branchExists(
+  execFile: ExecFileFn,
+  repoRoot: string,
+  branch: string,
+): Promise<boolean> {
+  try {
+    const { stdout } = await execFile('git', ['--no-optional-locks', '-C', repoRoot, 'rev-parse', '--verify', `refs/heads/${branch}`]);
+    return stdout.trim().length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** `create` action: confined path, collision auto-suffix (#1516, #4875), managed create + setup (#3601). */
 async function handleCreate(args: CreateArgs): Promise<ToolResult> {
-  const { obj, ctx, anchor, execFile, generateSuffix, signal } = args;
+  const { obj, ctx, anchor, explicitRepo, execFile, generateSuffix, signal } = args;
   if (typeof obj['name'] !== 'string' || !obj['name']) {
     return { content: 'Invalid input: name required for create', isError: true };
   }
@@ -169,33 +107,43 @@ async function handleCreate(args: CreateArgs): Promise<ToolResult> {
   if (!slug) {
     return { content: `Invalid input: name "${obj['name']}" sanitizes to empty`, isError: true };
   }
+  const prefix = env.AFK_WORKTREE_BRANCH_PREFIX ?? 'afk/';
   const worktreePath = join(ctx.afkWorktreesRoot, slug);
   let resolvedSlug = slug;
   let worktreePathResolved = worktreePath;
   const existing = await findEntry(execFile, ctx.repoRoot, worktreePath);
-  if (existing) {
+  // Check both: worktree path already checked out, OR branch ref left behind by
+  // a prior remove (remove keeps the branch by design — #4875).
+  const pathTaken = !!existing;
+  // !pathTaken short-circuits the branch check as a perf optimisation: if the
+  // path is already checked out the slug is taken regardless of the branch ref,
+  // so the expensive rev-parse can be skipped (finding 4).
+  const branchTaken = !pathTaken && await branchExists(execFile, ctx.repoRoot, `${prefix}${slug}`);
+  if (pathTaken || branchTaken) {
     // Auto-retry with a unique 4-char hex suffix rather than surfacing
     // a collision error — the common case is a stale worktree from a
-    // prior failed run on the same issue (#1516).
+    // prior failed run on the same issue (#1516), or a stale branch left
+    // behind by a prior remove (#4875).
     const suffix = generateSuffix();
     resolvedSlug = `${slug.slice(0, 80 - suffix.length - 1)}-${suffix}`;
     worktreePathResolved = join(ctx.afkWorktreesRoot, resolvedSlug);
-    const stillExists = await findEntry(execFile, ctx.repoRoot, worktreePathResolved);
-    if (stillExists) {
+    const stillPathTaken = await findEntry(execFile, ctx.repoRoot, worktreePathResolved);
+    const stillBranchTaken = !stillPathTaken && await branchExists(execFile, ctx.repoRoot, `${prefix}${resolvedSlug}`);
+    if (stillPathTaken || stillBranchTaken) {
       return {
         content: `Worktree already exists at ${worktreePath} and the auto-suffixed path ${worktreePathResolved} is also taken. Run action "list" to see all current worktrees.`,
         isError: true,
       };
     }
   }
-  const prefix = env.AFK_WORKTREE_BRANCH_PREFIX ?? 'afk/';
   const branch = `${prefix}${resolvedSlug}`;
   const baseInput = resolveCreateBaseRef(obj['base']);
   if (typeof baseInput === 'object') {
     return { content: baseInput.error, isError: true };
   }
-  // An unspecified base resolves at the ANCHOR, not at ctx.repoRoot (#760).
-  const baseRef = baseInput ?? await resolveAnchorBaseRef(execFile, anchor);
+  // An unspecified base resolves at the explicit repo (when the caller supplied
+  // one) or at the ANCHOR, not at ctx.repoRoot (#760, #4430).
+  const baseRef = baseInput ?? await resolveAnchorBaseRef(execFile, explicitRepo ?? anchor);
   const info = await createManagedWorktree({
     execFile,
     repoRoot: ctx.repoRoot,
@@ -207,32 +155,65 @@ async function handleCreate(args: CreateArgs): Promise<ToolResult> {
   return { content: JSON.stringify({ path: info.path, branch: info.branch, base: info.baseRef, note: await buildCreateNote(info) }) };
 }
 
-/**
- * Note returned with a create. A fresh worktree does NOT share the main
- * checkout's node_modules, so a naive build/test fails opaquely. With no
- * repo-declared setup (#3601) the note is the pre-#3601 install hint, derived
- * from the just-created tree's lockfile (info.path at baseRef, not main). A
- * declared setup replaces it with the setup outcome, naming the exact failed
- * command when it did not succeed.
- */
-async function buildCreateNote(info: ManagedWorktreeInfo): Promise<string> {
-  if (info.setup?.status === 'ok') {
-    const ran = (info.setup.completed ?? []).map((c) => `\`${c}\``).join(', ');
-    return `Repo-declared worktree setup (.afk/worktree-setup.json) completed in ${info.path}${ran ? `: ${ran}` : ''}.`;
-  }
-  const failure = describeWorktreeSetupFailure(info.setup, info.path);
-  if (failure !== undefined) return failure;
-  const installCommand = await detectInstallCommand(info.path);
-  return `Dependencies are NOT installed in this fresh worktree (no shared node_modules). Run \`${installCommand}\` in ${info.path} before building or testing, or the build/tests will fail opaquely.`;
+/** Args shared by keep and release actions. */
+interface LockArgs {
+  obj: Record<string, unknown>;
+  ctx: RepoContext;
+  execFile: ExecFileFn;
 }
 
-/** Build the `worktree` tool handler bound to a session cwd. */
+/** `keep` action: lock a managed worktree, idempotent (#5387). */
+async function handleKeep({ obj, ctx, execFile }: LockArgs): Promise<ToolResult> {
+  if (typeof obj['path'] !== 'string' || !obj['path']) {
+    return { content: 'Invalid input: path required for keep', isError: true };
+  }
+  const entry = await resolveManagedWorktree(execFile, ctx, obj['path']);
+  if (typeof entry === 'string') return { content: entry, isError: true };
+  // Symmetric guard to release's unlocked check (#5387): if the worktree
+  // is already locked the requested end-state already holds — avoid a
+  // git error from locking an already-locked worktree.
+  if (entry.locked) {
+    return { content: JSON.stringify({ path: entry.path, locked: true, note: 'Worktree was already locked; no change made.' }) };
+  }
+  const reason = typeof obj['reason'] === 'string' && obj['reason']
+    ? obj['reason']
+    : 'kept by agent';
+  await execFile('git', [
+    '-C', ctx.repoRoot, 'worktree', 'lock', '--reason', `afk: ${reason}`, entry.path,
+  ]);
+  return {
+    content: JSON.stringify({
+      path: entry.path,
+      locked: true,
+      note: 'The sweep engine never removes or warns about locked worktrees. Use action "release" to unlock.',
+    }),
+  };
+}
+
+/** `release` action: unlock a managed worktree, idempotent (#4875). */
+async function handleRelease({ obj, ctx, execFile }: LockArgs): Promise<ToolResult> {
+  if (typeof obj['path'] !== 'string' || !obj['path']) {
+    return { content: 'Invalid input: path required for release', isError: true };
+  }
+  const entry = await resolveManagedWorktree(execFile, ctx, obj['path']);
+  if (typeof entry === 'string') return { content: entry, isError: true };
+  // #4875: when the worktree is not locked, git worktree unlock fails.
+  // The requested end-state (not locked) already holds — return success.
+  if (!entry.locked) {
+    return { content: JSON.stringify({ path: entry.path, locked: false, note: 'Worktree was already unlocked; no change made.' }) };
+  }
+  await execFile('git', ['-C', ctx.repoRoot, 'worktree', 'unlock', entry.path]);
+  return { content: JSON.stringify({ path: entry.path, locked: false }) };
+}
+
+/** Build the `worktree` tool handler bound to a session cwd fallback. */
 export function createWorktreeHandler(
-  cwd?: string,
+  cwdFallback?: string,
   deps?: WorktreeHandlerDeps,
 ): ToolHandler {
   const execFile = deps?.execFile ?? defaultExecFile;
   const generateSuffix = deps?.generateSuffix ?? (() => randomBytes(2).toString('hex'));
+  const stat = deps?.stat ?? fs.stat;
 
   return async (input, signal, context) => {
     if (!input || typeof input !== 'object') {
@@ -250,17 +231,58 @@ export function createWorktreeHandler(
       };
     }
 
-    const anchor = context?.resolveBase ?? cwd ?? process.cwd();
+    const anchor = context?.resolveBase ?? cwdFallback ?? process.cwd();
+
+    // Validate the optional explicit repo parameter.
+    let explicitRepo: string | undefined;
+    if (obj['repo'] !== undefined) {
+      // null and '' are explicit model mistakes, not intentional omissions.
+      if (obj['repo'] === null || obj['repo'] === '') {
+        return {
+          content: 'Invalid input: repo must be an absolute path string or omitted entirely; null and empty string are not accepted',
+          isError: true,
+        };
+      }
+      if (typeof obj['repo'] !== 'string') {
+        return { content: 'Invalid input: repo must be a string (absolute path)', isError: true };
+      }
+      if (!isAbsolute(obj['repo'])) {
+        return { content: `Invalid input: repo must be an absolute path, got: ${obj['repo']}`, isError: true };
+      }
+      // Verify the path exists and is a directory before invoking git so we can
+      // distinguish "not found", "not a directory", and "not a git repo".
+      try {
+        const st = await stat(obj['repo']);
+        if (!st.isDirectory()) {
+          return {
+            content: `Invalid input: repo path is not a directory: ${obj['repo']}`,
+            isError: true,
+          };
+        }
+      } catch {
+        return {
+          content: `Invalid input: repo path does not exist on disk: ${obj['repo']}`,
+          isError: true,
+        };
+      }
+      explicitRepo = obj['repo'];
+    }
+
     let ctx: RepoContext;
     try {
-      ctx = await resolveRepoContext(execFile, anchor);
+      ctx = await resolveRepoContext(execFile, anchor, explicitRepo);
     } catch (err) {
+      const source = explicitRepo ?? anchor;
       return {
         content:
-          `Cannot resolve git repo root from ${anchor}: ${errorMessage(err)}\n\n` +
-          `This usually means the subagent was dispatched without an explicit \`cwd\` pointing at a git repository. ` +
-          `Fix: pass \`cwd\` set to the project root when dispatching the subagent (e.g. the repo root returned by a prior worktree create, or the session's own git checkout root). ` +
-          `The worktree tool requires a git working directory to locate \`.afk-worktrees/\`.`,
+          `Cannot resolve git repo root from ${source}: ${errorMessage(err)}\n\n` +
+          (explicitRepo
+            ? `The \`repo\` parameter was set to "${explicitRepo}" but it does not appear to be inside a git repository. ` +
+              `Pass the absolute path to the git project root (e.g. "/home/user/myproject").`
+            : `This usually means the subagent was dispatched without an explicit \`cwd\` pointing at a git repository. ` +
+              `Fix: pass \`cwd\` set to the project root when dispatching the subagent (e.g. the repo root returned by a prior worktree create, or the session's own git checkout root), ` +
+              `or pass the \`repo\` parameter with the absolute path to the git repository root. ` +
+              `The worktree tool requires a git working directory to locate \`.afk-worktrees/\`.`),
         isError: true,
       };
     }
@@ -268,38 +290,13 @@ export function createWorktreeHandler(
     try {
       switch (action) {
         case 'create':
-          return await handleCreate({ obj, ctx, anchor, execFile, generateSuffix, signal });
+          return await handleCreate({ obj, ctx, anchor, explicitRepo, execFile, generateSuffix, signal });
 
-        case 'keep': {
-          if (typeof obj['path'] !== 'string' || !obj['path']) {
-            return { content: 'Invalid input: path required for keep', isError: true };
-          }
-          const entry = await resolveManagedWorktree(execFile, ctx, obj['path']);
-          if (typeof entry === 'string') return { content: entry, isError: true };
-          const reason = typeof obj['reason'] === 'string' && obj['reason']
-            ? obj['reason']
-            : 'kept by agent';
-          await execFile('git', [
-            '-C', ctx.repoRoot, 'worktree', 'lock', '--reason', `afk: ${reason}`, entry.path,
-          ]);
-          return {
-            content: JSON.stringify({
-              path: entry.path,
-              locked: true,
-              note: 'The sweep engine never removes or warns about locked worktrees. Use action "release" to unlock.',
-            }),
-          };
-        }
+        case 'keep':
+          return await handleKeep({ obj, ctx, execFile });
 
-        case 'release': {
-          if (typeof obj['path'] !== 'string' || !obj['path']) {
-            return { content: 'Invalid input: path required for release', isError: true };
-          }
-          const entry = await resolveManagedWorktree(execFile, ctx, obj['path']);
-          if (typeof entry === 'string') return { content: entry, isError: true };
-          await execFile('git', ['-C', ctx.repoRoot, 'worktree', 'unlock', entry.path]);
-          return { content: JSON.stringify({ path: entry.path, locked: false }) };
-        }
+        case 'release':
+          return await handleRelease({ obj, ctx, execFile });
 
         case 'list': {
           const result = await runSweep({

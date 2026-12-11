@@ -22,6 +22,7 @@ import type {
   StructuredMessageOptions,
 } from './message-types.js';
 import type {
+  ModelFallbackReason,
   ProviderCommandInfo,
   ProviderCompactResult,
   ProviderContextUsage,
@@ -59,6 +60,13 @@ export interface SessionIdentity {
 export interface SessionMetadata {
   sessionId?: string;
   model?: string;
+  /**
+   * Set when the session switched to the `models.fallback` model. `model`
+   * above already names the fallback; this keeps what it replaced, why, and
+   * the notice sentence, for surfaces that read a run after the fact (the
+   * daemon) instead of consuming the event stream.
+   */
+  modelFallback?: { from: string; to: string; reason: ModelFallbackReason; text: string };
   permissionMode?: PermissionMode;
   cwd?: string;
   tools?: string[];
@@ -109,7 +117,7 @@ export interface PanelSpec {
  * New notice kinds must be added here so downstream switch statements are
  * flagged by the TypeScript compiler.
  */
-export type NoticeKind = 'truncation' | 'refusal' | 'fast-tier';
+export type NoticeKind = 'truncation' | 'refusal' | 'fast-tier' | 'image-omitted' | 'model-fallback';
 
 /** Output stream event types */
 export type OutputEvent =
@@ -148,6 +156,8 @@ export type OutputEvent =
       text: string;
       /** Semantic category — guides rendering and programmatic branching. */
       kind: NoticeKind;
+      /** Set on `kind: 'model-fallback'`: the model switch that just happened. */
+      fallback?: { from: string; to: string; reason: ModelFallbackReason };
     }
   // Live tool-activity marker (Phase 2, issue #516). Mirrors ProviderEvent
   // 'tool.activity'. Reports the tool calls ACTUALLY running at this instant,
@@ -192,6 +202,19 @@ export type OutputEvent =
       provider?: UsageLimitProvider;
       /** Mirror of {@link import('../provider.js').ProviderEvent.paused.plan}. */
       plan?: string;
+    }
+  // Network-retry pause: the network-retry tier is backing off after a transient
+  // transport error. The turn will be replayed automatically; `autoResume: true`
+  // so the UI can render "no need to retype" copy. Mirrors
+  // {@link import('../provider.js').ProviderEvent} `paused` with `reason: 'network'`.
+  | {
+      type: 'paused';
+      reason: 'network';
+      autoResume: true;
+      /** Absolute deadline after which the original error surfaces (5 min). */
+      waitDeadline: Date;
+      /** 1-based attempt count at the time of this pause event. */
+      attempt: number;
     }
   | {
       type: 'resumed';
@@ -239,7 +262,7 @@ export type OutputEvent =
   // without parsing assistant text. Wave 1 handles emission.
   | {
       type: 'plan_mode';
-      mode: 'plan' | 'implement' | 'default';
+      mode: PermissionMode;
     }
   // MCP server status change (#4064 item 3). Emitted when a configured
   // server's status changes (startup failure, mid-session disconnect, or
@@ -456,7 +479,7 @@ export interface IAgentSession {
    * `injectContext`) to be prepended to the next real user message so it can
    * never displace one. See `InputStreamRef` for the full contract.
    */
-  getInputStreamRef(): Pick<InputStreamRef, 'pushUserMessage' | 'queueFrameworkContext'>;
+  getInputStreamRef(): Pick<InputStreamRef, 'pushUserMessage' | 'queueFrameworkContext' | 'withdrawFrameworkContext'>;
 
   supportedCommands(): Promise<ProviderCommandInfo[]>;
   supportedModels(): Promise<ModelInfo[]>;

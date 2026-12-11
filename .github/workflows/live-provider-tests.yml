@@ -8,9 +8,16 @@ name: Live Provider Tests
 # Anthropic usage (claude-sonnet-5, one call, maxOutputTokens=20). Nightly
 # cadence keeps monthly spend well under $0.01.
 #
-# Required repository secrets (Settings → Secrets → Actions):
-#   CLAUDE_CODE_OAUTH_TOKEN   – Anthropic Claude OAuth token
+# Repository secrets (Settings → Secrets → Actions):
+#   ANTHROPIC_API_KEY         – Anthropic API key (preferred)
+#   CLAUDE_CODE_OAUTH_TOKEN   – Anthropic Claude OAuth token (fallback)
 #   OPENAI_API_KEY            – OpenAI API key (sk-...)
+#
+# At least one Anthropic credential (ANTHROPIC_API_KEY or
+# CLAUDE_CODE_OAUTH_TOKEN) and OPENAI_API_KEY must be set for the tests to
+# run. If either side is missing, the `gate` job reports what is absent and
+# the `live-tests` job is skipped, so the run does not fail and does not
+# claim to have tested anything.
 
 on:
   schedule:
@@ -35,8 +42,51 @@ permissions:
   contents: read
 
 jobs:
+  # Without credentials the Anthropic test throws on its first line, which
+  # made this workflow fail every night while testing nothing. The gate turns
+  # that into an explicit skip. Secret values are only tested for emptiness
+  # and are never printed.
+  gate:
+    name: Check provider secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    outputs:
+      has_secrets: ${{ steps.check.outputs.has_secrets }}
+    steps:
+      - name: Check that both provider secrets are set
+        id: check
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          MISSING=""
+          # Anthropic side: satisfied by either credential.
+          if [ -z "$ANTHROPIC_API_KEY" ] && [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            MISSING="$MISSING ANTHROPIC_API_KEY(or CLAUDE_CODE_OAUTH_TOKEN)"
+          fi
+          [ -n "$OPENAI_API_KEY" ] || MISSING="$MISSING OPENAI_API_KEY"
+
+          if [ -z "$MISSING" ]; then
+            echo "has_secrets=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "has_secrets=false" >> "$GITHUB_OUTPUT"
+          echo "::notice title=Live provider tests skipped::Missing repository secrets:$MISSING. Nothing was tested."
+          {
+            echo "### Live provider tests skipped"
+            echo ""
+            echo "Missing repository secrets:$MISSING"
+            echo ""
+            echo "No provider API was called. Add the secrets under Settings → Secrets → Actions to turn the nightly tests on."
+          } >> "$GITHUB_STEP_SUMMARY"
+
   live-tests:
     name: Live provider smoke tests
+    needs: gate
+    if: needs.gate.outputs.has_secrets == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -48,12 +98,12 @@ jobs:
         # No `version:` here: package.json#packageManager pins pnpm exactly.
         # Setting both makes pnpm/action-setup v6 fail with "Multiple versions
         # of pnpm specified" (same convention as ci.yml / validate-action.yml).
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           dest: ${{ runner.temp }}/setup-pnpm
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -64,6 +114,7 @@ jobs:
       - name: Run live provider tests
         env:
           RUN_LIVE_API: '1'
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
@@ -75,13 +126,20 @@ jobs:
       # tracking issue (labelled "live-test-failure") rather than failing
       # the PR gate.
       - name: Report failure
-        if: failure() || cancelled()
+        if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           LABEL="live-test-failure"
           TITLE="ci: live provider tests failing (nightly)"
           RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+          # The label has to exist before `gh issue create --label` can use
+          # it. --force makes this a no-op when it is already there.
+          gh label create "$LABEL" \
+            --description "Nightly live provider tests are failing" \
+            --color B60205 \
+            --force
 
           # Find an existing open issue with the label.
           EXISTING=$(gh issue list \
@@ -96,9 +154,9 @@ jobs:
               --body "Live provider tests failed again: $RUN_URL"
           else
             printf 'Live provider tests are failing. See: %s\n\nThis issue is auto-managed by the `live-provider-tests` workflow.\nIt is opened on the first failure and updated with comments on subsequent failures.\nClose it once the tests are green again.' \
-              "$RUN_URL" > /tmp/issue-body.md
+              "$RUN_URL" > "$RUNNER_TEMP/issue-body.md"
             gh issue create \
               --title "$TITLE" \
               --label "$LABEL" \
-              --body-file /tmp/issue-body.md
+              --body-file "$RUNNER_TEMP/issue-body.md"
           fi

@@ -14,12 +14,17 @@ function fakeSession(events: unknown[], throwAfter = false): AgentSession {
 }
 
 function fakeSaver(): SessionAutosaver & { saveTurn: ReturnType<typeof vi.fn<SessionAutosaver['saveTurn']>> } {
-  return { stats: {} as SessionAutosaver['stats'], saveTurn: vi.fn<SessionAutosaver['saveTurn']>() };
+  return { stats: {} as SessionAutosaver['stats'], saveTurn: vi.fn<SessionAutosaver['saveTurn']>(), close: vi.fn() };
 }
 
 describe('webTurnLabel', () => {
   it('uses a plain prompt as-is', () => {
     expect(webTurnLabel('hello')).toBe('hello');
+  });
+
+  it('labels typed text that opens with the envelope tag verbatim (pre-drain)', () => {
+    expect(webTurnLabel('<framework-context>example</framework-context> actual request')).toBe('<framework-context>example</framework-context> actual request');
+    expect(webTurnLabel([{ type: 'text', text: '<framework-context>example</framework-context> actual request' }])).toBe('<framework-context>example</framework-context> actual request');
   });
 
   it('renders a skill invocation payload as /<skill> <args>', () => {

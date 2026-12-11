@@ -1,22 +1,26 @@
 /**
  * OAuth-aware retry composition for {@link AnthropicDirectQuery}.
  *
- * Wraps `runTurn` with three retry layers (outermost first):
+ * Wraps `runTurn` with four retry layers (outermost first):
  *
- *   1. **Overload pause** — parks and re-probes after a mid-stream 529
+ *   1. **Network retry** (outermost) — catches transient transport errors
+ *      (ECONNREFUSED, ETIMEDOUT, ENOTFOUND, etc.), emits `paused` with
+ *      `reason: 'network'`, and replays with exponential backoff (5 s→60 s)
+ *      up to 10 attempts or 5 minutes total. See `network-retry-tier.ts`.
+ *   2. **Overload pause** — parks and re-probes after a mid-stream 529
  *      exhausts its in-loop budget. See `overload-pause-tier.ts`.
- *   2. **Usage-limit retry** — intercepts HTTP 429 errors carrying
+ *   3. **Usage-limit retry** — intercepts HTTP 429 errors carrying
  *      a `|<unix-ts>` reset timestamp, emits `paused`, waits via
  *      `waitForReset` (polling for token hot-swap or deadline), emits
  *      `resumed`, and replays the turn. Bounded at 2h reset window. Also
  *      honors transient `retry-after` backoff. See `usage-limit-tier.ts`
  *      and `usage-limit-pause.ts`.
- *   3. **Auth retry** (innermost) — on a single 401 from the SDK, calls
+ *   4. **Auth retry** (innermost) — on a single 401 from the SDK, calls
  *      `tokenRefresher` to obtain a fresh client, swaps it in, rebuilds
  *      headers, and replays the turn once. Subsequent 401s surface. See
  *      `auth-retry-tier.ts`.
  *
- * Both retry tiers deduplicate concurrent refresh / wait calls via
+ * Both inner retry tiers deduplicate concurrent refresh / wait calls via
  * promise fields (`refreshPromise`, `usageLimitWaitPromise`) so multiple
  * sessions racing the same refresh see only one upstream call.
  *
@@ -59,6 +63,7 @@ import type { RetryTierContext, UsageLimitWaitResult } from './retry-context.js'
 import { turnWithAuthRetry } from './auth-retry-tier.js';
 import { turnWithUsageLimitRetry } from './usage-limit-tier.js';
 import { turnWithOverloadPause } from './overload-pause-tier.js';
+import { turnWithNetworkRetry } from './network-retry-tier.js';
 import { adoptFreshClient } from './live-client.js';
 import { catchUpStaleCredential, storeAheadOfClient } from './usage-limit-catch-up.js';
 
@@ -87,6 +92,8 @@ export interface RetryLayerOptions {
   tokenRefresher?: () => Promise<Anthropic | null>;
   /** Whether to auto-wait+resume on 429 usage-limit (default true). */
   autoResumeOnUsageLimit: boolean;
+  /** `AgentConfig.modelFallbackArmed`, stored as given (a getter stays live). */
+  modelFallbackArmed?: boolean | (() => boolean);
   /**
    * User-facing surface that produced this session (`AgentConfig.surface`,
    * plumbed index.ts → query.ts → here). The ONLY consumer is
@@ -124,9 +131,9 @@ export class RetryLayer {
    * The OAuth token string the current `_client` was built with.
    *
    * `loadClaudeCodeOauthToken()` reads the credential STORE, which may already
-   * contain account B when `/reauth` runs (the user ran `claude login` before
-   * calling us). Comparing store-before vs store-after therefore yields
-   * `swapped: false` even when the live client is switching from A to B.
+   * contain account B when the catch-up runs (the user ran `claude login`
+   * before the turn started). Comparing store-before vs store-after therefore
+   * yields `swapped: false` even when the live client is switching from A to B.
    *
    * Tracking the token we actually wired into `_client` at construction (and
    * updating it on every client swap) lets `forceClientRefresh` compute
@@ -139,6 +146,7 @@ export class RetryLayer {
   private readonly baseUrl?: string;
   private readonly tokenRefresher?: () => Promise<Anthropic | null>;
   private readonly autoResumeOnUsageLimit: boolean;
+  private readonly modelFallbackArmed: boolean | (() => boolean) | undefined;
   private readonly surface?: string;
   private readonly _credentialFromStore: boolean | undefined;
 
@@ -162,17 +170,21 @@ export class RetryLayer {
     // constructor is called in OAuth mode the store holds the same value;
     // in api-key mode it is undefined (no OAuth token).
     //
-    // Invariant: the constructor and the `opts.client` build both run in the
-    // same synchronous frame, so `loadClaudeCodeOauthToken()` returns the same
-    // value that was used to construct `opts.client`. This is safe as long as
-    // the caller does not construct the client on one microtask and pass it here
-    // on a later one (i.e. construction must be synchronous and sequential).
+    // Invariant (synchronous-frame): the caller MUST construct `opts.client`
+    // and `new RetryLayer(opts)` in the same synchronous frame — no `await`
+    // between the two. If an `await` were introduced, another microtask could
+    // write a new token to the keychain between the client build and the
+    // `loadClaudeCodeOauthToken()` call here, leaving `_clientToken` tracking
+    // a value that was NEVER in `_client` and causing the first
+    // `storeAheadOfClient` comparison to see a false-positive difference.
+    // See `query-runtime.ts` where both calls are sequential in the same frame.
     this._clientToken = loadClaudeCodeOauthToken();
     this._authMode = opts.authMode;
     this.initSessionId = opts.initSessionId;
     this.baseUrl = opts.baseUrl;
     this.tokenRefresher = opts.tokenRefresher;
     this.autoResumeOnUsageLimit = opts.autoResumeOnUsageLimit;
+    this.modelFallbackArmed = opts.modelFallbackArmed;
     if (opts.surface !== undefined) this.surface = opts.surface;
     this._credentialFromStore = opts.credentialFromStore;
   }
@@ -227,6 +239,9 @@ export class RetryLayer {
       get autoResumeOnUsageLimit() {
         return layer.autoResumeOnUsageLimit;
       },
+      get modelFallbackArmed() {
+        return layer.modelFallbackArmed;
+      },
       get tokenRefresher() {
         return layer.tokenRefresher;
       },
@@ -259,10 +274,10 @@ export class RetryLayer {
    * We have to construct a new client.
    *
    * Used by:
+   *   - The turn-start credential catch-up (`adoptFreshClient` in
+   *     `usage-limit-catch-up.ts`) at the top of every turn.
    *   - The hot-swap branches of the usage-limit tier (mid-turn, after a
    *     keychain token change is detected by the wait loops).
-   *   - The `/reauth` slash command (between turns, when the user manually
-   *     requests an account swap or proactive refresh).
    *
    * Returns `null` when:
    *   - No `tokenRefresher` is wired (api-key mode, or local-server mode).
@@ -271,20 +286,19 @@ export class RetryLayer {
    * Returns `{ accountId, oldAccountId, swapped }` on success, where `swapped`
    * is `true` iff the new client's underlying token differs from the previous
    * one. `oldAccountId` is the account id parsed from the token the old client
-   * was built with (useful for the `/reauth` message "switched from X to Y").
-   * Callers (e.g. `/reauth`) can use `swapped` to distinguish "now on a
-   * different account" from "the existing token was already current".
+   * was built with, useful for distinguishing "now on a different account"
+   * from "the existing token was already current".
    *
    * Deduplicates concurrent calls via {@link refreshPromise} — the same field
-   * the 401 path uses, so a 401-driven refresh racing with an explicit
-   * `/reauth` collapses to a single upstream call.
+   * the 401 path uses, so a 401-driven refresh racing with the turn-start
+   * catch-up collapses to a single upstream call.
    */
   async forceClientRefresh(): Promise<{ accountId: string; oldAccountId: string; swapped: boolean } | null> {
     if (!this.tokenRefresher) return null;
     // Capture the token the CURRENT CLIENT was built with. This is the correct
     // baseline for "did we just swap accounts?". Reading loadClaudeCodeOauthToken()
     // here instead would return the STORE's current value — which is already
-    // account B when the user ran `claude login` before calling `/reauth`,
+    // account B when the user ran `claude login` before the catch-up fires,
     // producing store-before === store-after and a false `swapped: false`.
     const priorClientToken = this._clientToken;
 
@@ -382,16 +396,19 @@ export class RetryLayer {
     } else if (!runInput.signal.aborted) {
       // Contract: an account switch with NO error (`claude login` between
       // turns) is adopted here, on every surface, instead of waiting for a
-      // 401 / usage-limit 429 or a manual `/reauth`. A no-op unless the store
+      // 401 / usage-limit 429 or the turn-start catch-up. A no-op unless the store
       // is the session's credential source and its token differs from the
       // live client's; see `storeAheadOfClient` in usage-limit-catch-up.ts.
       await catchUpStaleCredential(ctx, runInput, 'turn-start');
     }
-    // Tier composition, outermost first: overload pause → usage limit → auth.
+    // Tier composition, outermost first:
+    //   network retry → overload pause → usage limit → auth.
     // Each tier receives the next as an explicit parameter, preserving the
     // nesting the single-file version expressed through direct method calls.
-    yield* turnWithOverloadPause(ctx, runInput, isClosed, (c, input, closed) =>
-      turnWithUsageLimitRetry(c, input, closed, turnWithAuthRetry),
+    yield* turnWithNetworkRetry(ctx, runInput, isClosed, (c, input, closed) =>
+      turnWithOverloadPause(c, input, closed, (c2, input2, closed2) =>
+        turnWithUsageLimitRetry(c2, input2, closed2, turnWithAuthRetry),
+      ),
     );
   }
 }

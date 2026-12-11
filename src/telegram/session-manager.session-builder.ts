@@ -13,7 +13,7 @@
  */
 
 import type { IAgentSession, AgentConfig, AgentModelInput, ThinkingConfig, EffortLevel, PermissionMode } from '../agent/types.js';
-import { injectHotMemory, injectGoalPrompt } from '../agent/memory/index.js';
+import { injectHotMemory, injectGoalPrompt, injectEpisodeRecall } from '../agent/memory/index.js';
 import { injectCompanionPrimer } from '../agent/companion/index.js';
 import { setElicitationRoute } from './elicitation-route-registry.js';
 import { runTelegramReconcile } from '../agent/manifest/startup-reconcile.js';
@@ -69,6 +69,10 @@ export async function buildAndRegisterSession(
   const config: AgentConfig = {
     model: data.model,
     apiKey: opts.apiKey,
+    // Trusted top-level interactive Telegram session: LSP install consent
+    // prompts are reachable via elicitation. The dispatcher enforces the rest
+    // of the predicate structurally (no parent/subagent/non-interactive).
+    lspInstallAllowed: true,
     telegramChatId: route.chatId,
     ...(route.threadId !== undefined ? { telegramThreadId: route.threadId } : {}),
     // Wire the per-session idle-wake hook when the SessionManager was
@@ -123,7 +127,7 @@ export async function buildAndRegisterSession(
     );
   }
 
-  const session = await opts.createSession(injectGoalPrompt(injectCompanionPrimer(injectHotMemory(config))));
+  const session = await opts.createSession(injectGoalPrompt(injectCompanionPrimer(injectEpisodeRecall(injectHotMemory(config)))));
   sc.sessions.set(key, session);
   sc.sessionData.set(key, data);
   // Register with the session registry (best-effort: never orphan the live session).

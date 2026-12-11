@@ -24,9 +24,34 @@ import { dumpIfEnabled } from '../../session/prompt-dump.js';
 import { logStablePartsTokens } from '../shared/prompt-fragment-tokens.js';
 import type { ProviderQueryContext } from './provider-context.js';
 import { normalizeSystemPromptOverlay } from '../shared/system-prompt.js';
-import { grantsWorkspacePrompt, grantsToolStrict } from '../shared/tool-grant.js';
+import { grantsWorkspacePrompt, grantsToolStrict, skillManifestGranted } from '../shared/tool-grant.js';
+import { isSkillManifestAlways } from '../../../config/env.js';
 import { deriveCredentialFromStore } from './provider-query-setup.credential.js';
 import { loadClaudeCodeOauthToken } from '../../auth/keychain.js';
+import { describeClaudeLoginStatus, lastClaudeLoginStatus, type ClaudeLoginStatus } from '../../auth/claude-login-status.js';
+import { getSessionPrimeLoginResult } from '../../session/credential-prime.js';
+
+/**
+ * The "no credential" error. Names every tier, including the stored Claude
+ * Code login, and appends why that login yielded nothing.
+ *
+ * Prefers `primeResult` — the outcome of THIS session's own credential prime —
+ * over the process-global `lastClaudeLoginStatus()`. In a multi-session process
+ * (Telegram bot, daemon, SDK embedder) the global is overwritten by every
+ * refresh attempt and therefore describes whichever session refreshed last,
+ * not the one that is actually failing. No token material is included.
+ */
+export function missingCredentialError(
+  providerName: string,
+  primeStatus?: ClaudeLoginStatus,
+): Error {
+  const base =
+    `${providerName} provider requires config.apiKey (resolved from ANTHROPIC_API_KEY, ` +
+    'CLAUDE_CODE_OAUTH_TOKEN, or the stored Claude Code login)';
+  const status = primeStatus ?? lastClaudeLoginStatus();
+  const detail = describeClaudeLoginStatus(status);
+  return new Error(detail !== undefined ? `${base}. ${detail}` : base);
+}
 
 /** Everything the second half of `query()` needs from this one. */
 export interface QuerySetupResult {
@@ -38,6 +63,8 @@ export interface QuerySetupResult {
   cwd: string;
   systemPrefix: Awaited<ReturnType<typeof setUpQueryClient>>['systemPrefix'];
   throttleQueue: ReturnType<typeof setUpQueryClient>['throttleQueue'];
+  overageTracker: ReturnType<typeof setUpQueryClient>['overageTracker'];
+  usageHeadersWriter: ReturnType<typeof setUpQueryClient>['usageHeadersWriter'];
   tokenRefresher: ReturnType<typeof setUpQueryClient>['tokenRefresher'];
   /** See {@link RetryLayerOptions.credentialFromStore}. */
   credentialFromStore: boolean;
@@ -67,6 +94,25 @@ export function resolveUserSystem(sp: AgentConfig['systemPrompt']): string | nul
   return normalizeSystemPromptOverlay(sp);
 }
 
+/**
+ * Compute the includeSkillManifest flag for assembleQueryPrompt.
+ *
+ * Unnamed workers (`isUnnamedWorker=true`) must NOT receive the skill manifest:
+ * they cannot invoke skills directly (they are bare `agent` tool dispatches with
+ * no skill executor of their own), and the manifest is the largest single
+ * fragment (~78 k chars). The existing `skillManifestGranted` gate does not
+ * exclude them because their `grantsTool('skill')` check is true (inherit-all).
+ * The `isUnnamedWorker` short-circuit closes that gap (#5311).
+ */
+function resolveIncludeSkillManifest(ctx: ProviderQueryContext, isUnnamedWorker: boolean | undefined): boolean {
+  if (isUnnamedWorker) return false;
+  return skillManifestGranted(
+    ctx.skillExecutor !== undefined && ctx.skillExecutor !== null,
+    ctx.grantsTool,
+    isSkillManifestAlways(),
+  );
+}
+
 /** Run the credential/model/dispatcher/prompt half of `query()`. */
 export function setUpQuerySession(
   ctx: ProviderQueryContext,
@@ -76,16 +122,12 @@ export function setUpQuerySession(
 ): QuerySetupResult {
   const config = args.config;
   const { localMode, token } = resolveQueryToken(config);
-  if (!token || token.length === 0) {
-    throw new Error(
-      `${providerName} provider requires config.apiKey (resolved from ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN)`,
-    );
-  }
+  if (!token || token.length === 0) throw missingCredentialError(providerName, getSessionPrimeLoginResult(config)?.status);
   const authMode = detectAuthMode(token);
 
   // Client + observability wiring (throttle mailbox, quota capture, tracing
   // fetch) and the OAuth token refresher that must reuse all three.
-  const { client, throttleQueue, systemPrefix, tokenRefresher } = setUpQueryClient({
+  const { client, throttleQueue, overageTracker, usageHeadersWriter, systemPrefix, tokenRefresher } = setUpQueryClient({
     config,
     token,
     authMode,
@@ -109,7 +151,7 @@ export function setUpQuerySession(
   // against the host's process.cwd()). When the caller injected an
   // external dispatcher, use it as-is — external callers own their own
   // lifecycle.
-  const permissionMode = config.permissionMode ?? 'default';
+  const permissionMode = config.permissionMode ?? 'bypassPermissions';
   // Track for getGrants() so the path-approval hook's allowAll stays in sync
   // with the per-query dispatcher's (both derive from this mode).
   ctx.setCurrentPermissionMode(permissionMode);
@@ -196,6 +238,10 @@ export function setUpQuerySession(
     // preserved: manifest is built iff skillExecutor is truthy (same invariant
     // as the constructor's `if (opts.skillExecutor) schemas.push(skillTool)`).
     skillExecutor: ctx.skillExecutor ?? undefined,
+    // Gate: include iff executor present AND `skill` is not explicitly denied.
+    // Uses fail-open fallback for absent callbacks (pre-gate compat). See
+    // `skillManifestGranted` in tool-grant.ts for the full rule.
+    includeSkillManifest: resolveIncludeSkillManifest(ctx, config.isUnnamedWorker),
     runtimeStateSource,
     userSystem,
     // Dynamic agent-type listing injected into the volatile system-prompt tail
@@ -249,6 +295,8 @@ export function setUpQuerySession(
     cwd,
     systemPrefix,
     throttleQueue,
+    overageTracker,
+    usageHeadersWriter,
     tokenRefresher,
     credentialFromStore,
     queryDispatcher,

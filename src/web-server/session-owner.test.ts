@@ -25,15 +25,39 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+/**
+ * Assert that `v` is non-nullish and return it, or throw with `msg`.
+ *
+ * Replaces the inline `?? (() => { throw new Error('...') })()` pattern that
+ * appeared 5× in this file (issue #4664 finding 2).
+ */
+function required<T>(v: T | null | undefined, msg: string): T {
+  if (v == null) throw new Error(msg);
+  return v;
+}
+
 // Mock shared-helpers BEFORE importing SessionOwner so the module resolution
 // is intercepted. The mock is controlled per-test via `vi.mocked`.
 vi.mock('../cli/shared-helpers.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../cli/shared-helpers.js')>();
   return { ...actual };
 });
+// Mocked to avoid heavy provider/MCP wiring in create() tests (#4271).
+vi.mock('./session-owner.wiring.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./session-owner.wiring.js')>();
+  return { ...actual };
+});
+// Mocked so create() can be called without a real API key (#4271).
+vi.mock('../agent/session/agent-session.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../agent/session/agent-session.js')>();
+  return { ...actual };
+});
 
 import { SessionOwner } from './session-owner.js';
 import * as sharedHelpers from '../cli/shared-helpers.js';
+import * as wiringMod from './session-owner.wiring.js';
+import * as agentSessionMod from '../agent/session/agent-session.js';
+import type { AgentConfig } from '../agent/types.js';
 
 function freshOwner(): SessionOwner {
   return new SessionOwner({ model: 'test-model' });
@@ -111,6 +135,169 @@ describe('SessionOwner — closeAll on an empty owner', () => {
     const owner = freshOwner();
     await owner.closeAll();
     await expect(owner.closeAll()).resolves.toBeUndefined();
+  });
+});
+
+/**
+ * closeAll() ordering invariant (#4444):
+ * sessions close BEFORE controls, controls BEFORE MCP disconnect — a closing
+ * session may emit a final tool call that needs the MCP transport alive, and
+ * control.close() must not race ahead of session teardown.
+ *
+ * Uses the private-map back-door to inject fake sessions/controls/mcpManagers
+ * with tracked call-order, then flushes microtasks and asserts the sequence.
+ */
+describe('SessionOwner — closeAll() closes in session → control → MCP order (#4444)', () => {
+  interface CloseAllInternals {
+    sessions: Map<string, { close: () => Promise<void> }>;
+    controls: Map<string, { close: () => Promise<void> }>;
+    mcpManagers: Map<string, { disconnectAll: () => Promise<void> }>;
+  }
+
+  it('calls session.close() before control.close() before mcp.disconnectAll()', async () => {
+    const owner = freshOwner();
+    const internals = owner as unknown as CloseAllInternals;
+    const id = 'close-all-order-1';
+
+    const sessionClose = vi.fn().mockResolvedValue(undefined);
+    const controlClose = vi.fn().mockResolvedValue(undefined);
+    const mcpDisconnect = vi.fn().mockResolvedValue(undefined);
+
+    internals.sessions.set(id, { close: sessionClose });
+    internals.controls.set(id, { close: controlClose });
+    internals.mcpManagers.set(id, { disconnectAll: mcpDisconnect });
+
+    await owner.closeAll();
+
+    expect(sessionClose).toHaveBeenCalledOnce();
+    expect(controlClose).toHaveBeenCalledOnce();
+    expect(mcpDisconnect).toHaveBeenCalledOnce();
+
+    const sessionOrder = required(sessionClose.mock.invocationCallOrder[0], 'sessionClose not called');
+    const controlOrder = required(controlClose.mock.invocationCallOrder[0], 'controlClose not called');
+    const mcpOrder = required(mcpDisconnect.mock.invocationCallOrder[0], 'mcpDisconnect not called');
+
+    expect(sessionOrder).toBeLessThan(controlOrder);
+    expect(controlOrder).toBeLessThan(mcpOrder);
+  });
+
+  /**
+   * Wave-settlement ordering: each wave must fully settle before the next begins.
+   *
+   * Finding 1 from issue #4664: the previous test only checked `invocationCallOrder`,
+   * which a refactor collapsing three waves into a single `Promise.all` would
+   * still pass (JS array iteration invokes all three in order). This test uses
+   * deferred promises that only resolve when explicitly released, so the assert
+   * can distinguish "all three called before any settled" from
+   * "each wave settled before the next wave's call".
+   */
+  it('each wave fully settles before the next wave begins', async () => {
+    const owner = freshOwner();
+    const internals = owner as unknown as CloseAllInternals;
+    const id = 'close-all-wave-settle';
+
+    // Track when each closer was CALLED and when it SETTLED.
+    const events: string[] = [];
+
+    // Deferred helpers.
+    type Release = () => void;
+    function deferred(): [Promise<void>, Release] {
+      let release!: Release;
+      const p = new Promise<void>((res) => { release = res; });
+      return [p, release];
+    }
+
+    const [sessionDone, releaseSession] = deferred();
+    const [controlDone, releaseControl] = deferred();
+    const [mcpDone, releaseMcp] = deferred();
+
+    internals.sessions.set(id, {
+      close: vi.fn(async () => {
+        events.push('session:called');
+        await sessionDone;
+        events.push('session:settled');
+      }),
+    });
+    internals.controls.set(id, {
+      close: vi.fn(async () => {
+        events.push('control:called');
+        await controlDone;
+        events.push('control:settled');
+      }),
+    });
+    internals.mcpManagers.set(id, {
+      disconnectAll: vi.fn(async () => {
+        events.push('mcp:called');
+        await mcpDone;
+        events.push('mcp:settled');
+      }),
+    });
+
+    // Drain the full microtask queue (setTimeout(0) flushes all pending
+    // microtasks before the macro-task fires, which is sufficient here).
+    const flush = () => new Promise<void>((r) => setTimeout(r, 0));
+
+    // Fire closeAll without awaiting — it will block at Wave 1.
+    const closing = owner.closeAll();
+
+    // Flush microtasks: Wave 1 (sessions) should have been called.
+    await flush();
+    expect(events).toContain('session:called');
+    expect(events).not.toContain('control:called');
+    expect(events).not.toContain('mcp:called');
+
+    // Let Wave 1 settle → Wave 2 (controls) should start but not Wave 3.
+    releaseSession();
+    await flush();
+    expect(events).toContain('session:settled');
+    expect(events).toContain('control:called');
+    expect(events).not.toContain('mcp:called');
+
+    // Let Wave 2 settle → Wave 3 (mcp) should start.
+    releaseControl();
+    await flush();
+    expect(events).toContain('control:settled');
+    expect(events).toContain('mcp:called');
+
+    // Let Wave 3 settle → closeAll resolves.
+    releaseMcp();
+    await closing;
+    expect(events).toContain('mcp:settled');
+
+    // Full expected order.
+    expect(events).toEqual([
+      'session:called', 'session:settled',
+      'control:called', 'control:settled',
+      'mcp:called',     'mcp:settled',
+    ]);
+  });
+
+  /**
+   * Rejection-isolation: a rejection in Wave 1 must not suppress Waves 2 and 3.
+   *
+   * Finding 3 from issue #4664: `closeAll` wraps each wave call in `.catch(() => {})`
+   * but no test asserted that a throwing Wave 1 close leaves Waves 2 and 3 intact.
+   */
+  it('a rejection in Wave 1 does not suppress Waves 2 and 3', async () => {
+    const owner = freshOwner();
+    const internals = owner as unknown as CloseAllInternals;
+    const id = 'close-all-rejection';
+
+    const sessionClose = vi.fn().mockRejectedValue(new Error('session boom'));
+    const controlClose = vi.fn().mockResolvedValue(undefined);
+    const mcpDisconnect = vi.fn().mockResolvedValue(undefined);
+
+    internals.sessions.set(id, { close: sessionClose });
+    internals.controls.set(id, { close: controlClose });
+    internals.mcpManagers.set(id, { disconnectAll: mcpDisconnect });
+
+    // closeAll must resolve (not reject) even when Wave 1 throws.
+    await expect(owner.closeAll()).resolves.toBeUndefined();
+
+    // All three waves must have been attempted.
+    expect(sessionClose).toHaveBeenCalledOnce();
+    expect(controlClose).toHaveBeenCalledOnce();
+    expect(mcpDisconnect).toHaveBeenCalledOnce();
   });
 });
 
@@ -287,7 +474,7 @@ describe('SessionOwner — retire()', () => {
     internals.controls.set(id, { close: vi.fn().mockResolvedValue(undefined) });
     internals.pending.set(id, 0);
     internals.turns.set(id, Promise.resolve());
-    internals.autosavers.set(id, {});
+    internals.autosavers.set(id, { close: vi.fn() });
     internals.mcpManagers.set(id, { disconnectAll: vi.fn().mockResolvedValue(undefined) });
 
     owner.retire(id);
@@ -302,7 +489,7 @@ describe('SessionOwner — retire()', () => {
     expect(internals.mcpManagers.has(id)).toBe(false);
   });
 
-  it('calls close() on the WebSessionControl before removing it (#4394)', async () => {
+  it('calls session.close() before control.close() during retire (#4394, #4444)', async () => {
     const owner = freshOwner();
     const internals = asInternals(owner);
     const id = 'retire-test-2';
@@ -319,8 +506,8 @@ describe('SessionOwner — retire()', () => {
     expect(sessionClose).toHaveBeenCalledOnce();
     expect(controlClose).toHaveBeenCalledOnce();
     // session.close() must be invoked before control.close().
-    const sessionOrder = sessionClose.mock.invocationCallOrder[0] ?? fail('sessionClose not called');
-    const controlOrder = controlClose.mock.invocationCallOrder[0] ?? fail('controlClose not called');
+    const sessionOrder = required(sessionClose.mock.invocationCallOrder[0], 'sessionClose not called');
+    const controlOrder = required(controlClose.mock.invocationCallOrder[0], 'controlClose not called');
     expect(sessionOrder).toBeLessThan(controlOrder);
   });
 
@@ -341,7 +528,7 @@ describe('SessionOwner — completed turns are saved to the session sidecar', ()
     const owner = freshOwner();
     const internals = owner as unknown as Internals;
     const saveTurn = vi.fn();
-    internals.autosavers.set('s1', { stats: {}, saveTurn });
+    internals.autosavers.set('s1', { stats: {}, saveTurn, close: vi.fn() });
     internals.sessions.set('s1', {
       async *sendMessageStream() {
         yield { type: 'message', message: { role: 'assistant', content: 'reply' } };
@@ -357,6 +544,79 @@ describe('SessionOwner — completed turns are saved to the session sidecar', ()
     await internals.turns.get('s1');
 
     expect(saveTurn.mock.calls.map((c) => c[0])).toEqual(['hello', '/review 9']);
+  });
+});
+
+/**
+ * SessionOwner.create() — enableFileCheckpointing wiring (#4271).
+ *
+ * Verifies that the AgentConfig passed to AgentSession carries
+ * `enableFileCheckpointing: true` by default and `false` when the owner is
+ * constructed with `fileCheckpoints: false`.
+ *
+ * Both `wireWebSession` (session-owner.wiring.js) and `AgentSession`
+ * (agent-session.js) are mocked at the top-level so create() runs without a
+ * real API key or network. The mocked modules are imported as `wiringMod` and
+ * `agentSessionMod` at the top of this file.
+ */
+describe('SessionOwner.create — enableFileCheckpointing wiring (#4271)', () => {
+  let capturedConfig: AgentConfig | undefined;
+
+  beforeEach(() => {
+    capturedConfig = undefined;
+
+    // Stub resolveBaseSystemPrompt to avoid filesystem/env reads.
+    vi.spyOn(sharedHelpers, 'resolveBaseSystemPrompt').mockReturnValue({
+      prompt: 'stub-prompt',
+      source: 'stub',
+      overlay: undefined,
+    });
+
+    // Stub wireWebSession to return a minimal wiring object that satisfies create().
+    vi.spyOn(wiringMod, 'wireWebSession').mockResolvedValue({
+      provider: { query: vi.fn(), rewindFiles: vi.fn() } as unknown as import('../agent/provider.js').ModelProvider,
+      drainSubagents: vi.fn(),
+      getPendingChildTerminalWrites: vi.fn(() => []),
+      getPendingChildBillingStreams: vi.fn(() => []),
+      memoryStore: { close: vi.fn() } as unknown as import('../agent/memory/memory-store.js').MemoryStore,
+      workspaceStore: { close: vi.fn() } as unknown as import('../agent/workspace/workspace-store.js').WorkspaceStore,
+      systemPrompt: undefined,
+      systemPromptSource: undefined,
+      traceWriter: undefined,
+      mcpManager: undefined,
+      __bindSession: vi.fn(),
+    } as unknown as wiringMod.WebSessionWiringInternal);
+
+    // Stub AgentSession to capture the config and avoid real initialization.
+    vi.spyOn(agentSessionMod, 'AgentSession').mockImplementation(
+      function (config: AgentConfig) {
+        capturedConfig = config;
+        return {
+          close: vi.fn().mockResolvedValue(undefined),
+          waitForInitialization: vi.fn().mockResolvedValue({ sessionId: 'mock-session-id' }),
+          getSessionMetadata: vi.fn().mockReturnValue({ permissionMode: 'bypassPermissions' }),
+          wireStopHook: vi.fn(),
+          queueFrameworkContext: vi.fn(),
+          sessionId: 'mock-session-id',
+        } as unknown as agentSessionMod.AgentSession;
+      } as unknown as typeof agentSessionMod.AgentSession,
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('defaults enableFileCheckpointing to true when fileCheckpoints is not set', async () => {
+    const owner = new SessionOwner({ model: 'test-model' });
+    await owner.create();
+    expect(capturedConfig?.enableFileCheckpointing).toBe(true);
+  });
+
+  it('sets enableFileCheckpointing to false when fileCheckpoints: false is passed', async () => {
+    const owner = new SessionOwner({ model: 'test-model', fileCheckpoints: false });
+    await owner.create();
+    expect(capturedConfig?.enableFileCheckpointing).toBe(false);
   });
 });
 

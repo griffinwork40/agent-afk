@@ -18,10 +18,10 @@ vi.mock('./model-resolution.js', () => ({
 
 import {
   setModel,
+  applyFallbackModel,
   setPermissionMode,
   setSystemPrompt,
   setCwd,
-  reauth,
   takePendingPlanExitSeed,
   type ConfigDeps,
 } from './session-config.js';
@@ -58,7 +58,6 @@ function makeProviderQuery(overrides: Partial<ProviderQuery> = {}): ProviderQuer
     setPermissionMode: vi.fn().mockResolvedValue(undefined),
     setSystemPrompt: vi.fn().mockReturnValue(true),
     setCwd: vi.fn(),
-    reauth: vi.fn().mockResolvedValue({ accountId: 'acct-1', oldAccountId: '', swapped: false }),
     interrupt: vi.fn().mockResolvedValue(undefined),
     supportedCommands: vi.fn().mockResolvedValue([]),
     supportedModels: vi.fn().mockResolvedValue([]),
@@ -193,16 +192,16 @@ describe('setPermissionMode', () => {
     expect(pushSidebandEvent).toHaveBeenCalledWith({ type: 'plan_mode', mode: 'plan' });
   });
 
-  it('pushes a plan_mode sideband event with mode "default" when leaving plan', async () => {
+  it('pushes a plan_mode sideband event with the actual mode when leaving plan', async () => {
     const { deps, pushSidebandEvent } = makeMockDeps();
     await setPermissionMode('default', deps);
     expect(pushSidebandEvent).toHaveBeenCalledWith({ type: 'plan_mode', mode: 'default' });
   });
 
-  it('pushes mode "default" for any non-plan permission mode', async () => {
+  it('pushes the actual mode for any non-plan permission mode', async () => {
     const { deps, pushSidebandEvent } = makeMockDeps();
     await setPermissionMode('bypassPermissions', deps);
-    expect(pushSidebandEvent).toHaveBeenCalledWith({ type: 'plan_mode', mode: 'default' });
+    expect(pushSidebandEvent).toHaveBeenCalledWith({ type: 'plan_mode', mode: 'bypassPermissions' });
   });
 });
 
@@ -276,32 +275,6 @@ describe('setCwd', () => {
 });
 
 // ---------------------------------------------------------------------------
-// reauth
-// ---------------------------------------------------------------------------
-
-describe('reauth', () => {
-  it('returns the provider reauth result when supported', async () => {
-    const { deps } = makeMockDeps({
-      providerQuery: {
-        reauth: vi.fn().mockResolvedValue({ accountId: 'acct-42', oldAccountId: 'acct-old', swapped: true }),
-      },
-    });
-    const result = await reauth(deps);
-    expect(result).toEqual({ accountId: 'acct-42', oldAccountId: 'acct-old', swapped: true });
-  });
-
-  it('returns null when provider reauth is absent', async () => {
-    const { deps } = makeMockDeps({ providerQuery: { reauth: undefined } });
-    expect(await reauth(deps)).toBeNull();
-  });
-
-  it('returns null when provider reauth returns null', async () => {
-    const { deps } = makeMockDeps({ providerQuery: { reauth: vi.fn().mockResolvedValue(null) } });
-    expect(await reauth(deps)).toBeNull();
-  });
-});
-
-// ---------------------------------------------------------------------------
 // takePendingPlanExitSeed
 // ---------------------------------------------------------------------------
 
@@ -313,10 +286,10 @@ describe('takePendingPlanExitSeed', () => {
 
   it('returns the seed message and mode when a seed is pending', async () => {
     const { deps, planExit, pushSidebandEvent } = makeMockDeps();
-    planExit.requestImplementSeed('implement this', 'default');
+    planExit.requestImplementSeed('implement this', 'bypassPermissions');
     const result = await takePendingPlanExitSeed(deps);
-    expect(result).toEqual({ message: 'implement this', mode: 'default' });
-    expect(pushSidebandEvent).toHaveBeenCalledWith({ type: 'plan_mode', mode: 'default' });
+    expect(result).toEqual({ message: 'implement this', mode: 'bypassPermissions' });
+    expect(pushSidebandEvent).toHaveBeenCalledWith({ type: 'plan_mode', mode: 'bypassPermissions' });
   });
 
   it('atomically drains the seed — a second call returns undefined', async () => {
@@ -328,10 +301,10 @@ describe('takePendingPlanExitSeed', () => {
 
   it('applies the deferred permission-mode flip (updates metadata)', async () => {
     const { deps, stateManager, planExit, pushSidebandEvent } = makeMockDeps();
-    planExit.requestImplementSeed('go', 'default');
+    planExit.requestImplementSeed('go', 'bypassPermissions');
     await takePendingPlanExitSeed(deps);
-    expect(stateManager.getSessionMetadata().permissionMode).toBe('default');
-    expect(pushSidebandEvent).toHaveBeenCalledWith({ type: 'plan_mode', mode: 'default' });
+    expect(stateManager.getSessionMetadata().permissionMode).toBe('bypassPermissions');
+    expect(pushSidebandEvent).toHaveBeenCalledWith({ type: 'plan_mode', mode: 'bypassPermissions' });
   });
 
   it('returns undefined and drops the seed when the permission-mode flip rejects', async () => {
@@ -345,5 +318,146 @@ describe('takePendingPlanExitSeed', () => {
     expect(result).toBeUndefined();
     // Seed must have been consumed — no second attempt possible.
     expect(await takePendingPlanExitSeed(deps)).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// applyFallbackModel
+// ---------------------------------------------------------------------------
+
+describe('applyFallbackModel', () => {
+  beforeEach(() => {
+    vi.mocked(resolveModelId).mockImplementation((m) => m as string | undefined);
+  });
+
+  it('updates metadata to the resolved id when the model changed', () => {
+    vi.mocked(resolveModelId).mockReturnValue('claude-haiku-4-5');
+    const { deps, stateManager } = makeMockDeps({ config: { model: 'sonnet' } });
+    applyFallbackModel('haiku', deps);
+    expect(stateManager.getSessionMetadata().model).toBe('claude-haiku-4-5');
+  });
+
+  it('writes exactly one journal mark when the model changed', () => {
+    const markModelSwitch = vi.fn();
+    const { deps } = makeMockDeps({ config: { model: 'sonnet' } });
+    const withJournal: ConfigDeps = {
+      ...deps,
+      getJournal: () => ({ markModelSwitch }) as unknown as JournalLifecycle,
+    };
+    applyFallbackModel('haiku', withJournal);
+    expect(markModelSwitch).toHaveBeenCalledTimes(1);
+    expect(markModelSwitch).toHaveBeenCalledWith('haiku');
+  });
+
+  it('does NOT call the provider setModel', () => {
+    const { deps, providerQuery } = makeMockDeps({ config: { model: 'sonnet' } });
+    applyFallbackModel('haiku', deps);
+    expect(providerQuery.setModel).not.toHaveBeenCalled();
+  });
+
+  it('is a no-op when the resolved model is already current (idempotent)', () => {
+    vi.mocked(resolveModelId).mockReturnValue('sonnet');
+    const markModelSwitch = vi.fn();
+    const { deps, stateManager } = makeMockDeps({ config: { model: 'sonnet' } });
+    const withJournal: ConfigDeps = {
+      ...deps,
+      getJournal: () => ({ markModelSwitch }) as unknown as JournalLifecycle,
+    };
+    applyFallbackModel('sonnet', withJournal);
+    expect(stateManager.getSessionMetadata().model).toBe('sonnet');
+    expect(markModelSwitch).not.toHaveBeenCalled();
+    // Without a notice, the idempotent early-return skips the modelFallback write
+    // entirely — modelFallback must remain absent (documents the post-#5474 behaviour).
+    expect(stateManager.getSessionMetadata().modelFallback).toBeUndefined();
+  });
+
+  it('is a no-op when resolveModelId returns undefined', () => {
+    vi.mocked(resolveModelId).mockReturnValue(undefined);
+    const markModelSwitch = vi.fn();
+    const { deps, stateManager } = makeMockDeps({ config: { model: 'sonnet' } });
+    const before = stateManager.getSessionMetadata().model;
+    const withJournal: ConfigDeps = {
+      ...deps,
+      getJournal: () => ({ markModelSwitch }) as unknown as JournalLifecycle,
+    };
+    applyFallbackModel('ghost', withJournal);
+    expect(stateManager.getSessionMetadata().model).toBe(before);
+    expect(markModelSwitch).not.toHaveBeenCalled();
+  });
+
+  it('calling twice with the same model writes the journal mark only once', () => {
+    vi.mocked(resolveModelId).mockReturnValue('claude-haiku-4-5');
+    const markModelSwitch = vi.fn();
+    const { deps } = makeMockDeps({ config: { model: 'sonnet' } });
+    const withJournal: ConfigDeps = {
+      ...deps,
+      getJournal: () => ({ markModelSwitch }) as unknown as JournalLifecycle,
+    };
+    applyFallbackModel('haiku', withJournal);
+    applyFallbackModel('haiku', withJournal);
+    expect(markModelSwitch).toHaveBeenCalledTimes(1);
+  });
+
+  it('with notice + already-current model: writes modelFallback even when model unchanged', () => {
+    vi.mocked(resolveModelId).mockReturnValue('sonnet');
+    const { deps, stateManager } = makeMockDeps({ config: { model: 'sonnet' } });
+    applyFallbackModel('sonnet', deps, {
+      from: 'opus',
+      to: 'sonnet',
+      reason: 'usage-limit',
+      text: 'Switched to sonnet due to usage limit.',
+    });
+    // Model stays the same.
+    expect(stateManager.getSessionMetadata().model).toBe('sonnet');
+    // But modelFallback IS written — the notice must not be silently dropped.
+    expect(stateManager.getSessionMetadata().modelFallback).toEqual({
+      from: 'opus',
+      to: 'sonnet',
+      reason: 'usage-limit',
+      text: 'Switched to sonnet due to usage limit.',
+    });
+  });
+
+  it('with notice + already-current model: does not write a journal mark', () => {
+    vi.mocked(resolveModelId).mockReturnValue('sonnet');
+    const markModelSwitch = vi.fn();
+    const { deps } = makeMockDeps({ config: { model: 'sonnet' } });
+    const withJournal: ConfigDeps = {
+      ...deps,
+      getJournal: () => ({ markModelSwitch }) as unknown as JournalLifecycle,
+    };
+    applyFallbackModel('sonnet', withJournal, {
+      from: 'opus',
+      to: 'sonnet',
+      reason: 'usage-limit',
+      text: 'Switched to sonnet due to usage limit.',
+    });
+    expect(markModelSwitch).not.toHaveBeenCalled();
+  });
+
+  it('with notice: writes model and modelFallback in a single merged metadata call (#4904 #10)', () => {
+    vi.mocked(resolveModelId).mockReturnValue('claude-haiku-4-5');
+    const { deps, stateManager } = makeMockDeps({ config: { model: 'sonnet' } });
+    let callCount = 0;
+    const originalSet = stateManager.setSessionMetadata.bind(stateManager);
+    vi.spyOn(stateManager, 'setSessionMetadata').mockImplementation((updater) => {
+      callCount++;
+      return originalSet(updater);
+    });
+    applyFallbackModel('haiku', deps, {
+      from: 'sonnet',
+      to: 'haiku',
+      reason: 'usage-limit',
+      text: 'Switched to haiku due to usage limit.',
+    });
+    expect(callCount).toBe(1);
+    const meta = stateManager.getSessionMetadata();
+    expect(meta.model).toBe('claude-haiku-4-5');
+    expect(meta.modelFallback).toEqual({
+      from: 'sonnet',
+      to: 'haiku',
+      reason: 'usage-limit',
+      text: 'Switched to haiku due to usage limit.',
+    });
   });
 });

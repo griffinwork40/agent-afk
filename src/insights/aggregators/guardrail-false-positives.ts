@@ -46,9 +46,11 @@ import { join } from 'node:path';
 import { getAfkStateDir, getFacetCacheDir } from '../../paths.js';
 import { TraceEventSchema } from '../../agent/trace/events.js';
 import { listSessionIds, getOrDeriveFacet } from '../../agent/facets/index.js';
+import { sidecarPredatesWindow } from './session-prescreen.js';
 import type { InsightsOptions } from '../types.js';
 import { parseJsonlLines } from '../../utils/jsonl.js';
-import type { TraceEvent, SessionPhasePayload, ToolCallPayload, HookSummaryPayload } from '../../agent/trace/types.js';
+import type { TraceEvent, SessionPhasePayload, ToolCallPayload, HookDecisionPayload, HookSummaryPayload } from '../../agent/trace/types.js';
+import { collectTrips, classifyTrip } from './guardrail-false-positives.trips.js';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -113,6 +115,44 @@ export interface GuardrailFalsePositiveAggregates {
    * had any trips). Zero when no sessions fell in the window.
    */
   sessionsScanned: number;
+
+  /**
+   * Per-ruleId block counts from `hook_decision` events with
+   * `decision: 'block'` and a `ruleId` field set (#3849).
+   *
+   * Keys are the `ruleId` strings emitted by hooks (e.g.
+   * `'readonly-bash.pipe-to-shell'`, `'write-roots.outside'`). Values are
+   * the total number of block events for that rule across all traced sessions
+   * in the window. Rules that have never fired (or whose hooks predate #3849)
+   * do not appear. An empty record means no ruleId-tagged blocks were found.
+   */
+  byRule: Record<string, number>;
+
+  /**
+   * Total completed `tool_call` error rows with `failureClass: 'denial-breaker'`
+   * across all traced sessions in the window (#3849 blindspot measurement).
+   *
+   * This counts tagged failures, NOT distinct breaker trip episodes. Multiple
+   * rows can carry the tag for one episode; this cannot measure trip frequency.
+   * Non-zero counts can prompt investigation of fork read-root scope.
+   */
+  denialBreakerTaggedFailures: number;
+
+  /**
+   * Total distinct `denial_circuit_breaker_tripped` session-phase events across
+   * all traced sessions in the window (#3849 trip-episode count).
+   *
+   * Each event represents one distinct breaker trip episode (the emitter fires
+   * exactly once per trip, at `breaker.count === DENIAL_CIRCUIT_BREAKER_THRESHOLD`).
+   * This is the episode count the issue asked to surface alongside the tagged-failure
+   * count. `null` means no traces in the window contained a `session_id_assigned`
+   * event with an `afkVersion` string — i.e. all traces predate PR #5093 which
+   * added the breaker event; callers should render this differently from zero.
+   *
+   * Zero means at least one trace in the window is from a #5093+ build
+   * (detected via `session_id_assigned` + `afkVersion`) but no trips fired.
+   */
+  denialBreakerTripEpisodes: number | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -127,62 +167,19 @@ export function zeroGuardrailFalsePositiveAggregates(): GuardrailFalsePositiveAg
     totalPreToolUseBlocks: 0,
     sessionsWithTrips: 0,
     sessionsScanned: 0,
+    // Rule IDs are hook-provided strings, including prototype property names.
+    byRule: Object.create(null) as Record<string, number>,
+    denialBreakerTaggedFailures: 0,
+    // null = no traces observed the event at all (predate #5093 or no trips).
+    denialBreakerTripEpisodes: null,
   };
 }
 
 // ---------------------------------------------------------------------------
 // Per-trace analysis
 // ---------------------------------------------------------------------------
-
-interface TripObservation {
-  /** `subagentId` from the phase metadata, or undefined for root-session trips. */
-  actorId: string | undefined;
-  /** Index of the trip event in the events array (for lookahead). */
-  eventIndex: number;
-}
-
-/**
- * Extract all `hook_block_repeat_tripped` phase events from a parsed event
- * array.
- */
-function collectTrips(events: TraceEvent[]): TripObservation[] {
-  const trips: TripObservation[] = [];
-  for (let i = 0; i < events.length; i++) {
-    const ev = events[i]!;
-    if (ev.kind !== 'session_phase') continue;
-    const p = ev.payload as SessionPhasePayload;
-    if (p.phase !== 'hook_block_repeat_tripped') continue;
-    // metadata.subagentId is present when the trip occurred inside a fork.
-    const actorId =
-      typeof p.metadata?.['subagentId'] === 'string' ? p.metadata['subagentId'] : undefined;
-    trips.push({ actorId, eventIndex: i });
-  }
-  return trips;
-}
-
-/**
- * Classify a single trip: scan forward from `startIndex` in `events` for up
- * to {@link FP_LOOKAHEAD_TOOL_CALLS} completed tool-call events from the same
- * actor. Returns `true` (false positive) if one succeeds, `false` otherwise.
- */
-function classifyTrip(
-  events: TraceEvent[],
-  startIndex: number,
-  actorId: string | undefined,
-): boolean {
-  let toolCallsSeen = 0;
-  for (let j = startIndex + 1; j < events.length && toolCallsSeen < FP_LOOKAHEAD_TOOL_CALLS; j++) {
-    const ev = events[j]!;
-    if (ev.kind !== 'tool_call') continue;
-    const p = ev.payload as ToolCallPayload;
-    if (p.phase !== 'completed') continue;
-    // Scope to the same actor: undefined = root session.
-    if (p.subagentId !== actorId) continue;
-    toolCallsSeen++;
-    if (!p.isError) return true; // agent continued successfully → FP
-  }
-  return false; // no success within window → true positive
-}
+// collectTrips and classifyTrip are in guardrail-false-positives.trips.ts
+// (extracted to stay under the 350-code-line ceiling).
 
 /**
  * Sum `PreToolUse` block counts from a `hook_summary` payload.
@@ -227,6 +224,9 @@ export function aggregateGuardrailFalsePositives(
 
   const sessionIds = listSessionIds({ sessionsDir });
   for (const sessionId of sessionIds) {
+    // Conservative mtime pre-screen: skip without calling getOrDeriveFacet when
+    // the sidecar mtime predates the cutoff. See session-prescreen.ts. (#4913)
+    if (sidecarPredatesWindow(sessionId, sessionsDir, cutoffMs)) continue;
     const facet = getOrDeriveFacet(sessionId, { sessionsDir, cacheDir });
     if (!facet) continue;
     if (new Date(facet.start_time).getTime() < cutoffMs) continue;
@@ -251,6 +251,18 @@ export function aggregateGuardrailFalsePositives(
 
     agg.sessionsScanned++;
 
+    // Detect whether this trace was produced by a build that includes PR #5093
+    // (which added the `denial_circuit_breaker_tripped` session-phase event).
+    // A `session_id_assigned` event carrying a string `afkVersion` field is the
+    // reliable capability signal: pre-#5093 builds also emit session_phase events
+    // (e.g. `hook_block_repeat_tripped`), so "any session_phase" is too broad.
+    const isPostFiftyNinetyThree = events.some(
+      (ev) =>
+        ev.kind === 'session_phase' &&
+        (ev.payload as SessionPhasePayload).phase === 'session_id_assigned' &&
+        typeof (ev.payload as SessionPhasePayload).afkVersion === 'string',
+    );
+
     // Collect hook_block_repeat_tripped events.
     const trips = collectTrips(events);
 
@@ -265,10 +277,48 @@ export function aggregateGuardrailFalsePositives(
       }
     }
 
-    // Harvest PreToolUse block counts from hook_summary.
+    // If this trace is from a #5093+ build, the absence of
+    // `denial_circuit_breaker_tripped` events means zero trips (not unknown).
+    // Upgrade null→0 now so the per-event loop only needs to increment.
+    if (isPostFiftyNinetyThree) {
+      agg.denialBreakerTripEpisodes ??= 0;
+    }
+
+    // Harvest PreToolUse block counts from hook_summary, per-ruleId counts
+    // from hook_decision blocks, denial-breaker-tagged failures, and
+    // denial_circuit_breaker_tripped episode counts from tool_call /
+    // session_phase events.
     for (const ev of events) {
-      if (ev.kind !== 'hook_summary') continue;
-      agg.totalPreToolUseBlocks += sumPreToolUseBlocks(ev.payload as HookSummaryPayload);
+      if (ev.kind === 'hook_summary') {
+        agg.totalPreToolUseBlocks += sumPreToolUseBlocks(ev.payload as HookSummaryPayload);
+        continue;
+      }
+
+      if (ev.kind === 'hook_decision') {
+        const p = ev.payload as HookDecisionPayload;
+        if (p.decision === 'block' && typeof p.ruleId === 'string' && p.ruleId.length > 0) {
+          agg.byRule[p.ruleId] = (agg.byRule[p.ruleId] ?? 0) + 1;
+        }
+        continue;
+      }
+
+      if (ev.kind === 'session_phase') {
+        const p = ev.payload as SessionPhasePayload;
+        if (p.phase === 'denial_circuit_breaker_tripped') {
+          // Seeing this event kind means the trace was produced by a build that
+          // includes #5093. Upgrade null → 0 on first occurrence so callers can
+          // distinguish "no trips in a #5093+ trace" from "trace predates the event".
+          agg.denialBreakerTripEpisodes = (agg.denialBreakerTripEpisodes ?? 0) + 1;
+        }
+        continue;
+      }
+
+      if (ev.kind === 'tool_call') {
+        const p = ev.payload as ToolCallPayload;
+        if (p.phase === 'completed' && p.isError && p.failureClass === 'denial-breaker') {
+          agg.denialBreakerTaggedFailures++;
+        }
+      }
     }
   }
 

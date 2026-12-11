@@ -9,6 +9,7 @@
     "src/agent/hooks/command-executor.test.ts": { "R4": 1 },
     "src/agent/hooks/config-bridge.test.ts": { "R4": 6 },
     "src/agent/journal/writer.test.ts": { "R4": 1 },
+    "src/agent/lsp/exit-cleanup.test.ts": { "R4": 2 },
     "src/agent/memory/memory-store.test.ts": { "R4": 3 },
     "src/agent/plugins/command-files.test.ts": { "R4": 5 },
     "src/agent/prompt-dump.test.ts": { "R4": 1 },
@@ -33,9 +34,12 @@
     "src/cli/commands/browser.test.ts": { "R4": 2 },
     "src/cli/login-command.test.ts": { "R4": 1 },
     "src/cli/slash/commands/diff.test.ts": { "R4": 2 },
+    "src/desktop/backend.windows.integration.test.ts": { "R4": 1 },
+    "src/desktop/private-directory.windows.integration.test.ts": { "R4": 1 },
     "src/service/launchd.test.ts": { "R4": 9 },
     "src/service/systemd.test.ts": { "R4": 6 },
     "src/utils/atomic-write.test.ts": { "R4": 5 },
+    "tests/check-styled-length.test.ts": { "R4": 1 },
     "tests/check-terminal-width.test.ts": { "R4": 1 }
   }
 }

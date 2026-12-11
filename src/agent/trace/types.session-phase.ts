@@ -93,6 +93,11 @@ export type SessionPhaseName =
   // expected, and is always followed by a real `closure`.
   | 'overload_pause'
   | 'overload_resume'
+  // Transient transport-layer error (ECONNREFUSED, ETIMEDOUT, ENOTFOUND, etc.)
+  // caught by the network-retry tier. Single event per retry sequence; metadata
+  // carries `attempt`, `maxAttempts`, `maxWaitMs`, and on completion `outcome`
+  // ('recovered' | 'exhausted') and `durationMs`.
+  | 'network_retry_pause'
   // A progress-aware watchdog fired on unexplained silence. Two sources, told
   // apart by `metadata.source`:
   //   - absent → a forked sub-agent turn: the child produced no observable
@@ -179,16 +184,15 @@ export type SessionPhaseName =
   // must treat its absence as "id unknown from trace alone" — the ledger
   // `traceLabel` bridge remains the fallback for those traces.
   | 'session_id_assigned'
-  // Many-image dimension guard fired at request-build time and replaced one or
-  // more image blocks with imageOmitted text blocks (issue #2348). Emitted when
-  // `enforceManyImageLimit` degrades at least one image in `openRound` (single
-  // event, no paired start). `metadata` carries `degradedCount` (number of
-  // blocks replaced), `threshold` (MANY_IMAGE_THRESHOLD = 20), and
-  // `maxDimension` (MAX_DIMENSION_MANY_IMAGES = 2000). PURE OBSERVABILITY: the
-  // degradation itself is already reflected in the mutated messages array; this
-  // event makes the repair visible in the trace so operators can diagnose
-  // sessions that hit the many-image ceiling without inspecting raw message
-  // payloads.
+  // Per-image pixel-ceiling guard fired at request-build time and replaced one
+  // or more image blocks with imageOmitted text blocks (issue #2348; always-on
+  // since the 8000px fix). Emitted once per round from `openRound` when at
+  // least one image was replaced (single event, no paired start). The name is
+  // historical: it also fires for the ≤20-image 8000px ceiling. `metadata`
+  // carries `degradedCount` (blocks replaced), `imageCount` (images in the
+  // request), `threshold` (MANY_IMAGE_THRESHOLD = 20), `maxDimension` (the
+  // ceiling that APPLIED: 8000 or 2000) and `manyImage` (true when >20). PURE
+  // OBSERVABILITY: the repair itself is in the mutated messages array.
   | 'many_image_degraded'
   // Mid-stream transport drop was accepted as a clean completion because a
   // terminal finish_reason had already arrived before the socket closed
@@ -271,11 +275,12 @@ export type SessionPhaseName =
   // Server dropped one or more thinking blocks via `input_transformations`
   // (thinking-binding-controls-2026-08-01 beta, `drop_block` policy). Emitted
   // per drop-bearing frame (both message_start and message_delta paths) so the
-  // witness layer records each frame's droppedCount and source independently.
-  // Distinct from the process-global warn cap — the trace event fires on
-  // every drop-bearing frame so operators can correlate per-session without
-  // depending on the bounded console output.
-  // metadata: { droppedCount, source ('message_start'|'message_delta') }
+  // witness layer records each frame independently, even after the session's
+  // single console notice. Metadata: droppedCount, source ('message_start' |
+  // 'message_delta'), and flat numeric reason_<code> tallies (nonzero only),
+  // e.g. reason_prefix_binding_mismatch: 3. Unknown identifier codes are kept;
+  // malformed/missing reasons use reason_unknown_reason. Scalar fields support
+  // witness where filters such as payload.metadata.reason_model_binding_mismatch.
   // No path values, thinking text, or signatures are recorded.
   | 'thinking_block_dropped'
   // Background process lifecycle — emitted by `bash run_in_background` so
@@ -301,6 +306,17 @@ export type SessionPhaseName =
   | 'compose_leaf_tools_stripped'
   /** Hook-block repeat breaker trip (#3736). metadata: { tool, count, fork }. */
   | 'hook_block_repeat_tripped'
+  /**
+   * Denial circuit breaker trip (#3849). Emitted exactly once when a forked
+   * sub-agent accumulates {@link DENIAL_CIRCUIT_BREAKER_THRESHOLD} consecutive
+   * path-approval containment read denials with no successful tool call in
+   * between, and the breaker aborts the fork fast.
+   * `metadata`: `{ count, fork, deniedPaths }` where `count` is the total
+   * consecutive denials at trip time, `fork` is always `true` (only forks
+   * trip this breaker), and `deniedPaths` is a comma-separated list of the
+   * distinct denied path strings accumulated so far.
+   */
+  | 'denial_circuit_breaker_tripped'
   // Per-endpoint concurrency semaphore wait (#3886). Emitted when a model
   // request queued behind the semaphore and the wait was non-zero. A single
   // event (no paired start); `durationMs` is the queue wait in ms. `metadata`
@@ -324,6 +340,12 @@ export type SessionPhaseName =
   // `reason` (≤200 chars of the provider error). Only forks whose model came
   // from the default tier are eligible; explicit models fail loudly.
   | 'subagent_model_fallback'
+  // Main-session fallback: the primary model hit a usage limit, exhausted
+  // credit, or a rejected model id before anything was sent for the turn, and
+  // ProviderRouter rebuilt on the configured `models.fallback` model and
+  // replayed the turn. `metadata`: `fromModel`, `toModel`, `reason`
+  // (ModelFallbackReason). Sticky: emitted at most once per session.
+  | 'model_fallback'
   // The round-cap delivery notice (roundDeliveryNotice) could not be injected
   // into any valid message position — the tail message shape did not allow it
   // (e.g. anthropic: tail was not a user message; openai: no string-content
@@ -339,6 +361,10 @@ export type SessionPhaseName =
   // fallback record. In-flight still clears. `metadata`: `chainId`, `childId`,
   // `reason` ('flush_timeout' | 'checkpoint_unavailable' | 'error').
   | 'continuation_settle_degraded'
+  // Kept worktree lifecycle. metadata: chainId, worktreePath, operation
+  // (keep | release_wait | release), outcome, and release waitMs/waitOutcome;
+  // preserved releases also carry reason (dirty, commits-ahead, etc.).
+  | 'continuation_worktree'
   // Per-fragment token-count snapshot emitted once per session at prompt
   // assembly time (#4449). `metadata` carries one key per named fragment
   // (e.g. `toolBase`, `userSystem`, `memoryPrompt`, `workspacePrompt`,
@@ -346,7 +372,47 @@ export type SessionPhaseName =
   // whose value is `Math.ceil(chars / 4)` — a cheap chars-per-token proxy.
   // Absent fragments (empty strings) are omitted so the record is sparse.
   // Read-path only: the prompt itself is never mutated.
-  | 'prompt_fragment_sizes';
+  | 'prompt_fragment_sizes'
+  // Raw `anthropic-ratelimit-unified-*` evidence for the subscription-overage
+  // rule (#4883), written at first observation and whenever the observed
+  // combination changes, never per request. `metadata`: `status`,
+  // `overageStatus`, `overageInUse`, `representativeClaim` (header values,
+  // short strings, absent headers omitted) and `overage` (the rule's verdict).
+  | 'ratelimit_unified_state'
+  // Contract: auth-retry tier outcome (#5022 item 1). Single event emitted
+  // fire-and-forget by `turnWithAuthRetry` on every 401/403 trigger. The tier
+  // is only reached when a refresher is wired (api-key mode 401s bypass it
+  // entirely), so 'no-refresher' is not a reachable outcome and is not emitted.
+  // `metadata.outcome`: 'refresh-null' | 'replay-failed' | 'replayed'.
+  // `metadata.status`: HTTP status (401 or 403).
+  // `metadata.authMode`: 'oauth' | 'api-key'. PURE OBSERVABILITY.
+  | 'auth_retry_outcome'
+  // Closed-router credential rotation attempt (#5048). Single event emitted
+  // fire-and-forget by `tryClosedRouterRotate` on every failure path so that
+  // `afk trace show` can confirm rotation was attempted and why it did not
+  // succeed — previously these failures were only written to stderr and were
+  // invisible in the trace. Only emitted on failure; a successful rotation is
+  // visible via the subsequent `usage_limit_resume` event.
+  // `metadata.kind`: always 'error'.
+  // `metadata.reason`: 'binary-not-found' | 'non-json-output' |
+  //   'unexpected-kind' | 'subprocess-failed'.
+  // `metadata.exitCode`: child process exit/error code (subprocess-failed only).
+  // `metadata.receivedKind`: serialised kind value (unexpected-kind only).
+  // PURE OBSERVABILITY — the rotation result already determined control flow.
+  | 'closed_router_rotate'
+  // Abandoned-turn drain timed out waiting for a settling turn to end (R1.7,
+  // Refs #5174). Emitted from `ProviderTurns.drain()` when the
+  // `SETTLE_DRAIN_TIMEOUT_MS` race fires before `turn.ended` resolves, i.e.
+  // the provider never yielded a terminal after interrupt. The stuck turn is
+  // force-ended so the waiting send can proceed. `durationMs` is the timeout
+  // value that fired. PURE OBSERVABILITY.
+  | 'drain_timeout'
+  // Abandoned-turn settlement ended on a provider-level error (R1.7,
+  // Refs #5174). Emitted from `settleAbandonedTurn()` when the settlement
+  // catch block fires, carrying the error message in `metadata.error`.
+  // The send waiting behind this turn is not affected — settlement always
+  // resolves, never rejects. PURE OBSERVABILITY.
+  | 'settle_error';
 
 export interface SessionPhasePayload {
   /** Which lifecycle milestone this record marks. */
@@ -356,6 +422,20 @@ export interface SessionPhasePayload {
    * Present on all `*_done` variants; absent on `*_start` variants.
    */
   durationMs?: number;
+  /**
+   * Milliseconds of `durationMs` spent waiting for a human response —
+   * i.e. inside `ask_question`, `exit_plan_mode`, or `clipboard`
+   * elicitation calls. Present on `loop_end` only when at least one
+   * elicitation call occurred this turn; absent otherwise. The difference
+   * `durationMs - awaitingUserMs - pausedMs` is the active working time.
+   */
+  awaitingUserMs?: number;
+  /**
+   * Milliseconds of `durationMs` spent in an operator-pause or provider-
+   * backoff park. Present on `loop_end` only when at least one park
+   * occurred this turn; absent otherwise.
+   */
+  pausedMs?: number;
   /** Phase-specific diagnostic context (e.g. MCP server count on connect). */
   metadata?: Record<string, string | number | boolean>;
   /**
@@ -421,4 +501,18 @@ export interface SessionPhasePayload {
    * no behaviour change.
    */
   turnProvenance?: import('../turn-provenance.js').TurnProvenance;
+  /**
+   * Stable credential/auth source id. Set ONLY on `session_init_start` —
+   * the always-emitted attribution anchor — so a trace names its auth tier
+   * even without consulting the sidecar. Absent on older traces, subagent
+   * sessions, and all other phase kinds.
+   * Anthropic: 'ANTHROPIC_API_KEY' | 'CLAUDE_CODE_OAUTH_TOKEN' |
+   *   'claude-code-keychain' | 'claude-code-session-refresh'
+   * Other providers (#4882, provider-prefixed): 'openai:env' |
+   *   'openai:config' | 'openai:codex-cli' | 'openai:chatgpt-oauth' |
+   *   'xai:env' | 'xai:config' | 'xai:oauth' | 'anthropic:config' | 'local'.
+   *   See src/agent/auth/credential-source.ts. Per-child ids live on
+   *   subagent_lifecycle `started.credentialSource` instead.
+   */
+  credentialSource?: string;
 }

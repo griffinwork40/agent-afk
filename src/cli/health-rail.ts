@@ -35,6 +35,7 @@ import { contentMargin } from './render/measure.js';
 import { ResizeBus } from './terminal-size.js';
 import { isPlainOutputRequested } from '../config/env.js';
 import { contextLimitFor } from './model-limits.js';
+import { CURSOR_SAVE, CURSOR_RESTORE } from './cup-frame-renderer.escapes.js';
 
 export interface HealthRailOptions {
   stream?: NodeJS.WriteStream;
@@ -161,13 +162,47 @@ export class HealthRail {
   }
 
   /**
+   * Whether a turn is currently in progress (between markTurnStart() and
+   * the next update()). When true, repaint() shows totalTurns + 1 so the
+   * operator sees T1 during the first turn instead of T0.
+   */
+  private inProgressTurn = false;
+
+  /**
+   * Mid-turn tool call count supplied by the most recent update() call that
+   * carried a midTurnToolCalls value. Added on top of completed-turn tool
+   * calls so the rail reflects live tool activity between recordTurn() calls.
+   */
+  private midTurnToolCalls = 0;
+
+  /**
    * Start the rail: reserve 1 extra row, install the 1-second tick, and paint
    * the initial frame. No-op in plain-output mode or on non-TTY streams.
+   *
+   * @param sessionStartTime Unix timestamp (ms) of session start. When
+   *   provided and no snapshot has been set yet, seeds a minimal snapshot so
+   *   the elapsed clock ticks from session start immediately — eliminating the
+   *   frozen `0s` shown before the first completed turn.
    */
-  start(): void {
+  start(sessionStartTime?: number): void {
     if (this.started) return;
     if (isPlainOutputRequested()) return;
     this.started = true;
+    // Seed a minimal snapshot so elapsed time ticks from session start even
+    // before the first update() arrives. Without this the null-snapshot branch
+    // in repaint() shows `0s` for the entire first turn.
+    if (sessionStartTime !== undefined && this.snapshot === null) {
+      this.snapshot = {
+        totalTurns: 0,
+        sessionStartTime,
+        toolCalls: 0,
+        activeSubs: 0,
+        totalSubs: 0,
+        activeProcs: 0,
+        totalProcs: 0,
+        contextRatio: 0,
+      };
+    }
     this.onRowCountChange?.(1);
     // Immediate channel: snapshot lastPaintedRow before the debounce window
     // opens so repaint() can erase the ghost row on GROW. Mirrors the pattern
@@ -181,6 +216,29 @@ export class HealthRail {
     // a long response without hitting a tool boundary).
     this.tickInterval = setInterval(() => this.repaint(), 1000);
     this.repaint();
+  }
+
+  /**
+   * Mark the start of a new turn. Sets `inProgressTurn = true` so repaint()
+   * displays `totalTurns + 1` during the turn (e.g. T1 during the first turn
+   * instead of T0). Cleared by the next update() call when the turn completes.
+   * Wire from loop-iteration.turn-run.ts before runTurn().
+   */
+  markTurnStart(): void {
+    this.inProgressTurn = true;
+    this.midTurnToolCalls = 0;
+  }
+
+  /**
+   * Forward the live mid-turn tool count directly, without rebuilding the full
+   * snapshot. Called from onToolEvent on every tool start so the displayed
+   * count advances immediately — not just on the next onContextProgress tick.
+   *
+   * @param count Current value of midTurnToolCount in loop-iteration.turn-run.ts.
+   */
+  markToolProgress(count: number): void {
+    this.midTurnToolCalls = count;
+    if (this.started) this.repaint();
   }
 
   stop(): void {
@@ -215,7 +273,22 @@ export class HealthRail {
    *   rail reflects live mid-turn context usage rather than the stale
    *   end-of-previous-turn snapshot.
    */
-  update(stats: SessionStats, contextRatioOverride?: number): void {
+  /**
+   * Push a new snapshot. Called after every turn completion and mid-turn on
+   * tool-call boundaries. If the rail has not started yet, fields are buffered
+   * for the first repaint; otherwise the row is repainted immediately.
+   *
+   * @param contextRatioOverride When provided, use this value as the context
+   *   fill ratio instead of deriving it from `stats.turnTokens`. Pass
+   *   `contextSampler.getRatio()` in `onContextProgress` callbacks so the
+   *   rail reflects live mid-turn context usage rather than the stale
+   *   end-of-previous-turn snapshot.
+   * @param midTurnToolCalls When provided, add this count on top of the
+   *   completed-turn tool calls so in-progress tools are visible before
+   *   recordTurn() populates stats.turns. Pass `toolEvents.length` from
+   *   the onContextProgress callback in loop-iteration.turn-run.ts.
+   */
+  update(stats: SessionStats, contextRatioOverride?: number, midTurnToolCalls?: number): void {
     // Background subagents: sourced from the BackgroundAgentRegistry.
     const allBgJobs = this.registry ? this.registry.list() : [];
     const activeBgSubs = allBgJobs.filter((j) => j.status === 'running').length;
@@ -241,7 +314,19 @@ export class HealthRail {
     const startedTotal = this.processJobs ? this.processJobs.startedCount() : 0;
     this.totalProcsEver = Math.max(this.totalProcsEver, startedTotal);
 
-    // Accumulate total tool calls across all completed turns.
+    // Distinguish end-of-turn updates (midTurnToolCalls undefined, from
+    // onAfterTurn) from mid-turn updates (midTurnToolCalls provided, from
+    // onContextProgress). Only clear inProgressTurn on end-of-turn.
+    if (midTurnToolCalls === undefined) {
+      this.inProgressTurn = false;
+      this.midTurnToolCalls = 0;
+    } else {
+      this.midTurnToolCalls = midTurnToolCalls;
+    }
+
+    // Accumulate total tool calls across completed turns only. Mid-turn
+    // tool count is added by repaint() from this.midTurnToolCalls so it
+    // stays live between update() calls without double-counting.
     const toolCalls = stats.turns.reduce(
       (sum, t) => sum + (t.toolEvents?.length ?? 0),
       0,
@@ -299,11 +384,16 @@ export class HealthRail {
     // reflects reality between update() calls during idle input. (Issue #4395, finding #2.)
     const snap = this.snapshot;
     const liveActiveProcs = this.processJobs ? this.processJobs.runningCount() : 0;
+    // When a turn is in progress, show totalTurns + 1 so the operator sees
+    // T1 during the first turn rather than the misleading T0.
+    const displayTurns = snap
+      ? (this.inProgressTurn ? snap.totalTurns + 1 : snap.totalTurns)
+      : 0;
     const fields: HealthRailFields = snap
       ? {
-          totalTurns: snap.totalTurns,
+          totalTurns: displayTurns,
           elapsedMs: Date.now() - snap.sessionStartTime,
-          toolCalls: snap.toolCalls,
+          toolCalls: snap.toolCalls + this.midTurnToolCalls,
           activeSubs: snap.activeSubs,
           totalSubs: snap.totalSubs,
           activeProcs: liveActiveProcs,
@@ -324,7 +414,7 @@ export class HealthRail {
     // Content centering (AFK_CENTER_CONTENT): prepend left margin so the
     // health rail floats at the same horizontal position as other content.
     const pad = contentMargin();
-    this.stream.write('\x1b[s');
+    this.stream.write(CURSOR_SAVE);
     // Erase the ghost left by a pane GROW: `preResizePaintedRow` holds the
     // pre-SIGWINCH row captured by the immediate channel before stream.rows
     // changed. Only erase when the old row differs from the new paint row AND
@@ -339,7 +429,7 @@ export class HealthRail {
     this.stream.write(`\x1b[${paintRow};1H`);
     this.stream.write('\x1b[2K');
     this.stream.write(pad + formatHealthRail(fields, Math.max(4, maxW - pad.length)));
-    this.stream.write('\x1b[u');
+    this.stream.write(CURSOR_RESTORE);
     this.lastPaintedRow = paintRow;
   }
 
@@ -348,10 +438,10 @@ export class HealthRail {
     const totalRows = this.stream.rows ?? 24;
     const extraRows = this.getExtraRows();
     const paintRow = Math.max(1, totalRows - extraRows + 1);
-    this.stream.write('\x1b[s');
+    this.stream.write(CURSOR_SAVE);
     this.stream.write(`\x1b[${paintRow};1H`);
     this.stream.write('\x1b[2K');
-    this.stream.write('\x1b[u');
+    this.stream.write(CURSOR_RESTORE);
   }
 }
 

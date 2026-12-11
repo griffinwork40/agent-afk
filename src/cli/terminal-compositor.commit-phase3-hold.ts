@@ -2,10 +2,15 @@ import { hiddenArchivedRows } from './terminal-compositor.archived-reveal.js';
 import type { CommittedBandHost } from './terminal-compositor.committed-band-commit.js';
 import type { CommitGeometry } from './terminal-compositor.commit-geometry.js';
 import type { CommitRoute } from './terminal-compositor.commit-route.js';
-import { eraseAndPaintRow } from './terminal-compositor.scrollback.js';
-import { writeWithScrollGuard } from './terminal-compositor.commit-guard.js';
+import { compositorTermWidth, paintRowText } from './terminal-compositor.scrollback.js';
 import { compositorBand } from './terminal-compositor.content-band.js';
 import { retainedArchivedPrefix } from './terminal-compositor.band-archived-prefix.js';
+import { stripAnsi } from './display.js';
+
+/** Strip ANSI escapes then return the first visible character (or ''). */
+function firstVisibleChar(raw: string): string {
+  return stripAnsi(raw).trimStart()[0] ?? '';
+}
 
 /**
  * Band-hold Phase 3 for newTopRow > 1: track the committed run's RETAINED
@@ -38,24 +43,66 @@ export function commitPhase3Hold(
   const modelMeta = overflowRunMeta.slice(archiveCount);
   const prefix = retainedArchivedPrefix(self, route.overflowPriorContiguous, archiveCount);
   const hidden = hiddenArchivedRows(self, undefined, { length: model.length, prefix });
-  const paintedCount = Math.min(model.length - hidden, maxRun);
+  let paintedCount = Math.min(model.length - hidden, maxRun);
+  // #4747: best-effort snap — avoid splitting a table's top border (┌) from
+  // its content rows. Two cases:
+  //
+  // Case A — border is in the pending prefix above paintedCount:
+  //   The tail-slice starts at model[model.length - paintedCount]. If that row
+  //   starts with '│' and the row just above it starts with '┌', pull the
+  //   border in (increment paintedCount) — only when maxRun allows it.
+  //
+  // Case B — border is the last row of the hidden archived prefix:
+  //   model[hidden - 1] starts with '┌' and model[hidden] (first visible /
+  //   first painted row) starts with '│'. Here paintedCount already equals
+  //   model.length - hidden, so Case A's guard fails. Instead, increment
+  //   paintedCount by 1 — this shifts the tail-slice start one row earlier
+  //   (to model[model.length - paintedCount + i] with the new paintedCount),
+  //   pulling the hidden border row into the painted window. `hidden` is not
+  //   modified; it is only used to compute the initial paintedCount and is not
+  //   referenced after this snap block — again only when maxRun allows.
+  if (paintedCount > 0) {
+    const firstPaintedIdx = model.length - paintedCount;
+    if (
+      firstVisibleChar(model[firstPaintedIdx] ?? '') === '│' &&
+      firstVisibleChar(model[firstPaintedIdx - 1] ?? '') === '┌' &&
+      paintedCount + 1 <= maxRun
+    ) {
+      // Case A: border is a pending (non-hidden) row just above the paint window.
+      paintedCount += 1;
+    } else if (
+      hidden > 0 &&
+      paintedCount === model.length - hidden &&
+      firstVisibleChar(model[hidden] ?? '') === '│' &&
+      firstVisibleChar(model[hidden - 1] ?? '') === '┌' &&
+      paintedCount + 1 <= maxRun
+    ) {
+      // Case B: border is the last hidden archived-prefix row; increment
+      // paintedCount to pull it into the tail-slice painted window.
+      paintedCount += 1;
+    }
+  }
   const bandTop = newTopRow - paintedCount;
   // Content centering (AFK_CENTER_CONTENT): derive the margin from the CURRENT
   // terminal width so painted rows adapt on resize. The band stores raw (unpadded)
   // content; padding is applied at paint time only.
   const pad = compositorBand(self.stdout).margin;
+  const termCols = compositorTermWidth(self.stdout);
   let out = '';
   for (let i = 0; i < paintedCount; i++) {
     const row = bandTop + i;
     if (row >= newTopRow) break; // Never overwrite the live frame.
-    const raw = model[model.length - paintedCount + i];
+    const raw = model[model.length - paintedCount + i] ?? '';
     const line = pad && raw !== '' ? pad + raw : raw;
-    out += eraseAndPaintRow(row, line);
+    // Change 2 (#4908): paint text before erasing trailing content. Pass
+    // termCols for the deferred-wrap / full-width EL0 guard.
+    out += paintRowText(row, line, termCols);
   }
   if (out.length > 0) {
-    writeWithScrollGuard(self, () => {
-      self.stdout.write(out);
-    });
+    // Phase 3 paints exclusively via CUP+EL — no \n — so it never triggers
+    // the DECSTBM scroll region. Write directly (same rationale as
+    // commit-phase3-band.ts; see #4908).
+    self.stdout.write(out);
   }
   self.committedBandArchivedPrefix = retainedArchivedPrefix(self, route.overflowPriorContiguous, archiveCount);
   self.committedBand = model;

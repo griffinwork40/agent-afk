@@ -15,6 +15,15 @@
 import type { EnvVarMeta } from './env.js';
 
 export const MISC_ENV_REGISTRY = [
+  // ── Tool publish / generation caps ───────────────────────────────────────
+  {
+    name: 'AFK_ARTIFACT_SESSION_LIMIT',
+    description: 'Maximum number of artifacts the artifact_publish tool may register per session. Prevents unbounded storage growth in autonomous loops. Default: 50.',
+    type: 'string',
+    required: false,
+    category: 'misc',
+  },
+
   // ── Filesystem ────────────────────────────────────────────────────────────
   {
     name: 'AFK_WRITE_DENYLIST',
@@ -282,6 +291,21 @@ export const MISC_ENV_REGISTRY = [
     category: 'misc',
   },
 
+  // ── Closed-router credential rotation ────────────────────────────────────
+  {
+    name: 'AFK_CLOSED_ROUTER',
+    description:
+      'Set to 1 to enable closed-router credential rotation on subscription-limit 429s. ' +
+      'When set, afk shells out to `closed-router rotate --once --json` before entering ' +
+      'the multi-hour park loop. On a successful rotation the turn is replayed with the ' +
+      'new credential. When all accounts are exhausted (`all-hot`), the existing park ' +
+      'behavior applies. Requires `closed-router` to be on PATH. Default: unset (disabled).',
+    type: 'boolean',
+    required: false,
+    example: '1',
+    category: 'misc',
+  },
+
   // ── Observability / OTLP export ───────────────────────────────────────────
   {
     name: 'AFK_OTLP_ENDPOINT',
@@ -308,6 +332,47 @@ export const MISC_ENV_REGISTRY = [
     type: 'string',
     required: false,
     example: 'Authorization=Bearer tok123,X-Org=acme',
+    category: 'misc',
+  },
+
+  // ── ACP server resource caps ──────────────────────────────────────────────
+  {
+    name: 'AFK_ACP_MAX_SESSIONS',
+    description:
+      'Maximum concurrent live sessions the ACP stdio server accepts. ' +
+      'Further session/new, session/load, and session/resume requests are rejected ' +
+      'with -32003 (resource exhausted) until a session is closed. ' +
+      'Default: 20. Set to 0 for no limit.',
+    type: 'number',
+    required: false,
+    default: '20',
+    example: '50',
+    category: 'misc',
+  },
+  {
+    name: 'AFK_ACP_MAX_WRITE_QUEUE',
+    description:
+      'Maximum pending outbound writes the ACP server queues before applying ' +
+      'backpressure to inbound line processing. Prevents unbounded promise ' +
+      'accumulation from a slow client. Default: 64. Set to 0 for no limit.',
+    type: 'number',
+    required: false,
+    default: '64',
+    example: '128',
+    category: 'misc',
+  },
+
+  // ── Skill manifest ────────────────────────────────────────────────────────
+  {
+    name: 'AFK_SKILLS_MANIFEST_ALWAYS',
+    description:
+      'Always include the skills manifest in the system prompt whenever a skill executor ' +
+      'is present, regardless of whether the session is granted the skill tool. ' +
+      'Set to 1 to restore the pre-grant-gate behaviour. ' +
+      'Default unset (manifest is omitted for sessions that are denied the skill tool).',
+    type: 'boolean',
+    required: false,
+    example: '1',
     category: 'misc',
   },
 ] as const satisfies readonly EnvVarMeta[];

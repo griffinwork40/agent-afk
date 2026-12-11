@@ -10,7 +10,7 @@
 
 import type { TraceSink } from '../trace/index.js';
 import type { AnthropicToolDef, ToolCall, ToolResult } from './types.js';
-import { buildAgentToolDef, buildAgentTypeListing } from '../agents/index.js';
+import { buildAgentToolDef, buildAgentTypeListing, buildComposeTool } from '../agents/index.js';
 import type { AgentExecutionMode } from './subagent/input-parse.js';
 import type { BuildChildConfigArgs } from './subagent/child-config.js';
 import { cancelBackgroundJob as executeBackgroundCancel } from './subagent/background-cancel.js';
@@ -58,6 +58,11 @@ export class SubagentExecutor implements SubagentControl {
     this.ctx.subagentManager.setCwd(cwd);
   }
 
+  /** Update the default model for future subagent dispatches (mid-session /subagent-model). */
+  setDefaultSubagentModel(model: import('../types.js').AgentModelInput): void {
+    this.ctx.defaultSubagentModel = model;
+  }
+
   /**
    * Re-point the trace writer forked sub-agents inherit, after a REPL
    * `/resume` replaced the session that owned the previous writer. Mirrors
@@ -80,9 +85,28 @@ export class SubagentExecutor implements SubagentControl {
    * rather than the tool description, preserving prefix-cache stability (#4217).
    * Providers call this via optional chaining so stubbed executors in tests
    * fall back to the static def.
+   *
+   * When `ctx.nestedAgentAllowlist` is set (a scoped child), the tool def is
+   * filtered to only the permitted types — or returns `null` for an empty
+   * allowlist (providers must omit the `agent` tool entirely in that case) (#4873).
    */
-  describeAgentTool(): AnthropicToolDef {
-    return buildAgentToolDef(this.ctx.agentRegistry);
+  describeAgentTool(): AnthropicToolDef | null {
+    // Empty allowlist: child is not permitted to dispatch any nested agents.
+    // Return null so providers skip the `agent` tool entirely.
+    if (this.ctx.nestedAgentAllowlist !== undefined && this.ctx.nestedAgentAllowlist.length === 0) {
+      return null;
+    }
+    return buildAgentToolDef(this.ctx.agentRegistry, this.ctx.parentModel, this.ctx.nestedAgentAllowlist, this.ctx.backgroundRegistry !== undefined);
+  }
+
+  /**
+   * The `compose` tool definition with a dynamic `model` parameter description
+   * reflecting the live slot bindings and resolved subagent default (#4509).
+   * Providers that wire a composeExecutor should call this instead of importing
+   * the static `composeTool` constant.
+   */
+  describeComposeTool(): AnthropicToolDef {
+    return buildComposeTool(this.ctx.parentModel);
   }
 
   /**
@@ -94,9 +118,13 @@ export class SubagentExecutor implements SubagentControl {
    * byte-identical across sessions, while this string carries the
    * session-specific listing into the already-volatile tail of the system
    * prompt after the `# Environment` block (#4217).
+   *
+   * When `ctx.nestedAgentAllowlist` is set (a scoped child), the listing is
+   * filtered to only the permitted types — or returns empty string for an
+   * empty allowlist (the `agent` tool is omitted entirely in that case) (#4873).
    */
   describeAgentTypeListing(): string {
-    return buildAgentTypeListing(this.ctx.agentRegistry);
+    return buildAgentTypeListing(this.ctx.agentRegistry, this.ctx.nestedAgentAllowlist);
   }
 
   /**
@@ -187,7 +215,7 @@ export class SubagentExecutor implements SubagentControl {
 
   supportsBackgroundJobs(): boolean { return this.ctx.backgroundRegistry !== undefined; }
   hasPromotableForeground(): boolean { return this.supportsBackgroundJobs() && this.promotionTriggers.size > 0; }
-  async cancelBackgroundJob(call: ToolCall): Promise<ToolResult> { return executeBackgroundCancel(this.ctx.backgroundRegistry, call); }
+  async cancelBackgroundJob(call: ToolCall): Promise<ToolResult> { return executeBackgroundCancel(this.ctx.backgroundRegistry, call, this.ctx.parentSession.sessionId); }
   async sendMessageToAgent(call: ToolCall): Promise<ToolResult> { return executeSendMessage(this.ctx.backgroundRegistry, call, this.ctx.parentSession.sessionId); }
   getBackgroundJobHealth(call: ToolCall): ToolResult { return executeBackgroundHealth(this.ctx.backgroundRegistry, call, this.ctx.parentSession.sessionId); }
   hasActiveForeground(): boolean { return this.activeForegroundHandles.size > 0; }

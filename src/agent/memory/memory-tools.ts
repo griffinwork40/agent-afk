@@ -50,7 +50,7 @@ export const memorySearchTool: AnthropicToolDef = {
       },
       category: {
         type: 'string',
-        enum: ['preference', 'convention', 'decision', 'learning'],
+        enum: ['preference', 'convention', 'decision', 'learning', 'episode'],
         description: 'Optional: filter by fact category',
       },
       since: {
@@ -98,7 +98,7 @@ export const memoryUpdateTool: AnthropicToolDef = {
       },
       category: {
         type: 'string',
-        enum: ['preference', 'convention', 'decision', 'learning'],
+        enum: ['preference', 'convention', 'decision', 'learning', 'episode'],
         description: 'Required for fact target',
       },
       evidence: {
@@ -308,6 +308,12 @@ export function createMemoryHandlers(
           source_surface: surface ?? 'cli',
           evidence,
         });
+        if (id === -1) {
+          return {
+            content: store.schemaVersionWarning ?? 'memory store is degraded — fact not persisted',
+            isError: true,
+          };
+        }
         const result: Record<string, unknown> = { id, action: 'set', target: 'fact' };
         if (evidenceGateEnabled() && requiresEvidence(category) && !evidence) {
           result['warning'] = UNCITED_CODEBASE_FACT_WARNING;
@@ -337,6 +343,12 @@ export function createMemoryHandlers(
           parsed.category ?? undefined,
           freshEvidence,
         );
+        if (newId === -1) {
+          return {
+            content: store.schemaVersionWarning ?? 'memory store is degraded — fact not persisted',
+            isError: true,
+          };
+        }
         const result: Record<string, unknown> = {
           id: newId,
           action: 'supersede',
@@ -365,6 +377,12 @@ export function createMemoryHandlers(
           };
         }
         const removed = store.removeFact(parsed.id);
+        if (!removed && store.isDegraded) {
+          return {
+            content: store.schemaVersionWarning ?? 'memory store is degraded — fact not removed',
+            isError: true,
+          };
+        }
         return { content: JSON.stringify({ removed, action: 'remove', target: 'fact' }) };
       }
 

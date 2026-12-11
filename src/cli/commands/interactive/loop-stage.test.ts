@@ -22,6 +22,7 @@ import {
   STAGE_LABEL,
 } from './loop-stage.js';
 import { ResizeBus } from '../../terminal-size.js';
+import { CURSOR_SAVE, CURSOR_RESTORE } from '../../cup-frame-renderer.escapes.js';
 import type { OutputEvent } from '../../../agent/types.js';
 
 function thinkingChunk(content = '...'): OutputEvent {
@@ -314,8 +315,8 @@ describe('LoopStageBar', () => {
 
     const out = joinWrites(stream);
     // Save → CUP → clear-line → content → restore, all in one synchronous blob.
-    expect(out.startsWith('\x1b[s')).toBe(true);
-    expect(out.endsWith('\x1b[u')).toBe(true);
+    expect(out.startsWith(CURSOR_SAVE)).toBe(true);
+    expect(out.endsWith(CURSOR_RESTORE)).toBe(true);
     expect(out).toContain('\x1b[2K');
     expect(out).toContain('\x1b[23;1H');
     // The active stage is rendered with the solid diamond glyph.

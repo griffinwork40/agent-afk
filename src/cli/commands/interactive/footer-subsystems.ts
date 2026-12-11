@@ -14,6 +14,7 @@ import { setShellPassthrough } from '../../slash/commands/sh.js';
 import { setShProcessJobs } from '../../slash/commands/sh.process-jobs.js';
 import type { TurnState } from './repl-loop-shared.js';
 import { startFooterPainters } from './footer-painters.js';
+import { createAdvisoryNotices } from './advisories.js';
 
 /**
  * The persistent footer subsystems owned by a single `runReplLoop`. Returned
@@ -33,6 +34,8 @@ export interface FooterSubsystems {
   peerNotifier: PeerInboxNotifier;
   /** Settled `bash run_in_background` jobs; undefined when no registry is wired. */
   processJobNotifier: ProcessJobNotifier | undefined;
+  /** Cooldown-gated ambient advisories (`advisories.ts`); drained between turns. Optional so test doubles may omit it. */
+  advisoryNotices?: () => string[];
 }
 
 /**
@@ -129,7 +132,10 @@ export function setupFooterSubsystems(
   // ShellPassthrough drain contract. Subscribed here (with the other
   // registry-driven subsystems); unsubscribed by the orchestrator's finally
   // via dispose() so a swapped/late-settling job can't touch a dead buffer.
-  const bgResultNotifier = new BgResultNotifier(ctx.backgroundRegistry, ctx.detachRegistry);
+  // Pass the session id so the notifier filters out jobs dispatched by child
+  // subagents (depth > 0) — their results belong to that child's root-session
+  // delivery path, not to this top-level REPL (#5177 item 3).
+  const bgResultNotifier = new BgResultNotifier(ctx.backgroundRegistry, ctx.detachRegistry, () => ctx.stats.sessionId);
   // Expose buffer reset so the /resume swap path can drop outgoing-session jobs.
   ctx.clearBgResultBuffer = () => bgResultNotifier.reset();
   return {
@@ -142,5 +148,6 @@ export function setupFooterSubsystems(
     shellPassthrough,
     bgResultNotifier, peerNotifier: buildAndWirePeerNotifier(ctx),
     processJobNotifier: ctx.processJobs !== undefined ? new ProcessJobNotifier(ctx.processJobs) : undefined,
+    advisoryNotices: createAdvisoryNotices(() => ctx.stats.cwd ?? process.cwd()),
   };
 }

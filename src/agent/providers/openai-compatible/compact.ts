@@ -30,11 +30,14 @@ import { emitCompaction } from '../../trace/emit.js';
 import { traceTransientRetry, traceExhaustedRetry } from '../shared/transient-retry.trace.js';
 import { DEFAULT_TRANSIENT_MAX_RETRIES } from '../shared/transient-retry.js';
 import type { TraceSink } from '../../trace/index.js';
-import type { CompactionTrigger } from '../../trace/types.js';
+import type { CompactionTrigger } from '../../trace/types.compaction.js';
 import {
   COMPACT_ACK_TEXT,
   COMPACT_SUMMARY_HEADER,
+  TOOL_ARGS_EXCERPT_CHARS,
+  TOOL_RESULT_EXCERPT_CHARS,
   byteLengthOf,
+  excerptHeadTail,
   isMicrocompactPlaceholder,
   microcompactToolResults as sharedMicrocompactToolResults,
   readKeepLastN,
@@ -57,9 +60,6 @@ function toolCallsOf(msg: OpenAIMessage): OpenAIMessage['tool_calls'] {
   return Array.isArray(msg.tool_calls) ? msg.tool_calls : undefined;
 }
 
-function truncateArgs(args: string): string {
-  return args.length > 240 ? args.slice(0, 237) + '...' : args;
-}
 
 /** True for real user input. Tool results are `role:'tool'`, not `'user'`. */
 export function isFreshUserTurn(msg: OpenAIMessage): boolean {
@@ -78,12 +78,37 @@ function renderMessage(msg: OpenAIMessage): string {
           : 'System';
   const lines: string[] = [speaker + ':'];
 
+  // Tool-result content is excerpted head-and-tail (errors and final results
+  // sit at the end); user/assistant prose is rendered whole.
+  // For tool messages with array content, join all text parts first and excerpt
+  // the joined string once — matching the Anthropic renderer's behaviour and
+  // ensuring a multi-part result is bounded to TOOL_RESULT_EXCERPT_CHARS total,
+  // not N × TOOL_RESULT_EXCERPT_CHARS.
   if (typeof msg.content === 'string') {
-    if (msg.content.length > 0) lines.push(msg.content);
+    if (msg.content.length > 0) {
+      const text = msg.role === 'tool' ? excerptHeadTail(msg.content, TOOL_RESULT_EXCERPT_CHARS) : msg.content;
+      lines.push(text);
+    }
   } else if (Array.isArray(msg.content)) {
-    for (const part of msg.content) {
-      if (part.type === 'text') lines.push(part.text);
-      else if (part.type === 'image_url') lines.push('[image]');
+    if (msg.role === 'tool') {
+      // Collect all text parts, join with newline to preserve part boundaries,
+      // then excerpt once — matching the Anthropic renderer and bounding the
+      // total to TOOL_RESULT_EXCERPT_CHARS regardless of part count.
+      const joined = msg.content
+        .filter((p) => p.type === 'text')
+        .map((p) => (p as { type: 'text'; text: string }).text)
+        .join('\n');
+      if (joined.length > 0) lines.push(excerptHeadTail(joined, TOOL_RESULT_EXCERPT_CHARS));
+      // Retain a placeholder for image parts so image-only or mixed arrays
+      // don't silently render as an empty body.
+      for (const p of msg.content) {
+        if (p.type === 'image_url') lines.push('[image]');
+      }
+    } else {
+      for (const part of msg.content) {
+        if (part.type === 'text') lines.push((part as { type: 'text'; text: string }).text);
+        else if (part.type === 'image_url') lines.push('[image]');
+      }
     }
   }
 
@@ -91,7 +116,7 @@ function renderMessage(msg: OpenAIMessage): string {
   if (toolCalls) {
     for (const tc of toolCalls) {
       const name = tc.function.name;
-      const args = truncateArgs(tc.function.arguments);
+      const args = excerptHeadTail(tc.function.arguments, TOOL_ARGS_EXCERPT_CHARS);
       lines.push(`[tool call: ${name} ${args}]`);
     }
   }
@@ -246,6 +271,8 @@ export interface CompactOpenAIHistoryDeps {
   usedFraction?: number;
   /** Fullness fraction at/above which the keep-window may shrink. */
   shrinkAtFraction?: number;
+  /** Character cap on the summarizer transcript (see runCompactionCore). */
+  summarizerInputMaxChars?: number;
 }
 
 /**
@@ -275,6 +302,7 @@ export async function compactOpenAIHistory(
       keepLastN: readKeepLastN(),
       usedFraction: deps.usedFraction,
       shrinkAtFraction: deps.shrinkAtFraction,
+      ...(deps.summarizerInputMaxChars !== undefined ? { summarizerInputMaxChars: deps.summarizerInputMaxChars } : {}),
       summarize: (transcript) => deps.summarize(transcript, controller.signal),
       isAborted: () => controller.signal.aborted,
       abortInFlight: () => controller.abort(),
@@ -289,6 +317,7 @@ export async function compactOpenAIHistory(
           messagesBefore: info.messagesBefore,
           messagesAfter: info.messagesAfter,
           tokensSavedEstimate: info.tokensSavedEstimate,
+          summarizerInputCharsDropped: info.summarizerInputCharsDropped,
         });
       },
       onRetry: traceTransientRetry(deps.traceWriter, 'compaction', DEFAULT_TRANSIENT_MAX_RETRIES),
@@ -310,15 +339,15 @@ export async function compactOpenAIHistory(
     env.AFK_MICROCOMPACT_DELEGATION_BYTES,
   );
   const { blocksCleared, bytesReclaimed, firstClearedIndex } = microcompactToolResults(deps.priorTurns, opts);
-  if (blocksCleared > 0 && !result.compacted) {
-    return {
-      compacted: false,
-      reason: 'microcompacted',
-      messagesBefore,
-      messagesAfter: deps.priorTurns.length,
-      microcompaction: { blocksCleared, bytesReclaimed, ...(firstClearedIndex !== undefined ? { firstClearedIndex } : {}) },
-    };
-  }
-
-  return result;
+  if (blocksCleared === 0) return result;
+  const microcompaction = { blocksCleared, bytesReclaimed, ...(firstClearedIndex !== undefined ? { firstClearedIndex } : {}) };
+  // A successful summary keeps its own result; the cleared counts ride along.
+  if (result.compacted) return { ...result, microcompaction };
+  return {
+    compacted: false,
+    reason: 'microcompacted',
+    messagesBefore,
+    messagesAfter: deps.priorTurns.length,
+    microcompaction,
+  };
 }

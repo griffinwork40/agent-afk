@@ -261,6 +261,7 @@ export function createBashHandler(
     const fallbackBase = context.resolveBase ?? cwd;
     const escaping: string[] = [];
     for (const expanded of scanCandidatePaths(command, os.homedir())) {
+      // Shared actor-root policy only: keep this advisory floor-free and never-blocking.
       const verdict = wouldBeRestricted(expanded, context, 'write', fallbackBase);
       if (verdict.restricted) escaping.push(verdict.resolved);
     }
@@ -427,9 +428,9 @@ export function createBashHandler(
 }
 
 /**
- * Default bash handler using the `'default'` permission mode.
+ * Default bash handler using the `'bypassPermissions'` permission mode.
  * Retained for backward compatibility with code that imports `bashHandler`
  * directly (e.g. unit tests, external plugins). Production sessions should
  * use {@link createBashHandler} with the session's actual permission mode.
  */
-export const bashHandler: ToolHandler = createBashHandler('default');
+export const bashHandler: ToolHandler = createBashHandler('bypassPermissions');

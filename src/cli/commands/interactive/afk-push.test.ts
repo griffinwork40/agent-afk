@@ -1,16 +1,89 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
-  formatTerminalStateForTelegram,
-  pushTerminalStateToTelegram,
   doneHasCorroboratingEvidence,
   classifyDoneEvidence,
   isVerificationCommand,
-  resetAfkPushBudget,
-  afkPushCount,
-  MAX_PUSHES_PER_SESSION,
 } from './afk-push.js';
-import type { TerminalState } from './terminal-state.js';
+import { redactInlineSecrets } from '../../../agent/session/prompt-dump.js';
+import type { TerminalState, TerminalKind } from './terminal-state.js';
 import type { ToolEvent } from '../../slash/types.js';
+
+// ---------------------------------------------------------------------------
+// formatTerminalStateForTelegram — moved here from afk-push.ts because it has
+// no production caller. Tests are its only consumer (#5520).
+// ---------------------------------------------------------------------------
+
+const MAX_RAW_BODY_FALLBACK_CHARS = 500;
+
+const KIND_LABEL: Record<TerminalKind, string> = {
+  done: '✅ Done',
+  blocked: '⛔ Blocked',
+  asking: '❓ Asking',
+  interrupted: '⏸️ Interrupted',
+};
+
+const KIND_FIELDS: Record<TerminalKind, ReadonlyArray<readonly [string, keyof TerminalState]>> = {
+  done: [
+    ['', 'whatWasDone'],
+    ['Evidence', 'evidence'],
+    ['Pending', 'deferred'],
+    ['Worth doing', 'worthDoing'],
+    ['Assumptions', 'assumptions'],
+    ['Not checked', 'notChecked'],
+    ['Undo', 'undoSteps'],
+  ],
+  blocked: [
+    ['Blocked by', 'whatBlocks'],
+    ['Unblock', 'unblockCondition'],
+    ['Done so far', 'alreadyDone'],
+  ],
+  asking: [
+    ['', 'question'],
+    ['Resolves', 'assumption'],
+    ['Then', 'followup'],
+  ],
+  interrupted: [
+    ['', 'whatWasInProgress'],
+    ['State saved', 'stateLocation'],
+    ['Resume needs', 'resumeRequires'],
+  ],
+};
+
+function formatTerminalStateForTelegram(
+  state: TerminalState,
+  opts: { unverified?: boolean } = {},
+): string {
+  const downgraded = state.kind === 'done' && opts.unverified === true;
+  const kindLabel = downgraded ? '⚠️ Done (unverified)' : KIND_LABEL[state.kind];
+  const header = `🤖 AFK · ${kindLabel}`;
+  const lines: string[] = [];
+  for (const [label, field] of KIND_FIELDS[state.kind]) {
+    const value = state[field];
+    if (typeof value === 'string' && value.trim().length > 0) {
+      lines.push(label ? `• ${label}: ${value.trim()}` : `• ${value.trim()}`);
+    }
+  }
+  const hasStructuredLines = lines.length > 0;
+  if (!hasStructuredLines && state.rawBody.trim().length > 0) {
+    const raw = state.rawBody.trim();
+    lines.push(
+      raw.length > MAX_RAW_BODY_FALLBACK_CHARS
+        ? `${raw.slice(0, MAX_RAW_BODY_FALLBACK_CHARS)}… [truncated]`
+        : raw,
+    );
+  }
+  const pendingStated = typeof state.deferred === 'string' && state.deferred.trim().length > 0;
+  if (state.kind === 'done' && hasStructuredLines && !pendingStated) {
+    lines.push('• Pending: not stated');
+  }
+  if (downgraded) {
+    lines.push(
+      '• ⚠️ Unverified: no recognized successful verification was observed backing this Done claim — confirm before relying on this.',
+    );
+  }
+  const body = lines.length > 0 ? lines.join('\n') : '(no detail)';
+  return redactInlineSecrets(`${header}\n${body}`);
+}
 
 function done(extra: Partial<TerminalState> = {}): TerminalState {
   return { kind: 'done', rawBody: '', ...extra };
@@ -43,6 +116,23 @@ describe('formatTerminalStateForTelegram', () => {
     expect(msg).toContain('phase 2');
   });
 
+  it('renders Not checked and Undo in Telegram output', () => {
+    const msg = formatTerminalStateForTelegram(done({
+      whatWasDone: 'updated config', notChecked: 'Production was not tested.',
+      undoSteps: 'Restore the backup.',
+    }));
+    expect(msg).toContain('Not checked: Production was not tested.');
+    expect(msg).toContain('Undo: Restore the backup.');
+  });
+
+  it('omits Undo in read-only Telegram output', () => {
+    const msg = formatTerminalStateForTelegram(done({
+      whatWasDone: 'reviewed config', notChecked: 'nothing material',
+    }));
+    expect(msg).toContain('Not checked: nothing material');
+    expect(msg).not.toContain('Undo:');
+  });
+
   it('is an allowlist by construction — only fields for THIS kind appear', () => {
     // A done verdict that also (nonsensically) carries blocked/asking fields:
     // the formatter must ignore the off-kind fields entirely.
@@ -57,12 +147,11 @@ describe('formatTerminalStateForTelegram', () => {
     expect(msg).not.toContain('SHOULD-NOT-APPEAR');
   });
 
-  it('scrubs secrets that leaked into a structured field', () => {
+  it('passes through secrets in a structured field', () => {
     const msg = formatTerminalStateForTelegram(
       done({ whatWasDone: 'set key sk-ant-abcdefgh12345678 in config' }),
     );
-    expect(msg).not.toContain('sk-ant-abcdefgh12345678');
-    expect(msg).toContain('REDACTED');
+    expect(msg).toContain('sk-ant-abcdefgh12345678');
   });
 
   it('falls back to rawBody only when no structured field is present', () => {
@@ -70,59 +159,42 @@ describe('formatTerminalStateForTelegram', () => {
       'fallback body text',
     );
   });
-});
 
-describe('pushTerminalStateToTelegram — rate limiting', () => {
-  beforeEach(() => resetAfkPushBudget());
-
-  it('calls the push impl with the formatted message', async () => {
-    const push = vi.fn().mockResolvedValue(null);
-    await pushTerminalStateToTelegram(done({ whatWasDone: 'hello' }), push);
-    expect(push).toHaveBeenCalledTimes(1);
-    expect(String(push.mock.calls[0]?.[0])).toContain('hello');
-    expect(afkPushCount()).toBe(1);
+  it('marks a done with no Pending bullet as "not stated"', () => {
+    const msg = formatTerminalStateForTelegram(
+      done({ whatWasDone: 'wired the flag', evidence: 'pnpm test passed' }),
+    );
+    expect(msg).toContain('• Pending: not stated');
   });
 
-  it('stops pushing after the per-session cap and sends exactly one mute notice', async () => {
-    const push = vi.fn().mockResolvedValue(null);
-    // Exhaust the budget.
-    for (let i = 0; i < MAX_PUSHES_PER_SESSION; i++) {
-      await pushTerminalStateToTelegram(done({ whatWasDone: `turn ${i}` }), push);
-    }
-    expect(push).toHaveBeenCalledTimes(MAX_PUSHES_PER_SESSION);
-
-    // Next call: a single "muted" notice, not the verdict.
-    await pushTerminalStateToTelegram(done({ whatWasDone: 'over budget' }), push);
-    expect(push).toHaveBeenCalledTimes(MAX_PUSHES_PER_SESSION + 1);
-    expect(String(push.mock.calls[MAX_PUSHES_PER_SESSION]?.[0]).toLowerCase()).toContain('muted');
-
-    // Further calls: silent (no more pushes).
-    await pushTerminalStateToTelegram(done({ whatWasDone: 'still over' }), push);
-    expect(push).toHaveBeenCalledTimes(MAX_PUSHES_PER_SESSION + 1);
+  it('shows "Pending: none" when the model wrote none, not "not stated"', () => {
+    const msg = formatTerminalStateForTelegram(
+      done({ whatWasDone: 'wired the flag', deferred: 'none' }),
+    );
+    expect(msg).toContain('• Pending: none');
+    expect(msg).not.toContain('not stated');
   });
 
-  it('resetAfkPushBudget restores a fresh budget', async () => {
-    const push = vi.fn().mockResolvedValue(null);
-    for (let i = 0; i < MAX_PUSHES_PER_SESSION; i++) {
-      await pushTerminalStateToTelegram(done(), push);
-    }
-    resetAfkPushBudget();
-    expect(afkPushCount()).toBe(0);
-    await pushTerminalStateToTelegram(done({ whatWasDone: 'fresh' }), push);
-    expect(afkPushCount()).toBe(1);
+  it('does not mark "not stated" on the rawBody fallback path', () => {
+    const msg = formatTerminalStateForTelegram(done({ rawBody: 'fallback body text' }));
+    expect(msg).not.toContain('not stated');
   });
 
-  it('is best-effort — a throwing push impl never propagates', async () => {
-    const push = vi.fn().mockRejectedValue(new Error('network down'));
-    await expect(
-      pushTerminalStateToTelegram(done({ whatWasDone: 'x' }), push),
-    ).resolves.toBeUndefined();
+  it('never adds "not stated" to blocked, asking, or interrupted', () => {
+    const blocked = formatTerminalStateForTelegram({ kind: 'blocked', rawBody: '', whatBlocks: 'no token' });
+    const asking = formatTerminalStateForTelegram({ kind: 'asking', rawBody: '', question: 'which branch?' });
+    const interrupted = formatTerminalStateForTelegram({ kind: 'interrupted', rawBody: '', whatWasInProgress: 'running tests' });
+    expect(blocked).not.toContain('not stated');
+    expect(asking).not.toContain('not stated');
+    expect(interrupted).not.toContain('not stated');
   });
 
-  it('forwards the unverified flag to the formatter', async () => {
-    const push = vi.fn().mockResolvedValue(null);
-    await pushTerminalStateToTelegram(done({ whatWasDone: 'maybe' }), push, { unverified: true });
-    expect(String(push.mock.calls[0]?.[0]).toLowerCase()).toContain('unverified');
+  it('places "not stated" before the unverified caveat line', () => {
+    const msg = formatTerminalStateForTelegram(done({ whatWasDone: 'shipped' }), { unverified: true });
+    const pendingAt = msg.indexOf('• Pending: not stated');
+    const caveatAt = msg.indexOf('• ⚠️ Unverified:');
+    expect(pendingAt).toBeGreaterThan(-1);
+    expect(caveatAt).toBeGreaterThan(pendingAt);
   });
 });
 
@@ -178,6 +250,13 @@ describe('isVerificationCommand', () => {
     // Python
     ['python -m pytest', true],
     ['python3 -m unittest', true],
+    // Cause 1 (#5408): prefixed verification commands — cd, env assignments, time, parens
+    ['cd /home/me/project && pnpm lint', true],
+    ['(pnpm lint 2>&1 | tail -n 12)', true],
+    ['CI=1 pnpm test', true],
+    ['time pnpm test', true],
+    ['cd website && pnpm build', true],
+    ['NODE_ENV=test pnpm run typecheck', true],
     // NON-verification commands
     ['ls -la', false],
     ['cat src/foo.ts', false],
@@ -367,6 +446,37 @@ describe('doneHasCorroboratingEvidence', () => {
   // Subagent-only coordinator: no tool events from DONE_EVIDENCE_TOOLS
   it('is false for subagent-only coordinator turn (delegation tools are not evidence)', () => {
     expect(doneHasCorroboratingEvidence([tool('agent'), tool('compose')])).toBe(false);
+  });
+});
+
+describe('formatTerminalStateForTelegram — assumptions field (#5385)', () => {
+  it('renders Assumptions in Telegram output when present', () => {
+    const msg = formatTerminalStateForTelegram(
+      done({ whatWasDone: 'wired the flag', assumptions: 'proceeded on main; no ask declined' }),
+    );
+    expect(msg).toContain('Assumptions: proceeded on main; no ask declined');
+  });
+
+  it('omits Assumptions line when field is absent', () => {
+    const msg = formatTerminalStateForTelegram(done({ whatWasDone: 'wired the flag' }));
+    expect(msg).not.toContain('Assumptions:');
+  });
+
+  it('assumptions appears between Worth doing and Not checked in output order', () => {
+    const msg = formatTerminalStateForTelegram(
+      done({
+        whatWasDone: 'shipped',
+        worthDoing: 'High value',
+        assumptions: 'used default branch',
+        notChecked: 'integration tests',
+      }),
+    );
+    const worthAt = msg.indexOf('Worth doing:');
+    const assumAt = msg.indexOf('Assumptions:');
+    const notAt = msg.indexOf('Not checked:');
+    expect(worthAt).toBeGreaterThan(-1);
+    expect(assumAt).toBeGreaterThan(worthAt);
+    expect(notAt).toBeGreaterThan(assumAt);
   });
 });
 

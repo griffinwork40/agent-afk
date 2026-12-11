@@ -66,6 +66,7 @@ vi.mock('../../agent/default-hook-registry.js', () => ({
 vi.mock('../../agent/memory/index.js', () => ({
   MemoryStore: vi.fn(function () { return { close: vi.fn() }; }),
   injectHotMemory: (c: unknown) => c,
+  injectEpisodeRecall: (c: unknown) => c,
   injectGoalPrompt: (config: unknown) => config,
   MEMORY_TOOL_NAMES: [],
   memoryToolSchemas: [],
@@ -146,7 +147,7 @@ vi.mock('../slash/session-stats.js', () => ({
     turnTokens: [],
     turns: [],
     model: 'sonnet',
-    permissionMode: 'default',
+    permissionMode: 'bypassPermissions',
     sessionId: 'test-session-uuid',
   })),
   recordTurn: vi.fn(() => ({ user: '', assistant: '', timestamp: Date.now() })),

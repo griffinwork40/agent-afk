@@ -106,8 +106,11 @@ export interface SubagentHandle<T = unknown> {
    * The message is buffered in a ring buffer (capacity 3) and delivered by
    * the provider loop's inter-round hook. Silently dropped when the subagent
    * has reached a terminal state or the controller is aborted.
+   *
+   * Returns `true` when the message was accepted into the ring buffer,
+   * `false` when it was silently dropped (terminal status or aborted controller).
    */
-  steer(text: string): void;
+  steer(text: string): boolean;
 }
 
 /**
@@ -217,6 +220,23 @@ export class SubagentHandleImpl<T> implements SubagentHandle<T> {
 
   get pendingBillingStreams(): Promise<void>[] {
     return [...this._pendingBillingStreams];
+  }
+
+  /**
+   * Number of workspace entries buffered for delivery at the next
+   * tool-call boundary. Zero when the buffer has been drained or when
+   * no workspace_subscribe tool call has been issued by this child.
+   *
+   * Exposed as a public accessor so the lifecycle test
+   * (`workspace-subscribe.lifecycle.test.ts`) can assert buffer state without
+   * reaching into the `_pendingWorkspaceEntries` internal array directly.
+   * Other test suites that mutate the array (`workspace-subscription-wiring.test.ts`,
+   * `handle.test.ts`) still access `_pendingWorkspaceEntries` directly.
+   *
+   * @internal Test-only accessor; not part of the `SubagentHandle<T>` interface.
+   */
+  get pendingWorkspaceEntryCount(): number {
+    return this._pendingWorkspaceEntries.length;
   }
 
   /** Compatibility accessor for package-internal callers of the previous ledger. */
@@ -349,7 +369,13 @@ export class SubagentHandleImpl<T> implements SubagentHandle<T> {
       this._lastDurationMs = Date.now() - startTime;
       this._currentStatus = 'succeeded';
       this.latestTerminalStatus = 'succeeded';
-      return await drainAndEmitSuccess(this, msg, startTime, sinkOverride, billingContext);
+      // #5544 L1-04: compute the absolute deadline so drain turns share the
+      // same wall-clock budget as the initial turn. When timeoutMs <= 0 no
+      // budget applies; passing 0 makes withTimeout a no-op inside the drain.
+      const deadlineMs = Number.isFinite(this.timeoutMs) && this.timeoutMs > 0
+        ? startTime + this.timeoutMs
+        : 0;
+      return await drainAndEmitSuccess(this, msg, startTime, sinkOverride, billingContext, deadlineMs);
     } catch (err) {
       this._lastDurationMs = Date.now() - startTime;
       // Invariant: own-budget timeouts classify 'failed', inherited (cascaded)
@@ -652,19 +678,20 @@ export class SubagentHandleImpl<T> implements SubagentHandle<T> {
    * picker (Ctrl+C → Steer) which delivers through the REPL turn loop,
    * not through this method. See `interrupt-picker.ts` for that path.
    */
-  steer(text: string): void {
-    if (!text.trim()) return;
+  steer(text: string): boolean {
+    if (!text.trim()) return false;
     if (
       (this._currentStatus === 'succeeded' ||
         this._currentStatus === 'failed' ||
         this._currentStatus === 'cancelled') &&
       !this._drainingMessages
     ) {
-      return;
+      return false;
     }
-    if (this._controller.signal.aborted) return;
+    if (this._controller.signal.aborted) return false;
     if (this._steeringMessages.length >= 3) this._steeringMessages.shift();
     this._steeringMessages.push(text);
+    return true;
   }
 
   /**

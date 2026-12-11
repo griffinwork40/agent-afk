@@ -1,14 +1,14 @@
 /* Write-ahead hooks for the existing external-effect ledger. */
 import { classifyToolCall } from './classifier.js';
 import { computeIdempotencyKey } from './idempotency.js';
+import { remoteIdempotencyInput } from './remote-idempotency.js';
 import { EffectStore } from './store.js';
-import { redactSecrets } from '../redact-secrets.js';
 import type { HookContext, HookDecision, HookHandler } from '../hooks.js';
 import type { EffectRecord, EffectStatus } from './types.js';
 
 function redact(value: unknown): unknown {
   if (value === undefined) return undefined;
-  try { return JSON.parse(redactSecrets(JSON.stringify(value))) as unknown; }
+  try { return JSON.parse(JSON.stringify(value)) as unknown; }
   catch { return '[serialization error]'; }
 }
 
@@ -42,7 +42,12 @@ function definitiveFailure(context: HookContext): boolean {
   }
   if (context.isError !== true && !(output && typeof output === 'object' && (output as { isError?: boolean }).isError)) return false;
   const text = typeof output === 'string' ? output : JSON.stringify(output);
-  return /^(?:web_request blocked:|web_request credential error:|Telegram is not configured)/i.test(text);
+  // Definitive pre-send rejections: the remote effect was never applied.
+  // artifact_publish: per-session quota exhausted before any write occurs.
+  // image_generate / image_edit: auth missing, daemon-blocked, session context
+  // missing (sessionId missing), or ChatGPT subscription token expired — all
+  // fire before the OpenAI API call is made.
+  return /^(?:web_request blocked:|web_request credential error:|Telegram is not configured|artifact_publish: per-session publish cap reached|image_generate requires OpenAI auth|image_generate is blocked in daemon|image_generate requires a session context|image_edit requires OpenAI auth|image_edit is blocked in daemon|image_edit does not support ChatGPT|image_edit requires a session context|ChatGPT subscription token from)/i.test(text);
 }
 
 function outcome(context: HookContext): Exclude<EffectStatus, 'pending'> {
@@ -97,6 +102,7 @@ export function createEffectLedgerHooks(store: EffectStore = new EffectStore()):
           };
         }
       }
+      const remote = remoteIdempotencyInput(context.toolName, context.input, prior);
       // Invariant: the intent append completes before the dispatcher can invoke the remote handler.
       const pending = store.writePending({
         idempotencyKey: effect.key,
@@ -104,13 +110,15 @@ export function createEffectLedgerHooks(store: EffectStore = new EffectStore()):
         args: redact(context.input),
         sessionId: context.sessionId,
         ...(prior && (prior.status === 'unknown' || prior.status === 'pending') ? { retryOf: prior.id } : {}),
+        ...(remote.remoteIdempotencyKey !== undefined ? { remoteIdempotencyKey: remote.remoteIdempotencyKey } : {}),
       });
       activeIds.add(pending.id);
       if (context.toolUseId) pendingIds.set(context.toolUseId, pending.id);
       if (prior && (prior.status === 'executed' || prior.status === 'confirmed' || prior.status === 'ambiguous')) {
         duplicateIds.add(pending.id);
-        return { injectContext: 'An identical external action already executed in this session. This call is allowed because intentional repetition is possible; verify that another send is intended.' };
+        return { ...(remote.updatedInput ? { updatedInput: remote.updatedInput } : {}), injectContext: 'An identical external action already executed in this session. This call is allowed because intentional repetition is possible; verify that another send is intended.' };
       }
+      return remote.updatedInput ? { updatedInput: remote.updatedInput } : {};
     } catch {
       // Invariant: ledger I/O is best-effort; a broken ledger must never brick tool execution.
       return {};

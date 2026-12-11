@@ -119,7 +119,11 @@ export function projectJournalMessages(
       // projection so the /rewind picker and the transcript show only what the
       // user actually typed.
       const text = isPreamble(raw) ? (extractUserContent(raw) ?? raw) : raw;
-      records.push({ kind: 'user', text: clip(text, MAX_TEXT_LEN) });
+      // When stripping peeled context, `input` marks the result as the
+      // caller's own text so ledger readers never peel a second envelope.
+      records.push(text === raw
+        ? { kind: 'user', text: clip(text, MAX_TEXT_LEN) }
+        : { kind: 'user', text: clip(text, MAX_TEXT_LEN), input: clip(text, MAX_TEXT_LEN) });
       continue;
     }
     for (const block of message.content) {
@@ -138,7 +142,7 @@ export function projectJournalMessages(
           const content = clip(block.content.map((p) => p.type === 'text' ? p.text : `[${p.type}]`).join('\n'), MAX_TOOL_INPUT_LEN);
           const toolName = tools.get(block.toolUseId);
           records.push(block.isError
-            ? { kind: 'tool_error', content, ...(toolName ? { toolName } : {}) }
+            ? { kind: 'tool_error', toolUseId: block.toolUseId, content, ...(toolName ? { toolName } : {}) }
             : { kind: 'tool_result', toolUseId: block.toolUseId, content, ...(durationOf(toolDurations, block.toolUseId)), ...(toolName ? { toolName } : {}) });
           break;
         }

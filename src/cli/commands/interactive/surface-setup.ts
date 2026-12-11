@@ -17,6 +17,8 @@ import {
   wireCompositorIntoCtx,
   wireSlashCtxCallbacks,
 } from './surface-setup.wiring.js';
+import { cycleDiffCap, diffCapHint } from './tool-lane-diff-cap.js';
+import { palette } from '../../palette.js';
 
 /**
  * Dependencies surface-setup needs from phases that have not been
@@ -118,7 +120,7 @@ export async function setupSurface(
       // Replicated from the user-turn onShiftTab handler below — the
       // persistent compositor uses ONE onShiftTab across both phases
       // (the permission-mode cycle is REPL-global, not turn-scoped). Shift+Tab
-      // advances the ring default → plan → bypass → default (AFK stays on
+      // toggles the two-stop ring plan ↔ bypassPermissions (AFK stays on
       // /afk); cf. `/plan off`, which saves the plan + implements it.
       cyclePermissionMode(ctx.slashCtx).catch(() => {});
       ctx.statusLine.rearm();
@@ -126,6 +128,13 @@ export async function setupSurface(
     // Ctrl+O → open $EDITOR seeded with the input buffer, mirroring the
     // /editor slash command. See buildOpenEditorCallback in surface-setup.wiring.ts.
     onOpenEditor: buildOpenEditorCallback(surface, ctx),
+    // Ctrl+X D changes future diff output only; committed scrollback is unchanged.
+    // Read the writer lazily: wireCompositorIntoCtx installs commitAbove after
+    // armCompositor resolves, before the first readLine can invoke this callback.
+    onCycleDiffCap: () => {
+      cycleDiffCap();
+      ctx.completionWriter.fn(palette.dim(diffCapHint()));
+    },
     onOpenOutputViewer: buildOutputViewerCallback(ctx.capturePathRef, () => surface.getCompositor()),
     // StatusLine doubles as DECSTBM scroll-region guard so commitAbove
     // writes survive the persistent bottom-row reservation.

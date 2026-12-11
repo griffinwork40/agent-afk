@@ -69,30 +69,16 @@ import { env } from '../../../config/env.js';
 import { clampTimerDelayMs, MAX_TIMER_DELAY_MS } from './timer-limits.js';
 
 /**
- * Default post-first-byte stall window (ms).
+ * Default post-first-byte stall window (ms): 2 minutes (issue #5499).
  *
- * Empirically derived from 12,381 witness traces under `~/.afk/state/witness/`
- * (712,701 events), measuring the POST-first-byte stream phase as
- * `model_ttfb` → the round's first `tool_call` event. That span contains the
- * whole streamed response and NO tool-execution time (tools dispatch only after
- * the stream loop closes), so it is a strict upper bound on any single silent
- * gap inside those rounds — the quantity this watchdog actually measures.
- *
- *   n = 86,076 rounds
- *   p50    =      3,309 ms
- *   p95    =     61,021 ms
- *   p99    =    121,777 ms
- *   p99.9  =    233,734 ms
- *   max    =  1,111,064 ms  (18.5 min — a real, healthy, progressing round)
- *
- * 20 minutes sits above the observed maximum TOTAL stream duration, so no
- * historical round could have tripped it even if it had spent its entire
- * duration in one silent gap (≈9.9× p99.9, ≈5.1× the `loop_end`-derived p99).
- * It is also far below the 38.9 / 63.5-minute hangs of issue #762, so the
- * defect is bounded. Raise it (or set `0`) for workloads that legitimately
- * stall longer than this between tokens.
+ * The window measures the silent gap between consecutive stream events, not the
+ * total round duration. It resets on every SSE content event (including thinking
+ * tokens), so a long but actively-streaming round is never cut off. Two minutes
+ * with no output during active streaming is treated as a stall, since it is most
+ * likely a dead connection. Raise it (or set `0`) for workloads that legitimately
+ * pause longer between tokens. Once partial-content rescue ships (#5498), 30 s is safe.
  */
-export const DEFAULT_MODEL_STALL_TIMEOUT_MS = 1_200_000;
+export const DEFAULT_MODEL_STALL_TIMEOUT_MS = 120_000;
 
 /**
  * Resolve the configured stall window from `AFK_MODEL_STALL_TIMEOUT_MS`.
@@ -153,6 +139,17 @@ export interface StreamStallHandle {
    * watchdog is dormant (the pre-first-byte window belongs to the TTFB bound).
    */
   progress(): void;
+  /**
+   * Pause the stall timer without disposing it. Used by `abortable-stream.ts`
+   * to freeze the watchdog while the session is paused via `afk pause` so
+   * the pause duration is not counted as stall time (issue #762 follow-up).
+   */
+  suspend(): void;
+  /**
+   * Re-arm the stall timer after a {@link suspend}. Treats the resume as a
+   * fresh progress event so the full window restarts from now.
+   */
+  resumeTimer(): void;
   /** Release the timer + listeners. Idempotent; safe to call in a `finally`. */
   dispose(): void;
 }
@@ -185,6 +182,8 @@ export function armStreamStallWatchdog(
       signal: baseSignal,
       timedOut: () => false,
       progress: () => {},
+      suspend: () => {},
+      resumeTimer: () => {},
       dispose: () => {},
     };
   }
@@ -194,6 +193,7 @@ export function armStreamStallWatchdog(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let didTimeout = false;
   let disposed = false;
+  let suspended = false;
 
   const fire = (armedAt: number): void => {
     if (disposed || didTimeout) return;
@@ -213,7 +213,7 @@ export function armStreamStallWatchdog(
   };
 
   const progress = (): void => {
-    if (disposed || didTimeout) return;
+    if (disposed || didTimeout || suspended) return;
     if (timer !== undefined) clearTimeout(timer);
     const armedAt = Date.now();
     const t = setTimeout(() => fire(armedAt), timeoutMs);
@@ -229,10 +229,28 @@ export function armStreamStallWatchdog(
     timer = undefined;
   };
 
+  // Contract: suspend() freezes the timer for `afk pause`; resumeTimer()
+  // re-arms from now so the full window restarts post-resume.
+  const suspend = (): void => {
+    if (disposed || didTimeout || suspended) return;
+    suspended = true;
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  };
+
+  const resumeTimer = (): void => {
+    if (disposed || didTimeout || !suspended) return;
+    suspended = false;
+    // Treat resume as a fresh progress event — full window from now.
+    progress();
+  };
+
   return {
     signal: linked,
     timedOut: () => didTimeout,
     progress,
+    suspend,
+    resumeTimer,
     dispose,
   };
 }

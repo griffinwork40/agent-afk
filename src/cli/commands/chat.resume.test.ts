@@ -49,7 +49,7 @@ const mockCreateSessionStats = vi.fn(() => ({
   turnTokens: [] as Array<{ input: number; output: number; cache: number }>,
   turns: [] as import('../slash/types.js').TurnRecord[],
   model: 'sonnet' as import('../../agent/types.js').AgentModelInput,
-  permissionMode: 'default',
+  permissionMode: 'bypassPermissions',
 }));
 const mockRecordTurn = vi.fn(() => ({
   user: '',
@@ -118,6 +118,7 @@ vi.mock('../../agent/default-hook-registry.js', () => ({
 vi.mock('../../agent/memory/index.js', () => ({
   MemoryStore: vi.fn(function () { return { close: vi.fn() }; }),
   injectHotMemory: (c: unknown) => c,
+  injectEpisodeRecall: (c: unknown) => c,
   injectGoalPrompt: (config: unknown) => config,
   MEMORY_TOOL_NAMES: [],
   // The (unmocked) openai-compatible provider imports these from memory/index.js
@@ -265,7 +266,7 @@ describe('afk chat — --resume / --continue / --session-id', () => {
       turnTokens: [],
       turns: [],
       model: 'sonnet',
-      permissionMode: 'default',
+      permissionMode: 'bypassPermissions',
     });
     mockRecordTurn.mockReturnValue({ user: '', assistant: '', timestamp: Date.now() });
     // Reset stdin to non-TTY so message args work without stdin logic firing.
@@ -402,7 +403,7 @@ describe('afk chat — --resume / --continue / --session-id', () => {
       turnTokens: [] as Array<{ input: number; output: number; cache: number }>,
       turns: [] as import('../slash/types.js').TurnRecord[],
       model: 'sonnet' as const,
-      permissionMode: 'default',
+      permissionMode: 'bypassPermissions',
     };
     mockCreateSessionStats.mockReturnValue(statsObj);
     // Simulate recordTurn incrementing totalTurns
@@ -434,7 +435,7 @@ describe('afk chat — --resume / --continue / --session-id', () => {
       turnTokens: [] as Array<{ input: number; output: number; cache: number }>,
       turns: [] as import('../slash/types.js').TurnRecord[],
       model: 'sonnet' as const,
-      permissionMode: 'default',
+      permissionMode: 'bypassPermissions',
     };
     mockCreateSessionStats.mockReturnValue(statsObj);
     mockRecordTurn.mockImplementation(() => {
@@ -465,7 +466,7 @@ describe('afk chat — --resume / --continue / --session-id', () => {
       turnTokens: [] as Array<{ input: number; output: number; cache: number }>,
       turns: [] as import('../slash/types.js').TurnRecord[],
       model: 'sonnet' as const,
-      permissionMode: 'default',
+      permissionMode: 'bypassPermissions',
     };
     mockCreateSessionStats.mockReturnValue(statsObj);
     mockRecordTurn.mockImplementation(() => {

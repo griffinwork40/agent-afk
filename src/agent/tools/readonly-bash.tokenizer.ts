@@ -277,7 +277,7 @@ const GIT_MUTATING_SUBCMDS = new Set([
 ]);
 
 /** Split git argv (tokens after `git`) into the subcommand + its trailing args, skipping global flags. */
-function gitSubcommand(argv: readonly string[]): { sub: string | undefined; rest: readonly string[] } {
+export function gitSubcommand(argv: readonly string[]): { sub: string | undefined; rest: readonly string[] } {
   let i = 0;
   while (i < argv.length) {
     const t = argv[i]!;
@@ -370,6 +370,9 @@ function hiddenGitMutation(tokens: readonly string[]): string | null {
   return null;
 }
 
+// Destructive-git classification extracted to keep this file under the 350-LOC ceiling.
+export { DESTRUCTIVE_GIT_SUBCMDS, destructiveGitSegmentReason, classifyDestructiveGit } from './readonly-bash.destructive-git.js';
+
 /**
  * Tokenize the command and apply the positional (subcommand-anchored) matchers —
  * git subcommand + curl write-method — over every resolved segment, sharing a
@@ -378,8 +381,13 @@ function hiddenGitMutation(tokens: readonly string[]): string | null {
  * so obfuscated repo mutations stay blocked. Returns a mutation reason or null.
  */
 export function tokenizedSegmentReason(command: string): string | null {
+  return segmentMutationReason(tokenizeSegments(command));
+}
+
+/** Apply the existing positional rules to an already-tokenized command view. */
+export function segmentMutationReason(segments: readonly (readonly string[])[]): string | null {
   const vars = new Map<string, string>();
-  for (const rawTokens of tokenizeSegments(command)) {
+  for (const rawTokens of segments) {
     const seg = resolveSegment(rawTokens, vars);
     if (seg === null) {
       const hidden = hiddenGitMutation(rawTokens);

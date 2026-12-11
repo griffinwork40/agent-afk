@@ -33,3 +33,18 @@ export const ERASE_LINE = '\x1b[2K';
 // ---------------------------------------------------------------------------
 export const CURSOR_HIDE = '\x1b[?25l';
 export const CURSOR_SHOW = '\x1b[?25h';
+
+// ---------------------------------------------------------------------------
+// Cursor save/restore — the single source of truth for the form afk emits.
+//
+// External constraint (Apple Terminal / DEC VT spec): emit DECSC/DECRC
+// (`ESC 7` / `ESC 8`), never the SCO pair `CSI s` / `CSI u`. Terminal.app
+// ignores `CSI u` after `CSI r` homes the cursor, so StatusLine.stop() left
+// the cursor at row 1 and the shell prompt erased the screen. DECSC/DECRC is
+// the VT100 form (ansi-escapes picks it for Terminal.app too). It also saves
+// SGR, charset and origin mode; every pair here only paints between save and
+// restore, so nothing relies on rendition persisting past the restore. Pairs
+// must never nest: xterm and tmux share one save slot with `CSI s`.
+// ---------------------------------------------------------------------------
+export const CURSOR_SAVE = '\x1b7';
+export const CURSOR_RESTORE = '\x1b8';

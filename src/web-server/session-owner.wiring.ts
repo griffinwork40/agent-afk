@@ -11,9 +11,9 @@
  * sessions the browser starts.
  */
 
-import { AnthropicDirectProvider } from '../agent/providers/index.js';
+import type { AnthropicDirectProvider } from '../agent/providers/index.js';
+import { webProviderWiring } from './session-owner.provider.js';
 import { wireExecutors, type WiredExecutors } from '../agent/session/wire-executors.js';
-import { topLevelSurfaceAllowedTools } from '../agent/tools/top-level-allowlist.js';
 import { assembleSystemPrompt } from '../agent/routing-directive.js';
 import { createDefaultTraceWriter, type CreatedTraceWriter } from '../agent/trace/factory.js';
 import { BackgroundAgentRegistry } from '../agent/background-registry.js';
@@ -34,11 +34,13 @@ import type { TraceWriter } from '../agent/trace/index.js';
 import type { TraceSink } from '../agent/trace/writer.js';
 import { makeDeferredParentProxy } from '../agent/session/deferred-parent-proxy.js';
 import { pendingChildBillingStreams } from '../agent/session/manager-shutdown-config.js';
+import { drainThenDispose } from '../agent/subagent/continuation-dispose.js';
 import type { FastModeController } from '../agent/fast-mode.js';
 
 /** Everything `SessionOwner.create` needs beyond the base `AgentConfig`. */
 export interface WebSessionWiring {
   provider: AnthropicDirectProvider;
+  providerFactory?: AgentConfig['providerFactory'];
   executors: WiredExecutors;
   traceWriter: TraceWriter | undefined;
   /** Merged system prompt (base + routing directive + end-of-turn). */
@@ -114,20 +116,17 @@ export async function wireWebSession(
     nestedCwd: cwd,
     ...(traceSink !== undefined ? { traceWriter: traceSink, skillTraceWriter: traceSink } : {}),
     backgroundRegistry,
+    // Contract: web sessions always deliver background results (the SSE channel
+    // pushes them on completion). autoWake is intentionally omitted — no idle-wake
+    // hook exists on the web surface yet, so 'next-message' is the honest default.
+    backgroundAutoDeliver: () => true,
     workspaceStore,
   });
 
   // -- 7. Provider (with executors + MCP) ------------------------------------
-  const allowedTools = topLevelSurfaceAllowedTools(mcpManager?.getMcpToolWireNames() ?? []);
-  const provider = new AnthropicDirectProvider({
-    permissions: { allowedTools },
-    subagentExecutor: executors.subagentExecutor,
-    skillExecutor: executors.skillExecutor,
-    composeExecutor: executors.composeExecutor,
-    ...(mcpManager !== undefined ? { mcpManager } : {}),
-    workspaceStore,
+  const providerWiring = webProviderWiring({
+    model, executors, mcpManager, workspaceStore,
     ...(opts.fastModeController !== undefined ? { fastModeController: opts.fastModeController } : {}),
-    surface: 'web',
   });
 
   // -- 8. System prompt (base + routing directive + end-of-turn) --------------
@@ -140,19 +139,22 @@ export async function wireWebSession(
     : rawPrompt;
 
   // -- 9. Drain callback ------------------------------------------------------
-  const drainSubagents: AgentConfig['drainSubagents'] = async (reason) => {
+  const drainSubagents: AgentConfig['drainSubagents'] = (reason) => drainThenDispose(async () => {
     await backgroundRegistry.cancelAll();
     return executors.rootManager.abortAllAndDrain(
       'session_end', 'user_signal', undefined, reason === 'reset',
     );
-  };
+  }, executors.continuationRegistry); // dispose even when the drain rejects (#4266)
 
   // Late-bind helper so callers can wire after session construction.
   const getPendingChildTerminalWrites: AgentConfig['getPendingChildTerminalWrites'] =
-    () => executors.rootManager.getPendingChildTerminalWrites();
+    () => [
+      ...executors.rootManager.getPendingChildTerminalWrites(),
+      ...executors.continuationRegistry.getPendingReleaseWrites(),
+    ];
 
   const wiring: WebSessionWiring = {
-    provider,
+    ...providerWiring,
     executors,
     traceWriter,
     systemPrompt,

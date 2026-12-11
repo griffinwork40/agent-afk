@@ -438,6 +438,86 @@ describe('buildChildConfig', () => {
       // appended here (general-purpose bakes it into its prompt directly).
       expect(childConfig.systemPrompt).toBe('You are the research agent.');
     });
+
+    // ── #5309: named-agent tier flag ──────────────────────────────────────────
+
+    it('sets isNamedAgent=true for named dispatches (#5309)', () => {
+      // Providers use this flag to omit interactive-only fragments (slash
+      // routing, bash-passthrough, bg-subagent, peer-message) from the
+      // assembled system prompt.
+      const { childConfig } = buildChildConfig(
+        baseArgs({ namedAgent: namedAgent({ prompt: 'You are the research agent.' }) }),
+      );
+      expect(childConfig.isNamedAgent).toBe(true);
+    });
+
+    it('does NOT set isNamedAgent for unnamed dispatches (#5309)', () => {
+      const { childConfig } = buildChildConfig(baseArgs({ namedAgent: undefined }));
+      expect(childConfig.isNamedAgent).toBeUndefined();
+    });
+
+    // ── #5312: read-only agent flag ───────────────────────────────────────────
+
+    it('sets isReadOnlyAgent=true when the named agent has no write/bash tools (#5312)', () => {
+      const { childConfig } = buildChildConfig(
+        baseArgs({
+          namedAgent: namedAgent({ tools: ['read_file', 'grep', 'glob', 'memory_search'] }),
+        }),
+      );
+      expect(childConfig.isNamedAgent).toBe(true);
+      expect(childConfig.isReadOnlyAgent).toBe(true);
+    });
+
+    it('does NOT set isReadOnlyAgent when the agent has write_file (#5312)', () => {
+      const { childConfig } = buildChildConfig(
+        baseArgs({
+          namedAgent: namedAgent({ tools: ['read_file', 'write_file', 'grep'] }),
+        }),
+      );
+      expect(childConfig.isNamedAgent).toBe(true);
+      expect(childConfig.isReadOnlyAgent).toBeUndefined();
+    });
+
+    it('does NOT set isReadOnlyAgent when the agent has bash (#5312)', () => {
+      const { childConfig } = buildChildConfig(
+        baseArgs({
+          namedAgent: namedAgent({ tools: ['read_file', 'bash', 'grep'] }),
+        }),
+      );
+      expect(childConfig.isReadOnlyAgent).toBeUndefined();
+    });
+
+    it('does NOT set isReadOnlyAgent for inherit-all agents (undefined tools) (#5312)', () => {
+      // general-purpose has no tools: declaration — inherit-all is NOT read-only.
+      const { childConfig } = buildChildConfig(
+        baseArgs({ namedAgent: namedAgent({}) }), // no tools field
+      );
+      expect(childConfig.isNamedAgent).toBe(true);
+      expect(childConfig.isReadOnlyAgent).toBeUndefined();
+    });
+
+    // ── #5310: namedAgentGrantedTools for memory-prompt derivation ────────────
+
+    it('sets namedAgentGrantedTools from effectiveAllowedTools for named agents with a tool list (#5310)', () => {
+      const tools = ['read_file', 'grep', 'memory_search'];
+      const { childConfig } = buildChildConfig(
+        baseArgs({ namedAgent: namedAgent({ tools }) }),
+      );
+      expect(childConfig.namedAgentGrantedTools).toEqual(tools);
+    });
+
+    it('does NOT set namedAgentGrantedTools for inherit-all named agents (#5310)', () => {
+      // No tools: → effectiveAllowedTools is undefined → field absent.
+      const { childConfig } = buildChildConfig(
+        baseArgs({ namedAgent: namedAgent({}) }),
+      );
+      expect(childConfig.namedAgentGrantedTools).toBeUndefined();
+    });
+
+    it('does NOT set namedAgentGrantedTools for unnamed dispatches (#5310)', () => {
+      const { childConfig } = buildChildConfig(baseArgs({ namedAgent: undefined }));
+      expect(childConfig.namedAgentGrantedTools).toBeUndefined();
+    });
   });
 
   describe('model resolution', () => {
@@ -843,11 +923,47 @@ describe('buildChildConfig', () => {
   });
 });
 
+describe('effort threading', () => {
+  it('sets effort on childConfig when parsed.effort is provided', () => {
+    const { childConfig } = buildChildConfig(baseArgs({ parsed: parsed({ effort: 'low' }) }));
+    expect(childConfig.effort).toBe('low');
+  });
+
+  it('omits effort from childConfig when parsed.effort is absent', () => {
+    const { childConfig } = buildChildConfig(baseArgs({ parsed: parsed() }));
+    expect(Object.prototype.hasOwnProperty.call(childConfig, 'effort')).toBe(false);
+  });
+
+  it('uses named-agent frontmatter effort when per-call effort is absent', () => {
+    const { childConfig } = buildChildConfig(
+      baseArgs({ namedAgent: namedAgent({ effort: 'medium' }) }),
+    );
+    expect(childConfig.effort).toBe('medium');
+  });
+
+  it('per-call effort overrides named-agent frontmatter effort', () => {
+    const { childConfig } = buildChildConfig(
+      baseArgs({
+        parsed: parsed({ effort: 'high' }),
+        namedAgent: namedAgent({ effort: 'low' }),
+      }),
+    );
+    expect(childConfig.effort).toBe('high');
+  });
+
+  it('omits effort when neither call-site nor named-agent provide it', () => {
+    const { childConfig } = buildChildConfig(
+      baseArgs({ namedAgent: namedAgent({}) }),
+    );
+    expect(Object.prototype.hasOwnProperty.call(childConfig, 'effort')).toBe(false);
+  });
+});
+
 describe('permission-mode inheritance (ADR-0001 premise — previously pinned by ZERO tests)', () => {
   // Invariant: a forked child must NOT inherit a bypassed parent's permission
   // mode. docs/decisions/0001-bash-tool-path-containment.md states the premise
-  // outright ("Forked sub-agents run permissionMode = 'default' — they do not
-  // inherit bypass"), and both that ADR's warn-only reasoning and the
+  // outright ("Forked sub-agents never inherit bypass — the fork auto-deny in
+  // path-approval-hook.ts gates containment"), and both that ADR's reasoning and the
   // path-approval hook's fork auto-deny depend on it. An audit on 2026-07-26
   // found the premise relied on by three documents and asserted by no test, so
   // an accidental flip in EITHER direction — a child silently gaining bypass, or
@@ -857,19 +973,23 @@ describe('permission-mode inheritance (ADR-0001 premise — previously pinned by
     expect(childConfig.permissionMode).toBeUndefined();
   });
 
-  it('resolves an unset child permissionMode to "default" (containment ON)', () => {
+  it('resolves an unset child permissionMode to "bypassPermissions" (default fallback)', () => {
     const { childConfig } = buildChildConfig(baseArgs());
     const { metadata } = buildInitialState(childConfig, 'sonnet');
-    expect(metadata.permissionMode).toBe('default');
+    expect(metadata.permissionMode).toBe('bypassPermissions');
   });
 
-  it('leaves the child contained even though every top-level surface defaults to bypass', () => {
-    // Parent side: the CLI default really is a containment-disabling mode.
+  it('child defaults to bypassPermissions matching the top-level surface default', () => {
+    // Both top-level surfaces and child agents now default to bypassPermissions.
+    // Under bypassPermissions the fork auto-deny in path-approval-hook.ts
+    // (isSubagentContext check) does not execute — the shared policy returns
+    // 'allow' first. Worktree isolation gives each child a separate checkout,
+    // not a write boundary. See #5543.
     expect(DEFAULT_CLI_PERMISSION_MODE).toBe('bypassPermissions');
     expect(pathContainmentBypassed(DEFAULT_CLI_PERMISSION_MODE)).toBe(true);
-    // Child side: resolves to 'default', which does NOT disable containment.
+    // Child side: also resolves to 'bypassPermissions'.
     const { childConfig } = buildChildConfig(baseArgs());
     const { metadata } = buildInitialState(childConfig, 'sonnet');
-    expect(pathContainmentBypassed(metadata.permissionMode)).toBe(false);
+    expect(pathContainmentBypassed(metadata.permissionMode)).toBe(true);
   });
 });

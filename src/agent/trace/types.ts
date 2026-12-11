@@ -22,6 +22,9 @@
  * @module agent/trace/types
  */
 
+import type { DesktopEventPayload } from './events.desktop.js';
+export type { DesktopEventPayload } from './events.desktop.js';
+
 /** All trace event kinds — must match the contract doc. */
 export type TraceEventKind =
   | 'tool_call'
@@ -35,6 +38,7 @@ export type TraceEventKind =
   | 'closure'
   | 'claim'
   | 'browser_event'
+  | 'desktop_event'
   | 'queued_user_message'
   | 'peer_message'
   | 'session_phase'
@@ -100,7 +104,7 @@ export const TOOL_FAILURE_CLASSES = [
   'denial-breaker',
   /** A call refused after N consecutive identical failures (#723). */
   'repeat-failure',
-  /** The target the tool was asked to operate on does not exist (#75 follow-up). */
+  /** The target the tool was asked to operate on does not exist, or is the wrong kind for the tool (#75 follow-up). */
   'no-such-target',
   /** N consecutive PreToolUse blocks on the same gate key with no success (#3736). */
   'hook-block-repeat',
@@ -139,12 +143,14 @@ export const TOOL_FAILURE_CLASSES = [
  *                              — a fork torn down for spinning is a review-worthy event the
  *                              parent should act on (re-dispatch with a wider read scope).
  *   - `no-such-target`       — the tool was asked to operate on a target (a path, most
- *                              commonly) that does not exist, so nothing was actually
- *                              searched/read. Set at the handler that stat'd or spawned
- *                              against the target (e.g. grep's exit-2 ripgrep branch,
- *                              see `_rg-exit2.ts`). The caller supplied a bad reference —
- *                              not a tool fault — so the fix is to correct the target,
- *                              not to retry the same call.
+ *                              commonly) that does not exist, or that exists but is the
+ *                              wrong kind for the tool (a directory handed to a file
+ *                              tool), so nothing was actually searched/read/written. Set
+ *                              at the handler that stat'd or spawned against the target
+ *                              (e.g. grep's exit-2 ripgrep branch, see `_rg-exit2.ts`;
+ *                              the `EISDIR` branch of `_fs-error.ts`). The caller supplied
+ *                              a bad reference — not a tool fault — so the fix is to
+ *                              correct the target, not to retry the same call.
  *   - `lost-args`            — the tool was NOT executed because its arguments were lost
  *                              in transit (empty argument stream for a tool with required
  *                              params) or failed to JSON-parse (#3808). The model did not
@@ -180,14 +186,14 @@ export type ToolFailureClass = (typeof TOOL_FAILURE_CLASSES)[number];
  * excluded because a high timeout rate is a real problem (too tight a deadline,
  * a systematically slow target), and `denial-breaker` is excluded because a fork
  * torn down for spinning is review-worthy — see the per-class notes above.
- * `no-such-target` IS included: a nonexistent path is a caller-supplied bad
- * reference (a typo, stale memory of a moved file, ordinary exploration), not
- * evidence the tool is broken. `lost-args` IS included: a transport or
- * JSON-parse failure is a delivery problem, not a tool fault — the model is told
- * to resend, and repeated occurrences reflect a backend problem, not a broken
- * handler. An unclassified failure (no `failureClass`) is never benign:
- * pre-classification traces and genuine handler bugs share that shape, so it
- * must stay alarming.
+ * `no-such-target` IS included: a nonexistent path, or a directory handed to a
+ * file tool, is a caller-supplied bad reference (a typo, stale memory of a moved
+ * file, ordinary exploration), not evidence the tool is broken. `lost-args` IS
+ * included: a transport or JSON-parse failure is a delivery problem, not a tool
+ * fault — the model is told to resend, and repeated occurrences reflect a backend
+ * problem, not a broken handler. An unclassified failure (no `failureClass`) is
+ * never benign: pre-classification traces and genuine handler bugs share that
+ * shape, so it must stay alarming.
  */
 export const BENIGN_FAILURE_CLASSES: ReadonlySet<ToolFailureClass> = new Set([
   'policy-refusal',
@@ -232,9 +238,9 @@ export interface ToolCallCompletedPayload {
    * First ≤200 characters of the error text when `isError` is true and the
    * result carried a non-empty content string. Absent on success, absent when
    * the error content is empty. Truncated with `… (truncated)` when the raw
-   * text exceeds the cap; newlines collapsed to spaces; passed through
-   * {@link import('../redact-secrets.js').redactSecrets} so common token
-   * shapes are replaced with `[REDACTED]`.
+   * text exceeds the cap; newlines collapsed to spaces. Common token
+   * shapes (Bearer tokens, sk-ant-* keys, AKIA*, long opaque hex/base64)
+   * are replaced with `[REDACTED]` by inline pattern matching.
    *
    * Design tradeoff: traces are local-only files under `~/.afk/state/witness/`
    * so egress is not a concern, but tool output can contain incidental secrets
@@ -336,7 +342,10 @@ export interface HookDecisionPayload {
   injectedContextBytes?: number;
   /** Set only by the AFK high-risk approval gate. Wall-clock ms from gate entry to decision. */
   durationMs?: number;
-  /** Set only by the AFK high-risk approval gate. Fine-grained approval outcome. */
+  /**
+   * Legacy: written only by the removed AFK high-risk approval gate. Nothing
+   * writes it now; kept so traces recorded before the removal still parse.
+   */
   approvalOutcome?: AfkApprovalOutcome;
   /**
    * Named risk category from the classifier — the stable "why" dimension for
@@ -350,6 +359,14 @@ export interface HookDecisionPayload {
    * `'credential-path'`, `'network-mutation'`.
    */
   riskCategory?: import('../risk-classifier.js').RiskCategory;
+  /**
+   * Stable rule identifier for the hook that emitted this decision (#3849).
+   * Present when the emitting hook sets a `ruleId` on its result. Absent on
+   * pre-#3849 traces and untagged pass-through events. Example values:
+   * `'readonly-bash.pipe-to-shell'`, `'write-roots.outside'`,
+   * `'bash-restriction.restricted-path'`, `'afk-gate.release-boundary'`.
+   */
+  ruleId?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -426,6 +443,14 @@ export interface SubagentStartedPayload {
    * Absent on traces written before this field existed.
    */
   maxToolUseIterations?: number;
+  /**
+   * Credential source id of the provider serving this child's model (#4882),
+   * same vocabulary as `session_init_start.credentialSource` (see
+   * src/agent/auth/credential-source.ts). Ids only. Absent on older traces or
+   * when no credential resolved; a model fallback re-run records its own id on
+   * `subagent_model_fallback` metadata.
+   */
+  credentialSource?: string;
   /** Continuation chain id (docs/subagent-continuation.md, D10). Set on continuation forks only; an initial fork's `started` event carries none. */
   chainId?: string;
   /** Subagent id of the chain's previous link this continuation resumes. */
@@ -575,48 +600,10 @@ export interface AbortPayload {
 // compaction — two forms (see module JSDoc)
 // ---------------------------------------------------------------------------
 
-export type CompactionTrigger = 'manual' | 'token_threshold' | 'turn_count';
-
-/** Input form — what emission sites construct. Carries the full
- *  pre-compaction slice inline. The writer transforms this into the
- *  persisted form by writing the slice to a sidecar. */
-export interface CompactionPayloadInput {
-  trigger: CompactionTrigger;
-  /** Full-fidelity message slice that compaction is about to discard
-   *  from working memory. Typed `unknown[]` to keep the trace module
-   *  provider-agnostic; emitters serialize whatever shape they hold. */
-  preCompactionMessages: unknown[];
-  summary: string;
-  keptTailCount: number;
-  keepLastNConfig: number;
-  messagesBefore: number;
-  messagesAfter: number;
-  tokensSavedEstimate?: number;
-  summarizationTokens?: { input: number; output: number };
-}
-
-/** Reference to a sidecar file holding the full-fidelity pre-compaction
- *  slice. The path is absolute. */
-export interface CompactionSidecarRef {
-  /** Absolute path to the sidecar JSON file. */
-  path: string;
-  sizeBytes: number;
-  /** SHA-256 hex digest of the sidecar contents, for integrity. */
-  sha256: string;
-}
-
-/** Persisted form — what ends up on the JSONL line. */
-export interface CompactionPayloadPersisted {
-  trigger: CompactionTrigger;
-  preCompactionMessagesRef: CompactionSidecarRef;
-  summary: string;
-  keptTailCount: number;
-  keepLastNConfig: number;
-  messagesBefore: number;
-  messagesAfter: number;
-  tokensSavedEstimate?: number;
-  summarizationTokens?: { input: number; output: number };
-}
+import type { CompactionPayloadInput, CompactionPayloadPersisted } from './types.compaction.js';
+export type {
+  CompactionTrigger, CompactionPayloadInput, CompactionPayloadPersisted, CompactionSidecarRef,
+} from './types.compaction.js';
 
 // ---------------------------------------------------------------------------
 // closure — terminal record for the session loop
@@ -638,6 +625,16 @@ export interface ClosurePayload {
   reason: ClosureReason;
   finalTurnCount: number;
   finalCostUsd: number;
+  /**
+   * Part of `finalCostUsd` served from Claude subscription overage (#4883):
+   * the sum of the per-response costs whose `anthropic-ratelimit-unified-*`
+   * headers matched the overage rule. Present (possibly 0) only when this
+   * session saw such headers; absent = not measured. Paired with
+   * `overageRequests`. Optional: older traces omit both.
+   */
+  overageCostUsd?: number;
+  /** Count of overage-flagged responses; same presence rule as `overageCostUsd`. */
+  overageRequests?: number;
   finalTokens: {
     input?: number;
     output?: number;
@@ -916,6 +913,7 @@ export type TraceEventInput =
   | { kind: 'closure'; payload: ClosurePayload }
   | { kind: 'claim'; payload: ClaimPayload }
   | { kind: 'browser_event'; payload: BrowserEventPayload }
+  | { kind: 'desktop_event'; payload: DesktopEventPayload }
   | { kind: 'queued_user_message'; payload: QueuedUserMessagePayload }
   | { kind: 'peer_message'; payload: PeerMessagePayload }
   | { kind: 'session_phase'; payload: SessionPhasePayload };
@@ -935,6 +933,7 @@ export type TraceEvent =
   | { ts: string; seq: number; kind: 'closure'; payload: ClosurePayload }
   | { ts: string; seq: number; kind: 'claim'; payload: ClaimPayload }
   | { ts: string; seq: number; kind: 'browser_event'; payload: BrowserEventPayload }
+  | { ts: string; seq: number; kind: 'desktop_event'; payload: DesktopEventPayload }
   | { ts: string; seq: number; kind: 'queued_user_message'; payload: QueuedUserMessagePayload }
   | { ts: string; seq: number; kind: 'peer_message'; payload: PeerMessagePayload }
   | { ts: string; seq: number; kind: 'session_phase'; payload: SessionPhasePayload }

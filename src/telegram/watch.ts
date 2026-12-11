@@ -20,10 +20,9 @@
  * @module telegram/watch
  */
 
-import { tailLedger, ledgerExists, SessionLedgerWriter, type LedgerRecord } from '../agent/session-ledger.js';
+import { tailLedger, ledgerExists, type LedgerRecord } from '../agent/session-ledger.js';
 import { findSession, listSessions } from '../cli/session-store.js';
 import { readLivePresenceFiles } from '../agent/awareness/presence.js';
-import { readSessionKey, signElicitationResponse } from '../agent/afk-channel.js';
 import { makeTelegramElicitationHandler } from './elicitation-handler.js';
 import { createTelegramElicitationHandler, composeTelegramElicitation } from './elicitation-telegram.js';
 import type { MessageHandler } from './handlers/message.js';
@@ -83,6 +82,11 @@ export function renderLedgerRecord(rec: LedgerRecord): string | null {
       return `⏸️ paused on usage limit${rec.resetsAt ? ` (resets ${rec.resetsAt})` : ''}`;
     case 'resumed':
       return '▶️ resumed';
+    case 'model_fallback': {
+      const from = typeof rec.from === 'string' ? rec.from : '?';
+      const to   = typeof rec.to   === 'string' ? rec.to   : '?';
+      return `ℹ️ Model switched: ${from} → ${to}`;
+    }
     case 'closed':
       return `🏁 session closed${rec.reason ? ` (${rec.reason})` : ''} — watch ended`;
     default:
@@ -190,8 +194,7 @@ export class SessionWatchManager {
 
   /**
    * The session id that `chatId` is currently watching, or undefined.
-   * Alias for {@link watching} — exposed under the name the `/abort` handler
-   * uses so the call site reads clearly.
+   * Alias for {@link watching}, named for call sites that read the watched id.
    */
   getWatched(chatId: number): string | undefined {
     return this.watches.get(chatId)?.sessionId;
@@ -249,12 +252,10 @@ export class SessionWatchManager {
     // Invariant: the ledger relay MUST mirror bot.ts's native install — a
     // COMPOSED handler, not the ask handler alone. ask_question shapes carry a
     // `type` and route to the ask handler (confirm/choice→buttons; text/number/
-    // multi_choice→typed reply). But the afk-mode-gate high-risk approval prompt
-    // and MCP form/url elicitations carry mode:'form' with NO `type`: the ask
-    // handler defaults those to a free-text prompt (no buttons) and returns
-    // content.value, while the afk-mode-gate consumer reads content.choice →
-    // 'unrecognised' → the op is refused. So an away operator literally could not
-    // approve a high-risk op from the phone. The form handler (afk:pa: enum
+    // multi_choice→typed reply). But MCP form/url elicitations carry
+    // mode:'form' with NO `type`: the ask handler would default those to a
+    // free-text prompt (no buttons) returning content.value, while form-mode
+    // enum consumers read content.choice. The form handler (afk:pa: enum
     // keyboard) renders tappable buttons and returns content.choice. Composing
     // them (disjoint afk:e: / afk:pa: callback prefixes) is exactly what bot.ts
     // does for the native surface — the relay must not diverge. Built only when
@@ -323,10 +324,8 @@ export class SessionWatchManager {
             nudges += 1;
             const mins = Math.round((Date.now() - elicitStartedAt) / 60_000);
             void send(
-              // NB: do NOT advertise /abort here — over the watch relay /abort only
-              // writes an abort_request to the ledger for the REPL; it does NOT
-              // settle this awaited elicitation (only /unwatch or shutdown fires the
-              // per-run signal → decline). Advertising it would wedge the chat.
+              // NB: only /unwatch or shutdown fires the per-run signal (→ decline)
+              // that settles this awaited elicitation, so that is what we advertise.
               `⏳ Still waiting on your answer (${mins}m elapsed) — no deadline, reply above whenever you're ready. (Send /unwatch to stop watching this session.)`,
             ).catch(() => {});
           }, this.elicitHeartbeatMs);
@@ -341,23 +340,12 @@ export class SessionWatchManager {
             }
           })();
 
-          // Invariant: write-back MUST be HMAC-signed (invariant #4). If the
-          // key is absent (REPL has not enabled AFK mode), skip silently — an
-          // unsigned elicitation_response would be ignored by the REPL anyway.
-          const key = readSessionKey(sessionId);
-          if (key !== null) {
-            const hmac = signElicitationResponse(key, sessionId, rec.reqId, result);
-            // A single-record writer is sufficient; we do not own the session
-            // lifecycle. The writer opens, appends, and can be GC'd.
-            new SessionLedgerWriter(sessionId).record({
-              kind: 'elicitation_response',
-              reqId: rec.reqId,
-              result,
-              hmac,
-            });
-          } else {
-            this.log('[watch] no session key for', sessionId, '— skipping elicitation write-back');
-          }
+          // The write-back path (HMAC-signed elicitation_response over the
+          // ledger) was removed in #5165 and the delete path was confirmed in
+          // #5189. The elicitation handler renders the question to the phone and
+          // awaits the operator's reply, but the result is intentionally not
+          // written back — the REPL does not receive phone answers.
+          void result; // result is intentionally discarded (write-back removed)
           // Do not add a push line for elicitation records.
           continue;
         }

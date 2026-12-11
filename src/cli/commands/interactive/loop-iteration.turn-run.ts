@@ -24,6 +24,7 @@ import type { TurnState } from './repl-loop-shared.js';
 import type { TranscriptHandle } from './transcript.js';
 import type { InputSurface } from '../../input/input-surface.js';
 import type { FooterSubsystems } from './footer-subsystems.js';
+import { PauseController, formatPauseNote } from '../../../agent/session/pause-controller.js';
 
 /**
  * Mutable per-turn verdict capture. Reset before every `runOneTurn` so a
@@ -79,8 +80,26 @@ export async function runOneTurn(
   rawUserText: string,
   provenance?: TurnProvenance,
 ): Promise<TerminalCapture> {
+  await PauseController.instance().check(ctx.session.current.abortSignal);
+
+  // Contract: after a user pause (afk pause / afk resume), inject a context
+  // note so the model knows how long it was paused and can correctly attribute
+  // subagent failures to the pause rather than provider throttling.
+  // Mid-turn scenario: a pause that occurs while streaming or dispatching tools
+  // is handled at the model-round boundary inside each provider loop via the
+  // beforeNextRound hook (inter-round.ts / turn-driver.ts), which also calls
+  // consumeLastPauseDuration(). This site fires for the top-level turn start.
+  const pauseMs = PauseController.instance().consumeLastPauseDuration();
+  const pauseNote = pauseMs !== undefined ? formatPauseNote(pauseMs) : undefined;
+  // The note is harness context, not typed text: queue it so it rides this
+  // turn inside the framework-context envelope instead of leading the prompt.
+  if (pauseNote) ctx.session.current.queueFrameworkContext(pauseNote);
+
   const { verdictLedger, loopStageBar, mascotBar, healthRail } = footer;
   const capture: TerminalCapture = { kind: undefined, doneHasEvidence: undefined, doneClassification: undefined };
+  // Tracks mid-turn tool events seen via onToolEvent so onContextProgress can
+  // pass the live count to healthRail.update() before recordTurn() fires.
+  let midTurnToolCount = 0;
 
   // Enable and reset the code-block register so `/copy N` indices match
   // blocks rendered in THIS turn, not a prior one. Idempotent after first call.
@@ -94,6 +113,10 @@ export async function runOneTurn(
     });
   });
   momentumTicker.start();
+  // Signal to the health rail that a turn is starting so it shows T(n+1)
+  // immediately rather than waiting for the completed-turn update().
+  healthRail?.markTurnStart();
+  midTurnToolCount = 0;
   // Contract: pass rawUserText (pre-injection) so activity.promptHead records
   // what the operator typed, never peer message bodies or bg-result content.
   // provenance is forwarded so the presence file also records the turn origin
@@ -106,7 +129,22 @@ export async function runOneTurn(
     ctx.stats,
     {
       setInFlight(v: boolean) { turnState.turnInFlight = v; },
-      onToolEvent: (event) => footer.bgResultNotifier.observeToolEvent(event),
+      onModelFallback(to: string) {
+        ctx.stats.model = to as typeof ctx.stats.model;
+        ctx.statusLine.repaint(formatStatusFields(ctx.stats, ctx.contextSampler, ctx.gitStatusSampler, maxTurnsNum));
+      },
+      onToolEvent: (event) => {
+        footer.bgResultNotifier.observeToolEvent(event);
+        // Count every tool_use_detail event (tool start) for the mid-turn
+        // display. tool_result events update the same ToolEvent object in-place,
+        // so counting starts is correct — it matches what recordTurn will count.
+        if (event.result === undefined) {
+          midTurnToolCount++;
+          // Forward immediately so the health rail reflects the new count on the
+          // very next 1s tick — not just on the next onContextProgress (3s throttle).
+          healthRail?.markToolProgress(midTurnToolCount);
+        }
+      },
       ...(ctx.subagentControl ? { subagentControl: ctx.subagentControl } : {}),
       // #2542/#2735: Forward the detach registry so the Ctrl+B handler can
       // free the model's turn while a bash process keeps running.
@@ -137,6 +175,7 @@ export async function runOneTurn(
       },
       async onAfterTurn() {
         momentumTicker.stop();
+        midTurnToolCount = 0;
         await ctx.contextSampler.onTurn(ctx.stats.totalTurns);
         await ctx.gitStatusSampler.refresh();
         ctx.statusLine.repaint(formatStatusFields(ctx.stats, ctx.contextSampler, ctx.gitStatusSampler, maxTurnsNum));
@@ -174,7 +213,7 @@ export async function runOneTurn(
       async onContextProgress() {
         await ctx.contextSampler.refresh();
         ctx.statusLine.repaint(formatStatusFields(ctx.stats, ctx.contextSampler, ctx.gitStatusSampler, maxTurnsNum));
-        healthRail?.update(ctx.stats, ctx.contextSampler.getRatio());
+        healthRail?.update(ctx.stats, ctx.contextSampler.getRatio(), midTurnToolCount);
       },
       ...(loopStageBar
         ? {

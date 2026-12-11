@@ -8,7 +8,7 @@
  *
  * Ordering mirrors AnthropicDirectProvider.query():
  *   [toolBase, userSystem?, memoryPrompt, workspace?, hotMemory?, goalPrompt?,
- *    envFragment, manifest?]
+ *    envFragment, manifest?, agentTypeListing?, episodeRecall?]
  *
  * `envFragment` is the ONLY cwd-dependent piece — see `buildSystemPromptWiring`
  * below (#876) for why the rest are computed once and treated as stable across
@@ -39,6 +39,12 @@ export interface SystemPromptWiringArgs {
    * provides `getManifestScope()` for plugin/allowlist scoping.
    */
   skillExecutor?: SkillExecutor;
+  /**
+   * Whether to include the skill manifest. Computed at the call site via
+   * `skillManifestGranted()` so both providers share one decision rule.
+   * When false the manifest is omitted even if a skill executor is present.
+   */
+  includeSkillManifest?: boolean;
   /** Whether the `# Shared Workspace` fragment is included: a store is present AND
    *  both workspace tools are granted (`grantsWorkspacePrompt`, #4060). */
   workspacePromptEnabled: boolean;
@@ -104,6 +110,7 @@ export interface SystemPromptWiringResult {
     goalPrompt: string;
     manifest: string;
     agentTypeListing: string;
+    episodeRecall: string; // runtime always produces a string (empty when disabled)
   };
 }
 
@@ -124,16 +131,32 @@ export function buildSystemPromptWiring(args: SystemPromptWiringArgs): SystemPro
   const agentTypeListing = args.agentTypeListing ?? '';
 
   // --- Stable fragments (computed once; not cwd-dependent) ---
-  const toolBase = resolveToolSystemPrompt(config.isSkillDispatch, config.isUnnamedWorker);
-  const memoryPrompt = resolveMemorySystemPrompt(readOnlyMemory, readOnlyState);
+  // Named agents get base-only (or read-only) conventions — never the full
+  // interactive compound which includes slash-command routing, bash-passthrough,
+  // background-subagent result delivery, queued-message flush, and peer-message
+  // blocks that named agents can never receive (#5309, #5312).
+  const toolBase = resolveToolSystemPrompt(
+    config.isSkillDispatch,
+    config.isUnnamedWorker,
+    config.isNamedAgent,
+    config.isReadOnlyAgent,
+  );
+  // Named agents: derive memory tier from the actual tool grant so research-agent
+  // (memory_search only) gets search-only rather than the readonly variant
+  // that still mentions memory_update (#5310).
+  const namedAgentTools = config.isNamedAgent ? config.namedAgentGrantedTools : undefined;
+  const memoryPrompt = resolveMemorySystemPrompt(readOnlyMemory, readOnlyState, namedAgentTools);
   // Invariant: kept in lockstep with anthropic-direct's call site.
   // `excludeName` omits the executing skill's own entry for a skill-dispatch
   // fork (AgentConfig.skillDispatchName); `cwd` is forwarded so project skills
   // resolve against the session's dir, not the host process's (#876).
   // `pluginConfigs` and `skillAllowlist` from `getManifestScope()` scope the
   // manifest to the executor's configured boundaries.
-  const manifestScope = skillExecutor?.getManifestScope?.();
-  const manifest = skillExecutor
+  // Gate: include iff executor present AND call site granted `skill` via
+  // `skillManifestGranted()` in index.ts so both providers share one rule.
+  const includeManifest = args.includeSkillManifest !== false && skillExecutor !== undefined;
+  const manifestScope = includeManifest ? skillExecutor?.getManifestScope?.() : undefined;
+  const manifest = includeManifest
     ? buildSkillManifest(undefined, {
         ...(typeof config.cwd === 'string' && config.cwd.length > 0
           ? { cwd: config.cwd }
@@ -152,6 +175,7 @@ export function buildSystemPromptWiring(args: SystemPromptWiringArgs): SystemPro
     : '';
   const hotMemory = typeof config.hotMemory === 'string' ? config.hotMemory : '';
   const goalPrompt = typeof config.goalPrompt === 'string' ? config.goalPrompt : '';
+  const episodeRecall = typeof config.episodeRecall === 'string' ? config.episodeRecall : '';
   // Fix #3261: use the shared normalizer so a preset { append } is forwarded,
   // not silently dropped. Previously `typeof ... === 'string'` discarded the
   // `append` text of preset objects.
@@ -208,6 +232,9 @@ export function buildSystemPromptWiring(args: SystemPromptWiringArgs): SystemPro
     // Agent-type listing is placed after the manifest in the volatile tail so
     // sessions differing only in their agent sets keep a stable prefix (#4217).
     if (agentTypeListing.length > 0) parts.push(agentTypeListing);
+    // Episode recall is placed last in the volatile tail so per-session episode
+    // sets never invalidate the stable-prefix cache (#4680).
+    if (episodeRecall.length > 0) parts.push(episodeRecall);
     return parts.join('\n\n');
   };
 
@@ -222,6 +249,7 @@ export function buildSystemPromptWiring(args: SystemPromptWiringArgs): SystemPro
       goalPrompt,
       manifest,
       agentTypeListing,
+      episodeRecall,
     },
     rebuildAfterCwdChange: (): string => {
       // Contract: when systemPromptRebuildFactory was never called (`set` is

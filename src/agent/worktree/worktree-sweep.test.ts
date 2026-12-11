@@ -816,12 +816,12 @@ describe('orphaned-dir-cleanup', () => {
       telemetryPath: telemetryFile,
     });
 
-    expect(result.candidates).toContainEqual({
+    expect(result.candidates).toContainEqual(expect.objectContaining({
       path: orphanPath,
       verdict: 'orphaned-dir-preserved',
       owner: 'interactive',
       ageMs: 0,
-    });
+    }));
     expect(result.removed).not.toContain(orphanPath);
     await expect(fs.stat(orphanPath)).resolves.toBeDefined();
   });
@@ -2974,5 +2974,84 @@ describe('sweep reconsideration — auto-unlock integration', () => {
 
     expect(unlockCalls).toHaveLength(0);
     expect(result.dryRun).toBe(true);
+  });
+});
+
+// INV-037 regression (#5540): commits-ahead check fails SAFE on git error.
+// When rev-list fails (missing base object, spawn error), probeCandidate must
+// set commitsAhead=1 (preserve) rather than 0 (remove).
+describe('INV-037: commits-ahead rev-list failure falls safe (preserves worktree)', () => {
+  let repoRoot: string;
+  let afkWorktreesDir: string;
+  let lockFile: string;
+  let telemetryFile: string;
+
+  beforeEach(async () => {
+    repoRoot = realpathSync(mkdtempSync(join(tmpdir(), 'afk-inv037-')));
+    afkWorktreesDir = join(repoRoot, '.afk-worktrees');
+    await fs.mkdir(afkWorktreesDir, { recursive: true });
+    lockFile = join(repoRoot, 'sweep.lock');
+    telemetryFile = join(repoRoot, 'telemetry.jsonl');
+  });
+
+  afterEach(() => {
+    rmSync(repoRoot, { recursive: true, force: true });
+  });
+
+  it('preserves a clean dead-owner worktree when rev-list throws (missing base object)', async () => {
+    const worktreePath = join(afkWorktreesDir, 'afk-inv037-missing-base');
+    await fs.mkdir(worktreePath, { recursive: true });
+    const missingBase = '1111111111111111111111111111111111111111';
+    const head = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    writeFileSync(join(worktreePath, '.afk-worktree-meta.json'), JSON.stringify({
+      owner: 'interactive',
+      createdAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
+      pid: 2_147_483_647, // dead pid
+      baseSha: missingBase,
+    }));
+
+    const mainBlock = `worktree ${repoRoot}\nHEAD abc1234\nbranch refs/heads/main`;
+    const wtBlock = `worktree ${worktreePath}\nHEAD ${head}\nbranch refs/heads/afk/inv037`;
+
+    const removeCalls: string[][] = [];
+    const mock = makeMock(async ({ args }) => {
+      if (args.includes('list') && args.includes('--porcelain')) {
+        return { stdout: `${mainBlock}\n\n${wtBlock}\n`, stderr: '' };
+      }
+      if (args.includes('status') && args.includes('--porcelain')) {
+        return { stdout: '', stderr: '' }; // clean
+      }
+      if (args.includes('ls-files') && args.includes('--others')) {
+        return { stdout: '', stderr: '' }; // no ignored non-rebuildable files
+      }
+      if (args.includes('rev-list') && args.some((a) => a.startsWith(`${missingBase}..`))) {
+        throw Object.assign(new Error('fatal: Invalid revision range'), { code: 128 });
+      }
+      if (args.includes('remove')) {
+        removeCalls.push(args);
+        return { stdout: '', stderr: '' };
+      }
+      return { stdout: '', stderr: '' };
+    });
+
+    const result = await runSweep({
+      execFile: mock as ExecFileFn,
+      repoRoot,
+      lockPath: lockFile,
+      telemetryPath: telemetryFile,
+      dryRun: false,
+      bypassSoftLaunch: true,
+      readPresence: async () => [] as PresenceRecord[],
+      schedulesPath: join(repoRoot, 'no-schedules.json'),
+    });
+
+    // Must NOT have removed the worktree.
+    expect(removeCalls).toHaveLength(0);
+    // The candidate's verdict must be active or stale-clean (not dead-owner/empty).
+    const candidate = result.candidates.find((c) => c.path === worktreePath);
+    expect(candidate?.verdict).not.toBe('dead-owner');
+    expect(candidate?.verdict).not.toBe('empty');
+    // A warning must have been emitted naming the path.
+    expect(result.warnings.some((w) => w.includes('commits-ahead check failed') && w.includes(worktreePath))).toBe(true);
   });
 });

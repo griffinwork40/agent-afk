@@ -58,7 +58,7 @@ describe('schema-as-source-of-truth: category field', () => {
   it('every builtin schema category is a valid ToolCategory', () => {
     const valid: ToolCategory[] = [
       'read', 'write', 'shell', 'subagent', 'peer', 'skill', 'dag',
-      'mcp', 'web', 'browser', 'planning', 'schedule', 'other',
+      'mcp', 'web', 'browser', 'desktop', 'planning', 'schedule', 'other',
     ];
     for (const schema of ALL_BUILTIN_SCHEMAS) {
       expect(
@@ -106,6 +106,38 @@ describe('schema-as-source-of-truth: category field agrees with categorizeTool',
         `Tool "${schema.name}": schema.category="${String(schema.category)}" but categorizeTool returns "${categorizeTool(schema.name)}"`,
       ).toBe(schema.category);
     }
+  });
+});
+
+// ── Invariant 3b: code_symbols input-sensitive classification ──────────────
+// categorizeTool(name) without input returns the schema's static category
+// ('read'). With a mutating subcommand input, it must return 'write'. This
+// guards against callers (e.g. phase-reducer) that omit the input argument
+// and silently misclassify rename/code_actions(apply:true) as reads.
+
+describe('schema-as-source-of-truth: code_symbols input-sensitive category', () => {
+  it('code_symbols with no input classifies as read (schema default)', () => {
+    expect(categorizeTool('code_symbols')).toBe('read');
+  });
+
+  it('code_symbols rename (apply default) classifies as write', () => {
+    expect(categorizeTool('code_symbols', { subcommand: 'rename' })).toBe('write');
+  });
+
+  it('code_symbols rename apply:false classifies as read (preview only)', () => {
+    expect(categorizeTool('code_symbols', { subcommand: 'rename', apply: false })).toBe('read');
+  });
+
+  it('code_symbols code_actions apply:true classifies as write', () => {
+    expect(categorizeTool('code_symbols', { subcommand: 'code_actions', apply: true })).toBe('write');
+  });
+
+  it('code_symbols code_actions apply:false classifies as read (list only)', () => {
+    expect(categorizeTool('code_symbols', { subcommand: 'code_actions', apply: false })).toBe('read');
+  });
+
+  it('code_symbols document_symbols classifies as read regardless of input', () => {
+    expect(categorizeTool('code_symbols', { subcommand: 'document_symbols' })).toBe('read');
   });
 });
 

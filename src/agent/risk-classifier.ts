@@ -5,11 +5,10 @@
  * operator-facing UI (status line, permission prompts) and the audit log.
  * Does NOT wire to `permissions.onAsk` — that is Stream C's job.
  *
- * The bash rule tables use substring-matching against the raw command string
- * and are intentionally conservative: we catch the shapes a model naturally
- * emits; we do not attempt to parse shell syntax comprehensively. `high`
- * tokens must additionally sit at a word start (see
- * `risk-classifier.bash-boundary.ts`, #3534).
+ * Bash delegates to command-classifier.ts's approval-risk facet. Its legacy
+ * substring tables remain intentionally conservative during migration; this
+ * adapter preserves tool context (including background-launch risk). See
+ * docs/command-classifier-migration.md for the separate mutation/hook axes.
  *
  * BUILTIN_WRITE_DENYLIST from `src/agent/tools/handlers/write-denylist.ts`
  * is reused for the write_file / edit_file path-based risk check so the
@@ -18,12 +17,10 @@
  * @module agent/risk-classifier
  */
 
-import { categorizeTool } from './tool-category.js';
+import { categorizeTool, isCodeSymbolsMutation } from './tool-category.js';
 import { isBackgroundBashLaunch } from './tools/bash-background-flag.js';
 import { classifyFilePath, classifyPatchApply } from './risk-classifier.paths.js';
-import { findHighBashPattern } from './risk-classifier.bash-boundary.js';
-import { isSafeAtCommandPosition } from './risk-classifier.bash-safe.js';
-import { classifyBashCommand } from './tools/readonly-bash.js';
+import { analyzeCommand } from './command-classifier.js';
 
 /** Three-tier risk level for a tool invocation. */
 export type RiskLevel = 'safe' | 'medium' | 'high';
@@ -31,8 +28,8 @@ export type RiskLevel = 'safe' | 'medium' | 'high';
 /**
  * Named category for a gate verdict — the stable, enumerable "why" dimension
  * that the `hook_decision` trace event records alongside the risk level and the
- * concrete `reason` diagnostic. One definition shared by the classifier, the
- * AFK gate, and the trace schema so they can never drift.
+ * concrete `reason` diagnostic. One definition shared by the classifier and
+ * the trace schema so they can never drift.
  *
  * Categories map to the broad rule family that produced the verdict:
  *   `read-only`          — no side-effects; tool or command is purely observational.
@@ -85,8 +82,8 @@ export type RiskCategory = (typeof RISK_CATEGORIES)[number];
  * wait_for command), a background bash launch raised from safe, or a
  * node_modules write target (including the selected patch_apply verdict).
  * Other `medium` verdicts omit it; all `safe` verdicts omit it.
- * The field remains optional: callers such as the AFK gate must tolerate its
- * absence when building refusal text, rather than assuming every verdict
+ * The field remains optional: callers must tolerate its absence when
+ * building display or refusal text, rather than assuming every verdict
  * explains its level.
  *
  * `category` is always present and names the broad rule family that produced
@@ -123,176 +120,6 @@ export interface RiskContext {
 }
 
 // ---------------------------------------------------------------------------
-// Bash rule tables
-// Checked in order; first match wins within each tier.
-// The `high` table is checked before `medium`; `safe` patterns shortcut
-// before the default-medium fallback.
-// ---------------------------------------------------------------------------
-
-/**
- * Bash commands that map to `high` risk.
- * Sources: common destructive/irreversible shell patterns.
- */
-const BASH_HIGH: readonly string[] = [
-  'rm -rf',
-  'rm ',
-  'sudo',
-  'eval ',
-  'chmod',
-  'chown',
-  'git push --force',
-  'git push -f',
-  'git reset --hard',
-  'mkfs',
-  'fdisk',
-  'diskutil eraseDisk',
-  'dd if=',
-  'dd of=',
-  '| sh',
-  '| bash',
-  '|sh',
-  '|bash',
-  // Outbound HTTP write methods — autonomous agents posting to external APIs
-  // can send irreversible mutations (payments, emails, Webhooks) without a
-  // human in the loop. BASH_HIGH gates these behind the AFK approval prompt.
-  // Note: `curl https://… | bash` already matches `| bash` above; these entries
-  // catch curl-to-API patterns that don't pipe to a shell.
-  //
-  // Prefixless forms (`-X POST` not `curl -X POST`) deliberately match even
-  // when intervening flags separate curl from the method flag — e.g.
-  // `curl -H 'Content-Type: …' -X POST`. `-X POST` and `--request POST` are
-  // unambiguous curl/wget syntax; no false-positive risk from other CLIs.
-  // The `-XPOST` no-space form is valid curl shorthand.
-  '-X POST',
-  '-X PUT',
-  '-X PATCH',
-  '-X DELETE',
-  '-XPOST',
-  '-XPUT',
-  '-XPATCH',
-  '-XDELETE',
-  '--request POST',
-  '--request PUT',
-  '--request PATCH',
-  '--request DELETE',
-  'curl --data',
-  'curl -d',
-  'curl -F',
-  'wget --post-data',
-  'wget --post-file',
-  'launchctl load',
-  'launchctl bootstrap',
-  'launchctl submit',
-  'launchctl start ',
-  'launchctl kickstart',
-  'launchctl enable ',
-  'systemctl enable ',
-  'systemctl start ',
-  'systemctl daemon-reload',
-  // Real binaries whose names merely CONTAIN a token above (GNU coreutils `g*`
-  // on macOS, secure-rm, partitioners, sudoers editor). Plain `includes` used
-  // to catch them; word-start matching (#3534) needs them listed explicitly.
-  'grm ',
-  'srm ',
-  'gchmod',
-  'gchown',
-  'gdd if=',
-  'gdd of=',
-  'dcfldd',
-  'dc3dd',
-  'gsudo',
-  'sfdisk',
-  'cfdisk',
-  'gfdisk',
-  'visudo',
-];
-
-/**
- * Bash commands that map to `medium` risk.
- * These are reversible-but-notable operations: pushes (without --force),
- * installs, redirects, moves.
- */
-const BASH_MEDIUM: readonly string[] = [
-  'git push',
-  'git reset',
-  'git commit',
-  'git stash drop',
-  'git stash clear',
-  'npm install',
-  'pnpm install',
-  'yarn',
-  'pip install',
-  'apt ',
-  'apt-get ',
-  'brew install',
-  'tee ',
-  ' > ',
-  ' >> ',
-  'mv ',
-  'cp ',
-  'mkdir',
-  'touch',
-  'pnpm build',
-  'tsc ',
-  'eslint --fix',
-];
-
-/**
- * Bash commands that map to `safe`.
- * Read-only operations and test/lint invocations with no side-effects.
- */
-const BASH_SAFE: readonly string[] = [
-  'pnpm test',
-  'vitest',
-  'jest',
-  'pytest',
-  'cargo test',
-  'go test',
-  'git status',
-  'git log',
-  'git diff',
-  'git show',
-  'ls ',
-  'cat ',
-  'head ',
-  'tail ',
-  'find ',
-  'grep ',
-  'echo ',
-  'printf ',
-  // GitHub CLI read-only subcommands — commonly used by agents to poll CI/PR
-  // status without mutating anything. Only the read-access verbs (view, list,
-  // checks, status, diff) are safe-listed; mutating verbs (merge, create, edit,
-  // close, comment, review, approve) are NOT listed here and fall through to
-  // the default-medium rule.
-  // Matched by leading words at command position (risk-classifier.bash-safe.ts)
-  // so `gh pr view --json` and `gh run list --limit 5` both hit the entry. The
-  // check order (high → medium → safe) means any command that ALSO contains a
-  // BASH_HIGH token (e.g. `| bash`) is gated before it ever reaches this table.
-  'gh pr view',
-  'gh pr list',
-  'gh pr checks',
-  'gh pr status',
-  'gh pr diff',
-  'gh run view',
-  'gh run list',
-  'gh issue view',
-  'gh issue list',
-  'gh issue status',
-  'gh repo view',
-  // curl/wget read-only HTTP probes — these modes are non-mutating and widely
-  // used in CI health checks. `-I`/`--head` issue an HTTP HEAD request; `-sI`
-  // combines silent + HEAD. Note: `-si` (lowercase i) prints response headers
-  // for a GET — still read-only, but NOT a HEAD probe. `wget --spider` is the
-  // wget equivalent of HEAD mode.
-  'curl --head',
-  'curl -I ',
-  'curl -sI ',
-  'curl -si ', // trailing space is intentional — blocks `-siX POST` (flags without separator)
-  'wget --spider',
-];
-
-// ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
@@ -315,38 +142,7 @@ function extractFilePath(input: unknown): string {
 }
 
 function classifyBash(cmd: string): RiskVerdict {
-  // Invariant: scan the original command for HIGH before MEDIUM before SAFE.
-  // No heredoc stripping or quote parsing: wrappers, interpreters and later
-  // consumers can execute any payload. HIGH tokens are only discounted when
-  // glued to a preceding word character (`platform `, `retrieval `), which
-  // can never start a shell word — see risk-classifier.bash-boundary.ts.
-  const high = findHighBashPattern(cmd, BASH_HIGH);
-  if (high !== undefined) return { level: 'high', reason: `bash-pattern: matched '${high}'`, category: 'bash-destructive' };
-  for (const p of BASH_MEDIUM) {
-    if (cmd.includes(p)) return { level: 'medium', reason: `bash-pattern: matched '${p}'`, category: 'bash-mutating' };
-  }
-  // SAFE requires every segment to start with a safe-table command — never a
-  // substring hit inside an argument (`--head`, `"cat food"`); see
-  // risk-classifier.bash-safe.ts.
-  //
-  // Guard: even when the command-position check passes, run `classifyBashCommand`
-  // (the readonly-bash tokenizer-based classifier) as a second opinion. It catches
-  // mutation patterns that the simple substring HIGH table misses when the signal
-  // is quoted or flag-separated — e.g. `curl -I … -X "POST"` where `-X POST`
-  // (unquoted) is in BASH_HIGH but `-X "POST"` (quoted method) is not, yet the
-  // tokenizer's CURL_WRITE_METHOD regex still flags it. If either classifier says
-  // mutating, return high. This is strictly tightening: no previously-high or
-  // previously-medium verdict changes, only safe→high for the divergent cases.
-  // (#3846 golden case: `curl -I https://example.com -X "POST"`)
-  if (isSafeAtCommandPosition(cmd, BASH_SAFE)) {
-    const guard = classifyBashCommand(cmd);
-    if (guard.mutating) {
-      return { level: 'high', reason: `bash-mutation-guard: ${guard.reason ?? 'mutation detected'}`, category: 'bash-destructive' };
-    }
-    return { level: 'safe', category: 'read-only' };
-  }
-  // Default: medium — unknown bash commands are not safe by assumption.
-  return { level: 'medium', category: 'bash-mutating' };
+  return analyzeCommand(cmd).risk;
 }
 
 // ---------------------------------------------------------------------------
@@ -482,8 +278,8 @@ export function classifyRisk(
 
 /**
  * Like {@link classifyRisk}, but also returns a short concrete `reason` naming
- * the rule that fired (always set for `'high'`). The AFK gate surfaces the
- * reason in its refusal so a blocked agent knows exactly what to change.
+ * the rule that fired (always set for `'high'`) so callers can show exactly
+ * which rule produced the level.
  */
 export function classifyRiskDetailed(
   toolName: string,
@@ -514,13 +310,20 @@ export function classifyRiskDetailed(
   // path across the entire changes array. An empty changes array is safe.
   if (tool === 'patch_apply') return classifyPatchApply(input, ctx);
 
+  // LSP refactors may edit multiple server-selected files. The source path risk
+  // is a floor; the workspace-edit applier separately validates every target.
+  if (isCodeSymbolsMutation(tool, input)) {
+    const verdict = classifyFilePath(extractFilePath(input), ctx);
+    return verdict.level === 'safe' ? { level: 'medium', category: 'workspace-write' } : verdict;
+  }
+
   // ---- read-class tools ---------------------------------------------------
   // Derive from tool-category taxonomy rather than a local hand-maintained list.
   // Previously this was a 5-entry if-chain that diverged from tool-category.ts
   // (notably missing memory_search). Now any tool that categorizeTool returns
   // 'read' for is safe by default; new read tools automatically get the right
   // risk level without a secondary edit here.
-  if (categorizeTool(toolName) === 'read') return { level: 'safe', category: 'read-only' };
+  if (categorizeTool(toolName, input) === 'read') return { level: 'safe', category: 'read-only' };
 
   // ---- outbound communication --------------------------------------------
   if (tool === 'send_telegram') {
@@ -530,12 +333,12 @@ export function classifyRiskDetailed(
   // remote_agent executes arbitrary code on another machine over SSH. The
   // remote afk process runs in headless/bypassPermissions mode by default
   // (no --permission-mode flag is injected by the launcher), so a destructive
-  // prompt could bypass the local AFK gate by routing through the remote.
-  // High risk ensures autonomous mode (AFK gate) holds this tool for approval.
+  // prompt can mutate arbitrary state on the remote machine. High risk records
+  // that; no approval gate holds it, but plan mode refuses it (plan-mode-gate.ts).
   if (tool === 'remote_agent') return { level: 'high', reason: 'remote-exec', category: 'remote-exec' };
   // `agent` with `host` set has the same risk profile as `remote_agent` — the
   // underlying SSH transport is identical. The schema description promises this
-  // classification; the AFK gate must hold it for approval in autonomous mode.
+  // classification; plan mode refuses it like remote_agent.
   if (tool === 'agent' && typeof input === 'object' && input !== null && 'host' in input && (input as Record<string, unknown>)['host'] !== undefined) {
     return { level: 'high', reason: 'remote-exec', category: 'remote-exec' };
   }
@@ -545,15 +348,13 @@ export function classifyRiskDetailed(
   // server (postgres, filesystem, GitHub, …). The classifier has NO visibility
   // into what it does, so it cannot tell a safe MCP read from a destructive
   // mutation (`mcp__postgres__drop_table`, `mcp__fs__delete`). Failing open
-  // (returning 'safe') would let an unattended run silently execute arbitrary
-  // external side-effects — exactly what the AFK gate exists to prevent.
+  // (returning 'safe') would label arbitrary external side-effects as harmless.
   //
   // Policy (conservative default, operator-upgradable): a destructive verb in
-  // any post-prefix token → 'high' (gated behind approval); all other MCP tools
-  // → 'medium' (may have network/quota side-effects but not obviously
-  // destructive, and medium is allowed in AFK so autonomous research stays
-  // useful). See DESTRUCTIVE_VERBS / mcpSubNameTokens above for the exact scan
-  // rule and why it covers 2-segment names and matches on word boundaries.
+  // any post-prefix token → 'high'; all other MCP tools → 'medium' (may have
+  // network/quota side-effects but not obviously destructive). See
+  // DESTRUCTIVE_VERBS / mcpSubNameTokens above for the exact scan rule and why
+  // it covers 2-segment names and matches on word boundaries.
   //
   // Prefix test uses the already-lowercased `tool` so mixed-case `Mcp__…` names
   // are classified too, not silently dropped to the 'safe' default below.
@@ -601,19 +402,25 @@ export function classifyRiskDetailed(
   // can submit forms, click "Delete", trigger purchases, or navigate to
   // arbitrary URLs — side-effects that survive the session and may be
   // irreversible. They are 'medium' rather than 'high' because they are
-  // generally recoverable (navigate away, close the tab) and the AFK posture
-  // allows medium ops unattended. browser_screenshot and browser_observe are
+  // generally recoverable (navigate away, close the tab). browser_screenshot and browser_observe are
   // read-only; browser_close is a cleanup op — all safe.
   if (tool === 'browser_act' || tool === 'browser_open') return { level: 'medium', category: 'browser-action' };
   if (tool === 'browser_observe' || tool === 'browser_screenshot' || tool === 'browser_close') {
     return { level: 'safe', category: 'read-only' };
   }
 
+  // ---- desktop capture -----------------------------------------------------
+  // desktop_screenshot reads pixels and changes nothing on the host, so it is
+  // 'safe' like browser_screenshot. Unlike a browser screenshot it can show
+  // anything on the operator's screen, which is why the capability stays off
+  // until AFK_DESKTOP_ENABLED is set (see handlers/desktop-provider.ts).
+  if (tool === 'desktop_screenshot') return { level: 'safe', category: 'read-only' };
+
   // ---- web_scrape ----------------------------------------------------------
   // web_scrape issues outbound HTTP requests (and optionally headless-browser
   // renders for JS-heavy pages). It may hit rate-limited, metered, or
   // auth-gated endpoints. 'medium' — notable network side-effect but recoverable
-  // and broadly necessary for autonomous research work in AFK mode.
+  // and broadly necessary for unattended research work.
   if (tool === 'web_scrape') return { level: 'medium', category: 'network-mutation' };
 
   // ---- web_request ---------------------------------------------------------

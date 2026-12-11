@@ -98,6 +98,43 @@ describe('worktree handler — input validation', () => {
       expect(result.content).toContain('path required');
     }
   });
+
+  it('rejects repo: null with explicit error (not silent fallback)', async () => {
+    const handler = createWorktreeHandler(repoRoot, { execFile: makeMock(standardResponder('')) });
+    const result = await handler({ action: 'list', repo: null }, SIGNAL);
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('null and empty string are not accepted');
+  });
+
+  it('rejects repo: "" with explicit error (not silent fallback)', async () => {
+    const handler = createWorktreeHandler(repoRoot, { execFile: makeMock(standardResponder('')) });
+    const result = await handler({ action: 'list', repo: '' }, SIGNAL);
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('null and empty string are not accepted');
+  });
+
+  it('rejects repo pointing to a non-existent path with distinct error', async () => {
+    const handler = createWorktreeHandler(repoRoot, { execFile: makeMock(standardResponder('')) });
+    const result = await handler({ action: 'list', repo: '/nonexistent/path/that/does/not/exist' }, SIGNAL);
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('does not exist on disk');
+    // Must NOT say "does not appear to be inside a git repository" (the misleading ENOENT message)
+    expect(result.content).not.toContain('does not appear to be inside a git repository');
+  });
+
+  it('rejects a file path with a "not a directory" error (not a misleading git error)', async () => {
+    const filePath = join(repoRoot, 'not-a-dir.txt');
+    const handler = createWorktreeHandler(repoRoot, {
+      execFile: makeMock(standardResponder('')),
+      stat: async (_p: string) => ({ isDirectory: () => false } as any),
+    });
+    const result = await handler({ action: 'list', repo: filePath }, SIGNAL);
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('not a directory');
+    expect(result.content).toContain(filePath);
+    // Must NOT fall through to the git layer and produce a misleading git error.
+    expect(result.content).not.toContain('does not appear to be inside a git repository');
+  });
 });
 
 describe('worktree handler — create', () => {
@@ -113,7 +150,9 @@ describe('worktree handler — create', () => {
       // resolve the default base (#760), then `rev-parse <base>` for meta's
       // baseSha. Real git answers both with the same commit — emulate that.
       // `--git-common-dir` is also a rev-parse, so it must not be shadowed.
-      if (call.args.includes('rev-parse') && !call.args.includes('--git-common-dir')) {
+      // `--verify refs/heads/...` is the branch-exists check (#4875) — return
+      // empty stdout so the branch is treated as absent (no collision).
+      if (call.args.includes('rev-parse') && !call.args.includes('--git-common-dir') && !call.args.includes('--verify')) {
         return { stdout: 'base-sha-123\n', stderr: '' };
       }
       return undefined;
@@ -129,6 +168,9 @@ describe('worktree handler — create', () => {
     expect(typeof parsed.note).toBe('string');
     expect(parsed.note).toMatch(/not installed/i);
     expect(parsed.note).toContain(wtPath);
+    // The note also points the agent at the sanctioned scratch dir.
+    expect(parsed.note).toContain(`${join(wtPath, '.afk-scratch')}/`);
+    expect(parsed.note).toMatch(/deleted with the worktree/);
 
     // git worktree add argv shape. #760: an unspecified base is resolved to the
     // anchor's HEAD sha before the add, since the add itself runs `-C repoRoot`
@@ -209,7 +251,9 @@ describe('worktree handler — create', () => {
         const addPath = call.args[call.args.indexOf('-b') + 2];
         return fs.mkdir(addPath, { recursive: true }).then(() => ({ stdout: '', stderr: '' }));
       }
-      if (call.args.includes('rev-parse') && !call.args.includes('--git-common-dir')) {
+      // `--verify refs/heads/...` is the branch-exists check (#4875) — return
+      // empty stdout so the branch is treated as absent (no collision).
+      if (call.args.includes('rev-parse') && !call.args.includes('--git-common-dir') && !call.args.includes('--verify')) {
         return { stdout: 'base-sha\n', stderr: '' };
       }
       return undefined;
@@ -224,6 +268,41 @@ describe('worktree handler — create', () => {
     expect(parsed.branch).toMatch(/taken-[0-9a-f]{4}$/);
     // The suffixed path must be inside .afk-worktrees/.
     expect(parsed.path.startsWith(afkRoot + sep)).toBe(true);
+  });
+
+  // #4875: create must auto-suffix when the branch ref already exists (left by a
+  // prior remove) even if no worktree is currently checked out at that path.
+  it('auto-suffixes when the branch ref already exists but no worktree is checked out (#4875)', async () => {
+    const slug = 'stale-branch';
+    const wtPath = join(afkRoot, `${slug}-ab12`);
+    const fixedSuffix = 'ab12';
+    const mock = makeMock(standardResponder(block(repoRoot), (call) => {
+      // Porcelain: only the main worktree — no existing checked-out worktree at slug.
+      if (call.args.includes('list') && call.args.includes('--porcelain')) {
+        return { stdout: block(repoRoot), stderr: '' };
+      }
+      // rev-parse --verify refs/heads/afk/<slug>: branch exists (non-zero exit would mean absent).
+      if (call.args.includes('rev-parse') && call.args.includes('--verify') && call.args.some((a) => a.endsWith(`refs/heads/afk/${slug}`))) {
+        return { stdout: 'deadbeef\n', stderr: '' };
+      }
+      // rev-parse --verify refs/heads/afk/<slug>-ab12: branch does NOT exist.
+      if (call.args.includes('rev-parse') && call.args.includes('--verify') && call.args.some((a) => a.endsWith(`refs/heads/afk/${slug}-${fixedSuffix}`))) {
+        throw new Error('fatal: Needed a single revision');
+      }
+      if (call.args.includes('add')) {
+        return fs.mkdir(wtPath, { recursive: true }).then(() => ({ stdout: '', stderr: '' }));
+      }
+      if (call.args.includes('rev-parse') && !call.args.includes('--git-common-dir') && !call.args.includes('--verify')) {
+        return { stdout: 'base-sha\n', stderr: '' };
+      }
+      return undefined;
+    }));
+    const handler = createWorktreeHandler(repoRoot, { execFile: mock, generateSuffix: () => fixedSuffix });
+    const result = await handler({ action: 'create', name: slug }, SIGNAL);
+    expect(result.isError).toBeUndefined();
+    const parsed = JSON.parse(String(result.content)) as { path: string; branch: string };
+    expect(parsed.branch).toBe(`afk/${slug}-${fixedSuffix}`);
+    expect(parsed.path).toBe(wtPath);
   });
 
   // #1516: when BOTH the original and auto-suffixed paths are taken, surface an error.
@@ -245,6 +324,37 @@ describe('worktree handler — create', () => {
     expect(result.isError).toBe(true);
     expect(result.content).toContain('already exists');
     expect(result.content).toContain('auto-suffixed path');
+  });
+
+  // #5387: when the auto-suffixed BRANCH ref also already exists (stillBranchTaken path),
+  // the handler must surface an error — zero test coverage before this fix.
+  it('errors when the original slug is path-taken and the auto-suffixed branch ref also exists', async () => {
+    const base = 'branch-double';
+    const fixedSuffix = 'cd34';
+    const wtPath = join(afkRoot, base);
+    const suffixedSlug = `${base}-${fixedSuffix}`;
+    // Porcelain: original slug path is checked out; suffixed path is NOT checked out.
+    const mock = makeMock(standardResponder(`${block(repoRoot)}\n\n${block(wtPath)}\n`, (call) => {
+      // rev-parse --verify refs/heads/afk/<suffixedSlug>: branch EXISTS (stillBranchTaken).
+      if (
+        call.args.includes('rev-parse') &&
+        call.args.includes('--verify') &&
+        call.args.some((a) => a.endsWith(`refs/heads/afk/${suffixedSlug}`))
+      ) {
+        return { stdout: 'deadbeef\n', stderr: '' };
+      }
+      return undefined;
+    }));
+    const handler = createWorktreeHandler(repoRoot, {
+      execFile: mock,
+      generateSuffix: () => fixedSuffix,
+    });
+    const result = await handler({ action: 'create', name: base }, SIGNAL);
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('already exists');
+    expect(result.content).toContain('auto-suffixed path');
+    // Must NOT call git worktree add.
+    expect(mock.calls.some((c) => c.args.includes('add'))).toBe(false);
   });
 
   it('rejects a name that sanitizes to empty', async () => {
@@ -427,6 +537,38 @@ describe('worktree handler — keep / release', () => {
     const unlockCall = mock.calls.find((c) => c.args.includes('unlock'));
     expect(unlockCall?.args).toEqual(['-C', repoRoot, 'worktree', 'unlock', wtPath]);
   });
+
+  // #4875: release on a worktree that is not locked must succeed (idempotent).
+  // The requested end-state (unlocked) already holds — no git call needed.
+  it('release on an already-unlocked worktree returns success with a note (#4875)', async () => {
+    const wtPath = join(afkRoot, 'not-locked');
+    // Porcelain does NOT include 'locked' for this entry.
+    const mock = makeMock(standardResponder(`${block(repoRoot)}\n\n${block(wtPath)}\n`));
+    const handler = createWorktreeHandler(repoRoot, { execFile: mock });
+    const result = await handler({ action: 'release', path: 'not-locked' }, SIGNAL);
+    expect(result.isError).toBeUndefined();
+    const parsed = JSON.parse(String(result.content)) as { locked: boolean; note: string };
+    expect(parsed.locked).toBe(false);
+    expect(parsed.note).toMatch(/already unlocked/i);
+    // Must NOT call git worktree unlock — the worktree isn't locked.
+    expect(mock.calls.some((c) => c.args.includes('unlock'))).toBe(false);
+  });
+
+  // #5387: keep on an already-locked worktree must succeed without calling
+  // git worktree lock again (symmetric guard to release's unlocked check).
+  it('keep on an already-locked worktree returns success with a note (#5387)', async () => {
+    const wtPath = join(afkRoot, 'already-locked');
+    // Porcelain includes 'locked' for this entry.
+    const mock = makeMock(standardResponder(`${block(repoRoot)}\n\n${block(wtPath, { locked: true })}\n`));
+    const handler = createWorktreeHandler(repoRoot, { execFile: mock });
+    const result = await handler({ action: 'keep', path: 'already-locked', reason: 'still needed' }, SIGNAL);
+    expect(result.isError).toBeUndefined();
+    const parsed = JSON.parse(String(result.content)) as { locked: boolean; note: string };
+    expect(parsed.locked).toBe(true);
+    expect(parsed.note).toMatch(/already locked/i);
+    // Must NOT call git worktree lock — it's already locked.
+    expect(mock.calls.some((c) => c.args.includes('lock'))).toBe(false);
+  });
 });
 
 describe('worktree handler — remove guards', () => {
@@ -484,12 +626,43 @@ describe('worktree handler — remove guards', () => {
         return { stdout: 'tip456\n', stderr: '' };
       }
       if (call.args.includes('rev-list')) return { stdout: '2\n', stderr: '' };
+      // log @{upstream}..HEAD → non-empty means commits are NOT yet pushed
+      if (call.args.includes('log')) return { stdout: 'tip456 some unpushed commit\n', stderr: '' };
       return undefined;
     }));
     const handler = createWorktreeHandler(repoRoot, { execFile: mock });
     const result = await handler({ action: 'remove', path: 'ahead-wt' }, SIGNAL);
     expect(result.isError).toBe(true);
     expect(result.content).toContain('commit(s) ahead');
+  });
+
+  // #4829: when every commit ahead of base is already on the remote (pushed /
+  // merged), allow removal without force — the branch ref survives, so the
+  // work is durable.
+  it('removes a worktree with commits ahead without force when all commits are pushed (#4829)', async () => {
+    const wtPath = join(afkRoot, 'ahead-pushed-wt');
+    await fs.mkdir(wtPath, { recursive: true });
+    await fs.writeFile(
+      join(wtPath, '.afk-worktree-meta.json'),
+      JSON.stringify({ owner: 'agent', createdAt: new Date().toISOString(), baseSha: 'base123' }),
+    );
+    const mock = makeMock(standardResponder(`${block(repoRoot)}\n\n${block(wtPath)}\n`, (call) => {
+      if (call.args.includes('status')) return { stdout: '', stderr: '' };
+      if (call.args.includes('rev-parse') && call.args.includes('HEAD') && call.args.includes(wtPath)) {
+        return { stdout: 'tip456\n', stderr: '' };
+      }
+      if (call.args.includes('rev-list')) return { stdout: '2\n', stderr: '' };
+      // log @{upstream}..HEAD → empty means all commits are upstream-reachable
+      if (call.args.includes('log')) return { stdout: '', stderr: '' };
+      return undefined;
+    }));
+    const handler = createWorktreeHandler(repoRoot, { execFile: mock });
+    const result = await handler({ action: 'remove', path: 'ahead-pushed-wt' }, SIGNAL);
+    expect(result.isError).toBeUndefined();
+    const removeCall = mock.calls.find((c) => c.args.includes('remove'));
+    expect(removeCall).toBeDefined();
+    // Must NOT pass --force
+    expect(removeCall?.args).not.toContain('--force');
   });
 
   // #759 (second removal path): a tree whose only content is a non-rebuildable
@@ -552,6 +725,98 @@ describe('worktree handler — remove guards', () => {
   });
 });
 
+// Item 4 (handler path): the `worktree` tool `remove` action on a scratch-only tree.
+// The existing remove tests cover .env and dirty/clean/force paths. These tests pin
+// that the ignored-file probe on `.afk-scratch/` lines is the decisive signal when
+// a tree's only content is scratch files, and that the scratchDisposable opt-in
+// (read by the probe from meta) controls whether the removal is allowed or refused.
+describe('worktree handler — remove with .afk-scratch/ (item 4)', () => {
+  // A scratch-only tree WITHOUT scratchDisposable opt-in must be refused: the
+  // probe sees `!! .afk-scratch/file` and has no opt-in meta to skip it.
+  it('refuses removal of a scratch-only tree without scratchDisposable opt-in', async () => {
+    const wtPath = join(afkRoot, 'scratch-no-optin');
+    await fs.mkdir(wtPath, { recursive: true });
+    // No .afk-worktree-meta.json written — missing meta → no opt-in.
+    const mock = makeMock(standardResponder(`${block(repoRoot)}\n\n${block(wtPath)}\n`, (call) => {
+      if (call.args.includes('--ignored')) {
+        return { stdout: '!! .afk-scratch/\n!! .afk-scratch/notes.md\n', stderr: '' };
+      }
+      if (call.args.includes('status')) return { stdout: '', stderr: '' };
+      return undefined;
+    }));
+    const handler = createWorktreeHandler(repoRoot, { execFile: mock });
+    const result = await handler({ action: 'remove', path: 'scratch-no-optin' }, SIGNAL);
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('non-rebuildable ignored files');
+    expect(mock.calls.some((c) => c.args.includes('remove'))).toBe(false);
+  });
+
+  // A scratch-only tree with meta present but scratchDisposable: false (explicit opt-out)
+  // must also be refused — the probe sees `!! .afk-scratch/` and the meta has no opt-in.
+  it('refuses removal of a scratch-only tree with scratchDisposable: false in meta', async () => {
+    const wtPath = join(afkRoot, 'scratch-explicit-optout');
+    await fs.mkdir(wtPath, { recursive: true });
+    await fs.writeFile(
+      join(wtPath, '.afk-worktree-meta.json'),
+      JSON.stringify({ owner: 'agent', scratchDisposable: false, createdAt: new Date().toISOString(), baseSha: 'abc' }),
+    );
+    const mock = makeMock(standardResponder(`${block(repoRoot)}\n\n${block(wtPath)}\n`, (call) => {
+      if (call.args.includes('--ignored')) {
+        return { stdout: '!! .afk-scratch/\n!! .afk-scratch/notes.md\n', stderr: '' };
+      }
+      if (call.args.includes('status')) return { stdout: '', stderr: '' };
+      return undefined;
+    }));
+    const handler = createWorktreeHandler(repoRoot, { execFile: mock });
+    const result = await handler({ action: 'remove', path: 'scratch-explicit-optout' }, SIGNAL);
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('non-rebuildable ignored files');
+    expect(mock.calls.some((c) => c.args.includes('remove'))).toBe(false);
+  });
+
+  // A scratch-only tree WITH scratchDisposable: true in meta IS allowed.
+  // The probe reads the meta, sees the opt-in, and skips .afk-scratch/ lines.
+  it('allows removal of a scratch-only tree with scratchDisposable opt-in', async () => {
+    const wtPath = join(afkRoot, 'scratch-opted-in');
+    await fs.mkdir(wtPath, { recursive: true });
+    await fs.writeFile(
+      join(wtPath, '.afk-worktree-meta.json'),
+      JSON.stringify({ owner: 'agent', scratchDisposable: true, createdAt: new Date().toISOString(), baseSha: 'abc' }),
+    );
+    const mock = makeMock(standardResponder(`${block(repoRoot)}\n\n${block(wtPath)}\n`, (call) => {
+      if (call.args.includes('--ignored')) {
+        return { stdout: '!! .afk-scratch/\n!! .afk-scratch/pr-body.md\n', stderr: '' };
+      }
+      if (call.args.includes('status')) return { stdout: '', stderr: '' };
+      return undefined;
+    }));
+    const handler = createWorktreeHandler(repoRoot, { execFile: mock });
+    const result = await handler({ action: 'remove', path: 'scratch-opted-in' }, SIGNAL);
+    expect(result.isError).toBeUndefined();
+    const removeCall = mock.calls.find((c) => c.args.includes('remove'));
+    expect(removeCall).toBeDefined();
+  });
+
+  // force: true bypasses the probe entirely, so even without opt-in the tree
+  // is removed. The existing force tests cover this for .env; pin it for scratch.
+  it('force removes a scratch-only tree without opt-in when force: true is passed', async () => {
+    const wtPath = join(afkRoot, 'scratch-force');
+    await fs.mkdir(wtPath, { recursive: true });
+    const mock = makeMock(standardResponder(`${block(repoRoot)}\n\n${block(wtPath)}\n`, (call) => {
+      if (call.args.includes('--ignored')) {
+        return { stdout: '!! .afk-scratch/\n!! .afk-scratch/secret.md\n', stderr: '' };
+      }
+      if (call.args.includes('status')) return { stdout: '', stderr: '' };
+      return undefined;
+    }));
+    const handler = createWorktreeHandler(repoRoot, { execFile: mock });
+    const result = await handler({ action: 'remove', path: 'scratch-force', force: true }, SIGNAL);
+    expect(result.isError).toBeUndefined();
+    const removeCall = mock.calls.find((c) => c.args.includes('remove'));
+    expect(removeCall?.args).toContain('--force');
+  });
+});
+
 describe('worktree handler — errors surface as isError', () => {
   it('git failures return isError instead of throwing', async () => {
     const wtPath = join(afkRoot, 'boom');
@@ -593,5 +858,107 @@ describe('worktree handler — errors surface as isError', () => {
     expect(result.content).toMatch(/pass.*cwd.*project root|cwd.*set.*project root|cwd.*pointing.*git/i);
     // Mentions .afk-worktrees/ so the caller understands what the tool needs
     expect(result.content).toContain('.afk-worktrees/');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #3755: explicit `repo` parameter — resolve from a path other than session cwd
+// ---------------------------------------------------------------------------
+
+describe('worktree handler — explicit repo parameter (#3755)', () => {
+  it('uses the repo parameter as the git anchor instead of session cwd', async () => {
+    // Session cwd is not a git repo; repo points at the real repo.
+    const mock = makeMock(standardResponder(''));
+    // standardResponder answers --git-common-dir with repoRoot regardless of -C,
+    // so we verify the -C argument is the explicit repo, not the (non-git) cwd.
+    const handler = createWorktreeHandler('/home/user', { execFile: mock });
+    const result = await handler({ action: 'list', repo: repoRoot }, SIGNAL);
+    expect(result.isError).toBeFalsy();
+    const gitCommonDirCall = mock.calls.find((c) => c.args.includes('--git-common-dir'));
+    expect(gitCommonDirCall).toBeDefined();
+    // -C <anchor> must be the explicit repo, not the handler's cwd
+    const cIdx = gitCommonDirCall!.args.indexOf('-C');
+    expect(gitCommonDirCall!.args[cIdx + 1]).toBe(repoRoot);
+  });
+
+  it('rejects a non-absolute repo path', async () => {
+    const mock = makeMock(standardResponder(''));
+    const handler = createWorktreeHandler(repoRoot, { execFile: mock });
+    const result = await handler({ action: 'list', repo: 'relative/path' }, SIGNAL);
+    expect(result.isError).toBe(true);
+    expect(result.content).toMatch(/absolute path/i);
+  });
+
+  it('rejects a non-string repo value', async () => {
+    const mock = makeMock(standardResponder(''));
+    const handler = createWorktreeHandler(repoRoot, { execFile: mock });
+    const result = await handler({ action: 'list', repo: 42 }, SIGNAL);
+    expect(result.isError).toBe(true);
+    expect(result.content).toMatch(/repo must be a string/i);
+  });
+
+  it('error when explicit repo exists but is not a git repo names the repo path and mentions the repo param', async () => {
+    // repoRoot exists on disk (created in beforeEach) but we make git reject it.
+    const mock = makeMock(() => { throw new Error('fatal: not a git repository'); });
+    const handler = createWorktreeHandler('/home/user', { execFile: mock });
+    const result = await handler({ action: 'list', repo: repoRoot }, SIGNAL);
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain(`Cannot resolve git repo root from ${repoRoot}`);
+    // Error message should mention the repo parameter so the user knows what to fix
+    expect(result.content).toMatch(/\`repo\` parameter/i);
+  });
+
+  it('passes explicit repo through to create action (git -C uses explicit repo root)', async () => {
+    const wtPath = join(afkRoot, 'feat-explicit');
+    const mock = makeMock((call) => {
+      if (call.args.includes('--git-common-dir')) return { stdout: `${repoRoot}/.git\n`, stderr: '' };
+      if (call.args.includes('list') && call.args.includes('--porcelain')) {
+        // No existing worktrees (collision check returns nothing)
+        return { stdout: block(repoRoot), stderr: '' };
+      }
+      if (call.args.includes('add')) {
+        return fs.mkdir(wtPath, { recursive: true }).then(() => ({ stdout: '', stderr: '' }));
+      }
+      if (call.args.includes('symbolic-ref')) throw new Error('not set');
+      if (call.args.includes('--verify')) return { stdout: '', stderr: '' };
+      if (call.args.includes('rev-parse')) return { stdout: 'deadbeef\n', stderr: '' };
+      return { stdout: '', stderr: '' };
+    });
+    // Session cwd is something non-git; explicit repo supplied
+    const handler = createWorktreeHandler('/home/user', { execFile: mock, generateSuffix: () => '1234' });
+    const result = await handler({ action: 'create', name: 'feat-explicit', repo: repoRoot }, SIGNAL);
+    expect(result.isError).toBeFalsy();
+    const addCall = mock.calls.find((c) => c.args.includes('add'));
+    expect(addCall).toBeDefined();
+    // git worktree add must run with -C <repoRoot> (the explicit repo root)
+    expect(addCall!.args[1]).toBe(repoRoot);
+  });
+
+  it('returns a clear error when repo exists but git throws ENOENT', async () => {
+    const enoentError = Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' });
+    const mock = makeMock((call) => {
+      if (call.args.includes('--git-common-dir')) throw enoentError;
+      return { stdout: '', stderr: '' };
+    });
+    const handler = createWorktreeHandler('/home/user', {
+      execFile: mock,
+      stat: async (_p: string) => ({ isDirectory: () => true } as any),
+    });
+    const result = await handler({ action: 'list', repo: repoRoot }, SIGNAL);
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('Cannot resolve git repo root');
+    expect(result.content).toContain('repo');
+    expect(result.content).not.toContain('does not exist on disk');
+  });
+
+  it('omitting repo falls back to session cwd as before (backward compat)', async () => {
+    const mock = makeMock(standardResponder(''));
+    const handler = createWorktreeHandler(repoRoot, { execFile: mock });
+    const result = await handler({ action: 'list' }, SIGNAL);
+    expect(result.isError).toBeFalsy();
+    const gitCommonDirCall = mock.calls.find((c) => c.args.includes('--git-common-dir'));
+    expect(gitCommonDirCall).toBeDefined();
+    const cIdx = gitCommonDirCall!.args.indexOf('-C');
+    expect(gitCommonDirCall!.args[cIdx + 1]).toBe(repoRoot);
   });
 });

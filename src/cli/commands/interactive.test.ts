@@ -627,9 +627,10 @@ describe('interactive command - streaming logic', () => {
       expect(hint).toContain('/exit to quit');
     });
 
-    it('surfaces discoverable features: @ file attach and Shift+Tab mode switch', () => {
+    it('surfaces discoverable features: @ file attach, /plan, and Shift+Tab', () => {
       const hint = startupHintLine();
       expect(hint).toContain('@ for files');
+      expect(hint).toContain('/plan');
       expect(hint).toContain('Shift+Tab');
     });
 
@@ -637,9 +638,13 @@ describe('interactive command - streaming logic', () => {
       expect(startupHintLine()).not.toContain('/resume');
     });
 
-    it('stays compact (≤ 6 dot-separated items) so the busiest startup line is scannable', () => {
+    it('stays compact (≤ 7 dot-separated items) so the busiest startup line is scannable', () => {
       const items = startupHintLine().split(' · ');
-      expect(items.length).toBeLessThanOrEqual(6);
+      expect(items.length).toBeLessThanOrEqual(7);
+    });
+
+    it('surfaces /keys shortcut reference', () => {
+      expect(startupHintLine()).toContain('/keys for shortcuts');
     });
   });
 

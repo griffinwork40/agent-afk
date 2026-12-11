@@ -42,6 +42,8 @@ export const SessionPhaseNameSchema = z.enum([
   // JSDoc in types.ts — wall-clock bounded, no reset deadline to key on.
   'overload_pause',
   'overload_resume',
+  // Transient network-error park. See SessionPhaseName JSDoc in types.session-phase.ts.
+  'network_retry_pause',
   'idle_watchdog_fired',
   // A fork's wall-clock ceiling granted a bounded pause extension (see
   // subagent/pause-ceiling.ts). Single event per grant; metadata carries
@@ -65,8 +67,9 @@ export const SessionPhaseNameSchema = z.enum([
   // `sessionId` on the payload carries the provider-issued id; present only
   // on this phase kind. Absent on all older traces — treat absence as unknown.
   'session_id_assigned',
-  // Many-image dimension guard replacement. See SessionPhaseName JSDoc in
-  // types.ts — metadata carries degradedCount, threshold, maxDimension.
+  // Per-image pixel-ceiling guard replacement. See SessionPhaseName JSDoc in
+  // types.ts — metadata carries degradedCount, imageCount, threshold,
+  // maxDimension (the ceiling that applied) and manyImage.
   'many_image_degraded',
   // Mid-stream transport drop accepted as clean completion (#2780).
   // See SessionPhaseName JSDoc in types.ts for the full contract.
@@ -104,8 +107,9 @@ export const SessionPhaseNameSchema = z.enum([
   'orphan_repair',
   // Server dropped thinking blocks via `input_transformations` (drop_block beta).
   // Emitted per drop-bearing frame (message_start and message_delta paths).
-  // metadata: { droppedCount, source }. See SessionPhaseName JSDoc in
-  // types.session-phase.ts.
+  // metadata: { droppedCount, source, reason_<code>: count, ... } (flat scalar
+  // tallies). Independent of the session console notice; no paths or content.
+  // See SessionPhaseName JSDoc in types.session-phase.ts.
   'thinking_block_dropped',
   // Background process lifecycle. See SessionPhaseName JSDoc in
   // types.session-phase.ts for the full contract.
@@ -120,6 +124,13 @@ export const SessionPhaseNameSchema = z.enum([
   // PreToolUse blocks on the same gate key trip the breaker. metadata carries
   // { tool, count, fork } where fork is true for forked children.
   'hook_block_repeat_tripped',
+  // Per-endpoint concurrency semaphore wait (#3886). metadata: { baseUrl, activeCount }.
+  'endpoint_semaphore_wait',
+  // Denial circuit breaker trip (#3849). Emitted exactly once when a forked
+  // sub-agent accumulates DENIAL_CIRCUIT_BREAKER_THRESHOLD consecutive
+  // path-approval containment read denials. metadata carries
+  // { count, fork, deniedPaths } where deniedPaths is comma-separated.
+  'denial_circuit_breaker_tripped',
   // Post-cancel late billing delta (#3931). See SessionPhaseName JSDoc in
   // types.session-phase.ts. metadata: { subagentId, provider, uncachedInput,
   // cacheRead, cacheWrite, output }. At most one per cancelled run.
@@ -139,6 +150,9 @@ export const SessionPhaseNameSchema = z.enum([
   // (subagent/handle.model-fallback.ts). metadata: { subagentId, fromModel,
   // toModel, reason }. Must mirror types.session-phase.ts.
   'subagent_model_fallback',
+  // Main-session switch to `models.fallback` (provider router). metadata:
+  // { fromModel, toModel, reason }. Must mirror types.session-phase.ts.
+  'model_fallback',
   // Round-cap delivery notice silently dropped — tail message shape did not
   // allow injection. See SessionPhaseName JSDoc in types.session-phase.ts.
   // metadata: { provider, round }
@@ -146,15 +160,43 @@ export const SessionPhaseNameSchema = z.enum([
   // Continuation chain settling ended degraded (continuation-dispatch.ts).
   // metadata: { chainId, childId, reason }. Must mirror types.session-phase.ts.
   'continuation_settle_degraded',
+  // Kept-chain worktree keep/release outcomes and bounded teardown wait.
+  'continuation_worktree',
   // Per-fragment token-count snapshot at prompt assembly time (#4449).
   // Must mirror the SessionPhaseName union in types.session-phase.ts;
   // session-phase.test.ts parity enforces it.
   'prompt_fragment_sizes',
+  // Raw unified rate-limit header evidence for the overage rule (#4883).
+  // Must mirror types.session-phase.ts.
+  'ratelimit_unified_state',
+  // Auth-retry tier outcome (#5022, item 1). Single event emitted on every
+  // 401/403 trigger; metadata carries outcome, status, authMode. See
+  // SessionPhaseName JSDoc in types.session-phase.ts for the full contract.
+  'auth_retry_outcome',
+  // Closed-router credential rotation attempt (#5048). Single event emitted
+  // fire-and-forget by `tryClosedRouterRotate` on every failure path. Only
+  // emitted on failure; a successful rotation is visible via the subsequent
+  // `usage_limit_resume` event. Must mirror types.session-phase.ts.
+  'closed_router_rotate',
+  // Abandoned-turn drain timeout (R1.7, Refs #5174). Emitted from
+  // ProviderTurns.drain() when SETTLE_DRAIN_TIMEOUT_MS fires before the
+  // settling turn ends. `durationMs` is the timeout that fired.
+  // Must mirror SessionPhaseName union in types.session-phase.ts.
+  'drain_timeout',
+  // Abandoned-turn settlement error (R1.7, Refs #5174). Emitted from
+  // settleAbandonedTurn() when the settlement catch block fires.
+  // `metadata.error` carries the error message (truncated).
+  // Must mirror SessionPhaseName union in types.session-phase.ts.
+  'settle_error',
 ]);
 
 export const SessionPhasePayloadSchema = z.object({
   phase: SessionPhaseNameSchema,
   durationMs: z.number().nonnegative().optional(),
+  /** Milliseconds inside elicitation/approval calls this turn (loop_end only). */
+  awaitingUserMs: z.number().nonnegative().optional(),
+  /** Milliseconds parked in operator-pause or provider-backoff this turn (loop_end only). */
+  pausedMs: z.number().nonnegative().optional(),
   metadata: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
   // Model provenance — see SessionPhasePayload JSDoc in types.ts. `model` is
   // the operator-typed alias, `resolvedModel` the wire id. Both optional:
@@ -189,4 +231,9 @@ export const SessionPhasePayloadSchema = z.object({
     origin: TurnOriginSchema,
     peerInfluenced: z.boolean(),
   }).optional(),
+  // Credential/auth source id, set ONLY on `session_init_start`. Absent on
+  // older traces, subagent sessions, and all other phase kinds.
+  // Anthropic: 'ANTHROPIC_API_KEY' | 'CLAUDE_CODE_OAUTH_TOKEN' | 'claude-code-keychain' | 'claude-code-session-refresh'
+  // OpenAI: 'chatgpt-oauth' | 'config' | 'env' | 'codex-cli' | etc.
+  credentialSource: z.string().optional(),
 });

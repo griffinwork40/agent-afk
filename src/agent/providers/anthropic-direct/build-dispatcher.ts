@@ -36,6 +36,7 @@ import type { CustomToolDef } from '../../tools/custom-tool.js';
 import type { GrantManager } from '../../tools/grant-manager.js';
 import type { RuntimeStateSource } from '../../awareness/index.js';
 import type { SpawnedPidRegistry } from '../../tools/handlers/pid-registry.js';
+import type { ToolCallLedgerWiring } from '../../tools/dispatcher.ledger.js';
 import { SessionToolDispatcher } from '../../tools/dispatcher.js';
 import { createBuiltinHandlers } from '../../tools/handlers/index.js';
 import {
@@ -65,6 +66,8 @@ export interface BuildDispatcherOptions {
   writeRoots?: string[];
   env?: Record<string, string>;
   sessionId?: string;
+  /** Per-session elicitation-handler key ({@link AgentConfig.elicitationKey}). */
+  elicitationKey?: string;
   parentSessionId?: string;
   /**
    * Root (depth-0) session id, forwarded from {@link AgentConfig.rootSessionId}.
@@ -120,6 +123,13 @@ export interface BuildDispatcherOptions {
    */
   spawnedPidRegistry?: SpawnedPidRegistry;
   /**
+   * Session-scoped tool-call ledger wiring (#4476). Created once per provider
+   * (i.e. per session) and handed to every per-query dispatcher so the ledger
+   * and its tool-round counter survive dispatcher rebuilds. Forked children
+   * build their own provider and therefore their own ledger.
+   */
+  toolCallLedger?: ToolCallLedgerWiring;
+  /**
    * Live bash output tail reporter factory (issue #1506). Forwarded from the
    * REPL orchestrator when the session is running on a TTY REPL surface. The
    * dispatcher calls the factory once per bash invocation (with the `toolUseId`)
@@ -145,6 +155,11 @@ export interface BuildDispatcherOptions {
    * presence cannot tell the bash-restriction hook it is unattended.
    */
   isNonInteractive?: boolean;
+  /**
+   * Forwarded from `AgentConfig.lspInstallAllowed`. The dispatcher additionally
+   * denies it when `parentSessionId`/`subagentId`/`isNonInteractive` are set.
+   */
+  lspInstallAllowed?: boolean;
 }
 
 /**
@@ -161,6 +176,8 @@ export interface BuildDispatcherDeps {
   /** When true, gate state_put/cas/delete regardless of readOnlyMemory. */
   readOnlyState: boolean;
   readOnlyBash: boolean;
+  /** When true, working-tree-destructive git commands are blocked (all children). */
+  blockDestructiveGit: boolean;
   customTools: readonly CustomToolDef[];
   mcpManager: import('../../mcp/index.js').McpManager | undefined;
   schemas: readonly AnthropicToolDef[];
@@ -185,23 +202,16 @@ export interface BuildDispatcherDeps {
 }
 
 /**
- * Build a per-query tool dispatcher with a bash handler closed over the
- * session's permission mode and working directory — eliminates the
- * process.env race when concurrent sessions run in the same process with
- * different modes, and the `process.cwd()` race when concurrent sessions
- * run in different worktrees (bash/grep would otherwise spawn against
- * the host's `process.cwd()` instead of the session's worktree).
- *
- * The shared read/write root arrays are passed by reference so that grant
- * mutations (via `/allow-dir`) survive across turns without requiring a new
- * dispatcher instance.
+ * Register the memory, workspace and state-store handlers onto `handlers`,
+ * applying each store's read-only / child-session gates. Runs immediately
+ * after the builtins so the registration-order ladder documented in the
+ * module header is preserved.
  */
-export function buildDispatcher(
+function registerStoreHandlers(
+  handlers: Map<string, ToolHandler>,
   deps: BuildDispatcherDeps,
-  permissionMode: string,
-  opts?: BuildDispatcherOptions,
-): SessionToolDispatcher {
-  const handlers = createBuiltinHandlers(permissionMode, opts?.cwd);
+  opts: BuildDispatcherOptions | undefined,
+): void {
   // Forked children (any fork signal) get memory_update with target:"hot" rejected
   // structurally by guardChildHotWrites — independent of any hook registry.
   const memoryHandlers = guardChildHotWrites(
@@ -242,6 +252,27 @@ export function buildDispatcher(
       handlers.set(name, handler);
     }
   }
+}
+
+/**
+ * Build a per-query tool dispatcher with a bash handler closed over the
+ * session's permission mode and working directory — eliminates the
+ * process.env race when concurrent sessions run in the same process with
+ * different modes, and the `process.cwd()` race when concurrent sessions
+ * run in different worktrees (bash/grep would otherwise spawn against
+ * the host's `process.cwd()` instead of the session's worktree).
+ *
+ * The shared read/write root arrays are passed by reference so that grant
+ * mutations (via `/allow-dir`) survive across turns without requiring a new
+ * dispatcher instance.
+ */
+export function buildDispatcher(
+  deps: BuildDispatcherDeps,
+  permissionMode: string,
+  opts?: BuildDispatcherOptions,
+): SessionToolDispatcher {
+  const handlers = createBuiltinHandlers(permissionMode, opts?.cwd);
+  registerStoreHandlers(handlers, deps, opts);
   if (opts?.runtimeStateSource) {
     handlers.set('get_runtime_state', createGetRuntimeStateHandler(opts.runtimeStateSource));
   }
@@ -306,10 +337,9 @@ export function buildDispatcher(
     // Explicit headless signal for the bash-restriction floor (#2302); the
     // grant manager above is wired on every surface, so it cannot carry this.
     ...(opts?.isNonInteractive === true ? { isNonInteractive: true } : {}),
-    // Path-containment bypass: bypassPermissions (explicit) AND autonomous
-    // (AFK) both carry allowAll:true so path containment + the path-approval
-    // prompt are disabled per-call. In AFK the afk-mode-gate is the safety
-    // ceiling (see agent/permission-policy.ts).
+    ...(opts?.lspInstallAllowed === true ? { lspInstallAllowed: true } : {}),
+    // Path-containment bypass: bypassPermissions carries allowAll:true so
+    // path containment and the path-approval prompt are disabled per-call.
     allowAll: pathContainmentBypassed(permissionMode),
     // Constraint (semantic invariant): MCP schemas appended AFTER builtins
     // so builtin tool names always take precedence in any overlap. The
@@ -348,6 +378,7 @@ export function buildDispatcher(
     writeRoots: opts?.writeRoots,
     ...(opts?.env !== undefined ? { env: opts.env } : {}),
     sessionId: opts?.sessionId,
+    ...(opts?.elicitationKey !== undefined ? { elicitationKey: opts.elicitationKey } : {}),
     parentSessionId: opts?.parentSessionId,
     ...(opts?.rootSessionId !== undefined ? { rootSessionId: opts.rootSessionId } : {}),
     ...(opts?.subagentId !== undefined ? { subagentId: opts.subagentId } : {}),
@@ -371,8 +402,12 @@ export function buildDispatcher(
     // (set by createChildProviderFactory / buildReadOnlyReconProvider) so a
     // read-only skill's forked child can't run mutating shell commands.
     readOnlyBash: deps.readOnlyBash,
+    // Destructive-git gate: blocks checkout/switch/restore/clean/reset --hard/
+    // stash drop|clear|pop for ALL child sessions.
+    blockDestructiveGit: deps.blockDestructiveGit,
     // #1430: PID registry — gates wait_for process condition to session-owned PIDs.
     ...(opts?.spawnedPidRegistry !== undefined ? { spawnedPidRegistry: opts.spawnedPidRegistry } : {}),
+    ...(opts?.toolCallLedger !== undefined ? { toolCallLedger: opts.toolCallLedger } : {}),
     // Yield contract: the queued-message probe rides on planExitControls (the
     // REPL installs it post-construction; top-level sessions only). Late-bound.
     ...(planExitControls ? { userAttention: userAttentionFrom(planExitControls) } : {}),

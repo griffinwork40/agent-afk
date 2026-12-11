@@ -4,10 +4,10 @@
  * Owns five public mutators that change live session configuration
  * without starting a new provider turn, plus the plan-exit seed drainer:
  *   - `setModel()` — swap the active model
+ *   - `applyFallbackModel()` — record a provider-initiated model swap (no provider call)
  *   - `setPermissionMode()` — flip plan/default mode
  *   - `setSystemPrompt()` — override the base system prompt
  *   - `setCwd()` — update the working directory
- *   - `reauth()` — trigger a provider credential refresh
  *   - `takePendingPlanExitSeed()` — atomically drain and apply a queued plan-exit
  *
  * Also exports the {@link ConfigDeps} interface that threads dependencies into
@@ -19,7 +19,8 @@
 import { debugLog } from '../../utils/debug.js';
 import type { AgentModelInput, OutputEvent, PermissionMode } from '../types.js';
 import type { AgentConfig } from '../types.js';
-import type { ProviderQuery } from '../provider.js';
+import type { SessionMetadata } from '../types/session-types.js';
+import type { ProviderQuery, ModelFallbackReason } from '../provider.js';
 import type { SessionStateManager } from './session-state.js';
 import type { PlanExitBridge } from './plan-exit-bridge.js';
 import type { JournalLifecycle } from './journal-lifecycle.js';
@@ -55,13 +56,57 @@ export async function setModel(model: AgentModelInput | undefined, deps: ConfigD
   if (resolved && resolved !== previous) deps.getJournal?.().markModelSwitch(resolved);
 }
 
+/**
+ * Record a provider-initiated model swap in session metadata and the journal.
+ *
+ * Contract: the provider router has ALREADY switched its own model by the time
+ * this is called (via the `model-fallback` notice observation path). Do NOT
+ * call `providerQuery.setModel` here — that would trigger a redundant rebuild.
+ * Idempotent: when the resolved id matches the current metadata model, nothing
+ * is written (no metadata mutation, no journal mark).
+ *
+ * When `notice` is supplied the `modelFallback` metadata field is updated in
+ * the same `setSessionMetadata` call as `model` — a single atomic in-memory
+ * write instead of two sequential ones (finding #10, issue #4904).
+ */
+export function applyFallbackModel(
+  model: string,
+  deps: ConfigDeps,
+  notice?: { from: string; to: string; reason: ModelFallbackReason; text: string },
+): void {
+  const resolved = resolveModelId(model);
+  if (!resolved) return;
+  const previous = deps.getStateManager().getSessionMetadata().model;
+  if (resolved === previous) {
+    // Even when the model hasn't changed, a notice must still be persisted —
+    // a deferred-setModel race can deliver a fallback whose target is already
+    // current, but modelFallback metadata was never written.
+    if (notice !== undefined) {
+      const modelFallback: SessionMetadata['modelFallback'] = {
+        from: notice.from, to: notice.to, reason: notice.reason, text: notice.text,
+      };
+      deps.getStateManager().setSessionMetadata((prev) => ({ ...prev, modelFallback }));
+    }
+    return;
+  }
+  if (notice !== undefined) {
+    const modelFallback: SessionMetadata['modelFallback'] = {
+      from: notice.from, to: notice.to, reason: notice.reason, text: notice.text,
+    };
+    deps.getStateManager().setSessionMetadata((prev) => ({ ...prev, model: resolved, modelFallback }));
+  } else {
+    deps.getStateManager().setSessionMetadata((prev) => ({ ...prev, model: resolved }));
+  }
+  deps.getJournal?.().markModelSwitch(resolved);
+}
+
 /** Flip plan vs. default permission mode, updating provider + state + sideband. */
 export async function setPermissionMode(mode: PermissionMode, deps: ConfigDeps): Promise<void> {
   const current = deps.getStateManager().getSessionMetadata().permissionMode;
   deps.getPlanExit().recordModeTransition(mode, current);
   await deps.getProviderQuery().setPermissionMode(mode);
   deps.getStateManager().setSessionMetadata((prev) => ({ ...prev, permissionMode: mode }));
-  deps.pushSidebandEvent({ type: 'plan_mode', mode: mode === 'plan' ? 'plan' : 'default' });
+  deps.pushSidebandEvent({ type: 'plan_mode', mode });
 }
 
 /** Override the base system prompt on the live config and the provider. */
@@ -82,11 +127,6 @@ export function setCwd(cwd: string, deps: ConfigDeps): void {
   deps.getProviderQuery().setCwd?.(cwd);
   const sessionId = deps.getConfig().sessionId;
   if (sessionId !== undefined) void updatePresenceCwd(sessionId, cwd);
-}
-
-/** Trigger a provider credential refresh. Returns null if unsupported. */
-export async function reauth(deps: ConfigDeps): Promise<{ accountId: string; oldAccountId: string; swapped: boolean } | null> {
-  return (await deps.getProviderQuery().reauth?.()) ?? null;
 }
 
 /**

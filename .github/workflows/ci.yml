@@ -6,15 +6,24 @@ on:
     types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
-  # Manual runs from the Actions tab.
+  # Run the full matrix nightly. PRs skip macOS shards; pushes to main skip
+  # both macOS and Windows shards. Schedule at 06:17 UTC because GitHub can
+  # delay or drop scheduled runs under load at the start of the hour.
+  schedule:
+    - cron: '17 6 * * *'
+  # Run the full matrix on demand, including for release preflight.
   workflow_dispatch:
 
+# Build/test jobs only need repository read access, not the repository default scope.
+permissions:
+  contents: read
+
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  # Never cancel in-progress runs on the default branch — a cancelled main run
-  # leaves main's health unobserved, which is exactly the problem during merge
-  # bursts where ratchet-regenerating PRs land back-to-back (issue #3770).
-  # PRs and feature refs still cancel eagerly so redundant runs don't queue up.
+  # Main pushes get a per-SHA group so GitHub never supersedes a pending main
+  # run with the next one — superseded runs leave jobs cancelled, which the
+  # ci-gate masks as green (issue #4962). PR/feature refs share a per-ref group
+  # and cancel eagerly so redundant runs don't queue up (issue #3770).
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # Opt JS-based actions into Node.js 24 ahead of the June 2026 default flip.
@@ -22,6 +31,51 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
+  ci-gate:
+    name: CI Gate
+    needs:
+      - lint-build
+      - test
+      - test-macos-shards
+      - test-macos
+      - test-windows-shards
+      - test-windows
+      - test-node26
+      - test-node24
+      - smoke-windows
+      - test-pty
+      - docs
+      - test-dashboard
+      - publish-bundle
+      - bench-harbor
+      - test-relay
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every CI job to pass
+        # Allow only macOS shard skips on PRs and both platform shard skips on
+        # pushes to main. Nightly and manual runs require every job to succeed.
+        # tests/ci-gate.test.ts guards the skip policy and job dependency list.
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          EVENT_NAME: ${{ github.event_name }}
+        shell: bash
+        run: |
+          node <<'NODE'
+          const jobs = Object.entries(JSON.parse(process.env.NEEDS_JSON));
+          const event = process.env.EVENT_NAME;
+          const failed = jobs.filter(([id, job]) => {
+            if (job.result === 'skipped') {
+              if (id === 'test-macos-shards' && (event === 'push' || event === 'pull_request')) return false;
+              if (id === 'test-windows-shards' && event === 'push') return false;
+            }
+            return job.result !== 'success';
+          });
+          for (const [id, job] of failed) console.error(`::error::${id}: ${job.result}`);
+          if (jobs.length === 0 || failed.length > 0) process.exit(1);
+          NODE
+
   lint-build:
     name: Lint & Build
     # GitHub-hosted runner. CI is triggered by `pull_request` — once this repo is
@@ -31,17 +85,19 @@ jobs:
     # self-hosted (trusted tag/main-push triggers).
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      BASE_REF: ${{ github.base_ref || 'main' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           dest: ${{ runner.temp }}/setup-pnpm
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -83,6 +139,15 @@ jobs:
       - name: Audit configuration key reference drift
         run: pnpm scan:config:check
 
+      - name: Audit public-surface snapshot drift
+        run: pnpm scan:surface:check
+
+      - name: Audit handwritten public-surface coverage and backlog
+        run: pnpm docs:surface:check
+
+      - name: Audit stale documentation references
+        run: pnpm docs:refs:check
+
       - name: Audit tool and hook documentation coverage
         run: pnpm scan:docs-coverage:check
 
@@ -94,6 +159,25 @@ jobs:
 
       - name: Audit chalk discipline (no raw chalk styling outside the palette)
         run: pnpm audit:chalk:check
+
+      - name: Audit console output discipline (no raw console.log/error/warn bypassing palette)
+        # `audit-console.ts` enforces that console output in src/cli/commands/ and
+        # src/telegram/ routes through src/cli/palette.ts. Raw console calls bypass
+        # palette formatting and break the single source of truth for output discipline.
+        # It also flags a `process.stderr.write` of a bracket-tagged literal under
+        # src/cli/commands/interactive/, which bypasses the REPL's console handling.
+        # The gate is a one-way ratchet: new violations fail CI; existing ones can only
+        # decrease. Regenerate the baseline with `pnpm audit:console:update`.
+        run: pnpm audit:console:check
+
+      - name: Audit styled-string length discipline (no .length/.padEnd/.padStart on palette results)
+        # `check-styled-length.ts` enforces that `.length`, `.padEnd`, and `.padStart`
+        # are never called on the RESULT of a `palette.*` call. Those operations count
+        # ANSI escape bytes as visible columns, breaking column-aligned terminal layouts.
+        # The wrapping-bug class was fixed in PR #4617 across 9 files; this gate prevents
+        # it from recurring. Use displayWidth/padDisplayRight/padDisplayLeft from
+        # src/cli/display.ts for column measurement on styled strings.
+        run: pnpm audit:styledlen:check
 
       - name: Audit terminal-width discipline (no raw process.stdout.columns outside terminal-size.ts)
         # `check-terminal-width.ts` enforces that terminal width is only read
@@ -123,7 +207,7 @@ jobs:
         # currently inert — only the full-scan checks enforce. Activating
         # TOUCHED needs a deeper fetch — a separate policy call.
         # See docs/file-size-ceiling.md.
-        run: pnpm audit:filesize:check --changed-vs origin/${{ github.base_ref || 'main' }}
+        run: pnpm audit:filesize:check --changed-vs "origin/$BASE_REF"
 
       - name: Audit the 200-line function ceiling (CI-blocking)
         # CI-blocking — fails on any violation not in the grandfathered baseline.
@@ -134,7 +218,7 @@ jobs:
         run: pnpm audit:funcsize:check
 
       - name: Audit the 200-line function ceiling on functions this PR touches
-        run: pnpm audit:funcsize:check --changed-vs origin/${{ github.base_ref || 'main' }}
+        run: pnpm audit:funcsize:check --changed-vs "origin/$BASE_REF"
 
       - name: Audit --no-optional-locks discipline (git read commands must not take index.lock)
         # Enforces that every git read-command call site (status, diff, log, show,
@@ -145,6 +229,16 @@ jobs:
         # src/agent/tools/handlers/git-read.ts and exports GIT_READ_GLOBAL_ARGS.
         run: pnpm audit:git-locks:check
 
+      - name: Enforce three-layer import contract (Foundation ← Core/Infra ← Surfaces/Features)
+        # Forbids upward imports that would couple a lower layer to a higher one:
+        #   Rule 1 — Core/Infra (agent/, service/, skills/, …) must not import Surfaces (cli/, telegram/, web-server/)
+        #   Rule 2 — Foundation (config/, utils/) must not import Core/Infra, Surfaces, or Features
+        #   Rule 3 — Features (improve/, insights/, whatif/) must not import Surfaces
+        # Known pre-existing violations are allowlisted in scripts/audit-layer-imports.allowlist.ts
+        # with tracking issues; the gate blocks any NEW violations from landing.
+        # See: issue #4457, decision fact #3548.
+        run: pnpm audit:layer:check
+
       - name: Audit module-scope state duplication across sibling families
         # A split that re-declares a module-scope singleton or a process.on
         # registration in a sibling — instead of importing the original binding —
@@ -153,6 +247,13 @@ jobs:
         # backstop that seals orphaned traces, and writer.test.ts calls the
         # sealer directly, so the existing suite would not catch the fork.
         run: pnpm audit:module-state:check
+
+      - name: Audit POSIX portability guard (ratchet)
+        # tests/posix-guard.test.ts enforces static rules: resolveShell()
+        # not /bin/sh; path.join(os.tmpdir()) not /-rooted literals;
+        # path.posix.* for POSIX paths; never skip tests on win32.
+        # Baseline: .posix-guard-baseline.json (growth-only ratchet).
+        run: pnpm audit:posix:check
 
       - name: Audit new copy-paste clones (jscpd, ratchet against base ref)
         # Fails only on NEW clones whose fragments overlap lines ADDED in
@@ -170,8 +271,8 @@ jobs:
         # `// jscpd:ignore-end` with a reason comment. List all clones with
         # `pnpm audit:clones`.
         run: |
-          git fetch --no-tags --depth=1 origin +${{ github.base_ref || 'main' }}:refs/remotes/origin/${{ github.base_ref || 'main' }}
-          CLONE_GATE_BASE_REF=origin/${{ github.base_ref || 'main' }} pnpm audit:clones:check
+          git fetch --no-tags --depth=1 origin "+$BASE_REF:refs/remotes/origin/$BASE_REF"
+          CLONE_GATE_BASE_REF="origin/$BASE_REF" pnpm audit:clones:check
 
       - name: Audit vendored/bundled hash pins are unstale (#775)
         # `fix:pins:check` (scripts/update-hash-pins.ts --check) re-hashes the
@@ -208,53 +309,27 @@ jobs:
         run: pnpm build
 
   test:
-    name: Test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    # Cross-platform matrix (closes issue #703).
-    # All three legs are REQUIRED gates with no continue-on-error.
-    # fail-fast: false so one OS failing never cancels another. Public repos
-    # get unlimited free GitHub-hosted minutes on all runners.
+    name: Test (ubuntu-latest)
+    runs-on: ubuntu-latest
+    # Ubuntu is the authoritative coverage gate (`pnpm test:coverage` enforces
+    # the stmts 84 / branch 78 floors). macOS and Windows each run two assertion
+    # shards without a coverage floor. Both run nightly and on manual dispatch;
+    # only Windows shards also run on PRs. Neither runs on pushes to main.
     #
-    # Coverage policy: ubuntu runs `pnpm test:coverage` (enforces the stmts 84 /
-    # branch 78 floors). macOS also runs coverage. Windows gates on assertions
-    # only (`pnpm test`, no coverage floor) because ~110 platform-gated tests
-    # leave win32-skipped branches uncovered; requiring coverage floors on Windows
-    # would mask assertion failures behind coverage noise. The ubuntu leg is the
-    # authoritative coverage gate.
-    #
-    # Windows is pinned to windows-2022 because node-gyp <=10.3.1 does not
-    # recognise VS 2025 (version "18"), which is the only VS on windows-latest
-    # since the 2026-09 image refresh. windows-2022 ships VS 2022 natively, so
-    # no msvs_version pin is needed. Track upstream fix:
-    #   https://github.com/nodejs/node-gyp/issues/2911
-    # Once node-gyp ships a release that handles VS 18, switch the include entry
-    # to windows-latest and drop this comment.
-    #
-    # Windows gates on assertions only; coverage floors are enforced on ubuntu
-    # because ~110 platform-gated tests leave win32-skipped branches uncovered.
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-        test-cmd: [pnpm test:coverage]
-        include:
-          - os: windows-2022
-            test-cmd: pnpm test
-    # Windows setup (~4-6 min) + test run (~9 min) fits comfortably in 30 min.
-    # macOS runners are ~1.5× slower than ubuntu; recent runs hit 9-13 min and
-    # occasionally cancel at the 15-min wall. Raise to 25 min to give headroom.
-    timeout-minutes: ${{ matrix.os == 'windows-2022' && 30 || matrix.os == 'macos-latest' && 25 || 15 }}
+    # ubuntu-latest hit 13m48s (#4976) leaving <1 min of headroom at 15 min;
+    # raised to 20 min to prevent spurious cancellations (issue #5020).
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           dest: ${{ runner.temp }}/setup-pnpm
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -262,17 +337,150 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Install bubblewrap (Linux sandbox runtime tests, issue #4590)
+        # bwrap is required by bash-sandbox.runtime.test.ts when AFK_SANDBOX_REQUIRED=1.
+        # Only Linux supports the bwrap backend; macOS uses sandbox-exec (pre-installed).
+        # Retry loop: apt mirror DNS can fail transiently (observed 2026-11-11, azure.archive.ubuntu.com).
+        # We refresh the package index on each retry and fail hard if all attempts are exhausted
+        # so the AFK_SANDBOX_REQUIRED guarantee (issue #4590) is never silently bypassed.
+        if: runner.os == 'Linux'
+        run: |
+          for attempt in 1 2 3 4 5; do
+            sudo apt-get update -y && sudo apt-get install -y bubblewrap && break
+            echo "apt attempt $attempt failed; retrying in ${attempt}s…"
+            sleep "$attempt"
+            [ "$attempt" -lt 5 ] || { echo "All apt attempts exhausted"; exit 1; }
+          done
+
       - name: Test
-        run: ${{ matrix.test-cmd }}
+        env:
+          # Fail (not skip) the sandbox runtime tests when no bwrap backend is found.
+          # Combined with the bubblewrap install above, this ensures the enforcement
+          # tests actually exercise kernel sandboxing on Linux CI (issue #4590).
+          AFK_SANDBOX_REQUIRED: '1'
+        run: pnpm test:coverage
 
       - name: Upload coverage report
-        if: always() && matrix.os != 'windows-2022'
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          # Per-OS name — a matrix can't upload multiple artifacts under one immutable name.
-          name: coverage-report-${{ matrix.os }}
+          name: coverage-report-ubuntu
           path: coverage/
           retention-days: 14
+
+  test-macos-shards:
+    name: Test (macos-latest, shard ${{ matrix.shard }}/2)
+    # Nightly and manual runs keep macOS runner queues off the PR critical path.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    # macOS runners are ~1.5× slower than ubuntu. Sharding into 2 parallel runners
+    # cuts wall-clock from ~23 min to ~12 min. No coverage gate — ubuntu is the
+    # authoritative coverage leg; macOS gates on assertions only.
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Test shard
+        # Vitest partitions the full suite deterministically; retain forks/isolation.
+        run: pnpm test --shard=${{ matrix.shard }}/2
+
+  test-macos:
+    # Preserve the existing check name for consumers and branch protection.
+    name: Test (macos-latest)
+    needs: test-macos-shards
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every macOS shard to pass
+        # PRs and pushes to main skip these shards. CI Gate enforces the allowed
+        # skips and rejects cancellations; this wrapper passes both through.
+        if: ${{ !cancelled() && needs.test-macos-shards.result != 'cancelled' && needs.test-macos-shards.result != 'skipped' }}
+        env:
+          SHARD_RESULT: ${{ needs.test-macos-shards.result }}
+        shell: bash
+        run: |
+          if [ "$SHARD_RESULT" != "success" ]; then
+            echo "::error::macOS shards did not all pass: $SHARD_RESULT"
+            exit 1
+          fi
+
+  test-windows-shards:
+    name: Test (windows-2022, shard ${{ matrix.shard }}/2)
+    # node-gyp <=10.3.1 cannot recognise VS 2025 on windows-latest; keep VS 2022.
+    # Track https://github.com/nodejs/node-gyp/issues/2911 before changing images.
+    # Windows shards run on PRs, nightly, and on manual dispatch. Skip pushes
+    # to main to avoid filling the Windows runner pool during batch merges.
+    if: github.event_name != 'push'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Test shard
+        # Vitest partitions the full suite deterministically; retain forks/isolation.
+        run: pnpm test --shard=${{ matrix.shard }}/2
+
+  test-windows:
+    # Preserve the existing check name for consumers and branch protection.
+    name: Test (windows-2022)
+    needs: test-windows-shards
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every Windows shard to pass
+        # Pushes to main skip these shards. CI Gate enforces the allowed skips
+        # and rejects cancellations; this wrapper passes both through.
+        # Check the shard result explicitly: step-level cancelled() reflects
+        # this wrapper, not its cancelled dependency (#4962).
+        if: ${{ !cancelled() && needs.test-windows-shards.result != 'cancelled' && needs.test-windows-shards.result != 'skipped' }}
+        env:
+          SHARD_RESULT: ${{ needs.test-windows-shards.result }}
+        shell: bash
+        run: |
+          if [ "$SHARD_RESULT" != "success" ]; then
+            echo "::error::Windows shards did not all pass: $SHARD_RESULT"
+            exit 1
+          fi
 
   # Node 26 compatibility leg (issue #2525).
   #
@@ -300,12 +508,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           dest: ${{ runner.temp }}/setup-pnpm
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
           cache: pnpm
@@ -330,12 +538,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           dest: ${{ runner.temp }}/setup-pnpm
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: pnpm
@@ -361,12 +569,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           dest: ${{ runner.temp }}/setup-pnpm
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -424,22 +632,39 @@ jobs:
         if: ${{ env.ANTHROPIC_API_KEY != '' }}
         shell: pwsh
         run: |
-          $output = (node dist/cli.mjs chat "respond with exactly the word OK" --model haiku -f json 2>&1 | Out-String)
+          # Capture stdout and stderr separately.
+          # -f json guarantees stdout holds only the JSON document; all progress
+          # lines (ora spinner) and the Receipt: line come from stderr, so stdout
+          # can be parsed directly without any brace search.
+          $stderrFile = New-TemporaryFile
+          $stdout = (node dist/cli.mjs chat "respond with exactly the word OK" --model haiku -f json 2>$stderrFile | Out-String)
           $exitCode = $LASTEXITCODE
+          $stderrText = Get-Content $stderrFile -Raw
+          Remove-Item $stderrFile -ErrorAction SilentlyContinue
           Write-Host "afk chat exit code: $exitCode"
-          Write-Host "afk chat output: $output"
+          Write-Host "afk chat stderr: $stderrText"
+          Write-Host "afk chat stdout: $stdout"
           if ($exitCode -ne 0) {
             Write-Host "::error::afk chat exited $exitCode on Windows"
             exit 1
           }
+          $json = $stdout.Trim()
+          if (-not $json) {
+            Write-Host "::error::afk chat returned no output on stdout on Windows"
+            exit 1
+          }
           try {
-            $response = $output | ConvertFrom-Json
+            $response = ConvertFrom-Json -InputObject $json -ErrorAction Stop
           } catch {
             Write-Host "::error::afk chat returned malformed JSON on Windows"
             exit 1
           }
-          if ($output -notmatch '\bOK\b') {
-            Write-Host "::error::afk chat response did not contain OK on Windows"
+          if ($response.success -isnot [bool] -or -not $response.success) {
+            Write-Host "::error::afk chat response did not report success on Windows"
+            exit 1
+          }
+          if ($response.message -isnot [string] -or $response.message -notmatch '\bOK\b') {
+            Write-Host "::error::afk chat response message did not contain OK on Windows"
             exit 1
           }
           Write-Host "Windows chat smoke test passed."
@@ -461,12 +686,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           dest: ${{ runner.temp }}/setup-pnpm
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -487,16 +712,34 @@ jobs:
     name: Docs Site (typecheck + build)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      BASE_REF: ${{ github.base_ref || 'main' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: website/package-lock.json
+
+      - name: Install root dependencies
+        if: github.event_name == 'pull_request'
+        run: pnpm install --frozen-lockfile
+
+      - name: Docs impact summary (advisory)
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: pnpm docs:impact --base "origin/$BASE_REF"
 
       - name: Install dependencies
         run: cd website && npm ci
@@ -520,12 +763,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           dest: ${{ runner.temp }}/setup-pnpm
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -560,12 +803,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           dest: ${{ runner.temp }}/setup-pnpm
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -667,3 +910,78 @@ jobs:
             exit 1
           fi
           echo "Smoke test passed."
+
+  bench-harbor:
+    name: Harbor bench pytest suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Install pinned harness
+        run: |
+          # Single source of truth: read expected hash from requirements-harness.txt
+          EXPECTED_SHA=$(grep '^# HARBOR_SHA256=' bench/harbor/requirements-harness.txt | cut -d= -f2)
+          if [ -z "$EXPECTED_SHA" ]; then
+            echo "::error::HARBOR_SHA256 not found in requirements-harness.txt" >&2
+            exit 1
+          fi
+          # Download wheel once into a local dir
+          python -m pip download --no-deps 'harbor==0.23.0' \
+            -d "$RUNNER_TEMP/harbor-dl" -q
+          # Verify hash using pip hash's structured --json output to avoid
+          # depending on undocumented text format
+          ACTUAL_SHA=$(python -m pip hash --algorithm sha256 \
+            "$RUNNER_TEMP/harbor-dl"/harbor-*.whl \
+            | grep '^\-\-hash=sha256:' | sed 's/--hash=sha256://')
+          if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+            echo "::error::harbor==0.23.0 wheel hash mismatch: got $ACTUAL_SHA expected $EXPECTED_SHA" >&2
+            exit 1
+          fi
+          # Install the already-verified local wheel directly; transitive deps
+          # are fetched from PyPI (harbor-dl contains only the harbor wheel).
+          python -m pip install "$RUNNER_TEMP/harbor-dl"/harbor-*.whl
+          python -m pip install pytest
+
+      - name: Run bench/harbor pytest suite
+        run: python -m pytest bench/harbor/ -q
+
+  # The relay Cloudflare Worker under relay/ has its own pnpm workspace and
+  # test suite (Miniflare integration tests, 12 tests). It is not part of the
+  # root pnpm workspace, so it needs its own install + test step. The tests
+  # run with Node's built-in test runner via tsx (no Vitest dependency).
+  # See relay/package.json and issue #5287.
+  test-relay:
+    name: Test (relay)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: relay/pnpm-lock.yaml
+
+      - name: Install relay dependencies
+        run: cd relay && pnpm install --frozen-lockfile
+
+      - name: Typecheck relay
+        run: cd relay && pnpm typecheck
+
+      - name: Test relay
+        run: cd relay && pnpm test

@@ -31,10 +31,12 @@ import type { CanUseTool } from '../types/sdk-types.js';
 import { PathGrantManager, type GrantSnapshot, type GrantManager } from './grant-manager.js';
 
 import type { TraceSink } from '../trace/index.js';
+import type { TurnTrace } from '../providers/shared/turn-trace.js';
 import { defaultConcurrencyClassifier } from './dispatch-batching.js';
 
 import type { SuspectedLoopWindow } from './suspected-loop-detector.js';
 import { RepeatFailureGuard } from './repeat-failure-guard.js';
+import { ToolCallLedgerWiring, type ToolCallLedgerReader, noteSettledOutcome } from './dispatcher.ledger.js';
 import { ToolHealthMonitor, applyToolHealth } from './tool-health-monitor.js';
 import { StrategyNudger, applyStrategyNudge } from './strategy-nudge.js';
 import { executeBatchImpl } from './dispatcher.execute-batch.js';
@@ -43,6 +45,7 @@ import {
   runPreDispatchGates as _runPreDispatchGates,
   resetProgressBreakers as _resetProgressBreakers,
 } from './dispatcher.pre-dispatch-gates.js';
+
 import type {
   PreDispatchGateMutableState,
   PreDispatchGateDeps,
@@ -55,12 +58,13 @@ import {
 } from './dispatcher.core-exec.js';
 import type { CoreExecDeps } from './dispatcher.core-exec.js';
 import { resolveMcpServerStates, resolveMaxOutputBytes, type GetMcpServerStates } from './dispatcher.mcp-states.js';
-import { isYieldableTool, type UserAttention } from './user-yield.js';
-import { isDetachableTool, type DetachableToolRegistry } from './detach-bash.js';
+import type { UserAttention } from './user-yield.js';
+import type { DetachableToolRegistry } from './detach-bash.js';
 import type { ProcessJobRegistry } from '../shell-jobs/process-jobs.js';
 import { filterBackgroundToolDefs } from './process-job-tools.js';
 import { FileCheckpointWiring } from './dispatcher.file-checkpoint.js';
 import { isPeerToolBlocked } from './peer-tool-gate.js';
+import { callHandlerContext } from './dispatcher.handler-context.js';
 
 // Re-exported for backward compatibility: external importers (dispatcher.test.ts,
 // schema-classification.test.ts) historically import this from './dispatcher.js'.
@@ -104,196 +108,8 @@ const REPEAT_BREAKER_EXEMPT_TOOLS: ReadonlySet<string> = new Set<string>();
  */
 export { DEFAULT_MAX_CONCURRENT_SAFE_TOOL_CALLS, resolveMaxConcurrentSafeToolCalls };
 
-export interface SessionToolDispatcherOptions {
-  handlers: Map<string, ToolHandler>;
-  schemas: AnthropicToolDef[];
-  /**
-   * Session hook registry. REQUIRED KEY (value-nullable): every dispatcher
-   * construction must explicitly thread the registry or `undefined`. When this
-   * was optional, provider code could silently drop `config.hookRegistry`,
-   * disabling the plan-mode write gate (c6892c6). Resolve via
-   * `resolveSessionHookRegistry` — never re-implement the precedence.
-   */
-  hookRegistry: HookRegistry | undefined;
-  permissions?: ToolPermissionConfig;
-  /**
-   * Optional in-process permission callback. When set it is consulted on every
-   * tool call AFTER the static allowlist (`permissions`) but BEFORE the
-   * read-only-bash gate, so an allowlist hard-deny still wins. A `deny` result
-   * short-circuits the call with a permission-denied error; an `allow` result
-   * may carry `updatedInput` to rewrite the call's input before the handler
-   * runs. `ask` is resolved inside the callback (see `createCanUseToolHook`),
-   * so the dispatcher only ever observes a final allow/deny. No-op when unset.
-   */
-  canUseTool?: CanUseTool;
-  subagentExecutor?: SubagentExecutor;
-  skillExecutor?: SkillExecutor;
-  composeExecutor?: ComposeExecutor;
-  concurrencyClassifier?: ConcurrencyClassifier;
-  /**
-   * Ceiling on simultaneously in-flight concurrency-safe tool calls within one
-   * batched round. Defaults to {@link DEFAULT_MAX_CONCURRENT_SAFE_TOOL_CALLS}
-   * (8). A wide safe batch drains through a pool of at most this many at a time;
-   * results and their order are unaffected. Values < 1 (or non-finite) fall
-   * back to the default. Injected by tests to assert the cap.
-   */
-  maxConcurrentSafeCalls?: number;
-  /** Session working directory forwarded to every handler invocation. */
-  cwd?: string;
-  /**
-   * Allowed roots for read-class tools. Defaults to `[cwd]` when unset.
-   * When provided as an array reference, mutations to the array are reflected
-   * on the next handler call (used by `AnthropicDirectProvider` to share state
-   * across per-query dispatcher instances).
-   */
-  readRoots?: string[];
-  /**
-   * Allowed roots for write-class tools. Defaults to `[cwd]` when unset.
-   * Same shared-reference semantics as `readRoots`.
-   */
-  writeRoots?: string[];
-  /**
-   * When true, the per-call `ToolHandlerContext` carries `allowAll: true`,
-   * disabling ALL path containment (bypassPermissions mode). Derived by the
-   * provider's `buildDispatcher` from the session permission mode.
-   */
-  allowAll?: boolean;
-  /**
-   * Extra environment variables surfaced on every `ToolHandlerContext.env`.
-   * Consumed by the Bash handler to inject `PLUGIN_ROOT` (and any future
-   * per-session overrides) without mutating `process.env`. Captured by
-   * reference — currently snapshotted on each `handlerContext` read so a
-   * later object-identity swap wouldn't take effect; that matches the
-   * shared-array semantics for readRoots/writeRoots.
-   */
-  env?: Record<string, string>;
-  /** Live MCP server states. MCP-aware unknown-tool messages (#4064). */
-  getMcpServerStates?: GetMcpServerStates;
-  /** Stable session identifier written to audit-log entries. */
-  sessionId?: string;
-  /**
-   * Parent session id when this dispatcher belongs to a forked subagent.
-   * Surfaced on every PreToolUse context so session-scoped gates (e.g. the
-   * plan-mode gate, a main-session affordance) can self-skip subagent tool
-   * calls. Undefined for top-level sessions.
-   */
-  parentSessionId?: string;
-  /**
-   * Root (depth-0) session id, inherited from {@link AgentConfig.rootSessionId}.
-   * Undefined for top-level (depth-0) sessions. Stamped on PostToolUse so
-   * child-attribution credits artifacts to the root record regardless of depth.
-   */
-  rootSessionId?: string;
-  /**
-   * This fork's own subagent id, when the dispatcher belongs to a forked child.
-   * Stamped onto every `hook_decision` this dispatcher emits so a block can be
-   * ATTRIBUTED to the child that provoked it, mirroring what `tool_call`
-   * already records. Undefined for top-level sessions.
-   */
-  subagentId?: string;
-  /**
-   * The PROVIDER that owns this dispatcher (it implements {@link GrantManager}).
-   * The provider's `buildDispatcher` passes `this`; the dispatcher injects it
-   * onto every PreToolUse/PostToolUse context as `context.grantManager` so
-   * path-scoped hooks resolve THIS session's live grants rather than a stale
-   * process-global ref (#435/#514, retired in #528). Optional: test dispatchers
-   * that construct directly leave it unset; path-approval then fails open (no
-   * containment prompt, handler resolveAndContain still enforces) and the bash
-   * restriction hook treats the context as headless (unfiltered floor, #2302).
-   *
-   * Presence of a grant manager is NOT an "interactive surface" signal: both
-   * production providers wire it on every surface (daemon, `afk chat`, forks
-   * included). Use {@link isNonInteractive} for that.
-   */
-  sessionGrantManager?: GrantManager;
-  /**
-   * `isHeadlessSession(config)` of the owning session: no human can approve
-   * a prompt (`afk chat`, every daemon task including pull, forks by default). Injected
-   * onto every PreToolUse context as `context.nonInteractive` (only when true)
-   * so the bash-restriction hook applies its unfiltered headless floor even
-   * though a grant manager is wired (#2302). Default false.
-   */
-  isNonInteractive?: boolean;
-  /** Witness-layer trace writer. When provided, every PreToolUse and
-   *  PostToolUse dispatch records a `hook_decision` event. */
-  traceWriter?: TraceSink;
-  /**
-   * When true, this dispatcher belongs to a read-only skill's forked subagent:
-   * any `bash` call whose command is classified as MUTATING (see
-   * `classifyBashCommand`) is blocked with an isError result before the
-   * handler runs. Read-only bash (git status/log/diff, ls, cat, find, grep,
-   * etc.) is allowed through. This is the bash half of read-only-skill
-   * enforcement — the tool-allowlist half (no `write_file`/`edit_file`) is set
-   * via `permissions.allowedTools = RECON_ALLOWED_TOOLS` at provider
-   * construction. Set by `createChildProviderFactory` / `buildReadOnlyReconProvider`.
-   * Defaults to false.
-   */
-  readOnlyBash?: boolean;
-  /**
-   * Central per-result output cap, in UTF-8 bytes. When set, `executeCore`
-   * reduces any tool result whose `content` exceeds this to head+tail via
-   * {@link headAndTail} (and stamps `truncated: true`) as the FINAL step before
-   * returning — a crash-class backstop that bounds EVERY tool's output (MCP
-   * bridges, browser dumps, read_file of a huge file, …), not just the ones
-   * that self-cap. Idempotent: content already within budget (e.g. web_scrape
-   * already capped it) is returned unchanged, so there is no double-truncation.
-   * Never touches `result.image`.
-   *
-   * Fork-scoped by design: the SubagentManager/provider path sets this to
-   * {@link import('./handlers/_output-cap.js').MODEL_CAP_BYTES} for FORKED
-   * children only (keyed on `parentSessionId`). The TOP-LEVEL session leaves it
-   * `undefined` ⇒ no central capping ⇒ behavior unchanged. Because a forked
-   * child that overflows its context window crashes the whole turn (issue #661),
-   * containing the class at the child dispatcher is the narrow, high-value fix.
-   */
-  maxOutputBytes?: number;
-  /**
-   * Session-scoped PID registry. When provided, the `wait_for` process
-   * condition restricts probing to PIDs registered here (i.e. child processes
-   * the bash tool actually spawned in this session). Optional for back-compat;
-   * new session construction paths should always supply one.
-   */
-  spawnedPidRegistry?: SpawnedPidRegistry;
-  /**
-   * Operator-attention probe for the yield contract (`./user-yield.ts`).
-   * Attached per call to yieldable tools only; see `callHandlerContext`.
-   */
-  userAttention?: UserAttention;
-  /**
-   * Live bash output tail reporter factory (issue #1506).
-   *
-   * When present, `callHandlerContext` calls this factory with the
-   * `toolUseId` of each dispatched bash call and attaches the returned
-   * callback as `context.onBashOutputTail`. The bash handler feeds
-   * streaming stdout/stderr to a RollingTailBuffer that fires the callback
-   * (throttled ~300 ms) so the TUI can render in-flight progress.
-   *
-   * The factory is called once per tool invocation — the returned callback
-   * is bound to that call's `toolUseId` and drives the TUI's
-   * {@link ToolLane.setBashOutputTail} for that specific lane entry.
-   *
-   * Optional: when absent, bash behaves as before (no live tail).
-   */
-  bashOutputTailReporter?: (toolUseId: string) => (tail: string | undefined) => void;
-  /**
-   * Detach registry for the Ctrl+B backgrounding contract (#2542).
-   *
-   * When present, `callHandlerContext` injects it into the context of every
-   * handler-backed tool in {@link DETACHABLE_TOOLS} (currently `bash`) so those
-   * handlers can register their in-flight calls and respond to detachment.
-   * `compose` is also in `DETACHABLE_TOOLS` but bypasses `callHandlerContext` —
-   * it receives the registry directly via `coreExecDeps().detachRegistry`.
-   * Absent for headless surfaces, subagent children, and one-shot CLI runs
-   * that have no REPL to inject the result into.
-   */
-  detachRegistry?: DetachableToolRegistry;
-  /**
-   * Background process registry (`bash run_in_background`). Root interactive
-   * sessions only; handed to `bash` and to the background health/cancel tools
-   * for `proc-` ids. Never propagated to subagent children.
-   */
-  processJobs?: ProcessJobRegistry;
-}
+import type { SessionToolDispatcherOptions } from './dispatcher.options.js';
+export type { SessionToolDispatcherOptions } from './dispatcher.options.js';
 
 export class SessionToolDispatcher implements ToolDispatcher {
   private readonly handlers: Map<string, ToolHandler>;
@@ -333,6 +149,7 @@ export class SessionToolDispatcher implements ToolDispatcher {
   /** Optional per-session env injected into the Bash handler's spawn env. */
   private readonly _env: Record<string, string> | undefined;
   private readonly sessionId: string | undefined;
+  private readonly elicitationKey: string | undefined;
   private readonly parentSessionId: string | undefined;
   private readonly rootSessionId: string | undefined;
   private readonly subagentId: string | undefined;
@@ -344,9 +161,12 @@ export class SessionToolDispatcher implements ToolDispatcher {
   private readonly sessionGrantManager: GrantManager | undefined;
   /** See {@link SessionToolDispatcherOptions.isNonInteractive}. */
   private readonly isNonInteractive: boolean;
+  private readonly lspInstallAllowed: boolean;
   private readonly traceWriter: TraceSink | undefined;
   /** When true, mutating `bash` commands are blocked (read-only skill child). */
   private readonly readOnlyBash: boolean;
+  /** When true, working-tree-destructive git commands are blocked (all children). */
+  private readonly blockDestructiveGit: boolean;
   /**
    * Central per-result output byte cap (see
    * {@link SessionToolDispatcherOptions.maxOutputBytes}). `undefined` ⇒ no
@@ -372,6 +192,12 @@ export class SessionToolDispatcher implements ToolDispatcher {
   private readonly bashOutputTailReporter:
     | ((toolUseId: string) => (tail: string | undefined) => void)
     | undefined;
+  /**
+   * The active turn's witness bracket. Set per-turn by the provider loop via
+   * {@link setTurnTrace}; cleared (undefined) between turns. Injected onto the
+   * handler context so elicitation handlers can record awaiting-user time.
+   */
+  private _turnTrace: TurnTrace | undefined;
   /**
    * Mutable state for the pre-dispatch gate chain. Owned by the dispatcher;
    * passed by reference into {@link PreDispatchGateDeps} on each call so the
@@ -404,6 +230,26 @@ export class SessionToolDispatcher implements ToolDispatcher {
 
   /** Advisory same-error strategy nudge; per dispatcher, see strategy-nudge.ts. */
   private readonly strategyNudger = new StrategyNudger();
+
+  /**
+   * Session-scoped tool-call ledger (#4476). Observe-only — recorded after
+   * every executed call, never consulted to alter dispatch. Shared across
+   * per-query rebuilds when the provider supplies one.
+   *
+   * Private to prevent external callers from reading unscrubbed
+   * `ToolResult.content` via the full wiring. Consumers should use
+   * {@link toolCallLedger} (the narrowed read accessor) instead.
+   */
+  private readonly _toolCallLedger: ToolCallLedgerWiring;
+
+  /**
+   * Narrowed read accessor for the session-scoped tool-call ledger.
+   * Returns {@link ToolCallLedgerReader} (`lookup` / `ledger` / `currentRound`)
+   * and does not expose the `record` / `beginRound` mutation surface.
+   */
+  get toolCallLedger(): ToolCallLedgerReader {
+    return this._toolCallLedger;
+  }
   private readonly _getMcpServerStates: GetMcpServerStates;
 
 
@@ -433,16 +279,21 @@ export class SessionToolDispatcher implements ToolDispatcher {
       opts.maxConcurrentSafeCalls >= 1
         ? Math.floor(opts.maxConcurrentSafeCalls)
         : resolveMaxConcurrentSafeToolCalls();
+    this._toolCallLedger = opts.toolCallLedger ?? new ToolCallLedgerWiring();
     this.resolveBase = opts.cwd;
     this._env = opts.env;
     this.sessionId = opts.sessionId;
+    this.elicitationKey = opts.elicitationKey;
     this.parentSessionId = opts.parentSessionId;
     this.rootSessionId = opts.rootSessionId;
     this.subagentId = opts.subagentId;
     this.sessionGrantManager = opts.sessionGrantManager;
     this.isNonInteractive = opts.isNonInteractive === true;
+    this.lspInstallAllowed = opts.lspInstallAllowed === true && !this.isNonInteractive
+      && opts.parentSessionId === undefined && opts.subagentId === undefined;
     this.traceWriter = opts.traceWriter;
     this.readOnlyBash = opts.readOnlyBash === true;
+    this.blockDestructiveGit = opts.blockDestructiveGit === true;
     // Central output cap: only a positive finite number arms the backstop; any
     // other value (undefined, 0, negative, NaN) leaves it off — matching the
     // top-level default of "no central capping".
@@ -486,6 +337,7 @@ export class SessionToolDispatcher implements ToolDispatcher {
    */
   private get handlerContext(): ToolHandlerContext {
     return {
+      lspInstallAllowed: this.lspInstallAllowed,
       resolveBase: this.resolveBase,
       // @deprecated alias — kept for back-compat with custom tools that read
       // context.cwd (#2935). Internal code must NOT start reading this field;
@@ -502,42 +354,21 @@ export class SessionToolDispatcher implements ToolDispatcher {
       // Lets human-blocking handlers tell the elicitation router WHICH session's
       // presence file to mark as waiting-on-a-human.
       ...(this.sessionId !== undefined ? { sessionId: this.sessionId } : {}),
+      ...(this.elicitationKey !== undefined ? { elicitationKey: this.elicitationKey } : {}),
       // #1430: PID registry gates wait_for process condition to session-owned PIDs.
       ...(this.spawnedPidRegistry !== undefined ? { spawnedPidRegistry: this.spawnedPidRegistry } : {}),
       // File-checkpoint registry for rewindFiles; swapped per-turn by the provider.
       ...this.fileCheckpointWiring.contextSpread(),
+      // Witness bracket: lets elicitation handlers record awaiting-user time.
+      ...(this._turnTrace !== undefined ? { turnTrace: this._turnTrace } : {}),
     };
   }
 
-  /**
-   * Returns a per-call handler context that augments the base `handlerContext`
-   * with the tool-call-specific fields (`toolUseId`, `traceWriter`, and
-   * the per-call bash output tail callback when the reporter factory is set).
-   */
   private callHandlerContext(call: ToolCall): ToolHandlerContext {
-    const tailCallback =
-      call.name === 'bash' && this.bashOutputTailReporter !== undefined && call.id
-        ? this.bashOutputTailReporter(call.id)
-        : undefined;
-    return {
-      ...this.handlerContext,
-      toolUseId: call.id,
-      ...(this.traceWriter !== undefined ? { traceWriter: this.traceWriter } : {}),
-      ...(tailCallback !== undefined ? { onBashOutputTail: tailCallback } : {}),
-      // Yield contract: ONLY opted-in tools may observe the operator's queue,
-      // so a non-yieldable tool (bash) can never be told to stop early.
-      ...(this.userAttention !== undefined && isYieldableTool(call.name)
-        ? { userAttention: this.userAttention }
-        : {}),
-      // Detach contract (#2542): inject the registry into handler-backed detachable
-      // tools (bash) so Ctrl+B can free the model's turn while the underlying
-      // operation keeps running. `compose` is detachable but bypasses this path —
-      // it receives detachRegistry via coreExecDeps() → executeCompose() instead.
-      ...(this.detachRegistry !== undefined && isDetachableTool(call.name)
-        ? { detachRegistry: this.detachRegistry }
-        : {}),
-      ...(this.processJobs !== undefined && call.name === 'bash' ? { processJobs: this.processJobs } : {}),
-    };
+    return callHandlerContext(this.handlerContext, call, {
+      bashOutputTailReporter: this.bashOutputTailReporter, traceWriter: this.traceWriter,
+      userAttention: this.userAttention, detachRegistry: this.detachRegistry, processJobs: this.processJobs,
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -590,6 +421,16 @@ export class SessionToolDispatcher implements ToolDispatcher {
    */
   setAllowAll(allow: boolean): void {
     this._allowAll = allow;
+  }
+
+  /**
+   * Attach the current turn's {@link TurnTrace} so elicitation handlers can
+   * accumulate awaiting-user time via {@link TurnTrace.addAwaitingUser}.
+   * Called by the provider loop immediately after constructing a `TurnTrace`
+   * and cleared (via `setTurnTrace(undefined)`) in the loop's `finally`.
+   */
+  setTurnTrace(trace: TurnTrace | undefined): void {
+    this._turnTrace = trace;
   }
 
   /**
@@ -729,8 +570,10 @@ export class SessionToolDispatcher implements ToolDispatcher {
       permissions: this.permissions,
       canUseTool: this.canUseTool,
       readOnlyBash: this.readOnlyBash,
+      blockDestructiveGit: this.blockDestructiveGit,
       repeatFailureGuard: this.repeatFailureGuard,
       sessionId: this.sessionId,
+      elicitationKey: this.elicitationKey,
       parentSessionId: this.parentSessionId,
       subagentId: this.subagentId,
       sessionGrantManager: this.sessionGrantManager,
@@ -739,6 +582,10 @@ export class SessionToolDispatcher implements ToolDispatcher {
       traceWriter: this.traceWriter,
       isRegisteredTool: (name) => _isRegisteredTool(name, cDeps),
       denialReason: (name, reason) => _denialReason(name, reason, cDeps),
+      // Cross-turn repeat-failure suppression (#4476 item 3): thread the
+      // session-scoped ledger reader so runPreDispatchGates can consult prior
+      // error observations spanning multiple turns.
+      toolCallLedger: this._toolCallLedger,
     };
   }
 
@@ -806,6 +653,10 @@ export class SessionToolDispatcher implements ToolDispatcher {
       return { content: 'Tool call aborted', isError: true, failureClass: abortFailureClass(call.signal) };
     }
 
+    // One provider-loop entry = one tool round (#4476). beginRound() fires
+    // before the gate check so round indices are per entry-point call; a gate
+    // refusal produces a round with zero entries (intentional — see #4821).
+    this._toolCallLedger.beginRound();
     const gateResult = await this.runPreDispatchGates(call);
     if (gateResult) return this.preToolContext.deliver(call, gateResult, this.traceWriter);
 
@@ -816,7 +667,7 @@ export class SessionToolDispatcher implements ToolDispatcher {
     // gateDeps()/executeCore() sequence per tool, which is correct for batches.
     const cDeps = this.coreExecDeps();
     const coreResult = await _executeCore(call, cDeps);
-    this.repeatFailureGuard.note(call, coreResult);
+    noteSettledOutcome(this.repeatFailureGuard, this._toolCallLedger, call, coreResult);
     // Reset-on-success: a completed (non-error) tool call is progress, so the
     // denial breaker's consecutive-denial count restarts. See recordForkReadDenial.
     if (coreResult.isError !== true) this.resetDenialBreaker();
@@ -842,6 +693,7 @@ export class SessionToolDispatcher implements ToolDispatcher {
       runPreDispatchGates: (call, opts) => this.runPreDispatchGates(call, opts),
       resetDenialBreaker: () => this.resetDenialBreaker(),
       repeatFailureGuard: this.repeatFailureGuard,
+      toolCallLedger: this._toolCallLedger,
       repeatBreakerExemptTools: REPEAT_BREAKER_EXEMPT_TOOLS,
       executeCore: (call) => this.executeCore(call),
       subagentExecutor: this.subagentExecutor,

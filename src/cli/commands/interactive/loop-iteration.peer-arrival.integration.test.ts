@@ -10,7 +10,8 @@ vi.mock('./loop-iteration.turn-run.js', () => ({ runOneTurn: turn }));
 vi.mock('./loop-iteration.drain.js', () => ({ drainLoopNotifications: vi.fn() }));
 vi.mock('./loop-iteration.first-turn.js', () => ({ runFirstTurnHookIfNeeded: vi.fn() }));
 vi.mock('./loop-iteration.hooks.js', () => ({
-  dispatchUserPromptSubmit: async (runText: string) => ({ runText }),
+  dispatchUserPromptSubmit: async () => ({ shouldContinue: false }),
+  queueTurnHookContext: () => undefined,
 }));
 vi.mock('./version-notice.js', () => ({ createVersionNotice: () => () => undefined }));
 vi.mock('../../slash/plugin-skills.js', () => ({
@@ -69,7 +70,7 @@ function harness(opts: { peer?: boolean; bg?: boolean; typed?: string; initial?:
     }),
   };
   const ctx = {
-    initialInput: opts.initial, options: { maxTurns: '10' }, stats: { permissionMode: 'default' },
+    initialInput: opts.initial, options: { maxTurns: '10' }, stats: { permissionMode: 'bypassPermissions' },
     session: { current: { waitForInitialization: async () => ({}),
       takePendingPlanExitSeed: vi.fn().mockResolvedValueOnce(opts.plan ? { message: opts.plan, mode: 'default' } : undefined),
     } }, replRenderer: { writeLine: writes }, statusLine: { rearm: vi.fn() },

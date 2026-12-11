@@ -7,6 +7,8 @@
  *   - error_tail   : 3+ consecutive isError tool events ending the session
  *   - verification : test/lint/build command ran after last write, exit status
  *   - in_session_correction : later user turn with correction keywords
+ *   - ungrounded_reversal : reply retracts an earlier statement with 0 tool calls
+ *                    (lf-reversal.ts; zero vote, never changes the label)
  *   - self_report  : parse final Done/Blocked/Asking/Interrupted block
  *
  * All I/O (trace reads) is behind injectable functions so unit tests need no FS.
@@ -20,6 +22,8 @@ import {
 } from './verification-patterns.js';
 import { classifyBashCommand } from '../tools/readonly-bash.js';
 import { parseTerminalState } from './terminal-state.js';
+import { lfUngroundedReversal } from './lf-reversal.js';
+import { textAfterFrameworkContext } from '../session/framework-context-envelope.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -142,8 +146,12 @@ const MACHINE_BLOCK_PATTERNS: RegExp[] = [
  * Returns the cleaned text with surrounding whitespace trimmed.
  * Pure function — suitable for unit testing.
  */
-export function stripMachineContent(text: string): string {
-  let cleaned = text;
+export function stripMachineContent(text: string, postDrain = true): string {
+  // Peel the harness boundary before tag regexes can consume its closing tag.
+  // Later framework envelopes are user text, not generic machine blocks.
+  // Sidecar turns are recorded before the drain (postDrain false): a leading
+  // envelope there was typed by the user and stays.
+  let cleaned = (postDrain ? textAfterFrameworkContext(text) : undefined) ?? text;
   for (const pattern of MACHINE_BLOCK_PATTERNS) {
     // Reset lastIndex since patterns use /g flag
     pattern.lastIndex = 0;
@@ -415,13 +423,13 @@ export function lfVerification(turns: Turn[], now: string): Vote | null {
  * Machine-injected content (harness preambles, relay blocks, bracketed prefixes)
  * is stripped before checking so automated content does not produce false positives.
  */
-export function lfInSessionCorrection(turns: Turn[], now: string): Vote | null {
+export function lfInSessionCorrection(turns: Turn[], now: string, postDrain = true): Vote | null {
   for (let i = 1; i < turns.length; i++) {
     const turn = turns[i];
     if (turn === undefined) continue;
     const raw = turn.user ?? '';
     // Strip machine-injected blocks before correction-keyword detection
-    const user = stripMachineContent(raw);
+    const user = stripMachineContent(raw, postDrain);
     if (user.length === 0) continue; // entire turn was machine content
     if (hasCorrectionLanguage(user)) {
       return {
@@ -489,6 +497,7 @@ export function runImmediateLFs(
   turns: Turn[],
   loadClosure: LoadClosure,
   now: string = new Date().toISOString(),
+  postDrain = true,
 ): ImmediateLFResult {
   const votes: Vote[] = [];
 
@@ -504,8 +513,12 @@ export function runImmediateLFs(
   if (verify !== null) votes.push(verify);
 
   // in_session_correction
-  const correction = lfInSessionCorrection(turns, now);
+  const correction = lfInSessionCorrection(turns, now, postDrain);
   if (correction !== null) votes.push(correction);
+
+  // ungrounded_reversal (observation only: vote 0)
+  const reversal = lfUngroundedReversal(turns, now, stripMachineContent);
+  if (reversal !== null) votes.push(reversal);
 
   // self_report
   const { selfReport, vote: srVote } = lfSelfReport(turns, now);

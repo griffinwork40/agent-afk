@@ -129,18 +129,23 @@ export const askQuestionHandler: ToolHandler = async (input, signal, context) =>
     ...(obj['allow_custom'] !== undefined && { allowCustom: Boolean(obj['allow_custom']) }),
   };
 
-  const result = await elicitationRouter.route(request, {
+  const handlerKey = context?.elicitationKey ?? context?.sessionId;
+  const elicitationStart = Date.now();
+  const { result, waitedForHuman } = await elicitationRouter.routeWithMeta(request, {
     signal,
     // Marks this session's presence file as blocked-on-human for the duration of
     // the prompt (no-op when the dispatcher supplied no id).
     ...(context?.sessionId !== undefined ? { sessionId: context.sessionId } : {}),
     // Per-session handler lookup (#3619): daemon tasks install their elicitation
-    // handler under the daemonTraceLabel key, which equals context.sessionId
-    // (both originate from the same spawnDaemonSession call). Passing it as
-    // sessionKey lets route() resolve the correct per-task handler instead of
-    // the shared global slot, eliminating the concurrent-task race condition.
-    ...(context?.sessionId !== undefined ? { sessionKey: context.sessionId } : {}),
+    // handler under the daemonTraceLabel key and thread that same key in as
+    // context.elicitationKey (AgentConfig.elicitationKey). It is NOT the
+    // session id, which the provider mints separately. Same key the gate probes.
+    ...(handlerKey !== undefined ? { sessionKey: handlerKey } : {}),
   });
+  // Only charge awaiting-user time when a human was actually waited on.
+  // Async handoff handlers (e.g. the daemon cron handler) write a record and
+  // return immediately — that I/O time must not be attributed to human wait.
+  if (waitedForHuman) context?.turnTrace?.addAwaitingUser(Date.now() - elicitationStart);
   // Contract: only `decline` (no handler installed) and `cancel` (user
   // interrupted) are surfaced to the agent as tool errors. `accept` and
   // `skip` are both successful outcomes — `skip` is the deliberate
@@ -148,8 +153,9 @@ export const askQuestionHandler: ToolHandler = async (input, signal, context) =>
   // `allow_skip: true`), and the agent receives `{ action: 'skip' }` in
   // the JSON content. The system prompt in agent/routing-directive.ts
   // documents this distinction: "skip (optional question skipped)" is a
-  // listed action, while "After a `cancel` or `decline`, stop and tell the
-  // user what information you need" only fires for the two error actions.
+  // listed action, while after a `cancel` or `decline` the agent must not
+  // re-ask — it should either proceed on a stated assumption (reversible
+  // work) or end with a Blocked terminal state (irreversible work).
   //
   // The `isError: true` is preserved (the model must still stop on a decline),
   // but it is tagged `failureClass: 'elicitation-declined'` so the

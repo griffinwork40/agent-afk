@@ -16,7 +16,7 @@ import { sessionLabelFromTracePath } from '../../paths.js';
 import { SessionLedgerWriter } from '../session-ledger.js';
 import type { OutputEvent } from '../types.js';
 import type { ElicitationRequest } from '../types/sdk-types.js';
-import { writeSessionMeta } from './session-meta.js';
+import { captureGitHead, writeSessionMeta, type GitHeadSnapshot } from './session-meta.js';
 
 /**
  * Inputs for {@link LedgerLifecycle.ensure}. `getMetadata` is a lazy accessor so
@@ -35,12 +35,41 @@ export interface LedgerEnsureContext {
   tracePath: string | undefined;
   /** Lazy metadata read — invoked only when the writer is created. */
   getMetadata: () => { model?: string; cwd?: string };
+  /** Stable credential/auth source id (see SessionMeta.credentialSource). */
+  credentialSource?: string | undefined;
 }
 
 export class LedgerLifecycle {
   private writer: SessionLedgerWriter | null = null;
   /** Set true once ledger creation has been attempted (success or not). */
   private initAttempted = false;
+  private start: { cwd: string; gitHead: GitHeadSnapshot } | undefined;
+  /** In-flight session-meta.json write; {@link seal} awaits it (#4959). */
+  private metaWrite: Promise<void> | null = null;
+  /** The most recent seal; a later seal waits for it. */
+  private sealing: Promise<void> | undefined;
+  /** Last-chance writer hook; see {@link setBeforeSeal}. */
+  private beforeSeal: ((reason: string) => void) | null = null;
+
+  /**
+   * Register the one hook that runs synchronously at the start of every
+   * {@link seal}, while the writer is still open: the last chance to record
+   * into the ledger being sealed. Receives the seal `reason` so the hook can
+   * distinguish terminal seals (close, abort) from non-terminal ones (reset /
+   * rewind). Must not throw.
+   */
+  setBeforeSeal(hook: (reason: string) => void): void {
+    this.beforeSeal = hook;
+  }
+
+  /** Capture before provider initialization or SessionStart hooks can change HEAD. */
+  initialize(ctx: { depth?: number; parentSessionId?: string; cwd?: string }): void {
+    this.start = undefined;
+    if (ctx.depth !== undefined || ctx.parentSessionId !== undefined) return;
+    if (env.AFK_SESSION_LEDGER_DISABLED === '1') return;
+    const cwd = ctx.cwd ?? process.cwd();
+    this.start = { cwd, gitHead: captureGitHead(cwd) };
+  }
 
   /**
    * Create the ledger writer on first use.
@@ -65,10 +94,10 @@ export class LedgerLifecycle {
     const traceLabel = sessionLabelFromTracePath(ctx.tracePath);
     const model = meta.model ?? ctx.fallbackModel;
     // Invariant: journal meta always carries cwd so receipts and facets can
-    // attribute sessions to a directory. The fallback to process.cwd() lives
-    // HERE, not in config.cwd at the surface sites, because config.cwd===undefined
+    // attribute sessions to a directory. Prefer the initialization cwd paired
+    // with the git snapshot. Do not set config.cwd at surface sites: undefined
     // marks an UNCONFINED session for tool containment (see _cwd-utils.ts:119-128).
-    const effectiveCwd = meta.cwd ?? process.cwd();
+    const effectiveCwd = this.start?.cwd ?? meta.cwd ?? process.cwd();
     writer.record({
       kind: 'meta',
       sessionId: id,
@@ -80,14 +109,20 @@ export class LedgerLifecycle {
       // disabled/unwired, so absence is explicit rather than silent.
       traceLabel,
     });
-    // Best-effort identity sidecar (#4429). Fire-and-forget: the await is
-    // intentionally dropped so session startup is never blocked by it.
-    void writeSessionMeta({
+    // Best-effort identity sidecar (#4429). Not awaited here so session startup
+    // is never blocked by it, but seal() awaits it: a close that resolved while
+    // this tmp+rename was still in flight let the session dir change after
+    // close (#4959). writeSessionMeta never rejects.
+    this.metaWrite = writeSessionMeta({
       v: 1,
       sessionId: id,
       model,
       cwd: effectiveCwd,
       traceLabel,
+      // Persist the initialization baseline, never recapture on the first turn.
+      // No snapshot means initialization did not opt into git tracking.
+      gitHead: this.start?.gitHead,
+      ...(ctx.credentialSource !== undefined ? { credentialSource: ctx.credentialSource } : {}),
     });
   }
 
@@ -114,12 +149,23 @@ export class LedgerLifecycle {
    * internal writer + attempt latch so the instance is reusable after a
    * `reset()` cycle. Callers on the close/reset paths await the returned
    * promise; the abort path fire-and-forgets it.
+   *
+   * Invariant: resolves only after the session-meta.json sidecar write has
+   * settled, so nothing writes into `sessions/<id>/` after close (#4959).
    */
-  seal(reason: string): Promise<void> {
+  async seal(reason: string): Promise<void> {
+    this.beforeSeal?.(reason);
     const writer = this.writer;
-    if (!writer) return Promise.resolve();
-    this.writer = null;
-    this.initAttempted = false;
-    return writer.close(reason);
+    const metaWrite = this.metaWrite;
+    this.metaWrite = null;
+    if (writer) {
+      this.writer = null;
+      this.initAttempted = false;
+    }
+    // Chain onto any earlier seal still in flight (the abort path does not
+    // await its seal), so a later close() still waits for those writes.
+    const settled = Promise.all([this.sealing, writer?.close(reason), metaWrite]).then(() => undefined);
+    this.sealing = settled;
+    await settled;
   }
 }

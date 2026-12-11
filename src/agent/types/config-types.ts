@@ -70,7 +70,7 @@ export interface ResumeHistoryTurn {
  * at `src/cli/commands/interactive/loop-iteration.ts`.
  */
 export interface PlanExitControls {
-  /** Flip the live session permission mode on approval (e.g. 'default' | 'bypassPermissions'). */
+  /** Flip the live session permission mode on approval (e.g. 'plan' | 'bypassPermissions'). */
   setPermissionMode(mode: PermissionMode): Promise<void>;
   /**
    * Queue the crafted implement-turn message AND the approved mode for the REPL
@@ -81,11 +81,10 @@ export interface PlanExitControls {
   /**
    * The permission mode the session was in immediately BEFORE it entered plan
    * mode — captured by `AgentSession.setPermissionMode` on the flip into 'plan'.
-   * An approved exit restores THIS mode instead of forcing 'default', so a user
-   * who was (say) in bypass before planning lands back in bypass. Returns
-   * `undefined` when nothing was captured (the session started in plan, or the
-   * prior mode was 'autonomous' — AFK has dedicated enter/exit machinery and is
-   * not restorable by a bare flip); callers fall back to 'default'.
+   * An approved exit restores THIS mode, so a user who was (say) in bypass
+   * before planning lands back in bypass. Returns `undefined` when nothing was
+   * captured (the session started in plan); callers fall back to
+   * 'bypassPermissions'.
    */
   getPrePlanMode(): PermissionMode | undefined;
   /**
@@ -316,6 +315,23 @@ export interface AgentConfig {
   hotMemory?: string;
 
   /**
+   * Episode-recall block (`<recent-episodes>` block) populated by
+   * {@link injectEpisodeRecall} at top-level surfaces when
+   * `AFK_EPISODE_RECALL=1`. Carried as a dedicated field — separate from
+   * {@link hotMemory} — to preserve the epistemic distinction between
+   * operator-curated context (HOT.md) and probabilistic associative recall
+   * (episodes). The provider places this in the volatile tail of the system
+   * prompt, after the `# Environment` block, so it never thrashes the
+   * stable-prefix cache (the prefix up to `# Environment` is shared across
+   * sessions; episodes vary per-session based on git context).
+   *
+   * Unset when `AFK_EPISODE_RECALL` is not `'1'` or no relevant episodes
+   * exist. Empty / whitespace is treated as absent by the provider assembler.
+   * Never set for child sessions (subagents / skills).
+   */
+  episodeRecall?: string;
+
+  /**
    * Active goal prompt fragment — injected into the system prompt between
    * hot memory and the `# Environment` block. Built by
    * `buildGoalPromptFragment()` at session construction; empty string or
@@ -476,6 +492,15 @@ export interface AgentConfig {
   /** Override or seed the SDK session ID */
   sessionId?: string;
 
+  /**
+   * Contract: the key a surface installed this session's elicitation handler
+   * under (`elicitationRouter.installForSession`). The ask-question gate and
+   * tool look the handler up by this key, falling back to the session id.
+   * Daemon ticks set it to their trace label. Identity-neutral: it never
+   * changes the session id, journal, resume, presence or receipts.
+   */
+  elicitationKey?: string;
+
   /** Resume a persisted session at a specific assistant message UUID */
   resumeSessionAt?: string;
 
@@ -612,6 +637,19 @@ export interface AgentConfig {
   getPendingChildBillingStreams?: () => readonly Promise<void>[];
 
   /**
+   * Stable credential/auth source id recorded at session start.
+   *
+   * Passed in from CLI/surface entry points that have already resolved which
+   * auth tier is active, via `credentialSourceForModel()` in
+   * `src/agent/auth/credential-source.ts` (provider-aware, #4882: the id names
+   * the credential of the provider serving the session model).
+   * Absent for subagent forks (they inherit the parent's auth implicitly).
+   * Stored in the session sidecar and emitted on `session_init_start` so
+   * post-session analysis can determine which auth tier was used without
+   * consulting env vars or keychains.
+   */
+  credentialSource?: string;
+  /**
    * True when this session is a forked subagent rather than the top-level
    * session. Stamped unconditionally by `SubagentManager.forkSubagent` — the
    * single choke point every built-in fork path converges through — and never
@@ -683,8 +721,13 @@ export interface AgentConfig {
    * should memoize by family so repeated calls for the same family return the
    * same instance — see `createMemoizedProviderFactory` in the REPL bootstrap.
    *
-   * Ignored when `provider` is explicitly set (injected-provider path, used by
-   * Telegram and the daemon, takes precedence). When both are unset, `AgentSession`
+   * Ignored when `provider` is explicitly set (the injected-provider path takes
+   * precedence), with one exception: when a `models.fallback` model is
+   * configured and the session is not a subagent fork, a session given BOTH is
+   * driven through `ProviderRouter` so it can switch to the fallback. The
+   * injected provider still serves its own family; the factory builds the
+   * provider for any other family, so it must wire it the same way (see
+   * `routesInjectedProviderForFallback`). When both are unset, `AgentSession`
    * falls back to the bare `resolveProvider` function which builds providers
    * without executor/MCP wiring — suitable for one-shot and non-interactive paths.
    *
@@ -765,6 +808,21 @@ export interface AgentConfig {
    * surface the error immediately after showing the usage-limit card.
    */
   autoResumeOnUsageLimit?: boolean;
+
+  /**
+   * Set ONLY by `ProviderRouter` when it builds an inner provider for a
+   * session that has a `models.fallback` model to switch to. Tells the retry
+   * tiers to emit `model.fallback_request` instead of parking (`paused`) or
+   * failing, provided nothing has been yielded for the turn yet. Never set by
+   * users, config files, or env.
+   *
+   * The router passes a FUNCTION so the answer is live: an inner provider can
+   * outlive the state it was built under (a same-endpoint `/model` change is
+   * forwarded without a rebuild), and a frozen `true` would then ask to fall
+   * back to the model already in use. Read it only through
+   * `isModelFallbackArmed` (providers/shared/model-fallback-armed.ts).
+   */
+  modelFallbackArmed?: boolean | (() => boolean);
 
   // --- Awareness metadata (Phase 1: get_runtime_state) ---
   // Pure metadata fields surfaced through the `get_runtime_state` tool's
@@ -921,6 +979,48 @@ export interface AgentConfig {
   isUnnamedWorker?: boolean;
 
   /**
+   * When true, the session is a named-agent sub-agent (forked by `buildChildConfig`
+   * with a non-undefined `namedAgent`). Providers use this flag in
+   * `resolveToolSystemPrompt` to return base-only conventions (or read-only
+   * conventions when `isReadOnlyAgent` is also true) rather than the full
+   * interactive compound. Named agents cannot receive slash commands,
+   * bash-passthrough blocks, background-subagent results, queued user messages,
+   * or peer messages — those blocks are delivered only to top-level interactive
+   * sessions (#5309). They also never host the skill manifest at 78 k chars; the
+   * manifest gate (`includeSkillManifest`) covers that path.
+   *
+   * Default: `undefined` / `false`.
+   */
+  isNamedAgent?: boolean;
+
+  /**
+   * When true (and `isNamedAgent` is also true), the session's granted tool
+   * surface has no edit_file, write_file, or bash. Used by
+   * `resolveToolSystemPrompt` to return `TOOL_SYSTEM_PROMPT_READONLY` instead
+   * of `TOOL_SYSTEM_PROMPT_BASE` so the model is not instructed to prefer tools
+   * it cannot call (#5312).
+   *
+   * Default: `undefined` / `false`.
+   */
+  isReadOnlyAgent?: boolean;
+
+  /**
+   * Effective tool allowlist for a named-agent sub-agent, captured at config-
+   * build time from `effectiveAllowedTools` (the intersection of the agent's
+   * declared `tools:` and any parent cage). Set only when `isNamedAgent=true`
+   * and the agent declares a `tools:` list; `undefined` means inherit-all.
+   *
+   * Used by `resolveMemorySystemPrompt` to derive the memory-prompt tier from
+   * the actual tool grant rather than the flag-based heuristic — if
+   * `memory_update` is absent from this list the model must not be told it can
+   * call it (#5310).
+   *
+   * Not set on unnamed workers or skill-dispatch sub-agents (they have their
+   * own grant paths).
+   */
+  namedAgentGrantedTools?: readonly string[];
+
+  /**
    * When true, the session runs on a non-interactive surface where no human is
    * available to answer an `ask_question` elicitation — the daemon, a
    * scheduler/cron-launched task, or a one-shot `afk chat` invocation. On these
@@ -946,6 +1046,17 @@ export interface AgentConfig {
    * Default: `false`.
    */
   isNonInteractive?: boolean;
+
+  /**
+   * When true, the session is a trusted top-level interactive surface (REPL
+   * or Telegram) where a human can answer LSP install consent prompts. Set
+   * explicitly only in `bootstrap-session-builder.ts` (REPL) and
+   * `session-manager.session-builder.ts` (Telegram). Never set on daemon,
+   * cron, one-shot CLI, or forked subagents — the dispatcher enforces that
+   * contract structurally by AND-ing out `parentSessionId`/`subagentId`/
+   * `isNonInteractive` regardless of what is passed here.
+   */
+  lspInstallAllowed?: boolean;
 
   /**
    * Opt-in automatic compaction. When the context window fills past the

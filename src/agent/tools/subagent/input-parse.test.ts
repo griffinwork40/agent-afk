@@ -386,6 +386,27 @@ describe('parseAgentInput', () => {
     });
   });
 
+  describe('task_slug', () => {
+    it('passes task_slug through raw (cleaning happens at worktree naming)', () => {
+      const parsed = parseAgentInput({ prompt: 'p', isolation: 'worktree', task_slug: 'issue-4112-telegram-retry' });
+      expect(parsed.task_slug).toBe('issue-4112-telegram-retry');
+    });
+
+    it('does not change id_prefix', () => {
+      const parsed = parseAgentInput({ prompt: 'p', id_prefix: 'lane', task_slug: 'docs-pass' });
+      expect(parsed.id_prefix).toBe('lane');
+    });
+
+    it('omits task_slug when absent or blank', () => {
+      expect(parseAgentInput({ prompt: 'p' })).not.toHaveProperty('task_slug');
+      expect(parseAgentInput({ prompt: 'p', task_slug: '  ' })).not.toHaveProperty('task_slug');
+    });
+
+    it('throws when task_slug is not a string', () => {
+      expect(() => parseAgentInput({ prompt: 'p', task_slug: 7 })).toThrow(/task_slug must be a string/);
+    });
+  });
+
   describe('mode', () => {
     it("defaults to 'foreground' when omitted", () => {
       expect(parseAgentInput({ prompt: 'p' }).mode).toBe('foreground');
@@ -1276,6 +1297,47 @@ describe('parseAgentInput', () => {
       const result = parseAgentInput({ prompt: 'p', bogusExtra: 'ignored' } as Record<string, unknown>);
       expect(result.prompt).toBe('p');
       expect('bogusExtra' in result).toBe(false);
+    });
+  });
+
+  describe('effort', () => {
+    it('defaults to omitted (no field) when absent', () => {
+      const result = parseAgentInput({ prompt: 'p' });
+      expect(result.effort).toBeUndefined();
+      expect('effort' in result).toBe(false);
+    });
+
+    it('accepts each valid effort level', () => {
+      for (const level of ['low', 'medium', 'high', 'xhigh', 'max'] as const) {
+        const result = parseAgentInput({ prompt: 'p', effort: level });
+        expect(result.effort).toBe(level);
+      }
+    });
+
+    it('rejects an unknown effort value loudly', () => {
+      expect(() => parseAgentInput({ prompt: 'p', effort: 'ultra' })).toThrow(
+        /effort must be one of/,
+      );
+    });
+
+    it('includes the offending value in the error message', () => {
+      expect(() => parseAgentInput({ prompt: 'p', effort: 'ultra' })).toThrow(/"ultra"/);
+    });
+
+    it('rejects a non-string effort (number)', () => {
+      expect(() => parseAgentInput({ prompt: 'p', effort: 3 })).toThrow(/effort must be one of/);
+    });
+
+    it('treats null effort as absent (model serializer padding)', () => {
+      const result = parseAgentInput({ prompt: 'p', effort: null });
+      expect(result.effort).toBeUndefined();
+      expect('effort' in result).toBe(false);
+    });
+
+    it('treats empty-string effort as absent', () => {
+      const result = parseAgentInput({ prompt: 'p', effort: '' });
+      expect(result.effort).toBeUndefined();
+      expect('effort' in result).toBe(false);
     });
   });
 

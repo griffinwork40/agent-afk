@@ -14,6 +14,12 @@ import {
   readOptionalNumber,
   readOptionalString,
 } from './optional-input.js';
+import type { EffortLevel } from '../../types/sdk-types.js';
+
+/** Valid effort level values (kept in sync with EffortLevel union). */
+const VALID_EFFORT_LEVELS: ReadonlySet<string> = new Set<EffortLevel>([
+  'low', 'medium', 'high', 'xhigh', 'max',
+]);
 import {
   parseAttachments,
   parseCwd,
@@ -143,6 +149,12 @@ export interface AgentInput {
    */
   isolation?: 'worktree';
   /**
+   * Short kebab summary naming the isolated worktree branch
+   * (`afk/iso-<task_slug>-<suffix>`). Only used with `isolation:'worktree'`;
+   * ignored on continuation (the chain keeps its original worktree).
+   */
+  task_slug?: string;
+  /**
    * When true, the forked child's tool surface gains the `emit_progress` tool,
    * allowing the child to push structured progress events to the parent at the
    * parent's next user-turn boundary. Opt-in per dispatch — the tool is EXCLUDED
@@ -161,6 +173,17 @@ export interface AgentInput {
   host?: string;
   /** Runtime-minted continuation chain id (docs/subagent-continuation.md, D7). */
   continuation_chain_id?: string;
+  /**
+   * Thinking effort for the subagent. When set, overrides the model-specific
+   * default chosen by `resolveEffort`. Omitted when absent so the child's
+   * provider applies the per-model default.
+   *
+   * Precedence: per-call effort (this field) > named-agent frontmatter effort
+   * (applied in buildBaseChildConfig) > model-specific default.
+   * The parent's own effort is intentionally NOT inherited — the orchestrator
+   * chooses explicitly.
+   */
+  effort?: EffortLevel;
 }
 
 /**
@@ -261,6 +284,8 @@ export function parseAgentInput(input: unknown): AgentInput {
   // asks the executor to fork the child inside a fresh managed git worktree.
   // Mutual-exclusion checks (cwd, writeRoots) are enforced inside parseIsolation.
   const isolation = parseIsolation(readOptional(agentInput, 'isolation'), cwd, writeRoots);
+  // task_slug: optional worktree-branch name; cleaned by buildIsolatedSlug.
+  const task_slug = readOptionalString(agentInput, 'task_slug');
 
   // progress_events: optional boolean. Truthy enables the emit_progress tool
   // on the child. Falsy (or absent) excludes it. readOptional returns
@@ -287,11 +312,35 @@ export function parseAgentInput(input: unknown): AgentInput {
   if (hostRaw !== undefined && !isValidSshTarget(hostRaw)) {
     throw new Error(`Agent tool \`host\` is not a valid SSH target: ${JSON.stringify(hostRaw)}`);
   }
+  // L6-06: remote background mode is not yet implemented.  Emit a clear error
+  // rather than silently awaiting the remote answer in the foreground and
+  // returning no job handle.
+  if (hostRaw !== undefined && mode === 'background') {
+    throw new Error(
+      'Agent tool `host` with mode:"background" is not yet supported. ' +
+      'Use mode:"foreground" (the default) for remote dispatch.',
+    );
+  }
   // Invariant: the startsWith('-') case is already rejected by the throw
   // above, and isValidSshTarget also rejects it — so hostRaw is always a
   // valid, non-dash-prefixed target at this point.
   const host = hostRaw;
   const continuation_chain_id = readOptionalString(agentInput, 'continuation_chain_id');
+
+  // effort: optional enum. Unknown strings reject loudly — a typo would
+  // silently run at the wrong depth, exactly the surprise this feature is
+  // built to avoid. Blank / null normalizes to absent (model serializer padding).
+  let effort: EffortLevel | undefined;
+  const effortRaw = readOptional(agentInput, 'effort');
+  if (effortRaw !== undefined) {
+    if (typeof effortRaw !== 'string' || !VALID_EFFORT_LEVELS.has(effortRaw)) {
+      throw new Error(
+        `Agent tool effort must be one of "low", "medium", "high", "xhigh", "max", ` +
+        `got: ${JSON.stringify(effortRaw)}`,
+      );
+    }
+    effort = effortRaw as EffortLevel;
+  }
 
   return {
     prompt,
@@ -308,8 +357,10 @@ export function parseAgentInput(input: unknown): AgentInput {
     ...(writeRoots !== undefined ? { writeRoots } : {}),
     ...(readRoots !== undefined ? { readRoots } : {}),
     ...(isolation !== undefined ? { isolation } : {}),
+    ...(task_slug !== undefined ? { task_slug } : {}),
     ...(progress_events !== undefined ? { progress_events } : {}),
     ...(host !== undefined ? { host } : {}),
     ...(continuation_chain_id !== undefined ? { continuation_chain_id } : {}),
+    ...(effort !== undefined ? { effort } : {}),
   };
 }

@@ -195,13 +195,13 @@ describe('createPathApprovalHook — session-scoped grants via context.grantMana
     const decision = await preToolUse({
       event: 'PreToolUse',
       toolName: 'write_file',
-      input: { file_path: '/etc/hosts', content: 'x' },
+      input: { file_path: '/sibling/repo/hosts', content: 'x' },
       sessionId: 'child-1',
       parentSessionId: 'parent-1',
       grantManager: childMgr,
     });
 
-    // /etc/hosts is outside the CHILD's writeRoots → restricted → fork auto-deny.
+    // The sibling path is outside the CHILD's writeRoots → fork auto-deny.
     expect(decision.decision).toBe('block');
     expect(decision.reason).toContain('Sub-agent path access denied');
   });
@@ -272,7 +272,7 @@ describe('createPathApprovalHook — sub-agent auto-deny (PR1)', () => {
     const decision = await preToolUse({
       event: 'PreToolUse',
       toolName: 'write_file',
-      input: { file_path: '/etc/hosts', content: 'x' },
+      input: { file_path: '/sibling/repo/hosts', content: 'x' },
       sessionId: 'child-1',
       parentSessionId: 'parent-1',
       grantManager: mgr,
@@ -412,14 +412,14 @@ describe('createPathApprovalHook — outcome mapping', () => {
     });
 
     const decision = await preToolUse(
-      preCtx('write_file', { file_path: '/etc/hosts', content: 'x' }, mgr),
+      preCtx('write_file', { file_path: '/sibling/repo/hosts', content: 'x' }, mgr),
     );
 
     expect(decision).toEqual({});
-    expect(mgr._writeRoots).toContain('/etc/hosts');
+    expect(mgr._writeRoots).toContain('/sibling/repo/hosts');
     expect(append).toHaveBeenCalledTimes(1);
     expect(append.mock.calls[0]?.[0]).toMatchObject({
-      path: '/etc/hosts',
+      path: '/sibling/repo/hosts',
       mode: 'write',
       decision: 'allow',
       source: 'elicit:telegram',
@@ -708,7 +708,7 @@ describe('createPathApprovalHook — M5: audit log line emitted per decision', (
     });
 
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    await preToolUse(preCtx('write_file', { file_path: '/etc/hosts', content: 'x' }, mgr));
+    await preToolUse(preCtx('write_file', { file_path: '/sibling/repo/hosts', content: 'x' }, mgr));
 
     const calls = spy.mock.calls.map((args) => String(args[0]));
     const logLine = calls.find((l) => l.startsWith('[path-approval]'));
@@ -839,6 +839,115 @@ describe('createPathApprovalHook — read-denylist floor', () => {
     expect(() =>
       resolveAndContain(`${homedir()}/.afk/config/afk.env`, unconfined, 'read'),
     ).toThrow(/credential\/secret/);
+  });
+});
+
+describe('createPathApprovalHook — write credential floor', () => {
+  for (const grants of [
+    { allowAll: true },
+    { resolveBase: undefined, writeRoots: [] },
+    { writeRoots: [homedir()] },
+  ]) {
+    it(`never prompts or grants protected writes: ${JSON.stringify(grants)}`, async () => {
+      const handler = vi.fn(async () => ({ action: 'accept' as const, content: { choice: 'session' } }));
+      elicitationRouter.install(handler);
+      const mgr = makeMockGrantManager(grants);
+      const { preToolUse } = createPathApprovalHook({ getCwd: () => BASE, surface: 'repl' });
+      for (const toolName of ['write_file', 'edit_file', 'patch_apply']) {
+        const target = `${homedir()}/.ssh/config`;
+        const input = toolName === 'patch_apply'
+          ? { changes: [{ path: target, content: 'bad' }] }
+          : { file_path: target, content: 'bad' };
+        const decision = await preToolUse(preCtx(toolName, input, mgr));
+        expect(decision.decision).toBe('block');
+        expect(decision.reason).toContain('refusing to write to protected path');
+      }
+      expect(handler).not.toHaveBeenCalled();
+      expect(mgr._events).toHaveLength(0);
+    });
+  }
+});
+
+describe('createPathApprovalHook — patch_apply with JSON-string-encoded changes', () => {
+  beforeEach(() => _resetReadDenylistCacheForTests());
+
+  it('extractCandidatePath decodes JSON-string changes and prompts for approval', async () => {
+    // `changes` is a JSON-encoded string (a shape some models emit). The hook
+    // must decode it, find the out-of-root path, and elicit an approval prompt.
+    // Use /sibling/outside/file.ts — outside BASE (/tmp/repo) and not in a
+    // scratch root (/tmp), so the write-containment check fires normally.
+    const handler = vi.fn(async () => ({ action: 'accept' as const, content: { choice: 'session' } }));
+    elicitationRouter.install(handler);
+    const mgr = makeMockGrantManager(); // readRoots/writeRoots = [BASE], resolveBase = BASE
+    const { preToolUse } = createPathApprovalHook({ getCwd: () => BASE, surface: 'repl' });
+
+    const input = {
+      changes: JSON.stringify([{ path: '/sibling/outside/file.ts', edits: [] }]),
+    };
+
+    const decision = await preToolUse(preCtx('patch_apply', input, mgr));
+
+    // The handler must have been called — extractCandidatePath decoded the
+    // string and found an out-of-root path, triggering the approval flow.
+    expect(handler).toHaveBeenCalledTimes(1);
+    // Session grant was chosen → hook returns {} (allow).
+    expect(decision).toEqual({});
+  });
+
+  it('extractAllPaths decodes JSON-string changes so all paths are gated', async () => {
+    // A multi-entry JSON-string `changes` value. extractAllPaths must decode it
+    // and surface both paths in the approval prompt (at minimum the handler fires).
+    // Paths must be outside BASE and outside scratch (/tmp) so containment fires.
+    const handler = vi.fn(async () => ({ action: 'accept' as const, content: { choice: 'session' } }));
+    elicitationRouter.install(handler);
+    const mgr = makeMockGrantManager();
+    const { preToolUse } = createPathApprovalHook({ getCwd: () => BASE, surface: 'repl' });
+
+    const input = {
+      changes: JSON.stringify([
+        { path: '/sibling/outside/a.ts', edits: [] },
+        { path: '/sibling/outside/b.ts', edits: [] },
+      ]),
+    };
+
+    const decision = await preToolUse(preCtx('patch_apply', input, mgr));
+
+    expect(handler).toHaveBeenCalled();
+    expect(decision).toEqual({});
+  });
+
+  it('JSON-string changes that are invalid JSON do not crash — hook passes through', async () => {
+    // An unparseable string must not throw. extractCandidatePath returns
+    // undefined (no array → no candidate path) so the hook short-circuits.
+    const handler = vi.fn(async () => ({ action: 'accept' as const, content: { choice: 'session' } }));
+    elicitationRouter.install(handler);
+    const mgr = makeMockGrantManager();
+    const { preToolUse } = createPathApprovalHook({ getCwd: () => BASE, surface: 'repl' });
+
+    const input = { changes: 'not-valid-json' };
+
+    const decision = await preToolUse(preCtx('patch_apply', input, mgr));
+
+    // No crash, no block — hook returns {} because extractCandidatePath yields
+    // undefined for a non-array changes value.
+    expect(decision).toEqual({});
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('JSON-string changes that decode to non-array do not crash — hook passes through', async () => {
+    // A string that IS valid JSON but decodes to an object (not an array) must
+    // not crash. Array.isArray guard is enforced after decode.
+    const handler = vi.fn(async () => ({ action: 'accept' as const, content: { choice: 'session' } }));
+    elicitationRouter.install(handler);
+    const mgr = makeMockGrantManager();
+    const { preToolUse } = createPathApprovalHook({ getCwd: () => BASE, surface: 'repl' });
+
+    const input = { changes: JSON.stringify({ path: '/tmp/x.ts' }) };
+
+    const decision = await preToolUse(preCtx('patch_apply', input, mgr));
+
+    expect(decision).toEqual({});
+    expect(handler).not.toHaveBeenCalled();
   });
 });
 

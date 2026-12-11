@@ -474,6 +474,7 @@ describe('collapseSingleCountVotes', () => {
     const result = collapseSingleCountVotes(votes);
     // Both positive votes pass through; the single negative vote is kept
     expect(result).toHaveLength(3);
+    // filter preserves insertion order
     const positives = result.filter((v) => v.vote === 1);
     const negatives = result.filter((v) => v.vote === -1);
     expect(positives).toHaveLength(2);
@@ -485,9 +486,9 @@ describe('collapseSingleCountVotes', () => {
   });
 
   it('passes through fix_of_fix votes with vote === 0 (abstain) without collapsing', () => {
-    // vote === 0 (abstain) is not emitted by any LF today but the guard
-    // `v.vote !== -1` must pass it through unconditionally — abstains must
-    // never be silently de-duplicated if a future LF emits them.
+    // vote === 0 (abstain) is emitted by multiple LFs (e.g. self_report,
+    // ungrounded_reversal); the guard `v.vote !== -1` must pass them through
+    // unconditionally — abstains must never be silently de-duplicated.
     const votes = [
       makeVote('fix_of_fix', 0, 'weak', { evidence: 'hypothetical abstain #1' }),
       makeVote('fix_of_fix', 0, 'weak', { evidence: 'hypothetical abstain #2' }),

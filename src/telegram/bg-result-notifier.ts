@@ -44,6 +44,36 @@ import { pushIfConfigured } from './push.js';
 import { formatDuration } from '../cli/format-utils.js';
 import { routeKey } from './route.js';
 import { registerBgInjectionSource, unregisterBgInjectionSource } from './bg-injection.js';
+import { palette } from '../cli/palette.js';
+import { redactInlineSecrets } from '../agent/session/prompt-dump.js';
+import { detectSecrets } from '../global-chat/secret-detect.js';
+
+/**
+ * Redact secrets from text before it is pushed to Telegram.
+ *
+ * Combines two layers:
+ *   1. `detectSecrets` — pattern-based detection of known credential formats
+ *      (Anthropic keys, GitHub tokens, Bearer tokens, JWTs, etc.).  Matched
+ *      spans are replaced with `[REDACTED:<kind>]`.
+ *   2. `redactInlineSecrets` — NAME=value env-style patterns (e.g.
+ *      `OPENAI_API_KEY=…`, `TELEGRAM_BOT_TOKEN=…`).
+ *
+ * The local model-injection path (`buildBgResultInjection` / `drainInjections`)
+ * is intentionally NOT redacted so the model receives the full result and can
+ * act on credential rotation or error messages that mention secrets.
+ */
+function redactForPush(text: string): string {
+  const spans = detectSecrets(text);
+  if (spans.length === 0) return redactInlineSecrets(text);
+  // Replace spans from right-to-left so earlier offsets stay valid.
+  let result = text;
+  for (let i = spans.length - 1; i >= 0; i--) {
+    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+    const { kind, start, end } = spans[i]!;
+    result = result.slice(0, start) + `[REDACTED:${kind}]` + result.slice(end);
+  }
+  return redactInlineSecrets(result);
+}
 
 /** Maximum number of pending injections kept; oldest dropped (matches REPL). */
 const MAX_PENDING = 25;
@@ -71,8 +101,8 @@ function formatNotification(job: BackgroundJob): string {
   // Label is the first ~80 chars of the dispatch prompt — already truncated
   // by the registry's own `register()`.
   const label = job.label || job.jobId;
-  const header = `${emoji} Background task ${job.status}: ${label} · ${duration}`;
-  const body = formatBgResultBody(job).trim();
+  const header = `${emoji} Background task ${job.status}: ${redactForPush(label)} · ${duration}`;
+  const body = redactForPush(formatBgResultBody(job).trim());
   return body ? `${header}\n\n${body}` : header;
 }
 
@@ -124,7 +154,7 @@ export class TelegramBgResultNotifier {
         target: this.chatId,
         ...(this.threadId !== undefined ? { messageThreadId: this.threadId } : {}),
       }).catch((err: unknown) => {
-        console.error(`[bg-notifier] push failed for job ${job.jobId}:`, err);
+        console.error(palette.error(`[bg-notifier] push failed for job ${job.jobId}: ${err instanceof Error ? err.message : String(err)}`));
       });
     });
 

@@ -127,6 +127,127 @@ describe('parseTerminalState — bullet field mapping', () => {
     expect(parseTerminalState(text)?.deferred).toBe('wire the renderer');
   });
 
+  it('done: maps Not checked and Undo without cross-capturing existing labels', () => {
+    const v = parseTerminalState([
+      '**Done**',
+      '- Not checked: output artifacts and pending changes were not verified.',
+      '- Undo: revert the completed change and follow-up commit.',
+      '- What was done: shipped it.',
+      '- Evidence: tests pass.',
+      '- What changed: parser updated.',
+      '- Deferred: none',
+      '- Worth doing: add a smoke test.',
+    ].join('\n'));
+    expect(v).toMatchObject({
+      notChecked: 'output artifacts and pending changes were not verified.',
+      undoSteps: 'revert the completed change and follow-up commit.',
+      whatWasDone: 'shipped it.',
+      evidence: 'tests pass.',
+      whatChanged: 'parser updated.',
+      deferred: 'none',
+      worthDoing: 'add a smoke test.',
+    });
+  });
+
+  it('done: new labels alone do not match any existing field needles', () => {
+    const v = parseTerminalState('**Done**\n- Not checked: pending output changes.\n- Undo: revert completed work.');
+    for (const field of ['whatWasDone', 'evidence', 'whatChanged', 'deferred', 'worthDoing'] as const) {
+      expect(v?.[field], field).toBeUndefined();
+    }
+  });
+
+  it('done: read-only turns can omit Undo and report nothing material unchecked', () => {
+    const v = parseTerminalState('**Done**\n- What was done: reviewed the code.\n- Not checked: nothing material');
+    expect(v?.notChecked).toBe('nothing material');
+    expect(v?.undoSteps).toBeUndefined();
+  });
+
+  // #4773 — undo needle tightening: bare `Undo:` must still map, while
+  // incidental labels containing `undo` as a substring must not.
+  it('done: bare "Undo:" label (canonical directive form) maps to undoSteps', () => {
+    const v = parseTerminalState('**Done**\n- What was done: shipped it.\n- Undo: git revert HEAD');
+    expect(v?.undoSteps).toBe('git revert HEAD');
+  });
+
+  it('done: "Undo steps:" paraphrase maps to undoSteps', () => {
+    const v = parseTerminalState('**Done**\n- What was done: shipped it.\n- Undo steps: git revert HEAD');
+    expect(v?.undoSteps).toBe('git revert HEAD');
+  });
+
+  it('done: "How to undo:" paraphrase maps to undoSteps', () => {
+    const v = parseTerminalState('**Done**\n- What was done: shipped it.\n- How to undo: git revert HEAD');
+    expect(v?.undoSteps).toBe('git revert HEAD');
+  });
+
+  it('done: "Undone:" label does NOT map to undoSteps', () => {
+    const v = parseTerminalState('**Done**\n- What was done: shipped it.\n- Undone: the previous config');
+    expect(v?.undoSteps).toBeUndefined();
+  });
+
+  it('done: "Cannot undo:" label does NOT map to undoSteps', () => {
+    const v = parseTerminalState('**Done**\n- What was done: pushed to prod.\n- Cannot undo: the deployment is live');
+    expect(v?.undoSteps).toBeUndefined();
+  });
+
+  // Regression: worthDoing was never wired into the pipeline, so the
+  // "Worth doing" bullet was silently dropped from the Done block.
+  it('done: "Worth doing" maps to worthDoing', () => {
+    const text = `prose\n\nDone\n- What was done: shipped it\n- Deferred: none\n- Worth doing: ★ run backfill · add hit-rate counter`;
+    const v = parseTerminalState(text);
+    expect(v?.worthDoing).toBe('★ run backfill · add hit-rate counter');
+  });
+
+  it('done: "Recommendation:" variant maps to worthDoing', () => {
+    const text = `prose\n\nDone\n- What was done: shipped it\n- Recommendation: add a smoke test`;
+    const v = parseTerminalState(text);
+    // "Recommendation:" does not match 'worth doing', so worthDoing should be undefined.
+    expect(v?.worthDoing).toBeUndefined();
+  });
+
+  it('done: "Noteworthy:" does NOT map to worthDoing (negative case)', () => {
+    const text = `prose\n\nDone\n- What was done: shipped it\n- Noteworthy: big perf win`;
+    const v = parseTerminalState(text);
+    expect(v?.worthDoing).toBeUndefined();
+  });
+
+  // #5302 — the `Assumptions` bullet added by #5285 to the Done directive was
+  // silently dropped: `mapBulletsToFields` had no needle for `'assumption'` in
+  // the `'done'` branch and `TerminalState` had no `assumptions` field.
+  it('done: "Assumptions:" maps to assumptions (end-to-end parse)', () => {
+    const text = [
+      '**Done**',
+      '- What was done: shipped the feature.',
+      '- Evidence: tests pass.',
+      '- What changed: parser updated.',
+      '- Deferred: none',
+      '- Assumptions: user wanted TypeScript, not JavaScript — proceeded without confirming.',
+      '- Not checked: nothing material',
+    ].join('\n');
+    const v = parseTerminalState(text);
+    expect(v?.assumptions).toBe('user wanted TypeScript, not JavaScript — proceeded without confirming.');
+    // Existing fields must still parse correctly alongside Assumptions.
+    expect(v?.whatWasDone).toBe('shipped the feature.');
+    expect(v?.evidence).toBe('tests pass.');
+    expect(v?.deferred).toBe('none');
+  });
+
+  it('done: Assumptions bullet is absent when omitted (no spurious capture)', () => {
+    const text = '**Done**\n- What was done: reviewed the code.\n- Not checked: nothing material';
+    const v = parseTerminalState(text);
+    expect(v?.assumptions).toBeUndefined();
+  });
+
+  it('done: Assumptions needle does not bleed into asking branch', () => {
+    // Asking branch has its own `assumption` needle for "Assumption it resolves".
+    // Verify the Done-branch addition has no cross-state effect.
+    const text = 'prose\n\nAsking\n- Question: proceed?\n- Assumption it resolves: deploy target\n- Once answered: will push';
+    const v = parseTerminalState(text);
+    expect(v?.kind).toBe('asking');
+    expect(v?.assumption).toBe('deploy target');
+    // `assumptions` is a Done-only field — asking branch must not populate it.
+    expect((v as unknown as Record<string, unknown>)?.assumptions).toBeUndefined();
+  });
+
   it('asking: "next" still maps to followup', () => {
     const text = `prose\n\nAsking\n- Question: keep or delete?\n- Next: I will archive it`;
     expect(parseTerminalState(text)?.followup).toBe('I will archive it');

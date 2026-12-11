@@ -66,7 +66,7 @@ export const UI_ENV_REGISTRY = [
   },
   {
     name: 'AFK_TERM_TITLE',
-    description: 'Set the terminal/tab title (OSC 2) to reflect afk state — "afk — <cwd> · running" during a turn, "afk — <cwd>" when idle, cleared on exit. 1 = on (default when stdout is a TTY), 0 = leave the title alone. TTY-only.',
+    description: 'Set the terminal/tab title (OSC 2) to reflect REPL state: "afk — <cwd basename>" when idle, "afk — <cwd basename> · running" during a turn, and "afk — <cwd basename> · needs input" while a prompt waits for a human response mid-turn. Cleared on exit. 1 = on (default when stdout is a TTY), 0 = leave the title alone. TTY-only.',
     type: 'boolean',
     required: false,
     example: '0',
@@ -197,5 +197,29 @@ export const UI_ENV_REGISTRY = [
     required: false,
     example: '3.5.0',
     category: 'process',
+  },
+
+  // ── Startup session picker (#4692) ───────────────────────────────────────
+  {
+    name: 'AFK_SESSION_PICKER',
+    description: 'Set to 0 to suppress the startup session picker (useful for CI/scripts). Default: enabled when more than one session exists and stdin is a TTY.',
+    type: 'boolean',
+    required: false,
+    example: '0',
+    category: 'misc',
+  },
+
+  // ── REPL advisories ──────────────────────────────────────────────────────
+  {
+    name: 'AFK_NO_ADVISORIES',
+    description:
+      'Set to 1 to suppress interactive-REPL advisories — the cooldown-gated sky-blue ℹ notices ' +
+      'shown in the startup banner and between turns (e.g. "Plugin updates may be available — run ' +
+      'afk plugin update", "N stale worktrees — run afk worktree list to review"). Default: advisories on.',
+    type: 'boolean',
+    required: false,
+    default: '0',
+    example: '1',
+    category: 'misc',
   },
 ] as const satisfies readonly EnvVarMeta[];

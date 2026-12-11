@@ -35,6 +35,29 @@ import { withProvenanceHeader } from './foreground-promotion.provenance.js';
 import { errorMessage } from '../../../utils/errors.js';
 export { withProvenanceHeader };
 
+/**
+ * Extracted from `runForegroundWithPromotion` finally block (200-line ceiling).
+ *
+ * Tears down the child's isolated worktree after a non-promoted foreground run.
+ * When `onTeardown` is provided (continuation chain), the hook decides: it
+ * returns `true` to keep the worktree locked for the next link, or `false` to
+ * fall through to normal teardown. A dirty / commits-ahead / ignored-local-state
+ * tree is preserved and relocked (WIP is never destroyed). Best-effort: never
+ * throws (runs inside a finally block).
+ */
+async function runIsolationTeardown(
+  isolationTeardown: { repoRoot: string; worktreePath: string } | undefined,
+  onTeardown?: (td: { repoRoot: string; worktreePath: string }) => Promise<boolean>,
+): Promise<void> {
+  if (!isolationTeardown) return;
+  const td = isolationTeardown;
+  const kept = onTeardown !== undefined ? await onTeardown(td) : false;
+  if (!kept) {
+    const outcome = await teardownIsolatedWorktree({ repoRoot: td.repoRoot, worktreePath: td.worktreePath });
+    if (outcome.preserved) reportPreservedForegroundWorktree(td.worktreePath, outcome);
+  }
+}
+
 /** Identity of a subagent that was promoted from foreground to background. */
 export interface PromotedSubagentInfo {
   jobId: string;
@@ -106,6 +129,15 @@ export interface RunForegroundArgs {
    */
   isolationTeardown?: { repoRoot: string; worktreePath: string };
   /**
+   * Optional hook for continuation-chain worktree ownership. Called in the
+   * finally block INSTEAD of the normal `teardownIsolatedWorktree` when
+   * `isolationTeardown` is set. When it returns `true`, the hook kept the
+   * worktree (locked for the chain) and teardown must be skipped; when it
+   * returns `false`, teardown proceeds normally. Never throws (callers must
+   * ensure this). Unused for promoted jobs (promotion owns the tree).
+   */
+  onIsolationTeardown?: (td: { repoRoot: string; worktreePath: string }) => Promise<boolean>;
+  /**
    * Item 4: optional delegation-budget release callback. When set and the
    * foreground run is promoted to background, this callback is deferred to
    * the registry's `onSettled` hook so the concurrent slot stays charged
@@ -123,6 +155,22 @@ export interface RunForegroundArgs {
   promotionTookBudget?: { value: boolean };
   /** Called synchronously once the run is adopted by the background registry (continuation stamping, D6). */
   onPromoted?: () => void;
+  /**
+   * StateStore key for the project whose goal should be snapshotted when this
+   * foreground run is promoted to background. Derived via `projectKeyForCwd()`
+   * at the dispatch site and forwarded to the registry so the correct
+   * project-scoped goal is captured and later compared at delivery time.
+   * When omitted the registry falls back to the global goal key.
+   */
+  projectKey?: string;
+  /**
+   * The child's working directory when it differs from the parent's cwd.
+   * Present for worktree-isolated runs (`isolationTeardown.worktreePath`) and
+   * explicit cwd-override dispatches (`parsed.cwd`). When set, the failure
+   * payload includes this directory plus its git branch, HEAD SHA, and dirty
+   * file count so the parent can triage without listing worktrees.
+   */
+  childCwd?: string;
 }
 
 /**
@@ -154,6 +202,19 @@ export async function runForegroundWithPromotion(args: RunForegroundArgs): Promi
   // Invariant: abort wiring precedes trigger registration, which precedes starting the run.
   const { abortListener, startedAt, promotionSignal, resolveJob } = prepareForegroundRun(args);
   let promoted = false;
+
+  // L2-01: Check signal.aborted AFTER prepareForegroundRun installs the abort listener.
+  // forkSubagent is multi-step (hook dispatch, read-scope lookup, usage gate, isolation
+  // setup, telemetry append) — an abort landing during those awaits sets signal.aborted
+  // but the listener installed by prepareForegroundRun was not yet present to fire
+  // handle.cancel(). Checking here — after the listener is wired — closes the window:
+  // the already-aborted signal never delivers a future 'abort' event, so we cancel
+  // explicitly and bail before starting the run.
+  if (signal.aborted) {
+    signal.removeEventListener('abort', abortListener);
+    void handle.cancel();
+    return { content: 'Agent tool call aborted before run started', isError: true };
+  }
 
   // Invariant (in-turn SubagentStop delivery): SubagentStop fires from `handle.teardown()` in the
   // `finally` below, BEFORE execute() resolves, so a foreground `agent` fork carries the stop
@@ -194,7 +255,7 @@ export async function runForegroundWithPromotion(args: RunForegroundArgs): Promi
           // job outlives the foreground finally that would have torn it down.
           if (isoTd) await lockWorktreeForBackground(isoTd.repoRoot, isoTd.worktreePath);
           // Invariant: adoption is synchronous after the lock await; ownership flips in this continuation.
-          const job = adoptForegroundRun({ handle, backgroundPrompt, model, parentSessionId, budgetRelease }, registry, runPromise, isoTd);
+          const job = adoptForegroundRun({ handle, backgroundPrompt, model, parentSessionId, budgetRelease, projectKey: args.projectKey }, registry, runPromise, isoTd);
           promoted = true;
           args.onPromoted?.();
           // Item 4: signal the caller that the registry owns budgetRelease now.
@@ -267,7 +328,7 @@ export async function runForegroundWithPromotion(args: RunForegroundArgs): Promi
     const result = outcome.kind === 'result' ? outcome.result : await runPromise;
 
     // Invariant: shape synchronously and assign before teardown appends the stop note.
-    toolResult = foregroundCompletionResult({ handle, identity, parentSessionId, depth, model, parentModel, idPrefix }, result, startedAt);
+    toolResult = foregroundCompletionResult({ handle, identity, parentSessionId, depth, model, parentModel, idPrefix, childCwd: args.childCwd }, result, startedAt);
     return toolResult;
   } catch (err) {
     // Defense in depth: an unexpected throw (e.g. timeout that surfaces
@@ -308,20 +369,10 @@ export async function runForegroundWithPromotion(args: RunForegroundArgs): Promi
       const injectContext = handle.getLastStopInjectContext?.();
       appendInjectContext(toolResult, injectContext);
 
-      // isolation:"worktree" teardown — remove the child's worktree now that it
-      // has finished. A dirty / commits-ahead / ignored-local-state tree is
-      // preserved and locked (WIP and non-rebuildable ignored files are never
-      // destroyed); the promoted path skips this (guarded by !promoted) so a
-      // still-running detached job keeps its tree. Best-effort:
-      // teardownIsolatedWorktree never throws, so it cannot break the finally.
       // Invariant: isolated worktree teardown follows stop-context append; promoted jobs skip it.
-      if (args.isolationTeardown) {
-        const { repoRoot, worktreePath } = args.isolationTeardown;
-        const outcome = await teardownIsolatedWorktree({ repoRoot, worktreePath });
-        if (outcome.preserved) {
-          reportPreservedForegroundWorktree(worktreePath, outcome);
-        }
-      }
+      // When onIsolationTeardown is provided (continuation chain), it decides
+      // whether to keep the worktree (locked for the next link) or tear down.
+      await runIsolationTeardown(args.isolationTeardown, args.onIsolationTeardown);
     }
   }
 }

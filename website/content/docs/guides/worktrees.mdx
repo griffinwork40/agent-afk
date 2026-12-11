@@ -44,12 +44,26 @@ Commands run in order from the new worktree and stop on first failure. The optio
 Ask AFK to use the `agent` tool with these parameters:
 
 ```json
-{"prompt":"Implement and test the parser fix. Report the branch and verification.","isolation":"worktree","mode":"background"}
+{"prompt":"Implement and test the parser fix. Report the branch and verification.","isolation":"worktree","task_slug":"parser-null-fix","mode":"background"}
 ```
 
 Isolation creates a managed branch under `.afk-worktrees/` from the dispatching session's HEAD, confines the child there, and tries to remove its checkout after completion. A dirty checkout, commits ahead of base, or non-rebuildable ignored files cause it to be preserved and locked instead. `mode: "background"` returns a job ID while the child works; the result arrives automatically when it finishes. You cannot combine worktree isolation with `cwd` or `writeRoots`; you can still grant `readRoots`. Read-only named agents do not need this isolation and are unaffected.
 
+Set `task_slug` to a short kebab summary of the work so the branch says what it holds: the example above creates a branch like `afk/iso-parser-null-fix-k3x9q2`. Without it, the branch is named from the dispatch label and a counter (for example `afk/iso-general-purpose-2-dliav9`). The slug is cleaned to lowercase letters, digits, and hyphens, and capped at 48 characters before the random suffix. A continuation keeps the chain's original worktree and ignores `task_slug`. Branch names are public once pushed, so keep secrets out of it. Compose nodes accept the same `task_slug` field.
+
 Alternatively, call the `worktree` tool's `create` action with `name` and optional `base`, then pass its returned absolute path as the child's `cwd`. Managed creation writes `.afk-worktree-meta.json`; raw `git worktree add` does not, and may be treated as an orphan by the sweeper.
+
+`interactive.worktreeAutoname` controls automatic worktree naming; `interactive.worktreeBranchPrefix` sets the branch prefix and is human-controlled. In the REPL, `/worktree` exposes listing and pruning through the same sweep engine.
+
+## Scratch files: `.afk-scratch/`
+
+New AFK-managed worktrees opt into one disposable scratch directory, `.afk-scratch/` at the worktree root, for throwaway files such as commit message bodies, PR bodies, and issue comments. When AFK creates a worktree (isolated `agent`, the `worktree` tool's `create`, or `afk -w`), it records `scratchDisposable: true` in that worktree's `.afk-worktree-meta.json` and makes sure the repository's shared `.git/info/exclude` lists two entries: `/.afk-scratch/` and `/.afk-worktree-meta.json`. Only missing entries are appended, and existing exclude lines are never rewritten. This changes no tracked file, so it works in any repository. Teardown repeats the same check just before looking for dirty files.
+
+Only worktrees with the creation-time opt-in treat root `.afk-scratch/` files as disposable: those files do not preserve or lock the checkout and are deleted with it. Older worktrees and worktrees created outside AFK do not inherit this opt-in, even though they share the exclude file; their scratch content remains protected. Missing, unreadable, or malformed metadata also leaves scratch protected.
+
+The `/.afk-worktree-meta.json` entry covers the bookkeeping file AFK writes at each managed worktree root, and it applies to every worktree, opted in or not. Without it, a repository that does not gitignore that file sees every fresh worktree as dirty, so teardown preserves and locks checkouts that hold no work. Because teardown repeats the check, worktrees created before this entry existed benefit too.
+
+An untracked or non-rebuildable ignored file anywhere else still preserves and locks the checkout as before. If exclusion or metadata writing fails, creation still succeeds, but scratch content or the meta file can preserve the checkout. Isolated children and the `worktree` tool's `create` result are told about the directory.
 
 ## Inspect and clean up checkouts
 

@@ -16,6 +16,8 @@ import { handleCommandError } from '../errors/index.js';
 import { startDaemon } from '../../agent/daemon.js';
 import { getQueueDir } from '../../paths.js';
 import { pushIfConfigured } from '../../telegram/push.js';
+import { resolveConfiguredNotifyTargets } from '../../telegram/notify-routing.js';
+import type { CompletionCallback } from '../../agent/daemon/scheduler.notification.js';
 import {
   resolveDaemonHost,
   resolveDaemonTimeoutMs,
@@ -50,7 +52,6 @@ import {
 } from './daemon.js';
 import { parseTerminalState } from './interactive/terminal-state.js';
 import { DONE_EVIDENCE_TOOLS } from './interactive/afk-push.js';
-import type { TaskCompletionDetails, TelemetryRecord } from '../../agent/daemon/scheduler.js';
 import { writeServiceStartupSidecar } from '../../service/version-skew.js';
 import { getVersion } from '../version.js';
 
@@ -101,13 +102,13 @@ function appendPersistedSchedules(tasks: ScheduledTask[]): void {
 }
 
 /** Build the onTaskComplete callback for startDaemon. */
-function makeTaskCompleteHandler(verifyDone: boolean): (record: TelemetryRecord, details?: TaskCompletionDetails) => void {
-  return (record, details) => {
-    const target = resolveNotifyChatTarget(details?.notifyChat, record.taskId);
-    void pushIfConfigured(
-      formatTaskCompletion(record, details, verifyDone),
-      { markdown: true, ...(target !== undefined ? { target } : {}) },
-    ).catch(() => undefined);
+export function makeTaskCompleteHandler(verifyDone: boolean): CompletionCallback {
+  return async (record, details) => {
+    const target = resolveNotifyChatTarget(details?.notifyChat, record.taskId) ?? resolveConfiguredNotifyTargets();
+    try {
+      const results = await pushIfConfigured(formatTaskCompletion(record, details, verifyDone), { markdown: true, target });
+      return { target, outcome: results === null ? 'unconfigured' : results.every((r) => r.ok) ? 'delivered' : 'failed' };
+    } catch { return { target, outcome: 'failed' }; }
   };
 }
 
@@ -207,13 +208,11 @@ export async function runDaemonAction(options: DaemonActionOptions): Promise<voi
   });
 
   try {
-    // Note: bot/primaryChatId/primaryThreadId are intentionally absent here.
-    // The standalone `afk daemon` process has no Telegraf bot instance; the rich
-    // sendHandoffQuestion path (scheduler.elicitation-notify.ts) is only reachable
-    // when startDaemon is called programmatically with a pre-constructed bot
-    // (e.g. by the Telegram bot surface). Cron-task elicitations in standalone
-    // daemon mode fall back to onHandoffWritten → onTaskComplete → pushIfConfigured.
-    // See #3243 item 2.
+    // The standalone daemon has no Telegraf instance. A persisted cron question
+    // replaces the completion push: always/failure send one raw Telegram message
+    // per target, with buttons for confirm/choice; never leaves it in /handoffs.
+    // The send uses the allowlisted notifyChat override or configured defaults.
+    // The separate bot process handles the buttons via the shared handoff store.
     const handle = await startDaemon({
       port,
       host,
@@ -276,28 +275,16 @@ export async function runDaemonAction(options: DaemonActionOptions): Promise<voi
 
     console.log(palette.success(`✔ Daemon listening on http://${handle.host}:${handle.port}`));
     if (!isLoopbackHost(handle.host)) {
-      console.log(
-        palette.warning(
-          `⚠ Control surface bound to ${handle.host} (non-loopback) and is UNAUTHENTICATED — ` +
-            `anyone who can reach this port can schedule commands the daemon will run. ` +
-            `Ensure the port is firewalled / on a trusted network.`,
-        ),
-      );
+      console.log(palette.warning(`⚠ Control surface bound to ${handle.host} (non-loopback) and is UNAUTHENTICATED — anyone who can reach this port can schedule commands the daemon will run. Ensure the port is firewalled / on a trusted network.`));
     }
     if (trigger === 'pull') {
       console.log(palette.success(`✔ Daemon in pull mode`));
       console.log(palette.dim(`  polling queue: ${getQueueDir()} every 30s`));
     } else {
-      console.log(
-        palette.dim(
-          `  task='${taskId}' command='${command}' trigger='${trigger}'${options.cron ? ` cron='${options.cron}'` : ''}`,
-        ),
-      );
+      console.log(palette.dim(`  task='${taskId}' command='${command}' trigger='${trigger}'${options.cron ? ` cron='${options.cron}'` : ''}`));
     }
     if (builtinInfo.worktreePruneEnabled) {
-      console.log(
-        palette.meta(`  + built-in: worktree-prune (cron: ${builtinInfo.worktreePruneCron})`),
-      );
+      console.log(palette.meta(`  + built-in: worktree-prune (cron: ${builtinInfo.worktreePruneCron})`));
     }
     if (builtinInfo.toolHealthEnabled) {
       console.log(palette.meta(`  + built-in: tool-health (cron: ${builtinInfo.toolHealthCron})`));

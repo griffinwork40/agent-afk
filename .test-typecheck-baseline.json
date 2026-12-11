@@ -1,1 +1,1 @@
-{ "errors": 2688, "reason": "pre-existing +1 on branch HEAD (2688 at c8c01117d before any PR-4521 edits); confirmed zero new errors introduced by this PR via stash-diff; matches subagent-executor.test.ts pattern from 6781d393b" }
+{ "errors": 2655, "reason": "rebase onto main: main already at 2655, baseline stale at 2653" }

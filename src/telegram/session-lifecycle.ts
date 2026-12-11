@@ -35,6 +35,7 @@ import type { AgentConfig, PermissionMode } from '../agent/types.js';
 import type { ModelProvider } from '../agent/provider.js';
 import type { TelegramSessionBuildContext } from './session-context.js';
 import type { TelegramExecutorWiring } from './wire-telegram-executors.js';
+import { palette } from '../cli/palette.js';
 
 /**
  * Minimal grant-manager surface required by `seedPersistedGrants`. All three
@@ -81,6 +82,7 @@ export function finalizeTelegramSession(
   providerConfig: ProviderSessionConfig,
   ctx: TelegramSessionBuildContext,
   wiring: TelegramExecutorWiring,
+  providerFactory?: (model: string | undefined) => ModelProvider,
 ): AgentSession {
   const {
     sessionConfig,
@@ -108,15 +110,16 @@ export function finalizeTelegramSession(
   // sessions don't honour it.
   if (sessionConfig.permissionMode === 'plan') {
     // Log to stderr so it's visible in the bot process logs without crashing.
-    console.warn(
-      '[telegram] permissionMode="plan" is not supported on the Telegram surface ' +
-      '(the plan-exit seed drain runs only in the REPL loop). ' +
-      'Downgrading to "default" for this session.',
+    console.warn(palette.warning(
+        '[telegram] permissionMode="plan" is not supported on the Telegram surface ' +
+        '(the plan-exit seed drain runs only in the REPL loop). ' +
+        'Downgrading to "bypassPermissions" for this session.',
+      ),
     );
   }
-  // Resolve the effective mode: 'plan' → 'default', anything else unchanged.
+  // Resolve the effective mode: 'plan' → 'bypassPermissions', anything else unchanged.
   const effectivePermissionMode: PermissionMode =
-    sessionConfig.permissionMode === 'plan' ? 'default' : (sessionConfig.permissionMode ?? 'default');
+    sessionConfig.permissionMode === 'plan' ? 'bypassPermissions' : (sessionConfig.permissionMode ?? 'bypassPermissions');
 
   // -- System-prompt assembly -----------------------------------------------
   // Identical across all three branches: apply auto-routing directives on top
@@ -128,9 +131,9 @@ export function finalizeTelegramSession(
     : layeredBasePrompt;
 
   // -- Hook bundle ----------------------------------------------------------
-  // The AFK autonomous-safety registry must be built before the session so
-  // its hookRegistry is available at construction time. The mode getter is
-  // late-bound below (after `attachMcpCleanup`) via `sessionForMode`.
+  // The hook registry must be built before the session so its hookRegistry is
+  // available at construction time. The mode getter is late-bound below (after
+  // `attachMcpCleanup`) via `sessionForMode`.
   let sessionForMode: AgentSession | undefined;
   const hookBundle = createTelegramAfkHookBundle({
     memoryStore,
@@ -178,9 +181,11 @@ export function finalizeTelegramSession(
     ...(sessionConfig.thinking !== undefined ? { thinking: sessionConfig.thinking } : {}),
     ...(sessionConfig.effort !== undefined ? { effort: sessionConfig.effort } : {}),
     ...(sessionCwd !== undefined && sessionCwd.length > 0 ? { cwd: sessionCwd } : {}),
+    ...(ctx.credentialSource !== undefined ? { credentialSource: ctx.credentialSource } : {}),
     // Forward the effective permission mode (plan downgraded to default above).
     permissionMode: effectivePermissionMode,
     provider,
+    ...(providerFactory !== undefined ? { providerFactory } : {}),
     hookRegistry: hookBundle.registry,
   }, { traceWriter }), mcpManager);
 
@@ -198,11 +203,6 @@ export function finalizeTelegramSession(
   // correction. `onStopInjectContext` queues the string via
   // `queueFrameworkContext` so it rides the next outbound user turn, mirroring
   // the REPL's `pendingStopInjection` delivery path.
-  //
-  // Permission mode: Telegram sessions run in 'default' or 'autonomous' (AFK)
-  // depending on whether `/afk on` is active. The terminal-state gate is
-  // autonomous-only, so it fires only when AFK mode is on. Shell hooks are off
-  // unless `enableShellHooks` is true in afk.config.json.
   session.wireStopHook?.({
     getHasNextTurn: () => true,
     onStopInjectContext: (text) => { session.queueFrameworkContext(text); },

@@ -9,6 +9,7 @@
 
 import type { ToolHandler } from '../types.js';
 import { bashHandler, createBashHandler } from './bash.js';
+import { createArtifactHandlers } from './artifact.js';
 import { readFileHandler, createReadFileHandler } from './read-file.js';
 import { extractDocumentHandler, createExtractDocumentHandler } from './extract-document.js';
 import { writeFileHandler, createWriteFileHandler } from './write-file.js';
@@ -33,12 +34,14 @@ import { createTerminalFontSizeHandler, terminalFontSizeHandler } from './termin
 import { createWorktreeHandler } from './worktree.js';
 import { configGetHandler, configSetHandler } from './config-ops.js';
 import { readWitnessHandler, searchWitnessHandler } from './witness.js';
+import { readJournalHandler } from './journal.js';
 // below for trivial re-enable.
 import { askQuestionHandler } from './ask-question.js';
 // Browser-control handlers. The provider behind them lazy-loads Playwright on
 // first invocation — see `src/browser/registry.ts`. Users who never call a
 // browser tool never load chromium or the playwright package.
 import { browserOpenHandler } from './browser-open.js';
+import { desktopScreenshotHandler } from './desktop-screenshot.js';
 import { browserObserveHandler } from './browser-observe.js';
 import { browserActHandler } from './browser-act.js';
 import { browserScreenshotHandler } from './browser-screenshot.js';
@@ -60,6 +63,8 @@ import { listSessionsHandler, sendToSessionHandler } from './peer.js';
 import { createGitReadHandler } from './git-read.js';
 import { isReadOnlyGitToolEnabled, GIT_READ_TOOL_NAME } from '../readonly-git-surface.js';
 import { createCodeSymbolsHandler, LSP_SYMBOLS_TOOL_NAME } from '../lsp-symbols-surface.js';
+import { createCliToolHandlers } from '../cli-adapter/handler-factory.js';
+import { GMAIL_MANIFEST } from '../cli-adapter/manifests/gmail.js';
 
 /**
  * Build the built-in tool handler map for a session.
@@ -124,6 +129,7 @@ export function createBuiltinHandlers(
     ['cancel_schedule', cancelScheduleHandler],
     ['read_witness', readWitnessHandler],
     ['search_witness', searchWitnessHandler],
+    ['read_journal', readJournalHandler],
     ['worktree', worktree],
     ['terminal_font_size', terminalFontSize],
     ['config_get', configGetHandler],
@@ -131,6 +137,7 @@ export function createBuiltinHandlers(
     ['ask_question', askQuestionHandler],
     ['wait_for', waitForHandler],
     ['browser_open', browserOpenHandler],
+    ['desktop_screenshot', desktopScreenshotHandler],
     ['browser_observe', browserObserveHandler],
     ['browser_act', browserActHandler],
     ['browser_screenshot', browserScreenshotHandler],
@@ -146,6 +153,11 @@ export function createBuiltinHandlers(
     ['list_sessions', listSessionsHandler],
     ['send_to_session', sendToSessionHandler],
   ]);
+  for (const [name, handler] of createArtifactHandlers({ cwd })) handlers.set(name, handler);
+  // Gmail / CLI-adapter tools
+  for (const [name, handler] of createCliToolHandlers(GMAIL_MANIFEST)) {
+    handlers.set(name, handler);
+  }
   // Opt-in structured read-only git tool (#3754); absent unless AFK_READONLY_GIT_TOOL is on.
   if (isReadOnlyGitToolEnabled()) handlers.set(GIT_READ_TOOL_NAME, createGitReadHandler(cwd));
   // Opt-in LSP symbol lookup (#3904 phase 2); absent unless AFK_LSP_DIAGNOSTICS is on.
@@ -183,6 +195,7 @@ export {
   askQuestionHandler,
   waitForHandler,
   patchApplyHandler,
+  desktopScreenshotHandler,
   browserOpenHandler,
   browserObserveHandler,
   browserActHandler,
@@ -200,4 +213,5 @@ export {
   createClipboardReadHandler,
   listSessionsHandler,
   sendToSessionHandler,
+  readJournalHandler,
 };

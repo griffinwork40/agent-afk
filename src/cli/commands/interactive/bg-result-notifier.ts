@@ -35,7 +35,6 @@ import type {
   BackgroundJob,
 } from '../../../agent/background-registry.js';
 import { extractOutputText } from '../../../agent/background-registry.result.js';
-import { redactSecrets } from '../../../agent/redact-secrets.js';
 import { env, isPlainOutputRequested } from '../../../config/env.js';
 import { formatDuration } from '../../format-utils.js';
 import { escapeXmlAttr } from './process-job-notifier.js';
@@ -95,16 +94,18 @@ function extractOutput(job: BackgroundJob): string {
  * ~64KB post-escape and bypass the cap. Plain-text surfaces (e.g. Telegram push
  * via {@link formatBgResultBody}) intentionally skip escaping and call this on
  * raw output — that is correct, not an omission.
- * Truncation may cut a multi-byte codepoint or XML entity mid-sequence; harmless
- * in the respective contexts.
+ * Truncation strips any trailing U+FFFD replacement characters produced when
+ * the byte slice lands mid-codepoint; XML entities are unaffected because
+ * callers that embed in XML pass already-escaped text (see escaping note above).
  */
 function truncateBytes(text: string, maxBytes: number, jobId: string): string {
   if (Buffer.byteLength(text, 'utf8') <= maxBytes) return text;
   const buf = Buffer.from(text, 'utf8').subarray(0, maxBytes);
-  // toString on a sliced buffer may end mid-codepoint; the replacement char
-  // it produces is harmless in model context.
+  // toString on a sliced buffer may end mid-codepoint, producing U+FFFD at the
+  // tail. Strip any trailing replacement characters for consistency with other
+  // truncation sites (journal.ts, witness.query.io.ts).
   return (
-    buf.toString('utf8') +
+    buf.toString('utf8').replace(/\uFFFD+$/, '') +
     `\n… [truncated at ${maxBytes} bytes — full result via /bgsub:join ${jobId}]`
   );
 }
@@ -115,14 +116,14 @@ function truncateBytes(text: string, maxBytes: number, jobId: string): string {
  * `/bgsub:join <jobId>` marker. Used by push surfaces (Telegram) that show
  * the result to the operator rather than the model.
  *
- * Secret redaction is applied here because this is the off-device delivery
- * boundary: the returned string is forwarded verbatim to Telegram (and any
- * future push surface). The persisted `result.json` body is intentionally
- * left unredacted — local consumers (REPL replay via `/bgsub:join`,
- * `buildBgResultInjection`) read the full text from disk without this filter.
+ * This function is the off-device delivery boundary: the returned string is
+ * forwarded verbatim to Telegram (and any future push surface). The persisted
+ * `result.json` body is intentionally left unfiltered — local consumers
+ * (REPL replay via `/bgsub:join`, `buildBgResultInjection`) read the full
+ * text from disk.
  */
 export function formatBgResultBody(job: BackgroundJob): string {
-  return truncateBytes(redactSecrets(extractOutput(job)), MAX_INJECTION_BYTES, job.jobId);
+  return truncateBytes(extractOutput(job), MAX_INJECTION_BYTES, job.jobId);
 }
 
 /**
@@ -138,7 +139,10 @@ export function formatBgResultBody(job: BackgroundJob): string {
  */
 function isSuperseded(job: BackgroundJob): boolean {
   if (job.goalTextAtDispatch === undefined) return false;
-  const current = getGoal();
+  // Use the project key stored at dispatch time so multi-project sessions
+  // compare the job's goal against the correct project's current goal rather
+  // than the global fallback key.
+  const current = getGoal(job.projectKey);
   // Goal cleared or paused after dispatch → result is superseded.
   if (!current || current.status !== 'active') return true;
   return current.text !== job.goalTextAtDispatch;
@@ -233,6 +237,25 @@ export class BgResultNotifier {
 
   private readonly onSettled = (job: BackgroundJob): void => {
     if (!isAutoDeliverEnabled(env.AFK_BG_AUTO_DELIVER)) return;
+    // Item 3 (#5177): only inject jobs dispatched by this session. When a
+    // child session (depth > 1) dispatches a background job, the registry is
+    // shared and `settled` fires here too — but the result belongs to the
+    // child's session, not the top-level REPL. `resolveBackgroundDelivery`
+    // already tells the child model that its result goes to the root session;
+    // this guard prevents the actual injection so the parent does not receive
+    // a stale result it did not request.
+    //
+    // Filter rule: skip injection when BOTH sides are known and disagree.
+    // - `job.parentSessionId` undefined → old job or model-dispatch without
+    //   session context; pass through (backward compat, no false drops).
+    // - getter returns undefined → notifier wired without a session id;
+    //   pass through (safe default, no behavior change).
+    const ownerSessionId = this.getOwnerSessionId?.();
+    if (
+      ownerSessionId !== undefined &&
+      job.parentSessionId !== undefined &&
+      job.parentSessionId !== ownerSessionId
+    ) return;
     this.pendingNotifications.push({ job });
     if (this.pendingNotifications.length > MAX_PENDING) {
       this.pendingNotifications.shift();
@@ -252,7 +275,20 @@ export class BgResultNotifier {
 
   private readonly detachedTools: DetachedToolNotifier | undefined;
 
-  constructor(private readonly registry: BackgroundAgentRegistry, detachRegistry?: DetachableToolRegistry) {
+  /**
+   * @param registry       The shared background-job registry.
+   * @param detachRegistry Optional Ctrl+B detach registry.
+   * @param getOwnerSessionId Getter for the session ID of the top-level REPL
+   *   session. Read at delivery time (not construction) so the value tracks
+   *   through `/resume` swaps and deferred SDK initialization. When the
+   *   getter returns `undefined`, the filter is disabled and all jobs pass
+   *   through (safe default, no behavior change).
+   */
+  constructor(
+    private readonly registry: BackgroundAgentRegistry,
+    detachRegistry?: DetachableToolRegistry,
+    private readonly getOwnerSessionId?: () => string | undefined,
+  ) {
     registry.on('settled', this.onSettled);
     if (detachRegistry) {
       this.detachedTools = new DetachedToolNotifier(detachRegistry);

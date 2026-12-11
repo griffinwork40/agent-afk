@@ -3,9 +3,10 @@
  * Forks a subagent to execute the implementation plan.
  */
 
+import { mintChildGate } from './child-gate.js';
 import { z } from 'zod';
 import { SubagentManager } from '../../../agent/subagent.js';
-import { describeFailure } from '../../../agent/subagent/result.js';
+import { describeFailure, isIncompleteStopReason } from '../../../agent/subagent/result.js';
 import { resolveCredentialForModel } from '../../../agent/auth/credential-resolver.js';
 import { loadSkillPrompts } from '../../_lib/prompt-loader.js';
 import type { AgentModelInput } from '../../../agent/types.js';
@@ -81,6 +82,7 @@ export async function runBuildPhase(
       model: defaultSubagentModel,
       systemPrompt: buildPrompt,
       apiKey: resolveCredentialForModel(defaultSubagentModel),
+      ...mintChildGate(parentSessionId, 'mint-build'), // surface approval gate
     },
     idPrefix: 'mint-build',
     agentType: 'mint-build',
@@ -100,6 +102,15 @@ export async function runBuildPhase(
 
   if (buildResult.status !== 'succeeded' || !buildResult.output) {
     throw new Error(`build phase failed: ${describeFailure(buildResult)}`);
+  }
+  // A succeeded result with schema output can still be an incomplete partial
+  // when the child hit its tool-use cap or soft deadline before finishing.
+  // Hard-fail rather than forward a wind-down synthesis as a build report —
+  // mirrors the guard in _fork-phase.ts for text-output phases. (#5542)
+  if (isIncompleteStopReason(buildResult.stopReason)) {
+    throw new Error(
+      `build phase returned an incomplete result (stopReason=${buildResult.stopReason})`,
+    );
   }
 
   const output = buildResult.output;

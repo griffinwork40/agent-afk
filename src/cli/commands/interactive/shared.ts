@@ -198,15 +198,8 @@ export interface CliOptions {
   continue?: boolean;
   debug?: boolean;
   /**
-   * `--dangerously-skip-permissions` — start the session in `'bypassPermissions'`
-   * (skip path-approval prompts; read/write anywhere). Toggle live with Shift+Tab
-   * (the permission-mode cycle: default → plan → bypass).
-   */
-  dangerouslySkipPermissions?: boolean;
-  /**
    * `--permission-mode <mode>` — explicit permission mode from the CLI flag.
-   * Takes precedence over `afk.config.json` `permissionMode` but is overridden
-   * by `--dangerously-skip-permissions` (which always forces `bypassPermissions`).
+   * Takes precedence over `afk.config.json` `permissionMode`.
    */
   permissionMode?: PermissionMode;
   /**
@@ -259,6 +252,13 @@ export interface CliOptions {
    * (`isTTY`).
    */
   plain?: boolean;
+  /**
+   * Commander emits `recall: false` when `--no-recall` is passed, suppressing
+   * automatic episode recall for this session even when AFK_EPISODE_RECALL=1 is
+   * set globally. `true` or `undefined` means recall is not suppressed by this
+   * flag (the env var still controls whether recall fires).
+   */
+  recall?: boolean;
 }
 
 /**
@@ -610,6 +610,13 @@ export interface TurnHandles {
    * Receives the exact string onTurnComplete later receives as
    * `userInput`. Best-effort — errors are swallowed by the caller.
    */
+  /**
+   * Fired when a `model-fallback` notice arrives mid-turn so the surface can
+   * update its model display (status line, `/info`, `/where`) immediately.
+   * `to` is the new model the session switched to.
+   * Best-effort — errors are swallowed by the caller.
+   */
+  onModelFallback?(to: string): void;
   onUserMessage?(userInput: string): Promise<void> | void;
   /**
    * Fired when a typed-ahead message is flushed into the ALREADY-RUNNING turn

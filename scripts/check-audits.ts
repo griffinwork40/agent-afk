@@ -12,9 +12,11 @@
  *   - pnpm audit:env:check
  *   - pnpm scan:env:check
  *   - pnpm scan:cli:check / scan:slash:check / scan:config:check
+ *   - pnpm scan:surface:check / docs:surface:check / docs:refs:check
  *   - pnpm scan:docs-coverage:check / docs:links:check
  *   - pnpm audit:sdk:check
  *   - pnpm audit:chalk:check
+ *   - pnpm audit:styledlen:check
  *   - pnpm audit:width:check
  *   - pnpm audit:filesize:check      (full-scan; no --changed-vs)
  *   - pnpm audit:funcsize:check      (full-scan; deduped: CI runs it twice)
@@ -46,15 +48,22 @@ export const AUDIT_GATES: readonly string[] = [
   'scan:cli:check',
   'scan:slash:check',
   'scan:config:check',
+  'scan:surface:check',
+  'docs:surface:check',
+  'docs:refs:check',
   'scan:docs-coverage:check',
   'docs:links:check',
   'audit:sdk:check',
   'audit:chalk:check',
+  'audit:console:check',
+  'audit:styledlen:check',
   'audit:width:check',
   'audit:filesize:check',
   'audit:funcsize:check',
   'audit:git-locks:check',
+  'audit:layer:check',
   'audit:module-state:check',
+  'audit:posix:check',
   'audit:clones:check',
   'fix:pins:check',
 ];

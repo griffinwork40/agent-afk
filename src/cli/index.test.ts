@@ -39,6 +39,7 @@ vi.mock('commander', () => {
     self['description'] = chain;
     self['version'] = chain;
     self['option'] = chain;
+    self['requiredOption'] = chain;
     self['alias'] = chain;
     self['action'] = chain;
     self['hook'] = chain;

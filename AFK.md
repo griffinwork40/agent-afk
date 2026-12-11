@@ -21,6 +21,7 @@ pnpm audit:sdk:check                               # CI gate: unlocked SDK symbo
 pnpm audit:env:check                               # CI gate: no raw process.env reads
 pnpm scan:env:check                                # CI gate: env-registry in sync
 pnpm audit:chalk:check                             # CI gate: no raw chalk.<color>
+pnpm audit:styledlen:check                         # CI gate: no .length/.padEnd/.padStart on palette-styled strings
 pnpm audit:filesize:check                          # 350-code-line ceiling
 pnpm audit:filesize:update                         # regenerate baseline after a split
 pnpm audit:funcsize:check                          # 200-line function ceiling
@@ -36,25 +37,72 @@ pnpm release                                       # release pipeline (scripts/r
 
 Every gate above plus `pnpm lint` and `pnpm build` runs on each PR — run locally before pushing.
 
+## Keeping the docs site current
+
+The docs site (`website/`, docs.agentafk.com) is kept honest by deterministic gates in CI lint-build and `pnpm check:audits` (so also pre-push). When one fails, fix the docs in the same PR:
+
+| Gate fails | Meaning | Fix |
+|---|---|---|
+| `scan:cli:check` / `scan:slash:check` / `scan:config:check` / `scan:env:check` | a generated reference page is out of date | run the matching `pnpm scan:<x>` and commit; never hand-edit `reference/{cli,slash-commands,config-keys,environment-variables}.mdx` |
+| `scan:surface:check` | `docs/public-surface.json` no longer matches the code registries | `pnpm scan:surface` and commit the snapshot |
+| `docs:surface:check` | a command, slash command, tool, config key, or hook is named on no hand-written page | document it on the page for that task (see `pnpm docs:impact --base origin/main` for where), or add a reasoned entry to `website/docs-backlog.json`; remove entries once documented |
+| `docs:refs:check` | a hand-written page names a command, flag, slash command, `AFK_*` var, config key, tool, or hook that no longer exists | update the page to the current name (verify in code); `{/* docs-refs-ignore-next-line */}` only for deliberate historical examples |
+| `scan:docs-coverage:check` / `docs:links:check` | a tool or hook is missing from its reference page, or a link/sidebar entry is broken | add the entry or fix the link |
+
+Behaviour changes that rename nothing are not caught mechanically: when you change what a user-facing feature does, update its guide. `pnpm docs:report` prints the backlog, symbols only covered by generated pages, `feat` commits since the last docs change, and a ready prompt for drafting the docs.
+
 ### Running
 
 ```bash
-pnpm dev                                     # tsx watch — live-reloads CLI
+pnpm dev                                     # tsx — runs CLI once (no watch mode)
 afk chat "hi" / afk interactive / afk daemon # one-shot / REPL / cron headless
 pnpm telegram:start                          # Telegram bot
 ```
 
 ### Pre-push hook
 
-`pnpm install` installs a pre-push hook running `pnpm check:audits`. Bypass: `git push --no-verify`.
+`pnpm install` installs a pre-push hook that refuses direct updates to `main` unless **every** new commit subject starts with `chore(release):` or `docs(changelog):`. Open a PR for other changes. An intentional human override is `AFK_ALLOW_MAIN_PUSH=1 git push` (audits still run). Refusals name the offending commit's short SHA and subject; unreadable ranges instead suggest `git fetch`. New remote `main` branches check the entire reachable history before examining subjects; seeding a new remote `main` needs the intentional human override `AFK_ALLOW_MAIN_PUSH=1 git push` to avoid that full-history scan. Merge commits and all their parents are checked too. Deletions, tags and other branches are unaffected by this guard.
 
-### Observability
+The hook then runs `pnpm check:audits`. Audit checks fail open for a broken environment (missing dependencies, Node or pnpm); the main-push guard runs first and does not. Bypass the entire hook: `git push --no-verify`.
 
-Every session writes a **witness trace** at `$AFK_HOME/state/witness/<sessionLabel>/trace.jsonl`. View: `afk trace show [<session>]` (`--all`, `-n 40`, `--json`); `afk trace list` for recent sessions. Subagent journals at `~/.afk/state/sessions/<id>/subagents/<subagentId>.jsonl`; view with `afk trace show --results`. For trace internals, journal sync points, witness retention rules: `memory_search "trace internals"` or read `docs/`.
+Branch rulesets can require the stable **CI Gate** check from `.github/workflows/ci.yml`. Only macOS shard skips on pull requests and both platform shard skips on pushes to `main` are allowed. Nightly and manual runs require every job to succeed. Failed or cancelled jobs block the gate on every event. `tests/ci-gate.test.ts` checks the skip policy and that the gate depends on every other job.
+
+### Observability & Introspection
+
+Quick orientation: `/where` in the REPL shows branch, cwd, session identity, and pointers to deeper tools at a glance.
+
+**Witness traces** — every session writes `$AFK_HOME/state/witness/<sessionLabel>/trace.jsonl`:
+
+```bash
+afk trace list                       # recent sessions by mtime
+afk trace show [session]             # pretty-print trace (--all, -n 40, --json)
+afk trace show --results             # include full tool outputs from journal
+afk trace export-otlp [session]      # convert to OpenTelemetry spans
+```
+
+**Witness search** — query across sessions:
+
+```bash
+afk witness read [session]           # read/filter events by kind, tool, errors-only
+afk witness search "rate limit"      # text-search across recent sessions (--since, --kinds)
+```
+
+**Runtime state** (agent tool `get_runtime_state`; human via `/debug`, `/tools`, `/info`):
+
+| View | What it shows |
+|------|---------------|
+| `self` | sessionId, surface, depth, cwd, model, permissionMode |
+| `tools` | enabled tool names, MCP servers (name + tool count), failed servers |
+| `subagents` | active foreground handles, background jobs (id, status, label) |
+| `workspace` | branch, headSha, dirty, dirtyCount, remoteUrl |
+| `hooks` | merged disk hook config (opt-in, excluded from `all`) |
+| `all` | union of self/tools/subagents/workspace + usage + clock |
+
+For trace internals, journal sync points, witness retention rules: `memory_search "trace internals"` or read `docs/`.
 
 ### Subagent tool-round budget
 
-Budget unit is tool-use **rounds** (5 parallel calls = 1 round). Default: 50/fork; `0` = unbounded. Cap triggers wind-down, not kill. Spec: `docs/subagent-tool-budget.md`.
+Budget unit is tool-use **rounds** (5 parallel calls = 1 round). Fork fallback is 50 rounds (skill and compose forks). Unnamed `agent` dispatches are uncapped. Named agent types set their own default. `0` = unbounded. Cap triggers wind-down, not kill. Spec: `docs/subagent-tool-budget.md`.
 
 ## Architecture
 

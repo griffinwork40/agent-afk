@@ -7,8 +7,8 @@
  * @module insights/aggregators/guardrail-false-positives.test
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { mkdirSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -392,6 +392,253 @@ describe('aggregateGuardrailFalsePositives — time window', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Tests: byRule per-ruleId breakdown (#3849)
+// ---------------------------------------------------------------------------
+
+function hookDecisionBlock(seq: number, ruleId?: string, blockedTool = 'bash'): string {
+  return JSON.stringify({
+    ts: NOW_ISO,
+    seq,
+    kind: 'hook_decision',
+    payload: {
+      hookEvent: 'PreToolUse',
+      decision: 'block',
+      reason: 'test block',
+      blockedTool,
+      ...(ruleId !== undefined ? { ruleId } : {}),
+    },
+  });
+}
+
+describe('aggregateGuardrailFalsePositives — byRule (#3849)', () => {
+  it('counts block events by ruleId', () => {
+    writeSession('sess-rule-a');
+    writeTrace('sess-rule-a', [
+      hookDecisionBlock(1, 'readonly-bash.pipe-to-shell'),
+      hookDecisionBlock(2, 'readonly-bash.pipe-to-shell'),
+      hookDecisionBlock(3, 'write-roots.outside'),
+    ]);
+
+    const result = aggregateGuardrailFalsePositives(opts());
+    expect(result.byRule['readonly-bash.pipe-to-shell']).toBe(2);
+    expect(result.byRule['write-roots.outside']).toBe(1);
+    expect(result.totalTrips).toBe(0);
+    expect(result.denialBreakerTaggedFailures).toBe(0);
+  });
+
+  it.each(['constructor', 'toString', '__proto__'])('counts and serializes prototype-name ID %s safely', ruleId => {
+    writeSession('sess-prototype-a');
+    writeTrace('sess-prototype-a', [hookDecisionBlock(1, ruleId), hookDecisionBlock(2, ruleId)]);
+    writeSession('sess-prototype-b');
+    writeTrace('sess-prototype-b', [hookDecisionBlock(1, ruleId)]);
+
+    const { byRule } = aggregateGuardrailFalsePositives(opts());
+    expect(byRule[ruleId]).toBe(3);
+    expect(Object.entries(byRule)).toEqual([[ruleId, 3]]);
+    expect(Object.hasOwn(byRule, ruleId)).toBe(true);
+    expect(JSON.parse(JSON.stringify(byRule))).toEqual({ [ruleId]: 3 });
+    expect(Object.getPrototypeOf(byRule)).toBeNull();
+  });
+
+  it('ignores hook_decision block events without ruleId', () => {
+    writeSession('sess-no-ruleid');
+    writeTrace('sess-no-ruleid', [
+      hookDecisionBlock(1, undefined),
+    ]);
+
+    const result = aggregateGuardrailFalsePositives(opts());
+    expect(Object.keys(result.byRule)).toHaveLength(0);
+  });
+
+  it('ignores approve-decision events even if ruleId is set', () => {
+    writeSession('sess-approve');
+    writeTrace('sess-approve', [
+      JSON.stringify({
+        ts: NOW_ISO, seq: 1, kind: 'hook_decision',
+        payload: { hookEvent: 'PreToolUse', decision: 'approve', ruleId: 'some-rule' },
+      }),
+    ]);
+
+    const result = aggregateGuardrailFalsePositives(opts());
+    expect(Object.keys(result.byRule)).toHaveLength(0);
+  });
+
+  it('accumulates byRule counts across multiple sessions', () => {
+    writeSession('sess-r1');
+    writeTrace('sess-r1', [hookDecisionBlock(1, 'write-roots.outside')]);
+    writeSession('sess-r2');
+    writeTrace('sess-r2', [hookDecisionBlock(1, 'write-roots.outside')]);
+
+    const result = aggregateGuardrailFalsePositives(opts());
+    expect(result.byRule['write-roots.outside']).toBe(2);
+  });
+
+  it('byRule is an empty record when no ruleId blocks occur', () => {
+    writeSession('sess-empty-rule');
+    writeTrace('sess-empty-rule', [tripEvent(1)]);
+
+    const result = aggregateGuardrailFalsePositives(opts());
+    expect(result.byRule).toEqual({});
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tests: denialBreakerTaggedFailures blindspot measurement (#3849)
+// ---------------------------------------------------------------------------
+
+function denialBreakerTaggedFailureEvent(seq: number, subagentId?: string): string {
+  return JSON.stringify({
+    ts: NOW_ISO,
+    seq,
+    kind: 'tool_call',
+    payload: {
+      phase: 'completed',
+      toolUseId: `tu-db-${seq}`,
+      name: 'read_file',
+      inputBytes: 10,
+      resultBytes: 50,
+      durationMs: 5,
+      isError: true,
+      failureClass: 'denial-breaker',
+      truncated: false,
+      ...(subagentId ? { subagentId } : {}),
+    },
+  });
+}
+
+describe('aggregateGuardrailFalsePositives — denialBreakerTaggedFailures (#3849)', () => {
+  it('counts each completed tagged failure row, not distinct trips or actors', () => {
+    writeSession('sess-db-1');
+    writeTrace('sess-db-1', [
+      denialBreakerTaggedFailureEvent(1, 'child-abc'),
+      denialBreakerTaggedFailureEvent(2, 'child-abc'),
+    ]);
+
+    const result = aggregateGuardrailFalsePositives(opts());
+    expect(result.denialBreakerTaggedFailures).toBe(2);
+    expect(result.totalTrips).toBe(0);
+    expect(result.byRule).toEqual({});
+  });
+
+  it('does not count denial-breaker events that are not errors', () => {
+    writeSession('sess-db-no-err');
+    writeTrace('sess-db-no-err', [
+      JSON.stringify({
+        ts: NOW_ISO, seq: 1, kind: 'tool_call',
+        payload: {
+          phase: 'completed', toolUseId: 'tu-1', name: 'read_file',
+          inputBytes: 10, resultBytes: 20, durationMs: 5,
+          isError: false, failureClass: 'denial-breaker', truncated: false,
+        },
+      }),
+    ]);
+
+    const result = aggregateGuardrailFalsePositives(opts());
+    expect(result.denialBreakerTaggedFailures).toBe(0);
+  });
+
+  it('does not count started tool calls even when tagged as errors', () => {
+    writeSession('sess-db-started');
+    const event = JSON.parse(denialBreakerTaggedFailureEvent(1)) as { payload: { phase: string } };
+    event.payload.phase = 'started';
+    writeTrace('sess-db-started', [JSON.stringify(event)]);
+    expect(aggregateGuardrailFalsePositives(opts()).denialBreakerTaggedFailures).toBe(0);
+  });
+
+  it('does not count tool_call errors with other failureClass values', () => {
+    writeSession('sess-db-other');
+    writeTrace('sess-db-other', [
+      JSON.stringify({
+        ts: NOW_ISO, seq: 1, kind: 'tool_call',
+        payload: {
+          phase: 'completed', toolUseId: 'tu-1', name: 'bash',
+          inputBytes: 10, resultBytes: 20, durationMs: 5,
+          isError: true, failureClass: 'timeout', truncated: false,
+        },
+      }),
+    ]);
+
+    const result = aggregateGuardrailFalsePositives(opts());
+    expect(result.denialBreakerTaggedFailures).toBe(0);
+  });
+
+  it('accumulates denialBreakerTaggedFailures across multiple sessions', () => {
+    writeSession('sess-db-a');
+    writeTrace('sess-db-a', [denialBreakerTaggedFailureEvent(1)]);
+    writeSession('sess-db-b');
+    writeTrace('sess-db-b', [denialBreakerTaggedFailureEvent(1), denialBreakerTaggedFailureEvent(2)]);
+
+    const result = aggregateGuardrailFalsePositives(opts());
+    expect(result.denialBreakerTaggedFailures).toBe(3);
+  });
+
+  it('zero-aggregate has denialBreakerTaggedFailures = 0', () => {
+    const z = zeroGuardrailFalsePositiveAggregates();
+    expect(z.denialBreakerTaggedFailures).toBe(0);
+    expect(z.byRule).toEqual({});
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tests: mtime pre-screen (#4913)
+// ---------------------------------------------------------------------------
+
+describe('aggregateGuardrailFalsePositives — mtime pre-screen (#4913)', () => {
+  it('getOrDeriveFacet is NOT called for a session whose sidecar mtime predates the window', async () => {
+    const facetsModule = await import('../../agent/facets/index.js');
+    const spy = vi.spyOn(facetsModule, 'getOrDeriveFacet');
+
+    const oldMs = Date.now() - 40 * 24 * 60 * 60 * 1000;
+    const filePath = join(tmpRoot, 'state', 'sessions', 'old-gfp.json');
+    writeFileSync(
+      filePath,
+      JSON.stringify({ sessionId: 'old-gfp', model: 'claude-3-5-sonnet', startedAt: oldMs, savedAt: oldMs, totalTurns: 0, turns: [] }),
+      'utf-8',
+    );
+    const oldDate = new Date(oldMs);
+    utimesSync(filePath, oldDate, oldDate);
+
+    aggregateGuardrailFalsePositives(opts());
+
+    const calledIds = spy.mock.calls.map((c) => c[0]);
+    expect(calledIds).not.toContain('old-gfp');
+    spy.mockRestore();
+  });
+
+  it('in-window sessions are still scanned when an out-of-window session is pre-screened', () => {
+    const oldMs = Date.now() - 40 * 24 * 60 * 60 * 1000;
+    const oldPath = join(tmpRoot, 'state', 'sessions', 'old-oos-gfp.json');
+    writeFileSync(
+      oldPath,
+      JSON.stringify({ sessionId: 'old-oos-gfp', model: 'claude-3-5-sonnet', startedAt: oldMs, savedAt: oldMs, totalTurns: 0, turns: [] }),
+      'utf-8',
+    );
+    const oldDate = new Date(oldMs);
+    utimesSync(oldPath, oldDate, oldDate);
+
+    writeSession('in-window-gfp');
+    writeTrace('in-window-gfp', [tripEvent(1), toolCallCompleted(2, 'bash', false)]);
+
+    const result = aggregateGuardrailFalsePositives(opts());
+    expect(result.sessionsScanned).toBe(1);
+    expect(result.totalTrips).toBe(1);
+    expect(result.falsePositiveTrips).toBe(1);
+  });
+
+  it('session modified after cutoff but started before it passes pre-screen and is excluded by facet.start_time', () => {
+    const oldStart = Date.now() - 40 * 24 * 60 * 60 * 1000;
+    writeSession('modified-after-gfp', { startedAt: oldStart });
+    // mtime is recent (file was just written), so pre-screen passes, but
+    // facet.start_time is old so the aggregator correctly excludes the session.
+    writeTrace('modified-after-gfp', [tripEvent(1)]);
+
+    const result = aggregateGuardrailFalsePositives(opts());
+    expect(result.sessionsScanned).toBe(0);
+    expect(result.totalTrips).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Tests: resilience
 // ---------------------------------------------------------------------------
 
@@ -421,5 +668,142 @@ describe('aggregateGuardrailFalsePositives — resilience', () => {
     expect(result.sessionsWithTrips).toBe(0);
     expect(result.totalTrips).toBe(0);
     expect(result.falsePositiveRate).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tests: denialBreakerTripEpisodes — distinct trip-episode count (#3849)
+// ---------------------------------------------------------------------------
+
+function sessionIdAssignedEvent(seq: number, afkVersion = '5.100.0'): string {
+  return JSON.stringify({
+    ts: NOW_ISO,
+    seq,
+    kind: 'session_phase',
+    payload: {
+      phase: 'session_id_assigned',
+      sessionId: `sess-id-${seq}`,
+      afkVersion,
+    },
+  });
+}
+
+function denialCircuitBreakerTrippedEvent(seq: number, subagentId?: string): string {
+  return JSON.stringify({
+    ts: NOW_ISO,
+    seq,
+    kind: 'session_phase',
+    payload: {
+      phase: 'denial_circuit_breaker_tripped',
+      metadata: {
+        count: 3,
+        fork: true,
+        deniedPaths: '/some/path',
+        ...(subagentId !== undefined ? { subagentId } : {}),
+      },
+    },
+  });
+}
+
+describe('aggregateGuardrailFalsePositives — denialBreakerTripEpisodes (#3849)', () => {
+  it('is null when no sessions are scanned (no traces exist)', () => {
+    const result = aggregateGuardrailFalsePositives(opts());
+    expect(result.denialBreakerTripEpisodes).toBeNull();
+  });
+
+  it('is null when traces contain no denial_circuit_breaker_tripped events (predate #5093)', () => {
+    // A trace with only hook_block_repeat_tripped (old event) — no breaker event.
+    writeSession('sess-no-breaker-event');
+    writeTrace('sess-no-breaker-event', [
+      tripEvent(1),
+      toolCallCompleted(2, 'read_file', false),
+    ]);
+    const result = aggregateGuardrailFalsePositives(opts());
+    expect(result.denialBreakerTripEpisodes).toBeNull();
+  });
+
+  it('is 0 when a supported trace has no denial_circuit_breaker_tripped events', () => {
+    // Simulate a #5093+ trace that has never tripped the breaker.
+    // A `session_id_assigned` event with `afkVersion` is the capability signal
+    // that marks this trace as post-#5093. The trace also has a denial-breaker
+    // tagged tool_call failure (not a session_phase event), which should NOT
+    // affect the episode count — that field counts trip events only.
+    writeSession('sess-breaker-zero');
+    // Write a trace with a session_id_assigned (proving #5093+ build) and a
+    // denial-breaker tagged failure, but no denial_circuit_breaker_tripped event.
+    // The aggregator should upgrade null→0 based on the capability signal.
+    writeTrace('sess-breaker-zero', [
+      sessionIdAssignedEvent(1),
+      denialBreakerTaggedFailureEvent(2),
+    ]);
+    const result = aggregateGuardrailFalsePositives(opts());
+    // 0 because the trace is from a #5093+ build but the breaker never fired.
+    expect(result.denialBreakerTripEpisodes).toBe(0);
+  });
+
+  it('counts one episode when a single denial_circuit_breaker_tripped event is present', () => {
+    writeSession('sess-one-episode');
+    writeTrace('sess-one-episode', [
+      denialCircuitBreakerTrippedEvent(1),
+    ]);
+    const result = aggregateGuardrailFalsePositives(opts());
+    expect(result.denialBreakerTripEpisodes).toBe(1);
+    // Tagged failures not inflated
+    expect(result.denialBreakerTaggedFailures).toBe(0);
+  });
+
+  it('counts multiple episodes across a single session', () => {
+    writeSession('sess-multi-episode');
+    writeTrace('sess-multi-episode', [
+      denialCircuitBreakerTrippedEvent(1, 'child-a'),
+      denialCircuitBreakerTrippedEvent(2, 'child-b'),
+      denialCircuitBreakerTrippedEvent(3, 'child-a'),
+    ]);
+    const result = aggregateGuardrailFalsePositives(opts());
+    expect(result.denialBreakerTripEpisodes).toBe(3);
+  });
+
+  it('accumulates episodes across multiple sessions', () => {
+    writeSession('sess-ep-a');
+    writeTrace('sess-ep-a', [
+      denialCircuitBreakerTrippedEvent(1),
+    ]);
+    writeSession('sess-ep-b');
+    writeTrace('sess-ep-b', [
+      denialCircuitBreakerTrippedEvent(1),
+      denialCircuitBreakerTrippedEvent(2),
+    ]);
+    const result = aggregateGuardrailFalsePositives(opts());
+    expect(result.denialBreakerTripEpisodes).toBe(3);
+  });
+
+  it('distinguishes several tagged failures from one episode (key scenario)', () => {
+    // One trip produces multiple tagged-failure rows; episode count stays 1.
+    writeSession('sess-one-trip-many-failures');
+    writeTrace('sess-one-trip-many-failures', [
+      denialCircuitBreakerTrippedEvent(1),         // 1 episode
+      denialBreakerTaggedFailureEvent(2),           // row 1
+      denialBreakerTaggedFailureEvent(3),           // row 2
+      denialBreakerTaggedFailureEvent(4),           // row 3
+    ]);
+    const result = aggregateGuardrailFalsePositives(opts());
+    expect(result.denialBreakerTripEpisodes).toBe(1);
+    expect(result.denialBreakerTaggedFailures).toBe(3);
+  });
+
+  it('handles a trace with episodes but no tagged failures', () => {
+    writeSession('sess-episodes-no-failures');
+    writeTrace('sess-episodes-no-failures', [
+      denialCircuitBreakerTrippedEvent(1),
+      denialCircuitBreakerTrippedEvent(2),
+    ]);
+    const result = aggregateGuardrailFalsePositives(opts());
+    expect(result.denialBreakerTripEpisodes).toBe(2);
+    expect(result.denialBreakerTaggedFailures).toBe(0);
+  });
+
+  it('zero-aggregate has denialBreakerTripEpisodes as null', () => {
+    const z = zeroGuardrailFalsePositiveAggregates();
+    expect(z.denialBreakerTripEpisodes).toBeNull();
   });
 });

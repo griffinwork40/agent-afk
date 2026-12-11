@@ -18,6 +18,7 @@
 
 import { readFileSync, existsSync } from 'fs';
 import { parseToolsConfig } from './json-tier-parse.tools.js';
+import { warnPermissionModeRemoval } from './permission-mode-warning.js';
 import { parseDaemonBlock } from './json-tier-parse.daemon.js';
 import { parseTelegramBlock } from './json-tier-parse.telegram.js';
 import { parseInteractiveBlock } from './json-tier-parse.interactive.js';
@@ -67,6 +68,8 @@ export function parseJsonConfigFile(configPath: string): ParsedJsonConfigFile | 
 
   const config: Partial<CliConfig> = parseToolsConfig(json);
   const modelsPartial = parseModelsConfig(json.models);
+  const fallbackModel = parseFallbackModel(json.models?.fallback);
+  if (fallbackModel !== undefined) config.fallbackModel = fallbackModel;
 
   if (typeof json.model === 'string' && json.model.length > 0) {
     const loweredModel = json.model.toLowerCase();
@@ -89,8 +92,11 @@ export function parseJsonConfigFile(configPath: string): ParsedJsonConfigFile | 
     // Validate against the known modes; ignore garbage so a typo can't
     // silently land the session in an unexpected (or dangerous) mode.
     const pm = json.permissionMode;
-    if (pm === 'default' || pm === 'plan' || pm === 'autonomous' || pm === 'bypassPermissions') {
-      config.permissionMode = pm;
+    if (pm === 'plan' || pm === 'bypassPermissions' || pm === 'unrestricted') {
+      // 'unrestricted' is the user-facing name for bypassPermissions.
+      config.permissionMode = (pm === 'unrestricted' ? 'bypassPermissions' : pm) as 'plan' | 'bypassPermissions';
+    } else if (pm === 'default' || pm === 'autonomous') {
+      warnPermissionModeRemoval(pm);
     }
   }
 
@@ -195,6 +201,18 @@ export function parseJsonConfigFile(configPath: string): ParsedJsonConfigFile | 
 }
 
 /**
+ * `models.fallback` → a trimmed model-input string. Accepts a bare string or a
+ * `{ id }` object (only `id` is used; the fallback is not a slot, so per-slot
+ * credentials come from naming a tier such as `local`). Empty → undefined.
+ */
+function parseFallbackModel(raw: unknown): string | undefined {
+  const value = raw !== null && typeof raw === 'object' ? (raw as { id?: unknown }).id : raw;
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+/**
  * A parsed file's values as one dotted-path-walkable record, for consumers that
  * ask "what does this file resolve `<path>` to?" (`/config` provenance).
  *
@@ -204,5 +222,7 @@ export function parseJsonConfigFile(configPath: string): ParsedJsonConfigFile | 
 export function validatedValueView(parsed: ParsedJsonConfigFile): Record<string, unknown> {
   const view: Record<string, unknown> = { ...parsed.config };
   if (Object.keys(parsed.modelsPartial).length > 0) view['models'] = parsed.modelsPartial;
+  const fallback = parsed.config.fallbackModel;
+  if (fallback !== undefined) view['models'] = { ...parsed.modelsPartial, fallback };
   return view;
 }

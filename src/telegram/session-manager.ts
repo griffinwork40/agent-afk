@@ -17,7 +17,6 @@ import type { SessionStats } from '../cli/slash/types.js';
 import { type TelegramRoute, routeKey } from './route.js';
 import { sessionRegistry, type SessionRegistry } from '../agent/session/session-registry.js';
 import { ensureRegistryHandle, archiveRegistryHandle } from './session-manager.registry.js';
-import { resolveActiveRouteForChat } from './session-manager.active-route.js';
 import { hydrateStatsFromStore, getRouteSessionId, getRouteSessionName, persistSessionName } from './session-manager.hydrate-stats.js';
 import { evictIdleSessions, evictStaleSessionData, clearElicitationRouteForKey } from './session-manager.evict-idle.js';
 import { demandLoadSidecar } from './session-manager.demand-load.js';
@@ -25,6 +24,7 @@ import { loadSessionsFromDisk, saveSessionsToDisk } from './session-manager.disk
 import { listChatSessionsImpl, switchToSessionImpl } from './session-manager.switcher.js';
 import { buildAndRegisterSession } from './session-manager.session-builder.js';
 import { beginConversationResetImpl, finishConversationResetImpl, resetSessionImpl } from './session-manager.reset.js';
+import { palette } from '../cli/palette.js';
 
 /**
  * Public methods that used to take a bare `chatId: number` now take a route
@@ -259,7 +259,7 @@ export class SessionManager {
     // Periodic eviction keeps the sessionData AND idle-session maps bounded
     // during long uptime (#1657, #1662). Fire-and-forget: the async return is
     // intentionally not awaited — the timer is best-effort housekeeping.
-    this._evictionTimer = setInterval(() => { this._evictStaleSessionData().catch(err => console.error('[session-manager] eviction cycle error:', err)); }, 60 * 60 * 1000); this._evictionTimer.unref();
+    this._evictionTimer = setInterval(() => { this._evictStaleSessionData().catch(err => console.error(palette.error(`[session-manager] eviction cycle error: ${err instanceof Error ? err.message : String(err)}`))); }, 60 * 60 * 1000); this._evictionTimer.unref();
   }
 
   /**
@@ -383,9 +383,7 @@ export class SessionManager {
         // assumes the conversation is resumable from `afk i --resume`.
         if (!this.autosaveFailureLogged.has(key)) {
           this.autosaveFailureLogged.add(key);
-          console.error(
-            `[session-manager] autosave failed for chat ${route.chatId} — conversation may not be resumable:`,
-            err,
+          console.error(palette.error(`[session-manager] autosave failed for chat ${route.chatId} — conversation may not be resumable: ${err instanceof Error ? err.message : String(err)}`),
           );
         }
       }
@@ -755,7 +753,7 @@ export class SessionManager {
       ...this.sessionData.keys(),
     ]);
     for (const key of allKeys) clearElicitationRouteForKey(key, this.sessionStats, this.sessionData);
-    await Promise.all([...this.sessions.values()].map(s => s.close().catch(e => console.error('Error closing session:', e))));
+    await Promise.all([...this.sessions.values()].map(s => s.close().catch(e => console.error(palette.error(`Error closing session: ${e instanceof Error ? e.message : String(e)}`)))));
     this.sessions.clear();
   }
 
@@ -770,11 +768,9 @@ export class SessionManager {
    * `undefined` when the chat has no topic sessions (non-topic chat, or all
    * sessions belong to General).
    *
-   * Used by the auto-subscribe loop to route watch output to the correct topic
-   * thread without an inbound message context. The lookup scans `sessionData`
-   * (in-memory, populated from disk on start) for all entries that share
-   * `chatId` and carry a `threadId`, then picks the entry with the most-recent
-   * `lastActivity` timestamp.
+   * The lookup scans `sessionData` (in-memory, populated from disk on start)
+   * for all entries that share `chatId` and carry a `threadId`, then picks
+   * the entry with the most-recent `lastActivity` timestamp.
    *
    * Backward-compatible: returns `undefined` for any chat that has never used
    * Telegram topics, leaving the downstream `sendOptions` call equivalent to
@@ -814,10 +810,4 @@ export class SessionManager {
     return busy;
   }
 
-  /**
-   * Return the most recently active route for a given chatId, or `undefined`
-   * when no session data exists for that chat. Delegates to the extracted
-   * `resolveActiveRouteForChat` helper (session-manager.active-route.ts).
-   */
-  getActiveRouteForChat(chatId: number): TelegramRoute | undefined { return resolveActiveRouteForChat(this.sessionData.values(), chatId); }
 }

@@ -203,6 +203,11 @@ export interface AnthropicDirectQueryOptions {
    */
   autoResumeOnUsageLimit?: boolean;
   /**
+   * `AgentConfig.modelFallbackArmed` forwarded verbatim (value or live getter)
+   * to {@link RetryLayer}; see `query/usage-limit-tier.fallback.ts`.
+   */
+  modelFallbackArmed?: boolean | (() => boolean);
+  /**
    * User-facing surface (`AgentConfig.surface`) forwarded verbatim to
    * {@link RetryLayer} so the overload-pause ceiling can differ for interactive
    * vs. daemon sessions (#762). Undefined ⇒ treated as non-interactive.
@@ -274,6 +279,15 @@ export interface AnthropicDirectQueryOptions {
    * installed.
    */
   throttleQueue?: import('./throttle-queue.js').ThrottleQueue;
+  /** Per-session subscription-overage observer wired to the client fetch (#4883). */
+  overageTracker?: import('./overage-tracker.js').OverageTracker;
+  /**
+   * Per-turn writer for `~/.afk/state/usage-headers.json` (#5012). Defined
+   * only for OAuth sessions; `flush()` is called once per turn at
+   * `turn.completed` to atomically persist the last-seen unified header
+   * snapshot.
+   */
+  usageHeadersWriter?: import('./usage-headers-writer.js').UsageHeadersTurnWriter;
   fastModeController?: import('../../fast-mode.js').FastModeController;
   /**
    * Inter-round steering callback. Called after each tool-round returns

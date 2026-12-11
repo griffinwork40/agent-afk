@@ -44,6 +44,8 @@ export interface OpenAICompatibleProviderOptions extends ChildSessionOptions {
   /** Shared memory store (avoids dual SQLite handles when CLI builds it once). */
   memoryStore?: MemoryStore;
   workspaceStore?: WorkspaceStore;
+  /** Fork-scoped handler bound to the child's workspace delivery buffer. */
+  subscribeHandler?: import('../../tools/types.js').ToolHandler;
   stateStore?: StateStore;
   /** UI surface tag forwarded to memory handlers ('cli' | 'telegram' | etc.). */
   surface?: string;
@@ -61,6 +63,12 @@ export interface OpenAICompatibleProviderOptions extends ChildSessionOptions {
    * read-only skill's forked child. Defaults to false.
    */
   readOnlyBash?: boolean;
+  /**
+   * When true, working-tree-destructive git commands are blocked for ALL child
+   * sessions. Parity with `AnthropicDirectProviderOptions.blockDestructiveGit`.
+   * Set by `createChildProviderFactory`. Defaults to false.
+   */
+  blockDestructiveGit?: boolean;
   /**
    * Caller-provided dispatcher. When set, the provider does NOT build its
    * own — the caller owns lifecycle. Mirrors anthropic-direct's `externalTools`

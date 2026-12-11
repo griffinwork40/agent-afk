@@ -8,6 +8,7 @@ import {
   _resetJsonStringSlotWarnings,
   CLAUDE_FABLE_5_ID,
   CLAUDE_FABLE_5_1_ID,
+  CLAUDE_FABLE_5_2_ID,
   CLAUDE_HAIKU_ID,
   CLAUDE_OPUS_ID,
   CLAUDE_SONNET_ID,
@@ -65,7 +66,7 @@ function makeSlots(over: Partial<Record<'local' | 'small' | 'medium' | 'large' |
     small: { id: over.small ?? DEFAULT_SLOT_BINDINGS.small.id },
     medium: { id: over.medium ?? DEFAULT_SLOT_BINDINGS.medium.id },
     large: { id: over.large ?? DEFAULT_SLOT_BINDINGS.large.id },
-    subagent: { id: '' },
+    subagent: { id: over.subagent ?? DEFAULT_SLOT_BINDINGS.subagent.id },
   };
 }
 
@@ -131,6 +132,11 @@ describe('resolveModelInput', () => {
     expect(resolveModelInput('haiku', bindings)).toBe(CLAUDE_HAIKU_ID);
   });
 
+  it('resolves the subagent override supplied by makeSlots', () => {
+    const bindings = makeSlots({ subagent: 'gpt-4o-mini' });
+    expect(resolveModelInput('subagent', bindings)).toBe('gpt-4o-mini');
+  });
+
   it('passes through raw ids, the auto sentinel, and undefined', () => {
     expect(resolveModelInput('claude-sonnet-5')).toBe('claude-sonnet-5');
     expect(resolveModelInput('mlx-community/Qwen3-32B-4bit')).toBe('mlx-community/Qwen3-32B-4bit');
@@ -143,14 +149,15 @@ describe('Claude Fable fixed-id alias', () => {
   it('exposes the canonical wire id via the direct-alias table', () => {
     expect(CLAUDE_FABLE_5_ID).toBe('claude-fable-5');
     expect(CLAUDE_FABLE_5_1_ID).toBe('claude-fable-5-1');
-    expect(DIRECT_MODEL_ALIASES['fable']).toBe('claude-fable-5-1');
+    expect(CLAUDE_FABLE_5_2_ID).toBe('claude-fable-5-2');
+    expect(DIRECT_MODEL_ALIASES['fable']).toBe('claude-fable-5-2');
   });
 
-  it('resolves the `fable` alias straight to claude-fable-5-1 (case-insensitive)', () => {
-    expect(resolveModelInput('fable')).toBe('claude-fable-5-1');
-    expect(resolveModelInput('FABLE')).toBe('claude-fable-5-1');
-    expect(resolveModelInput('  Fable  ')).toBe('claude-fable-5-1');
-    expect(resolveBinding('fable')).toEqual({ id: 'claude-fable-5-1' });
+  it('resolves the `fable` alias straight to claude-fable-5-2 (case-insensitive)', () => {
+    expect(resolveModelInput('fable')).toBe('claude-fable-5-2');
+    expect(resolveModelInput('FABLE')).toBe('claude-fable-5-2');
+    expect(resolveModelInput('  Fable  ')).toBe('claude-fable-5-2');
+    expect(resolveBinding('fable')).toEqual({ id: 'claude-fable-5-2' });
   });
 
   it('is NOT a capability tier — slotForInput never matches it', () => {
@@ -158,20 +165,22 @@ describe('Claude Fable fixed-id alias', () => {
     expect(slotForInput('fable')).toBeUndefined();
   });
 
-  it('stays pinned to claude-fable-5-1 regardless of slot rebindings', () => {
+  it('stays pinned to claude-fable-5-2 regardless of slot rebindings', () => {
     // The direct alias bypasses slot bindings entirely: rebinding every tier to
-    // an OpenAI id must not drag `fable` off claude-fable-5-1.
+    // an OpenAI id must not drag `fable` off claude-fable-5-2.
     const rebound = makeSlots({ small: 'gpt-4o-mini', medium: 'gpt-4o', large: 'gpt-4o' });
-    expect(resolveModelInput('fable', rebound)).toBe('claude-fable-5-1');
+    expect(resolveModelInput('fable', rebound)).toBe('claude-fable-5-2');
   });
 
   it('reports the 1M context window and 128k max output', () => {
     expect(contextLimitFor('fable')).toBe(1_000_000);
     expect(contextLimitFor('claude-fable-5')).toBe(1_000_000);
     expect(contextLimitFor('claude-fable-5-1')).toBe(1_000_000);
+    expect(contextLimitFor('claude-fable-5-2')).toBe(1_000_000);
     expect(maxOutputTokensFor('fable')).toBe(128_000);
     expect(maxOutputTokensFor('claude-fable-5')).toBe(128_000);
     expect(maxOutputTokensFor('claude-fable-5-1')).toBe(128_000);
+    expect(maxOutputTokensFor('claude-fable-5-2')).toBe(128_000);
   });
 });
 
@@ -214,16 +223,16 @@ describe('OpenAI family aliases (sol/luna/astra/terra)', () => {
   });
 
   it('resolves each family alias to its pinned wire id (case-insensitive)', () => {
-    expect(resolveModelInput('sol')).toBe('gpt-6.1-sol');
-    expect(resolveModelInput('SOL')).toBe('gpt-6.1-sol');
+    expect(resolveModelInput('sol')).toBe('gpt-6.2-sol');
+    expect(resolveModelInput('SOL')).toBe('gpt-6.2-sol');
     expect(resolveModelInput('Luna')).toBe('gpt-6-luna');
-    expect(resolveModelInput('  astra  ')).toBe('gpt-6-astra');
-    expect(resolveBinding('terra')).toEqual({ id: 'gpt-5.6-terra' });
+    expect(resolveModelInput('  astra  ')).toBe('gpt-6.2-astra');
+    expect(resolveBinding('terra')).toEqual({ id: 'gpt-6.1-terra' });
   });
 
   it('stays pinned regardless of tier rebindings', () => {
     const rebound = makeSlots({ medium: 'claude-sonnet-4-6', large: 'claude-opus-5-5' });
-    expect(resolveModelInput('sol', rebound)).toBe('gpt-6.1-sol');
+    expect(resolveModelInput('sol', rebound)).toBe('gpt-6.2-sol');
     expect(resolveModelInput('luna', rebound)).toBe('gpt-6-luna');
   });
 
@@ -268,6 +277,7 @@ describe('MODEL_ALIASES_HINT (single source of truth for the /model picker)', ()
       'opus', 'opus_1m', 'opus-5.5', 'opus-5.5_1m', 'sonnet', 'sonnet_1m', 'haiku', 'fable', 'grok',
       'sol', 'luna', 'astra', 'terra',
       // Curated OpenAI wire ids (OPENAI_MODEL_HINTS)
+      'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra',
       'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna',
       'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna',
       'gpt-5.5',
@@ -365,6 +375,19 @@ describe('computeSlotBindings', () => {
     process.env['AFK_MODEL_SMALL'] = 'o4-mini';
     const out = computeSlotBindings({ small: { id: 'gpt-4o-mini', name: 'fast' } });
     expect(out.small).toEqual({ id: 'o4-mini', name: 'fast' });
+  });
+
+  it('activates the subagent binding from env alone', () => {
+    process.env['AFK_MODEL_SUBAGENT'] = 'gpt-4o-mini';
+    process.env['AFK_MODEL_SUBAGENT_BASE_URL'] = 'http://localhost:1234/v1';
+    process.env['AFK_MODEL_SUBAGENT_API_KEY'] = 'subagent-test-key';
+    const bindings = computeSlotBindings();
+    expect(bindings.subagent).toEqual({
+      id: 'gpt-4o-mini',
+      baseUrl: 'http://localhost:1234/v1',
+      apiKey: 'subagent-test-key',
+    });
+    expect(resolveModelInput('subagent', bindings)).toBe('gpt-4o-mini');
   });
 
   it('ignores blank env values', () => {

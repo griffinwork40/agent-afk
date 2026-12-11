@@ -3,7 +3,7 @@
  *
  * `togglePlanMode` is used by the `/plan` slash command. (Shift+Tab no longer
  * calls it directly — it routes through `cyclePermissionMode` in
- * `permission-mode-cycle.ts`, which advances the ring default → plan → bypass.)
+ * `permission-mode-cycle.ts`, which advances the ring plan → bypassPermissions.)
  * It flips the session permission mode and mirrors the result onto
  * `stats.permissionMode` — the value the REPL prompt and status line read.
  *
@@ -33,13 +33,12 @@ let hasShownFirstUseTip = false;
 function describeRestoredMode(mode: PermissionMode): string {
   switch (mode) {
     case 'bypassPermissions':
-      return 'bypass restored — no prompts, read/write any path';
+      return 'unrestricted restored — no prompts, read/write any path';
     case 'acceptEdits':
       return 'accept-edits restored — edits auto-approved';
     case 'dontAsk':
     case 'auto':
       return 'previous mode restored — no approval prompts';
-    case 'default':
     default:
       return 'default permissions restored';
   }
@@ -52,12 +51,12 @@ export async function togglePlanMode(
   const current = ctx.stats.permissionMode === 'plan';
   const next = desired !== undefined ? desired : !current;
 
-  // Exiting plan restores the pre-plan mode (falls back to 'default' when none
-  // was captured); entering plan flips to 'plan'. The `?.` guards session-likes
-  // / test doubles that predate getPrePlanMode (it resolves undefined → default).
+  // Exiting plan restores the pre-plan mode (falls back to 'bypassPermissions'
+  // when none was captured); entering plan flips to 'plan'. The `?.` guards
+  // session-likes / test doubles that predate getPrePlanMode.
   const target: PermissionMode = next
     ? 'plan'
-    : (ctx.session.current.getPrePlanMode?.() ?? 'default');
+    : (ctx.session.current.getPrePlanMode?.() ?? 'bypassPermissions');
 
   try {
     await ctx.session.current.setPermissionMode(target);

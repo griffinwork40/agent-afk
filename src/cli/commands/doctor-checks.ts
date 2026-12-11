@@ -30,6 +30,13 @@ import {
   type ImportFromConfig,
 } from '../../config/import-sources.js';
 import { checkSlotEndpoints } from './doctor-slot-endpoints.js';
+import {
+  checkMemoryStore,
+  checkDaemonState,
+  checkNodeVersion,
+  checkHookConfig,
+  checkWitnessDir,
+} from './doctor-checks.subsystem.js';
 
 export interface Check {
   name: string;
@@ -45,7 +52,7 @@ export async function checkAnthropicKey(): Promise<Check> {
   // credential already exists or the provider isn't anthropic-direct.
   // Use the return value as a fallback: on a locked/read-only keychain the
   // refresh succeeds but write-back fails, so getApiKey() would read stale data.
-  const freshToken = await preloadClaudeKeychainOAuth('anthropic-direct');
+  const freshToken = (await preloadClaudeKeychainOAuth('anthropic-direct'))?.token;
 
   const key = freshToken ?? getApiKey();
   if (key) {
@@ -350,6 +357,12 @@ export async function runDoctorChecks(): Promise<Check[]> {
   if (importCheck !== null) results.push(importCheck);
 
   results.push(...(await checkSlotEndpoints()));
+
+  results.push(await checkMemoryStore());
+  results.push(await checkDaemonState());
+  results.push(await checkNodeVersion());
+  results.push(await checkHookConfig());
+  results.push(await checkWitnessDir());
 
   return results;
 }

@@ -33,7 +33,8 @@ import {
 import { loadAgentRegistry } from '../agents/index.js';
 import { discoverPluginAgents } from '../tools/skill-bridge.js';
 import { resolveDelegationBudgetConfig, DelegationBudget } from '../tools/delegation-budget.js';
-import { ContinuationRegistry } from '../subagent/continuation-registry.js';
+import { ContinuationRegistry, type ContinuationLimits } from '../subagent/continuation-registry.js';
+import { releaseChainWorktree, repoRootFromWorktreePath } from '../tools/subagent/continuation-worktree.js';
 import type { SubagentExecutorContext } from '../tools/subagent-executor.js';
 import type { BackgroundAgentRegistry } from '../background-registry.js';
 import type { TraceSink } from '../trace/writer.js';
@@ -44,9 +45,10 @@ import { inboundAttachmentRegistry } from '../content/attachment-registry.js';
 import type { SdkPluginConfig } from '../types/sdk-types.js';
 import type { HookRegistry } from '../hooks.js';
 import { hookRegistryOpt, skillScopeOpts } from './wire-executors.scope.js';
+import type { ChildGateOptions } from '../tools/nesting.can-use-tool.js';
 
 /** Options for {@link wireExecutors}. */
-export interface WireExecutorsOptions {
+export interface WireExecutorsOptions extends ChildGateOptions {
   /**
    * User-facing surface that owns these executors. Threaded into the root
    * manager (so forked `agent`-tool children inherit `origin` instead of
@@ -205,6 +207,15 @@ export interface WiredExecutors {
   subagentExecutor: SubagentExecutor;
   skillExecutor: SkillExecutor;
   composeExecutor: ComposeExecutor;
+  /**
+   * The continuation registry for this session. Exposed so callers can invoke
+   * `continuationRegistry.dispose()` at session end to release any worktrees
+   * kept for continuation chains. `createWiredExecutors` calls this from its
+   * own `dispose()`.
+   */
+  continuationRegistry: ContinuationRegistry;
+  /** Broadcast a new default subagent model to all three executors. */
+  setDefaultSubagentModel: (model: AgentModelInput) => void;
 }
 
 /**
@@ -249,17 +260,23 @@ function agentDefaultConfig(
  * store-less executor and its forks lose the preamble); the trailing #3442
  * scope args carry pluginConfigs / skillAllowlist / hookRegistry to every depth.
  */
+/** #5597: return type for buildChildSkillFactory — factory + live model ref. */
+interface ChildSkillFactoryResult {
+  factory: ReturnType<typeof createChildSkillExecutorFactory>;
+  modelRef: { current: AgentModelInput | undefined };
+}
+
 function buildChildSkillFactory(
   opts: WireExecutorsOptions,
   childProviderFactory: ReturnType<typeof createChildProviderFactory>,
   agentRegistry: ReturnType<typeof loadAgentRegistry>,
   delegationBudget: DelegationBudget | undefined,
   onSubagentSucceeded: NonNullable<import('../subagent/fork-types.js').SubagentManagerOptions['onSubagentSucceeded']>,
-  // #3961: shared billing-stream registry threaded from the root manager so
-  // depth-2+ skill-fork managers propagate abandoned streams to the root's set.
+  // #3961: shared billing-stream registry; #5597: ref owned here so wireExecutors stays within ceiling.
   parentBillingStreams?: Set<Promise<void>>,
-): ReturnType<typeof createChildSkillExecutorFactory> {
-  return createChildSkillExecutorFactory(
+): ChildSkillFactoryResult {
+  const modelRef: { current: AgentModelInput | undefined } = { current: opts.defaultSubagentModel };
+  const factory = createChildSkillExecutorFactory(
     opts.model,
     opts.apiKey,
     childProviderFactory,
@@ -280,7 +297,33 @@ function buildChildSkillFactory(
     opts.hookRegistry,
     onSubagentSucceeded,
     parentBillingStreams,
+    modelRef,
   );
+  return { factory, modelRef };
+}
+
+/**
+ * Build a ContinuationRegistry with its worktree-release evict callback wired.
+ * Extracted from wireExecutors to stay within the 200-line ceiling.
+ * Exported so tests can use the same factory instead of maintaining hand-rolled
+ * copies of the onEvict callback (#4957). Optional `limits` let callers (e.g.
+ * tests) override per-chain round/continuation caps without touching the evict
+ * logic.
+ */
+export function buildContinuationRegistry(traceWriter: TraceSink | undefined, limits?: ContinuationLimits): ContinuationRegistry {
+  const registry = new ContinuationRegistry(limits);
+  // Release any worktree kept for a chain when it is evicted from the 256-cap
+  // or disposed at session end (#4266). Best-effort: the callback never throws.
+  registry.onEvict = (chain) => {
+    if (chain.isolatedWorktreePath === undefined) return;
+    // Resolve repoRoot from worktreePath: afk worktrees live under
+    // <repoRoot>/.afk-worktrees/<slug>, so parent of parent is the repo root.
+    const repoRoot = repoRootFromWorktreePath(chain.isolatedWorktreePath);
+    if (repoRoot === undefined) return;
+    const p = releaseChainWorktree({ repoRoot, worktreePath: chain.isolatedWorktreePath, chainId: chain.chainId, registry, traceWriter }).catch(() => { /* best-effort */ });
+    registry.registerReleaseWrite(p);
+  };
+  return registry;
 }
 
 /**
@@ -340,7 +383,7 @@ export function wireExecutors(opts: WireExecutorsOptions): WiredExecutors {
   const budgetOpt = delegationBudget !== undefined ? { delegationBudget } : {};
   // Continuation chains (docs/subagent-continuation.md, D2): one in-memory
   // registry per root session, shared by reference with nested executors.
-  const continuationRegistry = new ContinuationRegistry();
+  const continuationRegistry = buildContinuationRegistry(traceWriter);
 
   // 1. The single root manager. Every executor below reads through this
   //    instance; a second manager would fork children outside the abort graph
@@ -369,8 +412,10 @@ export function wireExecutors(opts: WireExecutorsOptions): WiredExecutors {
 
   // 2. Routes each child model to AnthropicDirect / OpenAICompatible, pointing
   //    OpenAI-routed children at the configured local shim when set.
+  const gateOpt = opts.childCanUseTool !== undefined ? { childCanUseTool: opts.childCanUseTool } : {};
   const childProviderFactory = createChildProviderFactory({
     ...openaiBaseUrlOpt,
+    ...gateOpt,
     ...(opts.workspaceStore !== undefined ? { workspaceStore: opts.workspaceStore } : {}),
   });
 
@@ -388,9 +433,8 @@ export function wireExecutors(opts: WireExecutorsOptions): WiredExecutors {
   // 4. Shared by the `agent` and `skill` executors so plugin skill children
   //    nest with identical depth-aware wiring at every hop.
   const onSubagentSucceeded = (usage: import('../subagent/result.js').SubagentTrace['usage'], cost: number | undefined): void => rootManager.reportSubagentCompletion(usage, cost);
-  // #3961: thread the root's billing-stream registry so depth-2+ skill-fork managers
-  // propagate abandoned streams into rootManager.getPendingChildBillingStreams().
-  const childSkillExecutorFactory = buildChildSkillFactory(opts, childProviderFactory, agentRegistry, delegationBudget, onSubagentSucceeded, rootManager.billingStreamRegistry);
+  // #5597: modelRef is owned by buildChildSkillFactory; setDefaultSubagentModel mutates it.
+  const { factory: childSkillExecutorFactory, modelRef: defaultSubagentModelRef } = buildChildSkillFactory(opts, childProviderFactory, agentRegistry, delegationBudget, onSubagentSucceeded, rootManager.billingStreamRegistry);
 
   // 5. `agent` tool.
   const subagentExecutor = new SubagentExecutor({
@@ -477,7 +521,15 @@ export function wireExecutors(opts: WireExecutorsOptions): WiredExecutors {
     ...(opts.workspaceStore !== undefined ? { workspaceStore: opts.workspaceStore } : {}),
     agentRegistry,
     ...budgetOpt,
+    ...gateOpt, // surface approval gate for compose DAG nodes
   });
 
-  return { rootManager, subagentExecutor, skillExecutor, composeExecutor };
+  const setDefaultSubagentModel = (m: AgentModelInput): void => {
+    defaultSubagentModelRef.current = m; // #5597: propagates to depth-≥2 skill closures
+    subagentExecutor.setDefaultSubagentModel(m);
+    skillExecutor.setDefaultSubagentModel(m);
+    composeExecutor.setDefaultSubagentModel(m);
+  };
+
+  return { rootManager, subagentExecutor, skillExecutor, composeExecutor, continuationRegistry, setDefaultSubagentModel };
 }

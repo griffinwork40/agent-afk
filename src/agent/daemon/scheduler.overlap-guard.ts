@@ -37,6 +37,7 @@ export function makeOverlapSkipRecord(
     durationMs: 0,
     status: 'skipped',
     skipReason: 'overlap',
+    ...(task.name !== undefined ? { name: task.name } : {}),
   };
 }
 
@@ -60,6 +61,7 @@ export function makeBudgetSkipRecord(
     status: 'skipped',
     skipReason: 'budget-over',
     errorMessage: describeBudgetSkip(skip, nowMs),
+    ...(task.name !== undefined ? { name: task.name } : {}),
   };
 }
 
@@ -85,6 +87,7 @@ export function makeTelemetryUnwritableSkipRecord(
     status: 'skipped',
     skipReason: 'telemetry-unwritable',
     errorMessage: `Telemetry file not writable: ${redactInlineSecrets(errorDescription)}`,
+    ...(task.name !== undefined ? { name: task.name } : {}),
   };
 }
 
@@ -107,6 +110,7 @@ export function makeSessionStartSkipRecord(
     durationMs: 0,
     status: 'skipped',
     ...(decision.skipReason !== undefined ? { skipReason: decision.skipReason } : {}),
+    ...(task.name !== undefined ? { name: task.name } : {}),
   };
 }
 
@@ -129,6 +133,32 @@ export function makeExpiredSkipRecord(
     status: 'skipped',
     skipReason: 'expired',
     errorMessage: `Task expired at ${task.expiresAt ?? '(unknown)'}`,
+    ...(task.name !== undefined ? { name: task.name } : {}),
+  };
+}
+
+/**
+ * Build a `status: 'skipped', skipReason: 'disabled'` telemetry record for a
+ * cron tick that reached `runOnce` after the task had already been unregistered
+ * (disabled) mid-window. This preserves observability (#4831 item 1): without
+ * this record `get_schedule_history` shows an unexplained gap at the slot where
+ * the disable raced with an already-queued cron callback.
+ */
+export function makeDisabledSkipRecord(
+  task: ScheduledTask,
+  trigger: TelemetryTrigger,
+  nowMs: number,
+): TelemetryRecord {
+  return {
+    taskId: task.taskId,
+    command: redactInlineSecrets(task.command),
+    trigger,
+    ...(task.cronExpression !== undefined ? { cronExpression: task.cronExpression } : {}),
+    triggeredAt: new Date(nowMs).toISOString(),
+    durationMs: 0,
+    status: 'skipped',
+    skipReason: 'disabled',
+    ...(task.name !== undefined ? { name: task.name } : {}),
   };
 }
 
@@ -151,6 +181,7 @@ export function makeNotYetSkipRecord(
     status: 'skipped',
     skipReason: 'not-yet',
     errorMessage: `runAt ${task.runAt ?? '(unknown)'} not yet reached`,
+    ...(task.name !== undefined ? { name: task.name } : {}),
   };
 }
 
@@ -261,5 +292,6 @@ export function makeCwdErrorRecord(
     durationMs: 0,
     status: 'error',
     errorMessage: redactInlineSecrets(cwdError),
+    ...(task.name !== undefined ? { name: task.name } : {}),
   };
 }

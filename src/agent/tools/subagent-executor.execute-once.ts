@@ -10,26 +10,30 @@
 
 import { SUBAGENT_BACKGROUND_TIMEOUT_MS } from '../subagent.js';
 import type { ToolCall, ToolResult } from './types.js';
-import { resolveMaxNestingDepth } from './nesting.js';
+import { resolveChildMaxDepth } from './dispatch-preparation.js';
 import { resolveNamedAgent } from './subagent-executor.execute-once.gates.js';
 import { deriveOrigin, actorFromDepth, type TraceOrigin, type TraceActor } from '../session/session-identity.js';
 import { buildChildConfigWithoutNesting, completeChildConfigNesting, type BuildChildConfigArgs } from './subagent/child-config.js';
+import { scopedDispatchArgs } from './subagent/child-config.helpers.js';
 import { backgroundTarget } from './subagent/background-delivery.js';
-import { runForegroundWithPromotion, type PromotionTrigger } from './subagent/foreground-promotion.js';
+import { projectKeyForCwd } from '../goals/goal-utils.js';
+import { runForegroundWithPromotion, type PromotionTrigger, type RunForegroundArgs } from './subagent/foreground-promotion.js';
 import type { StreamCutProbe } from '../subagent/stream-cut-retry.js';
 import { addForegroundNotices } from './subagent-executor.notices.js';
 import { classifyDispatchIntent, checkReadOnlyDispatchIntent } from './subagent-executor.dispatch-intent.js';
 import { appendRoutingDecision } from '../routing-telemetry.js';
 import { buildAgentMaxDepthRefusal } from './skill-depth-message.js';
 import { buildBudgetRefusalMessage, type SpawnReceipt } from './delegation-budget.js';
-import { evaluateDispatchUsageForModel } from './usage-notice.js';
+import { evaluateDispatchUsageForModel, type DispatchUsageResult } from './usage-notice.js';
+import type { TraceSink } from '../trace/index.js';
 import { WaveManifestTracker } from './subagent-executor.wave-manifest.js';
 import type { SubagentExecutorContext } from './subagent-executor/types.js';
 import { SubagentExecutor } from './subagent-executor.js';
 import { prependSetupNotice } from '../worktree/worktree-setup.js';
 import { prependNeedsInputHeader } from './subagent/foreground-handoff.js';
-import { parseDispatchInput, wireDispatchChain, annotateChainResult, markChainPromoted } from './subagent/continuation-dispatch.js';
+import { parseDispatchInput, wireDispatchChain, annotateChainResult, markChainPromoted, isContinuableChain } from './subagent/continuation-dispatch.js';
 import { runContinuation, type ContinuationPlan } from './subagent/continuation-run.js';
+import { buildIsolationTeardownHook } from './subagent/continuation-worktree.js';
 import {
   setupIsolationWorktree,
   forkAndCheckCancel,
@@ -38,6 +42,7 @@ import {
   checkNestedScope,
   checkAndRunRemoteDispatch,
 } from './subagent-executor.execute-once.helpers.js';
+import { checkForkModeBackgroundGate } from './subagent-executor.execute-once.fork-gate.js';
 import { resolveChildInheritedReadRoots } from './subagent-executor.execute-once.read-scope.js';
 
 export interface ExecuteOnceArgs {
@@ -57,6 +62,86 @@ export interface ExecuteOnceArgs {
     error?: string,
     cwd?: string,
   ) => void;
+}
+
+/**
+ * Evaluate usage and build a refusal when the subscription is over limit.
+ * Returns the notice string for healthy dispatches, or a ToolResult refusal
+ * that the caller returns immediately to block the dispatch.
+ */
+async function usageGate(
+  model: unknown,
+  traceWriter: TraceSink | undefined,
+  budgetReceipt: SpawnReceipt | undefined,
+): Promise<{ notice: string | undefined; refusal?: ToolResult }> {
+  const { notice, blocked }: DispatchUsageResult = await evaluateDispatchUsageForModel(model, traceWriter);
+  if (!blocked) return { notice };
+  budgetReceipt?.rollback();
+  return {
+    notice,
+    refusal: {
+      content: `Subagent dispatch refused: usage limit exceeded. ${notice ?? 'The subscription quota is exhausted.'}` +
+        `\n\nReduce parallel dispatches, wait for the quota window to reset, or switch to a non-Claude model.`,
+      isError: true,
+    },
+  };
+}
+
+/** Record a finished foreground dispatch on the wave tracker: failed (with a bounded error head) or done. */
+function markWaveUnitOutcome(
+  updateCurrentWaveUnit: ExecuteOnceArgs['updateCurrentWaveUnit'],
+  callId: string,
+  result: ToolResult,
+): void {
+  if (result.isError === true) {
+    updateCurrentWaveUnit(callId, 'failed', typeof result.content === 'string' ? result.content.slice(0, 500) : undefined);
+  } else {
+    updateCurrentWaveUnit(callId, 'done');
+  }
+}
+
+/** Assemble the {@link RunForegroundArgs} object for `runForegroundWithPromotion`. */
+function buildForegroundArgs(o: {
+  handle: RunForegroundArgs['handle'];
+  call: ToolCall;
+  promptResult: { prompt: RunForegroundArgs['prompt'] };
+  parsed: { prompt: string; id_prefix?: string };
+  childConfig: { model: string | undefined; cwd?: string };
+  ctx: SubagentExecutorContext;
+  childManager: RunForegroundArgs['childManager'];
+  identity: RunForegroundArgs['identity'];
+  depth: number;
+  promotionTriggers: RunForegroundArgs['promotionTriggers'];
+  activeForegroundHandles: RunForegroundArgs['activeForegroundHandles'];
+  isolationTeardown: RunForegroundArgs['isolationTeardown'];
+  onIsolationTeardown: RunForegroundArgs['onIsolationTeardown'];
+  budgetRelease: RunForegroundArgs['budgetRelease'];
+  promotionTookBudget: { value: boolean };
+  currentCwd: string | undefined;
+}): RunForegroundArgs {
+  return {
+    handle: o.handle,
+    signal: o.call.signal,
+    prompt: o.promptResult.prompt,
+    backgroundPrompt: o.parsed.prompt,
+    idPrefix: o.parsed.id_prefix,
+    model: o.childConfig.model,
+    ...(o.ctx.parentModel !== undefined ? { parentModel: o.ctx.parentModel } : {}),
+    childManager: o.childManager,
+    identity: o.identity,
+    ...(o.ctx.traceWriter !== undefined ? { traceWriter: o.ctx.traceWriter } : {}),
+    depth: o.depth,
+    parentSessionId: o.ctx.parentSession.sessionId,
+    ...backgroundTarget(o.ctx),
+    promotionTriggers: o.promotionTriggers,
+    activeForegroundHandles: o.activeForegroundHandles,
+    ...(o.isolationTeardown !== undefined ? { isolationTeardown: o.isolationTeardown } : {}),
+    ...(o.onIsolationTeardown !== undefined ? { onIsolationTeardown: o.onIsolationTeardown } : {}),
+    ...(o.budgetRelease !== undefined ? { budgetRelease: o.budgetRelease, promotionTookBudget: o.promotionTookBudget } : {}),
+    onPromoted: () => markChainPromoted(o.handle),
+    projectKey: projectKeyForCwd(o.currentCwd ?? o.ctx.cwd),
+    ...(o.childConfig.cwd !== undefined ? { childCwd: o.childConfig.cwd } : {}),
+  };
 }
 
 export async function executeOnce(
@@ -94,7 +179,7 @@ export async function executeOnce(
 
   // Invariant: `ctx.depth` is required — top-level callers pass explicit `0`.
   const depth = ctx.depth;
-  const maxDepth = ctx.maxDepth ?? resolveMaxNestingDepth();
+  const maxDepth = resolveChildMaxDepth(ctx.maxDepth);
 
   const identity: { origin?: TraceOrigin; actor?: TraceActor } =
     ctx.surface !== undefined
@@ -123,8 +208,7 @@ export async function executeOnce(
     }
     budgetReceipt = ctx.delegationBudget.recordSpawn(ctx.parentSession.sessionId ?? '');
   }
-  { const r = await checkAndRunRemoteDispatch(parsed, call.signal, budgetReceipt, call.id, updateCurrentWaveUnit); if (r !== undefined) return r; }
-  const usageNotice = await evaluateDispatchUsageForModel(ctx.parentModel, ctx.traceWriter);
+  { const r = await checkAndRunRemoteDispatch(parsed, call.signal, budgetReceipt, call.id, updateCurrentWaveUnit, ctx.allowedTools); if (r !== undefined) return r; }
 
   // Resolve child read-scope from the parent manager. See resolveChildInheritedReadRoots
   // in the helpers module for the full collapse-caveat documentation (#4438, #4472).
@@ -139,20 +223,31 @@ export async function executeOnce(
     parsed, namedAgent, depth, maxDepth, currentCwd,
     ...(childInheritedReadRoots !== undefined ? { childInheritedReadRoots } : {}),
     signal: call.signal, defaultConfig: ctx.defaultConfig, defaultSubagentModel: ctx.defaultSubagentModel,
-    ...inheritedChildConfigArgs(), createChildExecutor: (childCtx) => new SubagentExecutor(childCtx),
+    ...inheritedChildConfigArgs(),
+    // A scoped delegate (parent's `Agent(X)` grant) keeps its own declared tools.
+    ...scopedDispatchArgs(ctx, parsed.agent_type, namedAgent),
+    createChildExecutor: (childCtx) => new SubagentExecutor(childCtx),
   };
   const preNesting = buildChildConfigWithoutNesting(childConfigArgs);
   const { childConfig, childWriteCapable, childSideEffectFree } = preNesting;
 
+  // Usage gate runs AFTER child model is resolved so the gate checks the child
+  // model (not the parent). This lets an explicitly-requested non-Claude child
+  // dispatch even when the Claude parent quota is exhausted. (#4475)
+  const { notice: usageNotice, refusal: usageRefusal } = await usageGate(childConfig.model, ctx.traceWriter, budgetReceipt);
+  if (usageRefusal !== undefined) return usageRefusal;
+
   if (probe !== undefined) probe.sideEffectFree = childSideEffectFree;
 
   // Pre-dispatch implementation-intent gate (#3754): rejects implementation briefs sent to read-only named agents.
-  { const r = checkReadOnlyDispatchIntent(childWriteCapable, namedAgent, parsed.prompt, classifyDispatchIntent); if (r !== undefined) { budgetReceipt?.release(); return r; } }
+  { const r = checkReadOnlyDispatchIntent(childWriteCapable, namedAgent, parsed.prompt, classifyDispatchIntent); if (r !== undefined) { budgetReceipt?.rollback(); return r; } }
 
-  // isolation:"worktree" — may mutate childConfig.cwd to the worktree path.
+  { const r = checkForkModeBackgroundGate(parsed.mode, ctx.defaultConfig.skillDispatchName); if (r !== undefined) { budgetReceipt?.rollback(); return r; } } // #5177: before isolation — avoids leaking a locked worktree on rejected background dispatch
+
+  // isolation:"worktree" — may mutate childConfig.cwd; a continuation reuses the chain's tree.
   let isolationTeardown: { repoRoot: string; worktreePath: string } | undefined;
   let setupNotice: string | undefined; // #3601: failed repo-declared setup, surfaced to the parent too
-  if (parsed.isolation === 'worktree') {
+  if (parsed.isolation === 'worktree' && plan === undefined) {
     const isoResult = await setupIsolationWorktree({
       parsed, currentCwd, isolationCounterRef, childConfig,
       childWriteCapable, probe, budgetReceipt, signal: call.signal,
@@ -191,7 +286,7 @@ export async function executeOnce(
     childParentSession.messageJournal = handle.session?.messageJournal;
   }
   updateCurrentWaveUnit(call.id, 'running', undefined, isolationTeardown !== undefined ? childConfig.cwd : undefined);
-  const chain = wireDispatchChain({ ctx, parsed, handle, childConfig, currentCwd, writeCapable: childWriteCapable, plan }); // D2 mint (or reuse the continued chain) + D9 terminal hooks
+  const chain = wireDispatchChain({ ctx, parsed, handle, childConfig, currentCwd, writeCapable: childWriteCapable, plan, isolated: isolationTeardown !== undefined, childManager }); // D2 mint (or reuse the continued chain) + D9 terminal hooks
 
   if (parsed.mode === 'background') {
     return prependSetupNotice(setupNotice, await runBackgroundDispatch({
@@ -201,6 +296,7 @@ export async function executeOnce(
       budgetRelease: budgetReceipt?.release,
       isolationTeardown,
       traceWriter: ctx.traceWriter,
+      currentCwd,
     }));
   }
 
@@ -219,35 +315,19 @@ export async function executeOnce(
 
   const budgetRelease = budgetReceipt?.release;
   const promotionTookBudget = { value: false };
-  const result = await runForegroundWithPromotion({
-    handle,
-    signal: call.signal,
-    prompt: promptResult.prompt,
-    backgroundPrompt: parsed.prompt,
-    idPrefix: parsed.id_prefix,
-    model: childConfig.model,
-    ...(ctx.parentModel !== undefined ? { parentModel: ctx.parentModel } : {}),
-    childManager,
-    identity,
-    ...(ctx.traceWriter !== undefined ? { traceWriter: ctx.traceWriter } : {}),
-    depth,
-    parentSessionId: ctx.parentSession.sessionId,
-    ...backgroundTarget(ctx),
-    promotionTriggers,
-    activeForegroundHandles,
-    ...(isolationTeardown !== undefined ? { isolationTeardown } : {}),
-    ...(budgetRelease !== undefined ? { budgetRelease, promotionTookBudget } : {}),
-    onPromoted: () => markChainPromoted(handle),
+  // #4266: a still-continuable isolated chain keeps its worktree locked for the next link.
+  const onIsolationTeardown = buildIsolationTeardownHook(isolationTeardown, chain, ctx.continuationRegistry, isContinuableChain, ctx.traceWriter);
+  const foregroundArgs = buildForegroundArgs({
+    handle, call, promptResult, parsed, childConfig, ctx, childManager, identity,
+    depth, promotionTriggers, activeForegroundHandles, isolationTeardown,
+    onIsolationTeardown, budgetRelease, promotionTookBudget, currentCwd,
   });
+  const result = await runForegroundWithPromotion(foregroundArgs);
   if (!promotionTookBudget.value) budgetRelease?.();
   annotateChainResult(result, chain, plan !== undefined, handle); // D6: chain metadata + line on capped/continuation results (structured only on a promotion payload)
   prependNeedsInputHeader(result); // F-C1: must run AFTER annotateChainResult stamps result.continuation
   addForegroundNotices(result, childConfig.model, parsed.attachments !== undefined, namedAgent?.name, parsed.prompt, childWriteCapable, usageNotice, ctx.traceWriter);
   prependSetupNotice(setupNotice, result);
-  if (result.isError === true) {
-    updateCurrentWaveUnit(call.id, 'failed', typeof result.content === 'string' ? result.content.slice(0, 500) : undefined);
-  } else {
-    updateCurrentWaveUnit(call.id, 'done');
-  }
+  markWaveUnitOutcome(updateCurrentWaveUnit, call.id, result);
   return result;
 }

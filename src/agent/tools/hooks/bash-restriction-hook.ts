@@ -90,13 +90,11 @@ import path from 'path';
 
 import type { HookContext, HookDecision } from '../../hooks.js';
 import {
-  BUILTIN_READ_DENYLIST,
   READ_ALLOWLIST_REL,
-  getReadDenylist,
   isReadDenied,
-  parseReadDenylistEntries,
 } from '../handlers/read-denylist.js';
-import { env } from '../../../config/env.js';
+export { builtinBashSensitiveRoots } from './bash-restriction-hook.builtin-roots.js';
+import { builtinBashSensitiveRoots } from './bash-restriction-hook.builtin-roots.js';
 import { textMentionsPath } from '../fs-case.js';
 import { tokenizeSegments } from '../readonly-bash.tokenizer.js';
 import {
@@ -104,10 +102,14 @@ import {
   afkAllowlistFileForms,
   relocatedAfkSensitiveRoots,
 } from './afk-home-refs.js';
+import { getAfkConfigDir } from '../../../paths.js';
 import { escapeRegExp } from '../../../utils/regexp.js';
 import { homeAliasSpellings, restrictedRootSpellings } from './bash-restriction-hook.win32-spellings.js';
 import { isProvablyReadOnly } from './bash-restriction-hook.readonly-gate.js';
 import { EXACT_REF_TAIL, scrubSshPubKeyRefs } from './bash-restriction-hook.pubkey-scrub.js';
+import { safeRealpath } from '../handlers/write-denylist.js';
+import { decidePathAccess } from '../handlers/path-policy.js';
+import { buildSensitiveRootCandidates } from './bash-restriction-hook.policy.js';
 
 /**
  * Interpreter denylist regex. Matches `<interpreter> -<flag>` where flag is
@@ -241,7 +243,11 @@ export function createBashRestrictionHook(opts: BashRestrictionHookOptions) {
     //     typed write denylist floors all of ~/.afk/config the same way.
     const home = homedir();
     const afkHome = configuredAfkHome();
-    const normalized = normalizeHomeRefs(stripQuotedBodyFileData(command), home, afkHome);
+    const normalized = normalizeHomeRefs(
+      stripSshRemoteCommand(stripQuotedBodyFileData(command)),
+      home,
+      afkHome,
+    );
     // Invariant: the carve-outs are READ grants. They are scrubbed only for a
     // provably read-only command (allowlisted pure readers, no redirection,
     // chaining, or substitution — see bash-restriction-hook.readonly-gate.ts).
@@ -288,6 +294,7 @@ export function createBashRestrictionHook(opts: BashRestrictionHookOptions) {
     ) {
       return {
         decision: 'block',
+        ruleId: 'bash-restriction.sensitive-interpreter',
         reason:
           'Interpreter one-liner (python -c, node -e, sh -c, ...) referencing a sensitive path ' +
           '(SSH keys, cloud credentials, GPG, /etc/shadow, ...) is blocked by the path-approval ' +
@@ -324,32 +331,247 @@ export function createBashRestrictionHook(opts: BashRestrictionHookOptions) {
 
     for (const sub of restrictedSubstrings) {
       if (mentionsRestrictedRoot(scanned, sub, home)) {
-        if (!headless) {
-          return {
-            decision: 'block',
-            reason:
-              `Bash command references a restricted path (${sub}). ` +
-              'For sensitive paths, use read_file / write_file / edit_file — ' +
-              'those tools support per-call user approval via an inline prompt. ' +
-              'If you genuinely need a shell command for this path, ask the user ' +
-              'to grant it via `/allow-dir <path>` first.',
-          };
-        }
-        // Headless: no interactive approval path; block unconditionally.
-        return {
-          decision: 'block',
-          reason:
-            `Bash command references a restricted path (${sub}) on a headless surface ` +
-            '(daemon / afk chat / subagent / thread). Direct shell access to credential and config ' +
-            'paths is blocked to prevent prompt-injection bypass of the typed-tool ' +
-            'write-denylist. Use the typed file tools (read_file, write_file, edit_file) ' +
-            'or run the command interactively where a human can approve it.',
-        };
+        return restrictedPathBlock(sub, headless, scanned);
       }
     }
 
     return {};
   };
+}
+
+/**
+ * Build the check-2 block decision for a matched restricted-root substring.
+ *
+ * Contract: every lexical match blocks. `decidePathAccess` is consulted ONLY
+ * to annotate the message with the shared credential-floor match (#3847).
+ * Its allow/deny result does not control the bash block decision.
+ *
+ * `sub` is the matched absolute root candidate (as-spelled or realpath-resolved),
+ * not a parsed command operand. No scope is passed — floor-only annotation.
+ * Interactive grant filtering already happened in `deriveRestrictedSubstrings`;
+ * headless surfaces deliberately use the unfiltered set.
+ *
+ * `decidePathAccess` returns `deny/credential` for paths in BUILTIN_READ_DENYLIST
+ * (the shared floor) and `allow` for bash-only extras outside it (e.g.
+ * `~/Library/Application Support`, `LaunchAgents`, `~/.config/gh` dir-wide).
+ * Both classes block; the credential vs. extra distinction is surfaced via
+ * a parenthetical floor annotation without replacing the matched root.
+ * All pre-migration allow/deny outcomes are pinned by
+ * `bash-restriction-hook.check2-policy.test.ts`.
+ */
+function restrictedPathBlock(sub: string, headless: boolean, scanned?: string): HookDecision {
+  const credFloor = decidePathAccess(sub, 'read');
+  const sanctionedHint = sanctionedAlternativeHint(sub, scanned);
+  // Preserve the lexical root; canonical / broader operator matches are context,
+  // not a replacement for what the bash scanner matched.
+  const floorHint = credFloor.kind === 'deny' && 'matched' in credFloor
+    ? ` (credential floor: ${credFloor.matched})` : '';
+  if (!headless) {
+    return {
+      decision: 'block',
+      ruleId: 'bash-restriction.restricted-path',
+      reason:
+        `Bash command references a restricted path (${sub})${floorHint}. ` +
+        sanctionedHint +
+        'For sensitive paths, use read_file / write_file / edit_file — ' +
+        'those tools support per-call user approval via an inline prompt. ' +
+        'If you genuinely need a shell command for this path, ask the user ' +
+        'to grant it via `/allow-dir <path>` first.',
+    };
+  }
+  // Headless: no interactive approval path; block unconditionally.
+  return {
+    decision: 'block',
+    ruleId: 'bash-restriction.restricted-path',
+    reason:
+      `Bash command references a restricted path (${sub})${floorHint} on a headless surface ` +
+      '(daemon / afk chat / subagent / thread). ' +
+      sanctionedHint +
+      'Direct shell access to credential and config ' +
+      'paths is blocked to prevent prompt-injection bypass of the typed-tool ' +
+      'write-denylist. ' +
+      'Use the typed file tools (read_file, write_file, edit_file) ' +
+      'or run the command interactively where a human can approve it.',
+  };
+}
+
+/**
+ * Return a one-sentence hint naming the sanctioned alternative for a blocked
+ * restricted path, or an empty string when no specific alternative applies.
+ * Always ends with a space so it can be safely concatenated into a block reason.
+ *
+ * Path-specific rather than generic so the model immediately routes to the
+ * correct surface:
+ *   - LaunchAgents / LaunchDaemons / systemd → `afk service install` (the only
+ *     sanctioned way to register a service; direct plist/unit writes are blocked
+ *     to prevent privilege escalation and service-name hijacking).
+ *   - `~/.afk/config` → `config_get` / `config_set` (reads masked values
+ *     without exposing raw secrets; the typed tools for writes).
+ *
+ * Invariant: pure / O(1) — no filesystem I/O, no throws. `sub` is compared
+ * lexically against the resolved config dir from {@link getAfkConfigDir} so
+ * the comparison is always in normal form and never hand-joins `~/.afk/`.
+ */
+function sanctionedAlternativeHint(sub: string, scanned?: string): string {
+  // LaunchAgents / LaunchDaemons / systemd — managed by `afk service install`.
+  if (
+    sub.includes('LaunchAgents') ||
+    sub.includes('LaunchDaemons') ||
+    sub.includes('systemd')
+  ) {
+    return (
+      'To register an AFK service use `afk service install` instead of writing ' +
+      'launchd plist / systemd unit files directly. '
+    );
+  }
+
+  // Contract: ~/.afk/config — credential tree; config_get exposes masked
+  // values safely. getAfkConfigDir() → getAfkHome() throws on a malformed
+  // AFK_HOME; swallow it so the hint degrades gracefully rather than
+  // propagating (same fail-safe posture as configuredAfkHome()).
+  //
+  // `sub` arrives in multiple spellings for the AFK config dir:
+  //   1. The raw `getAfkConfigDir()` path (AFK_HOME/config) — when the
+  //      matched restricted root came from relocatedAfkSensitiveRoots().
+  //   2. The safeRealpath-resolved form of the BUILTIN_READ_DENYLIST entry
+  //      (homedir()/.afk/config) — always present in the builtin floor,
+  //      regardless of AFK_HOME. When AFK_HOME differs from homedir()/.afk
+  //      (e.g. tests redirect AFK_HOME to a tmpdir sentinel), the matched sub
+  //      is the realpath of homedir()/.afk/config, which getAfkConfigDir()
+  //      alone does not return — causing the hint to be silently suppressed.
+  // Collect ALL candidate config-dir spellings (raw + realpath) for BOTH the
+  // AFK_HOME-based and the default-home-based forms, then check if sub matches
+  // any. Forward-slash normalization makes this cross-platform correct.
+  const normSub = sub.replace(/\\/g, '/');
+  // Default-home form: keyed to homedir()/.afk/config, which mirrors the
+  // BUILTIN_READ_DENYLIST template literal. path.join is used (not a literal
+  // `~/.afk/` string) so the result is platform-correct on Windows too.
+  const defaultConfigDir = path.join(homedir(), '.afk', 'config');
+  const configDirCandidates: string[] = [defaultConfigDir, safeRealpath(defaultConfigDir)];
+  try {
+    const akd = getAfkConfigDir();
+    configDirCandidates.push(akd, safeRealpath(akd));
+  } catch { /* malformed AFK_HOME — skip */ }
+  const isAfkConfigSub = configDirCandidates.some((dir) => {
+    const nd = dir.replace(/\\/g, '/');
+    return normSub === nd || normSub.startsWith(nd + '/');
+  });
+  if (isAfkConfigSub) {
+    // hosts.json lives inside ~/.afk/config — give a targeted hint when the
+    // matched path is exactly the hosts file so the model routes to config_get
+    // target:"hosts" rather than trying to cat the file directly.
+    const hostsFile = path.join(defaultConfigDir, 'hosts.json').replace(/\\/g, '/');
+    let akdHostsFile: string | undefined;
+    try { akdHostsFile = path.join(getAfkConfigDir(), 'hosts.json').replace(/\\/g, '/'); } catch { /* skip */ }
+    // `sub` is the denylist ROOT (e.g. ~/.afk/config), not the file path
+    // from the command. Check whether the scanned command text mentions
+    // `hosts.json` to give the targeted hint.
+    const isHostsSub = scanned !== undefined && (
+      scanned.includes(hostsFile) ||
+      (akdHostsFile !== undefined && scanned.includes(akdHostsFile))
+    );
+    if (isHostsSub) {
+      return (
+        'To list registered remote hosts use `config_get` with `target: "hosts"` ' +
+        '(returns [{name, hasCwd}] with no ssh addresses or credentials). '
+      );
+    }
+    return (
+      'To read AFK config values use the `config_get` tool (values are masked). ' +
+      'To write config use `afk config set` or the `config_set` tool. '
+    );
+  }
+
+  return '';
+}
+
+/**
+ * Strip the quoted remote command body from an `ssh <host> '<cmd>'` invocation
+ * before the restricted-path scanner runs. The body executes on the remote
+ * machine, so a path like `~/.afk/config/schedules.json` in the quoted body
+ * refers to the REMOTE filesystem, not the local one — blocking it on the
+ * basis of a local path guard is a false positive.
+ *
+ * Contract: narrow and conservative. Uses a linear string-walk tokenizer
+ * (no regex backtracking) to avoid exponential blowup on adversarial input.
+ * Only strips when:
+ *   - the command starts with `ssh` (possibly with simple option flags),
+ *   - exactly one positional (host) argument precedes the quoted command,
+ *   - the quoted argument is single-quoted (no local expansion possible), OR
+ *     double-quoted AND free of local shell substitution syntax (`$(`, backtick,
+ *     `${`) — double-quoted bodies containing those are left unscrubbed
+ *     (fail closed) since the shell evaluates them locally before ssh sees them,
+ *   - no compound operators (`;`, `&`, `|`) appear outside the quoted body.
+ * Multi-line heredoc bodies, pipelines into ssh, and ProxyCommand strings are
+ * left unscrubbed (fail closed). The host and flags remain in the scanned
+ * string so local path references in them are still caught.
+ *
+ * Invariant: pure string transform — no I/O, no throws.
+ */
+function stripSshRemoteCommand(command: string): string {
+  // Only handle single-line commands; multi-line forms fall through.
+  if (command.includes('\n')) return command;
+
+  const trimmed = command.trim();
+  // Must start with `ssh` followed by whitespace (or be exactly `ssh`).
+  if (!trimmed.startsWith('ssh') || (trimmed.length > 3 && !/\s/.test(trimmed[3]!))) {
+    return command;
+  }
+
+  // Walk tokens after `ssh`: consume flag groups, find host, find quoted body.
+  const VALUE_FLAGS = new Set('p i l o J L R D W b c e E F I S w'.split(' '));
+  let pos = 3; // past `ssh`
+  // Skip whitespace after `ssh`.
+  while (pos < trimmed.length && /\s/.test(trimmed[pos]!)) pos++;
+
+  // Consume optional flags: -X or -X value (for value-taking flags).
+  while (pos < trimmed.length && trimmed[pos] === '-') {
+    pos++; // skip '-'
+    if (pos >= trimmed.length || !/[A-Za-z]/.test(trimmed[pos]!)) return command;
+    const flagLetter = trimmed[pos]!;
+    pos++;
+    // Skip whitespace after flag letter.
+    while (pos < trimmed.length && /\s/.test(trimmed[pos]!)) pos++;
+    // If this flag takes a value, skip the value token.
+    if (VALUE_FLAGS.has(flagLetter) && pos < trimmed.length && trimmed[pos] !== '-') {
+      while (pos < trimmed.length && !/\s/.test(trimmed[pos]!)) pos++;
+      while (pos < trimmed.length && /\s/.test(trimmed[pos]!)) pos++;
+    }
+  }
+
+  // Next token is the host. Must look like a valid ssh target.
+  if (pos >= trimmed.length) return command;
+  const hostStart = pos;
+  while (pos < trimmed.length && !/\s/.test(trimmed[pos]!)) pos++;
+  const host = trimmed.slice(hostStart, pos);
+  if (!host || !/^[A-Za-z0-9._@:%+/[\]-]+$/.test(host)) return command;
+
+  // Skip whitespace between host and quoted body.
+  while (pos < trimmed.length && /\s/.test(trimmed[pos]!)) pos++;
+
+  // Remaining text must be a single quoted string to end-of-command.
+  if (pos >= trimmed.length) return command;
+  const quoteChar = trimmed[pos]!;
+  if (quoteChar !== "'" && quoteChar !== '"') return command;
+  if (trimmed[trimmed.length - 1] !== quoteChar || pos === trimmed.length - 1) return command;
+  const body = trimmed.slice(pos + 1, -1);
+
+  // Fail closed: reject if compound operators appear before the quoted body
+  // (indicates a pipeline/chain the tokenizer can't safely split).
+  const beforeQuote = trimmed.slice(0, pos);
+  if (/[;&|]/.test(beforeQuote)) return command;
+
+  // Security: double-quoted bodies may contain local substitutions.
+  // Reject bodies with $(...), `...`, or ${...} — the shell evaluates
+  // these locally before ssh transmits them.
+  if (quoteChar === '"') {
+    if (body.includes('$(') || body.includes('`') || body.includes('${')) {
+      return command;
+    }
+  }
+
+  // Safe: replace the quoted body with a placeholder.
+  return trimmed.slice(0, pos) + quoteChar + '<remote-cmd>' + quoteChar;
 }
 
 /**
@@ -654,7 +876,7 @@ function scrubAllowlistedRefs(text: string, home: string, afkHome: string | unde
  */
 function referencesSensitivePath(
   scanned: string,
-  restrictedSubstrings: string[],
+  restrictedSubstrings: readonly string[],
   home: string,
 ): boolean {
   if (restrictedSubstrings.some((sub) => mentionsRestrictedRoot(scanned, sub, home))) return true;
@@ -685,92 +907,6 @@ function mentionsRestrictedRoot(scanned: string, root: string, home: string): bo
   return restrictedRootSpellings(root, home).some(
     (spelling) => folded.includes(spelling.toLowerCase()) && textMentionsPath(scanned, spelling),
   );
-}
-
-/**
- * The static sensitive-root set this hook scans for, before grant filtering.
- *
- * Invariant: the credential half of this list is the TYPED-TOOL read denylist
- * (`BUILTIN_READ_DENYLIST`) by reference, never a hand-copied parallel list.
- * The two lists drifted apart once already — `~/.afk/config` (holding `afk.env`
- * API keys), `~/.config/gcloud`, `~/.npmrc`, `~/.docker/config.json`,
- * `~/.git-credentials`, `~/.kube/config` and `/private/etc/master.passwd` were
- * blocked for `read_file`/`grep`/`glob` while `cat` reached them freely — so
- * importing the list is what keeps a future denylist entry from covering only
- * one surface.
- *
- * The extras below stay local because each is deliberately WIDER than what the
- * shared floor can afford to be. A built-in read-denylist entry is permanent —
- * no operator, mode, or fork can lift it — while every root here is
- * grant-filtered, so `/allow-dir <path>` reopens it for a session. That
- * asymmetry is what lets these be blunt:
- *   - `~/Library/Application Support` — whole dir. The shared floor covers only
- *     the per-browser secret trees inside it (`Google/Chrome`, `Firefox`, …),
- *     because flooring the whole vendor directory permanently would blind
- *     `read_file` to every macOS app config living beside them.
- *   - `~/.password-store` — also in the shared floor now; kept here so the
- *     bash root survives independently of that list's scope.
- *   - `~/.config/gh` — whole dir, wider than the denylist's `hosts.yml` file
- *     floor, since a shell can `cat` every sibling token file the CLI writes.
- *
- * Every entry is then passed through {@link withEtcAliases} so an `/etc` root
- * and its `/private/etc` twin are always both present — the lexical scan cannot
- * realpath its way between them the way the typed tools do.
- */
-export function builtinBashSensitiveRoots(): readonly string[] {
-  const home = homedir();
-  return withEtcAliases([
-    path.join(home, 'Library', 'Application Support'),
-    path.join(home, '.password-store'),
-    path.join(home, '.config', 'gh'),
-    path.join(home, 'Library', 'LaunchAgents'),
-    path.join(home, 'Library', 'LaunchDaemons'),
-    '/Library/LaunchAgents',
-    '/Library/LaunchDaemons',
-    path.join(home, '.config', 'systemd'),
-    path.join(home, '.config', 'systemd', 'user'),
-    ...BUILTIN_READ_DENYLIST,
-  ]);
-}
-
-/**
- * Operator `AFK_READ_DENYLIST` entries exactly as spelled, to sit alongside the
- * symlink-RESOLVED forms `getReadDenylist()` returns. A shell command normally
- * names the symlink (`~/.afk/config`), not its target, and this scanner is
- * lexical — so both spellings have to be candidates.
- *
- * Invariant: the parse itself is `read-denylist.ts`'s
- * {@link parseReadDenylistEntries}, NOT a local copy. This function used to
- * re-implement it and the two drifted immediately: neither expanded a leading
- * `~`, so the tilde-spelled form the docs recommend resolved to a literal
- * `./~/…` and protected nothing on either surface (PR #734 review, MAJOR 1).
- * Only the post-parse step differs — resolved there, as-spelled here.
- */
-function readDenylistExtrasAsSpelled(): string[] {
-  return parseReadDenylistEntries(env.AFK_READ_DENYLIST);
-}
-
-/**
- * Add the `/etc` ↔ `/private/etc` twin of every candidate that has one.
- *
- * Invariant: this scan is LEXICAL, so a root is only enforced in the spellings
- * present in the candidate list — while the typed tools realpath first and so
- * catch both for free. `/private/etc/master.passwd` was floored for `read_file`
- * yet `cat /etc/master.passwd` (the same file, macOS symlinks `/etc`) sailed
- * through, because the denylist happened to name only the `/private` form
- * (PR #734 review, MAJOR 2). Deriving the twin mechanically closes the class:
- * a future `/etc/...` or `/private/etc/...` entry cannot cover one spelling
- * only. This is also why the hand-written `/private/etc/sudoers` bash-only
- * extra is gone — it is now derived from the denylist's `/etc/sudoers`.
- */
-function withEtcAliases(roots: readonly string[]): string[] {
-  const out: string[] = [];
-  for (const root of roots) {
-    out.push(root);
-    if (root.startsWith('/etc/')) out.push(`/private${root}`);
-    else if (root.startsWith('/private/etc/')) out.push(root.slice('/private'.length));
-  }
-  return out;
 }
 
 /**
@@ -822,14 +958,7 @@ export function deriveRestrictedSubstrings(grants: {
   readRoots: string[];
   writeRoots: string[];
 }): string[] {
-  const candidates = [
-    ...new Set([
-      ...builtinBashSensitiveRoots(),
-      ...getReadDenylist(),
-      ...readDenylistExtrasAsSpelled(),
-      ...relocatedAfkSensitiveRoots(),
-    ]),
-  ];
+  const candidates = buildSensitiveRootCandidates();
 
   const granted = new Set([
     ...(grants.resolveBase !== undefined ? [grants.resolveBase] : []),
@@ -913,13 +1042,6 @@ export function deriveRestrictedSubstrings(grants: {
  * distinguish a read from a write and `echo x > ~/.afk/config/mcp.json` would
  * plant an MCP server. Those files are therefore blocked in headless bash.
  */
-function headlessRestrictedSubstrings(): string[] {
-  return [
-    ...new Set([
-      ...builtinBashSensitiveRoots(),
-      ...getReadDenylist(),
-      ...readDenylistExtrasAsSpelled(),
-      ...relocatedAfkSensitiveRoots(),
-    ]),
-  ];
+function headlessRestrictedSubstrings(): readonly string[] {
+  return buildSensitiveRootCandidates();
 }

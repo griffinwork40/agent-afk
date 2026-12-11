@@ -15,6 +15,14 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+
+// Top-level mock for clearTokenCache — used by the cache-bypass second-refresh tests.
+// Must be at module scope (not inside a describe) so Vitest hoists it correctly.
+const clearKeychainCacheMock = vi.hoisted(() => vi.fn());
+vi.mock('../../auth/keychain.js', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../auth/keychain.js')>();
+  return { ...original, clearTokenCache: clearKeychainCacheMock };
+});
 import type Anthropic from '@anthropic-ai/sdk';
 import type { RawMessageStreamEvent } from '@anthropic-ai/sdk/resources';
 import type { ProviderEvent } from '../../provider.js';
@@ -316,9 +324,9 @@ describe('AnthropicDirectProvider — OAuth token refresh retry', () => {
       throw new Error('Should not be called');
     });
 
-    const networkError = new Error('Connection timeout');
+    const serverError = new Error('Internal server error');
     messagesCreateMock.mockImplementation(() => {
-      throw networkError;
+      throw serverError;
     });
 
     const provider = new AnthropicDirectProvider();
@@ -342,7 +350,7 @@ describe('AnthropicDirectProvider — OAuth token refresh retry', () => {
     const errorEvents = events.filter((e) => e.type === 'error');
     expect(errorEvents.length).toBe(1);
     if (errorEvents[0]?.type === 'error') {
-      expect(errorEvents[0].error.message).toBe('Connection timeout');
+      expect(errorEvents[0].error.message).toBe('Internal server error');
     }
   });
 
@@ -749,6 +757,336 @@ function drainQuery(
     }
   })();
 }
+
+// ---------------------------------------------------------------------------
+// auth_retry_outcome trace phase (#5022 item 1)
+// ---------------------------------------------------------------------------
+
+describe('AnthropicDirectProvider — auth_retry_outcome trace phase', () => {
+  beforeEach(() => {
+    messagesCreateMock.mockReset();
+    anthropicCtorMock.mockReset();
+    __setAnthropicClientFactory(null);
+    installFactory();
+  });
+
+  function collectPhases(writer: InMemoryTraceWriter): Array<{ phase: string; metadata?: Record<string, unknown> }> {
+    return writer.events
+      .filter((e) => e.kind === 'session_phase')
+      .map((e) => {
+        const p = (e as unknown as { payload: { phase: string; metadata?: Record<string, unknown> } }).payload;
+        return { phase: p.phase, metadata: p.metadata };
+      });
+  }
+
+  it('401 in api-key mode (no refresher wired) → no auth_retry_outcome emitted (tier never fires)', async () => {
+    // Contract: isRetryableAuth requires authMode==='oauth' AND tokenRefresher
+    // set. In api-key mode the predicate returns false, so the 401 is never
+    // intercepted and turnWithAuthRetry emits nothing — the error surfaces
+    // directly without any trace event from this tier.
+    messagesCreateMock.mockImplementation(() => { throw make401Error(); });
+
+    const traceWriter = new InMemoryTraceWriter();
+    const provider = new AnthropicDirectProvider();
+    const query = provider.query({
+      prompt: singleInput('test'),
+      config: { model: 'claude-sonnet-5', apiKey: 'sk-ant-api03-classic', traceWriter },
+    });
+    // Intentionally do NOT wire a tokenRefresher (api-key mode).
+    await collect(query);
+
+    const phases = collectPhases(traceWriter);
+    const outcome = phases.find((p) => p.phase === 'auth_retry_outcome');
+    expect(outcome).toBeUndefined();
+    // The error must still surface.
+    // (Verified by other tests; here we only check the trace is silent.)
+  });
+
+  it('401 + refresher returns null → emits auth_retry_outcome(refresh-null, 401)', async () => {
+    messagesCreateMock.mockImplementation(() => { throw make401Error(); });
+
+    const traceWriter = new InMemoryTraceWriter();
+    const provider = new AnthropicDirectProvider();
+    const query = provider.query({
+      prompt: singleInput('test'),
+      config: { model: 'claude-sonnet-5', apiKey: 'sk-ant-oat01-test', traceWriter },
+    });
+    (query as unknown as { retry: { tokenRefresher?: () => Promise<Anthropic | null> } })
+      .retry.tokenRefresher = vi.fn(async () => null);
+
+    await collect(query);
+
+    const phases = collectPhases(traceWriter);
+    const outcome = phases.find((p) => p.phase === 'auth_retry_outcome');
+    expect(outcome).toBeDefined();
+    expect(outcome?.metadata?.['outcome']).toBe('refresh-null');
+    expect(outcome?.metadata?.['status']).toBe(401);
+  });
+
+  it('401 + successful refresh + replay succeeds → emits auth_retry_outcome(replayed, 401)', async () => {
+    let callIdx = 0;
+    messagesCreateMock.mockImplementation(() => {
+      callIdx += 1;
+      if (callIdx === 1) throw make401Error();
+      return fromArray(makeTextStream('ok'));
+    });
+
+    const traceWriter = new InMemoryTraceWriter();
+    const provider = new AnthropicDirectProvider();
+    const query = provider.query({
+      prompt: singleInput('test'),
+      config: { model: 'claude-sonnet-5', apiKey: 'sk-ant-oat01-test', traceWriter },
+    });
+    (query as unknown as { retry: { tokenRefresher?: () => Promise<Anthropic | null> } })
+      .retry.tokenRefresher = vi.fn(async () => new MockAnthropic({ authToken: 'sk-ant-oat01-fresh' }) as unknown as Anthropic);
+
+    await collect(query);
+
+    const phases = collectPhases(traceWriter);
+    const outcome = phases.find((p) => p.phase === 'auth_retry_outcome');
+    expect(outcome).toBeDefined();
+    expect(outcome?.metadata?.['outcome']).toBe('replayed');
+    expect(outcome?.metadata?.['status']).toBe(401);
+  });
+
+  it('401 + successful refresh + replay re-errors → emits auth_retry_outcome(replay-failed, 401)', async () => {
+    let callIdx = 0;
+    messagesCreateMock.mockImplementation(() => {
+      callIdx += 1;
+      // Both the initial call and the replay throw 401.
+      throw make401Error();
+    });
+
+    const traceWriter = new InMemoryTraceWriter();
+    const provider = new AnthropicDirectProvider();
+    const query = provider.query({
+      prompt: singleInput('test'),
+      config: { model: 'claude-sonnet-5', apiKey: 'sk-ant-oat01-test', traceWriter },
+    });
+    (query as unknown as { retry: { tokenRefresher?: () => Promise<Anthropic | null> } })
+      .retry.tokenRefresher = vi.fn(async () => new MockAnthropic({ authToken: 'sk-ant-oat01-fresh' }) as unknown as Anthropic);
+
+    const events = await collect(query);
+
+    const phases = collectPhases(traceWriter);
+    const outcome = phases.find((p) => p.phase === 'auth_retry_outcome' && p.metadata?.['outcome'] !== 'cache-bypass-delay');
+    expect(outcome).toBeDefined();
+    expect(outcome?.metadata?.['outcome']).toBe('replay-failed');
+    expect(outcome?.metadata?.['status']).toBe(401);
+    // The replay error must still surface to the caller.
+    expect(events.filter((e) => e.type === 'error')).toHaveLength(1);
+  });
+
+  it('TurnStreamRunner.runStream .return() path: emitSessionPhase fires before terminal yield', async () => {
+    // Regression guard for PR #5029 fix: buffered events must be emitted BEFORE
+    // the terminal yield so that TurnStreamRunner.runStream's `break` on
+    // done/error (which calls .return() on the generator) cannot skip them.
+    //
+    // Strategy: drain the generator manually — consuming events until the
+    // terminal `error` event, then call .return() to simulate what
+    // TurnStreamRunner.runStream does. Assert that auth_retry_outcome was
+    // already emitted to the trace writer before .return() was called.
+    let callIdx = 0;
+    messagesCreateMock.mockImplementation(() => {
+      callIdx += 1;
+      // Both the initial call and the replay throw 401 (replay-failed path).
+      throw make401Error();
+    });
+
+    const traceWriter = new InMemoryTraceWriter();
+    const provider = new AnthropicDirectProvider();
+    const query = provider.query({
+      prompt: singleInput('test'),
+      config: { model: 'claude-sonnet-5', apiKey: 'sk-ant-oat01-test', traceWriter },
+    });
+    (query as unknown as { retry: { tokenRefresher?: () => Promise<Anthropic | null> } })
+      .retry.tokenRefresher = vi.fn(async () =>
+        new MockAnthropic({ authToken: 'sk-ant-oat01-fresh' }) as unknown as Anthropic,
+      );
+
+    // Simulate TurnStreamRunner.runStream: iterate until the terminal event,
+    // then break and call .return() — never draining past the terminal yield.
+    const iter = query[Symbol.asyncIterator]();
+    let terminalSeen = false;
+    while (true) {
+      const result = await iter.next();
+      if (result.done) break;
+      const ev = result.value;
+      if (ev.type === 'error' || ev.type === 'turn.completed') {
+        terminalSeen = true;
+        // This is the .return() call that TurnStreamRunner.runStream makes
+        // after breaking on the terminal event — abandon the generator.
+        await iter.return?.();
+        break;
+      }
+    }
+
+    expect(terminalSeen).toBe(true);
+
+    // Flush any microtask-queued trace writes (emitSessionPhase is void-async).
+    await new Promise((r) => setTimeout(r, 0));
+
+    // auth_retry_outcome MUST be present even though we called .return() after
+    // the terminal event. The buffering in auth-retry-tier.ts ensures the phase
+    // is emitted before the terminal yield, not after.
+    const phases = collectPhases(traceWriter);
+    const outcome = phases.find((p) => p.phase === 'auth_retry_outcome' && p.metadata?.['outcome'] !== 'cache-bypass-delay');
+    expect(outcome).toBeDefined();
+    expect(outcome?.metadata?.['outcome']).toBe('replay-failed');
+    expect(outcome?.metadata?.['status']).toBe(401);
+  });
+
+  it('403 + refresher returns null → emits auth_retry_outcome(refresh-null, 403)', async () => {
+    // Coverage for the isRefreshablePermissionDenied branch: a 403 in OAuth
+    // mode with a refresher wired that returns null must emit the same
+    // auth_retry_outcome trace event as the 401 path, but with status 403.
+    const err403 = new Error('Permission denied');
+    (err403 as unknown as { status: number }).status = 403;
+    messagesCreateMock.mockImplementation(() => { throw err403; });
+
+    const traceWriter = new InMemoryTraceWriter();
+    const provider = new AnthropicDirectProvider();
+    const query = provider.query({
+      prompt: singleInput('test'),
+      config: { model: 'claude-sonnet-5', apiKey: 'sk-ant-oat01-test', traceWriter },
+    });
+    (query as unknown as { retry: { tokenRefresher?: () => Promise<Anthropic | null> } })
+      .retry.tokenRefresher = vi.fn(async () => null);
+
+    await collect(query);
+
+    const phases = collectPhases(traceWriter);
+    const outcome = phases.find((p) => p.phase === 'auth_retry_outcome');
+    expect(outcome).toBeDefined();
+    expect(outcome?.metadata?.['outcome']).toBe('refresh-null');
+    expect(outcome?.metadata?.['status']).toBe(403);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Cache-bypass second refresh (#5022 item 2)
+// ---------------------------------------------------------------------------
+
+describe('AnthropicDirectProvider — cache-bypass second refresh on replay-401', () => {
+  beforeEach(() => {
+    messagesCreateMock.mockReset();
+    anthropicCtorMock.mockReset();
+    clearKeychainCacheMock.mockReset();
+    __setAnthropicClientFactory(null);
+    installFactory();
+  });
+
+  function collectPhases(writer: InMemoryTraceWriter): Array<{ phase: string; metadata?: Record<string, unknown> }> {
+    return writer.events
+      .filter((e) => e.kind === 'session_phase')
+      .map((e) => {
+        const p = (e as unknown as { payload: { phase: string; metadata?: Record<string, unknown> } }).payload;
+        return { phase: p.phase, metadata: p.metadata };
+      });
+  }
+
+  it('replay-401 triggers cache clear and second refresh; second replay succeeds → replayed+cacheBypass', async () => {
+    // Call sequence: 401, 401 (replay), success (second replay).
+    let callIdx = 0;
+    messagesCreateMock.mockImplementation(() => {
+      callIdx += 1;
+      if (callIdx <= 2) throw make401Error();
+      return fromArray(makeTextStream('ok'));
+    });
+
+    const traceWriter = new InMemoryTraceWriter();
+    const provider = new AnthropicDirectProvider();
+    const query = provider.query({
+      prompt: singleInput('test'),
+      config: { model: 'claude-sonnet-5', apiKey: 'sk-ant-oat01-test', traceWriter },
+    });
+    (query as unknown as { retry: { tokenRefresher?: () => Promise<Anthropic | null> } })
+      .retry.tokenRefresher = vi.fn(async () => new MockAnthropic({ authToken: 'sk-ant-oat01-fresh' }) as unknown as Anthropic);
+
+    const events = await collect(query);
+
+    // clearTokenCache must have been called once (the cache-bypass path).
+    expect(clearKeychainCacheMock).toHaveBeenCalledTimes(1);
+
+    // The trace must record the second attempt with cacheBypass:true and outcome:'replayed'.
+    const phases = collectPhases(traceWriter);
+    const outcomes = phases.filter((p) => p.phase === 'auth_retry_outcome');
+    // Only one auth_retry_outcome is emitted (from the second attempt that resolved).
+    expect(outcomes.length).toBeGreaterThanOrEqual(1);
+    const bypassOutcome = outcomes.find((o) => o.metadata?.['cacheBypass'] === true && o.metadata?.['outcome'] !== 'cache-bypass-delay');
+    expect(bypassOutcome).toBeDefined();
+    expect(bypassOutcome?.metadata?.['outcome']).toBe('replayed');
+
+    // The turn must complete successfully (no error events).
+    expect(events.some((e) => e.type === 'turn.completed')).toBe(true);
+    expect(events.filter((e) => e.type === 'error')).toHaveLength(0);
+  });
+
+  it('replay-401 triggers cache clear; second refresh returns null → replay-failed+cacheBypass+secondRefreshNull', async () => {
+    // Call sequence: 401, 401 (replay). Second refresh returns null.
+    let callIdx = 0;
+    messagesCreateMock.mockImplementation(() => {
+      callIdx += 1;
+      throw make401Error();
+    });
+
+    const traceWriter = new InMemoryTraceWriter();
+    const provider = new AnthropicDirectProvider();
+    const query = provider.query({
+      prompt: singleInput('test'),
+      config: { model: 'claude-sonnet-5', apiKey: 'sk-ant-oat01-test', traceWriter },
+    });
+    // First call returns a client; second returns null.
+    let refreshCallIdx = 0;
+    (query as unknown as { retry: { tokenRefresher?: () => Promise<Anthropic | null> } })
+      .retry.tokenRefresher = vi.fn(async () => {
+        refreshCallIdx += 1;
+        if (refreshCallIdx === 1) return new MockAnthropic({ authToken: 'sk-ant-oat01-fresh' }) as unknown as Anthropic;
+        return null;
+      });
+
+    const events = await collect(query);
+
+    expect(clearKeychainCacheMock).toHaveBeenCalledTimes(1);
+
+    const phases = collectPhases(traceWriter);
+    const outcomes = phases.filter((p) => p.phase === 'auth_retry_outcome');
+    const bypassOutcome = outcomes.find((o) => o.metadata?.['cacheBypass'] === true && o.metadata?.['outcome'] !== 'cache-bypass-delay');
+    expect(bypassOutcome).toBeDefined();
+    expect(bypassOutcome?.metadata?.['outcome']).toBe('replay-failed');
+    expect(bypassOutcome?.metadata?.['secondRefreshNull']).toBe(true);
+
+    // The original replay error must surface.
+    expect(events.filter((e) => e.type === 'error')).toHaveLength(1);
+  });
+
+  it('403 on replay does NOT trigger the cache-bypass path (seat-gone, not a cache race)', async () => {
+    // Call sequence: 401 (triggers first refresh), 403 (replay). Cache-bypass only fires on 401.
+    let callIdx = 0;
+    messagesCreateMock.mockImplementation(() => {
+      callIdx += 1;
+      if (callIdx === 1) throw make401Error();
+      // Replay returns 403 (seat removed).
+      const err = new Error('403 Forbidden');
+      (err as Error & { status: number }).status = 403;
+      throw err;
+    });
+
+    const traceWriter = new InMemoryTraceWriter();
+    const provider = new AnthropicDirectProvider();
+    const query = provider.query({
+      prompt: singleInput('test'),
+      config: { model: 'claude-sonnet-5', apiKey: 'sk-ant-oat01-test', traceWriter },
+    });
+    (query as unknown as { retry: { tokenRefresher?: () => Promise<Anthropic | null> } })
+      .retry.tokenRefresher = vi.fn(async () => new MockAnthropic({ authToken: 'sk-ant-oat01-fresh' }) as unknown as Anthropic);
+
+    await collect(query);
+
+    // clearTokenCache must NOT have been called: a 403 on replay is not a cache race.
+    expect(clearKeychainCacheMock).not.toHaveBeenCalled();
+  });
+});
 
 // ---------------------------------------------------------------------------
 // turnWithUsageLimitRetry integration tests
@@ -1353,24 +1691,26 @@ describe('AnthropicDirectProvider — turnWithUsageLimitRetry', () => {
 });
 
 // ---------------------------------------------------------------------------
-// forceClientRefresh + reauth tests
+// forceClientRefresh tests
+// ---------------------------------------------------------------------------
 //
-// The Anthropic SDK caches `authToken` at construction time and uses it
-// per-request via `Authorization: Bearer ${authToken}` — there is no in-place
-// rotation hook. So when the user runs `claude /login` in another terminal
-// (writing a new token into the keychain), the running session's SDK client
-// must be reconstructed; rebuilding only request headers is not enough.
+// Contract: the Anthropic SDK caches `authToken` at construction time and uses
+// it per-request via `Authorization: Bearer ${authToken}` — there is no
+// in-place rotation hook. So when the user runs `claude /login` in another
+// terminal (writing a new token into the keychain), the running session's SDK
+// client must be reconstructed; rebuilding only request headers is not enough.
 //
-// These tests pin down that contract:
-//  1. `query.reauth()` invokes `tokenRefresher` and swaps `retry._client`.
-//  2. Concurrent `reauth()` calls dedup via the shared `refreshPromise`.
-//  3. `reauth()` returns `null` when no `tokenRefresher` is wired (api-key
-//     mode or local-server mode).
-//  4. `reauth()` returns `swapped: false` when the refresher succeeds but
-//     the underlying keychain token did not change.
+// These tests pin down that contract for forceClientRefresh(), which is called
+// by the automatic turn-start credential catch-up path:
+//  1. `forceClientRefresh()` invokes `tokenRefresher` and swaps `retry._client`.
+//  2. Concurrent calls dedup via the shared `refreshPromise`.
+//  3. Returns `null` when no `tokenRefresher` is wired (api-key mode or
+//     local-server mode).
+//  4. Returns `swapped: false` when the refresher succeeds but the underlying
+//     keychain token did not change.
 // ---------------------------------------------------------------------------
 
-describe('AnthropicDirectQuery — reauth() / forceClientRefresh', () => {
+describe('AnthropicDirectQuery — forceClientRefresh', () => {
   beforeEach(() => {
     messagesCreateMock.mockReset();
     anthropicCtorMock.mockReset();
@@ -1392,7 +1732,7 @@ describe('AnthropicDirectQuery — reauth() / forceClientRefresh', () => {
     q.retry.tokenRefresher = refresher;
   }
 
-  it('reauth() with tokenRefresher → invokes refresher and swaps retry._client', async () => {
+  it('forceClientRefresh() with tokenRefresher → invokes refresher and swaps retry._client', async () => {
     const newClient = new MockAnthropic({ authToken: 'sk-ant-oat01-new' });
     const refresher = vi.fn(async (): Promise<Anthropic | null> => {
       return newClient as unknown as Anthropic;
@@ -1409,7 +1749,7 @@ describe('AnthropicDirectQuery — reauth() / forceClientRefresh', () => {
     const initialClient = (query as unknown as { retry: { client: unknown } }).retry.client;
     expect(initialClient).not.toBe(newClient);
 
-    const result = await query.reauth!();
+    const result = await (query as unknown as { retry: { forceClientRefresh(): Promise<{ accountId: string; oldAccountId: string; swapped: boolean } | null> } }).retry.forceClientRefresh();
 
     expect(refresher).toHaveBeenCalledOnce();
     expect(result).not.toBeNull();
@@ -1427,7 +1767,7 @@ describe('AnthropicDirectQuery — reauth() / forceClientRefresh', () => {
     expect(swappedClient).not.toBe(initialClient);
   });
 
-  it('reauth() with no tokenRefresher (api-key mode) → returns null', async () => {
+  it('forceClientRefresh() with no tokenRefresher (api-key mode) → returns null', async () => {
     const provider = new AnthropicDirectProvider();
     const query = provider.query({
       prompt: singleInput('test'),
@@ -1439,11 +1779,11 @@ describe('AnthropicDirectQuery — reauth() / forceClientRefresh', () => {
     const q = query as unknown as { retry: { tokenRefresher?: unknown } };
     expect(q.retry.tokenRefresher).toBeUndefined();
 
-    const result = await query.reauth!();
+    const result = await (query as unknown as { retry: { forceClientRefresh(): Promise<{ accountId: string; oldAccountId: string; swapped: boolean } | null> } }).retry.forceClientRefresh();
     expect(result).toBeNull();
   });
 
-  it('reauth() when refresher returns null → returns null, client unchanged', async () => {
+  it('forceClientRefresh() when refresher returns null → returns null, client unchanged', async () => {
     const refresher = vi.fn(async (): Promise<Anthropic | null> => null);
 
     const provider = new AnthropicDirectProvider();
@@ -1455,7 +1795,7 @@ describe('AnthropicDirectQuery — reauth() / forceClientRefresh', () => {
     injectRefresher(query, refresher);
     const initialClient = (query as unknown as { retry: { client: unknown } }).retry.client;
 
-    const result = await query.reauth!();
+    const result = await (query as unknown as { retry: { forceClientRefresh(): Promise<{ accountId: string; oldAccountId: string; swapped: boolean } | null> } }).retry.forceClientRefresh();
 
     expect(refresher).toHaveBeenCalledOnce();
     expect(result).toBeNull();
@@ -1464,7 +1804,7 @@ describe('AnthropicDirectQuery — reauth() / forceClientRefresh', () => {
     expect(afterClient).toBe(initialClient);
   });
 
-  it('reauth() when refresher throws → returns null, no unhandled rejection', async () => {
+  it('forceClientRefresh() when refresher throws → returns null, no unhandled rejection', async () => {
     const refresher = vi.fn(async (): Promise<Anthropic | null> => {
       throw new Error('network down');
     });
@@ -1479,7 +1819,7 @@ describe('AnthropicDirectQuery — reauth() / forceClientRefresh', () => {
     const initialClient = (query as unknown as { retry: { client: unknown } }).retry.client;
 
     // Must not throw — the helper catches and returns null.
-    const result = await query.reauth!();
+    const result = await (query as unknown as { retry: { forceClientRefresh(): Promise<{ accountId: string; oldAccountId: string; swapped: boolean } | null> } }).retry.forceClientRefresh();
     expect(result).toBeNull();
     expect(refresher).toHaveBeenCalledOnce();
 
@@ -1487,7 +1827,7 @@ describe('AnthropicDirectQuery — reauth() / forceClientRefresh', () => {
     expect(afterClient).toBe(initialClient);
   });
 
-  it('concurrent reauth() calls dedup via refreshPromise (single upstream call)', async () => {
+  it('concurrent forceClientRefresh() calls dedup via refreshPromise (single upstream call)', async () => {
     let refresherCallCount = 0;
     let resolveRefresh: ((c: Anthropic | null) => void) | null = null;
     const refresher = vi.fn(async (): Promise<Anthropic | null> => {
@@ -1505,9 +1845,10 @@ describe('AnthropicDirectQuery — reauth() / forceClientRefresh', () => {
 
     injectRefresher(query, refresher);
 
-    // Fire two concurrent reauth() calls.
-    const p1 = query.reauth!();
-    const p2 = query.reauth!();
+    // Fire two concurrent forceClientRefresh() calls.
+    type RetryHandle = { retry: { forceClientRefresh(): Promise<{ accountId: string; oldAccountId: string; swapped: boolean } | null> } };
+    const p1 = (query as unknown as RetryHandle).retry.forceClientRefresh();
+    const p2 = (query as unknown as RetryHandle).retry.forceClientRefresh();
 
     // Both should now be parked on the same in-flight refreshPromise.
     expect(refresherCallCount).toBe(1);

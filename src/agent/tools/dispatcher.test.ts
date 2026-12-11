@@ -2738,6 +2738,60 @@ describe('SessionToolDispatcher — canUseTool (Dim 8 in-process permission poli
     expect(handler).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['undefined', undefined],
+    ['null', null],
+    ['empty object', {}],
+    ['unknown behavior', { behavior: 'alow' }],
+    ['ask', { behavior: 'ask' }],
+    ['string', 'allow'],
+    ['boolean', true],
+    ['array', []],
+    ['null rewrite', { behavior: 'allow', updatedInput: null }],
+    ['array rewrite', { behavior: 'allow', updatedInput: [] }],
+    ['string rewrite', { behavior: 'allow', updatedInput: 'rewritten' }],
+  ])('fails closed on a malformed permission result: %s', async (_label, result) => {
+    const handler = vi.fn(echoHandler());
+    const writer = new InMemoryTraceWriter();
+    // Deliberately violate the typed contract, as a runtime plugin can.
+    const canUseTool = (async () => result) as CanUseTool;
+    const d = makeDispatcher({
+      handlers: new Map<string, ToolHandler>([['echo', handler]]),
+      canUseTool,
+      traceWriter: writer,
+    });
+    const r = await d.execute(makeCall());
+    expect(r).toMatchObject({ isError: true, failureClass: 'permission-denied' });
+    expect(r.content).toContain('Tool "echo"');
+    expect(r.content).toContain('permission result was malformed');
+    expect(handler).not.toHaveBeenCalled();
+    const blocks = writer.events.filter((e) => e.kind === 'hook_decision');
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]!.payload).toMatchObject({
+      hookEvent: 'PreToolUse', decision: 'block', blockedTool: 'echo', reason: r.content,
+    });
+  });
+
+  it('fails closed on malformed results in the safe-classified batch path', async () => {
+    expect(defaultConcurrencyClassifier('read_file')).toBe(true);
+    const handler = vi.fn(async () => ({ content: 'should not execute' }));
+    const d = makeDispatcher({
+      handlers: new Map<string, ToolHandler>([['read_file', handler]]),
+      permissions: { allowedTools: ['read_file'] },
+      canUseTool: (async () => ({})) as unknown as CanUseTool,
+    });
+    const results = await d.executeBatch([
+      makeCall({ id: 'a', name: 'read_file' }),
+      makeCall({ id: 'b', name: 'read_file' }),
+    ]);
+    expect(results).toHaveLength(2);
+    for (const r of results) {
+      expect(r).toMatchObject({ isError: true, failureClass: 'permission-denied' });
+      expect(r.content).toContain('permission result was malformed');
+    }
+    expect(handler).not.toHaveBeenCalled();
+  });
+
   it('deny overrides a tool that the static allowlist permits (policy can restrict)', async () => {
     // 'echo' IS allowlisted, but the policy denies it. canUseTool runs AFTER
     // the allowlist, so it can further restrict — never widen.
@@ -3067,5 +3121,88 @@ describe('SessionToolDispatcher — maxOutputBytes central output cap (#661)', (
       expect(r.content).toBe(original);
       expect(r.truncated).toBeUndefined();
     }
+  });
+});
+
+describe('blockDestructiveGit gate', () => {
+  function bashHandler(): ToolHandler {
+    return async (input: unknown) => {
+      const obj = input as Record<string, unknown>;
+      return { content: `ran: ${String(obj['command'] ?? '')}` };
+    };
+  }
+  function makeDestructiveGitDispatcher(blockDestructiveGit: boolean) {
+    return new SessionToolDispatcher({
+      handlers: new Map([['bash', bashHandler()]]),
+      schemas: [...builtinToolSchemas],
+      permissions: { allowedTools: ['bash'] },
+      blockDestructiveGit,
+      hookRegistry: undefined,
+    });
+  }
+  function bashCall(command: string): ToolCall {
+    return makeCall({ name: 'bash', input: { command } });
+  }
+
+  it('blocks git checkout when blockDestructiveGit is true', async () => {
+    const dispatcher = makeDestructiveGitDispatcher(true);
+    const result = await dispatcher.execute(bashCall('git checkout main'));
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('working-tree-destructive');
+    expect(result.failureClass).toBe('permission-denied');
+    expect(result.content).toContain('git show <ref>:<path> > <path>');
+    expect(result.content).toContain('preserve local edits first');
+  });
+
+  it('allows git commit when blockDestructiveGit is true', async () => {
+    const dispatcher = makeDestructiveGitDispatcher(true);
+    const result = await dispatcher.execute(bashCall('git commit -m "x"'));
+    expect(result.isError).toBeUndefined();
+    expect(result.content).toBe('ran: git commit -m "x"');
+  });
+
+  it('allows git push when blockDestructiveGit is true', async () => {
+    const dispatcher = makeDestructiveGitDispatcher(true);
+    const result = await dispatcher.execute(bashCall('git push'));
+    expect(result.isError).toBeUndefined();
+    expect(result.content).toBe('ran: git push');
+  });
+
+  it('allows git checkout when blockDestructiveGit is false', async () => {
+    const dispatcher = makeDestructiveGitDispatcher(false);
+    const result = await dispatcher.execute(bashCall('git checkout main'));
+    expect(result.isError).toBeUndefined();
+    expect(result.content).toBe('ran: git checkout main');
+  });
+
+  it('blocks brace-group git checkout when blockDestructiveGit is true', async () => {
+    const dispatcher = makeDestructiveGitDispatcher(true);
+    const result = await dispatcher.execute(bashCall('{ git checkout main; }'));
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('working-tree-destructive');
+  });
+
+  it('blocks if/then git reset --hard when blockDestructiveGit is true', async () => {
+    const dispatcher = makeDestructiveGitDispatcher(true);
+    const result = await dispatcher.execute(bashCall('if true; then git reset --hard; fi'));
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('working-tree-destructive');
+  });
+
+  it.each([
+    ['git reset --hard', 'git reset --hard'],
+    ['git stash pop', 'git stash pop'],
+    ['git stash drop', 'git stash drop'],
+    ['git stash clear', 'git stash clear'],
+    ['git switch main', 'git switch'],
+    ['git restore .', 'git restore'],
+    ["printf 'git checkout main' | bash", 'pipe-to-shell git checkout'],
+    ['git reset --keep', 'git reset --keep'],
+    ['git reset --merge', 'git reset --merge'],
+  ])('blocks %s via dispatcher when blockDestructiveGit is true', async (cmd) => {
+    const dispatcher = makeDestructiveGitDispatcher(true);
+    const result = await dispatcher.execute(bashCall(cmd));
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('working-tree-destructive');
   });
 });

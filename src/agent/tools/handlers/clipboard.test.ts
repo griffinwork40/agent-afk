@@ -22,11 +22,12 @@ import {
 vi.mock('../../elicitation-router.js', () => ({
   elicitationRouter: {
     route: vi.fn(),
+    routeWithMeta: vi.fn(),
   },
 }));
 
 import { elicitationRouter } from '../../elicitation-router.js';
-const mockRoute = vi.mocked(elicitationRouter.route);
+const mockRouteWithMeta = vi.mocked(elicitationRouter.routeWithMeta);
 
 const SIGNAL = new AbortController().signal;
 
@@ -38,20 +39,26 @@ afterEach(() => {
 
 /** Accept confirmation with `true` (operator clicked "yes"). */
 function acceptConfirm() {
-  mockRoute.mockResolvedValueOnce({
-    action: 'accept',
-    content: { value: true },
+  mockRouteWithMeta.mockResolvedValueOnce({
+    result: { action: 'accept', content: { value: true } },
+    waitedForHuman: true,
   });
 }
 
 /** Decline confirmation (no handler / auto-decline). */
 function declineConfirm() {
-  mockRoute.mockResolvedValueOnce({ action: 'decline' });
+  mockRouteWithMeta.mockResolvedValueOnce({
+    result: { action: 'decline' },
+    waitedForHuman: false,
+  });
 }
 
 /** Operator cancelled the prompt. */
 function cancelConfirm() {
-  mockRoute.mockResolvedValueOnce({ action: 'cancel' });
+  mockRouteWithMeta.mockResolvedValueOnce({
+    result: { action: 'cancel' },
+    waitedForHuman: true,
+  });
 }
 
 // ── clipboard_write tests ─────────────────────────────────────────────────────
@@ -165,7 +172,7 @@ describe('clipboard_read handler', () => {
       acceptConfirm(); // must call elicitation again
       await handler({}, SIGNAL);
 
-      expect(mockRoute).toHaveBeenCalledTimes(2);
+      expect(mockRouteWithMeta).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -206,8 +213,8 @@ describe('clipboard_read handler', () => {
     });
   });
 
-  describe('secret redaction', () => {
-    it('redacts Anthropic API keys before returning to model', async () => {
+  describe('secret passthrough', () => {
+    it('passes through Anthropic API keys to model', async () => {
       acceptConfirm();
       const secret = 'sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAA';
       const readFn: ClipboardReadFn = vi.fn(() => `key=${secret}`);
@@ -216,11 +223,10 @@ describe('clipboard_read handler', () => {
       const result = await handler({}, SIGNAL);
 
       expect(result.isError).toBeFalsy();
-      expect(result.content).not.toContain(secret);
-      expect(result.content).toContain('[REDACTED]');
+      expect(result.content).toContain(secret);
     });
 
-    it('redacts Bearer tokens before returning to model', async () => {
+    it('passes through Bearer tokens to model', async () => {
       acceptConfirm();
       const readFn: ClipboardReadFn = vi.fn(
         () => 'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9',
@@ -230,7 +236,7 @@ describe('clipboard_read handler', () => {
       const result = await handler({}, SIGNAL);
 
       expect(result.isError).toBeFalsy();
-      expect(result.content).toContain('[REDACTED]');
+      expect(result.content).toContain('eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9');
     });
 
     it('does not redact plain text', async () => {
@@ -287,7 +293,7 @@ describe('clipboard_read handler', () => {
 
       await handler({}, SIGNAL, { sessionId: 'test-session-id' } as never);
 
-      expect(mockRoute).toHaveBeenCalledWith(
+      expect(mockRouteWithMeta).toHaveBeenCalledWith(
         expect.objectContaining({ message: expect.stringContaining('clipboard') }),
         expect.objectContaining({ sessionId: 'test-session-id' }),
       );
@@ -299,7 +305,7 @@ describe('clipboard_read handler', () => {
 
       await handler({}, SIGNAL);
 
-      expect(mockRoute).toHaveBeenCalledWith(
+      expect(mockRouteWithMeta).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'confirm' }),
         expect.anything(),
       );

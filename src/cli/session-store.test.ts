@@ -622,6 +622,39 @@ describe('session-registry bridge — storedToHandle / bindingsForStored', () =>
       expect(raw['endedAt'] as number).toBeLessThanOrEqual(after);
     });
 
+    it('saveSession writes endedAt ahead of turns, inside a 1 KiB head read', () => {
+      // The REPL startup recall decides sealed-ness from the first 1024 bytes
+      // of the sidecar (interactive/startup-recall.ts). A long first turn must
+      // not be able to push `endedAt` out of that window.
+      const stats = createSessionStats('sonnet');
+      recordTurn(stats, 'x'.repeat(5000), 'y'.repeat(5000), { sessionId: 'end-head' });
+      const p = saveSession(stats, 'end-head-test', { closeTime: true });
+      const text = readFileSync(p, 'utf-8');
+      const endedAtOffset = Buffer.byteLength(text.slice(0, text.indexOf('"endedAt"')));
+      expect(text.indexOf('"endedAt"')).toBeGreaterThan(-1);
+      expect(text.indexOf('"endedAt"')).toBeLessThan(text.indexOf('"turns"'));
+      expect(endedAtOffset + '"endedAt": 1793645244179'.length).toBeLessThan(1024);
+    });
+
+    it('saveSession writes endedAt inside 1 KiB head even with long cwd and repoRoot', () => {
+      // Regression for #4851: previously `endedAt` was written after cwd and
+      // repoRoot, so deep paths could push it past the 1024-byte head window
+      // and cause startup-recall to treat a sealed session as live (skipped).
+      const stats = createSessionStats('sonnet');
+      // 400-character paths are well above realistic values but confirm the fix
+      // is structural (position in payload) rather than relying on path-length
+      // limits.
+      stats.cwd = '/home/user/' + 'deep/nested/path/'.repeat(23) + 'project';
+      stats.repoRoot = '/home/user/' + 'deep/nested/path/'.repeat(23) + 'project';
+      recordTurn(stats, 'a', 'b', { sessionId: 'end-head-paths' });
+      const p = saveSession(stats, 'end-head-paths-test', { closeTime: true });
+      const text = readFileSync(p, 'utf-8');
+      const endedAtOffset = Buffer.byteLength(text.slice(0, text.indexOf('"endedAt"')));
+      expect(text.indexOf('"endedAt"')).toBeGreaterThan(-1);
+      expect(text.indexOf('"endedAt"')).toBeLessThan(text.indexOf('"cwd"'));
+      expect(endedAtOffset + '"endedAt": 1793645244179'.length).toBeLessThan(1024);
+    });
+
     it('saveSession writes exitReason alongside endedAt when provided', () => {
       const stats = createSessionStats('sonnet');
       recordTurn(stats, 'a', 'b', { sessionId: 'exit-reason' });
@@ -642,7 +675,7 @@ describe('session-registry bridge — storedToHandle / bindingsForStored', () =>
     });
 
     it.each([
-      'sigint', 'sigterm', 'sighup', 'exit-command', 'eof',
+      'sigint', 'sigterm', 'sighup', 'exit-command', 'eof', 'task-complete',
     ] as const)('saveSession accepts exitReason value %s', (reason) => {
       const stats = createSessionStats('sonnet');
       recordTurn(stats, 'u', 'a', { sessionId: `reason-${reason}` });

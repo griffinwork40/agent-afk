@@ -19,6 +19,7 @@
  * @module agent/tools/subagent/child-config
  */
 
+import { prepareDispatchModel } from '../dispatch-preparation.js';
 import { defaultTierModelFallback, type ChildModelSource } from '../../subagent/resolve-child-model.js';
 import type { ForkSubagentOptions } from '../../subagent/fork-types.js';
 import { SubagentManager } from '../../subagent.js';
@@ -37,11 +38,10 @@ import type { TraceSink } from '../../trace/index.js';
 import type { SubagentExecutor, SubagentExecutorContext } from '../subagent-executor.js';
 import type { AgentInput } from './input-parse.js';
 import type { ChildProviderFactoryArgs } from '../nesting.js';
+import type { DelegationCeiling } from '../tool-policy.js';
 import {
-  resolveChildModelAndProvider,
   resolveChildToolAccess,
   resolveChildBudgets,
-  resolveChildCredential,
   buildBaseChildConfig,
   wireChildNesting,
 } from './child-config.helpers.js';
@@ -96,10 +96,20 @@ export interface BuildChildConfigArgs {
     // Root (depth-0) session id for child-attribution (#2442); becomes the
     // nested executor's `parentRootSessionId`.
     rootSessionId?: string,
+    // L4-02 (#5546): caller's effective allowlist (the cage). Threaded into the
+    // nested SkillExecutor so its `ctx.allowedTools` is set and
+    // `buildForkedChildConfig` intersects skill tool lists with it.
+    callerAllowedTools?: string[],
   ) => SkillExecutor;
   surface?: Surface;
   allowedTools?: string[];
   readOnlyBash?: boolean;
+  /**
+   * Set only when this dispatch's cage was widened for a scoped delegate
+   * (see {@link scopedDispatchArgs}): the ceiling the child's own executor
+   * carries forward. Absent → the child's ceiling is this dispatch's cage.
+   */
+  delegationCeiling?: DelegationCeiling;
   agentRegistry?: AgentRegistry;
   parentModel?: AgentModelInput;
   /**
@@ -202,18 +212,29 @@ export interface BuildChildConfigResult {
 export function buildChildConfigWithoutNesting(args: BuildChildConfigArgs) {
   const { parsed, namedAgent, depth, maxDepth, defaultConfig } = args;
 
-  const { childModel, childIsOpenAI, childModelSource } = resolveChildModelAndProvider(
-    parsed, namedAgent, args.defaultSubagentModel, args.parentModel,
-  );
+  const namedModel = namedAgent?.definition.model;
+  const { model: childModel, isOpenAI: childIsOpenAI, source: childModelSource, apiKey } = prepareDispatchModel({
+    modelIntent: {
+      callSiteModel: parsed.model,
+      namedAgentModel: namedModel === 'inherit' ? args.parentModel : namedModel,
+      defaultSubagentModel: args.defaultSubagentModel,
+      // Unlike compose, parent inheritance here is opt-in via model: 'inherit'.
+      // defaultModel is intentionally omitted: the agent path does not inherit
+      // the parent model as a silent fallback — only explicit 'inherit' opts in.
+    },
+    credentialPolicy: 'resolve-then-omit-openai',
+    resolveApiKeyForModel: args.resolveApiKeyForModel,
+    parentApiKey: defaultConfig.apiKey,
+  });
   const { resolvedAccess, effectiveAllowedTools, effectiveReadOnlyBash, childWriteCapable, childSideEffectFree } =
     resolveChildToolAccess(namedAgent, args.allowedTools, args.readOnlyBash, args.agentRegistry);
   const { effectiveMaxTurns, effectiveMaxToolUseIterations } = resolveChildBudgets(parsed, namedAgent);
-  const resolvedChildApiKey = resolveChildCredential(childModel, args.resolveApiKeyForModel, defaultConfig.apiKey);
   const childConfig = buildBaseChildConfig(
     parsed, namedAgent, defaultConfig,
-    childModel, childIsOpenAI, resolvedChildApiKey,
+    childModel, childIsOpenAI, apiKey,
     effectiveMaxTurns, effectiveMaxToolUseIterations,
     depth, maxDepth,
+    effectiveAllowedTools,
   );
 
   return { childConfig, childModel, childWriteCapable, childSideEffectFree, resolvedAccess, effectiveAllowedTools, effectiveReadOnlyBash, childModelSource };

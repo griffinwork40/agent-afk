@@ -244,6 +244,15 @@ describe('hook_decision payload', () => {
     ).not.toThrow();
   });
 
+  it('parses a legacy on-disk hook_decision row carrying approvalOutcome:hard-block', () => {
+    // Traces written before the AFK gate was removed still carry this field.
+    const legacyLine = '{"ts":"2026-10-01T12:00:00.000Z","seq":3,"kind":"hook_decision",'
+      + '"payload":{"hookEvent":"PreToolUse","decision":"block","blockedTool":"bash",'
+      + '"durationMs":5,"approvalOutcome":"hard-block"}}';
+    const parsed = TraceEventSchema.safeParse(JSON.parse(legacyLine));
+    expect(parsed.success).toBe(true);
+  });
+
   it('rejects an unknown approvalOutcome value', () => {
     expect(() =>
       HookDecisionPayloadSchema.parse({
@@ -493,6 +502,28 @@ describe('abort payload', () => {
 });
 
 describe('compaction payload', () => {
+  it('round-trips optional cap drops and rejects invalid counts in both forms', () => {
+    const common = {
+      trigger: 'manual', summary: 'summary', keptTailCount: 1,
+      keepLastNConfig: 3, messagesBefore: 5, messagesAfter: 2,
+    };
+    const forms = [
+      { schema: CompactionPayloadInputSchema, payload: { ...common, preCompactionMessages: [] } },
+      { schema: CompactionPayloadPersistedSchema, payload: { ...common,
+        preCompactionMessagesRef: { path: 'sidecar.json', sizeBytes: 2, sha256: 'a'.repeat(64) } } },
+    ];
+    for (const { schema, payload } of forms) {
+      expect(schema.parse(payload)).not.toHaveProperty('summarizerInputCharsDropped');
+      for (const count of [0, 901]) {
+        expect(schema.parse({ ...payload, summarizerInputCharsDropped: count }))
+          .toHaveProperty('summarizerInputCharsDropped', count);
+      }
+      for (const count of [-1, 1.5, '901']) {
+        expect(() => schema.parse({ ...payload, summarizerInputCharsDropped: count })).toThrow();
+      }
+    }
+  });
+
   it('input form accepts inline messages array', () => {
     expect(() =>
       CompactionPayloadInputSchema.parse({

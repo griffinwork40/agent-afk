@@ -6,64 +6,26 @@
  * @module agent/tools/subagent/child-config.helpers
  */
 
-import { providerForModel } from '../../providers/index.js';
 import type { ModelProvider } from '../../provider.js';
-import { resolveChildModel, type ChildModelSource } from '../../subagent/resolve-child-model.js';
-import { applyParentCredentialFallback } from '../child-credential.js';
-import { resolveCredentialForModel } from '../../auth/credential-resolver.js';
 import { CHILD_ALLOWED_TOOLS, buildSkillRestrictedProvider, createStubParentSession } from '../nesting.js';
 import { resolveAgentToolAccess } from '../../agents/index.js';
 import { composeUnnamedWorkerPrompt } from '../system-prompt.js';
 import { isChildReplaySafe } from './retry-safety.js';
 import { isChildWriteCapable } from './write-capability.js';
+import { narrowToCage, scopedDelegateCage } from '../tool-policy.js';
 import { SubagentManager } from '../../subagent.js';
+import { agentChildOrigin, chainCanUseTool, childGateFor } from '../nesting.can-use-tool.js';
+import { applyRootOverrides } from '../dispatch-preparation.js';
+import type { CanUseTool } from '../../types.js';
 import type { RegisteredAgent, AgentRegistry } from '../../agents/index.js';
-import type { AgentModelInput, IAgentSession } from '../../types.js';
+import type { AgentDefinition } from '../../types/sdk-types.js';
+import type { IAgentSession } from '../../types.js';
 import type { AgentConfig } from '../../types/config-types.js';
+import type { EffortLevel } from '../../types/sdk-types.js';
 import type { ReadScopeInputs } from '../../subagent-read-scope.js';
 import type { SubagentExecutor, SubagentExecutorContext } from '../subagent-executor.js';
 import type { AgentInput } from './input-parse.js';
 import type { BuildChildConfigArgs, ChildParentSession } from './child-config.js';
-
-// ─── Model / Provider ────────────────────────────────────────────────────────
-
-export interface ResolvedChildModel {
-  childModel: string;
-  childIsOpenAI: boolean;
-  /** Provenance tier that chose childModel — used by the default-tier fallback. */
-  childModelSource: ChildModelSource;
-}
-
-/**
- * Resolve the child's effective model string and the provider family it routes
- * to. Must run before credential resolution so cross-provider anti-leak guards
- * (Anthropic key ↛ OpenAI child) are correct.
- *
- * Precedence: callSiteModel > namedAgentModel > defaultSubagentModel > 'sonnet'.
- * `model: 'inherit'` resolves to `parentModel` (or falls through when absent).
- */
-export function resolveChildModelAndProvider(
-  parsed: Pick<AgentInput, 'model'>,
-  namedAgent: RegisteredAgent | undefined,
-  defaultSubagentModel: AgentModelInput,
-  parentModel: AgentModelInput | undefined,
-): ResolvedChildModel {
-  let namedDefaultModel: string | undefined;
-  if (namedAgent !== undefined) {
-    const defModel = namedAgent.definition.model;
-    namedDefaultModel = defModel === 'inherit' ? parentModel : defModel;
-  }
-  const { model: childModel, source: childModelSource } = resolveChildModel(
-    {
-      callSiteModel: parsed.model,
-      namedAgentModel: namedDefaultModel,
-      defaultSubagentModel,
-    },
-    { withSource: true },
-  );
-  const childIsOpenAI = providerForModel(childModel) === 'openai-compatible';
-  return { childModel, childIsOpenAI, childModelSource };
-}
 
 // ─── Tool access ─────────────────────────────────────────────────────────────
 
@@ -93,13 +55,7 @@ export function resolveChildToolAccess(
       ? resolveAgentToolAccess(namedAgent, CHILD_ALLOWED_TOOLS)
       : undefined;
 
-  let effectiveAllowedTools: string[] | undefined = cageAllowedTools;
-  if (resolvedAccess?.allowedTools !== undefined) {
-    effectiveAllowedTools =
-      cageAllowedTools !== undefined
-        ? resolvedAccess.allowedTools.filter((t) => cageAllowedTools.includes(t))
-        : resolvedAccess.allowedTools;
-  }
+  const effectiveAllowedTools = narrowToCage(resolvedAccess?.allowedTools, cageAllowedTools);
   const effectiveReadOnlyBash =
     cageReadOnlyBash === true || resolvedAccess?.bashReadOnly === true;
 
@@ -134,6 +90,29 @@ export function resolveChildToolAccess(
   return { resolvedAccess, effectiveAllowedTools, effectiveReadOnlyBash, childWriteCapable, childSideEffectFree };
 }
 
+/**
+ * Per-dispatch cage override for a scoped delegate (#5638 regression).
+ * When the dispatching executor's owner named `agentType` in a scoped
+ * `Agent(X)` grant and the executor was wired with a ceiling, the target
+ * keeps the tools its own definition declares (bounded by the ceiling; see
+ * `scopedDelegateCage`) and its executor inherits that same ceiling.
+ * Returns `{}` (no override) in every other case, including inherit-all
+ * targets, so the #5546 narrowing stays in force.
+ */
+export function scopedDispatchArgs(
+  ctx: Pick<SubagentExecutorContext, 'allowedTools' | 'nestedAgentAllowlist' | 'delegationCeiling'>,
+  agentType: string | undefined,
+  namedAgent: RegisteredAgent | undefined,
+): Pick<BuildChildConfigArgs, 'allowedTools' | 'delegationCeiling'> {
+  const scope = ctx.nestedAgentAllowlist;
+  if (scope === undefined || agentType === undefined || !scope.includes(agentType)) return {};
+  if (namedAgent === undefined || ctx.delegationCeiling === undefined) return {};
+  const targetTools = resolveAgentToolAccess(namedAgent, CHILD_ALLOWED_TOOLS).allowedTools;
+  if (targetTools === undefined) return {};
+  const cage = scopedDelegateCage(ctx.allowedTools, targetTools, ctx.delegationCeiling);
+  return { ...(cage !== undefined ? { allowedTools: cage } : {}), delegationCeiling: ctx.delegationCeiling };
+}
+
 // ─── Budgets ─────────────────────────────────────────────────────────────────
 
 export interface ResolvedChildBudgets {
@@ -142,12 +121,20 @@ export interface ResolvedChildBudgets {
 }
 
 /**
+ * Minimal structural type covering the two fields `resolveChildBudgets` reads
+ * from a named-agent definition. Wider callers that pass a full `RegisteredAgent`
+ * are structurally compatible because `RegisteredAgent.definition` satisfies
+ * `Pick<AgentDefinition, 'maxTurns' | 'maxToolUseIterations'>`.
+ */
+export type BudgetHint = { definition: Pick<AgentDefinition, 'maxTurns' | 'maxToolUseIterations'> };
+
+/**
  * Resolve turn and tool-use-round budgets.
  * Precedence: explicit call-site > named-agent frontmatter > parse default (0 = unlimited).
  */
 export function resolveChildBudgets(
   parsed: Pick<AgentInput, 'max_turns' | 'max_turns_explicit' | 'max_tool_use_iterations' | 'max_tool_use_iterations_explicit'>,
-  namedAgent: RegisteredAgent | undefined,
+  namedAgent: BudgetHint | undefined,
 ): ResolvedChildBudgets {
   const effectiveMaxTurns: number =
     !parsed.max_turns_explicit && namedAgent?.definition.maxTurns !== undefined
@@ -163,34 +150,29 @@ export function resolveChildBudgets(
   return { effectiveMaxTurns, effectiveMaxToolUseIterations };
 }
 
-// ─── Credential resolution ───────────────────────────────────────────────────
-
-/**
- * Resolve the child's API key, applying a parent-credential fallback for
- * Anthropic children whose per-model resolution comes up empty.
- */
-export function resolveChildCredential(
-  childModel: string,
-  resolveApiKeyForModel: ((model: string) => string | undefined) | undefined,
-  parentApiKey: string | undefined,
-): string | undefined {
-  return applyParentCredentialFallback({
-    childModel,
-    resolved: resolveApiKeyForModel
-      ? resolveApiKeyForModel(childModel)
-      : resolveCredentialForModel(childModel),
-    parentApiKey,
-  });
-}
-
 // ─── Base config object ───────────────────────────────────────────────────────
 
 /**
  * Construct the base `AgentConfig` object from resolved fields. Provider
  * wiring happens separately in `wireChildNesting`.
  */
+/**
+ * Whether an effective tool allowlist has no write or shell tools, making the
+ * agent read-only for the purposes of tool-convention prompt selection (#5312).
+ *
+ * "Write/shell" is defined as any of: edit_file, write_file, patch_apply,
+ * bash, Bash (Claude-Code alias), Edit (Claude-Code alias), Write
+ * (Claude-Code alias). An undefined allowlist (inherit-all) is treated as
+ * NOT read-only — the agent may have write access.
+ */
+function isReadOnlyToolSurface(allowedTools: string[] | undefined): boolean {
+  if (allowedTools === undefined) return false;
+  const WRITE_OR_SHELL = new Set(['edit_file', 'write_file', 'patch_apply', 'bash', 'Bash', 'Edit', 'Write']);
+  return !allowedTools.some((t) => WRITE_OR_SHELL.has(t));
+}
+
 export function buildBaseChildConfig(
-  parsed: Pick<AgentInput, 'cwd' | 'writeRoots' | 'readRoots'>,
+  parsed: Pick<AgentInput, 'cwd' | 'writeRoots' | 'readRoots' | 'effort'>,
   namedAgent: RegisteredAgent | undefined,
   defaultConfig: SubagentExecutorContext['defaultConfig'],
   childModel: string,
@@ -200,11 +182,28 @@ export function buildBaseChildConfig(
   effectiveMaxToolUseIterations: number,
   depth: number,
   maxDepth: number,
+  effectiveAllowedTools?: string[] | undefined,
 ): AgentConfig {
   const systemPromptParts =
     namedAgent !== undefined
-      ? { systemPrompt: namedAgent.definition.prompt }
+      ? {
+          systemPrompt: namedAgent.definition.prompt,
+          isNamedAgent: true as const,
+          ...(isReadOnlyToolSurface(effectiveAllowedTools) ? { isReadOnlyAgent: true as const } : {}),
+          // Capture effective tool list so assemblers can derive memory-prompt
+          // tier from the actual grant (memory_update absent → search-only) #5310.
+          ...(effectiveAllowedTools !== undefined ? { namedAgentGrantedTools: effectiveAllowedTools } : {}),
+        }
       : { systemPrompt: composeUnnamedWorkerPrompt(defaultConfig.operatorOverlay), isUnnamedWorker: true as const };
+
+  // Effort precedence: per-call > named-agent frontmatter > model default (undefined).
+  // The parent's own effort is intentionally NOT inherited.
+  const effectiveEffort: EffortLevel | undefined =
+    parsed.effort ??
+    (namedAgent?.definition.effort !== undefined &&
+     typeof namedAgent.definition.effort === 'string'
+      ? namedAgent.definition.effort as EffortLevel
+      : undefined);
 
   return {
     model: childModel,
@@ -216,9 +215,8 @@ export function buildBaseChildConfig(
     maxToolUseIterations: effectiveMaxToolUseIterations,
     depth: depth + 1,
     maxDepth,
-    ...(parsed.cwd !== undefined ? { cwd: parsed.cwd } : {}),
-    ...(parsed.writeRoots !== undefined ? { writeRoots: parsed.writeRoots } : {}),
-    ...(parsed.readRoots !== undefined ? { extraReadRoots: parsed.readRoots } : {}),
+    ...applyRootOverrides(parsed),
+    ...(effectiveEffort !== undefined ? { effort: effectiveEffort } : {}),
     ...(namedAgent === undefined && defaultConfig.skillDispatchName !== undefined
       ? { skillDispatchName: defaultConfig.skillDispatchName }
       : {}),
@@ -277,11 +275,22 @@ export function wireChildNesting(w: WireChildNestingArgs): WireChildNestingResul
       ...nestedExecutorInherits(args),
       ...(args.delegationBudget !== undefined ? { delegationBudget: args.delegationBudget } : {}),
       ...(args.continuationRegistry !== undefined ? { continuationRegistry: args.continuationRegistry } : {}),
-      ...(args.allowedTools !== undefined ? { allowedTools: args.allowedTools } : {}),
-      ...(args.readOnlyBash ? { readOnlyBash: true } : {}),
+      // L4-01 (#5546): pass the intersected effectiveAllowedTools (def ∩ cage)
+      // rather than the raw args.allowedTools (cage only). Without this, a
+      // restricted named agent that is permitted to dispatch can spawn a
+      // grandchild whose tool surface is wider than the named agent's own
+      // effective allowlist.
+      ...(effectiveAllowedTools !== undefined ? { allowedTools: effectiveAllowedTools } : {}),
+      ...(effectiveReadOnlyBash ? { readOnlyBash: true } : {}),
       ...(args.agentRegistry !== undefined ? { agentRegistry: args.agentRegistry } : {}),
+      // Scoped delegation ceiling: the bound this child's named delegates may
+      // widen up to. A widened dispatch carries its parent's ceiling forward;
+      // otherwise the cage this child was dispatched under is the ceiling.
       ...(resolvedAccess?.nestedAgentTypes !== undefined
-        ? { nestedAgentAllowlist: resolvedAccess.nestedAgentTypes }
+        ? {
+            nestedAgentAllowlist: resolvedAccess.nestedAgentTypes,
+            delegationCeiling: args.delegationCeiling ?? { tools: args.allowedTools },
+          }
         : {}),
       parentModel: childConfig.model,
       ...(args.parentRootSessionId !== undefined ? { parentRootSessionId: args.parentRootSessionId } : {}),
@@ -294,6 +303,7 @@ export function wireChildNesting(w: WireChildNestingArgs): WireChildNestingResul
           args.namedAgent === undefined ? args.defaultConfig.skillDispatchName : undefined,
           childParentSession,
           args.parentRootSessionId,
+          effectiveAllowedTools, // L4-02 (#5546): thread caller cage into nested SkillExecutor
         )
       : undefined;
 
@@ -307,12 +317,18 @@ export function wireChildNesting(w: WireChildNestingArgs): WireChildNestingResul
       ...(childConfig.customTools !== undefined && childConfig.customTools.length > 0
         ? { customTools: childConfig.customTools }
         : {}),
+      origin: agentChildOrigin(depth + 1, args.namedAgent?.name, args.parsed.id_prefix, currentCwd), // surface gate label + child cwd
     });
     childConfig.provider = rebuildProvider(String(childConfig.model));
 
     return { childParentSession, childManager, rebuildProvider };
   }
 
+  // Depth-cap / no-factory child: surface gate looked up from the factory
+  // (absent => undefined). Fresh callback per construction, as on the factory path.
+  const capGate = (): CanUseTool | undefined =>
+    childGateFor(args.childProviderFactory, agentChildOrigin(depth + 1, args.namedAgent?.name, args.parsed.id_prefix, currentCwd));
+  const gateArg = (g: CanUseTool | undefined): [CanUseTool] | [] => (g !== undefined ? [g] : []);
   if (effectiveAllowedTools !== undefined || effectiveReadOnlyBash) {
     const rebuildProvider = (model: string): ModelProvider => buildSkillRestrictedProvider(
       effectiveAllowedTools ?? [...CHILD_ALLOWED_TOOLS],
@@ -320,11 +336,15 @@ export function wireChildNesting(w: WireChildNestingArgs): WireChildNestingResul
       effectiveReadOnlyBash,
       args.defaultConfig.openaiBaseUrl,
       args.workspaceStore,
+      ...gateArg(capGate()), // trailing arg only when a surface gate is configured
     );
     childConfig.provider = rebuildProvider(String(childConfig.model));
     return { childParentSession: undefined, childManager: undefined, rebuildProvider };
   }
 
+  const gate = capGate();
+  // No prebuilt provider: the session's bare resolver reads config.canUseTool.
+  if (gate !== undefined) childConfig.canUseTool = chainCanUseTool(childConfig.canUseTool, gate);
   return { childParentSession: undefined, childManager: undefined };
 }
 

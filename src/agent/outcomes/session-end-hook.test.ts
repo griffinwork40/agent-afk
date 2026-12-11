@@ -8,13 +8,14 @@
  *   - appendArtifacts merges correctly (store integration)
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createOutcomeSessionEndHook } from './session-end-hook.js';
+import { artifactsFromOutcomes, closureFromTrace, createOutcomeSessionEndHook } from './session-end-hook.js';
 import { readRecord, writeRecord, appendArtifacts, upsertVotes } from './store.js';
 import type { VerifiedOutcome } from './schema.js';
+import * as sessionOutcomes from './session-outcomes.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -80,6 +81,19 @@ describe('createOutcomeSessionEndHook', () => {
       parentSessionId: 'root-1',
     });
     expect(result).toEqual({});
+  });
+
+  it('bypasses the shared outcomes memo on reset but uses it on close', () => {
+    const outcomes = vi.spyOn(sessionOutcomes, 'getSessionOutcomes').mockResolvedValue(null);
+    try {
+      const hook = createOutcomeSessionEndHook();
+      hook({ event: 'SessionEnd', sessionId: 'root-reset', reason: 'reset' });
+      expect(outcomes).toHaveBeenLastCalledWith('root-reset', {}, { memoize: false });
+      hook({ event: 'SessionEnd', sessionId: 'root-reset', reason: 'close' });
+      expect(outcomes).toHaveBeenLastCalledWith('root-reset', {}, { memoize: true });
+    } finally {
+      outcomes.mockRestore();
+    }
   });
 
   it('returns {} synchronously for a root session (fire-and-forget)', () => {
@@ -229,63 +243,132 @@ describe('closureFromTrace non-normal reasons map to unknown (finding #1)', () =
   // 'budget_exceeded', 'hook_blocked', and 'max_turns_exceeded' must NOT
   // produce closure_reason='normal' in the outcome store.  Only
   // 'model_end_turn' should produce 'normal'; all others are 'unknown'.
-  // This is verified via upsertVotes with closureReason option (the same path
-  // closureFromTrace feeds into), then inspecting the stored record.
-  it('upsertVotes with closureReason=unknown stores unknown and treats as non-normal', () => {
-    const base = {
-      schema_version: 1 as const,
-      session_id: 'sess-hook-unknown',
-      label: 'unknown' as const,
-      confidence: 0,
-      state: 'provisional' as const,
-      settles_after: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString(),
-      session_kind: 'text' as const,
-      self_report: 'none' as const,
-      artifacts: { commits: [], prs: [], repo: null },
-    };
-    // Simulates what closureFromTrace returns for 'truncated'/'timeout'/etc.
-    upsertVotes(
-      'sess-hook-unknown',
-      [],
-      base,
-      { outcomesDir: tmpDir, closureReason: 'unknown' },
+  // These tests call closureFromTrace directly on real trace files.
+
+  function makeTrace(name: string, reason: string): string {
+    const tracePath = join(tmpDir, `finding1-${name}.jsonl`);
+    writeFileSync(
+      tracePath,
+      JSON.stringify({ kind: 'closure', payload: { reason, finalTurnCount: 1, finalCostUsd: 0.01 } }) + '\n',
+      'utf8',
     );
-    const rec = readRecord('sess-hook-unknown', tmpDir);
-    expect(rec?.closure_reason).toBe('unknown');
-    // Verify the record is stored with the unknown reason — this confirms the
-    // hook now writes 'unknown' instead of 'normal' for abnormal trace reasons.
+    return tracePath;
+  }
+
+  it('truncated maps to unknown', () => {
+    expect(closureFromTrace(makeTrace('truncated', 'truncated'))).toEqual({ reason: 'unknown' });
   });
 
-  it('trace file with model_end_turn reason produces closure_reason=normal', () => {
-    // Write a minimal trace file with a closure event carrying model_end_turn
-    const traceDir = join(tmpDir, 'trace-normal');
-    mkdirSync(traceDir, { recursive: true });
-    const tracePath = join(traceDir, 'trace.jsonl');
-    writeFileSync(tracePath, JSON.stringify({
-      kind: 'closure',
-      payload: { reason: 'model_end_turn', finalTurnCount: 3, finalCostUsd: 0.01, finalTokens: {} },
-    }) + '\n', 'utf8');
+  it('timeout maps to unknown', () => {
+    expect(closureFromTrace(makeTrace('timeout', 'timeout'))).toEqual({ reason: 'unknown' });
+  });
 
-    // The closureFromTrace function (internal) would return { reason: 'normal' }
-    // for model_end_turn.  Verify this via the upsertVotes path with the
-    // closureReason that would be computed from such a trace.
+  it('budget_exceeded maps to unknown', () => {
+    expect(closureFromTrace(makeTrace('budget_exceeded', 'budget_exceeded'))).toEqual({ reason: 'unknown' });
+  });
+
+  it('hook_blocked maps to unknown', () => {
+    expect(closureFromTrace(makeTrace('hook_blocked', 'hook_blocked'))).toEqual({ reason: 'unknown' });
+  });
+
+  it('max_turns_exceeded maps to unknown', () => {
+    expect(closureFromTrace(makeTrace('max_turns_exceeded', 'max_turns_exceeded'))).toEqual({ reason: 'unknown' });
+  });
+
+  it('model_end_turn maps to normal', () => {
+    expect(closureFromTrace(makeTrace('model_end_turn', 'model_end_turn'))).toEqual({ reason: 'normal' });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #4896: closureFromTrace must return the LAST root closure reason
+//
+// Before this fix the function returned on the first closure line of any
+// kind, which on a multi-cycle REPL trace is cycle 1's reason (or a child's),
+// not the root cycle that ended. These tests run the real reader on real files.
+// ---------------------------------------------------------------------------
+
+function rootClosure(reason: string): string {
+  return JSON.stringify({ kind: 'closure', payload: { reason, finalTurnCount: 1, finalCostUsd: 0.1 } });
+}
+
+function childClosure(reason: string): string {
+  return JSON.stringify({
+    kind: 'closure',
+    payload: { reason, subagentId: 'child-1', finalTurnCount: 1, finalCostUsd: 0.05 },
+  });
+}
+
+function writeTrace(name: string, lines: string[]): string {
+  const tracePath = join(tmpDir, `${name}.jsonl`);
+  writeFileSync(tracePath, lines.join('\n') + '\n', 'utf8');
+  return tracePath;
+}
+
+describe('#4896 closureFromTrace returns last root closure reason', () => {
+  it('root iteration_cap then root model_end_turn gives normal', () => {
+    const tracePath = writeTrace('cap-then-clean', [rootClosure('iteration_cap'), rootClosure('model_end_turn')]);
+    expect(closureFromTrace(tracePath)).toEqual({ reason: 'normal' });
+  });
+
+  it('root model_end_turn then root iteration_cap gives iteration_cap', () => {
+    const tracePath = writeTrace('clean-then-cap', [rootClosure('model_end_turn'), rootClosure('iteration_cap')]);
+    expect(closureFromTrace(tracePath)).toEqual({ reason: 'iteration_cap' });
+  });
+
+  it('a trailing child closure is skipped: root model_end_turn still gives normal', () => {
+    const tracePath = writeTrace('root-then-child', [rootClosure('model_end_turn'), childClosure('budget_exceeded')]);
+    expect(closureFromTrace(tracePath)).toEqual({ reason: 'normal' });
+  });
+
+  it('a trace whose only closure is a child closure gives null', () => {
+    const tracePath = writeTrace('child-only', [childClosure('budget_exceeded')]);
+    expect(closureFromTrace(tracePath)).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// OutcomesV1 → legacy artifacts mapping + persistence
+// ---------------------------------------------------------------------------
+
+const OUT = {
+  schemaVersion: 1 as const,
+  cwd: '/repo',
+  startHead: null,
+  endHead: 'b'.repeat(40),
+  commits: [
+    { sha: 'b'.repeat(40), repo: '/repo', subject: 's', source: 'git_log' as const },
+    { sha: 'c'.repeat(7), repo: '/repo', subject: 't', source: 'effect_ledger' as const },
+  ],
+  prs: [{ url: 'https://github.com/o/r/pull/3', action: 'create' as const }],
+  filesChanged: [],
+  filesChangedTruncated: false,
+  schedules: [],
+  services: [],
+  terminalState: null,
+};
+
+describe('artifactsFromOutcomes', () => {
+  it('maps commits to shas, prs to urls, repo to cwd', () => {
+    expect(artifactsFromOutcomes(OUT)).toEqual({
+      commits: ['b'.repeat(40), 'ccccccc'],
+      prs: ['https://github.com/o/r/pull/3'],
+      repo: '/repo',
+      commitRepos: { ['b'.repeat(40)]: '/repo', ccccccc: '/repo' },
+    });
+  });
+
+  it('upsertVotes persists the full outcomes object and backfills a child skeleton', () => {
+    appendArtifacts('sess-o', { commits: ['d'.repeat(7)] }, { outcomesDir: tmpDir });
     upsertVotes(
-      'sess-trace-normal',
+      'sess-o',
       [],
-      {
-        schema_version: 1 as const,
-        session_id: 'sess-trace-normal',
-        label: 'unknown' as const,
-        confidence: 0,
-        state: 'provisional' as const,
-        settles_after: null,
-        session_kind: 'text' as const,
-        self_report: 'none' as const,
-        artifacts: { commits: [], prs: [], repo: null },
-      },
-      { outcomesDir: tmpDir, closureReason: 'normal' },
+      { ...makeOutcome('sess-o'), artifacts: artifactsFromOutcomes(OUT), outcomes: OUT },
+      { outcomesDir: tmpDir },
     );
-    const rec = readRecord('sess-trace-normal', tmpDir);
-    expect(rec?.closure_reason).toBe('normal');
+    const rec = readRecord('sess-o', tmpDir)!;
+    expect(rec.outcomes).toEqual(OUT);
+    expect(rec.artifacts.commits).toEqual(['ddddddd', 'b'.repeat(40), 'ccccccc']);
+    expect(rec.artifacts.repo).toBe('/repo');
   });
 });

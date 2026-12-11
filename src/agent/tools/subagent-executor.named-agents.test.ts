@@ -140,6 +140,7 @@ describe('SubagentExecutor named-agent dispatch', () => {
         abortSignal: new AbortController().signal,
       } as never,
       defaultConfig: { apiKey: 'k', systemPrompt: 'BASE PROMPT' },
+      defaultSubagentModel: 'claude-sonnet-4-5',
       depth: 0,
       childProviderFactory: childProviderFactory as never,
       agentRegistry: makeRegistry([RESEARCH, GIT, INHERIT_AGENT, PINNED_AGENT]),
@@ -354,6 +355,25 @@ describe('SubagentExecutor named-agent dispatch', () => {
       expect(forkSubagent).toHaveBeenCalledTimes(1);
     });
 
+    // #5638 regression: a scoped delegate keeps its own declared tools.
+    const SHELL_LESS_CAGE = ['read_file', 'grep', 'glob', 'agent'];
+    it('an in-scope delegate keeps its own bash behind the read-only gate', async () => {
+      const executor = makeExecutor({
+        nestedAgentAllowlist: ['git-investigator'],
+        allowedTools: SHELL_LESS_CAGE,
+        delegationCeiling: { tools: undefined },
+      });
+      await executor.execute(makeCall({ prompt: 'go', agent_type: 'git-investigator' }));
+      expect(factoryCalls[0]?.['allowedTools']).toEqual(expect.arrayContaining(['bash', 'read_file']));
+      expect(factoryCalls[0]?.['readOnlyBash']).toBe(true);
+    });
+
+    it('does not widen without a wired delegation ceiling (fail-closed)', async () => {
+      const executor = makeExecutor({ nestedAgentAllowlist: ['git-investigator'], allowedTools: SHELL_LESS_CAGE });
+      await executor.execute(makeCall({ prompt: 'go', agent_type: 'git-investigator' }));
+      expect(factoryCalls[0]?.['allowedTools']).not.toContain('bash');
+    });
+
     it('rejects an out-of-scope agent_type without forking', async () => {
       const executor = makeExecutor({ nestedAgentAllowlist: ['git-investigator'] });
       // research-agent IS in the registry (resolves fine) but is out of scope.
@@ -434,9 +454,18 @@ describe('SubagentExecutor named-agent dispatch', () => {
   });
 
   describe('describeAgentTool', () => {
-    it('returns the static def without a registry', () => {
-      const executor = makeExecutor({ agentRegistry: undefined });
-      expect(executor.describeAgentTool()).toBe(agentTool);
+    it('returns a def structurally equivalent to the static def when no registry is wired', () => {
+      // Wire a background registry so hasBackgroundRegistry=true: this test is about agentRegistry
+      // absence, not background-registry absence. The #4876 no-background path is covered in
+      // tool-def.test.ts.
+      const executor = makeExecutor({ agentRegistry: undefined, backgroundRegistry: {} as never });
+      const def = executor.describeAgentTool();
+      // Since #4509 buildAgentToolDef always patches the model.description with live slot bindings,
+      // so it returns a new object rather than the static agentTool reference.
+      expect(def!.name).toBe(agentTool.name);
+      expect(def!.description).toBe(agentTool.description);
+      // The input_schema is a superset: model.description is dynamic, all other props are identical.
+      expect(def!.input_schema.type).toBe(agentTool.input_schema.type);
     });
 
     it('description is static even when a registry is wired (#4217)', () => {
@@ -444,12 +473,28 @@ describe('SubagentExecutor named-agent dispatch', () => {
       // that listing moves to the system-prompt tail via describeAgentTypeListing().
       const executor = makeExecutor();
       const def = executor.describeAgentTool();
-      expect(def.description).not.toContain('research-agent');
-      expect(def.description).not.toContain('git-investigator');
+      expect(def!.description).not.toContain('research-agent');
+      expect(def!.description).not.toContain('git-investigator');
       // The description still refers the model to the system prompt.
-      expect(def.description).toContain('system prompt');
+      expect(def!.description).toContain('system prompt');
       // The agent_type property is still wired into the schema.
-      expect(def.input_schema.properties).toHaveProperty('agent_type');
+      expect(def!.input_schema.properties).toHaveProperty('agent_type');
+    });
+
+    // #4873: scoped child agents must have an appropriately constrained tool def.
+    it('returns null for empty allowlist (agent tool must be omitted entirely)', () => {
+      const executor = makeExecutor({ nestedAgentAllowlist: [] });
+      expect(executor.describeAgentTool()).toBeNull();
+    });
+
+    it('constrains agent_type to enum of allowed types when allowlist is non-empty', () => {
+      const executor = makeExecutor({ nestedAgentAllowlist: ['git-investigator'] });
+      const def = executor.describeAgentTool();
+      expect(def).not.toBeNull();
+      const agentTypeProp = def!.input_schema.properties?.['agent_type'] as
+        | { enum?: string[]; description?: string }
+        | undefined;
+      expect(agentTypeProp?.enum).toEqual(['git-investigator']);
     });
   });
 
@@ -465,6 +510,19 @@ describe('SubagentExecutor named-agent dispatch', () => {
     it('returns empty string when no registry is wired', () => {
       const executor = makeExecutor({ agentRegistry: undefined });
       expect(executor.describeAgentTypeListing()).toBe('');
+    });
+
+    // #4873: scoped child agents must only see the types they are permitted to dispatch.
+    it('returns empty string when allowlist is empty (no dispatch permitted)', () => {
+      const executor = makeExecutor({ nestedAgentAllowlist: [] });
+      expect(executor.describeAgentTypeListing()).toBe('');
+    });
+
+    it('filters listing to only allowed types when allowlist is non-empty', () => {
+      const executor = makeExecutor({ nestedAgentAllowlist: ['git-investigator'] });
+      const listing = executor.describeAgentTypeListing();
+      expect(listing).toContain('git-investigator');
+      expect(listing).not.toContain('research-agent');
     });
   });
 });

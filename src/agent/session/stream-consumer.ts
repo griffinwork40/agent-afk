@@ -126,6 +126,8 @@ export function usageToMetadata(usage: ProviderUsage, sessionId: string | undefi
     durationMs: usage.durationMs,
     durationApiMs: usage.durationApiMs,
     totalCostUsd: usage.totalCostUsd,
+    ...(usage.overageCostUsd !== undefined ? { overageCostUsd: usage.overageCostUsd } : {}),
+    ...(usage.overageRequests !== undefined ? { overageRequests: usage.overageRequests } : {}),
     isError: usage.isError,
     usage: Object.keys(usageObj).length > 0 ? usageObj : undefined,
     modelUsage: usage.modelUsage,
@@ -266,6 +268,15 @@ function mapProgressEvent(progress: ProviderProgress): OutputEvent {
 
 /** Map a provider `paused` event to the output-layer `paused` shape. */
 function mapPausedEvent(event: Extract<ProviderEvent, { type: 'paused' }>): Extract<OutputEvent, { type: 'paused' }> {
+  if (event.reason === 'network') {
+    return {
+      type: 'paused',
+      reason: 'network',
+      autoResume: true,
+      waitDeadline: event.waitDeadline,
+      attempt: event.attempt,
+    };
+  }
   return {
     type: 'paused', reason: event.reason,
     ...(event.resetsAt !== undefined && { resetsAt: event.resetsAt }),
@@ -428,7 +439,15 @@ export function transformProviderEvent(
       // `default: return null`). A missing case is the same silent-drop bug this
       // channel exists to fix — the tsc compiler catches it when the switch is
       // exhaustive, so do not remove the `default` arm either.
-      return { type: 'notice', text: event.text, kind: event.kind };
+      //
+      // Contract: forward `fallback` when present (kind: 'model-fallback').
+      // Omit the key entirely when absent — exactOptionalPropertyTypes style.
+      return {
+        type: 'notice',
+        text: event.text,
+        kind: event.kind,
+        ...(event.fallback !== undefined ? { fallback: event.fallback } : {}),
+      };
 
     case 'tool.activity':
       // Live tool-activity marker (Phase 2, issue #516). Surfaces on TTY REPL

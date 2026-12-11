@@ -28,6 +28,7 @@ import { env } from '../../../config/env.js';
 import { errorMessage } from '../../../utils/errors.js';
 import { debugLog } from '../../../utils/debug.js';
 import { sleep } from '../../../utils/sleep.js';
+import { ensureAfkExcludes } from '../../worktree/worktree-scratch.js';
 import { runWorktreeSetup, type SetupCommandRunner, type WorktreeSetupResult } from '../../worktree/worktree-setup.js';
 
 /** Default git runner. Exported so callers without their own can reuse it. */
@@ -44,15 +45,22 @@ export interface RepoContext {
  * Resolve the repo root from `cwd` via `--git-common-dir` so the answer is the
  * MAIN checkout even when `cwd` itself is a linked worktree. Throws when `cwd`
  * is not inside a git repository.
+ *
+ * When `explicitRepo` is provided (an absolute path supplied by the caller),
+ * it is used as the anchor for `--git-common-dir` instead of `cwd`. This lets
+ * the `worktree` tool work when the session cwd is not inside any git repo
+ * (e.g. daemon tasks running with cwd $HOME, research sessions in scratch dirs).
  */
 export async function resolveRepoContext(
   execFile: ExecFileFn,
   cwd: string,
+  explicitRepo?: string,
 ): Promise<RepoContext> {
-  const result = await execFile('git', ['--no-optional-locks', '-C', cwd, 'rev-parse', '--git-common-dir']);
+  const anchor = explicitRepo ?? cwd;
+  const result = await execFile('git', ['--no-optional-locks', '-C', anchor, 'rev-parse', '--git-common-dir']);
   const raw = result.stdout.trim();
   if (!raw) throw new Error('Not in a git repository.');
-  const absoluteGitDir = isAbsolute(raw) ? raw : resolve(cwd, raw);
+  const absoluteGitDir = isAbsolute(raw) ? raw : resolve(anchor, raw);
   const repoRoot = dirname(absoluteGitDir);
   return { repoRoot, afkWorktreesRoot: join(repoRoot, '.afk-worktrees') };
 }
@@ -218,6 +226,11 @@ export async function createManagedWorktree(
   // path must do the same. Awaited but non-throwing, so it orders before the
   // meta write without being able to fail the create.
   await registerWorktreeRoot(repoRoot);
+  // Shared info/exclude entries: `/.afk-scratch/` (hidden from git status, but
+  // disposable only because the meta below opts this tree in; the probe
+  // requires each tree's own opt-in) and `/.afk-worktree-meta.json` (applies to
+  // every tree, so the meta file alone never reads as dirty). Never throws.
+  await ensureAfkExcludes(execFile, repoRoot);
   // Meta write is what makes this tree a first-class citizen of the sweep
   // protocol (age from createdAt, PID liveness). Best-effort: never fail the
   // create over the rev-parse or the write.
@@ -233,6 +246,7 @@ export async function createManagedWorktree(
       createdAt: new Date().toISOString(),
       baseSha,
       baseBranch: baseRef,
+      scratchDisposable: true,
     });
   } catch { /* best-effort */ }
   // Invariant (#3601): setup runs only AFTER the meta write, so the sweep
@@ -260,25 +274,41 @@ export async function isManagedWorktreeDirty(
   }
 }
 
-/** Commits the worktree HEAD is ahead of its recorded base (0 if unknowable). */
+/**
+ * Commits the worktree HEAD is ahead of its recorded base.
+ *
+ * Returns `{ ahead: number, errorMessage?: string }`.
+ * - When meta is missing or baseSha is empty, returns `{ ahead: 0 }` (unknowable
+ *   without it; the dirty/lock guards cover this path).
+ * - When the rev-list git command FAILS, returns `{ ahead: 1, errorMessage }` to
+ *   satisfy INV-037: commitsUnpushed fails SAFE — never derive zero-ahead from
+ *   a git error. The sentinel 1 causes the caller to treat the tree as having
+ *   uncommitted work and refuse removal.
+ */
 export async function managedWorktreeCommitsAhead(
   execFile: ExecFileFn,
   repoRoot: string,
   worktreePath: string,
-): Promise<number> {
-  // Base SHA from meta when available; unknowable without it → report 0 and
-  // rely on the dirty/lock guards (mirrors the sweep engine's fallback).
+): Promise<{ ahead: number; errorMessage?: string }> {
+  let metaBaseSha: string | undefined;
   try {
     const metaRaw = await fs.readFile(join(worktreePath, '.afk-worktree-meta.json'), 'utf-8');
     const meta = JSON.parse(metaRaw) as { baseSha?: string };
-    if (!meta.baseSha) return 0;
+    metaBaseSha = meta.baseSha ?? undefined;
+  } catch {
+    // No meta file — unknowable, same as empty baseSha.
+  }
+  if (!metaBaseSha) return { ahead: 0 };
+  try {
     const head = await execFile('git', ['--no-optional-locks', '-C', worktreePath, 'rev-parse', 'HEAD']);
     const count = await execFile('git', [
-      '--no-optional-locks', '-C', repoRoot, 'rev-list', `${meta.baseSha}..${head.stdout.trim()}`, '--count',
+      '--no-optional-locks', '-C', repoRoot, 'rev-list', `${metaBaseSha}..${head.stdout.trim()}`, '--count',
     ]);
-    return parseInt(count.stdout.trim(), 10) || 0;
-  } catch {
-    return 0;
+    const n = parseInt(count.stdout.trim(), 10);
+    return { ahead: Number.isInteger(n) && n >= 0 ? n : 1 };
+  } catch (err) {
+    // INV-037: rev-list failed — preserve by reporting ahead=1, never 0.
+    return { ahead: 1, errorMessage: errorMessage(err) };
   }
 }
 
@@ -327,6 +357,21 @@ export async function removeManagedWorktreeGuarded(
 ): Promise<GuardedRemoveOutcome> {
   const { execFile, repoRoot, worktreePath, force } = args;
   if (!force) {
+    // Re-ensure before the dirty check: trees made before the meta-file entry
+    // existed (or whose create-time write failed) then stop reading dirty for
+    // that file alone. Does not opt older trees into disposable scratch: the
+    // probe still requires their own creation-time metadata.
+    const excludesOk = await ensureAfkExcludes(execFile, worktreePath);
+    if (!excludesOk) {
+      // The write failed — the meta file or scratch dir may still appear dirty,
+      // so warn here rather than leaving the user to wonder why the worktree was
+      // kept. The subsequent dirty-check is still run: if the tree is otherwise
+      // clean, git will have cached the patterns from an earlier successful write.
+      console.warn(
+        `[worktree] Warning: could not write afk exclude entries for ${worktreePath}. ` +
+        `If the worktree is kept, this may be why.`,
+      );
+    }
     if (await isManagedWorktreeDirty(execFile, worktreePath)) {
       return { removed: false, reason: 'dirty' };
     }
@@ -334,9 +379,24 @@ export async function removeManagedWorktreeGuarded(
     if (ignoredProbe.protect) {
       return { removed: false, reason: 'ignored-local-state', detail: ignoredProbe.detail, because: ignoredProbe.because };
     }
-    const ahead = await managedWorktreeCommitsAhead(execFile, repoRoot, worktreePath);
-    if (ahead > 0) {
-      return { removed: false, reason: 'commits-ahead', commitsAhead: ahead };
+    const aheadResult = await managedWorktreeCommitsAhead(execFile, repoRoot, worktreePath);
+    if (aheadResult.errorMessage !== undefined) {
+      // INV-037: rev-list failed — preserve to avoid destroying unpushed work.
+      console.warn(
+        `[worktree] Warning: commits-ahead check failed for ${worktreePath} — preserving ` +
+        `(${aheadResult.errorMessage})`,
+      );
+      return { removed: false, reason: 'commits-ahead', commitsAhead: aheadResult.ahead };
+    }
+    if (aheadResult.ahead > 0) {
+      // Allow removal when every commit is already reachable from the upstream
+      // tracking ref (i.e. the branch was pushed or merged). The work is durable
+      // on the remote, so the checkout is safe to drop without force (#4829).
+      const unpushed = await probeUnpushedCommits(execFile, worktreePath);
+      if (unpushed) {
+        return { removed: false, reason: 'commits-ahead', commitsAhead: aheadResult.ahead };
+      }
+      // All commits are upstream-reachable — fall through to removal.
     }
   }
   const gitArgs = ['-C', repoRoot, 'worktree', 'remove'];
@@ -462,7 +522,18 @@ async function probeUnpushedCommits(execFile: ExecFileFn, worktreePath: string):
   try {
     const r = await execFile('git', ['--no-optional-locks', '-C', worktreePath, 'log', '--oneline', '@{upstream}..HEAD']);
     return r.stdout.trim();
-  } catch { return 'probe-failed'; }
+  } catch {
+    // @{upstream} is not configured (branch was pushed without -u). Fall back to
+    // origin/<branch> if we can determine the current branch name.
+    // Assumes 'origin' remote; non-standard remote names fail safe to 'probe-failed'.
+    try {
+      const b = await execFile('git', ['--no-optional-locks', '-C', worktreePath, 'branch', '--show-current']);
+      const branch = b.stdout.trim();
+      if (!branch) return 'probe-failed'; // detached HEAD — fail safe
+      const r2 = await execFile('git', ['--no-optional-locks', '-C', worktreePath, 'log', '--oneline', `origin/${branch}..HEAD`]);
+      return r2.stdout.trim();
+    } catch { return 'probe-failed'; }
+  }
 }
 
 /**
@@ -472,10 +543,15 @@ async function probeUnpushedCommits(execFile: ExecFileFn, worktreePath: string):
  * lock`s it so the sweep engine never reaps it out from under work in
  * progress. Best-effort — never throws (teardown runs in a `finally`).
  *
- * History: Layer 3 re-probe added — when the initial guard says `commits-ahead`,
- * we re-query the upstream to catch the race where a subagent pushed its branch
- * but the teardown still sees stale commitsAhead data. If the re-probe finds the
- * remote holds all commits, the tree is removed rather than preserved.
+ * Layer 3 re-probe: when the initial guard says `commits-ahead`, we re-query
+ * the upstream to catch the race where a subagent pushed its branch but the
+ * teardown still sees stale commitsAhead data. If the re-probe finds the remote
+ * holds all commits, the tree is removed rather than preserved.
+ * Since #5367, `removeManagedWorktreeGuarded` already calls `probeUnpushedCommits`
+ * internally before returning `commits-ahead`, so this second probe is technically
+ * redundant. It is kept for defence-in-depth (the race window between the guard's
+ * internal probe and this point is narrow but real) and can be removed in a future
+ * cleanup pass. The cost is two cheap `git log` calls.
  */
 export async function teardownIsolatedWorktree(args: {
   execFile?: ExecFileFn;
@@ -491,8 +567,11 @@ export async function teardownIsolatedWorktree(args: {
       force: false,
     });
     if (outcome.removed) return { removed: true, preserved: false };
-    // Layer 3: when guard refused due to commits-ahead, re-probe push status.
-    // The subagent may have pushed after the commitsAhead check ran.
+    // Layer 3: re-probe push status when guard refused due to commits-ahead.
+    // NOTE: as of #5367, removeManagedWorktreeGuarded already probes internally,
+    // so this re-probe is redundant. It is kept for defence-in-depth (the race
+    // window between the guard's internal probe and this point is narrow but real)
+    // and can be removed in a future cleanup pass.
     if (outcome.reason === 'commits-ahead') {
       const unpushed = await probeUnpushedCommits(execFile, args.worktreePath);
       if (!unpushed) {

@@ -1,20 +1,21 @@
 /**
+ * History: /clear committed-band reset.
  * Regression: `/clear` must not let the previous session's transcript reappear
  * when the next slash-command menu pops up.
  *
- * Root cause: clearScreen() (bootstrap.ts) physically wipes the screen
+ * Root cause: clearScreen() (bootstrap-slash-context.ts) physically wipes the screen
  * (`\x1b[3J\x1b[2J\x1b[H`) and zeroes the overlay, but historically left the
  * compositor's committedBand populated. A surviving band is CUP-painted back
  * onto the freshly-cleared screen by repositionCommittedBand() on the next
  * shrink repaint — which a slash menu open→collapse triggers — resurrecting
  * the prior transcript.
  *
- * Fix: clearScreen() calls compositor.resetCommittedBand() (which drops the
- * band + commit-presence flags) BEFORE the physical wipe, so the next shrink
- * repaint has nothing to re-pin.
+ * Fix: clearScreen() calls prepareForScreenWipe(), which drops the band and
+ * commit-presence flags BEFORE the physical wipe, so the next shrink repaint
+ * has nothing to re-pin.
  *
  * HARD CORRECTNESS GATE: the `without the band reset` test resurrects the prior
- * transcript (the bug, proving the repro is live), while the `resetCommittedBand`
+ * transcript (the bug, proving the repro is live), while the wipe preparation
  * test does not (the fix).
  */
 
@@ -95,7 +96,6 @@ const PRIOR = 'PRIOR_SESSION_TRANSCRIPT_LINE';
 
 type Internals = {
   repaint(): void;
-  resetCommittedBand(): void;
   committedBand: string[];
 };
 
@@ -104,9 +104,7 @@ type Internals = {
  * above a tall streaming frame, then `/clear` runs, then the user opens a
  * slash menu (overlay grows) which collapses again (the shrink repaint).
  *
- * @param applyBandReset  when true, simulate the fix: call resetCommittedBand()
- *                        at the /clear point (clearScreen does this before the
- *                        physical wipe).
+ * @param applyBandReset Exercise the compositor's wipe preparation when true.
  */
 async function runClearScenario(
   applyBandReset: boolean,
@@ -140,10 +138,10 @@ async function runClearScenario(
   c.commitAbove(`${PRIOR}\n`);
 
   // 2) /clear: zero the overlay, (fix) drop the committed band, then perform
-  //    the physical screen wipe. This mirrors clearScreen() in bootstrap.ts —
-  //    setOverlay('') → resetCommittedBand() → `\x1b[3J\x1b[2J\x1b[H`.
+  //    the physical screen wipe. This mirrors the compositor calls in
+  //    bootstrap-slash-context.ts.
   c.setOverlay('');
-  if (applyBandReset) internals.resetCommittedBand();
+  if (applyBandReset) c.prepareForScreenWipe();
   const bandAfterClear = [...internals.committedBand];
   stdout.write('\x1b[3J\x1b[2J\x1b[H');
 
@@ -181,12 +179,12 @@ describe('/clear committed-band reset (transcript-resurrection regression)', () 
     ).toBe(true);
   }, 15_000);
 
-  it('resetCommittedBand drops the band so /clear cannot resurrect the prior transcript (the fix)', async () => {
+  it('prepareForScreenWipe drops the band so /clear cannot resurrect the prior transcript (the fix)', async () => {
     const { bandAfterClear, rendered } = await runClearScenario(true);
     const dump = rendered.map((l, i) => `[${String(i).padStart(2)}] ${JSON.stringify(l)}`).join('\n');
 
     // The band is dropped at the /clear point.
-    expect(bandAfterClear, 'resetCommittedBand must empty the committed band').toEqual([]);
+    expect(bandAfterClear, 'prepareForScreenWipe must empty the committed band').toEqual([]);
     // The prior transcript must NOT reappear after the menu opens and collapses.
     expect(
       rendered.some((l) => l.includes(PRIOR)),

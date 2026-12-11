@@ -134,6 +134,13 @@ export class RemoteSubagentHandle implements SubagentHandle<string> {
   readonly session: IAgentSession;
   private _status: SubagentStatus = 'idle';
   private _durationMs: number | undefined;
+  private _inFlight: Promise<unknown> | null = null;
+  /**
+   * Stored so concurrent cancel() calls join the same settling promise (#4965).
+   * Set once in cancel() and never cleared — safe because a cancelled handle is
+   * terminal and is never reused. A future reset path would need to null this out.
+   */
+  private _cancelling: Promise<void> | null = null;
   private readonly _controller: AbortController;
   private readonly _request: RemoteRunRequest;
   private readonly _deps: RemoteRunDeps;
@@ -175,29 +182,35 @@ export class RemoteSubagentHandle implements SubagentHandle<string> {
 
     this._status = 'running';
     const start = Date.now();
-    try {
-      const outcome = await runRemoteAgent(this._request, this._controller.signal, this._deps);
-      this._durationMs = Date.now() - start;
+    const p = (async () => {
+      try {
+        const outcome = await runRemoteAgent(this._request, this._controller.signal, this._deps);
+        this._durationMs = Date.now() - start;
 
-      if (outcome.kind === 'aborted') {
-        this._status = 'cancelled';
-        throw new Error(`remote agent aborted (host=${this._request.target})`);
+        if (outcome.kind === 'aborted') {
+          this._status = 'cancelled';
+          throw new Error(`remote agent aborted (host=${this._request.target})`);
+        }
+        if (outcome.kind === 'error' || outcome.kind === 'lost') {
+          this._status = 'failed';
+          // Include remoteDetail in the error message (mirrors runToResult() and remote-agent.ts handler)
+          const detail = outcome.remoteDetail ? `: ${outcome.remoteDetail}` : '';
+          throw new Error(`${outcome.reason}${detail}`);
+        }
+        // kind === 'done'
+        this._status = 'succeeded';
+        const content: string = outcome.message;
+        return { content, role: 'assistant' } as Message;
+      } catch (err) {
+        this._durationMs = Date.now() - start;
+        if (this._status === 'running') this._status = 'failed';
+        throw err;
+      } finally {
+        this._inFlight = null;
       }
-      if (outcome.kind === 'error' || outcome.kind === 'lost') {
-        this._status = 'failed';
-        // Include remoteDetail in the error message (mirrors runToResult() and remote-agent.ts handler)
-        const detail = outcome.remoteDetail ? `: ${outcome.remoteDetail}` : '';
-        throw new Error(`${outcome.reason}${detail}`);
-      }
-      // kind === 'done'
-      this._status = 'succeeded';
-      const content: string = outcome.message;
-      return { content, role: 'assistant' } as Message;
-    } catch (err) {
-      this._durationMs = Date.now() - start;
-      if (this._status === 'running') this._status = 'failed';
-      throw err;
-    }
+    })();
+    this._inFlight = p;
+    return p;
   }
 
   /**
@@ -217,33 +230,45 @@ export class RemoteSubagentHandle implements SubagentHandle<string> {
 
     this._status = 'running';
     const start = Date.now();
-    try {
-      const outcome = await runRemoteAgent(this._request, this._controller.signal, this._deps);
-      this._durationMs = Date.now() - start;
+    const p = (async () => {
+      try {
+        const outcome = await runRemoteAgent(this._request, this._controller.signal, this._deps);
+        this._durationMs = Date.now() - start;
 
-      if (outcome.kind === 'aborted') {
-        this._status = 'cancelled';
-        return buildResultFromError<string>(this.id, 'cancelled', new Error(`remote agent aborted (host=${this._request.target})`), createEmptyTrace());
+        if (outcome.kind === 'aborted') {
+          this._status = 'cancelled';
+          return buildResultFromError<string>(this.id, 'cancelled', new Error(`remote agent aborted (host=${this._request.target})`), createEmptyTrace());
+        }
+        if (outcome.kind === 'error' || outcome.kind === 'lost') {
+          this._status = 'failed';
+          // Include remoteDetail in the error message (mirrors remote-agent.ts handler)
+          const detail = outcome.remoteDetail ? `: ${outcome.remoteDetail}` : '';
+          const err = new Error(`${outcome.reason}${detail}`);
+          const partial = outcome.partial;
+          const result = buildResultFromError<string>(this.id, 'failed', err, createEmptyTrace());
+          if (partial !== undefined && partial !== '') result.partialOutput = partial;
+          return result;
+        }
+        // kind === 'done'
+        this._status = 'succeeded';
+        const msg: Message = { content: outcome.message, role: 'assistant' } as Message;
+        // Thread the remote stop reason so the parent receives a PARTIAL RESULT
+        // banner when the remote child ended with a non-clean stop (soft deadline,
+        // content-safety refusal, etc.) (#5548 L3-03).
+        const stopReason = typeof outcome.metadata?.['stopReason'] === 'string'
+          ? outcome.metadata['stopReason']
+          : undefined;
+        return buildResultFromMessage<string>(this.id, 'succeeded', msg, undefined, createEmptyTrace(), stopReason);
+      } catch (err) {
+        this._durationMs = Date.now() - start;
+        if (this._status === 'running') this._status = 'failed';
+        return buildResultFromError<string>(this.id, 'failed', err, createEmptyTrace());
+      } finally {
+        this._inFlight = null;
       }
-      if (outcome.kind === 'error' || outcome.kind === 'lost') {
-        this._status = 'failed';
-        // Include remoteDetail in the error message (mirrors remote-agent.ts handler)
-        const detail = outcome.remoteDetail ? `: ${outcome.remoteDetail}` : '';
-        const err = new Error(`${outcome.reason}${detail}`);
-        const partial = outcome.partial;
-        const result = buildResultFromError<string>(this.id, 'failed', err, createEmptyTrace());
-        if (partial !== undefined && partial !== '') result.partialOutput = partial;
-        return result;
-      }
-      // kind === 'done'
-      this._status = 'succeeded';
-      const msg: Message = { content: outcome.message, role: 'assistant' } as Message;
-      return buildResultFromMessage<string>(this.id, 'succeeded', msg, undefined, createEmptyTrace());
-    } catch (err) {
-      this._durationMs = Date.now() - start;
-      if (this._status === 'running') this._status = 'failed';
-      return buildResultFromError<string>(this.id, 'failed', err, createEmptyTrace());
-    }
+    })();
+    this._inFlight = p;
+    return p;
   }
 
   // R1: .catch() is required — if onResult throws, or if a bug allows an
@@ -251,9 +276,13 @@ export class RemoteSubagentHandle implements SubagentHandle<string> {
   // would leak into the daemon and leave the handle stuck in 'running'.
   // External constraint: Node process-level 'unhandledRejection' — any
   // naked void promise that rejects terminates the process in strict mode.
+  //
+  // onProgress is a no-op for remote handles: the SSH transport does not
+  // stream per-event output back to the caller in this implementation.
   runInBackground(
     prompt: string,
     onResult?: (result: SubagentResult<string>) => void,
+    _onProgress?: (event: import('../agent/types/session-types.js').OutputEvent) => void,
   ): void {
     void this.runToResult(prompt).then((result) => {
       onResult?.(result);
@@ -264,13 +293,28 @@ export class RemoteSubagentHandle implements SubagentHandle<string> {
 
   async cancel(): Promise<void> {
     if (this._status === 'cancelled') return;
+    // A second concurrent cancel() joins the first one's settling promise
+    // rather than returning immediately before the in-flight has resolved
+    // (#4965). Without this, the second caller observes a half-settled handle.
+    if (this._cancelling) return this._cancelling;
     this._status = 'cancelled';
     // Aborting the controller propagates the abort signal into runRemoteAgent,
     // which then sends `kill <pid>` on the remote (best-effort).
     this._controller.abort('cancelled');
+    // Await the in-flight run so callers that await cancel() observe a fully
+    // settled state (status no longer 'running') before proceeding. The
+    // AbortController signal causes runRemoteAgent to resolve quickly, so this
+    // does not block indefinitely. Swallow any error — it has already been
+    // reflected in _status by the run promise's own catch branch.
+    this._cancelling = this._inFlight
+      ? this._inFlight.catch(() => undefined).then(() => undefined)
+      : Promise.resolve();
+    return this._cancelling;
   }
 
-  async teardown(): Promise<void> {
+  async teardown(
+    _options?: { deferInjectContextToCaller?: boolean },
+  ): Promise<void> {
     // For a remote handle, teardown is a no-op — there is no local session
     // to close. If the handle is still running, cancel it.
     if (this._status === 'running') await this.cancel();
@@ -283,6 +327,6 @@ export class RemoteSubagentHandle implements SubagentHandle<string> {
   /** No-op: remote handles have no local message queue. */
   sendMessage(_text: string): void { /* no-op */ }
 
-  /** No-op: inter-round steering requires an in-process provider loop. */
-  steer(_text: string): void { /* no-op */ }
+  /** No-op: inter-round steering requires an in-process provider loop. Always returns false. */
+  steer(_text: string): boolean { return false; }
 }

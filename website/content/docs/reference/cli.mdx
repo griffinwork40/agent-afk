@@ -29,6 +29,7 @@ Usage: `afk [options] [command]`
 | `config` | View or edit AFK configuration (afk.config.json + afk.env) |
 | `daemon` | Run agent-afk as a daemon that fires scheduled tasks (e.g. /forge-friction --auto) |
 | `web` | Serve a local web UI for live agent sessions |
+| `serve` | Run AFK in hosted server mode |
 | `queue` | Manage the pull-trigger task queue (used with `afk daemon --trigger pull`) |
 | `events` | Event ingress producers that write into the pull queue (Part of #3896) |
 | `interactive` | Start interactive chat session |
@@ -38,7 +39,7 @@ Usage: `afk [options] [command]`
 | `status` | Check agent connection status |
 | `usage` | Show API usage per provider/account: per-minute headroom, 429 freezes, 5h/7d windows, data age |
 | `doctor` | Check system health and configuration |
-| `migrate` | Import plugins, skills, and MCP servers from Claude Code / Codex into AFK |
+| `migrate` | Import plugins, skills, and MCP servers from Claude Code / Codex / Hermes into AFK |
 | `provider` | Provider diagnostics and configuration |
 | `completion` | Emit shell completion script (zsh\|bash\|fish) |
 | `telegram` | Manage the Agent AFK Telegram bot (setup, start, stop, status) |
@@ -49,6 +50,8 @@ Usage: `afk [options] [command]`
 | `schedule` | Manage scheduled daemon tasks |
 | `bg` | Inspect persisted background subagent job logs. Note: bg jobs are tied to the parent REPL process — if the REPL exits, the job dies. This command reads the persisted log. |
 | `trace` | Inspect the witness-layer trace of a session — the durable record of everything the agent did. Reads ~/.afk/state/witness/&lt;session&gt;/trace.jsonl. |
+| `export` | Export a saved session by name, id, witness label, or latest as a self-contained file |
+| `episode` | Synthesize and store compressed episodic narratives from session journals. |
 | `whatif` | Predict how a proposed change to your AFK environment will affect the agent's behaviour. Optionally run episodes to verify empirically.  Pass a plain-English description, explicit flags, or a --spec file. |
 | `witness` | Search and filter the witness-layer trace history — the durable record of everything agents did across sessions. |
 | `service` | Manage AFK background services (launchd on macOS, systemd --user on Linux, Task Scheduler on Windows) — always-on, auto-restart |
@@ -60,7 +63,10 @@ Usage: `afk [options] [command]`
 | `insights` | Generate a local usage analytics report from AFK telemetry |
 | `captures` | List bash output captures — full output files written when a command produces more than 100 KB. Captures live under the witness directory and are evicted automatically by the 30-day / 2 GiB retention sweep. |
 | `defects` | Show top recurring pre-existing defects from the session ledger |
-| `acp` | Start an Agent Client Protocol (ACP) JSON-RPC 2.0 server over stdio (compatible with Zed, JetBrains, and other ACP clients) |
+| `receipt` | Manage run receipts — human- and machine-readable session summaries. |
+| `acp` | Start an Agent Client Protocol (ACP) JSON-RPC 2.0 server over stdio (compatible with Zed and other ACP v1 clients; Zed configuration verified against Zed docs) |
+| `pause` | Freeze all running AFK sessions in place (write pause.lock) |
+| `resume` | Unfreeze all paused AFK sessions (remove pause.lock) |
 
 ## `afk chat`
 
@@ -95,8 +101,7 @@ Guide: [chat](/surfaces/chat)
 | `--mcp-config <path>` | Path to an additional MCP config file (highest priority — merges over ~/.afk/config/mcp.json, project-local .mcp.json, and plugin-contributed configs). File format identical to mcp.json. |  |
 | `--resume <id>` | Resume a persisted session by id |  |
 | `--continue` | Continue the most recent persisted session in cwd |  |
-| `--permission-mode <mode>` | Permission mode: default\|acceptEdits\|bypassPermissions\|plan\|dontAsk\|auto\|autonomous. Overrides afk.config.json permissionMode. Does not affect ask_question. |  |
-| `--dangerously-skip-permissions` | Force bypass mode (already the default for new installs): skip path-approval prompts; read/write ANY path with no confirmation (permissionMode=bypassPermissions). Disable persistently with `afk config set permissionMode default`. Does not affect ask_question. |  |
+| `--permission-mode <mode>` | Permission mode: acceptEdits\|bypassPermissions\|plan\|dontAsk\|auto. Overrides afk.config.json permissionMode. Does not affect ask_question. |  |
 | `-s, --stream` | [no-op] reserved; use --format stream-json for headless streaming | `false` |
 | `-f, --format <format>` | Output format (text\|json\|stream-json) | `"text"` |
 | `--max-budget-usd <usd>` | Hard session cost ceiling in USD. Env: AFK_MAX_BUDGET_USD |  |
@@ -325,7 +330,23 @@ Guide: [web](/surfaces/web)
 | `--token <token>` | bearer token (default: randomly minted per run) |  |
 | `--no-open` | do not open a browser window |  |
 | `-m, --model <model>` | model for sessions started from the browser |  |
-| `--bypass-permissions` | run browser-started sessions without tool approvals (they are approved automatically) |  |
+| `--bypass-permissions` | run browser-started sessions in unrestricted mode (tool approvals are automatic) |  |
+| `-h, --help` | display help for command |  |
+
+## `afk serve`
+
+Run AFK in hosted server mode
+
+Usage: `afk serve [options]`
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `-p, --port <port>` | port to listen on (default 8080, or AFK_WEB_PORT) | `"8080"` |
+| `-H, --host <host>` | bind address (default 0.0.0.0, or AFK_WEB_HOST) | `"0.0.0.0"` |
+| `--token <token>` | bearer token (required: non-loopback bind needs an explicit token) |  |
+| `-m, --model <model>` | model for sessions started from the server |  |
 | `-h, --help` | display help for command |  |
 
 ## `afk queue`
@@ -438,6 +459,7 @@ Usage: `afk events [options] [command]`
 | Command | Description |
 | --- | --- |
 | `github` | Poll GitHub for events and enqueue tasks into the pull queue. Requires `gh` CLI authenticated (`gh auth status`). Supported event types: pr_comment, check_failure, issue_opened |
+| `serve` | Start an HMAC-verified local HTTP webhook receiver for GitHub events. Listens on 127.0.0.1 by default. Use a tunnel (ngrok, cloudflared) to expose it to GitHub's webhook delivery addresses. |
 
 ## `afk events github`
 
@@ -451,9 +473,26 @@ Usage: `afk events github [options]`
 | --- | --- | --- |
 | `--repo <owner/repo>` | GitHub repository to watch (e.g. owner/repo) |  |
 | `--on <events>` | Comma-separated event types to watch: pr_comment, check_failure, issue_opened |  |
-| `--command <template>` | Command template for enqueued tasks. Placeholders: &#123;&#123;event_type&#125;&#125;, &#123;&#123;repo&#125;&#125;, &#123;&#123;event_id&#125;&#125;. Event payload is appended as untrusted data. | `"A GitHub event occurred in {{repo}}. Event type: {{event_type}}. Event id: {{event_id}}. Review the untrusted payload below and take appropriate action if warranted."` |
+| `--command <template>` | Command template. Placeholders: &#123;&#123;event_type&#125;&#125;, &#123;&#123;repo&#125;&#125;, &#123;&#123;event_id&#125;&#125;. | `"A GitHub event occurred in {{repo}}. Event type: {{event_type}}. Event id: {{event_id}}. Review the untrusted payload below and take appropriate action if warranted."` |
 | `--interval <ms>` | Poll interval in milliseconds | `"60000"` |
 | `--once` | Poll once and exit (useful for cron or testing) |  |
+| `-h, --help` | display help for command |  |
+
+## `afk events serve`
+
+Start an HMAC-verified local HTTP webhook receiver for GitHub events. Listens on 127.0.0.1 by default. Use a tunnel (ngrok, cloudflared) to expose it to GitHub's webhook delivery addresses.
+
+Usage: `afk events serve [options]`
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `--secret-env <env-var>` | Name of env var holding the HMAC-SHA256 secret (avoids process-table leaks). Default: AFK_EVENTS_WEBHOOK_SECRET | `"AFK_EVENTS_WEBHOOK_SECRET"` |
+| `--command <template>` | Command template. Placeholders: &#123;&#123;event_type&#125;&#125;, &#123;&#123;repo&#125;&#125;, &#123;&#123;event_id&#125;&#125;. | `"A GitHub event occurred in {{repo}}. Event type: {{event_type}}. Event id: {{event_id}}. Review the untrusted payload below and take appropriate action if warranted."` |
+| `--port <port>` | TCP port to bind on | `"9876"` |
+| `--host <host>` | Bind address (default: 127.0.0.1). Non-loopback requires --allow-external. | `"127.0.0.1"` |
+| `--allow-external` | Allow binding on a non-loopback address. Also enabled by AFK_EVENTS_WEBHOOK_ALLOW_EXTERNAL=1. |  |
 | `-h, --help` | display help for command |  |
 
 ## `afk interactive`
@@ -489,14 +528,14 @@ Guide: [repl](/surfaces/repl)
 | `--mcp-config <path>` | Path to an additional MCP config file (highest priority — merges over ~/.afk/config/mcp.json, project-local .mcp.json, and plugin-contributed configs). File format identical to mcp.json. |  |
 | `--resume <id>` | Resume a persisted session by id |  |
 | `--continue` | Continue the most recent persisted session in cwd |  |
-| `--permission-mode <mode>` | Permission mode: default\|acceptEdits\|bypassPermissions\|plan\|dontAsk\|auto\|autonomous. Overrides afk.config.json permissionMode. Does not affect ask_question. |  |
-| `--dangerously-skip-permissions` | Force bypass mode (already the default for new installs): skip path-approval prompts; read/write ANY path with no confirmation. Toggle live with Shift+Tab (permission-mode cycle); disable persistently with `afk config set permissionMode default`. Does not affect ask_question. |  |
+| `--permission-mode <mode>` | Permission mode: acceptEdits\|bypassPermissions\|plan\|dontAsk\|auto. Overrides afk.config.json permissionMode. Does not affect ask_question. |  |
 | `--thinking-ui <mode>` | Thinking display mode: summary\|live\|digest\|off. Default live. Also: AFK_THINKING_UI env, or interactive.thinkingUi in afk.config.json. |  |
 | `--debug` | Show SDK init metadata on startup; enables /debug command | `false` |
 | `--worktree-on-exit <ask\|keep\|remove>` | Clean-worktree quit policy. Default: ask on TTY, remove otherwise. Also: AFK_WORKTREE_ON_EXIT, or interactive.worktreeOnExit in afk.config.json. |  |
 | `--no-worktree-autoname` | Disable mid-session rename of auto-named worktrees from the first user message via haiku. Default on. Also: AFK_WORKTREE_AUTONAME=0, or interactive.worktreeAutoname:false in afk.config.json. |  |
 | `--no-shell-passthrough` | Disable the ! shell-passthrough feature. When set, inputs beginning with ! are sent to the model as literal text instead of being executed as shell commands. Also: AFK_SHELL_PASSTHROUGH set to 0, false, off, or no. |  |
 | `--plain` | Force the session to fully behave like a non-TTY surface for rendering: append-only plain-stdout output instead of the live-overlay renderer, AND the input surface downgrades to the simple line reader — even when stdout/stdin ARE a TTY. Full opt-out escape hatch for tmux/SSH/multiplexer sessions. Also: AFK_PLAIN_OUTPUT=1. Non-TTY sessions (pipes, CI) already use this path by default. |  |
+| `--no-recall` | Suppress automatic episode recall for this session, even when AFK_EPISODE_RECALL=1 is set globally. Equivalent to AFK_NO_EPISODE_RECALL=1 for this invocation. The /recall slash command is unaffected. |  |
 | `-h, --help` | display help for command |  |
 
 ## `afk login`
@@ -504,6 +543,8 @@ Guide: [repl](/surfaces/repl)
 Save an Anthropic API key or OAuth token for afk to use
 
 Usage: `afk login [options] [token]`
+
+Aliases: `setup`
 
 Guide: [api-keys](/configuration/api-keys)
 
@@ -887,7 +928,7 @@ Guide: [troubleshooting](/troubleshooting)
 
 ## `afk migrate`
 
-Import plugins, skills, and MCP servers from Claude Code / Codex into AFK
+Import plugins, skills, and MCP servers from Claude Code / Codex / Hermes into AFK
 
 Usage: `afk migrate [options] [binary]`
 
@@ -903,7 +944,7 @@ Guide: [migrate](/guides/migrate)
 
 | Flags | Description | Default |
 | --- | --- | --- |
-| `--from <binary>` | Source binary to import from (claude-code \| codex) |  |
+| `--from <binary>` | Source binary to import from (claude-code \| codex \| hermes) |  |
 | `--dry-run` | Show what would be imported without writing config |  |
 | `--mcp` | Also import MCP servers (off by default — discloses each command first) |  |
 | `-y, --yes` | Apply without the interactive confirmation (non-interactive / CI) |  |
@@ -1265,6 +1306,8 @@ Guide: [worktrees](/guides/worktrees)
 
 | Flags | Description | Default |
 | --- | --- | --- |
+| `--all` | List worktrees across ALL registered repositories, not just the current one |  |
+| `--json` | Emit machine-readable JSON instead of a table |  |
 | `-h, --help` | display help for command |  |
 
 ## `afk worktree prune`
@@ -1361,11 +1404,12 @@ Guide: [scheduling](/guides/scheduling)
 | Command | Description |
 | --- | --- |
 | `add` | Add a new scheduled task |
-| `list` | List all scheduled tasks |
+| `list` | List all scheduled tasks with last-run status |
 | `remove` | Permanently remove a scheduled task |
 | `enable` | Enable a scheduled task |
 | `disable` | Disable a scheduled task |
 | `logs` | Show recent execution history for a task |
+| `health` | Show tasks in a consecutive-failure streak; exits non-zero when any breach the threshold |
 
 ## `afk schedule add`
 
@@ -1385,13 +1429,14 @@ Guide: [scheduling](/guides/scheduling)
 | `--executor <type>` | agent \| shell (default: agent) | `"agent"` |
 | `--trigger <mode>` | cron \| sessionstart \| both | `"cron"` |
 | `--notify <when>` | failure \| always \| never | `"failure"` |
+| `--failure-streak-threshold <n>` | Consecutive failures before escalation (positive integer; default 3) |  |
 | `--cwd <path>` | Per-task working directory (absolute path or ~/…) |  |
 | `--disabled` | Add in disabled state | `false` |
 | `-h, --help` | display help for command |  |
 
 ## `afk schedule list`
 
-List all scheduled tasks
+List all scheduled tasks with last-run status
 
 Usage: `afk schedule list [options]`
 
@@ -1482,6 +1527,21 @@ Guide: [scheduling](/guides/scheduling)
 | Flags | Description | Default |
 | --- | --- | --- |
 | `-n, --limit <n>` | Number of records to show | `"10"` |
+| `-h, --help` | display help for command |  |
+
+## `afk schedule health`
+
+Show tasks in a consecutive-failure streak; exits non-zero when any breach the threshold
+
+Usage: `afk schedule health [options]`
+
+Guide: [scheduling](/guides/scheduling)
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `--threshold <n>` | Fallback streak threshold (default 3) | `"3"` |
 | `-h, --help` | display help for command |  |
 
 ## `afk bg`
@@ -1608,8 +1668,6 @@ Guide: [observability](/guides/observability)
 | `-n, --limit <number>` | Show only the last N events |  |
 | `--results` | Print each tool call's full result (from the message journal) under its row | `false` |
 | `--results-lines <number>` | Max lines per result with --results (0 = no limit, default 40) |  |
-| `--evasion` | Run the block-evasion and lost-work analyzer and print its report | `false` |
-| `--evasion-window <number>` | Tool-call window size for evasion detection (default 10) |  |
 | `-h, --help` | display help for command |  |
 
 ## `afk trace list`
@@ -1647,6 +1705,92 @@ Guide: [observability](/guides/observability)
 | --- | --- | --- |
 | `-o, --out <file>` | Write output to a file instead of stdout |  |
 | `--endpoint <url>` | OTLP/HTTP collector URL to POST the payload to (overrides AFK_OTLP_ENDPOINT) |  |
+| `-h, --help` | display help for command |  |
+
+## `afk export`
+
+Export a saved session by name, id, witness label, or latest as a self-contained file
+
+Usage: `afk export [options] <session>`
+
+### Arguments
+
+| Argument | Description | Default |
+| --- | --- | --- |
+| `<session>` | Session to export: a saved name, session id, witness label, or latest |  |
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `--format <format>` | Output format (md or html) | `"md"` |
+| `--out <path>` | Destination file (default: AFK_HOME/exports/&lt;session&gt;.md or .html) |  |
+| `-h, --help` | display help for command |  |
+
+## `afk episode`
+
+Synthesize and store compressed episodic narratives from session journals.
+
+Usage: `afk episode [options] [command]`
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `-h, --help` | display help for command |  |
+
+### Subcommands
+
+| Command | Description |
+| --- | --- |
+| `ingest` | Ingest episode facts from the AFK memory archive into the Q episodes store. Reads memory.db (category: episode, prefix: [episode:]) and upserts each episode into a local Q episodes SQLite store for SQL-based recall. Idempotent — a watermark ensures only new episodes are processed on subsequent runs. |
+| `synthesize` | Synthesize a compressed episode narrative from a sealed session journal and store it in the cross-session memory archive (facts, category: episode). Defaults to the most recent session when no session-id is given. |
+| `backfill` | Retroactively synthesize episodes for existing sessions that have journals on disk. Idempotent: sessions that already have an episode in memory are skipped. Use --dry-run to preview which sessions would be processed. |
+
+## `afk episode ingest`
+
+Ingest episode facts from the AFK memory archive into the Q episodes store. Reads memory.db (category: episode, prefix: [episode:]) and upserts each episode into a local Q episodes SQLite store for SQL-based recall. Idempotent — a watermark ensures only new episodes are processed on subsequent runs.
+
+Usage: `afk episode ingest [options]`
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `-h, --help` | display help for command |  |
+
+## `afk episode synthesize`
+
+Synthesize a compressed episode narrative from a sealed session journal and store it in the cross-session memory archive (facts, category: episode). Defaults to the most recent session when no session-id is given.
+
+Usage: `afk episode synthesize [options] [session-id]`
+
+### Arguments
+
+| Argument | Description | Default |
+| --- | --- | --- |
+| `[session-id]` |  |  |
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `--latest` | Synthesize the most recent session (same as omitting session-id) |  |
+| `-h, --help` | display help for command |  |
+
+## `afk episode backfill`
+
+Retroactively synthesize episodes for existing sessions that have journals on disk. Idempotent: sessions that already have an episode in memory are skipped. Use --dry-run to preview which sessions would be processed.
+
+Usage: `afk episode backfill [options]`
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `--since <date>` | Only process sessions whose journal was last modified on or after this date (ISO 8601 or YYYY-MM-DD). |  |
+| `--limit <n>` | Maximum number of sessions to synthesize in this run. |  |
+| `--dry-run` | Preview which sessions would be processed without synthesizing. |  |
 | `-h, --help` | display help for command |  |
 
 ## `afk whatif`
@@ -1700,6 +1844,7 @@ Guide: [whatif](/guides/whatif)
 | `--yes` | Skip confirmation of compiled spec |  |
 | `--force` | Bypass the MDE underpowered gate (--verify only) |  |
 | `--json` | Print results as JSON to stdout |  |
+| `--dry-run` | Resolve spec and print run plan, then exit (no sandbox/episodes) |  |
 | `-h, --help` | display help for command |  |
 
 ## `afk witness`
@@ -2523,9 +2668,45 @@ Guide: [self-improvement](/guides/self-improvement)
 | `--json` | Emit raw JSON (for scripting) |  |
 | `-h, --help` | display help for command |  |
 
+## `afk receipt`
+
+Manage run receipts — human- and machine-readable session summaries.
+
+Usage: `afk receipt [options] [command]`
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `-h, --help` | display help for command |  |
+
+### Subcommands
+
+| Command | Description |
+| --- | --- |
+| `regenerate` | Rebuild existing receipts as v2 from the witness trace + message journal. By default (with --all) skips receipts already at the current schema version. |
+
+## `afk receipt regenerate`
+
+Rebuild existing receipts as v2 from the witness trace + message journal. By default (with --all) skips receipts already at the current schema version.
+
+Usage: `afk receipt regenerate [options]`
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `--session <id>` | Regenerate receipt for a specific session id (repeatable) | `[]` |
+| `--all` | Enumerate all sessions under the state directory | `false` |
+| `--only-v1` | Skip receipts already at the current schema version (implied by --all) | `false` |
+| `--force` | Rebuild all receipts regardless of schema version (overrides --only-v1 / --all skipping) | `false` |
+| `--dry-run` | Print what would be regenerated without writing | `false` |
+| `--json` | Emit structured JSON output | `false` |
+| `-h, --help` | display help for command |  |
+
 ## `afk acp`
 
-Start an Agent Client Protocol (ACP) JSON-RPC 2.0 server over stdio (compatible with Zed, JetBrains, and other ACP clients)
+Start an Agent Client Protocol (ACP) JSON-RPC 2.0 server over stdio (compatible with Zed and other ACP v1 clients; Zed configuration verified against Zed docs)
 
 Usage: `afk acp [options]`
 
@@ -2534,6 +2715,29 @@ Usage: `afk acp [options]`
 | Flags | Description | Default |
 | --- | --- | --- |
 | `-m, --model <model>` | model to use for sessions (default: configured default) |  |
-| `--max-turns <n>` | maximum agent turns per prompt (default: 10) | `"10"` |
-| `--dangerously-skip-permissions` | Force bypass mode: skip all permission prompts for all sessions created by this server |  |
+| `--max-turns <n>` | maximum messages sent per session (0 = uncapped; default: 0) | `"0"` |
+| `-h, --help` | display help for command |  |
+
+## `afk pause`
+
+Freeze all running AFK sessions in place (write pause.lock)
+
+Usage: `afk pause [options]`
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `-h, --help` | display help for command |  |
+
+## `afk resume`
+
+Unfreeze all paused AFK sessions (remove pause.lock)
+
+Usage: `afk resume [options]`
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
 | `-h, --help` | display help for command |  |

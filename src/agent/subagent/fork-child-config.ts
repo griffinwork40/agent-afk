@@ -99,6 +99,30 @@ export interface AssembleChildConfigArgs<T> {
    * Empty array = deny-all (preamble says dispatch is forbidden).
    */
   nestedAgentAllowlist?: readonly string[];
+  /**
+   * The resolved registered agent type for this child (from
+   * `ForkSubagentOptions.resolvedAgentType`). Forwarded to the identity
+   * preamble to gate the session-start orientation block: emitted for unnamed
+   * (bare) dispatches and `general-purpose` children; suppressed for all other
+   * named typed agents, which carry their own curated tool-surface docs.
+   *
+   * Undefined = unnamed/bare dispatch → orientation block emitted.
+   */
+  resolvedAgentType?: string;
+  /**
+   * When `true`, the child's identity preamble includes the scratch-dir
+   * sentence telling the agent to put throwaway files in `.afk-scratch/` and
+   * that those files are deleted with the worktree.
+   *
+   * Must be derived from an async `isScratchDisposable(worktreeRoot)` read
+   * before `assembleChildConfig` is called. Never infer from the cwd path
+   * alone — the meta file may be absent (pre-#5016 worktrees, failed writes,
+   * external creation) and the directory is then protected by the sweep's
+   * `ignored-local-state` check.
+   *
+   * Absent / `false` → scratch-dir sentence is suppressed (safe default).
+   */
+  scratchDisposable?: boolean;
 }
 
 /** The manager-owned parent fields every fork passes (`SubagentManager.parentForkFields`). */
@@ -125,9 +149,22 @@ export type ParentForkFields = Pick<
  * @param nestedAgentAllowlist - Forwarded from {@link AssembleChildConfigArgs}
  *   to {@link injectSubagentIdentityPreamble} so the child's preamble names
  *   the types it may dispatch. Single source: same value the executor enforces.
+ * @param resolvedAgentType - Forwarded to gate the session-start orientation
+ *   block: emitted for unnamed and `general-purpose` children only.
+ * @param parentSessionId - Parent session id included in the orientation block.
+ * @param scratchDisposable - Forwarded to gate the scratch-dir sentence.
  */
-function applyForkPreambles(config: AgentConfig, nestedAgentAllowlist?: readonly string[], yieldEnabled?: boolean): AgentConfig {
-  return injectToolBudgetPreamble(injectSubagentIdentityPreamble(config, nestedAgentAllowlist, yieldEnabled));
+function applyForkPreambles(
+  config: AgentConfig,
+  nestedAgentAllowlist?: readonly string[],
+  yieldEnabled?: boolean,
+  resolvedAgentType?: string,
+  parentSessionId?: string,
+  scratchDisposable?: boolean,
+): AgentConfig {
+  return injectToolBudgetPreamble(
+    injectSubagentIdentityPreamble(config, nestedAgentAllowlist, yieldEnabled, resolvedAgentType, parentSessionId, scratchDisposable),
+  );
 }
 
 /**
@@ -305,9 +342,9 @@ export function assembleChildConfig<T>(args: AssembleChildConfigArgs<T>): AgentC
     parentProvider,
     parentCanUseTool,
   } = args;
-  // Resolve at fork time so a mid-session /reauth or hot-swap is visible to
-  // every child forked after it (fix #2471). The getter is undefined for
-  // callers that never supplied an apiKey; otherwise it is called once here.
+  // Resolve at fork time so a mid-session account switch or hot-swap is
+  // visible to every child forked after it (fix #2471). The getter is
+  // undefined for callers that never supplied an apiKey; otherwise called once.
   const parentApiKey = parentApiKeyGetter?.();
 
   // Query the shared workspace for entries relevant to this child's task
@@ -482,9 +519,9 @@ export function assembleChildConfig<T>(args: AssembleChildConfigArgs<T>): AgentC
     // telemetry-only (emitSubagentLifecycle). The mutual-exclusion check in
     // validatePhaseRole ensures we don't clobber a caller's explicit provider.
     ...(options.phaseRole === 'read-only'
-      ? { provider: buildPhaseRestrictedProvider('read-only', effectiveChildModel, args.workspaceStore) }
+      ? { provider: buildPhaseRestrictedProvider('read-only', effectiveChildModel, args.workspaceStore, ...(options.config.canUseTool !== undefined ? [options.config.canUseTool] : [])) }
       : {}),
-  }, args.nestedAgentAllowlist, args.yieldEnabled);
+  }, args.nestedAgentAllowlist, args.yieldEnabled, args.resolvedAgentType, options.parent.sessionId, args.scratchDisposable);
 
   return applyWorkspacePreamble(assembled, args.workspaceStore, workspaceEntries);
 }

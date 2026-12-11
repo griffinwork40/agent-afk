@@ -68,6 +68,14 @@ import { MEMORY_GC_ENV_REGISTRY } from './env.memory-gc.js';
 import { VITALS_ENV_REGISTRY } from './env.vitals.js';
 import { TOOLS_ENV_REGISTRY } from './env.tools.js';
 import { CONTINUATION_ENV_REGISTRY } from './env.continuation.js';
+import { PROMPT_EXPERIMENT_ENV_REGISTRY } from './env.prompt-experiment.js';
+import { SANDBOX_ENV_REGISTRY } from './env.sandbox.js';
+import { EPISODE_ENV_REGISTRY } from './env.episode.js';
+import { TTY_TRACE_ENV_REGISTRY } from './env.tty-trace.js';
+import { DESKTOP_ENV_REGISTRY } from './env.desktop.js';
+import { GLOBAL_CHAT_ENV_REGISTRY } from './env.global-chat.js';
+import { CLI_ADAPTER_ENV_REGISTRY } from './env.cli-adapter.js';
+import { HOSTED_ENV_REGISTRY } from './env.hosted.js';
 
 export type EnvVarType = 'string' | 'number' | 'boolean' | 'json';
 
@@ -159,7 +167,7 @@ export const ENV_REGISTRY = [
 
   // ── UI / output (env.ui.ts) ────────────────────────────────────────────────
   ...UI_ENV_REGISTRY,
-  // Entries live in env.display.ts (text measure, centering, smoke text;
+  // Entries live in env.display.ts (text measure, centering;
   // extracted for the 350-line ceiling).
   ...DISPLAY_ENV_REGISTRY,
 
@@ -172,9 +180,11 @@ export const ENV_REGISTRY = [
   // Entries live in env.browser.ts (extracted for the 350-line ceiling, #2206).
   ...BROWSER_ENV_REGISTRY,
 
-  // ── What-if episode mode ──────────────────────────────────────────────────
+  // ── What-if episode mode / prompt experiments ─────────────────────────────
   // Entries live in env.whatif.ts (extracted for the 350-line ceiling).
   ...WHATIF_ENV_REGISTRY,
+  // AFK_PROMPT_EXPERIMENT: active experiment name (env.prompt-experiment.ts).
+  ...PROMPT_EXPERIMENT_ENV_REGISTRY,
 
   // ── Filesystem / Rate-limit / Web egress / CLI / Session / Shell (env.misc.ts)
   ...MISC_ENV_REGISTRY,
@@ -190,6 +200,27 @@ export const ENV_REGISTRY = [
 
   // ── Subagent continuation chain limits (env.continuation.ts) ─────────────
   ...CONTINUATION_ENV_REGISTRY,
+
+  // ── OS-level bash sandbox (#3845, env.sandbox.ts) ─────────────────────────
+  ...SANDBOX_ENV_REGISTRY,
+
+  // ── Episode synthesis (env.episode.ts) ────────────────────────────────────
+  ...EPISODE_ENV_REGISTRY,
+
+  // ── TTY trace recorder (env.tty-trace.ts) ───────────────────────────────
+  ...TTY_TRACE_ENV_REGISTRY,
+
+  // ── Desktop computer-use tools (env.desktop.ts) ───────────────────────────
+  ...DESKTOP_ENV_REGISTRY,
+
+  // ── Global chat relay URL (env.global-chat.ts) ───────────────────────────
+  ...GLOBAL_CHAT_ENV_REGISTRY,
+
+  // ── CLI adapter (gog / Gmail tools, env.cli-adapter.ts) ──────────────────
+  ...CLI_ADAPTER_ENV_REGISTRY,
+
+  // ── Hosted mode (env.hosted.ts) ───────────────────────────────────────────
+  ...HOSTED_ENV_REGISTRY,
 ] as const satisfies readonly EnvVarMeta[];
 
 /**
@@ -288,6 +319,20 @@ export const env: EnvObject = _envBase;
  */
 export function isPlainOutputRequested(): boolean {
   const raw = env.AFK_PLAIN_OUTPUT;
+  if (raw === undefined) return false;
+  const v = raw.trim().toLowerCase();
+  return v === '1' || v === 'true';
+}
+
+/**
+ * Kill switch for the skill-manifest grant gate.
+ *
+ * Returns true when AFK_SKILLS_MANIFEST_ALWAYS=1 or =true, restoring the
+ * pre-gate behaviour (manifest included whenever a skill executor is present).
+ * Reads via env.AFK_SKILLS_MANIFEST_ALWAYS (never process.env directly).
+ */
+export function isSkillManifestAlways(): boolean {
+  const raw = env.AFK_SKILLS_MANIFEST_ALWAYS;
   if (raw === undefined) return false;
   const v = raw.trim().toLowerCase();
   return v === '1' || v === 'true';

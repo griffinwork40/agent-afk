@@ -60,9 +60,10 @@ function setup(configExtra: Partial<AgentConfig> = {}, buildDispatcher: () => To
     getCwd: () => currentCwd ?? LAUNCH_CWD,
     modelName: 'sonnet',
     providerName: 'anthropic-direct',
-    permissionMode: 'default',
+    permissionMode: 'bypassPermissions',
     getEnabledToolNames: () => [],
     getMcpTools: () => [] as AnthropicToolDef[],
+    getMcpServerStates: () => [],
     getSubagents: () => ({ active: [], backgroundJobs: [] }),
   });
 
@@ -80,6 +81,7 @@ function setup(configExtra: Partial<AgentConfig> = {}, buildDispatcher: () => To
       userSystem: null,
     }),
     config: { cwd: LAUNCH_CWD, ...configExtra } as AgentConfig,
+    resolvedSessionId: undefined,
     surface: 'cli',
     runtimeStateSource,
     getCurrentCwd: () => currentCwd,

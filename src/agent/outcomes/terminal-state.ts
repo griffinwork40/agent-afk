@@ -46,12 +46,32 @@ export interface TerminalState {
   kind: TerminalKind;
   /** Done: "What was done". */
   whatWasDone?: string;
+  /**
+   * Done: "Delivery" — physical location of the work this turn.
+   * One of: uncommitted | committed (<branch>) | pushed (<branch>) |
+   * PR #N open | merged (<sha>) | released (<version>).
+   * Appends "CI: green | pending | red" when a push occurred.
+   * Present only on turns that changed files.
+   */
+  delivery?: string;
   /** Done: "Evidence that exists". */
   evidence?: string;
   /** Done: "What changed in the world". */
   whatChanged?: string;
   /** Done: "Anything still pending or deferred, with why". */
   deferred?: string;
+  /** Done: "Worth doing / recommendation". */
+  worthDoing?: string;
+  /** Done: "Not checked"; display-only verification limits. */
+  notChecked?: string;
+  /** Done: "Undo"; present only for changes outside the conversation. */
+  undoSteps?: string;
+  /**
+   * Done: "Assumptions"; any assumption the agent proceeded on after a
+   * declined or cancelled ask_question, with rationale. Omitted when no
+   * assumptions were made.
+   */
+  assumptions?: string;
   /** Blocked: "What blocks". */
   whatBlocks?: string;
   /** Blocked: "What must change to unblock". */
@@ -370,7 +390,7 @@ function mapBulletsToFields(
     for (const b of bullets) {
       if (b.label === '') continue;
       for (const n of needles) {
-        if (b.label.includes(n)) return b.value || undefined;
+        if (b.label.includes(n)) return b.value !== '' ? b.value : undefined;
       }
     }
     return undefined;
@@ -381,6 +401,13 @@ function mapBulletsToFields(
       const out: Partial<TerminalState> = {};
       const whatWasDone = find('what was done', 'what i did', 'completed', 'done');
       if (whatWasDone !== undefined) out.whatWasDone = whatWasDone;
+      // `'delivery'` is matched by exact label equality only: the needle
+      // 'delivery' must not be a substring trigger in `find()` because that
+      // function's label.includes() check would also fire on 'deliverable',
+      // 'deliver', etc.  Using an exact bullet-label lookup is safer and
+      // mirrors the `undoSteps` pattern used just below.
+      const delivery = bullets.find((b) => b.label === 'delivery')?.value || undefined;
+      if (delivery !== undefined) out.delivery = delivery;
       const evidence = find('evidence', 'artifact', 'output');
       if (evidence !== undefined) out.evidence = evidence;
       const whatChanged = find('what changed', 'world-state', 'world state', 'change');
@@ -392,6 +419,29 @@ function mapBulletsToFields(
       // marked completed sessions partially_achieved.
       const deferred = find('pending', 'deferred', 'follow-up', 'followup');
       if (deferred !== undefined) out.deferred = deferred;
+      const worthDoing = find('worth doing');
+      if (worthDoing !== undefined) out.worthDoing = worthDoing;
+      // `'assumption'` also appears as a needle in the `'asking'` branch
+      // (line ~447) where it matches the "Assumption it resolves" bullet.
+      // The two branches are mutually exclusive (switch/case), so there is no
+      // collision risk; the needle is safe to reuse here for the Done-state
+      // `Assumptions:` directive bullet.
+      const assumptions = find('assumption');
+      if (assumptions !== undefined) out.assumptions = assumptions;
+      const notChecked = find('not checked');
+      if (notChecked !== undefined) out.notChecked = notChecked;
+      // The canonical directive bullet is the bare `Undo:` label (routing-
+      // directive.ts line 115). `find('undo')` would also match incidental
+      // labels such as `undone` or `cannot undo` because `String.includes`
+      // has no word-boundary awareness. Instead, accept the bare label via an
+      // exact-equality check (covers `Undo:` → lowercased `"undo"`) and then
+      // fall through to `find` with longer, unambiguous needles for
+      // paraphrased model output (`Undo steps:`, `How to undo:`).
+      const undoSteps =
+        bullets.find((b) => b.label === 'undo')?.value ||
+        find('undo steps', 'how to undo') ||
+        undefined;
+      if (undoSteps !== undefined) out.undoSteps = undoSteps;
       return out;
     }
     case 'blocked': {

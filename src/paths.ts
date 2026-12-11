@@ -336,6 +336,7 @@ export {
   getSessionJournalPath,
   getSubagentJournalPath,
   getSubagentJournalsDir,
+  getAcpSessionMapPath,
 } from './paths.journal.js';
 
 // Plugin-scope paths — whole concern extracted at the 350-code-line ceiling
@@ -760,17 +761,6 @@ export function getSessionLedgerPath(sessionId: string): string {
   return join(getSessionLedgerDir(sessionId), 'events.jsonl');
 }
 
-/**
- * Per-session HMAC key for the AFK remote-control channel:
- * `~/.afk/state/sessions/<sessionId>/session.key`. Written 0600 by the REPL
- * when AFK mode is enabled; read by the Telegram daemon to sign the
- * elicitation responses and abort requests it writes back into the session
- * ledger, and re-verified by the REPL before it acts on them.
- * @throws if `sessionId` fails {@link isSafeLedgerSessionId}.
- */
-export function getSessionKeyPath(sessionId: string): string {
-  return join(getSessionLedgerDir(sessionId), 'session.key');
-}
 
 /**
  * Path to the MCP server-status file.
@@ -802,20 +792,10 @@ export { getWavesDir, getWaveManifestPath } from './paths.wave.js';
 // Effect ledger path
 // ---------------------------------------------------------------------------
 
-/**
- * Path to the durable external-effect ledger.
- *
- * NDJSON file at `$AFK_STATE_DIR/effect-ledger.jsonl`. Each line is an
- * {@link EffectRecord} (see `src/agent/effect-ledger/types.ts`). Append-only
- * for new records; status updates append a new line (last-write-wins on query).
- *
- * Lives at the state-dir root alongside `session-grants.jsonl` — it is
- * process-global state (not per-session) because the same effect may originate
- * from multiple sessions that need to share the dedup record.
- */
-export function getEffectLedgerPath(): string {
-  return join(getAfkStateDir(), 'effect-ledger.jsonl');
-}
+export { getEffectLedgerPath } from './paths.effect-ledger.js';
+
+/** Last-seen `anthropic-ratelimit-unified-*` header snapshot (#5012). Mode 0600, atomic write. */
+export const getUsageHeadersPath = (): string => join(getAfkStateDir(), 'usage-headers.json');
 
 // ---------------------------------------------------------------------------
 // What-if state
@@ -830,4 +810,11 @@ export { getPeerInboxRoot, getPeerInboxDir } from './paths.peer.js';
 export { getRemoteHostsPath } from './paths.remote.js';
 export * from './paths.checkpoint.js';
 export { getArtifactRegistryDir, getArtifactStoreDir, getArtifactIndexPath } from './paths.artifact.js';
+export { getWorkspaceExperimentDir } from './paths.experiments.js';
+export { getGlobalChatDir, getGlobalChatIdentityPath, getGlobalChatMutesPath } from './paths.global-chat.js';
+
+// ---------------------------------------------------------------------------
+// CLI adapter — gog binary path (extracted to paths.cli-adapter.ts)
+// ---------------------------------------------------------------------------
+export { getGogBinPath } from './paths.cli-adapter.js';
 

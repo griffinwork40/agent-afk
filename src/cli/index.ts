@@ -66,6 +66,7 @@ import { registerUsageCommand } from './commands/usage.js';
 import { registerConfigCommand } from './commands/config-command.js';
 import { registerDaemonCommand } from './commands/daemon.js';
 import { registerWebCommand } from './commands/web.js';
+import { registerServeCommand } from './commands/serve.js';
 import { registerQueueCommand } from './commands/queue.js';
 import { registerEventsCommand } from './commands/events.js';
 import { registerLoginCommand } from './commands/login-command.js';
@@ -83,6 +84,8 @@ import { registerUpdateCommand } from './commands/update.js';
 import { registerScheduleCommand } from './commands/schedule.js';
 import { registerBgCommand } from './commands/bg.js';
 import { registerTraceCommand } from './commands/trace.js';
+import { registerExportCommand } from './commands/export.js';
+import { registerEpisodeCommand } from './commands/episode.js';
 import { registerWhatifCommand } from './commands/whatif.js';
 import { registerWitnessCommand } from './commands/witness.js';
 import { registerServiceCommand } from './commands/service.js';
@@ -94,10 +97,14 @@ import { registerTranscriptCommand } from './commands/transcript.js';
 import { registerInsightsCommand } from './commands/insights.js';
 import { registerCapturesCommand } from './commands/captures.js';
 import { registerDefectsCommand } from './commands/defects.js';
+import { registerReceiptCommand } from './commands/receipt.js';
 import { registerAcpCommand } from './commands/acp.js';
+import { registerPauseCommand } from './commands/pause.js';
+import { registerResumeAllCommand } from './commands/resume-all.js';
 import { setInteractiveUpdateNotices } from './commands/interactive.js';
 import { loadConfig } from './config.js';
 import { deferAfkMdSizeWarnings, flushDeferredAfkMdSizeWarnings } from './config/afk-md-tier.js';
+import { deferPermissionModeWarnings, flushDeferredPermissionModeWarnings } from './config/permission-mode-warning.js';
 import { installCredentialGate } from './first-run.js';
 import { getVersion } from './version.js';
 import {
@@ -133,6 +140,7 @@ registerChatCommand(program);
 registerConfigCommand(program);
 registerDaemonCommand(program);
 registerWebCommand(program);
+registerServeCommand(program);
 registerQueueCommand(program);
 registerEventsCommand(program);
 registerInteractiveCommand(program);
@@ -153,6 +161,8 @@ registerUpdateCommand(program);
 registerScheduleCommand(program);
 registerBgCommand(program);
 registerTraceCommand(program);
+registerExportCommand(program);
+registerEpisodeCommand(program);
 registerWhatifCommand(program);
 registerWitnessCommand(program);
 registerServiceCommand(program);
@@ -164,7 +174,10 @@ registerTranscriptCommand(program);
 registerInsightsCommand(program);
 registerCapturesCommand(program);
 registerDefectsCommand(program);
+registerReceiptCommand(program);
 registerAcpCommand(program);
+registerPauseCommand(program);
+registerResumeAllCommand(program);
 
 // Add aliases
 program.commands.find((c) => c.name() === 'chat')?.alias('c');
@@ -187,10 +200,13 @@ Examples:
 // Commander parses options before this hook and before command action side effects.
 installCredentialGate(program);
 
-// Non-REPL commands print deferred AFK.md size warnings before their own
+// Non-REPL commands print deferred config warnings before their own
 // output; the REPL drains them itself after its screen clear.
 program.hook('preAction', (_thisCommand, actionCommand) => {
-  if (actionCommand.name() !== 'interactive') flushDeferredAfkMdSizeWarnings();
+  if (actionCommand.name() !== 'interactive') {
+    flushDeferredAfkMdSizeWarnings();
+    flushDeferredPermissionModeWarnings();
+  }
 });
 
 export { needsCredentialGate, runFirstRunDetector } from './first-run.js';
@@ -213,10 +229,11 @@ if (isDirectRun) {
     // so checking opts after parse would also need the inverted key.
     // Restrict the search to args that start with `--` to avoid false matches
     // on a flag's value argument (e.g. `afk chat "--no-update-check"`).
-    // Buffer AFK.md size warnings from this pre-parse load: the REPL would
+    // Buffer config warnings from this pre-parse load: the REPL would
     // erase them with its screen clear. Flushed by the preAction hook below
     // (non-REPL commands) or by drainBootWarnings after the clear (REPL).
     deferAfkMdSizeWarnings();
+    deferPermissionModeWarnings();
     const config = loadConfig();
     const noCheckArg = process.argv.slice(2).some((a) => a === '--no-update-check');
     const policy = noCheckArg ? ('off' as const) : config.updatePolicy;

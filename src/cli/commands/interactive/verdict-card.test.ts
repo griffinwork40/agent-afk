@@ -15,6 +15,7 @@ import {
 } from './verdict-card.js';
 import { createVerdictLedger } from './verdict-ledger.js';
 import { parseTerminalState, type TerminalState } from './terminal-state.js';
+import { CURSOR_SAVE, CURSOR_RESTORE } from '../../cup-frame-renderer.escapes.js';
 import { displayWidth, stripAnsi as displayStripAnsi } from '../../display.js';
 
 const stripAnsi = (s: string): string => s.replace(/\x1b\[[0-9;]*m/g, '');
@@ -61,6 +62,41 @@ describe('renderVerdictCard', () => {
     expect(out).toContain('Review:');
   });
 
+  it('done: renders Not checked and Undo as structured rows', () => {
+    const out = stripAnsi(renderVerdictCard({
+      kind: 'done', rawBody: '', whatWasDone: 'updated config',
+      notChecked: 'Production was not tested.', undoSteps: 'Restore the backup.',
+    }));
+    // Row labels are lowercase like every other row in the card.
+    expect(out).toContain('not checked');
+    expect(out).not.toContain('Not checked');
+    expect(out).toContain('Production was not tested.');
+    expect(out).toContain('undo');
+    expect(out).not.toContain('Undo');
+    expect(out).toContain('Restore the backup.');
+  });
+
+  it('done: omits Undo on read-only turns', () => {
+    const out = stripAnsi(renderVerdictCard({
+      kind: 'done', rawBody: '', whatWasDone: 'reviewed config', notChecked: 'nothing material',
+    }));
+    expect(out).toContain('nothing material');
+    expect(out).not.toContain('undo');
+  });
+
+  it('done: secondary rows are visually separated from primary rows', () => {
+    const out = stripAnsi(renderVerdictCard({
+      kind: 'done', rawBody: '', whatWasDone: 'shipped it',
+      notChecked: 'integration tests', undoSteps: 'revert abc123',
+    }));
+    const lines = out.split('\n');
+    const ncIdx = lines.findIndex(l => l.includes('not checked'));
+    expect(ncIdx).toBeGreaterThan(0);
+    const prevLine = lines[ncIdx - 1] ?? '';
+    // The separator is a blank row: box chrome with only whitespace inside.
+    expect(prevLine.trim()).toMatch(/^│\s+│$/);
+  });
+
   // Regression: models sometimes emit identical text for the "done" and
   // "deferred" fields, producing a confusing duplicate row in the card.
   it('done: suppresses a deferred row that merely echoes the done field', () => {
@@ -79,6 +115,44 @@ describe('renderVerdictCard', () => {
     const out2 = stripAnsi(renderVerdictCard(state2));
     expect(out2).toContain('deferred');
     expect(out2).toContain('integrate with renderer');
+  });
+
+  // #4773 — echo guard for notChecked and undoSteps rows.
+  it('done: suppresses notChecked row that merely echoes whatWasDone', () => {
+    const dupeText = 'reviewed the code — no mutations';
+    const state: TerminalState = {
+      kind: 'done',
+      whatWasDone: dupeText,
+      notChecked: dupeText,
+      rawBody: '',
+    };
+    const out = stripAnsi(renderVerdictCard(state));
+    // The text appears exactly once (from the done row), not twice.
+    expect(out.split(dupeText).length - 1).toBe(1);
+    expect(out).not.toContain('not checked');
+    // A genuinely distinct notChecked is still shown.
+    const state2: TerminalState = { ...state, notChecked: 'integration tests not run' };
+    const out2 = stripAnsi(renderVerdictCard(state2));
+    expect(out2).toContain('not checked');
+    expect(out2).toContain('integration tests not run');
+  });
+
+  it('done: suppresses undoSteps row that merely echoes whatWasDone', () => {
+    const dupeText = 'shipped the feature';
+    const state: TerminalState = {
+      kind: 'done',
+      whatWasDone: dupeText,
+      undoSteps: dupeText,
+      rawBody: '',
+    };
+    const out = stripAnsi(renderVerdictCard(state));
+    expect(out.split(dupeText).length - 1).toBe(1);
+    expect(out).not.toContain('undo');
+    // A genuinely distinct undoSteps is still shown.
+    const state2: TerminalState = { ...state, undoSteps: 'git revert HEAD' };
+    const out2 = stripAnsi(renderVerdictCard(state2));
+    expect(out2).toContain('undo');
+    expect(out2).toContain('git revert HEAD');
   });
 
   it('blocked: shows blocker, unblock condition, and a recovery affordance', () => {
@@ -328,8 +402,8 @@ describe('createVerdictLedger — pinned footer painter', () => {
     // CUP to row 9 = totalRows(10) - status(1) - adjacentRows(0) = 9
     expect(writes).toContain('\x1b[9;1H');
     // Must save/restore cursor
-    expect(writes).toContain('\x1b[s');
-    expect(writes).toContain('\x1b[u');
+    expect(writes).toContain(CURSOR_SAVE);
+    expect(writes).toContain(CURSOR_RESTORE);
     // Must erase the line before painting
     expect(writes).toContain('\x1b[2K');
 
@@ -897,6 +971,232 @@ describe('renderVerdictCard — block-level markdown rendering', () => {
     // Raw markdown markers should not appear
     expect(plain).not.toContain('**');
     expect(plain).not.toContain('`pnpm test`');
+  });
+});
+
+// ────────────────────────────────────────────────────────────────────────────
+// Secondary-tier edge cases (#4777)
+//
+// Guards the four edge cases identified in the #4774 review:
+//   1. Multi-line secondary value: continuation lines also get valueStyled
+//   2. worthDoing field rendered as secondary tier
+//   3. Separator absent when only secondary fields are present (no primary rows)
+//   4. Separator test pinned with withCols for deterministic geometry
+// ────────────────────────────────────────────────────────────────────────────
+
+describe('renderVerdictCard — secondary-tier edge cases (#4777)', () => {
+  it('multi-line secondary value: continuation lines also get valueStyled (dim)', () => {
+    // A long worthDoing value that wraps across multiple lines. All wrapped
+    // continuation lines must render within the card geometry (│...│) and carry
+    // the value text — confirming valueStyled(cont) is applied to each
+    // continuation line, not skipped or replaced with blank padding.
+    withCols(80, () => {
+      const longWorthDoing =
+        'This is a detailed justification that is intentionally long enough to wrap ' +
+        'across at least two lines inside the value column so we can assert that ' +
+        'every continuation line receives the dim secondary style, not just the first.';
+      const state: TerminalState = {
+        kind: 'done',
+        whatWasDone: 'shipped it',
+        worthDoing: longWorthDoing,
+        rawBody: '',
+      };
+      const out = stripAnsi(renderVerdictCard(state));
+      const lines = out.split('\n');
+      // Find the first line that contains 'worth doing'
+      const worthIdx = lines.findIndex((l) => l.includes('worth doing'));
+      expect(worthIdx).toBeGreaterThan(0);
+      // The continuation line (worthIdx + 1) must exist and be a framed content
+      // row (starts and ends with │), not a blank separator or affordance.
+      const contLine = lines[worthIdx + 1];
+      expect(contLine, 'expected worthDoing to wrap to a second line').toBeDefined();
+      expect(contLine!.trim()).toMatch(/^│.*│$/);
+      // The continuation line must contain non-whitespace value text — confirming
+      // valueStyled(cont) emitted the actual text rather than an empty string.
+      const contInner = contLine!.replace(/^│\s*/, '').replace(/\s*│$/, '').trim();
+      expect(contInner.length, 'continuation line inner text must be non-empty').toBeGreaterThan(0);
+      // Uniform geometry: every card line must have the same display width.
+      const widths = lines.map((l) => displayWidth(l));
+      expect(new Set(widths).size, `row widths not uniform: ${widths.join(',')}`).toBe(1);
+    });
+  });
+
+  it('worthDoing field is rendered as a secondary-tier row', () => {
+    withCols(80, () => {
+      const state: TerminalState = {
+        kind: 'done',
+        whatWasDone: 'shipped it',
+        worthDoing: 'High user impact, low risk',
+        rawBody: '',
+      };
+      const out = stripAnsi(renderVerdictCard(state));
+      expect(out).toContain('worth doing');
+      expect(out).toContain('High user impact, low risk');
+      // worth doing is secondary — it must appear after the blank separator row.
+      const lines = out.split('\n');
+      const worthIdx = lines.findIndex((l) => l.includes('worth doing'));
+      expect(worthIdx).toBeGreaterThan(0);
+      const prevLine = lines[worthIdx - 1] ?? '';
+      expect(prevLine.trim()).toMatch(/^│\s+│$/);
+    });
+  });
+
+  it('separator is absent when only secondary fields are present (no primary rows)', () => {
+    // A done state where every primary field is absent but a secondary field
+    // (worthDoing) is present. The blank separator must NOT appear because no
+    // primary row was written — primaryWritten stays false.
+    withCols(80, () => {
+      const state: TerminalState = {
+        kind: 'done',
+        // No whatWasDone, evidence, changed, or deferred — only secondary rows.
+        worthDoing: 'Worth doing for future sessions',
+        rawBody: '',
+      };
+      const out = stripAnsi(renderVerdictCard(state));
+      expect(out).toContain('worth doing');
+      const lines = out.split('\n');
+      // The blank separator between primary and secondary sections is a box row
+      // that contains only whitespace between the │ rails. The only blank rows
+      // that must exist are the structural top-blank (line index 1) and the
+      // bottom-blank before the affordance — not an extra separator.
+      const worthIdx = lines.findIndex((l) => l.includes('worth doing'));
+      expect(worthIdx).toBeGreaterThan(0);
+      const prevLine = lines[worthIdx - 1] ?? '';
+      // The row before 'worth doing' must be the top blank row (index 1) or
+      // another content row — it must NOT be a separator blank that follows a
+      // primary row (since there are no primary rows). Concretely: worthIdx
+      // must equal 2 (top + top-blank + worth-doing row), confirming no extra
+      // separator was inserted.
+      expect(worthIdx).toBe(2);
+      // Sanity: the prev line is still a box row (blank structural row).
+      expect(prevLine.trim()).toMatch(/^│\s+│$/);
+    });
+  });
+
+  it('separator present between primary and secondary rows at pinned geometry', () => {
+    // Pinned with withCols so the row geometry is deterministic: confirms the
+    // blank separator is inserted exactly once between primary and secondary.
+    withCols(80, () => {
+      const state: TerminalState = {
+        kind: 'done',
+        whatWasDone: 'shipped it',
+        notChecked: 'integration tests',
+        rawBody: '',
+      };
+      const out = stripAnsi(renderVerdictCard(state));
+      const lines = out.split('\n');
+      const ncIdx = lines.findIndex((l) => l.includes('not checked'));
+      expect(ncIdx).toBeGreaterThan(0);
+      const prevLine = lines[ncIdx - 1] ?? '';
+      // The row immediately before the first secondary row must be the blank
+      // separator (box chrome with only whitespace inside).
+      expect(prevLine.trim()).toMatch(/^│\s+│$/);
+      // The row before the separator must be a primary content row (contains 'done').
+      const beforeSep = lines[ncIdx - 2] ?? '';
+      expect(beforeSep).toContain('done');
+    });
+  });
+  it('collapses secondary section when total wrapped lines exceed threshold', () => {
+    withCols(80, () => {
+      const state: TerminalState = {
+        kind: 'done',
+        whatWasDone: 'shipped it',
+        worthDoing: 'A very long recommendation that should wrap across many lines inside the value column to push the total secondary line count above the collapse threshold.',
+        assumptions: 'The deploy target was staging, not production, so rollback is cheap and fast.',
+        undoSteps: 'Revert the commit with git revert HEAD, then redeploy the previous version.',
+        rawBody: '',
+      };
+      const out = stripAnsi(renderVerdictCard(state));
+      // The collapsed hint must name the fields.
+      expect(out).toContain('worth doing');
+      expect(out).toContain('see afk trace show');
+      // The full secondary values should NOT appear in the card.
+      expect(out).not.toContain('staging');
+      expect(out).not.toContain('Revert the commit');
+    });
+  });
+
+  it('renders secondary section normally when under the collapse threshold', () => {
+    withCols(80, () => {
+      const state: TerminalState = {
+        kind: 'done',
+        whatWasDone: 'shipped it',
+        worthDoing: 'Short recommendation',
+        rawBody: '',
+      };
+      const out = stripAnsi(renderVerdictCard(state));
+      expect(out).toContain('worth doing');
+      expect(out).toContain('Short recommendation');
+      expect(out).not.toContain('see afk trace show');
+    });
+  });
+});
+
+// ────────────────────────────────────────────────────────────────────────────
+// assumptions field render (#5385)
+//
+// Guards that the parsed `assumptions` field is wired into the verdict card
+// as a secondary-tier row — the render gap identified in issue #5385.
+// ────────────────────────────────────────────────────────────────────────────
+
+describe('renderVerdictCard — assumptions field (#5385)', () => {
+  it('renders assumptions as a secondary-tier row when present', () => {
+    const state: TerminalState = {
+      kind: 'done',
+      whatWasDone: 'wired the flag',
+      assumptions: 'proceeded on main branch; no ask_question was declined',
+      rawBody: '',
+    };
+    const out = stripAnsi(renderVerdictCard(state));
+    expect(out).toContain('assumptions');
+    expect(out).toContain('proceeded on main branch; no ask_question was declined');
+  });
+
+  it('omits assumptions row when field is absent', () => {
+    const state: TerminalState = {
+      kind: 'done',
+      whatWasDone: 'wired the flag',
+      rawBody: '',
+    };
+    const out = stripAnsi(renderVerdictCard(state));
+    expect(out).not.toContain('assumptions');
+  });
+
+  it('assumptions is secondary tier — appears after primary rows with separator', () => {
+    withCols(80, () => {
+      const state: TerminalState = {
+        kind: 'done',
+        whatWasDone: 'shipped it',
+        assumptions: 'used default config; operator confirmed intent',
+        rawBody: '',
+      };
+      const out = stripAnsi(renderVerdictCard(state));
+      const lines = out.split('\n');
+      const assumIdx = lines.findIndex((l) => l.includes('assumptions'));
+      expect(assumIdx).toBeGreaterThan(0);
+      // A secondary row must be preceded by a blank separator row (box chrome with
+      // only whitespace inside) since there is a primary row before it.
+      const prevLine = lines[assumIdx - 1] ?? '';
+      expect(prevLine.trim()).toMatch(/^│\s+│$/);
+    });
+  });
+
+  it('absence: "Assumed:" label does not trigger the assumptions field', () => {
+    // Probes the parser for false matches on assumption-adjacent labels.
+    // "Assumed:" should NOT be captured as the `assumptions` field because
+    // the parser needle is 'assumption' and 'assumed' does not contain it.
+    const parsed = parseTerminalState(
+      'Done\n- What was done: reviewed the diff\n- Assumed: branch is main',
+    );
+    // The parser may or may not capture "Assumed:" depending on needle matching —
+    // the key assertion is that the verdict card does NOT show an "assumptions" row
+    // from an "Assumed:" bullet, so this probes for false-positive rendering.
+    const out = parsed ? stripAnsi(renderVerdictCard(parsed)) : '';
+    // If "Assumed:" is NOT matched as assumptions, the row is absent (correct).
+    // If it IS matched, we'd see the value — that would be a false positive.
+    // The parser uses find('assumption') which checks b.label.includes('assumption');
+    // 'assumed' does NOT include the substring 'assumption', so no match.
+    expect(out).not.toContain('assumptions');
   });
 });
 

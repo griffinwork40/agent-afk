@@ -61,7 +61,13 @@ export function extractOutputText(result: SubagentResult, status: BackgroundJobS
       typeof result.partialOutput === 'string' && result.partialOutput.length > 0
         ? `\n\nPartial output before failure:\n${result.partialOutput}`
         : '';
-    return `Subagent failed — ${errText}${partial}`;
+    // Surface the continuation chain id when the job timed out but left a
+    // usable journal — the model can issue a continuation despite the failure.
+    const continuationHint =
+      result.continuation?.continuable === true
+        ? `\n\nThis job can be continued. Use continuation_chain_id: ${result.continuation.chainId}`
+        : '';
+    return `Subagent failed — ${errText}${partial}${continuationHint}`;
   }
   const raw = result.message?.content;
   if (typeof raw === 'string') return annotateIfIncomplete(raw, result.stopReason);

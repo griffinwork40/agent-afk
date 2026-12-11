@@ -11,6 +11,12 @@
 import type { DAGEdge } from '../dag.js';
 import { parseComposeBudgets, parseToolRounds } from './compose-input-parse.budgets.js';
 import { validateRootPath } from './subagent/root-validation.js';
+import { isBlankInput } from './subagent/optional-input.js';
+import type { EffortLevel } from '../types/sdk-types.js';
+
+const VALID_EFFORT_LEVELS: ReadonlySet<string> = new Set<EffortLevel>([
+  'low', 'medium', 'high', 'xhigh', 'max',
+]);
 
 export interface ComposeNodeInput {
   id: string;
@@ -50,6 +56,13 @@ export interface ComposeNodeInput {
    * Mutually exclusive with cwd — the worktree path IS the node's cwd.
    */
   isolation?: 'none' | 'worktree';
+  /** Worktree branch name summary for isolation:"worktree" nodes; see agent `task_slug`. */
+  task_slug?: string;
+  /**
+   * Thinking effort for this node's subagent. Same precedence as the `agent`
+   * tool: per-node effort > named-agent frontmatter effort > model default.
+   */
+  effort?: EffortLevel;
 }
 
 export interface ComposeInput {
@@ -90,7 +103,9 @@ function parseNodePaths(n: Record<string, unknown>, id: string): {
   readRoots?: string[];
   writeRoots?: string[];
 } {
-  const cwd = n['cwd'] === undefined ? undefined
+  // Treat blank cwd ("" or null) as absent — model serializers pad optionals.
+  // readRoots/writeRoots entries are always validated strictly (no such leniency).
+  const cwd = isBlankInput(n['cwd']) ? undefined
     : validateRootPath(n['cwd'], 'cwd', { kind: 'compose', nodeId: id });
 
   const readRoots = parseRootArray(n, id, 'readRoots');
@@ -165,7 +180,7 @@ function parseComposeNode(node: unknown, seenIds: Set<string>): ComposeNodeInput
   }
 
   let model: string | undefined;
-  if (n['model'] !== undefined) {
+  if (!isBlankInput(n['model'])) {
     if (typeof n['model'] !== 'string') {
       throw new Error(`Node "${id}" model must be a string`);
     }
@@ -189,7 +204,8 @@ function parseComposeNode(node: unknown, seenIds: Set<string>): ComposeNodeInput
   }
 
   let nodeAgentType: string | undefined;
-  if (n['agent_type'] !== undefined) {
+  // Treat blank agent_type ("" or null) as absent; non-blank non-string is an error.
+  if (!isBlankInput(n['agent_type'])) {
     if (typeof n['agent_type'] !== 'string' || n['agent_type'].trim().length === 0) {
       throw new Error(`Node "${id}" agent_type must be a non-empty string`);
     }
@@ -212,7 +228,8 @@ function parseComposeNode(node: unknown, seenIds: Set<string>): ComposeNodeInput
   }
 
   let nodeIsolation: 'none' | 'worktree' | undefined;
-  if (n['isolation'] !== undefined) {
+  // Treat blank isolation ("" or null) as absent.
+  if (!isBlankInput(n['isolation'])) {
     if (n['isolation'] !== 'none' && n['isolation'] !== 'worktree') {
       throw new Error(`Node "${id}" isolation must be "none" or "worktree" (got ${JSON.stringify(n['isolation'])})`);
     }
@@ -242,6 +259,23 @@ function parseComposeNode(node: unknown, seenIds: Set<string>): ComposeNodeInput
     if (nodeIsolation === 'none') nodeIsolation = undefined;
   }
 
+  const nodeTaskSlug = n['task_slug'];
+  if (nodeTaskSlug !== undefined && typeof nodeTaskSlug !== 'string') {
+    throw new Error(`Node "${id}" task_slug must be a string`);
+  }
+
+  // effort: optional enum. Unknown strings reject loudly.
+  let nodeEffort: EffortLevel | undefined;
+  if (!isBlankInput(n['effort'])) {
+    if (typeof n['effort'] !== 'string' || !VALID_EFFORT_LEVELS.has(n['effort'])) {
+      throw new Error(
+        `Node "${id}" effort must be one of "low", "medium", "high", "xhigh", "max", ` +
+        `got: ${JSON.stringify(n['effort'])}`,
+      );
+    }
+    nodeEffort = n['effort'] as EffortLevel;
+  }
+
   return {
     id,
     prompt,
@@ -254,6 +288,8 @@ function parseComposeNode(node: unknown, seenIds: Set<string>): ComposeNodeInput
     ...(nodeAgentType !== undefined ? { agent_type: nodeAgentType } : {}),
     ...(nodeAttachments !== undefined ? { attachments: nodeAttachments } : {}),
     ...(nodeIsolation !== undefined ? { isolation: nodeIsolation } : {}),
+    ...(nodeTaskSlug !== undefined && nodeTaskSlug.trim().length > 0 ? { task_slug: nodeTaskSlug } : {}),
+    ...(nodeEffort !== undefined ? { effort: nodeEffort } : {}),
   };
 }
 

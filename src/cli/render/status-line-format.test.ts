@@ -8,9 +8,18 @@
  * TTY stream, no scroll-region management, just the pure string function.
  */
 
-import { describe, it, expect } from 'vitest';
-import { formatStatusLine } from './status-line-format.js';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import chalk from 'chalk';
+import { DEFAULT_SLOT_BINDINGS, resetSlotBindings, setSlotBindings } from '../../agent/session/model-slots.js';
+import { clearModelChipColorCache, formatStatusLine } from './status-line-format.js';
 import { displayWidth } from '../display.js';
+
+// Chalk selects hex SGR encodings when palette roles are constructed, not
+// when they render. Pin truecolor before the palette module is evaluated.
+vi.mock('chalk', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('chalk')>();
+  return { ...actual, default: new actual.Chalk({ level: 3 }) };
+});
 
 // Use the broad ANSI regex from the existing test suite for completeness.
 const ANSI_RE = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
@@ -85,19 +94,17 @@ describe('formatStatusLine — basic assembly with all fields populated', () => 
     expect(out).toContain('● plan');
   });
 
-  it('renders AFK mode chip', () => {
-    const out = stripAll(formatStatusLine({ model: 'sonnet', permissionMode: 'autonomous' }, 200));
-    expect(out).toContain('◐ AFK');
-  });
-
-  it('renders bypass mode chip', () => {
+  it('renders unrestricted mode chip', () => {
     const out = stripAll(formatStatusLine({ model: 'sonnet', permissionMode: 'bypassPermissions' }, 200));
-    expect(out).toContain('⚡ bypass');
+    expect(out).toContain('⚡ unrestricted');
   });
 
-  it('renders default mode chip', () => {
+  it('renders no chip for deprecated default mode', () => {
+    // 'default' is deprecated; the status line renders no chip for it.
     const out = stripAll(formatStatusLine({ model: 'sonnet', permissionMode: 'default' }, 200));
-    expect(out).toContain('○ default');
+    expect(out).not.toContain('○ default');
+    expect(out).not.toContain('unrestricted');
+    expect(out).not.toContain('plan');
   });
 
   it('renders the context bar when contextPct is provided', () => {
@@ -264,15 +271,6 @@ describe('formatStatusLine — priority-based shedding at narrow widths', () => 
       30,
     ));
     expect(out).toContain('● plan');
-    expect(out).not.toContain('tok');
-  });
-
-  it('never drops permission mode chip (AFK)', () => {
-    const out = stripAll(formatStatusLine(
-      { model: 'sonnet', cwd: '/tmp', cost: 0.05, tokens: 1200, permissionMode: 'autonomous' },
-      30,
-    ));
-    expect(out).toContain('◐ AFK');
     expect(out).not.toContain('tok');
   });
 
@@ -579,5 +577,54 @@ describe('formatStatusLine — edge cases', () => {
     expect(stripAll(result)).toContain('sonnet');
     // No separators when there's only one part.
     expect(stripAll(result)).not.toContain('·');
+  });
+});
+
+describe('foreground model chip', () => {
+  const originalLevel = chalk.level;
+  beforeEach(() => {
+    chalk.level = 3;
+    // Deliberately route via a shim: routing must not decide the color.
+    vi.stubEnv('AFK_PROVIDER', 'openai-compatible');
+    setSlotBindings({ ...DEFAULT_SLOT_BINDINGS, small: { id: 'gpt-4o', name: 'quick' } });
+  });
+  afterEach(() => {
+    chalk.level = originalLevel;
+    vi.unstubAllEnvs();
+    resetSlotBindings();
+    // finding 7: clear memoized chip-color cache so slot-binding resets take
+    // effect for the next test case.
+    clearModelChipColorCache();
+  });
+
+  it.each([
+    ['sonnet', '228;154;122'],
+    ['astra', '97;201;188'],
+    ['small', '97;201;188'],
+    ['quick', '97;201;188'],
+    // finding 3: grok alias resolves to grok-4.5 (non-claude, non-oai) → brand
+    ['grok', '230;126;76'],
+    // finding 3: fable alias resolves to claude-fable-5-2 → Anthropic
+    ['fable', '228;154;122'],
+    ['local-llama', '230;126;76'],
+    ['deepseek-v4-pro', '230;126;76'],
+    ['constructor', '230;126;76'],
+    ['Qwen/Qwen3', '230;126;76'],
+    ['unknown-model', '230;126;76'],
+  ])('styles the displayed %s chip with the resolved model family', (model, rgb) => {
+    expect(formatStatusLine({ model }, 100)).toContain(`\x1b[38;2;${rgb}m${model}\x1b[39m`);
+  });
+
+  // finding 6: local slot has id '' by default (unconfigured) → resolves to brand color
+  it('styles the local slot chip with brand color when local is unconfigured', () => {
+    // resetSlotBindings() (called in afterEach) keeps local at { id: '' }.
+    // brand = 230;126;76
+    expect(formatStatusLine({ model: 'local' }, 100)).toContain('\x1b[38;2;230;126;76m');
+  });
+
+  // finding 5: color-disabled path covers small and quick in addition to sonnet/astra
+  it.each(['sonnet', 'astra', 'small', 'quick'])('keeps the %s name unchanged with color disabled', (model) => {
+    chalk.level = 0;
+    expect(formatStatusLine({ model }, 100).trim()).toBe(model);
   });
 });

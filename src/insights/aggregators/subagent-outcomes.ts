@@ -26,6 +26,7 @@ import { getRoutingDecisionsPath } from '../../paths.js';
 import { readTailMb } from './daemon.js';
 import { parseJsonlLines } from '../../utils/jsonl.js';
 import type { InsightsOptions } from '../types.js';
+import { TOOL_USE_LOOP_CAPPED } from '../../agent/providers/shared/tool-loop-cap.js';
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -238,7 +239,7 @@ export function aggregateSubagentOutcomes(
 
     bucket.count += 1;
     if (status === 'succeeded') bucket.successes += 1;
-    if (stopReason === 'tool_use_loop_capped') bucket.capHits += 1;
+    if (stopReason === TOOL_USE_LOOP_CAPPED) bucket.capHits += 1;
     if (stopReason.includes('timeout') || status === 'timeout') bucket.timeouts += 1;
     if (durationMs > 0) bucket.durations.push(durationMs);
   }
@@ -274,27 +275,12 @@ export function aggregateSubagentOutcomes(
 // Compact summary for get_runtime_state
 // ---------------------------------------------------------------------------
 
-/**
- * One line of the compact summary emitted to `get_runtime_state`.
- *
- * Format: `"<model> <agentType> depth <depth>: <successPct>% ok, <capPct>% capped, <count> runs"`
- *
- * Only buckets with `count >= minCount` are included so the summary stays
- * actionable (sparse buckets with 1–2 samples are noisy).
- */
-export interface SubagentOutcomeSummaryEntry {
-  model: string;
-  agentType: string;
-  depth: number;
-  count: number;
-  successRate: number;
-  capHitRate: number;
-  /** Fraction of outcomes whose stop_reason contains `timeout` (0–1). */
-  timeoutRate: number;
-  p50Ms: number;
-  /** p95 latency in ms across outcomes in this bucket. 0 when no data. */
-  p95Ms: number;
-}
+// Contract: SubagentOutcomeSummaryEntry is defined in agent/awareness/types.ts
+// (the canonical owner). Imported locally for use in buildSubagentOutcomeSummary
+// and re-exported for backward compatibility with any consumer that imported it
+// from this module.
+import type { SubagentOutcomeSummaryEntry } from '../../agent/awareness/types.js';
+export type { SubagentOutcomeSummaryEntry };
 
 /**
  * Build a compact flat list from the full aggregate. Sorted by count descending

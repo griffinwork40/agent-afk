@@ -20,7 +20,7 @@ import type { Dirent } from 'node:fs';
 import { getSessionLedgerPath, getSessionsDir, isSafeLedgerSessionId } from '../paths.js';
 import { readLedger } from '../agent/session-ledger.js';
 import { readLivePresenceFiles } from '../agent/awareness/presence.js';
-import { isPreamble, extractUserContent } from '../agent/session/preamble-strip.js';
+import { isPreamble, extractUserContent, extractPreDrainUserContent, isPreDrainPreamble } from '../agent/session/preamble-strip.js';
 import { readSidecarNameInfo } from './session-name-head.js';
 import { readSessionMeta } from '../agent/session/session-meta.js';
 
@@ -74,8 +74,8 @@ function truncateTitle(text: string): string {
  * Best-effort identity read: `cwd`/`surface`/`model` from session-meta.json
  * (O(1)) when present, falling back to a head-of-ledger scan for pre-sidecar
  * sessions. `title` always comes from the ledger `user` record (session-meta
- * does not store it). Stops the ledger scan once both `title` and all identity
- * fields are found, or after {@link HEAD_RECORD_SCAN_LIMIT} records.
+ * does not store it). Stops the ledger scan once both `title`, `cwd`, and
+ * `model` are found, or after {@link HEAD_RECORD_SCAN_LIMIT} records.
  *
  * Never throws. `readLedger` re-throws non-ENOENT filesystem errors (e.g. a
  * permission error), and a session's ledger content can be malformed or
@@ -96,17 +96,20 @@ async function readLedgerHead(
     out.model = sideMeta.model;
   }
 
-  // Always scan the ledger for `title` (not stored in session-meta). If the
-  // sidecar gave us all identity fields we can stop once we have a title.
-  const needIdentity = out.cwd === undefined && out.surface === undefined && out.model === undefined;
+  // Always scan the ledger for `title` (not stored in session-meta). `cwd`
+  // and `surface` are optional on SessionMeta so a sidecar may provide `model`
+  // only — the ledger `meta` record backfills whatever fields are still absent.
+  // All guards use live `out` field checks (not snapshot consts) so the break
+  // condition and the assignment guards are consistent: once a field is set it
+  // is never overwritten by a later record.
   try {
     let seen = 0;
     for await (const rec of readLedger(sessionId)) {
       seen += 1;
-      if (rec.kind === 'meta' && needIdentity) {
-        if (rec.cwd !== undefined) out.cwd = rec.cwd;
-        if (rec.surface !== undefined) out.surface = rec.surface;
-        if (rec.model !== undefined) out.model = rec.model;
+      if (rec.kind === 'meta' && (out.cwd === undefined || out.surface === undefined || out.model === undefined)) {
+        if (out.cwd === undefined && rec.cwd !== undefined) out.cwd = rec.cwd;
+        if (out.surface === undefined && rec.surface !== undefined) out.surface = rec.surface;
+        if (out.model === undefined && rec.model !== undefined) out.model = rec.model;
       } else if (rec.kind === 'user' && out.title === undefined) {
         // Prefer `input` (the caller's own message, recorded when framework
         // context was prepended). Older ledgers lack it, so fall back to
@@ -114,15 +117,16 @@ async function readLedgerHead(
         // and the real user message. Skipping the whole record (the
         // pre-2026-09 behavior) left every plugin session untitled; instead,
         // peel the preamble and extract whatever the user actually typed.
-        const source = rec.input ?? rec.text;
-        const content = isPreamble(source) ? extractUserContent(source) : source;
+        // `input` is recorded before the drain, so it can hold no harness
+        // envelope; only `text` gets the envelope strategy.
+        const content = rec.input !== undefined
+          ? (isPreDrainPreamble(rec.input) ? extractPreDrainUserContent(rec.input) : rec.input)
+          : (isPreamble(rec.text) ? extractUserContent(rec.text) : rec.text);
         if (content) out.title = truncateTitle(content);
         // If extraction returned nothing (pure-boilerplate record), fall
         // through and let a subsequent user record supply the title.
       }
-      if (out.title !== undefined && (needIdentity
-        ? out.model !== undefined && (out.cwd !== undefined || out.surface !== undefined)
-        : true)) break;
+      if (out.title !== undefined && out.cwd !== undefined && out.model !== undefined) break;
       if (seen >= HEAD_RECORD_SCAN_LIMIT) break;
     }
   } catch {

@@ -93,6 +93,15 @@ export interface ProviderUsage {
    */
   billing?: BillingUsage;
   totalCostUsd?: number;
+  /**
+   * Cost of the model calls in this usage that were served from subscription
+   * overage (#4883), summed per response. Present (possibly 0) only when at
+   * least one summed response carried `anthropic-ratelimit-unified-*` headers;
+   * absent means "not measured". Paired with `overageRequests`.
+   */
+  overageCostUsd?: number;
+  /** Count of overage-flagged responses; same presence rule as `overageCostUsd`. */
+  overageRequests?: number;
   stopReason?: string | null;
   durationMs?: number;
   durationApiMs?: number;
@@ -145,6 +154,12 @@ export interface ProviderProgress {
   durationMs: number;
 }
 
+/**
+ * Why a provider asked to switch the main session to its fallback model
+ * (`models.fallback`). See the `model.fallback_request` ProviderEvent.
+ */
+export type ModelFallbackReason = 'usage-limit' | 'credit-exhausted' | 'model-rejected';
+
 /** Harness-native event lane emitted by every `ProviderQuery`. */
 export type ProviderEvent =
   | { type: 'session.init'; info: ProviderSessionInfo }
@@ -178,7 +193,9 @@ export type ProviderEvent =
        * lets consumers programmatically distinguish notice classes without
        * substring-matching `text`. Extend as new harness notice classes emerge.
        */
-      kind: 'truncation' | 'refusal' | 'fast-tier';
+      kind: 'truncation' | 'refusal' | 'fast-tier' | 'image-omitted' | 'model-fallback';
+      /** Set on `kind: 'model-fallback'`: the switch the router just made. */
+      fallback?: { from: string; to: string; reason: ModelFallbackReason };
       sessionId?: string;
     }
   | {
@@ -199,6 +216,19 @@ export type ProviderEvent =
        * openai-compatible emits only the complete event and never sets this.
        */
       pending?: true;
+      /**
+       * Pre-classified bash mutation/verification booleans, computed from the FULL
+       * raw command before the 160-char `toolInput` summary is applied. Present only
+       * for `bash` tool calls; absent for all other tools.
+       *
+       * Carrying these two booleans — rather than the raw command — keeps secret
+       * command text out of at-rest storage (the raw command is never persisted;
+       * only these derived, non-sensitive flags flow through the event pipeline).
+       * Done-evidence classification reads these instead of the truncated `toolInput`
+       * so a mutation or verification after char 160 is never invisible.
+       */
+      isMutatingBash?: boolean;
+      isVerificationBash?: boolean;
       sessionId?: string;
     }
   | {
@@ -406,6 +436,22 @@ export type ProviderEvent =
     }
   | { type: 'error'; error: Error }
   | {
+      /**
+       * Contract: a provider retry tier asks to switch to the fallback model.
+       * Emitted INSTEAD of `paused` (or the terminal error), and only when
+       * `AgentConfig.modelFallbackArmed` is true AND nothing has been yielded
+       * for the current turn, so the turn can be replayed on another model
+       * without duplicating output. Consumed by `ProviderRouter`, which
+       * rebuilds on the fallback model, replays the turn, and emits a
+       * `notice` of kind `model-fallback`. It must never reach the session:
+       * any other consumer drops it.
+       */
+      type: 'model.fallback_request';
+      reason: ModelFallbackReason;
+      error: Error;
+      sessionId?: string;
+    }
+  | {
       type: 'paused';
       reason: 'usage-limit';
       resetsAt?: Date;
@@ -438,6 +484,22 @@ export type ProviderEvent =
       provider?: UsageLimitProvider;
       /** Subscription plan label when the provider reports one (e.g. `plus`). */
       plan?: string;
+    }
+  | {
+      /**
+       * Emitted by the network-retry tier when a transient transport error
+       * (ECONNREFUSED, ETIMEDOUT, ENOTFOUND, etc.) is detected. The tier will
+       * backoff-retry automatically; `autoResume: true` means no user action is
+       * needed. `waitDeadline` names the absolute cap (5 minutes from first
+       * error). `attempt` is 1-based and counts how many failures have occurred.
+       */
+      type: 'paused';
+      reason: 'network';
+      autoResume: true;
+      /** Wall-clock deadline after which the original error surfaces. */
+      waitDeadline: Date;
+      /** 1-based attempt count at the time of this pause event. */
+      attempt: number;
     }
   | {
       type: 'resumed';
@@ -588,25 +650,6 @@ export interface ProviderQuery extends AsyncIterable<ProviderEvent> {
    * mechanism that delivers Stop on every surface also enables continuation.
    */
   setBeforeTurnEnd?(cb: ((continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined>) | undefined): void;
-  /**
-   * Optional. Force a fresh SDK client by re-reading whatever credential
-   * source the provider uses (e.g. the macOS Keychain for OAuth tokens).
-   *
-   * Used by the `/reauth` slash command to swap the running session's SDK
-   * client onto a newly-written credential — e.g. after the operator ran
-   * `claude /login` in another terminal to switch accounts.
-   *
-   * Returns `null` when the provider does not support a forced refresh
-   * (api-key mode, local-server mode, providers without keychain integration)
-   * or when the underlying refresh failed. Implementations that succeed
-   * return the active `accountId` and whether the token byte-changed
-   * (`swapped`) so the caller can distinguish "now on a different account"
-   * from "already up to date".
-   *
-   * Implemented by `AnthropicDirectQuery`. Providers that do not implement
-   * leave it undefined; `AgentSession.reauth()` returns `null` in that case.
-   */
-  reauth?(): Promise<{ accountId: string; oldAccountId: string; swapped: boolean } | null>;
   close(): void | Promise<void>;
 }
 
@@ -627,6 +670,8 @@ export interface ProviderCommandInfo {
    * free of a dependency on the heavy skill-discovery module.
    */
   source?: 'builtin' | 'user' | 'project' | 'plugin' | 'imported' | 'command';
+  /** Alternative slash names that resolve to this skill. */
+  aliases?: readonly string[];
 }
 
 /** Loose structural shape for model catalog entries. */
@@ -747,7 +792,9 @@ export interface ProviderCompactResult {
   tokensSavedEstimate?: number;
   /**
    * Present only when a deterministic tool-result microcompaction pass ran and
-   * reclaimed context (paired with `reason: 'microcompacted'`). No message was
+   * reclaimed context: paired with `reason: 'microcompacted'` on a no-op, or
+   * attached to a `compacted: true` result when the post-summary pass also
+   * cleared blocks. No message was
    * removed — only large `tool_result` block CONTENT was replaced by a
    * placeholder — so this carries the win the message-count delta cannot.
    */

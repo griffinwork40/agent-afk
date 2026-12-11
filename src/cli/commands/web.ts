@@ -24,7 +24,7 @@ export function registerWebCommand(program: Command): void {
     .option('-m, --model <model>', 'model for sessions started from the browser')
     .option(
       '--bypass-permissions',
-      'run browser-started sessions without tool approvals (they are approved automatically)',
+      'run browser-started sessions in unrestricted mode (tool approvals are automatic)',
     )
     .action(
       async (options: {
@@ -43,7 +43,8 @@ export function registerWebCommand(program: Command): void {
         // Invariant: the owner is what makes this surface more than a viewer.
         // Without it `owned` stays empty, every session reports read-only, and
         // POST /api/sessions answers 501 — see startWebServer's `owner` option.
-        const model = options.model ?? String(loadConfig().model);
+        const cfg = loadConfig();
+        const model = options.model ?? String(cfg.model);
         // Invariant: imported LAZILY. SessionOwner pulls in AgentSession and the
         // whole memory/hook stack; importing it at module scope would load that
         // graph on EVERY `afk` invocation just to register this command, and it
@@ -56,6 +57,8 @@ export function registerWebCommand(program: Command): void {
           ...(options.bypassPermissions === true
             ? { permissionMode: 'bypassPermissions' as const }
             : {}),
+          // Default on; `fileCheckpoints: false` in afk.config.json opts out (#4271).
+          ...(cfg.fileCheckpoints === false ? { fileCheckpoints: false } : {}),
         });
 
         const handle = await startWebServer({
@@ -72,20 +75,11 @@ export function registerWebCommand(program: Command): void {
           console.log(palette.warning(`  (port ${port} was busy; using ${handle.port})`));
         }
         if (handle.host !== '127.0.0.1' && handle.host !== 'localhost') {
-          console.log(
-            palette.warning(
-              `  Bound to a non-loopback address. This surface can run tools and edit files — ` +
-                `keep the token secret and prefer a tunnel over exposing the port.`,
-            ),
-          );
+          console.log(palette.warning(`  Bound to a non-loopback address. This surface can run tools and edit files — keep the token secret and prefer a tunnel over exposing the port.`));
         }
         console.log(palette.meta(`  New sessions run in ${process.cwd()} on ${model}.`));
         if (options.bypassPermissions === true) {
-          console.log(
-            palette.warning(
-              '  --bypass-permissions: browser-started sessions run tools with NO approval step.',
-            ),
-          );
+          console.log(palette.warning('  --bypass-permissions: browser-started sessions run tools with NO approval step.'));
         }
         console.log(palette.meta('  Press Ctrl+C to stop.'));
 

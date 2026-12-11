@@ -18,15 +18,18 @@ import { filterBackgroundToolDefs } from './process-job-tools.js';
 import type { AnthropicToolDef } from './types.js';
 
 describe('builtinToolSchemas', () => {
-  it('contains exactly 45 tools', () => {
-    // 23 invariant core + 22 optional tail = 45
-    expect(builtinToolSchemas).toHaveLength(45);
+  it('contains exactly 50 tools', () => {
+    // 24 invariant core + 26 optional tail = 50
+    // desktop_screenshot is opt-in (AFK_DESKTOP_ENABLED) and NOT in
+    // builtinToolSchemas — it is appended by buildProviderSchemas via
+    // desktopSchemas() when enabled (mirrors AFK_READONLY_GIT_TOOL pattern).
+    expect(builtinToolSchemas).toHaveLength(50);
   });
 
   it('exports the expected tool names', () => {
-    // ORDERING INVARIANT (#4198): invariant core tools occupy indices 0..22;
+    // ORDERING INVARIANT (#4198): invariant core tools occupy indices 0..25;
     // optional/disableable/surface-filtered/registry-filtered tools occupy
-    // indices 23..44. Changing this order breaks prefix-cache reuse across
+    // indices 26..47. Changing this order breaks prefix-cache reuse across
     // tool-config variants. Indices 0..5 are the LOCKED_TOOLS builtins (never
     // operator-disableable).
     //
@@ -58,10 +61,16 @@ describe('builtinToolSchemas', () => {
       'config_set',
       'read_witness',
       'search_witness',
+      'read_journal',
       'remote_agent',
       'web_scrape',
       'web_request',
-      // -- Optional tail (23..44) --
+      // -- Optional tail (24..49) --
+      // registry-filtered: absent when artifact registry is not wired
+      'artifact_get',
+      'artifact_list',
+      'artifact_read',
+      'artifact_publish',
       // registry-filtered: absent when no background registry is wired
       'cancel_background_job',
       'send_message_to_agent',
@@ -79,6 +88,8 @@ describe('builtinToolSchemas', () => {
       'browser_act',
       'browser_screenshot',
       'browser_close',
+      // desktop_screenshot is NOT here: opt-in via AFK_DESKTOP_ENABLED,
+      // appended by desktopSchemas() at provider construction time.
       'clipboard_write',
       'clipboard_read',
       'list_sessions',
@@ -98,10 +109,13 @@ describe('builtinToolSchemas', () => {
     //   registry is wired (process-job-tools.ts — see #4208)
     const surfaceFiltered = ['ask_question', 'terminal_font_size', 'clipboard_read', 'clipboard_write'];
     const registryFiltered = ['cancel_background_job', 'send_message_to_agent', 'get_background_job_health'];
+    // registry-filtered: absent when artifact registry is not wired
+    const artifactFiltered = ['artifact_get', 'artifact_list', 'artifact_read', 'artifact_publish'];
     const optionalTools = new Set([
       ...Object.values(groups).flat(),
       ...surfaceFiltered,
       ...registryFiltered,
+      ...artifactFiltered,
       'send_telegram',
     ]);
     // Every tool at index < INVARIANT_CORE_COUNT must not be optional.
@@ -171,6 +185,14 @@ describe('builtinToolSchemas', () => {
       'clipboard_read',
       'list_sessions',
       'model_complete',
+      'read_journal',
+      'artifact_list',
+      // `artifact_publish` — exactly one of path/content is required, but both
+      // are optional in the JSON Schema; the handler enforces the mutual-exclusion
+      // at call time (same pattern as model_complete and web_scrape).
+      'artifact_publish',
+      // `desktop_screenshot` is not in builtinToolSchemas (opt-in via AFK_DESKTOP_ENABLED)
+      // so it does not appear here.
     ]);
     for (const tool of builtinToolSchemas) {
       expect(tool.input_schema.required).toBeDefined();
@@ -541,5 +563,20 @@ describe('prefix-cache stability: MCP sort (#4198)', () => {
     const originalOrder = tools.map((t) => t.name);
     sortMcpSchemas(tools);
     expect(tools.map((t) => t.name)).toEqual(originalOrder);
+  });
+});
+
+describe('task_slug schema fields', () => {
+  it('agentTool declares task_slug as a string tied to isolation', () => {
+    const props = agentTool.input_schema.properties as Record<string, { type?: string; description?: string }>;
+    expect(props['task_slug']?.type).toBe('string');
+    expect(props['task_slug']?.description).toMatch(/isolation:"worktree"/);
+    expect(props['task_slug']?.description).toMatch(/continuation/);
+  });
+
+  it('composeTool node schema declares task_slug and still forbids unknown fields', () => {
+    const nodeItems = (composeTool.input_schema.properties as Record<string, { items?: { properties?: Record<string, { type?: string }>; additionalProperties?: boolean } }>)['nodes']?.items;
+    expect(nodeItems?.properties?.['task_slug']?.type).toBe('string');
+    expect(nodeItems?.additionalProperties).toBe(false);
   });
 });

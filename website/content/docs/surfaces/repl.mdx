@@ -55,9 +55,9 @@ The conversation and completed tool output become scrollback. The live area show
 
 | Signal | Meaning |
 | --- | --- |
-| Model and working directory | Which model is active and where tools operate. |
+| Model and working directory | Which model is active and where tools operate. The model name is copper for Anthropic (e.g. `sonnet`) and teal for OpenAI (e.g. `astra`). The color follows the resolved model, not the endpoint: local, third-party, and unrecognized IDs keep the usual brand color. With color disabled, the name is unchanged. |
 | `⎇ branch #123` | Current git branch and its open pull request, when available. PR lookup needs a working `gh` installation and may appear after the branch. |
-| `○ default`, `● plan`, `⚡ bypass`, `◐ AFK` | Current permission mode. |
+| `○ default`, `● plan`, `⚡ unrestricted`, `◐ AFK` | Current permission mode. |
 | Context bar, tokens, and cost | Context occupancy and session usage. Turn and budget caps appear when configured. |
 | `847 tok/s` | Live token throughput while the model streams, not an end-to-end speed guarantee. |
 | `2↗` | Running background subagent count. A progress banner can also show `N running` when several children are active. |
@@ -99,7 +99,7 @@ For large captured bash output, press **Ctrl+G** to open the scrollable viewer. 
 2. If no subagent is promotable, detach registered in-flight bash or compose calls so they can finish without holding up the immediate tool await.
 3. If nothing is eligible, do nothing.
 
-This does not detach the whole conversation turn. Detached tool results arrive later as session input. Background subagents can be inspected with `/bgsub`, `/bgsub:status`, `/bgsub:join <id>`, and `/bgsub:cancel <id>`. These jobs belong to the session, they are not persistent services. See [Background processes](/guides/background-processes) and [Subagents](/guides/subagents).
+This does not detach the whole conversation turn. Detached tool results arrive later as session input. Background subagents can be listed with `/bgsub` (or its alias `/bgsub:list`) and inspected with `/bgsub:status`, `/bgsub:join <id>`, and `/bgsub:cancel <id>`. These jobs belong to the session, they are not persistent services. See [Background processes](/guides/background-processes) and [Subagents](/guides/subagents).
 
 ### Run your own shell command
 
@@ -152,6 +152,8 @@ When a supported subscription limit pauses the turn with automatic resumption en
 Use arrows and Enter to choose. There is no dedicated C-key action in the current picker. Esc dismisses the picker rather than selecting Stop waiting. Outside the picker, Esc soft-stops the waiting turn; submitting a line during a pause also ends the wait instead of leaving it queued indefinitely.
 
 For Claude subscription sessions, the notice also explains that signing in to another account with `claude login` in another terminal can let the waiting turn resume automatically on that account. Other providers do not get that Claude-specific instruction. With `autoResumeOnUsageLimit: false`, or without a live TUI, AFK shows a passive usage notice instead of the interactive waiting picker.
+
+If the failed request is still the last user message, `/retry` resubmits that message without retyping it; review any effects that already completed before retrying.
 
 ## Compose better prompts
 
@@ -234,15 +236,15 @@ The non-TUI model listing marks unavailable aliases with `needs sign-in`. The cu
 
 ## Plan safely and manage tasks
 
-**Shift+Tab** cycles `default → plan → bypassPermissions → default`. In autonomous mode it exits AFK and lands on `default`; it never enters AFK. Use `/afk` to enter autonomous operation. The status line and transient mode notice show the active mode.
+**Shift+Tab** toggles between `plan` and `bypassPermissions` (unrestricted mode). The status line and transient mode notice show the active mode.
 
 <Callout type="warn">
-`bypassPermissions` removes path-approval prompts and containment. Do not treat Shift+Tab as only a plan toggle: cycling from plan lands in bypass. See [Permissions](/configuration/permissions).
+`bypassPermissions` removes path-approval prompts and containment. Do not treat Shift+Tab as only a plan toggle: cycling from plan lands in unrestricted mode. See [Permissions](/configuration/permissions).
 </Callout>
 
 `/plan on` enters a read-only planning conversation: writes and mutating shell commands are refused, while read-only investigation runs. `/plan off` returns to default mode and starts a turn to save the plan under `.afk/plans/` and implement it. Shift+Tab changes modes without seeding implementation.
 
-When the agent proposes leaving plan mode, its approval picker lets you restore the previous mode, explicitly choose bypass when different, keep planning, or type revision feedback. Free-text feedback is not approval. Approval schedules a separate save-and-implement turn; writes remain blocked for the rest of the current planning turn.
+When the agent proposes leaving plan mode, its approval picker lets you restore the previous mode, explicitly choose unrestricted mode when different, keep planning, or type revision feedback. Free-text feedback is not approval. Approval schedules a separate save-and-implement turn; writes remain blocked for the rest of the current planning turn.
 
 Use `/tasks` to browse subagents and Enter to view a selected task. During streaming, Tab can open the newest running subagent's live view if no completion menu takes precedence. Type a message and Enter there to send it to that child, or Esc to return to the parent view.
 
@@ -250,17 +252,18 @@ Other slash-command highlights, grouped by task:
 
 | Task | Commands |
 | --- | --- |
-| Inspect the session | `/stats`, `/tools`, `/mcp`, `/debug`, `/doctor`, `/reauth`. |
+| Inspect the session | `/stats`, `/tools`, `/mcp`, `/debug`, `/doctor`. |
 | Manage context and goals | `/compact`, `/goal`, `/todo`, `/spine`. |
-| Control access | `/allow-dir`, `/afk`, Shift+Tab. |
+| Control access | `/allow-dir`, Shift+Tab. |
 | Discover extensions | `/skills`, `/agents`, `/reload-plugins`. |
 | Start guided work | `/get-started`, `/mint`, `/diagnose`, `/service-setup`, `/telegram-setup`. |
-| Project maintenance | `/init`, `/changelog`. |
+| Project maintenance | `/init`. |
 | Terminal convenience | `/clear`, `/keys`, `/font-size`. |
 
 `/goal` stores a project-scoped objective across sessions; changes are saved immediately but enter the model's standing context at the next session start. `/todo` manages this session's durable checklist. `/spine` manages the git-tracked `SPINE.md` architecture manifest, including its invariants and rejected patterns. See [Goal tracking](/guides/goal-tracking), [State store](/guides/state-store), and [Spine](/guides/spine).
 
-Use `/allow-dir` to authorize another directory, or revoke a grant with its `--revoke` option. There is no `/bypass` command, use the permission cycle when you deliberately want bypass mode.
+{/* docs-refs-ignore-next-line */}
+Use `/allow-dir` to authorize another directory, or revoke a grant with its `--revoke` option. There is no `/bypass` command, use the permission cycle when you deliberately want unrestricted mode.
 
 Use `/help` and the [slash-command reference](/reference/slash-commands) for the full list and arguments. See [Skills](/skills/overview) for skill workflows.
 
@@ -270,11 +273,15 @@ Use `/help` and the [slash-command reference](/reference/slash-commands) for the
 
 Choose `dark`, `light`, `umber`, or `auto` with `--theme`, `AFK_THEME`, the `theme` config key, or `/theme` during a session. `auto` uses `COLORFGBG` and falls back to dark; it never selects umber. `/theme light` restyles the active frame and future output, not existing scrollback. Persist a choice with `afk config set theme light`.
 
+Every theme sets its own colors instead of borrowing your terminal's color scheme, so AFK looks the same in any truecolor terminal. Three things still come from the terminal: the background, the default text color, and how faint dimmed text appears. Pick the theme that matches your background; `umber` is tuned for Goblin Portal's warm brown. A 256-color terminal shows the closest available match for each color, and a 16-color terminal falls back to its own sixteen.
+
 Prose normally wraps at 80 columns and wider unbordered content, including code, at 100. `AFK_PROSE_MEASURE` changes prose width. An explicitly set `AFK_TEXT_MEASURE` overrides it for compatibility. Set `AFK_TEXT_MEASURE=full` to use the terminal's full width. Width controls affect display, not model behavior.
 
 ### Titles, notifications, and upgrades
 
-On a TTY, AFK sets the terminal title to include the project and adds `running` during turns. `AFK_TERM_TITLE=0` leaves your title alone. Completion notifications through OSC 9 are opt-in with `AFK_NOTIFY=1` and require terminal support.
+On a TTY, the terminal title is `afk — <cwd basename>` when idle, `afk — <cwd basename> · running` during a model turn (including turns started by slash commands, which previously left the title idle), and `afk — <cwd basename> · needs input` while a REPL prompt waits for a human response mid-turn. AFK clears the title on exit. `AFK_TERM_TITLE=0` leaves your title alone.
+
+Completion notifications through OSC 9 are opt-in with `AFK_NOTIFY=1` and require terminal support.
 
 If AFK is upgraded while this REPL is running, a notice identifies the installed and running versions. The running process does not restart automatically. Save your work and restart the session to load the new version.
 

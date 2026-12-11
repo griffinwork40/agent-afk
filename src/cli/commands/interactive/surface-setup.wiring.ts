@@ -9,6 +9,7 @@
 
 import { elicitationRouter } from '../../../agent/elicitation-router.js';
 import { makeReplElicitationHandler } from '../../elicitation-repl.js';
+import { startReplTitleTurn } from '../../_lib/repl-terminal-title.js';
 import { runPicker } from '../../render/picker.js';
 import { runTextInput } from '../../render/text-input.js';
 import { openEditorForBuffer } from '../../slash/commands/editor-open.js';
@@ -164,6 +165,7 @@ export function wireSlashCtxCallbacks(
   // ledger channel and `/afk off` can restore stdin (`null` → reinstall stdin).
   // The router captures its handler at enqueue time, so swapping mid-session is safe.
   ctx.slashCtx.stdinElicitationHandler = stdinHandler;
+  ctx.slashCtx.startTitleTurn = startReplTitleTurn;
   ctx.slashCtx.swapElicitationHandler = (handler) =>
     elicitationRouter.install(handler ?? stdinHandler);
   // Wire the armed surface into the elicitation handler's compositor ref so

@@ -14,6 +14,10 @@ on:
       - 'tests/github-action.test.ts'
   workflow_dispatch:
 
+# Action validation only needs repository read access.
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   # Mirror ci.yml policy: never cancel in-progress runs on the default branch
@@ -35,7 +39,7 @@ jobs:
 
       - name: Setup pnpm
         # pinned to SHA for supply-chain safety; tag: pnpm/action-setup@v6.0.10
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
         with:
           # No `version:` here: this workflow runs inside this repo, whose
           # package.json#packageManager already pins pnpm exactly. Setting both
@@ -47,7 +51,7 @@ jobs:
 
       - name: Setup Node.js
         # pinned to SHA for supply-chain safety; tag: actions/setup-node@v7.1.0
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22
           cache: pnpm
