@@ -229,7 +229,7 @@ describe('relieveChildContextPressure — child at or above the mark', () => {
     await new Promise(resolve => setTimeout(resolve, 0));
 
     expect(events.length).toBeGreaterThan(0);
-    const ev = events[0] as { payload?: { phase?: string; metadata?: Record<string, unknown> } };
+    const ev = events[0] as { payload?: { phase?: string; metadata?: { blocksCleared?: number; bytesReclaimed?: number; reliefThresholdFraction?: number; reliefThresholdTokens?: number } } };
     expect(ev.payload?.phase).toBe('context_pressure_relief');
     expect(ev.payload?.metadata?.blocksCleared).toBe(2);
     expect(ev.payload?.metadata?.bytesReclaimed).toBe(8_000);
