@@ -12,6 +12,8 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+- Add child-only mid-turn context relief (`AFK_CONTEXT_RELIEF_PCT`, default 80) to both the openai-compatible turn driver and the anthropic-direct loop: when a forked child's projected context crosses the relief mark, old tool results are cleared in place via the journal-aware microcompaction helper so the tool loop continues instead of winding down prematurely.
+
 ## [7.6.0] - 2026-12-11
 
 ### Added
