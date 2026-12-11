@@ -904,12 +904,12 @@
     {
       "kind": "env",
       "name": "AFK_ACP_MAX_SESSIONS",
-      "source": "src/config/env.misc.ts"
+      "source": "src/config/env.acp.ts"
     },
     {
       "kind": "env",
       "name": "AFK_ACP_MAX_WRITE_QUEUE",
-      "source": "src/config/env.misc.ts"
+      "source": "src/config/env.acp.ts"
     },
     {
       "kind": "env",
@@ -1244,7 +1244,7 @@
     {
       "kind": "env",
       "name": "AFK_GOAL_CHECKS",
-      "source": "src/config/env.misc.ts"
+      "source": "src/config/env.acp.ts"
     },
     {
       "kind": "env",
