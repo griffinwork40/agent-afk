@@ -726,7 +726,11 @@ describe('ComposeExecutor', () => {
   });
 
   describe('output formatting', () => {
-    it('truncates long node output at 8000 chars with structured marker (M4/L1)', async () => {
+    it('truncates long node output at 8000 bytes with head+tail marker (M4/L1)', async () => {
+      // 9000 ASCII chars = 9000 UTF-8 bytes — triggers the 8000-byte cap.
+      // headAndTail keeps both ends so the returned string is ~7914 bytes
+      // (8000 − 160-byte marker reserve, split 50/50 head+tail) plus the
+      // in-band elision marker.
       const longOutput = 'x'.repeat(9000);
       mockRunSubagentDAG.mockResolvedValue({
         outputs: { a: longOutput },
@@ -740,16 +744,15 @@ describe('ComposeExecutor', () => {
       }));
 
       expect(result.isError).toBeFalsy();
-      // New marker carries emitted/total counts so the model knows how
-      // much was dropped, not just that truncation happened.
-      expect(result.content).toContain('… (truncated at 8000 / 9000 chars');
-      // The 9000-char body should not survive in full — the inline section
-      // is sliced to 8000 chars plus the marker (well under 9000).
-      const sectionMatch = result.content.match(/## a\n([\s\S]*)$/);
-      expect(sectionMatch).not.toBeNull();
-      // The marker line is preceded by exactly MAX_NODE_OUTPUT_CHARS chars
-      // of the original payload.
-      expect(result.content.split('… (truncated')[0]!.length).toBeGreaterThanOrEqual(8000);
+      // Inline section carries the per-node truncation marker with kept/total byte counts.
+      expect(result.content).toContain('… (truncated at');
+      expect(result.content).toContain('/ 9000 chars');
+      // headAndTail inserts a head+tail elision sentinel in the middle of the kept text.
+      expect(result.content).toContain('… [');
+      expect(result.content).toContain('bytes truncated');
+      // The full 9000-char body must NOT survive inline.
+      const sectionContent = result.content.split('## a\n')[1] ?? '';
+      expect(Buffer.byteLength(sectionContent, 'utf8')).toBeLessThan(9000);
     });
 
     it('emits a structured truncation warning when a node output exceeds the cap', async () => {
@@ -771,7 +774,9 @@ describe('ComposeExecutor', () => {
 
       expect(result.content).toMatch(/^> \[compose warnings\]/);
       expect(result.content).toContain('node "a" output truncated');
-      expect(result.content).toContain('emitted 8000 of 10000 chars');
+      // keptBytes < 8000 because headAndTail reserves ~160 bytes for the
+      // elision marker; totalChars is the raw UTF-8 byte length of the input.
+      expect(result.content).toMatch(/emitted \d+ of 10000 chars/);
       expect(result.content).toContain('use read_file to retrieve');
     });
 
@@ -869,6 +874,62 @@ describe('ComposeExecutor', () => {
       }));
 
       expect(result.content).not.toContain('… (truncated)');
+    });
+
+    it('inline section contains head+tail elision sentinel (not head-only slice)', async () => {
+      // headAndTail keeps BOTH the start AND end of the raw output, joined by
+      // a one-line marker of the form "… [N bytes truncated: showing first X + last Y of Z] …".
+      // This test ensures the sentinel is present in the inline section so the
+      // parent model sees both ends of large node outputs rather than only the
+      // first 8000 bytes.
+      const longOutput = 'A'.repeat(4500) + 'B'.repeat(4500); // 9000 bytes total
+      mockRunSubagentDAG.mockResolvedValue({
+        outputs: { a: longOutput },
+        failed: [],
+        skipped: [],
+      });
+
+      const executor = new ComposeExecutor(makeContext());
+      const result = await executor.execute(makeCall({
+        nodes: [{ id: 'a', prompt: 'task a' }],
+      }));
+
+      expect(result.isError).toBeFalsy();
+      // The in-band head+tail elision marker from headAndTail must appear.
+      expect(result.content).toContain('… [');
+      expect(result.content).toContain('bytes truncated');
+      // Both the head ('A's) and the tail ('B's) must be present.
+      expect(result.content).toContain('AAAA');
+      expect(result.content).toContain('BBBB');
+    });
+
+    it('truncates CJK output correctly by byte count, not character count', async () => {
+      // Each U+4E2D character encodes to 3 UTF-8 bytes.
+      // 3000 chars × 3 bytes = 9000 bytes → exceeds the 8000-byte cap.
+      // A naive raw.length check (3000 < 8000) would MISS the cap entirely;
+      // Buffer.byteLength catches it correctly.
+      const cjkOutput = '\u4e2d'.repeat(3000); // "中" × 3000
+      mockRunSubagentDAG.mockResolvedValue({
+        outputs: { a: cjkOutput },
+        failed: [],
+        skipped: [],
+      });
+
+      const executor = new ComposeExecutor(makeContext());
+      const result = await executor.execute(makeCall({
+        nodes: [{ id: 'a', prompt: 'task a' }],
+      }));
+
+      expect(result.isError).toBeFalsy();
+      // Cap must have fired: truncation marker present.
+      expect(result.content).toContain('… (truncated at');
+      expect(result.content).toContain('/ 9000 chars');
+      // headAndTail elision sentinel must be present.
+      expect(result.content).toContain('bytes truncated');
+      // The full 3000-char run must NOT survive inline (would be ~9000 bytes).
+      expect(result.content).not.toMatch(/\u4e2d{3000}/);
+      // Structured warning must fire (emitted < total).
+      expect(result.content).toMatch(/emitted \d+ of 9000 chars/);
     });
 
     it('truncates long error messages at 500 chars with suffix (L1)', async () => {

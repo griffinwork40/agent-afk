@@ -11,10 +11,16 @@
 import { mkdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { getSessionsDir } from '../../paths.js';
+import { headAndTail } from './handlers/_output-cap.js';
 import type { DAGRunResult } from '../dag.js';
 import type { SubagentExecutionError } from '../subagent/result.js';
 
-const MAX_NODE_OUTPUT_CHARS = 8_000;
+/**
+ * Contract: byte budget (UTF-8) fed back to the parent model per DAG node.
+ * Compared against Buffer.byteLength(raw,'utf8') so CJK/emoji output is
+ * measured correctly and is NOT under-capped relative to ASCII output.
+ */
+const MAX_NODE_OUTPUT_BYTES = 8_000;
 const MAX_ERROR_CHARS = 500;
 const MAX_PARTIAL_FINDINGS_CHARS = 4_000;
 
@@ -35,7 +41,9 @@ function formatPartialFindings(partial: unknown): string | undefined {
  */
 export interface TruncationEvent {
   nodeId: string;
+  /** UTF-8 bytes kept in the inline section (head + tail combined). */
   emittedChars: number;
+  /** Total UTF-8 byte length of the raw string before truncation. */
   totalChars: number;
   /** Absolute path where the full raw output was spilled, or undefined if
    *  the spill write failed. The truncation warning still fires either way. */
@@ -94,22 +102,28 @@ export function formatDAGResult(
         ? JSON.stringify(output)
         : '(no output)';
     let content: string;
-    if (raw.length > MAX_NODE_OUTPUT_CHARS) {
-      // Spill BEFORE slicing so the path is known when we build the marker.
+    const rawByteLen = Buffer.byteLength(raw, 'utf8');
+    if (rawByteLen > MAX_NODE_OUTPUT_BYTES) {
+      // Spill BEFORE truncating so the path is known when we build the marker.
       // Spill is best-effort; truncation marker still includes the path
       // hint when the write succeeded so the model can recover the full
       // text by calling `read_file` on it.
       const spillPath = spillNodeOutput(opts.sessionId, opts.callId, id, raw);
+      // headAndTail keeps both ends and measures in bytes, so CJK/emoji
+      // output is capped correctly. The kept byte count is the byte length
+      // of the returned string — not the input byte length.
+      const truncated = headAndTail(raw, MAX_NODE_OUTPUT_BYTES);
+      const keptBytes = Buffer.byteLength(truncated, 'utf8');
       truncations.push({
         nodeId: id,
-        emittedChars: MAX_NODE_OUTPUT_CHARS,
-        totalChars: raw.length,
+        emittedChars: keptBytes,
+        totalChars: rawByteLen,
         ...(spillPath !== undefined ? { spillPath } : {}),
       });
       const marker = spillPath !== undefined
-        ? `\n… (truncated at ${MAX_NODE_OUTPUT_CHARS} / ${raw.length} chars — full output at ${spillPath})`
-        : `\n… (truncated at ${MAX_NODE_OUTPUT_CHARS} / ${raw.length} chars)`;
-      content = raw.slice(0, MAX_NODE_OUTPUT_CHARS) + marker;
+        ? `\n… (truncated at ${keptBytes} / ${rawByteLen} chars — full output at ${spillPath})`
+        : `\n… (truncated at ${keptBytes} / ${rawByteLen} chars)`;
+      content = truncated + marker;
     } else {
       content = raw;
     }
