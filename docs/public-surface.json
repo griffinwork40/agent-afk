@@ -4983,7 +4983,42 @@
     },
     {
       "kind": "tool",
+      "name": "desktop_cursor_position",
+      "source": "src/agent/tools/schemas.desktop-tools.ts"
+    },
+    {
+      "kind": "tool",
+      "name": "desktop_key",
+      "source": "src/agent/tools/schemas.desktop-tools.ts"
+    },
+    {
+      "kind": "tool",
+      "name": "desktop_mouse_click",
+      "source": "src/agent/tools/schemas.desktop-tools.ts"
+    },
+    {
+      "kind": "tool",
+      "name": "desktop_mouse_drag",
+      "source": "src/agent/tools/schemas.desktop-tools.ts"
+    },
+    {
+      "kind": "tool",
+      "name": "desktop_mouse_move",
+      "source": "src/agent/tools/schemas.desktop-tools.ts"
+    },
+    {
+      "kind": "tool",
       "name": "desktop_screenshot",
+      "source": "src/agent/tools/schemas.desktop-tools.ts"
+    },
+    {
+      "kind": "tool",
+      "name": "desktop_scroll",
+      "source": "src/agent/tools/schemas.desktop-tools.ts"
+    },
+    {
+      "kind": "tool",
+      "name": "desktop_type",
       "source": "src/agent/tools/schemas.desktop-tools.ts"
     },
     {

@@ -42,6 +42,13 @@ import { askQuestionHandler } from './ask-question.js';
 // browser tool never load chromium or the playwright package.
 import { browserOpenHandler } from './browser-open.js';
 import { desktopScreenshotHandler } from './desktop-screenshot.js';
+import { desktopMouseMoveHandler } from './desktop-mouse-move.js';
+import { desktopMouseClickHandler } from './desktop-mouse-click.js';
+import { desktopMouseDragHandler } from './desktop-mouse-drag.js';
+import { desktopScrollHandler } from './desktop-scroll.js';
+import { desktopKeyHandler } from './desktop-key.js';
+import { desktopTypeHandler } from './desktop-type.js';
+import { desktopCursorPositionHandler } from './desktop-cursor-position.js';
 import { browserObserveHandler } from './browser-observe.js';
 import { browserActHandler } from './browser-act.js';
 import { browserScreenshotHandler } from './browser-screenshot.js';
@@ -138,6 +145,13 @@ export function createBuiltinHandlers(
     ['wait_for', waitForHandler],
     ['browser_open', browserOpenHandler],
     ['desktop_screenshot', desktopScreenshotHandler],
+    ['desktop_mouse_move', desktopMouseMoveHandler],
+    ['desktop_mouse_click', desktopMouseClickHandler],
+    ['desktop_mouse_drag', desktopMouseDragHandler],
+    ['desktop_scroll', desktopScrollHandler],
+    ['desktop_key', desktopKeyHandler],
+    ['desktop_type', desktopTypeHandler],
+    ['desktop_cursor_position', desktopCursorPositionHandler],
     ['browser_observe', browserObserveHandler],
     ['browser_act', browserActHandler],
     ['browser_screenshot', browserScreenshotHandler],
@@ -196,6 +210,13 @@ export {
   waitForHandler,
   patchApplyHandler,
   desktopScreenshotHandler,
+  desktopMouseMoveHandler,
+  desktopMouseClickHandler,
+  desktopMouseDragHandler,
+  desktopScrollHandler,
+  desktopKeyHandler,
+  desktopTypeHandler,
+  desktopCursorPositionHandler,
   browserOpenHandler,
   browserObserveHandler,
   browserActHandler,

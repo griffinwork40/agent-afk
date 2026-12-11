@@ -189,8 +189,14 @@ const BROWSER_TOOLS = new Set([
   'browser_close',
 ]);
 const DESKTOP_TOOLS = new Set([
-  // Tranche 1: screenshot only. Input tools register in Tranche 3M/3W.
   'desktop_screenshot',
+  'desktop_mouse_move',
+  'desktop_mouse_click',
+  'desktop_mouse_drag',
+  'desktop_scroll',
+  'desktop_key',
+  'desktop_type',
+  'desktop_cursor_position',
 ]);
 
 const PLANNING_TOOLS = new Set([

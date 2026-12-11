@@ -1,8 +1,10 @@
 /**
  * Desktop backend interface types.
  *
- * The backend is the platform-native layer that actually takes a screenshot.
+ * The backend is the platform-native layer that actually takes a screenshot
+ * or sends input events to the host OS.
  * Tranche 1 implements macOS (screencapture) and Windows (PowerShell/.NET).
+ * Tranche 3M adds 7 input tools for macOS via a CGEvent-based Swift helper.
  * Linux is unsupported and refused. WSL2 is refused (native Windows required).
  *
  * @module desktop/types
@@ -98,6 +100,129 @@ export interface DesktopScreenshotAborted {
   reason: string;
 }
 
+/**
+ * Result returned when the AbortSignal fires before or during an input operation.
+ */
+export interface DesktopInputAborted {
+  aborted: true;
+  reason: string;
+}
+
+// ---------------------------------------------------------------------------
+// Input tool types (Tranche 3M)
+// ---------------------------------------------------------------------------
+
+/** Mouse button identifier. */
+export type DesktopMouseButton = 'left' | 'right' | 'middle';
+
+/** Input for `desktop_mouse_move`. */
+export interface DesktopMouseMoveInput {
+  x: number;
+  y: number;
+  display: number;
+  signal?: AbortSignal;
+}
+
+/** Result from `desktop_mouse_move`. */
+export interface DesktopMouseMoveResult {
+  x: number;
+  y: number;
+  display: number;
+}
+
+/** Input for `desktop_mouse_click`. */
+export interface DesktopMouseClickInput {
+  x: number;
+  y: number;
+  display: number;
+  button: DesktopMouseButton;
+  clickCount: 1 | 2 | 3;
+  signal?: AbortSignal;
+}
+
+/** Result from `desktop_mouse_click`. */
+export interface DesktopMouseClickResult {
+  x: number;
+  y: number;
+  display: number;
+  button: DesktopMouseButton;
+  clickCount: number;
+}
+
+/** Input for `desktop_mouse_drag`. */
+export interface DesktopMouseDragInput {
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+  display: number;
+  durationMs: number;
+  signal?: AbortSignal;
+}
+
+/** Result from `desktop_mouse_drag`. */
+export interface DesktopMouseDragResult {
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+  display: number;
+  durationMs: number;
+}
+
+/** Input for `desktop_scroll`. */
+export interface DesktopScrollInput {
+  x: number;
+  y: number;
+  display: number;
+  deltaX: number;
+  deltaY: number;
+  signal?: AbortSignal;
+}
+
+/** Result from `desktop_scroll`. */
+export interface DesktopScrollResult {
+  x: number;
+  y: number;
+  display: number;
+  deltaX: number;
+  deltaY: number;
+}
+
+/** Input for `desktop_key`. */
+export interface DesktopKeyInput {
+  keys: string;
+  signal?: AbortSignal;
+}
+
+/** Result from `desktop_key`. */
+export interface DesktopKeyResult {
+  keys: string;
+}
+
+/** Input for `desktop_type`. */
+export interface DesktopTypeInput {
+  text: string;
+  signal?: AbortSignal;
+}
+
+/** Result from `desktop_type`. */
+export interface DesktopTypeResult {
+  charCount: number;
+}
+
+/** Input for `desktop_cursor_position`. */
+export interface DesktopCursorPositionInput {
+  signal?: AbortSignal;
+}
+
+/** Result from `desktop_cursor_position`. */
+export interface DesktopCursorPositionResult {
+  x: number;
+  y: number;
+  display: number;
+}
+
 // ---------------------------------------------------------------------------
 // Backend interface
 // ---------------------------------------------------------------------------
@@ -105,8 +230,8 @@ export interface DesktopScreenshotAborted {
 /**
  * Platform-specific desktop backend.
  *
- * Tranche 1 only requires `screenshot`. Input tools are added in Tranche 3M/3W
- * after the platform feasibility spikes complete.
+ * Tranche 1 requires `screenshot`. Tranche 3M adds 7 input methods for macOS.
+ * Windows stubs throw `UNSUPPORTED_PLATFORM` for input tools until Tranche 3W.
  */
 export interface DesktopBackend {
   /**
@@ -124,6 +249,41 @@ export interface DesktopBackend {
     input: DesktopScreenshotInput,
     sidecarPath: string,
   ): Promise<DesktopScreenshotResult | DesktopScreenshotAborted>;
+
+  /** Move the mouse cursor to an absolute position on the given display. */
+  mouseMove(
+    input: DesktopMouseMoveInput,
+  ): Promise<DesktopMouseMoveResult | DesktopInputAborted>;
+
+  /** Click a mouse button at an absolute position on the given display. */
+  mouseClick(
+    input: DesktopMouseClickInput,
+  ): Promise<DesktopMouseClickResult | DesktopInputAborted>;
+
+  /** Drag the mouse from one position to another on the given display. */
+  mouseDrag(
+    input: DesktopMouseDragInput,
+  ): Promise<DesktopMouseDragResult | DesktopInputAborted>;
+
+  /** Scroll at an absolute position on the given display. */
+  scroll(
+    input: DesktopScrollInput,
+  ): Promise<DesktopScrollResult | DesktopInputAborted>;
+
+  /** Send a key combo (e.g. "cmd+c", "Return", "ctrl+shift+t"). */
+  key(
+    input: DesktopKeyInput,
+  ): Promise<DesktopKeyResult | DesktopInputAborted>;
+
+  /** Type a string of text using keyboard events. */
+  type(
+    input: DesktopTypeInput,
+  ): Promise<DesktopTypeResult | DesktopInputAborted>;
+
+  /** Query the current cursor position. */
+  cursorPosition(
+    input: DesktopCursorPositionInput,
+  ): Promise<DesktopCursorPositionResult | DesktopInputAborted>;
 }
 
 // ---------------------------------------------------------------------------
@@ -144,7 +304,9 @@ export class DesktopBackendError extends Error {
       | 'PERMISSION_DENIED'
       | 'DISPLAY_NOT_FOUND'
       | 'CAPTURE_FAILED'
-      | 'PROCESS_ERROR',
+      | 'PROCESS_ERROR'
+      | 'INPUT_FAILED'
+      | 'ACCESSIBILITY_DENIED',
   ) {
     super(message);
     this.name = 'DesktopBackendError';

@@ -1,11 +1,9 @@
 /**
- * Tool schemas for desktop computer-use built-ins — Tranche 1.
+ * Tool schemas for desktop computer-use built-ins — Tranche 3M.
  *
- * Only `desktop_screenshot` is registered in Tranche 1. The eight input
- * primitives (click, drag, type, etc.) are withheld until a real input backend
- * ships in Tranche 3M or 3W, per spec §6 Tranche 1 deliverables:
- * "The remaining eight primitives are not registered in Tranche 1. Tools that
- * do nothing are not exposed to the model."
+ * Tranche 1 shipped `desktop_screenshot`. Tranche 3M adds 7 input tools:
+ * `desktop_mouse_move`, `desktop_mouse_click`, `desktop_mouse_drag`,
+ * `desktop_scroll`, `desktop_key`, `desktop_type`, `desktop_cursor_position`.
  *
  * Invariant: the `category: 'desktop'` field is stripped before the API
  * boundary by `toWireToolDef` in `providers/anthropic-direct/types.ts`,
@@ -65,6 +63,163 @@ export const desktopScreenshotTool: AnthropicToolDef = {
         required: ['x', 'y', 'width', 'height'],
       },
     },
+    required: [],
+  },
+};
+
+export const desktopMouseMoveTool: AnthropicToolDef = {
+  name: 'desktop_mouse_move',
+  category: 'desktop',
+  concurrencySafe: false,
+  riskClass: 'caution',
+  description:
+    'Move the mouse cursor to an absolute position on the host desktop. ' +
+    'Coordinates are in logical pixels relative to the top-left of the specified ' +
+    'display. Returns `{ x, y, display }` as JSON. ' +
+    'Requires `AFK_DESKTOP_ENABLED=1` and macOS Accessibility permission.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      x: { type: 'number', description: 'X coordinate in logical pixels (non-negative integer).' },
+      y: { type: 'number', description: 'Y coordinate in logical pixels (non-negative integer).' },
+      display: { type: 'number', description: 'Zero-based display index. Defaults to 0.' },
+    },
+    required: ['x', 'y'],
+  },
+};
+
+export const desktopMouseClickTool: AnthropicToolDef = {
+  name: 'desktop_mouse_click',
+  category: 'desktop',
+  concurrencySafe: false,
+  riskClass: 'caution',
+  description:
+    'Click a mouse button at an absolute position on the host desktop. ' +
+    'Moves the cursor then fires the click. Returns `{ x, y, display, button, clickCount }` as JSON. ' +
+    'Requires `AFK_DESKTOP_ENABLED=1` and macOS Accessibility permission.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      x: { type: 'number', description: 'X coordinate in logical pixels.' },
+      y: { type: 'number', description: 'Y coordinate in logical pixels.' },
+      display: { type: 'number', description: 'Zero-based display index. Defaults to 0.' },
+      button: {
+        type: 'string',
+        enum: ['left', 'right', 'middle'],
+        description: 'Mouse button to click. Defaults to "left".',
+      },
+      clickCount: {
+        type: 'number',
+        description: 'Number of clicks: 1 (single), 2 (double), or 3 (triple). Defaults to 1.',
+      },
+    },
+    required: ['x', 'y'],
+  },
+};
+
+export const desktopMouseDragTool: AnthropicToolDef = {
+  name: 'desktop_mouse_drag',
+  category: 'desktop',
+  concurrencySafe: false,
+  riskClass: 'caution',
+  description:
+    'Drag the mouse from one absolute position to another on the host desktop. ' +
+    'Returns `{ startX, startY, endX, endY, display, durationMs }` as JSON. ' +
+    'Requires `AFK_DESKTOP_ENABLED=1` and macOS Accessibility permission.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      startX: { type: 'number', description: 'Start X coordinate in logical pixels.' },
+      startY: { type: 'number', description: 'Start Y coordinate in logical pixels.' },
+      endX: { type: 'number', description: 'End X coordinate in logical pixels.' },
+      endY: { type: 'number', description: 'End Y coordinate in logical pixels.' },
+      display: { type: 'number', description: 'Zero-based display index. Defaults to 0.' },
+      durationMs: { type: 'number', description: 'Drag duration in milliseconds. Defaults to 300.' },
+    },
+    required: ['startX', 'startY', 'endX', 'endY'],
+  },
+};
+
+export const desktopScrollTool: AnthropicToolDef = {
+  name: 'desktop_scroll',
+  category: 'desktop',
+  concurrencySafe: false,
+  riskClass: 'caution',
+  description:
+    'Scroll at an absolute position on the host desktop. ' +
+    'Positive `deltaY` scrolls down; negative scrolls up. ' +
+    'Returns `{ x, y, display, deltaX, deltaY }` as JSON. ' +
+    'Requires `AFK_DESKTOP_ENABLED=1` and macOS Accessibility permission.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      x: { type: 'number', description: 'X coordinate to scroll at in logical pixels.' },
+      y: { type: 'number', description: 'Y coordinate to scroll at in logical pixels.' },
+      display: { type: 'number', description: 'Zero-based display index. Defaults to 0.' },
+      deltaX: { type: 'number', description: 'Horizontal scroll amount (ticks). Defaults to 0.' },
+      deltaY: { type: 'number', description: 'Vertical scroll amount (ticks, positive = down). Defaults to 3.' },
+    },
+    required: ['x', 'y'],
+  },
+};
+
+export const desktopKeyTool: AnthropicToolDef = {
+  name: 'desktop_key',
+  category: 'desktop',
+  concurrencySafe: false,
+  riskClass: 'caution',
+  description:
+    'Send a key combination to the host desktop using CGEvent. ' +
+    'Key names follow macOS conventions: "cmd+c", "ctrl+shift+t", "Return", ' +
+    '"Escape", "space", "F1"–"F12", "Up", "Down", "Left", "Right". ' +
+    'Returns `{ keys }` as JSON. ' +
+    'Requires `AFK_DESKTOP_ENABLED=1` and macOS Accessibility permission.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      keys: {
+        type: 'string',
+        description: 'Key combo string, e.g. "cmd+c", "ctrl+shift+t", "Return". Max 200 chars.',
+      },
+    },
+    required: ['keys'],
+  },
+};
+
+export const desktopTypeTool: AnthropicToolDef = {
+  name: 'desktop_type',
+  category: 'desktop',
+  concurrencySafe: false,
+  riskClass: 'caution',
+  description:
+    'Type a string of text into the focused application using keyboard events. ' +
+    'Returns `{ charCount }` as JSON. ' +
+    'Requires `AFK_DESKTOP_ENABLED=1` and macOS Accessibility permission.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      text: {
+        type: 'string',
+        description: 'Text to type. Max 10,000 characters.',
+      },
+    },
+    required: ['text'],
+  },
+};
+
+export const desktopCursorPositionTool: AnthropicToolDef = {
+  name: 'desktop_cursor_position',
+  category: 'desktop',
+  concurrencySafe: true,
+  riskClass: 'safe',
+  description:
+    'Query the current mouse cursor position on the host desktop. ' +
+    'Returns `{ x, y, display }` as JSON where x/y are logical pixel coordinates ' +
+    'and display is the zero-based index of the display containing the cursor. ' +
+    'Requires `AFK_DESKTOP_ENABLED=1` and macOS Accessibility permission.',
+  input_schema: {
+    type: 'object',
+    properties: {},
     required: [],
   },
 };

@@ -129,6 +129,10 @@ export function getOutcomeRecordPath(sessionId: string): string {
   return join(getOutcomesDir(), `${sessionId}.json`);
 }
 
+export function getAfkBinDir(): string {
+  return join(getAfkHome(), 'bin');
+}
+
 export function getSkillsDir(): string {
   return join(getAfkHome(), 'skills');
 }

@@ -34,6 +34,13 @@ For the fastest availability check, ask the agent to call `get_runtime_state` wi
 | `test_run` | Run a detected test suite. | R, S, D |
 | **Desktop computer-use** | | |
 | `desktop_screenshot` | Capture the host desktop display or a region. Absent from tool list until operator sets `AFK_DESKTOP_ENABLED`. | R, S, D; macOS supported; native Windows not yet verified (Step 0W pending) |
+| `desktop_mouse_move` | Move cursor to logical (x, y) on a display. | R, S, D; macOS only; requires Accessibility permission |
+| `desktop_mouse_click` | Click at logical (x, y). Supports left/right/middle, single/double/triple. | R, S, D; macOS only |
+| `desktop_mouse_drag` | Press-move-release from one point to another. | R, S, D; macOS only |
+| `desktop_scroll` | Scroll at logical (x, y) with deltaX/deltaY. | R, S, D; macOS only |
+| `desktop_key` | Press a key chord (e.g. `cmd+c`, `shift+tab`). | R, S, D; macOS only |
+| `desktop_type` | Type a string of Unicode text. | R, S, D; macOS only |
+| `desktop_cursor_position` | Read the current cursor location and display. | R, S, D; macOS only |
 | **Browser and web** | | |
 | `browser_open` | Open a managed browser tab. | R, S, D |
 | `browser_observe` | Read the current page state. | R, S, D |
@@ -414,11 +421,11 @@ No parameters.
 
 ## Desktop computer-use
 
-Desktop tools capture and control the host machine's graphical desktop. They are **off by default** and absent from the model's tool list until the operator sets `AFK_DESKTOP_ENABLED`. When disabled, `desktop_screenshot` is not offered to the model at all (not just refused at call time).
+Desktop tools capture and control the host machine's graphical desktop. They are **off by default** and absent from the model's tool list until the operator sets `AFK_DESKTOP_ENABLED`. When disabled, desktop tools are not offered to the model at all (not just refused at call time).
 
-**Supported platforms (Tranche 1):**
-- **macOS** — uses the system `screencapture` binary. The process responsible for the terminal session must hold Screen Recording permission (System Settings → Privacy & Security → Screen Recording). Grant it once; no permission is automated.
-- **Windows (native only, NOT YET VERIFIED — Step 0W pending)** — uses a PowerShell/.NET child process. WSL2 is not supported. Whether Windows daemon/service contexts can reach the interactive desktop is unknown until Step 0W produces a written verdict.
+**Supported platforms:**
+- **macOS** — screenshots use the system `screencapture` binary (Screen Recording permission required). Input tools use a compiled Swift CLI helper that posts CGEvents (Accessibility permission required). Both permissions are granted once in System Settings → Privacy & Security.
+- **Windows (native only, NOT YET VERIFIED — Step 0W pending)** — screenshot uses a PowerShell/.NET child process. Input tools are not yet implemented. WSL2 is not supported.
 - **Linux** — not supported in v1.
 
 Desktop tools are **excluded from forked child agents** (integration-risk I1). Any delegation of desktop capability must be explicit and single-owner.
@@ -439,6 +446,97 @@ The result text is `{ path, bytes, width, height, scaleFactor, displayIndex, log
 | `region.height` | integer | (when region set) | Height in logical pixels (positive, max 32768). |
 
 On macOS, a capture exceeding 8000 px per side or 2 MiB base64 is downscaled with `sips` before it is attached. The full-resolution PNG is always kept as the sidecar. The result reports both the captured dimensions and the attached dimensions when downscaling occurred, plus the ratio between them (for coordinate mapping). On Windows there is no downscaling yet: an oversized capture returns a text-only result that names the sidecar path. The same text-only result is returned on macOS if downscaling fails.
+
+### Desktop input tools
+
+The following seven tools complete the see-then-act loop: take a `desktop_screenshot`, identify coordinates, then click, type, drag, or scroll at those coordinates. All coordinate parameters are in **logical pixels** matching `desktop_screenshot`'s coordinate space. The optional `display` parameter (0-based, default 0) matches `desktop_screenshot`'s `display` parameter exactly, so screenshot display 1 and click display 1 target the same monitor.
+
+Input tools require **Accessibility permission** (System Settings → Privacy & Security → Accessibility) in addition to the Screen Recording permission needed for screenshots. They use a compiled Swift CLI helper (`afk-desktop-input`) that posts CGEvents; the helper is compiled from source on first use and cached at `~/.afk/bin/`.
+
+Input tools are `concurrencySafe: false` and must not run in parallel. All input tools are classified as `medium` risk except `desktop_cursor_position` which is `safe` (read-only). Like `desktop_screenshot`, input tools are excluded from forked child agents.
+
+**macOS only.** Windows and Linux input backends are not yet implemented; the tools throw `INPUT_FAILED` on those platforms.
+
+### `desktop_mouse_move`
+
+Move the cursor to (x, y) on the specified display without clicking.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `x` | number | ✓ | X coordinate in logical pixels (0–32768). |
+| `y` | number | ✓ | Y coordinate in logical pixels (0–32768). |
+| `display` | number | | Zero-based display index. Default: 0. |
+
+Returns `{ x, y, display }`.
+
+### `desktop_mouse_click`
+
+Click at (x, y) on the specified display.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `x` | number | ✓ | X coordinate in logical pixels (0–32768). |
+| `y` | number | ✓ | Y coordinate in logical pixels (0–32768). |
+| `display` | number | | Zero-based display index. Default: 0. |
+| `button` | string | | `"left"`, `"right"`, or `"middle"`. Default: `"left"`. |
+| `clickCount` | number | | 1, 2, or 3 (single, double, triple click). Default: 1. |
+
+Returns `{ x, y, display, button, clickCount }`.
+
+### `desktop_mouse_drag`
+
+Press-move-release from one point to another on the specified display. Intermediate mouse-drag events are interpolated for smooth drag recognition.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `startX` | number | ✓ | Start X in logical pixels (0–32768). |
+| `startY` | number | ✓ | Start Y in logical pixels (0–32768). |
+| `endX` | number | ✓ | End X in logical pixels (0–32768). |
+| `endY` | number | ✓ | End Y in logical pixels (0–32768). |
+| `display` | number | | Zero-based display index. Default: 0. |
+| `durationMs` | number | | Drag duration in milliseconds. Default: 300. |
+
+Returns `{ startX, startY, endX, endY, display, durationMs }`.
+
+### `desktop_scroll`
+
+Scroll at (x, y) on the specified display. macOS routes scroll events to the window under the cursor.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `x` | number | ✓ | X coordinate in logical pixels (0–32768). |
+| `y` | number | ✓ | Y coordinate in logical pixels (0–32768). |
+| `display` | number | | Zero-based display index. Default: 0. |
+| `deltaX` | number | | Horizontal scroll amount. Positive = right. |
+| `deltaY` | number | | Vertical scroll amount. Positive = down. Default: 3 when both deltas omitted. |
+
+Returns `{ x, y, display, deltaX, deltaY }`.
+
+### `desktop_key`
+
+Press a key chord. Keyboard focus is global (display-independent).
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `keys` | string | ✓ | Key chord string, e.g. `"cmd+c"`, `"shift+cmd+4"`, `"enter"`, `"alt+tab"`. Modifiers: `cmd`/`command`, `ctrl`/`control`, `alt`/`opt`/`option`, `shift`, `fn`. Supports a-z, 0-9, F1-F20, arrows, punctuation, and navigation keys. |
+
+Returns `{ keys }`.
+
+### `desktop_type`
+
+Type a string of Unicode text at the current keyboard focus. Characters are synthesized as Unicode key events, bypassing the input method editor. Maximum 10,000 characters.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `text` | string | ✓ | The text to type. |
+
+Returns `{ text, charCount }`.
+
+### `desktop_cursor_position`
+
+Read the current cursor position in logical pixels and which display the cursor is on. No parameters.
+
+Returns `{ x, y, display }` where `x` and `y` are relative to the display's origin, and `display` is the 0-based display index matching `desktop_screenshot`'s indexing.
 
 ---
 

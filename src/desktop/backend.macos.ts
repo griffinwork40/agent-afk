@@ -44,7 +44,16 @@ import type {
   DesktopScreenshotInput,
   DesktopScreenshotResult,
   DesktopScreenshotAborted,
+  DesktopInputAborted,
+  DesktopMouseMoveInput, DesktopMouseMoveResult,
+  DesktopMouseClickInput, DesktopMouseClickResult,
+  DesktopMouseDragInput, DesktopMouseDragResult,
+  DesktopScrollInput, DesktopScrollResult,
+  DesktopKeyInput, DesktopKeyResult,
+  DesktopTypeInput, DesktopTypeResult,
+  DesktopCursorPositionInput, DesktopCursorPositionResult,
 } from './types.js';
+import { invokeSwiftHelper } from './backend.macos.swift-helper.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -272,6 +281,59 @@ class MacOsDesktopBackend implements DesktopBackend {
       dataBase64,
       mediaType: 'image/png',
     };
+  }
+
+  // ── Input tools (Tranche 3M) ──────────────────────────────────────────
+
+  private async invokeInput<T>(
+    action: string,
+    params: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<T | DesktopInputAborted> {
+    if (signal?.aborted) {
+      return { aborted: true as const, reason: String(signal.reason ?? 'aborted') };
+    }
+    const result = await invokeSwiftHelper({ action, ...params }, signal);
+    if ('aborted' in result) return result as DesktopInputAborted;
+    return result as T;
+  }
+
+  async mouseMove(input: DesktopMouseMoveInput): Promise<DesktopMouseMoveResult | DesktopInputAborted> {
+    return this.invokeInput('mouse_move', { x: input.x, y: input.y, display: input.display ?? 0 }, input.signal);
+  }
+
+  async mouseClick(input: DesktopMouseClickInput): Promise<DesktopMouseClickResult | DesktopInputAborted> {
+    return this.invokeInput('mouse_click', {
+      x: input.x, y: input.y, display: input.display ?? 0,
+      button: input.button ?? 'left', clickCount: input.clickCount ?? 1,
+    }, input.signal);
+  }
+
+  async mouseDrag(input: DesktopMouseDragInput): Promise<DesktopMouseDragResult | DesktopInputAborted> {
+    return this.invokeInput('mouse_drag', {
+      startX: input.startX, startY: input.startY,
+      endX: input.endX, endY: input.endY,
+      display: input.display ?? 0, durationMs: input.durationMs ?? 300,
+    }, input.signal);
+  }
+
+  async scroll(input: DesktopScrollInput): Promise<DesktopScrollResult | DesktopInputAborted> {
+    return this.invokeInput('scroll', {
+      x: input.x, y: input.y, display: input.display ?? 0,
+      deltaX: input.deltaX ?? 0, deltaY: input.deltaY ?? 3,
+    }, input.signal);
+  }
+
+  async key(input: DesktopKeyInput): Promise<DesktopKeyResult | DesktopInputAborted> {
+    return this.invokeInput('key', { keys: input.keys }, input.signal);
+  }
+
+  async type(input: DesktopTypeInput): Promise<DesktopTypeResult | DesktopInputAborted> {
+    return this.invokeInput('type', { text: input.text }, input.signal);
+  }
+
+  async cursorPosition(input: DesktopCursorPositionInput): Promise<DesktopCursorPositionResult | DesktopInputAborted> {
+    return this.invokeInput('cursor_position', {}, input.signal);
   }
 }
 
