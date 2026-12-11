@@ -306,7 +306,7 @@ describe('desktop-surface conditional schema registration', () => {
   it('desktopSchemas() returns [desktopScreenshotTool] when AFK_DESKTOP_ENABLED=1', () => {
     vi.stubEnv('AFK_DESKTOP_ENABLED', '1');
     const schemas = desktopSchemas();
-    expect(schemas).toHaveLength(1);
+    expect(schemas).toHaveLength(8);
     expect(schemas[0]!.name).toBe('desktop_screenshot');
     vi.unstubAllEnvs();
   });

@@ -19,6 +19,13 @@ import { z } from 'zod';
 
 export const DesktopEventToolSchema = z.enum([
   'desktop_screenshot',
+  'desktop_mouse_move',
+  'desktop_mouse_click',
+  'desktop_mouse_drag',
+  'desktop_scroll',
+  'desktop_key',
+  'desktop_type',
+  'desktop_cursor_position',
 ]);
 
 export const DesktopEventPayloadSchema = z.object({
@@ -34,6 +41,17 @@ export const DesktopEventPayloadSchema = z.object({
   scaleFactor: z.number().positive().optional(),
   /** Absolute path to the written sidecar PNG. */
   screenshotPath: z.string().optional(),
+  // ── Input tool payload fields (Tranche 3M) ────────────────────────────
+  /** Target X coordinate (logical pixels) for input tools. */
+  targetX: z.number().optional(),
+  /** Target Y coordinate (logical pixels) for input tools. */
+  targetY: z.number().optional(),
+  /** Target display index for input tools. */
+  targetDisplay: z.number().int().nonnegative().optional(),
+  /** Key chord string for desktop_key. */
+  keys: z.string().optional(),
+  /** Character count for desktop_type. */
+  charCount: z.number().int().nonnegative().optional(),
   status: z.enum(['ok', 'error', 'disabled', 'unsupported_platform']),
   error: z
     .object({

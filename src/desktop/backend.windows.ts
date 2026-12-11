@@ -31,6 +31,16 @@ import { promisify } from 'node:util';
 import { readFile, unlink, chmod } from 'node:fs/promises';
 import { DesktopBackendError } from './types.js';
 import type {
+  DesktopMouseMoveInput, DesktopMouseMoveResult,
+  DesktopMouseClickInput, DesktopMouseClickResult,
+  DesktopMouseDragInput, DesktopMouseDragResult,
+  DesktopScrollInput, DesktopScrollResult,
+  DesktopKeyInput, DesktopKeyResult,
+  DesktopTypeInput, DesktopTypeResult,
+  DesktopCursorPositionInput, DesktopCursorPositionResult,
+  DesktopInputAborted,
+} from './types.js';
+import type {
   DesktopBackend,
   DesktopScreenshotInput,
   DesktopScreenshotResult,
@@ -251,6 +261,30 @@ class WindowsDesktopBackend implements DesktopBackend {
       dataBase64: buf.toString('base64'),
       mediaType: 'image/png',
     };
+  }
+
+  // ── Input tools — not yet implemented on Windows ───────────────────────
+
+  async mouseMove(_input: DesktopMouseMoveInput): Promise<DesktopMouseMoveResult | DesktopInputAborted> {
+    throw new DesktopBackendError('Desktop input tools are not yet supported on Windows.', 'INPUT_FAILED');
+  }
+  async mouseClick(_input: DesktopMouseClickInput): Promise<DesktopMouseClickResult | DesktopInputAborted> {
+    throw new DesktopBackendError('Desktop input tools are not yet supported on Windows.', 'INPUT_FAILED');
+  }
+  async mouseDrag(_input: DesktopMouseDragInput): Promise<DesktopMouseDragResult | DesktopInputAborted> {
+    throw new DesktopBackendError('Desktop input tools are not yet supported on Windows.', 'INPUT_FAILED');
+  }
+  async scroll(_input: DesktopScrollInput): Promise<DesktopScrollResult | DesktopInputAborted> {
+    throw new DesktopBackendError('Desktop input tools are not yet supported on Windows.', 'INPUT_FAILED');
+  }
+  async key(_input: DesktopKeyInput): Promise<DesktopKeyResult | DesktopInputAborted> {
+    throw new DesktopBackendError('Desktop input tools are not yet supported on Windows.', 'INPUT_FAILED');
+  }
+  async type(_input: DesktopTypeInput): Promise<DesktopTypeResult | DesktopInputAborted> {
+    throw new DesktopBackendError('Desktop input tools are not yet supported on Windows.', 'INPUT_FAILED');
+  }
+  async cursorPosition(_input: DesktopCursorPositionInput): Promise<DesktopCursorPositionResult | DesktopInputAborted> {
+    throw new DesktopBackendError('Desktop input tools are not yet supported on Windows.', 'INPUT_FAILED');
   }
 }
 
