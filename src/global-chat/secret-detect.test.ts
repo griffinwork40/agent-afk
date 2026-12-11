@@ -12,6 +12,7 @@ const samples: [SecretKind, string][] = [
   ['stripe', 'rk_live_' + 'a'.repeat(24)], ['npm', 'npm_' + 'a'.repeat(36)],
   ['telegram', '1:' + 'a'.repeat(35)], ['telegram', '123456789:' + 'a'.repeat(35)], ['private_key', '-----BEGIN PRIVATE KEY-----'],
   ['private_key', '-----BEGIN RSA PRIVATE KEY-----'], ['private_key', '-----BEGIN OPENSSH PRIVATE KEY-----'],
+  ['private_key', '-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEA'],
   ['jwt', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.aB_c-123'],
   ['bearer', 'Bearer ' + 'a'.repeat(20)],
 ];

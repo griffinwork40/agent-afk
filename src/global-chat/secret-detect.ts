@@ -15,7 +15,7 @@ const PATTERNS: readonly [SecretKind, RegExp][] = [
   ['stripe', /\b[rs]k_live_[A-Za-z0-9]{16,}/g],
   ['npm', /\bnpm_[A-Za-z0-9]{36}(?![A-Za-z0-9])/g],
   ['telegram', /\b[0-9]+:[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])/g],
-  ['private_key', /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/g],
+  ['private_key', /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----(?:[\s\S]*?-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|\n[A-Za-z0-9+\/=\n]*)?/g],
   ['jwt', /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g],
   ['bearer', /\bBearer[ \t]+[A-Za-z0-9._~+\/-]{20,}=*/gi],
 ];
