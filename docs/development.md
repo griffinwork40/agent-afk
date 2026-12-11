@@ -85,6 +85,10 @@ Opt in with `RUN_LIVE_API=1`:
 RUN_LIVE_API=1 ANTHROPIC_API_KEY=sk-ant-... \
   pnpm exec vitest run src/agent/providers/anthropic-direct.live.test.ts
 
+# …or using an OAuth token instead of an API key:
+RUN_LIVE_API=1 CLAUDE_CODE_OAUTH_TOKEN=... \
+  pnpm exec vitest run src/agent/providers/anthropic-direct.live.test.ts
+
 # OpenAI-compatible provider (needs OPENAI_API_KEY)
 RUN_LIVE_API=1 OPENAI_API_KEY=sk-... \
   pnpm exec vitest run src/agent/providers/openai-compatible/openai-compatible.live.test.ts

@@ -201,8 +201,23 @@ export function foregroundCompletionResult(
     // dispatch (no-op when child == parent). incompleteToolResultFields adds
     // the structured counterpart to that same banner, alongside it, for
     // non-model consumers.
+    //
+    // L3-07 (#5548): when every tool call failed or was hook-blocked but the
+    // child's final text claims success, the parent model received the text
+    // with no indication that none of its tool work landed. Append a short
+    // diagnostic footer when there were tool failures or permission denials so
+    // the parent can distinguish a genuinely completed child from one whose
+    // task-critical actions all failed.
+    const toolResults = trace?.toolResults ?? [];
+    const failedToolCount = toolResults.filter((r) => r.isError).length;
+    const totalToolCount = toolResults.length;
+    const toolFailureSuffix =
+      failedToolCount > 0
+        ? `\n\n[⚠ tool-failure notice: ${failedToolCount} of ${totalToolCount} tool call(s) returned errors. ` +
+          `The child's conclusion above may not reflect work that actually landed.]`
+        : '';
     const assembled = withProvenanceHeader(
-      annotateIfIncomplete(content, result.stopReason),
+      annotateIfIncomplete(content, result.stopReason) + toolFailureSuffix,
       model,
       parentModel,
     );

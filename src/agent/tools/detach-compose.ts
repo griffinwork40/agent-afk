@@ -134,6 +134,7 @@ import type { DAGRunResult } from '../dag.js';
 import type { ToolResult } from './types.js';
 import { errorMessage } from '../../utils/errors.js';
 import { debugLog } from '../../utils/debug.js';
+import { mergePreFailures } from './compose-executor.settle.js';
 
 /**
  * Parameters for {@link raceComposeDetach}.
@@ -147,6 +148,8 @@ export interface ComposeDetachRaceParams {
   toolUseId: string;
   /** Pre-failed nodes (attachment errors) to merge into the DAG result. */
   attachmentErrors: Array<{ id: string; error: Error }>;
+  /** Node ids pre-skipped because all upstreams failed (attachment errors). */
+  preSkippedNodeIds: string[];
   /** Epoch ms when execute() started (for durationMs). */
   startedAt: number;
   /**
@@ -220,11 +223,10 @@ export async function raceComposeDetach(
   if (winner.kind === 'detach') {
     // Turn freed by Ctrl+B. Continuation owns delivery + teardown.
     // Fix #2 analogue: deregister is NOT called here — token.deliver() does it.
-    const { toolUseId, attachmentErrors, startedAt } = p;
+    const { toolUseId, attachmentErrors, preSkippedNodeIds, startedAt } = p;
     void p.dagPromise
       .then((r) => {
-        const merged = attachmentErrors.length > 0
-          ? { ...r, failed: [...attachmentErrors, ...r.failed] } : r;
+        const merged = mergePreFailures(r, attachmentErrors, preSkippedNodeIds);
         const failed = merged.failed.length > 0;
         // Carry the soft-deadline partial flag (#2970) so the detached
         // delivery matches the non-detached tool result. Note: no production

@@ -139,6 +139,16 @@ async function consumeStream<T>(
       // Reset (or extend, on a recognized pause) the idle deadline on every
       // streamed event. This is the ONLY progress signal — a real OutputEvent
       // from the provider loop, never a caller-facing heartbeat.
+      //
+      // Ordering contract (stream_retry): onEvent must be called BEFORE
+      // clearPendingTools() below. When event.type === 'stream_retry',
+      // inFlightTools is still non-empty here (the stale tool ids from the
+      // abandoned stream); onEvent's size > 0 guard silently skips re-arming,
+      // which is correct — clearPendingTools() drains the ids and arms the
+      // fresh window in the same if-block below, so the two calls together
+      // produce exactly one re-arm. Swapping the order would cause onEvent to
+      // re-arm on an already-drained set, then clearPendingTools to arm again —
+      // leaving the watchdog armed twice on each retry.
       idleWatchdog.onEvent(event);
       // Feed the SAME stream to the wall-clock ceiling's extension policy.
       // Unlike the idle watchdog it ignores everything except provider pause
@@ -154,6 +164,12 @@ async function consumeStream<T>(
       // Mirrors capped-handoff.ts:33 which resets roundText on stream_retry.
       if (event.type === 'stream_retry') {
         handle._lastStreamedContent = handle._lastStreamedContent.slice(0, roundStartLen);
+        // Drain stale in-flight tool ids so the watchdog re-arms for the new
+        // stream. The replacement stream assigns new tool-use ids; any id
+        // registered during the abandoned attempt is never matched by a
+        // tool_result in the retried stream, leaving the watchdog suspended
+        // indefinitely without this drain. See IdleWatchdog.clearPendingTools.
+        idleWatchdog.clearPendingTools();
       }
       // After each completed round (progress event carries roundsUsed), advance
       // the snapshot so the NEXT retry only discards the current round's text.

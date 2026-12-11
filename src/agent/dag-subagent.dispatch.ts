@@ -8,7 +8,7 @@ import { teardownBackgroundWorktree } from './tools/handlers/worktree-managed.ba
 import { debugLog } from '../utils/debug.js';
 import { isTooBroadRoot, ungatedSensitiveRoot } from './tools/subagent/root-validation.js';
 import { realpathSafe } from './tools/handlers/_cwd-utils.js';
-import { resolveChildModel } from './subagent/resolve-child-model.js';
+import { resolveDispatchNodeModel } from './tools/dispatch-preparation.js';
 
 /**
  * Invariant: validate that a DAG node's `cwd`, `readRoots`, and `writeRoots` pass the
@@ -123,15 +123,13 @@ export async function dispatchDagNode(
     spec = iso.spec;
   }
 
-  // Stage 3 (#4042): resolve the node model through the shared four-tier chain
-  // (callSite → namedAgent → defaultSubagentModel → defaultModel → 'sonnet')
-  // instead of the inline `spec.model ?? 'sonnet'` that skipped tiers 3 and 4.
-  // Compose pre-resolves spec.model via resolveChildModel before building the
-  // DAG node, so callSiteModel here is always set for compose nodes. Direct
-  // library callers (skills, mint phases) that omit spec.model now honour
-  // options.defaultSubagentModel and options.defaultModel instead of silently
-  // falling to 'sonnet'.
-  const resolvedNodeModel = resolveChildModel({
+  // Stage 3 (#4042): resolve the node model through the shared helper
+  // (dispatch-preparation.resolveDispatchNodeModel) instead of calling
+  // resolveChildModel directly. Compose pre-resolves spec.model for every node
+  // it builds, so callSiteModel is always set for compose nodes. Direct library
+  // callers (skills, mint phases) that omit spec.model now honour
+  // options.defaultSubagentModel and options.defaultModel via the shared chain.
+  const resolvedNodeModel = resolveDispatchNodeModel({
     callSiteModel: typeof spec.model === 'string' ? spec.model : undefined,
     defaultSubagentModel: typeof options.defaultSubagentModel === 'string' ? options.defaultSubagentModel : undefined,
     defaultModel: typeof options.defaultModel === 'string' ? options.defaultModel : undefined,

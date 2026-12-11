@@ -188,14 +188,34 @@ describe('readJournalMetaCwd', () => {
     expect(readJournalMetaCwd('cwd-emptyfile')).toBeUndefined();
   });
 
-  it('succeeds on a file larger than the read buffer', () => {
+  it('succeeds on a file larger than the read buffer (meta on first line)', () => {
     fs.mkdirSync(getSessionLedgerDir('cwd-large'), { recursive: true });
-    // Meta on the first line, then a payload far exceeding any reasonable head-read buffer
+    // Meta on the first line, then a payload far exceeding any reasonable head-read buffer.
+    // This test is specifically meaningful for the bounded-read path: the second line is
+    // >50 KB so a whole-file read would return a different record set, but we still find
+    // the meta because it lands in the first META_READ_BYTES (8192) window.
     const bigPayload = JSON.stringify(ap(0, 'x'.repeat(50_000)));
     fs.writeFileSync(
       getSessionJournalPath('cwd-large'),
       metaLine('/small/read') + '\n' + bigPayload + '\n',
     );
     expect(readJournalMetaCwd('cwd-large')).toBe('/small/read');
+  });
+
+  it('returns undefined when the meta line starts beyond the 8192-byte boundary', () => {
+    // Finding 3 (#5519): no prior test covered a meta line that is pushed past
+    // META_READ_BYTES by a large preamble line.  The bounded read must not
+    // find the meta, so readJournalMetaCwd fails open (returns undefined).
+    fs.mkdirSync(getSessionLedgerDir('cwd-boundary'), { recursive: true });
+    // A non-meta record whose JSON serialisation is just over 8192 bytes.
+    // parseJournalLine will reject it (kind 'mark' + oversized label), but it
+    // occupies the entire read window so the meta record following it is never
+    // seen by the bounded read.
+    const preamble = JSON.stringify({ v: 1, ts: 1, kind: 'mark', label: 'x'.repeat(8200) });
+    fs.writeFileSync(
+      getSessionJournalPath('cwd-boundary'),
+      preamble + '\n' + metaLine('/should/not/be/seen') + '\n',
+    );
+    expect(readJournalMetaCwd('cwd-boundary')).toBeUndefined();
   });
 });

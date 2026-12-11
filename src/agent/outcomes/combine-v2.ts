@@ -105,8 +105,8 @@ const SINGLE_COUNT_LFS: ReadonlySet<string> = new Set(['fix_of_fix']);
  *
  * Only negative votes (`vote === -1`) are collapsed; non-negative votes
  * (`vote === 0` abstain, `vote === 1` positive) pass through unconditionally.
- * No LF currently emits `vote === 0`, but the guard is explicit so future
- * abstain paths are not silently de-duplicated.
+ * Multiple LFs emit `vote === 0` (e.g. `self_report`, `ungrounded_reversal`);
+ * the guard is explicit so all abstain paths pass through unconditionally.
  *
  * @internal Not a stable public API — subject to change with the combiner.
  */

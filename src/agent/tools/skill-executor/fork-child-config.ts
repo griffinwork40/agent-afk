@@ -24,6 +24,7 @@ import {
 import { resolveChildMaxDepth } from '../dispatch-preparation.js';
 import { SubagentExecutor } from '../subagent-executor.js';
 import type { SkillExecutorInternals } from './types.js';
+import { narrowToCage } from '../tool-policy.js';
 import type { MessageJournal } from '../../journal/types.js';
 
 /**
@@ -157,19 +158,25 @@ export function buildForkedChildConfig(
   const childConfig: AgentConfig = { ...baseConfig, depth: depth + 1, maxDepth }; // #2266
 
   // Invariant (single source of truth for effective allowlist):
-  //   readOnly && allowedTools  → intersection(allowedTools, RECON_ALLOWED_TOOLS) + readOnlyBash
-  //   readOnly && !allowedTools → RECON_ALLOWED_TOOLS + readOnlyBash  (unchanged)
-  //   !readOnly && allowedTools → allowedTools, no readOnlyBash
-  //   !readOnly && !allowedTools → no override (factory default CHILD_ALLOWED_TOOLS)
+  //   readOnly && allowedTools  → intersection(allowedTools, RECON_ALLOWED_TOOLS) ∩ callerCage + readOnlyBash
+  //   readOnly && !allowedTools → RECON_ALLOWED_TOOLS ∩ callerCage + readOnlyBash
+  //   !readOnly && allowedTools → allowedTools ∩ callerCage, no readOnlyBash
+  //   !readOnly && !allowedTools → callerCage (or no override when cage is also absent)
+  // The caller cage (ctx.allowedTools) is the effective allowlist of the
+  // invoking agent.  Intersecting it here ensures a restricted agent that is
+  // permitted to invoke `skill` cannot fork a non-read-only skill whose tool
+  // list exceeds the caller's own cage (L4-02, #5546).
   // This keeps subagentExecutor/skillExecutor/readOnlyMemory/readOnlyBash intact
   // through the factory — the previous post-fork buildSkillRestrictedProvider
   // override is gone from executePluginSkill.
-  const effectiveAllowed: string[] | undefined =
+  const callerCage: string[] | undefined = ctx.allowedTools;
+  const skillAllowed: string[] | undefined =
     readOnly && allowedTools !== undefined
       ? allowedTools.filter((t) => (RECON_ALLOWED_TOOLS as readonly string[]).includes(t))
       : readOnly
         ? [...RECON_ALLOWED_TOOLS]
         : allowedTools;
+  const effectiveAllowed: string[] | undefined = narrowToCage(skillAllowed, callerCage);
   const effectiveReadOnlyBash = readOnly;
 
   if (!ctx.childProviderFactory || depth >= maxDepth) {
@@ -281,6 +288,7 @@ export function buildForkedChildConfig(
         childReadScope,
         baseConfig.skillDispatchName, journalView, // Fix A (#skill-recursion); journal view
         rootSessionId, // #2442
+        effectiveAllowed, // L4-02 (#5546): thread caller cage into nested SkillExecutor
       )
     : undefined;
   // Pass `model` so the factory routes between AnthropicDirect /

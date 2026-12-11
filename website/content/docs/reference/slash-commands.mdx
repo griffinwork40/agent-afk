@@ -669,6 +669,18 @@ Hint: When you want a summary of skill invocations, token usage, and cost for th
 
 Flags: None
 
+### `/subagent-model`
+
+Switch the default model for subagent dispatches
+
+Usage: `/subagent-model [local\|small\|medium\|large\|opus\|sonnet\|haiku\|org/model]`
+
+Aliases: None
+
+Hint: Change which model is used when a dispatched subagent (agent, compose, skill) does not specify an explicit model. Bare `/subagent-model` shows the current default. Takes effect immediately — no restart needed.
+
+Flags: None
+
 ### `/suggestions`
 
 View or manage saved input history (ghost-text source)
@@ -823,7 +835,7 @@ Aliases: None
 
 Hint: Use when you want to safely preview what would happen if you changed your AFK.md, a memory fact, a model, or any other setting — before committing to it.
 
-Flags: `--append`, `--append-project`, `--file`, `--hot`, `--memory-add`, `--memory-category`, `--memory-remove`, `--disable-skill`, `--disable-plugin`, `--model`, `--effort`, `--env`, `--spec`, `--agent-model`, `--analyst-model`, `--verify`, `--quick`, `--turns`, `--samples`, `--max-usd`, `--judge`, `--concurrency`, `--max-turns`, `--timeout`, `--keep-sandboxes`, `--predict`, `--probes`, `--max-predictions`, `--no-baseline-sample`, `--yes`, `--force`, `--json`
+Flags: `--append`, `--append-project`, `--file`, `--hot`, `--memory-add`, `--memory-category`, `--memory-remove`, `--disable-skill`, `--disable-plugin`, `--model`, `--effort`, `--env`, `--spec`, `--agent-model`, `--analyst-model`, `--verify`, `--quick`, `--turns`, `--samples`, `--max-usd`, `--judge`, `--concurrency`, `--max-turns`, `--timeout`, `--keep-sandboxes`, `--predict`, `--probes`, `--max-predictions`, `--no-baseline-sample`, `--yes`, `--force`, `--json`, `--dry-run`
 
 ### `/where`
 

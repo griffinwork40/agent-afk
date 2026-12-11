@@ -27,7 +27,9 @@ describe('web fallback provider wiring', () => {
     const wiring = webProviderWiring(options());
     expect(wiring.providerFactory?.('claude-haiku-5-5')).toBe(wiring.provider);
     const fallback = wiring.providerFactory?.('gpt-4o');
-    expect(fallback).toBeInstanceOf(OpenAICompatibleProvider);
+    // The fallback is wrapped in SeededGrantsProvider; verify it carries the
+    // OpenAI-compatible name rather than asserting instanceof the concrete class.
+    expect(fallback?.name).toBe('openai-compatible');
     expect(wiring.providerFactory?.('gpt-4o')).toBe(fallback);
     expect(webProviderWiring(options()).providerFactory?.('gpt-4o')).not.toBe(fallback);
   });
@@ -35,7 +37,9 @@ describe('web fallback provider wiring', () => {
   it('retains web surface, executors, workspace, MCP, tool allowlist and fast controller', () => {
     const opts = options();
     const provider = webProviderWiring(opts).providerFactory?.('gpt-4o');
-    const internals = provider as unknown as { providerOpts: Record<string, unknown> };
+    // The fallback is wrapped in SeededGrantsProvider; reach through to the
+    // inner OpenAICompatibleProvider to verify construction options.
+    const internals = (provider as unknown as { inner: { providerOpts: Record<string, unknown> } }).inner;
     expect(internals.providerOpts).toMatchObject({
       surface: 'web', subagentExecutor: opts.executors.subagentExecutor,
       skillExecutor: opts.executors.skillExecutor, composeExecutor: opts.executors.composeExecutor,

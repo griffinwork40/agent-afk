@@ -588,7 +588,7 @@ describe('runReplLoop — AFK_SUGGEST_GHOST: ghost-text master toggle', () => {
  * Regression test — Shift+Tab routes to the permission-mode cycle (PR #225).
  *
  * `setupSurface` hands the persistent compositor an `onShiftTab` closure that
- * must call `cyclePermissionMode(ctx.slashCtx)` — the default → plan → bypass
+ * must call `cyclePermissionMode(ctx.slashCtx)` — the plan → bypassPermissions
  * ring — NOT the historical `togglePlanMode`. The unit suite covers the cycle
  * itself; this test covers the WIRING end-to-end by firing the real closure
  * captured off `armCompositor`. Before PR #225 the keypress→handler wiring had

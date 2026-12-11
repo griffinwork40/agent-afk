@@ -25,10 +25,11 @@ export interface WorkspaceEditOptions {
   /**
    * Request-time snapshot (required: every target gets a staleness guard).
    * Open documents must equal the text synchronized at snapshot time; every
-   * other target is rejected when its mtime or ctime is later than
-   * `requestStartedAt`. Capture both before sending the request. Residuals
-   * (see assertUnchangedSinceRequest): stale server caches, same-tick writes,
-   * and a workspace on a different filesystem clock than os.tmpdir().
+   * other target is rejected when its mtime or ctime falls in the half-open
+   * window (requestStartedAt, now], where `now` is a second sentinel taken
+   * just before the stat (see assertUnchangedSinceRequest). Capture both
+   * before sending the request. Residuals: stale server caches, same-tick
+   * writes, and a workspace on a different filesystem clock than os.tmpdir().
    */
   expectedContents: ReadonlyMap<string, string>;
   /** `fileClockNow()` (a FILE timestamp, never `Date.now()`) taken with `expectedContents`. */
@@ -92,8 +93,9 @@ function localFile(uri: string): string {
 // (resolution: coarse kernel ticks on Linux, 1-2 s on FAT/HFS+/some mounts); a
 // workspace on a different filesystem or volume than os.tmpdir() (network mount,
 // other volume) is compared across clocks and resolutions; a filesystem clock
-// step between snapshot and check shifts both bounds equally, so the window
-// width is preserved but its absolute position moves.
+// step between snapshot and check shifts ONLY the `now` sentinel (the upper
+// bound), not `requestStartedAt` (a fixed number captured once): the window
+// width changes and its absolute position moves.
 async function assertUnchangedSinceRequest(path: string, uri: string, before: string, options: WorkspaceEditOptions): Promise<void> {
   const written = options.writtenContents?.get(path);
   const expected = written ?? options.expectedContents.get(uri);

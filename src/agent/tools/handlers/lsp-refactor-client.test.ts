@@ -45,6 +45,23 @@ describe('scoped server workspace edits', () => {
     expect(await queued).toMatchObject({ applied: false });
     expect(calls).toBe(1);
   });
+  it('rejects the 26th edit with "more than 25 edits" and returns applied:false', async () => {
+    dir = await mkdtemp(path.join(os.tmpdir(), 'afk-refactor-client-'));
+    const script = path.join(dir, 'server.cjs');
+    writeFakeLspServer(script, {});
+    client = await LspClient.start({ definition: TYPESCRIPT_SERVER_DEFINITION, command: process.execPath,
+      args: [script], source: 'override' }, dir);
+    const results: { applied: boolean; failureReason?: string }[] = [];
+    await client.withWorkspaceEditHandler(async () => ({ applied: true }), async () => {
+      const dispatch = (client as unknown as {
+        workspaceEditHandler: (edit: unknown) => Promise<{ applied: boolean; failureReason?: string }>;
+      }).workspaceEditHandler;
+      for (let i = 0; i < 26; i++) results.push(await dispatch({}));
+    });
+    expect(results).toHaveLength(26);
+    expect(results.slice(0, 25).every((r) => r.applied)).toBe(true);
+    expect(results[25]).toMatchObject({ applied: false, failureReason: expect.stringContaining('more than 25 edits') });
+  });
   it('denies unsolicited edits before and after command authorization and refuses overlapping scopes', async () => {
     dir = await mkdtemp(path.join(os.tmpdir(), 'afk-refactor-client-'));
     const script = path.join(dir, 'server.cjs');

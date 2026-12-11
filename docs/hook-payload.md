@@ -385,6 +385,51 @@ The harness registers several built-in `Stop` handlers in
 `src/agent/default-hook-registry.ts`. These run as programmatic hook handlers
 (not shell commands) and inject context into the next turn rather than blocking.
 
+### `AFK_SCOPED_NEGATIVE_GATE` — scoped-negative gate (#5524)
+
+**Opt-in.** Set `AFK_SCOPED_NEGATIVE_GATE=1` to enable.
+
+When enabled, this Stop hook fires when the completed turn:
+
+1. Contains a negative-existence phrase in the assistant text — e.g. *"never
+   run"*, *"was not done"*, *"doesn't exist"*, *"no prior record"*, or
+   *"were not run"*.
+2. Has **no** successful evidence tool calls this turn — none of
+   `memory_search`, `search_witness`, `glob`, `list_directory`, `bash`,
+   `read_file`, or `grep`.
+
+When both conditions hold, the hook injects a **scope-verification correction**
+into the next turn, asking the agent to verify the claim by running at least
+one of:
+
+- `memory_search` — search cross-session memory for prior runs or records.
+- `search_witness` — search witness traces across recent sessions.
+- `glob` / `list_directory` — check whether referenced files or directories
+  exist on disk.
+- `bash` (git log) — inspect git history for contradicting evidence.
+
+The agent must qualify the negative claim with the scope actually checked
+before closing.
+
+**Does not fire when:**
+- The flag is off (default).
+- The turn is a subagent turn (`parentSessionId` is set).
+- The turn is already a continuation round (`stopHookActive` is true).
+- Any evidence tool executed successfully this turn.
+- The text contains no negative-existence phrase.
+
+**Design notes:**
+- Uses pure regex matching + tool-name list. Deterministic, no network call.
+  A Jev-based LLM check is a possible future upgrade (noted in issue #5524).
+- Injects context (`injectContext`), not a hard block — the agent gets one
+  continuation round to run the verification step.
+- Fires at most once per turn.
+- Known limitation: regex detection misses paraphrases and implicit negatives;
+  may false-positive on quoted text or hedged language. See issue #5524.
+- Source: `src/agent/scoped-negative-detect.ts`.
+
+---
+
 ### `AFK_UNPROVEN_DIAGNOSIS_GATE` — unproven-diagnosis gate (#2987)
 
 **Opt-in.** Set `AFK_UNPROVEN_DIAGNOSIS_GATE=1` to enable.

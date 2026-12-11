@@ -14,6 +14,7 @@ import { resolveChildMaxDepth } from './dispatch-preparation.js';
 import { resolveNamedAgent } from './subagent-executor.execute-once.gates.js';
 import { deriveOrigin, actorFromDepth, type TraceOrigin, type TraceActor } from '../session/session-identity.js';
 import { buildChildConfigWithoutNesting, completeChildConfigNesting, type BuildChildConfigArgs } from './subagent/child-config.js';
+import { scopedDispatchArgs } from './subagent/child-config.helpers.js';
 import { backgroundTarget } from './subagent/background-delivery.js';
 import { projectKeyForCwd } from '../goals/goal-utils.js';
 import { runForegroundWithPromotion, type PromotionTrigger, type RunForegroundArgs } from './subagent/foreground-promotion.js';
@@ -207,7 +208,7 @@ export async function executeOnce(
     }
     budgetReceipt = ctx.delegationBudget.recordSpawn(ctx.parentSession.sessionId ?? '');
   }
-  { const r = await checkAndRunRemoteDispatch(parsed, call.signal, budgetReceipt, call.id, updateCurrentWaveUnit); if (r !== undefined) return r; }
+  { const r = await checkAndRunRemoteDispatch(parsed, call.signal, budgetReceipt, call.id, updateCurrentWaveUnit, ctx.allowedTools); if (r !== undefined) return r; }
 
   // Resolve child read-scope from the parent manager. See resolveChildInheritedReadRoots
   // in the helpers module for the full collapse-caveat documentation (#4438, #4472).
@@ -222,7 +223,10 @@ export async function executeOnce(
     parsed, namedAgent, depth, maxDepth, currentCwd,
     ...(childInheritedReadRoots !== undefined ? { childInheritedReadRoots } : {}),
     signal: call.signal, defaultConfig: ctx.defaultConfig, defaultSubagentModel: ctx.defaultSubagentModel,
-    ...inheritedChildConfigArgs(), createChildExecutor: (childCtx) => new SubagentExecutor(childCtx),
+    ...inheritedChildConfigArgs(),
+    // A scoped delegate (parent's `Agent(X)` grant) keeps its own declared tools.
+    ...scopedDispatchArgs(ctx, parsed.agent_type, namedAgent),
+    createChildExecutor: (childCtx) => new SubagentExecutor(childCtx),
   };
   const preNesting = buildChildConfigWithoutNesting(childConfigArgs);
   const { childConfig, childWriteCapable, childSideEffectFree } = preNesting;
@@ -312,7 +316,7 @@ export async function executeOnce(
   const budgetRelease = budgetReceipt?.release;
   const promotionTookBudget = { value: false };
   // #4266: a still-continuable isolated chain keeps its worktree locked for the next link.
-  const onIsolationTeardown = buildIsolationTeardownHook(isolationTeardown, chain, ctx.continuationRegistry, isContinuableChain);
+  const onIsolationTeardown = buildIsolationTeardownHook(isolationTeardown, chain, ctx.continuationRegistry, isContinuableChain, ctx.traceWriter);
   const foregroundArgs = buildForegroundArgs({
     handle, call, promptResult, parsed, childConfig, ctx, childManager, identity,
     depth, promotionTriggers, activeForegroundHandles, isolationTeardown,
