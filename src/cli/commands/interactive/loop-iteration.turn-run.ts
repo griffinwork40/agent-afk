@@ -131,7 +131,12 @@ export async function runOneTurn(
         // Count every tool_use_detail event (tool start) for the mid-turn
         // display. tool_result events update the same ToolEvent object in-place,
         // so counting starts is correct — it matches what recordTurn will count.
-        if (event.result === undefined) midTurnToolCount++;
+        if (event.result === undefined) {
+          midTurnToolCount++;
+          // Forward immediately so the health rail reflects the new count on the
+          // very next 1s tick — not just on the next onContextProgress (3s throttle).
+          healthRail?.markToolProgress(midTurnToolCount);
+        }
       },
       ...(ctx.subagentControl ? { subagentControl: ctx.subagentControl } : {}),
       // #2542/#2735: Forward the detach registry so the Ctrl+B handler can

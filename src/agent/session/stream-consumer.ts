@@ -268,6 +268,15 @@ function mapProgressEvent(progress: ProviderProgress): OutputEvent {
 
 /** Map a provider `paused` event to the output-layer `paused` shape. */
 function mapPausedEvent(event: Extract<ProviderEvent, { type: 'paused' }>): Extract<OutputEvent, { type: 'paused' }> {
+  if (event.reason === 'network') {
+    return {
+      type: 'paused',
+      reason: 'network',
+      autoResume: true,
+      waitDeadline: event.waitDeadline,
+      attempt: event.attempt,
+    };
+  }
   return {
     type: 'paused', reason: event.reason,
     ...(event.resetsAt !== undefined && { resetsAt: event.resetsAt }),

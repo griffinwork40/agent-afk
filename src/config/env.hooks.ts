@@ -15,6 +15,25 @@ import type { EnvVarMeta } from './env.js';
 
 export const HOOKS_ENV_REGISTRY = [
   {
+    name: 'AFK_SCOPED_NEGATIVE_GATE',
+    description:
+      'Opt-in Stop hook that prevents a turn from closing with an unqualified ' +
+      'negative-existence claim ("never run", "was not done", "doesn\'t exist", ' +
+      '"no prior", "were not run") when no scope-establishing evidence tool was ' +
+      'called this turn. When set to 1, the hook scans the final assistant text ' +
+      'for negative-existence phrases AND checks for the absence of evidence tool ' +
+      'calls (memory_search, search_witness, glob, list_directory, bash, ' +
+      'read_file, grep). When both conditions are met it injects a correction ' +
+      'asking the agent to run a scope-establishing check before closing. Fires ' +
+      'at most once per turn. Does not fire when evidence tools were called, or ' +
+      'on subagent turns. Default: 0 (off).',
+    type: 'boolean',
+    required: false,
+    default: '0',
+    example: '1',
+    category: 'misc',
+  },
+  {
     name: 'AFK_UNPROVEN_DIAGNOSIS_GATE',
     description:
       'Opt-in Stop hook that prevents a turn from closing with an unproven ' +

@@ -11,7 +11,7 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import chalk from 'chalk';
 import { DEFAULT_SLOT_BINDINGS, resetSlotBindings, setSlotBindings } from '../../agent/session/model-slots.js';
-import { formatStatusLine } from './status-line-format.js';
+import { clearModelChipColorCache, formatStatusLine } from './status-line-format.js';
 import { displayWidth } from '../display.js';
 
 // Chalk selects hex SGR encodings when palette roles are constructed, not
@@ -592,6 +592,9 @@ describe('foreground model chip', () => {
     chalk.level = originalLevel;
     vi.unstubAllEnvs();
     resetSlotBindings();
+    // finding 7: clear memoized chip-color cache so slot-binding resets take
+    // effect for the next test case.
+    clearModelChipColorCache();
   });
 
   it.each([
@@ -599,6 +602,10 @@ describe('foreground model chip', () => {
     ['astra', '97;201;188'],
     ['small', '97;201;188'],
     ['quick', '97;201;188'],
+    // finding 3: grok alias resolves to grok-4.5 (non-claude, non-oai) → brand
+    ['grok', '230;126;76'],
+    // finding 3: fable alias resolves to claude-fable-5-2 → Anthropic
+    ['fable', '228;154;122'],
     ['local-llama', '230;126;76'],
     ['deepseek-v4-pro', '230;126;76'],
     ['constructor', '230;126;76'],
@@ -608,7 +615,15 @@ describe('foreground model chip', () => {
     expect(formatStatusLine({ model }, 100)).toContain(`\x1b[38;2;${rgb}m${model}\x1b[39m`);
   });
 
-  it.each(['sonnet', 'astra'])('keeps the %s name unchanged with color disabled', (model) => {
+  // finding 6: local slot has id '' by default (unconfigured) → resolves to brand color
+  it('styles the local slot chip with brand color when local is unconfigured', () => {
+    // resetSlotBindings() (called in afterEach) keeps local at { id: '' }.
+    // brand = 230;126;76
+    expect(formatStatusLine({ model: 'local' }, 100)).toContain('\x1b[38;2;230;126;76m');
+  });
+
+  // finding 5: color-disabled path covers small and quick in addition to sonnet/astra
+  it.each(['sonnet', 'astra', 'small', 'quick'])('keeps the %s name unchanged with color disabled', (model) => {
     chalk.level = 0;
     expect(formatStatusLine({ model }, 100).trim()).toBe(model);
   });

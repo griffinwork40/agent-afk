@@ -80,8 +80,43 @@ import chalk, { type ChalkInstance } from 'chalk';
 import { darkTones, type ThemeTones } from './palettes/dark.js';
 import { lightTones } from './palettes/light.js';
 import { umberTones } from './palettes/umber.js';
-import type { Tone } from './palettes/tones.js';
+import type { Tone, Ansi16Slot, Ansi16BgSlot } from './palettes/tones.js';
 import { nearestAnsi256 } from './palettes/ansi256.js';
+
+/**
+ * Explicit map from each `Ansi16Slot` name to the chalk getter that applies
+ * it as a foreground colour.  Replaces a dynamic string index on ChalkInstance
+ * so the mapping is auditable and type-safe.
+ */
+const ANSI16_FG: Record<Ansi16Slot, (s: ChalkInstance) => ChalkInstance> = {
+  black:       s => s.black,
+  red:         s => s.red,
+  green:       s => s.green,
+  yellow:      s => s.yellow,
+  cyan:        s => s.cyan,
+  white:       s => s.white,
+  blackBright: s => s.blackBright,
+};
+
+/**
+ * Explicit map from each `Ansi16BgSlot` name to the chalk getter that applies
+ * it as a background colour.
+ */
+const ANSI16_BG: Record<Ansi16BgSlot, (s: ChalkInstance) => ChalkInstance> = {
+  bgBlack:         s => s.bgBlack,
+  bgRed:           s => s.bgRed,
+  bgGreen:         s => s.bgGreen,
+  bgYellow:        s => s.bgYellow,
+  bgCyan:          s => s.bgCyan,
+  bgWhite:         s => s.bgWhite,
+  bgBlackBright:   s => s.bgBlackBright,
+  bgRedBright:     s => s.bgRedBright,
+  bgGreenBright:   s => s.bgGreenBright,
+  bgYellowBright:  s => s.bgYellowBright,
+  bgBlueBright:    s => s.bgBlueBright,
+  bgCyanBright:    s => s.bgCyanBright,
+  bgWhiteBright:   s => s.bgWhiteBright,
+};
 
 /**
  * The styled role set every theme implements. Mapped over the dark tone
@@ -107,9 +142,10 @@ function toStyle(tone: Tone, depth: ColorDepth): ChalkInstance {
   if (tone.bold) style = style.bold;
   if (tone.italic) style = style.italic;
   if (tone.dim || slot?.dim) style = style.dim;
-  if (slot) style = style[slot.fg];
+  if (slot) style = ANSI16_FG[slot.fg](style);
   else if (tone.fg) style = depth === 2 ? style.ansi256(nearestAnsi256(tone.fg)) : style.hex(tone.fg);
-  if (tone.bg) style = depth === 2 ? style.bgAnsi256(nearestAnsi256(tone.bg)) : style.bgHex(tone.bg);
+  if (slot?.bg) style = ANSI16_BG[slot.bg](style);
+  else if (tone.bg) style = depth === 2 ? style.bgAnsi256(nearestAnsi256(tone.bg)) : style.bgHex(tone.bg);
   return style;
 }
 

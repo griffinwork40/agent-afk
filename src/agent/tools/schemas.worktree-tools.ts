@@ -152,7 +152,9 @@ export const configGetTool: AnthropicToolDef = {
   description:
     "Read your own AFK configuration from ~/.afk/config/. Use target 'config' for afk.config.json " +
     "(behavioural settings: model, temperature, autoRouting, telegram.notify, …) or target 'env' for " +
-    'afk.env (environment variables). Omit `key` to list everything; pass a dotted `key` ' +
+    "afk.env (environment variables). Use target 'hosts' to list registered remote hosts from " +
+    "hosts.json (returns [{name, hasCwd}] — no addresses or credentials). " +
+    'Omit `key` to list everything; pass a dotted `key` ' +
     '(e.g. "telegram.notify.mode" for config, or "AFK_EFFORT" for env) to read one value. ' +
     'Secret values (API keys, tokens) are ALWAYS masked — you will see "set (****1234)" or "<unset>", ' +
     'never the raw credential. Read-only; safe in any phase.',
@@ -161,8 +163,10 @@ export const configGetTool: AnthropicToolDef = {
     properties: {
       target: {
         type: 'string',
-        enum: ['env', 'config'],
-        description: "'config' = afk.config.json settings; 'env' = afk.env environment variables.",
+        enum: ['env', 'config', 'hosts'],
+        description:
+          "'config' = afk.config.json settings; 'env' = afk.env environment variables; " +
+          "'hosts' = registered remote hosts from hosts.json (name + hasCwd only, no ssh addresses).",
       },
       key: {
         type: 'string',

@@ -49,7 +49,11 @@ function getPackageEnginesNode(ref: string): string | null {
 
 const lastTag = process.argv[2] ?? (() => {
   try {
-    return sh('git describe --tags --abbrev=0');
+    // Contract: exclude prerelease tags (contain a hyphen) so the baseline
+    // is always the last stable release, not a beta/rc tag that may sit
+    // closer to HEAD. Without this, a beta tag becomes LAST_TAG and the
+    // engines.node comparison runs against the wrong version.
+    return sh("git describe --tags --abbrev=0 --exclude '*-*'");
   } catch {
     return '';
   }

@@ -20,6 +20,12 @@ it.each([
   { name: 'banner with no prior commits', banner: 25, commits: 0 },
   { name: 'no banner floor', banner: 0, commits: 13 },
   { name: 'compositor re-armed after the wipe', banner: 25, commits: 13, rearm: true },
+  // Frame sits near the bottom of the viewport (banner fills 47 of 50 rows).
+  // The first post-wipe commit is 8 lines — enough to exercise the route
+  // decision in commit-geometry that reads lastMeasuredFrameTop. If the field
+  // is not zeroed by prepareForScreenWipe() the stale pre-wipe row would push
+  // prevTopRow high and place the output below row 1.
+  { name: 'frame near viewport bottom, tall first post-wipe commit', banner: 47, commits: 8 },
 ])('starts /clear output at the top with one footer: $name', async ({ banner, commits, pending, rearm }) => {
   const stdout = makeMockStdout();
   stdout.columns = COLS;

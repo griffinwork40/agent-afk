@@ -450,6 +450,56 @@ describe('BackgroundAgentRegistry', () => {
       // Sanity: cancel was issued on the hanging job.
       expect(hangingHandle.__cancelCalled).toBe(1);
     });
+
+    // L2-02 regression: cancel() itself never resolves (stalled provider).
+    // The fix races each cancel() against the same CANCEL_DRAIN_TIMEOUT_MS so
+    // the first Promise.allSettled cannot hang indefinitely.
+    it('resolves within the timeout when cancel() itself never resolves (L2-02)', async () => {
+      vi.useFakeTimers();
+
+      let capturedOnResult: ((r: SubagentResult) => void) | undefined;
+      const hangingCancelHandle: Partial<StubHandle> & Record<string, unknown> = {
+        id: 'hang-cancel-l2-02',
+        status: 'idle' as SubagentStatus,
+        __cancelCalled: 0,
+        runInBackground(_prompt: string, onResult?: (r: SubagentResult) => void) {
+          capturedOnResult = onResult;
+          void capturedOnResult;
+        },
+        // cancel() NEVER resolves — simulates a stalled network/provider abort.
+        cancel(): Promise<void> {
+          (hangingCancelHandle.__cancelCalled as number)++;
+          return new Promise<void>(() => { /* intentionally hangs */ });
+        },
+        async run() { throw new Error('not implemented'); },
+        async runToResult() { throw new Error('not implemented'); },
+        async teardown() {},
+        __fireTerminal(_result: SubagentResult) {},
+      };
+
+      registry.register({ handle: hangingCancelHandle as StubHandle, prompt: 'hang-cancel', model: 'sonnet' });
+
+      let resolved = false;
+      const cancelPromise = registry.cancelAll();
+      void cancelPromise.then(() => { resolved = true; });
+
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(resolved).toBe(false);
+
+      // Advance past CANCEL_DRAIN_TIMEOUT_MS (1 500 ms) twice:
+      // 1st advance: unblocks the FIRST allSettled (cancel() race).
+      // 2nd advance: unblocks the SECOND allSettled (terminalSettled race).
+      // Both are raced against the same timeout value; advancing once covers
+      // both only when microtasks between the two allSettleds flush immediately,
+      // but being explicit avoids ordering races in the fake-timer scheduler.
+      await vi.advanceTimersByTimeAsync(2000);
+      await vi.advanceTimersByTimeAsync(2000);
+
+      await cancelPromise;
+      expect(resolved).toBe(true);
+      expect(hangingCancelHandle.__cancelCalled).toBe(1);
+    });
   });
 
   // I-1514: touchedFiles tracking and cancelAll drain-timeout warning

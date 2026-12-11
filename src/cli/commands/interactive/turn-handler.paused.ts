@@ -37,8 +37,8 @@ export function pausedPickerHeader(event: PausedEvent, resetsAtStr: string | nul
   ];
 }
 
-/** Narrowed event type for the `paused` output event. */
-export type PausedEvent = Extract<OutputEvent, { type: 'paused' }>;
+/** Narrowed event type for the `paused` output event (usage-limit variant only). */
+export type PausedEvent = Extract<OutputEvent, { type: 'paused'; reason: 'usage-limit' }>;
 
 /**
  * Mutable ref that tracks the AbortController for any open usage-limit

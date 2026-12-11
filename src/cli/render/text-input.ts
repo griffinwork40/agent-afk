@@ -25,6 +25,7 @@
  */
 
 import { palette } from '../palette.js';
+import { nextGraphemeIndex } from '../display.js';
 import { InputCore, type InputCoreState } from '../input-core.js';
 import type { PickerController } from '../terminal-compositor.js';
 import type { PickerHost } from './picker.js';
@@ -256,14 +257,10 @@ export function runTextInput(
 function renderInputRow(state: InputCoreState): string {
   const { buffer, cursor } = state;
   const before = buffer.slice(0, cursor);
-  // Note: simple substring slice here — runTextInput is single-line and
-  // the buffer is bounded by the input-core invariants, so we don't need
-  // the full nextGraphemeIndex dance the compositor uses for the
-  // persistent input. If a grapheme-split edge case surfaces in practice
-  // we can swap in the grapheme-aware variant.
   const atEnd = cursor >= buffer.length;
-  const cursorChar = atEnd ? '▏' : buffer.charAt(cursor);
-  const after = cursor < buffer.length ? buffer.slice(cursor + 1) : '';
+  const cursorEnd = atEnd ? cursor : nextGraphemeIndex(buffer, cursor);
+  const cursorChar = atEnd ? '▏' : buffer.slice(cursor, cursorEnd);
+  const after = atEnd ? '' : buffer.slice(cursorEnd);
   const caret = atEnd ? palette.caret(cursorChar) : palette.caret.inverse(cursorChar);
   return `  ${palette.dim(PROMPT_GLYPH)} ${before}${caret}${after}`;
 }

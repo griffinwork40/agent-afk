@@ -14,6 +14,7 @@ import { emitSuccessfulHandoff } from './capped-handoff.js';
 import { takeUnreportedBilling, type RunBillingContext } from './handle.billing.js';
 import { streamToFinalMessage } from './handle.streaming.js';
 import type { SubagentHandleImpl } from './handle.js';
+import { withTimeout } from '../timeout.js';
 
 /**
  * Drain any pending user messages queued via sendMessage(), emit the
@@ -27,6 +28,11 @@ import type { SubagentHandleImpl } from './handle.js';
  *      succeeded trace event is persisted before any writer.seal() can run.
  *   3. onSubagentSucceeded fires synchronously before _onTerminal() so the
  *      session_sealed rollup always captures this subagent's contribution.
+ *
+ * @param deadlineMs - absolute epoch-ms wall-clock deadline for all drain
+ *   turns combined, derived from `startTime + timeoutMs` in the caller.
+ *   `0` or negative means no timeout applies (matches the `withTimeout`
+ *   contract: a non-positive value is a no-op pass-through).
  */
 export async function drainAndEmitSuccess(
   handle: SubagentHandleImpl<unknown>,
@@ -34,6 +40,7 @@ export async function drainAndEmitSuccess(
   startTime: number,
   sinkOverride: SubagentProgressSink | undefined,
   billingContext: RunBillingContext = handle._billingContext,
+  deadlineMs: number = 0,
 ): Promise<Message> {
   // Item 7: Drain pending user messages queued via sendMessage(). Each
   // message starts a new turn in the same subagent conversation.
@@ -50,18 +57,47 @@ export async function drainAndEmitSuccess(
       // Item 7c: abort-signal guard — stop draining if cancelled.
       if (handle._controller.signal.aborted) break;
       const next = handle._pendingUserMessages.shift()!;
-      lastMsg = await streamToFinalMessage(handle, next, sinkOverride, billingContext);
+      // #5544 L1-04: give each drain turn a wall-clock bound derived from the
+      // remaining budget at the moment the turn starts. When deadlineMs <= 0 or
+      // the budget is already exhausted, remainingMs is non-positive and
+      // withTimeout passes through (its own guard: `timeoutMs <= 0` → no-op).
+      const remainingMs = deadlineMs > 0 ? deadlineMs - Date.now() : 0;
+      lastMsg = await withTimeout(
+        streamToFinalMessage(handle, next, sinkOverride, billingContext),
+        remainingMs,
+        { controller: handle._controller, label: handle.id },
+      );
       handle._lastMessage = lastMsg.content;
       handle._currentTrace.turnCount++;
     }
-  } catch {
-    // Item 7b: drain error — clear remaining queue and fall through to
-    // lifecycle events, which will use accumulated usage/cost so far.
+  } catch (err) {
+    // #5544 L3-06: drain errors are no longer silently swallowed. Clear the
+    // remaining queue so a re-entry never replays stale messages, then
+    // re-throw so the caller (handle.ts run() catch branch) can classify the
+    // failure correctly and emit the right terminal lifecycle event.
     handle._pendingUserMessages.length = 0;
+    handle._drainingMessages = false;
+    throw err;
   }
   // FIX-2: Close the drain window — subsequent sendMessage() calls after
   // the drain loop completes are dropped as normal terminal-state messages.
   handle._drainingMessages = false;
+
+  // #5544 L1-05: if cancel() landed while we were draining, it already emitted
+  // a 'cancelled' lifecycle row (handle.ts:541). Calling emitSuccessfulHandoff
+  // here would write a second terminal row for the same subagentId. Detect this
+  // by checking _currentStatus — cancel() sets it to 'cancelled' synchronously
+  // before aborting the controller (handle.ts:524). Using _currentStatus rather
+  // than _controller.signal.aborted is intentional: the controller may still be
+  // aborted from a PREVIOUS run (e.g. after a wall-clock timeout) while the
+  // current retry is clean. _currentStatus is reset to 'running' at the top of
+  // each new run() call, so it reliably reflects only the current run's state.
+  if ((handle._currentStatus as string) === 'cancelled') {
+    // The cancelled row was written by cancel(). Do not emit succeeded.
+    // _onTerminal() must still fire so the handle is removed from the active map.
+    handle._onTerminal();
+    return lastMsg;
+  }
 
   // Item 7a: Emit lifecycle + propagate usage AFTER all drain turns so
   // turnCount and cost reflect the full conversation.
