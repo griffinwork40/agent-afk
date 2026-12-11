@@ -140,6 +140,10 @@ function planPatchChanges(
   filesChanged: Array<{ path: string; before_hash: string; after_hash: string }>;
 } {
   const planned: PlannedChange[] = [];
+  // Invariant: no two changes may target the same resolved path. The validator
+  // enforces this, but assert here as a contract-violation safety net for
+  // direct engine calls or future refactors that bypass validation.
+  const seenInPlan = new Set<string>();
 
   for (const change of changes) {
     // Derive the resolved path using the same logic as the validator:
@@ -148,6 +152,13 @@ function planPatchChanges(
     const resolvedPath = isAbsolute(change.path)
       ? change.path
       : resolve(resolveBase ?? process.cwd(), change.path);
+    if (seenInPlan.has(resolvedPath)) {
+      throw new Error(
+        `patch_apply engine: duplicate destination at plan time: ${resolvedPath}. ` +
+        `This is a validator contract violation — combine edits into a single entry.`,
+      );
+    }
+    seenInPlan.add(resolvedPath);
 
     // null sentinel = new file (did not exist before the patch).
     // '' = existing empty file. Both come from the validator.
