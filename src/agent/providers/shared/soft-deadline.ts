@@ -120,6 +120,20 @@ export function resolveSoftDeadlineMs(hardTimeoutMs: number | undefined): number
  *
  * `now` is injected rather than read from a captured clock so the predicate
  * stays pure and directly testable.
+ *
+ * // Invariant: this predicate measures RAW wall time from `startedAt`, while
+ * // `PauseAwareCeiling` (subagent/pause-ceiling.ts) credits provider-park time
+ * // back onto the HARD ceiling. The two are intentionally asymmetric: the hard
+ * // ceiling extension prevents a long park from consuming real work budget; the
+ * // soft deadline does not mirror that credit because (a) `resolveSoftDeadlineMs`
+ * // already builds in a 5-min synthesis reserve on top of the raw deadline, and
+ * // (b) adding pause-credit here would require threading the ceiling's mutable
+ * // pause-credit accumulator into every loop check site. If a park longer than
+ * // `softDeadlineMs` triggers a premature SOFT_DEADLINE_WIND_DOWN, the hard
+ * // ceiling's extension still gives the child a full working budget — the worst
+ * // outcome is one early synthesis round, not a hard kill. Operators who observe
+ * // wind-down on pause-heavy turns should raise `softDeadlineMs` or the fork's
+ * // `timeoutMs` rather than expecting pause-credit parity.
  */
 export function softDeadlineExpired(
   startedAt: number,

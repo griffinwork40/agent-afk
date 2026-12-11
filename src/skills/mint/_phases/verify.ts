@@ -6,7 +6,7 @@
 import { mintChildGate } from './child-gate.js';
 import { z } from 'zod';
 import { SubagentManager } from '../../../agent/subagent.js';
-import { describeFailure } from '../../../agent/subagent/result.js';
+import { describeFailure, isIncompleteStopReason } from '../../../agent/subagent/result.js';
 import { resolveCredentialForModel } from '../../../agent/auth/credential-resolver.js';
 import { loadSkillPrompts } from '../../_lib/prompt-loader.js';
 import { emitCard } from '../../_lib/emit-card.js';
@@ -105,6 +105,20 @@ async function forkVerifyMode(
     return {
       passed: false,
       issues: [`${mode} verification failed: ${describeFailure(verifyResult)}`],
+    };
+  }
+  // A succeeded result with schema output can still be an incomplete partial
+  // when the child hit its tool-use cap or soft deadline before finishing.
+  // Its schema-valid JSON is a wind-down synthesis, not a final verdict.
+  // Treat it as inconclusive rather than a PASS/FAIL — mirrors the guard in
+  // _fork-phase.ts and heal.ts for text-output phases. (#5542)
+  if (isIncompleteStopReason(verifyResult.stopReason)) {
+    return {
+      passed: false,
+      issues: [
+        `${mode} verification inconclusive: child ran out of budget before finishing ` +
+          `(stopReason=${verifyResult.stopReason})`,
+      ],
     };
   }
 

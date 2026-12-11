@@ -198,7 +198,10 @@ describe('restartLaunchdServices — CLI-path branch (F-6)', () => {
       uid: 501,
       labels: ['com.afk.daemon', 'com.afk.telegram'],
       // daemon plist and cli.mjs both "present"; telegram plist absent.
-      existsFn: (p: string) => !p.includes('telegram'),
+      // Use basename-level match to avoid false negatives when the checkout
+      // path itself contains "telegram" (e.g. a worktree named
+      // iso-telegram-postinstall-test-*).
+      existsFn: (p: string) => !p.endsWith('com.afk.telegram.plist'),
       restartFn: (_node: string, _cli: string, name: string) => {
         restarted_names.push(name);
       },

@@ -63,6 +63,40 @@ describe('legacy behavior coverage: classification, redaction and dedup', () => 
     expect((await store.all()).map((r) => r.operationType)).toEqual(['bash_external', 'mcp_write:mcp__github__create_pr']);
   });
 
+  it('records artifact_publish as executed', async () => {
+    const hooks = createEffectLedgerHooks(store);
+    const args = { content: 'hello world', media_type: 'text/plain' };
+    await execute(hooks, 'artifact_publish', args, 'pub1');
+    const records = await store.all();
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ operationType: 'artifact_publish', status: 'executed', sessionId: 's' });
+  });
+
+  it.each([
+    ['image_edit', 'image_edit requires a session context (sessionId missing)'],
+    ['image_generate', 'image_generate requires a session context (sessionId missing)'],
+    ['image_edit', 'ChatGPT subscription token from ~/.codex/auth.json is expired. Re-run `codex` to refresh it.'],
+    ['image_generate', 'ChatGPT subscription token from ~/.codex/auth.json is expired. Re-run `codex` to refresh it.'],
+  ])('records %s pre-send rejection "%s" as failed', async (toolName, message) => {
+    const hooks = createEffectLedgerHooks(store);
+    const args = { prompt: 'a cat' };
+    await hooks.pre(pre(toolName, args, 'img1'));
+    await hooks.post({ ...post(toolName, args, 'img1'), isError: true, output: message });
+    expect((await store.all())[0]?.status).toBe('failed');
+  });
+
+  it('records artifact_publish quota error as failed (definitive pre-send rejection)', async () => {
+    const hooks = createEffectLedgerHooks(store);
+    const args = { content: 'hello', media_type: 'text/plain' };
+    await hooks.pre(pre('artifact_publish', args, 'pub2'));
+    await hooks.post({
+      ...post('artifact_publish', args, 'pub2'),
+      isError: true,
+      output: 'artifact_publish: per-session publish cap reached (50) for session s. Set AFK_ARTIFACT_SESSION_LIMIT to increase the cap or use fewer publishes per session.',
+    });
+    expect((await store.all())[0]?.status).toBe('failed');
+  });
+
   it('preserves tokens in arguments on persistence (no redaction)', async () => {
     const hooks = createEffectLedgerHooks(store);
     await execute(hooks, 'send_telegram', { message: 'token sk-ant-api03-' + 'A'.repeat(30) + ' in message' }, 'id');

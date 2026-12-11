@@ -38,6 +38,13 @@ interface GraphNode {
   listeners: Set<ChildAbortedListener>;
   /** Set during cascade so child-abort handlers suppress redundant parent notifications. */
   cascading: boolean;
+  /**
+   * L2-04: Reference to the parent→child cascade abort listener registered on
+   * the parent's signal in `linkChild`. Stored here so `dispose()` can call
+   * `removeEventListener` to avoid an unbounded listener leak on long-lived
+   * manager root signals in REPL/Telegram/daemon sessions.
+   */
+  parentCascadeListener?: () => void;
 }
 
 export class AbortGraph {
@@ -135,18 +142,18 @@ export class AbortGraph {
       return;
     }
 
-    parent.controller.signal.addEventListener(
-      'abort',
-      () => {
-        const currentChild = this.nodes.get(childId);
-        // If disposed, skip — the link no longer represents the caller's intent.
-        if (!currentChild || currentChild.parentId !== parentId) return;
-        if (currentChild.controller.signal.aborted) return;
-        currentChild.cascading = true;
-        currentChild.controller.abort(parent.controller.signal.reason);
-      },
-      { once: true },
-    );
+    // L2-04: Store the listener reference in the child node so dispose() can
+    // call removeEventListener and avoid a listener leak on the parent signal.
+    const cascadeListener = () => {
+      const currentChild = this.nodes.get(childId);
+      // If disposed, skip — the link no longer represents the caller's intent.
+      if (!currentChild || currentChild.parentId !== parentId) return;
+      if (currentChild.controller.signal.aborted) return;
+      currentChild.cascading = true;
+      currentChild.controller.abort(parent.controller.signal.reason);
+    };
+    child.parentCascadeListener = cascadeListener;
+    parent.controller.signal.addEventListener('abort', cascadeListener, { once: true });
 
     child.controller.signal.addEventListener(
       'abort',
@@ -246,13 +253,29 @@ export class AbortGraph {
   /**
    * Remove `id` from the graph. Descendants become orphans (lose parent link).
    * Does NOT abort the node — callers can dispose cleanly on normal close.
+   *
+   * L2-04: `linkChild` registers a once-listener on the parent's signal for the
+   * parent→child cascade. On normal (non-aborted) completion the listener is
+   * never invoked and therefore never self-removed, leaving a stale closure on
+   * the session-lifetime manager root signal — an unbounded but slow leak in
+   * long REPL/Telegram/daemon sessions (and a potential MaxListenersExceeded
+   * warning past 10 concurrent forks). Fix: store the listener reference in the
+   * child node (`parentCascadeListener`) and call `removeEventListener` here.
    */
   dispose(id: string): void {
     const node = this.nodes.get(id);
     if (!node) return;
     if (node.parentId) {
       const parent = this.nodes.get(node.parentId);
-      parent?.children.delete(id);
+      if (parent) {
+        parent.children.delete(id);
+        // L2-04: Remove the stale parent→child cascade listener so it does not
+        // accumulate on the manager root signal across the session lifetime.
+        if (node.parentCascadeListener) {
+          parent.controller.signal.removeEventListener('abort', node.parentCascadeListener);
+          node.parentCascadeListener = undefined;
+        }
+      }
     }
     for (const childId of node.children) {
       const childNode = this.nodes.get(childId);
