@@ -96,3 +96,42 @@ default 3) bound the total. See
   not fall with it. A drop in cap rate that comes from children truncating
   their investigation early to stay "under budget" would be a regression
   wearing the shape of an improvement.
+
+## Mid-turn context relief for child sessions
+
+Child agents run their entire task as a single provider turn, so the
+turn-boundary auto-compaction that fires between turns never applies to them.
+On a 131,072-token model, children doing deep multi-file investigations have
+hit the 95% context-pressure guard after 88 to 113 tool calls and been forced
+into the wind-down with half-finished work.
+
+To address this, the openai-compatible provider adds a child-only mid-turn
+relief pass that fires in the tool loop on each round, after results are
+committed to the journal and before the round-cap notice is injected.
+
+**What triggers it.** When a forked child's projected context (last-round
+footprint plus appended bytes divided by 3) crosses a configurable relief
+threshold (default 80 percent of the effective provider-route limit), old tool
+results that are 2 KB or larger, excluding the 4 most recent, are cleared in
+place and replaced with compact placeholder text. The journal records the edit.
+If nothing qualifies, the pass is a no-op. The tool loop then continues
+normally to the next model round with the reduced history.
+
+**Scope.** Child-only and openai-compatible only. Top-level sessions are never
+affected. The 95% guard, `windDownForContextPressure`, and its wind-down stop
+reason are byte-for-byte unchanged.
+
+**What the child sees.** Cleared tool results appear as a one-line placeholder
+noting that the content was compacted; the tool name and tool_call_id are
+preserved so the message pairing stays valid. The child's own next assistant
+message sees the reduced history.
+
+**Configuration.** `AFK_CONTEXT_RELIEF_PCT` (default 80, valid 1 to 99). Set
+to `0`, `off`, `false`, or `no` to disable. Setting it at or above
+`AFK_CONTEXT_GUARD_PCT` (default 95) means the guard fires before relief can,
+so choose a value clearly below the guard threshold.
+
+**Idempotence.** Already-cleared results are skipped by
+`microcompactToolResults`, so repeated passes are safe. If relief stops
+reclaiming enough to prevent the projection from climbing to 95%, the
+unchanged guard fires and winds the child down gracefully.

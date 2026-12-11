@@ -3,13 +3,16 @@ import { contextWindowTokensUsed } from '../../shared/auto-compact.js';
 import {
   contextGuardFraction,
   contextPressure,
+  contextReliefFraction,
   projectedContextTokens,
   traceContextPressure,
+  traceContextPressureRelief,
 } from '../../shared/context-pressure.js';
 import type { TurnDriverContext } from './turn-driver.js';
 import type { OpenAIMessage } from '../messages.js';
 import { boundPressureArguments } from './context-pressure.arguments.js';
 import { truncate } from '../../../../utils/truncate.js';
+import { isSubagentContext } from '../../../hooks/hook-utils.js';
 
 /** Max output tokens reserved for the bounded synthesis pass during wind-down. */
 export const WIND_DOWN_MAX_OUTPUT_TOKENS = 4096;
@@ -72,4 +75,36 @@ export function canSynthesizeUnderPressure(ctx: TurnDriverContext, appendedAt: n
   const limit = contextLimitFor(ctx.currentModel, subscriptionPath);
   const appendedBytes = Buffer.byteLength(JSON.stringify(turns.slice(appendedAt)));
   return projectedContextTokens(contextWindowTokensUsed(ctx.lastUsage ?? {}), appendedBytes) + WIND_DOWN_MAX_OUTPUT_TOKENS < limit;
+}
+
+/**
+ * Child-only mid-turn context relief (INV-049: child detection via isSubagentContext).
+ *
+ * Called AFTER dispatchAndAppend has committed the round's results to the journal
+ * (ctx.journal.sync at turn-driver.ts ~line 174) and BEFORE injectRoundCapNotice,
+ * so mutations land on already-journaled content. The 95% guard and its wind-down
+ * are unaffected: relief fires below the guard mark (default 80% vs 95%).
+ *
+ * Returns true when a microcompaction pass cleared at least one block; false
+ * in all other cases (non-child, disabled, below mark, nothing qualified).
+ * Callers must NOT adjust lastUsage: the next model call refreshes it with the
+ * real post-relief footprint before the guard is consulted again.
+ */
+export function relieveChildContextPressure(ctx: TurnDriverContext, appendedAt: number): boolean {
+  // INV-049: use isSubagentContext(), never inline parentSessionId checks.
+  if (!isSubagentContext(ctx.opts.config as never)) return false;
+  const fraction = contextReliefFraction();
+  if (fraction === null) return false;
+  const subscriptionPath = ctx.opts.auth.source === 'chatgpt-oauth';
+  const limit = contextLimitFor(ctx.currentModel, subscriptionPath);
+  if (limit <= 0) return false;
+  const last = contextWindowTokensUsed(ctx.lastUsage ?? {});
+  const appendedBytes = Buffer.byteLength(JSON.stringify(ctx.priorTurns.slice(appendedAt)));
+  const projected = projectedContextTokens(last, appendedBytes);
+  if (projected < limit * fraction) return false;
+  const result = ctx.journal.microcompactFallback(ctx.priorTurns);
+  if (result === null) return false;
+  const mc = result.microcompaction ?? { blocksCleared: 0, bytesReclaimed: 0 };
+  traceContextPressureRelief(ctx.traceWriter, projected, limit, fraction, mc.blocksCleared, mc.bytesReclaimed);
+  return true;
 }

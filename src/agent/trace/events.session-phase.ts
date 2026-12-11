@@ -144,6 +144,7 @@ export const SessionPhaseNameSchema = z.enum([
   // SessionPhaseName union in types.session-phase.ts; session-phase.test.ts
   // parity enforces it.
   'context_pressure_wind_down',
+  'context_pressure_relief',
   'catalog_model_upgrade',
   // Default-tier subagent model rejected → one re-run on the parent model
   // (subagent/handle.model-fallback.ts). metadata: { subagentId, fromModel,

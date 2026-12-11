@@ -3,6 +3,7 @@ import { emitSessionPhase } from '../../trace/emit.js';
 import type { TraceSink } from '../../trace/index.js';
 
 export const CONTEXT_PRESSURE_WIND_DOWN = 'context_pressure_wind_down';
+export const CONTEXT_PRESSURE_RELIEF = 'context_pressure_relief';
 export const CONTEXT_PRESSURE_NOTE =
   'Context capacity is nearly exhausted. Do not request tools. Return partial findings, saved work, and remaining steps now.';
 // Contract: INV-034 uses ONE request footprint, never summed usage. Three bytes
@@ -16,6 +17,11 @@ export const CONTEXT_PRESSURE_NOTE =
 //     with observed failures. NOT a guaranteed server cutoff.
 //   - operational threshold: policy applied by this guard. A fraction of the
 //     effective provider-route limit, configurable via AFK_CONTEXT_GUARD_PCT.
+//   - relief threshold: child-only early-relief mark below the operational
+//     threshold. Configurable via AFK_CONTEXT_RELIEF_PCT (default 80). When a
+//     forked child crosses this mark, old tool results are cleared in place so
+//     the tool loop continues. Only the openai-compatible provider implements
+//     relief; the 95% guard and its wind-down are unaffected.
 export function projectedContextTokens(lastRoundTokens: number, appendedBytes: number): number {
   return Math.ceil(lastRoundTokens + appendedBytes / 3);
 }
@@ -64,6 +70,20 @@ export function contextGuardFraction(
   return (Number.isFinite(percent) && percent >= 1 && percent <= 99 ? percent : 95) / 100;
 }
 
+/**
+ * Return the relief threshold fraction for child-only mid-turn context relief,
+ * or null when relief is disabled (0/off/false/no or invalid env).
+ *
+ * Default 80 (0.80). Valid range 1–99. Must be set below AFK_CONTEXT_GUARD_PCT
+ * (default 95) for relief to fire before the wind-down guard.
+ */
+export function contextReliefFraction(): number | null {
+  const configured = env.AFK_CONTEXT_RELIEF_PCT;
+  if (/^(0|off|false|no)$/i.test(configured ?? '')) return null;
+  const percent = Number(configured ?? '80');
+  return (Number.isFinite(percent) && percent >= 1 && percent <= 99 ? percent : 80) / 100;
+}
+
 export function contextPressure(
   lastRoundTokens: number,
   appendedBytes: number,
@@ -71,6 +91,31 @@ export function contextPressure(
   fraction = 0.95,
 ): boolean {
   return limit > 0 && projectedContextTokens(lastRoundTokens, appendedBytes) >= limit * fraction;
+}
+
+/**
+ * Emit a context_pressure_relief trace event with microcompaction outcome.
+ * Mirrors traceContextPressure for the child-only relief pass.
+ */
+export function traceContextPressureRelief(
+  trace: TraceSink | undefined,
+  projected: number,
+  limit: number,
+  fraction: number,
+  blocksCleared: number,
+  bytesReclaimed: number,
+): void {
+  void emitSessionPhase(trace, {
+    phase: CONTEXT_PRESSURE_RELIEF,
+    metadata: {
+      projectedTokens: projected,
+      effectiveProviderRouteLimitTokens: limit,
+      reliefThresholdTokens: Math.round(limit * fraction),
+      reliefThresholdFraction: fraction,
+      blocksCleared,
+      bytesReclaimed,
+    },
+  });
 }
 
 /**

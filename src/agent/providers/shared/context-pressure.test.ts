@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { contextGuardFraction, contextPressure, projectedContextTokens, traceContextPressure } from './context-pressure.js';
+import { contextGuardFraction, contextReliefFraction, contextPressure, projectedContextTokens, traceContextPressure } from './context-pressure.js';
 
 afterEach(() => { vi.unstubAllEnvs(); });
 
@@ -90,6 +90,45 @@ describe('contextGuardFraction', () => {
     vi.stubEnv('AFK_CONTEXT_GUARD_PCT', undefined);
     vi.stubEnv('AFK_CONTEXT_GUARD_DISABLE', undefined);
     expect(contextGuardFraction('anthropic')).toBe(0.95);
+  });
+});
+
+describe('contextReliefFraction', () => {
+  it('defaults to 0.80 when unset', () => {
+    vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', undefined);
+    expect(contextReliefFraction()).toBe(0.80);
+  });
+  it('parses a custom percent', () => {
+    vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', '75');
+    expect(contextReliefFraction()).toBe(0.75);
+  });
+  it('falls back to 0.80 for out-of-range values', () => {
+    for (const v of ['100', '-1', 'banana', '']) {
+      vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', v);
+      expect(contextReliefFraction(), `value=${v}`).toBe(0.80);
+    }
+  });
+  it('returns null for disable spellings: 0', () => {
+    vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', '0');
+    expect(contextReliefFraction()).toBe(null);
+  });
+  it('returns null for disable spellings: off', () => {
+    vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', 'off');
+    expect(contextReliefFraction()).toBe(null);
+  });
+  it('returns null for disable spellings: false', () => {
+    vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', 'false');
+    expect(contextReliefFraction()).toBe(null);
+  });
+  it('returns null for disable spellings: no', () => {
+    vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', 'no');
+    expect(contextReliefFraction()).toBe(null);
+  });
+  it('disable spellings are case-insensitive', () => {
+    for (const v of ['OFF', 'False', 'NO']) {
+      vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', v);
+      expect(contextReliefFraction(), `value=${v}`).toBe(null);
+    }
   });
 });
 

@@ -1033,6 +1033,11 @@
     },
     {
       "kind": "env",
+      "name": "AFK_CONTEXT_RELIEF_PCT",
+      "source": "src/config/env.model.ts"
+    },
+    {
+      "kind": "env",
       "name": "AFK_DAEMON_BUDGET_GATE_DISABLED",
       "source": "src/config/env.daemon.ts"
     },
