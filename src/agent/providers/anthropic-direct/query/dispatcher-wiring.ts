@@ -260,17 +260,12 @@ function buildQueryTools(args: DispatcherWiringArgs, runtimeStateSource: Runtime
   // Invariant: skill-dispatch sub-agents are dispatched AS a specific skill, so
   // they must neither (a) pause to ask the operator "which skill?" nor (b) mutate
   // the operator's environment. Strip `ask_question` (the operator-prompt escape
-  // hatch) and `terminal_font_size` (an environment tool with no role in skill
-  // work — a bare numeric skill arg such as a PR number can otherwise lure a
-  // confused model into calling terminal_font_size(<n>) instead of running the
-  // skill). Gated on isSkillDispatch; pairs with the SLASH_COMMAND_ROUTING_PROMPT
-  // omission in the system-prompt assembly. Verified safe: no bundled/registry/
-  // user skill calls either tool.
+  // hatch) and `clipboard_write`. Gated on isSkillDispatch; pairs with the
+  // SLASH_COMMAND_ROUTING_PROMPT omission in the system-prompt assembly.
   // Non-interactive surfaces (daemon, scheduler/cron, one-shot `afk chat`)
   // install no elicitation handler, so `ask_question` can only auto-decline
   // (elicitation-router.ts). Strip it so the model proceeds on an assumption
   // or emits Blocked rather than burning a turn on an unanswerable prompt.
-  // Narrower than the skill-dispatch strip: `terminal_font_size` is retained.
   // Exception: what-if episodes (#2600) keep `ask_question` so the gate can
   // log it as 'executed' and observe.ts can measure firstAction='ask' /
   // askedBeforeActing. The episode gate blocks it immediately with proceed-on-
@@ -280,20 +275,18 @@ function buildQueryTools(args: DispatcherWiringArgs, runtimeStateSource: Runtime
     ? baseToolDefs.filter(
         (t) =>
           t.name !== 'ask_question' &&
-          t.name !== 'terminal_font_size' &&
-          t.name !== 'clipboard_write' &&
-          t.name !== 'clipboard_read',
+          t.name !== 'clipboard_write',
       )
     : config.isNonInteractive && !episodeMode
       ? baseToolDefs.filter(
-          (t) => t.name !== 'ask_question' && t.name !== 'clipboard_read' && t.name !== 'clipboard_write',
+          (t) => t.name !== 'ask_question' && t.name !== 'clipboard_write',
         )
       : config.isNonInteractive && episodeMode
         // Episode mode: keep ask_question so the gate can log it as 'executed'.
         // All remaining cases (interactive sessions, with or without episodeMode)
         // fall through to baseToolDefs — interactive sessions keep all tools.
         ? baseToolDefs.filter(
-            (t) => t.name !== 'clipboard_read' && t.name !== 'clipboard_write',
+            (t) => t.name !== 'clipboard_write',
           )
         : baseToolDefs;
 

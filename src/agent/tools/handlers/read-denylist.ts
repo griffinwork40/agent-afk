@@ -127,7 +127,7 @@ export const BUILTIN_READ_DENYLIST: readonly string[] = [
   //     can ever un-deny a built-in entry. Mirroring the bash root verbatim
   //     would PERMANENTLY blind read_file/grep/glob to every macOS app config
   //     that happens to live under Application Support — including this
-  //     repo's own `terminal_font_size` targets (`~/Library/Application
+  //     repo's own editor-settings targets (`~/Library/Application
   //     Support/Cursor/User/settings.json`, `.../Code/User/settings.json`,
   //     `permissions-store.ts`'s own grant-path example). A permanent floor
   //     has to be scoped to the actual secret material, not the whole vendor

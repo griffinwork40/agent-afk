@@ -86,28 +86,6 @@ describe('createStateHandlers', () => {
     expect(doc.value).toEqual({ hello: 'world' });
   });
 
-  it('state_cas mismatch returns {matched:false} in response content', async () => {
-    // Insert the document first (version=1).
-    await call('state_put', { namespace: 'ns', key: 'cas-doc', value: { v: 1 } });
-
-    // CAS with wrong expected_version (99 ≠ 1).
-    const casResult = await call('state_cas', {
-      namespace: 'ns',
-      key: 'cas-doc',
-      expected_version: 99,
-      value: { v: 'hijacked' },
-    });
-
-    expect(casResult.raw.isError).toBeFalsy();
-    expect(casResult.parsed).toEqual({ matched: false });
-
-    // Original document is unchanged.
-    const getResult = await call('state_get', { namespace: 'ns', key: 'cas-doc' });
-    const doc = getResult.parsed as { version: number; value: unknown };
-    expect(doc.version).toBe(1);
-    expect(doc.value).toEqual({ v: 1 });
-  });
-
   it('state_delete removes document', async () => {
     await call('state_put', { namespace: 'ns', key: 'to-delete', value: 42 });
 

@@ -129,7 +129,7 @@ export interface ChildProviderFactoryArgs extends ChildGateArgs {
   readOnlyBash?: boolean;
   /**
    * When true, the provider exposes only `state_get` and `state_query`
-   * (no `state_put`, `state_cas`, or `state_delete`). Independent of
+   * (no `state_put` or `state_delete`). Independent of
    * `readOnlyMemory` so children can write facts to the memory archive while
    * still being denied state-store mutations. Always set for child sessions.
    */
@@ -216,8 +216,8 @@ export const CHILD_ALLOWED_TOOLS = [
 // Excluded vs CHILD_ALLOWED_TOOLS: write_file, edit_file (file mutation),
 // config_set (mutates ~/.afk/config — config_get IS included for recon reads),
 // send_telegram (side-effecting notification), browser_* (stateful automation
-// that can submit forms / mutate remote state), terminal_font_size +
-// ask_question (environment / operator-prompt tools with no recon role), and
+// that can submit forms / mutate remote state),
+// ask_question (operator-prompt tool with no recon role), and
 // all schedule tools (create/list/get_history/cancel — scheduling is a
 // mutation of daemon state). `bash` IS included (read-only recon needs it) and
 // is gated by classifyBashCommand in the dispatcher. `agent`/`skill` ARE
