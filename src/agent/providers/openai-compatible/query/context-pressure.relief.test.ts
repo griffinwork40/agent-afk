@@ -24,10 +24,12 @@ type JournalStub = {
 
 /**
  * Build a minimal TurnDriverContext for testing relieveChildContextPressure.
- * parentSessionId controls whether isSubagentContext() returns true.
+ * parentSessionId / subagentToolOutputCapBytes are the fork signals read by
+ * isForkedChildSession(); with neither set the session is top-level.
  */
 function makeCtx(overrides: {
   parentSessionId?: string;
+  subagentToolOutputCapBytes?: number;
   source?: 'chatgpt-oauth' | 'api-key';
   lastUsageTokens?: number;
   priorTurns?: Array<{ role: string; content: string; tool_call_id?: string }>;
@@ -36,6 +38,7 @@ function makeCtx(overrides: {
 }): { ctx: TurnDriverContext; journal: JournalStub } {
   const {
     parentSessionId,
+    subagentToolOutputCapBytes,
     source = 'chatgpt-oauth',
     lastUsageTokens = 0,
     priorTurns = [],
@@ -47,7 +50,7 @@ function makeCtx(overrides: {
   };
   const ctx: TurnDriverContext = {
     opts: {
-      config: { parentSessionId } as never,
+      config: { parentSessionId, subagentToolOutputCapBytes } as never,
       auth: { apiKey: 'tok', source, accountId: 'acct_test', last4: 'test' } as never,
     },
     currentModel: model,
@@ -80,7 +83,7 @@ const RELIEF_THRESHOLD = Math.round(LIMIT * RELIEF_DEFAULT); // 102_400
 describe('relieveChildContextPressure — non-child session', () => {
   it('returns false without calling journal when session is not a child', () => {
     vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', undefined);
-    // No parentSessionId => isSubagentContext returns false
+    // No fork signal => isForkedChildSession returns false
     const { ctx, journal } = makeCtx({ lastUsageTokens: 120_000 });
     expect(relieveChildContextPressure(ctx, 0)).toBe(false);
     expect(journal.microcompactFallback).not.toHaveBeenCalled();
@@ -130,17 +133,27 @@ describe('relieveChildContextPressure — child below the mark', () => {
     expect(journal.microcompactFallback).not.toHaveBeenCalled();
   });
 
-  it('returns false when projected tokens are just below the threshold', () => {
+  it('returns false one token below the threshold and fires exactly at it', () => {
     vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', undefined);
-    // threshold = 102_400; last=50_000, appended=0 bytes from empty slice -> projected=50_000 < 102_400
-    const { ctx, journal } = makeCtx({
-      parentSessionId: 'parent-1',
-      lastUsageTokens: 50_000,
-      priorTurns: [],
-    });
-    // appendedAt=priorTurns.length so slice is empty -> projected=50_000 << 102_400
-    expect(relieveChildContextPressure(ctx, 0)).toBe(false);
-    expect(journal.microcompactFallback).not.toHaveBeenCalled();
+    // An empty appended slice serializes to "[]" (2 bytes), which projects to
+    // +1 token (ceil(2/3)); subtract it so the projection lands on the mark.
+    const below = makeCtx({ parentSessionId: 'parent-1', lastUsageTokens: RELIEF_THRESHOLD - 2, priorTurns: [] });
+    expect(relieveChildContextPressure(below.ctx, 0)).toBe(false);
+    expect(below.journal.microcompactFallback).not.toHaveBeenCalled();
+    const at = makeCtx({ parentSessionId: 'parent-1', lastUsageTokens: RELIEF_THRESHOLD - 1, priorTurns: [] });
+    relieveChildContextPressure(at.ctx, 0);
+    expect(at.journal.microcompactFallback).toHaveBeenCalledOnce();
+  });
+});
+
+describe('relieveChildContextPressure — skill-forked child (no parentSessionId)', () => {
+  it('treats subagentToolOutputCapBytes alone as the fork signal', () => {
+    vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', undefined);
+    // Skill forks under a stub parent, and every subagent they dispatch, carry
+    // no parentSessionId; forkSubagent stamps only the output cap on them.
+    const { ctx, journal } = makeCtx({ subagentToolOutputCapBytes: 100_000, lastUsageTokens: RELIEF_THRESHOLD });
+    relieveChildContextPressure(ctx, 0);
+    expect(journal.microcompactFallback).toHaveBeenCalledOnce();
   });
 });
 
@@ -228,8 +241,9 @@ describe('relieveChildContextPressure — child at or above the mark', () => {
 describe('relieveChildContextPressure — real journal integration', () => {
   it('shrinks history, keeps 4 most recent tool results, preserves tool_call_id on all messages', () => {
     vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', undefined);
-    // Build a child history with 10 large tool results (3 KB each) + 4 small recent ones.
-    // microcompactToolResults clears results >= 2 KB except the 4 most recent.
+    // Build a child history with 14 large tool results (3 KB each). The pass
+    // clears results >= 2 KB except the 4 most recent, so the recent ones must
+    // survive on recency alone, not because they are small.
     const makeToolMsg = (id: string, content: string) => ({
       role: 'tool' as const,
       tool_call_id: id,
@@ -247,10 +261,11 @@ describe('relieveChildContextPressure — real journal integration', () => {
       turns.push(makeAssistantMsg(`call_old_${i}`));
       turns.push(makeToolMsg(`call_old_${i}`, 'x'.repeat(3_000)));
     }
-    // 4 recent small rounds (< 2 KB each — below microcompact threshold)
+    // 4 recent rounds, also large (above the 2 KB threshold)
+    const recent = (i: number): string => `recent result ${i} ` + 'y'.repeat(3_000);
     for (let i = 0; i < 4; i++) {
       turns.push(makeAssistantMsg(`call_new_${i}`));
-      turns.push(makeToolMsg(`call_new_${i}`, 'recent result ' + i));
+      turns.push(makeToolMsg(`call_new_${i}`, recent(i)));
     }
 
     const serializedBefore = JSON.stringify(turns);
@@ -291,7 +306,13 @@ describe('relieveChildContextPressure — real journal integration', () => {
       .map(m => m.content);
     const last4 = toolContents.slice(-4);
     for (let i = 0; i < 4; i++) {
-      expect(last4[i]).toBe('recent result ' + i);
+      expect(last4[i]).toBe(recent(i));
     }
+    // The 10 older results are placeholders now, and a second pass is a no-op.
+    for (const content of toolContents.slice(0, 10)) {
+      expect(content.startsWith('[tool result cleared to reclaim context')).toBe(true);
+    }
+    expect(relieveChildContextPressure(ctx, 0)).toBe(false);
+    expect(Buffer.byteLength(JSON.stringify(turns))).toBe(bytesAfter);
   });
 });

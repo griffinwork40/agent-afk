@@ -12,7 +12,7 @@ import type { TurnDriverContext } from './turn-driver.js';
 import type { OpenAIMessage } from '../messages.js';
 import { boundPressureArguments } from './context-pressure.arguments.js';
 import { truncate } from '../../../../utils/truncate.js';
-import { isSubagentContext } from '../../../hooks/hook-utils.js';
+import { isForkedChildSession } from '../../../memory/memory-hot-guard.js';
 
 /** Max output tokens reserved for the bounded synthesis pass during wind-down. */
 export const WIND_DOWN_MAX_OUTPUT_TOKENS = 4096;
@@ -78,7 +78,10 @@ export function canSynthesizeUnderPressure(ctx: TurnDriverContext, appendedAt: n
 }
 
 /**
- * Child-only mid-turn context relief (INV-049: child detection via isSubagentContext).
+ * Child-only mid-turn context relief. Child detection uses isForkedChildSession,
+ * the config-level fork predicate: `parentSessionId` alone misses skill forks
+ * built under a stub parent (and everything they dispatch), which carry only
+ * `subagentToolOutputCapBytes` (see config-types.ts).
  *
  * Called AFTER dispatchAndAppend has committed the round's results to the journal
  * (ctx.journal.sync at turn-driver.ts ~line 174) and BEFORE injectRoundCapNotice,
@@ -91,8 +94,7 @@ export function canSynthesizeUnderPressure(ctx: TurnDriverContext, appendedAt: n
  * real post-relief footprint before the guard is consulted again.
  */
 export function relieveChildContextPressure(ctx: TurnDriverContext, appendedAt: number): boolean {
-  // INV-049: use isSubagentContext(), never inline parentSessionId checks.
-  if (!isSubagentContext(ctx.opts.config as never)) return false;
+  if (!isForkedChildSession(undefined, ctx.opts.config)) return false;
   const fraction = contextReliefFraction();
   if (fraction === null) return false;
   const subscriptionPath = ctx.opts.auth.source === 'chatgpt-oauth';

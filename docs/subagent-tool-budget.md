@@ -101,9 +101,9 @@ default 3) bound the total. See
 
 Child agents run their entire task as a single provider turn, so the
 turn-boundary auto-compaction that fires between turns never applies to them.
-On a 131,072-token model, children doing deep multi-file investigations have
-hit the 95% context-pressure guard after 88 to 113 tool calls and been forced
-into the wind-down with half-finished work.
+On a 131,072-token model, two implementation children hit the 95%
+context-pressure guard after 88 and 113 tool calls and were forced into the
+wind-down with half-finished work.
 
 To address this, the openai-compatible provider adds a child-only mid-turn
 relief pass that fires in the tool loop on each round, after results are
@@ -117,7 +117,8 @@ place and replaced with compact placeholder text. The journal records the edit.
 If nothing qualifies, the pass is a no-op. The tool loop then continues
 normally to the next model round with the reduced history.
 
-**Scope.** Child-only and openai-compatible only. Top-level sessions are never
+**Scope.** Child-only and openai-compatible only. Every forked child
+qualifies, including skill and compose forks. Top-level sessions are never
 affected. The 95% guard, `windDownForContextPressure`, and its wind-down stop
 reason are byte-for-byte unchanged.
 
