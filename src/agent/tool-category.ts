@@ -20,8 +20,8 @@
  *     `grep`, `list_directory`,
  *     `memory_search`, `memory_update`, `procedure_write`,
  *     `create_schedule`, `list_schedules`, `get_schedule_history`, `cancel_schedule`,
- *     `terminal_font_size`, `config_get`, `config_set`,
- *     `state_get`, `state_put`, `state_cas`, `state_delete`, `state_query`.
+ *     `config_get`, `config_set`,
+ *     `state_get`, `state_put`, `state_delete`, `state_query`.
  * Both sets are enumerated explicitly to avoid silent fall-through to `other`.
  *
  * This file lives under `src/agent/` because tool-name classification is
@@ -90,8 +90,6 @@ const WRITE_TOOLS = new Set([
   // archive / HOT.md and ~/.afk/procedures/<name>.md respectively), so
   // they belong in the write bucket alongside file edits.
   'memory_update', 'procedure_write',
-  // Mutates VS Code / Cursor settings.json files on disk.
-  'terminal_font_size',
   // Mutates ~/.afk/config/{afk.env,afk.config.json}. WRITE classification is
   // load-bearing: it makes config_set plan-mode-blocked (excluded from
   // READ_ONLY_PHASE_TOOLS) and sequential (not concurrency-safe).
@@ -100,7 +98,7 @@ const WRITE_TOOLS = new Set([
   // state that influences sibling-agent system prompts.
   'workspace_publish',
   // state-tools.ts — mutations to the durable cross-session KV store.
-  'state_put', 'state_cas', 'state_delete',
+  'state_put', 'state_delete',
   // clipboard.ts — clipboard_write mutates the operator's system clipboard.
   'clipboard_write',
   // artifact_publish registers a new artifact in the content-addressed store.
@@ -260,7 +258,6 @@ function hasCI(set: Set<string>, name: string): boolean {
 //     `CHILD_ALLOWED_TOOLS`, NOT this list)
 //   - `memory_update`, `procedure_write` — persistent state mutation
 //   - `send_telegram`, `web_scrape` — outbound network (exfiltration surface)
-//   - `terminal_font_size` — settings.json mutation
 //   - `config_set` — mutates ~/.afk/config before approval (config_get IS allowed)
 //   - schedule tools — launchd job mutation
 //
