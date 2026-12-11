@@ -284,50 +284,90 @@ visibly; no benchmark is claimed. Tokens are only forwarded to the eval job and
 trial containers, never to the history publisher. Keep credentials current;
 auth/setup/verifier failures fail the run and are excluded from comparisons.
 
-The sole protocol declaration is [`nightly.json`](nightly.json): ten literal
-Terminal-Bench 2.0 task names, immutable task-repository commit, dated Haiku 4.5
-model, full framework, concurrency two, 100 turns and $2 budget per task. Harbor
-0.23 selects tasks using `DatasetConfig.task_names` (CLI equivalent: repeat
-`--include-task-name NAME` / `-i NAME`); this is not a random `--n-tasks` sample.
-The workflow builds and packs the **checked-out commit**, then uploads that
-local tarball into each container using the adapter's `afk_package` kwarg.
-There is no npm-latest fallback for the nightly.
+**Pilot question:** Does the full framework pass more tasks than the bare tool
+loop on the same tasks, model, and caps? [`nightly.json`](nightly.json) (`full`)
+and [`nightly-minimal.json`](nightly-minimal.json) (`minimal`) differ only in name
+and variant. Minimal uses an empty framework prompt and disables dispatch
+(including skills and subagents), but **keeps built-in tools** and any task-local
+`AFK.md`. It is a bare tool loop, not “the model alone.”
 
-Agent execution gets 900 seconds, separately from 600-second installation and
-pinned 600-second environment build limits; verification gets 180 seconds.
-Expected runtime is roughly 45–100 minutes, with a 180-minute job ceiling for
-infrastructure delays. This is a time-limited smoke metric, not the official
-Terminal-Bench leaderboard. Haiku reduces recurring cost; estimate $0.50–$5 per
-night, with a configured $20 aggregate task budget (not a billing guarantee:
-in-flight requests, delegation, and provider accounting can overshoot). OAuth
-usage consumes subscription allowance instead of necessarily billing API dollars.
+Both arms use the same ten literal Terminal-Bench 2.0 tasks at the same pinned
+commit, dated Haiku 4.5 model, Harbor 0.23.0, concurrency two, and per-task caps of
+100 turns, $2.00 and 900 seconds of agent execution. Installation and environment
+build each have a 600-second cap; verification has 180 seconds. Both runners use
+an afk tarball built from the same checked-out commit, with no npm-latest fallback.
+The arms run in parallel jobs, so there is no within-task arm sequence for a seed
+to randomize. Runner timing and shared provider load are not controlled. The
+existing, higher-cap `god` job stays artifact-only and is not part of the pair.
 
-Each real run appends a sanitized JSONL record to
+The added arm's worst-case *configured* spend is **10 trials × $2.00 = $20 per
+night**; in-flight requests and provider accounting can overshoot the cap. OAuth
+usage can consume subscription allowance rather than bill API dollars. Equal
+caps do not imply equal actual spend. The pilot uses **14 valid paired nights**;
+scheduling does not stop automatically, so disable the added arm after collecting
+14 pairs if no further spend is desired.
+
+Each available full/minimal run record is appended as sanitized JSONL to
 [`harbor-results:history.jsonl`](https://github.com/griffinwork40/agent-afk/blob/harbor-results/history.jsonl)
 (the branch is created by the first run). No workflow pushes to `main`. Records
-include UTC date, source SHA, afk version, model/protocol, per-task reward and
-error class, and all-task mean. Missing trials/rewards count as zero and mark
-the run invalid, never disappear from the denominator. Timeout trials retain
-the verifier reward, including a pass achieved before the agent was stopped.
+include UTC date, source SHA, afk version, variant, model/protocol, per-task reward
+and error class, and all-task mean. Both available records are appended in one
+publish job, deduplicated by workflow run attempt and variant. Runs with any
+missing cost or token accounting are marked `usage_incomplete` and include the
+number of affected trials. Usage in older records is unknown.
+
+For the paired outcome, a pass requires a reward of 1 and no agent error.
+Missing rewards, agent timeouts, budget-cap exits, and recognized agent crashes
+score zero. A run-phase non-zero exit with crash evidence can count as agent
+behavior; setup, auth, known provider failures, and ambiguous exits are excluded
+as infrastructure. Missing trials or missing rewards with no recognized agent
+interruption also invalidate a run. Missing rewards due to a recognized
+interruption still count as failures in a valid night.
 Raw Harbor logs/configs are **not uploaded** because they may contain secrets.
 When the agent command exits non-zero, the task also gets an `exit_reason`
 (`bench/harbor/exit_reason.py`): a category from a fixed list (for example
 `no_credential`, `auth_rejected`, `usage_limit`, `unknown_option`), the exit
 code, the phase (`setup` or `run`), and for `unknown_option` the flag name if
-it is one the adapter passes. It never contains agent output. It is additive:
-validity and comparability are unchanged.
+it is one the adapter passes. It never contains agent output.
 The sanitized record artifact is retained 30 days; branch history is durable.
-Job summaries contain the per-task table and regression decision.
+Job summaries contain the per-task table, failure counts and regression decision.
+
+**Paired analysis:** Fetch the history and run the offline report from the repo root:
+
+```bash
+git fetch origin harbor-results
+git show FETCH_HEAD:history.jsonl > history.jsonl
+python -m bench.harbor.nightly_paired history.jsonl
+```
+
+The report refuses to estimate an effect before 14 valid pairs. It uses the first
+14 valid pairs in publication order, matched by UTC date, workflow run attempt,
+source SHA, and the two pinned protocols. It takes at most one pair per date and
+workflow run, ignores manual runs, and counts recorded matching-protocol dates
+without a valid pair (including older full-only dates). Nights with neither
+record cannot be counted from history alone. Re-run all jobs if retrying a
+night; artifacts from different attempts never form a pair. The report gives per-task passes
+by arm, failure and incomplete-usage counts, the mean difference (full minus
+minimal), an approximate 95% paired t interval and an exact two-sided sign-flip
+test. Both use **ten task-level differences**, not 140 independent trials.
+Repeated nights add precision per task; the interval and test assume independent
+task differences, with approximate normality for the interval and sign symmetry
+under the null for the test. These assumptions may not hold for a fixed task suite.
+This is a pilot with no promotion decision: it tests the framework as a bundle,
+not any individual skill, on only ten tasks and one model (Haiku, not necessarily
+the model used for daily work).
 
 **Signal:** one tracking issue labelled `nightly-eval-regression` is created or
 reopened/commented only on a meaningful drop. Require ten valid **scheduled**
-UTC dates at the identical protocol fingerprint; compare the latest three-night
-per-task means against the preceding seven. Alert only for an overall drop of
+UTC dates in the same variant at the identical protocol fingerprint; compare
+the latest three-night per-task means against the preceding seven. Alert only for an overall drop of
 at least **20 percentage points AND one-sided paired sign-flip p ≤ 0.01**.
 Manual runs are recorded but cannot alter the baseline or alarm; a first run
-cannot alarm. A model/task/timeout/protocol change starts a new warmup. Errors
-outside `AgentTimeoutError` are infrastructure-invalid and visibly fail rather
-than producing a misleading behavioural alarm. At n=10 and p≈0.6, single-night
+cannot alarm. A model/task/timeout/protocol change starts a new warmup. The
+rolling signal keeps the original reward metric and eligibility (including
+verifier rewards after timeouts and budget-cap exits, but not nights with missing
+rewards or crashes). Legacy full records keep their original fingerprint and
+remain eligible. At n=10 and p≈0.6, single-night
 standard error is ≈15.5pp; windows avoid reacting to ordinary single-night noise.
 The nominal ≤1% per-comparison false-positive interpretation requires independent,
 symmetric task deltas: correlated tasks, temporal drift, overlapping daily windows
