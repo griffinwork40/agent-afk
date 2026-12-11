@@ -38,13 +38,13 @@
  *   --no-baseline-sample       → skip the baseline-sample preflight (#2511)
  *   --yes                      → skip confirmation of compiled spec
  *   --json             → print JSON to stdout instead of terminal output
+ *   --dry-run          → resolve the ChangeSpec and print the run plan, then exit
  *
  * Repeated flag-changes accumulate in order (e.g. multiple --memory-add).
  *
  * @module whatif/args
  */
 
-import { readFileSync } from 'node:fs';
 import type { Change, OperatorPrediction } from './types.js';
 export { WHATIF_USAGE } from './args.usage.js';
 
@@ -159,6 +159,15 @@ export interface ParsedWhatifArgs {
    * Any measured difference is harness noise. Implies an empty ChangeSpec.
    */
   aaMode: boolean;
+  /**
+   * Dry-run mode (#4870): resolve the ChangeSpec and print the resolved spec
+   * plus run plan (models, samples, episodes, cost estimate when --verify is
+   * set), then exit before any sandbox, prediction, or episode run.
+   *
+   * Plain-English input is still compiled (one analyst call) because the plan
+   * needs the spec; the help text says so.
+   */
+  dryRun: boolean;
 }
 
 // WHATIF_USAGE is re-exported from args.usage.ts (extracted for the 350-line ceiling).
@@ -172,7 +181,6 @@ import { checkFlagConflicts } from './args.conflicts.js';
 /** Returned as a string (the error message) when parsing fails. */
 export type ParseResult = ParsedWhatifArgs | string;
 
-const MEMORY_CATEGORIES = new Set<string>(['preference', 'convention', 'decision', 'learning']);
 const JUDGE_VALUES = new Set<string>(['auto', 'jev', 'claude']);
 
 /** Mutable state container for parseWhatifArgs run-option flags. */
@@ -191,6 +199,7 @@ interface RunState {
   yes: boolean;
   json: boolean;
   force: boolean;
+  dryRun: boolean;
   specFile?: string;
   probes?: number;
   maxPredictions?: number;
@@ -223,6 +232,7 @@ function parseRunOptionFlag(token: string, nextVal: string | undefined, state: R
     case '--keep-sandboxes': state.keepSandboxes = true; return 1;
     case '--no-baseline-sample': state.noBaselineSample = true; return 1;
     case '--aa': state.aaMode = true; return 1;
+    case '--dry-run': state.dryRun = true; return 1;
     case '--predict': {
       if (!nextVal) return `--predict requires a prediction text\n\n${WHATIF_USAGE}`;
       // Strip a leading auxiliary verb so "should greet the user" becomes
@@ -314,6 +324,7 @@ export function parseWhatifArgs(argv: string[]): ParseResult {
     yes: false,
     json: false,
     force: false,
+    dryRun: false,
     noBaselineSample: false,
     operatorPredictions: [],
     aaMode: false,
@@ -356,6 +367,7 @@ export function parseWhatifArgs(argv: string[]): ParseResult {
     text,
     aaMode: state.aaMode,
     verify: state.verify,
+    dryRun: state.dryRun,
   });
   if (conflict !== null) return conflict;
 
@@ -384,106 +396,15 @@ export function parseWhatifArgs(argv: string[]): ParseResult {
     yes: state.yes,
     json: state.json,
     force: state.force,
+    dryRun: state.dryRun,
     aaMode: state.aaMode,
   };
 }
 
-/** Result from parseChangeFlagToken. */
-interface ChangeFlagResult {
-  change?: Change;
-  newCategory?: 'preference' | 'convention' | 'decision' | 'learning';
-  advance: number;
-}
-
-/**
- * Parse a single change flag, returning a `ChangeFlagResult` on success,
- * an error string on failure, or `null` when the token is not a change flag.
- */
-function parseChangeFlagToken(
-  token: string,
-  nextVal: string | undefined,
-  pendingMemoryCategory: 'preference' | 'convention' | 'decision' | 'learning',
-): ChangeFlagResult | string | null {
-  switch (token) {
-    case '--append': {
-      if (!nextVal) return `--append requires a text argument\n\n${WHATIF_USAGE}`;
-      return { change: { kind: 'append', target: 'user-afk-md', text: nextVal }, advance: 2 };
-    }
-    case '--append-project': {
-      if (!nextVal) return `--append-project requires a text argument\n\n${WHATIF_USAGE}`;
-      return { change: { kind: 'append', target: 'project-afk-md', text: nextVal }, advance: 2 };
-    }
-    case '--file': {
-      if (!nextVal) return `--file requires a <path>=<localfile> argument\n\n${WHATIF_USAGE}`;
-      const eqIdx = nextVal.indexOf('=');
-      if (eqIdx < 1) return `--file: expected <path>=<localfile>, got: ${nextVal}\n\n${WHATIF_USAGE}`;
-      const path = nextVal.slice(0, eqIdx);
-      const localFile = nextVal.slice(eqIdx + 1);
-      if (!path.startsWith('home:') && !path.startsWith('project:')) {
-        return `--file: path must start with home: or project:, got: ${path}\n\n${WHATIF_USAGE}`;
-      }
-      let content: string;
-      try { content = readFileSync(localFile, 'utf8'); }
-      catch { return `--file: cannot read local file: ${localFile}`; }
-      return { change: { kind: 'file', path, content }, advance: 2 };
-    }
-    case '--hot': {
-      if (!nextVal) return `--hot requires a local file path\n\n${WHATIF_USAGE}`;
-      let content: string;
-      try { content = readFileSync(nextVal, 'utf8'); }
-      catch { return `--hot: cannot read local file: ${nextVal}`; }
-      return { change: { kind: 'hot', content }, advance: 2 };
-    }
-    case '--memory-add': {
-      if (!nextVal) return `--memory-add requires a text argument\n\n${WHATIF_USAGE}`;
-      return {
-        change: { kind: 'memory-add', content: nextVal, category: pendingMemoryCategory },
-        newCategory: 'preference',
-        advance: 2,
-      };
-    }
-    case '--memory-category': {
-      if (!nextVal || !MEMORY_CATEGORIES.has(nextVal)) {
-        return `--memory-category must be one of: preference|convention|decision|learning\n\n${WHATIF_USAGE}`;
-      }
-      return {
-        newCategory: nextVal as 'preference' | 'convention' | 'decision' | 'learning',
-        advance: 2,
-      };
-    }
-    case '--memory-remove': {
-      if (!nextVal) return `--memory-remove requires a numeric id\n\n${WHATIF_USAGE}`;
-      const id = parseInt(nextVal, 10);
-      if (isNaN(id)) return `--memory-remove: id must be a number, got: ${nextVal}\n\n${WHATIF_USAGE}`;
-      return { change: { kind: 'memory-remove', id }, advance: 2 };
-    }
-    case '--disable-skill': {
-      if (!nextVal) return `--disable-skill requires a name\n\n${WHATIF_USAGE}`;
-      return { change: { kind: 'disable-skill', name: nextVal }, advance: 2 };
-    }
-    case '--disable-plugin': {
-      if (!nextVal) return `--disable-plugin requires a name\n\n${WHATIF_USAGE}`;
-      return { change: { kind: 'disable-plugin', name: nextVal }, advance: 2 };
-    }
-    case '--model': {
-      if (!nextVal) return `--model requires a model id\n\n${WHATIF_USAGE}`;
-      return { change: { kind: 'model', model: nextVal }, advance: 2 };
-    }
-    case '--effort': {
-      if (!nextVal) return `--effort requires a level\n\n${WHATIF_USAGE}`;
-      return { change: { kind: 'effort', effort: nextVal }, advance: 2 };
-    }
-    case '--env': {
-      if (!nextVal) return `--env requires KEY=VALUE\n\n${WHATIF_USAGE}`;
-      const eqIdx = nextVal.indexOf('=');
-      if (eqIdx < 1) return `--env: expected KEY=VALUE, got: ${nextVal}\n\n${WHATIF_USAGE}`;
-      const key = nextVal.slice(0, eqIdx);
-      const value = nextVal.slice(eqIdx + 1);
-      return { change: { kind: 'env', key, value }, advance: 2 };
-    }
-    default: return null; // not a change flag
-  }
-}
+// parseChangeFlagToken and ChangeFlagResult are extracted to args.change-flags.ts
+// to keep this file under the 350-code-line ceiling. Public surface is unchanged.
+import { parseChangeFlagToken } from './args.change-flags.js';
+export type { ChangeFlagResult } from './args.change-flags.js';
 
 // buildFlagSpecTitle and loadSpecFile are extracted to args.spec-loader.ts to
 // keep this file under the 350-code-line ceiling. Public surface is unchanged.

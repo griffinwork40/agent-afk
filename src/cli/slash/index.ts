@@ -54,6 +54,7 @@ import { whereCmd } from './commands/where.js';
 import { branchesCmd } from './commands/branches.js';
 import { recallCmd } from './commands/recall.js';
 import { globalCmd } from './commands/global-wiring.js';
+import { subagentModelCmd } from './commands/subagent-model.js';
 import '../trusted-skills-registered.js';
 
 export function registerAll(): void {
@@ -73,6 +74,7 @@ export function registerAll(): void {
   register(statsCmd);
   register(fontSizeCmd);
   register(thinkingCmd);
+  register(subagentModelCmd);
   register(fastCmd);
   register(themeCmd);
   register(allowDirCmd);

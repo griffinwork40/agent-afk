@@ -93,6 +93,11 @@ export type SessionPhaseName =
   // expected, and is always followed by a real `closure`.
   | 'overload_pause'
   | 'overload_resume'
+  // Transient transport-layer error (ECONNREFUSED, ETIMEDOUT, ENOTFOUND, etc.)
+  // caught by the network-retry tier. Single event per retry sequence; metadata
+  // carries `attempt`, `maxAttempts`, `maxWaitMs`, and on completion `outcome`
+  // ('recovered' | 'exhausted') and `durationMs`.
+  | 'network_retry_pause'
   // A progress-aware watchdog fired on unexplained silence. Two sources, told
   // apart by `metadata.source`:
   //   - absent → a forked sub-agent turn: the child produced no observable
@@ -356,6 +361,10 @@ export type SessionPhaseName =
   // fallback record. In-flight still clears. `metadata`: `chainId`, `childId`,
   // `reason` ('flush_timeout' | 'checkpoint_unavailable' | 'error').
   | 'continuation_settle_degraded'
+  // Kept worktree lifecycle. metadata: chainId, worktreePath, operation
+  // (keep | release_wait | release), outcome, and release waitMs/waitOutcome;
+  // preserved releases also carry reason (dirty, commits-ahead, etc.).
+  | 'continuation_worktree'
   // Per-fragment token-count snapshot emitted once per session at prompt
   // assembly time (#4449). `metadata` carries one key per named fragment
   // (e.g. `toolBase`, `userSystem`, `memoryPrompt`, `workspacePrompt`,
@@ -378,6 +387,19 @@ export type SessionPhaseName =
   // `metadata.status`: HTTP status (401 or 403).
   // `metadata.authMode`: 'oauth' | 'api-key'. PURE OBSERVABILITY.
   | 'auth_retry_outcome'
+  // Closed-router credential rotation attempt (#5048). Single event emitted
+  // fire-and-forget by `tryClosedRouterRotate` on every failure path so that
+  // `afk trace show` can confirm rotation was attempted and why it did not
+  // succeed — previously these failures were only written to stderr and were
+  // invisible in the trace. Only emitted on failure; a successful rotation is
+  // visible via the subsequent `usage_limit_resume` event.
+  // `metadata.kind`: always 'error'.
+  // `metadata.reason`: 'binary-not-found' | 'non-json-output' |
+  //   'unexpected-kind' | 'subprocess-failed'.
+  // `metadata.exitCode`: child process exit/error code (subprocess-failed only).
+  // `metadata.receivedKind`: serialised kind value (unexpected-kind only).
+  // PURE OBSERVABILITY — the rotation result already determined control flow.
+  | 'closed_router_rotate'
   // Abandoned-turn drain timed out waiting for a settling turn to end (R1.7,
   // Refs #5174). Emitted from `ProviderTurns.drain()` when the
   // `SETTLE_DRAIN_TIMEOUT_MS` race fires before `turn.ended` resolves, i.e.

@@ -11,8 +11,15 @@
 
 /**
  * True when the surface can mutate the filesystem: it can call write_file /
- * edit_file, or it can run bash without the read-only bash gate. An undefined
- * allowlist means inherit-all, which is write-capable.
+ * edit_file / patch_apply, or it can run bash without the read-only bash gate.
+ * An undefined allowlist means inherit-all, which is write-capable.
+ *
+ * NOTE: `patch_apply` is intentionally included here because it can overwrite
+ * arbitrary files and must therefore trigger worktree isolation when requested.
+ * Adding it also feeds compose's read-only gate (`compose-agent-resolve.ts`
+ * → `isChildWriteCapable`), so a compose node with only `patch_apply` will now
+ * be classified as write-capable there too — which is the correct behaviour
+ * (L4-07, #5546).
  */
 export function isChildWriteCapable(
   effectiveAllowedTools: readonly string[] | undefined,
@@ -21,7 +28,8 @@ export function isChildWriteCapable(
   const canWriteFiles =
     effectiveAllowedTools === undefined ||
     effectiveAllowedTools.includes('write_file') ||
-    effectiveAllowedTools.includes('edit_file');
+    effectiveAllowedTools.includes('edit_file') ||
+    effectiveAllowedTools.includes('patch_apply');
   const canMutateViaBash =
     (effectiveAllowedTools === undefined || effectiveAllowedTools.includes('bash')) &&
     effectiveReadOnlyBash !== true;

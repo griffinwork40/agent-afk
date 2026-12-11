@@ -87,6 +87,11 @@ export async function sendOrEdit(
   state.lastEditAt = now;
   const input = text || '…';
   let html: string;
+  // Cache correctness relies on `markdownToTelegramHtml` being a pure function:
+  // same input string always produces the same HTML output with no side effects.
+  // formatter.ts satisfies this: it applies a fixed sequence of regex transforms
+  // with no external state, random values, or I/O. If that ever changes this
+  // cache must be invalidated or removed.
   if (input === state.lastRenderedText) {
     html = state.lastRenderedHtml;
   } else {

@@ -448,7 +448,7 @@ import { executeRemoteAgentDispatch } from './subagent-executor.execute-once.rem
  * which also omits them; the remote host's own session records those events.
  */
 export async function checkAndRunRemoteDispatch(
-  parsed: Pick<AgentInput, 'host' | 'prompt' | 'model' | 'isolation' | 'cwd'>,
+  parsed: Pick<AgentInput, 'host' | 'prompt' | 'model' | 'isolation' | 'cwd' | 'agent_type'>,
   signal: AbortSignal,
   budgetReceipt: SpawnReceipt | undefined,
   callId: string,
@@ -458,6 +458,10 @@ export async function checkAndRunRemoteDispatch(
     error?: string,
     cwd?: string,
   ) => void,
+  // L6-02 (#5546): caller's effective allowlist — present when the caller is
+  // a restricted agent. Threaded through to executeRemoteAgentDispatch so it
+  // can refuse a restricted+agent_type remote dispatch.
+  callerAllowedTools?: string[],
 ): Promise<ToolResult | undefined> {
   if (parsed.host === undefined) return undefined;
   // Remote runs don't consume local delegation budget — roll it back rather
@@ -467,7 +471,7 @@ export async function checkAndRunRemoteDispatch(
   // (isRemoteRun guard, isolation guard, host-resolve error) the caller never
   // ran, so we must not permanently burn the slot.
   updateCurrentWaveUnit(callId, 'running');
-  const result = await executeRemoteAgentDispatch(parsed, signal);
+  const result = await executeRemoteAgentDispatch(parsed, signal, {}, callerAllowedTools);
   if (result.isError) {
     budgetReceipt?.rollback();
     updateCurrentWaveUnit(callId, 'failed', typeof result.content === 'string' ? result.content.slice(0, 500) : undefined);

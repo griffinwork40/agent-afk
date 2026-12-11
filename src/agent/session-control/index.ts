@@ -7,6 +7,7 @@
 export { clearConversation } from './clear.js';
 export { compactConversation, type CompactConversationResult, type CompactProgress } from './compact.js';
 export { setSessionModel, type SetSessionModelResult } from './model.js';
+export { setDefaultSubagentModel, type SetDefaultSubagentModelResult } from './subagent-model.js';
 export {
   setSessionName, sessionDisplayName, type SetSessionNameResult, type SessionNameOptions,
   THINKING_MODES, getSessionThinking, setSessionThinking,

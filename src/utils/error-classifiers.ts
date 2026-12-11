@@ -35,9 +35,15 @@ export function isRateLimitError(error: unknown): boolean {
  */
 export function isNetworkError(error: unknown): boolean {
   const message = errorMessage(error);
+  const lc = message.toLowerCase();
   return (
-    message.toLowerCase().includes('network') ||
-    message.toLowerCase().includes('connect') ||
-    message.toLowerCase().includes('timeout')
+    lc.includes('network') ||
+    lc.includes('connect') ||
+    lc.includes('timeout') ||
+    lc.includes('enotfound') ||
+    lc.includes('econnreset') ||
+    lc.includes('econnaborted') ||
+    lc.includes('socket hang up') ||
+    lc.includes('failed to fetch')
   );
 }

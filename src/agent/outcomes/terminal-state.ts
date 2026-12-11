@@ -46,6 +46,14 @@ export interface TerminalState {
   kind: TerminalKind;
   /** Done: "What was done". */
   whatWasDone?: string;
+  /**
+   * Done: "Delivery" — physical location of the work this turn.
+   * One of: uncommitted | committed (<branch>) | pushed (<branch>) |
+   * PR #N open | merged (<sha>) | released (<version>).
+   * Appends "CI: green | pending | red" when a push occurred.
+   * Present only on turns that changed files.
+   */
+  delivery?: string;
   /** Done: "Evidence that exists". */
   evidence?: string;
   /** Done: "What changed in the world". */
@@ -393,6 +401,13 @@ function mapBulletsToFields(
       const out: Partial<TerminalState> = {};
       const whatWasDone = find('what was done', 'what i did', 'completed', 'done');
       if (whatWasDone !== undefined) out.whatWasDone = whatWasDone;
+      // `'delivery'` is matched by exact label equality only: the needle
+      // 'delivery' must not be a substring trigger in `find()` because that
+      // function's label.includes() check would also fire on 'deliverable',
+      // 'deliver', etc.  Using an exact bullet-label lookup is safer and
+      // mirrors the `undoSteps` pattern used just below.
+      const delivery = bullets.find((b) => b.label === 'delivery')?.value || undefined;
+      if (delivery !== undefined) out.delivery = delivery;
       const evidence = find('evidence', 'artifact', 'output');
       if (evidence !== undefined) out.evidence = evidence;
       const whatChanged = find('what changed', 'world-state', 'world state', 'change');
