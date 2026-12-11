@@ -95,7 +95,29 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
+      # Build the macOS .app wrapper and zip it for the GitHub Release.
+      # Uses png2icns (icnsutils) on Linux since iconutil is macOS-only.
+      - name: Build macOS .app bundle
+        run: |
+          sudo apt-get install -y --no-install-recommends librsvg2-bin icnsutils zip
+          bash packaging/macos/build-app.sh --zip
+
+      # History: Finding #4 (HIGH CI) — the .app build ran on ubuntu but was
+      # never smoke-tested. Assert the bundle has the expected structure.
+      - name: Smoke-test .app bundle structure
+        run: |
+          APP="packaging/macos/build/Agent AFK.app"
+          test -f "$APP/Contents/Info.plist"
+          test -x "$APP/Contents/MacOS/launch"
+          test -f "$APP/Contents/Resources/AppIcon.icns"
+          # Verify version was stamped (not the placeholder)
+          grep -v '__AFK_VERSION__' "$APP/Contents/Info.plist" | grep -q 'CFBundleVersion'
+          # Verify the zip was produced
+          test -f "packaging/macos/build/Agent-AFK.app.zip"
+          echo "✓ .app bundle structure verified"
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           generate_release_notes: true
+          files: packaging/macos/build/Agent-AFK.app.zip
