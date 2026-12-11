@@ -126,7 +126,7 @@ const PINNED_HASHES = {
   // worktree. Per-site `isolation: "worktree"` was dropped because those trees
   // are based on the remote default branch and nothing merged them back, so
   // the final test run checked unedited code.
-  refactor: '685ff6c93c231ddec3d3f74941393e4ab8a9028779391e6530ce48257c600a5f',
+  refactor: '1e615ffa9ef7c993ba0dab15716c7f5b7ac20b8354bf05a3af680eafd48ba6fd',
   research: '052f8ec6f467f5b9200bea01286bebecf079c7135897a6a503c9cd74a019304b',
   // History: /review Wave 1 no longer mandates a `git show` re-read (#726,
   // #777); severity and disposition split into separate axes with an explicit
