@@ -24,6 +24,7 @@ import {
 import { resolveChildMaxDepth } from '../dispatch-preparation.js';
 import { SubagentExecutor } from '../subagent-executor.js';
 import type { SkillExecutorInternals } from './types.js';
+import { narrowToCage } from '../tool-policy.js';
 import type { MessageJournal } from '../../journal/types.js';
 
 /**
@@ -175,12 +176,7 @@ export function buildForkedChildConfig(
       : readOnly
         ? [...RECON_ALLOWED_TOOLS]
         : allowedTools;
-  const effectiveAllowed: string[] | undefined =
-    callerCage !== undefined && skillAllowed !== undefined
-      ? skillAllowed.filter((t) => callerCage.includes(t))
-      : callerCage !== undefined && skillAllowed === undefined
-        ? callerCage
-        : skillAllowed;
+  const effectiveAllowed: string[] | undefined = narrowToCage(skillAllowed, callerCage);
   const effectiveReadOnlyBash = readOnly;
 
   if (!ctx.childProviderFactory || depth >= maxDepth) {

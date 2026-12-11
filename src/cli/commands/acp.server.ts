@@ -55,6 +55,10 @@ export interface AcpServerOptions {
    * limit. Defaults to readMaxWriteQueue() (env AFK_ACP_MAX_WRITE_QUEUE or 64).
    */
   maxWriteQueue?: number;
+  /** R1.2: restrict session/new cwd to this prefix; undefined = no restriction. */
+  allowedCwd?: string;
+  /** R1.6: authenticated user id for audit trail. */
+  userId?: string;
 }
 
 /**
@@ -117,6 +121,8 @@ async function runConnection(options: AcpServerOptions): Promise<void> {
     },
     peer, initialized: false,
     sessions: new Map(), restoring: new Set(), promptWrites: new Map(), pendingSessions: 0, log,
+    ...(options.allowedCwd !== undefined ? { allowedCwd: options.allowedCwd } : {}),
+    ...(options.userId !== undefined ? { userId: options.userId } : {}),
   };
   const queueMax = options.maxWriteQueue ?? readMaxWriteQueue();
   const inflight = new Set<Promise<void>>();

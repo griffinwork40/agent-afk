@@ -100,7 +100,7 @@ export async function sendOrEditDraft(
   }
 
   const html = markdownToTelegramHtml(text || '…');
-  await callDraftApi(ctx, chatId, state.draftId, html, state);
+  await callDraftApi(ctx, chatId, state.draftId, html, text || '…', state);
 }
 
 /**
@@ -169,6 +169,7 @@ async function callDraftApi(
   chatId: number,
   draftId: number,
   html: string,
+  rawText: string,
   state: DraftState,
 ): Promise<void> {
   const params = {
@@ -211,6 +212,37 @@ async function callDraftApi(
         // Clear draftId so the next call starts fresh.
         state.draftId = null;
         debugLog('[draft] retry exhausted chatId=%d draftId=%d err=%s', chatId, draftId, String(retryErr));
+      }
+    } else if (
+      e instanceof TelegramError &&
+      e.code === 400 &&
+      /can't parse entities/i.test(e.description ?? '')
+    ) {
+      // Entity-parse fallback: Bot API rejected the HTML (e.g. formatter emitted
+      // an unclosed tag). Retry the same draft update as plain text so at least
+      // the content reaches the user. This mirrors the resilience pattern of
+      // `finalizeDraft` and `deliverClean` in sender.ts.
+      // Strip parse_mode so Telegram renders the text verbatim.
+      void (params.parse_mode);
+      const { parse_mode: _pm, ...baseParams } = params;
+      void _pm;
+      const plainParams = { ...baseParams, text: rawText };
+      try {
+        await (ctx.telegram as unknown as { callApi: (method: string, params: unknown) => Promise<unknown> })
+          .callApi('sendMessageDraft', plainParams);
+        state.lastDraftAt = Date.now();
+        state.isDraftMode = true;
+        // Clear draftId so the next sendOrEditDraft starts fresh instead of
+        // re-entering with the stale ID, rebuilding HTML, and hitting the same
+        // 400 entity-parse error again.  The 429-exhaustion path (above) and
+        // the plain-text *failure* path (below) already clear it.
+        state.draftId = null;
+        debugLog('[draft] entity-parse fallback ok chatId=%d draftId=%d', chatId, draftId);
+      } catch (plainErr) {
+        // Plain-text retry also failed; lose this draft update but continue.
+        state.draftId = null;
+        state.lastDraftAt = Date.now();
+        debugLog('[draft] entity-parse fallback failed chatId=%d draftId=%d err=%s', chatId, draftId, String(plainErr));
       }
     } else {
       // Non-429 errors (e.g. chat type mismatch): clear draftId and stamp

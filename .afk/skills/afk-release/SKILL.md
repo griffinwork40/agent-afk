@@ -149,10 +149,16 @@ check 4. If either differs, stop with BLOCKED and restart preflight.
 pnpm release <bump>
 ```
 
-This commits `chore(release): vX.Y.Z`, tags it, and runs
-`git push --atomic origin main refs/tags/vX.Y.Z`. Because the push is
-atomic, a rejection leaves nothing on the remote. The local commit and tag
-still exist, so report them and ask before undoing anything.
+This commits `chore(release): vX.Y.Z` and runs in three steps:
+1. **Push branch** — `git push origin main` (triggers CI on the pushed SHA)
+2. **Poll CI** — waits for all runs to complete; aborts if any fail
+3. **Push tag** — `git push origin refs/tags/vX.Y.Z` (triggers `publish.yml`)
+
+The push is intentionally split so CI can run between the branch commit and
+the tag. If the branch push succeeds but the tag push fails: the release
+commit is on `origin/main` but nothing is published. Recovery: re-run
+`git tag -a vX.Y.Z -m "vX.Y.Z"` (if the local tag was lost) then
+`git push origin refs/tags/vX.Y.Z` once CI is confirmed green.
 
 ## Phase 7: Watch and verify
 

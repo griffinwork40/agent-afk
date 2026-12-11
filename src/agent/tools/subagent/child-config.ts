@@ -38,6 +38,7 @@ import type { TraceSink } from '../../trace/index.js';
 import type { SubagentExecutor, SubagentExecutorContext } from '../subagent-executor.js';
 import type { AgentInput } from './input-parse.js';
 import type { ChildProviderFactoryArgs } from '../nesting.js';
+import type { DelegationCeiling } from '../tool-policy.js';
 import {
   resolveChildToolAccess,
   resolveChildBudgets,
@@ -103,6 +104,12 @@ export interface BuildChildConfigArgs {
   surface?: Surface;
   allowedTools?: string[];
   readOnlyBash?: boolean;
+  /**
+   * Set only when this dispatch's cage was widened for a scoped delegate
+   * (see {@link scopedDispatchArgs}): the ceiling the child's own executor
+   * carries forward. Absent → the child's ceiling is this dispatch's cage.
+   */
+  delegationCeiling?: DelegationCeiling;
   agentRegistry?: AgentRegistry;
   parentModel?: AgentModelInput;
   /**
