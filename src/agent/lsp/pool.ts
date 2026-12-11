@@ -257,19 +257,22 @@ export class LspServerPool {
         return client;
       },
       (err: unknown) => {
-        if (this.entries.get(key) === entry) {
-          // A failed shared start counts once here, never per acquirer.
-          // RULE: only genuine start failures count — process crash/exit during
-          // start, or the client's own initialize deadline. A start abandoned by
-          // callers (grace-killed) never reaches here as an incident; by the time
-          // this rejection lands the entry is already evicted, so the guard
-          // check below is skipped. Cancellation and missing binaries excluded.
-          const lspErr = err instanceof LspClientError ? err : null;
-          if (!lspErr || (lspErr.kind !== 'spawn' && lspErr.kind !== 'aborted')) {
-            if (guard.recordCrash()) {
-              debugLog('[lsp] crash-loop guard tripped (failed start)', { key });
-            }
+        // A failed shared start counts once here, never per acquirer.
+        // RULE: only genuine start failures count — process crash/exit during
+        // start, or the client's own initialize deadline. Cancellation
+        // ('aborted') and missing-binary ('spawn') errors are excluded.
+        // Record BEFORE the entries-map check: a genuine 'exited' failure may
+        // land after the grace timer already evicted the entry (race between
+        // the grace setTimeout and the startPromise rejection microtask). The
+        // entry-map guard is kept only for the evict() call so we don't double-
+        // evict, but crash recording must fire regardless of map state.
+        const lspErr = err instanceof LspClientError ? err : null;
+        if (!lspErr || (lspErr.kind !== 'spawn' && lspErr.kind !== 'aborted')) {
+          if (guard.recordCrash()) {
+            debugLog('[lsp] crash-loop guard tripped (failed start)', { key });
           }
+        }
+        if (this.entries.get(key) === entry) {
           this.evict(entry);
         }
         throw err instanceof LspClientError ? err : new LspClientError('spawn', 'Failed to spawn LSP server');
