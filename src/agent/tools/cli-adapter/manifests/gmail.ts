@@ -156,6 +156,7 @@ export const GMAIL_MANIFEST: CliToolManifest = {
           type: 'boolean',
           description: 'When true, replies to all recipients (uses gmail reply-all subcommand).',
           required: false,
+          executorOnly: true,
         },
       },
     },

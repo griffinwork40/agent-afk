@@ -49,7 +49,7 @@ jobs:
         with:
           dest: ${{ runner.temp }}/setup-pnpm
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -103,6 +103,11 @@ jobs:
             echo "::error::Untrusted task_repository: $TASK_REPO (expected $ALLOWED_REPO)"
             exit 1
           fi
+          # Validate task_commit is a full 40-hex-char SHA to prevent injection.
+          if ! echo "$TASK_COMMIT" | grep -iqE '^[0-9a-f]{40}$'; then
+            echo "::error::task_commit is not a valid 40-char hex SHA: $TASK_COMMIT"
+            exit 1
+          fi
           git init "$RUNNER_TEMP/terminal-bench"
           git -C "$RUNNER_TEMP/terminal-bench" remote add origin "$TASK_REPO"
           git -C "$RUNNER_TEMP/terminal-bench" fetch --depth=1 origin "$TASK_COMMIT"
@@ -142,7 +147,7 @@ jobs:
         with:
           dest: ${{ runner.temp }}/setup-pnpm
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: pnpm
@@ -185,6 +190,11 @@ jobs:
           ALLOWED_REPO="https://github.com/laude-institute/terminal-bench-2.git"
           if [ "$TASK_REPO" != "$ALLOWED_REPO" ]; then
             echo "::error::Untrusted task_repository: $TASK_REPO (expected $ALLOWED_REPO)"
+            exit 1
+          fi
+          # Validate task_commit is a full 40-hex-char SHA to prevent injection.
+          if ! echo "$TASK_COMMIT" | grep -iqE '^[0-9a-f]{40}$'; then
+            echo "::error::task_commit is not a valid 40-char hex SHA: $TASK_COMMIT"
             exit 1
           fi
           git init "$RUNNER_TEMP/terminal-bench-god"

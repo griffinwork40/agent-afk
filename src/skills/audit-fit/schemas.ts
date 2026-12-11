@@ -8,6 +8,7 @@
 
 import { z } from 'zod';
 import type { SubagentResult } from '../../agent/subagent/result.js';
+import { isIncompleteStopReason } from '../../agent/subagent/result.js';
 import type { DiscoveredHook } from './discover.js';
 
 /**
@@ -203,6 +204,15 @@ export function classifyInspectorResult(
     return {
       kind: 'failure',
       message: `${type}: ${result.status}${errSuffix}`,
+    };
+  }
+  // A succeeded result with schema output can still be an incomplete partial —
+  // the inspector hit its tool-use cap or soft deadline and emitted schema-valid
+  // JSON as its wind-down synthesis. That is not a final verdict. (#5542)
+  if (isIncompleteStopReason(result.stopReason)) {
+    return {
+      kind: 'failure',
+      message: `${type}: inspector returned an incomplete result (stopReason=${result.stopReason})`,
     };
   }
   if (!result.output) return { kind: 'failure', message: `${type}: no output` };

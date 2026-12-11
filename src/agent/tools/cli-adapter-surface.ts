@@ -15,6 +15,7 @@
  * gog binary is absent, keeping the default tool surface byte-identical to
  * before this feature for sessions that have not configured the CLI adapter.
  *
+
  * NOTE: these schemas are NOT included in `builtinToolSchemas` or
  * `ALL_TOOL_SCHEMAS` in schemas.ts. The static-analysis docs-coverage scanner
  * requires tool `name` fields to be string literals or same-file top-level
@@ -28,6 +29,7 @@ import type { AnthropicToolDef } from './types.js';
 import { buildCliToolSchemas } from './cli-adapter/schema-builder.js';
 import { GMAIL_MANIFEST } from './cli-adapter/manifests/gmail.js';
 import { env } from '../../config/env.js';
+
 
 /** Cached Gmail schemas built from GMAIL_MANIFEST at module load. */
 const _gmailSchemas: readonly AnthropicToolDef[] = buildCliToolSchemas(GMAIL_MANIFEST);
@@ -54,4 +56,5 @@ export function cliAdapterSchemas(): AnthropicToolDef[] {
 /** Tool names for top-level allowlists, gated identically to the advertised schemas. */
 export function cliAdapterToolNames(): string[] {
   return cliAdapterSchemas().map((schema) => schema.name);
+
 }

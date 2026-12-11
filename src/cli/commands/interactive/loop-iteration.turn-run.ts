@@ -86,9 +86,9 @@ export async function runOneTurn(
   // consumeLastPauseDuration(). This site fires for the top-level turn start.
   const pauseMs = PauseController.instance().consumeLastPauseDuration();
   const pauseNote = pauseMs !== undefined ? formatPauseNote(pauseMs) : undefined;
-  if (pauseNote) {
-    runText = pauseNote + '\n\n' + runText;
-  }
+  // The note is harness context, not typed text: queue it so it rides this
+  // turn inside the framework-context envelope instead of leading the prompt.
+  if (pauseNote) ctx.session.current.queueFrameworkContext(pauseNote);
 
   const { verdictLedger, loopStageBar, mascotBar, healthRail } = footer;
   const capture: TerminalCapture = { kind: undefined, doneHasEvidence: undefined, doneClassification: undefined };
@@ -131,7 +131,12 @@ export async function runOneTurn(
         // Count every tool_use_detail event (tool start) for the mid-turn
         // display. tool_result events update the same ToolEvent object in-place,
         // so counting starts is correct — it matches what recordTurn will count.
-        if (event.result === undefined) midTurnToolCount++;
+        if (event.result === undefined) {
+          midTurnToolCount++;
+          // Forward immediately so the health rail reflects the new count on the
+          // very next 1s tick — not just on the next onContextProgress (3s throttle).
+          healthRail?.markToolProgress(midTurnToolCount);
+        }
       },
       ...(ctx.subagentControl ? { subagentControl: ctx.subagentControl } : {}),
       // #2542/#2735: Forward the detach registry so the Ctrl+B handler can

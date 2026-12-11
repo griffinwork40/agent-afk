@@ -5,10 +5,10 @@
  * model judges its plan ready, it calls `exit_plan_mode`; the handler runs an
  * elicitation picker so the USER chooses how to proceed:
  *   - approve → implement, RESTORING the mode the user was in before plan mode
- *     (default / bypass / acceptEdits / …), captured by `AgentSession` on the
+ *     (default / unrestricted / acceptEdits / …), captured by `AgentSession` on the
  *     flip into plan and read here via `PlanExitControls.getPrePlanMode()`
  *   - approve → escalate to `bypassPermissions` (offered unless the restored
- *     mode is already bypass — that would be a redundant duplicate row)
+ *     mode is already unrestricted — that would be a redundant duplicate row)
  *   - keep planning (stay in plan; refine)
  *   - type revision feedback (the picker's custom-answer row): stay in plan and
  *     revise with the user's text returned to the model — never an approval
@@ -54,11 +54,12 @@ export const EXIT_PLAN_MODE_TOOL_NAME = 'exit_plan_mode';
 // Choice labels. Kept < 128 chars so the REPL picker's `sanitizeSchemaString`
 // is a no-op and `content.value` round-trips verbatim.
 //
-// Invariant: the result matcher keys off the substring "bypass" to map a pick to
-// `bypassPermissions`. So `restoreChoiceLabel` MUST contain "bypass" only when
-// the restored mode IS bypass, and the static escalation label below is the only
-// other "bypass"-bearing choice — any other restore label must omit the word.
-const CHOICE_BYPASS = 'Approve — implement now (bypass mode: no prompts, read/write any path)';
+// Invariant: the result matcher keys off the substring "unrestricted" to map a
+// pick to `bypassPermissions`. So `restoreChoiceLabel` MUST contain
+// "unrestricted" only when the restored mode IS bypassPermissions, and the
+// static escalation label below is the only other "unrestricted"-bearing
+// choice — any other restore label must omit the word.
+const CHOICE_UNRESTRICTED = 'Approve — implement now (unrestricted mode: no prompts, read/write any path)';
 const CHOICE_KEEP = 'Keep planning';
 
 const PICKER_MESSAGE =
@@ -87,12 +88,12 @@ export const PLAN_TEXT_REFUSAL =
  * Label for the primary "approve and implement" choice, which restores the mode
  * the user was in BEFORE plan mode. The phrasing reflects the concrete restored
  * mode so the picker is honest about where you land. See the matcher invariant
- * above: only the bypass case may contain the substring "bypass".
+ * above: only the bypassPermissions case may contain the substring "unrestricted".
  */
 function restoreChoiceLabel(mode: PermissionMode): string {
   switch (mode) {
     case 'bypassPermissions':
-      return 'Approve — implement now (restore bypass mode: no prompts, read/write any path)';
+      return 'Approve — implement now (restore unrestricted mode: no prompts, read/write any path)';
     case 'acceptEdits':
       return 'Approve — implement now (restore accept-edits mode: edits auto-approved)';
     case 'dontAsk':
@@ -171,13 +172,13 @@ export function createExitPlanModeHandler(controls: PlanExitControls): ToolHandl
     const prevMode: PermissionMode = controls.getPrePlanMode() ?? 'bypassPermissions';
     const restoreChoice = restoreChoiceLabel(prevMode);
 
-    // Offer an explicit bypass ESCALATION too — unless the restore choice is
-    // already bypass (the user planned from bypass), in which case a second
-    // bypass row would be redundant.
+    // Offer an explicit unrestricted ESCALATION too — unless the restore choice
+    // is already unrestricted (the user planned from unrestricted), in which
+    // case a second unrestricted row would be redundant.
     const choices =
       prevMode === 'bypassPermissions'
         ? [restoreChoice, CHOICE_KEEP]
-        : [restoreChoice, CHOICE_BYPASS, CHOICE_KEEP];
+        : [restoreChoice, CHOICE_UNRESTRICTED, CHOICE_KEEP];
 
     const request: ElicitationRequest = {
       serverName: 'agent',
@@ -192,13 +193,14 @@ export function createExitPlanModeHandler(controls: PlanExitControls): ToolHandl
     };
 
     const elicitationStart = Date.now();
-    const result = await elicitationRouter.route(request, {
+    const { result, waitedForHuman } = await elicitationRouter.routeWithMeta(request, {
       signal,
       // Marks this session's presence file as blocked-on-human while the operator
       // decides (no-op when the dispatcher supplied no id).
       ...(context?.sessionId !== undefined ? { sessionId: context.sessionId } : {}),
     });
-    context?.turnTrace?.addAwaitingUser(Date.now() - elicitationStart);
+    // Only charge awaiting-user time when a human was actually waited on.
+    if (waitedForHuman) context?.turnTrace?.addAwaitingUser(Date.now() - elicitationStart);
 
     // No human reachable (no handler) or the user interrupted → stay in plan
     // mode and let the model keep refining. Not an error: declining to exit is
@@ -221,9 +223,9 @@ export function createExitPlanModeHandler(controls: PlanExitControls): ToolHandl
       : '';
 
     // Keyword matching is robust to picker sanitization / numbered-fallback
-    // round-tripping. Order matters: detect "keep" first, then the "bypass"
-    // branch (the escalation choice, or restore-of-bypass — both land in
-    // bypass), else restore the captured pre-plan mode.
+    // round-tripping. Order matters: detect "keep" first, then the
+    // "unrestricted" branch (the escalation choice, or restore-of-unrestricted
+    // — both land in bypassPermissions), else restore the captured pre-plan mode.
     if (feedback.kind === 'empty' || picked.startsWith('Keep') || picked === CHOICE_KEEP) {
       return {
         content:
@@ -232,13 +234,13 @@ export function createExitPlanModeHandler(controls: PlanExitControls): ToolHandl
       };
     }
 
-    const mode: PermissionMode = picked.includes('bypass') ? 'bypassPermissions' : prevMode;
+    const mode: PermissionMode = picked.includes('unrestricted') ? 'bypassPermissions' : prevMode;
 
     // Record the approved mode ALONGSIDE the seed. The permission flip is deferred
     // to the post-turn drain boundary (loop-iteration.ts → takePendingPlanExitSeed)
     // so the gate stays locked in plan mode for the remainder of this turn —
     // closing the mid-turn TOCTOU window where the model could issue write tools
-    // in bypass mode before actually ending its turn.
+    // in unrestricted mode before actually ending its turn.
     const plansDir = getProjectPlansDir(context?.resolveBase ?? process.cwd());
     controls.requestImplementSeed(buildPlanExitPrompt(plansDir), mode);
 

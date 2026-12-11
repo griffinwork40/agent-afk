@@ -29,6 +29,7 @@ Usage: `afk [options] [command]`
 | `config` | View or edit AFK configuration (afk.config.json + afk.env) |
 | `daemon` | Run agent-afk as a daemon that fires scheduled tasks (e.g. /forge-friction --auto) |
 | `web` | Serve a local web UI for live agent sessions |
+| `serve` | Run AFK in hosted server mode |
 | `queue` | Manage the pull-trigger task queue (used with `afk daemon --trigger pull`) |
 | `events` | Event ingress producers that write into the pull queue (Part of #3896) |
 | `interactive` | Start interactive chat session |
@@ -38,7 +39,7 @@ Usage: `afk [options] [command]`
 | `status` | Check agent connection status |
 | `usage` | Show API usage per provider/account: per-minute headroom, 429 freezes, 5h/7d windows, data age |
 | `doctor` | Check system health and configuration |
-| `migrate` | Import plugins, skills, and MCP servers from Claude Code / Codex into AFK |
+| `migrate` | Import plugins, skills, and MCP servers from Claude Code / Codex / Hermes into AFK |
 | `provider` | Provider diagnostics and configuration |
 | `completion` | Emit shell completion script (zsh\|bash\|fish) |
 | `telegram` | Manage the Agent AFK Telegram bot (setup, start, stop, status) |
@@ -50,6 +51,7 @@ Usage: `afk [options] [command]`
 | `schedule` | Manage scheduled daemon tasks |
 | `bg` | Inspect persisted background subagent job logs. Note: bg jobs are tied to the parent REPL process — if the REPL exits, the job dies. This command reads the persisted log. |
 | `trace` | Inspect the witness-layer trace of a session — the durable record of everything the agent did. Reads ~/.afk/state/witness/&lt;session&gt;/trace.jsonl. |
+| `export` | Export a saved session by name, id, witness label, or latest as a self-contained file |
 | `episode` | Synthesize and store compressed episodic narratives from session journals. |
 | `whatif` | Predict how a proposed change to your AFK environment will affect the agent's behaviour. Optionally run episodes to verify empirically.  Pass a plain-English description, explicit flags, or a --spec file. |
 | `witness` | Search and filter the witness-layer trace history — the durable record of everything agents did across sessions. |
@@ -329,7 +331,23 @@ Guide: [web](/surfaces/web)
 | `--token <token>` | bearer token (default: randomly minted per run) |  |
 | `--no-open` | do not open a browser window |  |
 | `-m, --model <model>` | model for sessions started from the browser |  |
-| `--bypass-permissions` | run browser-started sessions without tool approvals (they are approved automatically) |  |
+| `--bypass-permissions` | run browser-started sessions in unrestricted mode (tool approvals are automatic) |  |
+| `-h, --help` | display help for command |  |
+
+## `afk serve`
+
+Run AFK in hosted server mode
+
+Usage: `afk serve [options]`
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `-p, --port <port>` | port to listen on (default 8080, or AFK_WEB_PORT) | `"8080"` |
+| `-H, --host <host>` | bind address (default 0.0.0.0, or AFK_WEB_HOST) | `"0.0.0.0"` |
+| `--token <token>` | bearer token (required: non-loopback bind needs an explicit token) |  |
+| `-m, --model <model>` | model for sessions started from the server |  |
 | `-h, --help` | display help for command |  |
 
 ## `afk queue`
@@ -911,7 +929,7 @@ Guide: [troubleshooting](/troubleshooting)
 
 ## `afk migrate`
 
-Import plugins, skills, and MCP servers from Claude Code / Codex into AFK
+Import plugins, skills, and MCP servers from Claude Code / Codex / Hermes into AFK
 
 Usage: `afk migrate [options] [binary]`
 
@@ -927,7 +945,7 @@ Guide: [migrate](/guides/migrate)
 
 | Flags | Description | Default |
 | --- | --- | --- |
-| `--from <binary>` | Source binary to import from (claude-code \| codex) |  |
+| `--from <binary>` | Source binary to import from (claude-code \| codex \| hermes) |  |
 | `--dry-run` | Show what would be imported without writing config |  |
 | `--mcp` | Also import MCP servers (off by default — discloses each command first) |  |
 | `-y, --yes` | Apply without the interactive confirmation (non-interactive / CI) |  |
@@ -1771,6 +1789,26 @@ Guide: [observability](/guides/observability)
 | `--endpoint <url>` | OTLP/HTTP collector URL to POST the payload to (overrides AFK_OTLP_ENDPOINT) |  |
 | `-h, --help` | display help for command |  |
 
+## `afk export`
+
+Export a saved session by name, id, witness label, or latest as a self-contained file
+
+Usage: `afk export [options] <session>`
+
+### Arguments
+
+| Argument | Description | Default |
+| --- | --- | --- |
+| `<session>` | Session to export: a saved name, session id, witness label, or latest |  |
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `--format <format>` | Output format (md or html) | `"md"` |
+| `--out <path>` | Destination file (default: AFK_HOME/exports/&lt;session&gt;.md or .html) |  |
+| `-h, --help` | display help for command |  |
+
 ## `afk episode`
 
 Synthesize and store compressed episodic narratives from session journals.
@@ -1888,6 +1926,7 @@ Guide: [whatif](/guides/whatif)
 | `--yes` | Skip confirmation of compiled spec |  |
 | `--force` | Bypass the MDE underpowered gate (--verify only) |  |
 | `--json` | Print results as JSON to stdout |  |
+| `--dry-run` | Resolve spec and print run plan, then exit (no sandbox/episodes) |  |
 | `-h, --help` | display help for command |  |
 
 ## `afk witness`

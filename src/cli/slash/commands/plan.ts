@@ -44,9 +44,9 @@
  * seeded: seeding one while writes are still refused would only produce a
  * wall of gate refusals.
  *
- * Escape hatch: Shift+Tab from the REPL advances the permission-mode ring
- * (default → plan → bypass) with no seeded turn — it does NOT save or implement.
- * From plan mode it steps to bypass; use it to drop planning and take manual
+ * Escape hatch: Shift+Tab from the REPL toggles the two-stop permission-mode
+ * ring (plan ↔ bypassPermissions) with no seeded turn — it does NOT save or implement.
+ * From plan mode it steps to bypassPermissions; use it to drop planning and take manual
  * control. (Cycle lives in `permission-mode-cycle.ts`.)
  *
  * Scope: plan mode is a REPL-only conversation affordance. Other surfaces

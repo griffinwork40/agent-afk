@@ -135,6 +135,12 @@ import { createHookRegistry } from '../../../agent/hooks.js';
 import { HookHandlerTimeoutError } from '../../../agent/hook-registry.js';
 import { TERMINAL_STATE_GATE_CORRECTION } from './terminal-state-gate.js';
 
+/** Texts queued for the framework envelope on the current session, in order. */
+function queued(ctx: InteractiveCtx): string[] {
+  const fn = (ctx.session.current as unknown as { queueFrameworkContext: ReturnType<typeof vi.fn> }).queueFrameworkContext;
+  return fn.mock.calls.map((c) => String(c[0]));
+}
+
 function makeCtx(overrides?: Partial<InteractiveCtx>): InteractiveCtx {
   return {
     session: {
@@ -143,6 +149,7 @@ function makeCtx(overrides?: Partial<InteractiveCtx>): InteractiveCtx {
         waitForInitialization: vi.fn(async () => ({})),
         takePendingPlanExitSeed: vi.fn(async () => undefined),
         wireStopHook: vi.fn(),
+        queueFrameworkContext: vi.fn(),
       },
     },
     stats: {
@@ -596,8 +603,9 @@ describe('runReplLoop -- Stop hook wiring (session-layer dispatch)', () => {
 
     expect(vi.mocked(runTurn)).toHaveBeenCalledTimes(2);
     const secondText = (vi.mocked(runTurn).mock.calls[1]?.[0] as { text: string }).text;
-    expect(secondText).toContain('CORRECTION: substantiate your Done');
-    expect(secondText.trimEnd().endsWith('second turn')).toBe(true);
+    // Stop context is queued for the envelope, never prepended to typed text.
+    expect(secondText).toBe('second turn');
+    expect(queued(ctx)).toEqual(['CORRECTION: substantiate your Done']);
   });
 
   it('routes onStopBlocked to completionWriter for display', async () => {
@@ -666,7 +674,7 @@ describe('runReplLoop — UserPromptSubmit hook integration', () => {
     expect(lines.some((l) => l.includes('blocked by hook'))).toBe(true);
   });
 
-  it('UserPromptSubmit injectContext hook prepends context to runText before runTurn', async () => {
+  it('UserPromptSubmit injectContext is queued for the envelope, not prepended to runText', async () => {
     const registry = createHookRegistry();
     registry.register('UserPromptSubmit', async () => ({
       injectContext: '[PREFIX] ',
@@ -682,7 +690,68 @@ describe('runReplLoop — UserPromptSubmit hook integration', () => {
 
     expect(vi.mocked(runTurn)).toHaveBeenCalledTimes(1);
     const firstArg = vi.mocked(runTurn).mock.calls[0]?.[0] as { text: string };
-    expect(firstArg.text).toBe('[PREFIX] base prompt');
+    expect(firstArg.text).toBe('base prompt');
+    expect(queued(ctx)).toEqual(['[PREFIX] ']);
+  });
+
+  it('queues Stop then UserPromptSubmit context once, and hooks see only the typed prompt', async () => {
+    const registry = createHookRegistry();
+    const prompts: string[] = [];
+    registry.register('UserPromptSubmit', async (c) => {
+      prompts.push((c as { prompt: string }).prompt);
+      return { injectContext: 'ups note' };
+    });
+    surfaceState.readLineQueue = [
+      { text: 'first', attachments: [] },
+      { text: 'second', attachments: [] },
+      { text: 'third', attachments: [] },
+      { text: '/exit', attachments: [] },
+    ];
+    const ctx = makeCtx({ hookRegistry: registry });
+    vi.mocked(runTurn).mockImplementationOnce(async () => {
+      const wireStopHook = vi.mocked((ctx.session.current as Record<string, unknown>).wireStopHook as ReturnType<typeof vi.fn>);
+      (wireStopHook.mock.calls[0]?.[0] as { onStopInjectContext?: (t: string) => void }).onStopInjectContext?.('stop note');
+    });
+    await runReplLoop(ctx, makeTranscript() as never, makeTurnState(), vi.fn());
+    expect(prompts).toEqual(['first', 'second', 'third']);
+    expect(queued(ctx)).toEqual(['ups note', 'stop note', 'ups note', 'ups note']);
+  });
+
+  it('a blocked UserPromptSubmit drops pending Stop context instead of leaking it', async () => {
+    const registry = createHookRegistry();
+    let calls = 0;
+    registry.register('UserPromptSubmit', async () => (++calls === 2 ? { decision: 'block' as const } : {}));
+    surfaceState.readLineQueue = [
+      { text: 'first', attachments: [] },
+      { text: 'blocked', attachments: [] },
+      { text: 'third', attachments: [] },
+      { text: '/exit', attachments: [] },
+    ];
+    const ctx = makeCtx({ hookRegistry: registry });
+    vi.mocked(runTurn).mockImplementationOnce(async () => {
+      const wireStopHook = vi.mocked((ctx.session.current as Record<string, unknown>).wireStopHook as ReturnType<typeof vi.fn>);
+      (wireStopHook.mock.calls[0]?.[0] as { onStopInjectContext?: (t: string) => void }).onStopInjectContext?.('stop note');
+    });
+    await runReplLoop(ctx, makeTranscript() as never, makeTurnState(), vi.fn());
+    expect(vi.mocked(runTurn)).toHaveBeenCalledTimes(2);
+    expect(queued(ctx)).toEqual([]);
+  });
+
+  it('queues pending Stop context on a session swapped in between turns', async () => {
+    surfaceState.readLineQueue = [
+      { text: 'first', attachments: [] },
+      { text: 'second', attachments: [] },
+      { text: '/exit', attachments: [] },
+    ];
+    const ctx = makeCtx();
+    const swapped = { ...ctx.session.current, wireStopHook: vi.fn(), queueFrameworkContext: vi.fn() };
+    vi.mocked(runTurn).mockImplementationOnce(async () => {
+      const wireStopHook = vi.mocked((ctx.session.current as Record<string, unknown>).wireStopHook as ReturnType<typeof vi.fn>);
+      (wireStopHook.mock.calls[0]?.[0] as { onStopInjectContext?: (t: string) => void }).onStopInjectContext?.('stop note');
+      ctx.session.current = swapped as never;
+    });
+    await runReplLoop(ctx, makeTranscript() as never, makeTurnState(), vi.fn());
+    expect(swapped.queueFrameworkContext.mock.calls.map((c) => c[0])).toEqual(['stop note']);
   });
 
   it('UserPromptSubmit allow (no return) hook fires and passes through to runTurn unchanged', async () => {
@@ -795,8 +864,8 @@ describe('runReplLoop — terminal-state gate integration (#565)', () => {
     const firstText = (vi.mocked(runTurn).mock.calls[0]?.[0] as { text: string }).text;
     const secondText = (vi.mocked(runTurn).mock.calls[1]?.[0] as { text: string }).text;
     expect(firstText).toBe('ship it');
-    expect(secondText).toContain(TERMINAL_STATE_GATE_CORRECTION);
-    expect(secondText.trimEnd().endsWith('next turn')).toBe(true);
+    expect(secondText).toBe('next turn');
+    expect(queued(ctx)).toEqual([TERMINAL_STATE_GATE_CORRECTION]);
   });
 
   it('the registered gate stays silent when disabled (human watching)', async () => {
@@ -854,11 +923,112 @@ describe('runReplLoop — terminal-state gate integration (#565)', () => {
     const secondText = (vi.mocked(runTurn).mock.calls[1]?.[0] as { text: string }).text;
     expect(secondText).toBe('second done');
     expect(secondText).not.toContain(TERMINAL_STATE_GATE_CORRECTION);
+    expect(queued(ctx)).toEqual([]);
   });
 });
 
 
 
+
+describe('runReplLoop — Stop injection delivery across plugin-forward slash turns', () => {
+  it('consumes injection on fall-through path (handled:false)', async () => {
+    // Repro for stale-injection false positive: Turn 1 fires a Stop injection,
+    // Turn 2 is a plugin-forward slash command (e.g. /research). The injection
+    // should be consumed at Turn 2 — delivered via queueFrameworkContext on the
+    // session envelope, NOT prepended to runText (that is not how Stop injections
+    // are delivered; see routes onStopInjectContext test). It must NOT persist
+    // to Turn 3. The false positive observed in session d54d189b was the
+    // injection skipping Turn 2's envelope drain and arriving stale at Turn 3.
+    surfaceState.readLineQueue = [
+      { text: 'first turn', attachments: [] },        // Turn 1: triggers injection
+      { text: '/research foo', attachments: [] },      // Turn 2: plugin-forward (fall-through)
+      { text: 'third turn', attachments: [] },         // Turn 3: injection must NOT arrive here
+      { text: '/exit', attachments: [] },
+    ];
+
+    const ctx = makeCtx();
+    // Turn 1: simulate session-layer Stop injection.
+    let turnCount = 0;
+    vi.mocked(runTurn).mockImplementation(async () => {
+      turnCount++;
+      if (turnCount === 1) {
+        const wireStopHook = vi.mocked(
+          (ctx.session.current as Record<string, unknown>).wireStopHook as ReturnType<typeof vi.fn>,
+        );
+        const wiring = wireStopHook.mock.calls[0]?.[0] as {
+          onStopInjectContext?: (t: string) => void;
+        };
+        wiring.onStopInjectContext?.('STALE_INJECTION');
+      }
+    });
+
+    await runReplLoop(ctx, makeTranscript() as never, makeTurnState(), vi.fn());
+
+    // 3 model turns: first turn, /research foo (plugin-forward), third turn.
+    expect(vi.mocked(runTurn)).toHaveBeenCalledTimes(3);
+    const turn2Text = (vi.mocked(runTurn).mock.calls[1]?.[0] as { text: string }).text;
+    const turn3Text = (vi.mocked(runTurn).mock.calls[2]?.[0] as { text: string }).text;
+
+    // Turn 2 text is unmodified (injection goes to envelope, not text).
+    expect(turn2Text).toBe('/research foo');
+    expect(turn3Text).toBe('third turn');
+
+    // The injection was delivered on Turn 2 via the framework envelope —
+    // exactly one queueFrameworkContext call, containing the injection.
+    expect(queued(ctx)).toEqual(['STALE_INJECTION']);
+  });
+
+  it('clears injection on handled:true continue path to prevent stale delivery', async () => {
+    // Regression test for session d54d189b: a handled slash command (plugin
+    // skill) returns { handled: true } → continue, which used to skip the
+    // pendingStopInjection drain. The injection persisted to the next model
+    // turn and arrived stale — referring to a turn the model could no longer
+    // inspect (a false positive). The fix clears the injection on continue.
+    surfaceState.readLineQueue = [
+      { text: 'first turn', attachments: [] },        // Turn 1: triggers injection
+      { text: '/handled-skill', attachments: [] },     // Handled slash (continue) — clears injection
+      { text: 'third turn', attachments: [] },         // Turn 2: must NOT carry stale injection
+      { text: '/exit', attachments: [] },
+    ];
+
+    const ctx = makeCtx();
+    // Configure dispatch: /handled-skill returns { handled: true } (like a native command).
+    vi.mocked(slashMod.dispatch).mockImplementation(async (text: string) => {
+      if (text === '/exit') return { handled: true, result: 'exit' as const };
+      if (text.startsWith('/handled-skill')) return { handled: true, result: undefined };
+      return { handled: false as const };
+    });
+
+    // Turn 1: simulate session-layer Stop injection.
+    let turnCount = 0;
+    vi.mocked(runTurn).mockImplementation(async () => {
+      turnCount++;
+      if (turnCount === 1) {
+        const wireStopHook = vi.mocked(
+          (ctx.session.current as Record<string, unknown>).wireStopHook as ReturnType<typeof vi.fn>,
+        );
+        const wiring = wireStopHook.mock.calls[0]?.[0] as {
+          onStopInjectContext?: (t: string) => void;
+        };
+        wiring.onStopInjectContext?.('STALE_INJECTION');
+      }
+    });
+
+    await runReplLoop(ctx, makeTranscript() as never, makeTurnState(), vi.fn());
+
+    // Only 2 runTurn calls: Turn 1 (first turn) and Turn 2 (third turn).
+    // The /handled-skill slash returns continue — no model turn.
+    expect(vi.mocked(runTurn)).toHaveBeenCalledTimes(2);
+    const turn1Text = (vi.mocked(runTurn).mock.calls[0]?.[0] as { text: string }).text;
+    const turn2Text = (vi.mocked(runTurn).mock.calls[1]?.[0] as { text: string }).text;
+
+    expect(turn1Text).toBe('first turn');
+    // The injection must NOT persist past the handled slash — it was cleared
+    // on the continue path to prevent stale delivery.
+    expect(turn2Text).not.toContain('STALE_INJECTION');
+    expect(turn2Text).toBe('third turn');
+  });
+});
 
 describe('REPL version warning boundary', () => {
   it('checks after idle input resolves and writes through the renderer before dispatch', async () => {

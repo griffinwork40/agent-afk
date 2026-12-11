@@ -1348,7 +1348,7 @@ describe('SessionManager — session registry wiring', () => {
 // ---------------------------------------------------------------------------
 describe('SessionManager — getActiveThreadId', () => {
   // Tests for the method that surfaces the most recently active topic thread id
-  // for a given chat, used by the auto-subscribe loop (#1222 fix).
+  // for a given chat (#1222 fix).
   useUnsetAfkHome();
 
   let testDataDir: string;

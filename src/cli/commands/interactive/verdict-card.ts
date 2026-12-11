@@ -47,6 +47,13 @@ interface KindStyle {
 // in place by `applyTheme()` (palette.ts), but this map is built at module
 // scope — ESM hoists it above the first `applyTheme()` call, so capturing
 // `color: palette.success` would freeze the card on the dark tones forever.
+/**
+ * Maximum number of wrapped terminal lines the secondary section may occupy
+ * before it collapses to a single hint line. Mirrors MAX_FALLBACK_LINES in
+ * purpose and is placed here so both thresholds are discoverable together.
+ */
+const MAX_SECONDARY_LINES = 4;
+
 const STYLES: Record<TerminalKind, KindStyle> = {
   done: {
     color: (s) => palette.success(s),
@@ -213,16 +220,12 @@ export function renderVerdictCard(state: TerminalState, meta?: VerdictMeta): str
       lines.push(pipe + '  ' + padDisplayRight(wl, innerW) + '  ' + pipe);
     }
   } else {
-    let inSecondary = false;
-    let primaryWritten = false;
-    for (const row of rows) {
-      // Insert a blank separator before the first secondary row,
-      // but only if at least one primary row was already written.
-      if (row.tier === 'secondary' && !inSecondary) {
-        inSecondary = true;
-        if (primaryWritten) lines.push(blankRow);
-      }
-      if (row.tier !== 'secondary') primaryWritten = true;
+    // Partition rows into primary and secondary tiers.
+    const primaryRows = rows.filter(r => r.tier !== 'secondary');
+    const secondaryRows = rows.filter(r => r.tier === 'secondary');
+
+    // Render a single row (label + wrapped value) into the card lines.
+    const renderRow = (row: Row) => {
       const label = palette.dim(padDisplayRight(row.label, labelW));
       const valueStyled = (s: string) =>
         row.tier === 'secondary' ? palette.dim(s) : s;
@@ -241,6 +244,53 @@ export function renderVerdictCard(state: TerminalState, meta?: VerdictMeta): str
         lines.push(
           pipe + '  ' + ' '.repeat(labelW) + '  ' + padDisplayRight(valueStyled(cont), valueW) + '  ' + pipe,
         );
+      }
+    };
+
+    // Primary rows render unconditionally.
+    for (const row of primaryRows) renderRow(row);
+
+    // Secondary section: collapse to a hint line when the total wrapped
+    // height exceeds the threshold, keeping the card glanceable. The full
+    // content is always available in the session facet.
+    if (secondaryRows.length > 0) {
+      if (primaryRows.length > 0) lines.push(blankRow);
+
+      // Pre-render each secondary row once and cache the result. The cached
+      // wrapped lines are reused directly in the non-collapsed path, avoiding
+      // a second renderMarkdownToTerminal + wrapToWidth pass per row.
+      const secondaryCache = secondaryRows.map(row => {
+        const rendered = renderMarkdownToTerminal(row.value, { maxWidth: valueW });
+        const wrapped = wrapToWidth(rendered, valueW, { breakLongWords: true }).split('\n');
+        while (wrapped.length > 0 && wrapped[wrapped.length - 1] === '') wrapped.pop();
+        return { row, wrapped };
+      });
+      const totalSecondaryLines = secondaryCache.reduce((sum, c) => sum + c.wrapped.length, 0);
+
+      if (totalSecondaryLines > MAX_SECONDARY_LINES) {
+        // Collapse: list field names so the user knows where to find
+        // the full values.
+        const fieldNames = secondaryRows.map(r => r.label).join(', ');
+        const hint = palette.dim(`${fieldNames} (see afk trace show)`);
+        const truncatedHint = truncateDisplayWidth(hint, innerW);
+        lines.push(
+          pipe + '  ' + padDisplayRight(truncatedHint, innerW) + '  ' + pipe,
+        );
+      } else {
+        // Emit cached wrapped lines directly — no re-render needed.
+        for (const { row, wrapped } of secondaryCache) {
+          const label = palette.dim(padDisplayRight(row.label, labelW));
+          const valueStyled = (s: string) => palette.dim(s);
+          const first = wrapped[0] ?? '';
+          lines.push(
+            pipe + '  ' + label + '  ' + padDisplayRight(valueStyled(first), valueW) + '  ' + pipe,
+          );
+          for (const cont of wrapped.slice(1)) {
+            lines.push(
+              pipe + '  ' + ' '.repeat(labelW) + '  ' + padDisplayRight(valueStyled(cont), valueW) + '  ' + pipe,
+            );
+          }
+        }
       }
     }
   }
@@ -293,6 +343,7 @@ function collectRows(state: TerminalState): Row[] {
   switch (state.kind) {
     case 'done':
       push('done', state.whatWasDone);
+      push('delivery', state.delivery);
       push('evidence', state.evidence);
       push('changed', state.whatChanged);
       // Skip a deferred row that merely echoes the done field — models

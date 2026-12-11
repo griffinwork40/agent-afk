@@ -20,6 +20,7 @@ import { loadHosts, resolveHost, type RemoteHost } from '../../../remote/hosts.j
 import { runRemoteAgent, type RemoteRunOutcome } from '../../../remote/remote-run.js';
 import { defaultSshRunner, type SshRunner } from '../../../remote/ssh-runner.js';
 import { readUnlockPassword, type ReadUnlockPassword } from '../../../remote/keychain-unlock.js';
+import { annotateIfIncomplete, incompleteToolResultFields } from '../../subagent/result.js';
 
 /** Reply characters returned before truncation. */
 export const MAX_REPLY_CHARS = 100_000;
@@ -118,16 +119,29 @@ function formatOutcome(outcome: RemoteRunOutcome, host: RemoteHost, runId: strin
       : '';
     return fail(`${reason}${detail}.${lostNote} (${where})${partial}`);
   }
+  const stopReason = typeof outcome.metadata?.['stopReason'] === 'string'
+    ? outcome.metadata['stopReason']
+    : undefined;
   const footer = `\n\n[remote_agent: ${where}; pass resume="${sessionId}" to continue there]`;
   const rawReply = outcome.message.trim() === '' ? '(remote agent finished with an empty reply)' : outcome.message;
   // Truncate the raw reply BEFORE framing so </remote-output> always survives.
   const truncated = rawReply.length > MAX_REPLY_CHARS;
   const clipped = truncated ? `${rawReply.slice(0, MAX_REPLY_CHARS)}\n… [truncated at ${MAX_REPLY_CHARS} chars]` : rawReply;
-  const reply = frameRemote(clipped);
+  // Annotate the reply if the remote child ended with an incomplete stop reason
+  // (soft deadline, content-safety refusal, etc.) so the parent model does not
+  // treat the partial text as a final answer (#5548 L3-03).
+  const annotated = annotateIfIncomplete(frameRemote(clipped), stopReason);
   if (truncated) {
-    return { content: `${reply}${footer}`, truncated: true };
+    return {
+      content: `${annotated}${footer}`,
+      truncated: true,
+      ...incompleteToolResultFields(stopReason),
+    };
   }
-  return { content: `${reply}${footer}` };
+  return {
+    content: `${annotated}${footer}`,
+    ...incompleteToolResultFields(stopReason),
+  };
 }
 
 export function createRemoteAgentHandler(deps: RemoteAgentDeps): ToolHandler {

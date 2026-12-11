@@ -85,6 +85,39 @@ describe('Skill Registry', () => {
     }
   });
 
+  it('resolves alias to canonical skill via getSkill', () => {
+    const handler = vi.fn().mockResolvedValue('ok');
+    const meta: SkillMetadata = {
+      name: 'shadow-verify',
+      description: 'Adversarial verifier',
+      handler,
+      aliases: ['verify'],
+    };
+
+    registerSkill(meta);
+
+    // Canonical name still works.
+    expect(getSkill('shadow-verify').name).toBe('shadow-verify');
+
+    // Alias resolves to the same skill object.
+    const byAlias = getSkill('verify');
+    expect(byAlias.name).toBe('shadow-verify');
+    expect(byAlias.description).toBe('Adversarial verifier');
+  });
+
+  it('alias is cleared by _resetRegistry', () => {
+    registerSkill({
+      name: 'shadow-verify',
+      description: 'Adversarial verifier',
+      handler: vi.fn(),
+      aliases: ['verify'],
+    });
+
+    _resetRegistry();
+
+    expect(() => getSkill('verify')).toThrow(/Skill not found/);
+  });
+
   it('resets registry between tests (internal _resetRegistry)', () => {
     registerSkill({
       name: 'temp-skill',

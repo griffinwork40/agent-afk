@@ -3,7 +3,7 @@
  * Regression: `/clear` must not let the previous session's transcript reappear
  * when the next slash-command menu pops up.
  *
- * Root cause: clearScreen() (bootstrap.ts) physically wipes the screen
+ * Root cause: clearScreen() (bootstrap-slash-context.ts) physically wipes the screen
  * (`\x1b[3J\x1b[2J\x1b[H`) and zeroes the overlay, but historically left the
  * compositor's committedBand populated. A surviving band is CUP-painted back
  * onto the freshly-cleared screen by repositionCommittedBand() on the next

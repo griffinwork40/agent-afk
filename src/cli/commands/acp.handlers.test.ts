@@ -1,6 +1,7 @@
 /**
- * Handler-level tests: turn cap answered as a stop reason (profile §3) and the
- * original-cwd rule for session/load and session/resume (profile §2).
+ * Handler-level tests: turn cap answered as a stop reason (profile §3),
+ * original-cwd rule for session/load and session/resume (profile §2), and
+ * session-count cap (issue #5190 item 1).
  *
  * @module cli/commands/acp.handlers.test
  */
@@ -14,14 +15,15 @@ vi.mock('./acp.session.js', () => ({ buildAcpSession: vi.fn(), closeAcpSession: 
 vi.mock('../../agent/journal/reader.js', () => ({
   journalExists: vi.fn(() => true),
   checkJournalExists: vi.fn(() => 'exists' as const),
+  readJournalMetaCwd: vi.fn(() => undefined),
 }));
 vi.mock('./acp.replay.js', () => ({ emitReplayUpdates: vi.fn(async () => undefined) }));
 
 import * as acpSession from './acp.session.js';
-import { AcpError, handleRestore, handleSessionNew, startPrompt, type ServerContext } from './acp.handlers.js';
+import { AcpError, handleRestore, handleSessionNew, readMaxSessions, startPrompt, type ServerContext } from './acp.handlers.js';
 import { writeAcpSessionMap } from './acp.session-map.js';
 import { readAcpSessionRecord, writeAcpSessionRecord } from './acp.session-record.js';
-import { INVALID_PARAMS } from './acp.server.protocol.js';
+import { INVALID_PARAMS, RESOURCE_EXHAUSTED } from './acp.server.protocol.js';
 
 const mBuild = vi.mocked(acpSession.buildAcpSession);
 const WS = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'acp-h-ws-')));
@@ -46,7 +48,7 @@ function makeCtx(maxTurns: number): ServerContext {
   return {
     opts: { model: 'sonnet', maxTurns },
     peer: { request: vi.fn(), notify: vi.fn(async () => undefined) } as unknown as ServerContext['peer'],
-    initialized: true, sessions: new Map(), restoring: new Set(), promptWrites: new Map(), log: () => {},
+    initialized: true, sessions: new Map(), restoring: new Set(), promptWrites: new Map(), pendingSessions: 0, log: () => {},
   };
 }
 
@@ -98,5 +100,85 @@ describe('original cwd on load/resume (profile §2)', () => {
     await writeAcpSessionMap({ [id]: id });
     await expect(handleRestore(makeCtx(0), { sessionId: id, cwd: OTHER, mcpServers: [] }, 'resume')).resolves.toEqual({});
     expect(readAcpSessionRecord(id)).toEqual({ cwd: OTHER });
+  });
+});
+
+describe('session cap (issue #5190 item 1)', () => {
+  it('readMaxSessions returns the default (20) when env is unset', () => {
+    vi.stubEnv('AFK_ACP_MAX_SESSIONS', '');
+    expect(readMaxSessions()).toBe(20);
+    vi.unstubAllEnvs();
+  });
+
+  it('readMaxSessions returns 0 (unlimited) when set to 0', () => {
+    vi.stubEnv('AFK_ACP_MAX_SESSIONS', '0');
+    expect(readMaxSessions()).toBe(0);
+    vi.unstubAllEnvs();
+  });
+
+  it('readMaxSessions falls back to default on non-integer input', () => {
+    vi.stubEnv('AFK_ACP_MAX_SESSIONS', 'banana');
+    expect(readMaxSessions()).toBe(20);
+    vi.unstubAllEnvs();
+  });
+
+  it('session/new rejects with RESOURCE_EXHAUSTED when cap is reached', async () => {
+    vi.stubEnv('AFK_ACP_MAX_SESSIONS', '2');
+    try {
+      const ctx = makeCtx(0);
+      await handleSessionNew(ctx, { cwd: WS, mcpServers: [] });
+      await handleSessionNew(ctx, { cwd: WS, mcpServers: [] });
+      expect(ctx.sessions.size).toBe(2);
+      const err = await handleSessionNew(ctx, { cwd: WS, mcpServers: [] }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(AcpError);
+      expect((err as AcpError).code).toBe(RESOURCE_EXHAUSTED);
+      // No new session was added.
+      expect(ctx.sessions.size).toBe(2);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('session/load rejects with RESOURCE_EXHAUSTED on a non-live id when cap is reached', async () => {
+    vi.stubEnv('AFK_ACP_MAX_SESSIONS', '1');
+    try {
+      const ctx = makeCtx(0);
+      await handleSessionNew(ctx, { cwd: WS, mcpServers: [] });
+      expect(ctx.sessions.size).toBe(1);
+      // A fresh (non-live) load should be blocked.
+      const id = 'cap-test-load';
+      writeAcpSessionRecord(id, { cwd: WS });
+      const err = await handleRestore(ctx, { sessionId: id, cwd: WS, mcpServers: [] }, 'resume').catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(AcpError);
+      expect((err as AcpError).code).toBe(RESOURCE_EXHAUSTED);
+      expect(ctx.sessions.size).toBe(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('reopening a live session does not count toward the cap', async () => {
+    vi.stubEnv('AFK_ACP_MAX_SESSIONS', '1');
+    try {
+      const ctx = makeCtx(0);
+      const { sessionId } = await handleSessionNew(ctx, { cwd: WS, mcpServers: [] });
+      expect(ctx.sessions.size).toBe(1);
+      // Reopening the already-live session must not be blocked by the cap.
+      await expect(handleRestore(ctx, { sessionId, cwd: WS, mcpServers: [] }, 'resume')).resolves.toEqual({});
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('after a session is closed, a new one can be created under the cap', async () => {
+    vi.stubEnv('AFK_ACP_MAX_SESSIONS', '1');
+    try {
+      const ctx = makeCtx(0);
+      const { sessionId } = await handleSessionNew(ctx, { cwd: WS, mcpServers: [] });
+      ctx.sessions.delete(sessionId); // simulate close
+      await expect(handleSessionNew(ctx, { cwd: WS, mcpServers: [] })).resolves.toBeDefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

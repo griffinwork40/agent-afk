@@ -435,20 +435,26 @@ describe('subagent billing settled by amount across a cancel', () => {
       getLastResponseMetadata: () => null,
     }) as unknown as IAgentSession);
     h.handle._pendingUserMessages.push('follow-up');
-    await h.handle.run('go');
+    // #5544 fix: drain errors are no longer swallowed — a cancel() during a drain
+    // turn now causes run() to reject (correctly classified as cancelled) instead
+    // of silently returning the first-turn message as success.
+    await expect(h.handle.run('go')).rejects.toThrow();
     await h.handle._pendingCancellationWrite;
 
     // The cancelled row carries what was known at cancel time (turn 1 only).
     const [cancelled] = h.rows('cancelled');
     if (cancelled?.kind !== 'subagent_lifecycle' || cancelled.payload.transition !== 'cancelled') throw new Error('no row');
     expect(cancelled.payload.tokens).toEqual(turn1);
-    // Two reports — the cancel's turn-1 settlement and the success delta.
+    // Exactly one succeeded row — none. The run was cancelled, not succeeded.
+    expect(h.rows('succeeded')).toHaveLength(0);
+    // One report from the post-cancel billing delta settlement in run()'s catch branch.
     expect(h.onSucceeded).toHaveBeenCalledTimes(2);
     const snap = h.acc.snapshot();
     expect(snap.subagentBilling?.total).toEqual(sum);
-    expect(snap.subagentCompletedCount).toBe(1);
-    // Legacy counters keep their latest-turn semantics, untouched by billing.
-    expect(snap.subagentRunningTokens.input).toBe(12_000);
+    // Not completed (cancelled, not succeeded).
+    expect(snap.subagentCompletedCount).toBe(0);
+    // Legacy success-only counters are not updated for cancelled runs.
+    expect(snap.subagentRunningTokens.input).toBe(0);
   });
 
   it("run()'s post-cancel catch branch reports only the post-cancel delta", async () => {

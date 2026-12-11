@@ -87,9 +87,57 @@
     },
     {
       "kind": "command",
+      "name": "afk serve",
+      "reason": "New hosted-server mode command (B3). Binds 0.0.0.0:8080, requires --token, enables bypassPermissions and workspace-write sandbox automatically. No hand-written guide yet.",
+      "added": "2026-12-06"
+    },
+    {
+      "kind": "command",
       "name": "afk trace export-otlp",
       "reason": "Listed only in the generated CLI reference; no hand-written guide covers converting a sealed witness trace to OTLP/JSON yet.",
       "added": "2026-11-12"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.toolHealth.cron",
+      "reason": "New config key for daemon tool-health check scheduling; needs guide coverage on the daemon configuration page.",
+      "added": "2026-12-07"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.toolHealth.enabled",
+      "reason": "New config key for toggling daemon tool-health checks; needs guide coverage on the daemon configuration page.",
+      "added": "2026-12-07"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.worktreePrune.cron",
+      "reason": "New config key for daemon worktree-prune scheduling; needs guide coverage on the daemon configuration page.",
+      "added": "2026-12-07"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.worktreePrune.enabled",
+      "reason": "New config key for toggling daemon worktree pruning; needs guide coverage on the daemon configuration page.",
+      "added": "2026-12-07"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.worktreePrune.maxAgeDaysClean",
+      "reason": "New config key for clean-worktree sweep age threshold; needs guide coverage on the daemon configuration page.",
+      "added": "2026-12-07"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.worktreePrune.maxAgeDaysDirty",
+      "reason": "New config key for dirty-worktree sweep age threshold; needs guide coverage on the daemon configuration page.",
+      "added": "2026-12-07"
+    },
+    {
+      "kind": "config",
+      "name": "daemon.worktreePrune.scope",
+      "reason": "New config key for worktree-prune sweep scope; needs guide coverage on the daemon configuration page.",
+      "added": "2026-12-07"
     },
     {
       "kind": "config",
@@ -144,6 +192,12 @@
       "name": "/recall",
       "reason": "Listed only in the generated slash-command reference; no hand-written guide covers inspecting scored episode candidates for the current git context yet.",
       "added": "2026-11-12"
+    },
+    {
+      "kind": "slash",
+      "name": "/subagent-model",
+      "reason": "New slash command for switching the default subagent model mid-session. Document on the interactive-session guide page.",
+      "added": "2026-12-07"
     },
     {
       "kind": "slash",

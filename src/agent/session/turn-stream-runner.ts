@@ -25,12 +25,14 @@ import {
   type InterruptTarget,
 } from './turn-stream-runner.abandoned-turn.js';
 import { transformProviderEvent, type TransformDeps } from './stream-consumer.js';
+import { prependFrameworkContext } from './framework-context-envelope.js';
 import type { AccountingAccumulator } from './accounting-accumulator.js';
 import type { LedgerLifecycle } from './ledger-lifecycle.js';
 import type { OutputBroadcast } from './output-broadcast.js';
 import type { SessionStateManager } from './session-state.js';
 import type {
   AgentConfig,
+  InputStreamRef,
   OutputEvent,
   ResponseMetadata,
   SessionState,
@@ -117,6 +119,14 @@ export class TurnStreamRunner {
    * the time the provider calls this seam.
    */
   private _activeDeps: TransformDeps | null = null;
+  /**
+   * Set by `consumeDoneEvent`'s `finally` block when the real `done` has been
+   * recorded to the ledger. Read by `runStream`'s outer `finally` to avoid a
+   * double-done when `dispatchTurnStop` throws: the real `done` is already in
+   * the ledger so `recordSyntheticDone` must be suppressed. Reset at the top
+   * of each turn.
+   */
+  private _doneRecordedThisTurn = false;
   /**
    * The provider turn in flight and the send waiting behind it. The single
    * source of truth for "is a provider turn still running?", which session
@@ -205,18 +215,17 @@ export class TurnStreamRunner {
 
   /**
    * Drain queued framework context, prepending it to the outbound content
-   * (FIFO). Clears the queue so context is delivered exactly once.
+   * (FIFO) inside the harness-owned `<framework-context>` envelope so readers
+   * can split it from what the user typed. Clears the queue so context is
+   * delivered exactly once.
    */
   withPendingContext(
     content: string | ContentBlockParam[],
   ): string | ContentBlockParam[] {
     const { getPendingFrameworkContext, setPendingFrameworkContext } = this.deps;
     const pending = getPendingFrameworkContext();
-    if (pending.length === 0) return content;
-    const prefix = pending.join('\n\n');
     setPendingFrameworkContext([]);
-    if (typeof content === 'string') return `${prefix}\n\n${content}`;
-    return [{ type: 'text', text: prefix }, ...content];
+    return prependFrameworkContext(pending, content);
   }
 
   /** Create the session ledger writer on first use. */
@@ -344,6 +353,24 @@ export class TurnStreamRunner {
         ? effectiveContent
         : this.summarize(effectiveContent);
 
+    // R2.2 (#5562): run all fallible preparation BEFORE pushing to the input
+    // stream. The input stream is a FIFO shared with the provider; once a
+    // message is pushed, a later send that reaches the provider can read it as
+    // its own. If `ensureLedger` throws after the push but before `startTurn`,
+    // no open turn exists to drain the pending message, so it leaks into the
+    // next turn. Guard pattern mirrors R2.1 (onTurnStart throw, issue #5175).
+    try {
+      this.ensureLedger();
+    } catch (err) {
+      this.turns.withdraw(send);
+      throw err;
+    }
+
+    // `content` is the caller's own message; `effectiveContent` may carry
+    // drained framework context in front of it. Record both so the web
+    // session list can title the session from what the user actually typed.
+    const inputSummary = typeof content === 'string' ? content : this.summarize(content);
+
     const userMessage: Message = {
       role: 'user',
       content: historySummary,
@@ -352,11 +379,6 @@ export class TurnStreamRunner {
     this.deps.conversationHistory.push(userMessage);
     inputStream.pushUserMessage(effectiveContent);
 
-    this.ensureLedger();
-    // `content` is the caller's own message; `effectiveContent` may carry
-    // drained framework context in front of it. Record both so the web
-    // session list can title the session from what the user actually typed.
-    const inputSummary = typeof content === 'string' ? content : this.summarize(content);
     this.deps.ledger.recordUser(historySummary, inputSummary);
 
     this.deps.incInboundMessageCount();
@@ -381,6 +403,7 @@ export class TurnStreamRunner {
     // turn so events.jsonl readers always record cost/duration/stopReason.
     let doneYielded = false;
     let threw = false;
+    this._doneRecordedThisTurn = false;
 
     // Record the wall-clock start of this turn so the synthetic `done` can
     // carry a partial elapsed duration even when the provider never reported one.
@@ -446,7 +469,7 @@ export class TurnStreamRunner {
         // single terminal while events.jsonl readers always see a `done` with
         // stopReason / durationMs. See turn-stream-runner.fatal-done.ts for the
         // stopReason mapping.
-        if (!doneYielded) this.recordSyntheticDone(turnStartMs, turn.interrupted && !turn.hadProviderError);
+        if (!doneYielded && !this._doneRecordedThisTurn) this.recordSyntheticDone(turnStartMs, turn.interrupted && !turn.hadProviderError);
       }
     }
   }
@@ -456,39 +479,79 @@ export class TurnStreamRunner {
    * ledger, broadcast. Returns the output to yield, or null. Shared by the live
    * loop and abandoned-turn settlement so a turn's events are processed the
    * same way whether or not a consumer is still reading.
+   *
+   * R1.8 (#5174): non-terminal events (every `delta.text`, `tool.output`, etc.)
+   * take a synchronous fast-path — `transformProviderEvent`, `observeProviderEvent`,
+   * `recordEvent`, and `push` are all synchronous, so there is nothing to await.
+   * Only the terminal `done` event needs to suspend for `dispatchTurnStop`.
+   * The function signature stays `Promise<OutputEvent | null>` to satisfy the
+   * `ProviderTurnHooks.consume` interface and the abandoned-turn settlement loop;
+   * the fast-path returns an already-resolved Promise that reduces async
+   * allocation overhead per non-terminal token.
    */
-  private async consumeProviderEvent(
+  private consumeProviderEvent(
     event: ProviderEvent,
     deps: TransformDeps,
   ): Promise<OutputEvent | null> {
     this.deps.observeProviderEvent?.(event);
     const output = transformProviderEvent(event, deps);
-    if (!output) return null;
+    if (!output) return Promise.resolve(null);
 
     if (output.type === 'done') {
-      this.deps.incTurnCount();
-      // A completed turn clears a prior error so the seal status
-      // reflects the FINAL turn's outcome, not any earlier error.
-      this.deps.accounting.clearProviderError();
+      // Terminal path: the only one that needs to await (dispatchTurnStop).
+      // Extracted to a separate async helper so the non-terminal fast-path
+      // above never touches the microtask queue for `await`.
+      return this.consumeDoneEvent(output, deps);
+    }
 
-      // Contract: Stop fires exactly once per top-level turn, from the
-      // session layer, so every surface (REPL, Telegram, daemon/cron,
-      // chat) gets it. It runs BEFORE `done` is yielded, so a surface
-      // never finalizes a turn whose Stop hooks are still running; the
-      // wait is bounded by STOP_HOOK_HANDLER_TIMEOUT_MS. Forks and
-      // un-wired surfaces are no-ops inside dispatchTurnStop.
-      //
-      // Finding 2: when the provider exposes setBeforeTurnEnd AND stop
-      // wiring is active, the provider seam (stop-hook-continuation.ts)
-      // already dispatched Stop BEFORE turn.completed was yielded —
-      // dispatching it again here would fire Stop twice per turn.
-      // Skip dispatchTurnStop in that case.
-      // Finding 2: use the runtime flag set by buildBeforeTurnEnd
-      // when the seam actually fired this turn. The old static check
-      // (`setBeforeTurnEnd !== undefined`) wrongly suppressed dispatch
-      // when the provider exposed the seam but it never ran.
-      const seamAlreadyDispatched =
-        this.deps.getStopWiring?.()?.stopDispatchedBySeam === true;
+    if (output.type === 'error') {
+      // Terminal-cause flag: a per-turn provider error must flip the
+      // eventual clean close from `succeeded` to `failed`.
+      this.deps.accounting.markProviderError();
+    }
+    // fall through — ledger + broadcast for all non-done events
+    // Synchronous fast-path for all non-terminal events (delta.text, tool.output,
+    // tool.use.start, assistant.message, progress, notice, …). No await needed.
+    this.deps.ledger.recordEvent(output);
+    this.deps.outputBroadcast.push(output);
+    return Promise.resolve(output);
+  }
+
+  /**
+   * Async terminal handler for `done` events. Called only once per turn.
+   * Extracted from {@link consumeProviderEvent} so the non-terminal fast-path
+   * is a plain synchronous function that returns an already-resolved Promise.
+   */
+  private async consumeDoneEvent(
+    output: Extract<OutputEvent, { type: 'done' }>,
+    deps: TransformDeps,
+  ): Promise<OutputEvent> {
+    this.deps.incTurnCount();
+    // A completed turn clears a prior error so the seal status
+    // reflects the FINAL turn's outcome, not any earlier error.
+    this.deps.accounting.clearProviderError();
+
+    // Contract: Stop fires exactly once per top-level turn, from the
+    // session layer, so every surface (REPL, Telegram, daemon/cron,
+    // chat) gets it. It runs BEFORE `done` is yielded, so a surface
+    // never finalizes a turn whose Stop hooks are still running; the
+    // wait is bounded by STOP_HOOK_HANDLER_TIMEOUT_MS. Forks and
+    // un-wired surfaces are no-ops inside dispatchTurnStop.
+    //
+    // Finding 2: when the provider exposes setBeforeTurnEnd AND stop
+    // wiring is active, the provider seam (stop-hook-continuation.ts)
+    // already dispatched Stop BEFORE turn.completed was yielded —
+    // dispatching it again here would fire Stop twice per turn.
+    // Skip dispatchTurnStop in that case.
+    // Finding 2: use the runtime flag set by buildBeforeTurnEnd
+    // when the seam actually fired this turn. The old static check
+    // (`setBeforeTurnEnd !== undefined`) wrongly suppressed dispatch
+    // when the provider exposed the seam but it never ran.
+    const seamAlreadyDispatched =
+      this.deps.getStopWiring?.()?.stopDispatchedBySeam === true;
+    // Finding 2 (#5486): record `done` in a `finally` block so it lands in the
+    // ledger and is broadcast even when `dispatchTurnStop` throws.
+    try {
       if (!seamAlreadyDispatched) {
         await dispatchTurnStop({
           config: this.deps.getConfig(),
@@ -499,13 +562,11 @@ export class TurnStreamRunner {
           toolEvents: deps._turnToolEvents ?? [],
         });
       }
-    } else if (output.type === 'error') {
-      // Terminal-cause flag: a per-turn provider error must flip the
-      // eventual clean close from `succeeded` to `failed`.
-      this.deps.accounting.markProviderError();
+    } finally {
+      this._doneRecordedThisTurn = true;
+      this.deps.ledger.recordEvent(output);
+      this.deps.outputBroadcast.push(output);
     }
-    this.deps.ledger.recordEvent(output);
-    this.deps.outputBroadcast.push(output);
     return output;
   }
 
@@ -523,6 +584,24 @@ export class TurnStreamRunner {
    * Queue hook-generated framework context for delivery with the next real
    * outbound user message. See the displacement-bug rationale in AgentSession.
    */
+
+  /** Withdraw only the last matching entry that has not yet been drained. */
+  withdrawFrameworkContext(text: string): void {
+    const pending = this.deps.getPendingFrameworkContext();
+    const index = pending.lastIndexOf(text.trim());
+    if (index >= 0) this.deps.setPendingFrameworkContext(pending.filter((_, i) => i !== index));
+  }
+
+  /** Expose input channels without giving callers access to the runner. */
+  createInputStreamRef(pushUserMessage: InputStreamRef['pushUserMessage']): InputStreamRef {
+    return {
+      pushUserMessage,
+      queueFrameworkContext: (text) => this.queueFrameworkContext(text),
+      withdrawFrameworkContext: (text) => this.withdrawFrameworkContext(text),
+    };
+  }
+
+  /** Queue framework context for delivery with the next real outbound user message. */
   queueFrameworkContext(text: string): void {
     const trimmed = text.trim();
     if (trimmed.length === 0) return;

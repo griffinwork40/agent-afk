@@ -63,6 +63,15 @@ export interface FakeServerConfig {
   commandEdits?: unknown[];
   /** Delay (ms) between receiving executeCommand and pushing the first edit. */
   commandDelayMs?: number;
+  /**
+   * Path to a file the server polls for (100 ms interval) before pushing the
+   * first edit. Use instead of `commandDelayMs` for deterministic tests: the
+   * test creates the file once the concurrent work it needs to complete is done.
+   * When both `commandHoldFile` and `commandDelayMs` are set, `commandHoldFile`
+   * takes precedence.
+   * @see commandDelayMs
+   */
+  commandHoldFile?: string;
 }
 
 /** Write the fake server script to `scriptPath`. */
@@ -116,6 +125,10 @@ const handle = (m) => {
     if (cfg.requestError) return send({ id: m.id, error: { code: -32601, message: 'nope' } });
     if (m.method === 'workspace/executeCommand' && commandEdits) {
       commandId = m.id;
+      if (cfg.commandHoldFile) {
+        const poll = () => fs.existsSync(cfg.commandHoldFile) ? pushEdit(1) : setTimeout(poll, 100);
+        return void setTimeout(poll, 0);
+      }
       return cfg.commandDelayMs ? void setTimeout(() => pushEdit(1), cfg.commandDelayMs) : pushEdit(1);
     }
     return send({ id: m.id, result: results[m.method] === undefined ? null : results[m.method] });

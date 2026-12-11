@@ -21,7 +21,6 @@ Common options:
 | --- | --- | --- |
 | `-m, --model <model>` | configured default | Model for every session on this server |
 | `--max-turns <n>` | `0` | Maximum messages sent per session (`0` means no cap; a negative or non-numeric value is rejected). A prompt past the cap is answered with `stopReason: "max_turn_requests"` and the session stays open |
-| `--dangerously-skip-permissions` | off | Skip all permission prompts for every session (see [Permissions](#permissions)) |
 
 Any model the CLI can route works on this surface. The `--model` flag selects a model using the same provider-routing logic as the terminal. The approval prompt is forwarded for every provider family.
 
@@ -183,7 +182,6 @@ Before executing any tool that requires consent, the server sends a `session/req
 | `git_read` metadata, or content limited to paths inside `cwd` | Auto-allow |
 | `worktree list` | Auto-allow |
 | Write tools, `bash`, `test_run`, web tools, delegation tools, MCP tools, unknown tools | Ask |
-| `--dangerously-skip-permissions` | Skip the bridge entirely |
 
 `options` always includes `allow_once` and `reject_once`. `allow_always` is offered only for the file editing tools `write_file`, `edit_file` and `patch_apply`, and only when every path the call names is inside `cwd` and the call carries no argument the server does not recognise for that tool. Every other tool is asked every time with allow once or reject only: `bash`, `test_run`, delegation tools (`agent`, `skill`, `compose`, `remote_agent`), `model_complete`, `image_generate`, `image_edit`, mutating `worktree` actions, web tools, every MCP tool and any tool not named here.
 
@@ -210,10 +208,6 @@ Reply with one of these outcome shapes:
 ```
 
 A rejected tool produces a failed `tool_call_update` with text `Permission denied: rejected`. The model may continue after an ordinary rejection. A cancelled outcome stops the turn with `stopReason: "cancelled"`. Unanswered requests time out after 120 seconds with an explicit deny.
-
-<Callout type="warn">
-`--dangerously-skip-permissions` is a server-wide setting. Every session on this server runs without permission prompts. Use only in a trusted, externally sandboxed environment. The flag provides no sandbox of its own.
-</Callout>
 
 ## Cancellation
 

@@ -163,6 +163,14 @@ export interface RunForegroundArgs {
    * When omitted the registry falls back to the global goal key.
    */
   projectKey?: string;
+  /**
+   * The child's working directory when it differs from the parent's cwd.
+   * Present for worktree-isolated runs (`isolationTeardown.worktreePath`) and
+   * explicit cwd-override dispatches (`parsed.cwd`). When set, the failure
+   * payload includes this directory plus its git branch, HEAD SHA, and dirty
+   * file count so the parent can triage without listing worktrees.
+   */
+  childCwd?: string;
 }
 
 /**
@@ -194,6 +202,19 @@ export async function runForegroundWithPromotion(args: RunForegroundArgs): Promi
   // Invariant: abort wiring precedes trigger registration, which precedes starting the run.
   const { abortListener, startedAt, promotionSignal, resolveJob } = prepareForegroundRun(args);
   let promoted = false;
+
+  // L2-01: Check signal.aborted AFTER prepareForegroundRun installs the abort listener.
+  // forkSubagent is multi-step (hook dispatch, read-scope lookup, usage gate, isolation
+  // setup, telemetry append) — an abort landing during those awaits sets signal.aborted
+  // but the listener installed by prepareForegroundRun was not yet present to fire
+  // handle.cancel(). Checking here — after the listener is wired — closes the window:
+  // the already-aborted signal never delivers a future 'abort' event, so we cancel
+  // explicitly and bail before starting the run.
+  if (signal.aborted) {
+    signal.removeEventListener('abort', abortListener);
+    void handle.cancel();
+    return { content: 'Agent tool call aborted before run started', isError: true };
+  }
 
   // Invariant (in-turn SubagentStop delivery): SubagentStop fires from `handle.teardown()` in the
   // `finally` below, BEFORE execute() resolves, so a foreground `agent` fork carries the stop
@@ -307,7 +328,7 @@ export async function runForegroundWithPromotion(args: RunForegroundArgs): Promi
     const result = outcome.kind === 'result' ? outcome.result : await runPromise;
 
     // Invariant: shape synchronously and assign before teardown appends the stop note.
-    toolResult = foregroundCompletionResult({ handle, identity, parentSessionId, depth, model, parentModel, idPrefix }, result, startedAt);
+    toolResult = foregroundCompletionResult({ handle, identity, parentSessionId, depth, model, parentModel, idPrefix, childCwd: args.childCwd }, result, startedAt);
     return toolResult;
   } catch (err) {
     // Defense in depth: an unexpected throw (e.g. timeout that surfaces

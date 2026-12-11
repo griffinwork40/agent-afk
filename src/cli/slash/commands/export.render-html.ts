@@ -10,6 +10,7 @@
  * @module cli/slash/commands/export.render-html
  */
 
+import { redactInlineSecrets } from '../../../agent/session/prompt-dump.js';
 import { formatCost, formatDuration } from '../../format-utils.js';
 import type { TurnRecord, SessionStats } from '../types.js';
 
@@ -83,12 +84,12 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:.8rem;
 const HTML_RESULT_LIMIT = 8000;
 
 function renderToolHtml(toolName: string, input: string, result: string | undefined, isError: boolean): string {
-  const safeInput = escapeHtml(input);
+  const safeInput = escapeHtml(redactInlineSecrets(input));
   // Invariant: slice the raw string BEFORE escapeHtml so we never cut mid-entity
   // (e.g. splitting "&amp;" would produce a broken entity in the output).
   let safeResult = '';
   if (result !== undefined) {
-    const raw = result;
+    const raw = redactInlineSecrets(result);
     const omitted = raw.length > HTML_RESULT_LIMIT ? raw.length - HTML_RESULT_LIMIT : 0;
     const truncated = omitted > 0 ? `${raw.slice(0, HTML_RESULT_LIMIT)}\n[truncated — ${omitted} chars omitted]` : raw;
     safeResult = escapeHtml(truncated);
@@ -127,10 +128,10 @@ function renderTurnHtml(turn: TurnRecord, index: number): string {
     `<div class="turn-header"><strong>Turn ${index + 1}</strong>${metaStr}</div>`,
     `<div class="turn-body">`,
     `<div class="role-label role-user">User</div>`,
-    `<div class="prose">${escapeHtml(turn.user)}</div>`,
+    `<div class="prose">${escapeHtml(redactInlineSecrets(turn.user))}</div>`,
     toolsHtml,
     `<div class="role-label role-assistant" style="margin-top:.75rem">Assistant</div>`,
-    `<div class="prose">${escapeHtml(turn.assistant)}</div>`,
+    `<div class="prose">${escapeHtml(redactInlineSecrets(turn.assistant))}</div>`,
     `</div>`,
     `</div>`,
   ].join('\n');

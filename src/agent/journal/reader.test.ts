@@ -10,6 +10,7 @@ import {
   listSubagentJournals,
   loadJournalFold,
   loadJournalMessages,
+  readJournalMetaCwd,
   readJournalRecords,
 } from './reader.js';
 import type { JournalRecord } from './types.js';
@@ -134,5 +135,87 @@ describe('subagent journals + findToolResult', () => {
     j.append(0, assistant('tu-1'));
     await j.flush();
     expect(findToolResult('plain', 'tu-1')).toBeNull();
+  });
+});
+
+const metaLine = (cwd?: string): string =>
+  JSON.stringify({ v: 1, ts: 1, kind: 'meta', sessionId: 's', writerId: 'w', ...(cwd !== undefined ? { cwd } : {}) });
+
+describe('readJournalMetaCwd', () => {
+  it('returns cwd from a meta record on the first line', () => {
+    fs.mkdirSync(getSessionLedgerDir('cwd-first'), { recursive: true });
+    fs.writeFileSync(getSessionJournalPath('cwd-first'), metaLine('/home/user') + '\n');
+    expect(readJournalMetaCwd('cwd-first')).toBe('/home/user');
+  });
+
+  it('returns undefined when meta has no cwd', () => {
+    fs.mkdirSync(getSessionLedgerDir('cwd-none'), { recursive: true });
+    fs.writeFileSync(getSessionJournalPath('cwd-none'), metaLine() + '\n');
+    expect(readJournalMetaCwd('cwd-none')).toBeUndefined();
+  });
+
+  it('returns undefined when meta cwd is empty string', () => {
+    fs.mkdirSync(getSessionLedgerDir('cwd-empty'), { recursive: true });
+    fs.writeFileSync(getSessionJournalPath('cwd-empty'), metaLine('') + '\n');
+    expect(readJournalMetaCwd('cwd-empty')).toBeUndefined();
+  });
+
+  it('returns undefined for absent or unsafe session ids', () => {
+    expect(readJournalMetaCwd('no-exist')).toBeUndefined();
+    expect(readJournalMetaCwd('../bad')).toBeUndefined();
+  });
+
+  it('scans past non-meta preamble to find the meta record', () => {
+    fs.mkdirSync(getSessionLedgerDir('cwd-preamble'), { recursive: true });
+    const mark = JSON.stringify({ v: 1, ts: 1, kind: 'mark', label: 'start' });
+    fs.writeFileSync(
+      getSessionJournalPath('cwd-preamble'),
+      mark + '\n' + metaLine('/projects/app') + '\n',
+    );
+    expect(readJournalMetaCwd('cwd-preamble')).toBe('/projects/app');
+  });
+
+  it('rejects lines with wrong JOURNAL_VERSION', () => {
+    fs.mkdirSync(getSessionLedgerDir('cwd-badver'), { recursive: true });
+    const wrongVer = JSON.stringify({ v: 99, ts: 1, kind: 'meta', sessionId: 's', writerId: 'w', cwd: '/bad' });
+    fs.writeFileSync(getSessionJournalPath('cwd-badver'), wrongVer + '\n');
+    expect(readJournalMetaCwd('cwd-badver')).toBeUndefined();
+  });
+
+  it('returns undefined for an empty journal file', () => {
+    fs.mkdirSync(getSessionLedgerDir('cwd-emptyfile'), { recursive: true });
+    fs.writeFileSync(getSessionJournalPath('cwd-emptyfile'), '');
+    expect(readJournalMetaCwd('cwd-emptyfile')).toBeUndefined();
+  });
+
+  it('succeeds on a file larger than the read buffer (meta on first line)', () => {
+    fs.mkdirSync(getSessionLedgerDir('cwd-large'), { recursive: true });
+    // Meta on the first line, then a payload far exceeding any reasonable head-read buffer.
+    // This test is specifically meaningful for the bounded-read path: the second line is
+    // >50 KB so a whole-file read would return a different record set, but we still find
+    // the meta because it lands in the first META_READ_BYTES (8192) window.
+    const bigPayload = JSON.stringify(ap(0, 'x'.repeat(50_000)));
+    fs.writeFileSync(
+      getSessionJournalPath('cwd-large'),
+      metaLine('/small/read') + '\n' + bigPayload + '\n',
+    );
+    expect(readJournalMetaCwd('cwd-large')).toBe('/small/read');
+  });
+
+  it('returns undefined when the meta line starts beyond the 8192-byte boundary', () => {
+    // Finding 3 (#5519): no prior test covered a meta line that is pushed past
+    // META_READ_BYTES by a large preamble line.  The bounded read must not
+    // find the meta, so readJournalMetaCwd fails open (returns undefined).
+    fs.mkdirSync(getSessionLedgerDir('cwd-boundary'), { recursive: true });
+    // A non-meta record whose JSON serialisation is just over 8192 bytes.
+    // parseJournalLine will reject it (kind 'mark' + oversized label), but it
+    // occupies the entire read window so the meta record following it is never
+    // seen by the bounded read.
+    const preamble = JSON.stringify({ v: 1, ts: 1, kind: 'mark', label: 'x'.repeat(8200) });
+    fs.writeFileSync(
+      getSessionJournalPath('cwd-boundary'),
+      preamble + '\n' + metaLine('/should/not/be/seen') + '\n',
+    );
+    expect(readJournalMetaCwd('cwd-boundary')).toBeUndefined();
   });
 });

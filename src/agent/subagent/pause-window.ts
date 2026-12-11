@@ -57,7 +57,8 @@ export function pauseWindowMs(event: OutputEvent, now: number = Date.now()): num
     // resetsAt may be days away for a far-reset park (where we give up after
     // TWO_HOURS_MS), so using it for watchdog/ceiling arithmetic would arm
     // timers for days instead of the bounded 2-hour window.
-    const deadline = event.waitDeadline ?? event.resetsAt;
+    const resetsAt = event.reason === 'usage-limit' ? event.resetsAt : undefined;
+    const deadline = event.waitDeadline ?? resetsAt;
     if (deadline === undefined) return undefined;
     return deadline.getTime() - now + PAUSE_WINDOW_SLACK_MS;
   }
@@ -82,7 +83,9 @@ export function pauseWindowMs(event: OutputEvent, now: number = Date.now()): num
  */
 export function describePauseEvent(event: OutputEvent): string | undefined {
   if (event.type === 'paused') {
-    const resetsAt = event.resetsAt !== undefined ? event.resetsAt.toISOString() : 'unknown';
+    const resetsAt = event.reason === 'usage-limit' && event.resetsAt !== undefined
+      ? event.resetsAt.toISOString()
+      : 'unknown';
     return `paused (${event.reason}, resetsAt=${resetsAt})`;
   }
   if (event.type === 'rate_limit') {

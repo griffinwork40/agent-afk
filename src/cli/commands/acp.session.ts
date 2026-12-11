@@ -53,7 +53,7 @@ export interface AcpSessionHandle {
 
 export async function buildAcpSession(opts: AcpSessionOptions): Promise<AcpSessionHandle> {
   const { model, maxTurns } = opts;
-  const permissionMode = 'bypassPermissions' as const;
+  const permissionMode = 'bypassPermissions';
   const cwd = opts.cwd ?? process.cwd();
   const resources = new AcpSessionResources();
   try {
@@ -97,7 +97,7 @@ export async function buildAcpSession(opts: AcpSessionOptions): Promise<AcpSessi
       // limit (website/content/docs/surfaces/acp.mdx:264); background dispatch
       // is omitted intentionally, not accidentally.
     });
-    const shutdown = withContinuationDispose(managerShutdownConfig(rootManager, composeExecutor), continuationRegistry);
+    const shutdown = withContinuationDispose(managerShutdownConfig(rootManager, composeExecutor, undefined, continuationRegistry), continuationRegistry);
     const drainSubagents = onceAcpShutdown(shutdown.drainSubagents);
     // Invariant: drainSubagents is called twice on a normal close: once by
     // session.close() (which calls it internally via AgentSession) and once

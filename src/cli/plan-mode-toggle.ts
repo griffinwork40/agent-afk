@@ -3,7 +3,7 @@
  *
  * `togglePlanMode` is used by the `/plan` slash command. (Shift+Tab no longer
  * calls it directly — it routes through `cyclePermissionMode` in
- * `permission-mode-cycle.ts`, which advances the ring default → plan → bypass.)
+ * `permission-mode-cycle.ts`, which advances the ring plan → bypassPermissions.)
  * It flips the session permission mode and mirrors the result onto
  * `stats.permissionMode` — the value the REPL prompt and status line read.
  *
@@ -33,7 +33,7 @@ let hasShownFirstUseTip = false;
 function describeRestoredMode(mode: PermissionMode): string {
   switch (mode) {
     case 'bypassPermissions':
-      return 'bypass restored — no prompts, read/write any path';
+      return 'unrestricted restored — no prompts, read/write any path';
     case 'acceptEdits':
       return 'accept-edits restored — edits auto-approved';
     case 'dontAsk':

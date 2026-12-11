@@ -7,6 +7,7 @@
  *
  * Safety contract:
  *   - 'send' risk entries are blocked unless `env.AFK_GMAIL_ALLOW_SEND === '1'`.
+ *   - `env.AFK_GMAIL_NO_SEND === '1'` is a hard kill-switch that overrides ALLOW_SEND.
  *   - `--gmail-no-send` is passed as belt-and-suspenders unless ALLOW_SEND=1.
  *   - In `NODE_ENV=test`, `--dry-run` is always appended.
  *   - Binary existence is checked via `fs.access` before spawning.
@@ -37,12 +38,27 @@ function resolveAccount(
   inputAccount: string | undefined,
 ): { account: string | undefined } | { error: ToolResult } {
   const account = inputAccount ?? env.AFK_GMAIL_DEFAULT_ACCOUNT;
+  const allowlist = env.AFK_GMAIL_ACCOUNTS;
+  const hasAllowlist = allowlist !== undefined && allowlist !== '';
+
   if (account === undefined || account === '') {
+    // When an allowlist is configured, an unresolved account is a policy
+    // violation — the subprocess must not launch with gog's own default.
+    if (hasAllowlist) {
+      return {
+        error: {
+          content:
+            'AFK_GMAIL_ACCOUNTS is configured but no account was supplied and ' +
+            'AFK_GMAIL_DEFAULT_ACCOUNT is not set. Provide an explicit account.',
+          isError: true,
+        },
+      };
+    }
     return { account: undefined };
   }
-  const allowlist = env.AFK_GMAIL_ACCOUNTS;
-  if (allowlist !== undefined && allowlist !== '') {
-    const permitted = allowlist.split(',').map((s) => s.trim()).filter(Boolean);
+
+  if (hasAllowlist) {
+    const permitted = allowlist!.split(',').map((s) => s.trim()).filter(Boolean);
     if (!permitted.includes(account)) {
       return {
         error: {
@@ -70,6 +86,9 @@ function buildArgv(
   for (const [key, def] of Object.entries(entry.args) as [string, CliToolArgDef][]) {
     // 'account' is handled separately via resolveAccount
     if (key === 'account') continue;
+    // executor-only args (e.g. reply_all) are consumed by the executor layer
+    // to select a subcommand and must not be forwarded to argv building.
+    if (def.executorOnly) continue;
 
     const raw = input[key];
 
@@ -136,6 +155,15 @@ export async function executeCliTool(
 
   // --- Send-risk gate ----------------------------------------------------------
   if (entry.risk === 'send') {
+    // AFK_GMAIL_NO_SEND is a hard kill-switch that overrides ALLOW_SEND.
+    if (env.AFK_GMAIL_NO_SEND === '1') {
+      return {
+        content:
+          'Gmail send operations are blocked by AFK_GMAIL_NO_SEND=1.',
+        isError: true,
+        durationMs: Date.now() - start,
+      };
+    }
     if (env.AFK_GMAIL_ALLOW_SEND !== '1') {
       return {
         content:
@@ -168,7 +196,7 @@ export async function executeCliTool(
 
   // --- Determine effective cmd (reply_all may switch subcommand) ---------------
   let cmd = entry.cmd;
-  if (entry.name === 'gmail_reply' && rec['reply_all'] === true) {
+  if (entry.name === 'gmail_reply' && (rec['reply_all'] === true || rec['reply_all'] === 'true')) {
     cmd = ['gmail', 'reply-all'];
   }
 
@@ -184,12 +212,8 @@ export async function executeCliTool(
   // Forced flags first
   args.push(...entry.forcedFlags);
 
-  // Belt-and-suspenders: add --gmail-no-send on every send-risk call.
-  // The send-risk gate above already blocks execution when ALLOW_SEND is not
-  // set, so reaching this line means ALLOW_SEND=1; the flag is still appended
-  // unconditionally so the gog binary itself enforces the same no-send posture
-  // as a second line of defence even when invoked in send-allowed mode.
-  if (entry.risk === 'send') {
+  // Belt-and-suspenders: add --gmail-no-send unless explicitly allowed
+  if (entry.risk === 'send' && env.AFK_GMAIL_ALLOW_SEND !== '1') {
     args.push('--gmail-no-send');
   }
 
