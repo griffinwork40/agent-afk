@@ -1,8 +1,8 @@
 /**
  * Tool handlers for the durable cross-session state store.
  *
- * Factory function that produces a Map of tool handlers for the five state
- * tools (state_get, state_put, state_cas, state_delete, state_query).
+ * Factory function that produces a Map of tool handlers for the four state
+ * tools (state_get, state_put, state_delete, state_query).
  * Each handler validates its input with Zod and delegates to StateStore.
  *
  * @module agent/state/state-tools
@@ -32,15 +32,6 @@ const PutInput = z.object({
   metadata: z.unknown().optional(),
 });
 
-const CasInput = z.object({
-  namespace: namespaceKey,
-  key: namespaceKey,
-  expected_version: z.number(),
-  value: z.unknown(),
-  ttl_ms: z.number().int().positive().optional(),
-  metadata: z.unknown().optional(),
-});
-
 const DeleteInput = z.object({
   namespace: namespaceKey,
   key: namespaceKey,
@@ -52,17 +43,16 @@ const QueryInput = z.object({
   limit: z.number().int().positive().max(100).optional(),
 });
 
-/** Names of all five state tool handlers — used to populate allowedTools lists. */
+/** Names of all four state tool handlers — used to populate allowedTools lists. */
 export const STATE_TOOL_NAMES = [
   'state_get',
   'state_put',
-  'state_cas',
   'state_delete',
   'state_query',
 ] as const;
 
 /**
- * Create tool handlers for the five state store tools.
+ * Create tool handlers for the four state store tools.
  *
  * @param store - The StateStore instance to delegate to.
  * @param sessionId - Optional session ID recorded as the `producer` on writes.
@@ -92,26 +82,6 @@ export function createStateHandlers(
     try {
       const { namespace, key, value, ttl_ms, metadata } = PutInput.parse(input);
       const result = store.put(namespace, key, value, { ttl_ms, metadata }, sessionId);
-      return { content: JSON.stringify(result) };
-    } catch (err) {
-      return { content: String(err), isError: true };
-    }
-  });
-
-  // ── state_cas ────────────────────────────────────────────────────────────
-
-  handlers.set('state_cas', async (input) => {
-    try {
-      const { namespace, key, expected_version, value, ttl_ms, metadata } =
-        CasInput.parse(input);
-      const result = store.cas(
-        namespace,
-        key,
-        expected_version,
-        value,
-        { ttl_ms, metadata },
-        sessionId,
-      );
       return { content: JSON.stringify(result) };
     } catch (err) {
       return { content: String(err), isError: true };

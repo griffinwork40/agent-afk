@@ -74,7 +74,7 @@ export interface BuildDispatcherOpts {
   /**
    * When true, this is a non-interactive surface (daemon, scheduler/cron,
    * one-shot chat) where no human answers elicitations. Strip `ask_question`
-   * only (not `terminal_font_size`). Parity with the `config.isNonInteractive`
+   * Parity with the `config.isNonInteractive`
    * toolDefs filter in AnthropicDirectProvider. Also forwarded to the
    * Drives the ask_question strip ONLY; the bash-restriction floor reads
    * {@link headless} instead (#2302).

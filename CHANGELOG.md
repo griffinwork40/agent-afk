@@ -12,6 +12,8 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [7.6.0] - 2026-12-11
+
 ### Added
 - startup project picker when launched from home directory (#5613) (cc1f2087e)
 - add hosted mode — WebSocket transport, JWT auth, and `afk serve` (#5529) (8c54408b5)
