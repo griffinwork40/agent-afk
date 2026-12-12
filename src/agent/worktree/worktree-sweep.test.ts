@@ -986,6 +986,119 @@ describe('orphaned-registration-prune', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 6b. foreign-orphaned-registration (entries outside .afk-worktrees/)
+// ---------------------------------------------------------------------------
+
+describe('foreign-orphaned-registration', () => {
+  it('detects orphaned registration outside .afk-worktrees/', async () => {
+    const foreignPath = join(repoRoot, '..', 'afk-foreign-ghost-unlocked');
+
+    const mainBlock = worktreeBlock({ path: repoRoot });
+    const foreignBlock = worktreeBlock({ path: foreignPath, head: 'fff111' });
+    const porcelainOut = `${mainBlock}\n\n${foreignBlock}\n`;
+
+    const mock = makeMock(async ({ args }) => {
+      if (args.includes('list') && args.includes('--porcelain')) {
+        return { stdout: porcelainOut, stderr: '' };
+      }
+      return { stdout: '', stderr: '' };
+    });
+
+    const result = await runSweep({
+      execFile: mock as ExecFileFn,
+      repoRoot,
+      lockPath: lockFile,
+      dryRun: false,
+      telemetryPath: telemetryFile,
+    });
+
+    const orphans = result.candidates.filter((c) => c.verdict === 'orphaned-registration');
+    expect(orphans).toHaveLength(1);
+    expect(orphans[0]?.path).toBe(foreignPath);
+    expect(orphans[0]?.owner).toBe('unknown');
+  });
+
+  it('unlocks locked foreign orphan before prune', async () => {
+    const foreignPath = join(repoRoot, '..', 'afk-foreign-ghost-locked');
+
+    const mainBlock = worktreeBlock({ path: repoRoot });
+    const foreignBlock = worktreeBlock({ path: foreignPath, head: 'fff222', locked: true });
+    const porcelainOut = `${mainBlock}\n\n${foreignBlock}\n`;
+
+    const mock = makeMock(async ({ args }) => {
+      if (args.includes('list') && args.includes('--porcelain')) {
+        return { stdout: porcelainOut, stderr: '' };
+      }
+      return { stdout: '', stderr: '' };
+    });
+
+    const result = await runSweep({
+      execFile: mock as ExecFileFn,
+      repoRoot,
+      lockPath: lockFile,
+      dryRun: false,
+      telemetryPath: telemetryFile,
+    });
+
+    const orphans = result.candidates.filter((c) => c.verdict === 'orphaned-registration');
+    expect(orphans).toHaveLength(1);
+
+    // Unlock must have been called for the locked orphan
+    const unlockCalls = mock.calls.filter(
+      (c) => c.args.includes('worktree') && c.args.includes('unlock'),
+    );
+    expect(unlockCalls).toHaveLength(1);
+    expect(unlockCalls[0]?.args).toContain(foreignPath);
+
+    // Prune must follow unlock
+    const pruneCalls = mock.calls.filter(
+      (c) => c.args.includes('worktree') && c.args.includes('prune') && !c.args.includes('list'),
+    );
+    expect(pruneCalls).toHaveLength(1);
+
+    const unlockIdx = mock.calls.indexOf(unlockCalls[0]!);
+    const pruneIdx = mock.calls.indexOf(pruneCalls[0]!);
+    expect(unlockIdx).toBeLessThan(pruneIdx);
+  });
+
+  it('skips unlock and prune in dry-run mode', async () => {
+    const foreignPath = join(repoRoot, '..', 'afk-foreign-ghost-dryrun');
+
+    const mainBlock = worktreeBlock({ path: repoRoot });
+    const foreignBlock = worktreeBlock({ path: foreignPath, head: 'fff333', locked: true });
+    const porcelainOut = `${mainBlock}\n\n${foreignBlock}\n`;
+
+    const mock = makeMock(async ({ args }) => {
+      if (args.includes('list') && args.includes('--porcelain')) {
+        return { stdout: porcelainOut, stderr: '' };
+      }
+      return { stdout: '', stderr: '' };
+    });
+
+    const result = await runSweep({
+      execFile: mock as ExecFileFn,
+      repoRoot,
+      lockPath: lockFile,
+      dryRun: true,
+      telemetryPath: telemetryFile,
+    });
+
+    // Still detected as orphan
+    const orphans = result.candidates.filter((c) => c.verdict === 'orphaned-registration');
+    expect(orphans).toHaveLength(1);
+
+    // No unlock or prune in dry-run
+    const unlockCalls = mock.calls.filter((c) => c.args.includes('unlock'));
+    expect(unlockCalls).toHaveLength(0);
+
+    const pruneCalls = mock.calls.filter(
+      (c) => c.args.includes('prune') && !c.args.includes('list'),
+    );
+    expect(pruneCalls).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // 7. base-sha-fallback
 // ---------------------------------------------------------------------------
 
