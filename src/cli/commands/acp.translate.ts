@@ -1,7 +1,7 @@
 import type { OutputEvent } from '../../agent/types/session-types.js';
 import type { ToolUseDetailChunk, ToolResultChunk, ToolDiffChunk } from '../../agent/types/message-types.js';
 import type {
-  FinishedTurn, SessionUpdate, TranslatorContext, TranslatorState, TurnMetadata,
+  FinishedTurn, SessionInfoUpdate, SessionUpdate, TranslatorContext, TranslatorState, TurnMetadata,
   TranslatorToolState, ToolCallStart, StopReason,
 } from './acp.wire.js';
 import { toolKind, toolTitle, toolLocations } from './acp.tool-kind.js';
@@ -90,6 +90,24 @@ function translateToolDiff(chunk: ToolDiffChunk, st: TranslatorState, ctx: Trans
   return [{ sessionUpdate: 'tool_call_update', toolCallId: chunk.toolUseId, content: [...tool.content] }];
 }
 
+/**
+ * A3: Extract a session title from the first sentence of the first assistant
+ * message. Returns the title string if a sentence boundary is found in `text`,
+ * otherwise undefined. A sentence ends at `.`, `!`, or `?` optionally followed
+ * by whitespace. The result is trimmed to 120 characters so it fits in a tab
+ * label; shorter is fine — a natural sentence often ends in 60–80 characters.
+ */
+export function extractSessionTitle(text: string): string | undefined {
+  // Match up to the first sentence terminator (.!?), requiring at least one
+  // word character before it so a bare '.' or ' . ' yields no title.
+  const m = /^(.*?\w.*?[.!?])/.exec(text);
+  if (!m) return undefined;
+  // m[1] is always defined: the regex has exactly one capturing group.
+  const sentence = (m[1] ?? '').trim();
+  if (sentence.length === 0) return undefined;
+  return sentence.length <= 120 ? sentence : sentence.slice(0, 120);
+}
+
 export function translateOutputEvent(ev: OutputEvent, st: TranslatorState, ctx: TranslatorContext): SessionUpdate[] {
   if (ev.type === 'done') {
     if (ev.metadata !== undefined) (st as LocalState)[doneMetadata] = ev.metadata;
@@ -101,10 +119,23 @@ export function translateOutputEvent(ev: OutputEvent, st: TranslatorState, ctx: 
   const chunk = ev.chunk;
   switch (chunk.type) {
     case 'content':
-    case 'thinking':
+    case 'thinking': {
       // An empty chunk carries nothing and some clients render it as a blank bubble.
       if (chunk.content.length === 0) return [];
-      return [{ sessionUpdate: chunk.type === 'content' ? 'agent_message_chunk' : 'agent_thought_chunk', content: { type: 'text', text: chunk.content } }];
+      const update: SessionUpdate = { sessionUpdate: chunk.type === 'content' ? 'agent_message_chunk' : 'agent_thought_chunk', content: { type: 'text', text: chunk.content } };
+      // A3: emit session_info_update with the session title on the first
+      // assistant message chunk that completes a sentence. Thinking chunks
+      // are skipped — only visible content shapes the conversation title.
+      if (chunk.type === 'content' && !st.titleEmitted) {
+        const title = extractSessionTitle(chunk.content);
+        if (title !== undefined) {
+          st.titleEmitted = true;
+          const titleUpdate: SessionInfoUpdate = { sessionUpdate: 'session_info_update', title };
+          return [update, titleUpdate];
+        }
+      }
+      return [update];
+    }
     case 'tool_use_detail': return translateDetail(chunk, st, ctx);
     case 'tool_result': return translateResult(chunk, st, ctx);
     case 'tool_diff': return translateToolDiff(chunk, st, ctx);

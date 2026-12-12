@@ -55,6 +55,7 @@ const KNOWN_SESSION_UPDATES = new Set([
   'tool_call', 'tool_call_update',
   'agent_message_chunk', 'agent_thought_chunk', 'user_message_chunk',
   'usage_update',
+  'session_info_update',
 ]);
 
 // Display keys per frame type.  These are the fields shown to the human.
@@ -86,6 +87,10 @@ function displayStringsInFrame(frame: Frame): string[] {
       }
       // agent_message_chunk / agent_thought_chunk / user_message_chunk: content is data, not display
       // usage_update: only numeric fields — no display strings
+      // session_info_update: title is a display string shown in the session tab label
+      if (kind === 'session_info_update') {
+        if (typeof u['title'] === 'string') results.push(u['title']);
+      }
     }
     return results;
   }
