@@ -77,6 +77,13 @@ describe('loadHosts — permissionMode validation', () => {
     await expect(loadHosts(p)).rejects.toThrow('removed permissionMode "autonomous"');
   });
 
+  it('normalizes "unrestricted" to bypassPermissions', async () => {
+    const p = await writeHosts({ myhost: { ssh: 'user@host', permissionMode: 'unrestricted' } });
+    const hosts = await loadHosts(p);
+    expect(hosts['myhost']!.permissionMode).toBe('bypassPermissions');
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
   it('allows omitting permissionMode entirely', async () => {
     const p = await writeHosts({ myhost: { ssh: 'user@host' } });
     const hosts = await loadHosts(p);

@@ -77,7 +77,9 @@ export async function loadHosts(path: string = getRemoteHostsPath()): Promise<Re
     if (typeof entry['afkPath'] === 'string' && entry['afkPath'] !== '') host.afkPath = entry['afkPath'];
     if (entry['unlockKeychain'] === true) host.unlockKeychain = true;
     if (typeof entry['permissionMode'] === 'string' && entry['permissionMode'] !== '') {
-      const pm = entry['permissionMode'];
+      // 'unrestricted' is the user-facing name for bypassPermissions
+      // (matches settable-keys.ts enumNormalize).
+      const pm = entry['permissionMode'] === 'unrestricted' ? 'bypassPermissions' : entry['permissionMode'];
       const kind = classifyPermissionMode(pm);
       // Config and hosts.json accept only plan and bypassPermissions — the same
       // set enforced by settable-keys.ts. The wider SDK set (acceptEdits,
