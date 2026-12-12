@@ -752,7 +752,7 @@ Write a reusable procedure to memory as a markdown file. Procedures persist acro
 
 ## State Store
 
-A namespaced JSON document store that persists across surfaces and sessions, backed by WAL-mode SQLite at `~/.afk/state/kv/kv.db` by default. Documents have a version counter for optimistic concurrency and optional TTL. Namespace and key each use `[A-Za-z0-9_.-]+` with at most 128 characters. Standard subagents have `state_get` and `state_query`, not mutation tools. See [state store](/guides/state-store) for coordination patterns.
+A namespaced JSON document store that persists across surfaces and sessions, backed by WAL-mode SQLite at `~/.afk/state/kv/kv.db` by default. Documents have a version counter and optional TTL. Namespace and key each use `[A-Za-z0-9_.-]+` with at most 128 characters. Standard subagents have `state_get` and `state_query`, not mutation tools. See [state store](/guides/state-store) for coordination patterns.
 
 ### `state_get`
 
