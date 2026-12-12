@@ -17,6 +17,7 @@ function png(width: number, height: number): Buffer {
 }
 
 function backend(width = 9000, height = 4500, scaleFactor: number | null = 1): DesktopBackend {
+  const noop = vi.fn().mockResolvedValue({ aborted: true, reason: 'not implemented' });
   return {
     screenshot: vi.fn<DesktopBackend['screenshot']>().mockImplementation(async (_input, sidecar) => {
       await writeFile(sidecar, png(width, height));
@@ -26,6 +27,8 @@ function backend(width = 9000, height = 4500, scaleFactor: number | null = 1): D
         dataBase64: png(width, height).toString('base64'), mediaType: 'image/png',
       };
     }),
+    mouseMove: noop, mouseClick: noop, mouseDrag: noop,
+    scroll: noop, key: noop, type: noop, cursorPosition: noop,
   };
 }
 
@@ -93,11 +96,14 @@ describe('desktop screenshot review regressions', () => {
   it('removes a sidecar left behind when the backend reports an aborted capture', async () => {
     // Models a backend whose own cleanup did not take effect: the file exists
     // when the aborted result arrives.
+    const noop = vi.fn().mockResolvedValue({ aborted: true, reason: 'not implemented' });
     const capture: DesktopBackend = {
       screenshot: vi.fn<DesktopBackend['screenshot']>().mockImplementation(async (_input, sidecar) => {
         await writeFile(sidecar, png(100, 100));
         return { aborted: true, reason: 'cancelled mid-capture' };
       }),
+      mouseMove: noop, mouseClick: noop, mouseDrag: noop,
+      scroll: noop, key: noop, type: noop, cursorPosition: noop,
     };
     const handler = createDesktopScreenshotHandler({ getBackend: async () => capture, hardenDirectory: hardenScreenshotDirectoryForTest });
     const result = await handler({}, new AbortController().signal);

@@ -202,7 +202,7 @@ func doMouseClick(params: [String: Any]) {
     }
     let displayIndex = params["display"] as? Int ?? 0
     let buttonStr = params["button"] as? String ?? "left"
-    let clickCount = params["click_count"] as? Int ?? 1
+    let clickCount = params["clickCount"] as? Int ?? 1
     let pt = toGlobalCoords(CGFloat(x), CGFloat(y), displayIndex: displayIndex, displays: displays)
 
     let (downType, upType, cgButton): (CGEventType, CGEventType, CGMouseButton)
@@ -229,18 +229,18 @@ func doMouseClick(params: [String: Any]) {
         down.post(tap: .cghidEventTap)
         up.post(tap: .cghidEventTap)
     }
-    succeed(["x": x, "y": y, "display": displayIndex, "button": buttonStr, "click_count": clickCount])
+    succeed(["x": x, "y": y, "display": displayIndex, "button": buttonStr, "clickCount": clickCount])
 }
 
 func doMouseDrag(params: [String: Any]) {
     checkAccessibility()
     let displays = getDisplays()
-    guard let sx = params["start_x"] as? Double, let sy = params["start_y"] as? Double,
-          let ex = params["end_x"] as? Double, let ey = params["end_y"] as? Double else {
-        fail("INPUT_FAILED", "mouse_drag requires numeric start_x, start_y, end_x, end_y.")
+    guard let sx = params["startX"] as? Double, let sy = params["startY"] as? Double,
+          let ex = params["endX"] as? Double, let ey = params["endY"] as? Double else {
+        fail("INPUT_FAILED", "mouse_drag requires numeric startX, startY, endX, endY.")
     }
     let displayIndex = params["display"] as? Int ?? 0
-    let durationMs = params["duration_ms"] as? Int ?? 300
+    let durationMs = params["durationMs"] as? Int ?? 300
 
     let startPt = toGlobalCoords(CGFloat(sx), CGFloat(sy), displayIndex: displayIndex, displays: displays)
     let endPt = toGlobalCoords(CGFloat(ex), CGFloat(ey), displayIndex: displayIndex, displays: displays)
@@ -277,8 +277,8 @@ func doMouseDrag(params: [String: Any]) {
              "Grant it in System Settings → Privacy & Security → Accessibility, then retry.")
     }
     mouseUp.post(tap: .cghidEventTap)
-    succeed(["start_x": sx, "start_y": sy, "end_x": ex, "end_y": ey,
-             "display": displayIndex, "duration_ms": durationMs])
+    succeed(["startX": sx, "startY": sy, "endX": ex, "endY": ey,
+             "display": displayIndex, "durationMs": durationMs])
 }
 
 func doScroll(params: [String: Any]) {
@@ -288,8 +288,8 @@ func doScroll(params: [String: Any]) {
         fail("INPUT_FAILED", "scroll requires numeric x and y.")
     }
     let displayIndex = params["display"] as? Int ?? 0
-    let deltaX = params["delta_x"] as? Int ?? 0
-    let deltaY = params["delta_y"] as? Int ?? 3
+    let deltaX = params["deltaX"] as? Int ?? 0
+    let deltaY = params["deltaY"] as? Int ?? 3
     let pt = toGlobalCoords(CGFloat(x), CGFloat(y), displayIndex: displayIndex, displays: displays)
 
     // Move cursor to scroll position first.
@@ -312,7 +312,7 @@ func doScroll(params: [String: Any]) {
     }
     scrollEvent.location = pt
     scrollEvent.post(tap: .cghidEventTap)
-    succeed(["x": x, "y": y, "display": displayIndex, "delta_x": deltaX, "delta_y": deltaY])
+    succeed(["x": x, "y": y, "display": displayIndex, "deltaX": deltaX, "deltaY": deltaY])
 }
 
 func doKey(params: [String: Any]) {
@@ -391,7 +391,7 @@ func doType(params: [String: Any]) {
         up.post(tap: .cghidEventTap)
         charCount += 1
     }
-    succeed(["char_count": charCount])
+    succeed(["charCount": charCount])
 }
 
 func doCursorPosition() {

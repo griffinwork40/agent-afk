@@ -45,6 +45,7 @@ function makeFakePngBuf(width = FAKE_PNG_WIDTH, height = FAKE_PNG_HEIGHT): Buffe
 }
 
 function makeBackend(overrides: Partial<DesktopBackend> = {}): DesktopBackend {
+  const noop = vi.fn().mockResolvedValue({ aborted: true, reason: 'not implemented' });
   return {
     screenshot: vi.fn().mockImplementation(
       async (_input: DesktopScreenshotInput, sidecarPath: string) => {
@@ -63,6 +64,13 @@ function makeBackend(overrides: Partial<DesktopBackend> = {}): DesktopBackend {
         };
       },
     ),
+    mouseMove: noop,
+    mouseClick: noop,
+    mouseDrag: noop,
+    scroll: noop,
+    key: noop,
+    type: noop,
+    cursorPosition: noop,
     ...overrides,
   };
 }

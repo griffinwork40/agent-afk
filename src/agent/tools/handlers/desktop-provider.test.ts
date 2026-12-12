@@ -24,7 +24,11 @@ describe('desktop opt-in gate parity', () => {
     vi.mocked(resolveNativeBackend).mockResolvedValue(backend);
 
     expect(isDesktopEnabled()).toBe(enabled);
-    const names = enabled ? ['desktop_screenshot'] : [];
+    const allNames = [
+      'desktop_screenshot', 'desktop_mouse_move', 'desktop_mouse_click', 'desktop_mouse_drag',
+      'desktop_scroll', 'desktop_key', 'desktop_type', 'desktop_cursor_position',
+    ];
+    const names = enabled ? allNames : [];
     expect(desktopToolNames()).toEqual(names);
     expect(desktopSchemas().map((schema) => schema.name)).toEqual(names);
 
@@ -41,7 +45,8 @@ describe('desktop opt-in gate parity', () => {
 
   it('reads the gate live rather than caching the first value', () => {
     vi.stubEnv('AFK_DESKTOP_ENABLED', '1');
-    expect(desktopToolNames()).toEqual(['desktop_screenshot']);
+    expect(desktopToolNames()).toHaveLength(8);
+    expect(desktopToolNames()[0]).toBe('desktop_screenshot');
     vi.stubEnv('AFK_DESKTOP_ENABLED', 'off');
     expect(desktopToolNames()).toEqual([]);
     expect(desktopSchemas()).toEqual([]);
