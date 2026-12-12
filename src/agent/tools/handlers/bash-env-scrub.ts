@@ -17,6 +17,24 @@ import { resolveSpawnTmpEnv } from '../../session/session-tmpdir.js';
 /** Env vars stripped from every shell child process the agent spawns. */
 const BASH_ENV_SCRUB: readonly string[] = ['AFK_WHATIF_EPISODE', 'AFK_WHATIF_TOOL_LOG'];
 
+/** Keys filtered from the env forwarded to quality-gate child processes. */
+const GATE_ENV_SCRUB_PATTERN = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|_URL$|_URI$|_DSN$/i;
+
+/**
+ * Build a credential-filtered env for gate child processes.
+ * Inherits the parent env and strips keys matching the credential pattern
+ * so API keys and tokens are not leaked into gate command output.
+ */
+export function buildGateEnv(): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v !== undefined && !GATE_ENV_SCRUB_PATTERN.test(k)) {
+      result[k] = v;
+    }
+  }
+  return result;
+}
+
 /**
  * Return a copy of `env` with episode-revealing variables removed.
  * When `env` is undefined, inherit process.env and scrub it.

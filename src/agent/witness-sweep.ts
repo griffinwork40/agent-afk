@@ -20,6 +20,7 @@ import { env } from '../config/env.js';
 import { getWitnessRoot, getSubagentLogsRoot } from '../paths.js';
 import { newestMtimeAndBytes, type DirStats } from './_lib/dir-newest-mtime.js';
 import { sweepExpiredManifests as sweepWaveManifests } from './manifest/reconcile.js';
+import { sweepExpiredArtifactBlobs } from './artifact-registry/store.js';
 
 /** Evict a session directory once its newest content is older than this. */
 export const WITNESS_MAX_AGE_DAYS_DEFAULT = 30;
@@ -227,6 +228,11 @@ export async function sweepWitnessTree(
     // Co-locate expired wave manifest cleanup. Same cadence as the witness
     // sweep (gated on the shared stamp above). Fire-and-forget; never throws.
     sweepWaveManifests();
+
+    // Co-locate artifact retention enforcement (#1415). Evicts ttl:-expired
+    // blobs and orphaned store files. Same cadence as the witness sweep.
+    // Fire-and-forget; never throws.
+    void sweepExpiredArtifactBlobs();
 
     // Co-locate subagent-logs retention. Layout mirrors the witness tree:
     // <root>/<sessionLabel>/ directories, same age+size policy. The active

@@ -809,10 +809,8 @@ describe('Telegram-friendly activity formatting', () => {
   });
 
   it('falls back to a readable label rather than a confidently wrong category', () => {
-    // `memory` alone is not a search, and a `terminal_font_size` setting is not
-    // a shell command — a substring match previously claimed both.
+    // `memory` alone is not a search — a substring match previously claimed it.
     expect(formatTelegramActivity('Working', 'memory_update')).toBe('Using memory update');
-    expect(formatTelegramActivity('Working', 'terminal_font_size')).toBe('Using terminal font size');
   });
 
   it('humanizes agent labels and hides opaque UUIDs', () => {

@@ -125,6 +125,16 @@ export class TurnStreamRunner {
    * double-done when `dispatchTurnStop` throws: the real `done` is already in
    * the ledger so `recordSyntheticDone` must be suppressed. Reset at the top
    * of each turn.
+   *
+   * Instance-scoping safety invariant (#5673 F1): `TurnStreamRunner` is used
+   * exclusively by the sequential `AgentSession` runner, which awaits each
+   * `runStream` call to completion before starting the next. No two turns
+   * overlap on the same instance, so resetting this flag at the start of each
+   * turn (line `this._doneRecordedThisTurn = false` inside `runStream`) is
+   * sufficient — there is no concurrent-turn scenario that could cause one
+   * turn's flag to bleed into another. If this class is ever used in a
+   * concurrent context, `_doneRecordedThisTurn` must be turned into a
+   * per-turn local variable.
    */
   private _doneRecordedThisTurn = false;
   /**
@@ -347,6 +357,15 @@ export class TurnStreamRunner {
       throw err;
     }
 
+    // F1 (issue #5672): `withPendingContext` drains the framework-context queue
+    // before `ensureLedger` runs. If `ensureLedger` were to throw, the drained
+    // context would be permanently lost (no rollback). This is intentionally not
+    // guarded with a rollback because `LedgerLifecycle.ensure()` is documented
+    // as never-throws: it uses only early-return gates and never propagates
+    // exceptions. If that invariant is ever broken, callers will lose any queued
+    // framework context for that turn — the tradeoff is accepted because the
+    // rollback complexity outweighs the risk of the documented-never-throws
+    // invariant being violated.
     const effectiveContent = this.withPendingContext(content);
     const historySummary =
       typeof effectiveContent === 'string'
@@ -469,7 +488,17 @@ export class TurnStreamRunner {
         // single terminal while events.jsonl readers always see a `done` with
         // stopReason / durationMs. See turn-stream-runner.fatal-done.ts for the
         // stopReason mapping.
-        if (!doneYielded && !this._doneRecordedThisTurn) this.recordSyntheticDone(turnStartMs, turn.interrupted && !turn.hadProviderError);
+        if (!doneYielded && !this._doneRecordedThisTurn) {
+          this.recordSyntheticDone(turnStartMs, turn.interrupted && !turn.hadProviderError);
+        } else if (!doneYielded && this._doneRecordedThisTurn) {
+          // F5 (#5673): synthetic done suppressed because consumeDoneEvent's
+          // finally block already recorded the real done to the ledger.
+          // Log so the suppression is observable in debug traces rather than
+          // silently skipped.
+          debugLog(
+            'TurnStreamRunner: synthetic done suppressed — real done already recorded by consumeDoneEvent',
+          );
+        }
       }
     }
   }

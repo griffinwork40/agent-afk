@@ -16,6 +16,7 @@
 
 import { createHash } from 'crypto';
 import { readFile } from 'fs/promises';
+import { isAbsolute, resolve } from 'path';
 import type { ToolHandlerContext } from '../types.js';
 import { decidePathAccess } from './path-policy.js';
 import { errorMessage } from '../../../utils/errors.js';
@@ -97,9 +98,30 @@ export async function validatePatchChanges(
 ): Promise<ValidationResult> {
   const errors: ValidationError[] = [];
   const fileContents = new Map<string, string | null>();
+  // Track resolved paths to reject duplicate entries for the same file.
+  // The model should combine multiple edits into a single entry's `edits` array.
+  const seenPaths = new Map<string, string>();
 
   for (const change of changes) {
     const rawPath = change.path;
+
+    // 0. Resolve path for duplicate detection (before access check so denied
+    //    paths are tracked too — avoids redundant path_containment errors).
+    const resolvedForDedup = isAbsolute(rawPath)
+      ? rawPath
+      : resolve(resolveBase ?? process.cwd(), rawPath);
+    const previousRaw = seenPaths.get(resolvedForDedup);
+    if (previousRaw !== undefined) {
+      errors.push({
+        path: rawPath,
+        error: 'duplicate_path',
+        detail:
+          `File \`${rawPath}\` resolves to the same path as an earlier entry (\`${previousRaw}\`). ` +
+          `Combine all edits for this file into a single entry with multiple \`edits\`.`,
+      });
+      continue;
+    }
+    seenPaths.set(resolvedForDedup, rawPath);
 
     // 1–2. Shared floor-then-roots policy; retain the structured error codes.
     const access = decidePathAccess(rawPath, 'write', context, resolveBase);

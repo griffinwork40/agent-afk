@@ -256,7 +256,7 @@ export async function compactHistory(
 }
 
 /** Resolve the microcompaction threshold/keep-last from env (see shared resolver). */
-function readMicrocompactOptions(): { thresholdBytes: number; keepLast: number; delegationThresholdBytes: number } {
+export function readMicrocompactOptions(): { thresholdBytes: number; keepLast: number; delegationThresholdBytes: number } {
   return resolveMicrocompactOptions(
     env.AFK_MICROCOMPACT_TOOL_RESULT_BYTES,
     env.AFK_MICROCOMPACT_KEEP_LAST,
