@@ -2,7 +2,7 @@
 
 Generated from `src/config/env.ts`. Do not edit by hand — run `pnpm scan:env` after changing the registry source.
 
-**294 vars** across 13 categories. Every `process.env[...]` read in `src/` outside `src/config/env.ts` is a CI failure (enforced by `pnpm audit:env:check`).
+**295 vars** across 13 categories. Every `process.env[...]` read in `src/` outside `src/config/env.ts` is a CI failure (enforced by `pnpm audit:env:check`).
 
 To add a var: edit `src/config/env.ts` (add a getter on `env` + an entry in `ENV_REGISTRY`), then run `pnpm scan:env`.
 
@@ -16,6 +16,7 @@ To add a var: edit `src/config/env.ts` (add a getter on `env` + an entry in `ENV
 | `AFK_CONNECT_RETRY_BUDGET_MS` | number |  |  | `120000` | Experimental streaming connection retry wall budget in milliseconds. Positive finite value enables capped jittered backoff before the stream opens; unset or invalid preserves legacy retry counts. In-flight attempts retain existing timeouts. |
 | `AFK_CONTEXT_GUARD_DISABLE` | boolean |  | `0` | `1` | Disable the temporary within-turn context pressure guard (1/true/yes/on). Restores unguarded tool-loop behavior; ordinary compaction and round caps remain enabled. |
 | `AFK_CONTEXT_GUARD_PCT` | number |  | `95` | `90` | Temporary within-turn context guard operational threshold as percent of the effective provider-route limit (catalog metadata for subscription routes; contextLimitFor() for API-key routes). Default 95. Not a documented model capacity or guaranteed server cutoff. Valid range 1–99. |
+| `AFK_CONTEXT_RELIEF_PCT` | number |  | `80` | `75` | Child-only mid-turn context relief threshold as percent of the effective provider-route limit (both openai-compatible and anthropic-direct providers). When a forked child's projected context crosses this mark, old tool results (2 KB or larger, excluding the 4 most recent) are cleared in place so the tool loop can continue. Default 80. Valid range 1-99. Set to 0, off, false, or no to disable. Fires below AFK_CONTEXT_GUARD_PCT (default 95) so the 95% guard and its wind-down (openai-compatible only) are unaffected. Top-level sessions are never affected. |
 | `AFK_DEFAULT_SUBAGENT_MODEL` | string |  |  | `sonnet` | Override the default model used when a subagent is dispatched without an explicit model. |
 | `AFK_DELEGATION_PROFILE` | string |  |  | `deep` | Named delegation profile that bundles AFK_MAX_NESTING_DEPTH, AFK_MAX_CONCURRENT_CHILDREN_PER_AGENT, AFK_MAX_CONCURRENT_AGENTS, and AFK_MAX_TOTAL_AGENTS into a single knob. Built-in profiles: "normal" (default — depth 3, no budget limits), "deep" (depth 5, maxChildren 4, maxConcurrent 16, maxTotal 48), "shallow" (depth 2, maxChildren 2, maxConcurrent 8, maxTotal 16). Individual env vars (AFK_MAX_NESTING_DEPTH, etc.) always override the profile value when set. Unknown or empty values are ignored; callers use their built-in defaults (equivalent to "normal"). |
 | `AFK_DISABLE_PROMPT_CACHE` | boolean |  | `0` | `1` | Disable Anthropic prompt caching when set to 1/true/yes/on. Unset = caching enabled. |

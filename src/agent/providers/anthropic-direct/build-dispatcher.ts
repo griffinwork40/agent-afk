@@ -241,7 +241,7 @@ function registerStoreHandlers(
       handlers.set('workspace_subscribe', deps.subscribeHandler);
     }
   }
-  // State store tools: state_get, state_put, state_cas, state_delete, state_query.
+  // State store tools: state_get, state_put, state_delete, state_query.
   // Read-only sessions (readOnlyMemory) get only state_get and state_query.
   // Child sessions (readOnlyState) are also restricted to reads — independent
   // of readOnlyMemory so children can write facts while being denied state writes.

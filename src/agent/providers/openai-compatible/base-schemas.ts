@@ -14,10 +14,9 @@ import { isWhatifEpisode } from '../../whatif-episode-gate.js';
 /**
  * Invariant: skill-dispatch sub-agents must never pause to ask the operator
  * "which skill?" nor mutate the operator's environment. Strip `ask_question`
- * (operator-prompt escape hatch) and `terminal_font_size` (an environment tool
- * a bare numeric skill arg can lure a confused model into), plus the clipboard
- * tools. Non-interactive surfaces drop the operator-facing tools. Parity with
- * the toolDefs filter in AnthropicDirectProvider. No skill calls either tool.
+ * (operator-prompt escape hatch) and `clipboard_write`. Non-interactive
+ * surfaces drop the operator-facing tools. Parity with the toolDefs filter
+ * in AnthropicDirectProvider. No skill calls either tool.
  *
  * Exception: what-if episodes (#2600) keep `ask_question` in the non-interactive
  * branch so the episode gate can log it as 'executed' and observe.ts can measure
@@ -32,9 +31,7 @@ export function selectBaseSchemas(
     return schemas.filter(
       (t) =>
         t.name !== 'ask_question' &&
-        t.name !== 'terminal_font_size' &&
-        t.name !== 'clipboard_write' &&
-        t.name !== 'clipboard_read',
+        t.name !== 'clipboard_write',
     );
   }
   if (opts.isNonInteractive) {
@@ -42,11 +39,11 @@ export function selectBaseSchemas(
     // via the episode gate's tool log (#2600).
     if (isWhatifEpisode()) {
       return schemas.filter(
-        (t) => t.name !== 'clipboard_read' && t.name !== 'clipboard_write',
+        (t) => t.name !== 'clipboard_write',
       );
     }
     return schemas.filter(
-      (t) => t.name !== 'ask_question' && t.name !== 'clipboard_read' && t.name !== 'clipboard_write',
+      (t) => t.name !== 'ask_question' && t.name !== 'clipboard_write',
     );
   }
   return schemas;

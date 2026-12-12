@@ -24,6 +24,11 @@ export const MODEL_ENV_REGISTRY = [
     category: 'model',
   },
   {
+    name: 'AFK_CONTEXT_RELIEF_PCT',
+    description: 'Child-only mid-turn context relief threshold as percent of the effective provider-route limit (both openai-compatible and anthropic-direct providers). When a forked child\'s projected context crosses this mark, old tool results (2 KB or larger, excluding the 4 most recent) are cleared in place so the tool loop can continue. Default 80. Valid range 1-99. Set to 0, off, false, or no to disable. Fires below AFK_CONTEXT_GUARD_PCT (default 95) so the 95% guard and its wind-down (openai-compatible only) are unaffected. Top-level sessions are never affected.',
+    type: 'number', required: false, default: '80', example: '75', category: 'model',
+  },
+  {
     name: 'AFK_CONTEXT_GUARD_PCT',
     description: 'Temporary within-turn context guard operational threshold as percent of the effective provider-route limit (catalog metadata for subscription routes; contextLimitFor() for API-key routes). Default 95. Not a documented model capacity or guaranteed server cutoff. Valid range 1–99.',
     type: 'number', required: false, default: '95', example: '90', category: 'model',

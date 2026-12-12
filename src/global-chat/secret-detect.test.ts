@@ -10,8 +10,9 @@ const samples: [SecretKind, string][] = [
   ['aws', 'AKIA' + 'A1'.repeat(8)], ['aws', 'ASIA' + 'A1'.repeat(8)],
   ['google', 'AIza' + 'a'.repeat(35)], ['stripe', 'sk_live_' + 'a'.repeat(24)],
   ['stripe', 'rk_live_' + 'a'.repeat(24)], ['npm', 'npm_' + 'a'.repeat(36)],
-  ['telegram', '1:' + 'a'.repeat(35)], ['telegram', '123456789:' + 'a'.repeat(35)], ['private_key', '-----BEGIN PRIVATE KEY-----'],
-  ['private_key', '-----BEGIN RSA PRIVATE KEY-----'], ['private_key', '-----BEGIN OPENSSH PRIVATE KEY-----'],
+  ['telegram', '1:' + 'a'.repeat(35)], ['telegram', '123456789:' + 'a'.repeat(35)], ['private_key', '-----BEGIN PRIVATE KEY-----\nMIIEvgIBADANBg==\n-----END PRIVATE KEY-----'],
+  ['private_key', '-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA0Z=\n-----END RSA PRIVATE KEY-----'],
+  ['private_key', '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEA\n-----END OPENSSH PRIVATE KEY-----'],
   ['jwt', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.aB_c-123'],
   ['bearer', 'Bearer ' + 'a'.repeat(20)],
 ];
@@ -38,5 +39,13 @@ describe('chat secret detector', () => {
     'sk-learn is useful', 'the sk- prefix', 'v5.360.0 Node 22.1.0',
     'sk-learn-compatible-estimator-api',
     'a'.repeat(200), '0123456789abcdef'.repeat(5), 'AKIA short', 'npm_short',
+    '-----BEGIN PRIVATE KEY-----',
   ])('leaves ordinary developer chat clean: %s', text => expect(detectSecrets(text)).toEqual([]));
+  it('captures the full PEM block including base64 body', () => {
+    const pem = '-----BEGIN PRIVATE KEY-----\nMIIEvgIBADANBgkqhkiG\n-----END PRIVATE KEY-----';
+    const text = `here is a key: ${pem} done`;
+    const spans = detectSecrets(text);
+    expect(spans).toHaveLength(1);
+    expect(text.slice(spans[0]!.start, spans[0]!.end)).toBe(pem);
+  });
 });

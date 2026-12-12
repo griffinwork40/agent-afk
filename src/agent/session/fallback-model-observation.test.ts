@@ -94,7 +94,7 @@ function makeDeps(markModelSwitch: ReturnType<typeof vi.fn>): {
 }
 
 /**
- * Simulates the observeProviderEvent logic wired in agent-session.ts line 295.
+ * Simulates the observeProviderEvent logic wired in agent-session.ts.
  * Kept inline so this test does not import AgentSession (which requires SDK).
  */
 function simulateObserve(event: ProviderEvent, deps: ConfigDeps, planObserve: () => void): void {

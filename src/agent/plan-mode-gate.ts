@@ -9,9 +9,8 @@
  * Blocked operations:
  *   - Any tool categorized as `'write'` by `tool-category.ts` — always blocked
  *     in plan mode. Covers `write_file`, `edit_file`, `memory_update`,
- *     `procedure_write`, `config_set`, and `terminal_font_size`: the tools that
- *     persist state to disk or memory. This is the meaningful, non-bypassable
- *     no-mutation guarantee.
+ *     `procedure_write`, and `config_set`: the tools that persist state to disk
+ *     or memory. This is the meaningful, non-bypassable no-mutation guarantee.
  *   - `remote_agent` — always blocked in plan mode. The remote runs under its
  *     own configured permissionMode, which defaults to `bypassPermissions`, so
  *     a single call can mutate arbitrary state on another machine. It is risk
@@ -62,7 +61,7 @@ export function createPlanModeGate(
 
     // External constraint (semantic invariant): any tool categorized as 'write'
     // persists state to disk or memory. Block all of them — write_file,
-    // edit_file, memory_update, procedure_write, config_set, terminal_font_size.
+    // edit_file, memory_update, procedure_write, config_set.
     if (categorizeTool(toolName, context.input) === 'write') {
       return {
         decision: 'block',
