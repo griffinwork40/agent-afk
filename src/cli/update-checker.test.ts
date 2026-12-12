@@ -31,6 +31,12 @@ vi.mock('fs', async (importOriginal) => {
 // writeJsonFile (and its atomic-write backing) uses node:fs, not fs, so the
 // fs mock above does not intercept it.  Mock the helper at the module boundary
 // so write-path tests stay fast and side-effect-free.
+const FAKE_NPM_CLI = '/usr/local/lib/node_modules/npm/bin/npm-cli.js';
+
+vi.mock('../utils/npm-cli.js', () => ({
+  resolveNpmCli: vi.fn(() => FAKE_NPM_CLI),
+}));
+
 vi.mock('../utils/json-file.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../utils/json-file.js')>();
   return { ...actual, writeJsonFile: vi.fn() };
@@ -89,6 +95,7 @@ function buildFakeHttp(
 import { readFileSync, writeFileSync, existsSync, unlinkSync } from 'fs';
 import { spawn } from 'child_process';
 import { getVersion } from './version.js';
+import { resolveNpmCli } from '../utils/npm-cli.js';
 import { writeJsonFile } from '../utils/json-file.js';
 import {
   checkForUpdates,
@@ -110,6 +117,7 @@ const mockExistsSync = vi.mocked(existsSync);
 const mockUnlinkSync = vi.mocked(unlinkSync);
 const mockSpawn = vi.mocked(spawn);
 const mockGetVersion = vi.mocked(getVersion);
+const mockResolveNpmCli = vi.mocked(resolveNpmCli);
 const pendingFile = join(FAKE_CACHE_DIR, 'pending-update.json');
 const cacheFile = join(FAKE_CACHE_DIR, 'update-check.json');
 const ONE_HOUR_MS = 60 * 60 * 1000;
@@ -124,6 +132,7 @@ describe('update-checker', () => {
     // clearAllMocks() does not reset implementations set via mockReturnValue,
     // so re-pin the default here to stop per-test prerelease overrides leaking.
     mockGetVersion.mockReturnValue('1.10.1');
+    mockResolveNpmCli.mockReturnValue(FAKE_NPM_CLI);
     delete process.env['NO_UPDATE_NOTIFIER'];
     delete process.env['CI'];
   });
@@ -315,10 +324,21 @@ describe('update-checker', () => {
         expect.objectContaining({ indent: 0 }),
       );
       expect(mockSpawn).toHaveBeenCalledWith(
-        'npm',
-        ['install', '-g', '--allow-scripts=agent-afk', 'agent-afk@1.11.0'],
-        expect.objectContaining({ detached: true, stdio: 'ignore' }),
+        process.execPath,
+        [FAKE_NPM_CLI, 'install', '-g', '--allow-scripts=agent-afk', 'agent-afk@1.11.0'],
+        expect.objectContaining({ detached: true, stdio: 'ignore', windowsHide: true }),
       );
+    });
+
+    it('does not write pending marker when resolveNpmCli returns undefined', () => {
+      mockExistsSync.mockReturnValue(false); // no in-flight marker
+      mockResolveNpmCli.mockReturnValue(undefined);
+      triggerAutoUpdate('1.11.0');
+
+      // The marker must NOT be written — it would debounce all future
+      // triggerAutoUpdate calls for PENDING_TTL_MS with no install attempted.
+      expect(mockWriteJsonFile).not.toHaveBeenCalled();
+      expect(mockSpawn).not.toHaveBeenCalled();
     });
 
     it('rejects malicious version strings', () => {

@@ -7,6 +7,7 @@ import { getVersion } from './version.js';
 import { palette } from './palette.js';
 import { env } from '../config/env.js';
 import { writeJsonFile } from '../utils/json-file.js';
+import { resolveNpmCli } from '../utils/npm-cli.js';
 // isNewerVersion is imported for internal use and re-exported so callers that
 // already import it from this module do not need to change their import path.
 export { isNewerVersion } from './update-version.js';
@@ -351,15 +352,23 @@ export function triggerAutoUpdate(latestVersion: string): void {
   // owns clearing the marker — on success, or once it is older than
   // PENDING_TTL_MS — at which point a fresh trigger is allowed through.
   if (existsSync(pendingPath())) return;
+  // Resolve npm's JS entrypoint before writing the pending marker so that a
+  // missing CLI causes a clean early-return rather than leaving a marker on
+  // disk that debounces all future triggerAutoUpdate calls for PENDING_TTL_MS
+  // with no install ever attempted.
+  const npmCli = resolveNpmCli();
+  if (npmCli === undefined) return;
   try {
     writePendingUpdateMarker(latestVersion);
     // --allow-scripts=agent-afk is required on npm >=11.19, which began
     // silently skipping postinstall for packages not in allow-scripts.
     // The flag is safe on all npm versions agent-afk supports (npm >=10).
+    // Run via `node <npm-cli.js>` — not bare `npm` — so Windows never needs
+    // shell:true (which CVE-2024-27980 blocks) to resolve npm.ps1.
     const child = spawn(
-      'npm',
-      ['install', '-g', '--allow-scripts=agent-afk', `agent-afk@${latestVersion}`],
-      { detached: true, stdio: 'ignore' },
+      process.execPath,
+      [npmCli, 'install', '-g', '--allow-scripts=agent-afk', `agent-afk@${latestVersion}`],
+      { detached: true, stdio: 'ignore', windowsHide: true },
     );
     child.unref();
   } catch {
