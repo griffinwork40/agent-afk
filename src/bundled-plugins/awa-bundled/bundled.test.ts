@@ -121,7 +121,12 @@ const PINNED_HASHES = {
   // ~/.afk/skills/ if it drifts back.
   // #4993: replace the child-blocked checkout discard advice with preservation
   // and an explicit single-file git-show alternative. Bundled-only child gate.
-  refactor: '66381a9023f9424e4bca97e273e951d7290188c7afb7aafb80959f1054068cad',
+  // Peer mode + blind verification: the site finder is denied the destination,
+  // and every editor, test gate and the verifier now share ONE integration
+  // worktree. Per-site `isolation: "worktree"` was dropped because those trees
+  // are based on the remote default branch and nothing merged them back, so
+  // the final test run checked unedited code.
+  refactor: '1e615ffa9ef7c993ba0dab15716c7f5b7ac20b8354bf05a3af680eafd48ba6fd',
   research: '052f8ec6f467f5b9200bea01286bebecf079c7135897a6a503c9cd74a019304b',
   // History: /review Wave 1 no longer mandates a `git show` re-read (#726,
   // #777); severity and disposition split into separate axes with an explicit
