@@ -37,8 +37,12 @@ describe('web fallback provider wiring', () => {
   it('retains web surface, executors, workspace, MCP, tool allowlist and fast controller', () => {
     const opts = options();
     const provider = webProviderWiring(opts).providerFactory?.('gpt-4o');
-    // The fallback is wrapped in SeededGrantsProvider; reach through to the
-    // inner OpenAICompatibleProvider to verify construction options.
+    // SeededGrantsProvider wraps the concrete provider and exposes no public
+    // accessor for the inner instance — it forwards every ModelProvider method
+    // but intentionally hides construction details.  `providerOpts` lives on
+    // the inner OpenAICompatibleProvider and has no public read path, so we
+    // reach through via a cast here.  If SeededGrantsProvider ever exposes an
+    // `inner` accessor publicly this cast can be removed.
     const internals = (provider as unknown as { inner: { providerOpts: Record<string, unknown> } }).inner;
     expect(internals.providerOpts).toMatchObject({
       surface: 'web', subagentExecutor: opts.executors.subagentExecutor,
