@@ -256,6 +256,26 @@ describe('runFirstRunDetector', () => {
     expect(runAuthWizard).not.toHaveBeenCalled();
   });
 
+  it('short-circuits on a token even when status is unusable (token + refresh-failed)', async () => {
+    // `preloadClaudeKeychainOAuth` can return both a token AND an unusable status
+    // when the refresh attempt failed but the existing token is still usable
+    // (e.g. not yet expired). `refreshedToken` is truthy so `credential` is set
+    // and `if (credential) return` fires before the unusable-login gate — the
+    // wizard must NOT be called and the process must NOT exit.
+    vi.mocked(providerForModel).mockReturnValue('anthropic-direct');
+    vi.mocked(preloadClaudeKeychainOAuth).mockResolvedValue({
+      token: 'tok-valid',
+      status: 'refresh-failed' as const,
+    });
+    vi.mocked(loadCredential).mockReturnValue(undefined);
+    Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
+
+    await runFirstRunDetector(commandFor());
+
+    expect(runAuthWizard).not.toHaveBeenCalled();
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
   it('does not attempt a refresh for non-gated commands', async () => {
     await runFirstRunDetector(commandFor('doctor'));
     expect(preloadClaudeKeychainOAuth).not.toHaveBeenCalled();
