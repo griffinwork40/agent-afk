@@ -1,12 +1,15 @@
 /**
  * Shared pre-fork preparation for agent and compose dispatches (#4042).
- * Covers four responsibilities:
+ * Covers five responsibilities:
  *   1. Model-intent resolution and credential preparation.
  *   2. Child max-depth resolution (env-var default when no explicit cap is set).
  *   3. Root-override assembly (cwd, write roots, additive read roots) for the
  *      child fork config.
  *   4. DAG-layer node model resolution (credential-free tier chain for the
  *      dag-subagent dispatch layer).
+ *   5. Named-agent tool-policy base resolution (shared first step for both the
+ *      agent-tool path and the compose path so bashReadOnly and writeCapable
+ *      always derive from one predicate).
  */
 import { providerForModel } from '../providers/index.js';
 import { resolveCredentialForModel } from '../auth/credential-resolver.js';
@@ -16,7 +19,10 @@ import {
   type ResolvedChildModel,
 } from '../subagent/resolve-child-model.js';
 import { applyParentCredentialFallback } from './child-credential.js';
-import { resolveMaxNestingDepth } from './nesting.js';
+import { resolveMaxNestingDepth, CHILD_ALLOWED_TOOLS } from './nesting.js';
+import { resolveAgentToolAccess } from '../agents/index.js';
+import { isChildWriteCapable } from './subagent/write-capability.js';
+import type { RegisteredAgent } from '../agents/index.js';
 
 /**
  * Compose must not even invoke a credential resolver for OpenAI nodes. The
@@ -199,4 +205,50 @@ export function resolveDispatchNodeModel(opts: {
     defaultSubagentModel: opts.defaultSubagentModel,
     defaultModel: opts.defaultModel,
   });
+}
+
+// Contract: resolveNamedAgentToolPolicy is the shared first step for named-agent
+// tool-policy resolution on the two main dispatch paths:
+//   - resolveChildToolAccess in subagent/child-config.helpers.ts (agent-tool path)
+//   - resolveComposeNodeAgent in compose-agent-resolve.ts (compose path)
+// Both previously called resolveAgentToolAccess(agent, CHILD_ALLOWED_TOOLS) and
+// isChildWriteCapable(...) independently. Any future change to the write-capability
+// predicate or the base tool-access resolution (e.g. a new read-only gate, a
+// per-provider override, or an audit log) belongs here so both paths pick it up
+// automatically — the failure mode #4042 exists to prevent.
+//
+// Fifth shared pre-fork stage (#4042 Stage 3): named-agent tool-policy base.
+// Returns the raw resolvedAccess, the bashReadOnly flag, and the writeCapable flag.
+// Intentional per-path differences that remain AFTER this shared step:
+//   - Agent path (resolveChildToolAccess): applies narrowToCage to intersect the
+//     definition allowlist with the dispatcher cage, computes childSideEffectFree
+//     for stream-cut retry safety, emits a stderr warning for dropped tokens, and
+//     builds the nestedAgentTypes allowlist.
+//   - Compose path (resolveComposeNodeAgent): strips COMPOSE_LEAF_STRIPPED_TOOLS
+//     (agent, skill) because compose nodes are task-worker leaves with no nested
+//     executor, builds the canUseTool callback for the node provider, and resolves
+//     the replaySafe flag.
+//   - nestedAgentAllowlist is intentionally omitted on the compose path (#2848).
+export interface NamedAgentToolPolicy {
+  /** Raw tool-access resolution against CHILD_ALLOWED_TOOLS. Callers extend
+   * this with their path-specific logic (cage intersection for agent, leaf-strip
+   * for compose). */
+  resolvedAccess: ReturnType<typeof resolveAgentToolAccess>;
+  /** True when the named agent's definition declares bashReadOnly: true.
+   * Callers may further set this to true based on their own cage/context. */
+  bashReadOnly: boolean;
+  /** True when the named agent's raw tool surface (before cage intersection or
+   * leaf-strip) can mutate the filesystem. Used by BOTH paths to drive the #3754
+   * implementation-intent gate (childWriteCapable on agent, readOnly on compose).
+   * Callers that apply further narrowing may recompute from the final allowlist. */
+  writeCapable: boolean;
+}
+
+export function resolveNamedAgentToolPolicy(
+  namedAgent: RegisteredAgent,
+): NamedAgentToolPolicy {
+  const resolvedAccess = resolveAgentToolAccess(namedAgent, CHILD_ALLOWED_TOOLS);
+  const bashReadOnly = resolvedAccess.bashReadOnly === true;
+  const writeCapable = isChildWriteCapable(resolvedAccess.allowedTools, bashReadOnly);
+  return { resolvedAccess, bashReadOnly, writeCapable };
 }
