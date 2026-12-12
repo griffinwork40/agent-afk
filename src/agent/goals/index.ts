@@ -15,6 +15,6 @@ export type {
   GateResult,
   GateReport,
   SpawnResult,
-  SpawnFn,
+  GateSpawnFn,
   RunGatesOptions,
 } from './goal-quality-gate.js';

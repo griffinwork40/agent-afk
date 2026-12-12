@@ -1,7 +1,7 @@
 /**
  * Tests for goal-quality-gate.ts — Phase 2a shell-check quality gates.
  *
- * All tests use an injected `spawnFn` stub so no real child processes are
+ * All tests use an injected `GateSpawnFn` stub so no real child processes are
  * forked. The stub returns canned `SpawnResult` values (stdout/stderr as
  * plain strings — no Buffer dependency needed in tests).
  */
@@ -12,20 +12,20 @@ import {
   runGoalQualityGates,
   MAX_OUTPUT_BYTES,
   CHECKS_SEPARATOR,
-  type SpawnFn,
+  type GateSpawnFn,
 } from './goal-quality-gate.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-function alwaysPassFn(stdout = ''): SpawnFn {
+function alwaysPassFn(stdout = ''): GateSpawnFn {
   return (_command, _opts) => ({ status: 0, stdout, stderr: '' });
 }
 
-function alwaysFailFn(stderr = 'error', exitCode = 1): SpawnFn {
+function alwaysFailFn(stderr = 'error', exitCode = 1): GateSpawnFn {
   return (_command, _opts) => ({ status: exitCode, stdout: '', stderr });
 }
 
-function timeoutFn(): SpawnFn {
+function timeoutFn(): GateSpawnFn {
   return (_command, _opts) => ({
     status: null,
     stdout: '',
@@ -37,7 +37,7 @@ function timeoutFn(): SpawnFn {
 /** Build a stub that returns different results keyed by command string. */
 function perCommandFn(
   responses: Record<string, { status: number; stdout?: string; stderr?: string }>,
-): SpawnFn {
+): GateSpawnFn {
   return (command, _opts) => {
     const r = responses[command];
     if (!r) return { status: 0, stdout: '', stderr: '' };
@@ -78,6 +78,16 @@ describe('parseChecksEnv', () => {
 
   it('uses the CHECKS_SEPARATOR constant (colon)', () => {
     expect(CHECKS_SEPARATOR).toBe(':');
+  });
+
+  it('documents known colon-collision limitation: URL commands are split on colons', () => {
+    // Known limitation: commands containing literal colons (e.g. URLs) are split.
+    // This test documents the behaviour so the limitation is explicit.
+    const result = parseChecksEnv('curl https://api.example.com/health');
+    // The URL colon causes a split — result has more than one segment.
+    expect(result.length).toBeGreaterThan(1);
+    // Specifically: ['curl https', '//api.example.com/health']
+    expect(result[0]).toBe('curl https');
   });
 });
 
@@ -209,12 +219,52 @@ describe('runGoalQualityGates — timeout', () => {
   });
 });
 
+// ── runGoalQualityGates — ENOENT (spawn error, NOT timeout) ──────────────────
+
+describe('runGoalQualityGates — spawn error (ENOENT)', () => {
+  it('labels ENOENT as spawn error, not timed out', async () => {
+    const spawnFn: GateSpawnFn = () => ({
+      status: null,
+      stdout: '',
+      stderr: '',
+      error: new Error('spawn ENOENT'),
+    });
+    const report = await runGoalQualityGates(['pnpm test'], { spawnFn, cwd: '/fake' });
+    expect(report.passed).toBe(false);
+    expect(report.results[0]!.status).toBe('failed');
+    expect(report.results[0]!.exitCode).toBeNull();
+    // Must NOT be labelled as timed out
+    expect(report.results[0]!.output).not.toContain('timed out');
+    // Must be labelled as a spawn error
+    expect(report.results[0]!.output).toContain('spawn error');
+  });
+});
+
+// ── runGoalQualityGates — signal kill ─────────────────────────────────────────
+
+describe('runGoalQualityGates — signal kill', () => {
+  it('labels SIGKILL as killed by signal with null exitCode', async () => {
+    const spawnFn: GateSpawnFn = () => ({
+      status: null,
+      stdout: '',
+      stderr: '',
+      signal: 'SIGKILL',
+    });
+    const report = await runGoalQualityGates(['pnpm test'], { spawnFn, cwd: '/fake' });
+    expect(report.passed).toBe(false);
+    expect(report.results[0]!.status).toBe('failed');
+    expect(report.results[0]!.exitCode).toBeNull();
+    expect(report.results[0]!.signal).toBe('SIGKILL');
+    expect(report.results[0]!.output).toContain('killed by SIGKILL');
+  });
+});
+
 // ── runGoalQualityGates — output truncation ───────────────────────────────────
 
 describe('runGoalQualityGates — output truncation', () => {
   it('truncates combined output exceeding MAX_OUTPUT_BYTES', async () => {
     const bigOutput = 'x'.repeat(MAX_OUTPUT_BYTES + 100);
-    const spawnFn: SpawnFn = () => ({ status: 0, stdout: bigOutput, stderr: '' });
+    const spawnFn: GateSpawnFn = () => ({ status: 0, stdout: bigOutput, stderr: '' });
     const report = await runGoalQualityGates(['pnpm test'], { spawnFn, cwd: '/fake' });
     expect(report.results[0]!.output).toContain('truncated');
     expect(report.results[0]!.output.length).toBeLessThan(MAX_OUTPUT_BYTES + 200);
@@ -222,34 +272,42 @@ describe('runGoalQualityGates — output truncation', () => {
 
   it('does not truncate output within MAX_OUTPUT_BYTES', async () => {
     const smallOutput = 'all good';
-    const spawnFn: SpawnFn = () => ({ status: 0, stdout: smallOutput, stderr: '' });
+    const spawnFn: GateSpawnFn = () => ({ status: 0, stdout: smallOutput, stderr: '' });
     const report = await runGoalQualityGates(['pnpm test'], { spawnFn, cwd: '/fake' });
     expect(report.results[0]!.output).toBe(smallOutput);
+  });
+
+  it('retains the tail (not the head) when truncating', async () => {
+    // HEAD marker is at the start, TAIL marker is at the end — only TAIL survives.
+    const head = 'HEADMARKER' + 'x'.repeat(MAX_OUTPUT_BYTES);
+    const tail = 'TAILMARKER';
+    const bigOutput = head + tail;
+    const spawnFn: GateSpawnFn = () => ({ status: 0, stdout: bigOutput, stderr: '' });
+    const report = await runGoalQualityGates(['pnpm test'], { spawnFn, cwd: '/fake' });
+    expect(report.results[0]!.output).toContain('TAILMARKER');
+    expect(report.results[0]!.output).not.toContain('HEADMARKER');
   });
 });
 
 // ── runGoalQualityGates — commitSha ───────────────────────────────────────────
 
 describe('runGoalQualityGates — commitSha', () => {
-  it('populates commitSha when git rev-parse succeeds', async () => {
-    const fakeSha = 'abc1234def5678901234567890123456789012345';
-    let callCount = 0;
-    // Contract: first call is git rev-parse HEAD; subsequent calls are the checks.
-    const spawnFn: SpawnFn = (_command) => {
-      callCount++;
-      if (callCount === 1) {
-        // git rev-parse HEAD
-        return { status: 0, stdout: fakeSha + '\n', stderr: '' };
-      }
-      return { status: 0, stdout: '', stderr: '' };
-    };
-    const report = await runGoalQualityGates(['pnpm test'], { spawnFn, cwd: '/fake' });
-    expect(report.commitSha).toBe(fakeSha);
+  it('populates commitSha with a 40-char hex SHA when run inside a real git repo', async () => {
+    // resolveCommitSha calls spawnSync('git', ['rev-parse', 'HEAD']) directly —
+    // it does not go through the injected spawnFn — so this test uses a real
+    // git repo (the worktree we are running in) and just validates the shape.
+    const report = await runGoalQualityGates(['pnpm test'], {
+      spawnFn: alwaysPassFn(),
+      // No cwd override — defaults to process.cwd() which is a git repo.
+    });
+    expect(report.commitSha).toMatch(/^[0-9a-f]{40}$/);
   });
 
-  it('sets commitSha to null when git fails', async () => {
-    const spawnFn: SpawnFn = () => ({ status: 128, stdout: '', stderr: 'not a git repo' });
-    const report = await runGoalQualityGates(['pnpm test'], { spawnFn, cwd: '/fake' });
+  it('sets commitSha to null when cwd is not a git repo', async () => {
+    const report = await runGoalQualityGates([], {
+      spawnFn: alwaysFailFn('not a repo', 128),
+      cwd: '/tmp',
+    });
     expect(report.commitSha).toBeNull();
   });
 });
@@ -258,7 +316,7 @@ describe('runGoalQualityGates — commitSha', () => {
 
 describe('runGoalQualityGates — spawn throws', () => {
   it('records failed result when spawnFn throws', async () => {
-    const spawnFn: SpawnFn = () => {
+    const spawnFn: GateSpawnFn = () => {
       throw new Error('spawn failed: ENOENT');
     };
     const report = await runGoalQualityGates(['pnpm test'], { spawnFn, cwd: '/fake' });

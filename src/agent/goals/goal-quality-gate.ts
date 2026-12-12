@@ -20,8 +20,8 @@
  * - **Timeout per command.** Each command is capped at `DEFAULT_TIMEOUT_MS`
  *   (60 s) to prevent an unattended run from hanging indefinitely.
  * - **Injectable for tests.** `runGoalQualityGates` accepts an optional
- *   `options` bag that lets tests inject a custom `spawnFn` and suppress real
- *   child processes.
+ *   `options` bag that lets tests inject a custom `GateSpawnFn` and suppress
+ *   real child processes.
  * - **Cross-platform shell.** Uses `resolveShell()` (not a hardcoded binary)
  *   so Windows CI routes through Git Bash / PowerShell correctly.
  *
@@ -30,9 +30,14 @@
 
 import { spawnSync } from 'node:child_process';
 import { resolveShell } from '../../utils/resolve-shell.js';
+import { redactInlineSecrets } from '../session/prompt-dump.js';
+import { buildGateEnv } from '../tools/handlers/bash-env-scrub.js';
 
 /** Maximum bytes of combined stdout+stderr retained per gate command. */
 export const MAX_OUTPUT_BYTES = 4096;
+
+/** Maximum buffer passed to spawnSync (4× the retained cap). */
+const MAX_BUFFER_BYTES = MAX_OUTPUT_BYTES * 4;
 
 /** Per-command timeout in milliseconds. */
 export const DEFAULT_TIMEOUT_MS = 60_000;
@@ -50,6 +55,8 @@ export interface GateResult {
   status: GateStatus;
   /** Process exit code, or null when the command timed out or was not executed. */
   exitCode: number | null;
+  /** Signal that killed the process, if any (e.g. 'SIGKILL'). */
+  signal?: string;
   /** Retained tail of combined stdout+stderr (up to MAX_OUTPUT_BYTES). */
   output: string;
   /** Wall-clock milliseconds the command took, or null if not executed. */
@@ -78,13 +85,20 @@ export interface SpawnResult {
   stdout: string;
   stderr: string;
   error?: Error;
+  /** Signal that terminated the process, if any. */
+  signal?: string;
 }
 
 /**
- * Injectable spawn function. The default wraps Node's `spawnSync` with
- * `encoding: 'utf8'`. Tests supply a stub to avoid forking real processes.
+ * Injectable spawn function for gate commands.
+ *
+ * Named `GateSpawnFn` (not `SpawnFn`) to avoid collision with the unrelated
+ * `SpawnFn` type exported from `src/whatif/runner/afk-runner.run.ts`.
+ *
+ * Tests supply a stub to avoid forking real processes. The default
+ * implementation wraps Node's `spawnSync` with `encoding: 'utf8'`.
  */
-export type SpawnFn = (
+export type GateSpawnFn = (
   command: string,
   opts: {
     shell: string | boolean;
@@ -92,6 +106,7 @@ export type SpawnFn = (
     timeout: number;
     encoding: 'utf8';
     stdio: ['ignore', 'pipe', 'pipe'];
+    maxBuffer: number;
   },
 ) => SpawnResult;
 
@@ -101,7 +116,7 @@ export interface RunGatesOptions {
    * Override the shell-spawn function. When omitted the real `spawnSync` is
    * used. Tests supply a stub to avoid forking real processes.
    */
-  spawnFn?: SpawnFn;
+  spawnFn?: GateSpawnFn;
   /**
    * Override the per-command timeout in milliseconds.
    * Defaults to `DEFAULT_TIMEOUT_MS`.
@@ -121,6 +136,10 @@ export interface RunGatesOptions {
  * differently — this is a known limitation of the single-character separator.
  * An empty or unset value returns `[]`.
  *
+ * Security: commands run via the platform shell and are operator-trusted at
+ * the same level as all other `AFK_*` environment variables. Do not set
+ * `AFK_GOAL_CHECKS` to values from untrusted sources.
+ *
  * @param raw - The raw value of `AFK_GOAL_CHECKS`, or `undefined`.
  */
 export function parseChecksEnv(raw: string | undefined): string[] {
@@ -134,19 +153,21 @@ export function parseChecksEnv(raw: string | undefined): string[] {
 /**
  * Retrieve the HEAD commit SHA for the working tree at `cwd`.
  * Returns `null` when git is unavailable or the directory is not a repo.
+ *
+ * Uses `spawnSync` directly (not via `GateSpawnFn`) because this is an
+ * internal utility call with a fixed argument list, not a user gate command.
  */
-function resolveCommitSha(cwd: string, spawnFn: SpawnFn): string | null {
+function resolveCommitSha(cwd: string): string | null {
   try {
-    const { shell } = resolveShell();
-    const result = spawnFn('git rev-parse HEAD', {
-      shell,
+    const result = spawnSync('git', ['--no-optional-locks', 'rev-parse', 'HEAD'], {
+      shell: false,
       cwd,
       timeout: 5_000,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     if (result.status === 0) {
-      return result.stdout.trim() || null;
+      return (result.stdout as string).trim() || null;
     }
     return null;
   } catch {
@@ -171,20 +192,31 @@ function truncateTail(text: string, maxBytes: number): string {
  * Invariant: the command string is passed directly to the shell; the args
  * array is always empty because `shell: true` (or `shell: <path>`) handles
  * argument parsing via the platform shell.
+ *
+ * Security: `buildGateEnv()` (from bash-env-scrub.ts) strips credential keys
+ * before forwarding the parent env to child processes.
+ *
+ * Limitation: spawnSync does not support process-group kill, so descendant
+ * processes spawned by the gate command may survive if the timeout fires.
+ * Full fix requires async spawn with DETACHED + process-group kill. For now
+ * the timeout terminates the direct child only.
  */
-const defaultSpawnFn: SpawnFn = (command, opts) => {
+const defaultSpawnFn: GateSpawnFn = (command, opts) => {
   const result = spawnSync(command, [], {
     shell: opts.shell,
     cwd: opts.cwd,
     timeout: opts.timeout,
     encoding: opts.encoding,
     stdio: opts.stdio,
+    maxBuffer: opts.maxBuffer,
+    env: buildGateEnv(),
   });
   return {
     status: result.status,
     stdout: (result.stdout as string) ?? '',
     stderr: (result.stderr as string) ?? '',
     error: result.error,
+    signal: result.signal ?? undefined,
   };
 };
 
@@ -195,6 +227,10 @@ const defaultSpawnFn: SpawnFn = (command, opts) => {
  * `resolveShell()`) with a timeout. A command that times out is recorded as
  * `failed` with exit code `null`. An empty `checks` array returns a vacuously
  * passing `GateReport` with zero results.
+ *
+ * // Contract: spawnSync is deliberate — gate commands run sequentially and
+ * // must not interleave. The async signature is forward-compatible for a
+ * // future migration to async spawn.
  *
  * @param checks - List of shell commands to run (from `parseChecksEnv`).
  * @param options - Injectable options (spawn fn, timeout, cwd).
@@ -208,7 +244,7 @@ export async function runGoalQualityGates(
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const cwd = options.cwd ?? process.cwd();
 
-  const commitSha = resolveCommitSha(cwd, spawnFn);
+  const commitSha = resolveCommitSha(cwd);
 
   if (checks.length === 0) {
     return {
@@ -233,15 +269,17 @@ export async function runGoalQualityGates(
         timeout: timeoutMs,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
+        maxBuffer: MAX_BUFFER_BYTES,
       });
     } catch (err) {
-      // Unexpected spawn error — treat as failed.
+      // Unexpected synchronous throw from spawnFn — treat as failed.
       const durationMs = Date.now() - start;
+      const rawMsg = err instanceof Error ? err.message : String(err);
       results.push({
         command,
         status: 'failed',
         exitCode: null,
-        output: err instanceof Error ? err.message : String(err),
+        output: redactInlineSecrets(rawMsg),
         durationMs,
       });
       continue;
@@ -249,30 +287,65 @@ export async function runGoalQualityGates(
 
     const durationMs = Date.now() - start;
 
-    // Merge stdout + stderr for the retained evidence tail.
-    const combined = result.stdout + result.stderr;
+    // Merge stdout + stderr for the retained evidence tail, then redact secrets.
+    const combined = redactInlineSecrets(result.stdout + result.stderr);
     const output = truncateTail(combined, MAX_OUTPUT_BYTES);
 
     // Invariant: spawnSync sets status=null when the process is killed by a
-    // signal or when the timeout fires. We additionally check the error message
-    // so a stub-injected ETIMEDOUT error (status=null, error set) is detected.
+    // signal or when the timeout fires. Classify in specificity order:
+    //   1. ETIMEDOUT / "timed out" in error message  → timed out
+    //   2. status=null + error (ENOENT, EACCES, …)   → spawn error
+    //   3. status=null + signal                       → killed by signal
+    //   4. status set                                 → normal exit (pass/fail)
     const errMsg = result.error?.message?.toLowerCase() ?? '';
-    const timedOut =
+    const isTimedOut =
       result.status === null &&
-      (result.error !== undefined ||
-        errMsg.includes('etimedout') ||
-        errMsg.includes('timed out'));
+      (errMsg.includes('etimedout') || errMsg.includes('timed out'));
+    const isSpawnError =
+      result.status === null && result.error !== undefined && !isTimedOut;
+    const isSignalKill =
+      result.status === null &&
+      result.signal != null &&
+      !isTimedOut &&
+      !isSpawnError;
 
-    const exitCode = result.status;
-    const status: GateStatus = exitCode === 0 ? 'passed' : 'failed';
-
-    results.push({
-      command,
-      status: timedOut ? 'failed' : status,
-      exitCode: timedOut ? null : exitCode,
-      output: timedOut ? `[timed out after ${timeoutMs}ms]\n${output}` : output,
-      durationMs,
-    });
+    if (isTimedOut) {
+      results.push({
+        command,
+        status: 'failed',
+        exitCode: null,
+        output: `[timed out after ${timeoutMs}ms]\n${output}`,
+        durationMs,
+      });
+    } else if (isSpawnError) {
+      const code = result.error?.message ?? 'unknown';
+      results.push({
+        command,
+        status: 'failed',
+        exitCode: null,
+        output: `[spawn error: ${code}]\n${output}`,
+        durationMs,
+      });
+    } else if (isSignalKill) {
+      results.push({
+        command,
+        status: 'failed',
+        exitCode: null,
+        signal: result.signal,
+        output: `[killed by ${result.signal}]\n${output}`,
+        durationMs,
+      });
+    } else {
+      const exitCode = result.status;
+      const status: GateStatus = exitCode === 0 ? 'passed' : 'failed';
+      results.push({
+        command,
+        status,
+        exitCode,
+        output,
+        durationMs,
+      });
+    }
   }
 
   const passed = results.every((r) => r.status === 'passed');

@@ -47,10 +47,12 @@ export const ACP_ENV_REGISTRY = [
     description:
       'Colon-separated list of shell commands that must all exit 0 before a goal ' +
       'is considered complete (Phase 2a quality gates). Each command is executed in ' +
-      'the session working directory via the platform shell. An empty or unset value ' +
-      'skips all checks (vacuously passing). Example: `pnpm test:pnpm lint` runs the ' +
-      'test suite and then the linter. Commands that contain a literal colon must be ' +
-      'expressed using an alternative form (limitation of the colon separator).',
+      'the session working directory via the platform shell. Commands are ' +
+      'operator-trusted at the same level as all other AFK_* variables — do not set ' +
+      'this to values from untrusted sources. An empty or unset value skips all checks ' +
+      '(vacuously passing). Example: `pnpm test:pnpm lint` runs the test suite and ' +
+      'then the linter. Commands that contain a literal colon must be expressed using ' +
+      'an alternative form (limitation of the colon separator).',
     type: 'string',
     required: false,
     example: 'pnpm test:pnpm lint',
