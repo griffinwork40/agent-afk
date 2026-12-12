@@ -1510,6 +1510,42 @@ describe('createBashRestrictionHook — ssh remote-command stripping (#4835)', (
     expect(decision.decision).not.toBe('block');
   });
 
+  // New VALUE_FLAGS: -B (bind_interface), -m (mac_spec), -O (ctl_cmd), -P (tag), -Q (query_option)
+  it('allows ssh with -B flag and a single-quoted remote body', () => {
+    const decision = hook(
+      ctx(`ssh -B eth0 myhost 'cat ~/.afk/config/schedules.json'`),
+    );
+    expect(decision.decision).not.toBe('block');
+  });
+
+  it('allows ssh with -m flag and a single-quoted remote body', () => {
+    const decision = hook(
+      ctx(`ssh -m hmac-sha2-256 myhost 'cat ~/.afk/config/schedules.json'`),
+    );
+    expect(decision.decision).not.toBe('block');
+  });
+
+  it('allows ssh with -O flag and a single-quoted remote body', () => {
+    const decision = hook(
+      ctx(`ssh -O check myhost 'cat ~/.afk/config/schedules.json'`),
+    );
+    expect(decision.decision).not.toBe('block');
+  });
+
+  it('allows ssh with -P flag and a single-quoted remote body', () => {
+    const decision = hook(
+      ctx(`ssh -P mytag myhost 'cat ~/.afk/config/schedules.json'`),
+    );
+    expect(decision.decision).not.toBe('block');
+  });
+
+  it('allows ssh with -Q flag and a single-quoted remote body', () => {
+    const decision = hook(
+      ctx(`ssh -Q cipher myhost 'cat ~/.afk/config/schedules.json'`),
+    );
+    expect(decision.decision).not.toBe('block');
+  });
+
   // Multi-line: must fail closed
   it('blocks multi-line ssh commands (fail closed)', () => {
     const decision = hook(
