@@ -111,7 +111,6 @@ export async function runOneTurn(
   // Signal to the health rail that a turn is starting so it shows T(n+1)
   // immediately rather than waiting for the completed-turn update().
   healthRail?.markTurnStart();
-  midTurnToolCount = 0;
   // Contract: pass rawUserText (pre-injection) so activity.promptHead records
   // what the operator typed, never peer message bodies or bg-result content.
   markPresenceTurn(ctx.stats.sessionId, 'busy', rawUserText);
@@ -204,9 +203,13 @@ export async function runOneTurn(
       setPausedState: (paused) => surface.setPausedState(paused),
       setPauseInterruptHandler: (handler) => surface.setPauseInterruptHandler(handler),
       async onContextProgress() {
+        // Capture midTurnToolCount before the await so a concurrent tool START
+        // that fires between refresh() and update() cannot overwrite
+        // this.midTurnToolCalls with a stale value (finding #1, issue #5654).
+        const midTurnToolCountSnapshot = midTurnToolCount;
         await ctx.contextSampler.refresh();
         ctx.statusLine.repaint(formatStatusFields(ctx.stats, ctx.contextSampler, ctx.gitStatusSampler, maxTurnsNum));
-        healthRail?.update(ctx.stats, ctx.contextSampler.getRatio(), midTurnToolCount);
+        healthRail?.update(ctx.stats, ctx.contextSampler.getRatio(), midTurnToolCountSnapshot);
       },
       ...(loopStageBar
         ? {

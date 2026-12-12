@@ -531,10 +531,12 @@ describe('HealthRail — live-state changes (frozen-clock fix)', () => {
 
   // LS-4 — markToolProgress() forwards mid-turn count on every tool event
   //
-  // Verifies the repaint path introduced in #5428: markToolProgress(count)
-  // sets midTurnToolCalls directly and triggers a repaint, so the displayed
-  // tool count reflects mid-turn activity without waiting for onContextProgress.
-  it('LS-4: markToolProgress() sets midTurnToolCalls and triggers repaint', () => {
+  // Verifies the repaint path: markToolProgress(count) sets midTurnToolCalls
+  // directly and queues a coalesced microtask repaint, so the displayed tool
+  // count reflects mid-turn activity without waiting for onContextProgress.
+  // Multiple calls in the same microtask batch produce only one repaint
+  // (finding #2, issue #5654).
+  it('LS-4: markToolProgress() sets midTurnToolCalls and triggers coalesced repaint', async () => {
     // Use a fake TTY stream so repaint() actually writes output.
     const writes: string[] = [];
     const stream = {
@@ -557,9 +559,12 @@ describe('HealthRail — live-state changes (frozen-clock fix)', () => {
 
     rail.markToolProgress(3);
 
-    // midTurnToolCalls must be set immediately.
+    // midTurnToolCalls must be set immediately (synchronous field write).
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect((rail as any).midTurnToolCalls).toBe(3);
+
+    // Repaint is coalesced via queueMicrotask — flush the microtask queue.
+    await Promise.resolve();
 
     // A repaint must have been triggered — the stream should have received
     // at least one write containing the ANSI cursor-position sequence.
@@ -571,7 +576,43 @@ describe('HealthRail — live-state changes (frozen-clock fix)', () => {
     rail.stop();
   });
 
-  it('LS-4: markToolProgress() does not repaint when rail has not started', () => {
+  it('LS-4: multiple markToolProgress() calls in one batch produce only one repaint', async () => {
+    const writes: string[] = [];
+    const stream = {
+      isTTY: true,
+      rows: 24,
+      columns: 80,
+      write: (s: string) => { writes.push(s); return true; },
+    } as unknown as import('node:stream').Writable;
+
+    const rail = new HealthRail({ getExtraRows: () => 2, stream: stream as NodeJS.WriteStream });
+    const stats = makeStats({ totalTurns: 1, sessionStartTime: Date.now() - 1000 });
+    rail.update(stats);
+    rail.start(stats.sessionStartTime);
+    writes.length = 0;
+
+    // Simulate a fan-out: N tool STARTs arrive in the same microtask batch.
+    rail.markToolProgress(1);
+    rail.markToolProgress(2);
+    rail.markToolProgress(3);
+
+    // Before flushing: repaintQueued is set, no writes yet from the coalesced path.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((rail as any).repaintQueued).toBe(true);
+
+    await Promise.resolve(); // flush microtask queue
+
+    // Only one repaint should have fired (one CURSOR_SAVE = one repaint cycle).
+    const cursorSaves = writes.filter((w) => w === '\x1b7').length;
+    expect(cursorSaves).toBe(1);
+    // Final value wins.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((rail as any).midTurnToolCalls).toBe(3);
+
+    rail.stop();
+  });
+
+  it('LS-4: markToolProgress() does not repaint when rail has not started', async () => {
     const writes: string[] = [];
     const stream = {
       isTTY: true,
@@ -588,7 +629,69 @@ describe('HealthRail — live-state changes (frozen-clock fix)', () => {
     // midTurnToolCalls is still set (available for the first repaint when start fires).
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect((rail as any).midTurnToolCalls).toBe(2);
-    // No writes should have been emitted.
+
+    await Promise.resolve(); // flush microtask queue — still no writes expected
     expect(writes.length).toBe(0);
+  });
+
+  it('LS-4: markToolProgress() clamps negative counts to 0', async () => {
+    const rail = new HealthRail({ getExtraRows: () => 2 });
+    rail.markToolProgress(-5);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((rail as any).midTurnToolCalls).toBe(0);
+  });
+
+  // LS-5 — Production lifecycle ordering: start → markTurnStart → markToolProgress → update
+  //
+  // Verifies that the full per-turn lifecycle executes without corruption:
+  // counts advance correctly and inProgressTurn is cleared by end-of-turn update().
+  // Covers finding #5, issue #5654.
+  it('LS-5: full lifecycle start → markTurnStart → markToolProgress → update produces correct counts', async () => {
+    const writes: string[] = [];
+    const stream = {
+      isTTY: true,
+      rows: 24,
+      columns: 80,
+      write: (s: string) => { writes.push(s); return true; },
+    } as unknown as import('node:stream').Writable;
+
+    const rail = new HealthRail({ getExtraRows: () => 2, stream: stream as NodeJS.WriteStream });
+
+    // Phase 1: start() with session start time seeds elapsed clock.
+    const t0 = Date.now() - 10_000;
+    rail.start(t0);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((rail as any).snapshot?.sessionStartTime).toBe(t0);
+
+    // Phase 2: markTurnStart() sets inProgressTurn and resets midTurnToolCalls.
+    rail.markTurnStart();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const r = rail as any;
+    expect(r.inProgressTurn).toBe(true);
+    expect(r.midTurnToolCalls).toBe(0);
+
+    // Phase 3: markToolProgress() advances mid-turn count (coalesced repaint).
+    rail.markToolProgress(1);
+    rail.markToolProgress(2);
+    expect(r.midTurnToolCalls).toBe(2);
+    await Promise.resolve(); // flush microtask — one coalesced repaint fires
+
+    // Repaint must have fired with inProgressTurn=true (shows T0+1=T1).
+    // The displayed turns are encoded in the paint output — just verify a write arrived.
+    expect(writes.length).toBeGreaterThan(0);
+
+    // Phase 4: end-of-turn update() (no midTurnToolCalls arg) clears inProgressTurn.
+    const stats = makeStats({
+      totalTurns: 1,
+      turns: [{ toolEvents: [{ toolName: 'bash', toolUseId: 'a', input: '{}' }, { toolName: 'glob', toolUseId: 'b', input: '{}' }] }],
+      sessionStartTime: t0,
+    });
+    rail.update(stats); // end-of-turn: midTurnToolCalls arg omitted
+    expect(r.inProgressTurn).toBe(false);
+    expect(r.midTurnToolCalls).toBe(0);
+    // Completed tool calls are recorded in snapshot from stats.turns.
+    expect(r.snapshot?.toolCalls).toBe(2);
+
+    rail.stop();
   });
 });
