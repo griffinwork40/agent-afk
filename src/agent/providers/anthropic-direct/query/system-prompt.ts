@@ -43,6 +43,12 @@ export interface StableSystemPromptInputs {
    */
   agentTypeListing?: string;
   /**
+   * Project-recall block (`<project-recall>`), placed in the volatile tail
+   * after the manifest and before `episodeRecall` so the stable-prefix cache
+   * is never invalidated by per-session fact sets. Empty string or absent when none.
+   */
+  projectRecall?: string;
+  /**
    * Episode-recall block (`<recent-episodes>`), placed in the volatile tail
    * after `# Environment` and the manifest so the stable-prefix cache is never
    * invalidated by per-session episode sets. Empty string or absent when none.
@@ -138,6 +144,9 @@ export function assembleSystemPrompt(
   // Agent-type listing is placed after manifest in the volatile tail so
   // agent-set differences between sessions never break the prefix cache (#4217).
   if (parts.agentTypeListing && parts.agentTypeListing.length > 0) ordered.push(parts.agentTypeListing);
+  // Project recall is placed before episode recall in the volatile tail so
+  // per-session fact sets never invalidate the stable-prefix cache.
+  if (parts.projectRecall && parts.projectRecall.length > 0) ordered.push(parts.projectRecall);
   // Episode recall is placed last in the volatile tail so per-session episode
   // sets never invalidate the stable-prefix cache (#4680).
   if (parts.episodeRecall && parts.episodeRecall.length > 0) ordered.push(parts.episodeRecall);

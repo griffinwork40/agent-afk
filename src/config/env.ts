@@ -72,6 +72,7 @@ import { CONTINUATION_ENV_REGISTRY } from './env.continuation.js';
 import { PROMPT_EXPERIMENT_ENV_REGISTRY } from './env.prompt-experiment.js';
 import { SANDBOX_ENV_REGISTRY } from './env.sandbox.js';
 import { EPISODE_ENV_REGISTRY } from './env.episode.js';
+import { FACT_RECALL_ENV_REGISTRY } from './env.fact-recall.js';
 import { TTY_TRACE_ENV_REGISTRY } from './env.tty-trace.js';
 import { DESKTOP_ENV_REGISTRY } from './env.desktop.js';
 import { GLOBAL_CHAT_ENV_REGISTRY } from './env.global-chat.js';
@@ -210,6 +211,9 @@ export const ENV_REGISTRY = [
 
   // ── Episode synthesis (env.episode.ts) ────────────────────────────────────
   ...EPISODE_ENV_REGISTRY,
+
+  // ── Project-fact recall at session start (env.fact-recall.ts) ────────────
+  ...FACT_RECALL_ENV_REGISTRY,
 
   // ── TTY trace recorder (env.tty-trace.ts) ───────────────────────────────
   ...TTY_TRACE_ENV_REGISTRY,

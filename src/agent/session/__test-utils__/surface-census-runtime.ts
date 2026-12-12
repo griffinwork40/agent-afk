@@ -168,7 +168,7 @@ export class SurfaceRuntime {
     for (const name of ['TelegramBgResultNotifier', 'WebSessionControl']) {
       values[name] = function() { return { dispose() {}, autosaver: () => ({}) }; };
     }
-    for (const name of ['injectHotMemory', 'injectEpisodeRecall', 'injectCompanionPrimer', 'injectGoalPrompt']) {
+    for (const name of ['injectHotMemory', 'injectEpisodeRecall', 'injectCompanionPrimer', 'injectGoalPrompt', 'injectProjectRecall']) {
       values[name] = (config: unknown) => config;
     }
     for (const name of ['ensurePluginEntrypointsLoaded', 'emitSessionPhase', 'setBgsubRegistry',

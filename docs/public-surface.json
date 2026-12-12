@@ -1178,6 +1178,11 @@
     },
     {
       "kind": "env",
+      "name": "AFK_FACT_RECALL",
+      "source": "src/config/env.fact-recall.ts"
+    },
+    {
+      "kind": "env",
       "name": "AFK_FILE_CHECKPOINT_BASH_DISABLE",
       "source": "src/config/env.file-checkpoint.ts"
     },
