@@ -42,6 +42,11 @@ export interface CreateSessionRequest {
   /** Working directory. Ignored unless `allowArbitraryCwd` — see the guard. */
   cwd?: string;
   model?: string;
+  /**
+   * Authenticated user id from a JWT `sub` claim, forwarded from the HTTP
+   * dispatch layer for audit-trail purposes. Undefined in local/bearer mode.
+   */
+  userId?: string;
 }
 
 export interface OwnedSessionInfo {

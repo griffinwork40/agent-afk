@@ -243,6 +243,17 @@ describe('wireWsTransport — upgrade auth rejection', () => {
     const { socket } = emitUpgrade(opts.server, '/ws', 'Bearer bad.jwt.token');
     expect(socket.destroy).toHaveBeenCalled();
   });
+
+  it('JWT format guard: JWT-shaped token that fails verification does NOT fall through to bearer match (issue #5678 item 1)', () => {
+    // The static bearer token also happens to be used as the token option.
+    // A bad JWT with the same value as the bearer token must still be rejected —
+    // the format guard fires before tokensMatch is ever consulted.
+    const badJwt = 'header.payload.badsig';
+    const opts = defaultOpts({ token: badJwt, jwtSecret: JWT_SECRET });
+    wireWsTransport(opts);
+    const { socket } = emitUpgrade(opts.server, '/ws', `Bearer ${badJwt}`);
+    expect(socket.destroy).toHaveBeenCalled();
+  });
 });
 
 // ---------------------------------------------------------------------------
