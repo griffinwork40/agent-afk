@@ -22,20 +22,30 @@ import pytest
 # ---------------------------------------------------------------------------
 
 REPO_ROOT = Path(__file__).parents[2]
-SYSTEM_PROMPT = (REPO_ROOT / "system-prompt.md").read_text()
 
 
 @pytest.fixture(scope="session")
 def commitment_section() -> str:
     """Extract the '## Decision commitment' section from system-prompt.md.
 
+    Reads the file inside the fixture so that a missing system-prompt.md
+    raises a named FAILED test rather than a collection-time FileNotFoundError
+    that bypasses this guard entirely.
+
     Fails with a clear pytest message instead of a bare module-level assert,
     so a renamed heading produces a named FAILED test rather than a collection
     ERROR.
     """
+    prompt_path = REPO_ROOT / "system-prompt.md"
+    if not prompt_path.exists():
+        pytest.fail(
+            f"system-prompt.md not found at {prompt_path}; "
+            "ensure you are running from a valid checkout."
+        )
+    system_prompt = prompt_path.read_text()
     match = re.search(
         r"## Decision commitment\s+([\s\S]+?)(?=\n## |\Z)",
-        SYSTEM_PROMPT,
+        system_prompt,
     )
     if not match:
         pytest.fail(
@@ -70,7 +80,10 @@ class TestRunnerUpClauseMultipleFixes:
     def test_multiple_fixes_triggers_alternative_clause(self, commitment_section: str):
         """The bullet must condition the alternative clause on multiple viable fixes."""
         bullet = _bullet_containing(commitment_section, r"runner-up|alternative.*beat|strongest alternative")
-        assert bullet is not None
+        assert bullet is not None, (
+            "No bullet found in '## Decision commitment' that mentions naming the "
+            "runner-up / strongest alternative."
+        )
         # Must contain some conditional language scoping it to multiple-fix situations
         assert re.search(
             r"multiple viable|when multiple|if multiple|multiple.*fix",
@@ -92,7 +105,10 @@ class TestRunnerUpClauseSingleFix:
     def test_single_fix_escape_present(self, commitment_section: str):
         """The bullet must explicitly permit omitting the clause for a single fix."""
         bullet = _bullet_containing(commitment_section, r"runner-up|alternative.*beat|strongest alternative")
-        assert bullet is not None
+        assert bullet is not None, (
+            "No bullet found in '## Decision commitment' that mentions naming the "
+            "runner-up / strongest alternative."
+        )
         assert re.search(
             r"only one viable|omit.*alternative|if only one|single.*viable",
             bullet,
