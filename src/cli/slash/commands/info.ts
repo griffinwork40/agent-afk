@@ -68,7 +68,7 @@ async function switchModel(ctx: SlashContext, target: string): Promise<void> {
     const result = await setSessionModel(ctx.session.current, ctx.stats, target);
     if (!result.ok) { ctx.out.warn(result.message); return; }
     ctx.ui.repaintStatusLine();
-    ctx.out.success(`Model switched to ${palette.brand(target)}`);
+    ctx.out.success(`Model switched to ${palette.brand(result.model)}`);
   } catch (err) {
     ctx.out.error(`Failed to switch model: ${errorMessage(err)}`);
   }
