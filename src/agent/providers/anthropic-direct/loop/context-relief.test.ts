@@ -94,15 +94,8 @@ describe('relieveChildContextPressure — non-child', () => {
 // ---------------------------------------------------------------------------
 
 describe('relieveChildContextPressure — relief disabled', () => {
-  it('returns false when AFK_CONTEXT_RELIEF_PCT=0', () => {
-    vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', '0');
-    const input = makeInput({ subagentId: 'sub-1' });
-    const turn = makeTurn(RELIEF_THRESHOLD);
-    expect(relieveChildContextPressure(input, turn)).toBe(false);
-  });
-
-  it('returns false when AFK_CONTEXT_RELIEF_PCT=off', () => {
-    vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', 'off');
+  it.each(['0', 'off', 'false', 'no'])('returns false when AFK_CONTEXT_RELIEF_PCT=%s', (value) => {
+    vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', value);
     const input = makeInput({ subagentId: 'sub-1' });
     const turn = makeTurn(RELIEF_THRESHOLD);
     expect(relieveChildContextPressure(input, turn)).toBe(false);
