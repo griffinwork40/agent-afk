@@ -1,7 +1,7 @@
 /**
  * Unit tests for createStateHandlers — the tool-handler factory that wraps
- * StateStore behind the five MCP tool endpoints (state_get, state_put,
- * state_cas, state_delete, state_query).
+ * StateStore behind the four MCP tool endpoints (state_get, state_put,
+ * state_delete, state_query).
  *
  * Each test runs against a fresh temporary database so they are fully
  * isolated from one another and from the real ~/.afk state.

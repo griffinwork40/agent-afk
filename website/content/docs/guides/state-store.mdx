@@ -121,7 +121,7 @@ For coordination within one task, use the shared workspace instead:
 | Need | Better fit |
 | --- | --- |
 | Exact lookup of a JSON checkpoint | State store |
-| Concurrent update to an existing counter | State store |
+| Concurrent update to an existing counter | External lock or single-session sequencing |
 | A fact recalled by topic | Memory archive |
 | Durable user preferences | Memory |
 | Findings needed by sibling agents now | Workspace |
