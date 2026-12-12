@@ -177,6 +177,12 @@ export class SurfaceRuntime {
     values['createTerminalStateGate'] = () => ({});
     values['buildDaemonGetModel'] = () => () => 'sonnet';
     values['daemonDefaultCwd'] = () => 'daemon-cwd';
+    // turn-provenance.ts boundary — factory stubs return minimal valid shapes
+    values['humanTurnProvenance'] = () => ({ origin: 'human' as const, peerInfluenced: false });
+    values['autoResumeTurnProvenance'] = (_bgPending: unknown) => ({ origin: 'background' as const, peerInfluenced: false });
+    values['scheduledTurnProvenance'] = () => ({ origin: 'scheduled' as const, peerInfluenced: false });
+    values['TurnOriginSchema'] = { parse: (v: unknown) => v, safeParse: (v: unknown) => ({ success: true, data: v }) };
+    values['TurnProvenanceSchema'] = { parse: (v: unknown) => v, safeParse: (v: unknown) => ({ success: true, data: v }) };
     return new Proxy(values, { get(target, key: string | symbol) {
       if (key === '__esModule') return true;
       if (typeof key === 'symbol' || !(key in target)) throw new Error(`Unreviewed census boundary ${file} export ${String(key)}`);
