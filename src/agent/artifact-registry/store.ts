@@ -407,3 +407,89 @@ export function listStoreBlobs(_storeDir?: string): string[] {
   if (!existsSync(storeDir)) return [];
   return readdirSync(storeDir).filter((n) => !n.startsWith('.'));
 }
+
+// ---------------------------------------------------------------------------
+// Artifact retention sweep (#1415)
+// ---------------------------------------------------------------------------
+
+export interface ArtifactSweepResult {
+  /** Number of ttl-expired records evicted from the index. */
+  expiredEvicted: number;
+  /** Number of orphaned blobs (in store but not in index) removed. */
+  orphansRemoved: number;
+}
+
+/**
+ * Enforce artifact retention policies.
+ *
+ * Two passes:
+ *  1. TTL expiry — evict index records whose `ttl:<ms>` has elapsed since
+ *     `created_at`, then delete the corresponding blob if no other live record
+ *     references it.  `permanent` and `session` records are never touched.
+ *  2. Orphan cleanup — remove blobs that are in the store directory but have
+ *     no corresponding live index entry (e.g. left behind by a crashed write).
+ *
+ * Contract: best-effort and never throws — consistent with the artifact
+ * failure-reporter contract and the witness-sweep pattern.
+ *
+ * @param _storeDir  Override the default artifact store directory (tests).
+ * @param _indexPath Override the default index path (tests).
+ * @param _now       Override "now" (epoch ms) for deterministic tests.
+ */
+export async function sweepExpiredArtifactBlobs(
+  _storeDir?: string,
+  _indexPath?: string,
+  _now?: number,
+): Promise<ArtifactSweepResult> {
+  const result: ArtifactSweepResult = { expiredEvicted: 0, orphansRemoved: 0 };
+  try {
+    const storeDir = _storeDir ?? getArtifactStoreDir();
+    const indexPath = _indexPath ?? getArtifactIndexPath();
+    const now = _now ?? Date.now();
+
+    const map = existsSync(indexPath) ? readIndex(indexPath) : new Map<string, ArtifactRecord>();
+
+    // --- Pass 1: TTL expiry ---
+    // Collect IDs whose TTL has elapsed. Permanent and session records are skipped.
+    const expiredIds = new Set<string>();
+    for (const rec of map.values()) {
+      if (!rec.retention.startsWith('ttl:')) continue;
+      const ms = parseInt(rec.retention.slice(4), 10);
+      if (!Number.isFinite(ms) || ms <= 0) continue;
+      if (now - rec.created_at >= ms) expiredIds.add(rec.id);
+    }
+
+    if (expiredIds.size > 0) {
+      // Remove expired records from the in-memory map; rewrite the index.
+      for (const id of expiredIds) map.delete(id);
+      const sorted = Array.from(map.values()).sort((a, b) => a.created_at - b.created_at);
+      const lines =
+        sorted.map((r) => JSON.stringify(r)).join('\n') + (sorted.length ? '\n' : '');
+      await atomicWriteFileAsync(indexPath, lines, {
+        encoding: 'utf8',
+        mode: 0o600,
+        mkdirp: false,
+      });
+      result.expiredEvicted = expiredIds.size;
+    }
+
+    // --- Pass 2: Orphan cleanup ---
+    // Any blob not referenced by any surviving index record is an orphan.
+    if (!existsSync(storeDir)) return result;
+    const liveUris = new Set(Array.from(map.values()).map((r) => r.uri));
+    const blobs = readdirSync(storeDir).filter((n) => !n.startsWith('.'));
+    for (const blob of blobs) {
+      const blobPath = join(storeDir, blob);
+      if (liveUris.has(blobPath)) continue;
+      try {
+        await rm(blobPath, { force: true });
+        result.orphansRemoved += 1;
+      } catch {
+        /* leave for next sweep */
+      }
+    }
+  } catch {
+    /* best-effort: never propagate */
+  }
+  return result;
+}
