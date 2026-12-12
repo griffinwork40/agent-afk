@@ -318,7 +318,7 @@ export async function runGoalQualityGates(
         durationMs,
       });
     } else if (isSpawnError) {
-      const code = result.error?.message ?? 'unknown';
+      const code = redactInlineSecrets(result.error?.message ?? 'unknown');
       results.push({
         command,
         status: 'failed',
