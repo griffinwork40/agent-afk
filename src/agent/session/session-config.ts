@@ -62,8 +62,10 @@ export async function setModel(model: AgentModelInput | undefined, deps: ConfigD
  * Contract: the provider router has ALREADY switched its own model by the time
  * this is called (via the `model-fallback` notice observation path). Do NOT
  * call `providerQuery.setModel` here — that would trigger a redundant rebuild.
- * Idempotent: when the resolved id matches the current metadata model, nothing
- * is written (no metadata mutation, no journal mark).
+ * When the resolved id matches the current metadata model, no model or journal
+ * mutation occurs — but if `notice` is supplied, `modelFallback` is still
+ * written (a deferred-setModel race can deliver a fallback whose target is
+ * already current, yet the notice was never persisted).
  *
  * When `notice` is supplied the `modelFallback` metadata field is updated in
  * the same `setSessionMetadata` call as `model` — a single atomic in-memory
@@ -77,22 +79,19 @@ export function applyFallbackModel(
   const resolved = resolveModelId(model);
   if (!resolved) return;
   const previous = deps.getStateManager().getSessionMetadata().model;
+  const modelFallback: SessionMetadata['modelFallback'] = notice !== undefined
+    ? { from: notice.from, to: notice.to, reason: notice.reason, text: notice.text }
+    : undefined;
   if (resolved === previous) {
     // Even when the model hasn't changed, a notice must still be persisted —
     // a deferred-setModel race can deliver a fallback whose target is already
     // current, but modelFallback metadata was never written.
-    if (notice !== undefined) {
-      const modelFallback: SessionMetadata['modelFallback'] = {
-        from: notice.from, to: notice.to, reason: notice.reason, text: notice.text,
-      };
+    if (modelFallback !== undefined) {
       deps.getStateManager().setSessionMetadata((prev) => ({ ...prev, modelFallback }));
     }
     return;
   }
-  if (notice !== undefined) {
-    const modelFallback: SessionMetadata['modelFallback'] = {
-      from: notice.from, to: notice.to, reason: notice.reason, text: notice.text,
-    };
+  if (modelFallback !== undefined) {
     deps.getStateManager().setSessionMetadata((prev) => ({ ...prev, model: resolved, modelFallback }));
   } else {
     deps.getStateManager().setSessionMetadata((prev) => ({ ...prev, model: resolved }));

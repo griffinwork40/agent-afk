@@ -109,8 +109,6 @@ describe('categorizeTool', () => {
     ['list_schedules', 'schedule'],
     ['get_schedule_history', 'schedule'],
     ['cancel_schedule', 'schedule'],
-    // editor settings tool — mutates settings.json on disk.
-    ['terminal_font_size', 'write'],
     // peer-messaging tools — distinct from subagent (child-agent dispatch).
     ['list_sessions', 'peer'],
     ['send_to_session', 'peer'],

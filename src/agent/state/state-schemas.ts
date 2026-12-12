@@ -1,7 +1,7 @@
 /**
  * Tool schema definitions for the durable cross-session state store.
  *
- * Five tools: state_get, state_put, state_cas, state_delete, state_query.
+ * Four tools: state_get, state_put, state_delete, state_query.
  * Follows the exact pattern of memory-tools.ts tool definitions.
  *
  * @module agent/state/state-schemas
@@ -49,8 +49,7 @@ export const statePutTool: AnthropicToolDef = {
   concurrencySafe: false,
   description:
     'Write or update a document in the durable cross-session state store. ' +
-    'Creates on first insert (version starts at 1) and increments version on updates. ' +
-    'Use state_cas instead when concurrent writes are a concern.',
+    'Creates on first insert (version starts at 1) and increments version on updates.',
   input_schema: {
     type: 'object',
     properties: {
@@ -78,49 +77,6 @@ export const statePutTool: AnthropicToolDef = {
       },
     },
     required: ['namespace', 'key', 'value'],
-  },
-};
-
-/**
- * state_cas: Compare-and-swap write to the durable cross-session state store.
- * Updates only when the document's current version matches expected_version.
- */
-export const stateCasTool: AnthropicToolDef = {
-  name: 'state_cas',
-  category: 'write',
-  concurrencySafe: false,
-  description:
-    'Compare-and-swap write to the durable cross-session state store. ' +
-    'Updates the document only when its current version matches expected_version. ' +
-    'Returns {matched: false} if the version does not match or the document does not exist. ' +
-    'Use this for safe concurrent updates by multiple sessions.',
-  input_schema: {
-    type: 'object',
-    properties: {
-      namespace: {
-        type: 'string',
-        description: 'Document namespace. Pattern: [A-Za-z0-9_.-]+, max 128 chars.',
-      },
-      key: {
-        type: 'string',
-        description: 'Document key. Same pattern/limit as namespace.',
-      },
-      expected_version: {
-        type: 'number',
-        description: 'Version the document must currently have for the update to succeed.',
-      },
-      value: {
-        description: 'New JSON-serializable value to store if the CAS matches.',
-      },
-      ttl_ms: {
-        type: 'number',
-        description: 'Optional TTL in milliseconds from the write time.',
-      },
-      metadata: {
-        description: 'Optional metadata object (JSON-serializable).',
-      },
-    },
-    required: ['namespace', 'key', 'expected_version', 'value'],
   },
 };
 
@@ -182,11 +138,10 @@ export const stateQueryTool: AnthropicToolDef = {
   },
 };
 
-/** All five state tool schemas. */
+/** All four state tool schemas. */
 export const stateToolSchemas: AnthropicToolDef[] = [
   stateGetTool,
   statePutTool,
-  stateCasTool,
   stateDeleteTool,
   stateQueryTool,
 ];

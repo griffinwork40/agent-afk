@@ -726,8 +726,8 @@ describe('ComposeExecutor', () => {
   });
 
   describe('output formatting', () => {
-    it('truncates long node output at 8000 chars with structured marker (M4/L1)', async () => {
-      const longOutput = 'x'.repeat(9000);
+    it('truncates long node output at 16000 chars with structured marker (M4/L1)', async () => {
+      const longOutput = 'x'.repeat(18_000);
       mockRunSubagentDAG.mockResolvedValue({
         outputs: { a: longOutput },
         failed: [],
@@ -742,14 +742,14 @@ describe('ComposeExecutor', () => {
       expect(result.isError).toBeFalsy();
       // New marker carries emitted/total counts so the model knows how
       // much was dropped, not just that truncation happened.
-      expect(result.content).toContain('… (truncated at 8000 / 9000 chars');
+      expect(result.content).toContain('… (truncated at 16000 / 18000 chars');
       // The 9000-char body should not survive in full — the inline section
       // is sliced to 8000 chars plus the marker (well under 9000).
       const sectionMatch = result.content.match(/## a\n([\s\S]*)$/);
       expect(sectionMatch).not.toBeNull();
       // The marker line is preceded by exactly MAX_NODE_OUTPUT_CHARS chars
       // of the original payload.
-      expect(result.content.split('… (truncated')[0]!.length).toBeGreaterThanOrEqual(8000);
+      expect(result.content.split('… (truncated')[0]!.length).toBeGreaterThanOrEqual(15000);
     });
 
     it('emits a structured truncation warning when a node output exceeds the cap', async () => {
@@ -757,7 +757,7 @@ describe('ComposeExecutor', () => {
       // to the prose. The warning channel surfaces it as metadata so the
       // parent model can recognize data loss without inferring it from a
       // trailing ellipsis.
-      const longOutput = 'z'.repeat(10_000);
+      const longOutput = 'z'.repeat(20_000);
       mockRunSubagentDAG.mockResolvedValue({
         outputs: { a: longOutput },
         failed: [],
@@ -771,7 +771,7 @@ describe('ComposeExecutor', () => {
 
       expect(result.content).toMatch(/^> \[compose warnings\]/);
       expect(result.content).toContain('node "a" output truncated');
-      expect(result.content).toContain('emitted 8000 of 10000 chars');
+      expect(result.content).toContain('emitted 16000 of 20000 chars');
       expect(result.content).toContain('use read_file to retrieve');
     });
 
@@ -779,7 +779,7 @@ describe('ComposeExecutor', () => {
       // Spill layout: <sessions>/<sessionId>/compose/<callId>/<nodeId>.txt.
       // The path is namespaced by callId so concurrent or sequential compose
       // calls that reuse a node id cannot clobber each other's spill.
-      const longOutput = 'q'.repeat(12_500);
+      const longOutput = 'q'.repeat(20_000);
       mockRunSubagentDAG.mockResolvedValue({
         outputs: { node_alpha: longOutput },
         failed: [],
@@ -803,7 +803,7 @@ describe('ComposeExecutor', () => {
       expect(result.content).toContain(expectedPath);
       const spilled = readFileSync(expectedPath, 'utf8');
       expect(spilled).toBe(longOutput);
-      expect(spilled.length).toBe(12_500);
+      expect(spilled.length).toBe(20_000);
     });
 
     it('cleanupComposeSpills removes the per-session compose directory', async () => {
@@ -811,7 +811,7 @@ describe('ComposeExecutor', () => {
       // are reclaimed when the session ends. The recovery window for the
       // parent agent is bounded to session lifetime — once the session
       // ends, the parent is gone and the files no longer have a reader.
-      const longOutput = 'r'.repeat(9_000);
+      const longOutput = 'r'.repeat(18_000);
       mockRunSubagentDAG.mockResolvedValue({
         outputs: { a: longOutput },
         failed: [],
@@ -855,8 +855,8 @@ describe('ComposeExecutor', () => {
       expect(result.content).not.toContain('truncated');
     });
 
-    it('does not truncate output at exactly 8000 chars', async () => {
-      const exactOutput = 'y'.repeat(8000);
+    it('does not truncate output at exactly 16000 chars', async () => {
+      const exactOutput = 'y'.repeat(16_000);
       mockRunSubagentDAG.mockResolvedValue({
         outputs: { a: exactOutput },
         failed: [],

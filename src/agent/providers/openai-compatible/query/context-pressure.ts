@@ -3,13 +3,16 @@ import { contextWindowTokensUsed } from '../../shared/auto-compact.js';
 import {
   contextGuardFraction,
   contextPressure,
+  contextReliefDue,
   projectedContextTokens,
   traceContextPressure,
+  traceContextPressureRelief,
 } from '../../shared/context-pressure.js';
 import type { TurnDriverContext } from './turn-driver.js';
 import type { OpenAIMessage } from '../messages.js';
 import { boundPressureArguments } from './context-pressure.arguments.js';
 import { truncate } from '../../../../utils/truncate.js';
+import { isForkedChildSession } from '../../../memory/memory-hot-guard.js';
 
 /** Max output tokens reserved for the bounded synthesis pass during wind-down. */
 export const WIND_DOWN_MAX_OUTPUT_TOKENS = 4096;
@@ -72,4 +75,35 @@ export function canSynthesizeUnderPressure(ctx: TurnDriverContext, appendedAt: n
   const limit = contextLimitFor(ctx.currentModel, subscriptionPath);
   const appendedBytes = Buffer.byteLength(JSON.stringify(turns.slice(appendedAt)));
   return projectedContextTokens(contextWindowTokensUsed(ctx.lastUsage ?? {}), appendedBytes) + WIND_DOWN_MAX_OUTPUT_TOKENS < limit;
+}
+
+/**
+ * Child-only mid-turn context relief. Child detection uses isForkedChildSession,
+ * the config-level fork predicate: `parentSessionId` alone misses skill forks
+ * built under a stub parent (and everything they dispatch), which carry only
+ * `subagentToolOutputCapBytes` (see config-types.ts).
+ *
+ * Called AFTER dispatchAndAppend has committed the round's results to the journal
+ * (ctx.journal.sync at turn-driver.ts ~line 174) and BEFORE injectRoundCapNotice,
+ * so mutations land on already-journaled content. The 95% guard and its wind-down
+ * are unaffected: relief fires below the guard mark (default 80% vs 95%).
+ *
+ * Returns true when a microcompaction pass cleared at least one block; false
+ * in all other cases (non-child, disabled, below mark, nothing qualified).
+ * Callers must NOT adjust lastUsage: the next model call refreshes it with the
+ * real post-relief footprint before the guard is consulted again.
+ */
+export function relieveChildContextPressure(ctx: TurnDriverContext, appendedAt: number): boolean {
+  if (!isForkedChildSession(undefined, ctx.opts.config)) return false;
+  const subscriptionPath = ctx.opts.auth.source === 'chatgpt-oauth';
+  const limit = contextLimitFor(ctx.currentModel, subscriptionPath);
+  const last = contextWindowTokensUsed(ctx.lastUsage ?? {});
+  const appendedBytes = Buffer.byteLength(JSON.stringify(ctx.priorTurns.slice(appendedAt)));
+  const due = contextReliefDue(last, appendedBytes, limit);
+  if (due === null) return false;
+  const result = ctx.journal.microcompactFallback(ctx.priorTurns);
+  if (result === null) return false;
+  const mc = result.microcompaction ?? { blocksCleared: 0, bytesReclaimed: 0 };
+  traceContextPressureRelief(ctx.traceWriter, due.projected, limit, due.fraction, mc.blocksCleared, mc.bytesReclaimed);
+  return true;
 }
