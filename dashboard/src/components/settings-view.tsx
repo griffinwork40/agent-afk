@@ -102,7 +102,7 @@ function ShortcutRow({ keys, description, last }: { keys: string; description: s
       )}
     >
       <span className="text-xs text-zinc-200">{description}</span>
-      <kbd className="rounded border border-border bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+      <kbd className="rounded border border-border bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-foreground/70">
         {keys}
       </kbd>
     </div>
