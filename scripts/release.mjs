@@ -147,7 +147,7 @@ sh(`git push origin ${branch}`, { mutates: true, inherit: true });
 // Tagging triggers publish.yml; a red or still-running CI on this SHA means the
 // published artefact may be broken, so we abort early rather than let publish run.
 {
-  const releaseSha = sh('git rev-parse HEAD');
+  const releaseSha = dryRun ? '<release-sha>' : sh('git rev-parse HEAD');
   console.log(`\nChecking CI for release commit ${releaseSha.slice(0, 7)}…`);
 
   if (dryRun) {
@@ -209,7 +209,10 @@ sh(`git push origin ${branch}`, { mutates: true, inherit: true });
 
           await new Promise((r) => setTimeout(r, CI_POLL_INTERVAL_MS));
           runs = getCiRuns(releaseSha);
-          if (runs === null) break; // gh became unavailable — skip check
+          if (runs === null) {
+            console.warn('  ⚠ gh became unavailable mid-poll. Skipping remaining CI check.');
+            break;
+          }
         }
 
         // Re-fetch once after loop exit to catch runs that were queued while we
