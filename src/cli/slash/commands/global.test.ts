@@ -141,6 +141,37 @@ describe('/global command', () => {
     expect(h.compositor.suspendInput).not.toHaveBeenCalled();
   });
 
+  it('onUnreadChange: fires with unseenCount when messages arrive while scrolled up, resets on scroll-down', async () => {
+    const counts: number[] = [];
+    const onUnreadChange = vi.fn((n: number) => counts.push(n));
+    const h = harness({ onUnreadChange });
+    const p = h.cmd.handler(h.ctx, '');
+    await tick();
+    // Fill enough messages to have real scrollback content.
+    for (let i = 0; i < 30; i++) {
+      h.client.emit('onMessage', { id: i.toString(16).padStart(32, '0'), ts: i + 1, pubkey: 'a'.repeat(64), name: 'alice', text: `m${i}`, sig: 'f'.repeat(128) });
+    }
+    // Flush the initial paint so frozenSeq is null and scroll is 0.
+    h.clock.flush();
+    // Now scroll up — this sets frozenSeq.
+    h.stdin.type('\x1b[5~'); // PgUp
+    h.clock.flush(); // paint the scrolled-up view
+    // Send 2 more messages while scrolled up — these should increment unseenCount.
+    h.client.emit('onMessage', { id: 'aa'.padStart(32, '0'), ts: 100, pubkey: 'a'.repeat(64), name: 'alice', text: 'hi', sig: 'f'.repeat(128) });
+    h.client.emit('onMessage', { id: 'bb'.padStart(32, '0'), ts: 101, pubkey: 'a'.repeat(64), name: 'alice', text: 'hey', sig: 'f'.repeat(128) });
+    // Flush the coalesced paint — onUnreadChange should fire with count=2.
+    h.clock.flush();
+    expect(counts[counts.length - 1]).toBe(2);
+    // Scroll back to bottom — unseenCount resets to 0.
+    h.stdin.type('\x1b[6~'); // PgDn many times
+    h.stdin.type('\x1b[6~');
+    h.stdin.type('\x1b[6~');
+    h.clock.flush();
+    expect(counts[counts.length - 1]).toBe(0);
+    h.stdin.type('\x1b'); h.clock.flush();
+    expect(await p).toBe('continue');
+  });
+
   it('reports storage failures in one line', async () => {
     const h = harness();
     h.identity.disable = async () => { throw new Error('disk'); };

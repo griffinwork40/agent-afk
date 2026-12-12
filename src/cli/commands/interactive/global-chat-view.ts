@@ -49,6 +49,17 @@ export interface GlobalChatViewDeps {
   resumeRecording: () => void;
   /** Optional: true when the agent has background results or peer messages waiting. */
   hasPendingWork?: () => boolean;
+  /**
+   * Optional: called when the view closes (either 'left' or 'declined').
+   * Use to resume an UnreadChatCounter that was paused while the view was open.
+   */
+  onViewClose?: () => void;
+  /**
+   * Optional: called whenever the in-view unseen message count changes (including
+   * resets to 0 when the user scrolls back to the bottom). Callers can use this
+   * to display an unread badge outside the chat view.
+   */
+  onUnreadChange?: (count: number) => void;
   guards?: ChatTeardownGuards;
 }
 export type GlobalChatOutcome = 'left' | 'declined';
@@ -101,6 +112,17 @@ export async function runGlobalChatView(deps: GlobalChatViewDeps): Promise<Globa
 
 interface Preload { accepted: boolean; existing: ChatIdentity | null; muted: Array<{ pubkey: string; name: string }> }
 
+/**
+ * Fire `deps.onUnreadChange` when `unseenCount` has changed since the last
+ * notification. The `ref` object carries the last-emitted value across calls.
+ * Extracted from `startSession` to keep that function within the 200-line ceiling.
+ */
+function notifyUnseenCount(deps: GlobalChatViewDeps, count: number, ref: { last: number }): void {
+  if (!deps.onUnreadChange || count === ref.last) return;
+  ref.last = count;
+  try { deps.onUnreadChange(count); } catch { /* subscriber must not break paint */ }
+}
+
 function startSession(deps: GlobalChatViewDeps, pre: Preload, resolve: (o: GlobalChatOutcome) => void): void {
   const { stdin, stdout, clock } = deps;
   const state: ChatViewState = createChatState(pre.existing);
@@ -117,6 +139,7 @@ function startSession(deps: GlobalChatViewDeps, pre: Preload, resolve: (o: Globa
   let inputTruncated = false;
   let outageShown = false;
   let reconnects = 0;
+  const unseenRef = { last: 0 };
 
   // Teardown is written before setup (ordered-sequence rule).
   const detach = (): void => {
@@ -134,6 +157,7 @@ function startSession(deps: GlobalChatViewDeps, pre: Preload, resolve: (o: Globa
     if (!open) return;
     detach();
     takeover.restore();
+    deps.onViewClose?.();
     resolve(outcome);
   };
 
@@ -149,6 +173,7 @@ function startSession(deps: GlobalChatViewDeps, pre: Preload, resolve: (o: Globa
     clampScroll(state, frame.maxScroll);
     if (state.scroll !== before) frame = renderChat(state, cols, rows);
     paintFrame(stdout, frame.lines);
+    notifyUnseenCount(deps, state.unseenCount, unseenRef);
   };
   // Coalesce: a burst of incoming messages schedules one paint, not one each.
   const paint = (): void => {

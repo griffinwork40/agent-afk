@@ -45,6 +45,12 @@ export interface ChatViewState {
   /** While scrolled up, entries with seq above this are laid out below the view. */
   frozenSeq: number | null;
   unseen: boolean;
+  /**
+   * Count of non-muted messages that arrived while the view was scrolled up
+   * (i.e. while `frozenSeq` was set). Reset to 0 when the user scrolls back
+   * to the bottom. Rendered alongside the "new messages below" hint.
+   */
+  unseenCount: number;
   input: string;
   sending: boolean;
   status: ChatConnectionStatus;
@@ -57,7 +63,7 @@ export interface ChatViewState {
 
 export function createChatState(me: ChatMe | null = null): ChatViewState {
   return {
-    entries: [], nextSeq: 1, nextN: 1, scroll: 0, frozenSeq: null, unseen: false,
+    entries: [], nextSeq: 1, nextN: 1, scroll: 0, frozenSeq: null, unseen: false, unseenCount: 0,
     input: '', sending: false, status: 'connecting', online: null, mode: 'open',
     me: me ? { ...me, name: sanitizeChatText(me.name) } : null, muted: new Map(), banner: null,
   };
@@ -87,13 +93,16 @@ export function addMessage(state: ChatViewState, msg: Msg): boolean {
   };
   if (msg.badge === 'maintainer') entry.badge = 'maintainer';
   push(state, entry);
-  if (state.frozenSeq !== null && !state.muted.has(msg.pubkey)) state.unseen = true;
+  if (state.frozenSeq !== null && !state.muted.has(msg.pubkey)) {
+    state.unseen = true;
+    state.unseenCount++;
+  }
   return true;
 }
 
 export function addSystem(state: ChatViewState, text: string, level: 'info' | 'error' = 'info'): void {
   push(state, { kind: 'system', seq: state.nextSeq++, level, text: sanitizeChatText(text) });
-  if (state.frozenSeq !== null) state.unseen = true;
+  if (state.frozenSeq !== null) { state.unseen = true; state.unseenCount++; }
 }
 
 export function applyWelcome(state: ChatViewState, welcome: ChatWelcome): void {
@@ -164,13 +173,13 @@ export function scrollUp(state: ChatViewState, lines: number): void {
 
 export function scrollDown(state: ChatViewState, lines: number): void {
   state.scroll = Math.max(0, state.scroll - Math.max(0, lines));
-  if (state.scroll === 0) { state.frozenSeq = null; state.unseen = false; }
+  if (state.scroll === 0) { state.frozenSeq = null; state.unseen = false; state.unseenCount = 0; }
 }
 
 /** Called by the view after render reports the real maximum. */
 export function clampScroll(state: ChatViewState, maxScroll: number): void {
   if (state.scroll > maxScroll) state.scroll = Math.max(0, maxScroll);
-  if (state.scroll === 0) { state.frozenSeq = null; state.unseen = false; }
+  if (state.scroll === 0) { state.frozenSeq = null; state.unseen = false; state.unseenCount = 0; }
 }
 
 export function mute(state: ChatViewState, pubkey: string, name: string, tag: string): void {
