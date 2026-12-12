@@ -8,6 +8,7 @@ import { displayWidth, truncateDisplayWidth } from '../../display.js';
 import { capToMeasure, contentBand } from '../../render/measure.js';
 import { TOOL_LANE_INDENT } from './tool-lane-flush-margin.js';
 import { sanitizeTextParagraph } from './tool-lane-format.js';
+import { resolveModelTier } from './tool-lane-model-tier.js';
 
 /**
  * Clamp a composed tree-render line to the terminal's current width.
@@ -75,6 +76,21 @@ interface ToolEntryFields {
   prefix: string;
   result?: ToolResultChunk;
   agentContext?: string;
+  /**
+   * Resolved model string for `Agent` entries — forwarded from
+   * `SourceState.model` at the `addStartWithAgentContext` call site.
+   * Used by the overlay and scrollback renderers to color the `◉` glyph
+   * by model tier. Absent for non-Agent entries and when the model is
+   * not yet known at dispatch time.
+   */
+  model?: string;
+  /**
+   * Model tier resolved once at entry-creation time and cached here so
+   * the render path (overlay repaint, scrollback flush) never re-runs the
+   * 17-regex classifier on every frame. Set by {@link freshToolEntry} when
+   * `model` is supplied; `undefined` for non-Agent entries.
+   */
+  modelTier?: import('./tool-lane-model-tier.js').ModelTier;
   /**
    * Optional summary line appended after the children of an `Agent` entry
    * during {@link ToolLane.flush}. Used by the streaming renderer to attach
@@ -200,6 +216,7 @@ export function freshToolEntry(
   toolInput: string,
   prefix: string,
   agentContext?: string,
+  model?: string,
 ): ToolEntry {
   const entry: ToolEntry = {
     kind: 'tool',
@@ -210,6 +227,12 @@ export function freshToolEntry(
     startedAt: Date.now(),
   };
   if (agentContext !== undefined) entry.agentContext = agentContext;
+  if (model !== undefined) {
+    entry.model = model;
+    // Cache the tier at write time so render paths (overlay repaint,
+    // scrollback flush) skip the 17-regex classifier on every frame.
+    entry.modelTier = resolveModelTier(model);
+  }
   return entry;
 }
 

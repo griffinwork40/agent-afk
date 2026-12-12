@@ -1,10 +1,31 @@
 import { palette } from '../../palette.js';
 import { formatToolCallStat } from '../../format-utils.js';
 import { MAX_VISIBLE_CHILDREN, batchBadge } from './tool-lane-format.js';
-import type { ToolEntry, Entry } from './tool-lane-render.js';
+import type { ToolEntry, Entry, Glyphs } from './tool-lane-render.js';
 import { getGlyphs, clampLineToTerminal, toolLaneWidth } from './tool-lane-render.js';
 import { renderFlushChildren } from './tool-lane-render-children.js';
 import { renderCompactFlushChildren } from './tool-lane-render-compact.js';
+import { modelTierPaletteRole } from './tool-lane-model-tier.js';
+
+/**
+ * Return the styled `◉  ` glyph for a committed (scrollback) Agent entry.
+ *
+ * In-flight agents use a live tier color; completed agents are always dimmed
+ * so finished rows recede behind active overlay content. The color applies
+ * ONLY to the 3-cell `g.turnRoot` glyph — not to the prefix or stats suffix.
+ *
+ * @param agent   - The Agent ToolEntry carrying the optional `.model` field.
+ * @param g       - Active glyph set (Unicode / ASCII).
+ * @param active  - `true` for in-flight agents (live overlay), `false` for
+ *                  completed scrollback rows. Scrollback always dims.
+ */
+function agentTurnRoot(agent: ToolEntry, g: Glyphs, active: boolean): string {
+  if (!active) return palette.dimCompleted(g.turnRoot);
+  // Use the cached tier (resolved once at entry-creation time) to avoid
+  // re-running 17 regexes on every scrollback render.
+  const role = agent.modelTier !== undefined ? modelTierPaletteRole(agent.modelTier) : null;
+  return role !== null ? palette[role](g.turnRoot) : palette.activeAgent(g.turnRoot);
+}
 
 /**
  * Compose a NESTING root's committed-scrollback closer — the `Done (…)` line —
@@ -126,11 +147,21 @@ function formatAgentSummary(
   const ancestorPrefix = palette.dimCompleted(g.spine.repeat(ancestorIsLast.length));
   const externalAncestors: readonly boolean[] = ancestorIsLast;
 
-  const head = palette.dimCompleted(g.turnRoot);
+  // Completed scrollback: always dimmed — agentTurnRoot(agent, g, false).
+  const head = agentTurnRoot(agent, g, false);
   // Invariant: ONE width read per render frame, shared by the head row below
   // and the recursive child frame. Two reads could straddle a resize and emit
   // a head row clamped to the old width above children clamped to the new one.
   const cols = toolLaneWidth();
+  // Depth-graded structural chrome: the ' — N tool calls · M lines' suffix
+  // dims progressively at deeper nesting levels so completed scaffolding
+  // recedes further as nesting depth increases.
+  //   depth 0 → spineTone0 (outermost, slightly visible)
+  //   depth 1 → spineTone1 (one step deeper)
+  //   depth 2+ → spineTone2 (floor — minimum legible tone)
+  const depthIdx = Math.min(ancestorIsLast.length, 2) as 0 | 1 | 2;
+  const chromeTone = depthIdx === 0 ? palette.spineTone0 : depthIdx === 1 ? palette.spineTone1 : palette.spineTone2;
+
   // Clamped for the same reason every child row is: a root nesting entry
   // arrives with an unbounded prefix (the root dispatch path passes no
   // maxWidth), and the stats tail adds ~28 columns on top — a depth-0 `agent`
@@ -140,7 +171,7 @@ function formatAgentSummary(
   // matching how the live overlay clamps the same row.
   const agentLine = clampLineToTerminal(
     stats.length > 0
-      ? ancestorPrefix + head + agent.prefix + palette.dimCompleted(' — ' + stats.join(' · '))
+      ? ancestorPrefix + head + agent.prefix + chromeTone(' — ' + stats.join(' · '))
       : ancestorPrefix + head + agent.prefix,
     cols,
   );
@@ -218,7 +249,9 @@ function formatAgentHeader(agent: ToolEntry, ancestorIsLast: readonly boolean[] 
   // followed by child rows — use dimCompleted for the structural chrome to
   // keep the topology readable without competing with active overlay content.
   const ancestorPrefix = palette.dimCompleted(g.spine.repeat(ancestorIsLast.length));
-  const head = palette.dimCompleted(g.turnRoot);
+  // Eagerly-committed header: use dimCompleted for the ◉ glyph (the entry
+  // may still be active but the row is now in scrollback, not the live overlay).
+  const head = agentTurnRoot(agent, g, false);
   // The terminal-width clamp is part of the shared head-row encoding — see the
   // encoding constraint above. formatAgentSummary clamps its head row, so this
   // one must too, or the same entry committed through the two paths would

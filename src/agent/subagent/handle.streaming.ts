@@ -89,6 +89,12 @@ async function consumeStream<T>(
     subagentId: handle.id,
     ...(handle._parentId !== undefined && { parentId: handle._parentId }),
     ...(handle._agentType !== undefined && { agentType: handle._agentType }),
+    // Surface the resolved model so the REPL renderer can color the ◉ glyph
+    // by model tier. Read from session metadata (set at initialization by the
+    // provider); absent until the session negotiates the model with the API.
+    ...(handle.session.getSessionMetadata().model !== undefined && {
+      model: handle.session.getSessionMetadata().model,
+    }),
   };
 
   // Progress-aware idle watchdog: fires when the child stream produces no

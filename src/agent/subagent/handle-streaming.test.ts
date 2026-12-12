@@ -821,6 +821,7 @@ describe('SubagentHandle streaming', () => {
       expect(firstCall[1]).toEqual({
         subagentId: 'subagent-sink-test',
         agentType: 'skill',
+        model: 'test-model',
       });
 
       // Check second call (message event)
@@ -876,6 +877,7 @@ describe('SubagentHandle streaming', () => {
         subagentId: 'child-agent',
         parentId: 'parent-agent-123',
         agentType: 'tool',
+        model: 'test-model',
       });
     });
   });
