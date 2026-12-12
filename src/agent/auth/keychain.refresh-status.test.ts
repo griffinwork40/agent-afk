@@ -64,7 +64,23 @@ describe('refresh status: stored-login-present-but-unusable cases', () => {
   });
 
   it('reports unreadable for a blob that parses but is not a login record', async () => {
-    execFileSyncMock.mockReturnValue(JSON.stringify({ someOtherTool: 'data' }));
+    // Uses the exact field name the `-a` guard comment in `readCredentialsBlob`
+    // references (`mcpOAuth`): a blob with only non-Claude-Code OAuth fields is
+    // readable JSON but contains no `claudeAiOauth` key, so it must not collapse
+    // into `no-login`.
+    execFileSyncMock.mockReturnValue(JSON.stringify({ mcpOAuth: { token: 'some-mcp-token' } }));
+
+    const result = await refreshClaudeCodeOauthTokenWithStatus();
+
+    expect(result).toEqual({ status: 'unreadable' });
+  });
+
+  it('reports unreadable for claudeAiOauth: null', async () => {
+    // `oauthRecord()` returns `undefined` for `{"claudeAiOauth": null}` because
+    // of the `typeof oauth === 'object' && oauth !== null` guard — the result
+    // is `'unreadable'`, not `'no-login'` (which would wrongly imply no stored
+    // login exists at all).
+    execFileSyncMock.mockReturnValue(JSON.stringify({ claudeAiOauth: null }));
 
     const result = await refreshClaudeCodeOauthTokenWithStatus();
 
