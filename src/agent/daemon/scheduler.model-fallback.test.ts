@@ -80,6 +80,23 @@ describe('scheduled task fallback diagnostics', () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 
+  it('omits fallback note when modelFallback key is absent from metadata', async () => {
+    // Distinct from the null/undefined cases above: here getSessionMetadata()
+    // returns a valid metadata object with no modelFallback key at all.
+    // readModelFallbackNote uses optional chaining (?.) so this path is guarded,
+    // but the test makes the coverage explicit.
+    const session = {
+      sendMessage: vi.fn().mockResolvedValue({ content: 'done', metadata: { successfulToolNames: [] } }),
+      getSessionMetadata: vi.fn().mockReturnValue({}),
+      close: vi.fn().mockResolvedValue(undefined),
+    };
+    const { ctx } = makeContext([session as unknown as ReturnType<typeof fakeSession>]);
+    const record = await executeAgentTask(ctx, task, 'cron');
+    expect(record.status).toBe('success');
+    expect(record).not.toHaveProperty('modelFallbackNote');
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])('ignores a throwing metadata accessor (failed turn: %s)', async (fails) => {
     const session = fakeSessionWithNote(fails ? new Error('original failure') : undefined);
     session.getSessionMetadata.mockImplementation(() => { throw new Error('metadata failure'); });
