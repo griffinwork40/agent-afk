@@ -33,6 +33,36 @@
     },
     {
       "kind": "command",
+      "name": "afk gmail",
+      "reason": "Listed only in the generated CLI reference; no hand-written guide covers the gmail command group yet.",
+      "added": "2026-12-04"
+    },
+    {
+      "kind": "command",
+      "name": "afk gmail accounts",
+      "reason": "Listed only in the generated CLI reference; no hand-written guide covers listing authenticated Gmail accounts yet.",
+      "added": "2026-12-04"
+    },
+    {
+      "kind": "command",
+      "name": "afk gmail check",
+      "reason": "Listed only in the generated CLI reference; no hand-written guide covers checking gog install status and Gmail accounts yet.",
+      "added": "2026-12-04"
+    },
+    {
+      "kind": "command",
+      "name": "afk gmail set-accounts",
+      "reason": "Listed only in the generated CLI reference; no hand-written guide covers setting the Gmail accounts allowlist yet.",
+      "added": "2026-12-04"
+    },
+    {
+      "kind": "command",
+      "name": "afk gmail set-default",
+      "reason": "Listed only in the generated CLI reference; no hand-written guide covers setting the default Gmail account yet.",
+      "added": "2026-12-04"
+    },
+    {
+      "kind": "command",
       "name": "afk pause",
       "reason": "Listed only in the generated CLI reference; no hand-written guide covers freezing all running AFK sessions via pause.lock yet.",
       "added": "2026-11-12"
@@ -132,6 +162,12 @@
       "name": "/export",
       "reason": "Listed only in the generated slash-command reference; no hand-written guide covers exporting a session as a self-contained md or html file yet.",
       "added": "2026-11-12"
+    },
+    {
+      "kind": "slash",
+      "name": "/gmail-setup",
+      "reason": "Listed only in the generated slash-command reference; no hand-written guide covers Gmail onboarding with the gmail-setup skill yet.",
+      "added": "2026-12-04"
     },
     {
       "kind": "slash",

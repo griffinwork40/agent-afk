@@ -188,6 +188,31 @@
     },
     {
       "kind": "command",
+      "name": "afk gmail",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "command",
+      "name": "afk gmail accounts",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "command",
+      "name": "afk gmail check",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "command",
+      "name": "afk gmail set-accounts",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "command",
+      "name": "afk gmail set-default",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "command",
       "name": "afk improve",
       "source": "src/cli/commands/improve/index.ts"
     },
@@ -3018,6 +3043,31 @@
     },
     {
       "kind": "flag",
+      "name": "afk gmail --help",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk gmail accounts --help",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk gmail check --help",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk gmail set-accounts --help",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk gmail set-default --help",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
       "name": "afk improve --help",
       "source": "src/cli/commands/improve/index.ts"
     },
@@ -4645,6 +4695,11 @@
       "kind": "slash",
       "name": "/global",
       "source": "src/cli/slash/commands/global.ts"
+    },
+    {
+      "kind": "slash",
+      "name": "/gmail-setup",
+      "source": "src/skills/gmail-setup/index.ts"
     },
     {
       "kind": "slash",
