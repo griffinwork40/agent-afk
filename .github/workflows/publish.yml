@@ -121,3 +121,31 @@ jobs:
         with:
           generate_release_notes: true
           files: packaging/macos/build/Agent-AFK.app.zip
+
+  # Build a proper macOS DMG on a macOS runner (hdiutil is macOS-only).
+  # Runs after publish so the GitHub Release already exists.
+  dmg:
+    name: Build macOS DMG
+    runs-on: macos-latest
+    needs: publish
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Build .app and DMG
+        run: |
+          brew install librsvg
+          bash packaging/macos/build-app.sh --dmg
+
+      - name: Smoke-test DMG
+        run: |
+          test -f packaging/macos/build/Agent-AFK.dmg
+          echo "✓ DMG produced"
+
+      - name: Upload DMG to release
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
+        with:
+          files: packaging/macos/build/Agent-AFK.dmg

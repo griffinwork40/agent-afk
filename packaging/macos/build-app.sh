@@ -11,6 +11,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT_DIR="$REPO_ROOT/packaging/macos"
 ZIP=false
+DMG=false
 OUT_DIR=""
 
 # History: Finding #3 (HIGH correctness) — the original `for arg in "$@"` loop
@@ -21,6 +22,10 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --zip)
       ZIP=true
+      shift
+      ;;
+    --dmg)
+      DMG=true
       shift
       ;;
     --out)
@@ -37,7 +42,7 @@ while [ $# -gt 0 ]; do
       ;;
     *)
       echo "error: unknown argument: $1" >&2
-      echo "usage: $0 [--zip] [--out DIR]" >&2
+      echo "usage: $0 [--zip] [--dmg] [--out DIR]" >&2
       exit 1
       ;;
   esac
@@ -167,3 +172,27 @@ echo ""
 echo "Note: This build uses ad-hoc signing. For distribution outside this"
 echo "machine, the .app needs a Developer ID signature and notarization."
 echo "See: https://support.apple.com/en-us/102445"
+
+# ── DMG creation ─────────────────────────────────────────────────────
+# Contract: --dmg requires hdiutil (macOS-only). Creates a compressed
+# read-only DMG with the .app and an Applications symlink so the user
+# can drag-to-install.
+if [ "$DMG" = true ]; then
+  if ! command -v hdiutil &>/dev/null; then
+    echo "error: hdiutil not found (macOS only)" >&2
+    exit 1
+  fi
+  DMG_STAGE=$(mktemp -d)
+  chmod 700 "$DMG_STAGE"
+  cp -r "$APP_DIR" "$DMG_STAGE/"
+  ln -s /Applications "$DMG_STAGE/Applications"
+  DMG_PATH="$OUT_DIR/Agent-AFK.dmg"
+  hdiutil create \
+    -volname "Agent AFK" \
+    -srcfolder "$DMG_STAGE" \
+    -ov \
+    -format UDZO \
+    "$DMG_PATH"
+  rm -rf "$DMG_STAGE"
+  echo "✓ DMG: $DMG_PATH"
+fi
