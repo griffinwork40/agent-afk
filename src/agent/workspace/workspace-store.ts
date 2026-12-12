@@ -188,9 +188,12 @@ export class WorkspaceStore {
    * path (subscriptions use pure in-memory JS filter checks).
    */
   publish(entry: WorkspacePublishInput): number {
-    if (entry.artifact_id !== undefined && !ARTIFACT_ID_PATTERN.test(entry.artifact_id)) {
-      throw new Error(`Invalid artifact_id format: must match art_<32 hex chars>, got "${entry.artifact_id}"`);
-    }
+    // Coerce invalid artifact_id to undefined rather than throwing — the tool
+    // layer already silently drops malformed IDs, so the store must not diverge.
+    const artifactId =
+      entry.artifact_id !== undefined && ARTIFACT_ID_PATTERN.test(entry.artifact_id)
+        ? entry.artifact_id
+        : undefined;
     let insertedEntry: WorkspaceEntry | undefined;
     const txn = this.db.transaction(() => {
       const nextSeq = this.nextSeq(entry.session_id);
@@ -210,7 +213,7 @@ export class WorkspaceStore {
         entry.relates_to !== undefined ? JSON.stringify(entry.relates_to) : null,
         entry.relation_type ?? null,
         nextSeq,
-        entry.artifact_id ?? null,
+        artifactId ?? null,
       );
       const id = Number(result.lastInsertRowid);
       // Read back the full row so notifySubscribers receives a complete

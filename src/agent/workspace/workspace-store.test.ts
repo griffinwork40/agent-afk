@@ -105,15 +105,10 @@ describe('WorkspaceStore', () => {
       const db = rawDatabase(store);
 
       // Drop artifact_id to simulate a schema that pre-dates #5119.
-      // SQLite does not support DROP COLUMN before 3.35, so we recreate the table.
-      db.exec(`
-        CREATE TABLE workspace_entries_old AS SELECT
-          id, session_id, type, subject, content, evidence, confidence,
-          agent_id, relates_to, relation_type, created_at, seq
-        FROM workspace_entries;
-        DROP TABLE workspace_entries;
-        ALTER TABLE workspace_entries_old RENAME TO workspace_entries;
-      `);
+      // SQLite >=3.35 supports DROP COLUMN; confirmed 3.54.1 in this environment.
+      // Using DROP COLUMN (vs. CTAS/DROP/RENAME) preserves idx_ws_session_seq,
+      // FTS triggers, and table constraints — matching production ALTER TABLE path.
+      db.exec('DROP INDEX IF EXISTS idx_ws_artifact_id; ALTER TABLE workspace_entries DROP COLUMN artifact_id;');
       // Confirm artifact_id is gone.
       const colsBefore = (db.pragma('table_info(workspace_entries)') as Array<{ name: string }>)
         .map((c) => c.name);
@@ -140,6 +135,11 @@ describe('WorkspaceStore', () => {
       const colsAfter = (db.pragma('table_info(workspace_entries)') as Array<{ name: string }>)
         .map((c) => c.name);
       expect(colsAfter).toContain('artifact_id');
+
+      // idx_ws_session_seq must still exist after DROP COLUMN (not dropped by migration).
+      const indexes = (db.pragma('index_list(workspace_entries)') as Array<{ name: string }>)
+        .map((i) => i.name);
+      expect(indexes).toContain('idx_ws_session_seq');
 
       // Existing legacy row must read back with artifact_id === null.
       const rows = db
