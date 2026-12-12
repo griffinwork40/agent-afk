@@ -59,33 +59,22 @@ describe('loadHosts — permissionMode validation', () => {
     expect(warnSpy.mock.calls[0]![0]).toContain('Valid config modes: plan, bypassPermissions');
   });
 
-  it('drops removed permissionMode "autonomous" with a warning', async () => {
+  it('throws for removed permissionMode "autonomous"', async () => {
     const p = await writeHosts({ myhost: { ssh: 'user@host', permissionMode: 'autonomous' } });
-    const hosts = await loadHosts(p);
-    expect(hosts['myhost']!.permissionMode).toBeUndefined();
-    expect(warnSpy).toHaveBeenCalledOnce();
-    expect(warnSpy.mock.calls[0]![0]).toContain('"autonomous"');
-    expect(warnSpy.mock.calls[0]![0]).toContain('was removed');
+    await expect(loadHosts(p)).rejects.toThrow('removed permissionMode "autonomous"');
   });
 
-  it('drops removed permissionMode "default" with a warning', async () => {
+  it('throws for removed permissionMode "default"', async () => {
     const p = await writeHosts({ myhost: { ssh: 'user@host', permissionMode: 'default' } });
-    const hosts = await loadHosts(p);
-    expect(hosts['myhost']!.permissionMode).toBeUndefined();
-    expect(warnSpy).toHaveBeenCalledOnce();
-    expect(warnSpy.mock.calls[0]![0]).toContain('"default"');
-    expect(warnSpy.mock.calls[0]![0]).toContain('was removed');
+    await expect(loadHosts(p)).rejects.toThrow('removed permissionMode "default"');
   });
 
-  it('a removed mode in one entry warns but the sibling entry still loads', async () => {
+  it('a removed mode in one entry causes the entire load to throw', async () => {
     const p = await writeHosts({
       broken: { ssh: 'user@broken', permissionMode: 'autonomous' },
       good: { ssh: 'user@good', permissionMode: 'bypassPermissions' },
     });
-    const hosts = await loadHosts(p);
-    expect(hosts['broken']!.permissionMode).toBeUndefined();
-    expect(hosts['good']!.permissionMode).toBe('bypassPermissions');
-    expect(warnSpy).toHaveBeenCalledOnce();
+    await expect(loadHosts(p)).rejects.toThrow('removed permissionMode "autonomous"');
   });
 
   it('allows omitting permissionMode entirely', async () => {

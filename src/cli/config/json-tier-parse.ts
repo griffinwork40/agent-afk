@@ -100,7 +100,9 @@ export function parseJsonConfigFile(configPath: string): ParsedJsonConfigFile | 
     // Config files accept only plan and bypassPermissions — the same set
     // enforced by settable-keys.ts. The wider SDK set (acceptEdits, dontAsk,
     // auto) is available only via the --permission-mode CLI flag.
-    const pm = json.permissionMode;
+    // 'unrestricted' is the user-facing name for bypassPermissions
+    // (matches settable-keys.ts enumNormalize).
+    const pm = json.permissionMode === 'unrestricted' ? 'bypassPermissions' : json.permissionMode;
     const kind = classifyPermissionMode(pm);
     if (kind === 'valid' && isConfigPermissionMode(pm)) {
       config.permissionMode = pm;

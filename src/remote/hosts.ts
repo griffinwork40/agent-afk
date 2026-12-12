@@ -21,9 +21,7 @@ import {
   classifyPermissionMode,
   isConfigPermissionMode,
   warnPermissionModeNotConfigurable,
-  warnPermissionModeRemoval,
   warnPermissionModeUnknown,
-  type RemovedPermissionMode,
 } from '../utils/permission-mode.js';
 
 export interface RemoteHost {
@@ -87,8 +85,14 @@ export async function loadHosts(path: string = getRemoteHostsPath()): Promise<Re
       if (kind === 'valid' && isConfigPermissionMode(pm)) {
         host.permissionMode = pm as PermissionMode;
       } else if (kind === 'removed') {
-        warnPermissionModeRemoval(pm as RemovedPermissionMode);
-        // field is dropped; host continues to load without a pinned mode
+        // Contract: hosts.json governs unattended remote execution and must
+        // stay fail-closed for removed modes. Config can warn-and-drop, but
+        // a silent degradation to bypassPermissions on a headless daemon run
+        // is a privilege-escalation risk.
+        throw new Error(
+          `${path}: host "${name}" has removed permissionMode "${pm}". ` +
+          `Remove the key or set it to "plan" or "bypassPermissions".`,
+        );
       } else if (kind === 'valid') {
         warnPermissionModeNotConfigurable(pm, 'hosts.json');
         // field is dropped; host continues to load without a pinned mode
