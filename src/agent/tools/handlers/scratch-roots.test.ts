@@ -36,7 +36,7 @@ import type { PreToolUseContext } from '../../hooks.js';
 // HOME (redirect-paths-env.ts) lives under node_modules/.cache, never in tmp.
 const ROOT = path.join(os.homedir(), 'worktree');
 const ctx = (): ToolHandlerContext =>
-  ({ cwd: ROOT, resolveBase: ROOT, readRoots: [ROOT], writeRoots: [ROOT] }) as ToolHandlerContext;
+  ({ resolveBase: ROOT, readRoots: [ROOT], writeRoots: [ROOT] }) as ToolHandlerContext;
 const live = (): AbortSignal => new AbortController().signal;
 
 /**
