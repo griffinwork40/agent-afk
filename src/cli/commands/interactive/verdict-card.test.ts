@@ -17,6 +17,7 @@ import { createVerdictLedger } from './verdict-ledger.js';
 import { parseTerminalState, type TerminalState } from './terminal-state.js';
 import { CURSOR_SAVE, CURSOR_RESTORE } from '../../cup-frame-renderer.escapes.js';
 import { displayWidth, stripAnsi as displayStripAnsi } from '../../display.js';
+import * as formatter from '../../formatter.js';
 
 const stripAnsi = (s: string): string => s.replace(/\x1b\[[0-9;]*m/g, '');
 
@@ -1128,6 +1129,44 @@ describe('renderVerdictCard — secondary-tier edge cases (#4777)', () => {
       expect(out).toContain('worth doing');
       expect(out).toContain('Short recommendation');
       expect(out).not.toContain('see afk trace show');
+    });
+  });
+
+  // ── Cache eliminates double-render (F2 / #5671) ──────────────────────────
+  //
+  // The secondary section pre-renders each row once to measure total height,
+  // then passes the cached wrapped lines to renderRow so
+  // renderMarkdownToTerminal is never called twice for the same value.
+  // This test spies on renderMarkdownToTerminal to assert that each secondary
+  // row value is rendered exactly once, even though the height is measured
+  // before the rows are emitted.
+  it('cache: renderMarkdownToTerminal called exactly once per secondary row value (#5671)', () => {
+    withCols(80, () => {
+      const spy = vi.spyOn(formatter, 'renderMarkdownToTerminal');
+      try {
+        const state: TerminalState = {
+          kind: 'done',
+          whatWasDone: 'shipped it',
+          worthDoing: 'Short recommendation',
+          assumptions: 'Ran on main branch',
+          rawBody: '',
+        };
+        renderVerdictCard(state);
+
+        // Count calls whose first argument matches each secondary value.
+        // renderMarkdownToTerminal is also called for the primary 'whatWasDone'
+        // row, so we filter to the secondary values specifically.
+        const worthCalls = spy.mock.calls.filter(
+          ([val]) => val === 'Short recommendation',
+        );
+        const assumCalls = spy.mock.calls.filter(
+          ([val]) => val === 'Ran on main branch',
+        );
+        expect(worthCalls, 'worthDoing rendered more than once').toHaveLength(1);
+        expect(assumCalls, 'assumptions rendered more than once').toHaveLength(1);
+      } finally {
+        spy.mockRestore();
+      }
     });
   });
 });
