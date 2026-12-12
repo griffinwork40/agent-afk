@@ -283,24 +283,24 @@ describe('createWorkspaceHandlers', () => {
     expect(parsed.entries[0]!.artifact_id).toBe(validArtifactId);
   });
 
-  it('malformed artifact_id (bad hex chars) returns isError', async () => {
+  it('malformed artifact_id (bad hex chars) is silently dropped', async () => {
     const handlers = createWorkspaceHandlers(store, sessionId, agentId);
     const publish = handlers.get('workspace_publish')!;
 
-    // Invalid: uppercase letters not allowed in art_<32hex>
+    // Invalid: uppercase letters not allowed in art_<32hex> — silently dropped
     const result = await publish(
       { type: 'finding', content: 'Has bad id.', artifact_id: 'art_ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ' },
       DUMMY_SIGNAL,
     );
-    expect(result.isError).toBe(true);
-    expect(result.content).toMatch(/artifact_id must match/);
+    expect(result.isError).toBeFalsy();
 
-    // No entry should have been stored
+    // Entry stored, but artifact_id silently dropped to null
     const entries = store.queryAll(sessionId);
-    expect(entries).toHaveLength(0);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.artifact_id).toBeNull();
   });
 
-  it('malformed artifact_id (wrong prefix) returns isError', async () => {
+  it('malformed artifact_id (wrong prefix) is silently dropped', async () => {
     const handlers = createWorkspaceHandlers(store, sessionId, agentId);
     const publish = handlers.get('workspace_publish')!;
 
@@ -308,11 +308,12 @@ describe('createWorkspaceHandlers', () => {
       { type: 'finding', content: 'Bad prefix.', artifact_id: 'artifact_' + 'a'.repeat(32) },
       DUMMY_SIGNAL,
     );
-    expect(result.isError).toBe(true);
-    expect(result.content).toMatch(/artifact_id must match/);
+    expect(result.isError).toBeFalsy();
 
+    // Entry stored, but artifact_id silently dropped to null
     const entries = store.queryAll(sessionId);
-    expect(entries).toHaveLength(0);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.artifact_id).toBeNull();
   });
 
   it('publish without artifact_id stores null', async () => {
