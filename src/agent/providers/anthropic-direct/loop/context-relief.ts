@@ -8,28 +8,15 @@
  * @module agent/providers/anthropic-direct/loop/context-relief
  */
 
-import { env } from '../../../../config/env.js';
 import { contextLimitFor } from '../../../model-limits.js';
 import {
   contextReliefDue,
   traceContextPressureRelief,
 } from '../../shared/context-pressure.js';
-import { resolveMicrocompactOptions } from '../../shared/compaction.js';
 import { microcompactToolResults } from '../compact.js';
+import { readMicrocompactOptions } from '../query/compact-handler.js';
 import type { RunTurnInput } from '../request-types.js';
 import type { TurnAccumulator } from './turn-accumulator.js';
-
-/**
- * Resolve microcompaction options from env the same way compact-handler.ts
- * does (see `readMicrocompactOptions` near the bottom of that file).
- */
-function readMicrocompactOptions(): ReturnType<typeof resolveMicrocompactOptions> {
-  return resolveMicrocompactOptions(
-    env.AFK_MICROCOMPACT_TOOL_RESULT_BYTES,
-    env.AFK_MICROCOMPACT_KEEP_LAST,
-    env.AFK_MICROCOMPACT_DELEGATION_BYTES,
-  );
-}
 
 /**
  * Child-only mid-turn context relief for the anthropic-direct provider.
@@ -43,8 +30,9 @@ function readMicrocompactOptions(): ReturnType<typeof resolveMicrocompactOptions
  *
  * Returns true when at least one tool-result block was cleared in place;
  * false in all other cases (non-child, disabled, below mark, nothing
- * qualified). Never throws: journal and trace failures are silenced so a
- * transient error in observability infrastructure cannot break the turn.
+ * qualified). The journal and trace calls below do not throw (the journal
+ * sync is array bookkeeping plus queued appends; the trace emit is
+ * fire-and-forget), matching how query-maintenance.ts calls them unguarded.
  */
 export function relieveChildContextPressure(
   input: RunTurnInput,
@@ -85,25 +73,10 @@ export function relieveChildContextPressure(
   // Journal the in-place edits: invalidate from the first cleared message
   // index then re-sync, exactly as query-maintenance.ts does for a
   // microcompaction-only result.
-  try {
-    input.journalSync?.invalidateFrom(firstClearedIndex ?? 0);
-    input.journalSync?.sync(input.messages, { reason: 'compact' });
-  } catch {
-    // Journal failures must not break the turn.
-  }
+  input.journalSync?.invalidateFrom(firstClearedIndex ?? 0);
+  input.journalSync?.sync(input.messages, { reason: 'compact' });
 
-  try {
-    traceContextPressureRelief(
-      input.traceWriter,
-      due.projected,
-      limit,
-      due.fraction,
-      blocksCleared,
-      bytesReclaimed,
-    );
-  } catch {
-    // Trace failures must not break the turn.
-  }
+  traceContextPressureRelief(input.traceWriter, due.projected, limit, due.fraction, blocksCleared, bytesReclaimed);
 
   return true;
 }

@@ -91,29 +91,8 @@ describe('relieveChildContextPressure — non-child session', () => {
 });
 
 describe('relieveChildContextPressure — relief disabled', () => {
-  it('returns false when AFK_CONTEXT_RELIEF_PCT=0', () => {
-    vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', '0');
-    const { ctx, journal } = makeCtx({ parentSessionId: 'parent-1', lastUsageTokens: 120_000 });
-    expect(relieveChildContextPressure(ctx, 0)).toBe(false);
-    expect(journal.microcompactFallback).not.toHaveBeenCalled();
-  });
-
-  it('returns false when AFK_CONTEXT_RELIEF_PCT=off', () => {
-    vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', 'off');
-    const { ctx, journal } = makeCtx({ parentSessionId: 'parent-1', lastUsageTokens: 120_000 });
-    expect(relieveChildContextPressure(ctx, 0)).toBe(false);
-    expect(journal.microcompactFallback).not.toHaveBeenCalled();
-  });
-
-  it('returns false when AFK_CONTEXT_RELIEF_PCT=false', () => {
-    vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', 'false');
-    const { ctx, journal } = makeCtx({ parentSessionId: 'parent-1', lastUsageTokens: 120_000 });
-    expect(relieveChildContextPressure(ctx, 0)).toBe(false);
-    expect(journal.microcompactFallback).not.toHaveBeenCalled();
-  });
-
-  it('returns false when AFK_CONTEXT_RELIEF_PCT=no', () => {
-    vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', 'no');
+  it.each(['0', 'off', 'false', 'no'])('returns false when AFK_CONTEXT_RELIEF_PCT=%s', (value) => {
+    vi.stubEnv('AFK_CONTEXT_RELIEF_PCT', value);
     const { ctx, journal } = makeCtx({ parentSessionId: 'parent-1', lastUsageTokens: 120_000 });
     expect(relieveChildContextPressure(ctx, 0)).toBe(false);
     expect(journal.microcompactFallback).not.toHaveBeenCalled();

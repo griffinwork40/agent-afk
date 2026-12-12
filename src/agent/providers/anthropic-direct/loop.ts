@@ -97,7 +97,7 @@ import { assertNever } from '../../../utils/type-guards.js';
 function applyInterRound(
   input: RunTurnInput,
   turn: TurnAccumulator,
-  trace: import('../shared/turn-trace.js').TurnTrace,
+  trace: TurnTrace,
 ): void {
   relieveChildContextPressure(input, turn);
   applyBeforeNextRound(input, input.beforeNextRound?.(), trace);
