@@ -100,7 +100,7 @@ export async function* turnWithAuthRetry(
     if (isClosed()) {
       void emitSessionPhase(runInput.traceWriter, {
         phase: 'auth_retry_closed',
-        metadata: { authMode: ctx.authMode },
+        metadata: { status: 0, authMode: ctx.authMode },
       });
       return;
     }

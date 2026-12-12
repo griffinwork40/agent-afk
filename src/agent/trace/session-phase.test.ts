@@ -412,6 +412,7 @@ describe('SessionPhaseName union ↔ SessionPhaseNameSchema parity', () => {
     ratelimit_unified_state: true,
     auth_retry_outcome: true,
     auth_retry_cache_bypass: true,
+    auth_retry_closed: true,
     closed_router_rotate: true,
     drain_timeout: true,
     settle_error: true,
