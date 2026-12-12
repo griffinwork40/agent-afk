@@ -1,11 +1,13 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { writeFile, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { loadHosts } from './hosts.js';
+import { _resetPermissionModeWarnCache } from '../utils/permission-mode.js';
 
 describe('loadHosts — permissionMode validation', () => {
   let dir: string;
+  let warnSpy: ReturnType<typeof vi.spyOn>;
 
   async function writeHosts(content: object): Promise<string> {
     dir = await mkdtemp(join(tmpdir(), 'afk-hosts-test-'));
@@ -14,31 +16,78 @@ describe('loadHosts — permissionMode validation', () => {
     return p;
   }
 
+  beforeEach(() => {
+    _resetPermissionModeWarnCache();
+    warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(async () => {
+    warnSpy.mockRestore();
+    if (dir) await rm(dir, { recursive: true, force: true });
+  });
+
   it('accepts a valid permissionMode', async () => {
     const p = await writeHosts({ myhost: { ssh: 'user@host', permissionMode: 'bypassPermissions' } });
     const hosts = await loadHosts(p);
     expect(hosts['myhost']!.permissionMode).toBe('bypassPermissions');
-    await rm(dir, { recursive: true });
+    expect(warnSpy).not.toHaveBeenCalled();
   });
 
-  it('accepts bypassPermissions as a valid permissionMode', async () => {
-    const p = await writeHosts({ myhost: { ssh: 'user@host', permissionMode: 'bypassPermissions' } });
+  it('accepts plan as a valid permissionMode', async () => {
+    const p = await writeHosts({ myhost: { ssh: 'user@host', permissionMode: 'plan' } });
+    const hosts = await loadHosts(p);
+    expect(hosts['myhost']!.permissionMode).toBe('plan');
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it('drops unknown permissionMode with a warning naming the value and valid modes', async () => {
+    const p = await writeHosts({ myhost: { ssh: 'user@host', permissionMode: 'yolo' } });
+    const hosts = await loadHosts(p);
+    expect(hosts['myhost']!.permissionMode).toBeUndefined();
+    expect(warnSpy).toHaveBeenCalledOnce();
+    expect(warnSpy.mock.calls[0]![0]).toContain('"yolo"');
+    expect(warnSpy.mock.calls[0]![0]).toContain('Valid config modes:');
+  });
+
+  it('drops a valid-SDK-but-not-config permissionMode with a "not accepted in hosts.json" warning', async () => {
+    const p = await writeHosts({ myhost: { ssh: 'user@host', permissionMode: 'acceptEdits' } });
+    const hosts = await loadHosts(p);
+    expect(hosts['myhost']!.permissionMode).toBeUndefined();
+    expect(warnSpy).toHaveBeenCalledOnce();
+    expect(warnSpy.mock.calls[0]![0]).toContain('"acceptEdits"');
+    expect(warnSpy.mock.calls[0]![0]).toContain('not accepted in hosts.json');
+    expect(warnSpy.mock.calls[0]![0]).toContain('Valid config modes: plan, bypassPermissions');
+  });
+
+  it('throws for removed permissionMode "autonomous"', async () => {
+    const p = await writeHosts({ myhost: { ssh: 'user@host', permissionMode: 'autonomous' } });
+    await expect(loadHosts(p)).rejects.toThrow('removed permissionMode "autonomous"');
+  });
+
+  it('throws for removed permissionMode "default"', async () => {
+    const p = await writeHosts({ myhost: { ssh: 'user@host', permissionMode: 'default' } });
+    await expect(loadHosts(p)).rejects.toThrow('removed permissionMode "default"');
+  });
+
+  it('a removed mode in one entry causes the entire load to throw', async () => {
+    const p = await writeHosts({
+      broken: { ssh: 'user@broken', permissionMode: 'autonomous' },
+      good: { ssh: 'user@good', permissionMode: 'bypassPermissions' },
+    });
+    await expect(loadHosts(p)).rejects.toThrow('removed permissionMode "autonomous"');
+  });
+
+  it('normalizes "unrestricted" to bypassPermissions', async () => {
+    const p = await writeHosts({ myhost: { ssh: 'user@host', permissionMode: 'unrestricted' } });
     const hosts = await loadHosts(p);
     expect(hosts['myhost']!.permissionMode).toBe('bypassPermissions');
-    await rm(dir, { recursive: true });
-  });
-
-  it('throws on an invalid permissionMode naming the value and valid set', async () => {
-    const p = await writeHosts({ myhost: { ssh: 'user@host', permissionMode: 'yolo' } });
-    await expect(loadHosts(p)).rejects.toThrow(/invalid permissionMode "yolo"/);
-    await expect(loadHosts(p)).rejects.toThrow(/Valid modes:/);
-    await rm(dir, { recursive: true });
+    expect(warnSpy).not.toHaveBeenCalled();
   });
 
   it('allows omitting permissionMode entirely', async () => {
     const p = await writeHosts({ myhost: { ssh: 'user@host' } });
     const hosts = await loadHosts(p);
     expect(hosts['myhost']!.permissionMode).toBeUndefined();
-    await rm(dir, { recursive: true });
+    expect(warnSpy).not.toHaveBeenCalled();
   });
 });
