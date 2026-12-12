@@ -387,6 +387,12 @@ export type SessionPhaseName =
   // `metadata.authMode` match the `auth_retry_outcome` convention.
   // PURE OBSERVABILITY.
   | 'auth_retry_cache_bypass'
+  // Emitted when `isClosed()` fires inside the initial `runTurn` loop,
+  // before any refresh attempt. Distinct from `auth_retry_outcome` so that
+  // trace analytics can identify early-close exits without matching on the
+  // `outcome:'closed'` metadata string. `metadata.authMode` present;
+  // `metadata.status` is 0 (no HTTP response was received). PURE OBSERVABILITY.
+  | 'auth_retry_closed'
   // Closed-router credential rotation attempt (#5048). Single event emitted
   // fire-and-forget by `tryClosedRouterRotate` on every failure path so that
   // `afk trace show` can confirm rotation was attempted and why it did not

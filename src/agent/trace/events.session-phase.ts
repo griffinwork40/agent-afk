@@ -173,6 +173,9 @@ export const SessionPhaseNameSchema = z.enum([
   // without special-casing a sentinel outcome string. Must mirror
   // SessionPhaseName union in types.session-phase.ts.
   'auth_retry_cache_bypass',
+  // isClosed() fired inside the initial runTurn loop — distinct phase so
+  // analytics can identify early-close exits. Must mirror types.session-phase.ts.
+  'auth_retry_closed',
   // Closed-router credential rotation attempt (#5048). Single event emitted
   // fire-and-forget by `tryClosedRouterRotate` on every failure path. Only
   // emitted on failure; a successful rotation is visible via the subsequent
