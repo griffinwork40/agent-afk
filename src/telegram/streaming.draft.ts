@@ -223,7 +223,6 @@ async function callDraftApi(
       // the content reaches the user. This mirrors the resilience pattern of
       // `finalizeDraft` and `deliverClean` in sender.ts.
       // Strip parse_mode so Telegram renders the text verbatim.
-      void (params.parse_mode);
       const { parse_mode: _pm, ...baseParams } = params;
       void _pm;
       const plainParams = { ...baseParams, text: rawText };
