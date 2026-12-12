@@ -15,7 +15,6 @@ describe('resolveModelTier', () => {
     'claude-opus-4-5',
     'claude-opus-5-5',
     'o3-2025-04-16',
-    'o4-mini',
     'gpt-4o',
     'gpt-4o-2024-11-20',
     'grok-4.5',
@@ -27,11 +26,34 @@ describe('resolveModelTier', () => {
   it.each([
     'claude-sonnet-4-5',
     'claude-sonnet-4-6',
+    'o3-mini',
+    'o4-mini',
     'gpt-4o-mini',
     'gpt-4o-mini-2024-07-18',
     'grok-3',
+    'grok-4-mini',
   ])('classifies %s as medium', (model) => {
     expect(resolveModelTier(model)).toBe('medium');
+  });
+
+  // Boundary: mini-suffix variants must NOT be classified as heavy
+  it('o3-mini is medium, not heavy', () => {
+    expect(resolveModelTier('o3-mini')).toBe('medium');
+    expect(resolveModelTier('o3-mini-2025-01-31')).toBe('medium');
+  });
+
+  it('o4-mini is medium, not heavy', () => {
+    expect(resolveModelTier('o4-mini')).toBe('medium');
+    expect(resolveModelTier('o4-mini-2025-04-16')).toBe('medium');
+  });
+
+  it('grok-4-mini is medium, not heavy', () => {
+    expect(resolveModelTier('grok-4-mini')).toBe('medium');
+  });
+
+  it('grok-4 (non-mini) is heavy', () => {
+    expect(resolveModelTier('grok-4')).toBe('heavy');
+    expect(resolveModelTier('grok-4.5')).toBe('heavy');
   });
 
   // Light tier

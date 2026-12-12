@@ -5,7 +5,7 @@ import type { ToolEntry, Entry, Glyphs } from './tool-lane-render.js';
 import { getGlyphs, clampLineToTerminal, toolLaneWidth } from './tool-lane-render.js';
 import { renderFlushChildren } from './tool-lane-render-children.js';
 import { renderCompactFlushChildren } from './tool-lane-render-compact.js';
-import { resolveModelTier, modelTierPaletteRole } from './tool-lane-model-tier.js';
+import { modelTierPaletteRole } from './tool-lane-model-tier.js';
 
 /**
  * Return the styled `◉  ` glyph for a committed (scrollback) Agent entry.
@@ -21,7 +21,9 @@ import { resolveModelTier, modelTierPaletteRole } from './tool-lane-model-tier.j
  */
 function agentTurnRoot(agent: ToolEntry, g: Glyphs, active: boolean): string {
   if (!active) return palette.dimCompleted(g.turnRoot);
-  const role = modelTierPaletteRole(resolveModelTier(agent.model));
+  // Use the cached tier (resolved once at entry-creation time) to avoid
+  // re-running 17 regexes on every scrollback render.
+  const role = agent.modelTier !== undefined ? modelTierPaletteRole(agent.modelTier) : null;
   return role !== null ? palette[role](g.turnRoot) : palette.activeAgent(g.turnRoot);
 }
 

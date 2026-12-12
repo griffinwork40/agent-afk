@@ -21,7 +21,7 @@ import {
   activeToolBadge,
   childFailureBadge,
 } from './tool-lane-format.js';
-import { resolveModelTier, modelTierPaletteRole } from './tool-lane-model-tier.js';
+import { modelTierPaletteRole } from './tool-lane-model-tier.js';
 import { pushOutcomeRows } from './tool-lane-outcome-rows.js';
 import { truncateDisplayWidth, displayWidth } from '../../display.js';
 import { formatElapsed } from '../../terminal-compositor.scrollback.js';
@@ -48,7 +48,9 @@ type ActiveTools = { activeCount: number; toolUseIds: Set<string>; toolIndex?: M
  * (agent name + args) that follows it.
  */
 function activeTurnRoot(entry: ToolEntry, g: Glyphs): string {
-  const role = modelTierPaletteRole(resolveModelTier(entry.model));
+  // Use the cached tier (resolved once at entry-creation time) to avoid
+  // re-running 17 regexes on every overlay repaint.
+  const role = entry.modelTier !== undefined ? modelTierPaletteRole(entry.modelTier) : null;
   return role !== null ? palette[role](g.turnRoot) : palette.activeAgent(g.turnRoot);
 }
 
