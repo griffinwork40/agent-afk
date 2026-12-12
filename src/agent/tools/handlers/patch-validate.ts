@@ -19,6 +19,7 @@ import { readFile } from 'fs/promises';
 import { isAbsolute, resolve } from 'path';
 import type { ToolHandlerContext } from '../types.js';
 import { decidePathAccess } from './path-policy.js';
+import { realpathSafe } from './_cwd-utils.js';
 import { errorMessage } from '../../../utils/errors.js';
 
 // ---------------------------------------------------------------------------
@@ -107,9 +108,17 @@ export async function validatePatchChanges(
 
     // 0. Resolve path for duplicate detection (before access check so denied
     //    paths are tracked too — avoids redundant path_containment errors).
-    const resolvedForDedup = isAbsolute(rawPath)
-      ? rawPath
-      : resolve(resolveBase ?? process.cwd(), rawPath);
+    // realpathSafe normalises filesystem casing (via realpathSync.native) so
+    // that two entries whose names differ only in letter case — e.g. "Foo.ts"
+    // and "foo.ts" — map to the same dedup key on case-insensitive filesystems
+    // (macOS APFS, Windows).  For new (not-yet-existing) files it resolves the
+    // parent directory and re-appends the basename, which is enough to catch
+    // the case-collision without requiring the file to exist.
+    const resolvedForDedup = realpathSafe(
+      isAbsolute(rawPath)
+        ? rawPath
+        : resolve(resolveBase ?? process.cwd(), rawPath),
+    );
     const previousRaw = seenPaths.get(resolvedForDedup);
     if (previousRaw !== undefined) {
       errors.push({

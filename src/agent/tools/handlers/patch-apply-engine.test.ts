@@ -199,3 +199,20 @@ describe('applyPatch (live write)', () => {
     expect(result.errors.length).toBeGreaterThan(0);
   });
 });
+
+describe('applyPatch (engine duplicate-destination guard)', () => {
+  it('throws when planPatchChanges receives two entries for the same resolved path', async () => {
+    // Supply the same absolute path twice — bypasses the validator so the
+    // engine's own contract-violation safety net fires.
+    const filePath = await writeTemp('dup.txt', 'original\n');
+    const changes: PatchFileChange[] = [
+      { path: filePath, content: 'first\n' },
+      { path: filePath, content: 'second\n' },
+    ];
+    const fileContents = new Map<string, string | null>([[filePath, 'original\n']]);
+
+    await expect(
+      applyPatch(changes, fileContents, tempDir, false),
+    ).rejects.toThrow(/duplicate destination at plan time/);
+  });
+});
