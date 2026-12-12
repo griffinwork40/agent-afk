@@ -181,6 +181,7 @@ describe('injectProjectRecall', () => {
     const result = injectProjectRecall(config, tmpDir, cwdFor(projectName), store);
 
     // If no facts matched (FTS might not match), skip further assertions.
+    expect(result).not.toBe(config);
     if (result === config) return;
 
     // Result must be a new object.
@@ -203,9 +204,9 @@ describe('injectProjectRecall', () => {
     const config = makeConfig({ cwd: cwdFor(projectName) }); // no hotMemory
     const result = injectProjectRecall(config, tmpDir, cwdFor(projectName), store);
 
+    expect(result).not.toBe(config);
     if (result === config) return;
 
-    expect(result).not.toBe(config);
     expect(result.hotMemory).toBeUndefined();
     expect(result.projectRecall).toMatch(/^<project-recall>/);
     expect(result.projectRecall).toContain('</project-recall>');
@@ -228,6 +229,7 @@ describe('injectProjectRecall', () => {
     const config = makeConfig({ cwd: cwdFor(projectName) });
     const result = injectProjectRecall(config, tmpDir, cwdFor(projectName), store);
 
+    expect(result).not.toBe(config);
     if (result === config) return; // no facts matched
 
     const recall = result.projectRecall ?? '';
@@ -253,6 +255,7 @@ describe('injectProjectRecall', () => {
     const config = makeConfig({ cwd: cwdFor(projectName) });
     const result = injectProjectRecall(config, tmpDir, cwdFor(projectName), store);
 
+    expect(result).not.toBe(config);
     if (result === config) return;
 
     const recall = result.projectRecall ?? '';
@@ -295,6 +298,7 @@ describe('injectProjectRecall', () => {
     const config = makeConfig({ cwd: cwdFor(projectName) });
     const result = injectProjectRecall(config, tmpDir, cwdFor(projectName), store);
 
+    expect(result).not.toBe(config);
     if (result === config) return; // FTS did not match
 
     // The recall block must not contain the episode category marker.

@@ -127,7 +127,7 @@ export async function buildAndRegisterSession(
     );
   }
 
-  const session = await opts.createSession(injectGoalPrompt(injectCompanionPrimer(injectProjectRecall(injectEpisodeRecall(injectHotMemory(config))))));
+  const session = await opts.createSession(injectGoalPrompt(injectCompanionPrimer(injectProjectRecall(injectEpisodeRecall(injectHotMemory(config)), undefined, effectiveCwd))));
   sc.sessions.set(key, session);
   sc.sessionData.set(key, data);
   // Register with the session registry (best-effort: never orphan the live session).

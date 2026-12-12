@@ -115,7 +115,11 @@ export function injectProjectRecall(
       activeStore = ownedStore;
     }
 
-    const allFacts = activeStore.searchFacts(projectName, { limit: PROJECT_RECALL_CAP * 3 });
+    // Wrap in double-quotes so FTS5 treats this as a phrase query, not a
+    // bare term — prevents SqliteError on hyphenated/dotted project names
+    // (e.g. "agent-afk" would otherwise be parsed as `agent` MINUS `afk`).
+    const ftsQuery = `"${projectName.replace(/"/g, '""')}"`;
+    const allFacts = activeStore.searchFacts(ftsQuery, { limit: PROJECT_RECALL_CAP * 3 });
 
     // Filter out episode-category facts — those are handled by episodeRecall.
     const facts: Fact[] = allFacts
@@ -129,15 +133,16 @@ export function injectProjectRecall(
     // Token-cap trim: remove facts from the end until the block fits.
     let capped = facts.slice();
     let block = buildProjectRecallBlock(capped);
-    while (capped.length > 1 && estimateTokens(block) > PROJECT_RECALL_TOKEN_CAP) {
+    while (capped.length >= 1 && estimateTokens(block) > PROJECT_RECALL_TOKEN_CAP) {
       capped = capped.slice(0, -1);
       block = buildProjectRecallBlock(capped);
     }
+    if (capped.length === 0) return config;
 
     // Store in dedicated projectRecall field — NOT appended to hotMemory or episodeRecall.
     return { ...config, projectRecall: block };
-  } catch {
-    // Errors are swallowed — project recall is additive and must never block session start.
+  } catch (err) {
+    debugLog('project-recall', `error loading project recall (non-fatal): ${String(err)}`);
     return config;
   } finally {
     ownedStore?.close();
