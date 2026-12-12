@@ -336,8 +336,8 @@ async function dispatch(
   }
   // Thread userId from JWT through to downstream handlers for audit (fix #6).
   // Stored on authResult.userId; available to route handlers that need it for
-  // session metadata. Surfaced here so the variable survives future wiring.
-  void authResult.userId;
+  // session metadata (e.g. handleCreateSession for new-session audit trail).
+  const requestUserId = authResult.userId;
 
   // ---- CSRF: validate Origin on mutating requests ------------------------
   // A loopback bind does not prevent a page in the user's browser from POSTing
@@ -392,7 +392,7 @@ async function dispatch(
 
 
   if (path === '/api/sessions' && method === 'POST') {
-    await handleCreateSession(ctx, res, await readBody(req));
+    await handleCreateSession(ctx, res, await readBody(req), requestUserId);
     return;
   }
 

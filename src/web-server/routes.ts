@@ -491,6 +491,7 @@ export async function handleCreateSession(
   ctx: RouteContext,
   res: ServerResponse,
   body: unknown,
+  userId?: string,
 ): Promise<void> {
   if (!ctx.createSession) {
     sendJson(res, 501, {
@@ -507,6 +508,7 @@ export async function handleCreateSession(
   const model = readStringField(body, 'model');
   if (cwd !== undefined) request.cwd = cwd;
   if (model !== undefined) request.model = model;
+  if (userId !== undefined) request.userId = userId;
 
   try {
     const info = await ctx.createSession(request);
