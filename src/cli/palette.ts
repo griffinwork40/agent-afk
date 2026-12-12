@@ -101,6 +101,12 @@ const ANSI16_FG: Record<Ansi16Slot, (s: ChalkInstance) => ChalkInstance> = {
 /**
  * Explicit map from each `Ansi16BgSlot` name to the chalk getter that applies
  * it as a background colour.
+ *
+ * No current tone populates `ansi16.bg`, so the `slot?.bg` branch in
+ * `toStyle` below is unreachable in production. This map and that branch are
+ * infrastructure for a future theme chip that needs an explicit 16-colour
+ * background slot — see `Ansi16BgSlot` in `./palettes/tones.ts` for the
+ * rationale and the `bgBlue` asymmetry note.
  */
 const ANSI16_BG: Record<Ansi16BgSlot, (s: ChalkInstance) => ChalkInstance> = {
   bgBlack:         s => s.bgBlack,
