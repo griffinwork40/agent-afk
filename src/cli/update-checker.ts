@@ -357,6 +357,12 @@ export function triggerAutoUpdate(latestVersion: string): void {
   // owns clearing the marker — on success, or once it is older than
   // PENDING_TTL_MS — at which point a fresh trigger is allowed through.
   if (existsSync(pendingPath())) return;
+  // Resolve npm's JS entrypoint before writing the pending marker so that a
+  // missing CLI causes a clean early-return rather than leaving a marker on
+  // disk that debounces all future triggerAutoUpdate calls for PENDING_TTL_MS
+  // with no install ever attempted.
+  const npmCli = resolveNpmCli();
+  if (npmCli === undefined) return;
   try {
     writePendingUpdateMarker(latestVersion);
     // I2: Use resolveNpmCli() so the install runs under the same Node that
@@ -367,9 +373,9 @@ export function triggerAutoUpdate(latestVersion: string): void {
     // --allow-scripts=agent-afk is required on npm >=11.19, which began
     // silently skipping postinstall for packages not in allow-scripts.
     // The flag is safe on all npm versions agent-afk supports (npm >=10).
+    // Run via `node <npm-cli.js>` — not bare `npm` — so Windows never needs
+    // shell:true (which CVE-2024-27980 blocks) to resolve npm.ps1.
     // I3: windowsHide suppresses the console flash on Windows.
-    const npmCli = resolveNpmCli();
-    if (!npmCli) return; // cannot find npm under this Node; skip silently
     const child = spawn(
       process.execPath,
       [npmCli, 'install', '-g', '--allow-scripts=agent-afk', `agent-afk@${latestVersion}`],
