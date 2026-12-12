@@ -36,6 +36,14 @@ vi.mock('../utils/json-file.js', async (importOriginal) => {
   return { ...actual, writeJsonFile: vi.fn() };
 });
 
+// Mock resolveNpmCli so triggerAutoUpdate tests are hermetic and
+// deterministic: return a predictable fake path that SEMVER_RE cannot
+// trip over, and that lets the spawn assertion use a stable string.
+const FAKE_NPM_CLI = '/fake/node/lib/node_modules/npm/bin/npm-cli.js';
+vi.mock('../utils/npm-cli.js', () => ({
+  resolveNpmCli: vi.fn(() => FAKE_NPM_CLI),
+}));
+
 // ---------------------------------------------------------------------------
 // https mock — used by fetchLatestVersion tests
 // vi.hoisted() is required so the variable is available inside the vi.mock()
@@ -273,7 +281,7 @@ describe('update-checker', () => {
       const output = stderrSpy.mock.calls.map((c) => c[0]).join('');
       expect(output).toContain('1.10.1');
       expect(output).toContain('1.11.0');
-      expect(output).toContain('npm install -g --allow-scripts=agent-afk agent-afk');
+      expect(output).toContain('afk update');
       expect(output).not.toContain('Major release');
     });
 
@@ -283,7 +291,7 @@ describe('update-checker', () => {
       expect(output).toContain('Major release');
       expect(output).toContain('not installed automatically');
       expect(output).toContain('releases/tag/v6.0.0');
-      expect(output).toContain('npm install -g --allow-scripts=agent-afk agent-afk@6.0.0');
+      expect(output).toContain('afk update');
     });
   });
 
@@ -315,9 +323,9 @@ describe('update-checker', () => {
         expect.objectContaining({ indent: 0 }),
       );
       expect(mockSpawn).toHaveBeenCalledWith(
-        'npm',
-        ['install', '-g', '--allow-scripts=agent-afk', 'agent-afk@1.11.0'],
-        expect.objectContaining({ detached: true, stdio: 'ignore' }),
+        process.execPath,
+        [FAKE_NPM_CLI, 'install', '-g', '--allow-scripts=agent-afk', 'agent-afk@1.11.0'],
+        expect.objectContaining({ detached: true, stdio: 'ignore', windowsHide: true }),
       );
     });
 

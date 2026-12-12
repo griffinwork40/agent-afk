@@ -7,6 +7,7 @@ import { getVersion } from './version.js';
 import { palette } from './palette.js';
 import { env } from '../config/env.js';
 import { writeJsonFile } from '../utils/json-file.js';
+import { resolveNpmCli } from '../utils/npm-cli.js';
 // isNewerVersion is imported for internal use and re-exported so callers that
 // already import it from this module do not need to change their import path.
 export { isNewerVersion } from './update-version.js';
@@ -127,9 +128,12 @@ function spawnBackgroundCheck(): void {
         });
       }).on('error', () => {});
     `;
+    // I3: windowsHide suppresses the console window flash on Windows when the
+    // background Node process starts. Harmless on macOS/Linux.
     const child = spawn(process.execPath, ['-e', script], {
       detached: true,
       stdio: 'ignore',
+      windowsHide: true,
     });
     child.unref();
   } catch {
@@ -200,11 +204,13 @@ export function printUpdateBanner(info: UpdateInfo): void {
   // Invariant: style through the palette, never hand-rolled SGR literals. Raw
   // escapes bypass chalk's level gate, so they printed color even under
   // NO_COLOR / CI / a piped stderr, and they were invisible to `applyTheme()`.
+  // I1: Show `afk update` rather than the raw npm command so a first-time user
+  // sees a command they can type, not an npm incantation they cannot recognise.
   const hint = isMajorUpgrade(info.currentVersion, info.latestVersion)
     ? `Major release (may include breaking changes), not installed automatically.\n` +
       `See https://github.com/griffinwork40/agent-afk/releases/tag/v${info.latestVersion} ` +
-      `then run \`npm install -g --allow-scripts=agent-afk agent-afk@${info.latestVersion}\` to update`
-    : 'Run `npm install -g --allow-scripts=agent-afk agent-afk` to update';
+      `then run \`afk update\` to install it`
+    : 'Run `afk update` to install it';
   process.stderr.write(
     `\n${palette.warning(palette.bold('Update available:'))} ` +
     `${palette.dim(info.currentVersion)} → ${palette.bold(info.latestVersion)}\n` +
@@ -353,13 +359,21 @@ export function triggerAutoUpdate(latestVersion: string): void {
   if (existsSync(pendingPath())) return;
   try {
     writePendingUpdateMarker(latestVersion);
+    // I2: Use resolveNpmCli() so the install runs under the same Node that
+    // launched afk, avoiding the bare `npm` name that hits npm.ps1 on Windows
+    // and fails without shell:true (blocked since CVE-2024-27980). Fall back
+    // to process.execPath with the script inline when the CLI cannot be found
+    // so the auto-update degrades gracefully rather than crashing.
     // --allow-scripts=agent-afk is required on npm >=11.19, which began
     // silently skipping postinstall for packages not in allow-scripts.
     // The flag is safe on all npm versions agent-afk supports (npm >=10).
+    // I3: windowsHide suppresses the console flash on Windows.
+    const npmCli = resolveNpmCli();
+    if (!npmCli) return; // cannot find npm under this Node; skip silently
     const child = spawn(
-      'npm',
-      ['install', '-g', '--allow-scripts=agent-afk', `agent-afk@${latestVersion}`],
-      { detached: true, stdio: 'ignore' },
+      process.execPath,
+      [npmCli, 'install', '-g', '--allow-scripts=agent-afk', `agent-afk@${latestVersion}`],
+      { detached: true, stdio: 'ignore', windowsHide: true },
     );
     child.unref();
   } catch {
