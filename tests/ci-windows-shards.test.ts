@@ -71,9 +71,11 @@ describe('Windows CI sharding contract', () => {
   it.each(['success', 'failure', 'cancelled', 'skipped', '', 'unexpected'])(
     'executes the actual aggregate script fail-closed for result %j', (result) => {
       // Note: when result is 'cancelled' the gate STEP is skipped entirely via
-      // its step-level `if:` condition, so the script never runs in that path.
-      // This test exercises the script's own exit-code logic for completeness;
-      // the skip-on-cancelled behaviour is covered by the separate test below.
+      // its step-level `if:` condition — both superseded-run cancellations and
+      // shard timeouts (which also report 'cancelled') take this path, so the
+      // script never executes and the wrapper job passes. This test exercises
+      // the script's own exit-code logic for completeness only; the
+      // skip-on-cancelled behaviour is covered by the separate test below.
       const script = job('test-windows').match(/        run: \|\n((?:          .*\n|\n)+)/)?.[1];
       expect(script).toBeDefined();
       const execution = spawnSync(bashCommand(), ['-c', `SHARD_RESULT='${result}'\n${script}`], { encoding: 'utf8' });
