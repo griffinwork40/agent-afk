@@ -37,6 +37,10 @@ import { defaultConcurrencyClassifier } from './dispatch-batching.js';
 import type { SuspectedLoopWindow } from './suspected-loop-detector.js';
 import { RepeatFailureGuard } from './repeat-failure-guard.js';
 import { ToolCallLedgerWiring, type ToolCallLedgerReader, noteSettledOutcome } from './dispatcher.ledger.js';
+import {
+  DEFAULT_PREFLIGHT_REGISTRY,
+  type PreflightResourceRegistry,
+} from './dispatcher.preflight-resource-gate.js';
 import { ToolHealthMonitor, applyToolHealth } from './tool-health-monitor.js';
 import { StrategyNudger, applyStrategyNudge } from './strategy-nudge.js';
 import { executeBatchImpl } from './dispatcher.execute-batch.js';
@@ -241,6 +245,8 @@ export class SessionToolDispatcher implements ToolDispatcher {
    * {@link toolCallLedger} (the narrowed read accessor) instead.
    */
   private readonly _toolCallLedger: ToolCallLedgerWiring;
+  /** Pre-flight resource gate registry (#4476 item 2). */
+  private readonly _preflightRegistry: PreflightResourceRegistry;
 
   /**
    * Narrowed read accessor for the session-scoped tool-call ledger.
@@ -280,6 +286,7 @@ export class SessionToolDispatcher implements ToolDispatcher {
         ? Math.floor(opts.maxConcurrentSafeCalls)
         : resolveMaxConcurrentSafeToolCalls();
     this._toolCallLedger = opts.toolCallLedger ?? new ToolCallLedgerWiring();
+    this._preflightRegistry = opts.preflightRegistry ?? DEFAULT_PREFLIGHT_REGISTRY;
     this.resolveBase = opts.cwd;
     this._env = opts.env;
     this.sessionId = opts.sessionId;
@@ -582,10 +589,11 @@ export class SessionToolDispatcher implements ToolDispatcher {
       traceWriter: this.traceWriter,
       isRegisteredTool: (name) => _isRegisteredTool(name, cDeps),
       denialReason: (name, reason) => _denialReason(name, reason, cDeps),
-      // Cross-turn repeat-failure suppression (#4476 item 3): thread the
-      // session-scoped ledger reader so runPreDispatchGates can consult prior
-      // error observations spanning multiple turns.
+      // Cross-turn repeat-failure suppression (#4476 item 3) and pre-flight
+      // resource gate (#4476 item 2): thread the session-scoped ledger reader
+      // and the registry so runPreDispatchGates can consult prior observations.
       toolCallLedger: this._toolCallLedger,
+      preflightRegistry: this._preflightRegistry,
     };
   }
 
