@@ -174,7 +174,10 @@ export function renderChat(state: ChatViewState, columns: number, rows: number):
   const end = anchored - scroll;
   const windowLines = body.slice(Math.max(0, end - area), end);
   while (windowLines.length < area) windowLines.unshift('');
-  if (state.unseen && area > 0) windowLines[area - 1] = palette.info('-- new messages below (PgDn) --');
+  if (state.unseen && area > 0) {
+    const countLabel = state.unseenCount > 0 ? ` · ${state.unseenCount} new` : '';
+    windowLines[area - 1] = palette.info(`-- new messages below (PgDn)${countLabel} --`);
+  }
   const lines = [...top, ...windowLines, palette.dim(HINT), inputLine(state, cols)];
   return { lines: lines.map((l) => truncateDisplayWidth(l, cols)), maxScroll };
 }
