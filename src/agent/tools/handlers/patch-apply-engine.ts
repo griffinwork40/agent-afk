@@ -11,6 +11,7 @@
 import { randomBytes } from 'crypto';
 import { writeFile, rename, mkdir, unlink, chmod, stat } from 'fs/promises';
 import { dirname, join, isAbsolute, resolve } from 'path';
+import { realpathSafe } from './_cwd-utils.js';
 import { computeLineDiff } from '../../../utils/diff.js';
 import type { DiffPayload, DiffHunk } from '../../../utils/diff.js';
 import { sha256Hex } from './patch-validate.js';
@@ -149,9 +150,12 @@ function planPatchChanges(
     // Derive the resolved path using the same logic as the validator:
     // path.resolve(resolveBase, changePath) handles both absolute and relative
     // paths without suffix-collision ambiguity (e.g. "dir/foo.ts" vs "foo.ts").
-    const resolvedPath = isAbsolute(change.path)
-      ? change.path
-      : resolve(resolveBase ?? process.cwd(), change.path);
+    // realpathSafe normalises casing so case-insensitive duplicates are caught.
+    const resolvedPath = realpathSafe(
+      isAbsolute(change.path)
+        ? change.path
+        : resolve(resolveBase ?? process.cwd(), change.path),
+    );
     if (seenInPlan.has(resolvedPath)) {
       throw new Error(
         `patch_apply engine: duplicate destination at plan time: ${resolvedPath}. ` +
@@ -162,7 +166,16 @@ function planPatchChanges(
 
     // null sentinel = new file (did not exist before the patch).
     // '' = existing empty file. Both come from the validator.
-    const storedContent = fileContents.get(resolvedPath);
+    //
+    // History: on Windows, realpathSafe() expands 8.3 short names (e.g.
+    // RUNNER~1 → runneradmin) so the resolvedPath key may differ from the
+    // key the caller used when building fileContents (which may have been
+    // keyed by the original change.path). Fall back to change.path so that
+    // direct-engine callers (e.g. tests) that key the map by the raw path
+    // still find their content instead of silently getting '' (new-file).
+    const storedContent =
+      fileContents.get(resolvedPath) ??
+      fileContents.get(change.path);
     const isNewFile = storedContent === null;
     const originalContent = storedContent ?? '';
 

@@ -287,4 +287,46 @@ describe('validatePatchChanges', () => {
     expect(result.errors).toHaveLength(1);
     expect(result.errors[0]!.error).toBe('hash_mismatch');
   });
+
+  it('detects duplicate entries for the same absolute path', async () => {
+    const filePath = await writeTemp('dup-abs.txt', 'hello\n');
+    const changes: PatchFileChange[] = [
+      { path: filePath, content: 'first\n' },
+      { path: filePath, content: 'second\n' },
+    ];
+    const result = await validatePatchChanges(changes, tempDir, makeCtx());
+    expect(result.valid).toBe(false);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]!.error).toBe('duplicate_path');
+    expect(result.errors[0]!.path).toBe(filePath);
+  });
+
+  it('detects case-insensitive duplicates for new files on case-insensitive filesystems', async () => {
+    // On case-insensitive filesystems (macOS APFS, Windows), "NewFile.ts" and
+    // "newfile.ts" refer to the same inode.  realpathSafe normalises the parent
+    // directory's real path so both entries collapse to the same dedup key.
+    // On case-sensitive filesystems (Linux ext4) the two paths are genuinely
+    // distinct — the test is skipped there to avoid a false positive.
+    const lowerPath = path.join(tempDir, 'newfile.ts');
+    const upperPath = path.join(tempDir, 'NewFile.ts');
+
+    // Probe case-sensitivity: write via the lower name and check the upper exists.
+    await mkdir(tempDir, { recursive: true });
+    await writeTemp('newfile.ts', '');
+    const isCaseInsensitive = (await import('fs/promises'))
+      .access(upperPath)
+      .then(() => true)
+      .catch(() => false);
+
+    if (!(await isCaseInsensitive)) return; // skip on case-sensitive FS
+
+    const changes: PatchFileChange[] = [
+      { path: lowerPath, content: 'lower\n' },
+      { path: upperPath, content: 'upper\n' },
+    ];
+    const result = await validatePatchChanges(changes, tempDir, makeCtx());
+    expect(result.valid).toBe(false);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]!.error).toBe('duplicate_path');
+  });
 });
