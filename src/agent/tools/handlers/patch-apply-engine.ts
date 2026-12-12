@@ -166,7 +166,16 @@ function planPatchChanges(
 
     // null sentinel = new file (did not exist before the patch).
     // '' = existing empty file. Both come from the validator.
-    const storedContent = fileContents.get(resolvedPath);
+    //
+    // History: on Windows, realpathSafe() expands 8.3 short names (e.g.
+    // RUNNER~1 → runneradmin) so the resolvedPath key may differ from the
+    // key the caller used when building fileContents (which may have been
+    // keyed by the original change.path). Fall back to change.path so that
+    // direct-engine callers (e.g. tests) that key the map by the raw path
+    // still find their content instead of silently getting '' (new-file).
+    const storedContent =
+      fileContents.get(resolvedPath) ??
+      fileContents.get(change.path);
     const isNewFile = storedContent === null;
     const originalContent = storedContent ?? '';
 
