@@ -26,6 +26,7 @@ const KIND_FIELDS: Record<TerminalKind, ReadonlyArray<readonly [string, keyof Te
   done: [
     ['', 'whatWasDone'],
     ['Evidence', 'evidence'],
+    ['Delivery', 'delivery'],
     ['Pending', 'deferred'],
     ['Worth doing', 'worthDoing'],
     ['Assumptions', 'assumptions'],
@@ -114,6 +115,18 @@ describe('formatTerminalStateForTelegram', () => {
     expect(msg).toContain('migrated the field');
     expect(msg).toContain('src/x.ts:10');
     expect(msg).toContain('phase 2');
+  });
+
+  it('renders Delivery in Telegram output when present', () => {
+    const msg = formatTerminalStateForTelegram(
+      done({ whatWasDone: 'wired the flag', delivery: 'PR #123 · branch fix/flag' }),
+    );
+    expect(msg).toContain('Delivery: PR #123 · branch fix/flag');
+  });
+
+  it('omits Delivery line when field is absent', () => {
+    const msg = formatTerminalStateForTelegram(done({ whatWasDone: 'wired the flag' }));
+    expect(msg).not.toContain('Delivery:');
   });
 
   it('renders Not checked and Undo in Telegram output', () => {
