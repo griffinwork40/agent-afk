@@ -225,17 +225,26 @@ export function renderVerdictCard(state: TerminalState, meta?: VerdictMeta): str
     const secondaryRows = rows.filter(r => r.tier === 'secondary');
 
     // Render a single row (label + wrapped value) into the card lines.
-    const renderRow = (row: Row) => {
+    // When `preRendered` is supplied the render+wrap pass is skipped and the
+    // cached wrapped lines are used directly — the secondary section pre-renders
+    // each row once to measure total height, then passes the result here so
+    // renderMarkdownToTerminal is never called twice for the same value.
+    const renderRow = (row: Row, preRendered?: string[]) => {
       const label = palette.dim(padDisplayRight(row.label, labelW));
       const valueStyled = (s: string) =>
         row.tier === 'secondary' ? palette.dim(s) : s;
-      const rendered = renderMarkdownToTerminal(row.value, { maxWidth: valueW });
-      const wrapped = wrapToWidth(rendered, valueW, { breakLongWords: true }).split('\n');
-      // Filter trailing empty lines from block-level markdown terminators
-      // (e.g. tables, paragraphs emit a trailing '\n' that produces an empty
-      // entry after split). Without this the card would show a blank row at
-      // the bottom of every value that contained block-level markup.
-      while (wrapped.length > 0 && wrapped[wrapped.length - 1] === '') wrapped.pop();
+      let wrapped: string[];
+      if (preRendered) {
+        wrapped = preRendered;
+      } else {
+        const rendered = renderMarkdownToTerminal(row.value, { maxWidth: valueW });
+        wrapped = wrapToWidth(rendered, valueW, { breakLongWords: true }).split('\n');
+        // Filter trailing empty lines from block-level markdown terminators
+        // (e.g. tables, paragraphs emit a trailing '\n' that produces an empty
+        // entry after split). Without this the card would show a blank row at
+        // the bottom of every value that contained block-level markup.
+        while (wrapped.length > 0 && wrapped[wrapped.length - 1] === '') wrapped.pop();
+      }
       const first = wrapped[0] ?? '';
       lines.push(
         pipe + '  ' + label + '  ' + padDisplayRight(valueStyled(first), valueW) + '  ' + pipe,
@@ -277,19 +286,11 @@ export function renderVerdictCard(state: TerminalState, meta?: VerdictMeta): str
           pipe + '  ' + padDisplayRight(truncatedHint, innerW) + '  ' + pipe,
         );
       } else {
-        // Emit cached wrapped lines directly — no re-render needed.
+        // Delegate to renderRow with the pre-rendered wrapped lines so the
+        // tier-aware valueStyled logic lives in one place and
+        // renderMarkdownToTerminal is not called a second time per row.
         for (const { row, wrapped } of secondaryCache) {
-          const label = palette.dim(padDisplayRight(row.label, labelW));
-          const valueStyled = (s: string) => palette.dim(s);
-          const first = wrapped[0] ?? '';
-          lines.push(
-            pipe + '  ' + label + '  ' + padDisplayRight(valueStyled(first), valueW) + '  ' + pipe,
-          );
-          for (const cont of wrapped.slice(1)) {
-            lines.push(
-              pipe + '  ' + ' '.repeat(labelW) + '  ' + padDisplayRight(valueStyled(cont), valueW) + '  ' + pipe,
-            );
-          }
+          renderRow(row, wrapped);
         }
       }
     }
