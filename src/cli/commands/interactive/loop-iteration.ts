@@ -20,6 +20,11 @@ import { buildPrompt, type TurnState } from './repl-loop-shared.js';
 import type { FooterSubsystems } from './footer-subsystems.js';
 import { runFirstTurnHookIfNeeded } from './loop-iteration.first-turn.js';
 import { autoResumeDirective } from './loop-iteration.injections.js';
+import {
+  humanTurnProvenance,
+  autoResumeTurnProvenance,
+  type TurnProvenance,
+} from '../../../agent/turn-provenance.js';
 import { drainLoopNotifications } from './loop-iteration.drain.js';
 import { handleShellPassthrough } from './loop-iteration.shell-branch.js';
 import { handleSlashCommand, runPluginPreflight } from './loop-iteration.slash-branch.js';
@@ -60,6 +65,90 @@ function renderSeedEcho(
     attachmentSummary: describeAttachmentSummary([...queued.attachments]),
   });
   replRenderer.writeLine(echo);
+}
+
+/** Result of resolving one loop iteration's input (seed or readline). */
+interface TurnInput {
+  text: string;
+  attachments: ReadWithAutocompleteResult['attachments'];
+  silentSeed: boolean;
+  queuedHumanTurn: boolean;
+  /**
+   * True when a seed was consumed this iteration (seed path). False on the
+   * readline path. Guards the seedBuffer update so a seed set by tryAutoResume
+   * during abortPendingRead is not overwritten by nextSeedBuffer: undefined.
+   */
+  seedConsumed: boolean;
+  /** Updated seed buffer after consumption (undefined = consumed). */
+  nextSeedBuffer: { text: string; attachments: readonly ImageAttachment[]; echo?: 'normal' | 'silent'; queuedSubmission?: boolean; provenance?: TurnProvenance } | undefined;
+  /** Provenance carried from a seeded entry; undefined on the readline path. */
+  provenance: TurnProvenance | undefined;
+}
+
+/**
+ * Resolve the text + attachments for one loop iteration.
+ *
+ * Checks for a pending plan-exit seed, then falls through to the seedBuffer
+ * fast-path or a real `surface.readLine` call. Returns explicit parameters so
+ * `runInputLoop` does not need to close over the resolved values.
+ *
+ * Takes all inputs explicitly — no closure over outer loop locals — so it can
+ * be read and tested independently.
+ */
+async function resolveTurnInput(
+  ctx: InteractiveCtx,
+  surface: InputSurface,
+  sigintHandler: () => void,
+  prefillBuffer: string | undefined,
+  seedBuffer: TurnInput['nextSeedBuffer'],
+): Promise<TurnInput> {
+  let activeSeed = seedBuffer;
+
+  // Plan-exit seed: promote a queued exit_plan_mode seed when no other seed is pending.
+  if (activeSeed === undefined) {
+    const planExit = await ctx.session.current.takePendingPlanExitSeed();
+    if (planExit !== undefined) {
+      ctx.stats.permissionMode = planExit.mode;
+      activeSeed = { text: planExit.message, attachments: [] };
+    }
+  }
+
+  if (activeSeed !== undefined) {
+    const queued = activeSeed;
+    const silentSeed = queued.echo === 'silent';
+    if (!silentSeed) renderSeedEcho(ctx.replRenderer, ctx.stats.permissionMode, queued);
+    return {
+      text: queued.text.trim(),
+      attachments: queued.attachments as ReadWithAutocompleteResult['attachments'],
+      silentSeed,
+      queuedHumanTurn: queued.queuedSubmission === true,
+      seedConsumed: true,
+      nextSeedBuffer: undefined,
+      provenance: queued.provenance,
+    };
+  }
+
+  // No seed — block on readline.
+  const initialBuffer = prefillBuffer;
+  const result = await surface.readLine({
+    promptFn: (buffer) => buildPrompt(ctx.stats.permissionMode, buffer),
+    ...(initialBuffer !== undefined ? { initialBuffer } : {}),
+    primePromptSuggestion: true,
+    onSigint: sigintHandler,
+    onShiftTab: () => {
+      cyclePermissionMode(ctx.slashCtx).catch(() => {});
+      ctx.statusLine.rearm();
+    },
+  });
+  return {
+    text: result.text.trim(),
+    attachments: result.attachments,
+    silentSeed: false,
+    queuedHumanTurn: result.queuedSubmission === true,
+    seedConsumed: false,
+    nextSeedBuffer: undefined,
+    provenance: undefined,
+  };
 }
 
 /**
@@ -104,7 +193,7 @@ export async function runInputLoop(
 
   // Slash-command submit queue: pre-seeded from ctx.initialInput when the
   // session was launched with a first-message argument. See original docs.
-  let seedBuffer: { text: string; attachments: readonly ImageAttachment[]; echo?: 'normal' | 'silent'; queuedSubmission?: boolean } | undefined =
+  let seedBuffer: { text: string; attachments: readonly ImageAttachment[]; echo?: 'normal' | 'silent'; queuedSubmission?: boolean; provenance?: TurnProvenance } | undefined =
     ctx.initialInput !== undefined ? { text: ctx.initialInput, attachments: [] } : undefined;
 
   // Rewind reload-for-edit: `/rewind` returns a prefill payload; unlike
@@ -131,6 +220,11 @@ export async function runInputLoop(
   ctx.reinstallPeerBoundary = reinstallBoundary; // wired to onSwapped in bootstrap.ts
 
   const versionNotice = createVersionNotice();
+  // Per-turn provenance (issue #2906, PR A — data only, no behaviour change).
+  // Tracks what started the current turn: 'human' for readline/seed submits,
+  // or the auto-resume origin for woken-idle turns.
+  let currentTurnProvenance: TurnProvenance = humanTurnProvenance();
+
   // Auto-resume: wake an idle prompt when bg results or peer messages land.
   let autoResumeCount = 0;
   const tryAutoResume = (): void => {
@@ -140,7 +234,7 @@ export async function runInputLoop(
     if (!bgPending && !peerNotifier.hasPendingInjections()) return;
     autoResumeCount++;
     ringBellIfEnabled(process.stdout);
-    seedBuffer = { text: autoResumeDirective(bgPending), attachments: [], echo: 'silent' };
+    seedBuffer = { text: autoResumeDirective(bgPending), attachments: [], echo: 'silent', provenance: autoResumeTurnProvenance(bgPending) };
     surface.abortPendingRead();
   };
   for (const n of [bgResultNotifier, peerNotifier, processJobNotifier]) if (n) n.onInjectable = tryAutoResume;
@@ -162,46 +256,18 @@ export async function runInputLoop(
     }
     drainLoopNotifications(ctx, footer);
 
-    let text: string;
-    let attachments: ReadWithAutocompleteResult['attachments'];
-    let silentSeed = false;
-
-    // Plan-exit seed: promote a queued exit_plan_mode seed to seedBuffer.
-    if (seedBuffer === undefined) {
-      const planExit = await ctx.session.current.takePendingPlanExitSeed();
-      if (planExit !== undefined) {
-        ctx.stats.permissionMode = planExit.mode;
-        seedBuffer = { text: planExit.message, attachments: [] };
-      }
-    }
-
-    if (seedBuffer !== undefined) {
-      const queued = seedBuffer;
-      seedBuffer = undefined;
-      silentSeed = queued.echo === 'silent';
-      if (queued.echo !== 'silent') {
-        renderSeedEcho(ctx.replRenderer, ctx.stats.permissionMode, queued);
-      }
-      queuedHumanTurn = queued.queuedSubmission === true;
-      text = queued.text.trim();
-      attachments = queued.attachments as ReadWithAutocompleteResult['attachments'];
-    } else {
-      const initialBuffer = prefillBuffer;
-      prefillBuffer = undefined;
-      const result = await surface.readLine({
-        promptFn: (buffer) => buildPrompt(ctx.stats.permissionMode, buffer),
-        ...(initialBuffer !== undefined ? { initialBuffer } : {}),
-        primePromptSuggestion: true,
-        onSigint: sigintHandler,
-        onShiftTab: () => {
-          cyclePermissionMode(ctx.slashCtx).catch(() => {});
-          ctx.statusLine.rearm();
-        },
-      });
-      queuedHumanTurn = result.queuedSubmission === true;
-      text = result.text.trim();
-      attachments = result.attachments;
-    }
+    const turnInput = await resolveTurnInput(ctx, surface, sigintHandler, prefillBuffer, seedBuffer);
+    prefillBuffer = undefined;
+    // Only advance seedBuffer when a seed was consumed. On the readline path
+    // (seedConsumed: false), tryAutoResume may have set seedBuffer during
+    // abortPendingRead — overwriting it with nextSeedBuffer: undefined would
+    // silently drop the queued auto-resume directive.
+    if (turnInput.seedConsumed) seedBuffer = turnInput.nextSeedBuffer;
+    // Use the provenance carried by a seeded entry; fall back to 'human' on the
+    // readline path (where provenance is undefined — no seed was consumed).
+    currentTurnProvenance = turnInput.provenance ?? humanTurnProvenance();
+    const { text, attachments, silentSeed } = turnInput;
+    queuedHumanTurn = turnInput.queuedHumanTurn;
     // Invariant: await readLine first so idle upgrades are checked before
     // dispatch. writeLine commits above the persistent compositor, never raw
     // stdout while the input overlay owns the cursor. No timer can interrupt it.
@@ -265,9 +331,11 @@ export async function runInputLoop(
     // Contract: pass `text` (raw, pre-injection) as rawUserText so the presence
     // activity.promptHead records what the operator typed, never peer message
     // bodies or bg-subagent-result content that are prepended into `runText`.
+    // currentTurnProvenance carries the per-turn origin (issue #2906, PR A).
     await runOneTurn(
       runText, attachments ?? [], ctx, turnState, footer,
       transcript, surface, installSoftStop, maxTurnsNum, autosaveState, text,
+      currentTurnProvenance,
     );
 
     // Stop is dispatched by the session layer (turn-stream-runner.ts) via

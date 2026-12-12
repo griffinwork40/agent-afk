@@ -35,6 +35,7 @@ export const boundaries = new Set([
   'agent/tools/skill-bridge.ts',
   'agent/tools/top-level-allowlist.ts',
   'agent/trace/emit.ts',
+  'agent/turn-provenance.ts',
   'agent/trace/factory.ts',
   'agent/unattended-limits.ts',
   'agent/workspace/index.ts',

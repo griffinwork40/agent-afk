@@ -493,6 +493,16 @@ export interface SessionPhasePayload {
    */
   afkVersion?: string;
   /**
+   * Per-turn origin record (issue #2906, PR A).  Set ONLY on `loop_start`
+   * events — the earliest per-turn trace event — so consumers can answer
+   * "what initiated this turn?" without inspecting injected text.  Absent on
+   * all other phase events and on traces from builds that predate this field.
+   *
+   * Invariant: emitted fire-and-forget by `TurnTrace` alongside `loop_start`;
+   * no behaviour change.
+   */
+  turnProvenance?: import('../turn-provenance.js').TurnProvenance;
+  /**
    * Stable credential/auth source id. Set ONLY on `session_init_start` —
    * the always-emitted attribution anchor — so a trace names its auth tier
    * even without consulting the sidecar. Absent on older traces, subagent

@@ -166,6 +166,8 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
   readonly useOpenAIPricing: boolean;
   /** @internal Witness-layer trace writer (optional). Mirrors RunTurnInput.traceWriter in anthropic-direct. */
   readonly traceWriter: TraceSink | undefined;
+  /** @internal Per-turn origin for the current turn (issue #2906, PR A). Updated by setTurnProvenance(); forwarded to TurnTrace. */
+  private _turnProvenance: import('../../turn-provenance.js').TurnProvenance | undefined;
   /** @internal Package-visible for fast-tier delegation from turn-driver. */
   readonly fastTier: FastTierSession;
 
@@ -190,6 +192,8 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
   get currentModel(): string { return this._currentModel; }
   /** Current permission mode — live getter. */
   get currentPermissionMode(): string { return this._currentPermissionMode; }
+  /** Per-turn provenance — live getter; satisfies {@link TurnDriverContext}. */
+  get turnProvenance(): import('../../turn-provenance.js').TurnProvenance | undefined { return this._turnProvenance; }
 
   /**
    * Latched `true` when a Responses-wire summarize (history compaction) fails in
@@ -262,6 +266,13 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
     this.onCwdChange = opts.onCwdChange;
     this.systemPromptRebuildFactory = opts.systemPromptRebuildFactory;
     this.traceWriter = opts.traceWriter;
+    // Seed per-turn provenance from the initial config (issue #2906, PR A).
+    // FIXME(PR-B): _turnProvenance is never updated per-turn for REPL sessions.
+    // The session layer should call a setTurnProvenance() method at each turn
+    // boundary so TurnTrace receives fresh provenance rather than the stale
+    // initial value.  Anthropic-direct has the same gap.  Wiring is deferred
+    // to PR B (issue #2906) to keep PR A as pure data-plumbing.
+    this._turnProvenance = opts.config.turnProvenance;
     this.fastTier = new FastTierSession(opts.fastTier);
     this.autoCompactThreshold = resolveAutoCompactThreshold(opts.config.autoCompact, opts.model);
     this.checkpoint = new FileCheckpointState(opts.config.enableFileCheckpointing ?? false, opts.synthesizedSessionId, opts.config.messageJournal);
@@ -417,7 +428,7 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
     // tool handlers snapshot files before mutation.
     const checkpointId = this.checkpoint.begin(this.toolDispatcher, userMessageId);
 
-    const trace = new TurnTrace(controller.signal, this.traceWriter, 'openai-compatible');
+    const trace = new TurnTrace(controller.signal, this.traceWriter, 'openai-compatible', this._turnProvenance);
     this._turnTrace = trace;
     this.toolDispatcher?.setTurnTrace?.(trace);
     this.fastTier.beginTurn(this.currentModel);

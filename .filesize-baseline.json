@@ -1,6 +1,7 @@
 {
   "limit": 350,
   "entries": {
-    "scripts/audit-layer-imports.allowlist.ts": { "loc": 354, "reason": "added subagent-model.ts layer allowlist entry" }
+    "scripts/audit-layer-imports.allowlist.ts": { "loc": 354, "reason": "added subagent-model.ts layer allowlist entry" },
+    "src/agent/providers/openai-compatible/query.ts": { "loc": 352, "reason": "merge-induced: main added setTurnTrace/_turnTrace fields to query.ts simultaneously with PR-4521 adding turnProvenance; combined additions push 2 lines over ceiling" }
   }
 }
