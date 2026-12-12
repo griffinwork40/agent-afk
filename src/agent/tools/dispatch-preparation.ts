@@ -165,10 +165,13 @@ export function applyRootOverrides(
 
 /**
  * Fourth shared pre-fork stage (#4042 Stage 3): resolve the effective model
- * for a DAG node dispatch, applying the same three-tier chain
+ * for a DAG node dispatch, applying a four-tier chain
  * (callSite → defaultSubagentModel → defaultModel → 'sonnet') that
  * `dag-subagent.dispatch.ts` previously inlined directly against
- * `resolveChildModel`.
+ * `resolveChildModel`.  Note: `namedAgentModel` (tier 2 in the full
+ * five-tier `resolveChildModel` precedence) is intentionally omitted here —
+ * DAG nodes are not named-agent dispatches and carry no agent-definition
+ * model field.
  *
  * Credential resolution is intentionally omitted here: compose pre-resolves
  * credentials per node in `buildComposeDagNode` (compose-executor.node-build.ts)
