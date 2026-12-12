@@ -470,6 +470,8 @@ jobs:
       - name: Require every Windows shard to pass
         # Pushes to main skip these shards. CI Gate enforces the allowed skips
         # and rejects cancellations; this wrapper passes both through.
+        # A shard that hits timeout-minutes also reports 'cancelled', so the
+        # wrapper treats timeouts the same as a superseded-run cancellation.
         # Check the shard result explicitly: step-level cancelled() reflects
         # this wrapper, not its cancelled dependency (#4962).
         if: ${{ !cancelled() && needs.test-windows-shards.result != 'cancelled' && needs.test-windows-shards.result != 'skipped' }}
