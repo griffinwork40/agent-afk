@@ -556,7 +556,6 @@ describe('assertWriteTargetContained — symlink chain resolution', () => {
 
   function symlinkCtx(root: string): ToolHandlerContext {
     return {
-      cwd: root,
       resolveBase: root,
       readRoots: [root],
       writeRoots: [root],
