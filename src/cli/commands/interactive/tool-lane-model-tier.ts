@@ -29,18 +29,19 @@ export type ModelTier = 'heavy' | 'medium' | 'light' | 'local' | 'unknown';
 
 const HEAVY_PATTERNS = [
   /opus/i,
-  /\bo3\b/i,
-  /\bo4\b/i,
-  // gpt-4o without -mini suffix — negative lookahead not available in all
-  // environments, so we match the base then exclude mini below.
+  /\bo3(?!-mini)\b/i,
+  /\bo4(?!-mini)\b/i,
   /gpt-4o(?!-mini)/i,
-  /grok-4/i,
+  /grok-4(?!-mini)/i,
 ];
 
 const MEDIUM_PATTERNS = [
   /sonnet/i,
+  /\bo3-mini\b/i,
+  /\bo4-mini\b/i,
   /gpt-4o-mini/i,
   /grok-3/i,
+  /grok-4-mini/i,
 ];
 
 const LIGHT_PATTERNS = [
