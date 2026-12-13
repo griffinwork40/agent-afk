@@ -231,11 +231,12 @@ describe('A3: session title from first assistant message', () => {
       expect(extractSessionTitle('.')).toBeUndefined();
       expect(extractSessionTitle(' . ')).toBeUndefined();
     });
-    it('truncates sentences longer than 120 characters', () => {
+    it('truncates sentences longer than 120 characters with an ellipsis', () => {
       const long = 'x'.repeat(130) + '.';
       const result = extractSessionTitle(long);
       expect(result).toBeDefined();
-      expect(result!.length).toBe(120);
+      expect(result).toBe('x'.repeat(117) + '\u2026');
+      expect(result!.length).toBe(118);
     });
     it('preserves sentences exactly at the 120-character limit', () => {
       const exact = 'x'.repeat(119) + '.';
@@ -280,6 +281,22 @@ describe('A3: session title from first assistant message', () => {
       const updates = checked(emit(st, { type: 'content', content: 'Now done. Rest follows.' }));
       expect(updates).toHaveLength(2);
       expect(updates[1]).toEqual({ sessionUpdate: 'session_info_update', title: 'Now done.' });
+    });
+    it('titleEmitted is sticky across turns — session_info_update is never re-emitted on a subsequent turn', () => {
+      // A3 invariant: one title per session lifetime. Even after finishTurn resets
+      // other per-turn state, titleEmitted must survive and suppress re-emission.
+      const st = createTranslatorState();
+      // Turn 1: title emitted
+      checked(emit(st, { type: 'content', content: 'First sentence. Done.' }));
+      expect(st.titleEmitted).toBe(true);
+      finish(st);
+      // titleEmitted must still be true after turn boundary
+      expect(st.titleEmitted).toBe(true);
+      // Turn 2: no second session_info_update
+      const turn2 = checked(emit(st, { type: 'content', content: 'Second sentence. Follows.' }));
+      expect(turn2).toHaveLength(1);
+      expect(turn2[0]).toMatchObject({ sessionUpdate: 'agent_message_chunk' });
+      expect(turn2.some(u => u.sessionUpdate === 'session_info_update')).toBe(false);
     });
   });
 });

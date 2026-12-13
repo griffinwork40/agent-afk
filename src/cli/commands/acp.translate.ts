@@ -100,12 +100,12 @@ function translateToolDiff(chunk: ToolDiffChunk, st: TranslatorState, ctx: Trans
 export function extractSessionTitle(text: string): string | undefined {
   // Match up to the first sentence terminator (.!?), requiring at least one
   // word character before it so a bare '.' or ' . ' yields no title.
-  const m = /^(.*?\w.*?[.!?])/.exec(text);
+  const m = /^(.*?\w[^.!?]{2,}[.!?])(?:\s|$)/.exec(text);
   if (!m) return undefined;
   // m[1] is always defined: the regex has exactly one capturing group.
   const sentence = (m[1] ?? '').trim();
   if (sentence.length === 0) return undefined;
-  return sentence.length <= 120 ? sentence : sentence.slice(0, 120);
+  return sentence.length <= 120 ? sentence : sentence.slice(0, 117) + '\u2026';
 }
 
 export function translateOutputEvent(ev: OutputEvent, st: TranslatorState, ctx: TranslatorContext): SessionUpdate[] {
