@@ -12,7 +12,56 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
-- Add child-only mid-turn context relief (`AFK_CONTEXT_RELIEF_PCT`, default 80) to both the openai-compatible turn driver and the anthropic-direct loop: when a forked child's projected context crosses the relief mark, old tool results are cleared in place via the journal-aware microcompaction helper so the tool loop continues instead of winding down prematurely.
+### Added
+- emit session_info_update with title from first assistant sentence (A3) (#5727) (5464d567b)
+- interactive gmail-setup skill + afk gmail CLI subcommands (#5449) (02d7d6bec)
+- add macOS DMG release asset to publish workflow (#5740) (7128e6658)
+- peer mode, blind verification, one integration worktree (#5693) (b50e50951)
+- relieve child context pressure mid-turn on both providers (#5692) (e83c2e0e6)
+- upgrade bundled skill with --recurring cross-session forensic mode (#5691) (0accab85b)
+- add macOS .app wrapper for the REPL (#5611) (7442f4e75)
+
+### Fixed
+- unify verdict-card render loop with renderRow and add cache test (#5717) (6bb3de36c)
+- address remaining advisory findings (#5718) (339f5afa0)
+- network-retry tier comments and cleanup from #5660 review (#5725) (e18f751bc)
+- add delivery field to Telegram KIND_FIELDS (#5716) (008f1d77d)
+- add unconfiguredSlotError test + fix palette.brand(target) in /model (#5729) (052170a90)
+- add no-record-inference behavioral check to system prompt (#5724) (614ef3fde)
+- address advisory findings from mid-turn tool count forwarding (#5730) (caf5bc6d4)
+- enforce artifact retention — evict ttl-expired blobs and orphans at witness-sweep cadence (#5701) (7136b0e14)
+- address advisory findings from #5119 workspace artifact_id review (#5568) (a2ea0f8ff)
+- hosted-mode auth hardening — WS JWT guard, userId threading, cwd check (#5708) (4261639c6)
+- add resolveNamedAgentToolPolicy shared stage to dispatch-preparation (#5704) (7ae60cd0f)
+- add missing SSH VALUE_FLAGS to stripSshRemoteCommand (#5715) (16a21683c)
+- document dead ansi16 bg path and bgBlue asymmetry (#5707) (e8f2912a1)
+- fix state-store docs lost-update, stale state_cas refs, stale index ranges (#5698) (59516dc05)
+- address advisory findings from pr-triage batch #5564-#5618 (#5699) (1d66a1491)
+- fix WCAG AA contrast on keyboard shortcut chips in settings view (#5711) (97c22559e)
+- add Phase 2a goal quality gates (shell-check runner) (#5086) (99ee6d908)
+- document framework-context loss invariant and add test gaps (#5719) (62b7dbdd5)
+- done-guard invariant docs, seam-finally test, suppression trace (#5720) (4b3848c88)
+- remove dead transient-default hop from PlanExitBridge (#5709) (fe342d629)
+- move system-prompt read into fixture and add assert messages (#5706) (1cd7819ba)
+- unify permissionMode validation across config and hosts (#5208) (01ff3f0bf)
+- document GrantableProvider/seedPersistedGrants coupling and explain test cast-through (#5722) (2a9270d9f)
+- address remaining advisory findings (#5710) (534123109)
+- publish god-arm eval results to harbor-results history (#5681) (f3dd7a322)
+- let abandoned LSP starts keep warming and count real initialize failures (#5239) (4febc948b)
+- switch compose node output from head-only to head+tail truncation and raise cap to 16K (#5666) (be514c9e9)
+- fix JSDoc, dedup modelFallback literal, strengthen tests (#5579) (7dc055916)
+- capture full PEM block in secret detection (#5689) (ba1bf6b5d)
+- reject duplicate file paths in patch_apply before any I/O (#5669) (1778f2178)
+
+### Changed
+- disable nightly Harbor eval schedule to stop API credit burn (#5743) (d571c7f81)
+- add failure-injection tests for scenarios 3 and 4 (#5731) (c3511ce21)
+- extract apply helpers from spine-hook.ts to stay under 350-line ceiling (#5723) (2f9a6188c)
+- add hosted-mode coverage — Buffer[] ws frames, server.body, serve sandbox (#5712) (bac02a796)
+- cover three credential-gate edge cases from #5685 review (#5697) (c43ecfc1b)
+- pin cancellation terminal row survives immediate seal (Scenario 1) (#5703) (ea79c7014)
+- simplify the anthropic context-relief helper and its tests (#5696) (abd870477)
+- remove clipboard_read, terminal_font_size, and state_cas tools (#5627) (0ff5a3ef4)
 
 ## [7.6.0] - 2026-12-11
 
