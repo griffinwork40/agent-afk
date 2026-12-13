@@ -231,6 +231,30 @@ describe('A3: session title from first assistant message', () => {
       expect(extractSessionTitle('.')).toBeUndefined();
       expect(extractSessionTitle(' . ')).toBeUndefined();
     });
+    it('returns a title for valid short replies', () => {
+      expect(extractSessionTitle('Hi!')).toBe('Hi!');
+      expect(extractSessionTitle('OK.')).toBe('OK.');
+      expect(extractSessionTitle('No.')).toBe('No.');
+      expect(extractSessionTitle('Done!')).toBe('Done!');
+      expect(extractSessionTitle('Sure.')).toBe('Sure.');
+      expect(extractSessionTitle('Really?')).toBe('Really?');
+    });
+    it('extracts only the first sentence and does not merge across boundaries', () => {
+      expect(extractSessionTitle('No. Here is the answer.')).toBe('No.');
+      expect(extractSessionTitle('Yes. I can help with that.')).toBe('Yes.');
+      expect(extractSessionTitle('Hi! This is done.')).toBe('Hi!');
+    });
+    it('skips abbreviation periods and finds the real sentence end', () => {
+      expect(extractSessionTitle('Dr. Smith is here.')).toBe('Dr. Smith is here.');
+      expect(extractSessionTitle('e.g. something here.')).toBe('e.g. something here.');
+      expect(extractSessionTitle('i.e. the first option.')).toBe('i.e. the first option.');
+      expect(extractSessionTitle('Mr. Jones left.')).toBe('Mr. Jones left.');
+    });
+    it('skips decimal and list-marker periods', () => {
+      expect(extractSessionTitle('Version 1.0 is out.')).toBe('Version 1.0 is out.');
+      expect(extractSessionTitle('1. First item.')).toBe('1. First item.');
+      expect(extractSessionTitle('23. Another item.')).toBe('23. Another item.');
+    });
     it('truncates sentences longer than 120 characters with an ellipsis', () => {
       const long = 'x'.repeat(130) + '.';
       const result = extractSessionTitle(long);

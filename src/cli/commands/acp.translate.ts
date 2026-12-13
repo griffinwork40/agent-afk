@@ -90,22 +90,41 @@ function translateToolDiff(chunk: ToolDiffChunk, st: TranslatorState, ctx: Trans
   return [{ sessionUpdate: 'tool_call_update', toolCallId: chunk.toolUseId, content: [...tool.content] }];
 }
 
+// Invariant: ABBREV_TOKENS is checked only when the candidate terminator is '.'
+// — '!' and '?' have no common abbreviation false-positives.
+const ABBREV_TOKENS = /^(Dr|Mr|Mrs|Ms|Prof|Rev|Gen|Gov|Sgt|Sr|Jr|St|vs|etc|Vol|Ch|Dept|Inc|Corp|Ltd|Co|Ave|Blvd|approx|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$/i;
+
 /**
  * A3: Extract a session title from the first sentence of the first assistant
  * message. Returns the title string if a sentence boundary is found in `text`,
- * otherwise undefined. A sentence ends at `.`, `!`, or `?` optionally followed
- * by whitespace. The result is trimmed to 120 characters so it fits in a tab
- * label; shorter is fine — a natural sentence often ends in 60–80 characters.
+ * otherwise undefined. A sentence ends at `.`, `!`, or `?` followed by
+ * whitespace or end-of-string. Periods after abbreviations (Dr., e.g., 1.)
+ * and decimals (1.0) are skipped so only real sentence boundaries match.
+ * The result is trimmed to 120 characters so it fits in a tab label.
  */
 export function extractSessionTitle(text: string): string | undefined {
-  // Match up to the first sentence terminator (.!?), requiring at least one
-  // word character before it so a bare '.' or ' . ' yields no title.
-  const m = /^(.*?\w[^.!?]{2,}[.!?])(?:\s|$)/.exec(text);
-  if (!m) return undefined;
-  // m[1] is always defined: the regex has exactly one capturing group.
-  const sentence = (m[1] ?? '').trim();
-  if (sentence.length === 0) return undefined;
-  return sentence.length <= 120 ? sentence : sentence.slice(0, 117) + '\u2026';
+  // Walk each potential sentence terminator and accept the first real one.
+  const re = /[.!?]/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(text)) !== null) {
+    const idx = match.index;
+    const after = text[idx + 1];
+    // The terminator must be followed by whitespace or end-of-string.
+    if (after !== undefined && !/\s/.test(after)) continue;
+    const candidate = text.slice(0, idx + 1).trim();
+    if (candidate.length === 0 || !/\w/.test(candidate)) continue;
+    // For '.', reject abbreviation / decimal / list-marker patterns.
+    if (match[0] === '.') {
+      const before = text.slice(0, idx);
+      const tokenMatch = /(\S+)$/.exec(before);
+      const token = tokenMatch?.[1] ?? '';
+      if (/^\d+$/.test(token)) continue;          // list marker: 1. 23.
+      if (/\.\w$/.test(token)) continue;           // dotted abbrev: e.g  i.e  a.m
+      if (ABBREV_TOKENS.test(token)) continue;     // known abbreviations
+    }
+    return candidate.length <= 120 ? candidate : candidate.slice(0, 117) + '\u2026';
+  }
+  return undefined;
 }
 
 export function translateOutputEvent(ev: OutputEvent, st: TranslatorState, ctx: TranslatorContext): SessionUpdate[] {
