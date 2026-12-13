@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createTranslatorState, finishTurn, translateOutputEvent } from './acp.translate.js';
+import { createTranslatorState, extractSessionTitle, finishTurn, translateOutputEvent } from './acp.translate.js';
 import { checked } from './__test-utils__/acp-schema.js';
 import type { OutputEvent } from '../../agent/types/session-types.js';
 import type { MessageChunk } from '../../agent/types/message-types.js';
@@ -211,5 +211,75 @@ describe('turn-end closing of announced tool calls', () => {
     expect(emit(st, { type: 'tool_result', toolUseId: 'open', content: 'late' } as MessageChunk)).toEqual([]);
     expect(emit(st, { type: 'tool_diff', toolUseId: 'open', diff } as MessageChunk)).toEqual([]);
     expect(st.tools.get('open')?.status).toBe('failed');
+  });
+});
+
+describe('A3: session title from first assistant message', () => {
+  describe('extractSessionTitle', () => {
+    it('returns the first sentence when it ends with a period', () => {
+      expect(extractSessionTitle('Hello, world. More text here.')).toBe('Hello, world.');
+    });
+    it('returns the first sentence when it ends with ? or !', () => {
+      expect(extractSessionTitle('What is this? More text.')).toBe('What is this?');
+      expect(extractSessionTitle('Great! Well done.')).toBe('Great!');
+    });
+    it('returns undefined when no sentence boundary is found', () => {
+      expect(extractSessionTitle('No sentence boundary here')).toBeUndefined();
+      expect(extractSessionTitle('')).toBeUndefined();
+    });
+    it('returns undefined for a bare punctuation with no leading text', () => {
+      expect(extractSessionTitle('.')).toBeUndefined();
+      expect(extractSessionTitle(' . ')).toBeUndefined();
+    });
+    it('truncates sentences longer than 120 characters', () => {
+      const long = 'x'.repeat(130) + '.';
+      const result = extractSessionTitle(long);
+      expect(result).toBeDefined();
+      expect(result!.length).toBe(120);
+    });
+    it('preserves sentences exactly at the 120-character limit', () => {
+      const exact = 'x'.repeat(119) + '.';
+      expect(extractSessionTitle(exact)).toBe(exact);
+    });
+  });
+
+  describe('translateOutputEvent session_info_update emission', () => {
+    it('emits session_info_update alongside the first agent_message_chunk that completes a sentence', () => {
+      const st = createTranslatorState();
+      const updates = checked(emit(st, { type: 'content', content: 'Hello, world. More to follow.' }));
+      expect(updates).toHaveLength(2);
+      expect(updates[0]).toEqual({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Hello, world. More to follow.' } });
+      expect(updates[1]).toEqual({ sessionUpdate: 'session_info_update', title: 'Hello, world.' });
+      expect(st.titleEmitted).toBe(true);
+    });
+    it('does not emit session_info_update when no sentence boundary is present in the first chunk', () => {
+      const st = createTranslatorState();
+      const first = checked(emit(st, { type: 'content', content: 'No boundary yet' }));
+      expect(first).toHaveLength(1);
+      expect(first[0]).toMatchObject({ sessionUpdate: 'agent_message_chunk' });
+      expect(st.titleEmitted).toBeUndefined();
+    });
+    it('does not emit session_info_update a second time after it was already emitted', () => {
+      const st = createTranslatorState();
+      checked(emit(st, { type: 'content', content: 'First sentence. Done.' }));
+      expect(st.titleEmitted).toBe(true);
+      const second = checked(emit(st, { type: 'content', content: 'Another sentence. More.' }));
+      expect(second).toHaveLength(1);
+      expect(second[0]).toMatchObject({ sessionUpdate: 'agent_message_chunk' });
+    });
+    it('does not emit session_info_update for thinking chunks', () => {
+      const st = createTranslatorState();
+      const updates = checked(emit(st, { type: 'thinking', content: 'Thinking. About things.' }));
+      expect(updates).toHaveLength(1);
+      expect(updates[0]).toMatchObject({ sessionUpdate: 'agent_thought_chunk' });
+      expect(st.titleEmitted).toBeUndefined();
+    });
+    it('emits session_info_update on the first content chunk that has a sentence, even if earlier chunks lacked one', () => {
+      const st = createTranslatorState();
+      checked(emit(st, { type: 'content', content: 'Still going' }));
+      const updates = checked(emit(st, { type: 'content', content: 'Now done. Rest follows.' }));
+      expect(updates).toHaveLength(2);
+      expect(updates[1]).toEqual({ sessionUpdate: 'session_info_update', title: 'Now done.' });
+    });
   });
 });
