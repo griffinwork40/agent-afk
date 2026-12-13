@@ -12,6 +12,8 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [7.7.0] - 2026-12-13
+
 ### Added
 - emit session_info_update with title from first assistant sentence (A3) (#5727) (5464d567b)
 - interactive gmail-setup skill + afk gmail CLI subcommands (#5449) (02d7d6bec)
