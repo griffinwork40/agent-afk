@@ -292,23 +292,47 @@ describe('runGoalQualityGates — output truncation', () => {
 // ── runGoalQualityGates — commitSha ───────────────────────────────────────────
 
 describe('runGoalQualityGates — commitSha', () => {
-  it('populates commitSha with a 40-char hex SHA when run inside a real git repo', async () => {
-    // resolveCommitSha calls spawnSync('git', ['rev-parse', 'HEAD']) directly —
-    // it does not go through the injected spawnFn — so this test uses a real
-    // git repo (the worktree we are running in) and just validates the shape.
+  it('populates commitSha with the value returned by the injected resolver', async () => {
+    const fakesha = 'a'.repeat(40);
     const report = await runGoalQualityGates(['pnpm test'], {
       spawnFn: alwaysPassFn(),
-      // No cwd override — defaults to process.cwd() which is a git repo.
+      cwd: '/fake',
+      resolveCommitShaFn: () => fakesha,
     });
-    expect(report.commitSha).toMatch(/^[0-9a-f]{40}$/);
+    expect(report.commitSha).toBe(fakesha);
   });
 
-  it('sets commitSha to null when cwd is not a git repo', async () => {
+  it('sets commitSha to null when the injected resolver returns null', async () => {
     const report = await runGoalQualityGates([], {
       spawnFn: alwaysFailFn('not a repo', 128),
-      cwd: '/tmp',
+      cwd: '/fake',
+      resolveCommitShaFn: () => null,
     });
     expect(report.commitSha).toBeNull();
+  });
+});
+
+// ── runGoalQualityGates — signal captured when both signal and error are set ──
+
+describe('runGoalQualityGates — spawn error with concurrent signal', () => {
+  it('captures signal in result when both error and signal are set (Linux SIGKILL+timeout edge case)', async () => {
+    const spawnFn: GateSpawnFn = () => ({
+      status: null,
+      stdout: '',
+      stderr: '',
+      error: new Error('spawn ENOENT'),
+      signal: 'SIGKILL',
+    });
+    const report = await runGoalQualityGates(['pnpm test'], {
+      spawnFn,
+      cwd: '/fake',
+      resolveCommitShaFn: () => null,
+    });
+    expect(report.passed).toBe(false);
+    expect(report.results[0]!.status).toBe('failed');
+    // The result must carry the signal even though isSpawnError fired.
+    expect(report.results[0]!.signal).toBe('SIGKILL');
+    expect(report.results[0]!.output).toContain('spawn error');
   });
 });
 

@@ -127,6 +127,12 @@ export interface RunGatesOptions {
    * Defaults to `process.cwd()`.
    */
   cwd?: string;
+  /**
+   * Override the commit-SHA resolver. When omitted the real `git rev-parse
+   * HEAD` is used. Tests supply a stub to avoid depending on the test
+   * runner's cwd being inside a git repo.
+   */
+  resolveCommitShaFn?: (cwd: string) => string | null;
 }
 
 /**
@@ -176,15 +182,18 @@ function resolveCommitSha(cwd: string): string | null {
 }
 
 /**
- * Truncate `text` to at most `maxBytes` UTF-16 code units (approximate byte
- * budget for ASCII output). When truncated a marker line is prepended so
- * reviewers know the head was dropped — the tail is more useful for diagnosing
- * failures.
+ * Truncate `text` to at most `maxChars` chars (`.length` units; an
+ * approximate byte budget for ASCII output). When truncated a marker line is
+ * prepended so reviewers know the head was dropped — the tail is more useful
+ * for diagnosing failures.
+ *
+ * Note: the caller passes `MAX_OUTPUT_BYTES` which is sized for ASCII where
+ * chars ≈ bytes.
  */
-function truncateTail(text: string, maxBytes: number): string {
-  if (text.length <= maxBytes) return text;
-  const tail = text.slice(text.length - maxBytes);
-  return `[... truncated, showing last ${maxBytes} chars ...]\n${tail}`;
+function truncateTail(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  const tail = text.slice(text.length - maxChars);
+  return `[... truncated, showing last ${maxChars} chars ...]\n${tail}`;
 }
 
 /**
@@ -244,7 +253,7 @@ export async function runGoalQualityGates(
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const cwd = options.cwd ?? process.cwd();
 
-  const commitSha = resolveCommitSha(cwd);
+  const commitSha = (options.resolveCommitShaFn ?? resolveCommitSha)(cwd);
 
   if (checks.length === 0) {
     return {
@@ -319,10 +328,14 @@ export async function runGoalQualityGates(
       });
     } else if (isSpawnError) {
       const code = redactInlineSecrets(result.error?.message ?? 'unknown');
+      // Capture signal even when error is also set (e.g. SIGKILL during
+      // timeout on some Linux kernels sets both signal and error).
+      const spawnSignal = result.signal != null ? result.signal : undefined;
       results.push({
         command,
         status: 'failed',
         exitCode: null,
+        ...(spawnSignal !== undefined ? { signal: spawnSignal } : {}),
         output: `[spawn error: ${code}]\n${output}`,
         durationMs,
       });
