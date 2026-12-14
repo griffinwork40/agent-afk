@@ -14,7 +14,7 @@
  * dependencies come through the `PasteCtx`.
  */
 
-import { readClipboardImage } from './clipboard-image.js';
+import { readClipboardImageProbe } from './clipboard-image.js';
 import type { ReaderState } from './reader.state.js';
 import type { RepaintCtx, schedulePaint as _schedulePaint, repaint as _repaint } from './reader.repaint.js';
 
@@ -47,13 +47,13 @@ export function handlePasteEnd(
     // Zero characters pasted — probe for image.
     if (!st.clipboardInFlight) {
       st.clipboardInFlight = true;
-      readClipboardImage().then((img) => {
+      readClipboardImageProbe().then((result) => {
         if (st.settled) return;
-        if (img) {
+        if (result.ok) {
           st.clipboardFailureMsg = null;
-          st.attachments.push(img);
+          st.attachments.push(result.attachment);
         } else {
-          st.clipboardFailureMsg = '[clipboard: no image found]';
+          st.clipboardFailureMsg = result.message;
         }
         schedulePaintFn(st, repaintCtx);
       }).catch(() => { /* ignore */ }).finally(() => {
@@ -65,11 +65,11 @@ export function handlePasteEnd(
     repaintFn(st, repaintCtx);
     if (!st.clipboardInFlight) {
       st.clipboardInFlight = true;
-      readClipboardImage().then((img) => {
+      readClipboardImageProbe().then((result) => {
         if (st.settled) return;
-        if (img) {
+        if (result.ok) {
           st.clipboardFailureMsg = null;
-          st.attachments.push(img);
+          st.attachments.push(result.attachment);
           schedulePaintFn(st, repaintCtx);
         }
       }).catch(() => { /* ignore */ }).finally(() => {
@@ -93,13 +93,13 @@ export function handleCtrlV(
 ): void {
   if (!st.clipboardInFlight) {
     st.clipboardInFlight = true;
-    readClipboardImage().then((img) => {
+    readClipboardImageProbe().then((result) => {
       if (st.settled) return;
-      if (img) {
+      if (result.ok) {
         st.clipboardFailureMsg = null;
-        st.attachments.push(img);
+        st.attachments.push(result.attachment);
       } else {
-        st.clipboardFailureMsg = '[clipboard: no image found]';
+        st.clipboardFailureMsg = result.message;
       }
       schedulePaintFn(st, repaintCtx);
     }).catch(() => { /* ignore */ }).finally(() => {

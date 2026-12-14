@@ -19,7 +19,7 @@
 
 import { InputCore, type InputCoreState } from './input-core.js';
 import { isPrintableGrapheme } from './input/printable.js';
-import { readClipboardImage } from './input/clipboard-image.js';
+import { readClipboardImageProbe } from './input/clipboard-image.js';
 import { MAX_DROPDOWN_ROWS } from './terminal-compositor.autocomplete.js';
 import * as Paste from './terminal-compositor.paste.js';
 import type { AutocompleteState } from './input/autocomplete-state.js';
@@ -323,13 +323,13 @@ function handlePasteMarkers(self: KeyDispatchHost, sequence: string): boolean {
     const probeClipboard = (onMissing: 'silent' | 'flag-missing') => {
       if (self.clipboardInFlight) return;
       self.clipboardInFlight = true;
-      readClipboardImage().then((img) => {
-        if (img) {
+      readClipboardImageProbe().then((result) => {
+        if (result.ok) {
           self.clipboardFailureMsg = null;
-          self.attachments.push(img);
+          self.attachments.push(result.attachment);
           self.repaint();
         } else if (onMissing === 'flag-missing') {
-          self.clipboardFailureMsg = '[clipboard: no image found]';
+          self.clipboardFailureMsg = result.message;
           self.repaint();
         }
       }).catch(() => { /* ignore — best-effort clipboard probe */ })
@@ -504,12 +504,12 @@ function handleClipboardImageKey(self: KeyDispatchHost, key: KeyInfo): boolean {
   if (key?.ctrl && key?.name === 'v') {
     if (!self.clipboardInFlight) {
       self.clipboardInFlight = true;
-      readClipboardImage().then((img) => {
-        if (img) {
+      readClipboardImageProbe().then((result) => {
+        if (result.ok) {
           self.clipboardFailureMsg = null;
-          self.attachments.push(img);
+          self.attachments.push(result.attachment);
         } else {
-          self.clipboardFailureMsg = '[clipboard: no image found]';
+          self.clipboardFailureMsg = result.message;
         }
         self.repaint();
       }).catch(() => { /* ignore */ })

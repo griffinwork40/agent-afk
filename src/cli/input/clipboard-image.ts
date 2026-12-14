@@ -24,7 +24,10 @@ import { join } from 'path';
 import type { ImageAttachment } from './attachments.js';
 import { env } from '../../config/env.js';
 import { escapeShellString } from '../../utils/shell-escape.js';
-import { readClipboardImageLinux } from './clipboard-image-linux.js';
+import { readClipboardImageLinuxProbe } from './clipboard-image-linux.js';
+import { NO_CLIPBOARD_IMAGE, type ClipboardImageProbeResult } from './clipboard-image-result.js';
+import { imageFromCopiedFile, readClipboardFilePath } from './clipboard-image.file-url.js';
+import { normalizeClipboardImage } from './clipboard-image.shrink.js';
 import { detectMediaType } from './detect-media-type.js';
 
 /**
@@ -41,6 +44,8 @@ function dbg(msg: string): void {
  * Read clipboard image data from the macOS system pasteboard.
  *
  * Strategy:
+ *   0. If the pasteboard names a file (copied in Finder), use that file's
+ *      contents; the bitmap classes below would return its icon instead.
  *   1. Try `«class PNGf»` — Cmd+Shift+Ctrl+4 screenshots and most modern
  *      copy-image flows place a PNG representation on the pasteboard.
  *   2. Fall back to `«class TIFF»` — older flows and some apps. If the bytes
@@ -48,24 +53,33 @@ function dbg(msg: string): void {
  *      accepts png/jpeg/gif/webp as image media types.
  *   3. Validate result by magic-byte sniffing (we trust nothing the
  *      pasteboard claims about its own type).
+ *   4. Apply the ingestion limits (`clipboard-image.shrink.ts`): an image over
+ *      them is re-encoded smaller on macOS or rejected with its own message.
  *
- * @returns ImageAttachment if the pasteboard holds a supported image,
- *          else null. All failure modes (no image, non-darwin, osascript
- *          missing, permissions denied, etc.) return null silently.
+ * @returns the attachment, or the reason nothing was attached together with
+ *          the status line to show. "No image" covers every silent failure
+ *          (non-darwin, osascript missing, permissions denied, etc.).
  *
  * Supported formats: PNG, JPEG, GIF, WebP. TIFF clipboard data is transcoded
  * to PNG before returning.
  */
-export async function readClipboardImage(): Promise<ImageAttachment | null> {
+export async function readClipboardImageProbe(): Promise<ClipboardImageProbeResult> {
   if (process.platform === 'linux') {
-    return readClipboardImageLinux();
+    return readClipboardImageLinuxProbe();
   }
 
   if (process.platform !== 'darwin') {
-    return null;
+    return NO_CLIPBOARD_IMAGE;
   }
 
   if (DEBUG) dbg('probing clipboard for image data');
+
+  const copiedFile = await readClipboardFilePath();
+  if (copiedFile !== null) {
+    const fromFile = await imageFromCopiedFile(copiedFile);
+    if (DEBUG) dbg(`copied file ${copiedFile}: ${fromFile === null ? 'unreadable, trying bitmap classes' : fromFile.ok ? 'attached' : fromFile.message}`);
+    if (fromFile !== null) return fromFile;
+  }
 
   // Try PNG class first, then TIFF (covers most clipboard image sources).
   // Each attempt writes to its own temp path; cleanup happens whether or not
@@ -101,12 +115,7 @@ export async function readClipboardImage(): Promise<ImageAttachment | null> {
       if (!mediaType) continue;
 
       if (DEBUG) dbg(`probe success: mediaType=${mediaType} size=${buffer.byteLength}`);
-      return {
-        id: randomUUID(),
-        mediaType,
-        bytes: buffer,
-        sizeBytes: buffer.byteLength,
-      };
+      return await normalizeClipboardImage(buffer, mediaType);
     } catch {
       // Try next class
     } finally {
@@ -116,7 +125,13 @@ export async function readClipboardImage(): Promise<ImageAttachment | null> {
   }
 
   if (DEBUG) dbg('probe result: null (no image found on clipboard)');
-  return null;
+  return NO_CLIPBOARD_IMAGE;
+}
+
+/** The attachment from {@link readClipboardImageProbe}, or null for any failure. */
+export async function readClipboardImage(): Promise<ImageAttachment | null> {
+  const result = await readClipboardImageProbe();
+  return result.ok ? result.attachment : null;
 }
 
 /** Magic-byte check for TIFF (little-endian II*\0 or big-endian MM\0*). */
