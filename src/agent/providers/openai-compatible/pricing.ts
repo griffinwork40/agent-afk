@@ -85,6 +85,9 @@ export const MODEL_PRICING: ReadonlyMap<string, ModelPricing> = new Map<string, 
   ['gpt-5.6-sol', { inputPerMTok: 4.0, outputPerMTok: 20.0, cachedInputPerMTok: 0.4 }],
   ['gpt-5.6-terra', { inputPerMTok: 2.0, outputPerMTok: 12.0, cachedInputPerMTok: 0.2 }],
   ['gpt-5.6-luna', { inputPerMTok: 0.2, outputPerMTok: 1.2, cachedInputPerMTok: 0.02 }],
+  // GPT-6.3-astra — source: developers.openai.com/api/docs/pricing, verified 2026-12-13.
+  // Standard (≤272K input) list rates only; long-context/batch/fast not modeled (see Contract above).
+  ['gpt-6.3-astra', { inputPerMTok: 8.0, outputPerMTok: 40.0, cachedInputPerMTok: 0.4 }],
   // GPT-6.2/6.1-terra family — source: developers.openai.com/api/docs/pricing, verified 2026-11-25.
   // Standard (≤272K input) list rates only; long-context/batch/fast not modeled (see Contract above).
   ['gpt-6.2-astra', { inputPerMTok: 8.0, outputPerMTok: 40.0, cachedInputPerMTok: 0.8 }],
