@@ -12,6 +12,8 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [7.8.0] - 2026-12-14
+
 ### Added
 - upgrade astra alias from gpt-6.2-astra to gpt-6.3-astra (#5756) (7c39e7af4)
 
