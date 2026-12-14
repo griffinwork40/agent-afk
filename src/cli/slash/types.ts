@@ -160,6 +160,8 @@ export interface SessionStats {
    * `true` (on); `false` suppresses all three surfaces.
    */
   usageAwareness?: boolean;
+  /** True while `/persistent` is on for the active session (status-line chip). */
+  persistentOn?: boolean;
   /** SDK session ID once initialized. Populated from ResponseMetadata. */
   sessionId?: string;
   /**

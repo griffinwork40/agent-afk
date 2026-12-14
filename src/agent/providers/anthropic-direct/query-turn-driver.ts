@@ -23,7 +23,8 @@ import type {
   ProviderSessionInfo,
   ProviderUserTurn,
 } from '../../provider.js';
-import { EXIT_PLAN_MODE_TOOL_NAME } from '../../tools/handlers/exit-plan-mode.js';
+import { filterTurnTools } from '../../persistent/wiring.js';
+import type { PersistentModeState } from '../../persistent/state.js';
 import { contextLimitFor } from '../../model-limits.js';
 import type { AnthropicClientLike, AnthropicToolDef } from './types.js';
 import { repairOrphanToolUses } from './query/repair-orphan-tool-uses.js';
@@ -88,6 +89,8 @@ export interface TurnDriverContext {
   readonly cwd: string;
   /** Build the per-turn `system` payload (re-read each turn for date rollover). */
   composeSystem(): ContentBlockParam[] | null;
+  /** Session `/persistent` state (top-level only); gates the per-turn tool list. */
+  readonly persistentMode?: PersistentModeState | undefined;
   /** Synthetic terminal for an interrupted turn that yielded none of its own. */
   makeInterruptedTurnEvent(): ProviderEvent;
   /** Summarize older turns; invoked at the auto-compaction turn boundary. */
@@ -135,9 +138,9 @@ function buildTurnRunInput(
     client: ctx.retry.client as unknown as AnthropicClientLike,
     messages: ctx.state.messages,
     system,
-    tools: ctx.state.currentPermissionMode === 'plan'
-      ? ctx.tools
-      : (ctx.tools?.filter((t) => t.name !== EXIT_PLAN_MODE_TOOL_NAME) ?? null),
+    // Per-turn advertised tools: exit_plan_mode only in plan mode; persistent
+    // tools only while /persistent is on (both registered resident).
+    tools: ctx.tools ? filterTurnTools(ctx.tools, (t) => t.name, ctx.state.currentPermissionMode, ctx.persistentMode) : null,
     toolDispatcher: ctx.state.toolDispatcher,
     model: ctx.state.currentModel,
     maxTokens: ctx.maxTokens,

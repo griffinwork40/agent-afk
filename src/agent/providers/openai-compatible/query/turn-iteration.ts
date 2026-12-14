@@ -28,6 +28,7 @@ import {
 import { translateResponsesEvent, type ResponsesStreamEvent } from '../responses-translate.js';
 import { isClaudeFamilyModel, type WireMode } from '../responses-config.js';
 import { PLAN_MODE_ADDENDUM_TEXT } from '../../shared/plan-mode-addendum.js';
+import { buildPersistentPromptBlock } from '../../../persistent/prompt.js';
 import {
   TOOL_USE_LOOP_CAPPED,
   WIND_DOWN_NOTE,
@@ -216,7 +217,12 @@ export async function* runIteration(
     vision,
   });
 
-  // Inject plan-mode posture addendum onto the system message.
+  // Persistent-mode block (fixed per-turn deadline; changes only on toggle or
+  // a new user turn), then the plan-mode posture addendum.
+  const persistentText = buildPersistentPromptBlock(ctx.opts.config.persistentMode);
+  if (messages[0]?.role === 'system' && persistentText !== null) {
+    messages[0] = { ...messages[0], content: (messages[0].content as string) + '\n\n' + persistentText };
+  }
   if (messages[0]?.role === 'system' && ctx.currentPermissionMode === 'plan') {
     messages[0] = {
       ...messages[0],

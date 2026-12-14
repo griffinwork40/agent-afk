@@ -81,7 +81,7 @@ import { FileCheckpointState } from './query.file-checkpoint.js';
 import { withCheckpointTurnIds } from '../../file-checkpoint/turn-lifecycle.js';
 import { currentWritePolicy } from '../../file-checkpoint/write-policy.js';
 import { HookBlockedError, ensureError } from '../../../utils/errors.js';
-import { EXIT_PLAN_MODE_TOOL_NAME } from '../../tools/handlers/exit-plan-mode.js';
+import { filterTurnTools } from '../../persistent/wiring.js';
 import { OpenAIJournalWiring } from './query/journal-wiring.js';
 
 import {
@@ -301,10 +301,7 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
    */
   activeOpenAITools(): OpenAIFunctionTool[] | undefined {
     if (!this.openAITools) return undefined;
-    if (this.currentPermissionMode === 'plan') return this.openAITools;
-    const filtered = this.openAITools.filter(
-      (t) => t.function.name !== EXIT_PLAN_MODE_TOOL_NAME,
-    );
+    const filtered = filterTurnTools(this.openAITools, (t) => t.function.name, this.currentPermissionMode, this.opts.config.persistentMode);
     return filtered.length > 0 ? filtered : undefined;
   }
 

@@ -78,6 +78,8 @@ const READ_TOOLS = new Set([
   'code_symbols',
   // state-tools.ts — read-only queries against the durable cross-session KV store.
   'state_get', 'state_query',
+  // Persistent mode: clock_curr_time is a pure read of the clock + deadline.
+  'clock_curr_time',
   // Existing registry reads; IDs never bypass filesystem authorization.
   'artifact_get', 'artifact_list', 'artifact_read',
 ]);
@@ -116,6 +118,8 @@ const SHELL_TOOLS = new Set([
   // test_run discovers and spawns test runners via child_process.
   'test_run',
   'wait_for',
+  // Persistent mode: clock_sleep is an idempotent wait, same class as wait_for.
+  'clock_sleep',
 ]);
 export const SUBAGENT_TOOLS = new Set([
   'Agent', 'Task',

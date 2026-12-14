@@ -243,6 +243,7 @@ function buildQueryTools(args: DispatcherWiringArgs, runtimeStateSource: Runtime
         runtimeStateSource,
         hookRegistry: config.hookRegistry,
         planExitControls: config.planExitControls,
+        ...(config.persistentMode !== undefined ? { persistentMode: config.persistentMode } : {}),
         // #2302: headless bash floor keys on this, not grant-manager absence.
         // isHeadlessSession (not bare isNonInteractive) so daemon pull tasks,
         // which keep ask_question, still get the unattended floor.

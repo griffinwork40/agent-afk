@@ -53,6 +53,7 @@ export interface CwdDependentsFactoryArgs {
     runtimeStateSource?: RuntimeStateSource;
     hookRegistry?: AgentConfig['hookRegistry'];
     planExitControls?: AgentConfig['planExitControls'];
+    persistentMode?: AgentConfig['persistentMode'];
     isNonInteractive?: boolean;
   }) => ToolDispatcher;
 }
@@ -144,6 +145,7 @@ export function createCwdDependentsFactory(args: CwdDependentsFactoryArgs): CwdD
       // Carry the resident plan-exit handler across a cwd rebuild — omitting
       // this previously dropped `exit_plan_mode` after a cwd re-anchor while planning.
       planExitControls: args.config.planExitControls,
+      ...(args.config.persistentMode !== undefined ? { persistentMode: args.config.persistentMode } : {}),
       // #2302: a cwd re-anchor must not drop the headless bash floor.
       ...(isHeadlessSession(args.config) ? { isNonInteractive: true } : {}),
     });

@@ -1,0 +1,38 @@
+---
+title: "Keep working on one request for hours"
+description: "Use /persistent so the agent keeps going until the work is done, blocked, or a deadline passes."
+---
+
+Normally a turn ends when the model stops calling tools. Persistent mode is for long requests: waiting on CI, retrying a flaky deploy, or iterating until a test suite passes. While it is on, the agent keeps working on your request until it says it is finished or blocked, or until the deadline passes.
+
+Persistent mode works the same on Anthropic and OpenAI-compatible models. In this version you can only turn it on in the interactive REPL.
+
+## Turn it on
+
+```text
+/persistent on 4h
+```
+
+The duration accepts forms like `30m`, `4h`, or `1h30m`. Leave it out to use `AFK_PERSISTENT_DEFAULT_HOURS` (4 hours by default). Values above `AFK_PERSISTENT_MAX_HOURS` (24 hours by default) are clamped. Each new message you send while the mode is on starts a fresh deadline: the moment you send it plus the duration.
+
+The status line shows `∞ persistent` while the mode is on. `/persistent off` turns it off, and `/persistent` or `/persistent status` shows the duration, the current deadline, how many times the agent has been asked to continue this turn, and the caps.
+
+The setting belongs to the session. It starts off, survives `/clear`, and is never inherited by subagents.
+
+## What the agent gets
+
+While the mode is on the agent receives extra instructions and four tools:
+
+- `clock_curr_time` reports the time and how long is left.
+- `clock_sleep` waits (up to 55 minutes at a time) for slow external work instead of ending the turn. Typing a message wakes it early.
+- `send_user_message` prints a progress update above your input line without ending the turn.
+- `persistent_done` records that the work is `complete` or `blocked`.
+
+Persistence gives the agent time, not authority. It is told to stay inside what you asked for and to ask with `send_user_message` before anything irreversible, external, or out of scope.
+
+## Limits
+
+- `AFK_PERSISTENT_MAX_CONTINUATIONS` (default 50) caps how many times one turn is asked to continue.
+- `AFK_PERSISTENT_MAX_USD` (default 25) caps spend per turn.
+
+No setting can turn persistent mode on by default. You switch it on per session with `/persistent on`.

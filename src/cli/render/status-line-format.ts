@@ -131,6 +131,8 @@ export interface StatusLineFields {
    * order.
    */
   usageAwarenessOff?: boolean;
+  /** `/persistent` is on: renders a never-dropped `∞ persistent` chip. */
+  persistentOn?: boolean;
 }
 
 // The status field carries the session's display name (alias, slot, or raw ID).
@@ -268,6 +270,7 @@ export function formatStatusLine(f: StatusLineFields, maxW: number): string {
   } else if (f.permissionMode === 'bypassPermissions') {
     parts.push({ text: palette.unrestricted('⚡ unrestricted') });
   }
+  if (f.persistentOn) parts.push({ text: palette.plan('∞ persistent') });
   // 'default' is deprecated; no chip rendered — sessions now baseline at bypassPermissions.
 
   if (f.usageAwarenessOff) {

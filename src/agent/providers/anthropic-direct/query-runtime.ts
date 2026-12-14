@@ -134,6 +134,7 @@ export class AnthropicDirectQuery implements ProviderQuery {
    * are not incorrectly split. See #3924.
    */
   private readonly hasWorkspacePreamble: boolean;
+  private readonly persistentMode: import('../../persistent/state.js').PersistentModeState | undefined;
   /**
    * The session's configured working directory — `opts.cwd ?? process.cwd()`.
    * Surfaced via `TurnDriverContext.cwd` so `session.init` reports the
@@ -209,6 +210,7 @@ export class AnthropicDirectQuery implements ProviderQuery {
     this.traceWriter = opts.traceWriter;
     if (opts.subagentId !== undefined) this.subagentId = opts.subagentId;
     this.hasWorkspacePreamble = opts.hasWorkspacePreamble ?? false;
+    this.persistentMode = opts.persistentMode;
     this._cwd = opts.cwd ?? process.cwd();
     this.cwdDependentsFactory = opts.cwdDependentsFactory;
     this.systemPromptRebuildFactory = opts.systemPromptRebuildFactory;
@@ -264,6 +266,7 @@ export class AnthropicDirectQuery implements ProviderQuery {
       get retry() { return query.retry; },
       get maxTokens() { return query.maxTokens; },
       get tools() { return query.tools; },
+      get persistentMode() { return query.persistentMode; },
       get thinking() {
         // Re-resolve per-turn when we have the original config AND the current
         // model has changed from the launch model — prevents a Sonnet-resolved
@@ -344,6 +347,7 @@ export class AnthropicDirectQuery implements ProviderQuery {
       systemPrefix: this.systemPrefix,
       ...(this.baseUrl !== undefined ? { baseUrl: this.baseUrl } : {}),
       hasWorkspacePreamble: this.hasWorkspacePreamble,
+      persistentMode: this.persistentMode,
     });
   }
 
