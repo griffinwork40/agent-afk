@@ -31,12 +31,6 @@ vi.mock('fs', async (importOriginal) => {
 // writeJsonFile (and its atomic-write backing) uses node:fs, not fs, so the
 // fs mock above does not intercept it.  Mock the helper at the module boundary
 // so write-path tests stay fast and side-effect-free.
-const FAKE_NPM_CLI = '/usr/local/lib/node_modules/npm/bin/npm-cli.js';
-
-vi.mock('../utils/npm-cli.js', () => ({
-  resolveNpmCli: vi.fn(() => FAKE_NPM_CLI),
-}));
-
 vi.mock('../utils/json-file.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../utils/json-file.js')>();
   return { ...actual, writeJsonFile: vi.fn() };

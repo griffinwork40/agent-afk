@@ -8,6 +8,7 @@ import { palette } from './palette.js';
 import { env } from '../config/env.js';
 import { writeJsonFile } from '../utils/json-file.js';
 import { resolveNpmCli } from '../utils/npm-cli.js';
+import { debugLog } from '../utils/debug.js';
 // isNewerVersion is imported for internal use and re-exported so callers that
 // already import it from this module do not need to change their import path.
 export { isNewerVersion } from './update-version.js';
@@ -362,19 +363,18 @@ export function triggerAutoUpdate(latestVersion: string): void {
   // disk that debounces all future triggerAutoUpdate calls for PENDING_TTL_MS
   // with no install ever attempted.
   const npmCli = resolveNpmCli();
-  if (npmCli === undefined) return;
+  if (npmCli === undefined) {
+    debugLog('[update-checker] auto-update skipped: npm CLI entrypoint not found');
+    return;
+  }
   try {
     writePendingUpdateMarker(latestVersion);
-    // I2: Use resolveNpmCli() so the install runs under the same Node that
-    // launched afk, avoiding the bare `npm` name that hits npm.ps1 on Windows
-    // and fails without shell:true (blocked since CVE-2024-27980). Fall back
-    // to process.execPath with the script inline when the CLI cannot be found
-    // so the auto-update degrades gracefully rather than crashing.
+    // I2: Run via `node <npm-cli.js>` under the same Node that launched afk —
+    // not bare `npm` — so Windows never needs shell:true (blocked since
+    // CVE-2024-27980) to resolve npm.ps1.
     // --allow-scripts=agent-afk is required on npm >=11.19, which began
     // silently skipping postinstall for packages not in allow-scripts.
     // The flag is safe on all npm versions agent-afk supports (npm >=10).
-    // Run via `node <npm-cli.js>` — not bare `npm` — so Windows never needs
-    // shell:true (which CVE-2024-27980 blocks) to resolve npm.ps1.
     // I3: windowsHide suppresses the console flash on Windows.
     const child = spawn(
       process.execPath,
