@@ -519,7 +519,7 @@ function stripSshRemoteCommand(command: string): string {
   }
 
   // Walk tokens after `ssh`: consume flag groups, find host, find quoted body.
-  const VALUE_FLAGS = new Set('p i l o J L R D W b c e E F I S w'.split(' '));
+  const VALUE_FLAGS = new Set('p i l o J L R D W b c e E F I S w B m O P Q'.split(' '));
   let pos = 3; // past `ssh`
   // Skip whitespace after `ssh`.
   while (pos < trimmed.length && /\s/.test(trimmed[pos]!)) pos++;

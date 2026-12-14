@@ -54,6 +54,7 @@ import { DISPLAY_ENV_REGISTRY } from './env.display.js';
 import { HOOKS_ENV_REGISTRY } from './env.hooks.js';
 import { MCP_ENV_REGISTRY } from './env.mcp.js';
 import { MISC_ENV_REGISTRY } from './env.misc.js';
+import { ACP_ENV_REGISTRY } from './env.acp.js';
 import { MODEL_ENV_REGISTRY } from './env.model.js';
 import { MODEL_TIERS_ENV_REGISTRY } from './env.model-tiers.js';
 import { MODEL_SLOT_CONCURRENCY_ENV_REGISTRY } from './env.model-slot-concurrency.js';
@@ -188,6 +189,9 @@ export const ENV_REGISTRY = [
 
   // ── Filesystem / Rate-limit / Web egress / CLI / Session / Shell (env.misc.ts)
   ...MISC_ENV_REGISTRY,
+
+  // ── ACP server caps / Goal quality gates (env.acp.ts)
+  ...ACP_ENV_REGISTRY,
 
   // ── Hook feature flags (env.hooks.ts) ────────────────────────────────────
   ...HOOKS_ENV_REGISTRY,

@@ -19,7 +19,7 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, WebSocket } from 'ws';
 import { runAcpServer } from '../cli/commands/acp.server.js';
 import { bearerFromHeader, tokensMatch } from './auth.js';
-import { verifyAccessToken } from './auth-jwt.js';
+import { verifyAccessToken, isJwtShaped } from './auth-jwt.js';
 
 /** How often to send WebSocket ping frames (ms). */
 const PING_INTERVAL_MS = 30_000;
@@ -84,6 +84,16 @@ export function wireWsTransport(options: WsTransportOptions): () => Promise<void
         jwtAccepted = true;
         upgradeUserId = payload.sub;
       }
+    }
+
+    // JWT format guard: a token that is structurally JWT-shaped but failed
+    // verification must not fall through to bearer comparison — same guard
+    // as authenticateRequest (R1.9), now applied on the WS upgrade path too.
+    if (!jwtAccepted && jwtSecret && provided && isJwtShaped(provided)) {
+      log('[ws] upgrade rejected: JWT-shaped token failed verification');
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      socket.destroy();
+      return;
     }
 
     if (!jwtAccepted && !tokensMatch(token, provided)) {

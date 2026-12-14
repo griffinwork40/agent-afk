@@ -200,10 +200,6 @@ export function sendMessageStreamInternal(
   content: string | ContentBlockParam[],
   deps: SendDeps,
 ): AsyncIterableIterator<OutputEvent> {
-  // End any in-flight Shift+Tab ring gesture: submitting a turn means the
-  // user actually RESTED in the current mode, so a transient-default stash
-  // from `setPermissionMode` must not survive into a later `default → plan`.
-  deps.planExit.clearModeBeforeDefault();
   // #3442: reduced-surface stderr warning, once per process, at the first real turn.
   warnReducedSurfaceOnTurn(deps.getConfig());
   // A new user turn starts a fresh visible-plan-text window and refusal budget
