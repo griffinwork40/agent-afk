@@ -53,10 +53,10 @@ import type {
   ProviderUsage,
   ProviderCompactResult,
 } from '../../provider.js';
-import { contextLimitFor, autoCompactLimitFor } from '../../model-limits.js';
+import { autoCompactLimitFor } from '../../model-limits.js';
 import { resolveModelId } from '../../session/model-resolution.js';
 import { slotDenyKey } from '../../tools/operator-denied.slots.js';
-import { collectSupportedCommands } from '../shared/supported-commands.js';
+
 import { TurnTrace } from '../shared/turn-trace.js';
 import { debugLog } from '../../../utils/debug.js';
 import {
@@ -72,7 +72,6 @@ import { isGrokModelId } from '../xai/pricing.js';
 import type { ToolDispatcher } from '../anthropic-direct/tool-dispatcher.js';
 import {
   contextWindowTokensUsed,
-  buildContextUsageFields,
   shouldAutoCompact,
   resolveAutoCompactThreshold,
 } from '../shared/auto-compact.js';
@@ -98,7 +97,14 @@ import {
   runCompactHistory,
   type CompactHandlerContext,
 } from './query/compact-handler.js';
-import { OPENAI_COMPATIBLE_MODELS } from './query/capabilities.js';
+import {
+  getSupportedCommands,
+  getSupportedModels,
+  getSupportedAgents,
+  getContextUsage,
+  getMcpServerStatus,
+  getAccountInfo,
+} from './query/query-surface.js';
 import type { OpenAICompatibleQueryOptions } from './query/query-options.js';
 export type { OpenAICompatibleQueryOptions } from './query/query-options.js';
 import { applySetSystemPrompt, type BeforeNextRoundCallback } from './query/live-updates.js';
@@ -528,50 +534,12 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
     return result;
   }
 
-  async supportedCommands(): Promise<ProviderCommandInfo[]> {
-    return collectSupportedCommands();
-  }
-
-  async supportedModels(): Promise<ProviderModelInfo[]> {
-    return OPENAI_COMPATIBLE_MODELS;
-  }
-
-  async supportedAgents(): Promise<ProviderAgentInfo[]> {
-    return [];
-  }
-
-  async getContextUsage(): Promise<ProviderContextUsage> {
-    const last = this.lastUsage;
-    const contextLimit = contextLimitFor(this.currentModel, this.opts.auth.source === 'chatgpt-oauth');
-    let percentage: number | undefined;
-    if (last && contextLimit > 0) {
-      const used = contextWindowTokensUsed(last);
-      percentage = Math.min(100, Math.max(0, (used / contextLimit) * 100));
-    }
-    const { totalTokens, apiUsage } = buildContextUsageFields(last);
-    return {
-      tools: [],
-      agents: [],
-      isAutoCompactEnabled: this.autoCompactThreshold !== undefined,
-      apiUsage,
-      totalTokens,
-      ...(percentage !== undefined ? { percentage } : {}),
-      maxTokens: contextLimit,
-    };
-  }
-
-  async mcpServerStatus(): Promise<ProviderMcpServerStatus[]> {
-    if (!this.opts.mcpManager) return [];
-    return this.opts.mcpManager.getServerStates().map((s) => ({
-      name: s.serverName,
-      status: s.status,
-      toolCount: s.toolCount,
-    }));
-  }
-
-  async accountInfo(): Promise<ProviderAccountInfo> {
-    return { authSource: this.opts.auth.source };
-  }
+  async supportedCommands(): Promise<ProviderCommandInfo[]> { return getSupportedCommands(); }
+  async supportedModels(): Promise<ProviderModelInfo[]> { return getSupportedModels(); }
+  async supportedAgents(): Promise<ProviderAgentInfo[]> { return getSupportedAgents(); }
+  async getContextUsage(): Promise<ProviderContextUsage> { return getContextUsage(this, this.autoCompactThreshold); }
+  async mcpServerStatus(): Promise<ProviderMcpServerStatus[]> { return getMcpServerStatus(this); }
+  async accountInfo(): Promise<ProviderAccountInfo> { return getAccountInfo(this); }
 
   async rewindFiles(userMessageId: string, options?: import('../../provider.js').RewindFilesOptions): Promise<ProviderRewindResult> {
     return this.checkpoint.rewind(userMessageId, options, currentWritePolicy(this.toolDispatcher, { resolveBase: this.opts.config.cwd ?? process.cwd() }));

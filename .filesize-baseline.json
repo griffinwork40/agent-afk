@@ -1,7 +1,6 @@
 {
   "limit": 350,
   "entries": {
-    "scripts/audit-layer-imports.allowlist.ts": { "loc": 360, "reason": "added subagent-model.ts layer allowlist entry" },
-    "src/agent/providers/openai-compatible/query.ts": { "loc": 352, "reason": "PR A (issue #2906): adds _turnProvenance field, getter, and constructor seeding to OpenAICompatibleQuery" }
+    "scripts/audit-layer-imports.allowlist.ts": { "loc": 360, "reason": "added subagent-model.ts layer allowlist entry" }
   }
 }
