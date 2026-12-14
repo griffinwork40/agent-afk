@@ -255,6 +255,13 @@ describe('A3: session title from first assistant message', () => {
       expect(extractSessionTitle('1. First item.')).toBe('1. First item.');
       expect(extractSessionTitle('23. Another item.')).toBe('23. Another item.');
     });
+    it('handles sentences that end in a number correctly', () => {
+      // A period after a mid-sentence number is not a list marker — only a
+      // leading bare digit token (before.trim() === token) is skipped.
+      expect(extractSessionTitle('The answer is 42.')).toBe('The answer is 42.');
+      expect(extractSessionTitle('I found 3 bugs in 2026. Here they are.')).toBe('I found 3 bugs in 2026.');
+      expect(extractSessionTitle('There are 0 items.')).toBe('There are 0 items.');
+    });
     it('truncates sentences longer than 120 characters with an ellipsis', () => {
       const long = 'x'.repeat(130) + '.';
       const result = extractSessionTitle(long);

@@ -118,7 +118,7 @@ export function extractSessionTitle(text: string): string | undefined {
       const before = text.slice(0, idx);
       const tokenMatch = /(\S+)$/.exec(before);
       const token = tokenMatch?.[1] ?? '';
-      if (/^\d+$/.test(token)) continue;          // list marker: 1. 23.
+      if (/^\d+$/.test(token) && before.trim() === token) continue; // leading list marker: "1. item"
       if (/\.\w$/.test(token)) continue;           // dotted abbrev: e.g  i.e  a.m
       if (ABBREV_TOKENS.test(token)) continue;     // known abbreviations
     }
