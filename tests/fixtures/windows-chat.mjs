@@ -1,0 +1,40 @@
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { json } from 'node:stream/consumers';
+
+// The SDK uses a dedicated HTTP dispatcher, not global fetch. Start before CLI boot.
+const server = createServer(async (request, response) => {
+  if (request.method !== 'POST' || request.url.split('?')[0] !== '/v1/messages') {
+    response.writeHead(404).end();
+    return;
+  }
+  const { model, messages, stream } = await json(request);
+  if (!JSON.stringify(messages.at(-1).content).includes('respond with exactly the word OK')) {
+    throw new Error('Missing smoke prompt');
+  }
+  const message = {
+    id: 'msg_smoke', type: 'message', role: 'assistant', model, content: [],
+    stop_reason: null, stop_sequence: null, usage: { input_tokens: 5, output_tokens: 0 },
+  };
+  const usage = { output_tokens: 1 };
+  const delta = { stop_reason: 'end_turn', stop_sequence: null };
+  if (!stream) {
+    response.writeHead(200, { 'Content-Type': 'application/json' });
+    response.end(JSON.stringify({ ...message, ...delta, usage: { ...message.usage, ...usage }, content: [{ type: 'text', text: 'OK' }] }));
+    return;
+  }
+  const events = [
+    { type: 'message_start', message },
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'OK' } },
+    { type: 'content_block_stop', index: 0 },
+    { type: 'message_delta', delta, usage },
+    { type: 'message_stop' },
+  ];
+  const body = events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('');
+  response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+  response.end(body);
+});
+server.listen(41893, '127.0.0.1');
+await once(server, 'listening');
+server.unref();
