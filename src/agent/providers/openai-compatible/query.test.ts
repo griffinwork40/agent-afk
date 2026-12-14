@@ -2830,8 +2830,7 @@ describe('OpenAICompatibleProvider — skill-dispatch ask_question suppression',
 // --------------------------------------------------------------------------
 // Parity with AnthropicDirectProvider: daemon / scheduler / one-shot chat
 // install no elicitation handler, so ask_question can only auto-decline.
-// buildDispatcher strips it when config.isNonInteractive is true. Narrower than
-// the skill-dispatch strip — terminal_font_size is RETAINED here.
+// buildDispatcher strips it when config.isNonInteractive is true.
 
 describe('OpenAICompatibleProvider — non-interactive surface ask_question suppression', () => {
   /** Collect tool names from an OpenAI-format `tools[]` request payload. */
@@ -2869,78 +2868,8 @@ describe('OpenAICompatibleProvider — non-interactive surface ask_question supp
     const toolNames = openAIToolNames((createCalls[0]!.args as { tools?: unknown }).tools);
     // No human can answer on a headless surface, so the escape hatch is gone…
     expect(toolNames).not.toContain('ask_question');
-    // …but this strip is NARROWER than skill-dispatch: terminal_font_size stays.
-    expect(toolNames).toContain('terminal_font_size');
     expect(toolNames).toContain('read_file');
     expect(toolNames).toContain('bash');
-  });
-});
-
-// --------------------------------------------------------------------------
-// OpenAICompatibleProvider — terminal_font_size stripped for skill-dispatch sub-agents
-// --------------------------------------------------------------------------
-// Parity with AnthropicDirectProvider: a bare numeric skill arg (e.g. /review 621)
-// can lure a confused model into calling terminal_font_size(<n>) instead of running
-// the skill. Strip it for skill-dispatch sub-agents alongside ask_question.
-// Verified safe: no bundled/registry/user skill calls terminal_font_size.
-
-describe('OpenAICompatibleProvider — skill-dispatch terminal_font_size suppression', () => {
-  /** Collect tool names from an OpenAI-format `tools[]` request payload. */
-  function openAIToolNames(toolsArg: unknown): string[] {
-    if (!Array.isArray(toolsArg)) return [];
-    return (toolsArg as Array<{ function?: { name?: unknown } }>)
-      .map((t) => (typeof t.function?.name === 'string' ? t.function.name : ''))
-      .filter((n): n is string => n.length > 0);
-  }
-
-  // A single clean text turn so the query terminates after one create() call.
-  function stubOneTextTurn(): void {
-    pendingChunks = [
-      {
-        choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }],
-        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-      },
-    ];
-  }
-
-  it('regular session: terminal_font_size IS offered as a tool', async () => {
-    stubOneTextTurn();
-    const provider = new OpenAICompatibleProvider();
-    const q = provider.query({
-      prompt: singleInput('hi'),
-      config: { model: 'gpt-4o-mini', apiKey: 'sk-test-key' } as AgentConfig,
-    });
-    await collect(q);
-
-    expect(createCalls).toHaveLength(1);
-    const toolNames = openAIToolNames((createCalls[0]!.args as { tools?: unknown }).tools);
-    expect(toolNames).toContain('terminal_font_size');
-    // Sanity: the rest of the builtin toolset is present too.
-    expect(toolNames).toContain('read_file');
-  });
-
-  it('skill-dispatch sub-agent (isSkillDispatch=true): terminal_font_size is STRIPPED', async () => {
-    stubOneTextTurn();
-    const provider = new OpenAICompatibleProvider();
-    const q = provider.query({
-      prompt: singleInput(
-        'Run the review skill now, following the instructions in your system prompt.',
-      ),
-      config: {
-        model: 'gpt-4o-mini',
-        apiKey: 'sk-test-key',
-        isSkillDispatch: true,
-        systemPrompt: 'You are the review skill. Analyze the diff.',
-      } as AgentConfig,
-    });
-    await collect(q);
-
-    expect(createCalls).toHaveLength(1);
-    const toolNames = openAIToolNames((createCalls[0]!.args as { tools?: unknown }).tools);
-    // The environment tool must be gone for skill sub-agents…
-    expect(toolNames).not.toContain('terminal_font_size');
-    // …but a sanity tool must remain intact (precise filtering, not blanket strip).
-    expect(toolNames).toContain('read_file');
   });
 });
 

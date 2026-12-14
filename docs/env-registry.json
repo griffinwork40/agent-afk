@@ -228,6 +228,15 @@
       "category": "model"
     },
     {
+      "name": "AFK_CONTEXT_RELIEF_PCT",
+      "description": "Child-only mid-turn context relief threshold as percent of the effective provider-route limit (both openai-compatible and anthropic-direct providers). When a forked child's projected context crosses this mark, old tool results (2 KB or larger, excluding the 4 most recent) are cleared in place so the tool loop can continue. Default 80. Valid range 1-99. Set to 0, off, false, or no to disable. Fires below AFK_CONTEXT_GUARD_PCT (default 95) so the 95% guard and its wind-down (openai-compatible only) are unaffected. Top-level sessions are never affected.",
+      "type": "number",
+      "required": false,
+      "default": "80",
+      "example": "75",
+      "category": "model"
+    },
+    {
       "name": "AFK_DAEMON_BUDGET_GATE_DISABLED",
       "description": "Set to 1 to disable the subscription-usage budget gate for daemon/cron agent tasks. When unset (default) the daemon checks Claude subscription utilization before starting each agent task and skips the run if any window is at or above AFK_DAEMON_BUDGET_SKIP_PCT. Shell and builtin tasks are never gated regardless of this setting.",
       "type": "boolean",
@@ -567,6 +576,14 @@
       "type": "string",
       "required": false,
       "example": "1",
+      "category": "misc"
+    },
+    {
+      "name": "AFK_GOAL_CHECKS",
+      "description": "Colon-separated list of shell commands that must all exit 0 before a goal is considered complete (Phase 2a quality gates). Each command is executed in the session working directory via the platform shell. Commands are operator-trusted at the same level as all other AFK_* variables — do not set this to values from untrusted sources. An empty or unset value skips all checks (vacuously passing). Example: `pnpm test:pnpm lint` runs the test suite and then the linter. Commands that contain a literal colon must be expressed using an alternative form (limitation of the colon separator).",
+      "type": "string",
+      "required": false,
+      "example": "pnpm test:pnpm lint",
       "category": "misc"
     },
     {

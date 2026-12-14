@@ -9,7 +9,7 @@ import {
 import { INVARIANT_CORE_COUNT, sortMcpSchemas } from './schemas.order.js';
 import { LOCKED_TOOLS, toolGroups } from './operator-denied.js';
 import { CHILD_ALLOWED_TOOLS, COMPOSE_LEAF_STRIPPED_TOOLS } from './nesting.js';
-import { clipboardWriteTool, clipboardReadTool } from './schemas.interaction-tools.js';
+import { clipboardWriteTool } from './schemas.interaction-tools.js';
 import { sendToSessionTool } from './schemas.peer.js';
 import { createScheduleTool, updateScheduleTool } from './schemas.schedule.js';
 import { TASK_MAX_ATTEMPTS_LIMIT, TASK_RETRY_DELAY_MAX_MS, TASK_RETRY_DELAY_MIN_MS } from '../daemon/task-retry.js';
@@ -18,12 +18,12 @@ import { filterBackgroundToolDefs } from './process-job-tools.js';
 import type { AnthropicToolDef } from './types.js';
 
 describe('builtinToolSchemas', () => {
-  it('contains exactly 50 tools', () => {
-    // 24 invariant core + 26 optional tail = 50
+  it('contains exactly 48 tools', () => {
+    // 24 invariant core + 24 optional tail = 48
     // desktop_screenshot is opt-in (AFK_DESKTOP_ENABLED) and NOT in
     // builtinToolSchemas — it is appended by buildProviderSchemas via
     // desktopSchemas() when enabled (mirrors AFK_READONLY_GIT_TOOL pattern).
-    expect(builtinToolSchemas).toHaveLength(50);
+    expect(builtinToolSchemas).toHaveLength(48);
   });
 
   it('exports the expected tool names', () => {
@@ -65,7 +65,7 @@ describe('builtinToolSchemas', () => {
       'remote_agent',
       'web_scrape',
       'web_request',
-      // -- Optional tail (24..49) --
+      // -- Optional tail (24..47) --
       // registry-filtered: absent when artifact registry is not wired
       'artifact_get',
       'artifact_list',
@@ -91,10 +91,8 @@ describe('builtinToolSchemas', () => {
       // desktop_screenshot is NOT here: opt-in via AFK_DESKTOP_ENABLED,
       // appended by desktopSchemas() at provider construction time.
       'clipboard_write',
-      'clipboard_read',
       'list_sessions',
       'send_to_session',
-      'terminal_font_size',
       'ask_question',
     ]);
   });
@@ -107,7 +105,7 @@ describe('builtinToolSchemas', () => {
     // surface-filtered: dropped on some surfaces (e.g. non-interactive, telegram)
     // registry-filtered: removed by filterBackgroundToolDefs when no background
     //   registry is wired (process-job-tools.ts — see #4208)
-    const surfaceFiltered = ['ask_question', 'terminal_font_size', 'clipboard_read', 'clipboard_write'];
+    const surfaceFiltered = ['ask_question', 'clipboard_write'];
     const registryFiltered = ['cancel_background_job', 'send_message_to_agent', 'get_background_job_health'];
     // registry-filtered: absent when artifact registry is not wired
     const artifactFiltered = ['artifact_get', 'artifact_list', 'artifact_read', 'artifact_publish'];
@@ -182,7 +180,6 @@ describe('builtinToolSchemas', () => {
       'browser_close',
       'test_run',
       'get_facet',
-      'clipboard_read',
       'list_sessions',
       'model_complete',
       'read_journal',
@@ -274,10 +271,6 @@ describe('cancelBackgroundJobTool', () => {
 describe('clipboard tool schemas', () => {
   it('clipboard_write has category "write" so plan-mode gate blocks it', () => {
     expect(clipboardWriteTool.category).toBe('write');
-  });
-
-  it('clipboard_read has category "other"', () => {
-    expect(clipboardReadTool.category).toBe('other');
   });
 });
 

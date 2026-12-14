@@ -12,6 +12,139 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [7.8.0] - 2026-12-14
+
+### Added
+- upgrade astra alias from gpt-6.2-astra to gpt-6.3-astra (#5756) (7c39e7af4)
+
+### Fixed
+- make Windows CLI chat smoke test soft-fail (#5758) (fc7f4f1b3)
+
+### Changed
+- bump next from 16.5.0 to 16.5.1 in /website (#5746) (4821e976f)
+- bump vite (#5749) (124ca3c21)
+- bump the dashboard-prod-minor-patch group (#5747) (7f1ed4224)
+- bump the actions-minor-patch group with 2 updates (#5748) (966c79e4e)
+- bump the prod-minor-patch group with 5 updates (#5750) (e3962ce58)
+
+## [7.7.0] - 2026-12-13
+
+### Added
+- emit session_info_update with title from first assistant sentence (A3) (#5727) (5464d567b)
+- interactive gmail-setup skill + afk gmail CLI subcommands (#5449) (02d7d6bec)
+- add macOS DMG release asset to publish workflow (#5740) (7128e6658)
+- peer mode, blind verification, one integration worktree (#5693) (b50e50951)
+- relieve child context pressure mid-turn on both providers (#5692) (e83c2e0e6)
+- upgrade bundled skill with --recurring cross-session forensic mode (#5691) (0accab85b)
+- add macOS .app wrapper for the REPL (#5611) (7442f4e75)
+
+### Fixed
+- unify verdict-card render loop with renderRow and add cache test (#5717) (6bb3de36c)
+- address remaining advisory findings (#5718) (339f5afa0)
+- network-retry tier comments and cleanup from #5660 review (#5725) (e18f751bc)
+- add delivery field to Telegram KIND_FIELDS (#5716) (008f1d77d)
+- add unconfiguredSlotError test + fix palette.brand(target) in /model (#5729) (052170a90)
+- add no-record-inference behavioral check to system prompt (#5724) (614ef3fde)
+- address advisory findings from mid-turn tool count forwarding (#5730) (caf5bc6d4)
+- enforce artifact retention — evict ttl-expired blobs and orphans at witness-sweep cadence (#5701) (7136b0e14)
+- address advisory findings from #5119 workspace artifact_id review (#5568) (a2ea0f8ff)
+- hosted-mode auth hardening — WS JWT guard, userId threading, cwd check (#5708) (4261639c6)
+- add resolveNamedAgentToolPolicy shared stage to dispatch-preparation (#5704) (7ae60cd0f)
+- add missing SSH VALUE_FLAGS to stripSshRemoteCommand (#5715) (16a21683c)
+- document dead ansi16 bg path and bgBlue asymmetry (#5707) (e8f2912a1)
+- fix state-store docs lost-update, stale state_cas refs, stale index ranges (#5698) (59516dc05)
+- address advisory findings from pr-triage batch #5564-#5618 (#5699) (1d66a1491)
+- fix WCAG AA contrast on keyboard shortcut chips in settings view (#5711) (97c22559e)
+- add Phase 2a goal quality gates (shell-check runner) (#5086) (99ee6d908)
+- document framework-context loss invariant and add test gaps (#5719) (62b7dbdd5)
+- done-guard invariant docs, seam-finally test, suppression trace (#5720) (4b3848c88)
+- remove dead transient-default hop from PlanExitBridge (#5709) (fe342d629)
+- move system-prompt read into fixture and add assert messages (#5706) (1cd7819ba)
+- unify permissionMode validation across config and hosts (#5208) (01ff3f0bf)
+- document GrantableProvider/seedPersistedGrants coupling and explain test cast-through (#5722) (2a9270d9f)
+- address remaining advisory findings (#5710) (534123109)
+- publish god-arm eval results to harbor-results history (#5681) (f3dd7a322)
+- let abandoned LSP starts keep warming and count real initialize failures (#5239) (4febc948b)
+- switch compose node output from head-only to head+tail truncation and raise cap to 16K (#5666) (be514c9e9)
+- fix JSDoc, dedup modelFallback literal, strengthen tests (#5579) (7dc055916)
+- capture full PEM block in secret detection (#5689) (ba1bf6b5d)
+- reject duplicate file paths in patch_apply before any I/O (#5669) (1778f2178)
+
+### Changed
+- disable nightly Harbor eval schedule to stop API credit burn (#5743) (d571c7f81)
+- add failure-injection tests for scenarios 3 and 4 (#5731) (c3511ce21)
+- extract apply helpers from spine-hook.ts to stay under 350-line ceiling (#5723) (2f9a6188c)
+- add hosted-mode coverage — Buffer[] ws frames, server.body, serve sandbox (#5712) (bac02a796)
+- cover three credential-gate edge cases from #5685 review (#5697) (c43ecfc1b)
+- pin cancellation terminal row survives immediate seal (Scenario 1) (#5703) (ea79c7014)
+- simplify the anthropic context-relief helper and its tests (#5696) (abd870477)
+- remove clipboard_read, terminal_font_size, and state_cas tools (#5627) (0ff5a3ef4)
+
+## [7.6.0] - 2026-12-11
+
+### Added
+- startup project picker when launched from home directory (#5613) (cc1f2087e)
+- add hosted mode — WebSocket transport, JWT auth, and `afk serve` (#5529) (8c54408b5)
+- add network-retry tier with exponential backoff (#5660) (a1fad4142)
+- dual-write new SPINE entries to cross-session memory (#5652) (a069df063)
+
+### Fixed
+- deflake compositor multi-resize storm test (#5687) (9b172c6f8)
+- explain a damaged stored Claude Code login instead of the first-time key prompt (#5684) (#5685) (7f4634889)
+- scope the anchor to one checkout and label model-written notes (#5014) (4a6310af8)
+- add CI check to release.mjs before tagging (#5608) (f85f3fc74)
+- address remaining minor findings — entity-parse fallback, cache purity comment (#5618) (101e604e7)
+- route dag-subagent model resolution through shared dispatch-preparation helper (#5610) (2fab08817)
+- document fail-open in readJournalMetaCwd, add boundary test (#5580) (f94518c39)
+- correct PowerShell paste-fallback note to assign $LogPath explicitly (#5576) (cd5ddd5c7)
+- extend idempotent test to document modelFallback early-return behavior (#5578) (50edc5451)
+- add OAuth-token example for Anthropic live test in docs (#5564) (3d327ee80)
+- update guided sign-in assertions to match 3-line guidance (#5682) (289731fa0)
+- simplify `afk login` guidance to 3 lines (#5682) (7bfaad455)
+- scoped Agent(X) delegates keep their own tools (regression from #5638) (#5674) (a0b885c4e)
+- address advisory findings from #5530 status-line color review (#5571) (d0528f066)
+- Windows chat smoke step parses stdout directly, removes brace extraction (#5565) (cf40f0006)
+- update stale three-stop ring comments to two-stop wording (#5566) (be602f4d3)
+- conditional runner-up clause, eval fixture, menu-tension clarifier (#5569) (4df01b1cb)
+- Ctrl+D paste placeholder + emoji caret rendering (#5572) (a1ecf50da)
+- correct session-autosave.ts line reference in daemon-session-persist comment (#5575) (3bd03e569)
+- toStyle ansi16 explicit FG/BG maps, Ansi16BgSlot type, tighten depth-1 chip test (#5570) (7541939a3)
+- add elicitationKey threading tests for openai-compatible and cwd-rebuild paths (#5590) (ed1bc8e55)
+- use non-network error string in auth-retry test (#5670) (b11cec875)
+- document fall-through, guard done in finally, fix JSDoc overstatement, add tests (#5589) (0d68bde15)
+- withdraw send before push when ensureLedger throws (#5585) (bde1ae3af)
+- cache secondary row render output and promote MAX_SECONDARY_LINES to module scope (#5587) (ab8069414)
+- expose remote hosts via config_get target:"hosts"; exempt ssh remote bodies from local path guard (#5605) (bf4a1dded)
+- remove dead formatTerminalStateForTelegram and stale comments (#5583) (f3725a697)
+- add Delivery bullet to Done terminal-state protocol (#5602) (c9fa981c8)
+- address spec critic wave findings — isolation, fallback, docs (#5581) (9f90afc6d)
+- require discriminating measurement before root-cause verdict (#5607) (c2ed7b473)
+- add commitsAheadFromError flag and fix false-zero in commitsAhead parse (#5582) (157cad723)
+- replace monkey-patched query with SeededGrantsProvider wrapper (#5619) (6aa83f16d)
+- idle watchdog ordering comment, fired-guard test, stream_retry metadata test, soft-deadline docs (#5648) (6b7d7122c)
+- correct git filter-driver and LFS pointer text documentation (#5625) (596325b94)
+- add getInputStreamRef stub to fakeSession in dispatch-preparation test (#5577) (82cb3acf0)
+- move AFK_ARTIFACT_SESSION_LIMIT to env.misc.ts (#5614) (cbb2e256f)
+- apply secret redaction to Telegram bg-result push (#5633) (47171ca37)
+- address remaining low/nit advisory findings from batch (#5616) (4b4644b11)
+- document resolution of hash-pin blocking findings (#5617) (783ad7bda)
+- cap ACP sessions and bound the write queue (#5620) (4ce269781)
+- address advisory findings from session export PR #4925 (#5634) (ed0f36d8b)
+- add definitiveFailure branches and classifier tests for publish/image tools (#5623) (78d89dc6b)
+- validate task_commit SHA and add god-stub + spec-behavioral tests (#5649) (11adae0a2)
+- clarify worktree teardown comment and assert log-call count (#5624) (fd67e7581)
+- benign class and glob-only hint when a file tool is given a directory (#5629) (b5b4bbfdc)
+- align background sandbox childTemp with foreground env path (#5622) (626a7f1ab)
+- forward mid-turn tool count on every tool event (#5651) (d3d8246c2)
+- clarify MIN_COUNTABLE_TIMEOUT_MS rationale (50 ms vs zero check) (#5632) (ed40988fc)
+- patch beta publish pipeline advisory findings (#5631) (1983b187d)
+- update stale vote === 0 comment in combine-v2.ts (#5650) (36221cd13)
+- correct regex to match "do not exist" (plural form) (#5630) (53a62a9f8)
+
+### Changed
+- improve ACP signal handler test robustness (#5621) (91ac6dd7d)
+- run macOS shards only in full CI runs (#5658) (4ac246406)
+
 ## [7.5.0] - 2026-12-08
 
 ### Added

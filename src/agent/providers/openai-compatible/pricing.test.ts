@@ -194,6 +194,12 @@ describe('deriveCallCostUsd — GPT-6 family', () => {
     expect(cost).toBeCloseTo(0.01, 8);
   });
 
+  it('prices gpt-6.3-astra at $8.00 in + $40.00 out per MTok', () => {
+    // 1M input, 1M output, 0 cached: $8.00 + $40.00 = $48.00
+    const cost = deriveCallCostUsd('gpt-6.3-astra', M, M, 0);
+    expect(cost).toBeCloseTo(48.0, 8);
+  });
+
   it('prices gpt-6-astra at $10.00 in + $50.00 out per MTok', () => {
     // 1M input, 1M output, 0 cached: $10.00 + $50.00 = $60.00
     const cost = deriveCallCostUsd('gpt-6-astra', M, M, 0);

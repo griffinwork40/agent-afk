@@ -367,7 +367,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
       for (const [n, h] of createWorkspaceHandlers(this.workspaceStore, opts.sessionId ?? '', opts.subagentId)) handlers.set(n, h);
       if (this.providerOpts.subscribeHandler !== undefined) handlers.set('workspace_subscribe', this.providerOpts.subscribeHandler);
     }
-    // State store tools: state_get, state_put, state_cas, state_delete, state_query.
+    // State store tools: state_get, state_put, state_delete, state_query.
     // Read-only sessions get only state_get and state_query.
     for (const [name, handler] of createStateHandlers((this._stateStore ??= makeDefaultStateStore()), opts.sessionId)) {
       if (isStateRestricted(this.providerOpts.readOnlyMemory, this.providerOpts.readOnlyState) && name !== 'state_get' && name !== 'state_query') continue;

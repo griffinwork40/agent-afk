@@ -230,15 +230,37 @@ export class HealthRail {
   }
 
   /**
+   * Whether a microtask-coalesced repaint is already queued for the current
+   * event-loop turn. Set to true when the first markToolProgress() call in a
+   * microtask batch schedules queueMicrotask(repaint); cleared when that
+   * microtask fires. Prevents N full repaints in a single microtask batch
+   * during high-parallelism fan-outs (finding #2, issue #5654).
+   */
+  private repaintQueued = false;
+
+  /**
    * Forward the live mid-turn tool count directly, without rebuilding the full
    * snapshot. Called from onToolEvent on every tool start so the displayed
    * count advances immediately — not just on the next onContextProgress tick.
    *
+   * Repaints are coalesced: at most one repaint fires per microtask batch even
+   * when many tool STARTs arrive simultaneously (finding #2, issue #5654).
+   *
    * @param count Current value of midTurnToolCount in loop-iteration.turn-run.ts.
+   *   Must be a non-negative integer; negative values are clamped to 0
+   *   (finding #4, issue #5654).
    */
   markToolProgress(count: number): void {
-    this.midTurnToolCalls = count;
-    if (this.started) this.repaint();
+    // Clamp to non-negative: a negative count is never meaningful and would
+    // underflow the displayed total (finding #4, issue #5654).
+    this.midTurnToolCalls = Math.max(0, count);
+    if (this.started && !this.repaintQueued) {
+      this.repaintQueued = true;
+      queueMicrotask(() => {
+        this.repaintQueued = false;
+        this.repaint();
+      });
+    }
   }
 
   stop(): void {

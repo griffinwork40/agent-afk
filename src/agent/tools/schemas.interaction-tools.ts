@@ -1,6 +1,6 @@
 /**
  * Tool schemas for user-interaction and media built-ins:
- * ask_question, image_generate (moved to web-tools), clipboard_write, clipboard_read.
+ * ask_question, image_generate (moved to web-tools), clipboard_write.
  *
  * Holds ask_question — extracted into its own file to satisfy the 350-code-line
  * ratchet on `schemas.ts` (baselined files may shrink, never grow). Imported and
@@ -140,23 +140,4 @@ export const clipboardWriteTool: AnthropicToolDef = {
   },
 };
 
-export const clipboardReadTool: AnthropicToolDef = {
-  name: 'clipboard_read',
-  category: 'other',
-  concurrencySafe: false,
-  riskClass: 'caution',
-  description:
-    'Read the current clipboard contents as text. ' +
-    'IMPORTANT: requires explicit operator confirmation on every call — ' +
-    'the clipboard may contain passwords, API tokens, or other sensitive data. ' +
-    'The returned text is run through the standard secret-redaction pipeline ' +
-    '(Bearer tokens, Anthropic keys, JWTs, AWS IAM ids, generic long tokens) ' +
-    'before reaching the model context. ' +
-    'Returns a graceful error when no clipboard read utility is available ' +
-    '(headless, CI, or SSH-only environments).',
-  input_schema: {
-    type: 'object',
-    properties: {},
-    required: [],
-  },
-};
+
