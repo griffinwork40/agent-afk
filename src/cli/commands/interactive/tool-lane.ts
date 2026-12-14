@@ -21,6 +21,7 @@ import {
   flushCompletedRoots as flushCompletedRootsImpl,
   flush as flushImpl,
 } from './tool-lane.flush.js';
+import { resolveModelTier } from './tool-lane-model-tier.js';
 
 // Re-export types from render module for consumers
 export type { ToolEntry, TextEntry, Entry };
@@ -169,7 +170,7 @@ export class ToolLane {
       existing.toolInput = safeInput;             // stripped, untruncated — preserved for flush()
       existing.prefix = formatToolLine(toolName + safeInput, maxWidth);  // truncated prefix for overlay
       if (agentContext !== undefined) existing.agentContext = agentContext;
-      if (model !== undefined) existing.model = model;
+      if (model !== undefined) { existing.model = model; existing.modelTier = resolveModelTier(model); }
       return;
     }
     const prefix = formatToolLine(toolName + safeInput, maxWidth);
@@ -207,7 +208,7 @@ export class ToolLane {
   /** Attach the resolved model string to an existing entry for ◉ tier coloring. */
   setModel(toolUseId: string, model: string): void {
     const entry = this.entries.get(toolUseId);
-    if (entry?.kind === 'tool') entry.model = model;
+    if (entry?.kind === 'tool') { entry.model = model; entry.modelTier = resolveModelTier(model); }
   }
 
   /** Update display only; never mutate the actual tool invocation. */
