@@ -494,7 +494,7 @@ describe('image_generate handler', () => {
     const result = await handler(
       { prompt: 'test', output_path: linkPath },
       signal,
-      { cwd: tmpDir, sessionId: 'symlink-escape-test', resolveBase: tmpDir, writeRoots: [tmpDir!] },
+      { sessionId: 'symlink-escape-test', resolveBase: tmpDir, writeRoots: [tmpDir!] },
     );
 
     expect(result.isError).toBe(true);
@@ -523,7 +523,7 @@ describe('image_generate handler', () => {
     const result = await handler(
       { prompt: 'test', output_path: linkPath },
       signal,
-      { cwd: tmpDir, sessionId: 'symlink-deny-test', resolveBase: tmpDir, writeRoots: [tmpDir!, homeDir] },
+      { sessionId: 'symlink-deny-test', resolveBase: tmpDir, writeRoots: [tmpDir!, homeDir] },
     );
 
     expect(result.isError).toBe(true);
@@ -582,7 +582,7 @@ describe('image_generate handler', () => {
       const result = await handler(
         { prompt: 'test', output_path: accessPath },
         signal,
-        { cwd: tmpDir, sessionId: 'dirlink-escape-test', resolveBase: tmpDir, writeRoots: [tmpDir!] },
+        { sessionId: 'dirlink-escape-test', resolveBase: tmpDir, writeRoots: [tmpDir!] },
       );
 
       expect(result.isError).toBe(true);
