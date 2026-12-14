@@ -42,6 +42,60 @@ func succeed(_ obj: [String: Any]) -> Never {
 }
 
 // ---------------------------------------------------------------------------
+// Drag safety — never leave the mouse button physically held
+// ---------------------------------------------------------------------------
+
+/// Upper bound on a drag's duration. Mirrors MAX_DRAG_DURATION_MS in
+/// desktop-mouse-drag.ts and stays well under the Node-side 10s helper timeout.
+let maxDragDurationMs = 5_000
+
+/// Drag state shared with the termination handler. Guarded by `dragLock`
+/// because the handler runs on a background dispatch queue while the main
+/// thread is inside the drag loop.
+let dragLock = NSLock()
+var dragButtonHeld = false
+var dragLastPoint = CGPoint.zero
+
+func setDragState(held: Bool, at point: CGPoint) {
+    dragLock.lock()
+    dragButtonHeld = held
+    dragLastPoint = point
+    dragLock.unlock()
+}
+
+/// Post a left mouse-up at the last drag position if a drag is in progress.
+func releaseHeldDragButton() {
+    dragLock.lock()
+    defer { dragLock.unlock() }
+    guard dragButtonHeld else { return }
+    if let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp,
+                        mouseCursorPosition: dragLastPoint, mouseButton: .left) {
+        up.post(tap: .cghidEventTap)
+    }
+    dragButtonHeld = false
+}
+
+/// Keep dispatch signal sources alive for the process lifetime.
+var terminationSources: [DispatchSourceSignal] = []
+
+/// Contract: when Node kills the helper (timeout or AbortSignal → SIGTERM) or
+/// the user interrupts it (SIGINT/SIGHUP) mid-drag, release the held button
+/// before exiting. Signal sources run on a background queue so they fire
+/// even while the main thread is blocked in usleep inside the drag loop.
+func installTerminationHandlers() {
+    for sig in [SIGTERM, SIGINT, SIGHUP] {
+        signal(sig, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: sig, queue: .global())
+        source.setEventHandler {
+            releaseHeldDragButton()
+            exit(128 + sig)
+        }
+        source.resume()
+        terminationSources.append(source)
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Display resolution
 // ---------------------------------------------------------------------------
 
@@ -240,7 +294,7 @@ func doMouseDrag(params: [String: Any]) {
         fail("INPUT_FAILED", "mouse_drag requires numeric startX, startY, endX, endY.")
     }
     let displayIndex = params["display"] as? Int ?? 0
-    let durationMs = params["durationMs"] as? Int ?? 300
+    let durationMs = min(max(params["durationMs"] as? Int ?? 300, 1), maxDragDurationMs)
 
     let startPt = toGlobalCoords(CGFloat(sx), CGFloat(sy), displayIndex: displayIndex, displays: displays)
     let endPt = toGlobalCoords(CGFloat(ex), CGFloat(ey), displayIndex: displayIndex, displays: displays)
@@ -252,6 +306,7 @@ func doMouseDrag(params: [String: Any]) {
              "Accessibility permission is required for input tools. " +
              "Grant it in System Settings → Privacy & Security → Accessibility, then retry.")
     }
+    setDragState(held: true, at: startPt)
     mouseDown.post(tap: .cghidEventTap)
 
     // Interpolate at least 5 intermediate moves.
@@ -266,17 +321,21 @@ func doMouseDrag(params: [String: Any]) {
                                    mouseCursorPosition: pt, mouseButton: .left) {
             moveEvent.post(tap: .cghidEventTap)
         }
+        setDragState(held: true, at: pt)
         usleep(intervalUs)
     }
 
     // Release at end.
+    setDragState(held: true, at: endPt)
     guard let mouseUp = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp,
                                 mouseCursorPosition: endPt, mouseButton: .left) else {
+        releaseHeldDragButton()
         fail("ACCESSIBILITY_DENIED",
              "Accessibility permission is required for input tools. " +
              "Grant it in System Settings → Privacy & Security → Accessibility, then retry.")
     }
     mouseUp.post(tap: .cghidEventTap)
+    setDragState(held: false, at: endPt)
     succeed(["startX": sx, "startY": sy, "endX": ex, "endY": ey,
              "display": displayIndex, "durationMs": durationMs])
 }
@@ -424,6 +483,8 @@ func doCursorPosition() {
 // ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
+
+installTerminationHandlers()
 
 let inputData = FileHandle.standardInput.readDataToEndOfFile()
 guard let parsed = try? JSONSerialization.jsonObject(with: inputData) as? [String: Any],

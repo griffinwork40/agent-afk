@@ -49,6 +49,8 @@ import type {
 
 const execFileAsync = promisify(execFile);
 
+const WINDOWS_INPUT_UNSUPPORTED = 'Desktop input tools are not yet supported on Windows.';
+
 /**
  * PowerShell script that captures the requested display / region to a PNG.
  *
@@ -264,27 +266,29 @@ class WindowsDesktopBackend implements DesktopBackend {
   }
 
   // ── Input tools — not yet implemented on Windows ───────────────────────
+  // Contract: stubs throw `UNSUPPORTED_PLATFORM` (see `DesktopBackend` in
+  // types.ts) until Tranche 3W lands a real Windows input backend.
 
   async mouseMove(_input: DesktopMouseMoveInput): Promise<DesktopMouseMoveResult | DesktopInputAborted> {
-    throw new DesktopBackendError('Desktop input tools are not yet supported on Windows.', 'INPUT_FAILED');
+    throw new DesktopBackendError(WINDOWS_INPUT_UNSUPPORTED, 'UNSUPPORTED_PLATFORM');
   }
   async mouseClick(_input: DesktopMouseClickInput): Promise<DesktopMouseClickResult | DesktopInputAborted> {
-    throw new DesktopBackendError('Desktop input tools are not yet supported on Windows.', 'INPUT_FAILED');
+    throw new DesktopBackendError(WINDOWS_INPUT_UNSUPPORTED, 'UNSUPPORTED_PLATFORM');
   }
   async mouseDrag(_input: DesktopMouseDragInput): Promise<DesktopMouseDragResult | DesktopInputAborted> {
-    throw new DesktopBackendError('Desktop input tools are not yet supported on Windows.', 'INPUT_FAILED');
+    throw new DesktopBackendError(WINDOWS_INPUT_UNSUPPORTED, 'UNSUPPORTED_PLATFORM');
   }
   async scroll(_input: DesktopScrollInput): Promise<DesktopScrollResult | DesktopInputAborted> {
-    throw new DesktopBackendError('Desktop input tools are not yet supported on Windows.', 'INPUT_FAILED');
+    throw new DesktopBackendError(WINDOWS_INPUT_UNSUPPORTED, 'UNSUPPORTED_PLATFORM');
   }
   async key(_input: DesktopKeyInput): Promise<DesktopKeyResult | DesktopInputAborted> {
-    throw new DesktopBackendError('Desktop input tools are not yet supported on Windows.', 'INPUT_FAILED');
+    throw new DesktopBackendError(WINDOWS_INPUT_UNSUPPORTED, 'UNSUPPORTED_PLATFORM');
   }
   async type(_input: DesktopTypeInput): Promise<DesktopTypeResult | DesktopInputAborted> {
-    throw new DesktopBackendError('Desktop input tools are not yet supported on Windows.', 'INPUT_FAILED');
+    throw new DesktopBackendError(WINDOWS_INPUT_UNSUPPORTED, 'UNSUPPORTED_PLATFORM');
   }
   async cursorPosition(_input: DesktopCursorPositionInput): Promise<DesktopCursorPositionResult | DesktopInputAborted> {
-    throw new DesktopBackendError('Desktop input tools are not yet supported on Windows.', 'INPUT_FAILED');
+    throw new DesktopBackendError(WINDOWS_INPUT_UNSUPPORTED, 'UNSUPPORTED_PLATFORM');
   }
 }
 

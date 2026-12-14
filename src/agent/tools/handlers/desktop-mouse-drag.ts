@@ -13,6 +13,12 @@ import type { DesktopMouseDragInput } from '../../../desktop/types.js';
 import { DesktopBackendError } from '../../../desktop/types.js';
 
 const MAX_COORD_VALUE = 32768; // mirrors desktop-screenshot.ts
+/**
+ * Upper bound on drag duration. The mouse button is held for the whole drag,
+ * so an unbounded value would hold it past the 10s Swift-helper timeout.
+ * Mirrors `maxDragDurationMs` in `desktop/swift/afk-desktop-input.swift`.
+ */
+export const MAX_DRAG_DURATION_MS = 5000;
 
 interface ParsedInput {
   startX: number;
@@ -53,6 +59,9 @@ function parseInput(raw: unknown): ParsedInput | { error: string } {
     const d = obj['durationMs'];
     if (typeof d !== 'number' || !Number.isFinite(d) || !Number.isInteger(d) || d <= 0) {
       return { error: 'desktop_mouse_drag: "durationMs" must be a positive integer' };
+    }
+    if (d > MAX_DRAG_DURATION_MS) {
+      return { error: `desktop_mouse_drag: "durationMs" must be at most ${MAX_DRAG_DURATION_MS}` };
     }
     durationMs = d;
   }

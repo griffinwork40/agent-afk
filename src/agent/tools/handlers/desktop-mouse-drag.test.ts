@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { createDesktopMouseDragHandler } from './desktop-mouse-drag.js';
+import { createDesktopMouseDragHandler, MAX_DRAG_DURATION_MS } from './desktop-mouse-drag.js';
 import { DesktopBackendError } from '../../../desktop/types.js';
 import type { DesktopBackend } from '../../../desktop/types.js';
 
@@ -91,6 +91,24 @@ describe('desktop_mouse_drag handler', () => {
     await handler(VALID_INPUT, makeSignal(), undefined);
     const call = (backend.mouseDrag as ReturnType<typeof vi.fn>).mock.calls[0]![0]!;
     expect(call.durationMs).toBe(300);
+  });
+
+  it('rejects durationMs above the cap without calling the backend', async () => {
+    const backend = makeBackend();
+    const handler = createDesktopMouseDragHandler({ getBackend: async () => backend });
+    const result = await handler({ ...VALID_INPUT, durationMs: MAX_DRAG_DURATION_MS + 1 }, makeSignal(), undefined);
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain(`at most ${MAX_DRAG_DURATION_MS}`);
+    expect(backend.mouseDrag).not.toHaveBeenCalled();
+  });
+
+  it('accepts durationMs exactly at the cap', async () => {
+    const backend = makeBackend();
+    const handler = createDesktopMouseDragHandler({ getBackend: async () => backend });
+    const result = await handler({ ...VALID_INPUT, durationMs: MAX_DRAG_DURATION_MS }, makeSignal(), undefined);
+    expect(result.isError).toBeFalsy();
+    const call = (backend.mouseDrag as ReturnType<typeof vi.fn>).mock.calls[0]![0]!;
+    expect(call.durationMs).toBe(MAX_DRAG_DURATION_MS);
   });
 
   it('invalid input — missing startX', async () => {

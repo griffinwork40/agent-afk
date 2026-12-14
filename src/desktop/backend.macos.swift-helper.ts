@@ -11,9 +11,9 @@
 
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { readFile, mkdir, writeFile, stat } from 'node:fs/promises';
+import { readFile, mkdir, writeFile, stat, realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { join } from 'node:path';
+import { dirname, extname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DesktopBackendError } from './types.js';
 import type { DesktopInputAborted } from './types.js';
@@ -51,9 +51,42 @@ export function resetSwiftHelperCache(): void {
   helperReadyPromise = null;
 }
 
+/** Directory holding the bundled Swift sources; the only place `swiftc` may compile from. */
+const SWIFT_SOURCE_DIR = join(dirname(fileURLToPath(import.meta.url)), 'swift');
+
+/**
+ * Resolve `candidate` (following symlinks) and assert it is a `.swift` file
+ * inside this package's own `swift/` directory. Prevents an injected
+ * `sourcePath` from pointing `swiftc` at arbitrary code elsewhere on disk.
+ */
+export async function resolveSwiftSourcePath(candidate: string): Promise<string> {
+  let resolved: string;
+  let root: string;
+  try {
+    resolved = await realpath(candidate);
+    root = await realpath(SWIFT_SOURCE_DIR);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new DesktopBackendError(
+      `Could not read Swift helper source at ${candidate}: ${msg}`,
+      'INPUT_FAILED',
+    );
+  }
+  const rel = relative(root, resolved);
+  const inside = rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
+  if (!inside || extname(resolved) !== '.swift') {
+    throw new DesktopBackendError(
+      `Refusing to compile Swift helper source outside ${root}: ${resolved}`,
+      'INPUT_FAILED',
+    );
+  }
+  return resolved;
+}
+
 async function compileSwiftHelper(opts: SwiftHelperOptions = {}): Promise<string> {
-  const sourcePath = opts.sourcePath ??
-    fileURLToPath(new URL('./swift/afk-desktop-input.swift', import.meta.url));
+  const sourcePath = await resolveSwiftSourcePath(
+    opts.sourcePath ?? join(SWIFT_SOURCE_DIR, 'afk-desktop-input.swift'),
+  );
 
   const binDir = getAfkBinDir();
   const binaryPath = join(binDir, 'afk-desktop-input');

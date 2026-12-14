@@ -494,7 +494,7 @@ Press-move-release from one point to another on the specified display. Intermedi
 | `endX` | number | ✓ | End X in logical pixels (0–32768). |
 | `endY` | number | ✓ | End Y in logical pixels (0–32768). |
 | `display` | number | | Zero-based display index. Default: 0. |
-| `durationMs` | number | | Drag duration in milliseconds. Default: 300. |
+| `durationMs` | number | | Drag duration in milliseconds (1–5000). Default: 300. If the helper is killed mid-drag (timeout or abort), it releases the mouse button before exiting. |
 
 Returns `{ startX, startY, endX, endY, display, durationMs }`.
 

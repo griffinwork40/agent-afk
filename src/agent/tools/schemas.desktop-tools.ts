@@ -134,7 +134,7 @@ export const desktopMouseDragTool: AnthropicToolDef = {
       endX: { type: 'number', description: 'End X coordinate in logical pixels.' },
       endY: { type: 'number', description: 'End Y coordinate in logical pixels.' },
       display: { type: 'number', description: 'Zero-based display index. Defaults to 0.' },
-      durationMs: { type: 'number', description: 'Drag duration in milliseconds. Defaults to 300.' },
+      durationMs: { type: 'number', description: 'Drag duration in milliseconds (1–5000). Defaults to 300.' },
     },
     required: ['startX', 'startY', 'endX', 'endY'],
   },
