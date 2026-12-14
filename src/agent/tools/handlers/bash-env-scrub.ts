@@ -22,8 +22,10 @@ const GATE_ENV_SCRUB_PATTERN = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|_URL$|_URI$
 
 /**
  * Build a credential-filtered env for gate child processes.
- * Inherits the parent env and strips keys matching the credential pattern
- * so API keys and tokens are not leaked into gate command output.
+ * Inherits the parent env, strips keys matching the credential pattern
+ * so API keys and tokens are not leaked into gate command output, then
+ * also strips the BASH_ENV_SCRUB keys (AFK_WHATIF_EPISODE, etc.) so
+ * gate child processes cannot observe episode-revealing variables.
  */
 export function buildGateEnv(): Record<string, string> {
   const result: Record<string, string> = {};
@@ -31,6 +33,10 @@ export function buildGateEnv(): Record<string, string> {
     if (v !== undefined && !GATE_ENV_SCRUB_PATTERN.test(k)) {
       result[k] = v;
     }
+  }
+  // Also strip the same episode-revealing keys that scrubBashEnv removes.
+  for (const key of BASH_ENV_SCRUB) {
+    delete result[key];
   }
   return result;
 }
