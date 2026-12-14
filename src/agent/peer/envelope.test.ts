@@ -308,3 +308,72 @@ describe('renderPeerMessageBlock', () => {
     expect(block).toContain('reply_to="id-with-&lt;brackets&gt;"');
   });
 });
+
+// ---------------------------------------------------------------------------
+// parseEnvelope — senderTurn (issue #2906, PR A)
+// ---------------------------------------------------------------------------
+
+describe('parseEnvelope senderTurn', () => {
+  it('parses a valid senderTurn field and surfaces it on the envelope', () => {
+    const result = parseEnvelope(validEnvelopeJson({
+      senderTurn: { origin: 'human', peerInfluenced: false },
+    }));
+    expect(result).not.toBeNull();
+    expect(result!.senderTurn).toBeDefined();
+    expect(result!.senderTurn?.origin).toBe('human');
+    expect(result!.senderTurn?.peerInfluenced).toBe(false);
+  });
+
+  it('parses senderTurn with origin "background"', () => {
+    const result = parseEnvelope(validEnvelopeJson({
+      senderTurn: { origin: 'background', peerInfluenced: false },
+    }));
+    expect(result).not.toBeNull();
+    expect(result!.senderTurn?.origin).toBe('background');
+  });
+
+  it('parses senderTurn with peerInfluenced: true', () => {
+    const result = parseEnvelope(validEnvelopeJson({
+      senderTurn: { origin: 'human', peerInfluenced: true },
+    }));
+    expect(result).not.toBeNull();
+    expect(result!.senderTurn?.peerInfluenced).toBe(true);
+  });
+
+  it('omits senderTurn when field is absent (back-compat)', () => {
+    const result = parseEnvelope(validEnvelopeJson());
+    expect(result).not.toBeNull();
+    expect(result!.senderTurn).toBeUndefined();
+  });
+
+  it('silently ignores a malformed senderTurn (lenient parse)', () => {
+    // A sender claiming an unknown origin shape should not break parsing.
+    const result = parseEnvelope(validEnvelopeJson({
+      senderTurn: { origin: 'totally-unknown-value', peerInfluenced: false },
+    }));
+    // The envelope itself must still parse successfully.
+    expect(result).not.toBeNull();
+    expect(result!.messageId).toBe('msg-id-001');
+    // senderTurn must be dropped (Zod safeParse fails → silently ignored).
+    expect(result!.senderTurn).toBeUndefined();
+  });
+
+  it('silently ignores senderTurn: null (lenient parse)', () => {
+    const result = parseEnvelope(validEnvelopeJson({ senderTurn: null }));
+    expect(result).not.toBeNull();
+    expect(result!.senderTurn).toBeUndefined();
+  });
+
+  it('silently ignores senderTurn: "string" (wrong type)', () => {
+    const result = parseEnvelope(validEnvelopeJson({ senderTurn: 'human' }));
+    expect(result).not.toBeNull();
+    expect(result!.senderTurn).toBeUndefined();
+  });
+
+  it('silently ignores senderTurn with missing required fields', () => {
+    // origin is required by TurnProvenanceSchema — omitting it should drop senderTurn.
+    const result = parseEnvelope(validEnvelopeJson({ senderTurn: { peerInfluenced: false } }));
+    expect(result).not.toBeNull();
+    expect(result!.senderTurn).toBeUndefined();
+  });
+});

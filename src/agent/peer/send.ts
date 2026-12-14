@@ -176,6 +176,11 @@ export async function sendToSession(input: SendInput): Promise<SendToSessionResu
   const messageId = randomUUID();
   const ts = new Date().toISOString();
 
+  // FIXME(PR-B): senderTurn is intentionally absent here — receive-only in PR A.
+  // The outgoing envelope does not carry the sender's turn provenance yet;
+  // the receiver-side parseEnvelope is wired (envelope.ts) but no call site
+  // populates senderTurn at send time. PR B will source currentTurnProvenance
+  // from the session context and include it here.
   const envelope: PeerEnvelope = {
     v: 1,
     messageId,
