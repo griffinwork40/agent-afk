@@ -102,7 +102,7 @@ export interface TurnDriverContext extends IterationContext, FinishTurnContext {
    * Finding 3: optional second arg threads the just-finished assistant text
    * directly so buildStopContext doesn't need to scan stale history.
    */
-  readonly beforeTurnEnd: ((continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined>) | undefined;
+  readonly beforeTurnEnd: (import('../../../provider.js').BeforeTurnEndFn) | undefined;
 }
 
 // Extracted to turn-driver.steering.ts (350-code-line ceiling).
@@ -222,6 +222,7 @@ async function pushAssistantAndCheckStopHook(
   windDownReason: typeof TOOL_USE_LOOP_CAPPED | typeof SOFT_DEADLINE_WIND_DOWN | typeof CONTEXT_PRESSURE_WIND_DOWN | null,
   controller: AbortController,
   stopHookContinuation: number,
+  turnCostUsd: number | undefined,
 ): Promise<string | undefined> {
   // Push the final assistant turn to history. Echo reasoning under the same
   // wire field it arrived in (Cerebras uses `reasoning`; DeepSeek uses
@@ -249,7 +250,7 @@ async function pushAssistantAndCheckStopHook(
   if (isNaturalEnd && ctx.beforeTurnEnd !== undefined) {
     // Finding 3: pass finalAssistantText so buildStopContext gets fresh data
     // directly from the provider rather than scanning stale history.
-    const seamResult = await ctx.beforeTurnEnd(stopHookContinuation, finalAssistantText);
+    const seamResult = await ctx.beforeTurnEnd(stopHookContinuation, finalAssistantText, { turnCostUsd });
     if (seamResult?.continueWith) {
       return seamResult.continueWith;
     }
@@ -478,6 +479,7 @@ export async function* runTurnInner(
     const continueWith = await pushAssistantAndCheckStopHook(
       ctx, finalAssistantText, finalReasoningText, finalReasoningField,
       accumulatedUsage, windDownReason, controller, stopHookContinuation,
+      sumProviderUsage(turnUsage, accumulatedUsage).totalCostUsd,
     );
     if (continueWith) {
       // A blocking Stop hook wants a same-turn continuation. Increment the

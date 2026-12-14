@@ -30,9 +30,28 @@ While the mode is on the agent receives extra instructions and four tools:
 
 Persistence gives the agent time, not authority. It is told to stay inside what you asked for and to ask with `send_user_message` before anything irreversible, external, or out of scope.
 
+## How it keeps going
+
+When the agent ends its turn without calling `persistent_done`, AFK sends it a short message marked `[persistent-mode]` with the current time and the deadline, and the same turn carries on. Blocking Stop hooks run first and take priority, and they keep their own continuation cap (`AFK_STOP_HOOK_MAX_CONTINUATIONS`), which persistent nudges do not use up.
+
+The agent is not asked to continue when:
+
+- it called `persistent_done` (`complete` or `blocked`);
+- you pressed Esc or interrupted the turn;
+- you have typed a message that is waiting to be sent, so your message goes through instead;
+- the deadline has passed;
+- one of the limits below is reached.
+
 ## Limits
 
 - `AFK_PERSISTENT_MAX_CONTINUATIONS` (default 50) caps how many times one turn is asked to continue.
-- `AFK_PERSISTENT_MAX_USD` (default 25) caps spend per turn.
+- `AFK_PERSISTENT_MAX_USD` (default 25) caps the model spend of one turn, counted from the provider's reported cost for every model call in the turn. Subagent spend is not included, and turns on providers that report no cost are never stopped by this cap.
+- Context use: the agent is not asked to continue once the context window is about 85% full. Compaction only runs between turns, so ending the turn is the safe option.
+
+## Incomplete results
+
+If the deadline, a cap, or the context limit stops the turn before the agent called `persistent_done`, the REPL prints a notice such as `∞ persistent: deadline reached; the result may be incomplete`. The agent's last reply is not a finished result. `/persistent status` shows the reason as the last outcome (`deadline`, `continuation_cap`, `budget`, or `context_pressure`).
+
+If the agent calls `persistent_done` with `blocked`, the REPL prints `∞ persistent: blocked, waiting on you`, followed by its summary. Reply to unblock it. Your reply starts a new turn with a fresh deadline.
 
 No setting can turn persistent mode on by default. You switch it on per session with `/persistent on`.

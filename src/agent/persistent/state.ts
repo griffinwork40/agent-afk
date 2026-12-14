@@ -14,7 +14,7 @@
 import { env } from '../../config/env.js';
 
 export type PersistentDoneStatus = 'complete' | 'blocked';
-export type PersistentOutcome = PersistentDoneStatus | 'deadline' | 'continuation_cap' | 'budget' | 'interrupted';
+export type PersistentOutcome = PersistentDoneStatus | 'deadline' | 'continuation_cap' | 'budget' | 'context_pressure' | 'interrupted';
 
 /** Per-user-turn bookkeeping, reset by {@link PersistentModeState.beginTurn}. */
 export interface PersistentTurn {
@@ -22,6 +22,8 @@ export interface PersistentTurn {
   readonly deadlineMs: number;
   continuations: number;
   done?: { status: PersistentDoneStatus; summary: string };
+  /** Set once the end-of-turn notice (incomplete / blocked) has been shown. */
+  notified?: boolean;
 }
 
 const HOUR_MS = 3_600_000;

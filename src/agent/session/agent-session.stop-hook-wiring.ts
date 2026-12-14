@@ -17,7 +17,8 @@
  */
 
 import { runBeforeTurnEnd } from '../providers/shared/stop-hook-continuation.js';
-import type { ProviderQuery } from '../provider.js';
+import type { BeforeTurnEndFn, ProviderQuery } from '../provider.js';
+import { persistentTurnEnd } from '../persistent/turn-end.js';
 import type { AgentConfig } from '../types.js';
 import type { StopWiring } from '../types/session-types.js';
 import type { Message } from '../types.js';
@@ -35,6 +36,8 @@ export interface StopHookWiringDeps {
   readonly getConversationHistory: () => readonly Message[];
   readonly getActiveTurnToolEvents: () => readonly ToolEventMin[];
   readonly getStopWiring: () => StopWiring | undefined;
+  /** Context-window fill percent for the persistent-mode context cap (optional). */
+  readonly getContextPercent?: () => Promise<number | undefined>;
 }
 
 
@@ -49,10 +52,15 @@ export interface StopHookWiringDeps {
  * @param deps  Live-read accessors from the owning `AgentSession`.
  * @returns     A callback suitable for `ProviderQuery.setBeforeTurnEnd()`.
  */
-export function buildBeforeTurnEnd(
-  deps: StopHookWiringDeps,
-): (continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined> {
-  return async (continuation: number, assistantText?: string): Promise<{ continueWith?: string } | undefined> => {
+export function buildBeforeTurnEnd(deps: StopHookWiringDeps): BeforeTurnEndFn {
+  // Invariant: the provider's `continuation` counts EVERY same-turn re-entry,
+  // persistent nudges included. Persistent nudges must not consume the Stop-hook
+  // cap, so this closure subtracts the nudges it issued this turn before handing
+  // the Stop-hook counter on. The provider counter restarts at 0 per user turn.
+  let persistentNudges = 0;
+  return async (continuation, assistantText, info) => {
+    if (continuation === 0) persistentNudges = 0;
+    const stopContinuation = Math.max(0, continuation - persistentNudges);
     const cfg = deps.getConfig();
     const sessionId = deps.getSessionId() ?? '';
     const signal = deps.getSignal();
@@ -75,7 +83,7 @@ export function buildBeforeTurnEnd(
         onStopBlocked: currentWiring.onStopBlocked,
         onStopTimeout: currentWiring.onStopTimeout,
       } : undefined,
-      continuation,
+      continuation: stopContinuation,
     });
     // Finding 2: signal that the provider seam dispatched Stop this turn,
     // so turn-stream-runner.ts skips the duplicate dispatchTurnStop. Set ONLY
@@ -84,7 +92,20 @@ export function buildBeforeTurnEnd(
     // still fire Stop. Never reset here — a later cap-reached round in the
     // same turn must not clear a dispatch from an earlier round.
     if (currentWiring && result.dispatched === true) currentWiring.stopDispatchedBySeam = true;
-    return result;
+    if (result.continueWith !== undefined) return result;
+    // Persistent mode (top-level REPL only): the Stop-hook chain let the turn
+    // end, so ask whether to nudge the model to keep going. Live re-read of the
+    // config: the abort signal and queue are checked after every await inside.
+    const nudge = await persistentTurnEnd({
+      state: deps.getConfig().persistentMode,
+      signal: deps.getSignal(),
+      hasPendingUserMessage: () => deps.getConfig().planExitControls?.hasPendingUserMessage?.() === true,
+      turnCostUsd: info?.turnCostUsd,
+      getContextPercent: deps.getContextPercent,
+    });
+    if (nudge === undefined) return result;
+    persistentNudges += 1;
+    return { continueWith: nudge };
   };
 }
 
@@ -120,6 +141,10 @@ export function applyStopHookWiring(
     getConversationHistory: getMessages,
     getActiveTurnToolEvents: getToolEvents,
     getStopWiring: () => wiring,
+    getContextPercent: async () => {
+      const p = (await providerQuery.getContextUsage()).percentage;
+      return typeof p === 'number' && Number.isFinite(p) ? p : undefined;
+    },
   };
   providerQuery.setBeforeTurnEnd?.(buildBeforeTurnEnd(deps));
 }

@@ -79,7 +79,7 @@ export interface TurnDriverContext {
    * Finding 3: optional second arg threads the just-finished assistant text so
    * buildStopContext doesn't need to scan stale history.
    */
-  readonly beforeTurnEnd: ((continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined>) | undefined;
+  readonly beforeTurnEnd: (import('../../provider.js').BeforeTurnEndFn) | undefined;
   /**
    * The session's configured working directory — `config.cwd || process.cwd()`.
    * Used instead of bare `process.cwd()` so daemon tasks whose `cwd` differs

@@ -143,7 +143,8 @@ async function* applyStopHookSeam(
   // Finding 3: extract the assistant text directly from the turn result so
   // buildStopContext receives fresh data without scanning history.
   const assistantTextForSeam = turnResult.text.length > 0 ? turnResult.text : undefined;
-  const seamResult = await input.beforeTurnEnd(stopHookContinuation, assistantTextForSeam);
+  // turn.usage sums every round of this user turn, continuation segments included.
+  const seamResult = await input.beforeTurnEnd(stopHookContinuation, assistantTextForSeam, { turnCostUsd: turn.usage.totalCostUsd });
   if (seamResult?.continueWith) {
     input.messages.push({ role: 'user', content: seamResult.continueWith });
     input.journalSync?.sync(input.messages);

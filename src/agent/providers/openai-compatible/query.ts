@@ -155,8 +155,8 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
   private _beforeNextRound: BeforeNextRoundCallback = undefined;
   get beforeNextRound(): BeforeNextRoundCallback { return this._beforeNextRound; }
   /** Provider-side stop-hook seam (issue #2714); set via setBeforeTurnEnd(). */
-  private _beforeTurnEnd: ((continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined>) | undefined = undefined;
-  get beforeTurnEnd(): ((continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined>) | undefined { return this._beforeTurnEnd; }
+  private _beforeTurnEnd: (import('../../provider.js').BeforeTurnEndFn) | undefined = undefined;
+  get beforeTurnEnd(): (import('../../provider.js').BeforeTurnEndFn) | undefined { return this._beforeTurnEnd; }
   /** Catalog and deny identity are refreshed together on a slot-policy change. */
   private openAITools: OpenAIFunctionTool[] | undefined;
   private currentSlotDenyKey: string;
@@ -492,7 +492,7 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
     this._beforeNextRound = cb;
   }
 
-  setBeforeTurnEnd(cb: ((continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined>) | undefined): void {
+  setBeforeTurnEnd(cb: (import('../../provider.js').BeforeTurnEndFn) | undefined): void {
     this._beforeTurnEnd = cb;
   }
 

@@ -649,9 +649,22 @@ export interface ProviderQuery extends AsyncIterable<ProviderEvent> {
    * Wired by `AgentSession.wireStopHook()` via the session layer, so the same
    * mechanism that delivers Stop on every surface also enables continuation.
    */
-  setBeforeTurnEnd?(cb: ((continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined>) | undefined): void;
+  setBeforeTurnEnd?(cb: BeforeTurnEndFn | undefined): void;
   close(): void | Promise<void>;
 }
+
+/** Live per-turn facts the provider hands the turn-end seam (persistent-mode caps). */
+export interface TurnEndInfo {
+  /** Cost of every model call in this user turn so far, including continuation segments. */
+  turnCostUsd?: number | undefined;
+}
+
+/** Provider-side turn-end seam callback; see {@link ProviderQuery.setBeforeTurnEnd}. */
+export type BeforeTurnEndFn = (
+  continuation: number,
+  assistantText?: string,
+  info?: TurnEndInfo,
+) => Promise<{ continueWith?: string } | undefined>;
 
 /** Loose structural shape for slash-command discovery across providers. */
 export interface ProviderCommandInfo {
