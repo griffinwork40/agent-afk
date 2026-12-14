@@ -96,10 +96,12 @@ export const DEFAULT_RESOURCE_GATE_THRESHOLD = 2;
  * Rate-limit and quota-exhaustion signals for `web_scrape`.
  *
  * Covers both the Exa API quota message (`search mode is unavailable`) and
- * the generic SSRF/rate-limit surface (`rate limit`, `429`).
+ * the generic SSRF/rate-limit surface (`rate limit`, `429`). The missing-key
+ * arm is anchored to the backend's `Set EXA_API_KEY` remediation phrase so an
+ * unrelated error that merely mentions the variable name does not count.
  */
 const WEB_SCRAPE_EXHAUSTION_RE =
-  /search mode is unavailable|rate.?limit|429 Too Many|quota.?exceeded|EXA_API_KEY/i;
+  /search mode is unavailable|rate.?limit|429 Too Many|quota.?exceeded|Set EXA_API_KEY/i;
 
 /**
  * Built-in precondition for `web_scrape` search-mode rate limits.
@@ -204,17 +206,24 @@ export function checkPreflightResourceGate(
   const tail = lastSuccessIdx === -1 ? history : history.slice(lastSuccessIdx + 1);
   if (tail.length === 0) return null;
 
-  // Count exhaustion-pattern errors in the post-success tail.
-  const exhaustionErrors = tail.filter(
-    (e) => e.result.isError === true && precondition.isExhaustionError(e.result.content),
-  );
+  // Count exhaustion-pattern errors in the post-success tail. The predicate is
+  // caller-supplied (custom registries), so it is failure-isolated like the
+  // ledger lookup: a throwing predicate degrades to `null` (allow the call).
+  let exhaustionErrors;
+  try {
+    exhaustionErrors = tail.filter(
+      (e) => e.result.isError === true && precondition.isExhaustionError(e.result.content),
+    );
+  } catch {
+    return null;
+  }
 
   const threshold = precondition.threshold ?? DEFAULT_RESOURCE_GATE_THRESHOLD;
   if (exhaustionErrors.length < threshold) return null;
 
   // Quote the most recent exhaustion error for actionability, sanitized to
   // strip ANSI/control sequences (prompt-injection amplification vector).
-  const lastError = [...exhaustionErrors].reverse()[0];
+  const lastError = exhaustionErrors.at(-1);
   const rawSummary =
     lastError?.result.content.split('\n').find((l) => l.trim() !== '')?.trim() ?? '';
   const sanitized = rawSummary

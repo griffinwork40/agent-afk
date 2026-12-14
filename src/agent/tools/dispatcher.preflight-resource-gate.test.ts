@@ -6,7 +6,8 @@
  *  - checkPreflightResourceGate: below threshold → pass through
  *  - checkPreflightResourceGate: at threshold → block with quoted error
  *  - checkPreflightResourceGate: success clears the streak
- *  - checkPreflightResourceGate: failure-isolated (throwing ledger → null)
+ *  - checkPreflightResourceGate: failure-isolated (throwing ledger or predicate → null)
+ *  - checkPreflightResourceGate: gate releases once the turn window prunes entries
  *  - checkPreflightResourceGate: non-exhaustion errors do not count
  *  - DEFAULT_PREFLIGHT_REGISTRY: web_scrape rate-limit signal recognised
  *  - DEFAULT_PREFLIGHT_REGISTRY: web_scrape non-rate-limit signal passes through
@@ -29,6 +30,7 @@ import type { LedgerHistory } from './tool-call-ledger.js';
 import { ToolCallLedger } from './tool-call-ledger.js';
 import { ToolCallLedgerWiring } from './dispatcher.ledger.js';
 import type { ToolCallLedgerReader } from './dispatcher.ledger.js';
+import { repeatFailureFingerprint } from './repeat-failure-guard.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -227,6 +229,49 @@ describe('checkPreflightResourceGate — failure isolation', () => {
     ).not.toThrow();
     expect(checkPreflightResourceGate(toolCall('my_tool'), throwingReader, registry)).toBeNull();
   });
+
+  it('returns null when the isExhaustionError predicate throws', () => {
+    const registry = new PreflightResourceRegistry([
+      {
+        toolName: 'my_tool',
+        isExhaustionError: () => {
+          throw new Error('predicate exploded');
+        },
+        threshold: 1,
+      },
+    ]);
+    const reader = makeMockReader(exhaustionHistory(5));
+    expect(() => checkPreflightResourceGate(toolCall('my_tool'), reader, registry)).not.toThrow();
+    expect(checkPreflightResourceGate(toolCall('my_tool'), reader, registry)).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Turn-window release
+// ---------------------------------------------------------------------------
+
+describe('checkPreflightResourceGate — turn-window release', () => {
+  it('releases the gate once ledger pruning drops entries below threshold', () => {
+    const turnWindow = 3;
+    const wiring = new ToolCallLedgerWiring(new ToolCallLedger(turnWindow));
+    const registry = makeRegistry('my_tool', 2);
+    const c = toolCall('my_tool', { q: 'x' });
+    const record = (): void => {
+      // Record through the same fingerprint the dispatcher uses.
+      wiring.record(c.name, repeatFailureFingerprint(c), err('RESOURCE_EXHAUSTED'));
+    };
+
+    wiring.beginRound();
+    record();
+    wiring.beginRound();
+    record();
+    expect(checkPreflightResourceGate(c, wiring, registry)).not.toBeNull();
+
+    // Advance past the window with no further observations of this call.
+    for (let i = 0; i <= turnWindow + 1; i++) wiring.beginRound();
+    expect(wiring.lookup(c)).toHaveLength(0);
+    expect(checkPreflightResourceGate(c, wiring, registry)).toBeNull();
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -239,7 +284,17 @@ describe('DEFAULT_PREFLIGHT_REGISTRY — web_scrape', () => {
     expect(WEB_SCRAPE_RATE_LIMIT_PRECONDITION.isExhaustionError('429 Too Many Requests')).toBe(true);
     expect(WEB_SCRAPE_RATE_LIMIT_PRECONDITION.isExhaustionError('search mode is unavailable')).toBe(true);
     expect(WEB_SCRAPE_RATE_LIMIT_PRECONDITION.isExhaustionError('quota exceeded')).toBe(true);
-    expect(WEB_SCRAPE_RATE_LIMIT_PRECONDITION.isExhaustionError('EXA_API_KEY not set')).toBe(true);
+    expect(
+      WEB_SCRAPE_RATE_LIMIT_PRECONDITION.isExhaustionError(
+        'web_scrape search mode requires a search backend. Set EXA_API_KEY (free tier at https://exa.ai)',
+      ),
+    ).toBe(true);
+  });
+
+  it('does not flag errors that merely mention EXA_API_KEY', () => {
+    expect(
+      WEB_SCRAPE_RATE_LIMIT_PRECONDITION.isExhaustionError('invalid URL; note EXA_API_KEY is configured'),
+    ).toBe(false);
   });
 
   it('does not flag unrelated web_scrape errors', () => {
@@ -290,33 +345,46 @@ describe('integration — SessionToolDispatcher wires preflight gate', () => {
     const { SessionToolDispatcher } = await import('./dispatcher.js');
     const wiring = new ToolCallLedgerWiring(new ToolCallLedger(10));
 
-    // Every dispatcher in this test returns a rate-limit error from web_scrape
-    const makeD = () =>
-      new SessionToolDispatcher({
-        handlers: new Map([['web_scrape', async () => rateLimitErr()]]),
-        schemas: [
-          {
-            name: 'web_scrape',
-            description: 'scrape',
-            input_schema: { type: 'object' as const, properties: {} },
+    // One session-lifetime dispatcher: each execute() call is one provider-loop
+    // entry, so beginRound() advances the shared ledger's round per call.
+    let handlerCalls = 0;
+    const dispatcher = new SessionToolDispatcher({
+      handlers: new Map([
+        [
+          'web_scrape',
+          async () => {
+            handlerCalls += 1;
+            return rateLimitErr();
           },
         ],
-        hookRegistry: undefined,
-        toolCallLedger: wiring,
-      });
+      ]),
+      schemas: [
+        {
+          name: 'web_scrape',
+          description: 'scrape',
+          input_schema: { type: 'object' as const, properties: {} },
+        },
+      ],
+      hookRegistry: undefined,
+      toolCallLedger: wiring,
+    });
 
     const webScrapeCall = toolCall('web_scrape', { url: 'https://example.com', mode: 'search' });
 
     // Execute threshold times — the gate checks BEFORE execution so each of
     // these actually runs and records an error. Gate fires on call threshold+1.
     for (let i = 0; i < DEFAULT_RESOURCE_GATE_THRESHOLD; i++) {
-      const result = await makeD().execute(webScrapeCall);
+      const result = await dispatcher.execute(webScrapeCall);
       expect(result.isError).toBe(true);
       expect(result.content).not.toMatch(/pre-flight resource gate/i);
     }
+    // Each execute() advanced the round exactly once (round index is 0-based).
+    expect(wiring.currentRound).toBe(DEFAULT_RESOURCE_GATE_THRESHOLD - 1);
+    expect(handlerCalls).toBe(DEFAULT_RESOURCE_GATE_THRESHOLD);
 
     // Next call: threshold errors are in the ledger, gate fires before execution
-    const suppressed = await makeD().execute(webScrapeCall);
+    const suppressed = await dispatcher.execute(webScrapeCall);
+    expect(handlerCalls).toBe(DEFAULT_RESOURCE_GATE_THRESHOLD);
     expect(suppressed.isError).toBe(true);
     expect(suppressed.failureClass).toBe('repeat-failure');
     expect(suppressed.content).toMatch(/pre-flight resource gate/i);
@@ -330,26 +398,25 @@ describe('integration — SessionToolDispatcher wires preflight gate', () => {
     // Empty registry — no preconditions → gate never fires
     const emptyRegistry = new PreflightResourceRegistry([]);
 
-    const makeD = () =>
-      new SessionToolDispatcher({
-        handlers: new Map([['web_scrape', async () => rateLimitErr()]]),
-        schemas: [
-          {
-            name: 'web_scrape',
-            description: 'scrape',
-            input_schema: { type: 'object' as const, properties: {} },
-          },
-        ],
-        hookRegistry: undefined,
-        toolCallLedger: wiring,
-        preflightRegistry: emptyRegistry,
-      });
+    const dispatcher = new SessionToolDispatcher({
+      handlers: new Map([['web_scrape', async () => rateLimitErr()]]),
+      schemas: [
+        {
+          name: 'web_scrape',
+          description: 'scrape',
+          input_schema: { type: 'object' as const, properties: {} },
+        },
+      ],
+      hookRegistry: undefined,
+      toolCallLedger: wiring,
+      preflightRegistry: emptyRegistry,
+    });
 
     const webScrapeCall = toolCall('web_scrape', { url: 'https://example.com', mode: 'search' });
 
     // Well above threshold — but empty registry means gate never fires
     for (let i = 0; i < DEFAULT_RESOURCE_GATE_THRESHOLD + 5; i++) {
-      const result = await makeD().execute(webScrapeCall);
+      const result = await dispatcher.execute(webScrapeCall);
       expect(result.content).not.toMatch(/pre-flight resource gate/i);
     }
   });
