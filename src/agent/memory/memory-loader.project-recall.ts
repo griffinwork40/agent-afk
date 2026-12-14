@@ -119,12 +119,13 @@ export function injectProjectRecall(
     // bare term — prevents SqliteError on hyphenated/dotted project names
     // (e.g. "agent-afk" would otherwise be parsed as `agent` MINUS `afk`).
     const ftsQuery = `"${projectName.replace(/"/g, '""')}"`;
-    const allFacts = activeStore.searchFacts(ftsQuery, { limit: PROJECT_RECALL_CAP * 3 });
-
-    // Filter out episode-category facts — those are handled by episodeRecall.
-    const facts: Fact[] = allFacts
-      .filter((f) => f.category !== 'episode')
-      .slice(0, PROJECT_RECALL_CAP);
+    // Exclude episode-category facts inside the query (they are handled by
+    // episodeRecall). Filtering after the search let episodes crowd real facts
+    // out of the LIMIT window and bumped access counts on discarded rows.
+    const facts: Fact[] = activeStore.searchFacts(ftsQuery, {
+      limit: PROJECT_RECALL_CAP,
+      excludeCategory: 'episode',
+    });
 
     if (facts.length === 0) return config;
 

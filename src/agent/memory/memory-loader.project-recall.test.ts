@@ -20,6 +20,7 @@ import { tmpdir } from 'os';
 import { MemoryStore } from './memory-store.js';
 import { injectProjectRecall } from './memory-loader.project-recall.js';
 import type { AgentConfig } from '../types/config-types.js';
+import { estimateTokens } from './estimate-tokens.js';
 
 // ---------------------------------------------------------------------------
 // Mock env so we can flip AFK_FACT_RECALL per-test without touching
@@ -239,6 +240,8 @@ describe('injectProjectRecall', () => {
     // Rough char cap: 800 tokens × 4 chars/token = 3200 chars.
     // 5 × 1000 = 5000 chars >> 3200, so at most ~3 facts can survive.
     expect(separatorCount + 1).toBeLessThan(5);
+    // The assembled block itself must fit the 800-token cap.
+    expect(estimateTokens(recall)).toBeLessThanOrEqual(800);
   });
 
   // ── 6. Sanitizes XML tags in fact content ─────────────────────────────────
@@ -305,5 +308,57 @@ describe('injectProjectRecall', () => {
     const recall = result.projectRecall ?? '';
     expect(recall).not.toContain('[episode]');
     expect(recall).toContain('[learning]');
+  });
+
+  it('fills all slots with real facts when episodes outnumber them in the top-N', () => {
+    mockEnv['AFK_FACT_RECALL'] = '1';
+    const projectName = `afk-crowd-proj-${Date.now()}`;
+
+    // 50 short, name-dense episodes rank above the facts under BM25 and would
+    // fill any 30-row window that is filtered only after the search.
+    const episodeIds: number[] = [];
+    for (let i = 0; i < 50; i++) {
+      episodeIds.push(
+        store.storeFact({
+          category: 'episode',
+          content: `${projectName} ${projectName} ${projectName} episode ${i}`,
+          source_surface: 'episode-synthesis',
+        }),
+      );
+    }
+    for (let i = 0; i < 12; i++) {
+      storeFact(
+        store,
+        projectName,
+        'convention',
+        `fact ${i}: ${projectName} ${'uses a long descriptive convention note '.repeat(3)}`,
+      );
+    }
+
+    // Sanity: an unfiltered top-30 is dominated by episodes.
+    const unfiltered = store.searchFacts(`"${projectName}"`, { limit: 30 });
+    expect(unfiltered.filter((f) => f.category !== 'episode').length).toBeLessThan(10);
+
+    const config = makeConfig({ cwd: cwdFor(projectName) });
+    const result = injectProjectRecall(config, tmpDir, cwdFor(projectName), store);
+
+    const recall = result.projectRecall ?? '';
+    expect(recall).not.toContain('[episode]');
+    expect((recall.match(/\[convention\]/g) ?? []).length).toBe(10);
+  });
+
+  it('does not bump access counts on episode rows', () => {
+    mockEnv['AFK_FACT_RECALL'] = '1';
+    const projectName = `afk-access-proj-${Date.now()}`;
+    const episodeId = storeEpisodeFact(store, projectName);
+    storeFact(store, projectName, 'learning', `${projectName} uses pnpm workspaces`);
+
+    injectProjectRecall(makeConfig(), tmpDir, cwdFor(projectName), store);
+
+    const episode = store
+      .searchFacts(`"${projectName}"`, { category: 'episode' })
+      .find((f) => f.id === episodeId);
+    // The lookup above bumps the count once; the recall call must not have.
+    expect(episode?.access_count).toBe(1);
   });
 });
