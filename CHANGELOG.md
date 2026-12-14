@@ -12,6 +12,19 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+### Added
+- upgrade astra alias from gpt-6.2-astra to gpt-6.3-astra (#5756) (7c39e7af4)
+
+### Fixed
+- make Windows CLI chat smoke test soft-fail (#5758) (fc7f4f1b3)
+
+### Changed
+- bump next from 16.5.0 to 16.5.1 in /website (#5746) (4821e976f)
+- bump vite (#5749) (124ca3c21)
+- bump the dashboard-prod-minor-patch group (#5747) (7f1ed4224)
+- bump the actions-minor-patch group with 2 updates (#5748) (966c79e4e)
+- bump the prod-minor-patch group with 5 updates (#5750) (e3962ce58)
+
 ## [7.7.0] - 2026-12-13
 
 ### Added
