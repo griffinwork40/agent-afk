@@ -160,4 +160,12 @@ describe('Windows CI sharding contract', () => {
     expect(job('smoke-windows')).toContain('runs-on: windows-2022');
     expect(job('test-pty')).toContain('run: pnpm test:pty');
   });
+
+  it('requires offline Windows chat without repository secrets even on forks', () => {
+    const smoke = job('smoke-windows');
+    expect(smoke).not.toMatch(/secrets\.|^\s*(?:if|continue-on-error):/m);
+    expect(smoke).toContain('ANTHROPIC_BASE_URL: http://127.0.0.1:41893');
+    expect(smoke).toContain('node --import ./tests/fixtures/windows-chat.mjs dist/cli.mjs chat');
+    expect(smoke).toContain('ConvertFrom-Json -InputObject $json');
+  });
 });
