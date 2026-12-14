@@ -631,7 +631,10 @@ jobs:
         # It is therefore always skipped for fork PRs, where GitHub withholds
         # repository secrets. The mandatory --version step above still exercises
         # the full boot path; this step adds a real API round-trip when possible.
+        # continue-on-error: API failures (rate limit, expired key, quota
+        # exhaustion) must not block CI — the --version step is the hard gate.
         if: ${{ env.ANTHROPIC_API_KEY != '' }}
+        continue-on-error: true
         shell: pwsh
         run: |
           # Capture stdout and stderr separately.
