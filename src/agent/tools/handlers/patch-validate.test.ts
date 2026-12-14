@@ -10,6 +10,7 @@ import path from 'path';
 import { randomBytes, createHash } from 'crypto';
 import { validatePatchChanges } from './patch-validate.js';
 import type { PatchFileChange } from './patch-validate.js';
+import { realpathSafe } from './_cwd-utils.js';
 
 // Scratch directory outside the repo working tree.
 const tempDir = path.join(
@@ -56,7 +57,7 @@ describe('validatePatchChanges', () => {
     const result = await validatePatchChanges(changes, tempDir, makeCtx());
     expect(result.valid).toBe(true);
     expect(result.errors).toHaveLength(0);
-    expect(result.fileContents.get(filePath)).toBe('hello\n');
+    expect(result.fileContents.get(realpathSafe(filePath))).toBe('hello\n');
   });
 
   it('passes for a valid edit change', async () => {
@@ -246,8 +247,8 @@ describe('validatePatchChanges', () => {
     const result = await validatePatchChanges(changes, tempDir, makeCtx());
     expect(result.valid).toBe(true);
     // Sentinel: null means the file did not exist before the patch.
-    expect(result.fileContents.has(newFilePath)).toBe(true);
-    expect(result.fileContents.get(newFilePath)).toBeNull();
+    expect(result.fileContents.has(realpathSafe(newFilePath))).toBe(true);
+    expect(result.fileContents.get(realpathSafe(newFilePath))).toBeNull();
   });
 
   it('edit_not_found stops further edit validation for that file', async () => {

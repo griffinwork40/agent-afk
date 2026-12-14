@@ -215,4 +215,20 @@ describe('applyPatch (engine duplicate-destination guard)', () => {
       applyPatch(changes, fileContents, tempDir, false),
     ).rejects.toThrow(/duplicate destination at plan time/);
   });
+
+  it('throws on duplicate destination paths in direct engine call', async () => {
+    // Spec item 2: named test for the engine-level duplicate guard.
+    // Two PatchFileChange entries with identical resolved paths bypass the
+    // validator and hit the engine's own seenInPlan contract check.
+    const filePath = await writeTemp('dup-direct.txt', 'hello\n');
+    const changes: PatchFileChange[] = [
+      { path: filePath, content: 'first\n' },
+      { path: filePath, content: 'second\n' },
+    ];
+    const fileContents = new Map<string, string | null>([[filePath, 'hello\n']]);
+
+    await expect(
+      applyPatch(changes, fileContents, tempDir, true),
+    ).rejects.toThrow('duplicate destination at plan time');
+  });
 });

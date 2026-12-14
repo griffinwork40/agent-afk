@@ -188,13 +188,13 @@ export async function validatePatchChanges(
       // New file with `content` only — that's fine; record null as the
       // sentinel meaning "did not exist before the patch" so the engine can
       // distinguish a new file (null) from an existing empty file ('').
-      fileContents.set(resolvedPath, null);
+      fileContents.set(realpathSafe(resolvedPath), null);
       currentContent = '';
     }
 
     // Store content for rollback (only when not already set by the new-file branch above).
-    if (!fileContents.has(resolvedPath)) {
-      fileContents.set(resolvedPath, currentContent);
+    if (!fileContents.has(realpathSafe(resolvedPath))) {
+      fileContents.set(realpathSafe(resolvedPath), currentContent);
     }
 
     // 6. Hash verification (if expected_hash provided).
