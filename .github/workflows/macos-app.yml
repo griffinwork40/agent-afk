@@ -1,0 +1,87 @@
+name: macOS App
+
+# Builds Agent AFK.app (+ .app.zip and .dmg) on a macOS runner and attaches
+# them to an existing GitHub Release.
+#
+# Contract: the release for `tag` must already exist. publish.yml creates it
+# (without assets) and then calls this workflow, so a broken .app build can
+# never block the npm publish or the release itself. agentafk.com's download
+# button points at releases/latest/download/Agent-AFK.dmg, so a release that
+# lacks the DMG 404s there.
+#
+# Re-run for a release that is missing its assets (dispatch from main, not
+# from the tag: a tag's own copy of this file may not exist or may be stale):
+#   gh workflow run macos-app.yml --ref main -f tag=vX.Y.Z
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag to build and attach assets to (e.g. v7.8.0)
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build and attach assets to (e.g. v7.8.0)
+        required: true
+        type: string
+
+concurrency:
+  group: macos-app-${{ inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  build:
+    name: Build and attach macOS app
+    # macOS on purpose: iconutil, codesign and hdiutil are macOS-only. The
+    # Linux png2icns path failed every release from v7.7.0 on, which skipped
+    # the GitHub Release and left the site's download link 404ing.
+    runs-on: macos-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write    # gh release upload
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Verify release exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName
+
+      - name: Build .app, zip and DMG
+        run: |
+          brew install librsvg
+          bash packaging/macos/build-app.sh --zip --dmg
+
+      - name: Smoke-test bundle
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          APP="packaging/macos/build/Agent AFK.app"
+          test -f "$APP/Contents/Info.plist"
+          test -x "$APP/Contents/MacOS/launch"
+          test -f "$APP/Contents/Resources/AppIcon.icns"
+          # Version stamped from package.json must match the tag.
+          VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")
+          test "v$VERSION" = "$TAG" || { echo "::error::bundle version $VERSION != $TAG"; exit 1; }
+          codesign --verify --deep --strict "$APP"
+          test -f packaging/macos/build/Agent-AFK.app.zip
+          hdiutil verify packaging/macos/build/Agent-AFK.dmg
+          echo "✓ bundle, zip and DMG verified"
+
+      - name: Attach assets to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            packaging/macos/build/Agent-AFK.dmg \
+            packaging/macos/build/Agent-AFK.app.zip

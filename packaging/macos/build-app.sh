@@ -110,17 +110,17 @@ ICNS_PATH="$TMPDIR_ROOT/AppIcon.icns"
 if [ "$ICNS_TOOL" = "iconutil" ]; then
   iconutil -c icns "$ICONSET_DIR" -o "$ICNS_PATH"
 else
-  # Pass both @1x and @2x slots; png2icns maps by pixel size to icns resource types
-  # png2icns accepts individual PNGs (subset of sizes it supports)
+  # Invariant: png2icns maps each PNG to an icns resource type by PIXEL size
+  # and exits 1 on a duplicate type. Pass exactly one PNG per size.
+  # History: passing @2x slots too (16@2x=32px, 128@2x=256px, 256@2x=512px)
+  # collided with the @1x files, failed the v7.7.0 and v7.8.0 publish runs,
+  # and skipped their GitHub Releases.
   png2icns "$ICNS_PATH" \
     "$ICONSET_DIR/icon_16x16.png" \
     "$ICONSET_DIR/icon_32x32.png" \
     "$ICONSET_DIR/icon_128x128.png" \
     "$ICONSET_DIR/icon_256x256.png" \
     "$ICONSET_DIR/icon_512x512.png" \
-    "$ICONSET_DIR/icon_16x16@2x.png" \
-    "$ICONSET_DIR/icon_128x128@2x.png" \
-    "$ICONSET_DIR/icon_256x256@2x.png" \
     "$ICONSET_DIR/icon_512x512@2x.png"
 fi
 
@@ -145,18 +145,8 @@ rm -rf "$TMPDIR_ROOT"
 echo ""
 echo "✓ Built: $APP_DIR"
 
-if [ "$ZIP" = true ]; then
-  ZIP_PATH="$OUT_DIR/Agent-AFK.app.zip"
-  (cd "$OUT_DIR" && zip -qr "Agent-AFK.app.zip" "Agent AFK.app")
-  echo "✓ Zipped: $ZIP_PATH"
-fi
-
-echo ""
-echo "To install:"
-echo "  cp -r \"$APP_DIR\" /Applications/"
-echo ""
-echo "Or drag it to your Applications folder in Finder."
 # ── ad-hoc codesign ─────────────────────────────────────────────────
+# Invariant: sign BEFORE zipping/DMG so both archives carry the signed bundle.
 # Without a signature, macOS Gatekeeper blocks the .app on first launch.
 # Ad-hoc signing (no Apple Developer ID) clears the quarantine gate for
 # locally-built bundles. Full notarization requires a paid Developer ID
@@ -172,6 +162,18 @@ echo ""
 echo "Note: This build uses ad-hoc signing. For distribution outside this"
 echo "machine, the .app needs a Developer ID signature and notarization."
 echo "See: https://support.apple.com/en-us/102445"
+
+if [ "$ZIP" = true ]; then
+  ZIP_PATH="$OUT_DIR/Agent-AFK.app.zip"
+  (cd "$OUT_DIR" && zip -qr "Agent-AFK.app.zip" "Agent AFK.app")
+  echo "✓ Zipped: $ZIP_PATH"
+fi
+
+echo ""
+echo "To install:"
+echo "  cp -r \"$APP_DIR\" /Applications/"
+echo ""
+echo "Or drag it to your Applications folder in Finder."
 
 # ── DMG creation ─────────────────────────────────────────────────────
 # Contract: --dmg requires hdiutil (macOS-only). Creates a compressed
