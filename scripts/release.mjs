@@ -148,7 +148,8 @@ sh(`git push origin ${branch}`, { mutates: true, inherit: true });
 // published artefact may be broken, so we abort early rather than let publish run.
 {
   const releaseSha = dryRun ? '<release-sha>' : sh('git rev-parse HEAD');
-  console.log(`\nChecking CI for release commit ${releaseSha.slice(0, 7)}…`);
+  const displaySha = dryRun ? '<release-sha>' : releaseSha.slice(0, 7);
+  console.log(`\nChecking CI for release commit ${displaySha}…`);
 
   if (dryRun) {
     console.log('[dry-run] would poll gh run list --commit <sha> for CI conclusion');
@@ -238,7 +239,7 @@ sh(`git push origin ${branch}`, { mutates: true, inherit: true });
           );
           if (failed.length > 0) {
             fail(
-              `CI is red on ${releaseSha.slice(0, 7)}:\n` +
+              `CI is red on ${displaySha}:\n` +
               failed.map((r) => `  • ${r.name}: ${r.conclusion} (run ${r.databaseId})`).join('\n') +
               '\nFix the failures, merge/push, and re-run release.',
             );

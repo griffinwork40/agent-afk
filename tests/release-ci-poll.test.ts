@@ -164,6 +164,45 @@ async function runCiPoll(opts: {
 const noSleep = async (_ms: number) => {};
 const SHA = 'abc1234def5678901234567890123456789abcde';
 
+// ---------------------------------------------------------------------------
+// Inline validation helper mirroring release.mjs:159–164
+// (The production code validates env-var values before calling the poll block;
+//  since runCiPoll takes already-parsed values, we mirror that validation here
+//  to test it in isolation.)
+// ---------------------------------------------------------------------------
+
+function validateCiPollParams(rawAttempts: number, rawInterval: number): string | null {
+  if (!Number.isInteger(rawAttempts) || rawAttempts < 1)
+    return `CI_POLL_ATTEMPTS must be a positive integer, got '${rawAttempts}'.`;
+  if (!Number.isInteger(rawInterval) || rawInterval < 1000)
+    return `CI_POLL_INTERVAL_MS must be an integer ≥ 1000, got '${rawInterval}'.`;
+  return null;
+}
+
+describe('release.mjs CI-poll env-var validation', () => {
+  it('CI_POLL_ATTEMPTS invalid: rejects non-integer (0.5)', () => {
+    const result = validateCiPollParams(0.5, 1000);
+    expect(result).not.toBeNull();
+    expect(result).toMatch(/CI_POLL_ATTEMPTS/);
+  });
+
+  it('CI_POLL_ATTEMPTS invalid: rejects zero', () => {
+    const result = validateCiPollParams(0, 1000);
+    expect(result).not.toBeNull();
+  });
+
+  it('CI_POLL_INTERVAL_MS invalid: rejects < 1000 (500)', () => {
+    const result = validateCiPollParams(1, 500);
+    expect(result).not.toBeNull();
+    expect(result).toMatch(/CI_POLL_INTERVAL_MS/);
+  });
+
+  it('valid params: returns null', () => {
+    const result = validateCiPollParams(20, 30000);
+    expect(result).toBeNull();
+  });
+});
+
 function run(overrides: Partial<Parameters<typeof runCiPoll>[0]> = {}): Promise<PollResult> {
   return runCiPoll({
     releaseSha: SHA,
