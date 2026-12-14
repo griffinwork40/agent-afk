@@ -38,6 +38,15 @@ const _gmailSchemas: readonly AnthropicToolDef[] = buildCliToolSchemas(GMAIL_MAN
  * True when `AFK_GOG_BIN` is set to a non-empty value, indicating the gog CLI
  * binary has been explicitly configured. Read live per call (mirrors
  * `isDesktopEnabled()` lazy-getter pattern so tests can mutate `process.env`).
+ *
+ * NOTE: `getGogBinPath()` in `paths.cli-adapter.ts` falls back to
+ * `/opt/homebrew/bin/gog` when `AFK_GOG_BIN` is unset, so the binary may be
+ * present even when this gate returns `false`. The gate is intentional: Gmail
+ * tools are opt-in and must not be advertised unless the operator has explicitly
+ * configured the binary path. Any code path that bypasses the schema layer and
+ * calls `getGogBinPath()` directly should validate `isGmailEnabled()` first, or
+ * accept that the fallback path may point to a non-existent binary (the executor
+ * handles this via `fs.access` before spawning).
  */
 export function isGmailEnabled(): boolean {
   const bin = env.AFK_GOG_BIN;

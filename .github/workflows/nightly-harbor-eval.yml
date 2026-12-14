@@ -1,8 +1,10 @@
 name: Nightly Harbor Eval
 
 on:
-  schedule:
-    - cron: '23 3 * * *'
+  # schedule disabled 2026-12-12 — eval burns API credits nightly;
+  # re-enable when budget allows or switch to weekly.
+  # schedule:
+  #   - cron: '23 3 * * *'
   workflow_dispatch:
 
 concurrency:
