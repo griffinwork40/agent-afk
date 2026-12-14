@@ -119,6 +119,19 @@ describe('renderChat', () => {
     expect(stripAnsi(inputLine(s, 80))).toContain(`${COUNTER_FROM}/500`);
   });
 
+  it('renders " · N new" count label when messages arrive while scrolled up', () => {
+    const s = state();
+    for (let i = 0; i < 20; i++) addMessage(s, msg({ text: `m${i}` }));
+    scrollUp(s, 10);
+    addMessage(s, msg({ text: 'new1' }));
+    addMessage(s, msg({ text: 'new2' }));
+    addMessage(s, msg({ text: 'new3' }));
+    const lines = plain(renderChat(s, 80, 10).lines);
+    const hintLine = lines.find((l) => l.includes('new messages below'));
+    expect(hintLine).toBeDefined();
+    expect(hintLine).toContain(' · 3 new');
+  });
+
   it('shows the banner when set', () => {
     const s = state();
     s.banner = 'Your agent has results waiting. Esc to return.';

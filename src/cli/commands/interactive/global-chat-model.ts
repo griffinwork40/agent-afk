@@ -49,8 +49,9 @@ export interface ChatViewState {
    * Count of non-muted messages that arrived while the view was scrolled up
    * (i.e. while `frozenSeq` was set). Reset to 0 when the user scrolls back
    * to the bottom. Rendered alongside the "new messages below" hint.
+   * @internal
    */
-  unseenCount: number;
+  unseenCount?: number;
   input: string;
   sending: boolean;
   status: ChatConnectionStatus;
@@ -95,14 +96,14 @@ export function addMessage(state: ChatViewState, msg: Msg): boolean {
   push(state, entry);
   if (state.frozenSeq !== null && !state.muted.has(msg.pubkey)) {
     state.unseen = true;
-    state.unseenCount++;
+    state.unseenCount = (state.unseenCount ?? 0) + 1;
   }
   return true;
 }
 
 export function addSystem(state: ChatViewState, text: string, level: 'info' | 'error' = 'info'): void {
   push(state, { kind: 'system', seq: state.nextSeq++, level, text: sanitizeChatText(text) });
-  if (state.frozenSeq !== null) { state.unseen = true; state.unseenCount++; }
+  if (state.frozenSeq !== null) { state.unseen = true; }
 }
 
 export function applyWelcome(state: ChatViewState, welcome: ChatWelcome): void {

@@ -139,7 +139,7 @@ function startSession(deps: GlobalChatViewDeps, pre: Preload, resolve: (o: Globa
   let inputTruncated = false;
   let outageShown = false;
   let reconnects = 0;
-  const unseenRef = { last: 0 };
+  const unseenRef = { last: -1 };
 
   // Teardown is written before setup (ordered-sequence rule).
   const detach = (): void => {
@@ -173,7 +173,7 @@ function startSession(deps: GlobalChatViewDeps, pre: Preload, resolve: (o: Globa
     clampScroll(state, frame.maxScroll);
     if (state.scroll !== before) frame = renderChat(state, cols, rows);
     paintFrame(stdout, frame.lines);
-    notifyUnseenCount(deps, state.unseenCount, unseenRef);
+    notifyUnseenCount(deps, state.unseenCount ?? 0, unseenRef);
   };
   // Coalesce: a burst of incoming messages schedules one paint, not one each.
   const paint = (): void => {
