@@ -7,7 +7,6 @@
  * @module agent/worktree-sweep
  */
 
-import { existsSync } from 'node:fs';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { getWorktreeSweepLockPath, getTelemetryPath } from '../../paths.js';
@@ -24,6 +23,7 @@ import {
   LockContestedError,
 } from './worktree-sweep.lock.js';
 import {
+  type ParsedWorktree,
   type WorktreeMeta,
   type WorktreeCandidate,
   type WorktreeVerdict,
@@ -35,6 +35,7 @@ import {
 export { MIN_EMPTY_AGE_MS } from './worktree-sweep.classify.js';
 import { applySchedulePin, loadSchedulePinsForSweep } from './worktree-sweep.schedule-pins.js';
 import { readLiveSessionCwds } from './worktree-sweep.liveness.js';
+import { isMissingRegistrationPath, sweepOrphanRegistrations } from './worktree-sweep.orphans.js';
 import {
   sweepOrphanDirs,
   collectOrphanDirs,
@@ -93,7 +94,7 @@ export interface SweepOptions {
    * Skip the soft-launch valve that forces dry-run for the first 3
    * successful sweeps. Callers that have their own narrower verdict
    * allowlist (e.g. the REPL boot-time pass, which only reaps `empty`,
-   * `orphaned-dir`, `orphaned-registration`, and `dead-owner`) don't
+   * `orphaned-dir`, and `dead-owner`) don't
    * need the valve's daemon-cron-specific safety net and would otherwise
    * be stuck in dry-run until the daemon ran 3 times — defeating the
    * point of running on boot at all.
@@ -193,40 +194,6 @@ function buildBlocker(
 }
 
 // ---------------------------------------------------------------------------
-// Orphan cleanup helper
-// ---------------------------------------------------------------------------
-
-/**
- * Unlock locked orphans and run `git worktree prune` to clear stale
- * registrations. `git worktree prune` skips locked entries, so a locked
- * registration whose directory is gone survives indefinitely without the
- * explicit unlock step.
- */
-async function pruneOrphanedRegistrations(
-  lockedOrphansToUnlock: string[],
-  execFile: ExecFileFn,
-  repoRoot: string,
-  warnings: string[],
-): Promise<void> {
-  for (const orphanPath of lockedOrphansToUnlock) {
-    try {
-      await execFile('git', ['-C', repoRoot, 'worktree', 'unlock', orphanPath]);
-    } catch (err) {
-      warnings.push(
-        `[WARN] Failed to unlock orphaned worktree ${orphanPath}: ${errorMessage(err)}`,
-      );
-    }
-  }
-  try {
-    await execFile('git', ['-C', repoRoot, 'worktree', 'prune']);
-  } catch (err) {
-    warnings.push(
-      `[ERROR] git worktree prune failed: ${errorMessage(err)}`,
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Public entry point: runSweep()
 // ---------------------------------------------------------------------------
 
@@ -279,7 +246,7 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
 
   try {
     // List all registered worktrees
-    const listResult = await execFile('git', ['-C', repoRoot, 'worktree', 'list', '--porcelain']);
+    const listResult = await execFile('git', ['-C', repoRoot, 'worktree', 'list', '--porcelain', '-z']);
     const parsed = parseWorktreeList(listResult.stdout);
 
     // Identify .afk-worktrees/ directory
@@ -302,34 +269,29 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
     const liveSessionCwds = await readLiveSessionCwds(options.readPresence);
     const schedulePins = await loadSchedulePinsForSweep(parsed, result.warnings, options.schedulesPath);
 
-    // Process registered worktrees (skip main/bare)
-    let hasOrphanedRegistrations = false;
     const mainPath = parsed[0]?.path;
-    // The main worktree's HEAD is the fallback base for the commits-ahead
-    // count when a candidate's meta has no recorded `baseSha` (see below).
+    // Fallback for commits-ahead when a candidate lacks a recorded baseSha.
     const mainHead = parsed[0]?.head;
-
-    const lockedOrphansToUnlock: string[] = [];
+    const orphanRegistrations: ParsedWorktree[] = [];
 
     for (const entry of parsed) {
       // Skip main worktree and bare repos
       if (entry.path === mainPath || entry.isBare) continue;
 
-      // Invariant: orphaned-registration is a liveness fact — the directory
-      // is gone, so there is nothing to classify. Runs before the scope
-      // guard so foreign registrations (outside .afk-worktrees/) are caught.
-      if (!existsSync(entry.path)) {
-        result.candidates.push({
-          path: entry.path,
-          verdict: 'orphaned-registration',
-          owner: 'unknown',
-          ageMs: 0,
-          branch: shortBranchName(entry.branch),
-          blocker: '',
-        });
-        if (!effectiveDryRun) {
-          hasOrphanedRegistrations = true;
-          if (entry.locked) lockedOrphansToUnlock.push(entry.path);
+      // Missing registrations have no owner metadata. Only an all-scope
+      // pass may report them, including those outside .afk-worktrees/.
+      if (isMissingRegistrationPath(entry.path)) {
+        if (scope === 'all') {
+          orphanRegistrations.push(entry);
+          result.candidates.push({
+            path: entry.path,
+            verdict: 'orphaned-registration',
+            owner: 'unknown',
+            ageMs: 0,
+            branch: shortBranchName(entry.branch),
+            lockReason: entry.lockReason,
+            blocker: '',
+          });
         }
         continue;
       }
@@ -403,10 +365,8 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
       }
     }
 
-    if (hasOrphanedRegistrations && !effectiveDryRun) {
-      await pruneOrphanedRegistrations(
-        lockedOrphansToUnlock, execFile, repoRoot, result.warnings,
-      );
+    if (scope === 'all' && !effectiveDryRun) {
+      await sweepOrphanRegistrations(repoRoot, execFile, orphanRegistrations, result);
     }
   } finally {
     if (releaseLock) await releaseLock();

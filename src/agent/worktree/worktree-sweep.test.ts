@@ -948,8 +948,11 @@ describe('orphaned-dir-cleanup', () => {
 // ---------------------------------------------------------------------------
 
 describe('orphaned-registration-prune', () => {
-  it('calls git worktree prune exactly once even with multiple orphaned registrations', async () => {
-    // Two paths that appear in git list but don't exist on disk
+  it('removes each orphaned registration with a targeted git worktree remove (not prune)', async () => {
+    // Two paths that appear in git list but don't exist on disk.
+    // The old implementation used `git worktree prune` once; the new one
+    // uses targeted `git worktree remove -- <path>` per entry so that a
+    // failure on one path does not silently swallow the other (blocker #3).
     const ghost1 = join(afkWorktreesDir, 'afk-ghost-1');
     const ghost2 = join(afkWorktreesDir, 'afk-ghost-2');
 
@@ -977,11 +980,19 @@ describe('orphaned-registration-prune', () => {
     const orphanReg = result.candidates.filter((c) => c.verdict === 'orphaned-registration');
     expect(orphanReg).toHaveLength(2);
 
-    // git worktree prune should be called exactly once
+    // git worktree prune must NOT be called — targeted remove is used instead.
     const pruneCalls = mock.calls.filter(
       (c) => c.args.includes('worktree') && c.args.includes('prune') && !c.args.includes('list'),
     );
-    expect(pruneCalls).toHaveLength(1);
+    expect(pruneCalls).toHaveLength(0);
+
+    // Two targeted remove calls — one per ghost path.
+    const removeCalls = mock.calls.filter(
+      (c) => c.args.includes('worktree') && c.args.includes('remove'),
+    );
+    expect(removeCalls).toHaveLength(2);
+    expect(result.removed).toContain(ghost1);
+    expect(result.removed).toContain(ghost2);
   });
 });
 
@@ -1018,11 +1029,18 @@ describe('foreign-orphaned-registration', () => {
     expect(orphans[0]?.owner).toBe('unknown');
   });
 
-  it('unlocks locked foreign orphan before prune', async () => {
+  it('unlocks afk-locked foreign orphan then removes it (targeted, not prune)', async () => {
+    // A locked foreign orphan whose lockReason starts with 'afk:' is managed
+    // by this engine. The new protocol (blocker #3): unlock → targeted remove,
+    // never global `git worktree prune`.
     const foreignPath = join(repoRoot, '..', 'afk-foreign-ghost-locked');
 
     const mainBlock = worktreeBlock({ path: repoRoot });
-    const foreignBlock = worktreeBlock({ path: foreignPath, head: 'fff222', locked: true });
+    // Build the block manually with an explicit afk: lockReason so the engine
+    // recognises it as its own and proceeds with unlock+remove.
+    const foreignBlock =
+      `worktree ${foreignPath}\nHEAD fff222\nbranch refs/heads/afk/test-branch\n` +
+      `locked afk: isolated-worktree preserved (commits-ahead)`;
     const porcelainOut = `${mainBlock}\n\n${foreignBlock}\n`;
 
     const mock = makeMock(async ({ args }) => {
@@ -1043,25 +1061,35 @@ describe('foreign-orphaned-registration', () => {
     const orphans = result.candidates.filter((c) => c.verdict === 'orphaned-registration');
     expect(orphans).toHaveLength(1);
 
-    // Unlock must have been called for the locked orphan
+    // Unlock must have been called for the afk-locked orphan.
     const unlockCalls = mock.calls.filter(
       (c) => c.args.includes('worktree') && c.args.includes('unlock'),
     );
     expect(unlockCalls).toHaveLength(1);
     expect(unlockCalls[0]?.args).toContain(foreignPath);
 
-    // Prune must follow unlock
+    // Targeted remove must follow unlock (no prune).
+    const removeCalls = mock.calls.filter(
+      (c) => c.args.includes('worktree') && c.args.includes('remove'),
+    );
+    expect(removeCalls).toHaveLength(1);
+    expect(removeCalls[0]?.args).toContain(foreignPath);
+
+    // Ordering: unlock before remove.
+    const unlockIdx = mock.calls.indexOf(unlockCalls[0]!);
+    const removeIdx = mock.calls.indexOf(removeCalls[0]!);
+    expect(unlockIdx).toBeLessThan(removeIdx);
+
+    // No global prune.
     const pruneCalls = mock.calls.filter(
       (c) => c.args.includes('worktree') && c.args.includes('prune') && !c.args.includes('list'),
     );
-    expect(pruneCalls).toHaveLength(1);
+    expect(pruneCalls).toHaveLength(0);
 
-    const unlockIdx = mock.calls.indexOf(unlockCalls[0]!);
-    const pruneIdx = mock.calls.indexOf(pruneCalls[0]!);
-    expect(unlockIdx).toBeLessThan(pruneIdx);
+    expect(result.removed).toContain(foreignPath);
   });
 
-  it('skips unlock and prune in dry-run mode', async () => {
+  it('skips unlock and removal in dry-run mode', async () => {
     const foreignPath = join(repoRoot, '..', 'afk-foreign-ghost-dryrun');
 
     const mainBlock = worktreeBlock({ path: repoRoot });
@@ -1087,14 +1115,8 @@ describe('foreign-orphaned-registration', () => {
     const orphans = result.candidates.filter((c) => c.verdict === 'orphaned-registration');
     expect(orphans).toHaveLength(1);
 
-    // No unlock or prune in dry-run
-    const unlockCalls = mock.calls.filter((c) => c.args.includes('unlock'));
-    expect(unlockCalls).toHaveLength(0);
-
-    const pruneCalls = mock.calls.filter(
-      (c) => c.args.includes('prune') && !c.args.includes('list'),
-    );
-    expect(pruneCalls).toHaveLength(0);
+    expect(result.removed).toEqual([]);
+    expect(mock.calls.filter(c => ['unlock', 'remove', 'prune'].includes(c.args[3] ?? ''))).toHaveLength(0);
   });
 });
 
