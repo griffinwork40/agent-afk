@@ -14,12 +14,12 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
-    "lucide-react": "^1.87.0",
+    "lucide-react": "^1.89.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
-    "shiki": "^4.6.0",
+    "shiki": "^4.6.1",
     "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
@@ -33,7 +33,7 @@
     "jsdom": "^31.0.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2"
   }
 }
