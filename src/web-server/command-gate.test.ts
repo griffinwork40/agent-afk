@@ -24,7 +24,7 @@ describe('web command capability gate', () => {
 
   it.each([
     '/plan', '/retry', '/init', '/sh',
-    '/editor', '/copy', '/font-size', '/theme', '/ghost',
+    '/editor', '/copy', '/theme', '/ghost',
     '/suggestions', '/keys', '/tasks:view',
   ])('preserves unsupported command %s through positive metadata', (name) => {
     registerCommand(name);

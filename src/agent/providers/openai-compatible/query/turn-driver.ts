@@ -32,7 +32,7 @@ import { supportsVision } from '../../../model-capabilities.js';
 import { usageFromState, finalizedToolCalls, type StreamState } from '../translate.js';
 import { checkContextOverflow } from './context-overflow.js';
 import { roundContextWindowTokens } from './turn-driver.context-window.js';
-import { windDownForContextPressure, canSynthesizeUnderPressure } from './context-pressure.js';
+import { windDownForContextPressure, canSynthesizeUnderPressure, relieveChildContextPressure } from './context-pressure.js';
 import { CONTEXT_PRESSURE_WIND_DOWN } from '../../shared/context-pressure.js';
 import {
   runIteration,
@@ -458,6 +458,8 @@ export async function* runTurnInner(
         }
         continue;
       }
+      // Child-only relief: results committed by dispatchAndAppend before this point.
+      relieveChildContextPressure(ctx, appendedAt);
 
       injectRoundCapNotice(ctx.priorTurns, round, maxIterations, ctx.traceWriter);
       const roundsSpent = shouldWindDown(round, maxIterations);

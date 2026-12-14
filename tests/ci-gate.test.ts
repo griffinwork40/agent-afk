@@ -42,6 +42,7 @@ describe('aggregate CI gate', () => {
     pull_request: [0, 1, 1, 1, 0],
     schedule: [1, 1, 1, 1, 0],
     workflow_dispatch: [1, 1, 1, 1, 0],
+
     unexpected: [1, 1, 1, 1, 0],
   };
   it.each(Object.entries(skipMatrix).flatMap(([event, codes]) =>

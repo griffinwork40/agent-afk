@@ -1,6 +1,6 @@
 /**
  * Tool schemas for worktree management and configuration built-ins:
- * worktree, terminal_font_size, config_get, config_set.
+ * worktree, config_get, config_set.
  *
  * Extracted into its own file to satisfy the 350-code-line ratchet on
  * `schemas.ts` (baselined files may shrink, never grow). Imported and
@@ -100,45 +100,6 @@ export const worktreeTool: AnthropicToolDef = {
           'resolved from this path instead of the session cwd. Use when the session cwd is not ' +
           'inside a git repository (e.g. daemon tasks with cwd $HOME, research sessions, scratch ' +
           'dirs). Applies to create, keep, release, list, and remove.',
-      },
-    },
-    required: ['action'],
-  },
-};
-
-export const terminalFontSizeTool: AnthropicToolDef = {
-  name: 'terminal_font_size',
-  category: 'write',
-  concurrencySafe: false,
-  description:
-    'Get or set the terminal font size in VS Code and Cursor settings. ' +
-    'Use "action": "get" to read the current font size across all detected editors. ' +
-    'Use "action": "set" with "size": <number> to update it (range: 6–60). ' +
-    'Optionally filter to a single editor with "editor": "cursor" or "editor": "vscode". ' +
-    'Writes are atomic (temp-file + rename) and safe to use while the editor is open. ' +
-    'If the settings file contains comments (JSONC), the set action is aborted for that ' +
-    'editor to avoid corrupting the file — use "get" to check, then edit manually if needed.',
-  input_schema: {
-    type: 'object',
-    properties: {
-      action: {
-        type: 'string',
-        enum: ['get', 'set'],
-        description:
-          '"get" reads the current terminal.integrated.fontSize from each detected editor. ' +
-          '"set" writes the supplied size value.',
-      },
-      size: {
-        type: 'number',
-        description:
-          `Font size to set. Required when action is "set". Must be between 6 and 60.`,
-      },
-      editor: {
-        type: 'string',
-        description:
-          'Optional: restrict to a single editor. ' +
-          'Accepted values: "cursor", "vscode", "vscodeinsiders" (case-insensitive). ' +
-          'Omit to apply to all detected editors.',
       },
     },
     required: ['action'],

@@ -118,6 +118,51 @@ describe('patch_apply handler — validation_failed', () => {
     // Should get parse error for undefined 'new' OR at least an error.
     expect(result.isError).toBe(true);
   });
+
+  it('rejects duplicate entries targeting the same resolved path', async () => {
+    const filePath = await writeTemp('dup.txt', 'original\n');
+    const handler = createPatchApplyHandler(tempDir);
+    const result = await handler(
+      {
+        changes: [
+          { path: filePath, edits: [{ old: 'original', new: 'first' }] },
+          { path: filePath, edits: [{ old: 'first', new: 'second' }] },
+        ],
+      },
+      signal,
+      makeCtx(),
+    );
+    expect(result.isError).toBe(true);
+    const parsed = JSON.parse(result.content as string);
+    expect(parsed.status).toBe('validation_failed');
+    expect(parsed.errors).toHaveLength(1);
+    expect(parsed.errors[0].error).toBe('duplicate_path');
+    expect(parsed.errors[0].detail).toContain('single entry with multiple `edits`');
+    // File must be unchanged — validation rejects before any write.
+    const actual = await readFile(filePath, 'utf-8');
+    expect(actual).toBe('original\n');
+  });
+
+  it('rejects relative-path aliases that resolve to the same file', async () => {
+    await writeTemp('alias.txt', 'hello\n');
+    const handler = createPatchApplyHandler(tempDir);
+    // Use two relative paths that resolve to the same file via resolveBase.
+    const result = await handler(
+      {
+        changes: [
+          { path: 'alias.txt', edits: [{ old: 'hello', new: 'first' }] },
+          { path: './alias.txt', edits: [{ old: 'first', new: 'second' }] },
+        ],
+      },
+      signal,
+      makeCtx(),
+    );
+    expect(result.isError).toBe(true);
+    const parsed = JSON.parse(result.content as string);
+    expect(parsed.status).toBe('validation_failed');
+    expect(parsed.errors).toHaveLength(1);
+    expect(parsed.errors[0].error).toBe('duplicate_path');
+  });
 });
 
 describe('patch_apply handler — applied', () => {

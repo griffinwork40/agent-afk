@@ -398,6 +398,7 @@ describe('SessionPhaseName union ↔ SessionPhaseNameSchema parity', () => {
     connection_recovered: true,
     connection_budget_exhausted: true,
     context_pressure_wind_down: true,
+    context_pressure_relief: true,
     catalog_model_upgrade: true,
     hook_block_repeat_tripped: true,
     endpoint_semaphore_wait: true,

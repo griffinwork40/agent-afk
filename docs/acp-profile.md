@@ -113,7 +113,7 @@ Tool-name mapping uses actual registered names from `src/agent/tools/schemas.*.t
 | `agent`, `skill`, `compose`, `remote_agent`, `model_complete` | `think` | `agent <agent_type> "<task>"`, `skill <name> "<arguments>"`, `compose <N> nodes: <first agent_type> "<task>"`, `remote_agent on <host>: "<task>"`, `model_complete <model> "<prompt>"` | Empty |
 | `worktree` | `other` | `worktree <action> <name or path>` | Empty |
 | `browser_open`, `browser_observe`, `browser_act`, `browser_screenshot`, `browser_close` | `other` | `<name>` | Empty |
-| `memory_update`, `procedure_write`, `workspace_publish`, `workspace_subscribe`, `state_put`, `state_cas`, `state_delete`, `config_set`, `terminal_font_size`, `create_schedule`, `update_schedule`, `cancel_schedule`, `cancel_background_job`, `send_message_to_agent`, `send_to_session`, `send_telegram`, `image_generate`, `image_edit`, `artifact_publish`, `wait_for`, `ask_question`, `clipboard_read`, `clipboard_write` | `other` | `<name>` | Empty |
+| `memory_update`, `procedure_write`, `workspace_publish`, `workspace_subscribe`, `state_put`, `state_delete`, `config_set`, `create_schedule`, `update_schedule`, `cancel_schedule`, `cancel_background_job`, `send_message_to_agent`, `send_to_session`, `send_telegram`, `image_generate`, `image_edit`, `artifact_publish`, `wait_for`, `ask_question`, `clipboard_write` | `other` | `<name>` | Empty |
 | `exit_plan_mode` | `switch_mode` | `exit_plan_mode` | Empty |
 | Every MCP tool and every unlisted name | `other` | MCP: `<name> MCP server <server>: <tool>`; otherwise `<name>`, or `Tool call` if missing | Empty |
 

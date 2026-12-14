@@ -78,7 +78,31 @@ import {
 import { TurnAccumulator } from './loop/turn-accumulator.js';
 import { TurnTrace } from '../shared/turn-trace.js';
 import { applyBeforeNextRound } from './loop/inter-round.js';
+import { relieveChildContextPressure } from './loop/context-relief.js';
 import { assertNever } from '../../../utils/type-guards.js';
+// ---------------------------------------------------------------------------
+// Inter-round helpers: extracted to keep runTurn under the 200-line ceiling
+// ---------------------------------------------------------------------------
+
+/**
+ * Run all between-round work after a tool round returns 'continue':
+ *   1. Child-only context relief — clears old tool results in place if the
+ *      projected context crosses the relief threshold (AFK_CONTEXT_RELIEF_PCT).
+ *      Must run BEFORE applyBeforeNextRound so it sees the tool_result turn as
+ *      the tail of input.messages, before any steering turn is appended.
+ *   2. Inter-round steering injection (beforeNextRound + pause notes).
+ *
+ * All parameters are explicit — no closures over loop-local variables.
+ */
+function applyInterRound(
+  input: RunTurnInput,
+  turn: TurnAccumulator,
+  trace: TurnTrace,
+): void {
+  relieveChildContextPressure(input, turn);
+  applyBeforeNextRound(input, input.beforeNextRound?.(), trace);
+}
+
 // ---------------------------------------------------------------------------
 // Stop-hook seam (issue #2714): extracted helper to keep runTurn under 200 lines
 // ---------------------------------------------------------------------------
@@ -340,7 +364,7 @@ export async function* runTurn(
     // (assistant push, rollback on throw, tool_result commit) lives inside.
     const round = yield* runToolRound(result, input, turn, maxIterations, softDeadlineMs);
     if (round === 'terminated') return;
-    applyBeforeNextRound(input, input.beforeNextRound?.(), trace);
+    applyInterRound(input, turn, trace);
   }
   } finally {
     input.toolDispatcher.setTurnTrace?.(undefined);

@@ -53,7 +53,7 @@ Entries can be exact built-in or registered custom/plugin tool names, or these f
 | --- | --- |
 | `browser` | `browser_open`, `browser_observe`, `browser_act`, `browser_screenshot`, `browser_close` |
 | `image` | `image_generate`, `image_edit` |
-| `clipboard` | `clipboard_read`, `clipboard_write` |
+| `clipboard` | `clipboard_write` |
 | `peer` | `list_sessions`, `send_to_session` |
 | `schedules` | `create_schedule`, `update_schedule`, `list_schedules`, `get_schedule_history`, `cancel_schedule` |
 
