@@ -27,7 +27,7 @@
  * spawn-order assertions below account for it deliberately.
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { EventEmitter } from 'events';
 import type { ChildProcess } from 'child_process';
 
@@ -47,17 +47,18 @@ import { spawn } from 'child_process';
 import { readFile, unlink, writeFile, stat } from 'fs/promises';
 
 const mockedSpawn = vi.mocked(spawn);
-const mockedReadFile = vi.mocked(readFile);
+// readFile is overloaded on its options (string or Buffer result). The reader
+// only takes the Buffer form, so the mock is typed to that one shape.
+const mockedReadFile = vi.mocked(readFile) as unknown as Mock<(path: unknown, options?: unknown) => Promise<Buffer | string>>;
 const mockedUnlink = vi.mocked(unlink);
 const mockedWriteFile = vi.mocked(writeFile);
 const mockedStat = vi.mocked(stat);
 
 /**
- * The furl probe resolves `POSIX path of (the clipboard as «class furl»)` and
- * writes it into a temp file, then the reader stats the path. Default test
- * stub: the furl probe MISSES (osascript prints 'no', the expected case for a
- * clipboard holding only an image), and any writeFile/stat that does happen
- * resolves with a missing-file shape. Individual tests override per call.
+ * The file-URL probe runs `POSIX path of (the clipboard as «class furl»)`,
+ * takes the path from stdout and stats it. Default test stub: the probe
+ * MISSES (the expected case for a clipboard holding only an image), so any
+ * stat rejects as a missing file. Individual tests override per call.
  */
 function stubFurlMiss(): void {
   mockedStat.mockRejectedValue(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
@@ -97,7 +98,7 @@ function createOsaChild(options: {
 
 /** Make `readFile` return the given bytes for any path. */
 function stubReadFile(bytes: Buffer): void {
-  mockedReadFile.mockResolvedValue(bytes as unknown as Buffer);
+  mockedReadFile.mockResolvedValue(bytes);
 }
 
 /**
@@ -133,7 +134,7 @@ function stubTiffToPngPipeline(tiffBytes: Buffer, pngBytes: Buffer): void {
   let readCall = 0;
   mockedReadFile.mockImplementation(async () => {
     readCall++;
-    return (readCall === 1 ? tiffBytes : pngBytes) as unknown as Buffer;
+    return (readCall === 1 ? tiffBytes : pngBytes);
   });
 }
 
@@ -262,7 +263,7 @@ describe('readClipboardImage', () => {
         }
         return createOsaChild({ stdout: 'ok' });
       });
-      mockedReadFile.mockResolvedValue(tiffLE as unknown as Buffer);
+      mockedReadFile.mockResolvedValue(tiffLE);
       const result = await readClipboardImage();
       expect(result).toBeNull();
     });
@@ -289,7 +290,7 @@ describe('readClipboardImage', () => {
         .mockImplementationOnce(() => createOsaChild({ stdout: 'ok' })); // TIFF hit
       // readFile is only called on the "ok" attempt (the misses short-circuit
       // before readback). One queued value.
-      mockedReadFile.mockResolvedValueOnce(png as unknown as Buffer);
+      mockedReadFile.mockResolvedValueOnce(png);
 
       const result = await readClipboardImage();
       expect(result).not.toBeNull();
@@ -342,7 +343,7 @@ describe('readClipboardImage', () => {
       stubOsa({ stdout: 'no' });
       await readClipboardImage();
       expect(mockedSpawn).toHaveBeenCalled();
-      const [cmd, args] = mockedSpawn.mock.calls[0];
+      const [cmd, args] = mockedSpawn.mock.calls[0]!;
       expect(cmd).toBe('osascript');
       expect(args?.[0]).toBe('-e');
       expect(typeof args?.[1]).toBe('string');
@@ -352,23 +353,23 @@ describe('readClipboardImage', () => {
     it('probes «class furl» before the PNGf coercion', async () => {
       stubOsa({ stdout: 'no' });
       await readClipboardImage();
-      const furlScript = mockedSpawn.mock.calls[0][1]?.[1] as string;
+      const furlScript = mockedSpawn.mock.calls[0]![1]?.[1] as string;
       expect(furlScript).toContain('furl');
-      const pngScript = mockedSpawn.mock.calls[1][1]?.[1] as string;
+      const pngScript = mockedSpawn.mock.calls[1]![1]?.[1] as string;
       expect(pngScript).toContain('PNGf');
     });
 
     it('embeds «class PNGf» in the first coercion attempt', async () => {
       stubOsa({ stdout: 'no' });
       await readClipboardImage();
-      const firstScript = mockedSpawn.mock.calls[1][1]?.[1] as string;
+      const firstScript = mockedSpawn.mock.calls[1]![1]?.[1] as string;
       expect(firstScript).toContain('PNGf');
     });
 
     it('embeds «class TIFF» in the second coercion attempt', async () => {
       stubOsa({ stdout: 'no' });
       await readClipboardImage();
-      const secondScript = mockedSpawn.mock.calls[2][1]?.[1] as string;
+      const secondScript = mockedSpawn.mock.calls[2]![1]?.[1] as string;
       expect(secondScript).toContain('TIFF');
     });
   });
@@ -602,7 +603,7 @@ describe('AFK_DEBUG_CLIPBOARD logging (Part C)', () => {
 
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xfe]);
     mockedSpawn.mockImplementation(() => createOsaChild({ stdout: 'ok' }));
-    mockedReadFile.mockResolvedValue(png as unknown as Buffer);
+    mockedReadFile.mockResolvedValue(png);
 
     const { readClipboardImage: readFresh } = await import('./clipboard-image.js');
     const result = await readFresh();
@@ -696,7 +697,7 @@ describe('Finder file-url probe (Part D)', () => {
   it('uses a Finder-copied PNG file directly, without the icon fallthrough', async () => {
     furlHit('/Users/me/photo.png\n');
     stubStat({ isFile: () => true, size: PNG.length });
-    mockedReadFile.mockResolvedValue(PNG as unknown as Buffer);
+    mockedReadFile.mockResolvedValue(PNG);
 
     const result = await readClipboardImage();
     expect(result).not.toBeNull();
@@ -704,13 +705,13 @@ describe('Finder file-url probe (Part D)', () => {
     expect(result?.bytes).toEqual(PNG);
     // Terminal hit: only the furl probe spawned — no PNGf/TIFF coercion.
     expect(mockedSpawn).toHaveBeenCalledTimes(1);
-    expect(mockedSpawn.mock.calls[0][1]?.[1] as string).toContain('furl');
+    expect(mockedSpawn.mock.calls[0]![1]?.[1] as string).toContain('furl');
   });
 
   it('uses a Finder-copied JPEG file directly', async () => {
     furlHit('/Users/me/scan.jpeg\n');
     stubStat({ isFile: () => true, size: JPEG.length });
-    mockedReadFile.mockResolvedValue(JPEG as unknown as Buffer);
+    mockedReadFile.mockResolvedValue(JPEG);
 
     const result = await readClipboardImage();
     expect(result?.mediaType).toBe('image/jpeg');
@@ -722,8 +723,8 @@ describe('Finder file-url probe (Part D)', () => {
     stubStat({ isFile: () => true, size: HEIC.length });
     mockedReadFile.mockImplementation(async (path) => {
       const s = String(path);
-      if (s.includes('.jpg')) return JPEG as unknown as Buffer; // sips output readback
-      return HEIC as unknown as Buffer;
+      if (s.includes('.jpg')) return JPEG; // sips output readback
+      return HEIC;
     });
     mockedSpawn
       .mockImplementationOnce(() => createOsaChild({ stdout: '/Users/me/IMG_1234.HEIC\n' }))
@@ -735,8 +736,8 @@ describe('Finder file-url probe (Part D)', () => {
     expect(result?.bytes).toEqual(JPEG);
     // furl probe + sips conversion — no PNGf/TIFF coercion.
     expect(mockedSpawn).toHaveBeenCalledTimes(2);
-    expect(mockedSpawn.mock.calls[1][0]).toBe('sips');
-    const sipsArgs = mockedSpawn.mock.calls[1][1] as string[];
+    expect(mockedSpawn.mock.calls[1]![0]).toBe('sips');
+    const sipsArgs = mockedSpawn.mock.calls[1]![1] as string[];
     expect(sipsArgs).toContain('jpeg');
     expect(sipsArgs).toContain('85');
     // Full-size conversion: no resampling flag (sips -Z would upscale small images).
@@ -748,7 +749,7 @@ describe('Finder file-url probe (Part D)', () => {
     // A PDF: sniff fails, extension is not sips-convertible → unsupported-file.
     furlHit('/Users/me/report.pdf\n');
     stubStat({ isFile: () => true, size: PDF.length });
-    mockedReadFile.mockResolvedValue(PDF as unknown as Buffer);
+    mockedReadFile.mockResolvedValue(PDF);
 
     const probe = await readClipboardImageProbe();
     expect(probe.ok).toBe(false);
@@ -765,7 +766,7 @@ describe('Finder file-url probe (Part D)', () => {
     const over = 64 * 1024 * 1024 + 1;
     furlHit('/Users/me/huge.png\n');
     stubStat({ isFile: () => true, size: over });
-    mockedReadFile.mockResolvedValue(PNG as unknown as Buffer);
+    mockedReadFile.mockResolvedValue(PNG);
 
     const probe = await readClipboardImageProbe();
     expect(probe.ok).toBe(false);
@@ -779,13 +780,13 @@ describe('Finder file-url probe (Part D)', () => {
 
   it('falls through to PNGf when the furl probe exits non-zero', async () => {
     furlMissThenCoerce(true);
-    mockedReadFile.mockResolvedValue(PNG as unknown as Buffer);
+    mockedReadFile.mockResolvedValue(PNG);
 
     const result = await readClipboardImage();
     expect(result).not.toBeNull();
     expect(result?.mediaType).toBe('image/png');
     expect(result?.bytes).toEqual(PNG);
-    expect(mockedSpawn.mock.calls[0][1]?.[1] as string).toContain('furl');
+    expect(mockedSpawn.mock.calls[0]![1]?.[1] as string).toContain('furl');
     // furl probe + PNGf coercion: the fallthrough ran.
     expect(mockedSpawn).toHaveBeenCalledTimes(2);
   });
@@ -793,7 +794,7 @@ describe('Finder file-url probe (Part D)', () => {
   it('falls through to PNGf when the furl path is a directory', async () => {
     furlHit('/Users/me/some-folder\n');
     stubStat({ isFile: () => false, size: 0 });
-    mockedReadFile.mockResolvedValue(PNG as unknown as Buffer);
+    mockedReadFile.mockResolvedValue(PNG);
 
     const result = await readClipboardImage();
     expect(result).not.toBeNull();
@@ -808,7 +809,7 @@ describe('Finder file-url probe (Part D)', () => {
     // stat passes but the read itself fails (EACCES) → fall through.
     mockedReadFile
       .mockRejectedValueOnce(Object.assign(new Error('EACCES'), { code: 'EACCES' }))
-      .mockResolvedValue(PNG as unknown as Buffer);
+      .mockResolvedValue(PNG);
 
     const result = await readClipboardImage();
     expect(result).not.toBeNull();
@@ -870,8 +871,8 @@ describe('ingestion normalization (Part E)', () => {
     });
     mockedReadFile.mockImplementation(async (path) => {
       const s = String(path);
-      if (s.endsWith('.jpg')) return (sipsOut ?? Buffer.alloc(0)) as unknown as Buffer;
-      return bytes as unknown as Buffer;
+      if (s.endsWith('.jpg')) return (sipsOut ?? Buffer.alloc(0));
+      return bytes;
     });
   }
 
@@ -908,7 +909,7 @@ describe('ingestion normalization (Part E)', () => {
     expect(result).not.toBeNull();
     expect(result?.mediaType).toBe('image/jpeg');
     expect(result?.bytes).toEqual(shrunkJpeg);
-    const sipsCall = mockedSpawn.mock.calls[2];
+    const sipsCall = mockedSpawn.mock.calls[2]!;
     expect(sipsCall[0]).toBe('sips');
     const sipsArgs = sipsCall[1] as string[];
     expect(sipsArgs).toContain('jpeg');
@@ -927,7 +928,7 @@ describe('ingestion normalization (Part E)', () => {
     const result = await readClipboardImage();
     expect(result?.mediaType).toBe('image/jpeg');
     expect(result?.bytes).toEqual(shrunkJpeg);
-    const sipsArgs = mockedSpawn.mock.calls[2][1] as string[];
+    const sipsArgs = mockedSpawn.mock.calls[2]![1] as string[];
     expect(sipsArgs).toContain('-Z');
     expect(sipsArgs).toContain('2000');
   });
