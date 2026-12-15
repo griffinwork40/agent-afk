@@ -81,7 +81,7 @@ import { FileCheckpointState } from './query.file-checkpoint.js';
 import { withCheckpointTurnIds } from '../../file-checkpoint/turn-lifecycle.js';
 import { currentWritePolicy } from '../../file-checkpoint/write-policy.js';
 import { HookBlockedError, ensureError } from '../../../utils/errors.js';
-import { EXIT_PLAN_MODE_TOOL_NAME } from '../../tools/handlers/exit-plan-mode.js';
+import { filterTurnTools } from '../../persistent/wiring.js';
 import { OpenAIJournalWiring } from './query/journal-wiring.js';
 
 import {
@@ -155,8 +155,8 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
   private _beforeNextRound: BeforeNextRoundCallback = undefined;
   get beforeNextRound(): BeforeNextRoundCallback { return this._beforeNextRound; }
   /** Provider-side stop-hook seam (issue #2714); set via setBeforeTurnEnd(). */
-  private _beforeTurnEnd: ((continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined>) | undefined = undefined;
-  get beforeTurnEnd(): ((continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined>) | undefined { return this._beforeTurnEnd; }
+  private _beforeTurnEnd: (import('../../provider.js').BeforeTurnEndFn) | undefined = undefined;
+  get beforeTurnEnd(): (import('../../provider.js').BeforeTurnEndFn) | undefined { return this._beforeTurnEnd; }
   /** Catalog and deny identity are refreshed together on a slot-policy change. */
   private openAITools: OpenAIFunctionTool[] | undefined;
   private currentSlotDenyKey: string;
@@ -300,12 +300,12 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
    * @internal Package-visible for TurnDriverContext.
    */
   activeOpenAITools(): OpenAIFunctionTool[] | undefined {
-    if (!this.openAITools) return undefined;
-    if (this.currentPermissionMode === 'plan') return this.openAITools;
-    const filtered = this.openAITools.filter(
-      (t) => t.function.name !== EXIT_PLAN_MODE_TOOL_NAME,
-    );
+    const filtered = filterTurnTools(this.openAITools ?? [], (t) => t.function.name, this.currentPermissionMode, this.opts.config.persistentMode);
     return filtered.length > 0 ? filtered : undefined;
+  }
+
+  advertisedToolNames(): string[] {
+    return this.activeOpenAITools()?.map(t => t.function.name) ?? [];
   }
 
   async *[Symbol.asyncIterator](): AsyncIterator<ProviderEvent> {
@@ -314,7 +314,7 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
       model: this.currentModel,
       permissionMode: this.currentPermissionMode,
       cwd: this.opts.config.cwd || process.cwd(),
-      tools: this.openAITools ? this.openAITools.map((t) => t.function.name) : [],
+      tools: this.advertisedToolNames(),
       slashCommands: [],
       skills: [],
       plugins: [],
@@ -425,13 +425,16 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
       // Pass `this` — which implements TurnDriverContext — so every mutable
       // field read inside runTurnInner is always live (no stale snapshot).
       // wrapTurnWithOAuthRefresh is a no-op for non-chatgpt-oauth sessions.
-      yield* this.checkpoint.events(wrapTurnWithOAuthRefresh(
-        this,
-        runTurnInner(this, content, controller, turnStartTime, taskId),
-        () => runTurnInner(this, content, controller, turnStartTime, taskId),
-        this._authDeps,
-      ), this.toolDispatcher, checkpointId);
+      const run = () => runTurnInner(this, content, controller, turnStartTime, taskId);
+      const stream = wrapTurnWithOAuthRefresh(this, run(), run, this._authDeps);
+      const events = this.checkpoint.events(stream, this.toolDispatcher, checkpointId);
+      // Hold the slot through nudges and retries, but not past a terminal yield.
+      for await (const event of events) {
+        if (event.type === 'turn.completed' || event.type === 'error') this.abort.clear(controller);
+        yield event;
+      }
     } finally {
+      this.abort.clear(controller);
       this.toolDispatcher?.setTurnTrace?.(undefined);
       this._turnTrace = undefined;
       trace.finish(Date.now() - turnStartTime);
@@ -495,7 +498,7 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
     this._beforeNextRound = cb;
   }
 
-  setBeforeTurnEnd(cb: ((continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined>) | undefined): void {
+  setBeforeTurnEnd(cb: (import('../../provider.js').BeforeTurnEndFn) | undefined): void {
     this._beforeTurnEnd = cb;
   }
 

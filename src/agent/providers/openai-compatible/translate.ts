@@ -23,6 +23,7 @@
 
 import type { ProviderEvent, ProviderUsage } from '../../provider.js';
 import { deriveCallCostUsdWithTier } from './pricing.js';
+import { validTokenCount } from '../shared/token-count.js';
 import { openAICompatibleBilling } from '../../usage.billing.js';
 
 /**
@@ -212,8 +213,11 @@ export function usageFromState(
   }
   const cachedInputTokens = u.prompt_tokens_details?.cached_tokens ?? 0;
   const cacheWriteTokens = u.prompt_tokens_details?.cache_write_tokens ?? 0;
-  const inputTokens = u.prompt_tokens ?? 0;
-  const outputTokens = u.completion_tokens ?? 0;
+  // Partial telemetry can report known tokens, but cannot establish a price.
+  const input = validTokenCount(u.prompt_tokens) ? u.prompt_tokens : undefined;
+  const output = validTokenCount(u.completion_tokens) ? u.completion_tokens : undefined;
+  const inputTokens = input ?? 0;
+  const outputTokens = output ?? 0;
   const out: ProviderUsage = {
     inputTokens,
     outputTokens,
@@ -225,7 +229,7 @@ export function usageFromState(
     isError: false,
     raw: { ...u },
   };
-  if (model) {
+  if (model && input !== undefined && output !== undefined) {
     const cost = deriveCallCostUsdWithTier(
       model,
       inputTokens,
