@@ -18,7 +18,7 @@
 
 import { runBeforeTurnEnd } from '../providers/shared/stop-hook-continuation.js';
 import type { BeforeTurnEndFn, ProviderQuery } from '../provider.js';
-import { persistentTurnEnd } from '../persistent/turn-end.js';
+import { persistentTurnEnd, shouldStopPersistentRound } from '../persistent/turn-end.js';
 import type { AgentConfig } from '../types.js';
 import type { StopWiring } from '../types/session-types.js';
 import type { Message } from '../types.js';
@@ -58,7 +58,7 @@ export function buildBeforeTurnEnd(deps: StopHookWiringDeps): BeforeTurnEndFn {
   // cap, so this closure subtracts the nudges it issued this turn before handing
   // the Stop-hook counter on. The provider counter restarts at 0 per user turn.
   let persistentNudges = 0;
-  return async (continuation, assistantText, info) => {
+  const beforeTurnEnd: BeforeTurnEndFn = async (continuation, assistantText, info) => {
     if (continuation === 0) persistentNudges = 0;
     const stopContinuation = Math.max(0, continuation - persistentNudges);
     const cfg = deps.getConfig();
@@ -107,6 +107,10 @@ export function buildBeforeTurnEnd(deps: StopHookWiringDeps): BeforeTurnEndFn {
     persistentNudges += 1;
     return { continueWith: nudge };
   };
+  beforeTurnEnd.shouldStopRound = (turnCostUsd, signal) => shouldStopPersistentRound({
+    state: deps.getConfig().persistentMode, turnCostUsd, signal, getContextPercent: deps.getContextPercent,
+  });
+  return beforeTurnEnd;
 }
 
 /**

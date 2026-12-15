@@ -660,11 +660,11 @@ export interface TurnEndInfo {
 }
 
 /** Provider-side turn-end seam callback; see {@link ProviderQuery.setBeforeTurnEnd}. */
-export type BeforeTurnEndFn = (
-  continuation: number,
-  assistantText?: string,
-  info?: TurnEndInfo,
-) => Promise<{ continueWith?: string } | undefined>;
+export interface BeforeTurnEndFn {
+  (continuation: number, assistantText?: string, info?: TurnEndInfo): Promise<{ continueWith?: string } | undefined>;
+  /** Check persistent limits without dispatching Stop hooks or issuing a nudge. */
+  shouldStopRound?: (turnCostUsd: number | undefined, signal: AbortSignal) => Promise<boolean>;
+}
 
 /** Loose structural shape for slash-command discovery across providers. */
 export interface ProviderCommandInfo {

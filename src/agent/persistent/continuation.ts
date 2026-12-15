@@ -6,7 +6,7 @@
  * function is deterministic and unit-testable. Stop conditions are checked in
  * a fixed order and the FIRST that applies is the reason reported:
  * off → done → aborted → user_message → deadline → continuation_cap →
- * budget → context. Only deadline / continuation_cap / budget / context end
+ * budget (including unavailable pricing) → context. Only limits end
  * the turn without `persistent_done`, i.e. INCOMPLETE (see
  * {@link isIncompleteStop}).
  *
@@ -29,6 +29,7 @@ export type ContinuationStopReason =
   | 'deadline'
   | 'continuation_cap'
   | 'budget'
+  | 'cost_unavailable'
   | 'context';
 
 export interface ContinuationInputs {
@@ -38,7 +39,7 @@ export interface ContinuationInputs {
   readonly aborted: boolean;
   readonly hasPendingUserMessage: boolean;
   readonly maxContinuations: number;
-  /** Spend of this user turn so far; undefined = unknown (budget cap cannot fire). */
+  /** Spend of this user turn so far; undefined = unpriceable (stop automatic work). */
   readonly turnCostUsd?: number | undefined;
   readonly maxUsd: number;
   /** Context-window fill percent; undefined = unknown (context cap cannot fire). */
@@ -65,12 +66,28 @@ export function decideContinuation(i: ContinuationInputs): ContinuationDecision 
   if (turn.done !== undefined) return stop('done');
   if (i.aborted) return stop('aborted');
   if (i.hasPendingUserMessage) return stop('user_message');
-  if (i.nowMs >= turn.deadlineMs) return stop('deadline');
-  if (turn.continuations >= i.maxContinuations) return stop('continuation_cap');
-  if (i.turnCostUsd !== undefined && Number.isFinite(i.turnCostUsd) && i.turnCostUsd >= i.maxUsd) return stop('budget');
+  const limit = persistentLimit(i, turn, i.maxContinuations);
+  return limit ? stop(limit) : { nudge: true, text: buildPersistentNudge(i.nowMs, turn.deadlineMs) };
+}
+
+/** Unlike billing totals, a partial sum cannot establish remaining budget. */
+export function addPersistentCost(total: number | undefined, cost: number | undefined): number | undefined {
+  return total !== undefined && cost !== undefined && Number.isFinite(cost) && cost >= 0 ? total + cost : undefined;
+}
+
+/** Tool rounds share the hard limits but never consume the nudge allowance. */
+export function persistentLimit(
+  i: Pick<ContinuationInputs, 'nowMs' | 'turnCostUsd' | 'maxUsd' | 'contextPercent' | 'contextLimitPercent'>,
+  turn: PersistentTurn,
+  maxContinuations?: number,
+): ContinuationStopReason | undefined {
+  if (i.nowMs >= turn.deadlineMs) return 'deadline';
+  if (maxContinuations !== undefined && turn.continuations >= maxContinuations) return 'continuation_cap';
+  if (i.turnCostUsd === undefined || !Number.isFinite(i.turnCostUsd) || i.turnCostUsd < 0) return 'cost_unavailable';
+  if (i.turnCostUsd >= i.maxUsd) return 'budget';
   const ctxLimit = i.contextLimitPercent ?? PERSISTENT_CONTEXT_LIMIT_PERCENT;
-  if (i.contextPercent !== undefined && i.contextPercent >= ctxLimit) return stop('context');
-  return { nudge: true, text: buildPersistentNudge(i.nowMs, turn.deadlineMs) };
+  if (i.contextPercent !== undefined && i.contextPercent >= ctxLimit) return 'context';
+  return undefined;
 }
 
 /** Outcome recorded in state for a stop that ends the turn INCOMPLETE; undefined otherwise. */
@@ -79,6 +96,7 @@ export function incompleteOutcome(reason: ContinuationStopReason): PersistentOut
     case 'deadline': return 'deadline';
     case 'continuation_cap': return 'continuation_cap';
     case 'budget': return 'budget';
+    case 'cost_unavailable': return 'cost_unavailable';
     case 'context': return 'context_pressure';
     default: return undefined;
   }
@@ -97,6 +115,7 @@ const INCOMPLETE_LABEL: Record<string, string> = {
 
 /** User-facing notice text (the surface sink adds the `∞` prefix). */
 export function incompleteNotice(outcome: PersistentOutcome): string {
+  if (outcome === 'cost_unavailable') return 'persistent: model cost unavailable; cannot enforce the spend cap. Automatic work stopped; the result may be incomplete';
   return `persistent: ${INCOMPLETE_LABEL[outcome] ?? outcome} reached; the result may be incomplete`;
 }
 

@@ -208,8 +208,6 @@ export function sendMessageStreamInternal(
   // and its tail text must not count toward this turn's plan.
   return deps.runner.runStream(content, deps.getInputStream(), () => {
     deps.planExit.planText.beginTurn();
-    // Fresh persistent-mode deadline + counters for each user turn.
-    deps.getConfig().persistentMode?.beginTurn();
   });
 }
 

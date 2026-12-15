@@ -143,8 +143,7 @@ async function* applyStopHookSeam(
   // Finding 3: extract the assistant text directly from the turn result so
   // buildStopContext receives fresh data without scanning history.
   const assistantTextForSeam = turnResult.text.length > 0 ? turnResult.text : undefined;
-  // turn.usage sums every round of this user turn, continuation segments included.
-  const seamResult = await input.beforeTurnEnd(stopHookContinuation, assistantTextForSeam, { turnCostUsd: turn.usage.totalCostUsd });
+  const seamResult = await input.beforeTurnEnd(stopHookContinuation, assistantTextForSeam, { turnCostUsd: turn.turnCostUsd });
   if (seamResult?.continueWith) {
     input.messages.push({ role: 'user', content: seamResult.continueWith });
     input.journalSync?.sync(input.messages);
@@ -154,6 +153,15 @@ async function* applyStopHookSeam(
   const terminalResult = { ...turnResult, assistantBlocks: [] };
   yield* emitNonToolUseTerminal(terminalResult, input, turn);
   return 'done';
+}
+
+/** Refresh context and spend before either a tool dispatch or the turn-end seam. */
+function recordRoundUsage(input: RunTurnInput, result: import('./types.js').TurnResult, turn: TurnAccumulator): void {
+  const roundUsage = toProviderUsage(result.usage, result.stopReason, input.model, input.fastMode ? 'fast' : undefined);
+  // #4883: attribute the latest unified-header observation to THIS round's cost.
+  Object.assign(roundUsage, overageUsageFields(input.overageTracker?.takeForResponse(), roundUsage.totalCostUsd));
+  turn.addRoundUsage(roundUsage);
+  input.onUsageProgress?.(turn.usage);
 }
 
 /**
@@ -239,7 +247,8 @@ export async function* runTurn(
 
   try {
   while (true) {
-    if (input.signal.aborted) {
+    // Recheck after tools (especially clock_sleep) and continuation segments.
+    if (input.signal.aborted || await input.beforeTurnEnd?.shouldStopRound?.(turn.turnCostUsd, input.signal)) {
       yield {
         type: 'turn.completed',
         usage: turn.terminalUsage(),
@@ -339,15 +348,7 @@ export async function* runTurn(
     // null-result; reaching here means outcome.kind === 'streamed' and non-null.
     const result = turnResult!;
 
-    const roundUsage = toProviderUsage(result.usage, result.stopReason, input.model, input.fastMode ? 'fast' : undefined);
-    // #4883: attribute the latest unified-header observation to THIS round's cost.
-    Object.assign(roundUsage, overageUsageFields(input.overageTracker?.takeForResponse(), roundUsage.totalCostUsd));
-    turn.addRoundUsage(roundUsage);
-    // Surface per-round cumulative usage so getContextUsage() reflects mid-turn
-    // growth on the status line. Fires on every round including the terminal
-    // end_turn; the authoritative duration-stamped value is still set on
-    // turn.completed immediately after. Synchronous, never awaited.
-    input.onUsageProgress?.(turn.usage);
+    recordRoundUsage(input, result, turn);
 
     if (result.stopReason !== 'tool_use') {
       // stop-hook-continuation rule: delegate to the extracted seam helper so
@@ -360,6 +361,12 @@ export async function* runTurn(
       return;
     }
 
+    // Stop before dispatch or history mutation. The non-tool terminal strips
+    // unexecuted tool_use blocks so the next turn cannot inherit orphan IDs.
+    if (await input.beforeTurnEnd?.shouldStopRound?.(turn.turnCostUsd, input.signal)) {
+      yield* emitNonToolUseTerminal(result, input, turn);
+      return;
+    }
     // stopReason === 'tool_use' — dispatch the tools, commit the results, and
     // decide whether the turn keeps going. The whole history mutation contract
     // (assistant push, rollback on throw, tool_result commit) lives inside.

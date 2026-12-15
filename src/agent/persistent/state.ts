@@ -14,13 +14,14 @@
 import { env } from '../../config/env.js';
 
 export type PersistentDoneStatus = 'complete' | 'blocked';
-export type PersistentOutcome = PersistentDoneStatus | 'deadline' | 'continuation_cap' | 'budget' | 'context_pressure' | 'interrupted';
+export type PersistentOutcome = PersistentDoneStatus | 'deadline' | 'continuation_cap' | 'budget' | 'cost_unavailable' | 'context_pressure' | 'interrupted';
 
 /** Per-user-turn bookkeeping, reset by {@link PersistentModeState.beginTurn}. */
 export interface PersistentTurn {
   readonly startedAtMs: number;
   readonly deadlineMs: number;
   continuations: number;
+  outcome?: PersistentOutcome;
   done?: { status: PersistentDoneStatus; summary: string };
   /** Set once the end-of-turn notice (incomplete / blocked) has been shown. */
   notified?: boolean;
@@ -95,8 +96,16 @@ export class PersistentModeState {
   disable(): void { this.on = false; this.turnState = undefined; }
 
   /** Called at every user-turn start. Fresh deadline + counters while on. */
-  beginTurn(nowMs: number = Date.now()): void {
+  beginTurn(nowMs: number = Date.now()): PersistentTurn | undefined {
     this.turnState = this.on ? { startedAtMs: nowMs, deadlineMs: nowMs + this.duration, continuations: 0 } : undefined;
+    return this.turnState;
+  }
+
+  /** A late settlement must not clear a newer turn or reuse an earlier result. */
+  settleTurn(owner: PersistentTurn, interrupted: boolean): void {
+    if (this.turnState !== owner) return;
+    this.lastOutcomeValue = interrupted ? 'interrupted' : owner.outcome;
+    this.turnState = undefined;
   }
 
   /** True while the mode is on AND the current turn has a deadline. */
@@ -104,10 +113,13 @@ export class PersistentModeState {
 
   markDone(status: PersistentDoneStatus, summary: string): void {
     if (this.turnState) this.turnState.done = { status, summary };
-    this.lastOutcomeValue = status;
+    this.recordOutcome(status);
   }
 
-  recordOutcome(outcome: PersistentOutcome): void { this.lastOutcomeValue = outcome; }
+  recordOutcome(outcome: PersistentOutcome): void {
+    if (this.turnState) this.turnState.outcome = outcome;
+    this.lastOutcomeValue = outcome;
+  }
 
   /** Surface callback for `send_user_message` (REPL wires compositor commitAbove). */
   setMessageSink(fn: ((text: string) => void) | undefined): void { this.messageSink = fn; }

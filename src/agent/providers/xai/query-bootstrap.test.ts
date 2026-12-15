@@ -97,6 +97,20 @@ describe('buildOAuthRefreshQuery — setCwd/setSystemPrompt buffering (#1062)', 
     );
   });
 
+  it('replays only the latest turn-end callback and forwards live replacement and removal', async () => {
+    const setBeforeTurnEnd = vi.fn();
+    opts.delegate = () => makeMinimalQuery({ setBeforeTurnEnd });
+    const query = buildOAuthRefreshQuery(opts);
+    const first = vi.fn(), latest = vi.fn();
+    query.setBeforeTurnEnd!(first);
+    query.setBeforeTurnEnd!(latest);
+    expect(setBeforeTurnEnd).not.toHaveBeenCalled();
+    await drainOnce(query);
+    query.setBeforeTurnEnd!(first);
+    query.setBeforeTurnEnd!(undefined);
+    expect(setBeforeTurnEnd.mock.calls).toEqual([[latest], [first], [undefined]]);
+  });
+
   it('replays buffered setCwd onto innerQuery after init', async () => {
     const query = buildOAuthRefreshQuery(opts);
 

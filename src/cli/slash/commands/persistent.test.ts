@@ -59,6 +59,18 @@ describe('/persistent handler', () => {
     }
   });
 
+  it('strips terminal controls from progress and blocked notices before either output path', async () => {
+    const s = new PersistentModeState(true);
+    const { ctx, out } = ctxWith(s);
+    const commitAbove = vi.fn();
+    await persistentCmd.handler(ctx, 'on');
+    s.getMessageSink()!('progress\x1b[2J\x07');
+    await persistentCmd.handler({ ...ctx, getCompositor: () => ({ commitAbove } as never) }, 'on');
+    s.getMessageSink()!('persistent: blocked, waiting on you: help\x1b[2J\x07');
+    expect(out.line).toHaveBeenCalledWith(expect.stringMatching(/ progress$/));
+    expect(commitAbove).toHaveBeenCalledWith(expect.stringMatching(/ waiting on you: help$/));
+  });
+
   it('status works on any surface', async () => {
     const { ctx, out } = ctxWith(new PersistentModeState(false), { surface: 'telegram' });
     await persistentCmd.handler(ctx, 'status');

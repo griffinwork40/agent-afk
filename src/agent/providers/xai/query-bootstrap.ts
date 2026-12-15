@@ -4,7 +4,7 @@
  * @module agent/providers/xai/query-bootstrap
  */
 
-import type { ProviderQuery, ProviderQueryArgs } from '../../provider.js';
+import type { BeforeTurnEndFn, ProviderQuery, ProviderQueryArgs } from '../../provider.js';
 import {
   formatXaiAuthDiagnostic,
   resolveXaiAuth,
@@ -53,6 +53,7 @@ export function buildOAuthRefreshQuery(opts: XaiQueryBootstrapArgs): ProviderQue
    * are never silently dropped.
    */
   let bufferedCwd: string | undefined;
+  let bufferedTurnEnd: BeforeTurnEndFn | null | undefined;
   let bufferedSystemPrompt: string | undefined | null; // null = explicitly set to undefined
 
   const ensureInner = async (): Promise<ProviderQuery> => {
@@ -81,6 +82,7 @@ export function buildOAuthRefreshQuery(opts: XaiQueryBootstrapArgs): ProviderQue
         // Replay buffered setCwd/setSystemPrompt values now that the inner
         // query exists. This prevents silently dropped calls made before the
         // first iterator pull (the lazy-init point).
+        if (bufferedTurnEnd !== undefined) innerQuery.setBeforeTurnEnd?.(bufferedTurnEnd ?? undefined);
         if (bufferedCwd !== undefined) innerQuery.setCwd?.(bufferedCwd);
         if (bufferedSystemPrompt !== undefined)
           innerQuery.setSystemPrompt?.(
@@ -130,6 +132,10 @@ export function buildOAuthRefreshQuery(opts: XaiQueryBootstrapArgs): ProviderQue
     async setPermissionMode(mode) {
       const q = innerQuery ?? (await ensureInner().catch(() => undefined));
       await q?.setPermissionMode(mode);
+    },
+    setBeforeTurnEnd(cb) {
+      bufferedTurnEnd = cb ?? null;
+      innerQuery?.setBeforeTurnEnd?.(cb);
     },
     setCwd(cwd: string) {
       bufferedCwd = cwd;

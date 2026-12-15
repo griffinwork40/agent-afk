@@ -36,9 +36,12 @@ describe('decideContinuation', () => {
   ])('stops: %s', (_n, over, reason) => {
     expect(decideContinuation(base(over))).toEqual({ nudge: false, reason });
   });
-  it('unknown spend / context never stop the loop', () => {
-    expect(decideContinuation(base({ turnCostUsd: undefined, contextPercent: undefined })).nudge).toBe(true);
-    expect(decideContinuation(base({ turnCostUsd: Number.NaN })).nudge).toBe(true);
+  it.each([undefined, Number.NaN, Infinity, -1])('stops on unavailable cost %s', (turnCostUsd) => {
+    expect(decideContinuation(base({ turnCostUsd }))).toEqual({ nudge: false, reason: 'cost_unavailable' });
+    expect(incompleteNotice('cost_unavailable')).toContain('cannot enforce the spend cap');
+  });
+  it('accepts explicit zero cost even with unknown context', () => {
+    expect(decideContinuation(base({ turnCostUsd: 0, contextPercent: undefined })).nudge).toBe(true);
   });
   it('just under each cap still nudges', () => {
     expect(decideContinuation(base({ turn: turn({ continuations: 49 }), turnCostUsd: 24.99, contextPercent: 84.9 })).nudge).toBe(true);

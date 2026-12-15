@@ -422,13 +422,16 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
       // Pass `this` — which implements TurnDriverContext — so every mutable
       // field read inside runTurnInner is always live (no stale snapshot).
       // wrapTurnWithOAuthRefresh is a no-op for non-chatgpt-oauth sessions.
-      yield* this.checkpoint.events(wrapTurnWithOAuthRefresh(
-        this,
-        runTurnInner(this, content, controller, turnStartTime, taskId),
-        () => runTurnInner(this, content, controller, turnStartTime, taskId),
-        this._authDeps,
-      ), this.toolDispatcher, checkpointId);
+      const run = () => runTurnInner(this, content, controller, turnStartTime, taskId);
+      const stream = wrapTurnWithOAuthRefresh(this, run(), run, this._authDeps);
+      const events = this.checkpoint.events(stream, this.toolDispatcher, checkpointId);
+      // Hold the slot through nudges and retries, but not past a terminal yield.
+      for await (const event of events) {
+        if (event.type === 'turn.completed' || event.type === 'error') this.abort.clear(controller);
+        yield event;
+      }
     } finally {
+      this.abort.clear(controller);
       this.toolDispatcher?.setTurnTrace?.(undefined);
       this._turnTrace = undefined;
       trace.finish(Date.now() - turnStartTime);

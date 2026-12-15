@@ -12,6 +12,7 @@
  * @module agent/providers/openai-compatible
  */
 
+import { filterPersistentTools } from '../../persistent/tools.js';
 import { addPersistentHandlers, persistentSchemasFor } from '../../persistent/wiring.js';
 import type {
   ModelProvider,
@@ -230,7 +231,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
       ...(config.phaseRole !== undefined ? { phaseRole: config.phaseRole } : {}),
       getEnabledToolNames: () =>
         dispatcher instanceof SessionToolDispatcher
-          ? dispatcher.toolDefs.map((t) => t.name)
+          ? filterPersistentTools(dispatcher.toolDefs.map((t) => t.name), (name) => name, config.persistentMode)
           : [],
       getMcpTools: () => this.providerOpts.mcpManager?.getMcpTools() ?? [],
       getMcpServerStates: () => this.providerOpts.mcpManager?.getServerStates() ?? [],

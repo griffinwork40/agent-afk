@@ -39,6 +39,7 @@
  * @module agent/providers/anthropic-direct/query/dispatcher-wiring
  */
 
+import { filterPersistentTools } from '../../../persistent/tools.js';
 import type { AgentConfig } from '../../../types/config-types.js';
 import type { AnthropicToolDef } from '../../../tools/types.js';
 import type { ToolDispatcher } from '../tool-dispatcher.js';
@@ -166,7 +167,7 @@ export function wireQueryDispatcher(args: DispatcherWiringArgs): DispatcherWirin
     // after STEP 3 has run. Must never be changed to snapshot eagerly.
     getEnabledToolNames: () =>
       queryDispatcher instanceof SessionToolDispatcher
-        ? queryDispatcher.toolDefs.map((t) => t.name)
+        ? filterPersistentTools(queryDispatcher.toolDefs.map((t) => t.name), (name) => name, config.persistentMode)
         : [],
     getMcpTools: args.getMcpTools,
     getMcpServerStates: args.getMcpServerStates,

@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import type { ProviderUsage } from '../../../provider.js';
 import type { SOFT_DEADLINE_WIND_DOWN } from '../../shared/soft-deadline.js';
 import type { TOOL_USE_LOOP_CAPPED } from '../../shared/tool-loop-cap.js';
+import { addPersistentCost } from '../../../persistent/continuation.js';
 import { sumProviderUsage } from '../types.js';
 
 /**
@@ -38,6 +39,8 @@ export type WindDownReason =
 export class TurnAccumulator {
   /** Usage summed across every round of this turn. */
   usage: ProviderUsage = { stopReason: null };
+  /** Unknown if ANY round was unpriced, even across retry-tier replays. */
+  turnCostUsd: number | undefined = 0;
 
   /** Completed tool-use ROUNDS. Compared against the iteration cap. */
   iterations = 0;
@@ -117,6 +120,7 @@ export class TurnAccumulator {
    * re-stamped every round and reflects only the last one.
    */
   addRoundUsage(roundUsage: ProviderUsage): void {
+    this.turnCostUsd = addPersistentCost(this.turnCostUsd, roundUsage.totalCostUsd);
     this.usage = sumProviderUsage(this.usage, roundUsage);
     this.usage.contextWindowTokens =
       (roundUsage.inputTokens ?? 0) +

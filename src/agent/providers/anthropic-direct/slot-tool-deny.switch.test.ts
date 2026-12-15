@@ -8,6 +8,8 @@ import { OpenAICompatibleProvider } from '../openai-compatible/index.js';
 import type { ToolDispatcher } from './tool-dispatcher.js';
 import type { ProviderQuery } from '../../provider.js';
 import type { AnthropicToolDef } from '../../tools/types.js';
+import { PersistentModeState } from '../../persistent/state.js';
+import { PERSISTENT_TOOL_NAMES } from '../../persistent/tools.js';
 import { tool } from '../../tools/custom-tool.js';
 import { jsonConfigTierPaths } from '../../../cli/config/json-tier-paths.js';
 import { DEFAULT_SLOT_BINDINGS, resetSlotBindings, setSlotBindings } from '../../session/model-slots.js';
@@ -53,6 +55,23 @@ function live(q: ProviderQuery): { dispatcher: ToolDispatcher; names: string[] }
 const call = (d: ToolDispatcher, name: string) => d.execute({ signal: new AbortController().signal, id: '1', name, input: {} });
 
 describe.each([['anthropic', AnthropicDirectProvider], ['openai', OpenAICompatibleProvider]] as const)('%s concrete query slot policies', (name, Provider) => {
+  it('runtime discovery filters resident persistent tools on every toggle', async () => {
+    const persistentMode = new PersistentModeState(true);
+    const q = new Provider().query({ prompt: empty(), config: { model: 'large', apiKey: 'sk-test', cwd: project, persistentMode } });
+    queries.push(q);
+    const { dispatcher } = live(q);
+    const inventory = async () => {
+      const result = await dispatcher.execute({ signal: new AbortController().signal, id: '1', name: 'get_runtime_state', input: { view: 'tools' } });
+      const names: string[] = JSON.parse(result.content).tools.enabled;
+      expect(names).toContain('get_runtime_state');
+      return PERSISTENT_TOOL_NAMES.filter((t) => names.includes(t));
+    };
+    expect(await inventory()).toEqual([]);
+    persistentMode.enable();
+    expect(await inventory()).toEqual(PERSISTENT_TOOL_NAMES);
+    persistentMode.disable();
+    expect(await inventory()).toEqual([]);
+  });
   // Only openai-compatible advertises customTools on the external-dispatcher
   // path (its catalog is this.schemas); anthropic-direct's external catalog is
   // builtins + get_runtime_state, so there the deny is an execution guard only.

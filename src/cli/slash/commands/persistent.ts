@@ -7,6 +7,8 @@
  * @module cli/slash/commands/persistent
  */
 
+import { sanitizeForDisplay } from '../../../utils/terminal-sanitize.js';
+import { sanitizeTerminalText } from '../../_lib/sanitize.js';
 import { palette } from '../../palette.js';
 import type { SlashCommand, SlashContext } from '../types.js';
 import {
@@ -56,7 +58,9 @@ export function persistentStatusLines(state: PersistentModeState | undefined, no
 
 function wireSink(ctx: SlashContext, state: PersistentModeState): void {
   state.setMessageSink((text) => {
-    const line = `${palette.brand('∞')} ${text}`;
+    // The length-clamped sanitizer leaves bare C0 bytes (e.g. BEL and CR).
+    const safe = sanitizeForDisplay(sanitizeTerminalText(text));
+    const line = `${palette.brand('∞')} ${safe}`;
     const c = ctx.getCompositor?.();
     if (c) c.commitAbove(line);
     else ctx.out.line(line);
