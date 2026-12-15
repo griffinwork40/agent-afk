@@ -357,15 +357,6 @@ export class TurnStreamRunner {
       throw err;
     }
 
-    // F1 (issue #5672): `withPendingContext` drains the framework-context queue
-    // before `ensureLedger` runs. If `ensureLedger` were to throw, the drained
-    // context would be permanently lost (no rollback). This is intentionally not
-    // guarded with a rollback because `LedgerLifecycle.ensure()` is documented
-    // as never-throws: it uses only early-return gates and never propagates
-    // exceptions. If that invariant is ever broken, callers will lose any queued
-    // framework context for that turn — the tradeoff is accepted because the
-    // rollback complexity outweighs the risk of the documented-never-throws
-    // invariant being violated.
     const effectiveContent = this.withPendingContext(content);
     const historySummary =
       typeof effectiveContent === 'string'
@@ -378,6 +369,16 @@ export class TurnStreamRunner {
     // its own. If `ensureLedger` throws after the push but before `startTurn`,
     // no open turn exists to drain the pending message, so it leaks into the
     // next turn. Guard pattern mirrors R2.1 (onTurnStart throw, issue #5175).
+    //
+    // F1 (issue #5672): `withPendingContext` drains the framework-context queue
+    // BEFORE this `ensureLedger` call. If `ensureLedger` were to throw, the
+    // drained context would be permanently lost (no rollback). This is
+    // intentionally not guarded with a rollback because `LedgerLifecycle.ensure()`
+    // is documented as never-throws: it uses only early-return gates and never
+    // propagates exceptions. If that invariant is ever broken, callers will lose
+    // any queued framework context for that turn — the tradeoff is accepted
+    // because the rollback complexity outweighs the risk of the
+    // documented-never-throws invariant being violated.
     try {
       this.ensureLedger();
     } catch (err) {

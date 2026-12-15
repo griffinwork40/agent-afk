@@ -89,6 +89,23 @@ gh workflow run publish.yml --ref vX.Y.Z
 The "Verify tag matches package.json version" step refuses to publish a
 ref whose `package.json` version differs from the tag.
 
+### Missing macOS assets
+
+After the release exists, `publish.yml` calls `macos-app.yml`, which builds
+`Agent AFK.app` on a macOS runner and attaches `Agent-AFK.dmg` and
+`Agent-AFK.app.zip` to the release. agentafk.com's download button points at
+`releases/latest/download/Agent-AFK.dmg`, so a release without the DMG
+gives a 404 there. If the release exists but its assets are missing, re-attach
+them from `main` (not from the tag, whose copy of the workflow may be stale or
+absent):
+
+```bash
+gh workflow run macos-app.yml --ref main -f tag=vX.Y.Z
+```
+
+The bundle is ad-hoc signed only. It has no Developer ID signature and is
+not notarized, so Gatekeeper still warns on first launch.
+
 ## What `publish.yml` checks
 
 - **Tag vs `package.json` version.** Prevents publishing anything other
