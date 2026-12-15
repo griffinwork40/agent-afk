@@ -155,6 +155,18 @@ describe('openai-compatible query', () => {
     expect(q.priorTurns).toContainEqual(expect.objectContaining({ role: 'tool', tool_call_id: 't1' }));
     expect(JSON.stringify(q.priorTurns)).not.toContain('"id":"t2"');
   });
+  it('stops before dispatch on partial usage after a fully priced round', async () => {
+    const { config, state } = persistentConfig(true);
+    script = [tool('t1'), tool('t2'), stop('extra')];
+    script[1]![1]!.usage = { prompt_tokens: 1, total_tokens: 2 };
+    const execute = vi.fn(async () => ({ content: 'ok' }));
+    const q = query(config, execute);
+    q.setBeforeTurnEnd(seam(config));
+    for await (const _ of q) { /* drain */ }
+    expect(state.lastOutcome()).toBe('cost_unavailable');
+    expect(sent).toHaveLength(2);
+    expect(execute).toHaveBeenCalledOnce();
+  });
   it('includes spend before a nudge in the next tool dispatch check', async () => {
     vi.stubEnv('AFK_PERSISTENT_MAX_USD', '0.000001');
     const { config, state } = persistentConfig(true);

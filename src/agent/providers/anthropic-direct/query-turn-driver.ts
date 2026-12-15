@@ -97,6 +97,11 @@ export interface TurnDriverContext {
   compact(trigger?: import('../../trace/types.compaction.js').CompactionTrigger): Promise<ProviderCompactResult>;
 }
 
+/** Keep discovery and the next wire request on the same policy-filtered catalog. */
+export function activeTools(ctx: TurnDriverContext): AnthropicToolDef[] | null {
+  return ctx.tools ? filterTurnTools(ctx.tools, t => t.name, ctx.state.currentPermissionMode, ctx.persistentMode) : null;
+}
+
 /** The `session.init` payload for this session. */
 function buildSessionInfo(ctx: TurnDriverContext): ProviderSessionInfo {
   return {
@@ -104,7 +109,7 @@ function buildSessionInfo(ctx: TurnDriverContext): ProviderSessionInfo {
     model: ctx.state.currentModel,
     permissionMode: ctx.state.currentPermissionMode,
     cwd: ctx.cwd,
-    tools: [],
+    tools: activeTools(ctx)?.map(t => t.name) ?? [],
     slashCommands: [],
     skills: [],
     plugins: [],
@@ -140,7 +145,7 @@ function buildTurnRunInput(
     system,
     // Per-turn advertised tools: exit_plan_mode only in plan mode; persistent
     // tools only while /persistent is on (both registered resident).
-    tools: ctx.tools ? filterTurnTools(ctx.tools, (t) => t.name, ctx.state.currentPermissionMode, ctx.persistentMode) : null,
+    tools: activeTools(ctx),
     toolDispatcher: ctx.state.toolDispatcher,
     model: ctx.state.currentModel,
     maxTokens: ctx.maxTokens,

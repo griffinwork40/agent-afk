@@ -300,9 +300,12 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
    * @internal Package-visible for TurnDriverContext.
    */
   activeOpenAITools(): OpenAIFunctionTool[] | undefined {
-    if (!this.openAITools) return undefined;
-    const filtered = filterTurnTools(this.openAITools, (t) => t.function.name, this.currentPermissionMode, this.opts.config.persistentMode);
+    const filtered = filterTurnTools(this.openAITools ?? [], (t) => t.function.name, this.currentPermissionMode, this.opts.config.persistentMode);
     return filtered.length > 0 ? filtered : undefined;
+  }
+
+  advertisedToolNames(): string[] {
+    return this.activeOpenAITools()?.map(t => t.function.name) ?? [];
   }
 
   async *[Symbol.asyncIterator](): AsyncIterator<ProviderEvent> {
@@ -311,7 +314,7 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
       model: this.currentModel,
       permissionMode: this.currentPermissionMode,
       cwd: this.opts.config.cwd || process.cwd(),
-      tools: this.openAITools ? this.openAITools.map((t) => t.function.name) : [],
+      tools: this.advertisedToolNames(),
       slashCommands: [],
       skills: [],
       plugins: [],

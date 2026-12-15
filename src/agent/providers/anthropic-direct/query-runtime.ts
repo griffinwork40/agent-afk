@@ -55,7 +55,7 @@ import type { HookRegistry } from '../../hooks.js';
 import type { CompactionTrigger } from '../../trace/types.compaction.js';
 import type { AnthropicDirectQueryOptions } from './query-options.js';
 import { starterModels } from './query-options.js';
-import { driveTurns, type TurnDriverContext } from './query-turn-driver.js';
+import { activeTools, driveTurns, type TurnDriverContext } from './query-turn-driver.js';
 import {
   accountInfoFor,
   computeContextUsage,
@@ -418,6 +418,10 @@ export class AnthropicDirectQuery implements ProviderQuery {
         ? { systemPromptRebuildFactory: this.systemPromptRebuildFactory }
         : {}),
     });
+  }
+
+  advertisedToolNames(): string[] {
+    return activeTools(this.turnDriverContext())?.map(t => t.name) ?? [];
   }
 
   async supportedCommands(): Promise<ProviderCommandInfo[]> {

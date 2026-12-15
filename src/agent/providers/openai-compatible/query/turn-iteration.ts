@@ -86,7 +86,7 @@ export interface FinishTurnContext {
   readonly initSessionId: string;
   readonly journal: OpenAIJournalWiring;
   readonly priorTurns: OpenAIMessage[];
-  /** Set to the final usage on each turn.completed emission. */
+  /** Last known context occupancy, unchanged when no round ran. */
   lastUsage: ProviderUsage | null;
 }
 
@@ -106,7 +106,9 @@ export function* finishTurn(
   accumulatedUsage: ProviderUsage,
   turnStartTime: number,
 ): Generator<ProviderEvent> {
-  ctx.lastUsage = accumulatedUsage;
+  // accumulateRoundUsage sets a footprint even for streams without usage.
+  // A preflight-only terminal has none: neither erase nor rebill the last turn.
+  if (accumulatedUsage.contextWindowTokens !== undefined) ctx.lastUsage = accumulatedUsage;
   ctx.journal.sync(ctx.priorTurns); // commit point: turn end (final assistant message)
   yield {
     type: 'turn.completed',

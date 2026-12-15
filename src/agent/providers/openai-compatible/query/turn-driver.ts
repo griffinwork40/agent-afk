@@ -305,7 +305,7 @@ function accumulateRoundUsage(
  * one-line delegate) stays under the 200-line function ceiling.
  *
  * Loop shape:
- *   1. Push user message onto priorTurns.
+ *   1. Admit the segment before pushing its user message onto priorTurns.
  *   2. runIteration: one model call → stream → translate.
  *   3. If tools: dispatchAndAppend → GOTO 2.
  *   4. Else: emit assistant.message + turn.completed, exit.
@@ -352,8 +352,6 @@ export async function* runTurnInner(
   // triggered by a blocking Stop hook). The vast majority of runs execute
   // exactly once; only blocking Stop hooks cause a second iteration.
   for (;;) {
-    pushUserTurn(ctx, currentContent, stopHookContinuation === 0);
-
     // Per-segment accumulators — reset each iteration so each segment starts
     // fresh. Segment usage is summed into `turnUsage` (turn scope) at round end.
     let accumulatedUsage: ProviderUsage = {
@@ -380,10 +378,13 @@ export async function* runTurnInner(
 
     // Recheck before every request, including after a slow tool or a nudge.
     for (;;) {
-      if (controller.signal.aborted || await ctx.beforeTurnEnd?.shouldStopRound?.(turnCostUsd, controller.signal)) {
+      const stop = controller.signal.aborted || await ctx.beforeTurnEnd?.shouldStopRound?.(turnCostUsd, controller.signal);
+      if (stop || controller.signal.aborted || ctx.closed) {
         yield* finishTurn(ctx, sumProviderUsage(turnUsage, accumulatedUsage), turnStartTime);
         return;
       }
+      // Only admitted prompts may enter history, checkpoint links or the journal.
+      if (round === 0) pushUserTurn(ctx, currentContent, stopHookContinuation === 0);
 
       // Only the turn's first request may ask for a model fallback: a later
       // round or Stop-hook segment already yielded output the replay would repeat.

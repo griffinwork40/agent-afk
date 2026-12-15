@@ -576,6 +576,10 @@ export class ProviderRouter implements ProviderQuery {
     };
   }
 
+  advertisedToolNames(): string[] | undefined {
+    return this.active?.query.advertisedToolNames?.();
+  }
+
   journalSnapshot(): JournalMessage[] | undefined {
     return this.active?.query.journalSnapshot?.();
   }

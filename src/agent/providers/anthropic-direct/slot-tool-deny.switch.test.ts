@@ -12,6 +12,8 @@ import { PersistentModeState } from '../../persistent/state.js';
 import { PERSISTENT_TOOL_NAMES } from '../../persistent/tools.js';
 import { tool } from '../../tools/custom-tool.js';
 import { jsonConfigTierPaths } from '../../../cli/config/json-tier-paths.js';
+import { infoCommands } from '../../../cli/slash/commands/info.js';
+import type { SlashContext } from '../../../cli/slash/types.js';
 import { DEFAULT_SLOT_BINDINGS, resetSlotBindings, setSlotBindings } from '../../session/model-slots.js';
 
 let project: string;
@@ -55,6 +57,32 @@ function live(q: ProviderQuery): { dispatcher: ToolDispatcher; names: string[] }
 const call = (d: ToolDispatcher, name: string) => d.execute({ signal: new AbortController().signal, id: '1', name, input: {} });
 
 describe.each([['anthropic', AnthropicDirectProvider], ['openai', OpenAICompatibleProvider]] as const)('%s concrete query slot policies', (name, Provider) => {
+  it('/tools follows live toggles and never restores a policy-denied tool from cached metadata', async () => {
+    configure({ disabled: ['clock_sleep'], disabledBySlot: { local: ['persistent_done'] } });
+    const persistentMode = new PersistentModeState(true);
+    const q = new Provider().query({ prompt: empty(), config: { model: 'large', apiKey: 'sk-test', cwd: project, persistentMode } });
+    queries.push(q);
+    const init = await q[Symbol.asyncIterator]().next();
+    if (init.done || init.value.type !== 'session.init') throw new Error('expected session.init');
+    const meta = init.value.info;
+    for (const tool of PERSISTENT_TOOL_NAMES) expect(meta.tools).not.toContain(tool);
+    const command = infoCommands.find(c => c.name === '/tools')!;
+    const list = async () => {
+      const lines: string[] = [];
+      const current = { waitForInitialization: async () => meta, getQuery: () => q, getPersistentMode: () => persistentMode };
+      await command.handler({ session: { current }, out: { line: (line = '') => lines.push(line) } } as unknown as SlashContext, '');
+      const output = lines.join('\n');
+      expect(output).toContain('read_file');
+      return PERSISTENT_TOOL_NAMES.filter(t => output.includes(t));
+    };
+    expect(await list()).toEqual([]);
+    persistentMode.enable();
+    expect(await list()).toEqual(['clock_curr_time', 'send_user_message', 'persistent_done']);
+    await q.setModel('local');
+    expect(await list()).toEqual(['clock_curr_time', 'send_user_message']);
+    persistentMode.disable();
+    expect(await list()).toEqual([]);
+  });
   it('runtime discovery filters resident persistent tools on every toggle', async () => {
     const persistentMode = new PersistentModeState(true);
     const q = new Provider().query({ prompt: empty(), config: { model: 'large', apiKey: 'sk-test', cwd: project, persistentMode } });

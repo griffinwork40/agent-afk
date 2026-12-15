@@ -552,6 +552,8 @@ export interface ProviderQuery extends AsyncIterable<ProviderEvent> {
   interrupt(reason?: import('./abort-reason.js').ProviderAbortReason): Promise<void>;
   setModel(model?: string): Promise<void>;
   setPermissionMode(mode: string): Promise<void>;
+  /** Names advertised under live tool policy and mode; undefined if only init metadata is available. */
+  advertisedToolNames?(): string[] | undefined;
   supportedCommands(): Promise<ProviderCommandInfo[]>;
   supportedModels(): Promise<ProviderModelInfo[]>;
   supportedAgents(): Promise<ProviderAgentInfo[]>;

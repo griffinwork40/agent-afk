@@ -185,6 +185,9 @@ export function buildOAuthRefreshQuery(opts: XaiQueryBootstrapArgs): ProviderQue
         messagesAfter: 0,
       };
     },
+    advertisedToolNames() {
+      return innerQuery?.advertisedToolNames?.();
+    },
     listRewindTargets() {
       return innerQuery?.listRewindTargets?.() ?? [];
     },
