@@ -20,9 +20,9 @@ export const GMAIL_MANIFEST: CliToolManifest = {
     {
       name: 'gmail_search',
       description:
-        "Search Gmail threads using Gmail query syntax (e.g. 'from:alice newer_than:7d has:attachment'). " +
-        'Returns thread summaries with id, subject, from, date, labels.',
-      cmd: ['gmail', 'search'],
+        "Search Gmail messages using Gmail query syntax (e.g. 'from:alice newer_than:7d has:attachment'). " +
+        'Use each result’s account and message id together for reads, replies and forwards. Check failures before concluding no matches.',
+      cmd: ['gmail', 'messages', 'search'],
       risk: 'read',
       forcedFlags: ['--json', '--results-only', '--wrap-untrusted', '--no-input'],
       args: {
@@ -34,12 +34,12 @@ export const GMAIL_MANIFEST: CliToolManifest = {
         },
         account: {
           type: 'string',
-          description: 'Gmail account to use. Falls back to AFK_GMAIL_DEFAULT_ACCOUNT.',
+          description: "Approved email or alias (defaults to the configured account), or 'all' to search all approved mailboxes.",
           required: false,
         },
         max_results: {
           type: 'number',
-          description: 'Maximum number of results to return (default 10).',
+          description: 'Maximum messages per mailbox (integer 1–100, default 10).',
           required: false,
           flag: '--max',
         },
@@ -57,13 +57,13 @@ export const GMAIL_MANIFEST: CliToolManifest = {
       args: {
         message_id: {
           type: 'string',
-          description: 'Gmail message or thread ID (hex string).',
+          description: 'Gmail message id from gmail_search, not a thread id.',
           required: true,
           positional: true,
         },
         account: {
           type: 'string',
-          description: 'Gmail account to use. Falls back to AFK_GMAIL_DEFAULT_ACCOUNT.',
+          description: 'Source email or alias from gmail_search. Omit only to use the configured default.',
           required: false,
         },
         format: {
@@ -107,7 +107,7 @@ export const GMAIL_MANIFEST: CliToolManifest = {
         },
         account: {
           type: 'string',
-          description: 'Gmail account to send from. Falls back to AFK_GMAIL_DEFAULT_ACCOUNT.',
+          description: 'Approved sender email or alias. Defaults to the configured account; requires send permission.',
           required: false,
         },
         cc: {
@@ -149,7 +149,7 @@ export const GMAIL_MANIFEST: CliToolManifest = {
         },
         account: {
           type: 'string',
-          description: 'Gmail account to send from. Falls back to AFK_GMAIL_DEFAULT_ACCOUNT.',
+          description: 'Source email or alias for this message. Required with multiple accounts, even with a default. Must have send permission.',
           required: false,
         },
         reply_all: {
@@ -185,7 +185,7 @@ export const GMAIL_MANIFEST: CliToolManifest = {
         },
         account: {
           type: 'string',
-          description: 'Gmail account to send from. Falls back to AFK_GMAIL_DEFAULT_ACCOUNT.',
+          description: 'Source email or alias for this message. Required with multiple accounts, even with a default. Must have send permission.',
           required: false,
         },
         note: {

@@ -5,8 +5,7 @@
  *   1. Validates that all required args are present in `input`.
  *   2. Delegates to `executeCliTool` from the executor module.
  *
- * Account resolution (input param → AFK_GMAIL_DEFAULT_ACCOUNT → omit) is
- * performed inside the executor so the logic stays in one place.
+ * The executor resolves accounts and checks live policy before spawning.
  *
  * @module agent/tools/cli-adapter/handler-factory
  */
@@ -26,9 +25,6 @@ function validateRequiredArgs(
 ): string | null {
   for (const [key, def] of Object.entries(entry.args) as [string, CliToolArgDef][]) {
     if (!def.required) continue;
-    // 'account' is optional in every tool even when declared required at the
-    // manifest level, because it falls back to AFK_GMAIL_DEFAULT_ACCOUNT.
-    if (key === 'account') continue;
 
     const val = input[key];
     if (val === undefined || val === null || val === '') {
