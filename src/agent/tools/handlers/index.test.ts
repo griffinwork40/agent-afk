@@ -1,8 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { createBuiltinHandlers } from './index.js';
 import { BUILTIN_TOOL_NAMES } from '../schemas.js';
 
 describe('createBuiltinHandlers', () => {
+  // The full 51-handler set includes the five opt-in Gmail tools.
+  beforeEach(() => { vi.stubEnv('AFK_GOG_BIN', 'test-gog'); });
+  afterEach(() => vi.unstubAllEnvs());
+
   it('returns a Map with all built-in tools', () => {
     const handlers = createBuiltinHandlers();
     expect(handlers.size).toBe(51);

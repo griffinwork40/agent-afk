@@ -13,7 +13,7 @@
  *
  * - `read`  — idempotent, no side-effects; concurrency-safe.
  * - `write` — mutates local state; not concurrency-safe.
- * - `send`  — irreversible external action (e.g. send email); gated by env flag.
+ * - `send`  — irreversible external action; subject to driver policy.
  */
 export type CliToolRisk = 'read' | 'write' | 'send';
 
@@ -44,10 +44,8 @@ export interface CliToolArgDef {
    */
   flag?: string;
   /**
-   * When true, this argument is consumed by the executor layer (e.g. to select
-   * a subcommand) and must NOT be forwarded to `buildArgv`. It has neither a
-   * `flag` nor `positional: true`, so without this marker `buildArgv` would
-   * return a manifest error when the model supplies a value.
+   * Consumed directly by the driver (e.g. to select a subcommand) rather
+   * than emitted as a flag or positional.
    */
   executorOnly?: boolean;
   /** Default value surfaced in the JSON Schema. */
@@ -89,9 +87,21 @@ export interface CliToolManifestEntry {
 export interface CliToolManifest {
   /** Entries, one per tool. */
   entries: CliToolManifestEntry[];
-  /**
-   * Default binary path. Overridden per-session by the `getGogBinPath()`
-   * helper (paths.ts) which reads `env.AFK_GOG_BIN`.
-   */
-  defaultBinary: string;
+}
+
+/** Trusted, in-process adapter. Only the executor may launch a subprocess. */
+export interface CliDriver {
+  /** Checked when building the surface and again on invocation. */
+  isEnabled(): boolean;
+  resolveBinary(): string;
+  binaryHint?: string;
+  /** Validate CLI-specific policy and return a complete argument vector or deny. */
+  buildArgs(entry: CliToolManifestEntry, input: Record<string, unknown>):
+    { argv: string[] } | { error: string };
+  parseOutput(stdout: string, entry: CliToolManifestEntry): string;
+}
+
+export interface CliAdapter {
+  manifest: CliToolManifest;
+  driver: CliDriver;
 }

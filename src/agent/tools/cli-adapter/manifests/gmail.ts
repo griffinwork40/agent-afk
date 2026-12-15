@@ -14,7 +14,6 @@
 import type { CliToolManifest } from '../types.js';
 
 export const GMAIL_MANIFEST: CliToolManifest = {
-  defaultBinary: '/opt/homebrew/bin/gog',
   entries: [
     // ── gmail_search ────────────────────────────────────────────────────────
     {
