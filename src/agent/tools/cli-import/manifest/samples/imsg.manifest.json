@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "namespace": "imsg",
+  "displayName": "iMessage",
+  "description": "Read iMessage conversations and send messages via the imsg CLI. All operations require explicit user consent before first use.",
+  "defaultBinary": "/usr/local/bin/imsg",
+  "entries": [
+    {
+      "name": "list_chats",
+      "displayName": "List Chats",
+      "description": "List recent iMessage conversations. Returns a JSON array of chat summaries with id, displayName, lastMessageDate, and messageCount.",
+      "cmd": ["chats", "list"],
+      "risk": "read",
+      "outputMode": "json",
+      "fixedFlags": ["--json", "--no-interactive"],
+      "args": {
+        "limit": {
+          "type": "integer",
+          "description": "Maximum number of chats to return (1–100, default 20).",
+          "required": false,
+          "flag": "--limit",
+          "default": 20,
+          "range": { "min": 1, "max": 100 }
+        },
+        "search": {
+          "type": "string",
+          "description": "Filter chats by participant name or phone number (substring match).",
+          "required": false,
+          "flag": "--search",
+          "length": { "maxLength": 256 }
+        }
+      }
+    },
+    {
+      "name": "read_chat",
+      "displayName": "Read Chat",
+      "description": "Read messages from a specific iMessage chat by its chat ID. Returns a JSON array of message objects with sender, body, date, and attachmentCount.",
+      "cmd": ["messages", "read"],
+      "risk": "read",
+      "outputMode": "json",
+      "fixedFlags": ["--json", "--no-interactive"],
+      "args": {
+        "chat_id": {
+          "type": "string",
+          "description": "Chat identifier returned by imsg_list_chats.",
+          "required": true,
+          "positional": 0,
+          "length": { "maxLength": 128 }
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Maximum number of messages to return (1–200, default 50).",
+          "required": false,
+          "flag": "--limit",
+          "default": 50,
+          "range": { "min": 1, "max": 200 }
+        },
+        "before": {
+          "type": "string",
+          "description": "Return messages before this ISO 8601 timestamp (exclusive).",
+          "required": false,
+          "flag": "--before",
+          "length": { "maxLength": 32 }
+        },
+        "after": {
+          "type": "string",
+          "description": "Return messages after this ISO 8601 timestamp (exclusive).",
+          "required": false,
+          "flag": "--after",
+          "length": { "maxLength": 32 }
+        }
+      }
+    },
+    {
+      "name": "send_message",
+      "displayName": "Send Message",
+      "description": "Send an iMessage to a chat. Requires AFK_IMSG_ALLOW_SEND=1 and explicit per-call approval. This action is irreversible.",
+      "cmd": ["messages", "send"],
+      "risk": "send",
+      "outputMode": "json",
+      "fixedFlags": ["--json", "--no-interactive", "--confirm"],
+      "args": {
+        "chat_id": {
+          "type": "string",
+          "description": "Chat identifier returned by imsg_list_chats.",
+          "required": true,
+          "positional": 0,
+          "length": { "maxLength": 128 }
+        },
+        "body": {
+          "type": "string",
+          "description": "Message body text to send (1–2000 characters).",
+          "required": true,
+          "flag": "--body",
+          "length": { "minLength": 1, "maxLength": 2000 }
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, validate and print the message without sending it.",
+          "required": false,
+          "flag": "--dry-run",
+          "default": false
+        }
+      }
+    }
+  ]
+}
