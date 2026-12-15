@@ -12,6 +12,8 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [7.9.0] - 2026-12-15
+
 ### Added
 - provider-agnostic persistent mode (`/persistent`) (#5762) (a866e1e8e)
 
