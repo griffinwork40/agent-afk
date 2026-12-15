@@ -26,7 +26,7 @@ import { normalizeClipboardImage, sipsToJpeg } from './clipboard-image.shrink.js
 import { detectMediaType } from './detect-media-type.js';
 
 /** A copied file larger than this is rejected without being read into memory. */
-export const COPIED_FILE_MAX_BYTES = 64 * 1024 * 1024;
+const COPIED_FILE_MAX_BYTES = 64 * 1024 * 1024;
 
 /** Formats the API does not accept but `sips` converts; iPhone photos are often HEIC. */
 const SIPS_CONVERTIBLE_EXTENSIONS = new Set(['.heic', '.heif', '.tif', '.tiff']);
@@ -72,18 +72,19 @@ export async function readClipboardFilePath(): Promise<string | null> {
  * null only when the file cannot be read. Never rejects.
  */
 export async function imageFromCopiedFile(filePath: string): Promise<ClipboardImageProbeResult | null> {
+  let bytes: Buffer;
   try {
     const { size } = await stat(filePath);
     if (size > COPIED_FILE_MAX_BYTES) {
       const mb = (size / (1024 * 1024)).toFixed(0);
       return { ok: false, reason: 'over-size', message: `[clipboard: the copied file is ${mb} MB, too large to attach]` };
     }
-    const bytes = await readFile(filePath);
-    const mediaType = detectMediaType(bytes);
-    if (mediaType !== null) return await normalizeClipboardImage(bytes, mediaType);
+    bytes = await readFile(filePath);
   } catch {
     return null;
   }
+  const mediaType = detectMediaType(bytes);
+  if (mediaType !== null) return normalizeClipboardImage(bytes, mediaType);
 
   if (!SIPS_CONVERTIBLE_EXTENSIONS.has(extname(filePath).toLowerCase())) return UNSUPPORTED_FILE;
 

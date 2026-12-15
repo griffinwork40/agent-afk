@@ -21,7 +21,6 @@ import { randomUUID } from 'crypto';
 import { readFile, unlink } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import type { ImageAttachment } from './attachments.js';
 import { env } from '../../config/env.js';
 import { escapeShellString } from '../../utils/shell-escape.js';
 import { readClipboardImageLinuxProbe } from './clipboard-image-linux.js';
@@ -126,12 +125,6 @@ export async function readClipboardImageProbe(): Promise<ClipboardImageProbeResu
 
   if (DEBUG) dbg('probe result: null (no image found on clipboard)');
   return NO_CLIPBOARD_IMAGE;
-}
-
-/** The attachment from {@link readClipboardImageProbe}, or null for any failure. */
-export async function readClipboardImage(): Promise<ImageAttachment | null> {
-  const result = await readClipboardImageProbe();
-  return result.ok ? result.attachment : null;
 }
 
 /** Magic-byte check for TIFF (little-endian II*\0 or big-endian MM\0*). */

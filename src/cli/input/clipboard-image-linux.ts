@@ -21,10 +21,6 @@
  */
 
 import { spawn } from 'child_process';
-import { randomUUID } from 'crypto';
-import { unlink } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
 import { env } from '../../config/env.js';
 import { NO_CLIPBOARD_IMAGE, type ClipboardImageProbeResult } from './clipboard-image-result.js';
 import { normalizeClipboardImage } from './clipboard-image.shrink.js';
@@ -109,7 +105,6 @@ export async function readClipboardImageLinuxProbe(): Promise<ClipboardImageProb
   if (hasXclip)   probes.push({ cmd: 'xclip',    args: ['-selection', 'clipboard', '-t', 'image/png', '-o'] });
 
   for (const { cmd, args } of probes) {
-    const tmpPath = join(tmpdir(), `afk-clipboard-${randomUUID()}.bin`);
     try {
       const buffer = await linuxClipboardRead(cmd, args);
       if (DEBUG) dbg(`linux: ${cmd} returned ${buffer?.length ?? 0} bytes`);
@@ -123,8 +118,6 @@ export async function readClipboardImageLinuxProbe(): Promise<ClipboardImageProb
       return await normalizeClipboardImage(buffer, mediaType);
     } catch {
       // Try next tool
-    } finally {
-      unlink(tmpPath).catch(() => undefined);
     }
   }
 

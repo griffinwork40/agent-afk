@@ -42,7 +42,8 @@ vi.mock('fs/promises', () => ({
   stat: vi.fn(),
 }));
 
-import { readClipboardImage, readClipboardImageProbe } from './clipboard-image.js';
+import { readClipboardImageProbe } from './clipboard-image.js';
+import type { ImageAttachment } from './attachments.js';
 import { spawn } from 'child_process';
 import { readFile, unlink, writeFile, stat } from 'fs/promises';
 
@@ -53,6 +54,12 @@ const mockedReadFile = vi.mocked(readFile) as unknown as Mock<(path: unknown, op
 const mockedUnlink = vi.mocked(unlink);
 const mockedWriteFile = vi.mocked(writeFile);
 const mockedStat = vi.mocked(stat);
+
+/** The attachment, or null for any failure. Most cases here assert only that. */
+async function readClipboardImage(): Promise<ImageAttachment | null> {
+  const result = await readClipboardImageProbe();
+  return result.ok ? result.attachment : null;
+}
 
 /**
  * The file-URL probe runs `POSIX path of (the clipboard as «class furl»)`,
@@ -423,17 +430,6 @@ describe('Linux clipboard (Part B-Linux)', () => {
 
 
 
-  /** Build a child that closes with a given exit code, optionally emitting stdout data. */
-  function createChild(exitCode: number, data?: Buffer): ChildProcess {
-    const child = new EventEmitter() as EventEmitter & { stdout: EventEmitter; stderr: EventEmitter };
-    child.stdout = new EventEmitter();
-    child.stderr = new EventEmitter();
-    setImmediate(() => {
-      if (data) child.stdout.emit('data', data);
-      child.emit('close', exitCode);
-    });
-    return child as unknown as ChildProcess;
-  }
 
   it('returns null when neither wl-paste nor xclip is available', async () => {
     // Both availability probes emit ENOENT.
@@ -526,7 +522,7 @@ describe('Linux clipboard (Part B-Linux)', () => {
 /**
  * Part C: AFK_DEBUG_CLIPBOARD env-var gating.
  *
- * Because `const DEBUG = !!process.env.AFK_DEBUG_CLIPBOARD` is evaluated at
+ * Because `const DEBUG = !!env.AFK_DEBUG_CLIPBOARD` is evaluated at
  * module load time, each sub-test must reset modules and re-import the module
  * with the desired env state. We use vi.stubEnv + vi.resetModules() +
  * dynamic import for this.
@@ -560,7 +556,7 @@ describe('AFK_DEBUG_CLIPBOARD logging (Part C)', () => {
     // Stub osascript → no image; both PNGf and TIFF return "no"
     mockedSpawn.mockImplementation(() => createOsaChild({ stdout: 'no' }));
 
-    const { readClipboardImage: readFresh } = await import('./clipboard-image.js');
+    const { readClipboardImageProbe: readFresh } = await import('./clipboard-image.js');
     await readFresh();
 
     expect(stderrSpy).not.toHaveBeenCalled();
@@ -579,7 +575,7 @@ describe('AFK_DEBUG_CLIPBOARD logging (Part C)', () => {
     // Both PNGf and TIFF return "no" → null result
     mockedSpawn.mockImplementation(() => createOsaChild({ stdout: 'no' }));
 
-    const { readClipboardImage: readFresh } = await import('./clipboard-image.js');
+    const { readClipboardImageProbe: readFresh } = await import('./clipboard-image.js');
     await readFresh();
 
     // Must have written at least: entry log + per-class result logs + final null log
@@ -605,10 +601,10 @@ describe('AFK_DEBUG_CLIPBOARD logging (Part C)', () => {
     mockedSpawn.mockImplementation(() => createOsaChild({ stdout: 'ok' }));
     mockedReadFile.mockResolvedValue(png);
 
-    const { readClipboardImage: readFresh } = await import('./clipboard-image.js');
+    const { readClipboardImageProbe: readFresh } = await import('./clipboard-image.js');
     const result = await readFresh();
 
-    expect(result).not.toBeNull();
+    expect(result.ok).toBe(true);
     const joined = stderrLines.join('');
     // Must log the magic-byte result and probe success
     expect(joined).toContain('image/png');
@@ -627,7 +623,7 @@ describe('AFK_DEBUG_CLIPBOARD logging (Part C)', () => {
 
     mockedSpawn.mockImplementation(() => createOsaChild({ stdout: 'no', exitCode: 0 }));
 
-    const { readClipboardImage: readFresh } = await import('./clipboard-image.js');
+    const { readClipboardImageProbe: readFresh } = await import('./clipboard-image.js');
     await readFresh();
 
     const joined = stderrLines.join('');
@@ -683,10 +679,10 @@ describe('Finder file-url probe (Part D)', () => {
   }
 
   /** The furl probe's osascript exits non-zero (ordinary image/text clipboard). */
-  function furlMissThenCoerce(coerceOk: boolean): void {
+  function furlMissThenCoerce(): void {
     mockedSpawn
       .mockImplementationOnce(() => createOsaChild({ exitCode: 1 }))
-      .mockImplementation(() => createOsaChild({ stdout: coerceOk ? 'ok' : 'no' }));
+      .mockImplementation(() => createOsaChild({ stdout: 'ok' }));
   }
 
   /** Every stat call resolves with the given shape. */
@@ -779,7 +775,7 @@ describe('Finder file-url probe (Part D)', () => {
   });
 
   it('falls through to PNGf when the furl probe exits non-zero', async () => {
-    furlMissThenCoerce(true);
+    furlMissThenCoerce();
     mockedReadFile.mockResolvedValue(PNG);
 
     const result = await readClipboardImage();
@@ -819,7 +815,7 @@ describe('Finder file-url probe (Part D)', () => {
 });
 
 /** Build an EventEmitter child that closes with `exitCode`, emitting optional data. */
-function createChildLike(exitCode: number, data?: Buffer): ChildProcess {
+function createChild(exitCode: number, data?: Buffer): ChildProcess {
   const child = new EventEmitter() as EventEmitter & { stdout: EventEmitter; stderr: EventEmitter };
   child.stdout = new EventEmitter();
   child.stderr = new EventEmitter();
@@ -1000,26 +996,6 @@ describe('Linux ingestion limits (Part E2)', () => {
     Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
   });
 
-  /** Build a child that immediately errors with ENOENT (tool not installed). */
-  function createEnoentChild(): ChildProcess {
-    const child = new EventEmitter() as EventEmitter & { stdout: EventEmitter; stderr: EventEmitter };
-    child.stdout = new EventEmitter();
-    child.stderr = new EventEmitter();
-    setImmediate(() => { child.emit('error', Object.assign(new Error('not found'), { code: 'ENOENT' })); });
-    return child as unknown as ChildProcess;
-  }
-
-  /** Build a child that closes with `exitCode`, emitting optional data. */
-  function createChild(exitCode: number, data?: Buffer): ChildProcess {
-    const child = new EventEmitter() as EventEmitter & { stdout: EventEmitter; stderr: EventEmitter };
-    child.stdout = new EventEmitter();
-    child.stderr = new EventEmitter();
-    setImmediate(() => {
-      if (data) child.stdout.emit('data', data);
-      child.emit('close', exitCode);
-    });
-    return child as unknown as ChildProcess;
-  }
 
   it('over-limit PNG from wl-paste → over-size result, no sips', async () => {
     const huge = Buffer.alloc(5 * 1024 * 1024 + 4096, 0x80);

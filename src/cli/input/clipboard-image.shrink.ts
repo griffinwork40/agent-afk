@@ -26,11 +26,11 @@ import type { ImageAttachment } from './attachments.js';
 import type { ClipboardImageProbeResult } from './clipboard-image-result.js';
 
 /** Largest raw image attached without re-encoding. */
-export const CLIPBOARD_MAX_RAW_BYTES = 5 * 1024 * 1024;
+const CLIPBOARD_MAX_RAW_BYTES = 5 * 1024 * 1024;
 /** Largest pixel side attached without re-encoding (the API's per-side ceiling). */
-export const CLIPBOARD_MAX_DIMENSION = 8000;
+const CLIPBOARD_MAX_DIMENSION = 8000;
 /** Long side of a re-encoded image. */
-export const CLIPBOARD_SHRINK_LONG_SIDE = 2000;
+const CLIPBOARD_SHRINK_LONG_SIDE = 2000;
 
 const JPEG_QUALITY = '85';
 
@@ -48,7 +48,7 @@ const toMb = (bytes: number): string => (bytes / (1024 * 1024)).toFixed(1);
  * when it is within both. Bytes are checked first and do not depend on the
  * header being readable.
  */
-export function clipboardLimitBreach(buffer: Buffer, mediaType: ImageAttachment['mediaType']): string | null {
+function clipboardLimitBreach(buffer: Buffer, mediaType: ImageAttachment['mediaType']): string | null {
   if (buffer.byteLength > CLIPBOARD_MAX_RAW_BYTES) {
     return `is ${toMb(buffer.byteLength)} MB, over the ${toMb(CLIPBOARD_MAX_RAW_BYTES)} MB limit`;
   }
