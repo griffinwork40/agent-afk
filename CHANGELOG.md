@@ -12,6 +12,18 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+### Added
+- provider-agnostic persistent mode (`/persistent`) (#5762) (a866e1e8e)
+
+### Fixed
+- shrink or reject oversized pasted images and repair sessions they broke (#5761) (22d5127c9)
+- add integration tests for the F2 seam path and F5 debugLog suppression branch (#5755) (912661ec4)
+- address advisory findings from the Gmail setup review (#5754) (5b915ead0)
+- address deferred findings from goal quality gate PR #5086 (#5753) (5a8ce72a3)
+- tighten F2 latch discrimination, assert F3 drain consumption, and relocate the F1 comment (#5751) (bc4e52b85)
+- build the macOS app on macOS to restore release and DMG delivery (#5760) (766ee789e)
+- require offline Windows CLI chat using a loopback provider (#5759) (567a40e0b)
+
 ## [7.8.0] - 2026-12-14
 
 ### Added
