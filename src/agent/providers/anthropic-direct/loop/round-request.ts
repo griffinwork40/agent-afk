@@ -361,10 +361,11 @@ export async function* openRound({
     });
   }
 
-  // Per-image pixel ceiling (8 000 px, or 2 000 px when >20 images): replace
-  // oversized images with imageOmitted text so one bad image cannot poison the
-  // session with a permanent HTTP 400. Invalidates the journal for the in-place
-  // edit and hands back one operator notice for this round. Never throws.
+  // Per-image size ceilings (pixel: 8 000 px, or 2 000 px when >20 images;
+  // bytes: 10 MB of base64): replace oversized images with imageOmitted text
+  // so one bad image cannot poison the session with a permanent HTTP 400.
+  // Invalidates the journal for the in-place edit and hands back one operator
+  // notice for this round. Never throws.
   const imageNotice = applyImageLimitGuard(input);
   if (imageNotice !== null) yield imageNotice;
 
