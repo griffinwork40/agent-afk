@@ -89,6 +89,11 @@ describe('formatStatusLine — basic assembly with all fields populated', () => 
     expect(out).toContain('my-project');
   });
 
+  it('renders the persistent chip only while on', () => {
+    expect(stripAll(formatStatusLine({ model: 'sonnet', persistentOn: true }, 200))).toContain('∞ persistent');
+    expect(stripAll(formatStatusLine({ model: 'sonnet' }, 200))).not.toContain('persistent');
+  });
+
   it('renders plan mode chip', () => {
     const out = stripAll(formatStatusLine({ model: 'sonnet', permissionMode: 'plan' }, 200));
     expect(out).toContain('● plan');

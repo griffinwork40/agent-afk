@@ -94,6 +94,47 @@ async function run(config: Partial<AgentConfig>, prompt: string, withTools = fal
 }
 
 describe('OpenAICompatibleQuery message journal', () => {
+  it.each(['initial', 'continuation'])('keeps rejected %s input out of history, journal and the next request', async segment => {
+    const journal = new FakeJournal();
+    const initial = segment === 'initial';
+    async function* prompts() {
+      yield { content: initial ? 'unsent' : 'accepted' };
+      yield { content: 'next' };
+    }
+    scripted = initial ? [textTurn('done')] : [textTurn('first'), textTurn('done')];
+    const q = new OpenAICompatibleQuery({
+      auth: { apiKey: 'sk-test', source: 'config' }, model: 'gpt-4o-mini', synthesizedSessionId: 'sid-j',
+      promptStream: prompts(), config: { model: 'gpt-4o-mini', messageJournal: journal },
+    });
+    q.lastUsage = { inputTokens: 12_000, totalCostUsd: 1 };
+    const prior = await q.getContextUsage();
+    let reject = initial;
+    q.setBeforeTurnEnd(Object.assign(async () => {
+      reject = true;
+      return { continueWith: 'unsent' };
+    }, { shouldStopRound: async () => reject }));
+    const completed = [];
+    for await (const ev of q) {
+      if (ev.type !== 'turn.completed') continue;
+      completed.push(ev.usage);
+      if (completed.length !== 1) continue;
+      expect(q.listRewindTargets()).toHaveLength(initial ? 0 : 1);
+      expect(journal.arr).toHaveLength(initial ? 0 : 2);
+      if (initial) {
+        expect(await q.getContextUsage()).toEqual(prior);
+        expect(ev.usage.totalCostUsd).toBeUndefined();
+        expect(ev.usage.inputTokens).toBeUndefined();
+      } else {
+        expect(ev.usage.totalTokens).toBe(7);
+        expect(journal.arr[1]?.content).toEqual([{ type: 'text', text: 'first' }]);
+      }
+      q.setBeforeTurnEnd(undefined);
+    }
+    expect(completed).toHaveLength(2);
+    expect(createCalls).toHaveLength(initial ? 1 : 2);
+    expect(JSON.stringify([createCalls, journal.arr, q.priorTurns])).not.toContain('unsent');
+  });
+
   it.each([
     ['reasoning', 'https://api.deepseek.com/v1', 'reasoning_content'],
     ['reasoning_content', 'https://api.cerebras.ai/v1', 'reasoning'],
