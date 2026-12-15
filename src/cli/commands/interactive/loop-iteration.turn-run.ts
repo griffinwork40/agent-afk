@@ -168,7 +168,9 @@ export async function runOneTurn(
       async onAfterTurn() {
         momentumTicker.stop();
         midTurnToolCount = 0;
-        await ctx.contextSampler.onTurn(ctx.stats.totalTurns);
+        // Replace the pre-resume sample even when historical turns skip the cadence.
+        if (ctx.stats.totalTurns > 1 && ctx.stats.turnTokens.length === 1) await ctx.contextSampler.refresh();
+        else await ctx.contextSampler.onTurn(ctx.stats.totalTurns);
         await ctx.gitStatusSampler.refresh();
         ctx.statusLine.repaint(formatStatusFields(ctx.stats, ctx.contextSampler, ctx.gitStatusSampler, maxTurnsNum));
         ctx.statusLine.rearm();

@@ -89,7 +89,7 @@ export function printTurnFooter(
   }
   const contextPct = contextRatio(stats);
   const contextLimit = contextLimitFor(stats.model);
-  const usage = formatContextUsage(contextPct, contextLimit);
+  const usage = formatContextUsage(contextPct ?? 0, contextLimit);
   if (usage.text !== null) {
     // Escalation is by severity/color, not by suppression: the footer already
     // renders once per turn, so a single tier-colored line per turn is the

@@ -259,7 +259,7 @@ async function pushAssistantAndCheckStopHook(
 
 
 /** Run the preflight with the live model/auth settings, keeping the driver bounded. */
-function turnContextOverflow(ctx: TurnDriverContext): Error | null {
+export function turnContextOverflow(ctx: TurnDriverContext): Error | null {
   return checkContextOverflow(
     ctx.lastUsage,
     ctx.currentModel,

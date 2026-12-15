@@ -28,6 +28,12 @@ import { withContinuationDispose } from '../../../agent/subagent/continuation-di
 // import path every existing caller uses.
 export { buildAgentSession } from './bootstrap-session-builder.js';
 
+async function createContextSampler(session: ReturnType<typeof buildAgentSession>, resumed: boolean): Promise<ContextSampler> {
+  const sampler = new ContextSampler(session);
+  if (resumed) await sampler.refresh();
+  return sampler;
+}
+
 /**
  * Load plugin JS entrypoints and install their hook declarations onto an
  * already-built session registry. Extracted from {@link bootstrapSession} to
@@ -178,7 +184,7 @@ export async function bootstrapSession(
   wireSessionSidebands(sessionRef, rootManager, composeExecutor, backgroundRegistry);
 
   // Resume rebinds the sampler source and resets its cache.
-  const contextSampler = new ContextSampler(session);
+  const contextSampler = await createContextSampler(session, Boolean(resumeTarget));
 
   const maxTurnsNum = parseInt(options.maxTurns, 10);
   const slashCtx: SlashContext = createReplSlashContext({

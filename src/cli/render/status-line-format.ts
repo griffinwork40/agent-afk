@@ -25,6 +25,7 @@ export interface StatusLineFields {
   cost?: number;
   tokens?: number;
   contextPct?: number;
+  contextUnknown?: boolean;
   contextLimit?: number;
   contextUsedTokens?: number;
   contextSparkline?: string;
@@ -283,6 +284,8 @@ export function formatStatusLine(f: StatusLineFields, maxW: number): string {
       width: maxW,
     });
     parts.push({ text: barOutput, droppablePriority: 2 });
+  } else if (f.contextUnknown) {
+    parts.push({ text: palette.dim('ctx ?'), droppablePriority: 2 });
   }
 
   if (f.cost !== undefined) {
