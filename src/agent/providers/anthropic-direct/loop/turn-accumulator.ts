@@ -41,6 +41,12 @@ export class TurnAccumulator {
   usage: ProviderUsage = { stopReason: null };
   /** Unknown if ANY round was unpriced, even across retry-tier replays. */
   turnCostUsd: number | undefined = 0;
+  /**
+   * One-shot: the driver already admitted this turn's first request against
+   * persistent limits. Consumed by the first admission so retry-tier replays
+   * still recheck limits after their backoff.
+   */
+  preAdmitted = false;
 
   /** Completed tool-use ROUNDS. Compared against the iteration cap. */
   iterations = 0;

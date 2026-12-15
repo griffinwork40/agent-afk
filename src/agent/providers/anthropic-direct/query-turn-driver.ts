@@ -286,7 +286,7 @@ export async function* driveTurns(ctx: TurnDriverContext): AsyncGenerator<Provid
       // ends this prompt with nothing sent. Clear the controller first, then
       // `continue` so the session survives for /compact or the next message.
       const preflight = contextOverflowEvent(ctx)
-        ?? await admissionStopEvent(ctx.beforeTurnEnd, controller.signal, ctx.initSessionId);
+        ?? await admissionStopEvent(ctx, controller.signal);
       if (preflight !== undefined) {
         ctx.abort.clear(controller);
         yield preflight;
@@ -308,6 +308,9 @@ export async function* driveTurns(ctx: TurnDriverContext): AsyncGenerator<Provid
       // Extracted to buildTurnRunInput() to keep driveTurns within the function-
       // size ceiling while preserving the full spread-expansion logic.
       const { decision: fastDecision, runInput } = buildTurnRunInput(ctx, controller, system);
+      // Admitted above with no await since: the first runTurn must not re-ask
+      // (a limit crossed in between would strand the prompt). Replays recheck.
+      if (runInput.turnState) runInput.turnState.preAdmitted = true;
 
       // Tracks whether THIS turn yielded a terminal event (`turn.completed`
       // → 'done', or `error`). The abort handling below synthesizes a

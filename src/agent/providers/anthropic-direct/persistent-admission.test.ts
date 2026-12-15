@@ -81,6 +81,58 @@ describe('anthropic-direct persistent admission', () => {
   });
 });
 
+describe('anthropic-direct admission edge cases', () => {
+  beforeEach(() => {
+    createMock.mockReset();
+    createMock.mockImplementation(() => fromArray(makeTextStream('done')));
+    __setAnthropicClientFactory(() => new MockAnthropic() as unknown as Anthropic);
+  });
+  afterEach(() => { __setAnthropicClientFactory(null); });
+
+  async function runOnce(shouldStopRound: (cost: number | undefined, signal: AbortSignal) => Promise<boolean>, onQuery?: (q: { interrupt?: () => Promise<void> }) => void) {
+    async function* prompts() { yield { content: 'go' }; yield { content: 'next' }; }
+    const q = new AnthropicDirectProvider().query({
+      prompt: prompts(),
+      config: { model: 'claude-sonnet-4-6', apiKey: 'sk-ant-oat01-test' },
+    });
+    onQuery?.(q as never);
+    const seam = Object.assign(async () => undefined, { shouldStopRound }) as unknown as BeforeTurnEndFn;
+    q.setBeforeTurnEnd?.(seam);
+    const terminals: ProviderEvent[] = [];
+    for await (const ev of q as AsyncIterable<ProviderEvent>) {
+      if (ev.type !== 'turn.completed' && ev.type !== 'error') continue;
+      terminals.push(ev);
+      q.setBeforeTurnEnd?.(undefined);
+    }
+    return { terminals, messages: (q as unknown as { state: { messages: unknown[] } }).state.messages };
+  }
+
+  it('a limit crossed after driver admission does not strand the admitted prompt', async () => {
+    let calls = 0;
+    // Admits once, then refuses every later check (deadline crossed).
+    const { terminals } = await runOnce(async () => ++calls > 1);
+    expect(createMock).toHaveBeenCalledTimes(2);
+    expect(calls).toBe(1);
+    expect(terminals.every((e) => e.type === 'turn.completed')).toBe(true);
+  });
+
+  it('an abort during admission reports an interrupt, not a limit stop', async () => {
+    let query: { interrupt?: () => Promise<void> } = {};
+    const { terminals, messages } = await runOnce(async () => { await query.interrupt?.(); return true; }, (q) => { query = q; });
+    const first = terminals[0];
+    expect(first?.type === 'turn.completed' && first.usage.stopReason).toBe('interrupted');
+    expect(JSON.stringify(messages)).not.toContain('"go"');
+  });
+
+  it('a throwing limit check fails closed with an error and keeps the session alive', async () => {
+    const { terminals, messages } = await runOnce(async () => { throw new Error('limit check broke'); });
+    expect(terminals[0]?.type).toBe('error');
+    expect(terminals).toHaveLength(2);
+    expect(createMock).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(messages)).not.toContain('"go"');
+  });
+});
+
 describe('anthropic-direct partial usage pricing', () => {
   const model = 'claude-sonnet-4-6';
   it.each([

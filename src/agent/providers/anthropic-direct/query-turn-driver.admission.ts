@@ -1,4 +1,4 @@
-import type { BeforeTurnEndFn, ProviderEvent, ProviderUsage } from '../../provider.js';
+import type { ProviderEvent, ProviderUsage } from '../../provider.js';
 import { contextLimitFor } from '../../model-limits.js';
 import { contextWindowTokensUsed, guardContextOverflow } from './query/auto-compact.js';
 import { ensureError } from '../../../utils/errors.js';
@@ -28,15 +28,20 @@ export function contextOverflowEvent(ctx: TurnDriverContext): Extract<ProviderEv
  * A turn stopped here sent no request, so its prompt must not enter history,
  * checkpoints or the journal. Turn cost starts at zero, matching
  * TurnAccumulator's initial value. Returns the terminal event to yield, or
- * undefined when the turn is admitted.
+ * undefined when the turn is admitted. Fails closed: a throwing limit check
+ * becomes an error event (the session survives), and an abort that lands
+ * during the check is reported as an interrupt, not a limit stop.
  */
-export async function admissionStopEvent(
-  beforeTurnEnd: BeforeTurnEndFn | undefined,
-  signal: AbortSignal,
-  sessionId: string,
-): Promise<Extract<ProviderEvent, { type: 'turn.completed' }> | undefined> {
-  if (!(await beforeTurnEnd?.shouldStopRound?.(0, signal))) return undefined;
-  return { type: 'turn.completed', usage: { stopReason: null }, sessionId };
+export async function admissionStopEvent(ctx: TurnDriverContext, signal: AbortSignal): Promise<ProviderEvent | undefined> {
+  let stop: boolean | undefined;
+  try {
+    stop = await ctx.beforeTurnEnd?.shouldStopRound?.(0, signal);
+  } catch (e) {
+    return { type: 'error', error: ensureError(e) };
+  }
+  if (signal.aborted) return ctx.makeInterruptedTurnEvent();
+  if (!stop) return undefined;
+  return { type: 'turn.completed', usage: { stopReason: null }, sessionId: ctx.initSessionId };
 }
 
 /**

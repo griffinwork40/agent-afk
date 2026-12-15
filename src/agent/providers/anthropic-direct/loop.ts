@@ -163,7 +163,11 @@ async function* admitRound(
   turn: TurnAccumulator,
   pendingNudge: string | undefined,
 ): AsyncGenerator<ProviderEvent, boolean, void> {
-  if (input.signal.aborted || await input.beforeTurnEnd?.shouldStopRound?.(turn.turnCostUsd, input.signal)) {
+  const preAdmitted = turn.preAdmitted;
+  turn.preAdmitted = false;
+  if (input.signal.aborted || (!preAdmitted && await input.beforeTurnEnd?.shouldStopRound?.(turn.turnCostUsd, input.signal))) {
+    // Commit accepted history (e.g. the answer before a refused nudge) first.
+    input.journalSync?.sync(input.messages);
     yield { type: 'turn.completed', usage: turn.terminalUsage(), sessionId: input.ctx.sessionId };
     return false;
   }
