@@ -165,7 +165,9 @@ async function* admitRound(
 ): AsyncGenerator<ProviderEvent, boolean, void> {
   const preAdmitted = turn.preAdmitted;
   turn.preAdmitted = false;
-  if (input.signal.aborted || (!preAdmitted && await input.beforeTurnEnd?.shouldStopRound?.(turn.turnCostUsd, input.signal))) {
+  // Recheck abort after the await: an interrupt during the check must not
+  // commit a nudge or open another request.
+  if (input.signal.aborted || (!preAdmitted && await input.beforeTurnEnd?.shouldStopRound?.(turn.turnCostUsd, input.signal)) || input.signal.aborted) {
     // Commit accepted history (e.g. the answer before a refused nudge) first.
     input.journalSync?.sync(input.messages);
     yield { type: 'turn.completed', usage: turn.terminalUsage(), sessionId: input.ctx.sessionId };

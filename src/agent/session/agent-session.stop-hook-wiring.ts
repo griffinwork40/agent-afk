@@ -107,9 +107,17 @@ export function buildBeforeTurnEnd(deps: StopHookWiringDeps): BeforeTurnEndFn {
     persistentNudges += 1;
     return { continueWith: nudge };
   };
-  beforeTurnEnd.shouldStopRound = (turnCostUsd, signal) => shouldStopPersistentRound({
-    state: deps.getConfig().persistentMode, turnCostUsd, signal, getContextPercent: deps.getContextPercent,
-  });
+  // Fails closed: a broken limit check stops automatic work rather than
+  // throwing into a provider loop, where it would end the whole session.
+  beforeTurnEnd.shouldStopRound = async (turnCostUsd, signal) => {
+    try {
+      return await shouldStopPersistentRound({
+        state: deps.getConfig().persistentMode, turnCostUsd, signal, getContextPercent: deps.getContextPercent,
+      });
+    } catch {
+      return true;
+    }
+  };
   return beforeTurnEnd;
 }
 

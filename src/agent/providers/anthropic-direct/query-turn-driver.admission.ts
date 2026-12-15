@@ -37,6 +37,7 @@ export async function admissionStopEvent(ctx: TurnDriverContext, signal: AbortSi
   try {
     stop = await ctx.beforeTurnEnd?.shouldStopRound?.(0, signal);
   } catch (e) {
+    if (signal.aborted) return ctx.makeInterruptedTurnEvent();
     return { type: 'error', error: ensureError(e) };
   }
   if (signal.aborted) return ctx.makeInterruptedTurnEvent();
