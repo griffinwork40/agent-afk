@@ -12,14 +12,13 @@ vi.mock('./executor.js', () => ({
 
 import { createCliToolHandlers } from './handler-factory.js';
 import { executeCliTool } from './executor.js';
-import type { CliToolManifest } from './types.js';
+import type { CliDriver, CliToolBinding, CliToolManifest } from './types.js';
 
 const mockExecute = vi.mocked(executeCliTool);
 
 // ── Fixture manifest ──────────────────────────────────────────────────────────
 
 const TEST_MANIFEST: CliToolManifest = {
-  defaultBinary: '/usr/bin/testcli',
   entries: [
     {
       name: 'tool_read',
@@ -47,6 +46,19 @@ const TEST_MANIFEST: CliToolManifest = {
   ],
 };
 
+const TEST_DRIVER: CliDriver = {
+  displayName: 'testcli',
+  isEnabled: () => true,
+  resolveBinary: () => '/usr/bin/testcli',
+  binaryHint: '',
+  enableHint: '',
+  driverArgs: ['account'],
+  prepare: (entry) => ({ ok: true, invocation: { cmd: entry.cmd, extraArgs: [] } }),
+  parseOutput: (stdout) => stdout,
+};
+
+const TEST_BINDING: CliToolBinding = { manifest: TEST_MANIFEST, driver: TEST_DRIVER };
+
 function makeSignal(): AbortSignal {
   return new AbortController().signal;
 }
@@ -64,14 +76,14 @@ describe('createCliToolHandlers', () => {
   });
 
   it('creates correct number of handlers', () => {
-    const handlers = createCliToolHandlers(TEST_MANIFEST);
+    const handlers = createCliToolHandlers(TEST_BINDING);
     expect(handlers.size).toBe(2);
     expect(handlers.has('tool_read')).toBe(true);
     expect(handlers.has('tool_write')).toBe(true);
   });
 
   it('handler rejects missing required arg', async () => {
-    const handlers = createCliToolHandlers(TEST_MANIFEST);
+    const handlers = createCliToolHandlers(TEST_BINDING);
     const handler = handlers.get('tool_read')!;
 
     // 'query' is required but omitted
@@ -83,32 +95,33 @@ describe('createCliToolHandlers', () => {
   });
 
   it('handler passes valid input to executor', async () => {
-    const handlers = createCliToolHandlers(TEST_MANIFEST);
+    const handlers = createCliToolHandlers(TEST_BINDING);
     const handler = handlers.get('tool_read')!;
 
     await handler({ query: 'from:alice' }, makeSignal());
 
     expect(mockExecute).toHaveBeenCalledOnce();
-    const [entry, input] = mockExecute.mock.calls[0]!;
+    const [driver, entry, input] = mockExecute.mock.calls[0]!;
+    expect(driver).toBe(TEST_DRIVER);
     expect(entry.name).toBe('tool_read');
     expect((input as Record<string, unknown>)['query']).toBe('from:alice');
   });
 
   it('account falls back to env default when not in input', async () => {
     process.env['AFK_GMAIL_DEFAULT_ACCOUNT'] = 'default@example.com';
-    const handlers = createCliToolHandlers(TEST_MANIFEST);
+    const handlers = createCliToolHandlers(TEST_BINDING);
     const handler = handlers.get('tool_write')!;
 
     await handler({ id: 'msg-123' }, makeSignal());
 
     expect(mockExecute).toHaveBeenCalledOnce();
     // account resolution happens inside executor; handler just passes rec through
-    const [, input] = mockExecute.mock.calls[0]!;
+    const [, , input] = mockExecute.mock.calls[0]!;
     expect((input as Record<string, unknown>)['account']).toBeUndefined();
   });
 
   it('handler wraps non-object input as empty record', async () => {
-    const handlers = createCliToolHandlers(TEST_MANIFEST);
+    const handlers = createCliToolHandlers(TEST_BINDING);
     const handler = handlers.get('tool_read')!;
 
     // null input — should fail required arg validation, not throw
@@ -118,14 +131,28 @@ describe('createCliToolHandlers', () => {
     expect(result.content).toContain("'query'");
   });
 
-  it('account arg is not treated as required even when other required args pass', async () => {
-    // account is never required at the handler level (falls back to env)
-    const handlers = createCliToolHandlers(TEST_MANIFEST);
+  it('driver-owned args are not treated as required by the handler', async () => {
+    // account is in TEST_DRIVER.driverArgs, so the driver resolves it
+    const handlers = createCliToolHandlers(TEST_BINDING);
     const handler = handlers.get('tool_write')!;
 
     // id is required; account is not supplied — should NOT be an error
     await handler({ id: 'msg-456' }, makeSignal());
 
     expect(mockExecute).toHaveBeenCalledOnce();
+  });
+
+  it('a required arg is enforced when the driver does not own it', async () => {
+    const manifest: CliToolManifest = {
+      entries: [{
+        name: 'needs_account', description: '', cmd: ['x'], risk: 'read', forcedFlags: [],
+        args: { account: { type: 'string', required: true, flag: '--account' } },
+      }],
+    };
+    const handler = createCliToolHandlers({ manifest, driver: { ...TEST_DRIVER, driverArgs: [] } }).get('needs_account')!;
+    const result = await handler({}, makeSignal());
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("'account'");
+    expect(mockExecute).not.toHaveBeenCalled();
   });
 });

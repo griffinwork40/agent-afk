@@ -1,19 +1,19 @@
 /**
- * Creates `ToolHandler` functions from a `CliToolManifest`.
+ * Creates `ToolHandler` functions from CLI-adapter bindings.
  *
  * Each handler:
- *   1. Validates that all required args are present in `input`.
- *   2. Delegates to `executeCliTool` from the executor module.
- *
- * Account resolution (input param → AFK_GMAIL_DEFAULT_ACCOUNT → omit) is
- * performed inside the executor so the logic stays in one place.
+ *   1. Validates that all required manifest args are present in `input`
+ *      (driver-owned args are the driver's job).
+ *   2. Delegates to `executeCliTool` with the binding's driver, which
+ *      re-checks the driver's enabled gate before anything else.
  *
  * @module agent/tools/cli-adapter/handler-factory
  */
 
 import type { ToolHandler } from '../types.js';
-import type { CliToolManifest, CliToolManifestEntry, CliToolArgDef } from './types.js';
+import type { CliDriver, CliToolBinding, CliToolManifestEntry, CliToolArgDef } from './types.js';
 import { executeCliTool } from './executor.js';
+import { CLI_TOOL_REGISTRY } from './registry.js';
 
 /**
  * Validate that all required arguments declared in a manifest entry are
@@ -23,12 +23,12 @@ import { executeCliTool } from './executor.js';
 function validateRequiredArgs(
   entry: CliToolManifestEntry,
   input: Record<string, unknown>,
+  driverArgs: readonly string[],
 ): string | null {
   for (const [key, def] of Object.entries(entry.args) as [string, CliToolArgDef][]) {
     if (!def.required) continue;
-    // 'account' is optional in every tool even when declared required at the
-    // manifest level, because it falls back to AFK_GMAIL_DEFAULT_ACCOUNT.
-    if (key === 'account') continue;
+    // Driver-owned args (e.g. gog's `account`) may be resolved from defaults.
+    if (driverArgs.includes(key)) continue;
 
     const val = input[key];
     if (val === undefined || val === null || val === '') {
@@ -38,46 +38,46 @@ function validateRequiredArgs(
   return null;
 }
 
-/**
- * Build a `ToolHandler` for one manifest entry.
- */
-function createHandlerForEntry(entry: CliToolManifestEntry): ToolHandler {
+/** Build a `ToolHandler` for one manifest entry run by `driver`. */
+function createHandlerForEntry(driver: CliDriver, entry: CliToolManifestEntry): ToolHandler {
   return async (input, signal) => {
     const rec =
       typeof input === 'object' && input !== null && !Array.isArray(input)
         ? (input as Record<string, unknown>)
         : {};
 
-    const validationError = validateRequiredArgs(entry, rec);
+    const validationError = validateRequiredArgs(entry, rec, driver.driverArgs);
     if (validationError !== null) {
       return { content: validationError, isError: true };
     }
 
-    return executeCliTool(entry, rec, signal);
+    return executeCliTool(driver, entry, rec, signal);
   };
 }
 
+/** Create a `Map<string, ToolHandler>` for one binding, keyed by tool name. */
+export function createCliToolHandlers(binding: CliToolBinding): Map<string, ToolHandler> {
+  const map = new Map<string, ToolHandler>();
+  for (const entry of binding.manifest.entries) {
+    map.set(entry.name, createHandlerForEntry(binding.driver, entry));
+  }
+  return map;
+}
+
 /**
- * Create a `Map<string, ToolHandler>` from a `CliToolManifest`.
- *
- * The map keys are the tool names declared in each manifest entry. The
- * returned map can be merged directly into the built-in handlers map inside
- * `createBuiltinHandlers()`.
- *
- * @example
- * ```ts
- * const gmailHandlers = createCliToolHandlers(GMAIL_MANIFEST);
- * for (const [name, handler] of gmailHandlers) {
- *   handlers.set(name, handler);
- * }
- * ```
+ * Create handlers for every binding in the registry. Registered regardless of
+ * the enabled gate (see registry.ts); disabled drivers refuse at call time.
+ * Throws on a duplicate tool name so two bindings can never shadow each other.
  */
-export function createCliToolHandlers(
-  manifest: CliToolManifest,
+export function createCliAdapterHandlers(
+  registry: readonly CliToolBinding[] = CLI_TOOL_REGISTRY,
 ): Map<string, ToolHandler> {
   const map = new Map<string, ToolHandler>();
-  for (const entry of manifest.entries) {
-    map.set(entry.name, createHandlerForEntry(entry));
+  for (const binding of registry) {
+    for (const [name, handler] of createCliToolHandlers(binding)) {
+      if (map.has(name)) throw new Error(`Duplicate CLI-adapter tool name: ${name}`);
+      map.set(name, handler);
+    }
   }
   return map;
 }

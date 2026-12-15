@@ -4,9 +4,9 @@
  * Describes the five Gmail tools backed by the `gog` CLI:
  *   gmail_search, gmail_read, gmail_send, gmail_reply, gmail_forward
  *
- * The manifest is consumed by `buildCliToolSchemas` (schema-builder.ts) and
- * `createCliToolHandlers` (handler-factory.ts) to produce ready-to-use
- * AnthropicToolDef schemas and ToolHandler functions.
+ * Paired with `GOG_DRIVER` (drivers/gog.ts) in `CLI_TOOL_REGISTRY`
+ * (registry.ts), which derives schemas, allowed names and handlers. Account
+ * defaults, send gating and reply-all routing live in the driver, not here.
  *
  * @module agent/tools/cli-adapter/manifests/gmail
  */
@@ -14,7 +14,6 @@
 import type { CliToolManifest } from '../types.js';
 
 export const GMAIL_MANIFEST: CliToolManifest = {
-  defaultBinary: '/opt/homebrew/bin/gog',
   entries: [
     // ── gmail_search ────────────────────────────────────────────────────────
     {
