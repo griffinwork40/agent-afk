@@ -23,6 +23,7 @@
 
 import type { ProviderEvent, ProviderUsage } from '../../provider.js';
 import { deriveCallCostUsdWithTier } from './pricing.js';
+import { validTokenCount } from '../shared/token-count.js';
 import { openAICompatibleBilling } from '../../usage.billing.js';
 
 /**
@@ -183,10 +184,6 @@ export function* translateChunk(
       state.toolCallsByIndex.set(tc.index, existing);
     }
   }
-}
-
-function validTokenCount(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
 /**
