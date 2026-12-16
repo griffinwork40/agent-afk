@@ -52,10 +52,9 @@ import type {
   ProviderUsage,
   ProviderCompactResult,
 } from '../../provider.js';
-import { contextLimitFor } from '../../model-limits.js';
 import { resolveModelId } from '../../session/model-resolution.js';
 import { slotDenyKey } from '../../tools/operator-denied.slots.js';
-import { collectSupportedCommands } from '../shared/supported-commands.js';
+
 import { TurnTrace } from '../shared/turn-trace.js';
 import { debugLog } from '../../../utils/debug.js';
 import {
@@ -69,11 +68,6 @@ import { maybePrintChatGptOAuthNotice } from './query.chatgpt-notice.js';
 import { env } from '../../../config/env.js';
 import { isGrokModelId } from '../xai/pricing.js';
 import type { ToolDispatcher } from '../anthropic-direct/tool-dispatcher.js';
-import {
-  contextWindowTokensUsed,
-  buildContextUsageFields,
-  resolveAutoCompactThreshold,
-} from '../shared/auto-compact.js';
 import { AbortCoordinator, CLOSED_SENTINEL } from '../shared/abort-coordinator.js';
 import { FileCheckpointState } from './query.file-checkpoint.js';
 import { withCheckpointTurnIds } from '../../file-checkpoint/turn-lifecycle.js';
@@ -97,8 +91,15 @@ import {
   runCompactHistory,
   type CompactHandlerContext,
 } from './query/compact-handler.js';
+import {
+  getSupportedCommands,
+  getSupportedModels,
+  getSupportedAgents,
+  getContextUsage,
+  getMcpServerStatus,
+  getAccountInfo,
+} from './query/query-surface.js';
 import { autoCompactIfNeeded } from './query/auto-compact.js';
-import { OPENAI_COMPATIBLE_MODELS } from './query/capabilities.js';
 import type { OpenAICompatibleQueryOptions } from './query/query-options.js';
 export type { OpenAICompatibleQueryOptions } from './query/query-options.js';
 import { applySetSystemPrompt, type BeforeNextRoundCallback } from './query/live-updates.js';
@@ -166,6 +167,8 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
   readonly useOpenAIPricing: boolean;
   /** @internal Witness-layer trace writer (optional). Mirrors RunTurnInput.traceWriter in anthropic-direct. */
   readonly traceWriter: TraceSink | undefined;
+  /** @internal Per-turn origin for the current turn (issue #2906, PR A). Updated by setTurnProvenance(); forwarded to TurnTrace. */
+  private _turnProvenance: import('../../turn-provenance.js').TurnProvenance | undefined;
   /** @internal Package-visible for fast-tier delegation from turn-driver. */
   readonly fastTier: FastTierSession;
 
@@ -190,6 +193,8 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
   get currentModel(): string { return this._currentModel; }
   /** Current permission mode — live getter. */
   get currentPermissionMode(): string { return this._currentPermissionMode; }
+  /** Per-turn provenance — live getter; satisfies {@link TurnDriverContext}. */
+  get turnProvenance(): import('../../turn-provenance.js').TurnProvenance | undefined { return this._turnProvenance; }
 
   /**
    * Latched `true` when a Responses-wire summarize (history compaction) fails in
@@ -256,6 +261,13 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
     this.onCwdChange = opts.onCwdChange;
     this.systemPromptRebuildFactory = opts.systemPromptRebuildFactory;
     this.traceWriter = opts.traceWriter;
+    // Seed per-turn provenance from the initial config (issue #2906, PR A).
+    // FIXME(PR-B): _turnProvenance is never updated per-turn for REPL sessions.
+    // The session layer should call a setTurnProvenance() method at each turn
+    // boundary so TurnTrace receives fresh provenance rather than the stale
+    // initial value.  Anthropic-direct has the same gap.  Wiring is deferred
+    // to PR B (issue #2906) to keep PR A as pure data-plumbing.
+    this._turnProvenance = opts.config.turnProvenance;
     this.fastTier = new FastTierSession(opts.fastTier);
     this.checkpoint = new FileCheckpointState(opts.config.enableFileCheckpointing ?? false, opts.synthesizedSessionId, opts.config.messageJournal);
 
@@ -405,7 +417,7 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
     // tool handlers snapshot files before mutation.
     const checkpointId = this.checkpoint.begin(this.toolDispatcher, userMessageId);
 
-    const trace = new TurnTrace(controller.signal, this.traceWriter, 'openai-compatible');
+    const trace = new TurnTrace(controller.signal, this.traceWriter, 'openai-compatible', this._turnProvenance);
     this._turnTrace = trace;
     this.toolDispatcher?.setTurnTrace?.(trace);
     this.fastTier.beginTurn(this.currentModel);
@@ -504,50 +516,12 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
     return result;
   }
 
-  async supportedCommands(): Promise<ProviderCommandInfo[]> {
-    return collectSupportedCommands();
-  }
-
-  async supportedModels(): Promise<ProviderModelInfo[]> {
-    return OPENAI_COMPATIBLE_MODELS;
-  }
-
-  async supportedAgents(): Promise<ProviderAgentInfo[]> {
-    return [];
-  }
-
-  async getContextUsage(): Promise<ProviderContextUsage> {
-    const last = this.lastUsage;
-    const contextLimit = contextLimitFor(this.currentModel, this.opts.auth.source === 'chatgpt-oauth');
-    let percentage: number | undefined;
-    if (last && contextLimit > 0) {
-      const used = contextWindowTokensUsed(last);
-      percentage = Math.min(100, Math.max(0, (used / contextLimit) * 100));
-    }
-    const { totalTokens, apiUsage } = buildContextUsageFields(last);
-    return {
-      tools: [],
-      agents: [],
-      isAutoCompactEnabled: resolveAutoCompactThreshold(this.opts.config.autoCompact) !== undefined,
-      apiUsage,
-      totalTokens,
-      ...(percentage !== undefined ? { percentage } : {}),
-      maxTokens: contextLimit,
-    };
-  }
-
-  async mcpServerStatus(): Promise<ProviderMcpServerStatus[]> {
-    if (!this.opts.mcpManager) return [];
-    return this.opts.mcpManager.getServerStates().map((s) => ({
-      name: s.serverName,
-      status: s.status,
-      toolCount: s.toolCount,
-    }));
-  }
-
-  async accountInfo(): Promise<ProviderAccountInfo> {
-    return { authSource: this.opts.auth.source };
-  }
+  async supportedCommands(): Promise<ProviderCommandInfo[]> { return getSupportedCommands(); }
+  async supportedModels(): Promise<ProviderModelInfo[]> { return getSupportedModels(); }
+  async supportedAgents(): Promise<ProviderAgentInfo[]> { return getSupportedAgents(); }
+  async getContextUsage(): Promise<ProviderContextUsage> { return getContextUsage(this, this.opts.config.autoCompact); }
+  async mcpServerStatus(): Promise<ProviderMcpServerStatus[]> { return getMcpServerStatus(this); }
+  async accountInfo(): Promise<ProviderAccountInfo> { return getAccountInfo(this); }
 
   async rewindFiles(userMessageId: string, options?: import('../../provider.js').RewindFilesOptions): Promise<ProviderRewindResult> {
     return this.checkpoint.rewind(userMessageId, options, currentWritePolicy(this.toolDispatcher, { resolveBase: this.opts.config.cwd ?? process.cwd() }));

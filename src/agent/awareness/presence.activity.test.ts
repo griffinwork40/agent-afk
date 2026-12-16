@@ -241,6 +241,54 @@ describe('setPresenceActivityPromptHead', () => {
     const rec = await readPresenceRecord();
     expect(rec?.activity?.promptHead).toBe('line1 line2 line3');
   });
+
+  // ---- turnOrigin parameter (issue #2906, PR A) ----
+
+  it('stores turnOrigin on activity when provided', async () => {
+    await writeInitialPresence();
+    const { setPresenceActivityPromptHead } = await getActivityMod();
+    await setPresenceActivityPromptHead(SESSION_ID, 'do some work', 'human');
+    const rec = await readPresenceRecord();
+    expect(rec?.activity?.promptHead).toBe('do some work');
+    expect(rec?.activity?.turnOrigin).toBe('human');
+  });
+
+  it('stores turnOrigin "background" correctly', async () => {
+    await writeInitialPresence();
+    const { setPresenceActivityPromptHead } = await getActivityMod();
+    await setPresenceActivityPromptHead(SESSION_ID, 'background task', 'background');
+    const rec = await readPresenceRecord();
+    expect(rec?.activity?.turnOrigin).toBe('background');
+  });
+
+  it('omits turnOrigin from activity when not provided', async () => {
+    await writeInitialPresence();
+    const { setPresenceActivityPromptHead } = await getActivityMod();
+    await setPresenceActivityPromptHead(SESSION_ID, 'some prompt');
+    const rec = await readPresenceRecord();
+    expect(rec?.activity?.promptHead).toBe('some prompt');
+    expect(rec?.activity?.turnOrigin).toBeUndefined();
+  });
+
+  it('overwrites a prior turnOrigin when called again with a different origin', async () => {
+    await writeInitialPresence();
+    const { setPresenceActivityPromptHead } = await getActivityMod();
+    await setPresenceActivityPromptHead(SESSION_ID, 'first turn', 'human');
+    await setPresenceActivityPromptHead(SESSION_ID, 'second turn', 'background');
+    const rec = await readPresenceRecord();
+    expect(rec?.activity?.turnOrigin).toBe('background');
+    expect(rec?.activity?.promptHead).toBe('second turn');
+  });
+
+  it('preserves existing turns/lastTurnEndedAt when setting promptHead with turnOrigin', async () => {
+    await writeInitialPresence();
+    const { setPresenceActivityPromptHead, setPresenceActivityTurnEnd } = await getActivityMod();
+    await setPresenceActivityTurnEnd(SESSION_ID, 3);
+    await setPresenceActivityPromptHead(SESSION_ID, 'next prompt', 'human');
+    const rec = await readPresenceRecord();
+    expect(rec?.activity?.turns).toBe(3);
+    expect(rec?.activity?.turnOrigin).toBe('human');
+  });
 });
 
 // ---------------------------------------------------------------------------
