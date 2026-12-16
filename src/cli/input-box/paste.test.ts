@@ -14,12 +14,12 @@ import type { ImageAttachment } from '../input/attachments.js';
 
 // Mock the clipboard-image module
 vi.mock('../input/clipboard-image.js', () => ({
-  readClipboardImage: vi.fn(),
+  readClipboardImageProbe: vi.fn(),
 }));
 
-import { readClipboardImage } from '../input/clipboard-image.js';
+import { readClipboardImageProbe } from '../input/clipboard-image.js';
 
-const mockReadClipboardImage = readClipboardImage as ReturnType<typeof vi.fn>;
+const mockReadClipboardImage = readClipboardImageProbe as unknown as ReturnType<typeof vi.fn>;
 
 /**
  * Create a mock TTY for testing.
@@ -87,7 +87,7 @@ describe('readWithAutocomplete with attachments', () => {
 
   it('Ctrl+V with PNG attachment → appends attachment + renders status line', async () => {
     const pngAttachment = createTestPngAttachment();
-    mockReadClipboardImage.mockResolvedValue(pngAttachment);
+    mockReadClipboardImage.mockResolvedValue({ ok: true, attachment: pngAttachment });
 
     const promise = readWithAutocomplete({
       rl: {} as any,
@@ -121,7 +121,7 @@ describe('readWithAutocomplete with attachments', () => {
   });
 
   it('Ctrl+V with empty clipboard → no state change, no status line', async () => {
-    mockReadClipboardImage.mockResolvedValue(null);
+    mockReadClipboardImage.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
 
     const promise = readWithAutocomplete({
       rl: {} as any,
@@ -153,7 +153,7 @@ describe('readWithAutocomplete with attachments', () => {
 
   it('submit with attachment → resolves with correct shape', async () => {
     const pngAttachment = createTestPngAttachment();
-    mockReadClipboardImage.mockResolvedValue(pngAttachment);
+    mockReadClipboardImage.mockResolvedValue({ ok: true, attachment: pngAttachment });
 
     const promise = readWithAutocomplete({
       rl: {} as any,
@@ -202,8 +202,8 @@ describe('readWithAutocomplete with attachments', () => {
     const png2 = { ...createTestPngAttachment(), id: 'test-png-2' };
 
     mockReadClipboardImage
-      .mockResolvedValueOnce(png1)
-      .mockResolvedValueOnce(png2);
+      .mockResolvedValueOnce({ ok: true, attachment: png1 })
+      .mockResolvedValueOnce({ ok: true, attachment: png2 });
 
     const promise = readWithAutocomplete({
       rl: {} as any,
@@ -231,7 +231,7 @@ describe('readWithAutocomplete with attachments', () => {
 
   it('Ctrl+X discards the most-recently-pasted attachment', async () => {
     const pngAttachment = createTestPngAttachment();
-    mockReadClipboardImage.mockResolvedValue(pngAttachment);
+    mockReadClipboardImage.mockResolvedValue({ ok: true, attachment: pngAttachment });
 
     const promise = readWithAutocomplete({
       rl: {} as any,
@@ -287,9 +287,10 @@ describe('readWithAutocomplete with attachments', () => {
 /**
  * Part A: clipboardFailureMsg status line.
  *
- * When readClipboardImage() returns null (no image on clipboard), the reader
- * must render a "[clipboard: no image found]" notice in the status row and
- * clear it on the next repaint.
+ * When the clipboard probe reports no image, the reader must render a
+ * "[clipboard: no image found]" notice in the status row and clear it on the
+ * next repaint. (Over-size and unsupported-file probes render their own
+ * bracketed message instead — see clipboard-image-result.ts.)
  */
 describe('clipboardFailureMsg status line (Part A)', () => {
   let tty: ReturnType<typeof createMockTTY>;
@@ -306,7 +307,7 @@ describe('clipboardFailureMsg status line (Part A)', () => {
   });
 
   it('Ctrl+V with null clipboard → renders [clipboard: no image found] in status row', async () => {
-    mockReadClipboardImage.mockResolvedValue(null);
+    mockReadClipboardImage.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
 
     const promise = readWithAutocomplete({
       rl: {} as any,
@@ -332,7 +333,7 @@ describe('clipboardFailureMsg status line (Part A)', () => {
   });
 
   it('failure message clears on subsequent repaint (paint-clear strategy)', async () => {
-    mockReadClipboardImage.mockResolvedValue(null);
+    mockReadClipboardImage.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
 
     const promise = readWithAutocomplete({
       rl: {} as any,
@@ -365,7 +366,7 @@ describe('clipboardFailureMsg status line (Part A)', () => {
   });
 
   it('bracketed-paste empty → null clipboard → renders failure message', async () => {
-    mockReadClipboardImage.mockResolvedValue(null);
+    mockReadClipboardImage.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
 
     const promise = readWithAutocomplete({
       rl: {} as any,
@@ -389,5 +390,30 @@ describe('clipboardFailureMsg status line (Part A)', () => {
       .map((call: unknown[]) => call[0])
       .join('');
     expect(output).toContain('[clipboard: no image found]');
+  });
+
+  it('Ctrl+V with over-size probe result → shows the probe message verbatim, not "no image found"', async () => {
+    const message = '[clipboard: image is 5.0 MB, over the 5.0 MB limit and could not be shrunk]';
+    mockReadClipboardImage.mockResolvedValue({ ok: false, reason: 'over-size', message });
+
+    const promise = readWithAutocomplete({
+      rl: {} as any,
+      promptFn: () => '> ',
+    });
+
+    await new Promise((resolve) => setImmediate(resolve));
+
+    tty.stdin.emit('keypress', undefined, { name: 'v', ctrl: true });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    tty.stdin.emit('keypress', undefined, { name: 'return' });
+    const result = await promise;
+
+    const output = tty.stdout.write.mock.calls
+      .map((call: unknown[]) => call[0])
+      .join('');
+    expect(output).toContain(message);
+    expect(output).not.toContain('[clipboard: no image found]');
+    expect(result.attachments).toHaveLength(0);
   });
 });

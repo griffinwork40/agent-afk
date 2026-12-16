@@ -432,6 +432,11 @@ export class TurnStreamRunner {
     // No await between the cancellation check above and this line: from here
     // on an interrupt targets this turn.
     const turn = this.turns.startTurn(send, deps, iterator, turnStartMs);
+    // A consumer can leave early: the provider's settlement, not our finally,
+    // owns the persistent deadline (including abandoned-turn drains).
+    const mode = this.deps.getConfig().persistentMode;
+    const owner = mode?.beginTurn(turnStartMs);
+    if (mode && owner) void turn.ended.then(() => mode.settleTurn(owner, turn.interrupted));
 
     try {
       while (true) {

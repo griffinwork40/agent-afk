@@ -26,13 +26,15 @@ import { collectSupportedCommands } from '../../shared/supported-commands.js';
 import {
   contextWindowTokensUsed,
   buildContextUsageFields,
+  resolveAutoCompactThreshold,
 } from '../../shared/auto-compact.js';
+import type { AgentConfig } from '../../../types/config-types.js';
 import { OPENAI_COMPATIBLE_MODELS } from './capabilities.js';
 
 /** Live accessors the read-only query surface needs from the owning query instance. */
 export interface QuerySurfaceContext {
   readonly currentModel: string;
-  lastUsage: ProviderUsage | null;
+  readonly lastUsage: ProviderUsage | null;
   readonly opts: {
     readonly auth: { readonly source: string };
     readonly mcpManager?: {
@@ -57,7 +59,7 @@ export async function getSupportedAgents(): Promise<ProviderAgentInfo[]> {
 }
 
 /** Returns context-window usage for the current session. */
-export async function getContextUsage(ctx: QuerySurfaceContext, autoCompactThreshold: number | undefined): Promise<ProviderContextUsage> {
+export async function getContextUsage(ctx: QuerySurfaceContext, autoCompact: AgentConfig['autoCompact']): Promise<ProviderContextUsage> {
   const last = ctx.lastUsage;
   const contextLimit = contextLimitFor(ctx.currentModel, ctx.opts.auth.source === 'chatgpt-oauth');
   let percentage: number | undefined;
@@ -69,7 +71,8 @@ export async function getContextUsage(ctx: QuerySurfaceContext, autoCompactThres
   return {
     tools: [],
     agents: [],
-    isAutoCompactEnabled: autoCompactThreshold !== undefined,
+    // Enabled iff the config resolves a threshold (#5768: no per-instance cached field).
+    isAutoCompactEnabled: resolveAutoCompactThreshold(autoCompact) !== undefined,
     apiUsage,
     totalTokens,
     ...(percentage !== undefined ? { percentage } : {}),

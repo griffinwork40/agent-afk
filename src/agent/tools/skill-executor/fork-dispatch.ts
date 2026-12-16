@@ -29,6 +29,7 @@ import { loadSkillPrompts } from '../../../skills/_lib/prompt-loader.js';
 import { debugLog } from '../../../utils/debug.js';
 import { buildForkedChildConfig, type JournalParentHolder } from './fork-child-config.js';
 import { renderForkOutcome } from './fork-result.js';
+import { observeShipFork } from './ship-preflight-shadow.js';
 import { substituteSkillArgs } from './load-mode.js';
 import type { SkillExecutorInternals } from './types.js';
 import { errorMessage } from '../../../utils/errors.js';
@@ -400,6 +401,7 @@ export async function runForkedSkillToResult(
   } = params;
   let handle: Awaited<ReturnType<typeof manager.forkSubagent>> | undefined;
   let toolResult: ToolResult | undefined;
+  let finishObservation: ReturnType<typeof observeShipFork>;
 
   // Item 3: charge the delegation budget before forking. Forked skills bypass
   // the agent-tool path (which gained its own budget check in Item 1), so
@@ -456,7 +458,10 @@ export async function runForkedSkillToResult(
     const anchor = `You are now executing the ${label} skill. Its instructions are in your system prompt. Start the work directly with your tools; do not call the \`skill\` tool for ${label}.`;
     const userMessage =
       args && args.length > 0 ? `${anchor}\n\nSkill arguments:\n${args}` : anchor;
+    finishObservation = observeShipFork(internals, label, handle);
     const result = await handle.runToResult(userMessage);
+    finishObservation?.(result);
+    finishObservation = undefined;
 
     // Assign (don't return) so the finally can append the in-turn
     // SubagentStop injectContext after teardown. Outcome triage — including
@@ -465,6 +470,7 @@ export async function runForkedSkillToResult(
     toolResult = renderForkOutcome(result, noOutputError);
     return toolResult;
   } catch (err) {
+    finishObservation?.();
     const message = errorMessage(err);
     // Item 2: rollback ALL budget counters on fork failure (handle undefined).
     // When handle IS defined the fork succeeded and the child ran — use release()

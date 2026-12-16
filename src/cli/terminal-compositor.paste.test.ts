@@ -10,10 +10,10 @@ import { __resetStdinClaimForTests } from './input/stdin-claim.js';
 import { makeMockStdout, makeMockStdin, collectWrites } from './terminal-compositor.test-helpers.js';
 import type { MockStdout, MockStdin } from './terminal-compositor.test-helpers.js';
 
-// Mock readClipboardImage so the bracketed-paste / Ctrl+V branches can be
+// Mock the clipboard probe so the bracketed-paste / Ctrl+V branches can be
 // exercised deterministically without spawning osascript.
 vi.mock('./input/clipboard-image.js', () => ({
-  readClipboardImage: vi.fn(),
+  readClipboardImageProbe: vi.fn(),
 }));
 
 beforeEach(() => {
@@ -23,15 +23,15 @@ beforeEach(() => {
 describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
   let stdout: MockStdout;
   let stdin: MockStdin;
-  let mockReadClipboardImage: ReturnType<typeof vi.fn>;
+  let mockReadClipboardImageProbe: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
     stdout = makeMockStdout();
     stdin = makeMockStdin();
     // Reset the mock between tests so call counts don't leak.
     const mod = await import('./input/clipboard-image.js');
-    mockReadClipboardImage = mod.readClipboardImage as unknown as ReturnType<typeof vi.fn>;
-    mockReadClipboardImage.mockReset();
+    mockReadClipboardImageProbe = mod.readClipboardImageProbe as unknown as ReturnType<typeof vi.fn>;
+    mockReadClipboardImageProbe.mockReset();
   });
 
   // Helper: emit the bracketed-paste markers.
@@ -50,7 +50,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
   describe('bracketed paste — image-only clipboard (zero-char paste)', () => {
     it('probes clipboard on a zero-char bracketed paste and pushes the resulting attachment', async () => {
       const fake = fakeImage('screenshot.png');
-      mockReadClipboardImage.mockResolvedValue(fake);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: true, attachment: fake });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       startPaste();
@@ -58,12 +58,12 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
       endPaste();
       // Let the osascript Promise drain.
       await new Promise((r) => setImmediate(r));
-      expect(mockReadClipboardImage).toHaveBeenCalledTimes(1);
+      expect(mockReadClipboardImageProbe).toHaveBeenCalledTimes(1);
       expect(c.getAttachments()).toEqual([fake]);
     });
 
     it('flags "[clipboard: no image found]" when zero-char paste finds nothing', async () => {
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       startPaste();
@@ -80,7 +80,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
   describe('multi-message queue — attachment round-trip on ↑ recall', () => {
     it('↑ restores a queued message\'s attachments when pulling it back for editing', async () => {
       const fake = fakeImage('shot.png');
-      mockReadClipboardImage.mockResolvedValue(fake);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: true, attachment: fake });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       // Compose text + attach an image, then commit (streaming Enter). The
@@ -104,7 +104,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
   describe('bracketed paste — non-empty paste (text + maybe image)', () => {
     it('probes clipboard silently after a text paste — Finder copy attaches both', async () => {
       const fake = fakeImage('mixed.png');
-      mockReadClipboardImage.mockResolvedValue(fake);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: true, attachment: fake });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       startPaste();
@@ -117,7 +117,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
     });
 
     it('NO failure message surfaced after non-empty paste when clipboard has no image (silent miss)', async () => {
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       startPaste();
@@ -134,7 +134,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
   describe('Ctrl+V — explicit clipboard image read', () => {
     it('pushes a clipboard image on Ctrl+V', async () => {
       const fake = fakeImage('ctrlv.png');
-      mockReadClipboardImage.mockResolvedValue(fake);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: true, attachment: fake });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       stdin.emit('keypress', undefined, { name: 'v', ctrl: true });
@@ -148,13 +148,13 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
       // when the Promise resolves; we drain in afterEach.
       let resolveProbe: (v: unknown) => void;
       const probe = new Promise((r) => { resolveProbe = r; });
-      mockReadClipboardImage.mockReturnValue(probe);
+      mockReadClipboardImageProbe.mockReturnValue(probe);
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       stdin.emit('keypress', undefined, { name: 'v', ctrl: true });
       stdin.emit('keypress', undefined, { name: 'v', ctrl: true });
       stdin.emit('keypress', undefined, { name: 'v', ctrl: true });
-      expect(mockReadClipboardImage).toHaveBeenCalledTimes(1);
+      expect(mockReadClipboardImageProbe).toHaveBeenCalledTimes(1);
       // Drain the probe so afterEach's mock-restore doesn't bleed.
       resolveProbe!(null);
       await new Promise((r) => setImmediate(r));
@@ -163,7 +163,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
 
   describe('Backspace — drops last attachment when buffer is empty', () => {
     it('Backspace on empty buffer pops the last attachment', async () => {
-      mockReadClipboardImage.mockResolvedValue(fakeImage('a.png'));
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: true, attachment: fakeImage('a.png') });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       stdin.emit('keypress', undefined, { name: 'v', ctrl: true });
@@ -174,7 +174,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
     });
 
     it('Backspace on non-empty buffer edits text, does NOT touch attachments', async () => {
-      mockReadClipboardImage.mockResolvedValue(fakeImage('keep.png'));
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: true, attachment: fakeImage('keep.png') });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       stdin.emit('keypress', undefined, { name: 'v', ctrl: true });
@@ -190,7 +190,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
   describe('Enter — attachments ride along onSubmit payload', () => {
     it('idle Enter delivers text + attachments together', async () => {
       const onSubmit = vi.fn();
-      mockReadClipboardImage.mockResolvedValue(fakeImage('attached.png'));
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: true, attachment: fakeImage('attached.png') });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn(), onSubmit });
       await c.arm();
       c.setInputMode('idle');
@@ -209,7 +209,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
 
     it('idle Enter on empty buffer + ≥1 attachment STILL submits (attachment-only message)', async () => {
       const onSubmit = vi.fn();
-      mockReadClipboardImage.mockResolvedValue(fakeImage('only.png'));
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: true, attachment: fakeImage('only.png') });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn(), onSubmit });
       await c.arm();
       c.setInputMode('idle');
@@ -224,7 +224,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
 
     it('streaming → idle flush also delivers attachments accumulated during the stream', async () => {
       const onSubmit = vi.fn();
-      mockReadClipboardImage.mockResolvedValue(fakeImage('mid-stream.png'));
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: true, attachment: fakeImage('mid-stream.png') });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn(), onSubmit });
       await c.arm();
       // Stay in streaming mode (default). User pastes mid-stream + presses Enter.
@@ -248,7 +248,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
 
   describe('disarm/rearm — attachment state does not leak between sessions', () => {
     it('resetState clears attachments + pasting flags', async () => {
-      mockReadClipboardImage.mockResolvedValue(fakeImage('orphan.png'));
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: true, attachment: fakeImage('orphan.png') });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       stdin.emit('keypress', undefined, { name: 'v', ctrl: true });
@@ -271,7 +271,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
   // together; tests below cover the full multi-line paste round-trip.
   describe('bracketed paste — multi-line content (regression)', () => {
     it('Enter (CR) inside a bracketed paste inserts a literal newline, NOT submits', async () => {
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const onSubmit = vi.fn();
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn(), onSubmit });
       await c.arm();
@@ -299,7 +299,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
     });
 
     it('User-typed Enter AFTER a bracketed paste ends DOES submit (idle mode)', async () => {
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const onSubmit = vi.fn();
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn(), onSubmit });
       await c.arm();
@@ -318,7 +318,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
     });
 
     it('Enter inside a bracketed paste in streaming mode does NOT set queued=true', async () => {
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       // Streaming mode is the default — no setInputMode call.
@@ -333,7 +333,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
     });
 
     it('Enter inside a bracketed paste keeps queued=true while a message is committed (mirror invariant)', async () => {
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       // Pre-stage: user types 'a' + Enter → commits 'a' to FIFO, live buffer → ''.
@@ -381,7 +381,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
     };
 
     it('short paste (under both thresholds) stays inline — no placeholder', async () => {
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       // 3 lines = 2 newlines, below the 5-newline threshold AND below 1000 chars.
@@ -393,7 +393,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
     });
 
     it('5+ line paste collapses into `[Pasted text #<nonce> +N lines]` placeholder', async () => {
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       // 6 lines = 5 newlines — at the 5-newline threshold, triggers truncation.
@@ -417,7 +417,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
     });
 
     it('single-line ≥1000-char paste collapses into `+N chars` placeholder', async () => {
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       // 1500-char single-line paste — newline count is 0, so we hit
@@ -437,7 +437,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
       // Existing call-sites deep-match `{ text, attachments }` — adding
       // displayText: undefined would break them. Verify the contract
       // explicitly: untruncated submissions have NO displayText key.
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const onSubmit = vi.fn();
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn(), onSubmit });
       await c.arm();
@@ -449,7 +449,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
     });
 
     it('multiple pastes get distinct nonces — each placeholder has a unique 8-hex-char id', async () => {
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       pasteText('a\nb\nc\nd\ne\nf');     // first paste — 6 lines
@@ -467,7 +467,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
     });
 
     it('single Backspace at trailing `]` atomically deletes the whole placeholder', async () => {
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       pasteText('a\nb\nc\nd\ne\nf');
@@ -489,7 +489,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
     });
 
     it('forward-delete at leading `[` atomically deletes the placeholder', async () => {
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       pasteText('a\nb\nc\nd\ne\nf');
@@ -504,7 +504,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
       // InputCore.deleteForward directly, bypassing applyAtomicPlaceholderDelete.
       // This caused Ctrl+D at the leading `[` of a placeholder to nibble one
       // character at a time instead of deleting the whole token atomically.
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       // Paste 6 lines → collapses to a `[Pasted text #<nonce> +6 lines]` placeholder.
@@ -517,7 +517,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
     });
 
     it('disarm/rearm clears the paste registry between sessions', async () => {
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       pasteText('a\nb\nc\nd\ne\nf');
@@ -533,7 +533,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
     });
 
     it('submitting expanded text clears the registry — next paste gets a fresh nonce', async () => {
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       let captured: { text: string; displayText?: string; attachments: unknown[] } | null = null;
@@ -550,7 +550,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
     });
 
     it('streaming → idle flush also expands placeholders for the submission', async () => {
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const onSubmit = vi.fn();
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn(), onSubmit });
       await c.arm();
@@ -574,7 +574,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
     // H1: mid-buffer paste — pre-existing text before the cursor must be
     // preserved; only the pasted span gets collapsed into a placeholder.
     it('mid-buffer paste: pre-existing text before cursor is preserved', async () => {
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       c.setInputMode('idle');
@@ -602,7 +602,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
     });
 
     it('mid-buffer paste: text typed after the paste is also preserved', async () => {
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       c.setInputMode('idle');
@@ -628,7 +628,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
     // M1: threshold boundary values — off-by-one coverage for both dimensions.
     describe('threshold boundary values', () => {
       it('exactly 4 newlines (one below threshold) stays inline — no placeholder', async () => {
-        mockReadClipboardImage.mockResolvedValue(null);
+        mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
         const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
         await c.arm();
         // 4 newlines = 5 visual lines; check is newlineCount < 5, so 4 passes through.
@@ -640,7 +640,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
       });
 
       it('exactly 5 newlines (at threshold) collapses to placeholder', async () => {
-        mockReadClipboardImage.mockResolvedValue(null);
+        mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
         const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
         await c.arm();
         // 5 newlines = 6 visual lines; newlineCount >= 5 → truncate.
@@ -656,7 +656,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
       });
 
       it('exactly 999 chars (one below char threshold) stays inline — no placeholder', async () => {
-        mockReadClipboardImage.mockResolvedValue(null);
+        mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
         const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
         await c.arm();
         // charCount < 1000 → no truncation.
@@ -668,7 +668,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
       });
 
       it('exactly 1000 chars (at char threshold) collapses to +N chars placeholder', async () => {
-        mockReadClipboardImage.mockResolvedValue(null);
+        mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
         const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
         await c.arm();
         // charCount >= 1000 → truncate.
@@ -687,7 +687,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
     // M2: false-positive expansion safety — a user who manually types the
     // literal placeholder format should have their text pass through unmodified.
     it('manually-typed placeholder text passes through unexpanded when registry is empty', async () => {
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const onSubmit = vi.fn();
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn(), onSubmit });
       await c.arm();
@@ -708,7 +708,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
     it('manually-typed placeholder with non-existent id passes through unexpanded', async () => {
       // Registry has a random 8-hex-char nonce but user types "#99" — no
       // hit (short hex id never matches an 8-char nonce), literal survives.
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       c.setInputMode('idle');
@@ -735,7 +735,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
     // atomic-placeholder-delete path — it nibbles the placeholder word-by-word.
     // This test documents the current behavior (not a bug, just a known gap).
     it('meta+backspace at end of placeholder nibbles word-by-word (no atomic delete)', async () => {
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       pasteText('a\nb\nc\nd\ne\nf');
@@ -760,7 +760,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
     // SEC-1: nonce collision resistance — integer-format typed ids cannot
     // expand real paste content because real nonces are 8 hex chars.
     it('SEC-1: typed integer-format placeholder cannot expand real paste content (nonce mismatch)', async () => {
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const onSubmit = vi.fn();
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn(), onSubmit });
       await c.arm();
@@ -790,7 +790,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
     // SEC-2: embedded sentinel sanitization — ensure registry content is
     // free of bracketed-paste sentinel bytes after maybeTruncatePaste.
     it('SEC-2: expanded paste content does not contain bracketed-paste sentinel bytes', async () => {
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       c.setInputMode('idle');
@@ -817,7 +817,7 @@ describe('TerminalCompositor — attachments + paste (Stage 3c)', () => {
     // that after atomic placeholder delete the registry entry is gone and
     // the buffer is cleared (both replaceRange and delete ran).
     it('COR-3: after atomic placeholder delete, buffer is empty and registry entry is removed', async () => {
-      mockReadClipboardImage.mockResolvedValue(null);
+      mockReadClipboardImageProbe.mockResolvedValue({ ok: false, reason: 'no-image', message: '[clipboard: no image found]' });
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn() });
       await c.arm();
       pasteText('a\nb\nc\nd\ne\nf');

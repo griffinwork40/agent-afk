@@ -19,6 +19,7 @@ import {
   type AnthropicSpeed,
   type CacheWriteSplit,
 } from './pricing.js';
+import { validTokenCount } from '../shared/token-count.js';
 
 /** Narrowly accept only the speed values documented by Anthropic. */
 function observedSpeed(usage: Usage): AnthropicSpeed | undefined {
@@ -103,7 +104,11 @@ export function toProviderUsage(
   out.totalTokens = (usage.input_tokens ?? 0) + (usage.output_tokens ?? 0);
   out.billing = anthropicBilling(usage);
 
-  if (model) {
+  // Partial telemetry (e.g. an Anthropic-compatible shim that omits a count)
+  // can report known tokens, but cannot establish a price. Leaving cost unset
+  // makes persistent mode stop with `cost_unavailable` instead of treating
+  // the missing count as free.
+  if (model && validTokenCount(usage.input_tokens) && validTokenCount(usage.output_tokens)) {
     const cost = deriveCallCostUsd(
       model,
       usage.input_tokens ?? 0,

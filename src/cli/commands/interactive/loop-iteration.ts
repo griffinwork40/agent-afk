@@ -17,6 +17,7 @@ import type { TranscriptHandle } from './transcript.js';
 import type { InputSurface } from '../../input/input-surface.js';
 import type { ReplHistory } from '../../input/history.js';
 import { buildPrompt, type TurnState } from './repl-loop-shared.js';
+import { formatStatusFields } from './shared.js';
 import type { FooterSubsystems } from './footer-subsystems.js';
 import { runFirstTurnHookIfNeeded } from './loop-iteration.first-turn.js';
 import { autoResumeDirective } from './loop-iteration.injections.js';
@@ -34,6 +35,47 @@ import { runOneTurn } from './loop-iteration.turn-run.js';
 import { createVersionNotice } from './version-notice.js';
 import { setupPeerBoundary, applyDeferPeers } from './loop-iteration.boundary.js';
 
+/**
+ * Refresh the context sampler and repaint the status line after provider init.
+ *
+ * Contract: called inside the pluginInitPromise .then() chain, after
+ * waitForInitialization() resolves. At that point the ProviderRouter's lane()
+ * has set `active`, so getContextUsage() returns real data. Extracted from
+ * runInputLoop to stay within the 200-line function ceiling.
+ */
+async function refreshContextAfterInit(ctx: InteractiveCtx, maxTurnsNum: number | undefined): Promise<void> {
+  await ctx.contextSampler.refresh();
+  ctx.statusLine.repaint(formatStatusFields(ctx.stats, ctx.contextSampler, ctx.gitStatusSampler, maxTurnsNum));
+}
+
+/**
+ * Wire the plugin-init promise for the REPL loop.
+ *
+ * Returns a promise that resolves when provider initialisation is complete and
+ * plugin passthrough registrations + the post-init context-sampler refresh have
+ * run. Errors are surfaced via console.error rather than rejection so the loop
+ * always starts even when a plugin fails. The returned promise is passed to
+ * setInitBarrier so slash-command preflight can await it.
+ *
+ * Extracted from runInputLoop to stay within the 200-line function ceiling.
+ */
+function wirePluginInitPromise(
+  ctx: InteractiveCtx,
+  maxTurnsNum: number | undefined,
+  pendingRefs: { meta: string | null; notices: string[] },
+): Promise<void> {
+  return ctx.session.current.waitForInitialization().then(async (initMeta) => {
+    if (isDebugEnabled()) pendingRefs.meta = renderDebugBanner(initMeta);
+    await autoRegisterPluginPassthroughs(ctx.session.current);
+    if (isDebugEnabled()) pendingRefs.notices = getPluginShadowingNoticeLines();
+    // Post-init context refresh — see refreshContextAfterInit for contract.
+    await refreshContextAfterInit(ctx, maxTurnsNum);
+  }).catch((err: unknown) => {
+    // Surface failures instead of silently swallowing them.
+    // eslint-disable-next-line no-console
+    console.error(palette.dim('  ⚠ Plugin skill init failed: ') + errorMessage(err));
+  }) as Promise<void>;
+}
 
 /**
  * Per-turn cap on autonomous auto-resumes — an idle REPL woken by a settled
@@ -178,17 +220,8 @@ export async function runInputLoop(
   const maxTurnsNum = (() => { const mt = parseInt(ctx.options.maxTurns, 10); return mt > 0 ? mt : undefined; })();
 
   // Init metadata deferred to loop top so it prints cleanly between turns.
-  let pendingInitMeta: string | null = null;
-  let pendingShadowingNotices: string[] = [];
-  const pluginInitPromise = ctx.session.current.waitForInitialization().then(async (meta) => {
-    if (isDebugEnabled()) pendingInitMeta = renderDebugBanner(meta);
-    await autoRegisterPluginPassthroughs(ctx.session.current);
-    if (isDebugEnabled()) pendingShadowingNotices = getPluginShadowingNoticeLines();
-  }).catch((err: unknown) => {
-    // Surface failures instead of silently swallowing them.
-    // eslint-disable-next-line no-console
-    console.error(palette.dim('  ⚠ Plugin skill init failed: ') + errorMessage(err));
-  });
+  const pendingRefs = { meta: null as string | null, notices: [] as string[] };
+  const pluginInitPromise = wirePluginInitPromise(ctx, maxTurnsNum, pendingRefs);
   setInitBarrier(pluginInitPromise);
 
   // Slash-command submit queue: pre-seeded from ctx.initialInput when the
@@ -244,15 +277,15 @@ export async function runInputLoop(
     autoResumeCount = 0;
     queuedHumanTurn = false;
 
-    if (pendingInitMeta) {
-      ctx.replRenderer.writeLine(pendingInitMeta);
+    if (pendingRefs.meta) {
+      ctx.replRenderer.writeLine(pendingRefs.meta);
       ctx.replRenderer.writeLine('');
-      pendingInitMeta = null;
+      pendingRefs.meta = null;
     }
-    if (pendingShadowingNotices.length > 0) {
-      for (const line of pendingShadowingNotices) ctx.replRenderer.writeLine(line);
+    if (pendingRefs.notices.length > 0) {
+      for (const line of pendingRefs.notices) ctx.replRenderer.writeLine(line);
       ctx.replRenderer.writeLine('');
-      pendingShadowingNotices = [];
+      pendingRefs.notices = [];
     }
     drainLoopNotifications(ctx, footer);
 

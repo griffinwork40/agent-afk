@@ -196,6 +196,8 @@ export interface AnthropicDirectQueryOptions {
    * header string. Absent/false = root session, no split attempted.
    */
   hasWorkspacePreamble?: boolean;
+  /** Session `/persistent` state (top-level only). Drives tools + system block per turn. */
+  persistentMode?: import('../../persistent/state.js').PersistentModeState;
   /**
    * When true (default), the query automatically waits for the OAuth
    * subscription reset and replays the in-flight turn on 429 usage-limit
