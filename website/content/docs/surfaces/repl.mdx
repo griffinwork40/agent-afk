@@ -190,6 +190,14 @@ Dim ghost text proposes completions from input history and command candidates. W
 
 If the engine was disabled at startup, `/ghost on` cannot create it mid-session. `/suggestions` shows the last 20 saved inputs, `/suggestions 50` shows more, and `/suggestions rm 3` or `/suggestions clear` removes history entries. Begin an input with a space to exclude it from saved input history.
 
+### Show a live narration line
+
+During a long turn, AFK can ask the same small model that writes ghost text for a one-line summary of what the agent is doing, such as "Tracing why the retry layer double-counts usage". The line replaces the tool verb on the spinner row, is appended to the terminal tab title, and is published as `activity.narration` in the session's presence record so `list_sessions` can show it to peer sessions.
+
+It is off by default. Turn it on with `AFK_NARRATE_ENABLED=1` or set `interactive.liveNarration` to `true` in `afk.config.json`; the environment variable wins when both are set. The model is the ghost text model, so `AFK_SUGGEST_MODEL` changes it too. Narration works even when ghost text is disabled.
+
+The first call waits until a turn has run for 15 seconds and fires only after a tool finishes. Calls are spaced at least 20 seconds apart, one at a time, with a short timeout and a per-session cap. The request carries your prompt, the last few tool calls, and the tail of the assistant's text, with secrets and control characters scrubbed first. A line expires after about 45 seconds and is cleared when the turn ends, so the spinner falls back to its usual verb rather than showing a stale claim. Failures are silent.
+
 ## Review and revisit a conversation
 
 Use `/search retry` to find case-insensitive matches in this session's user prompts and assistant replies. It prints turn numbers and snippets for up to the 20 most recent matching turns. `/search --error` (or `-e`) prints the most recent recorded tool error. These commands locate content, they do not move a scrollback cursor.

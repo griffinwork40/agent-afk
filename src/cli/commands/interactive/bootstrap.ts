@@ -1,4 +1,5 @@
 import { registerSurfaceSession } from '../../../agent/session/register-surface-session.js';
+import { replToggleConfig } from './repl-narration.js';
 import { managerShutdownConfig } from '../../../agent/session/manager-shutdown-config.js';
 import { runReplReconcile } from '../../../agent/manifest/startup-reconcile.js';
 import type { SlashContext } from '../../slash/types.js';
@@ -248,9 +249,7 @@ export async function bootstrapSession(
     // openaiBaseUrl here keeps side-channel completions on the same local/proxy
     // endpoint the session uses instead of falling back to api.openai.com.
     ...(cliConfig.openaiBaseUrl !== undefined ? { suggestBaseUrl: cliConfig.openaiBaseUrl } : {}),
-    ...(cliConfig.interactive?.suggestGhost !== undefined
-      ? { suggestGhostConfig: cliConfig.interactive.suggestGhost }
-      : {}),
+    ...replToggleConfig(cliConfig.interactive),
     hookRegistry,
     addPreviewDiffRef,
   };

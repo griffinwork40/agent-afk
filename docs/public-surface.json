@@ -793,6 +793,11 @@
     },
     {
       "kind": "config",
+      "name": "interactive.liveNarration",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
       "name": "interactive.suggestGhost",
       "source": "src/config/settable-keys.ts"
     },
@@ -1580,6 +1585,11 @@
       "kind": "env",
       "name": "AFK_MODEL_TTFB_TIMEOUT_MS",
       "source": "src/config/env.model-tiers.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_NARRATE_ENABLED",
+      "source": "src/config/env.model-tiers.suggest.ts"
     },
     {
       "kind": "env",

@@ -1,4 +1,5 @@
 import * as readline from 'node:readline';
+import type { LiveNarrator } from '../../narration/live-narrator.js';
 import type { TraceSink } from '../../../agent/trace/index.js';
 import { statSync } from 'node:fs';
 import { getQuotaSnapshot } from '../../../agent/quota-cache.js';
@@ -500,6 +501,10 @@ export interface InteractiveCtx {
    * the ghost toggle.
    */
   suggestGhostConfig?: boolean;
+  /** Resolved `interactive.liveNarration` from `afk.config.json` (undefined = default off). */
+  liveNarrationConfig?: boolean;
+  /** Per-REPL live narrator (src/cli/narration/); set by setupSurface on the TTY REPL. */
+  narrator?: LiveNarrator;
   /**
    * When set, the REPL is in task-view mode and this field holds the ID of
    * the subagent being viewed. `/tasks:view <id>` sets this field; pressing
@@ -601,6 +606,8 @@ export interface CompletionWriter {
 
 export interface TurnHandles {
   setInFlight(v: boolean): void;
+  /** Live narrator: fed stream events by processStreamEvent, ended in runTurn's finally. */
+  narrator?: Pick<LiveNarrator, 'observe' | 'endTurn'>;
   /**
    * Fired once at turn start, immediately after the user's submission is
    * normalized (describeForHistory) and before the model stream begins.
