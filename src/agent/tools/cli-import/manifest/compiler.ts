@@ -84,10 +84,6 @@ export interface CompiledTool {
    */
   readonly cmd: readonly string[];
   /**
-   * Default binary path from the manifest.
-   */
-  readonly defaultBinary: string;
-  /**
    * Ordered list of arg keys that are positionals, sorted by their `positional`
    * index. Used by `buildArgv` to construct the final argv.
    */
@@ -148,7 +144,6 @@ function compileArgSchema(def: ArgDef): CompiledArgSchema {
 function compileEntry(
   entry: ManifestEntry,
   namespace: string,
-  defaultBinary: string,
 ): CompiledTool {
   const toolName = `${namespace}_${entry.name}`;
 
@@ -192,7 +187,6 @@ function compileEntry(
     outputMode: entry.outputMode,
     fixedFlags: entry.fixedFlags,
     cmd: entry.cmd,
-    defaultBinary,
     positionalOrder,
     flagMap,
     executorOnlyKeys,
@@ -227,7 +221,7 @@ export function compileManifest(manifest: CliImportManifest): CompileOutcome {
     }
     fqnSeen.add(fqn);
 
-    tools.push(compileEntry(entry, manifest.namespace, manifest.defaultBinary));
+    tools.push(compileEntry(entry, manifest.namespace));
   }
 
   if (errs.length > 0) {

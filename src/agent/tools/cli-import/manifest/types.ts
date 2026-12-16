@@ -235,11 +235,6 @@ export interface CliImportManifest {
    * Description of the CLI family (≤ MAX_DESCRIPTION_LEN chars).
    */
   readonly description: string;
-  /**
-   * Default binary path. Must be an absolute path. The runtime may override
-   * this via environment variables; the manifest value is the fallback.
-   */
-  readonly defaultBinary: string;
   /** Tool entries. 1–MAX_ENTRIES entries. */
   readonly entries: readonly ManifestEntry[];
 }

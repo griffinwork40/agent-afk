@@ -18,7 +18,6 @@ function validManifest(overrides: Partial<Record<string, unknown>> = {}): CliImp
     namespace: 'test',
     displayName: 'Test CLI',
     description: 'A test CLI family.',
-    defaultBinary: '/usr/local/bin/test-cli',
     entries: [
       {
         name: 'search',
@@ -146,12 +145,6 @@ describe('compileManifest', () => {
     const outcome = compileManifest(validManifest());
     if (!outcome.ok) throw new Error(outcome.errors.join('\n'));
     expect(outcome.tools[0]!.cmd).toEqual(['items', 'search']);
-  });
-
-  it('forwards defaultBinary from manifest', () => {
-    const outcome = compileManifest(validManifest());
-    if (!outcome.ok) throw new Error(outcome.errors.join('\n'));
-    expect(outcome.tools[0]!.defaultBinary).toBe('/usr/local/bin/test-cli');
   });
 
   it('builds correct inputSchema type=object', () => {
@@ -346,7 +339,6 @@ describe('buildArgv', () => {
       namespace: 'x',
       displayName: 'X',
       description: 'X CLI.',
-      defaultBinary: '/usr/bin/x',
       entries: [
         {
           name: 'list',
@@ -409,32 +401,29 @@ describe('validate → compile round-trip', () => {
     expect(cr.ok).toBe(true);
     if (!cr.ok) throw new Error(cr.errors.join('\n'));
 
-    expect(cr.tools).toHaveLength(3);
+    expect(cr.tools).toHaveLength(2);
     expect(cr.tools.map((t) => t.toolName)).toEqual([
-      'imsg_list_chats',
-      'imsg_read_chat',
-      'imsg_send_message',
+      'imsg_chats',
+      'imsg_history',
     ]);
 
-    // send_message: recipient positional 0, body is a flag
-    const send = cr.tools[2]!;
-    expect(send.risk).toBe('send');
-    expect(send.positionalOrder).toEqual(['chat_id']);
-    expect(send.flagMap['body']).toBe('--body');
-    expect(send.flagMap['dry_run']).toBe('--dry-run');
+    // chats: corpus argv ['chats', '--limit', '2', '--json']
+    const chats = cr.tools[0]!;
+    expect(chats.risk).toBe('read');
+    expect(chats.cmd).toEqual(['chats']);
+    expect(chats.fixedFlags).toEqual(['--json']);
+    const chatsArgv = buildArgv(chats, { limit: 2 });
+    expect('argv' in chatsArgv).toBe(true);
+    if (!('argv' in chatsArgv)) return;
+    expect(chatsArgv.argv).toEqual(['chats', '--limit', '2', '--json']);
 
-    // buildArgv for send
-    const argv = buildArgv(send, {
-      chat_id: 'abc123',
-      body: 'hello',
-      dry_run: true,
-    });
-    expect('argv' in argv).toBe(true);
-    if (!('argv' in argv)) return;
-    expect(argv.argv).toContain('--body');
-    expect(argv.argv).toContain('hello');
-    expect(argv.argv).toContain('--dry-run');
-    expect(argv.argv).toContain('--');
-    expect(argv.argv[argv.argv.indexOf('--') + 1]).toBe('abc123');
+    // history: corpus argv ['history', '--chat-id', '42', '--limit', '2', '--json']
+    const history = cr.tools[1]!;
+    expect(history.risk).toBe('read');
+    expect(history.cmd).toEqual(['history']);
+    const histArgv = buildArgv(history, { chat_id: 42, limit: 2 });
+    expect('argv' in histArgv).toBe(true);
+    if (!('argv' in histArgv)) return;
+    expect(histArgv.argv).toEqual(['history', '--chat-id', '42', '--limit', '2', '--json']);
   });
 });

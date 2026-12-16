@@ -20,7 +20,6 @@ function minimalManifest(overrides: Record<string, unknown> = {}): unknown {
     namespace: 'test',
     displayName: 'Test CLI',
     description: 'A test CLI family.',
-    defaultBinary: '/usr/local/bin/test-cli',
     entries: [
       {
         name: 'do_thing',
@@ -174,19 +173,27 @@ describe('manifest description', () => {
   });
 });
 
-// ── Top-level: defaultBinary ─────────────────────────────────────────────────
+// ── Top-level: executable path fields strictly rejected ──────────────────────
 
-describe('defaultBinary', () => {
-  it('accepts absolute path', () => {
-    expectOk(minimalManifest({ defaultBinary: '/usr/bin/cli' }));
+describe('executable path fields rejected', () => {
+  it('rejects defaultBinary', () => {
+    expectErrors(minimalManifest({ defaultBinary: '/usr/bin/cli' }), "field 'defaultBinary' is not allowed");
   });
 
-  it('rejects relative path', () => {
-    expectErrors(minimalManifest({ defaultBinary: 'bin/cli' }), 'defaultBinary');
+  it('rejects binary', () => {
+    expectErrors(minimalManifest({ binary: '/usr/bin/cli' }), "field 'binary' is not allowed");
   });
 
-  it('rejects non-string', () => {
-    expectErrors(minimalManifest({ defaultBinary: 42 }), 'defaultBinary');
+  it('rejects executable', () => {
+    expectErrors(minimalManifest({ executable: '/usr/bin/cli' }), "field 'executable' is not allowed");
+  });
+
+  it('rejects executablePath', () => {
+    expectErrors(minimalManifest({ executablePath: '/usr/bin/cli' }), "field 'executablePath' is not allowed");
+  });
+
+  it('rejects binaryPath', () => {
+    expectErrors(minimalManifest({ binaryPath: '/usr/bin/cli' }), "field 'binaryPath' is not allowed");
   });
 });
 
@@ -695,6 +702,16 @@ describe('imsg sample manifest', () => {
       throw new Error(`imsg sample failed validation:\n${result.errors.join('\n')}`);
     }
     expect(result.manifest.namespace).toBe('imsg');
-    expect(result.manifest.entries).toHaveLength(3);
+    expect(result.manifest.entries).toHaveLength(2);
+  });
+
+  it('imsg sample has no defaultBinary field', async () => {
+    const dir = dirname(fileURLToPath(import.meta.url));
+    const raw = JSON.parse(
+      await readFile(join(dir, 'samples', 'imsg.manifest.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(raw['defaultBinary']).toBeUndefined();
+    expect(raw['binary']).toBeUndefined();
+    expect(raw['executable']).toBeUndefined();
   });
 });
