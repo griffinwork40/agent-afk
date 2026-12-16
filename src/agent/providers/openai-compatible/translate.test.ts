@@ -14,6 +14,7 @@ import {
   isToolCallStop,
   type OpenAIChunk,
 } from './translate.js';
+import { translateResponsesEvent } from './responses-translate.js';
 
 const SESSION_ID = 'session-test';
 
@@ -27,6 +28,30 @@ function collect(chunks: OpenAIChunk[]) {
   }
   return { state, events };
 }
+
+describe.each(['chat', 'responses'])('%s raw usage pricing', wire => {
+  function price(input: unknown, output: unknown) {
+    const state = createStreamState();
+    const counts = { input: input as number, output: output as number };
+    const events = wire === 'chat'
+      ? translateChunk({ usage: { prompt_tokens: counts.input, completion_tokens: counts.output } }, state, SESSION_ID)
+      : translateResponsesEvent({ type: 'response.completed', response: {
+        usage: { input_tokens: counts.input, output_tokens: counts.output },
+      } }, state, SESSION_ID);
+    for (const _ of events) { /* drain translation */ }
+    return usageFromState(state, 'gpt-4o').totalCostUsd;
+  }
+  it.each([undefined, null, -1, NaN, Infinity, 0.5, '1', Number.MAX_SAFE_INTEGER + 1])('rejects %s on either side', invalid => {
+    expect(price(invalid, 10)).toBeUndefined();
+    expect(price(10, invalid)).toBeUndefined();
+  });
+  it('distinguishes absent counts from explicit zero', () => {
+    expect(price(undefined, undefined)).toBeUndefined();
+    expect(price(0, 0)).toBe(0);
+    expect(price(0, 10)).toBeGreaterThan(0);
+    expect(price(10, 0)).toBeGreaterThan(0);
+  });
+});
 
 describe('translateChunk — text streaming', () => {
   it('emits a delta.text per content chunk', () => {

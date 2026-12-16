@@ -107,6 +107,13 @@ global OpenAI auth chain: an ambient `OPENAI_API_KEY` wins, so a subscription
 model and a custom-keyed OpenAI model can't be used side by side. That global
 fallback needs no flag and still works for a single-model setup.
 
+For `gpt-6.3-astra` (`astra`) on ChatGPT OAuth, AFK uses the Codex catalog’s
+maximum context window when available. At 872,000 tokens and 95% effective
+capacity, that gives **828,400 tokens** for input and reserved output combined.
+If the maximum is missing or invalid, AFK uses the ordinary catalog window.
+A slot’s `contextWindow` override takes precedence. API-key sessions and other
+models keep their usual limits.
+
 ## Fallback model
 
 Set `models.fallback` to one model and a session switches to it, and tells you,

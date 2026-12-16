@@ -14,9 +14,39 @@
  * dependencies come through the `PasteCtx`.
  */
 
-import { readClipboardImage } from './clipboard-image.js';
+import { readClipboardImageProbe } from './clipboard-image.js';
 import type { ReaderState } from './reader.state.js';
 import type { RepaintCtx, schedulePaint as _schedulePaint, repaint as _repaint } from './reader.repaint.js';
+
+/**
+ * Probe the clipboard for an image and attach it. One probe runs at a time,
+ * so key repeats cannot spawn concurrent clipboard readers. When nothing is
+ * attached, 'flag-missing' shows the reader's reason; 'silent' shows nothing
+ * (a speculative probe alongside pasted text). A result that arrives after
+ * the read has settled is dropped.
+ */
+function probeClipboardImage(
+  st: ReaderState,
+  repaintCtx: RepaintCtx,
+  schedulePaintFn: typeof _schedulePaint,
+  onMissing: 'silent' | 'flag-missing',
+): void {
+  if (st.clipboardInFlight) return;
+  st.clipboardInFlight = true;
+  readClipboardImageProbe().then((result) => {
+    if (st.settled) return;
+    if (result.ok) {
+      st.clipboardFailureMsg = null;
+      st.attachments.push(result.attachment);
+      schedulePaintFn(st, repaintCtx);
+    } else if (onMissing === 'flag-missing') {
+      st.clipboardFailureMsg = result.message;
+      schedulePaintFn(st, repaintCtx);
+    }
+  }).catch(() => { /* ignore */ }).finally(() => {
+    st.clipboardInFlight = false;
+  });
+}
 
 /**
  * Handle a bracketed-paste START marker (ESC [ 200 ~).
@@ -45,37 +75,11 @@ export function handlePasteEnd(
   st.pasting = false;
   if (st.input.buffer.length === st.pasteStartBufferLen) {
     // Zero characters pasted — probe for image.
-    if (!st.clipboardInFlight) {
-      st.clipboardInFlight = true;
-      readClipboardImage().then((img) => {
-        if (st.settled) return;
-        if (img) {
-          st.clipboardFailureMsg = null;
-          st.attachments.push(img);
-        } else {
-          st.clipboardFailureMsg = '[clipboard: no image found]';
-        }
-        schedulePaintFn(st, repaintCtx);
-      }).catch(() => { /* ignore */ }).finally(() => {
-        st.clipboardInFlight = false;
-      });
-    }
+    probeClipboardImage(st, repaintCtx, schedulePaintFn, 'flag-missing');
   } else {
     // Non-empty paste: repaint text, speculatively probe for image.
     repaintFn(st, repaintCtx);
-    if (!st.clipboardInFlight) {
-      st.clipboardInFlight = true;
-      readClipboardImage().then((img) => {
-        if (st.settled) return;
-        if (img) {
-          st.clipboardFailureMsg = null;
-          st.attachments.push(img);
-          schedulePaintFn(st, repaintCtx);
-        }
-      }).catch(() => { /* ignore */ }).finally(() => {
-        st.clipboardInFlight = false;
-      });
-    }
+    probeClipboardImage(st, repaintCtx, schedulePaintFn, 'silent');
   }
 }
 
@@ -91,19 +95,5 @@ export function handleCtrlV(
   repaintCtx: RepaintCtx,
   schedulePaintFn: typeof _schedulePaint,
 ): void {
-  if (!st.clipboardInFlight) {
-    st.clipboardInFlight = true;
-    readClipboardImage().then((img) => {
-      if (st.settled) return;
-      if (img) {
-        st.clipboardFailureMsg = null;
-        st.attachments.push(img);
-      } else {
-        st.clipboardFailureMsg = '[clipboard: no image found]';
-      }
-      schedulePaintFn(st, repaintCtx);
-    }).catch(() => { /* ignore */ }).finally(() => {
-      st.clipboardInFlight = false;
-    });
-  }
+  probeClipboardImage(st, repaintCtx, schedulePaintFn, 'flag-missing');
 }
