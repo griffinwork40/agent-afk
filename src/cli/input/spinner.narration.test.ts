@@ -46,4 +46,10 @@ describe('SpinnerController narration slot', () => {
     expect(out.endsWith('…')).toBe(true);
     expect(clampNarration('short', 0)).toBe('…');
   });
+
+  it('falls back to the verb row when the row is too narrow for a meaningful label (A5)', () => {
+    const row = render({ workVerb: () => 'Reading', narration: () => 'Tracing the retry layer' }, 12);
+    expect(row).toContain('Reading...');
+    expect(row).not.toContain('…');
+  });
 });

@@ -240,11 +240,13 @@ export class SpinnerController {
     // Content centering (AFK_CENTER_CONTENT): returned UNMARGINED — the
     // compositor prefixes the margin when it assembles the frame
     // (terminal-compositor.frame.lines.ts), so it is applied exactly once.
-    if (narration === undefined) return tint(`${glyph} ${this.state.verb}...`) + elapsed;
-    const label = cols === undefined
-      ? narration
-      : clampNarration(narration, cols - displayWidth(`${glyph} `) - displayWidth(stripAnsi(elapsed)) - 1);
-    return tint(`${glyph} ${label}`) + elapsed;
+    const verbRow = (): string => tint(`${glyph} ${this.state!.verb}...`) + elapsed;
+    if (narration === undefined) return verbRow();
+    if (cols === undefined) return tint(`${glyph} ${narration}`) + elapsed;
+    const room = cols - displayWidth(`${glyph} `) - displayWidth(stripAnsi(elapsed)) - 1;
+    // Too narrow for a label worth reading: show the normal verb row instead.
+    if (room < Math.min(NARRATION_MIN_COLS, displayWidth(narration))) return verbRow();
+    return tint(`${glyph} ${clampNarration(narration, room)}`) + elapsed;
   }
 
   /**
@@ -308,6 +310,9 @@ export class SpinnerController {
     this.onTick();
   }
 }
+
+/** Narrower than this, a clamped narration label is not worth showing over the verb. */
+export const NARRATION_MIN_COLS = 16;
 
 /** Fit a plain-text narration into `width` display columns with an ellipsis. */
 export function clampNarration(text: string, width: number): string {
