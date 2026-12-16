@@ -297,8 +297,6 @@ export interface SearchWitnessResult {
   /**
    * Sessions actually read (after both the top-N slice and any `since` filter,
    * and stopping early once MAX_SEARCH_MATCHES is reached).
-   * Renamed from the previous `sessionsScanned` which only reported this
-   * post-filter count, making it indistinguishable from "only N sessions exist".
    */
   sessionsSearched: number;
   /**
