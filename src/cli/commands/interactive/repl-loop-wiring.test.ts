@@ -273,8 +273,18 @@ describe('runReplLoop — skill-dispatch handles wired onto slashCtx', () => {
 
     const slashMod = await import('../../slash/registry.js');
     let progressFired = false;
+    // Count only the calls onContextProgress makes: the loop also runs one
+    // post-init refresh + repaint (refreshContextAfterInit) before dispatch.
+    let refreshDelta = -1;
+    let repaintDelta = -1;
     vi.mocked(slashMod.dispatch).mockImplementationOnce(async () => {
+      // Let the concurrent post-init refresh chain settle before snapshotting.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const refreshBefore = refresh.mock.calls.length;
+      const repaintBefore = repaint.mock.calls.length;
       await ctx.slashCtx.onContextProgress?.();
+      refreshDelta = refresh.mock.calls.length - refreshBefore;
+      repaintDelta = repaint.mock.calls.length - repaintBefore;
       progressFired = true;
       return { handled: true, result: 'exit' as const };
     });
@@ -288,8 +298,8 @@ describe('runReplLoop — skill-dispatch handles wired onto slashCtx', () => {
     await runReplLoop(ctx, makeTranscript() as never, turnState, vi.fn());
 
     expect(progressFired).toBe(true);
-    expect(refresh).toHaveBeenCalledTimes(1);
-    expect(repaint).toHaveBeenCalledTimes(1);
+    expect(refreshDelta).toBe(1);
+    expect(repaintDelta).toBe(1);
   });
 });
 
