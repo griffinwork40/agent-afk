@@ -718,13 +718,13 @@ describe('pooled request timeout incidents', () => {
     await client.dispose();
   });
 
-  it('zero-budget timeout is not counted as a crash-loop incident (#5132 item 1)', async () => {
+  it('timeoutMs=0 is below MIN_COUNTABLE_TIMEOUT_MS and is not counted (#5132 item 1)', async () => {
     // A request sent with timeoutMs=0 fires immediately (before the server can
     // respond), so it must not be recorded as a server crash.
     const { pool, spec, root, guard } = setup();
     const client = await pool.acquire(spec, root);
     vi.useFakeTimers();
-    // Fire three zero-budget requests; none should count.
+    // Fire three timeoutMs=0 requests; none should count.
     for (let i = 0; i < 3; i++) {
       const result = client.request('textDocument/definition', {}, { timeoutMs: 0 }).catch((e: unknown) => e);
       await vi.advanceTimersByTimeAsync(0);
