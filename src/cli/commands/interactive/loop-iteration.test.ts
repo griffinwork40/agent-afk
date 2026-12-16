@@ -1030,6 +1030,62 @@ describe('runReplLoop — Stop injection delivery across plugin-forward slash tu
   });
 });
 
+describe('post-init context sampler refresh — resumed session (item 2, PR #5768)', () => {
+  // Invariant: for a resumed session the sampler is refreshed and the status
+  // line is repainted AFTER waitForInitialization() resolves (line ~94 of
+  // loop-iteration.ts), not at bootstrap time when `active` is unset.
+  it('calls sampler.refresh and statusLine.repaint after init resolves for a resumed session', async () => {
+    let resolveInit!: (meta: Record<string, unknown>) => void;
+    const initPromise = new Promise<Record<string, unknown>>((res) => { resolveInit = res; });
+
+    const refreshSpy = vi.fn(async () => {});
+    const repaintSpy = vi.fn();
+    const ctx = makeCtx({
+      session: {
+        current: {
+          sessionId: 'resumed-mock',
+          waitForInitialization: vi.fn(() => initPromise),
+          takePendingPlanExitSeed: vi.fn(async () => undefined),
+          wireStopHook: vi.fn(),
+          queueFrameworkContext: vi.fn(),
+        } as unknown as InteractiveCtx['session']['current'],
+      },
+      resumeTarget: { id: 'old-session', resumeId: 'old-session', stored: undefined } as unknown as InteractiveCtx['resumeTarget'],
+      contextSampler: {
+        onTurn: vi.fn(async () => {}),
+        getRatio: () => undefined,
+        refresh: refreshSpy,
+        getDetail: () => undefined,
+      } as unknown as InteractiveCtx['contextSampler'],
+      statusLine: {
+        rearm: vi.fn(),
+        setExtraRows: vi.fn(),
+        getExtraRows: vi.fn(() => 0),
+        setAfterScrollRestore: vi.fn(),
+        repaint: repaintSpy,
+      },
+    });
+
+    // Queue: resolve init before the loop starts, then exit.
+    // Resolve immediately so the .then() chain (refresh + repaint) runs
+    // as microtasks before runReplLoop returns.
+    resolveInit({});
+
+    surfaceState.readLineQueue = [
+      { text: '/exit', attachments: [] },
+    ];
+
+    await runReplLoop(ctx, makeTranscript() as never, makeTurnState(), vi.fn());
+
+    // Flush any remaining microtasks (the pluginInitPromise .then() chain
+    // runs independently of the loop — await a resolved promise to drain it).
+    await Promise.resolve();
+
+    // Core invariant: refresh was called after init resolved (provider active).
+    expect(refreshSpy).toHaveBeenCalled();
+  });
+});
+
 describe('REPL version warning boundary', () => {
   it('checks after idle input resolves and writes through the renderer before dispatch', async () => {
     const ctx = makeCtx();

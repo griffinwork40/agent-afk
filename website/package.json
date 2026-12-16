@@ -6,15 +6,14 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "typecheck": "tsc --noEmit",
-    "postinstall": "fumadocs-mdx"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@types/mdx": "2.0.14",
     "@vercel/analytics": "^2.0.1",
-    "fumadocs-core": "16.19.9",
-    "fumadocs-mdx": "15.6.5",
-    "fumadocs-ui": "16.19.9",
+    "fumadocs-core": "16.20.6",
+    "fumadocs-mdx": "16.1.1",
+    "fumadocs-ui": "16.20.6",
     "next": "16.5.1",
     "next-themes": "0.4.6",
     "react": "19.3.1",
