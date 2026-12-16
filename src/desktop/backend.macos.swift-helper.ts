@@ -37,11 +37,18 @@ export interface SwiftHelperOptions {
 /**
  * Ensure the Swift helper binary is compiled and up-to-date.
  * Returns the path to the binary.
- * Cached: only the first call compiles; subsequent calls return immediately.
+ * Cached: only the first successful call compiles; a rejected compile is
+ * evicted so the next call retries.
  */
 export function ensureSwiftHelper(opts: SwiftHelperOptions = {}): Promise<string> {
   if (!helperReadyPromise) {
-    helperReadyPromise = compileSwiftHelper(opts);
+    const pending = compileSwiftHelper(opts);
+    helperReadyPromise = pending;
+    // Do not cache a failure: a transient compile error must not disable
+    // every desktop input tool until the process restarts.
+    pending.catch(() => {
+      if (helperReadyPromise === pending) helperReadyPromise = null;
+    });
   }
   return helperReadyPromise;
 }
@@ -155,6 +162,11 @@ export async function invokeSwiftHelper(
   }
 
   const binaryPath = await ensureSwiftHelper(opts);
+  // First-use compilation can take up to 60s; honour a cancel that arrived
+  // meanwhile instead of performing the input action anyway.
+  if (signal?.aborted) {
+    return { aborted: true as const, reason: String(signal.reason ?? 'aborted') };
+  }
   const inputJson = JSON.stringify(action);
 
   let stdout = '';

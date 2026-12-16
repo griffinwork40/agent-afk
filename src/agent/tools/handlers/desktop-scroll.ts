@@ -58,7 +58,9 @@ function parseInput(raw: unknown): ParsedInput | { error: string } {
     deltaX = Math.max(-MAX_DELTA, Math.min(MAX_DELTA, v));
   }
 
-  let deltaY = 3;
+  // Default to a 3-tick vertical scroll only when BOTH deltas are omitted;
+  // a horizontal-only request must not also scroll vertically.
+  let deltaY = obj['deltaX'] === undefined ? 3 : 0;
   if (obj['deltaY'] !== undefined) {
     const v = obj['deltaY'];
     if (typeof v !== 'number' || !Number.isFinite(v) || !Number.isInteger(v)) {

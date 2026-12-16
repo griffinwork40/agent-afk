@@ -320,7 +320,7 @@ class MacOsDesktopBackend implements DesktopBackend {
   async scroll(input: DesktopScrollInput): Promise<DesktopScrollResult | DesktopInputAborted> {
     return this.invokeInput('scroll', {
       x: input.x, y: input.y, display: input.display ?? 0,
-      deltaX: input.deltaX ?? 0, deltaY: input.deltaY ?? 3,
+      deltaX: input.deltaX ?? 0, deltaY: input.deltaY ?? (input.deltaX === undefined ? 3 : 0),
     }, input.signal);
   }
 

@@ -138,7 +138,14 @@ func toGlobalCoords(_ x: CGFloat, _ y: CGFloat, displayIndex: Int, displays: [Di
     // We add the logical offset scaled to global coords.
     let globalX = disp.bounds.origin.x + x * disp.scale
     let globalY = disp.bounds.origin.y + y * disp.scale
-    return CGPoint(x: globalX, y: globalY)
+    let pt = CGPoint(x: globalX, y: globalY)
+    // Reject points that fall outside the selected display (e.g. x:2000 on a
+    // 1920-wide display 0) so an overshoot never lands on a neighbouring
+    // display. Checked in the same global space the event is posted in.
+    guard x >= 0 && y >= 0 && disp.bounds.contains(pt) else {
+        fail("INPUT_FAILED", "Point (\(x), \(y)) is outside display \(displayIndex).")
+    }
+    return pt
 }
 
 /// Check whether CGEvent posting works (Accessibility permission).
@@ -269,7 +276,9 @@ func doMouseClick(params: [String: Any]) {
         (downType, upType, cgButton) = (.leftMouseDown, .leftMouseUp, .left)
     }
 
-    for _ in 0..<clickCount {
+    // Each down/up pair carries its own click state (1, 2, 3...) so a
+    // double-click is recognised as [1, 2], not [2, 2].
+    for clickState in 1...max(clickCount, 1) {
         guard let down = CGEvent(mouseEventSource: nil, mouseType: downType,
                                  mouseCursorPosition: pt, mouseButton: cgButton),
               let up = CGEvent(mouseEventSource: nil, mouseType: upType,
@@ -278,8 +287,8 @@ func doMouseClick(params: [String: Any]) {
                  "Accessibility permission is required for input tools. " +
                  "Grant it in System Settings → Privacy & Security → Accessibility, then retry.")
         }
-        down.setIntegerValueField(.mouseEventClickState, value: Int64(clickCount))
-        up.setIntegerValueField(.mouseEventClickState, value: Int64(clickCount))
+        down.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
+        up.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
         down.post(tap: .cghidEventTap)
         up.post(tap: .cghidEventTap)
     }
@@ -348,7 +357,8 @@ func doScroll(params: [String: Any]) {
     }
     let displayIndex = params["display"] as? Int ?? 0
     let deltaX = params["deltaX"] as? Int ?? 0
-    let deltaY = params["deltaY"] as? Int ?? 3
+    // Default vertical scroll only when neither delta is supplied.
+    let deltaY = params["deltaY"] as? Int ?? (params["deltaX"] == nil ? 3 : 0)
     let pt = toGlobalCoords(CGFloat(x), CGFloat(y), displayIndex: displayIndex, displays: displays)
 
     // Move cursor to scroll position first.

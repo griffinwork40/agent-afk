@@ -157,7 +157,7 @@ export const desktopScrollTool: AnthropicToolDef = {
       y: { type: 'number', description: 'Y coordinate to scroll at in logical pixels.' },
       display: { type: 'number', description: 'Zero-based display index. Defaults to 0.' },
       deltaX: { type: 'number', description: 'Horizontal scroll amount (ticks). Defaults to 0.' },
-      deltaY: { type: 'number', description: 'Vertical scroll amount (ticks, positive = down). Defaults to 3.' },
+      deltaY: { type: 'number', description: 'Vertical scroll amount (ticks, positive = down). Defaults to 3 when both deltas are omitted, otherwise 0.' },
     },
     required: ['x', 'y'],
   },
@@ -223,3 +223,17 @@ export const desktopCursorPositionTool: AnthropicToolDef = {
     required: [],
   },
 };
+
+/**
+ * The seven Tranche 3M input primitives, in advertised order. Consumed by
+ * `ALL_TOOL_SCHEMAS` (closed-world classification and docs coverage).
+ */
+export const desktopInputToolSchemas: readonly AnthropicToolDef[] = [
+  desktopMouseMoveTool,
+  desktopMouseClickTool,
+  desktopMouseDragTool,
+  desktopScrollTool,
+  desktopKeyTool,
+  desktopTypeTool,
+  desktopCursorPositionTool,
+];

@@ -13,7 +13,7 @@ import { builtinToolSchemas } from './schemas.js';
 import { agentTool, skillTool, composeTool } from './schemas.agent-tools.js';
 import { gitReadTool } from './schemas.git-read.js';
 import { codeSymbolsTool } from './schemas.lsp-symbols.js';
-import { desktopScreenshotTool } from './schemas.desktop-tools.js';
+import { desktopScreenshotTool, desktopInputToolSchemas } from './schemas.desktop-tools.js';
 import { memoryToolSchemas } from '../memory/memory-tools.js';
 import { stateToolSchemas } from '../state/state-schemas.js';
 import { getRuntimeStateTool } from '../awareness/index.js';
@@ -52,6 +52,8 @@ const SAFE_TOOLS: ReadonlySet<string> = new Set(
     // concurrencySafe:true — include it here so the classifier is consistent
     // with ALL_TOOL_SCHEMAS and the schema-classification test.
     desktopScreenshotTool,
+    // desktop_cursor_position is concurrencySafe:true; the rest filter out.
+    ...desktopInputToolSchemas,
     ...memoryToolSchemas,
     ...stateToolSchemas,
     getRuntimeStateTool,

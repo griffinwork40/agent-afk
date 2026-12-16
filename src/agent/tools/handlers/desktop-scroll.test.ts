@@ -92,6 +92,23 @@ describe('desktop_scroll handler', () => {
     expect(call.deltaX).toBe(0);
   });
 
+  it('horizontal-only scroll does not also scroll vertically', async () => {
+    const backend = makeBackend();
+    const handler = createDesktopScrollHandler({ getBackend: async () => backend });
+    await handler({ x: 100, y: 200, deltaX: 4 }, makeSignal(), undefined);
+    const call = (backend.scroll as ReturnType<typeof vi.fn>).mock.calls[0]![0]!;
+    expect(call.deltaX).toBe(4);
+    expect(call.deltaY).toBe(0);
+  });
+
+  it('explicit deltaY is kept alongside deltaX', async () => {
+    const backend = makeBackend();
+    const handler = createDesktopScrollHandler({ getBackend: async () => backend });
+    await handler({ x: 100, y: 200, deltaX: 2, deltaY: -1 }, makeSignal(), undefined);
+    const call = (backend.scroll as ReturnType<typeof vi.fn>).mock.calls[0]![0]!;
+    expect(call).toMatchObject({ deltaX: 2, deltaY: -1 });
+  });
+
   it('negative deltaX accepted', async () => {
     const backend = makeBackend({
       scroll: vi.fn().mockResolvedValue({ x: 100, y: 200, display: 0, deltaX: -5, deltaY: 0 }),

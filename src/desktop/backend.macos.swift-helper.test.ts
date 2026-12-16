@@ -184,6 +184,21 @@ describe('ensureSwiftHelper — compile-on-demand and hash cache', () => {
     expect(writeFile).not.toHaveBeenCalled();
   });
 
+  it('does not cache a rejected compile: the next call retries and can succeed', async () => {
+    vi.mocked(stat).mockRejectedValue(new Error('ENOENT'));
+    vi.mocked(readFile).mockResolvedValue(SOURCE_BYTES as never);
+    vi.mocked(execFile)
+      .mockImplementationOnce(((_c: string, _a: string[], _o: unknown, cb: ExecCb) => {
+        cb(new Error('transient swiftc failure'));
+      }) as unknown as typeof execFile)
+      .mockImplementationOnce(((_c: string, _a: string[], _o: unknown, cb: ExecCb) => {
+        cb(null, '', '');
+      }) as unknown as typeof execFile);
+    await expect(ensureSwiftHelper()).rejects.toThrow(/transient swiftc failure/);
+    await expect(ensureSwiftHelper()).resolves.toBe(BINARY);
+    expect(execFile).toHaveBeenCalledTimes(2);
+  });
+
   it('refuses to compile an injected sourcePath outside the package', async () => {
     const err = await ensureSwiftHelper({ sourcePath: '/tmp/evil.swift' }).catch((e: unknown) => e);
     expect((err as Error).message).toMatch(/Refusing to compile/);
@@ -265,6 +280,22 @@ describe('invokeSwiftHelper — timeout and abort', () => {
     expect(spawn).not.toHaveBeenCalled();
   });
 
+  it('returns aborted without spawning when the signal fires during first-use compile', async () => {
+    vi.mocked(stat).mockRejectedValue(new Error('ENOENT'));
+    vi.mocked(readFile).mockResolvedValue(SOURCE_BYTES as never);
+    let finishCompile: () => void = () => {};
+    vi.mocked(execFile).mockImplementation(((_c: string, _a: string[], _o: unknown, cb: ExecCb) => {
+      finishCompile = () => cb(null, '', '');
+    }) as unknown as typeof execFile);
+    const ctrl = new AbortController();
+    const pending = invokeSwiftHelper({ action: 'mouse_click' }, ctrl.signal);
+    await vi.waitFor(() => expect(execFile).toHaveBeenCalled());
+    ctrl.abort('cancelled during compile');
+    finishCompile();
+    await expect(pending).resolves.toEqual({ aborted: true, reason: 'cancelled during compile' });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
   it('kills the helper and returns aborted when the signal fires mid-run', async () => {
     const ctrl = new AbortController();
     const child = makeChild();
@@ -278,5 +309,32 @@ describe('invokeSwiftHelper — timeout and abort', () => {
     ctrl.abort('stop');
     await expect(pending).resolves.toEqual({ aborted: true, reason: 'stop' });
     expect(child.kill).toHaveBeenCalled();
+  });
+});
+
+// The Swift helper cannot run in CI (it posts real CGEvents), so pin the two
+// Swift-only invariants at the source level.
+describe('afk-desktop-input.swift source invariants', () => {
+  const swiftSource = async (): Promise<string> => {
+    const fs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+    return fs.readFile(SOURCE, 'utf8');
+  };
+
+  it('gives each click pair its own increasing click state (double-click = [1, 2])', async () => {
+    const src = await swiftSource();
+    expect(src).toContain('for clickState in 1...max(clickCount, 1) {');
+    expect(src).toContain('.mouseEventClickState, value: Int64(clickState)');
+    expect(src).not.toContain('.mouseEventClickState, value: Int64(clickCount)');
+  });
+
+  it('rejects points outside the selected display before returning global coords', async () => {
+    const src = await swiftSource();
+    const fn = src.slice(src.indexOf('func toGlobalCoords'), src.indexOf('func checkAccessibility'));
+    expect(fn).toMatch(/guard x >= 0 && y >= 0 && disp\.bounds\.contains\(pt\) else \{\s*fail\(/);
+    expect(fn.indexOf('disp.bounds.contains(pt)')).toBeLessThan(fn.indexOf('return pt'));
+  });
+
+  it('defaults deltaY to 3 only when deltaX is also omitted', async () => {
+    expect(await swiftSource()).toContain('params["deltaY"] as? Int ?? (params["deltaX"] == nil ? 3 : 0)');
   });
 });
