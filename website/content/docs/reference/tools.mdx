@@ -34,10 +34,10 @@ For the fastest availability check, ask the agent to call `get_runtime_state` wi
 | `test_run` | Run a detected test suite. | R, S, D |
 | **Desktop computer-use** | | |
 | `desktop_screenshot` | Capture the host desktop display or a region. Absent from tool list until operator sets `AFK_DESKTOP_ENABLED`. | R, S, D; macOS supported; native Windows not yet verified (Step 0W pending) |
-| `desktop_mouse_move` | Move cursor to logical (x, y) on a display. | R, S, D; macOS only; requires Accessibility permission |
-| `desktop_mouse_click` | Click at logical (x, y). Supports left/right/middle, single/double/triple. | R, S, D; macOS only |
+| `desktop_mouse_move` | Move cursor to (x, y) in display points on a display. | R, S, D; macOS only; requires Accessibility permission |
+| `desktop_mouse_click` | Click at (x, y) in display points. Supports left/right/middle, single/double/triple. | R, S, D; macOS only |
 | `desktop_mouse_drag` | Press-move-release from one point to another. | R, S, D; macOS only |
-| `desktop_scroll` | Scroll at logical (x, y) with deltaX/deltaY. | R, S, D; macOS only |
+| `desktop_scroll` | Scroll at (x, y) in display points with deltaX/deltaY. | R, S, D; macOS only |
 | `desktop_key` | Press a key chord (e.g. `cmd+c`, `shift+tab`). | R, S, D; macOS only |
 | `desktop_type` | Type a string of Unicode text. | R, S, D; macOS only |
 | `desktop_cursor_position` | Read the current cursor location and display. | R, S, D; macOS only |
@@ -431,7 +431,7 @@ Desktop tools are **excluded from forked child agents** (integration-risk I1). A
 
 Capture a PNG screenshot of the host desktop and return it as a viewable image. The PNG is also written as a sidecar under `~/.afk/state/witness/<sessionId>/desktop/screenshots/`. On POSIX systems the directory is owner-only (`0700`) and the PNG uses mode `0600`; on Windows the directory has a protected, current-user-only ACL inherited by new screenshots (existing explicit grants to other users are removed). Capture is refused if directory privacy cannot be established. These permissions do not protect against administrators or other processes running as the same user.
 
-The result text is `{ path, bytes, width, height, scaleFactor, displayIndex, logicalWidth, logicalHeight }` — the scale factor (or `null` when it cannot be determined) and logical dimensions are reported for coordinate-space transparency so later tranches can map logical→physical pixels.
+The result text is `{ path, bytes, width, height, scaleFactor, displayIndex, logicalWidth, logicalHeight }`. `width` and `height` are the captured image in pixels; `logicalWidth` and `logicalHeight` are the display (or region) size in **display points**, the coordinate space the input tools accept. `scaleFactor` is pixels per point, or `null` when it cannot be determined (then `logicalWidth`/`logicalHeight` fall back to pixels; calibrate with `desktop_cursor_position`).
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -446,7 +446,9 @@ On macOS, a capture exceeding 8000 px per side or 2 MiB base64 is downscaled wit
 
 ### Desktop input tools
 
-The following seven tools complete the see-then-act loop: take a `desktop_screenshot`, identify coordinates, then click, type, drag, or scroll at those coordinates. All coordinate parameters are in **logical pixels** matching `desktop_screenshot`'s coordinate space. The optional `display` parameter (0-based, default 0) matches `desktop_screenshot`'s `display` parameter exactly, so screenshot display 1 and click display 1 target the same monitor.
+The following seven tools complete the see-then-act loop: take a `desktop_screenshot`, identify coordinates, then click, type, drag, or scroll at those coordinates. All coordinate parameters are **display points** relative to the top-left of the selected display, the same space as `desktop_screenshot`'s `logicalWidth` and `logicalHeight`: valid `x` is `0` to `logicalWidth - 1` and valid `y` is `0` to `logicalHeight - 1`, and a point outside the display is rejected. No scale factor is applied, so on a 2× Retina display a 1728×1117-point screen is addressed in points, not in its 3456×2234 pixels.
+
+The attached screenshot is in image pixels, and is downscaled to a 1092 px long side when the capture is large. To convert a position read off the attached image: `x = imageX * logicalWidth / (attachedWidth ?? width)` and `y = imageY * logicalHeight / (attachedHeight ?? height)`. For a `region` capture, add `region.x` and `region.y`. The optional `display` parameter (0-based, default 0) matches `desktop_screenshot`'s `display` parameter exactly, so screenshot display 1 and click display 1 target the same monitor.
 
 Input tools require **Accessibility permission** (System Settings → Privacy & Security → Accessibility) in addition to the Screen Recording permission needed for screenshots. They use a compiled Swift CLI helper (`afk-desktop-input`) that posts CGEvents; the helper is compiled from source on first use and cached at `~/.afk/bin/`.
 
@@ -460,8 +462,8 @@ Move the cursor to (x, y) on the specified display without clicking.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `x` | number | ✓ | X coordinate in logical pixels (0–32768). |
-| `y` | number | ✓ | Y coordinate in logical pixels (0–32768). |
+| `x` | number | ✓ | X coordinate in display points (0–32768). |
+| `y` | number | ✓ | Y coordinate in display points (0–32768). |
 | `display` | number | | Zero-based display index. Default: 0. |
 
 Returns `{ x, y, display }`.
@@ -472,8 +474,8 @@ Click at (x, y) on the specified display.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `x` | number | ✓ | X coordinate in logical pixels (0–32768). |
-| `y` | number | ✓ | Y coordinate in logical pixels (0–32768). |
+| `x` | number | ✓ | X coordinate in display points (0–32768). |
+| `y` | number | ✓ | Y coordinate in display points (0–32768). |
 | `display` | number | | Zero-based display index. Default: 0. |
 | `button` | string | | `"left"`, `"right"`, or `"middle"`. Default: `"left"`. |
 | `clickCount` | number | | 1, 2, or 3 (single, double, triple click). Default: 1. |
@@ -486,10 +488,10 @@ Press-move-release from one point to another on the specified display. Intermedi
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `startX` | number | ✓ | Start X in logical pixels (0–32768). |
-| `startY` | number | ✓ | Start Y in logical pixels (0–32768). |
-| `endX` | number | ✓ | End X in logical pixels (0–32768). |
-| `endY` | number | ✓ | End Y in logical pixels (0–32768). |
+| `startX` | number | ✓ | Start X in display points (0–32768). |
+| `startY` | number | ✓ | Start Y in display points (0–32768). |
+| `endX` | number | ✓ | End X in display points (0–32768). |
+| `endY` | number | ✓ | End Y in display points (0–32768). |
 | `display` | number | | Zero-based display index. Default: 0. |
 | `durationMs` | number | | Drag duration in milliseconds (1–5000). Default: 300. If the helper is killed mid-drag (timeout or abort), it releases the mouse button before exiting. |
 
@@ -501,8 +503,8 @@ Scroll at (x, y) on the specified display. macOS routes scroll events to the win
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `x` | number | ✓ | X coordinate in logical pixels (0–32768). |
-| `y` | number | ✓ | Y coordinate in logical pixels (0–32768). |
+| `x` | number | ✓ | X coordinate in display points (0–32768). |
+| `y` | number | ✓ | Y coordinate in display points (0–32768). |
 | `display` | number | | Zero-based display index. Default: 0. |
 | `deltaX` | number | | Horizontal scroll amount. Positive = right. |
 | `deltaY` | number | | Vertical scroll amount. Positive = down. Default: 3 when both deltas omitted. |
@@ -531,7 +533,7 @@ Returns `{ text, charCount }`.
 
 ### `desktop_cursor_position`
 
-Read the current cursor position in logical pixels and which display the cursor is on. No parameters.
+Read the current cursor position in display points and which display the cursor is on. No parameters.
 
 Returns `{ x, y, display }` where `x` and `y` are relative to the display's origin, and `display` is the 0-based display index matching `desktop_screenshot`'s indexing.
 

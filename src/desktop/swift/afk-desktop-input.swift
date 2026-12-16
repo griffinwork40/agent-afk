@@ -8,8 +8,10 @@
 // Actions: mouse_move, mouse_click, mouse_drag, scroll, key, type, cursor_position
 //
 // All coordinate actions accept a `display` index (0-based). Coordinates are
-// in logical pixels in that display's coordinate space (matching
-// desktop_screenshot's coordinate space).
+// display POINTS relative to that display's top-left corner — the same space
+// as desktop_screenshot's logicalWidth/logicalHeight. On a 2x Retina display a
+// 1728x1117-point screen is addressed as x in [0, 1727], y in [0, 1116]; no
+// scale factor is ever applied to input coordinates.
 //
 // Compile: swiftc -O -o afk-desktop-input afk-desktop-input.swift
 // Runtime requirement: macOS 10.13+, Accessibility permission granted.
@@ -101,10 +103,9 @@ func installTerminationHandlers() {
 
 struct DisplayInfo {
     let id: CGDirectDisplayID
-    let bounds: CGRect  // in global CGEvent coordinates (physical pixels on Retina)
-    let logicalOriginX: CGFloat
-    let logicalOriginY: CGFloat
-    let scale: CGFloat
+    // Global display coordinates in POINTS. CGDisplayBounds and CGEvent mouse
+    // locations share this space, so no pixel scale factor is involved.
+    let bounds: CGRect
 }
 
 func getDisplays() -> [DisplayInfo] {
@@ -114,34 +115,25 @@ func getDisplays() -> [DisplayInfo] {
     var result: [DisplayInfo] = []
     for i in 0..<Int(count) {
         let id = displayIDs[i]
-        let bounds = CGDisplayBounds(id)
-        // The scale factor (pixels per point) for HiDPI displays.
-        let scale = CGFloat(CGDisplayPixelsWide(id)) / bounds.size.width
-        result.append(DisplayInfo(
-            id: id,
-            bounds: bounds,
-            logicalOriginX: bounds.origin.x / scale,
-            logicalOriginY: bounds.origin.y / scale,
-            scale: scale
-        ))
+        result.append(DisplayInfo(id: id, bounds: CGDisplayBounds(id)))
     }
     return result
 }
 
-/// Convert logical (x, y) on display `displayIndex` to global CGEvent coordinates.
+/// Convert display-relative point (x, y) on display `displayIndex` to global
+/// CGEvent coordinates (also points).
 func toGlobalCoords(_ x: CGFloat, _ y: CGFloat, displayIndex: Int, displays: [DisplayInfo]) -> CGPoint {
     guard displayIndex >= 0 && displayIndex < displays.count else {
         fail("DISPLAY_NOT_FOUND", "Display index \(displayIndex) is out of range. This machine has \(displays.count) display(s).")
     }
     let disp = displays[displayIndex]
-    // CGDisplayBounds returns coords in global virtual space (physical pixels).
-    // We add the logical offset scaled to global coords.
-    let globalX = disp.bounds.origin.x + x * disp.scale
-    let globalY = disp.bounds.origin.y + y * disp.scale
-    let pt = CGPoint(x: globalX, y: globalY)
+    // CGDisplayBounds is in global display coordinates, in points — the same
+    // space CGEvent mouse locations use — so the display-relative point is
+    // offset by the display origin with no scale multiply.
+    let pt = CGPoint(x: disp.bounds.origin.x + x, y: disp.bounds.origin.y + y)
     // Reject points that fall outside the selected display (e.g. x:2000 on a
     // 1920-wide display 0) so an overshoot never lands on a neighbouring
-    // display. Checked in the same global space the event is posted in.
+    // display. Checked in the same global point space the event is posted in.
     guard x >= 0 && y >= 0 && disp.bounds.contains(pt) else {
         fail("INPUT_FAILED", "Point (\(x), \(y)) is outside display \(displayIndex).")
     }
@@ -464,7 +456,8 @@ func doType(params: [String: Any]) {
 }
 
 func doCursorPosition() {
-    // CGEventGetLocation returns the current cursor position in global virtual coordinates.
+    // CGEvent.location is the cursor position in global display points; report
+    // it relative to the containing display's origin, the space the tools accept.
     guard let event = CGEvent(source: nil) else {
         fail("ACCESSIBILITY_DENIED",
              "Accessibility permission is required for input tools. " +
@@ -481,8 +474,8 @@ func doCursorPosition() {
     for (i, disp) in displays.enumerated() {
         if disp.bounds.contains(globalPt) {
             foundDisplay = i
-            localX = (globalPt.x - disp.bounds.origin.x) / disp.scale
-            localY = (globalPt.y - disp.bounds.origin.y) / disp.scale
+            localX = globalPt.x - disp.bounds.origin.x
+            localY = globalPt.y - disp.bounds.origin.y
             break
         }
     }

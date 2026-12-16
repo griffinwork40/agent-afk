@@ -18,6 +18,20 @@
 
 import type { AnthropicToolDef } from './types.js';
 
+/**
+ * Contract: input-tool x/y are display POINTS relative to the selected
+ * display's top-left (macOS CGDisplayBounds / CGEvent space). No scale factor
+ * is applied by the helper. The screenshot attached to `desktop_screenshot`
+ * is in image pixels (physical, and downscaled to a 1092 px long side when
+ * large), so the model must convert before acting.
+ */
+const POINT_SPACE_NOTE =
+  'Coordinates are display points (not image pixels) relative to the top-left ' +
+  'of the selected display: valid x is 0..logicalWidth-1 and y is ' +
+  '0..logicalHeight-1 from desktop_screenshot. To convert a position read off ' +
+  'the attached screenshot: x = imageX * logicalWidth / (attachedWidth ?? width), ' +
+  'y = imageY * logicalHeight / (attachedHeight ?? height). ';
+
 export const desktopScreenshotTool: AnthropicToolDef = {
   name: 'desktop_screenshot',
   category: 'desktop',
@@ -32,7 +46,16 @@ export const desktopScreenshotTool: AnthropicToolDef = {
     'the witness trace event. ' +
     'An optional `display` index (0-based) selects a specific monitor; defaults ' +
     'to display 0. An optional `region` captures a sub-rectangle of the display ' +
-    'in logical pixels at the display\'s native scale. ' +
+    'in display points. ' +
+    'Input tools (desktop_mouse_*, desktop_scroll) take display points: ' +
+    '`logicalWidth`/`logicalHeight` are the display\'s size in points, `width`/' +
+    '`height` are the captured image in pixels, and when the attached image was ' +
+    'downscaled (long side capped at 1092 px) `attachedWidth`/`attachedHeight` ' +
+    'give its size. Map an image position to points with ' +
+    'x = imageX * logicalWidth / (attachedWidth ?? width), likewise for y. ' +
+    'For a `region` capture add region.x/region.y to the mapped point. ' +
+    'When `scaleFactor` is null the point size is unknown and logicalWidth ' +
+    'falls back to pixels; calibrate with desktop_cursor_position. ' +
     'Requires `AFK_DESKTOP_ENABLED=1` to be set by the operator. ' +
     'macOS: the responsible process must hold Screen Recording permission ' +
     '(System Settings → Privacy & Security → Screen Recording). ' +
@@ -74,14 +97,14 @@ export const desktopMouseMoveTool: AnthropicToolDef = {
   riskClass: 'caution',
   description:
     'Move the mouse cursor to an absolute position on the host desktop. ' +
-    'Coordinates are in logical pixels relative to the top-left of the specified ' +
-    'display. Returns `{ x, y, display }` as JSON. ' +
+    POINT_SPACE_NOTE +
+    'Returns `{ x, y, display }` as JSON. ' +
     'Requires `AFK_DESKTOP_ENABLED=1` and macOS Accessibility permission.',
   input_schema: {
     type: 'object',
     properties: {
-      x: { type: 'number', description: 'X coordinate in logical pixels (non-negative integer).' },
-      y: { type: 'number', description: 'Y coordinate in logical pixels (non-negative integer).' },
+      x: { type: 'number', description: 'X coordinate in display points (non-negative integer).' },
+      y: { type: 'number', description: 'Y coordinate in display points (non-negative integer).' },
       display: { type: 'number', description: 'Zero-based display index. Defaults to 0.' },
     },
     required: ['x', 'y'],
@@ -95,13 +118,14 @@ export const desktopMouseClickTool: AnthropicToolDef = {
   riskClass: 'caution',
   description:
     'Click a mouse button at an absolute position on the host desktop. ' +
-    'Moves the cursor then fires the click. Returns `{ x, y, display, button, clickCount }` as JSON. ' +
+    'Moves the cursor then fires the click. ' + POINT_SPACE_NOTE +
+    'Returns `{ x, y, display, button, clickCount }` as JSON. ' +
     'Requires `AFK_DESKTOP_ENABLED=1` and macOS Accessibility permission.',
   input_schema: {
     type: 'object',
     properties: {
-      x: { type: 'number', description: 'X coordinate in logical pixels.' },
-      y: { type: 'number', description: 'Y coordinate in logical pixels.' },
+      x: { type: 'number', description: 'X coordinate in display points.' },
+      y: { type: 'number', description: 'Y coordinate in display points.' },
       display: { type: 'number', description: 'Zero-based display index. Defaults to 0.' },
       button: {
         type: 'string',
@@ -124,15 +148,16 @@ export const desktopMouseDragTool: AnthropicToolDef = {
   riskClass: 'caution',
   description:
     'Drag the mouse from one absolute position to another on the host desktop. ' +
+    POINT_SPACE_NOTE +
     'Returns `{ startX, startY, endX, endY, display, durationMs }` as JSON. ' +
     'Requires `AFK_DESKTOP_ENABLED=1` and macOS Accessibility permission.',
   input_schema: {
     type: 'object',
     properties: {
-      startX: { type: 'number', description: 'Start X coordinate in logical pixels.' },
-      startY: { type: 'number', description: 'Start Y coordinate in logical pixels.' },
-      endX: { type: 'number', description: 'End X coordinate in logical pixels.' },
-      endY: { type: 'number', description: 'End Y coordinate in logical pixels.' },
+      startX: { type: 'number', description: 'Start X coordinate in display points.' },
+      startY: { type: 'number', description: 'Start Y coordinate in display points.' },
+      endX: { type: 'number', description: 'End X coordinate in display points.' },
+      endY: { type: 'number', description: 'End Y coordinate in display points.' },
       display: { type: 'number', description: 'Zero-based display index. Defaults to 0.' },
       durationMs: { type: 'number', description: 'Drag duration in milliseconds (1–5000). Defaults to 300.' },
     },
@@ -147,14 +172,14 @@ export const desktopScrollTool: AnthropicToolDef = {
   riskClass: 'caution',
   description:
     'Scroll at an absolute position on the host desktop. ' +
-    'Positive `deltaY` scrolls down; negative scrolls up. ' +
+    'Positive `deltaY` scrolls down; negative scrolls up. ' + POINT_SPACE_NOTE +
     'Returns `{ x, y, display, deltaX, deltaY }` as JSON. ' +
     'Requires `AFK_DESKTOP_ENABLED=1` and macOS Accessibility permission.',
   input_schema: {
     type: 'object',
     properties: {
-      x: { type: 'number', description: 'X coordinate to scroll at in logical pixels.' },
-      y: { type: 'number', description: 'Y coordinate to scroll at in logical pixels.' },
+      x: { type: 'number', description: 'X coordinate to scroll at in display points.' },
+      y: { type: 'number', description: 'Y coordinate to scroll at in display points.' },
       display: { type: 'number', description: 'Zero-based display index. Defaults to 0.' },
       deltaX: { type: 'number', description: 'Horizontal scroll amount (ticks). Defaults to 0.' },
       deltaY: { type: 'number', description: 'Vertical scroll amount (ticks, positive = down). Defaults to 3 when both deltas are omitted, otherwise 0.' },
@@ -214,8 +239,9 @@ export const desktopCursorPositionTool: AnthropicToolDef = {
   riskClass: 'safe',
   description:
     'Query the current mouse cursor position on the host desktop. ' +
-    'Returns `{ x, y, display }` as JSON where x/y are logical pixel coordinates ' +
-    'and display is the zero-based index of the display containing the cursor. ' +
+    'Returns `{ x, y, display }` as JSON where x/y are display points relative ' +
+    'to the top-left of the display containing the cursor (the same space the ' +
+    'mouse and scroll tools accept) and display is its zero-based index. ' +
     'Requires `AFK_DESKTOP_ENABLED=1` and macOS Accessibility permission.',
   input_schema: {
     type: 'object',
