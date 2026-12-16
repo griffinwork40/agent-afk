@@ -15,9 +15,31 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { printResumeBanner, resolveResumeCwd, formatStatusFields } from './shared.js';
+import { ContextSampler } from '../../context-sampler.js';
 import { recordQuotaSnapshot, resetQuotaCacheForTests } from '../../../agent/quota-cache.js';
 import type { SessionStats, TurnRecord } from '../../slash/types.js';
 import type { CompletionWriter } from './shared.js';
+
+describe('resume context footer', () => {
+  it('distinguishes unknown history from a fresh session', async () => {
+    const stats = makeStats([]);
+    expect(formatStatusFields(stats).contextPct).toBe(0);
+    stats.totalTurns = 4;
+    stats.totalTokens = 9876543;
+    const sampler = new ContextSampler({ getContextUsage: async () => ({ percentage: 0 }) });
+    await sampler.refresh();
+    expect(formatStatusFields(stats, sampler)).toMatchObject({ contextUnknown: true, contextPct: undefined });
+  });
+
+  it('uses provider occupancy and its matching OAuth window before the first local turn', async () => {
+    const stats = { ...makeStats([]), totalTurns: 7 };
+    const sampler = new ContextSampler({ getContextUsage: async () => ({ totalTokens: 414200, maxTokens: 828400 }) });
+    await sampler.refresh();
+    expect(formatStatusFields(stats, sampler)).toMatchObject({
+      contextPct: 0.5, contextUsedTokens: 414200, contextLimit: 828400,
+    });
+  });
+});
 
 function makeStats(turns: TurnRecord[]): SessionStats {
   return {
