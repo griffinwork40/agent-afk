@@ -31,6 +31,22 @@ import type { StreamState } from './translate.js';
 import { isOpenAIOverloadError } from './query/retry.js';
 
 /**
+ * Per-stream refusal flag for the Responses API.
+ *
+ * When `response.refusal.delta` or `response.refusal.done` events arrive, the
+ * model is emitting a content-safety refusal rather than a natural completion.
+ * We track this with a WeakSet<StreamState> (no change to the shared
+ * StreamState interface) so `response.completed` can set `finishReason =
+ * 'refusal'` instead of `'stop'`, preventing persistent-mode from nudging the
+ * model after a refusal the same way Chat Completions `content_filter` is
+ * already excluded.
+ *
+ * The WeakSet is module-scoped but each key is a per-call StreamState object
+ * that is created fresh per turn, so there is no cross-turn leakage.
+ */
+const refusalSeen = new WeakSet<StreamState>();
+
+/**
  * Structural subset of the OpenAI Responses streaming event union we consume.
  * Kept SDK-free (mirroring `OpenAIChunk` in `translate.ts`) so tests feed
  * synthetic events without importing the OpenAI SDK. Fields are optional
@@ -219,13 +235,30 @@ export function* translateResponsesEvent(
       return;
     }
 
+    // Refusal events: the model is declining to respond for content-safety
+    // reasons. Mark the stream so `response.completed` can set finishReason =
+    // 'refusal' instead of 'stop', preventing persistent-mode from nudging
+    // after a refusal (mirrors Chat Completions `content_filter` exclusion).
+    case 'response.refusal.delta':
+    case 'response.refusal.done': {
+      refusalSeen.add(state);
+      return;
+    }
+
     case 'response.completed': {
       applyResponsesUsage(state, event);
       settleFromCompletedOutput(state, event.response?.output);
       // A turn that produced any function_call items is a tool-call stop;
+      // a refusal turn maps to 'refusal' (not a natural end — no nudge);
       // otherwise a normal completion. `isToolCallStop` is also defensive on
       // toolCallsByIndex.size, so this is belt-and-suspenders.
-      state.finishReason = state.toolCallsByIndex.size > 0 ? 'tool_calls' : 'stop';
+      if (state.toolCallsByIndex.size > 0) {
+        state.finishReason = 'tool_calls';
+      } else if (refusalSeen.has(state)) {
+        state.finishReason = 'refusal';
+      } else {
+        state.finishReason = 'stop';
+      }
       return;
     }
 
