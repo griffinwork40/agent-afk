@@ -231,4 +231,26 @@ describe('applyPatch (engine duplicate-destination guard)', () => {
       applyPatch(changes, fileContents, tempDir, true),
     ).rejects.toThrow('duplicate destination at plan time');
   });
+
+  it('throws on case-variant duplicate paths in direct engine call (case-insensitive FS only)', async () => {
+    const lowerPath = await writeTemp('casedupfile.txt', 'hello\n');
+    const upperPath = lowerPath.replace(/casedupfile\.txt$/, 'CASEDUPFILE.TXT');
+
+    // Skip on case-sensitive FS where these are genuinely distinct paths.
+    const isCaseInsensitive = await (import('fs/promises'))
+      .then((fsp) => fsp.access(upperPath).then(() => true).catch(() => false));
+    if (!isCaseInsensitive) return;
+
+    const { realpathSafe } = await import('./_cwd-utils.js');
+    const resolvedLower = realpathSafe(lowerPath);
+    const changes: PatchFileChange[] = [
+      { path: lowerPath, content: 'first\n' },
+      { path: upperPath, content: 'second\n' },
+    ];
+    const fileContents = new Map<string, string | null>([[resolvedLower, 'hello\n']]);
+
+    await expect(
+      applyPatch(changes, fileContents, tempDir, false),
+    ).rejects.toThrow(/duplicate destination at plan time/);
+  });
 });

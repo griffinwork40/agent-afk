@@ -173,9 +173,14 @@ function planPatchChanges(
     // keyed by the original change.path). Fall back to change.path so that
     // direct-engine callers (e.g. tests) that key the map by the raw path
     // still find their content instead of silently getting '' (new-file).
-    const storedContent =
-      fileContents.get(resolvedPath) ??
-      fileContents.get(change.path);
+    //
+    // Use has() not ?? so that a null sentinel at resolvedPath is never
+    // mistaken for a missing key and silently falls through to change.path.
+    // null ?? x === x, which would lose the new-file sentinel and cause
+    // rollback to write '' instead of unlinking.
+    const storedContent = fileContents.has(resolvedPath)
+      ? fileContents.get(resolvedPath)
+      : fileContents.get(change.path);
     const isNewFile = storedContent === null;
     const originalContent = storedContent ?? '';
 

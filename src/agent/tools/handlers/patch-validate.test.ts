@@ -302,6 +302,31 @@ describe('validatePatchChanges', () => {
     expect(result.errors[0]!.path).toBe(filePath);
   });
 
+  it('detects case-insensitive duplicates for not-yet-existing new files', async () => {
+    // Do NOT pre-create the files — this exercises realpathSafe's nonexistent-file
+    // branch (parent-resolve + basename lowercase) which is the actual bug vector.
+    const lowerPath = path.join(tempDir, 'NewFileOnly.ts');
+    const upperPath = path.join(tempDir, 'newfileonly.ts');
+
+    // Probe case-sensitivity: write via the lowercase name and check the uppercase exists.
+    await mkdir(tempDir, { recursive: true });
+    const probe = path.join(tempDir, 'caseprobe.txt');
+    await writeFile(probe, '', 'utf-8');
+    const probeUpper = path.join(tempDir, 'CASEPROBE.TXT');
+    const isCaseInsensitive = await (import('fs/promises'))
+      .then((fsp) => fsp.access(probeUpper).then(() => true).catch(() => false));
+    if (!isCaseInsensitive) return; // skip on case-sensitive FS
+
+    const changes: PatchFileChange[] = [
+      { path: lowerPath, content: 'lower\n' },
+      { path: upperPath, content: 'upper\n' },
+    ];
+    const result = await validatePatchChanges(changes, tempDir, makeCtx());
+    expect(result.valid).toBe(false);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]!.error).toBe('duplicate_path');
+  });
+
   it('detects case-insensitive duplicates for new files on case-insensitive filesystems', async () => {
     // On case-insensitive filesystems (macOS APFS, Windows), "NewFile.ts" and
     // "newfile.ts" refer to the same inode.  realpathSafe normalises the parent
