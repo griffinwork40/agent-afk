@@ -85,13 +85,13 @@ export default async function Page({ params }: Props) {
 
   if (!page) notFound();
 
-  const MDX = page.data.body;
+  const { body: MDX, toc } = await page.data.load();
   const isHomepage = !slug || slug.length === 0;
 
   const breadcrumbLd = buildBreadcrumbLd(page.url, page.data.title);
 
   return (
-    <DocsPage toc={page.data.toc} full={false}>
+    <DocsPage toc={toc} full={false}>
       {/* Ambient signature backdrop — the submerged topographic field that
           sits behind every docs page (deep-field + drifting contour-layer).
           Pure presentation, aria-hidden, pointer-events:none. */}
