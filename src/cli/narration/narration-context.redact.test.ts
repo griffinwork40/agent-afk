@@ -80,6 +80,14 @@ describe('narration redaction at window edges (A1)', () => {
     expect(out).not.toContain('Zx9Qw2Er7Ty4Ui1Op8As5Df3Gh6Jk2Lm');
   });
 
+  it('scrubs a long lowercase-hex token that sits in a URL path', () => {
+    const hex = '3f2a9c0b7d1e4f6a8b5c2d9e0f1a3b4c5d6e7f80';
+    const out = redactNarrationText(`curl https://hooks.example.com/services/${hex} -d ok`);
+    expect(out).not.toContain(hex);
+    expect(out).not.toContain(hex.slice(0, 12));
+    expect(out).toContain('curl');
+  });
+
   it('bounds the work per tool event for very large inputs', () => {
     const ev = emptyEvidence('x');
     pushTool(ev, { id: 't1', name: 'write_file', input: 'y '.repeat(100_000) });

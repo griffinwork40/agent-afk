@@ -37,13 +37,14 @@ function hasMix(seg: string): boolean {
  * Whether a 32+ char token-charset run is opaque. Runs without a slash are
  * opaque when they carry a digit or mixed case (so `kebab-case-words` and
  * plain lowercase survive). Runs with slashes are paths unless a segment is
- * itself opaque-looking (16+ chars with digit + both cases) or two or more
- * shorter segments are (base64 with scattered slashes).
+ * itself opaque-looking (16+ chars with digit + both cases, or 32+ chars
+ * with any digit, which covers a lowercase-hex token in a URL path) or two
+ * or more shorter segments are (base64 with scattered slashes).
  */
 function isOpaqueRun(run: string): boolean {
   if (!run.includes('/')) return /\d/.test(run) || (/[a-z]/.test(run) && /[A-Z]/.test(run));
   const segs = run.split('/');
-  if (segs.some((s) => s.length >= 16 && hasMix(s))) return true;
+  if (segs.some((s) => (s.length >= 16 && hasMix(s)) || (s.length >= 32 && /\d/.test(s)))) return true;
   return segs.filter((s) => s.length >= 8 && hasMix(s)).length >= 2;
 }
 
