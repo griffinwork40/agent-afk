@@ -28,6 +28,17 @@ export type Ansi16Slot = 'black' | 'red' | 'green' | 'yellow' | 'cyan' | 'white'
 /**
  * The background terminal colour slots a tone may fall back to on a 16-colour
  * terminal. These match chalk's `bg*` getter names exactly.
+ *
+ * `bgBlue` is intentionally absent: the blue slot is overridden to wildly
+ * different colours across popular terminal themes (Solarized, Nord, etc.),
+ * making it unusable as a designed background chip. `bgBlueBright` is included
+ * because it lands more consistently as a recognisable light-blue across those
+ * same themes.
+ *
+ * Note: no current tone populates `ansi16.bg`. The field and this map are
+ * infrastructure for a future theme chip whose 16-colour fallback needs an
+ * explicit background slot. Until such a tone is added, the `slot?.bg` branch
+ * in `toStyle` (palette.ts) is unreachable in production.
  */
 export type Ansi16BgSlot =
   | 'bgBlack' | 'bgRed' | 'bgGreen' | 'bgYellow'
