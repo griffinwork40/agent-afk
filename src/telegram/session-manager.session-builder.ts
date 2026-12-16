@@ -13,7 +13,7 @@
  */
 
 import type { IAgentSession, AgentConfig, AgentModelInput, ThinkingConfig, EffortLevel, PermissionMode } from '../agent/types.js';
-import { injectHotMemory, injectGoalPrompt, injectEpisodeRecall, injectProjectRecall } from '../agent/memory/index.js';
+import { MemoryStore, injectHotMemory, injectGoalPrompt, injectEpisodeRecall, injectProjectRecall } from '../agent/memory/index.js';
 import { injectCompanionPrimer } from '../agent/companion/index.js';
 import { setElicitationRoute } from './elicitation-route-registry.js';
 import { runTelegramReconcile } from '../agent/manifest/startup-reconcile.js';
@@ -37,6 +37,12 @@ export interface SessionBuilderOptions {
    * (#3927).
    */
   permissionMode?: PermissionMode;
+  /**
+   * Shared MemoryStore passed through to injectProjectRecall and
+   * injectEpisodeRecall so the Telegram surface reuses the same SQLite handle
+   * rather than opening a second one per session.
+   */
+  memoryStore?: MemoryStore;
   createSession: (config: AgentConfig) => Promise<IAgentSession>;
   onResumptionOffer?: (route: TelegramRoute, text: string) => void | Promise<boolean>;
   defaultModel: AgentModelInput;
@@ -127,7 +133,7 @@ export async function buildAndRegisterSession(
     );
   }
 
-  const session = await opts.createSession(injectGoalPrompt(injectCompanionPrimer(injectProjectRecall(injectEpisodeRecall(injectHotMemory(config)), undefined, effectiveCwd))));
+  const session = await opts.createSession(injectGoalPrompt(injectCompanionPrimer(injectProjectRecall(injectEpisodeRecall(injectHotMemory(config), undefined, undefined, opts.memoryStore), undefined, effectiveCwd, opts.memoryStore))));
   sc.sessions.set(key, session);
   sc.sessionData.set(key, data);
   // Register with the session registry (best-effort: never orphan the live session).
