@@ -96,21 +96,35 @@ export function createLiveNarrator(opts: LiveNarratorOptions): LiveNarrator {
     controller = ctl;
     const timer = setTimeout(() => ctl.abort(), NARRATE_TIMEOUT_MS);
     timer.unref?.();
+    // Invariant: the completion races the abort signal, as in
+    // suggest-tier2.ts, so a provider that ignores the signal cannot hold the
+    // in-flight slot for the rest of the turn. On abort the request id is
+    // invalidated, so a late success never publishes.
+    const aborted = new Promise<{ ok: false }>((res) => {
+      ctl.signal.addEventListener('abort', () => res({ ok: false }), { once: true });
+    });
     try {
       const { model: sessionModel, baseUrl } = opts.getModel();
       const model = pickModel({ model: sessionModel });
       const complete = resolve(model, baseUrl);
       if (complete === null) return;
-      const raw = await complete({
-        system: NARRATE_SYSTEM_PROMPT,
-        user: buildNarrationUser(evidence),
-        model,
-        maxTokens: NARRATE_MAX_TOKENS,
-        signal: ctl.signal,
-        ...(baseUrl ? { baseUrl } : {}),
-      });
+      const raced = await Promise.race([
+        complete({
+          system: NARRATE_SYSTEM_PROMPT,
+          user: buildNarrationUser(evidence),
+          model,
+          maxTokens: NARRATE_MAX_TOKENS,
+          signal: ctl.signal,
+          ...(baseUrl ? { baseUrl } : {}),
+        }).then((raw) => ({ ok: true as const, raw })),
+        aborted,
+      ]);
+      if (!raced.ok) {
+        if (id === currentId) currentId++;
+        return;
+      }
       if (id !== currentId || !active) return;
-      const text = validateNarration(normalizeReply(raw).text);
+      const text = validateNarration(normalizeReply(raced.raw).text);
       if (text !== undefined) publish(text);
     } catch (err) {
       if (!ctl.signal.aborted) {
