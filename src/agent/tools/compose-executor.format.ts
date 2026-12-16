@@ -13,8 +13,9 @@ import { join } from 'path';
 import { getSessionsDir } from '../../paths.js';
 import type { DAGRunResult } from '../dag.js';
 import type { SubagentExecutionError } from '../subagent/result.js';
+import { headAndTail } from './handlers/_output-cap.js';
 
-const MAX_NODE_OUTPUT_CHARS = 8_000;
+const MAX_NODE_OUTPUT_CHARS = 16_000;
 const MAX_ERROR_CHARS = 500;
 const MAX_PARTIAL_FINDINGS_CHARS = 4_000;
 
@@ -109,7 +110,7 @@ export function formatDAGResult(
       const marker = spillPath !== undefined
         ? `\n… (truncated at ${MAX_NODE_OUTPUT_CHARS} / ${raw.length} chars — full output at ${spillPath})`
         : `\n… (truncated at ${MAX_NODE_OUTPUT_CHARS} / ${raw.length} chars)`;
-      content = raw.slice(0, MAX_NODE_OUTPUT_CHARS) + marker;
+      content = headAndTail(raw, MAX_NODE_OUTPUT_CHARS) + marker;
     } else {
       content = raw;
     }

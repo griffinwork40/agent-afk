@@ -3,6 +3,7 @@ import { jsonConfigTierPaths } from '../../cli/config/json-tier-paths.js';
 import { ALL_TOOL_SCHEMAS } from './schemas.js';
 import { memoryToolSchemas } from '../memory/memory-tools.js';
 import { stateToolSchemas } from '../state/state-schemas.js';
+import { persistentToolSchemas } from '../persistent/tools.js';
 import type { ToolPermissionConfig } from './permissions.js';
 import { isMcpDenyEntry } from './operator-denied.match.js';
 
@@ -27,7 +28,7 @@ export function toolGroups(): Readonly<Record<string, readonly string[]>> {
   groupsCache ??= {
     browser: ALL_TOOL_SCHEMAS.filter((s) => s.name.startsWith('browser_')).map((s) => s.name),
     image: ['image_generate', 'image_edit'],
-    clipboard: ['clipboard_read', 'clipboard_write'],
+    clipboard: ['clipboard_write'],
     peer: ['list_sessions', 'send_to_session'],
     schedules: ['create_schedule', 'update_schedule', 'list_schedules', 'get_schedule_history', 'cancel_schedule'],
     desktop: ALL_TOOL_SCHEMAS.filter((s) => s.name.startsWith('desktop_')).map((s) => s.name),
@@ -37,7 +38,7 @@ export function toolGroups(): Readonly<Record<string, readonly string[]>> {
 
 function builtinNames(): ReadonlySet<string> {
   builtinCache ??= new Set([
-    ...ALL_TOOL_SCHEMAS, ...memoryToolSchemas, ...stateToolSchemas,
+    ...ALL_TOOL_SCHEMAS, ...memoryToolSchemas, ...stateToolSchemas, ...persistentToolSchemas,
   ].map((s) => s.name).concat([...LOCKED_TOOLS], ['workspace_publish', 'workspace_query', 'workspace_subscribe']));
   return builtinCache;
 }

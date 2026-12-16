@@ -45,13 +45,12 @@ Pass this to `state_get`. It returns the value, version, key, and update timesta
 | --- | --- | --- |
 | `state_get` | Read one namespace/key | Document or `null` |
 | `state_put` | Write without a version condition | `version`, `created` |
-| `state_cas` | Write only when `expected_version` matches | `matched`, and `newVersion` on success |
 | `state_delete` | Remove a document | `deleted` |
 | `state_query` | List a namespace, optionally by prefix | Array of documents sorted by key |
 
 Namespaces and keys must match `[A-Za-z0-9_.-]+` and be at most 128 characters. Values can be JSON objects, arrays, strings, numbers, booleans, or null. A null value is different from an absent document: the former is returned inside a document row.
 
-`state_put` and `state_cas` accept optional `ttl_ms` and JSON `metadata`. Metadata is stored for auditing but is not returned in normal document reads.
+`state_put` accepts optional `ttl_ms` and JSON `metadata`. Metadata is stored for auditing but is not returned in normal document reads.
 
 ### Read results
 
@@ -66,42 +65,11 @@ Namespaces and keys must match `[A-Za-z0-9_.-]+` and be at most 128 characters. 
 
 The update time is milliseconds since the Unix epoch. Treat the returned version as an opaque concurrency token. Do not assume a delete, expiry, or recreation continues the old document's version history.
 
-## Avoid lost updates with compare and swap
-
-Two sessions can read the same counter and then overwrite each other's increment if both use `state_put`. Use `state_cas` for updates to a shared existing record.
-
-<Steps>
-<Step>
-### Read the current version
-
-Call `state_get` for `metrics` / `processed-files`. Suppose it returns value `142`, version `7`.
-</Step>
-<Step>
-### Write conditionally
-
-```json
-{
-  "namespace": "metrics",
-  "key": "processed-files",
-  "expected_version": 7,
-  "value": 143
-}
-```
-
-A successful `state_cas` returns `{"matched":true,"newVersion":8}`.
-</Step>
-<Step>
-### Recompute on a conflict
-
-If it returns `{"matched":false}`, read again and recompute from the new value. The record may have changed, expired, or been deleted. CAS does not create a missing document.
-</Step>
-</Steps>
-
 <Callout type="warn">
-A read followed by an unconditional write is not a lock. In particular, `state_get` returning `null` does not prove that another session is not simultaneously starting the same operation. The model-facing tools do not provide an atomic create-if-absent lock operation. Coordinate initial creation and use version checks for existing records.
+A read followed by an unconditional write is not a lock. In particular, `state_get` returning `null` does not prove that another session is not simultaneously starting the same operation. Coordinate initial creation with explicit ordering or external coordination.
 </Callout>
 
-The store uses WAL-mode SQLite with a 5-second busy timeout. CAS runs in an immediate transaction, so callers racing on the same version cannot both win that update.
+The store uses WAL-mode SQLite with a 5-second busy timeout.
 
 ## Expire temporary state
 
@@ -136,7 +104,7 @@ Results are sorted by key. The tool has no cursor or offset parameter, so this i
 
 The database lives at `~/.afk/state/kv/kv.db`, or `kv/kv.db` under `AFK_STATE_DIR`. It is created on first use with owner-only directory permissions and best-effort owner-only database permissions on platforms that support them. REPL, chat, Telegram, daemon, and scheduled sessions share documents when they use that same state tree.
 
-Top-level sessions can receive all five tools. Ordinary subagents receive read-only `state_get` and `state_query`; the coordinator should persist their final checkpoints. Tool permissions can further restrict access.
+Top-level sessions can receive all four tools. Ordinary subagents receive read-only `state_get` and `state_query`; the coordinator should persist their final checkpoints. Tool permissions can further restrict access.
 
 For coordination within one task, use the shared workspace instead:
 
@@ -153,7 +121,7 @@ For coordination within one task, use the shared workspace instead:
 | Need | Better fit |
 | --- | --- |
 | Exact lookup of a JSON checkpoint | State store |
-| Concurrent update to an existing counter | State store with CAS |
+| Concurrent update to an existing counter | External lock or single-session sequencing |
 | A fact recalled by topic | Memory archive |
 | Durable user preferences | Memory |
 | Findings needed by sibling agents now | Workspace |

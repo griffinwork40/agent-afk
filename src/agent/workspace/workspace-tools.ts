@@ -15,7 +15,7 @@
 
 import type { AnthropicToolDef, ToolHandler } from '../tools/types.js';
 import type { WorkspaceEntry, WorkspacePublishInput, WorkspaceRelationType } from './workspace-store.js';
-import { WorkspaceStore } from './workspace-store.js';
+import { WorkspaceStore, ARTIFACT_ID_PATTERN } from './workspace-store.js';
 import { errorMessage } from '../../utils/errors.js';
 
 /**
@@ -221,7 +221,7 @@ export function createWorkspaceHandlers(
         agent_id: agentId,
         relates_to: parsed.relates_to,
         relation_type: parsed.relation_type,
-        artifact_id: parsed.artifact_id,
+        artifact_id: parsed.artifact_id ?? undefined,
       };
       const id = store.publish(entry);
       return { content: JSON.stringify({ published: true, id }) };
@@ -294,8 +294,7 @@ const VALID_RELATION_TYPES = new Set([
   'supersedes',
 ]);
 
-/** Artifact ID format: `art_` followed by exactly 32 lowercase hex characters. */
-const ARTIFACT_ID_PATTERN = /^art_[0-9a-f]{32}$/;
+// ARTIFACT_ID_PATTERN is imported from workspace-store.ts (single source of truth).
 
 interface ParsedPublishInput {
   type: WorkspacePublishInput['type'];
@@ -305,7 +304,7 @@ interface ParsedPublishInput {
   confidence?: number;
   relates_to?: number[];
   relation_type?: WorkspaceRelationType;
-  artifact_id?: string;
+  artifact_id?: string | null;
 }
 
 // ── Query input parsing ──────────────────────────────────────────────────────
@@ -397,17 +396,14 @@ function parsePublishInput(input: unknown): ParsedPublishInput {
       : undefined;
 
   const artifactIdRaw = raw['artifact_id'];
-  if (artifactIdRaw !== undefined && artifactIdRaw !== null) {
-    if (typeof artifactIdRaw !== 'string' || !ARTIFACT_ID_PATTERN.test(artifactIdRaw)) {
-      throw new Error(
-        `workspace_publish: artifact_id must match /^art_[0-9a-f]{32}$/ (got ${JSON.stringify(artifactIdRaw)})`,
-      );
-    }
-  }
+  // Return null for a supplied-but-malformed artifact_id (distinguishes
+  // "never supplied" from "supplied but invalid") and undefined when absent.
   const artifact_id =
-    typeof artifactIdRaw === 'string' && ARTIFACT_ID_PATTERN.test(artifactIdRaw)
-      ? artifactIdRaw
-      : undefined;
+    artifactIdRaw === undefined
+      ? undefined
+      : typeof artifactIdRaw === 'string' && ARTIFACT_ID_PATTERN.test(artifactIdRaw)
+        ? artifactIdRaw
+        : null;
 
   return {
     type: type as WorkspacePublishInput['type'],

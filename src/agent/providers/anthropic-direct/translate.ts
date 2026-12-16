@@ -154,7 +154,8 @@ function applyDeltaUsage(
     cache_creation_input_tokens: delta.cache_creation_input_tokens ?? null,
     cache_read_input_tokens: delta.cache_read_input_tokens ?? null,
     inference_geo: null,
-    input_tokens: delta.input_tokens ?? 0,
+    // Preserve absence: toProviderUsage refuses to price an unknown count.
+    input_tokens: delta.input_tokens ?? undefined,
     output_tokens: delta.output_tokens,
     server_tool_use: null,
     service_tier: null,

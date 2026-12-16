@@ -51,6 +51,8 @@ import type { ToolPermissionConfig } from '../../tools/permissions.js';
 import { composeDispatcherPermissions } from '../../tools/permissions-compose.js';
 import { pathContainmentBypassed } from '../../permission-policy.js';
 import { userAttentionFrom } from '../../tools/user-yield.js';
+import type { PersistentModeState } from '../../persistent/state.js';
+import { addPersistentHandlers, persistentSchemasFor } from '../../persistent/wiring.js';
 import { sortMcpSchemas } from '../../tools/schemas.order.js';
 
 /** Per-call options — the session-scoped half of the dispatcher inputs. */
@@ -114,6 +116,8 @@ export interface BuildDispatcherOptions {
    * `permissionMode === 'plan'`, the handler + schema are registered.
    */
   planExitControls?: PlanExitControls;
+  /** Session `/persistent` state (top-level only); tools registered resident. */
+  persistentMode?: PersistentModeState;
   /**
    * Session-scoped PID registry. When present, the `wait_for` process
    * condition restricts PID probing to session-owned child processes (#1430).
@@ -241,7 +245,7 @@ function registerStoreHandlers(
       handlers.set('workspace_subscribe', deps.subscribeHandler);
     }
   }
-  // State store tools: state_get, state_put, state_cas, state_delete, state_query.
+  // State store tools: state_get, state_put, state_delete, state_query.
   // Read-only sessions (readOnlyMemory) get only state_get and state_query.
   // Child sessions (readOnlyState) are also restricted to reads — independent
   // of readOnlyMemory so children can write facts while being denied state writes.
@@ -324,6 +328,7 @@ export function buildDispatcher(
   if (planExitControls) {
     handlers.set(EXIT_PLAN_MODE_TOOL_NAME, createExitPlanModeHandler(planExitControls));
   }
+  addPersistentHandlers(handlers, opts?.persistentMode);
   return new SessionToolDispatcher({
     handlers,
     // This provider IS the session's GrantManager. Passing it here lets the
@@ -352,6 +357,8 @@ export function buildDispatcher(
       ...deps.schemas,
       ...sortMcpSchemas(mcpSchemas),
       ...(planExitControls ? [exitPlanModeTool] : []),
+      // Persistent-mode tools: appended LAST; filtered per turn while off.
+      ...persistentSchemasFor(opts?.persistentMode),
     ],
     // Session hook registry via the one canonical resolver (query-scoped
     // config registry wins over any constructor-provided one). Without this

@@ -27,14 +27,13 @@
  * @module agent/tools/compose-agent-resolve
  */
 
-import { resolveAgentToolAccess } from '../agents/index.js';
 import type { RegisteredAgent, AgentRegistry } from '../agents/index.js';
 import type { CanUseTool } from '../types.js';
 import type { PermissionResult } from '../types/sdk-types.js';
 import { CHILD_ALLOWED_TOOLS, COMPOSE_LEAF_STRIPPED_TOOLS } from './nesting.js';
 import { isComposeReplaySafe } from '../dag-subagent.recovery.js';
 import { isReadOnlyGitToolEnabled, GIT_READ_TOOL_NAME } from './readonly-git-surface.js';
-import { isChildWriteCapable } from './subagent/write-capability.js';
+import { resolveNamedAgentToolPolicy } from './dispatch-preparation.js';
 
 // Defined beside buildComposeNodeProvider (which withholds the executors);
 // re-exported here for callers and tests.
@@ -180,7 +179,10 @@ export function resolveComposeNodeAgent(
     );
   }
 
-  const resolvedAccess = resolveAgentToolAccess(agent, CHILD_ALLOWED_TOOLS);
+  // Fifth shared pre-fork stage (#4042 Stage 3): use the shared base so the
+  // bashReadOnly flag and the resolvedAccess object derive from one predicate on
+  // both the agent-tool and compose paths.
+  const { resolvedAccess, bashReadOnly, writeCapable } = resolveNamedAgentToolPolicy(agent);
 
   const result: ResolvedComposeAgent = {};
 
@@ -215,8 +217,8 @@ export function resolveComposeNodeAgent(
 
   // Bash restriction: forwarded independently of the allowlist (a
   // `bashReadOnly` agent may inherit-all tools and still be shell-read-only).
-  if (resolvedAccess.bashReadOnly) result.readOnlyBash = true;
-  if (!isChildWriteCapable(resolvedAccess.allowedTools, resolvedAccess.bashReadOnly === true)) result.readOnly = true;
+  if (bashReadOnly) result.readOnlyBash = true;
+  if (!writeCapable) result.readOnly = true;
 
   // Tool restriction: build canUseTool from the effective allowlist.
   // When allowedTools is undefined (inherit-all definition), skip — no

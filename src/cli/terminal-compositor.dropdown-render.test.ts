@@ -16,7 +16,7 @@ import type { MockStdout, MockStdin } from './terminal-compositor.test-helpers.j
 // Mock readClipboardImage so the bracketed-paste / Ctrl+V branches can be
 // exercised deterministically without spawning osascript.
 vi.mock('./input/clipboard-image.js', () => ({
-  readClipboardImage: vi.fn(),
+  readClipboardImageProbe: vi.fn(),
 }));
 
 beforeEach(() => {
@@ -70,10 +70,14 @@ describe('TerminalCompositor — renderDropdownRows() output', () => {
     const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn(), autocompleteState: ac });
     await c.arm();
 
-    // readClipboardImage is module-mocked; resolve it so the post-paste
+    // readClipboardImageProbe is module-mocked; resolve it so the post-paste
     // clipboard probe does not reject on an undefined return.
     const clip = await import('./input/clipboard-image.js');
-    (clip.readClipboardImage as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(null);
+    (clip.readClipboardImageProbe as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: false,
+      reason: 'no-image',
+      message: '[clipboard: no image found]',
+    });
 
     // Open the slash dropdown by typing '/'.
     stdin.emit('keypress', '/', { name: '/', sequence: '/' });

@@ -100,3 +100,4 @@ __pycache__/
 bench/harbor/jobs/
 jobs/
 business/
+packaging/macos/build/

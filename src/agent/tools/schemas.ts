@@ -53,7 +53,6 @@ export { agentTool, skillTool, composeTool } from './schemas.agent-tools.js';
 // ── Worktree + config tools ────────────────────────────────────────────────
 import {
   worktreeTool,
-  terminalFontSizeTool,
   configGetTool,
   configSetTool,
 } from './schemas.worktree-tools.js';
@@ -62,7 +61,6 @@ import {
 import {
   askQuestionTool,
   clipboardWriteTool,
-  clipboardReadTool,
 } from './schemas.interaction-tools.js';
 
 // ── Browser-control tools ──────────────────────────────────────────────────
@@ -137,15 +135,15 @@ import { artifactToolSchemas } from './schemas.artifact.js';
  * index. send_telegram is placed in the optional tail by convention (not
  * grouped, not surface-filtered, but not locked either).
  *
- * ---- Invariant core (indices 0..22) -----------------------------------------
+ * ---- Invariant core (indices 0..23) -----------------------------------------
  *   read_file, write_file, edit_file, grep, glob, list_directory,  <- LOCKED
  *   bash, view_image, extract_document,
  *   wait_for, patch_apply, test_run, get_facet, json_query, model_complete,
  *   worktree, config_get, config_set,
- *   read_witness, search_witness,
+ *   read_witness, search_witness, read_journal,
  *   remote_agent, web_scrape, web_request
  *
- * ---- Optional tail (indices 23..50) -----------------------------------------
+ * ---- Optional tail (indices 24..47) -----------------------------------------
  *   artifact_get, artifact_list, artifact_read, artifact_publish,
  *   cancel_background_job, send_message_to_agent, get_background_job_health,
  *   send_telegram,
@@ -154,13 +152,12 @@ import { artifactToolSchemas } from './schemas.artifact.js';
  *   cancel_schedule,
  *   browser_open, browser_observe, browser_act, browser_screenshot,
  *   browser_close,
- *   clipboard_write, clipboard_read,
+ *   clipboard_write,
  *   list_sessions, send_to_session,
- *   terminal_font_size,
  *   ask_question
  */
 export const builtinToolSchemas: readonly AnthropicToolDef[] = [
-  // -- Invariant core (0..22) ---------------------------------------------------
+  // -- Invariant core (0..23) ---------------------------------------------------
   // Indices 0..5: LOCKED_TOOLS builtins -- operator config can never disable
   // these six. Placing them first maximises the guaranteed-stable prefix.
   readFileTool,
@@ -191,7 +188,7 @@ export const builtinToolSchemas: readonly AnthropicToolDef[] = [
   remoteAgentTool,
   webScrapeTool,
   webRequestTool,
-  // -- Optional tail (24..48): disableable groups / surface-filtered -----------
+  // -- Optional tail (24..47): disableable groups / surface-filtered -----------
   ...artifactToolSchemas,
   cancelBackgroundJobTool,
   sendMessageToAgentTool,
@@ -212,10 +209,8 @@ export const builtinToolSchemas: readonly AnthropicToolDef[] = [
   // desktop_screenshot: opt-in via AFK_DESKTOP_ENABLED — NOT here.
   // Appended by buildProviderSchemas() → desktopSchemas() when enabled.
   clipboardWriteTool,
-  clipboardReadTool,
   listSessionsTool,
   sendToSessionTool,
-  terminalFontSizeTool,
   askQuestionTool,
 ];
 

@@ -13,6 +13,10 @@
 /**
  *   - `valid` / `refreshed`: a usable access token was produced.
  *   - `no-login`: no Claude Code login record in the store.
+ *   - `unreadable`: something the store holds that cannot be understood as a
+ *     Claude Code login record (for example data overwritten by another tool).
+ *     Distinct from `no-login`: a login was here once, so the fix is a
+ *     re-login, not a first-time setup.
  *   - `no-token`: a login record exists but holds no access or refresh token.
  *   - `expired-no-refresh`: the access token is expired and there is no
  *     refresh token to renew it with.
@@ -22,6 +26,7 @@ export type ClaudeLoginStatus =
   | 'valid'
   | 'refreshed'
   | 'no-login'
+  | 'unreadable'
   | 'no-token'
   | 'expired-no-refresh'
   | 'refresh-failed';
@@ -62,6 +67,8 @@ export function describeClaudeLoginStatus(status: ClaudeLoginStatus | undefined)
   switch (status) {
     case 'no-login':
       return `No Claude Code login was found in the credential store. ${SIGN_IN_HINT}`;
+    case 'unreadable':
+      return `The stored Claude Code login is damaged and cannot be read. ${SIGN_IN_HINT}`;
     case 'no-token':
       return `The stored Claude Code login has no usable token (the record is empty). ${SIGN_IN_HINT}`;
     case 'expired-no-refresh':

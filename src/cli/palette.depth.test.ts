@@ -138,4 +138,22 @@ describe('16 colours (depth 0 and 1)', () => {
     chalk.level = 1;
     expect(opening(dark.success)).toBe('\x1b[32m');
   });
+
+  it('applies ansi16.bg slot when a tone provides one (ANSI16_BG path)', () => {
+    // No production tone currently wires ansi16.bg — the branch in toStyle is
+    // infrastructure for a future chip. This test exercises it via a synthetic
+    // tone so the path stays covered and any future breakage is caught.
+    // bgCyan = \x1b[46m; fg white = \x1b[37m.
+    const syntheticTones: ThemeTones = {
+      ...darkTones,
+      meta: {
+        fg: '#7F8790',
+        bg: '#008080',
+        ansi16: { fg: 'white', bg: 'bgCyan' },
+      },
+    };
+    const theme = themeAt(syntheticTones, 1);
+    // Expected: fg slot (\x1b[37m) then bg slot (\x1b[46m) — no dim or bold on this tone.
+    expect(opening(theme.meta)).toBe('\x1b[37m\x1b[46m');
+  });
 });

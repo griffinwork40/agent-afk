@@ -21,8 +21,7 @@ export const MAX_SUBAGENT_PREVIEW_LINES = 4;
 // preempt the specific domain — so real registered tools were labeled with
 // confident, wrong copy: `browser_open` → "Reading files" (verb `open` beat
 // domain `browser`), `memory_update` → "Searching" (domain `memory` matched
-// without its `search` verb), `terminal_font_size` → "Running a command"
-// (an editor setting matched the shell keyword `terminal`).
+// without its `search` verb).
 // A name whose tokens carry no known keyword deliberately falls through to the
 // readable `Using …` form: a generic label is honest, a wrong category is not.
 const ACTIVITY_DOMAIN_TOKENS: readonly (readonly [readonly string[], string])[] = [

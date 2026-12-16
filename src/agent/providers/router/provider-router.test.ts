@@ -63,6 +63,7 @@ class FakeQuery implements ProviderQuery {
     if (model) this.rec.setModelCalls.push(model);
   }
   async setPermissionMode(): Promise<void> {}
+  advertisedToolNames() { return [`tool-${this.sessionId}`]; }
   async supportedCommands() {
     return [{ name: `cmd-${this.sessionId}` }];
   }
@@ -486,11 +487,13 @@ describe('ProviderRouter', () => {
 
     const usage = await router.getContextUsage();
     expect(usage['marker']).toBe('anthropic-direct#0');
+    expect(router.advertisedToolNames()).toEqual(['tool-anthropic-direct#0']);
 
     await router.setModel('gpt-5.5');
     await driveTurn(iter, outer, 'switch');
     const usage2 = await router.getContextUsage();
     expect(usage2['marker']).toBe('openai-compatible#0'); // now reflects the active (openai) inner
+    expect(router.advertisedToolNames()).toEqual(['tool-openai-compatible#0']);
     const acct = await router.accountInfo();
     expect(acct.subscriptionType).toBe('openai-compatible#0');
     await router.close();

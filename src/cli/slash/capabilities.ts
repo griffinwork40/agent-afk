@@ -31,7 +31,6 @@ const LEGACY_REQUIREMENTS: Readonly<Record<string, readonly SurfaceCapability[]>
   '/sh': ['shellJobs'],
   '/editor': ['tty'],
   '/copy': ['tty'],
-  '/font-size': ['tty'],
   '/theme': ['tty'],
   '/ghost': ['tty'],
   '/suggestions': ['tty'],

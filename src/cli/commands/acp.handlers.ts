@@ -164,6 +164,14 @@ export async function handleSessionNew(ctx: ServerContext, params: unknown): Pro
   // Path-boundary check: cwd must equal allowedCwd or be a child of it
   // (trailing separator prevents sibling-prefix bypass like /work/proj-evil
   // matching /work/proj).
+  //
+  // Cwd-omission safety (issue #5678 item 3): `setup.cwd` is always a
+  // non-undefined string here because `parseSessionSetup` calls
+  // `validateCwd(p['cwd'])` unconditionally, which throws AcpInvalidParams
+  // when `cwd` is absent or non-absolute. A client cannot omit `cwd` to
+  // bypass this guard — the params layer rejects the request first.
+  // The `setup.cwd !== undefined` branch below is therefore always taken,
+  // but it is kept for type-narrowing clarity and future-proofing.
   if (ctx.allowedCwd !== undefined && setup.cwd !== undefined &&
       setup.cwd !== ctx.allowedCwd &&
       !setup.cwd.startsWith(ctx.allowedCwd + path.sep)) {

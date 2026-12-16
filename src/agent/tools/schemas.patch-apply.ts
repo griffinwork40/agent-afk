@@ -18,6 +18,8 @@ export const patchApplyTool: AnthropicToolDef = {
     'Validate and atomically apply structured multi-file changes with content-hash ' +
     'verification and dry-run preview. Each change targets a single file and specifies ' +
     'either sequential string replacements (`edits`) or a full replacement (`content`). ' +
+    'Each file must appear at most once in the array — to apply multiple edits to the ' +
+    'same file, combine them in one entry\'s `edits` list. ' +
     'An optional `expected_hash` (format: "sha256:<hex>") verifies the file has not ' +
     'changed since the hash was computed. ' +
     'Validation runs on ALL files before any write — if any file fails, no files are ' +

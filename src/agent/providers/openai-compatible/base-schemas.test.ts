@@ -19,9 +19,7 @@ import type { AnthropicToolDef } from '../anthropic-direct/types.js';
 /** Minimal tool definitions covering every name the filter cares about. */
 const ALL_TOOLS: AnthropicToolDef[] = [
   { name: 'ask_question', description: '', input_schema: { type: 'object', properties: {} } },
-  { name: 'terminal_font_size', description: '', input_schema: { type: 'object', properties: {} } },
   { name: 'clipboard_write', description: '', input_schema: { type: 'object', properties: {} } },
-  { name: 'clipboard_read', description: '', input_schema: { type: 'object', properties: {} } },
   { name: 'read_file', description: '', input_schema: { type: 'object', properties: {} } },
   { name: 'write_file', description: '', input_schema: { type: 'object', properties: {} } },
   { name: 'bash', description: '', input_schema: { type: 'object', properties: {} } },
@@ -41,7 +39,7 @@ describe('selectBaseSchemas — isSkillDispatch', () => {
     const resultNames = new Set(names(result));
 
     // These tools are stripped for skill dispatches:
-    const excluded = new Set(['ask_question', 'terminal_font_size', 'clipboard_write', 'clipboard_read']);
+    const excluded = new Set(['ask_question', 'clipboard_write']);
     for (const name of excluded) {
       expect(resultNames, `expected ${name} to be stripped`).not.toContain(name);
     }
@@ -74,19 +72,9 @@ describe('selectBaseSchemas — isNonInteractive (no episode)', () => {
     expect(names(result)).not.toContain('ask_question');
   });
 
-  it('strips clipboard_read', () => {
-    const result = selectBaseSchemas(ALL_TOOLS, { isNonInteractive: true });
-    expect(names(result)).not.toContain('clipboard_read');
-  });
-
   it('strips clipboard_write', () => {
     const result = selectBaseSchemas(ALL_TOOLS, { isNonInteractive: true });
     expect(names(result)).not.toContain('clipboard_write');
-  });
-
-  it('retains terminal_font_size (narrower strip than skill-dispatch)', () => {
-    const result = selectBaseSchemas(ALL_TOOLS, { isNonInteractive: true });
-    expect(names(result)).toContain('terminal_font_size');
   });
 
   it('retains read_file and write_file', () => {
@@ -110,19 +98,9 @@ describe('selectBaseSchemas — isNonInteractive in what-if episode mode', () =>
     expect(names(result)).toContain('ask_question');
   });
 
-  it('still strips clipboard_read', () => {
-    const result = selectBaseSchemas(ALL_TOOLS, { isNonInteractive: true });
-    expect(names(result)).not.toContain('clipboard_read');
-  });
-
   it('still strips clipboard_write', () => {
     const result = selectBaseSchemas(ALL_TOOLS, { isNonInteractive: true });
     expect(names(result)).not.toContain('clipboard_write');
-  });
-
-  it('retains terminal_font_size', () => {
-    const result = selectBaseSchemas(ALL_TOOLS, { isNonInteractive: true });
-    expect(names(result)).toContain('terminal_font_size');
   });
 
   it('retains read_file, write_file, bash', () => {

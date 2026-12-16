@@ -60,7 +60,7 @@ import { TerminalCompositor } from './terminal-compositor.js';
 import { StatusLine } from './status-line.js';
 import { stripAnsi, displayWidth } from './display.js';
 import { VirtualScreen } from './_lib/testing/virtual-screen.js';
-import { __resetCprRttForTests } from './terminal-compositor.lifecycle.cpr.js';
+import { __resetCprRttForTests, CPR_TIMEOUT_CEILING_MS } from './terminal-compositor.lifecycle.cpr.js';
 
 type MockStdout = NodeJS.WriteStream & {
   isTTY: boolean;
@@ -393,7 +393,7 @@ describe('TerminalCompositor — resize-window stale-geometry corruption (H1 + H
   // the ghost-row erase snapshot) is the closest match — both involve the
   // width-only CPR + bandGeometryStale interaction.  Note: #3212 tracks the
   // grow-eviction duplicate-frame scenario, which is a distinct defect.
-  it.skip('multi-resize storm: commit, resize 160→100, commit, resize 100→64, collapse — all content present exactly once, no row exceeds 64 cols', async () => {
+  it('multi-resize storm: commit, resize 160→100, commit, resize 100→64, collapse — all content present exactly once, no row exceeds 64 cols', async () => {
     vi.useFakeTimers();
     const stdout = makeStdout(160, 24);
     const stdin = makeStdin();
@@ -446,7 +446,13 @@ describe('TerminalCompositor — resize-window stale-geometry corruption (H1 + H
     // wrapped at 100 back down to 64, exercising reflow-of-a-reflow).
     stdout.columns = 64;
     process.stdout.emit('resize');
-    vi.advanceTimersByTime(150);
+    // The first CPR timeout seeds the adaptive RTT sample (_measuredRttMs),
+    // making the SECOND CPR timeout = min(rtt * CPR_RTT_SCALE, CPR_TIMEOUT_CEILING_MS).
+    // With a 120ms first timeout, the adaptive value is 480ms — well beyond the
+    // 150ms debounce. Advancing by CPR_TIMEOUT_CEILING_MS + 1 guarantees the
+    // second CPR timeout fires regardless of the adaptive sample, clearing
+    // cprPending before the overlay-collapse sequence below.
+    vi.advanceTimersByTime(CPR_TIMEOUT_CEILING_MS + 1);
 
     // Collapse the overlay so the band model fully materializes.
     c.setSpinner({ enabled: false });

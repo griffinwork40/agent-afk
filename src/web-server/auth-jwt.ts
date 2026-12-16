@@ -79,6 +79,19 @@ export function extractJwtUserId(token: string, secret: string): string | undefi
   return payload?.sub;
 }
 
+/**
+ * Returns true when `token` looks like a JWT (three dot-separated parts).
+ *
+ * Used as a format guard: a token that is structurally JWT-shaped but fails
+ * verification should not fall through to bearer-token equality — that would
+ * allow an identity bypass where an attacker crafts a JWT with an arbitrary
+ * sub claim and exploits the bearer path as a fallback. Both `authenticateRequest`
+ * and the WS upgrade handler apply this guard after a failed JWT verification.
+ */
+export function isJwtShaped(token: string): boolean {
+  return token.includes('.') && token.split('.').length === 3;
+}
+
 // ---------------------------------------------------------------------------
 // Auth middleware
 // ---------------------------------------------------------------------------
@@ -126,7 +139,7 @@ export function authenticateRequest(
   // ── JWT format guard (R1.9) ───────────────────────────────────────────
   // A token that looks like a JWT but failed verification should not
   // fall through to bearer comparison — reject to prevent identity bypass.
-  if (jwtSecret && provided.includes('.') && provided.split('.').length === 3) {
+  if (jwtSecret && isJwtShaped(provided)) {
     return { authenticated: false };
   }
 
