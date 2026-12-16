@@ -24,6 +24,7 @@ import { join, resolve } from 'node:path';
 import { decidePathAccess } from './path-policy.js';
 import { isReadDenied, _resetReadDenylistCacheForTests } from './read-denylist.js';
 import { safeRealpath } from './write-denylist.js';
+import { realpathSafe } from './path-policy.roots.js';
 
 const HOME = homedir();
 
@@ -206,5 +207,18 @@ describe('decidePathAccess — deny result carries matched/canonical entry', () 
     const result = decidePathAccess(join(HOME, 'Documents', 'safe.txt'), 'read');
     expect(result.kind).toBe('allow');
     expect('matched' in result).toBe(false);
+  });
+});
+
+describe('realpathSafe — nonexistent segments keep their case', () => {
+  it('preserves the exact case of a nonexistent basename and ancestors', () => {
+    const base = mkdtempSync(join(tmpdir(), 'afk-realpath-case-'));
+    try {
+      const out = realpathSafe(join(base, 'MissingDir', 'NewFile.ts'));
+      expect(out.endsWith(join('MissingDir', 'NewFile.ts'))).toBe(true);
+      expect(out.startsWith(realpathSafe(base))).toBe(true);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });

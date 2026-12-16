@@ -20,6 +20,7 @@ import { isAbsolute, resolve } from 'path';
 import type { ToolHandlerContext } from '../types.js';
 import { decidePathAccess } from './path-policy.js';
 import { realpathSafe } from './_cwd-utils.js';
+import { patchDedupKey } from './patch-dedup-key.js';
 import { errorMessage } from '../../../utils/errors.js';
 
 // ---------------------------------------------------------------------------
@@ -108,17 +109,15 @@ export async function validatePatchChanges(
 
     // 0. Resolve path for duplicate detection (before access check so denied
     //    paths are tracked too — avoids redundant path_containment errors).
-    // realpathSafe normalises filesystem casing (via realpathSync.native) so
-    // that two entries whose names differ only in letter case — e.g. "Foo.ts"
-    // and "foo.ts" — map to the same dedup key on case-insensitive filesystems
-    // (macOS APFS, Windows).  For new (not-yet-existing) files it resolves the
-    // parent directory and re-appends the basename, which is enough to catch
-    // the case-collision without requiring the file to exist.
-    const resolvedForDedup = realpathSafe(
+    // realpathSafe canonicalises existing segments but preserves the case of
+    // a not-yet-existing basename (it is also the write target). patchDedupKey
+    // case-folds the key only on a case-insensitive filesystem (macOS APFS,
+    // Windows) so "Foo.ts" and "foo.ts" collide there but not on Linux.
+    const resolvedForDedup = patchDedupKey(realpathSafe(
       isAbsolute(rawPath)
         ? rawPath
         : resolve(resolveBase ?? process.cwd(), rawPath),
-    );
+    ));
     const previousRaw = seenPaths.get(resolvedForDedup);
     if (previousRaw !== undefined) {
       errors.push({

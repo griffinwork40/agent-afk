@@ -23,7 +23,7 @@ export function realpathSafe(p: string): string {
   } catch {
     const dir = path.dirname(p);
     if (dir === p) return p;
-    return path.join(realpathSafe(dir), path.basename(p).toLowerCase());
+    return path.join(realpathSafe(dir), path.basename(p));
   }
 }
 

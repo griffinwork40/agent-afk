@@ -11,6 +11,7 @@ import { randomBytes, createHash } from 'crypto';
 import { validatePatchChanges } from './patch-validate.js';
 import type { PatchFileChange } from './patch-validate.js';
 import { realpathSafe } from './_cwd-utils.js';
+import { isCaseInsensitiveFsAt } from './patch-dedup-key.js';
 
 // Scratch directory outside the repo working tree.
 const tempDir = path.join(
@@ -302,57 +303,32 @@ describe('validatePatchChanges', () => {
     expect(result.errors[0]!.path).toBe(filePath);
   });
 
-  it('detects case-insensitive duplicates for not-yet-existing new files', async () => {
-    // Do NOT pre-create the files — this exercises realpathSafe's nonexistent-file
-    // branch (parent-resolve + basename lowercase) which is the actual bug vector.
-    const lowerPath = path.join(tempDir, 'NewFileOnly.ts');
-    const upperPath = path.join(tempDir, 'newfileonly.ts');
-
-    // Probe case-sensitivity: write via the lowercase name and check the uppercase exists.
+  it('flags differently cased new files as duplicates only on a case-insensitive FS', async () => {
+    // Do NOT pre-create the files: exercises realpathSafe's nonexistent-file
+    // branch. The assertion follows the probe; it never skips.
     await mkdir(tempDir, { recursive: true });
-    const probe = path.join(tempDir, 'caseprobe.txt');
-    await writeFile(probe, '', 'utf-8');
-    const probeUpper = path.join(tempDir, 'CASEPROBE.TXT');
-    const isCaseInsensitive = await (import('fs/promises'))
-      .then((fsp) => fsp.access(probeUpper).then(() => true).catch(() => false));
-    if (!isCaseInsensitive) return; // skip on case-sensitive FS
-
     const changes: PatchFileChange[] = [
-      { path: lowerPath, content: 'lower\n' },
-      { path: upperPath, content: 'upper\n' },
+      { path: path.join(tempDir, 'NewFileOnly.ts'), content: 'a\n' },
+      { path: path.join(tempDir, 'newfileonly.ts'), content: 'b\n' },
     ];
     const result = await validatePatchChanges(changes, tempDir, makeCtx());
-    expect(result.valid).toBe(false);
-    expect(result.errors).toHaveLength(1);
-    expect(result.errors[0]!.error).toBe('duplicate_path');
+    if (isCaseInsensitiveFsAt(tempDir)) {
+      expect(result.valid).toBe(false);
+      expect(result.errors).toHaveLength(1);
+      expect(result.errors[0]!.error).toBe('duplicate_path');
+    } else {
+      expect(result.valid).toBe(true);
+    }
   });
 
-  it('detects case-insensitive duplicates for new files on case-insensitive filesystems', async () => {
-    // On case-insensitive filesystems (macOS APFS, Windows), "NewFile.ts" and
-    // "newfile.ts" refer to the same inode.  realpathSafe normalises the parent
-    // directory's real path so both entries collapse to the same dedup key.
-    // On case-sensitive filesystems (Linux ext4) the two paths are genuinely
-    // distinct — the test is skipped there to avoid a false positive.
-    const lowerPath = path.join(tempDir, 'newfile.ts');
-    const upperPath = path.join(tempDir, 'NewFile.ts');
-
-    // Probe case-sensitivity: write via the lower name and check the upper exists.
+  it('keeps the case of a new file in the fileContents key', async () => {
     await mkdir(tempDir, { recursive: true });
-    await writeTemp('newfile.ts', '');
-    const isCaseInsensitive = (await import('fs/promises'))
-      .access(upperPath)
-      .then(() => true)
-      .catch(() => false);
-
-    if (!(await isCaseInsensitive)) return; // skip on case-sensitive FS
-
-    const changes: PatchFileChange[] = [
-      { path: lowerPath, content: 'lower\n' },
-      { path: upperPath, content: 'upper\n' },
-    ];
-    const result = await validatePatchChanges(changes, tempDir, makeCtx());
-    expect(result.valid).toBe(false);
-    expect(result.errors).toHaveLength(1);
-    expect(result.errors[0]!.error).toBe('duplicate_path');
+    const newPath = path.join(tempDir, 'NewFile.ts');
+    const result = await validatePatchChanges([{ path: newPath, content: 'x\n' }], tempDir, makeCtx());
+    expect(result.valid).toBe(true);
+    const keys = [...result.fileContents.keys()];
+    expect(keys).toHaveLength(1);
+    expect(path.basename(keys[0]!)).toBe('NewFile.ts');
+    expect(result.fileContents.get(keys[0]!)).toBeNull();
   });
 });
