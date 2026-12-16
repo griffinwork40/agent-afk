@@ -52,6 +52,7 @@ import type { McpServerLayer } from './env-containment.js';
 import { errorMessage } from '../../utils/errors.js';
 import { buildMcpSchemaValidator } from './schema-validator.js';
 import { applyMcpErrorHints } from './error-hints.js';
+import { IMAGE_MAX_BYTES as MAX_MCP_IMAGE_BYTES } from '../tools/handlers/_image-limits.js';
 
 /** Client identity advertised in the MCP handshake. */
 const CLIENT_INFO = {
@@ -448,9 +449,9 @@ export class McpClient {
  * base64 characters. We cap at 5 MiB of decoded bytes, matching the
  * browser-screenshot handler's sidecar byte cap, to avoid poisoning the
  * conversation history with an oversized image block that the provider will
- * reject on the very next request.
+ * reject on the very next request. Value sourced from IMAGE_MAX_BYTES in
+ * src/agent/tools/handlers/_image-limits.ts (imported as MAX_MCP_IMAGE_BYTES).
  */
-const MAX_MCP_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MiB
 
 /**
  * Image media types accepted by Anthropic's vision API (and surfaced on the

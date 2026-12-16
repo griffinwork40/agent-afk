@@ -37,6 +37,7 @@ import { gzip } from 'zlib';
 import { promisify } from 'util';
 
 import { getTraceDir } from '../paths.js';
+import { IMAGE_MAX_BYTES as _IMAGE_MAX_BYTES } from '../agent/tools/handlers/_image-limits.js';
 
 const gzipAsync = promisify(gzip);
 
@@ -104,7 +105,8 @@ function random6Hex(): string {
  *   @param tool       Which browser tool produced this screenshot.
  *   @returns          { path: absolute path written, bytes: file size }
  */
-const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024; // 5 MiB
+// Sourced from IMAGE_MAX_BYTES in src/agent/tools/handlers/_image-limits.ts.
+const MAX_SCREENSHOT_BYTES = _IMAGE_MAX_BYTES;
 
 export async function writeScreenshotSidecar(
   sessionId: string,
