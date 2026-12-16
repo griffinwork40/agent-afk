@@ -52,6 +52,8 @@ export interface HealthRailOptions {
    * Typically `() => ctx.statusLine.getExtraRows()`.
    */
   getExtraRows: () => number;
+  /** Live footer context; undefined means unknown, never reuse an outgoing snapshot. */
+  getContextRatio?: () => number | undefined;
   /**
    * Live accessor for foreground subagent counts.
    *
@@ -97,6 +99,7 @@ export class HealthRail {
   private readonly registry: BackgroundAgentRegistry | undefined;
   private readonly processJobs: ProcessJobRegistry | undefined;
   private readonly getExtraRows: () => number;
+  private readonly getContextRatio: HealthRailOptions['getContextRatio'];
   private readonly getForegroundAgentCounts: (() => { active: number; total: number }) | undefined;
 
   private started = false;
@@ -153,6 +156,7 @@ export class HealthRail {
     this.registry = opts.backgroundRegistry;
     this.processJobs = opts.processJobs;
     this.getExtraRows = opts.getExtraRows;
+    this.getContextRatio = opts.getContextRatio;
     this.getForegroundAgentCounts = opts.getForegroundAgentCounts;
   }
 
@@ -420,7 +424,7 @@ export class HealthRail {
           totalSubs: snap.totalSubs,
           activeProcs: liveActiveProcs,
           totalProcs: snap.totalProcs,
-          contextRatio: snap.contextRatio,
+          contextRatio: this.getContextRatio ? this.getContextRatio() : snap.contextRatio,
         }
       : {
           totalTurns: 0,

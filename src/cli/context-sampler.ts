@@ -94,7 +94,7 @@ export class ContextSampler {
     if (this.disposed) return;
     if (this.inFlight) return this.inFlight;
     const promise = this.doFetch().finally(() => {
-      this.inFlight = null;
+      if (this.inFlight === promise) this.inFlight = null;
     });
     this.inFlight = promise;
     return promise;
@@ -149,10 +149,10 @@ export class ContextSampler {
 
       const used = resolveUsedTokens(payload);
       const limit = payload.maxTokens ?? 0;
-      const percentage = payload.percentage;
+      const percentage = payload.percentage ?? (used > 0 && limit > 0 ? used / limit * 100 : undefined);
 
       // Update ratio from percentage (API's authoritative value)
-      if (typeof percentage === 'number') {
+      if (typeof percentage === 'number' && Number.isFinite(percentage)) {
         this.cachedRatio = Math.min(1, Math.max(0, percentage / 100));
         // Store detail for consumers that need the breakdown
         this.cachedDetail = { used, limit, percentage };
