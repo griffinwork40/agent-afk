@@ -174,7 +174,7 @@ export function buildProviderQuery(
     ...(config.endpointConcurrency !== undefined ? { endpointConcurrency: config.endpointConcurrency } : {}),
     ...(config.traceWriter ? { traceWriter: config.traceWriter } : {}),
     ...(config.subagentId !== undefined ? { subagentId: config.subagentId } : {}),
-    ...(config.hasWorkspacePreamble ? { hasWorkspacePreamble: true } : {}),
+    ...forkAndPersistentOpts(config),
     ...(config.autoResumeOnUsageLimit !== undefined
       ? { autoResumeOnUsageLimit: config.autoResumeOnUsageLimit }
       : {}),
@@ -226,4 +226,12 @@ export function buildProviderQuery(
     ...(ctx.fastModeController !== undefined ? { fastModeController: ctx.fastModeController } : {}),
     ...(config.enableFileCheckpointing ? { enableFileCheckpointing: true } : {}),
   });
+}
+
+/** Fork workspace-preamble flag + top-level `/persistent` state (extracted for the function ceiling). */
+function forkAndPersistentOpts(config: ProviderQueryArgs['config']): { hasWorkspacePreamble?: true; persistentMode?: NonNullable<ProviderQueryArgs['config']['persistentMode']> } {
+  return {
+    ...(config.hasWorkspacePreamble ? { hasWorkspacePreamble: true as const } : {}),
+    ...(config.persistentMode !== undefined ? { persistentMode: config.persistentMode } : {}),
+  };
 }

@@ -958,5 +958,6 @@ export function formatStatusFields(
       : {}),
     ...(activeAgentCount !== undefined && activeAgentCount > 0 ? { activeAgentCount } : {}),
     ...(stats.usageAwareness === false ? { usageAwarenessOff: true } : {}),
+    ...(stats.persistentOn === true ? { persistentOn: true } : {}),
   };
 }
