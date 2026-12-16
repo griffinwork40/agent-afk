@@ -153,6 +153,7 @@ describe('/global command', () => {
     }
     // Flush the initial paint so frozenSeq is null and scroll is 0.
     h.clock.flush();
+    expect(counts[0]).toBe(0);
     // Now scroll up — this sets frozenSeq.
     h.stdin.type('\x1b[5~'); // PgUp
     h.clock.flush(); // paint the scrolled-up view

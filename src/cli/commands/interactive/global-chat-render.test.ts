@@ -132,6 +132,29 @@ describe('renderChat', () => {
     expect(hintLine).toContain(' · 3 new');
   });
 
+  it('shows compact count at narrow widths (30-col and 20-col)', () => {
+    const s = state();
+    for (let i = 0; i < 20; i++) addMessage(s, msg({ text: `m${i}` }));
+    scrollUp(s, 10);
+    addMessage(s, msg({ text: 'new1' }));
+    addMessage(s, msg({ text: 'new2' }));
+    addMessage(s, msg({ text: 'new3' }));
+    for (const cols of [30, 20]) {
+      const lines = plain(renderChat(s, cols, 10).lines);
+      const hintLine = lines.find((l) => l.includes('3 new') || l.includes('new'));
+      expect(hintLine).toBeDefined();
+      const raw = stripAnsi(hintLine!);
+      expect(raw).toContain('3 new');
+      expect(raw).toContain('PgDn');
+      expect(displayWidth(raw)).toBeLessThanOrEqual(cols);
+    }
+    // Wide form unchanged at 80 cols
+    const wide = plain(renderChat(s, 80, 10).lines);
+    const wideHint = wide.find((l) => l.includes('new messages below'));
+    expect(wideHint).toBeDefined();
+    expect(wideHint).toContain(' · 3 new');
+  });
+
   it('shows the banner when set', () => {
     const s = state();
     s.banner = 'Your agent has results waiting. Esc to return.';

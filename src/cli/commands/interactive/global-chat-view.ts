@@ -157,7 +157,7 @@ function startSession(deps: GlobalChatViewDeps, pre: Preload, resolve: (o: Globa
     if (!open) return;
     detach();
     takeover.restore();
-    deps.onViewClose?.();
+    try { deps.onViewClose?.(); } catch { /* subscriber must not block resolve */ }
     resolve(outcome);
   };
 
