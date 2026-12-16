@@ -1,29 +1,14 @@
-/**
- * Dynamic CLI schemas for provider surfaces and top-level allowlists. Keep
- * manifest-generated names out of the static builtin schema barrel.
- *
- * @module agent/tools/cli-adapter-surface
- */
-
-import { gmailEnabled, gmailSendEnabled } from '../../gmail/policy.js';
+// Dynamic CLI definitions stay out of the static builtin schema barrel.
+import { gogDriver } from './cli-adapter/drivers/gog.js';
 import { GMAIL_MANIFEST } from './cli-adapter/manifests/gmail.js';
-import { buildCliToolSchemas } from './cli-adapter/schema-builder.js';
-import type { AnthropicToolDef } from './types.js';
+import { createCliAdapterRegistry } from './cli-adapter/registry.js';
 
-export { gmailEnabled as isGmailEnabled };
+export { isGmailEnabled } from './cli-adapter/drivers/gog.js';
 
-const schemas = buildCliToolSchemas(GMAIL_MANIFEST);
-const readSchemas = buildCliToolSchemas({
-  ...GMAIL_MANIFEST,
-  entries: GMAIL_MANIFEST.entries.filter(entry => entry.risk === 'read'),
-});
+const registry = createCliAdapterRegistry([
+  { manifest: GMAIL_MANIFEST, driver: gogDriver },
+]);
 
-/** Cache only static definitions. Recheck policy every time the surface is built. */
-export function cliAdapterSchemas(): AnthropicToolDef[] {
-  if (!gmailEnabled()) return [];
-  return gmailSendEnabled() ? [...schemas] : [...readSchemas];
-}
-
-export function cliAdapterToolNames(): string[] {
-  return cliAdapterSchemas().map((schema) => schema.name);
-}
+export const cliAdapterSchemas = registry.schemas;
+export const cliAdapterToolNames = registry.toolNames;
+export const cliAdapterHandlers = registry.handlers;

@@ -61,6 +61,14 @@ function legacyAllowlist(): Set<string> | undefined {
   return new Set(raw.split(',').map(s => s.trim().toLowerCase()).filter(s => email.safeParse(s).success));
 }
 
+/** For fan-out and source disambiguation, never widen policy with legacy settings. */
+export function approvedGmailAccounts(): string[] {
+  const policy = readGmailPolicy();
+  const allowed = legacyAllowlist();
+  if (!policy) return [...(allowed ?? [])];
+  return policy.accounts.map(a => a.email).filter(address => !allowed || allowed.has(address.toLowerCase()));
+}
+
 function sendAllowed(): boolean {
   return env.AFK_GMAIL_NO_SEND !== '1' && env.AFK_GMAIL_ALLOW_SEND === '1';
 }

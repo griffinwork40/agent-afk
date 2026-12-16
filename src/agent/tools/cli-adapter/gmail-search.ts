@@ -1,11 +1,11 @@
 /** Cross-mailbox message search. Never deduplicate message IDs across sources. */
 import type { ToolResult } from '../../providers/shared/tool-result.js';
+import { CLI_OUTPUT_CAP_BYTES } from './executor.js';
 
 const CONCURRENCY = 3;
-export const OUTPUT_CAP_BYTES = 50_000;
 
 type GmailFailure = { reason: string; message: string };
-export type GmailResponse = { account: string; data: unknown } | { failure: GmailFailure; exitCode?: number };
+export type GmailResponse = { account: string; data: unknown } | { failure: GmailFailure; exitCode?: number; truncated?: boolean };
 
 type Message = Record<string, unknown>;
 function isObject(value: unknown): value is Message {
@@ -27,7 +27,7 @@ export async function searchMailboxes(
 ): Promise<ToolResult> {
   let next = 0;
   let truncated = false;
-  let remaining = OUTPUT_CAP_BYTES;
+  let remaining = CLI_OUTPUT_CAP_BYTES;
   const sources: string[] = [];
   const failures: Array<GmailFailure & { account: string }> = [];
   const hits: Message[][] = [];
@@ -39,6 +39,7 @@ export async function searchMailboxes(
       const response = await run(account);
       if ('failure' in response) {
         failures.push({ account, ...response.failure });
+        if (response.truncated) truncated = true;
         continue;
       }
       const rows = messages(response.data);

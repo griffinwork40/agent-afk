@@ -5,6 +5,7 @@ import { Command } from 'commander';
 import { expect, it, vi } from 'vitest';
 import { cliAdapterSchemas, cliAdapterToolNames } from '../agent/tools/cli-adapter-surface.js';
 import { executeCliTool } from '../agent/tools/cli-adapter/executor.js';
+import { gogDriver } from '../agent/tools/cli-adapter/drivers/gog.js';
 import { GMAIL_MANIFEST } from '../agent/tools/cli-adapter/manifests/gmail.js';
 import { registerGmailCommand } from '../cli/commands/gmail.js';
 import { readGmailPolicy, type GmailPolicy } from './policy.js';
@@ -12,6 +13,7 @@ import { readGmailPolicy, type GmailPolicy } from './policy.js';
 const { gog, settings } = vi.hoisted(() => ({ gog: vi.fn(), settings: {} as Record<string, string> }));
 let config: string;
 vi.mock('../config/env.js', () => ({ env: settings }));
+vi.mock('node:fs/promises', async original => ({ ...await original<typeof import('node:fs/promises')>(), access: vi.fn() }));
 vi.mock('../paths.js', () => ({
   getGogBinPath: () => '/mock/gog',
   getGmailPolicyPath: () => join(config, 'gmail-policy.json'),
@@ -67,7 +69,7 @@ async function configure(policy: GmailPolicy, ...flags: string[]) {
 
 function run(name: string, input: Record<string, string>) {
   const entry = GMAIL_MANIFEST.entries.find(tool => tool.name === name)!;
-  return executeCliTool(entry, input, new AbortController().signal);
+  return executeCliTool(gogDriver, entry, input, new AbortController().signal);
 }
 
 it('applies CLI selections to discovery, schemas and direct execution through disconnect', async () => {

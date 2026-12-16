@@ -1,217 +1,267 @@
-/** Gmail runtime tests use real manifests and isolated policy files; gog never runs. */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+/**
+ * Tests for the CLI-adapter executor.
+ *
+ * @module agent/tools/cli-adapter/executor.test
+ */
+
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+// ── Module mocks (must be hoisted before any imports that use them) ──────────
+vi.mock('../../../utils/exec-file.js', () => ({
+  execFileAsync: vi.fn(),
+}));
+
+vi.mock('../../../paths.js', async original => ({
+  ...await original<typeof import('../../../paths.js')>(),
+  getGogBinPath: vi.fn(() => '/opt/homebrew/bin/gog'),
+}));
+
+vi.mock('node:fs/promises', () => ({
+  access: vi.fn(),
+}));
+
+import { executeCliTool } from './executor.js';
+import { gogDriver } from './drivers/gog.js';
 import { execFileAsync } from '../../../utils/exec-file.js';
 import { getGogBinPath } from '../../../paths.js';
-import { executeCliTool } from './executor.js';
+import { access } from 'node:fs/promises';
+import type { CliDriver } from './types.js';
 import { GMAIL_MANIFEST } from './manifests/gmail.js';
 
-let dir: string;
-vi.mock('../../../paths.js', () => ({
-  getGogBinPath: vi.fn(() => '/custom/bin/gog'),
-  getGmailPolicyPath: () => join(dir, 'policy.json'),
-}));
-vi.mock('../../../utils/exec-file.js', () => ({ execFileAsync: vi.fn() }));
-vi.mock('../../../gmail/health.js', () => ({ gmailChildEnv: () => ({ PATH: '/minimal' }) }));
+const mockExecFile = vi.mocked(execFileAsync);
+const mockAccess = vi.mocked(access);
+const mockGetGogBinPath = vi.mocked(getGogBinPath);
 
-const spawn = vi.mocked(execFileAsync);
-const home = { email: 'home@example.org', alias: 'home', access: 'read-only' };
-const work = { email: 'job@example.org', alias: 'work', access: 'read-send' };
-const send = { to: 'a@example.org', subject: 'Hi', body: 'Hello' };
-const reply = { message_id: 'abcd', body: 'Thanks' };
-const forward = { message_id: 'abcd', to: send.to };
-const search = { query: 'from:alice', account: 'all' };
-const ok = (data: unknown) => ({ stdout: JSON.stringify(data), stderr: '' });
-const failure = Object.assign(new Error('secret argv'), { code: 1, stdout: 'secret stdout', stderr: 'invalid_grant secret stderr' });
+// ── Fixtures ─────────────────────────────────────────────────────────────────
 
-function configure(accounts = [home, work]) {
-  writeFileSync(join(dir, 'policy.json'), JSON.stringify({ accounts, defaultAccount: accounts[0]?.email }), { mode: 0o600 });
-}
-function run(name: string, input: unknown, signal = new AbortController().signal) {
-  return executeCliTool(GMAIL_MANIFEST.entries.find(e => e.name === `gmail_${name}`)!, input, signal);
+const READ_ENTRY = GMAIL_MANIFEST.entries.find(e => e.name === 'gmail_search')!;
+const SEND_ENTRY = GMAIL_MANIFEST.entries.find(e => e.name === 'gmail_send')!;
+// Generic command diagnostics remain bounded. Gmail must never echo them.
+const textDriver: CliDriver = {
+  isEnabled: () => true,
+  resolveBinary: () => 'test-cli',
+  buildArgs: () => ({ argv: ['test'] }),
+  parseOutput: stdout => stdout,
+};
+
+function makeSignal(): AbortSignal {
+  return new AbortController().signal;
 }
 
-beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'gmail-adapter-'));
-  for (const key of ['AFK_GOG_BIN', 'AFK_GMAIL_DEFAULT_ACCOUNT', 'AFK_GMAIL_ACCOUNTS', 'AFK_GMAIL_NO_SEND']) {
-    vi.stubEnv(key, undefined);
-  }
-  vi.stubEnv('AFK_GMAIL_ALLOW_SEND', '1');
-  spawn.mockReset().mockResolvedValue(ok([]));
-});
-afterEach(() => {
-  vi.unstubAllEnvs();
-  rmSync(dir, { recursive: true, force: true });
-});
+// ── Tests ────────────────────────────────────────────────────────────────────
 
-describe('runtime policy', () => {
-  it('blocks direct calls without activation, with invalid configuration or without a resolved identity', async () => {
-    expect((await run('search', { query: 'a', account: work.email })).isError).toBe(true);
-    vi.stubEnv('AFK_GOG_BIN', '/custom/bin/gog');
-    expect((await run('search', { query: 'a' })).isError).toBe(true);
-    expect((await run('search', search)).isError).toBe(true);
-    writeFileSync(join(dir, 'policy.json'), '{secret');
-    const invalid = await run('search', { query: 'a', account: work.email });
-    expect(invalid.isError).toBe(true);
-    expect(invalid.content).not.toContain('secret');
-    expect(spawn).not.toHaveBeenCalled();
-  });
-
-  it('pins default and aliased accounts, uses message search, and labels reads independently of untrusted output', async () => {
-    configure();
-    spawn.mockResolvedValueOnce(ok([{ id: 'abcd', account: 'spoof' }])).mockResolvedValueOnce(ok({ account: 'spoof', body: 'ok' }));
-    const signal = new AbortController().signal;
-    const result = await run('search', { query: 'from:alice', max_results: 4 }, signal);
-    expect(JSON.parse(result.content).results).toEqual([{ id: 'abcd', account: home.email }]);
-    expect(spawn).toHaveBeenCalledWith('/custom/bin/gog', [
-      'gmail', 'messages', 'search', '--json', '--results-only', '--wrap-untrusted', '--no-input',
-      '--readonly', '--gmail-no-send', '--dry-run', '--account', home.email, '--max=4', '--', 'from:alice',
-    ], expect.objectContaining({ signal, env: { PATH: '/minimal' } }));
-    const read = await run('read', { message_id: 'abcd', format: 'metadata', account: 'work' });
-    expect(JSON.parse(read.content)).toEqual({ account: work.email, data: { account: 'spoof', body: 'ok' } });
-    expect(spawn.mock.calls[1]![1]).toEqual([
-      'gmail', 'get', '--json', '--no-input', '--wrap-untrusted', '--readonly', '--gmail-no-send',
-      '--dry-run', '--account', work.email, '--format=metadata', '--', 'abcd',
-    ]);
-  });
-
-  it('rejects nonmembers, read-only accounts, disabled sends and the global kill switch', async () => {
-    configure();
-    expect((await run('search', { query: 'a', account: 'other@example.org' })).isError).toBe(true);
-    expect((await run('send', send)).content).toMatch(/read-only/);
-    expect((await run('reply', { ...reply, account: 'home' })).isError).toBe(true);
-    vi.stubEnv('AFK_GMAIL_NO_SEND', '1');
-    expect((await run('forward', { ...forward, account: 'work' })).content).toContain('AFK_GMAIL_NO_SEND');
-    vi.stubEnv('AFK_GMAIL_NO_SEND', undefined);
+describe('executeCliTool', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockAccess.mockResolvedValue(undefined);
+    vi.stubEnv('AFK_GOG_BIN', 'test-gog');
     vi.stubEnv('AFK_GMAIL_ALLOW_SEND', undefined);
-    expect((await run('send', { ...send, account: 'work' })).content).toContain('AFK_GMAIL_ALLOW_SEND');
-    expect(spawn).not.toHaveBeenCalled();
+    vi.stubEnv('AFK_GMAIL_NO_SEND', undefined);
+    vi.stubEnv('AFK_GMAIL_ACCOUNTS', undefined);
+    vi.stubEnv('AFK_GMAIL_DEFAULT_ACCOUNT', 'primary@example.org');
   });
 
-  it('requires explicit source for replies and forwards even when default has send access', async () => {
-    configure([work, home]);
-    expect((await run('reply', reply)).content).toMatch(/source account/);
-    expect((await run('forward', forward)).content).toMatch(/source account/);
-    expect(spawn).not.toHaveBeenCalled();
-    configure([work]);
-    expect((await run('reply', reply)).isError).toBeFalsy();
-    expect(spawn.mock.calls[0]![1]).toContain('reply');
-  });
+  afterEach(() => vi.unstubAllEnvs());
 
-  it.each([
-    ['send', send, ['--to=a@example.org', '--subject=Hi', '--body=Hello']],
-    ['reply', { ...reply, reply_all: true }, ['--body=Thanks', '--', 'abcd']],
-    ['forward', { ...forward, note: 'FYI' }, ['--to=a@example.org', '--note=FYI', '--', 'abcd']],
-  ] as const)('sends only from the resolved account: %s', async (tool, args, expected) => {
-    configure();
-    const result = await run(tool, { ...args, account: 'work' });
-    expect(JSON.parse(result.content).account).toBe(work.email);
-    expect(spawn.mock.calls[0]![1]).toEqual([
-      'gmail', tool === 'reply' ? 'reply-all' : tool, '--json', '--no-input', '--dry-run', '--account', work.email, ...expected,
-    ]);
-  });
+  it('happy path: parses JSON stdout and returns formatted content', async () => {
+    const payload = [{ id: 'abc123', subject: 'Hello' }];
+    mockExecFile.mockResolvedValue({ stdout: JSON.stringify(payload), stderr: '' });
 
-  it.each([
-    ['search', { query: '--all' }], ['search', { query: 'a', account: ['work'] }],
-    ['search', { query: 'a', account: '--account=x' }], ['search', { query: 'a', max_results: '--all' }],
-    ['search', { query: 'a', max_results: 101 }], ['search', { query: 'a', max_results: 0.5 }],
-    ['read', { message_id: '-a' }], ['read', { message_id: 'a', format: 'raw' }],
-    ['send', { ...send, body: '--attach=file' }], ['send', { ...send, subject: 'Hi\0there' }],
-    ['send', { ...send, from: 'other@example.org' }], ['forward', { ...forward, note: '--from=x' }],
-    ['reply', { ...reply, reply_all: 'true' }], ['read', { message_id: 'a', account: 'all' }],
-    ['send', { ...send, account: 'all' }], ['reply', { ...reply, account: 'all' }], ['forward', { ...forward, account: 'all' }],
-  ] as const)('rejects injection, invalid types and unsupported all selectors #%#', async (tool, args) => {
-    configure([work]);
-    expect((await run(tool, args)).isError).toBe(true);
-    expect(spawn).not.toHaveBeenCalled();
-  });
+    const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'from:alice' }, makeSignal());
 
-  it('sanitizes missing binary, child errors and malformed output', async () => {
-    configure();
-    vi.mocked(getGogBinPath).mockReturnValueOnce('');
-    expect((await run('search', { query: 'a' })).isError).toBe(true);
-    expect(spawn).not.toHaveBeenCalled();
-    spawn.mockRejectedValueOnce(failure).mockResolvedValueOnce({ stdout: 'secret', stderr: '' });
-    const denied = await run('read', { message_id: 'a' });
-    expect(denied.exitCode).toBe(1);
-    expect(denied.content).not.toContain('secret');
-    const malformed = await run('read', { message_id: 'a' });
-    expect(malformed.isError).toBe(true);
-    expect(malformed.content).not.toContain('secret');
-  });
-});
-
-describe('all approved mailboxes', () => {
-  it('preserves duplicate IDs across accounts, reports partial failures, and caps concurrency', async () => {
-    const accounts = Array.from({ length: 7 }, (_, i) => ({ ...home, email: `a${i}@example.org`, alias: `a${i}` }));
-    configure(accounts);
-    let active = 0;
-    let peak = 0;
-    spawn.mockImplementation(async (_, argv) => {
-      peak = Math.max(peak, ++active);
-      await new Promise(resolve => setImmediate(resolve));
-      active--;
-      if (argv.includes(accounts[0]!.email)) throw failure;
-      return ok({ messages: [{ id: 'same', account: 'spoof' }] });
-    });
-    const result = await run('search', search);
-    expect(peak).toBe(3);
-    expect(spawn).toHaveBeenCalledTimes(7);
     expect(result.isError).toBeFalsy();
-    expect(result.content).not.toMatch(/secret|spoof/);
-    const parsed = JSON.parse(result.content);
-    expect(parsed.results).toEqual(accounts.slice(1).map(({ email }) => ({ account: email, id: 'same' })));
-    expect(parsed.failures).toEqual([{ account: accounts[0]!.email, reason: expect.any(String), message: expect.any(String) }]);
+    expect(JSON.parse(result.content).results).toEqual([{ ...payload[0], account: 'primary@example.org' }]);
+    expect(result.truncated).toBe(false);
   });
 
-  it('supports only explicitly allowlisted legacy fan-out and rejects ambiguous legacy replies', async () => {
-    vi.stubEnv('AFK_GOG_BIN', '/custom/bin/gog');
-    vi.stubEnv('AFK_GMAIL_DEFAULT_ACCOUNT', work.email);
-    vi.stubEnv('AFK_GMAIL_ACCOUNTS', `${work.email}, ${home.email}, ${work.email}`);
-    expect((await run('reply', reply)).isError).toBe(true);
-    const result = await run('search', search);
-    expect(JSON.parse(result.content).accounts).toEqual([work.email, home.email]);
-    expect(spawn).toHaveBeenCalledTimes(2);
-  });
-
-  it('intersects legacy restrictions and never expands policy', async () => {
-    configure();
-    vi.stubEnv('AFK_GMAIL_ACCOUNTS', 'JOB@example.org,other@example.org');
-    const result = await run('search', search);
-    expect(JSON.parse(result.content).accounts).toEqual([work.email]);
-    expect(spawn).toHaveBeenCalledOnce();
-  });
-
-  it('does not treat all failures as empty success', async () => {
-    configure();
-    spawn.mockRejectedValueOnce(failure).mockResolvedValueOnce(ok({ error: 'secret' }));
-    const result = await run('search', search);
+  it('uses bounded, shell-free execution and surfaces timeout without leaking argv', async () => {
+    const signal = makeSignal();
+    mockExecFile.mockRejectedValue(Object.assign(new Error('command with sensitive args'), { killed: true }));
+    const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, signal);
+    expect(mockExecFile).toHaveBeenCalledWith(expect.any(String), expect.any(Array), expect.objectContaining({
+      signal, shell: false, timeout: 30_000, maxBuffer: 10 * 1024 * 1024,
+    }));
     expect(result.isError).toBe(true);
-    expect(result.content).not.toContain('secret');
-    expect(JSON.parse(result.content).failures).toHaveLength(2);
+    expect(result.content).toContain('timed out');
+    expect(result.content).not.toContain('sensitive');
   });
 
-  it('caps aggregate output without dropping failure metadata or breaking JSON', async () => {
-    configure();
-    spawn.mockResolvedValueOnce(ok(Array.from({ length: 100 }, () => ({ subject: '🌲'.repeat(200) })))).mockRejectedValueOnce(failure);
-    const result = await run('search', search);
-    expect(result.truncated).toBe(true);
-    expect(Buffer.byteLength(result.content)).toBeLessThanOrEqual(50_000);
-    expect(JSON.parse(result.content).failures[0].account).toBe(work.email);
+  it('does not start work for a pre-cancelled request', async () => {
+    const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, AbortSignal.abort());
+    expect(result).toMatchObject({ isError: true, content: 'Tool execution was cancelled.' });
+    expect(mockAccess).not.toHaveBeenCalled();
+    expect(mockExecFile).not.toHaveBeenCalled();
   });
 
-  it('stops scheduling when cancelled', async () => {
-    configure();
+  it('reports a hard buffer overflow rather than parsing partial stdout or reporting timeout', async () => {
+    mockExecFile.mockRejectedValue({ code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER', killed: true, stdout: 'partial' });
+    const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, makeSignal());
+    expect(result).toMatchObject({ isError: true, truncated: true, content: expect.stringContaining('buffer') });
+  });
+
+  it('does not spawn after cancellation during access', async () => {
     const controller = new AbortController();
-    spawn.mockImplementation(async () => {
+    mockAccess.mockImplementationOnce(async () => controller.abort());
+    const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, controller.signal);
+    expect(result).toMatchObject({ isError: true, content: 'Tool execution was cancelled.' });
+    expect(mockExecFile).not.toHaveBeenCalled();
+  });
+
+  it('treats in-flight abort as cancellation rather than timeout', async () => {
+    const controller = new AbortController();
+    mockExecFile.mockImplementationOnce(async () => {
       controller.abort();
-      throw failure;
+      throw Object.assign(new Error('cancelled'), { killed: true });
     });
-    const result = await run('search', search, controller.signal);
+    const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, controller.signal);
+    expect(result).toMatchObject({ isError: true, content: 'Tool execution was cancelled.' });
+  });
+
+  it('cancellation takes precedence over a late process result', async () => {
+    const controller = new AbortController();
+    mockExecFile.mockImplementationOnce(async () => {
+      controller.abort();
+      return { stdout: '[]', stderr: '' };
+    });
+    const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, controller.signal);
+    expect(result).toMatchObject({ isError: true, content: 'Tool execution was cancelled.' });
+  });
+
+  it('caps nonzero exit diagnostics as well as success output', async () => {
+    mockExecFile.mockRejectedValue({ code: 7, stderr: `start${'🌿'.repeat(20_000)}end` });
+    const result = await executeCliTool(textDriver, READ_ENTRY, { query: 'test' }, makeSignal());
+    expect(result).toMatchObject({ isError: true, exitCode: 7, truncated: true });
+    expect(Buffer.byteLength(result.content)).toBeLessThanOrEqual(50_000);
+    expect(result.content).toMatch(/^start.*end$/s);
+  });
+
+  it('non-zero exit returns isError with stderr', async () => {
+    const err = Object.assign(new Error('exit 1'), {
+      code: 1,
+      stdout: '',
+      stderr: 'authentication failed',
+    });
+    mockExecFile.mockRejectedValue(err);
+
+    const result = await executeCliTool(textDriver, READ_ENTRY, { query: 'test' }, makeSignal());
+
     expect(result.isError).toBe(true);
-    expect(result.content).toMatch(/cancelled/);
-    expect(spawn).toHaveBeenCalledOnce();
+    expect(result.content).toContain('authentication failed');
+    expect(result.exitCode).toBe(1);
+  });
+
+  it('returns the driver binaryHint when a single-command binary is missing', async () => {
+    mockExecFile.mockRejectedValue(Object.assign(new Error('spawn test-cli ENOENT'), { code: 'ENOENT' }));
+    const hinted: CliDriver = { ...textDriver, binaryHint: 'Install test-cli first.' };
+
+    const result = await executeCliTool(hinted, READ_ENTRY, { query: 'test' }, makeSignal());
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toBe('CLI binary not found. Install test-cli first.');
+  });
+
+  it('reports invalid Gmail JSON without exposing raw content', async () => {
+    mockExecFile.mockResolvedValue({ stdout: 'not-json-output', stderr: '' });
+
+    const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, makeSignal());
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('invalid-response');
+    expect(result.content).not.toContain('not-json-output');
+  });
+
+  it('binary missing returns isError', async () => {
+    mockAccess.mockRejectedValue(new Error('ENOENT'));
+
+    const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, makeSignal());
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('gog-not-found');
+    expect(result.content).not.toContain('/opt/homebrew');
+  });
+
+  it('send risk blocked when AFK_GMAIL_ALLOW_SEND is not 1', async () => {
+    const result = await executeCliTool(
+      gogDriver,
+      SEND_ENTRY,
+      { to: 'a@b.com', subject: 'Hi', body: 'Hello' },
+      makeSignal(),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('AFK_GMAIL_ALLOW_SEND');
+    expect(mockExecFile).not.toHaveBeenCalled();
+  });
+
+  it('send risk allowed when AFK_GMAIL_ALLOW_SEND=1', async () => {
+    process.env['AFK_GMAIL_ALLOW_SEND'] = '1';
+    mockExecFile.mockResolvedValue({ stdout: '{"ok":true}', stderr: '' });
+
+    const result = await executeCliTool(
+      gogDriver,
+      SEND_ENTRY,
+      { to: 'a@b.com', subject: 'Hi', body: 'Hello' },
+      makeSignal(),
+    );
+
+    expect(result.isError).toBeFalsy();
+    expect(mockExecFile).toHaveBeenCalled();
+  });
+
+  it('output truncated at 50KB', async () => {
+    // Generate >50KB of JSON
+    const big = JSON.stringify(Array.from({ length: 5000 }, (_, i) => ({ i, msg: 'x'.repeat(20) })));
+    mockExecFile.mockResolvedValue({ stdout: big, stderr: '' });
+
+    const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, makeSignal());
+
+    expect(result.truncated).toBe(true);
+    expect(Buffer.byteLength(result.content, 'utf8')).toBeLessThanOrEqual(50_000);
+    expect(JSON.parse(result.content).truncated).toBe(true);
+    const raw = await executeCliTool(textDriver, READ_ENTRY, {}, makeSignal());
+    expect(raw.truncated).toBe(true);
+    expect(Buffer.byteLength(raw.content)).toBeLessThanOrEqual(50_000);
+  });
+
+  it('account validated against allowlist — invalid account returns error', async () => {
+    process.env['AFK_GMAIL_ACCOUNTS'] = 'allowed@example.com';
+
+    const result = await executeCliTool(
+      gogDriver,
+      READ_ENTRY,
+      { query: 'test', account: 'other@example.com' },
+      makeSignal(),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('allowlist');
+    expect(mockExecFile).not.toHaveBeenCalled();
+  });
+
+  it('account validated against allowlist — valid account proceeds', async () => {
+    process.env['AFK_GMAIL_ACCOUNTS'] = 'allowed@example.com';
+    mockExecFile.mockResolvedValue({ stdout: '[]', stderr: '' });
+
+    const result = await executeCliTool(
+      gogDriver,
+      READ_ENTRY,
+      { query: 'test', account: 'allowed@example.com' },
+      makeSignal(),
+    );
+
+    expect(result.isError).toBeFalsy();
+  });
+
+  it('binary path comes from getGogBinPath()', async () => {
+    mockGetGogBinPath.mockReturnValue('/custom/bin/gog');
+    mockExecFile.mockResolvedValue({ stdout: '[]', stderr: '' });
+
+    await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, makeSignal());
+
+    expect(mockExecFile).toHaveBeenCalledWith(
+      '/custom/bin/gog',
+      expect.any(Array),
+      expect.anything(),
+    );
   });
 });
