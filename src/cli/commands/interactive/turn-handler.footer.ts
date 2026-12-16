@@ -19,13 +19,48 @@ import { getQuotaSnapshot } from '../../../agent/quota-cache.js';
 import { quotaWindowsFromRecord, quotaWindowsFromSnapshot } from '../../quota-indicator.js';
 import { readUsageRecord, ANTHROPIC_OAUTH } from '../../../agent/usage/usage-snapshot.js';
 import { formatQuotaUsage } from '../../quota-footer.js';
-import { contextRatio } from './shared.js';
 import type { ContextSampler } from '../../context-sampler.js';
 import { resolveAutoResumeOnUsageLimit } from '../../config.js';
 import { divider } from '../../render/divider.js';
 import { detectTurnSeparator } from '../../_lib/capture-mode.js';
 
 export type ContextTier = 'quiet' | 'normal' | 'caution' | 'near' | 'over';
+
+/**
+ * Contract: compute the context ratio for the per-turn footer.
+ *
+ * Prefers the live footprint from the CURRENT turn's stats entry so the footer
+ * always reflects THIS turn's actual token usage, not a cached sampler reading
+ * that may be up to three turns old (the sampler only refreshes on turns 1, 4,
+ * 7… via `ContextSampler.onTurn`, which runs AFTER the footer prints).
+ *
+ * Auth-aware limit: `sampler.getDetail().limit` when positive (the provider's
+ * `maxTokens` from `getContextUsage()`, which reflects OAuth/subscription
+ * window size), else `contextLimitFor(stats.model)` as the static fallback.
+ * Both the ratio denominator and the displayed limit use the same value.
+ *
+ * Falls back to the sampler ratio only when `stats.turnTokens` has no entry
+ * (resumed history with no live turns in this session). Falls back further to
+ * undefined/0 when neither source has data.
+ */
+export function footerContextRatio(
+  stats: SessionStats,
+  sampler?: ContextSampler,
+): { ratio: number | undefined; limit: number } {
+  const detail = sampler?.getDetail();
+  const limit = detail && detail.limit > 0 ? detail.limit : contextLimitFor(stats.model);
+  const last = stats.turnTokens[stats.turnTokens.length - 1];
+  if (last) {
+    const used = last.footprint ?? last.input + last.output + last.cache;
+    return { ratio: used / limit, limit };
+  }
+  // No live turn-token entry: fall back to sampler cached ratio, then to unknown.
+  const samplerRatio = sampler?.getRatio();
+  if (samplerRatio !== undefined && samplerRatio > 0) {
+    return { ratio: samplerRatio, limit };
+  }
+  return { ratio: stats.totalTurns > 0 ? undefined : 0, limit };
+}
 
 // Contract: maps a context-window usage ratio to an escalating footer line +
 // tier so the REPL warns *proactively* as a session approaches the model's
@@ -74,10 +109,9 @@ export function printTurnFooter(
   // above the live overlay. Defaults to console.log for direct callers
   // that don't have a compositor lifecycle (tests, standalone).
   write: (line: string) => void = console.log,
-  // Optional sampler: when present, contextRatio uses sampler.getRatio()
-  // first (the auth-aware value from the provider), so ChatGPT-OAuth sessions
-  // that have a >272K context window never trigger the spurious 'over' tier
-  // that the pure stats fallback produces when it divides by the API-key limit.
+  // Optional sampler: when present, footerContextRatio uses sampler.getDetail().limit
+  // as the auth-aware denominator so ChatGPT-OAuth sessions with a >272K window
+  // never trigger the spurious 'over' tier from dividing by the API-key limit.
   sampler?: ContextSampler,
 ): void {
   if (!meta) return;
@@ -93,9 +127,7 @@ export function printTurnFooter(
   if (parts.length > 0) {
     write(palette.dim('   ◦ ' + parts.join('  ·  ')));
   }
-  const contextPct = contextRatio(stats, sampler);
-  const detail = sampler?.getDetail();
-  const contextLimit = detail && detail.limit > 0 ? detail.limit : contextLimitFor(stats.model);
+  const { ratio: contextPct, limit: contextLimit } = footerContextRatio(stats, sampler);
   const usage = formatContextUsage(contextPct ?? 0, contextLimit);
   if (usage.text !== null) {
     // Escalation is by severity/color, not by suppression: the footer already
