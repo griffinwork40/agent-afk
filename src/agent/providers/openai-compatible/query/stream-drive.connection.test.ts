@@ -158,6 +158,43 @@ describe('runConnectionPhase — connection-phase status retries', () => {
   });
 });
 
+describe('runConnectionPhase — persistent deadline during backoff (#5769)', () => {
+  it('returns deadline sentinel when shouldStop fires after a retry sleep', async () => {
+    __setRetryBaseDelay(0);
+    vi.useFakeTimers();
+    let calls = 0;
+    const createStream = vi.fn(async (_signal: AbortSignal) => {
+      calls++;
+      if (calls === 1) throw new APIConnectionError();
+      return emptyStream;
+    });
+    const ac = new AbortController();
+    let stopCalls = 0;
+    const shouldStop = async () => { stopCalls++; return true; };
+    const p = runConnectionPhase(createStream, ac.signal, ac.signal, undefined, 'test-model', undefined, shouldStop);
+    await vi.runAllTimersAsync();
+    const result = await p;
+    // Must NOT re-send after shouldStop returns true.
+    expect(createStream).toHaveBeenCalledTimes(1);
+    expect(stopCalls).toBe(1);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toBe('deadline');
+  });
+
+  it('does not call shouldStop when no retry sleep occurs (first attempt succeeds)', async () => {
+    __setRetryBaseDelay(0);
+    vi.useFakeTimers();
+    const createStream = vi.fn(async (_signal: AbortSignal) => emptyStream);
+    const ac = new AbortController();
+    const shouldStop = vi.fn(async () => true);
+    const p = runConnectionPhase(createStream, ac.signal, ac.signal, undefined, 'test-model', undefined, shouldStop);
+    await vi.runAllTimersAsync();
+    const result = await p;
+    expect(result.ok).toBe(true);
+    expect(shouldStop).not.toHaveBeenCalled();
+  });
+});
+
 describe('runConnectionPhase — independent retry budgets', () => {
   it('a 429 still gets its own retry allowance after network failures consumed shared counter', async () => {
     __setRetryBaseDelay(0);
