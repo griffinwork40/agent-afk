@@ -100,6 +100,8 @@ export async function setupSurface(
   // TTY REPL so the toggle is read per turn; it makes no model calls while off.
   const narrator = createReplNarrator(ctx);
   ctx.narrator = narrator;
+  // Slash-skill turns run their own stream loop (run-skill-dispatch-turn.ts).
+  ctx.slashCtx.narrator = narrator;
 
   // Session-scoped submission tracker (see surface-setup.history-tracking.ts).
   const historyTracker = installHistorySubmissionTracker(surface);
