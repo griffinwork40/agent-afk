@@ -4,7 +4,8 @@ import type { CompleteRequest } from '../input/suggest-types.js';
 import { createLiveNarrator } from './live-narrator.js';
 import {
   buildNarrationUser, emptyEvidence, pushTool, appendAssistant, markToolResult,
-  redactNarrationText, validateNarration, NARRATE_LINE_MAX, NARRATE_TOOL_WINDOW,
+  normalizeNarrationText, validateNarration, NARRATE_ASSISTANT_TAIL, NARRATE_LINE_MAX,
+  NARRATE_TOOL_INPUT_MAX, NARRATE_TOOL_WINDOW,
 } from './narration-context.js';
 import {
   decideNarration, isNarrationFresh, shouldNarrate, NARRATE_GRACE_MS, NARRATE_MIN_INTERVAL_MS,
@@ -71,24 +72,29 @@ describe('shouldNarrate', () => {
 });
 
 describe('narration context', () => {
-  it('redacts token-shaped and NAME=value secrets plus control chars', () => {
-    const key = 'sk-ant-' + 'a'.repeat(30);
-    const gh = 'ghp_' + 'b'.repeat(36);
-    const out = redactNarrationText(`use ${key} and ${gh} OPENAI_API_KEY=${'c'.repeat(20)} \x1b[2Jx\u202e`);
-    expect(out).not.toContain(key);
-    expect(out).not.toContain(gh);
-    expect(out).not.toContain('c'.repeat(20));
-    expect(out).toContain('[REDACTED:anthropic]');
+  it('collapses whitespace and strips control chars without redacting content', () => {
+    const hash = '3f2a9c0b7d1e4f6a8b5c2d9e0f1a3b4c5d6e7f80';
+    const out = normalizeNarrationText(`git  show\n\t${hash} \x1b[2Jx\u202e`);
+    expect(out).toContain(`git show ${hash}`);
+    expect(out).not.toContain('REDACTED');
     expect(out).not.toMatch(/[\x00-\x1f\u202e]/);
   });
-  it('builds a bounded, redacted user message', () => {
-    const ev = emptyEvidence(`  fix it with token ${'sk-ant-' + 'z'.repeat(30)}  `);
+  it('bounds the work per event for very large inputs', () => {
+    const ev = emptyEvidence('x');
+    pushTool(ev, { id: 't1', name: 'write_file', input: 'y '.repeat(100_000) });
+    expect(ev.tools[0]?.input.length).toBeLessThanOrEqual(NARRATE_TOOL_INPUT_MAX + 1);
+    appendAssistant(ev, 'w '.repeat(100_000));
+    expect(ev.assistantTail.length).toBeLessThanOrEqual(NARRATE_ASSISTANT_TAIL * 2);
+  });
+  it('builds a bounded user message', () => {
+    const ev = emptyEvidence(`  fix   the\nretry layer  ${'z'.repeat(400)}`);
     for (let i = 0; i < 6; i++) pushTool(ev, { id: `t${i}`, name: 'bash', input: `{"command":"${'x'.repeat(200)}"}` });
     markToolResult(ev, 't5', true);
     appendAssistant(ev, 'y'.repeat(1000) + ' TAIL');
     expect(ev.tools).toHaveLength(NARRATE_TOOL_WINDOW);
     const msg = buildNarrationUser(ev);
-    expect(msg).not.toContain('z'.repeat(30));
+    expect(msg).toContain('User request: fix the retry layer');
+    expect(msg).not.toContain('z'.repeat(250));
     expect(msg).toContain('[error]');
     expect(msg).toContain('TAIL');
     expect(msg).not.toContain('t0');
