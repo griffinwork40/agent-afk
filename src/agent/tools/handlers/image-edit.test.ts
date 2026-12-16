@@ -579,7 +579,7 @@ describe('image_edit handler', () => {
     const result = await handler(
       { prompt: 'test', image_paths: [refImagePath], output_path: linkPath },
       signal,
-      { cwd: tmpDir, sessionId: 'edit-symlink-escape', resolveBase: tmpDir, writeRoots: [tmpDir!] },
+      { sessionId: 'edit-symlink-escape', resolveBase: tmpDir, writeRoots: [tmpDir!] },
     );
 
     expect(result.isError).toBe(true);
@@ -606,7 +606,7 @@ describe('image_edit handler', () => {
     const result = await handler(
       { prompt: 'test', image_paths: [refImagePath], output_path: linkPath },
       signal,
-      { cwd: tmpDir, sessionId: 'edit-symlink-deny', resolveBase: tmpDir, writeRoots: [tmpDir!, homeDir] },
+      { sessionId: 'edit-symlink-deny', resolveBase: tmpDir, writeRoots: [tmpDir!, homeDir] },
     );
 
     expect(result.isError).toBe(true);
@@ -680,7 +680,7 @@ describe('image_edit handler', () => {
       const result = await handler(
         { prompt: 'test', image_paths: [refImagePath], output_path: accessPath },
         signal,
-        { cwd: tmpDir, sessionId: 'edit-dirlink-escape', resolveBase: tmpDir, writeRoots: [tmpDir!] },
+        { sessionId: 'edit-dirlink-escape', resolveBase: tmpDir, writeRoots: [tmpDir!] },
       );
 
       expect(result.isError).toBe(true);

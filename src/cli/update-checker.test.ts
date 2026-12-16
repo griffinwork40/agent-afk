@@ -36,6 +36,14 @@ vi.mock('../utils/json-file.js', async (importOriginal) => {
   return { ...actual, writeJsonFile: vi.fn() };
 });
 
+// Mock resolveNpmCli so triggerAutoUpdate tests are hermetic and
+// deterministic: return a predictable fake path that SEMVER_RE cannot
+// trip over, and that lets the spawn assertion use a stable string.
+const FAKE_NPM_CLI = '/fake/node/lib/node_modules/npm/bin/npm-cli.js';
+vi.mock('../utils/npm-cli.js', () => ({
+  resolveNpmCli: vi.fn(() => FAKE_NPM_CLI),
+}));
+
 // ---------------------------------------------------------------------------
 // https mock — used by fetchLatestVersion tests
 // vi.hoisted() is required so the variable is available inside the vi.mock()
@@ -89,6 +97,7 @@ function buildFakeHttp(
 import { readFileSync, writeFileSync, existsSync, unlinkSync } from 'fs';
 import { spawn } from 'child_process';
 import { getVersion } from './version.js';
+import { resolveNpmCli } from '../utils/npm-cli.js';
 import { writeJsonFile } from '../utils/json-file.js';
 import {
   checkForUpdates,
@@ -110,6 +119,7 @@ const mockExistsSync = vi.mocked(existsSync);
 const mockUnlinkSync = vi.mocked(unlinkSync);
 const mockSpawn = vi.mocked(spawn);
 const mockGetVersion = vi.mocked(getVersion);
+const mockResolveNpmCli = vi.mocked(resolveNpmCli);
 const pendingFile = join(FAKE_CACHE_DIR, 'pending-update.json');
 const cacheFile = join(FAKE_CACHE_DIR, 'update-check.json');
 const ONE_HOUR_MS = 60 * 60 * 1000;
@@ -124,6 +134,7 @@ describe('update-checker', () => {
     // clearAllMocks() does not reset implementations set via mockReturnValue,
     // so re-pin the default here to stop per-test prerelease overrides leaking.
     mockGetVersion.mockReturnValue('1.10.1');
+    mockResolveNpmCli.mockReturnValue(FAKE_NPM_CLI);
     delete process.env['NO_UPDATE_NOTIFIER'];
     delete process.env['CI'];
   });
@@ -273,7 +284,7 @@ describe('update-checker', () => {
       const output = stderrSpy.mock.calls.map((c) => c[0]).join('');
       expect(output).toContain('1.10.1');
       expect(output).toContain('1.11.0');
-      expect(output).toContain('npm install -g --allow-scripts=agent-afk agent-afk');
+      expect(output).toContain('afk update');
       expect(output).not.toContain('Major release');
     });
 
@@ -283,7 +294,7 @@ describe('update-checker', () => {
       expect(output).toContain('Major release');
       expect(output).toContain('not installed automatically');
       expect(output).toContain('releases/tag/v6.0.0');
-      expect(output).toContain('npm install -g --allow-scripts=agent-afk agent-afk@6.0.0');
+      expect(output).toContain('afk update');
     });
   });
 
@@ -315,10 +326,21 @@ describe('update-checker', () => {
         expect.objectContaining({ indent: 0 }),
       );
       expect(mockSpawn).toHaveBeenCalledWith(
-        'npm',
-        ['install', '-g', '--allow-scripts=agent-afk', 'agent-afk@1.11.0'],
-        expect.objectContaining({ detached: true, stdio: 'ignore' }),
+        process.execPath,
+        [FAKE_NPM_CLI, 'install', '-g', '--allow-scripts=agent-afk', 'agent-afk@1.11.0'],
+        expect.objectContaining({ detached: true, stdio: 'ignore', windowsHide: true }),
       );
+    });
+
+    it('does not write pending marker when resolveNpmCli returns undefined', () => {
+      mockExistsSync.mockReturnValue(false); // no in-flight marker
+      mockResolveNpmCli.mockReturnValue(undefined);
+      triggerAutoUpdate('1.11.0');
+
+      // The marker must NOT be written — it would debounce all future
+      // triggerAutoUpdate calls for PENDING_TTL_MS with no install attempted.
+      expect(mockWriteJsonFile).not.toHaveBeenCalled();
+      expect(mockSpawn).not.toHaveBeenCalled();
     });
 
     it('rejects malicious version strings', () => {
