@@ -20,6 +20,7 @@ import { quotaWindowsFromRecord, quotaWindowsFromSnapshot } from '../../quota-in
 import { readUsageRecord, ANTHROPIC_OAUTH } from '../../../agent/usage/usage-snapshot.js';
 import { formatQuotaUsage } from '../../quota-footer.js';
 import { contextRatio } from './shared.js';
+import type { ContextSampler } from '../../context-sampler.js';
 import { resolveAutoResumeOnUsageLimit } from '../../config.js';
 import { divider } from '../../render/divider.js';
 import { detectTurnSeparator } from '../../_lib/capture-mode.js';
@@ -73,6 +74,11 @@ export function printTurnFooter(
   // above the live overlay. Defaults to console.log for direct callers
   // that don't have a compositor lifecycle (tests, standalone).
   write: (line: string) => void = console.log,
+  // Optional sampler: when present, contextRatio uses sampler.getRatio()
+  // first (the auth-aware value from the provider), so ChatGPT-OAuth sessions
+  // that have a >272K context window never trigger the spurious 'over' tier
+  // that the pure stats fallback produces when it divides by the API-key limit.
+  sampler?: ContextSampler,
 ): void {
   if (!meta) return;
   const parts: string[] = [];
@@ -87,8 +93,9 @@ export function printTurnFooter(
   if (parts.length > 0) {
     write(palette.dim('   ◦ ' + parts.join('  ·  ')));
   }
-  const contextPct = contextRatio(stats);
-  const contextLimit = contextLimitFor(stats.model);
+  const contextPct = contextRatio(stats, sampler);
+  const detail = sampler?.getDetail();
+  const contextLimit = detail && detail.limit > 0 ? detail.limit : contextLimitFor(stats.model);
   const usage = formatContextUsage(contextPct ?? 0, contextLimit);
   if (usage.text !== null) {
     // Escalation is by severity/color, not by suppression: the footer already

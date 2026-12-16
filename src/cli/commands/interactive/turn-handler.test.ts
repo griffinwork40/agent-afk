@@ -2733,6 +2733,63 @@ describe('printTurnFooter — subscription-quota line', () => {
   });
 });
 
+describe('printTurnFooter — sampler suppresses spurious over-tier on ChatGPT-OAuth/Astra', () => {
+  // Invariant: an OAuth Astra session with ~400K tokens used of 828,400 effective
+  // must NOT render the error-coloured 'context OVER' line (item 1 fix, PR #5768).
+  // Without the sampler the footer divides by the 272K API-key window and would
+  // compute contextPct ≈ 1.47 → 'over'. With the sampler it uses detail.limit =
+  // 828_400 → contextPct ≈ 0.48 → 'quiet' (no context line at all).
+  it('uses sampler detail.limit when positive and suppresses over tier', () => {
+    const stats = makeStats();
+    // Simulate ~400K tokens in turn stats (would trigger 'over' at 272K limit)
+    stats.turnTokens.push({ input: 390_000, output: 10_000, cache: 0 });
+
+    const sampler = {
+      getRatio: () => 400_000 / 828_400, // ~0.483 — quiet tier
+      getDetail: () => ({ used: 400_000, limit: 828_400, percentage: 48.3 }),
+      onTurn: async () => {},
+      refresh: async () => {},
+    };
+
+    const written: string[] = [];
+    printTurnFooter(
+      { durationMs: 1000, totalCostUsd: 0.05 },
+      stats,
+      (line) => written.push(line),
+      sampler as unknown as Parameters<typeof printTurnFooter>[3],
+    );
+
+    const joined = written.join('\n');
+    expect(joined).not.toContain('OVER');
+    expect(joined).not.toContain('silently truncated');
+  });
+
+  it('shows caution tier at 85% of sampler limit, not over', () => {
+    const stats = makeStats();
+    stats.turnTokens.push({ input: 390_000, output: 10_000, cache: 0 });
+
+    const usedTokens = Math.round(828_400 * 0.85);
+    const sampler = {
+      getRatio: () => 0.85,
+      getDetail: () => ({ used: usedTokens, limit: 828_400, percentage: 85 }),
+      onTurn: async () => {},
+      refresh: async () => {},
+    };
+
+    const written: string[] = [];
+    printTurnFooter(
+      { durationMs: 1000 },
+      stats,
+      (line) => written.push(line),
+      sampler as unknown as Parameters<typeof printTurnFooter>[3],
+    );
+
+    const joined = written.join('\n');
+    expect(joined).not.toContain('OVER');
+    expect(joined).toContain('approaching limit');
+  });
+});
+
 describe('runTurn — terminal-state dedup: trailing \\n\\n committed-block case (#1407)', () => {
   // When the model emits a trailing \n\n after the terminal-state block the
   // markdown renderer detects a block boundary DURING streaming and commits

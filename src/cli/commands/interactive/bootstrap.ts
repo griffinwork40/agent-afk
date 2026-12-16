@@ -28,10 +28,14 @@ import { withContinuationDispose } from '../../../agent/subagent/continuation-di
 // import path every existing caller uses.
 export { buildAgentSession } from './bootstrap-session-builder.js';
 
-async function createContextSampler(session: ReturnType<typeof buildAgentSession>, resumed: boolean): Promise<ContextSampler> {
-  const sampler = new ContextSampler(session);
-  if (resumed) await sampler.refresh();
-  return sampler;
+async function createContextSampler(session: ReturnType<typeof buildAgentSession>): Promise<ContextSampler> {
+  // Contract: do NOT call sampler.refresh() here even for resumed sessions.
+  // ProviderRouter.getContextUsage() returns {} until lane() sets `active`
+  // (which happens during waitForInitialization()). An early refresh always
+  // reads nothing and leaves the footer showing 'ctx ?' on first paint.
+  // The post-init refresh in loop-iteration.ts fires after waitForInitialization()
+  // resolves and correctly populates the sampler for all session types.
+  return new ContextSampler(session);
 }
 
 /**
@@ -184,7 +188,7 @@ export async function bootstrapSession(
   wireSessionSidebands(sessionRef, rootManager, composeExecutor, backgroundRegistry);
 
   // Resume rebinds the sampler source and resets its cache.
-  const contextSampler = await createContextSampler(session, Boolean(resumeTarget));
+  const contextSampler = await createContextSampler(session);
 
   const maxTurnsNum = parseInt(options.maxTurns, 10);
   const slashCtx: SlashContext = createReplSlashContext({

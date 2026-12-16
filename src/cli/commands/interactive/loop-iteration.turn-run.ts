@@ -229,6 +229,7 @@ export async function runOneTurn(
     ctx.stats.thinkingUi ?? ctx.options.thinkingUi,
     ctx.completionWriter,
     surface.toRunTurnRefs(buildPrompt(ctx.stats.permissionMode)),
+    ctx.contextSampler,
   );
 
   // Release the mascot band's opacity-toggle reservation between turns so
