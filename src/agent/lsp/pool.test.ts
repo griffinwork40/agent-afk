@@ -20,7 +20,7 @@ import {
 } from './__test-utils__/fake-lsp-server.js';
 import { LspServerPool, getIdleShutdownMs, DEFAULT_LSP_IDLE_SHUTDOWN_MS } from './pool.js';
 import { CrashLoopGuard } from './crash-loop-guard.js';
-import { LspClientError } from './client.js';
+import { LspClient, LspClientError } from './client.js';
 import { withPooledFile, awaitSyncDiagnostics } from './query.js';
 import { DiagnosticsStore } from './diagnostics-store.js';
 import { pathToFileURL } from 'node:url';
@@ -153,20 +153,28 @@ describe('LspServerPool', () => {
     expect(spawnCount(logFile)).toBe(2);
   }, 10_000);
 
-  it('kills a start every acquirer abandoned after the grace window', async () => {
-    // Relies on setup() writing a logFile so readFakeLog() can find the pid.
-    // The logFile path is embedded in the fake server script by writeFakeLspServer.
-    const { logFile, spec } = setup({ silent: true });
-    const pool = newPool({ abandonedStartGraceMs: 50 });
-    const err = await pool.acquire(spec, tempDir, { timeoutMs: 100 }).catch((e: unknown) => e);
-    expect((err as LspClientError).kind).toBe('timeout');
-    await until(() => pool.size === 0);
-    // Wait for the server process itself to exit, not just pool eviction.
-    await until(() => {
-      const log = readFakeLog(logFile);
-      const pid = log.find((e) => e.spawn !== undefined)?.spawn;
-      return pid === undefined || !pidAlive(pid);
+  it('a timeout-abandoned start keeps warming and evicts once its init deadline fires', async () => {
+    // A silent server whose only acquirer times out must keep warming (not be
+    // grace-killed). Once the client's own initialize deadline fires the entry
+    // is counted as a crash and evicted.
+    const { spec } = setup({ silent: true });
+    const guard = new CrashLoopGuard({ now: () => Date.now() });
+    // Short startClient timeout (200 ms) so the test does not wait 30 s.
+    // warmingKillMultiplier: 0 suppresses the 2×callerBudget cap so the entry
+    // stays alive until the client's own 200 ms deadline fires (not 2×50=100 ms).
+    const pool = newPool({
+      guardFor: () => guard,
+      warmingKillMultiplier: 0,
+      startClient: (s, root) => LspClient.start(s, root, { timeoutMs: 200 }),
     });
+    const err = await pool.acquire(spec, tempDir, { timeoutMs: 50 }).catch((e: unknown) => e);
+    expect((err as LspClientError).kind).toBe('timeout');
+    // Entry stays alive while the start is still warming.
+    expect(pool.size).toBe(1);
+    // After the client's own init deadline (200 ms) the entry is evicted and
+    // the timeout is counted as an incident.
+    await until(() => pool.size === 0, 3000);
+    expect(guard.recentCrashes).toBe(1);
   }, 10_000);
 
   it('disposeAll awaits the dispose promise of an evicted client (#5255)', async () => {

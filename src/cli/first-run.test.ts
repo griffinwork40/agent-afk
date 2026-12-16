@@ -86,6 +86,7 @@ describe('needsCredentialGate', () => {
 describe('runFirstRunDetector', () => {
   let stderrSpy: ReturnType<typeof vi.spyOn>;
   let exitSpy: ReturnType<typeof vi.spyOn>;
+  let logSpy: ReturnType<typeof vi.spyOn>;
   let originalIsTTY: boolean | undefined;
   const originalStdoutTTY = process.stdout.isTTY;
 
@@ -95,6 +96,7 @@ describe('runFirstRunDetector', () => {
     vi.stubEnv('AFK_DAEMON_TASK', undefined);
     vi.clearAllMocks();
     stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
   });
 
@@ -254,8 +256,106 @@ describe('runFirstRunDetector', () => {
     expect(runAuthWizard).not.toHaveBeenCalled();
   });
 
+  it('short-circuits on a token even when status is unusable (token + refresh-failed)', async () => {
+    // `preloadClaudeKeychainOAuth` can return both a token AND an unusable status
+    // when the refresh attempt failed but the existing token is still usable
+    // (e.g. not yet expired). `refreshedToken` is truthy so `credential` is set
+    // and `if (credential) return` fires before the unusable-login gate — the
+    // wizard must NOT be called and the process must NOT exit.
+    vi.mocked(providerForModel).mockReturnValue('anthropic-direct');
+    vi.mocked(preloadClaudeKeychainOAuth).mockResolvedValue({
+      token: 'tok-valid',
+      status: 'refresh-failed' as const,
+    });
+    vi.mocked(loadCredential).mockReturnValue(undefined);
+    Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
+
+    await runFirstRunDetector(commandFor());
+
+    expect(runAuthWizard).not.toHaveBeenCalled();
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
   it('does not attempt a refresh for non-gated commands', async () => {
     await runFirstRunDetector(commandFor('doctor'));
     expect(preloadClaudeKeychainOAuth).not.toHaveBeenCalled();
+  });
+
+  // ── Stored login present but unusable (damaged Keychain item) ──────────
+  // The gate must NOT drop into the first-time auth wizard here: the wizard
+  // claims auto-detection without saying it was tried, and pasting the key it
+  // asks for silently moves the user onto paid API billing. It explains the
+  // case and exits non-zero instead.
+
+  function stubNoCredential() {
+    vi.mocked(loadCredential).mockReturnValue(undefined);
+    vi.mocked(providerForModel).mockReturnValue('anthropic-direct');
+    Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
+  }
+
+  it.each([
+    ['unreadable', 'damaged'],
+    ['no-token', 'holds no sign-in information'],
+    ['expired-no-refresh', 'has expired'],
+    ['refresh-failed', 'temporary network problem'],
+  ] as const)('interactive: explains the unusable stored login (%s) and exits 1 without the wizard', async (status, reason) => {
+    stubNoCredential();
+    vi.mocked(preloadClaudeKeychainOAuth).mockResolvedValue({ status });
+
+    await runFirstRunDetector(commandFor());
+
+    expect(runAuthWizard).not.toHaveBeenCalled();
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(stderrSpy).not.toHaveBeenCalled();
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Claude Code login saved in your Keychain'));
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining(reason));
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('run `claude`'));
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('`/login`'));
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('run afk again'));
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('run `afk login`'));
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('billed as API usage'));
+  });
+
+  it('daemon with a genuinely absent stored login keeps the original unattended message', async () => {
+    stubNoCredential();
+    vi.mocked(preloadClaudeKeychainOAuth).mockResolvedValue({ status: 'no-login' });
+
+    await runFirstRunDetector(commandFor('daemon'));
+
+    expect(runAuthWizard).not.toHaveBeenCalled();
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(stderrSpy).toHaveBeenCalledWith(
+      'agent-afk: No Anthropic credential found. Run `afk login` to authenticate.\n',
+    );
+  });
+
+  it('interactive: a genuinely absent stored login (no-login) still shows the wizard', async () => {
+    stubNoCredential();
+    vi.mocked(preloadClaudeKeychainOAuth).mockResolvedValue({ status: 'no-login' });
+    vi.mocked(runAuthWizard).mockResolvedValue(undefined);
+
+    await runFirstRunDetector(commandFor());
+
+    expect(runAuthWizard).toHaveBeenCalledOnce();
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(logSpy).not.toHaveBeenCalled();
+  });
+
+  it('unattended: an unusable stored login keeps the original prefix and adds the reason', async () => {
+    vi.mocked(loadCredential).mockReturnValue(undefined);
+    vi.mocked(providerForModel).mockReturnValue('anthropic-direct');
+    vi.mocked(preloadClaudeKeychainOAuth).mockResolvedValue({ status: 'unreadable' });
+    Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
+
+    await runFirstRunDetector(commandFor());
+
+    expect(runAuthWizard).not.toHaveBeenCalled();
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    const stderr = stderrSpy.mock.calls.flat().join('');
+    expect(stderr).toContain('agent-afk: No Anthropic credential found.');
+    expect(stderr).toContain('Claude Code login saved in your Keychain');
+    expect(stderr).toContain('`claude`');
+    expect(stderr).toContain('`/login`');
+    expect(stderr).toContain('billed as API usage');
   });
 });

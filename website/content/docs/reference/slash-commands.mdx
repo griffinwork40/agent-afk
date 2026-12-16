@@ -285,18 +285,6 @@ Hint: None
 
 Flags: `on`, `off`
 
-### `/font-size`
-
-Get or set the terminal font size in Cursor / VS Code
-
-Usage: `/font-size [size] [editor]`
-
-Aliases: None
-
-Hint: Direct shortcut to the terminal_font_size tool — bypasses the LLM and the first-write permission prompt. Examples: `/font-size` (read all), `/font-size 18` (set all), `/font-size 14 cursor` (set Cursor only).
-
-Flags: None
-
 ### `/fork`
 
 Duplicate this conversation into a new, independent session
@@ -534,6 +522,18 @@ Usage: `/peers`
 Aliases: None
 
 Hint: Use to discover other afk REPL sessions you can send messages to. Shows name, id, surface, state, peerInbox, cwd, and branch.
+
+Flags: None
+
+### `/persistent`
+
+Keep working on one request until done, blocked, or a deadline
+
+Usage: `/persistent [on [duration]\|off\|status]`
+
+Aliases: None
+
+Hint: When a task needs hours of unattended work (waiting on CI, retrying, verifying), /persistent on 4h keeps the model going until it calls persistent_done or the deadline passes.
 
 Flags: None
 
@@ -874,6 +874,18 @@ Usage: `/get-started`
 Aliases: None
 
 Hint: When someone is setting up AFK for the first time or asks how to get going — triggers on `/get-started`, 'how do I start', 'set me up', 'onboard me', or a fresh install with no AFK.md and unconfigured capabilities. Best run in the interactive REPL.
+
+Flags: None
+
+### `/gmail-setup`
+
+Guide the user through Gmail setup for AFK. Uses sanctioned `afk gmail` subcommands to check gog CLI install status, verify authenticated accounts, set the default account, and configure the accounts allowlist — OAuth tokens are stored in the OS keychain and never enter the model context. Use when the user wants to connect Gmail, set up gmail_search/gmail_read tools, or configure which accounts AFK can access.
+
+Usage: `/gmail-setup`
+
+Aliases: None
+
+Hint: When the user wants to set up Gmail for AFK, connect a Google account, enable gmail_search or gmail_read tools, or configure Gmail account settings. Triggers on "set up gmail", "connect gmail", "gmail setup", "add google account", or when AFK_GMAIL_DEFAULT_ACCOUNT is unset and the user asks about Gmail tools.
 
 Flags: None
 

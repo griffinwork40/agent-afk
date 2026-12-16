@@ -180,3 +180,15 @@ describe('buildBeforeTurnEnd — stopDispatchedBySeam (#2957)', () => {
     expect(wiring.stopDispatchedBySeam).toBe(true);
   });
 });
+
+describe('buildBeforeTurnEnd — shouldStopRound fails closed (#5762)', () => {
+  it('stops automatic work instead of throwing into the provider loop', async () => {
+    const deps = { ...makeDeps(), getConfig: () => { throw new Error('config broke'); } } as StopHookWiringDeps;
+    const cb = buildBeforeTurnEnd(deps);
+    await expect(cb.shouldStopRound?.(0, new AbortController().signal)).resolves.toBe(true);
+  });
+  it('still admits when persistent mode is off', async () => {
+    const cb = buildBeforeTurnEnd(makeDeps());
+    await expect(cb.shouldStopRound?.(0, new AbortController().signal)).resolves.toBe(false);
+  });
+});

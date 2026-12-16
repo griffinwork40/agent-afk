@@ -48,9 +48,8 @@ describe('CHILD_ALLOWED_TOOLS', () => {
     expect(CHILD_ALLOWED_TOOLS).toContain('state_query');
   });
 
-  it("does NOT include 'state_put', 'state_cas', or 'state_delete'", () => {
+  it("does NOT include 'state_put' or 'state_delete'", () => {
     expect(CHILD_ALLOWED_TOOLS).not.toContain('state_put');
-    expect(CHILD_ALLOWED_TOOLS).not.toContain('state_cas');
     expect(CHILD_ALLOWED_TOOLS).not.toContain('state_delete');
   });
 
@@ -192,14 +191,13 @@ describe('RECON_ALLOWED_TOOLS (read-only skill child allowlist)', () => {
 
   it("does NOT include state write tools", () => {
     expect(RECON_ALLOWED_TOOLS).not.toContain('state_put');
-    expect(RECON_ALLOWED_TOOLS).not.toContain('state_cas');
+    // state_cas removed
     expect(RECON_ALLOWED_TOOLS).not.toContain('state_delete');
   });
 
   it('EXCLUDES side-effecting + environment tools', () => {
     for (const t of [
       'send_telegram',
-      'terminal_font_size',
       'ask_question',
       'browser_open',
       'browser_act',

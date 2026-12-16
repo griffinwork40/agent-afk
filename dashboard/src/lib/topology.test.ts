@@ -66,7 +66,6 @@ describe('categorizeToolName', () => {
     expect(categorizeToolName('read_witness')).toBe('read');
     expect(categorizeToolName('search_witness')).toBe('read');
     expect(categorizeToolName('get_facet')).toBe('read');
-    expect(categorizeToolName('clipboard_read')).toBe('read');
   });
 
   it('classifies write tools', () => {

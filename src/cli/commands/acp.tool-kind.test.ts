@@ -11,7 +11,7 @@ const groups: [ToolKind, string[]][] = [
   ['execute', ['bash', 'test_run']], ['fetch', ['web_scrape', 'web_request']],
   ['think', ['agent', 'skill', 'compose', 'remote_agent', 'model_complete']],
   ['switch_mode', ['exit_plan_mode']],
-  ['other', ['code_symbols', 'worktree', 'browser_open', 'browser_observe', 'browser_act', 'browser_screenshot', 'browser_close', 'memory_update', 'procedure_write', 'workspace_publish', 'workspace_subscribe', 'state_put', 'state_cas', 'state_delete', 'config_set', 'terminal_font_size', 'create_schedule', 'update_schedule', 'cancel_schedule', 'cancel_background_job', 'send_message_to_agent', 'send_to_session', 'send_telegram', 'image_generate', 'image_edit', 'artifact_publish', 'wait_for', 'ask_question', 'clipboard_read', 'clipboard_write', 'mcp__fs__read_file', '', 'new_tool']],
+  ['other', ['code_symbols', 'worktree', 'browser_open', 'browser_observe', 'browser_act', 'browser_screenshot', 'browser_close', 'memory_update', 'procedure_write', 'workspace_publish', 'workspace_subscribe', 'state_put', 'state_delete', 'config_set', 'create_schedule', 'update_schedule', 'cancel_schedule', 'cancel_background_job', 'send_message_to_agent', 'send_to_session', 'send_telegram', 'image_generate', 'image_edit', 'artifact_publish', 'wait_for', 'ask_question', 'clipboard_write', 'mcp__fs__read_file', '', 'new_tool']],
 ];
 const cwd = path.resolve('workspace');
 describe('ACP tool display classification', () => {

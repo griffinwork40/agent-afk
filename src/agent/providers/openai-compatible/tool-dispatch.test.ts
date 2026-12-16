@@ -839,6 +839,61 @@ describe('OpenAICompatibleQuery — tool dispatch (slice 3)', () => {
     vi.unstubAllEnvs();
   });
 
+  // Six tool rounds with ~3 KB results; the sixth reports a footprint between
+  // the relief mark (80% of 128k = 102,400) and the guard (95% = 121,600).
+  const reliefScript = (): ScriptedTurn[] => {
+    const rounds = Array.from({ length: 6 }, (_, i) => {
+      const t = toolCallTurn(`r${i}`);
+      t.chunks[0]!.choices![0]!.delta!.tool_calls![0]!.function!.arguments = JSON.stringify({ msg: 'x'.repeat(3000) });
+      t.chunks[1]!.usage = i === 5
+        ? { prompt_tokens: 104000, completion_tokens: 100, total_tokens: 104100 }
+        : { prompt_tokens: 1000, completion_tokens: 100, total_tokens: 1100 };
+      return t;
+    });
+    return [...rounds, { chunks: [
+      { choices: [{ delta: { content: 'Task finished.' } }] },
+      { choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 60000, completion_tokens: 10, total_tokens: 60010 } },
+    ] }];
+  };
+  const toolContents = (call: number): string[] =>
+    (createCalls[call]!.args.messages as Array<{ role: string; content: string }>).filter(m => m.role === 'tool').map(m => m.content);
+  const CLEARED = '[tool result cleared to reclaim context';
+
+  it('relieves a child that crosses the relief mark below the guard, and the loop continues to a normal stop', async () => {
+    const fixture = makeDispatcher();
+    scriptedTurns = reliefScript();
+    // Skill-fork shape: no parentSessionId, only the fork-stamped output cap.
+    const q = new OpenAICompatibleQuery({
+      auth: { apiKey: 'sk', source: 'config' }, model: 'gpt-4o-mini', synthesizedSessionId: 'sid',
+      promptStream: singleInput('go'), config: baseConfig({ subagentId: 'child', subagentToolOutputCapBytes: 100_000 }), toolDispatcher: fixture.dispatcher,
+    });
+    const events = await collect(q);
+    // All 7 scripted model calls ran: relief did not end the turn.
+    expect(createCalls).toHaveLength(7);
+    expect(fixture.handlerCalls).toHaveLength(6);
+    // The request sent after relief carries placeholders for the 2 results
+    // older than the 4 most recent, and the 4 most recent intact.
+    const sent = toolContents(6);
+    expect(sent).toHaveLength(6);
+    expect(sent.slice(0, 2).every(c => c.startsWith(CLEARED))).toBe(true);
+    expect(sent.slice(2).every(c => c.startsWith('echoed:') && c.length > 3000)).toBe(true);
+    expect(events.some(e => e.type === 'assistant.message' && e.text.includes('Task finished.'))).toBe(true);
+    const completed = events.at(-1);
+    expect(completed?.type === 'turn.completed' && completed.usage.stopReason).not.toBe('context_pressure_wind_down');
+  });
+
+  it('leaves a top-level session untouched at the same footprint', async () => {
+    const fixture = makeDispatcher();
+    scriptedTurns = reliefScript();
+    const q = new OpenAICompatibleQuery({
+      auth: { apiKey: 'sk', source: 'config' }, model: 'gpt-4o-mini', synthesizedSessionId: 'sid',
+      promptStream: singleInput('go'), config: baseConfig(), toolDispatcher: fixture.dispatcher,
+    });
+    await collect(q);
+    expect(createCalls).toHaveLength(7);
+    expect(toolContents(6).some(c => c.startsWith(CLEARED))).toBe(false);
+  });
+
   it('caps tool rounds at an explicit maxToolUseIterations, then runs a non-dispatching wind-down round', async () => {
     // Explicit cap of 3 → 3 tool rounds, then ONE non-dispatching wind-down round
     // where the model answers in text (no silent stop). Mirrors anthropic-direct's

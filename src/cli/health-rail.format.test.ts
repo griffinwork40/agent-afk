@@ -71,6 +71,14 @@ describe('formatHealthRail', () => {
     expect(result).toContain('0 subs');
   });
 
+  it('does not claim zero occupancy for unknown resumed context', () => {
+    const result = stripAnsi(formatHealthRail(
+      { totalTurns: 5, elapsedMs: 0, toolCalls: 0, activeSubs: 0, totalSubs: 0, activeProcs: 0, totalProcs: 0, contextRatio: undefined },
+      120,
+    ));
+    expect(result).toContain('ctx ?');
+  });
+
   it('includes context percentage', () => {
     const result = stripAnsi(formatHealthRail(
       { totalTurns: 0, elapsedMs: 0, toolCalls: 0, activeSubs: 0, totalSubs: 0, activeProcs: 0, totalProcs: 0, contextRatio: 0.34 },

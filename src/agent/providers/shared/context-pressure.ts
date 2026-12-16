@@ -3,6 +3,7 @@ import { emitSessionPhase } from '../../trace/emit.js';
 import type { TraceSink } from '../../trace/index.js';
 
 export const CONTEXT_PRESSURE_WIND_DOWN = 'context_pressure_wind_down';
+export const CONTEXT_PRESSURE_RELIEF = 'context_pressure_relief';
 export const CONTEXT_PRESSURE_NOTE =
   'Context capacity is nearly exhausted. Do not request tools. Return partial findings, saved work, and remaining steps now.';
 // Contract: INV-034 uses ONE request footprint, never summed usage. Three bytes
@@ -16,6 +17,12 @@ export const CONTEXT_PRESSURE_NOTE =
 //     with observed failures. NOT a guaranteed server cutoff.
 //   - operational threshold: policy applied by this guard. A fraction of the
 //     effective provider-route limit, configurable via AFK_CONTEXT_GUARD_PCT.
+//   - relief threshold: child-only early-relief mark below the operational
+//     threshold. Configurable via AFK_CONTEXT_RELIEF_PCT (default 80). When a
+//     forked child crosses this mark, old tool results are cleared in place so
+//     the tool loop continues. Both the openai-compatible and anthropic-direct
+//     providers implement relief; the 95% guard and its wind-down (openai-compat
+//     only) are unaffected.
 export function projectedContextTokens(lastRoundTokens: number, appendedBytes: number): number {
   return Math.ceil(lastRoundTokens + appendedBytes / 3);
 }
@@ -33,22 +40,9 @@ export function projectedContextTokens(lastRoundTokens: number, appendedBytes: n
  * 1 batch early (82nd of 82 batches). Higher fractions fired too late for
  * dead-6 (real ctx 278k already past the 272k route limit).
  *
- * Anthropic-path parity: the same `projectedContextTokens` helper could be
- * used, but wiring it into the Anthropic loop requires non-trivial changes that
- * go beyond a 'small change':
- *   1. `TurnAccumulator.usage.contextWindowTokens` is set AFTER each round
- *      completes (`addRoundUsage`), so a pre-send check must use the previous
- *      round's value — the same stale-by-one-round pattern the OpenAI path uses
- *      for `lastUsage`, but there is no equivalent accessible field in
- *      `RunTurnInput` today.
- *   2. `contextLimitFor(model, false)` (Anthropic never uses the subscription
- *      path) would need to be called with the resolved wire model string from
- *      inside the loop, where `input.model` is available.
- *   3. The injection site is between `runToolRound` and the next `openRound`
- *      inside `loop.ts`, which already exceeds 400 lines; adding a guard block
- *      there would grow it further and require a new sub-module.
- * Net assessment: feasible with a dedicated B3 lane; not a small change to add
- * here without risking regression in the Anthropic-direct loop.
+ * Anthropic-path parity: child relief exists there (anthropic-direct/loop/
+ * context-relief.ts), but this wind-down guard does not. A request that still
+ * overflows on that path surfaces as the provider's HTTP 400.
  */
 export function contextGuardFraction(
   route: 'codex-subscription' | 'anthropic' | 'openai-api',
@@ -64,6 +58,20 @@ export function contextGuardFraction(
   return (Number.isFinite(percent) && percent >= 1 && percent <= 99 ? percent : 95) / 100;
 }
 
+/**
+ * Return the relief threshold fraction for child-only mid-turn context relief,
+ * or null when relief is disabled (0/off/false/no or invalid env).
+ *
+ * Default 80 (0.80). Valid range 1–99. Must be set below AFK_CONTEXT_GUARD_PCT
+ * (default 95) for relief to fire before the wind-down guard.
+ */
+export function contextReliefFraction(): number | null {
+  const configured = env.AFK_CONTEXT_RELIEF_PCT;
+  if (/^(0|off|false|no)$/i.test(configured ?? '')) return null;
+  const percent = Number(configured ?? '80');
+  return (Number.isFinite(percent) && percent >= 1 && percent <= 99 ? percent : 80) / 100;
+}
+
 export function contextPressure(
   lastRoundTokens: number,
   appendedBytes: number,
@@ -71,6 +79,55 @@ export function contextPressure(
   fraction = 0.95,
 ): boolean {
   return limit > 0 && projectedContextTokens(lastRoundTokens, appendedBytes) >= limit * fraction;
+}
+
+/**
+ * Shared decision function for child-only mid-turn context relief.
+ *
+ * Returns `{ projected, fraction }` when relief is due, or `null` when:
+ *   - `contextReliefFraction()` is null (disabled via env),
+ *   - `limit <= 0` (unknown model window), or
+ *   - `projectedContextTokens(lastRoundTokens, appendedBytes) < limit * fraction`.
+ *
+ * Both the openai-compatible and anthropic-direct providers call this so the
+ * relief-due decision stays in one place.
+ */
+export function contextReliefDue(
+  lastRoundTokens: number,
+  appendedBytes: number,
+  limit: number,
+): { projected: number; fraction: number } | null {
+  const fraction = contextReliefFraction();
+  if (fraction === null) return null;
+  if (limit <= 0) return null;
+  const projected = projectedContextTokens(lastRoundTokens, appendedBytes);
+  if (projected < limit * fraction) return null;
+  return { projected, fraction };
+}
+
+/**
+ * Emit a context_pressure_relief trace event with microcompaction outcome.
+ * Mirrors traceContextPressure for the child-only relief pass.
+ */
+export function traceContextPressureRelief(
+  trace: TraceSink | undefined,
+  projected: number,
+  limit: number,
+  fraction: number,
+  blocksCleared: number,
+  bytesReclaimed: number,
+): void {
+  void emitSessionPhase(trace, {
+    phase: CONTEXT_PRESSURE_RELIEF,
+    metadata: {
+      projectedTokens: projected,
+      effectiveProviderRouteLimitTokens: limit,
+      reliefThresholdTokens: Math.round(limit * fraction),
+      reliefThresholdFraction: fraction,
+      blocksCleared,
+      bytesReclaimed,
+    },
+  });
 }
 
 /**

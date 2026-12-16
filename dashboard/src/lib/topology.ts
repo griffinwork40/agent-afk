@@ -24,7 +24,7 @@ import type { SpineNode, ToolCategory } from '@/lib/topology-types';
 // lookup), with a prefix check for 'mcp__' before falling through to 'other'.
 const READ_TOOLS = new Set([
   'read_file', 'glob', 'grep', 'list_directory', 'json_query',
-  'read_witness', 'search_witness', 'get_facet', 'clipboard_read',
+  'read_witness', 'search_witness', 'get_facet',
 ]);
 
 const WRITE_TOOLS = new Set([
@@ -48,7 +48,7 @@ const BROWSER_TOOLS = new Set([
 // Storage tools — grouped under 'other' per spec.
 const STORAGE_TOOLS = new Set([
   'memory_search', 'memory_update',
-  'state_get', 'state_put', 'state_cas', 'state_delete', 'state_query',
+  'state_get', 'state_put', 'state_delete', 'state_query',
   'workspace_publish', 'workspace_query',
 ]);
 

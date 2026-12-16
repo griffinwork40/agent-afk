@@ -563,6 +563,13 @@ export interface AgentConfig {
   planExitControls?: PlanExitControls;
 
   /**
+   * Session-scoped `/persistent` state. Attached by `AgentSession` to
+   * top-level sessions only (see `agent/persistent/wiring.ts`); forks never
+   * receive it because child configs are built field-by-field.
+   */
+  persistentMode?: import('../persistent/state.js').PersistentModeState;
+
+  /**
    * Witness-layer trace writer. When provided, {@link IAgentSession}
    * emits structured trace events for tool calls, hook decisions,
    * subagent lifecycle transitions, budget breaches, aborts,
@@ -1019,8 +1026,7 @@ export interface AgentConfig {
    *
    * Parallels the structural `ask_question` strip already applied for
    * skill-dispatch sub-agents (`isSkillDispatch`), but is intentionally
-   * narrower: ONLY `ask_question` is removed — `terminal_font_size` is retained
-   * (its skill-dispatch-specific numeric-arg lure does not apply here).
+   * narrower: ONLY `ask_question` is removed.
    *
    * Interactive surfaces (REPL, Telegram) leave this unset so a human can still
    * be asked even when away-from-keyboard. Forked sub-agents default this to

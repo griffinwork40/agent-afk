@@ -61,14 +61,20 @@ def load_history(path: Path) -> list[dict]:
 
 
 def append_history(path: Path, record: dict) -> tuple[list[dict], bool]:
-    """Append *record* to the JSONL history file if its run_id is new.
+    """Append *record* to the JSONL history file if its (run_id, spec_fingerprint) pair is new.
 
     Returns ``(history, appended)`` where *appended* is ``True`` only when
     the record was actually written.  Callers must gate ``regression()`` on
     *appended* to prevent re-alerting on a duplicate publish run.
+
+    The dedup key is ``(run_id, spec_fingerprint)`` so that two arms sharing
+    the same ``run_id`` (e.g. full-eval and god-arm within the same workflow
+    attempt) but carrying different specs are both appended.
     """
     history = load_history(path)
-    if any(r["metadata"]["run_id"] == record["metadata"]["run_id"] for r in history):
+    if any(r["metadata"]["run_id"] == record["metadata"]["run_id"]
+           and r.get("spec_fingerprint") == record.get("spec_fingerprint")
+           for r in history):
         return history, False
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as stream:

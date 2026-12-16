@@ -15,6 +15,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources';
 import { ENV_SPLIT_MARKER, splitAtEnvironmentBoundary, splitAtWorkspacePreamble, composeQuerySystem } from './query-system.js';
 import type { SessionState } from './query/session-state.js';
+import { PersistentModeState } from '../../persistent/state.js';
 import type { ToolDispatcher } from './tool-dispatcher.js';
 
 // --- helpers ---
@@ -363,5 +364,25 @@ describe('composeQuerySystem — workspace preamble gate (#3924)', () => {
     // Only the shared head carries the stable cache breakpoint.
     expect((blocks[0] as { cache_control?: unknown }).cache_control).toBeDefined();
     expect((blocks[1] as { cache_control?: unknown }).cache_control).toBeUndefined();
+  });
+});
+
+describe('composeQuerySystem — persistent mode block', () => {
+  beforeEach(clearCacheEnv);
+  afterEach(clearCacheEnv);
+
+  it('inserts the block after the cached stable prefix only while on', () => {
+    const userSystem = makeAssembled('STABLE CONTENT', '- Working directory: /home/user');
+    const pm = new PersistentModeState(true);
+    const off = composeQuerySystem({ state: makeState(userSystem), systemPrefix: null, persistentMode: pm }) as ContentBlockParam[];
+    expect(off).toHaveLength(2);
+    pm.enable(3_600_000);
+    pm.beginTurn(Date.UTC(2026, 0, 1));
+    const on = composeQuerySystem({ state: makeState(userSystem), systemPrefix: null, persistentMode: pm }) as ContentBlockParam[];
+    expect(on).toHaveLength(3);
+    expect((on[0] as { text: string }).text).toBe((off[0] as { text: string }).text);
+    expect((on[0] as { cache_control?: unknown }).cache_control).toBeDefined();
+    expect((on[1] as { text: string }).text).toContain('Persistent-mode deadline: 2026-01-01T01:00:00.000Z.');
+    expect((on[2] as { text: string }).text).toContain('# Environment');
   });
 });

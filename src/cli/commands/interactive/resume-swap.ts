@@ -214,6 +214,7 @@ export async function performResumeSwap(
   // Gated on successful init (above) — attaching to a degraded session would
   // produce stale or invalid context samples.
   deps.contextSampler.attach(newSession);
+  await deps.contextSampler.refresh();
 
   // Step 10 — Re-fire plugin passthroughs (idempotent).
   // autoRegisterPluginPassthroughs is only run when init succeeded — running

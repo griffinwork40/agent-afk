@@ -99,3 +99,16 @@ jobs:
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           generate_release_notes: true
+
+  # Contract: the macOS .app/.zip/.dmg build runs AFTER the release exists and
+  # in its own job, so a broken app build can no longer skip "Create GitHub
+  # Release" (it did for v7.7.0 and v7.8.0: the ubuntu png2icns step failed,
+  # the release was never created, and agentafk.com's DMG link 404'd).
+  macos-app:
+    name: macOS app assets
+    needs: publish
+    permissions:
+      contents: write
+    uses: ./.github/workflows/macos-app.yml
+    with:
+      tag: ${{ github.ref_name }}

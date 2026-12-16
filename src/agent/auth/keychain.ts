@@ -223,7 +223,16 @@ async function runRefresh(): Promise<ClaudeLoginRefreshResult> {
     // A record whose access token is empty but which still carries a refresh
     // token can be repaired by a refresh; anything else is unusable.
     const refreshToken = readRefreshTokenOnly(blob);
-    if (refreshToken === undefined) return { status: hasOauthRecord(blob) ? 'no-token' : 'no-login' };
+    if (refreshToken === undefined) {
+      // Invariant: a blob the store DOES hold but afk cannot understand (for
+      // example data another tool truncated over the login record) must never
+      // collapse into 'no-login'. 'no-login' promises the caller there was no
+      // stored login, and the first-run gate uses that to show the first-time
+      // auth wizard, steering someone whose login exists but is damaged into
+      // pasting an API key (paid API billing) instead of re-signing in.
+      if (!hasOauthRecord(blob)) return { status: 'unreadable' };
+      return { status: 'no-token' };
+    }
     return exchangeAndWriteBack(blob, refreshToken);
   }
 

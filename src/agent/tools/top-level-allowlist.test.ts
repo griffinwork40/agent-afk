@@ -18,6 +18,7 @@ import { BUILTIN_TOOL_NAMES } from './schemas.js';
 import { MEMORY_TOOL_NAMES } from '../memory/index.js';
 import { AWARENESS_TOOL_NAMES } from '../awareness/index.js';
 import { EXIT_PLAN_MODE_TOOL_NAME } from './handlers/exit-plan-mode.js';
+import { PERSISTENT_TOOL_NAMES } from '../persistent/tools.js';
 import { WORKSPACE_TOOL_NAMES, WORKSPACE_CHILD_TOOL_NAMES } from '../workspace/index.js';
 import { STATE_TOOL_NAMES } from '../state/state-tools.js';
 import { desktopToolNames } from './desktop-surface.js';
@@ -87,6 +88,7 @@ describe('topLevelSurfaceAllowedTools', () => {
       ...WORKSPACE_TOOL_NAMES,
       ...STATE_TOOL_NAMES,
       EXIT_PLAN_MODE_TOOL_NAME,
+      ...PERSISTENT_TOOL_NAMES,
       'agent',
       'skill',
       'compose',

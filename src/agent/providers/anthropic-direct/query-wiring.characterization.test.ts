@@ -345,15 +345,14 @@ describe('query() characterization (#824) — tool-def filtering', () => {
     return sent.tools.map((t) => t.name);
   }
 
-  it('advertises ask_question and terminal_font_size on a normal session', async () => {
+  it('advertises ask_question on a normal session', async () => {
     const provider = new AnthropicDirectProvider();
     await collect(provider.query({ prompt: singleInput('hi'), config: { ...BASE_CONFIG } }));
     const names = toolsSent();
     expect(names).toContain('ask_question');
-    expect(names).toContain('terminal_font_size');
   });
 
-  it('strips BOTH ask_question and terminal_font_size for a skill dispatch', async () => {
+  it('strips ask_question for a skill dispatch', async () => {
     const provider = new AnthropicDirectProvider();
     await collect(
       provider.query({
@@ -363,10 +362,9 @@ describe('query() characterization (#824) — tool-def filtering', () => {
     );
     const names = toolsSent();
     expect(names).not.toContain('ask_question');
-    expect(names).not.toContain('terminal_font_size');
   });
 
-  it('strips ONLY ask_question on a non-interactive surface', async () => {
+  it('strips ask_question on a non-interactive surface', async () => {
     const provider = new AnthropicDirectProvider();
     await collect(
       provider.query({
@@ -376,7 +374,6 @@ describe('query() characterization (#824) — tool-def filtering', () => {
     );
     const names = toolsSent();
     expect(names).not.toContain('ask_question');
-    expect(names).toContain('terminal_font_size');
   });
 });
 

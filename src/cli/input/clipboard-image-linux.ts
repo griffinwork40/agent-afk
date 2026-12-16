@@ -21,12 +21,9 @@
  */
 
 import { spawn } from 'child_process';
-import { randomUUID } from 'crypto';
-import { unlink } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
 import { env } from '../../config/env.js';
-import type { ImageAttachment } from './attachments.js';
+import { NO_CLIPBOARD_IMAGE, type ClipboardImageProbeResult } from './clipboard-image-result.js';
+import { normalizeClipboardImage } from './clipboard-image.shrink.js';
 import { detectMediaType } from './detect-media-type.js';
 import { isEnoent, isErrnoCode } from '../../utils/errors.js';
 
@@ -88,9 +85,11 @@ export function linuxClipboardRead(cmd: string, args: string[]): Promise<Buffer 
  * Read image data from the Linux clipboard.
  *
  * Probes for wl-paste (Wayland) first, then xclip (X11). Graceful no-op when
- * neither tool is installed or the clipboard holds no image data.
+ * neither tool is installed or the clipboard holds no image data. An image
+ * over the ingestion limits is rejected with its own message: there is no
+ * `sips` here to re-encode it.
  */
-export async function readClipboardImageLinux(): Promise<ImageAttachment | null> {
+export async function readClipboardImageLinuxProbe(): Promise<ClipboardImageProbeResult> {
   if (DEBUG) dbg('linux: probing clipboard for image data');
 
   const hasWlPaste = await isCommandAvailable('wl-paste', ['--version']);
@@ -98,7 +97,7 @@ export async function readClipboardImageLinux(): Promise<ImageAttachment | null>
 
   if (!hasWlPaste && !hasXclip) {
     if (DEBUG) dbg('linux: neither wl-paste nor xclip found, returning null');
-    return null;
+    return NO_CLIPBOARD_IMAGE;
   }
 
   const probes: Array<{ cmd: string; args: string[] }> = [];
@@ -106,7 +105,6 @@ export async function readClipboardImageLinux(): Promise<ImageAttachment | null>
   if (hasXclip)   probes.push({ cmd: 'xclip',    args: ['-selection', 'clipboard', '-t', 'image/png', '-o'] });
 
   for (const { cmd, args } of probes) {
-    const tmpPath = join(tmpdir(), `afk-clipboard-${randomUUID()}.bin`);
     try {
       const buffer = await linuxClipboardRead(cmd, args);
       if (DEBUG) dbg(`linux: ${cmd} returned ${buffer?.length ?? 0} bytes`);
@@ -117,19 +115,12 @@ export async function readClipboardImageLinux(): Promise<ImageAttachment | null>
       if (!mediaType) continue;
 
       if (DEBUG) dbg(`linux: probe success: mediaType=${mediaType} size=${buffer.byteLength}`);
-      return {
-        id: randomUUID(),
-        mediaType,
-        bytes: buffer,
-        sizeBytes: buffer.byteLength,
-      };
+      return await normalizeClipboardImage(buffer, mediaType);
     } catch {
       // Try next tool
-    } finally {
-      unlink(tmpPath).catch(() => undefined);
     }
   }
 
   if (DEBUG) dbg('linux: probe result: null (no image found on clipboard)');
-  return null;
+  return NO_CLIPBOARD_IMAGE;
 }

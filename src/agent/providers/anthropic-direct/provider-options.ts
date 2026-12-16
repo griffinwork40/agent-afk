@@ -119,7 +119,7 @@ export interface AnthropicDirectProviderOptions {
   readOnlyMemory?: boolean;
   /**
    * When true, the provider exposes only `state_get` and `state_query`
-   * (no `state_put`, `state_cas`, or `state_delete`). Independent of
+   * (no `state_put` or `state_delete`). Independent of
    * `readOnlyMemory` so child sessions can write facts to the memory archive
    * while still being denied state-store mutations. Always set for children
    * via {@link createChildProviderFactory}.

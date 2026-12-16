@@ -184,8 +184,7 @@ describe.skipIf(isWin32)('isReadDenied — reverse-gap closure: password-store +
         join(homedir(), 'Library', 'Application Support', 'Cursor', 'User', 'settings.json'),
       ).denied,
     ).toBe(false);
-    // Second, independent non-browser sibling — the terminal_font_size feature's
-    // other target — so the pin isn't resting on a single editor's config path.
+    // Second, independent non-browser sibling so the pin isn't resting on a single editor's config path.
     expect(
       isReadDenied(
         join(homedir(), 'Library', 'Application Support', 'Code', 'User', 'settings.json'),

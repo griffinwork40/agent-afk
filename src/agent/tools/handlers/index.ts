@@ -30,7 +30,6 @@ import {
   getScheduleHistoryHandler,
   cancelScheduleHandler,
 } from './schedules.js';
-import { createTerminalFontSizeHandler, terminalFontSizeHandler } from './terminal-font-size.js';
 import { createWorktreeHandler } from './worktree.js';
 import { configGetHandler, configSetHandler } from './config-ops.js';
 import { readWitnessHandler, searchWitnessHandler } from './witness.js';
@@ -55,9 +54,7 @@ import { modelCompleteHandler, createModelCompleteHandler } from './model-comple
 import { remoteAgentHandler } from './remote-agent.js';
 import {
   clipboardWriteHandler,
-  clipboardReadHandler,
   createClipboardWriteHandler,
-  createClipboardReadHandler,
 } from './clipboard.js';
 import { listSessionsHandler, sendToSessionHandler } from './peer.js';
 import { createGitReadHandler } from './git-read.js';
@@ -102,7 +99,6 @@ export function createBuiltinHandlers(
   const writeFile = cwd !== undefined ? createWriteFileHandler(cwd) : writeFileHandler;
   const editFile = cwd !== undefined ? createEditFileHandler(cwd) : editFileHandler;
   const listDirectory = cwd !== undefined ? createListDirectoryHandler(cwd) : listDirectoryHandler;
-  const terminalFontSize = createTerminalFontSizeHandler();
   const worktree = createWorktreeHandler(cwd);
   const patchApply = cwd !== undefined ? createPatchApplyHandler(cwd) : patchApplyHandler;
   const jsonQuery = cwd !== undefined ? createJsonQueryHandler(cwd) : jsonQueryHandler;
@@ -131,7 +127,6 @@ export function createBuiltinHandlers(
     ['search_witness', searchWitnessHandler],
     ['read_journal', readJournalHandler],
     ['worktree', worktree],
-    ['terminal_font_size', terminalFontSize],
     ['config_get', configGetHandler],
     ['config_set', configSetHandler],
     ['ask_question', askQuestionHandler],
@@ -149,7 +144,6 @@ export function createBuiltinHandlers(
     ['model_complete', modelComplete],
     ['remote_agent', remoteAgentHandler],
     ['clipboard_write', clipboardWriteHandler],
-    ['clipboard_read', clipboardReadHandler],
     ['list_sessions', listSessionsHandler],
     ['send_to_session', sendToSessionHandler],
   ]);
@@ -188,7 +182,6 @@ export {
   listSchedulesHandler,
   getScheduleHistoryHandler,
   cancelScheduleHandler,
-  terminalFontSizeHandler,
   createWorktreeHandler,
   configGetHandler,
   configSetHandler,
@@ -208,9 +201,7 @@ export {
   remoteAgentHandler,
   createJsonQueryHandler,
   clipboardWriteHandler,
-  clipboardReadHandler,
   createClipboardWriteHandler,
-  createClipboardReadHandler,
   listSessionsHandler,
   sendToSessionHandler,
   readJournalHandler,
