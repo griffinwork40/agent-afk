@@ -944,7 +944,7 @@
     {
       "kind": "env",
       "name": "AFK_ARTIFACT_SESSION_LIMIT",
-      "source": "src/config/env.misc.ts"
+      "source": "src/config/env.tool-caps.ts"
     },
     {
       "kind": "env",
@@ -1299,7 +1299,7 @@
     {
       "kind": "env",
       "name": "AFK_IMAGE_ALLOW_DAEMON",
-      "source": "src/config/env.auth.ts"
+      "source": "src/config/env.tool-caps.ts"
     },
     {
       "kind": "env",
@@ -1309,12 +1309,12 @@
     {
       "kind": "env",
       "name": "AFK_IMAGE_SESSION_LIMIT",
-      "source": "src/config/env.auth.ts"
+      "source": "src/config/env.tool-caps.ts"
     },
     {
       "kind": "env",
       "name": "AFK_INLINE_IMAGES",
-      "source": "src/config/env.auth.ts"
+      "source": "src/config/env.tool-caps.ts"
     },
     {
       "kind": "env",
