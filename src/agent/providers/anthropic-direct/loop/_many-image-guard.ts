@@ -1,12 +1,17 @@
 /**
- * Per-image pixel-ceiling guard for the Anthropic-direct provider.
+ * Per-image size-ceiling guard for the Anthropic-direct provider.
  *
- * Contract: Anthropic rejects (HTTP 400, never resized) any image whose side
- * exceeds a per-request ceiling that depends on how many image blocks the
- * request carries:
+ * Contract: Anthropic rejects (HTTP 400, never resized) images on two size
+ * axes:
  *
- *   ≤ 20 images → 8 000 px per side   (documented)
- *   > 20 images → 2 000 px per side   (undocumented; same hard 400)
+ *   Pixels — a per-request ceiling that depends on how many image blocks the
+ *   request carries:
+ *     ≤ 20 images → 8 000 px per side   (documented)
+ *     > 20 images → 2 000 px per side   (undocumented; same hard 400)
+ *   Bytes — EVERY image is capped at 10,485,760 characters of base64 (the
+ *   error is "image exceeds 10 MB maximum: 15792748 bytes > 10485760
+ *   bytes", i.e. ~7.86 MiB of raw bytes). This axis is independent of media
+ *   type and of pixel dimensions.
  *
  * The 400 is not retried and the oversized block stays in history, so every
  * later turn re-sends it and fails the same way: the session is poisoned. The
@@ -17,21 +22,26 @@
  * `round-request.image-guard.ts`) and:
  *   1. Counts every image block (base64 + URL, top level and inside
  *      tool_result content) to pick the ceiling that applies.
- *   2. Reads each base64 image's dimensions from its header bytes with the
- *      zero-dep parser in `_image-dimensions.ts`. PNG/GIF/WebP decode only an
- *      80-char base64 prefix; JPEG walks marker segments, so it decodes a
- *      64 KiB prefix and falls back to the full payload only when the SOF
- *      marker sits beyond it. Results are cached per image block object
- *      (WeakMap), so a block is measured at most once across rounds.
- *   3. Replaces every image over the ceiling (8 000 exactly is allowed) with a
- *      text block carrying the standard `imageOmitted` JSON, naming the
- *      measured size, the ceiling and what to do instead.
- *   4. Mutates `messages` in place (the repair must persist, including across
+ *   2. Replaces every base64 image whose `source.data.length` exceeds
+ *      {@link MAX_IMAGE_BASE64_CHARS} FIRST — no dimension probe, no media-type
+ *      filter: a byte-oversize block is a guaranteed 400 whatever else is true
+ *      about it.
+ *   3. Reads each remaining base64 image's dimensions from its header bytes
+ *      with the zero-dep parser in `_image-dimensions.ts`. PNG/GIF/WebP decode
+ *      only an 80-char base64 prefix; JPEG walks marker segments, so it
+ *      decodes a 64 KiB prefix and falls back to the full payload only when
+ *      the SOF marker sits beyond it. Results are cached per image block
+ *      object (WeakMap), so a block is measured at most once across rounds.
+ *   4. Replaces every image over the pixel ceiling (8 000 exactly is allowed)
+ *      with a text block carrying the standard `imageOmitted` JSON, naming the
+ *      measured size, the ceiling and what to do instead. Byte omissions get
+ *      the same JSON shape with the base64 length and the byte limit.
+ *   5. Mutates `messages` in place (the repair must persist, including across
  *      a resume — the caller invalidates the journal from the earliest
  *      mutated message index reported here).
- * URL images, unknown media types and images whose dimensions cannot be read
- * are left alone. A decode/parse exception is contained per image: the block
- * is left untouched and the scan continues.
+ * URL images and images whose dimensions cannot be read are left alone (the
+ * byte check still applies to them). A decode/parse exception is contained per
+ * image: the block is left untouched and the scan continues.
  *
  * @module agent/providers/anthropic-direct/loop/_many-image-guard
  */
@@ -61,6 +71,15 @@ export const MAX_DIMENSION_MANY_IMAGES = 2000;
  * blocks. Inclusive: an 8 000 px side is accepted. Matches the tool handlers.
  */
 export const MAX_DIMENSION_SINGLE_IMAGE = 8000;
+
+/**
+ * Anthropic's hard per-image request cap, measured on the BASE64 STRING LENGTH
+ * (the API error reads "image exceeds 10 MB maximum: 15792748 bytes >
+ * 10485760 bytes" — about 7.86 MiB of raw bytes). Inclusive: exactly
+ * 10 485 760 chars is accepted; one char more is a guaranteed 400. Independent
+ * of media type and of pixel dimensions.
+ */
+export const MAX_IMAGE_BASE64_CHARS = 10 * 1024 * 1024;
 
 /** Base64 chars decoded for PNG/GIF/WebP headers (60 raw bytes). */
 const HEADER_PREFIX_CHARS = 80;
@@ -231,10 +250,14 @@ function dimensionsOf(block: Base64ImageBlock, format: string): Dims | null {
 
 /** One image block replaced by {@link enforceImageLimits}. */
 export interface OmittedImage {
-  width: number;
-  height: number;
+  /** Pixel width — present for pixel-ceiling omissions, null for byte omissions. */
+  width: number | null;
+  /** Pixel height — present for pixel-ceiling omissions, null for byte omissions. */
+  height: number | null;
   mediaType: string;
   messageIndex: number;
+  /** Why the block was dropped: pixel ceiling vs. base64 byte cap. */
+  reason: 'pixel' | 'byte';
 }
 
 /** What {@link enforceImageLimits} found and did. */
@@ -250,7 +273,7 @@ export interface ImageLimitReport {
   earliestMessageIndex: number | null;
 }
 
-/** Model-facing replacement text: size, ceiling, and what to do instead. */
+/** Model-facing replacement text for a PIXEL-ceiling omission: size, ceiling, and what to do instead. */
 function omittedText(dims: Dims, ceiling: number, manyImage: boolean, mediaType: string): string {
   const scope = manyImage
     ? `the ${ceiling}px per-side limit for requests with more than ${MANY_IMAGE_THRESHOLD} images`
@@ -268,11 +291,32 @@ function omittedText(dims: Dims, ceiling: number, manyImage: boolean, mediaType:
 }
 
 /**
- * Enforce the per-image pixel ceiling on every base64 image in `messages`:
- * {@link MAX_DIMENSION_SINGLE_IMAGE} when the request carries ≤
- * {@link MANY_IMAGE_THRESHOLD} image blocks, {@link MAX_DIMENSION_MANY_IMAGES}
- * otherwise. Replaces each offending block with an `imageOmitted` text block,
- * in place. Never throws for a malformed image: that block is left alone.
+ * Model-facing replacement text for a BYTE-ceiling omission. Names the measured
+ * base64 length and the cap in MB and asks for a smaller/more compressed copy.
+ * Dimensions are deliberately not reported: the block was dropped on size, so
+ * a dimension probe either never ran or is irrelevant.
+ */
+function byteOmittedText(base64Length: number, mediaType: string): string {
+  const limitMb = MAX_IMAGE_BASE64_CHARS / (1024 * 1024);
+  return JSON.stringify({
+    imageOmitted:
+      `Image omitted: its encoded payload is ${base64Length.toLocaleString('en-US')} characters, ` +
+      `over the ${limitMb} MB per-image request limit Anthropic enforces on base64 images; it was ` +
+      'removed from context to prevent an API 400. Re-attach a smaller or more compressed copy of the image.',
+    base64Length,
+    maxBase64Chars: MAX_IMAGE_BASE64_CHARS,
+    mediaType,
+  });
+}
+
+/**
+ * Enforce the per-image size ceilings on every base64 image in `messages`:
+ * the base64 byte cap ({@link MAX_IMAGE_BASE64_CHARS}, checked first, before
+ * any dimension probe) and the pixel ceiling ({@link MAX_DIMENSION_SINGLE_IMAGE}
+ * when the request carries ≤ {@link MANY_IMAGE_THRESHOLD} image blocks,
+ * {@link MAX_DIMENSION_MANY_IMAGES} otherwise). Replaces each offending block
+ * with an `imageOmitted` text block, in place. Never throws for a malformed
+ * image: that block is left alone.
  */
 export function enforceImageLimits(messages: MessageParam[]): ImageLimitReport {
   // Count ALL image blocks (base64 + URL) to match what Anthropic sees on the wire.
@@ -283,6 +327,18 @@ export function enforceImageLimits(messages: MessageParam[]): ImageLimitReport {
   if (imageCount === 0) return report;
 
   for (const { parent, index, messageIndex, block } of collectBase64ImageBlocks(messages)) {
+    // Byte cap FIRST: a base64 image over MAX_IMAGE_BASE64_CHARS is a guaranteed
+    // 400 regardless of media type or dimensions — including unknown media
+    // types the pixel pass deliberately leaves alone.
+    if (block.source.data.length > MAX_IMAGE_BASE64_CHARS) {
+      parent[index] = { type: 'text', text: byteOmittedText(block.source.data.length, block.source.media_type) };
+      report.omitted.push({ width: null, height: null, mediaType: block.source.media_type, messageIndex, reason: 'byte' });
+      if (report.earliestMessageIndex === null || messageIndex < report.earliestMessageIndex) {
+        report.earliestMessageIndex = messageIndex;
+      }
+      continue;
+    }
+
     const format = mediaTypeToFormat(block.source.media_type);
     // Unknown media type — skip dimension parsing entirely (don't degrade it).
     if (format === null) continue;
@@ -300,7 +356,7 @@ export function enforceImageLimits(messages: MessageParam[]): ImageLimitReport {
     if (dims.width <= ceiling && dims.height <= ceiling) continue;
 
     parent[index] = { type: 'text', text: omittedText(dims, ceiling, manyImage, block.source.media_type) };
-    report.omitted.push({ width: dims.width, height: dims.height, mediaType: block.source.media_type, messageIndex });
+    report.omitted.push({ width: dims.width, height: dims.height, mediaType: block.source.media_type, messageIndex, reason: 'pixel' });
     if (report.earliestMessageIndex === null || messageIndex < report.earliestMessageIndex) {
       report.earliestMessageIndex = messageIndex;
     }

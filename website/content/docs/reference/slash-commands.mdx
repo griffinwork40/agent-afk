@@ -525,6 +525,18 @@ Hint: Use to discover other afk REPL sessions you can send messages to. Shows na
 
 Flags: None
 
+### `/persistent`
+
+Keep working on one request until done, blocked, or a deadline
+
+Usage: `/persistent [on [duration]\|off\|status]`
+
+Aliases: None
+
+Hint: When a task needs hours of unattended work (waiting on CI, retrying, verifying), /persistent on 4h keeps the model going until it calls persistent_done or the deadline passes.
+
+Flags: None
+
 ### `/plan`
 
 Toggle plan mode; /plan off saves the plan to a file then implements it
