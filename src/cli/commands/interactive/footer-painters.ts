@@ -1,4 +1,4 @@
-import type { InteractiveCtx } from './shared.js';
+import { contextRatio, type InteractiveCtx } from './shared.js';
 import { createVerdictLedger } from './verdict-ledger.js';
 import { BackgroundStatusBar } from '../../background-status-bar.js';
 import { LoopStageBar } from './loop-stage.js';
@@ -128,6 +128,7 @@ export function startFooterPainters(ctx: InteractiveCtx, verdictLedger: ReturnTy
   // healthRailRowCount is included in the extraRows sum so both bars shift
   // together when any lower bar changes its row count.
   healthRail = new HealthRail({
+    getContextRatio: () => contextRatio(ctx.stats, ctx.contextSampler),
     backgroundRegistry: ctx.backgroundRegistry,
     processJobs: ctx.processJobs,
     getExtraRows: () => ctx.statusLine.getExtraRows(),
