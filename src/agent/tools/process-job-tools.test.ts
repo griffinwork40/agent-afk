@@ -4,11 +4,11 @@
  * Uses real processes and a real ProcessJobRegistry in a temp log dir.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { rmSyncRetry } from '../../__test-utils__/rm-sync-retry.js';
+import { rmRetry } from '../../__test-utils__/rm-retry.js';
 import { SessionToolDispatcher } from './dispatcher.js';
 import { builtinToolSchemas } from './schemas.js';
 import { createBashHandler } from './handlers/bash.js';
@@ -30,8 +30,14 @@ beforeEach(() => {
 
 afterEach(async () => {
   await reg.killAll();
-  rmSyncRetry(dir);
+  // Async rm: Windows ends killed processes asynchronously, and rmSync does
+  // not retry the EBUSY an initial rmdir of a still-held cwd returns.
+  await rmRetry(dir);
 });
+
+function pidAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
 
 function makeDispatcher(opts: { processJobs?: ProcessJobRegistry; readOnlyBash?: boolean; pids?: SpawnedPidRegistry } = {}) {
   return new SessionToolDispatcher({
@@ -143,10 +149,16 @@ describe('bash run_in_background via the dispatcher', () => {
   it('cancel stops the exact job and returns its final status', async () => {
     const d = makeDispatcher({ processJobs: reg });
     const job = await startJob(d, 'sleep 300 & sleep 300');
+    const sibling = await startJob(d, 'sleep 300');
     const res = await d.execute(call('cancel_background_job', { jobId: job.job_id, reason: 'done' }));
     expect(res.isError).toBeFalsy();
-    expect(res.content).toContain('status cancelled');
+    expect(res.content).toContain(`${job.job_id} stopped: status cancelled`);
     expect(reg.get(job.job_id)?.status).toBe('cancelled');
+    // Exactly that job: the sibling is untouched.
+    expect(reg.get(sibling.job_id)?.status).toBe('running');
+    // The tool reports the settled state; the OS can lag (Windows terminates
+    // asynchronously), so observe the leader actually gone before teardown.
+    await vi.waitFor(() => expect(pidAlive(job.pid)).toBe(false), { timeout: 5_000, interval: 20 });
   });
 
   it('cancel on an already-finished job is a non-error no-op', async () => {
