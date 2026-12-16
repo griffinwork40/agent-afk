@@ -579,6 +579,14 @@
       "category": "misc"
     },
     {
+      "name": "AFK_GOAL_CHECKS",
+      "description": "Colon-separated list of shell commands that must all exit 0 before a goal is considered complete (Phase 2a quality gates). Each command is executed in the session working directory via the platform shell. Commands are operator-trusted at the same level as all other AFK_* variables — do not set this to values from untrusted sources. An empty or unset value skips all checks (vacuously passing). Example: `pnpm test:pnpm lint` runs the test suite and then the linter. Commands that contain a literal colon must be expressed using an alternative form (limitation of the colon separator).",
+      "type": "string",
+      "required": false,
+      "example": "pnpm test:pnpm lint",
+      "category": "misc"
+    },
+    {
       "name": "AFK_GOBLIN_MASCOT",
       "description": "Reacting goblin mini-sprite in the reserved footer band while the agent runs tools (3 rows, animated). 1 = on, unset/0 = off (default). Claims terminal rows, so it is opt-in.",
       "type": "boolean",
@@ -1172,6 +1180,42 @@
       "default": "1000",
       "example": "2000",
       "category": "misc"
+    },
+    {
+      "name": "AFK_PERSISTENT_DEFAULT_HOURS",
+      "description": "Default per-turn duration (hours) for `/persistent on` when no duration is given. Clamped to AFK_PERSISTENT_MAX_HOURS.",
+      "type": "number",
+      "required": false,
+      "default": "4",
+      "example": "2",
+      "category": "model"
+    },
+    {
+      "name": "AFK_PERSISTENT_MAX_CONTINUATIONS",
+      "description": "Maximum persistent-mode continuation nudges per user turn. Counted separately from the Stop-hook continuation cap.",
+      "type": "number",
+      "required": false,
+      "default": "50",
+      "example": "20",
+      "category": "model"
+    },
+    {
+      "name": "AFK_PERSISTENT_MAX_HOURS",
+      "description": "Upper bound (hours) on the per-turn duration accepted by `/persistent on`.",
+      "type": "number",
+      "required": false,
+      "default": "24",
+      "example": "12",
+      "category": "model"
+    },
+    {
+      "name": "AFK_PERSISTENT_MAX_USD",
+      "description": "Per-turn spend cap (USD) after which persistent mode stops asking the model to continue.",
+      "type": "number",
+      "required": false,
+      "default": "25",
+      "example": "10",
+      "category": "model"
     },
     {
       "name": "AFK_PLAIN_OUTPUT",

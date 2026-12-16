@@ -26,6 +26,7 @@ import {
   authenticateRequest,
   isJwtAuthEnabled,
   extractJwtUserId,
+  isJwtShaped,
 } from './auth-jwt.js';
 
 // ---------------------------------------------------------------------------
@@ -244,5 +245,36 @@ describe('authenticateRequest — jwtSecret undefined skips JWT path', () => {
     const result = authenticateRequest(`Bearer ${BEARER}`, BEARER, undefined);
     expect(result.authenticated).toBe(true);
     expect(result.userId).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// isJwtShaped
+// ---------------------------------------------------------------------------
+
+describe('isJwtShaped', () => {
+  it('returns true for a three-part dot-separated string', () => {
+    expect(isJwtShaped('header.payload.sig')).toBe(true);
+  });
+
+  it('returns true for a real JWT', () => {
+    const token = signAccessToken(USER_ID, EMAIL, SECRET);
+    expect(isJwtShaped(token)).toBe(true);
+  });
+
+  it('returns false for a plain bearer token (no dots)', () => {
+    expect(isJwtShaped('a'.repeat(64))).toBe(false);
+  });
+
+  it('returns false for a two-part string', () => {
+    expect(isJwtShaped('header.payload')).toBe(false);
+  });
+
+  it('returns false for a four-part string', () => {
+    expect(isJwtShaped('a.b.c.d')).toBe(false);
+  });
+
+  it('returns false for an empty string', () => {
+    expect(isJwtShaped('')).toBe(false);
   });
 });

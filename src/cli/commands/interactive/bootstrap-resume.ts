@@ -48,6 +48,8 @@ export function createResumeRequest(
       isInFlight: () => ctx.getInFlight?.() ?? false,
       onSwapped: (t) => {
         ctx.resumeTarget = t;
+        // The resumed session carries its own (off) persistent-mode state.
+        ctx.stats.persistentOn = false;
         clearSwapBuffers(ctx);
         // Build-time is too early: initialization can still roll back. The
         // outgoing writer is sealed on close; all live getters must move now.

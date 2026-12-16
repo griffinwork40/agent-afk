@@ -6,9 +6,11 @@ import type { ModelProvider } from '../agent/provider.js';
 import { env } from '../config/env.js';
 import { BUILTIN_TOOL_NAMES } from '../agent/tools/schemas.js';
 import { desktopToolNames } from '../agent/tools/desktop-surface.js';
+import { cliAdapterToolNames } from '../agent/tools/cli-adapter-surface.js';
 import { MEMORY_TOOL_NAMES } from '../agent/memory/index.js';
 import { AWARENESS_TOOL_NAMES } from '../agent/awareness/index.js';
 import { EXIT_PLAN_MODE_TOOL_NAME } from '../agent/tools/handlers/exit-plan-mode.js';
+import { PERSISTENT_TOOL_NAMES } from '../agent/persistent/tools.js';
 import { WORKSPACE_TOOL_NAMES } from '../agent/workspace/index.js';
 import { STATE_TOOL_NAMES } from '../agent/state/state-tools.js';
 
@@ -104,11 +106,13 @@ export function parseProvider(
     const list = [
       ...BUILTIN_TOOL_NAMES,
       ...desktopToolNames(),
+      ...cliAdapterToolNames(),
       ...MEMORY_TOOL_NAMES,
       ...AWARENESS_TOOL_NAMES,
       ...WORKSPACE_TOOL_NAMES,
       ...STATE_TOOL_NAMES,
       EXIT_PLAN_MODE_TOOL_NAME,
+      ...PERSISTENT_TOOL_NAMES,
     ];
     if (opts?.subagentExecutor) list.push('agent');
     if (opts?.skillExecutor) list.push('skill');

@@ -17,7 +17,8 @@ describe('yield contract: YIELDABLE_TOOLS', () => {
   it('pins literal names against the real tool-name constants', () => {
     expect(YIELDABLE_TOOLS.has(waitForTool.name)).toBe(true);
     expect(YIELDABLE_TOOLS.has(EXIT_PLAN_MODE_TOOL_NAME)).toBe(true);
-    expect(YIELDABLE_TOOLS.size).toBe(2);
+    expect(YIELDABLE_TOOLS.has('clock_sleep')).toBe(true);
+    expect(YIELDABLE_TOOLS.size).toBe(3);
   });
 
   it('never admits tools whose interruption loses work', () => {

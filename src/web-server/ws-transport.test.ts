@@ -243,6 +243,17 @@ describe('wireWsTransport — upgrade auth rejection', () => {
     const { socket } = emitUpgrade(opts.server, '/ws', 'Bearer bad.jwt.token');
     expect(socket.destroy).toHaveBeenCalled();
   });
+
+  it('JWT format guard: JWT-shaped token that fails verification does NOT fall through to bearer match (issue #5678 item 1)', () => {
+    // The static bearer token also happens to be used as the token option.
+    // A bad JWT with the same value as the bearer token must still be rejected —
+    // the format guard fires before tokensMatch is ever consulted.
+    const badJwt = 'header.payload.badsig';
+    const opts = defaultOpts({ token: badJwt, jwtSecret: JWT_SECRET });
+    wireWsTransport(opts);
+    const { socket } = emitUpgrade(opts.server, '/ws', `Bearer ${badJwt}`);
+    expect(socket.destroy).toHaveBeenCalled();
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -298,6 +309,31 @@ describe('wireWsTransport — upgrade auth acceptance', () => {
 // ---------------------------------------------------------------------------
 
 describe('wireWsTransport — stream pair', () => {
+  it('concatenates Buffer[] (fragmented frames) before pushing to Readable', async () => {
+    const opts = defaultOpts();
+    wireWsTransport(opts);
+    const wss = captureWss();
+    const conn = captureConnectionHandler(wss);
+    const fakeWs = makeFakeWs();
+    conn.trigger(fakeWs);
+
+    const calls = (runAcpServer as ReturnType<typeof vi.fn>).mock.calls;
+    const { input } = calls[calls.length - 1][0] as {
+      input: import('node:stream').Readable;
+    };
+
+    const chunks: string[] = [];
+    input.on('data', (chunk: Buffer) => chunks.push(chunk.toString('utf8')));
+
+    // Simulate a fragmented WebSocket frame delivered as Buffer[].
+    // Before fix #8, Buffer.concat was not called and the array's toString()
+    // produced garbage (e.g. "[object Object],[object Object]").
+    fakeWs.emit('message', [Buffer.from('{"id":1}'), Buffer.from('')]);
+    await new Promise((r) => setImmediate(r));
+
+    expect(chunks[0]).toBe('{"id":1}\n');
+  });
+
   it('pushes WebSocket messages as newline-terminated chunks', async () => {
     const opts = defaultOpts();
     wireWsTransport(opts);
