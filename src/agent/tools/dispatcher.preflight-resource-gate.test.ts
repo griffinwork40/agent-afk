@@ -334,6 +334,14 @@ describe('DEFAULT_PREFLIGHT_REGISTRY — web_scrape', () => {
     expect(DEFAULT_PREFLIGHT_REGISTRY.get('web_scrape')).toBeDefined();
     expect(DEFAULT_PREFLIGHT_REGISTRY.size).toBeGreaterThanOrEqual(1);
   });
+
+  it.each([
+    ['web_scrape HTTP 404 Not Found for https://api.example.com/rate-limit/v2', false],
+    ['Exa Search HTTP 429', true],
+    ['Exa Search HTTP 4290', false],
+  ] as const)('classifies %s as exhaustion: %s', (content, expected) => {
+    expect(WEB_SCRAPE_RATE_LIMIT_PRECONDITION.isExhaustionError(content)).toBe(expected);
+  });
 });
 
 // ---------------------------------------------------------------------------

@@ -101,7 +101,12 @@ export const DEFAULT_RESOURCE_GATE_THRESHOLD = 2;
  * unrelated error that merely mentions the variable name does not count.
  */
 const WEB_SCRAPE_EXHAUSTION_RE =
-  /search mode is unavailable|rate.?limit|429 Too Many|quota.?exceeded|Set EXA_API_KEY/i;
+  /search mode is unavailable|rate.?limit|429 Too Many|\bHTTP 429\b|quota.?exceeded|Set EXA_API_KEY/i;
+
+// Ignore rate-limit tokens in URLs appended to raw HTTP errors.
+function stripUrlSuffix(content: string): string {
+  return content.replace(/ for https?:\/\/\S+/gi, '');
+}
 
 /**
  * Built-in precondition for `web_scrape` search-mode rate limits.
@@ -112,7 +117,7 @@ const WEB_SCRAPE_EXHAUSTION_RE =
  */
 export const WEB_SCRAPE_RATE_LIMIT_PRECONDITION: ResourcePrecondition = {
   toolName: 'web_scrape',
-  isExhaustionError: (content) => WEB_SCRAPE_EXHAUSTION_RE.test(content),
+  isExhaustionError: (content) => WEB_SCRAPE_EXHAUSTION_RE.test(stripUrlSuffix(content)),
 };
 
 // ---------------------------------------------------------------------------
