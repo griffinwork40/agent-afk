@@ -1,4 +1,4 @@
-import { promises as fs } from 'node:fs';
+import { lstatSync, promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { atomicWriteFileAsync } from '../../utils/atomic-write.js';
 import { isEnoent } from '../../utils/errors.js';
@@ -55,11 +55,33 @@ export async function readOrphanRetryState(repoRoot: string): Promise<OrphanRetr
   return state;
 }
 
-/** Atomically replace the file and create the parent if the repo has never had managed worktrees. */
+function isSameRealDirectory(path: string, pinned: { dev: number; ino: number }): boolean {
+  try {
+    const now = lstatSync(path);
+    return now.isDirectory() && now.dev === pinned.dev && now.ino === pinned.ino;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Atomically replace the file and create the parent if the repo has never had managed worktrees.
+ *
+ * Contract: the parent is pinned by device+inode after creation and re-verified
+ * by the shared atomic writer's `commitGuard`, which runs in the same tick as the
+ * rename. A `.afk-worktrees` swapped for a symlink (or another directory) between
+ * the check and the write therefore never receives the state file.
+ */
 export async function saveOrphanRetryState(repoRoot: string, state: OrphanRetryState): Promise<void> {
   const path = retryFilePath(repoRoot);
-  await checkRetryDirectory(path);
-  await atomicWriteFileAsync(path, JSON.stringify(Object.fromEntries(state)) + '\n', {
+  const dir = dirname(path);
+  await fs.mkdir(dir, { recursive: true });
+  const pinned = await fs.lstat(dir);
+  if (!pinned.isDirectory()) throw new Error('Retry state parent is not a real directory');
+  const committed = await atomicWriteFileAsync(path, JSON.stringify(Object.fromEntries(state)) + '\n', {
     secure: true,
+    mkdirp: false,
+    commitGuard: () => isSameRealDirectory(dir, pinned),
   });
+  if (!committed) throw new Error('Retry state parent changed during the write; state not saved');
 }

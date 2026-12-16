@@ -74,7 +74,7 @@ describe('external lock safety (blocker #1)', () => {
   it.each(['locked', 'locked retained by operator'])('does not touch or charge %s', async lock => {
     const { actions, sweep } = fixture([registration(identity, lock)]);
     const result = await sweep();
-    expect(result.candidates).toMatchObject([{ path: ghost, verdict: 'orphaned-registration' }]);
+    expect(result.candidates).toMatchObject([{ path: ghost, verdict: 'locked', blocker: expect.stringContaining('locked outside afk') }]);
     expect(result.warnings).toContainEqual(expect.stringContaining('external lock'));
     expect(result.removed).toEqual([]);
     expect(actions).toEqual([]);

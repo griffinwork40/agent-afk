@@ -1111,9 +1111,10 @@ describe('foreign-orphaned-registration', () => {
       telemetryPath: telemetryFile,
     });
 
-    // Still detected as orphan
-    const orphans = result.candidates.filter((c) => c.verdict === 'orphaned-registration');
-    expect(orphans).toHaveLength(1);
+    // Still detected, but a reason-less lock is external: previewed as a
+    // blocked `locked` row because apply would leave it alone (#5741 finding 5).
+    const orphans = result.candidates.filter((c) => c.path === foreignPath);
+    expect(orphans).toMatchObject([{ verdict: 'locked', blocker: expect.stringContaining('locked outside afk') }]);
 
     expect(result.removed).toEqual([]);
     expect(mock.calls.filter(c => ['unlock', 'remove', 'prune'].includes(c.args[3] ?? ''))).toHaveLength(0);

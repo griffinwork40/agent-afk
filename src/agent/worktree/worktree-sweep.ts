@@ -35,7 +35,12 @@ import {
 export { MIN_EMPTY_AGE_MS } from './worktree-sweep.classify.js';
 import { applySchedulePin, loadSchedulePinsForSweep } from './worktree-sweep.schedule-pins.js';
 import { readLiveSessionCwds } from './worktree-sweep.liveness.js';
-import { isMissingRegistrationPath, sweepOrphanRegistrations } from './worktree-sweep.orphans.js';
+import {
+  orphanRegistrationCandidate,
+  probeRegistrationPath,
+  quoteForWarning,
+  sweepOrphanRegistrations,
+} from './worktree-sweep.orphans.js';
 import {
   sweepOrphanDirs,
   collectOrphanDirs,
@@ -116,7 +121,7 @@ export interface SweepOptions {
   schedulesPath?: string;
 }
 
-interface SweepCandidateSummary {
+export interface SweepCandidateSummary {
   path: string;
   verdict: WorktreeVerdict;
   /** Resolved owner from `.afk-worktree-meta.json`, or 'unknown' when meta is absent. */
@@ -273,27 +278,30 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
     // Fallback for commits-ahead when a candidate lacks a recorded baseSha.
     const mainHead = parsed[0]?.head;
     const orphanRegistrations: ParsedWorktree[] = [];
+    const uncertainRegistrations = new Set<string>();
 
     for (const entry of parsed) {
       // Skip main worktree and bare repos
       if (entry.path === mainPath || entry.isBare) continue;
 
       // Missing registrations have no owner metadata. Only an all-scope
-      // pass may report them, including those outside .afk-worktrees/.
-      if (isMissingRegistrationPath(entry.path)) {
-        if (scope === 'all') {
+      // pass may report them, including those outside .afk-worktrees/. The
+      // synchronous lstat stays inside this branch so a scoped caller (the
+      // 3 s interactive boot prune) never stats a foreign, possibly slow, path.
+      if (scope === 'all') {
+        const presence = probeRegistrationPath(entry.path);
+        if (presence === 'missing') {
           orphanRegistrations.push(entry);
-          result.candidates.push({
-            path: entry.path,
-            verdict: 'orphaned-registration',
-            owner: 'unknown',
-            ageMs: 0,
-            branch: shortBranchName(entry.branch),
-            lockReason: entry.lockReason,
-            blocker: '',
-          });
+          result.candidates.push(orphanRegistrationCandidate(entry));
+          continue;
         }
-        continue;
+        if (presence === 'unknown') {
+          // EACCES/EIO is not evidence either way: keep its retry budget intact.
+          uncertainRegistrations.add(entry.path);
+          result.warnings.push(
+            `[WARN] Could not determine whether worktree checkout ${quoteForWarning(entry.path)} exists; not treating it as orphaned`,
+          );
+        }
       }
 
       // Skip worktrees not under .afk-worktrees/. Path-boundary test, not a
@@ -366,7 +374,7 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
     }
 
     if (scope === 'all' && !effectiveDryRun) {
-      await sweepOrphanRegistrations(repoRoot, execFile, orphanRegistrations, result);
+      await sweepOrphanRegistrations(repoRoot, execFile, orphanRegistrations, result, uncertainRegistrations);
     }
   } finally {
     if (releaseLock) await releaseLock();
