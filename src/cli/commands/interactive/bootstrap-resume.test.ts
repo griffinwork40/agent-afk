@@ -44,7 +44,7 @@ describe('production resume trace wiring', () => {
     const ctx = {
       session: sessionRef, traceWriter: oldWriter,
       stats: { sessionId: oldId, model: 'sonnet', permissionMode: 'bypassPermissions', turns: [], turnCosts: [], turnTokens: [] },
-      contextSampler: { attach: vi.fn(), getRatio: () => undefined, getDetail: () => undefined }, statusLine: { repaint: vi.fn() },
+      contextSampler: { attach: vi.fn(), refresh: vi.fn().mockResolvedValue(undefined), getRatio: () => undefined, getDetail: () => undefined }, statusLine: { repaint: vi.fn() },
       completionWriter: { fn: vi.fn() }, replRenderer: { writeLine: vi.fn() },
       options: {}, getInFlight: () => false,
     } as unknown as InteractiveCtx;

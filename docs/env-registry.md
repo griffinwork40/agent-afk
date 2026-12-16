@@ -2,7 +2,7 @@
 
 Generated from `src/config/env.ts`. Do not edit by hand — run `pnpm scan:env` after changing the registry source.
 
-**297 vars** across 13 categories. Every `process.env[...]` read in `src/` outside `src/config/env.ts` is a CI failure (enforced by `pnpm audit:env:check`).
+**301 vars** across 13 categories. Every `process.env[...]` read in `src/` outside `src/config/env.ts` is a CI failure (enforced by `pnpm audit:env:check`).
 
 To add a var: edit `src/config/env.ts` (add a getter on `env` + an entry in `ENV_REGISTRY`), then run `pnpm scan:env`.
 
@@ -58,6 +58,10 @@ To add a var: edit `src/config/env.ts` (add a getter on `env` + an entry in `ENV
 | `AFK_OPENAI_BASE_URL` | string |  |  | `http://127.0.0.1:8000/v1` | Base URL override for the OpenAI-compatible provider. Used for local shims (mlx_lm.server, Ollama, vLLM, LM Studio). The OpenAI SDK appends `/chat/completions` itself — a value ending in `/chat/completions` will be stripped at config-load time with a one-shot warning. |
 | `AFK_OPENAI_USE_RESPONSES` | boolean |  |  | `1` | Opt the OpenAI-compatible provider into the OpenAI Responses API instead of Chat Completions for API-key sessions. Truthy values: 1, true, yes, on. The ChatGPT-subscription OAuth path uses Responses automatically regardless of this flag. |
 | `AFK_OVERLOAD_PAUSE_MS` | number |  |  | `600000` | Wall-clock ceiling (ms) for the bounded pause after a mid-stream overload (529) exhausts its retry budget. Overrides the per-surface default for ALL surfaces: 0 disables the pause (fail fast). Interactive surfaces (cli/repl/telegram) default to 600000; daemon/cron default to 0 so an always-on runner never silently parks on upstream capacity. |
+| `AFK_PERSISTENT_DEFAULT_HOURS` | number |  | `4` | `2` | Default per-turn duration (hours) for `/persistent on` when no duration is given. Clamped to AFK_PERSISTENT_MAX_HOURS. |
+| `AFK_PERSISTENT_MAX_CONTINUATIONS` | number |  | `50` | `20` | Maximum persistent-mode continuation nudges per user turn. Counted separately from the Stop-hook continuation cap. |
+| `AFK_PERSISTENT_MAX_HOURS` | number |  | `24` | `12` | Upper bound (hours) on the per-turn duration accepted by `/persistent on`. |
+| `AFK_PERSISTENT_MAX_USD` | number |  | `25` | `10` | Per-turn spend cap (USD) after which persistent mode stops asking the model to continue. |
 | `AFK_PROMPT_CACHE_TTL` | string |  | `1h` | `1h` | TTL for Anthropic prompt-cache blocks. Accepts 5m or 1h. |
 | `AFK_PROVIDER` | string |  |  | `openai-compatible` | Force provider selection (anthropic \| anthropic-direct \| openai \| openai-compatible \| openai-codex \| xai \| xai-oauth). Overrides the model-name heuristic. Same surface as the --provider CLI flag; CLI flag wins when both are set. |
 | `AFK_RATE_LIMIT_ADMISSION_DISABLED` | boolean |  | `0` | `1` | Bypass the process-wide rate-limit admission gate (issue #941). Set to 1 to skip pre-request capacity checks. Default 0 (gate active). OAuth subscription accounts already pass through automatically when no per-minute headers are returned. |

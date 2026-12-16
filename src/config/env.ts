@@ -69,6 +69,7 @@ import { MEMORY_GC_ENV_REGISTRY } from './env.memory-gc.js';
 import { VITALS_ENV_REGISTRY } from './env.vitals.js';
 import { TOOLS_ENV_REGISTRY } from './env.tools.js';
 import { CONTINUATION_ENV_REGISTRY } from './env.continuation.js';
+import { PERSISTENT_ENV_REGISTRY } from './env.persistent.js';
 import { PROMPT_EXPERIMENT_ENV_REGISTRY } from './env.prompt-experiment.js';
 import { SANDBOX_ENV_REGISTRY } from './env.sandbox.js';
 import { EPISODE_ENV_REGISTRY } from './env.episode.js';
@@ -205,6 +206,9 @@ export const ENV_REGISTRY = [
 
   // ── Subagent continuation chain limits (env.continuation.ts) ─────────────
   ...CONTINUATION_ENV_REGISTRY,
+
+  // ── Persistent mode limits (env.persistent.ts) ──────────────────────────
+  ...PERSISTENT_ENV_REGISTRY,
 
   // ── OS-level bash sandbox (#3845, env.sandbox.ts) ─────────────────────────
   ...SANDBOX_ENV_REGISTRY,

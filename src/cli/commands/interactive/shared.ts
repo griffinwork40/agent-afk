@@ -858,16 +858,16 @@ export const REPL_SPINNER_OPTIONS = {
   discardStdin: false,
 } as const;
 
-export function contextRatio(stats: SessionStats, sampler?: ContextSampler): number {
-  // If sampler has a cached ratio, prefer that (it's from the SDK)
-  if (sampler?.getRatio() !== undefined) {
-    return sampler.getRatio()!;
-  }
+export function contextRatio(stats: SessionStats, sampler?: ContextSampler): number | undefined {
+  const ratio = sampler?.getRatio();
+  if (ratio !== undefined && ratio > 0) return ratio;
   // Fall back to computing from local stats. Prefer the provider-computed
   // context-window footprint; input+output+cache mixes cumulative input with
   // last-round cache and overcounts on tool-heavy turns.
   const last = stats.turnTokens[stats.turnTokens.length - 1];
-  if (!last) return 0;
+  // Stored turns lack live turnTokens. A zero placeholder is not a measurement.
+  if (!last) return stats.totalTurns > 0 ? undefined : 0;
+  if (ratio === 0) return ratio;
   const used = last.footprint ?? last.input + last.output + last.cache;
   return used / contextLimitFor(stats.model);
 }
@@ -881,11 +881,9 @@ export function formatStatusFields(
   maxBudgetUsd?: number,
 ) {
   const pct = contextRatio(stats, sampler);
-  const contextLimit = contextLimitFor(stats.model);
-
-  // Get used tokens from sampler detail if available, else compute from stats
-  let contextUsedTokens: number | undefined;
   const detail = sampler?.getDetail();
+  const contextLimit = detail && detail.limit > 0 ? detail.limit : contextLimitFor(stats.model);
+  let contextUsedTokens: number | undefined;
   if (detail !== undefined) {
     contextUsedTokens = detail.used;
   } else {
@@ -943,6 +941,7 @@ export function formatStatusFields(
     cost: stats.totalCostUsd,
     tokens: stats.totalTokens,
     contextPct: pct,
+    ...(pct === undefined ? { contextUnknown: true } : {}),
     contextLimit,
     contextUsedTokens,
     contextSparkline,
@@ -959,5 +958,6 @@ export function formatStatusFields(
       : {}),
     ...(activeAgentCount !== undefined && activeAgentCount > 0 ? { activeAgentCount } : {}),
     ...(stats.usageAwareness === false ? { usageAwarenessOff: true } : {}),
+    ...(stats.persistentOn === true ? { persistentOn: true } : {}),
   };
 }

@@ -101,6 +101,8 @@ export interface BuildDispatcherOpts {
    * 'plan'`, the handler + schema are registered. Mirrors AnthropicDirectProvider.
    */
   planExitControls?: PlanExitControls;
+  /** Session `/persistent` state (top-level only). Parity with anthropic-direct. */
+  persistentMode?: import('../../persistent/state.js').PersistentModeState;
   /**
    * Forwarded from `AgentConfig.lspInstallAllowed` — parity with
    * `anthropic-direct/build-dispatcher.ts`. The dispatcher additionally denies

@@ -73,7 +73,9 @@ describe('enforceImageLimits — ≤20 images use the 8000px ceiling', () => {
     expect(report.imageCount).toBe(1);
     expect(report.maxDimension).toBe(8000);
     expect(report.manyImage).toBe(false);
-    expect(report.omitted).toEqual([{ width: 3456, height: 14002, mediaType: 'image/jpeg', messageIndex: 1 }]);
+    expect(report.omitted).toEqual([
+      { width: 3456, height: 14002, mediaType: 'image/jpeg', messageIndex: 1, reason: 'pixel' },
+    ]);
     expect(report.earliestMessageIndex).toBe(1);
 
     const block = innerBlock(msgs[1]!);

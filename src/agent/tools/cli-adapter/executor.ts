@@ -212,7 +212,11 @@ export async function executeCliTool(
   // Forced flags first
   args.push(...entry.forcedFlags);
 
-  // Belt-and-suspenders: add --gmail-no-send unless explicitly allowed
+  // Note: the send-risk gate above (L157-174) already returned early when
+  // risk==='send' and ALLOW_SEND!=='1', so this branch is intentionally
+  // unreachable in that case. It is retained as a belt-and-suspenders guard
+  // in case the gate above is ever restructured, but it is not dead code in
+  // the logical sense — it documents the invariant. Verified in #5742.
   if (entry.risk === 'send' && env.AFK_GMAIL_ALLOW_SEND !== '1') {
     args.push('--gmail-no-send');
   }

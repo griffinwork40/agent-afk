@@ -55,7 +55,7 @@ import type { HookRegistry } from '../../hooks.js';
 import type { CompactionTrigger } from '../../trace/types.compaction.js';
 import type { AnthropicDirectQueryOptions } from './query-options.js';
 import { starterModels } from './query-options.js';
-import { driveTurns, type TurnDriverContext } from './query-turn-driver.js';
+import { activeTools, driveTurns, type TurnDriverContext } from './query-turn-driver.js';
 import {
   accountInfoFor,
   computeContextUsage,
@@ -134,6 +134,7 @@ export class AnthropicDirectQuery implements ProviderQuery {
    * are not incorrectly split. See #3924.
    */
   private readonly hasWorkspacePreamble: boolean;
+  private readonly persistentMode: import('../../persistent/state.js').PersistentModeState | undefined;
   /**
    * The session's configured working directory — `opts.cwd ?? process.cwd()`.
    * Surfaced via `TurnDriverContext.cwd` so `session.init` reports the
@@ -184,7 +185,7 @@ export class AnthropicDirectQuery implements ProviderQuery {
   /** Inter-round steering callback; set via setBeforeNextRound() from the subagent layer. */
   private beforeNextRound?: () => string | undefined;
   /** Provider-side stop-hook seam; set via setBeforeTurnEnd() from AgentSession. */
-  private beforeTurnEnd?: (continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined>;
+  private beforeTurnEnd?: import('../../provider.js').BeforeTurnEndFn;
 
   constructor(opts: AnthropicDirectQueryOptions) {
     this.initSessionId = opts.sessionId ?? randomUUID();
@@ -209,6 +210,7 @@ export class AnthropicDirectQuery implements ProviderQuery {
     this.traceWriter = opts.traceWriter;
     if (opts.subagentId !== undefined) this.subagentId = opts.subagentId;
     this.hasWorkspacePreamble = opts.hasWorkspacePreamble ?? false;
+    this.persistentMode = opts.persistentMode;
     this._cwd = opts.cwd ?? process.cwd();
     this.cwdDependentsFactory = opts.cwdDependentsFactory;
     this.systemPromptRebuildFactory = opts.systemPromptRebuildFactory;
@@ -264,6 +266,7 @@ export class AnthropicDirectQuery implements ProviderQuery {
       get retry() { return query.retry; },
       get maxTokens() { return query.maxTokens; },
       get tools() { return query.tools; },
+      get persistentMode() { return query.persistentMode; },
       get thinking() {
         // Re-resolve per-turn when we have the original config AND the current
         // model has changed from the launch model — prevents a Sonnet-resolved
@@ -330,7 +333,7 @@ export class AnthropicDirectQuery implements ProviderQuery {
   }
 
   /** Wire the provider-side stop-hook seam (issue #2714). Called from AgentSession.wireStopHook(). */
-  setBeforeTurnEnd(cb: ((continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined>) | undefined): void {
+  setBeforeTurnEnd(cb: (import('../../provider.js').BeforeTurnEndFn) | undefined): void {
     this.beforeTurnEnd = cb;
   }
 
@@ -344,6 +347,7 @@ export class AnthropicDirectQuery implements ProviderQuery {
       systemPrefix: this.systemPrefix,
       ...(this.baseUrl !== undefined ? { baseUrl: this.baseUrl } : {}),
       hasWorkspacePreamble: this.hasWorkspacePreamble,
+      persistentMode: this.persistentMode,
     });
   }
 
@@ -414,6 +418,10 @@ export class AnthropicDirectQuery implements ProviderQuery {
         ? { systemPromptRebuildFactory: this.systemPromptRebuildFactory }
         : {}),
     });
+  }
+
+  advertisedToolNames(): string[] {
+    return activeTools(this.turnDriverContext())?.map(t => t.name) ?? [];
   }
 
   async supportedCommands(): Promise<ProviderCommandInfo[]> {

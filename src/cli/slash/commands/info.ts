@@ -19,6 +19,7 @@ import { MODEL_CONTEXT_LIMITS } from '../../model-limits.js';
 import { renderDebugBanner } from '../../debug-banner.js';
 import { isModelAvailable } from '../../../agent/auth/model-availability.js';
 import { MODEL_ALIASES_HINT } from '../../../agent/session/model-slots.js';
+import { filterPersistentTools } from '../../../agent/persistent/tools.js';
 import { setSessionModel } from '../../../agent/session-control/index.js';
 import { runPicker } from '../../render/picker.js';
 import { historyCmd } from './info.history.js';
@@ -68,7 +69,7 @@ async function switchModel(ctx: SlashContext, target: string): Promise<void> {
     const result = await setSessionModel(ctx.session.current, ctx.stats, target);
     if (!result.ok) { ctx.out.warn(result.message); return; }
     ctx.ui.repaintStatusLine();
-    ctx.out.success(`Model switched to ${palette.brand(target)}`);
+    ctx.out.success(`Model switched to ${palette.brand(result.model)}`);
   } catch (err) {
     ctx.out.error(`Failed to switch model: ${errorMessage(err)}`);
   }
@@ -142,8 +143,11 @@ const toolsCmd: SlashCommand = {
   summary: 'List tools available to the session',
   async handler(ctx) {
     try {
-      const meta = await ctx.session.current.waitForInitialization();
-      const tools = meta.tools ?? [];
+      const session = ctx.session.current;
+      const meta = await session.waitForInitialization();
+      // Init is a snapshot. Prefer the live wire catalog, even when it is empty.
+      const tools = session.getQuery?.()?.advertisedToolNames?.()
+        ?? filterPersistentTools(meta.tools ?? [], name => name, session.getPersistentMode?.());
       if (tools.length === 0) {
         ctx.out.info('No tools reported by the session.');
         return 'continue';
