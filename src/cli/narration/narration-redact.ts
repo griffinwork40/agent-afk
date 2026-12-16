@@ -1,7 +1,5 @@
 /**
- * Egress redaction for the live narration line.
- *
- * Contract: every string that leaves the process in a narration request, and
+ * Contract: egress redaction for the live narration line. Every string that leaves the process in a narration request, and
  * every model reply that reaches a sink (spinner, tab title, presence file),
  * passes through {@link redactNarrationText}. Evidence windows are cut BEFORE
  * they reach the prompt, and a cut can split a secret so that

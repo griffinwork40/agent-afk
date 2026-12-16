@@ -1,5 +1,5 @@
 /**
- * Live narration line: a per-REPL narrator that periodically asks a small
+ * Contract: live narration line, a per-REPL narrator that periodically asks a small
  * model to summarize what the agent is doing in one short line.
  *
  * Lifecycle per turn: `beginTurn(userText)`, `observe(event)` for each stream

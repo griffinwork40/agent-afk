@@ -1,8 +1,7 @@
 /**
- * Trigger and freshness policy for the live narration line. Pure and
- * clock-injectable so the timing rules are unit-testable without fake timers.
- *
- * Contract: narration follows TOOL EVIDENCE, not the wall clock.
+ * Contract: trigger and freshness policy for the live narration line. Pure
+ * and clock-injectable so the timing rules are unit-testable without fake
+ * timers. Narration follows TOOL EVIDENCE, not the wall clock.
  *   - The narrator keeps a per-turn evidence version, bumped on every tool
  *     start and tool result (assistant text deltas do not bump it).
  *   - A trigger (turn start, tool start, tool result) consults
