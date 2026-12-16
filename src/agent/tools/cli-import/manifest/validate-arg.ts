@@ -140,7 +140,10 @@ export function validateArg(
   }
 
   if (raw['enum'] !== undefined) {
-    if (!Array.isArray(raw['enum'])) {
+    if (argType !== 'string') {
+      // Enum values are strings; on any other type the compiled schema is unsatisfiable.
+      errs.push(`${prefix}: 'enum' is only valid for string type`);
+    } else if (!Array.isArray(raw['enum'])) {
       errs.push(`${prefix}: 'enum' must be an array`);
     } else {
       const enumArr = raw['enum'] as unknown[];
@@ -286,6 +289,7 @@ export function validateEntry(raw: unknown, idx: number, errs: string[]): void {
     if (argKeys.length > MAX_ARGS_PER_ENTRY) errs.push(`entry '${entryName}': 'args' exceeds ${MAX_ARGS_PER_ENTRY} entries`);
 
     const positionalIndices = new Map<number, string>();
+    const positionalRequired = new Map<number, boolean>();
     const flagsSeen = new Map<string, string>();
 
     for (const key of argKeys) {
@@ -295,7 +299,7 @@ export function validateEntry(raw: unknown, idx: number, errs: string[]): void {
         if (typeof argRaw['positional'] === 'number') {
           const pi = argRaw['positional'] as number;
           if (positionalIndices.has(pi)) errs.push(`entry '${entryName}': args '${positionalIndices.get(pi)}' and '${key}' both claim positional index ${pi}`);
-          else positionalIndices.set(pi, key);
+          else { positionalIndices.set(pi, key); positionalRequired.set(pi, argRaw['required'] === true); }
         }
         if (typeof argRaw['flag'] === 'string') {
           const f = argRaw['flag'] as string;
@@ -308,6 +312,14 @@ export function validateEntry(raw: unknown, idx: number, errs: string[]): void {
     if (positionalIndices.size > 0) {
       for (let i = 0; i < positionalIndices.size; i++) {
         if (!positionalIndices.has(i)) errs.push(`entry '${entryName}': positional indices are not contiguous — missing index ${i}`);
+      }
+      // An omitted optional positional would shift every later positional into the wrong argv slot.
+      let firstOptional: number | undefined;
+      for (const i of [...positionalIndices.keys()].sort((a, b) => a - b)) {
+        if (!positionalRequired.get(i)) { firstOptional ??= i; continue; }
+        if (firstOptional !== undefined) {
+          errs.push(`entry '${entryName}': required positional '${positionalIndices.get(i)}' (index ${i}) follows optional positional '${positionalIndices.get(firstOptional)}' (index ${firstOptional})`);
+        }
       }
     }
   }

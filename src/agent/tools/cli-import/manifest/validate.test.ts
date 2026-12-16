@@ -457,6 +457,15 @@ describe('arg enum', () => {
   it('rejects non-string enum values', () => {
     expectErrors(entryWithEnum([1, 2]), 'strings');
   });
+
+  it.each(['integer', 'number', 'boolean'])('rejects enum on %s type', (type) => {
+    expectErrors(
+      minimalManifest({
+        entries: [minimalEntry({ args: { myarg: { type, required: false, flag: '--n', enum: ['1', '2'] } } })],
+      }),
+      "'enum' is only valid for string type",
+    );
+  });
 });
 
 // ── Arg: range ────────────────────────────────────────────────────────────────
@@ -618,6 +627,37 @@ describe('positional index uniqueness', () => {
         ],
       }),
       'positional index 0',
+    );
+  });
+
+  it('rejects a required positional after an optional one', () => {
+    expectErrors(
+      minimalManifest({
+        entries: [
+          minimalEntry({
+            args: {
+              a: { type: 'string', required: false, positional: 0, length: { maxLength: 100 } },
+              b: { type: 'string', required: true, positional: 1, length: { maxLength: 100 } },
+            },
+          }),
+        ],
+      }),
+      "required positional 'b' (index 1) follows optional positional 'a' (index 0)",
+    );
+  });
+
+  it('accepts optional positionals after required ones', () => {
+    expectOk(
+      minimalManifest({
+        entries: [
+          minimalEntry({
+            args: {
+              a: { type: 'string', required: true, positional: 0, length: { maxLength: 100 } },
+              b: { type: 'string', required: false, positional: 1, length: { maxLength: 100 } },
+            },
+          }),
+        ],
+      }),
     );
   });
 

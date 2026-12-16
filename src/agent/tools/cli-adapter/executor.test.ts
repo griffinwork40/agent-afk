@@ -150,6 +150,16 @@ describe('executeCliTool', () => {
     expect(result.exitCode).toBe(1);
   });
 
+  it('returns the driver binaryHint when a single-command binary is missing', async () => {
+    mockExecFile.mockRejectedValue(Object.assign(new Error('spawn test-cli ENOENT'), { code: 'ENOENT' }));
+    const hinted: CliDriver = { ...textDriver, binaryHint: 'Install test-cli first.' };
+
+    const result = await executeCliTool(hinted, READ_ENTRY, { query: 'test' }, makeSignal());
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toBe('CLI binary not found. Install test-cli first.');
+  });
+
   it('reports invalid Gmail JSON without exposing raw content', async () => {
     mockExecFile.mockResolvedValue({ stdout: 'not-json-output', stderr: '' });
 
