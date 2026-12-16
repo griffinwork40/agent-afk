@@ -162,6 +162,8 @@ export async function runReplLoop(
     // race a half-torn-down passthrough into killing nothing.
     turnState.tryAbortShellForeground = null;
     footer?.shellPassthrough.drainOnExit();
+    // Abort any in-flight narration call and close its memoized providers.
+    ctx.narrator?.dispose();
     // Unsubscribe the bg-result notifier BEFORE the registry's cancelAll
     // fires (interactive.ts teardown) so cascade-cancelled jobs don't queue
     // notices into a buffer that will never drain.
