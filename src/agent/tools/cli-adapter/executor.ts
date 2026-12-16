@@ -2,9 +2,9 @@ import { access } from 'node:fs/promises';
 import { execFileAsync } from '../../../utils/exec-file.js';
 import type { ToolResult } from '../../providers/shared/tool-result.js';
 import { headAndTail } from '../handlers/_output-cap.js';
-import type { CliDriver, CliToolManifestEntry } from './types.js';
+import type { CliDriver, CliInvoke, CliToolManifestEntry } from './types.js';
 
-const CLI_OUTPUT_CAP_BYTES = 50_000;
+export const CLI_OUTPUT_CAP_BYTES = 50_000;
 const CLI_TIMEOUT_MS = 30_000;
 
 function failure(content: string): ToolResult {
@@ -24,11 +24,56 @@ function processFailure(err: unknown): ToolResult {
   return { ...failure(text || `CLI exited with code ${exitCode}`), exitCode };
 }
 
-/** Drivers supply data only. Subprocess options, lifetime and output limits stay here. */
+/** One bounded launch path for both single commands and driver-orchestrated calls. */
+function bindInvoke(driver: CliDriver, entry: CliToolManifestEntry, signal: AbortSignal): CliInvoke {
+  return async (argv, authorize) => {
+    signal.throwIfAborted();
+    const binary = driver.resolveBinary();
+    if (!binary) throw Object.assign(new Error('Missing binary'), { code: 'ENOENT' });
+    await access(binary);
+    signal.throwIfAborted();
+    // Policy may have changed during access or between calls in a batch.
+    if (!driver.isEnabled() || driver.isVisible?.(entry) === false || authorize?.() === false) {
+      throw new Error('CLI tool is disabled.');
+    }
+    const { stdout } = await execFileAsync(binary, argv, {
+      shell: false,
+      env: driver.childEnv?.(),
+      signal,
+      timeout: CLI_TIMEOUT_MS,
+      killSignal: 'SIGKILL',
+      maxBuffer: 10 * 1024 * 1024,
+    });
+    signal.throwIfAborted();
+    return stdout;
+  };
+}
+
+async function run(driver: CliDriver, entry: CliToolManifestEntry, input: unknown, signal: AbortSignal): Promise<ToolResult> {
+  signal.throwIfAborted();
+  if (!driver.isEnabled()) return failure('CLI tool is disabled.');
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return failure('Expected tool arguments.');
+  const rec = input as Record<string, unknown>;
+  const invoke = bindInvoke(driver, entry, signal);
+  if ('execute' in driver) return driver.execute(entry, rec, invoke, signal);
+  const args = driver.buildArgs(entry, rec);
+  if ('error' in args) return failure(args.error);
+  let stdout: string;
+  try {
+    stdout = await invoke(args.argv);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
+      return failure(`CLI binary not found. ${driver.binaryHint ?? ''}`.trim());
+    }
+    return processFailure(err);
+  }
+  return { content: driver.parseOutput(stdout, entry), exitCode: 0, truncated: false };
+}
+
 export async function executeCliTool(
   driver: CliDriver,
   entry: CliToolManifestEntry,
-  input: Record<string, unknown>,
+  input: unknown,
   signal: AbortSignal,
 ): Promise<ToolResult> {
   const start = Date.now();
@@ -43,39 +88,4 @@ export async function executeCliTool(
   const content = headAndTail(result.content, CLI_OUTPUT_CAP_BYTES);
   if (content !== result.content) result = { ...result, content, truncated: true };
   return { ...result, durationMs: Date.now() - start };
-}
-
-async function run(
-  driver: CliDriver,
-  entry: CliToolManifestEntry,
-  input: Record<string, unknown>,
-  signal: AbortSignal,
-): Promise<ToolResult> {
-  signal.throwIfAborted();
-  if (!driver.isEnabled()) return failure('CLI tool is disabled.');
-  const args = driver.buildArgs(entry, input);
-  if ('error' in args) return failure(args.error);
-  const binary = driver.resolveBinary();
-  try {
-    await access(binary);
-  } catch {
-    const hint = driver.binaryHint ? ` ${driver.binaryHint}` : '';
-    return failure(`CLI binary not found at '${binary}'.${hint}`);
-  }
-
-  signal.throwIfAborted();
-  let stdout: string;
-  try {
-    ({ stdout } = await execFileAsync(binary, args.argv, {
-      shell: false,
-      signal,
-      timeout: CLI_TIMEOUT_MS,
-      killSignal: 'SIGKILL',
-      maxBuffer: 10 * 1024 * 1024,
-    }));
-  } catch (err) {
-    return processFailure(err);
-  }
-  signal.throwIfAborted();
-  return { content: driver.parseOutput(stdout, entry), exitCode: 0, truncated: false };
 }

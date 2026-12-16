@@ -13,10 +13,13 @@ const schemas = buildCliToolSchemas(GMAIL_MANIFEST);
 describe('CLI adapter registration', () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it.each([undefined, '', 'test-gog'])('keeps both providers, handlers and allowlists in sync for AFK_GOG_BIN=%s', bin => {
+  it.each([
+    [undefined, undefined], ['', '1'], ['test-gog', undefined], ['test-gog', '1'],
+  ])('keeps both providers, handlers and allowlists in sync for bin=%s, send=%s', (bin, send) => {
     vi.stubEnv('AFK_GOG_BIN', bin);
-    vi.stubEnv('AFK_GMAIL_ALLOW_SEND', undefined);
-    const expected = bin ? schemas : [];
+    vi.stubEnv('AFK_GMAIL_ALLOW_SEND', send);
+    vi.stubEnv('AFK_GMAIL_NO_SEND', undefined);
+    const expected = bin ? schemas.filter(s => send || s.concurrencySafe) : [];
     const names = expected.map(s => s.name);
     expect(cliAdapterSchemas()).toEqual(expected);
     expect(anthropic({}).filter(s => gmail(s.name))).toEqual(expected);

@@ -11,7 +11,8 @@ vi.mock('../../../utils/exec-file.js', () => ({
   execFileAsync: vi.fn(),
 }));
 
-vi.mock('../../../paths.js', () => ({
+vi.mock('../../../paths.js', async original => ({
+  ...await original<typeof import('../../../paths.js')>(),
   getGogBinPath: vi.fn(() => '/opt/homebrew/bin/gog'),
 }));
 
@@ -24,7 +25,8 @@ import { gogDriver } from './drivers/gog.js';
 import { execFileAsync } from '../../../utils/exec-file.js';
 import { getGogBinPath } from '../../../paths.js';
 import { access } from 'node:fs/promises';
-import type { CliToolManifestEntry } from './types.js';
+import type { CliDriver } from './types.js';
+import { GMAIL_MANIFEST } from './manifests/gmail.js';
 
 const mockExecFile = vi.mocked(execFileAsync);
 const mockAccess = vi.mocked(access);
@@ -32,30 +34,14 @@ const mockGetGogBinPath = vi.mocked(getGogBinPath);
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
-const READ_ENTRY: CliToolManifestEntry = {
-  name: 'gmail_search',
-  description: 'Search Gmail',
-  cmd: ['gmail', 'search'],
-  risk: 'read',
-  forcedFlags: ['--json', '--results-only'],
-  args: {
-    query: { type: 'string', required: true, positional: true },
-    account: { type: 'string', required: false },
-  },
-};
-
-const SEND_ENTRY: CliToolManifestEntry = {
-  name: 'gmail_send',
-  description: 'Send Gmail',
-  cmd: ['gmail', 'send'],
-  risk: 'send',
-  forcedFlags: ['--json'],
-  args: {
-    to: { type: 'string', required: true, flag: '--to' },
-    subject: { type: 'string', required: true, flag: '--subject' },
-    body: { type: 'string', required: true, flag: '--body' },
-    account: { type: 'string', required: false },
-  },
+const READ_ENTRY = GMAIL_MANIFEST.entries.find(e => e.name === 'gmail_search')!;
+const SEND_ENTRY = GMAIL_MANIFEST.entries.find(e => e.name === 'gmail_send')!;
+// Generic command diagnostics remain bounded. Gmail must never echo them.
+const textDriver: CliDriver = {
+  isEnabled: () => true,
+  resolveBinary: () => 'test-cli',
+  buildArgs: () => ({ argv: ['test'] }),
+  parseOutput: stdout => stdout,
 };
 
 function makeSignal(): AbortSignal {
@@ -72,7 +58,7 @@ describe('executeCliTool', () => {
     vi.stubEnv('AFK_GMAIL_ALLOW_SEND', undefined);
     vi.stubEnv('AFK_GMAIL_NO_SEND', undefined);
     vi.stubEnv('AFK_GMAIL_ACCOUNTS', undefined);
-    vi.stubEnv('AFK_GMAIL_DEFAULT_ACCOUNT', undefined);
+    vi.stubEnv('AFK_GMAIL_DEFAULT_ACCOUNT', 'primary@example.org');
   });
 
   afterEach(() => vi.unstubAllEnvs());
@@ -84,7 +70,7 @@ describe('executeCliTool', () => {
     const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'from:alice' }, makeSignal());
 
     expect(result.isError).toBeFalsy();
-    expect(result.content).toContain('"id": "abc123"');
+    expect(JSON.parse(result.content).results).toEqual([{ ...payload[0], account: 'primary@example.org' }]);
     expect(result.truncated).toBe(false);
   });
 
@@ -143,7 +129,7 @@ describe('executeCliTool', () => {
 
   it('caps nonzero exit diagnostics as well as success output', async () => {
     mockExecFile.mockRejectedValue({ code: 7, stderr: `start${'🌿'.repeat(20_000)}end` });
-    const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, makeSignal());
+    const result = await executeCliTool(textDriver, READ_ENTRY, { query: 'test' }, makeSignal());
     expect(result).toMatchObject({ isError: true, exitCode: 7, truncated: true });
     expect(Buffer.byteLength(result.content)).toBeLessThanOrEqual(50_000);
     expect(result.content).toMatch(/^start.*end$/s);
@@ -157,21 +143,21 @@ describe('executeCliTool', () => {
     });
     mockExecFile.mockRejectedValue(err);
 
-    const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, makeSignal());
+    const result = await executeCliTool(textDriver, READ_ENTRY, { query: 'test' }, makeSignal());
 
     expect(result.isError).toBe(true);
     expect(result.content).toContain('authentication failed');
     expect(result.exitCode).toBe(1);
   });
 
-  it('invalid JSON stdout returns raw string with parse-failure notice', async () => {
+  it('reports invalid Gmail JSON without exposing raw content', async () => {
     mockExecFile.mockResolvedValue({ stdout: 'not-json-output', stderr: '' });
 
     const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, makeSignal());
 
-    expect(result.isError).toBeFalsy();
-    expect(result.content).toContain('[Notice: output was not valid JSON');
-    expect(result.content).toContain('not-json-output');
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('invalid-response');
+    expect(result.content).not.toContain('not-json-output');
   });
 
   it('binary missing returns isError', async () => {
@@ -180,7 +166,8 @@ describe('executeCliTool', () => {
     const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, makeSignal());
 
     expect(result.isError).toBe(true);
-    expect(result.content).toContain('CLI binary not found');
+    expect(result.content).toContain('gog-not-found');
+    expect(result.content).not.toContain('/opt/homebrew');
   });
 
   it('send risk blocked when AFK_GMAIL_ALLOW_SEND is not 1', async () => {
@@ -219,7 +206,11 @@ describe('executeCliTool', () => {
     const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, makeSignal());
 
     expect(result.truncated).toBe(true);
-    expect(Buffer.byteLength(result.content, 'utf8')).toBeLessThan(55_000);
+    expect(Buffer.byteLength(result.content, 'utf8')).toBeLessThanOrEqual(50_000);
+    expect(JSON.parse(result.content).truncated).toBe(true);
+    const raw = await executeCliTool(textDriver, READ_ENTRY, {}, makeSignal());
+    expect(raw.truncated).toBe(true);
+    expect(Buffer.byteLength(raw.content)).toBeLessThanOrEqual(50_000);
   });
 
   it('account validated against allowlist — invalid account returns error', async () => {

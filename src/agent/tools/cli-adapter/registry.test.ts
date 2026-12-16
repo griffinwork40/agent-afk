@@ -42,7 +42,7 @@ describe('registry isolation', () => {
   it.each([undefined, 'test-gog'])('isolates binary, policy, flags and parser with AFK_GOG_BIN=%s', async bin => {
     const registry = createCliAdapterRegistry([gmail, fake]);
     vi.stubEnv('AFK_GOG_BIN', bin);
-    const names = [...(bin ? GMAIL_MANIFEST.entries.map(e => e.name) : []), 'fake_notify'];
+    const names = [...(bin ? ['gmail_search', 'gmail_read'] : []), 'fake_notify'];
     expect(registry.schemas().map(s => s.name)).toEqual(names);
     expect(registry.toolNames()).toEqual(names);
     expect([...registry.handlers().keys()]).toEqual(names);

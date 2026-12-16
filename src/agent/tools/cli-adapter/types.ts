@@ -8,6 +8,8 @@
  * @module agent/tools/cli-adapter/types
  */
 
+import type { ToolResult } from '../../providers/shared/tool-result.js';
+
 /**
  * Risk level for a CLI tool operation.
  *
@@ -89,17 +91,31 @@ export interface CliToolManifest {
   entries: CliToolManifestEntry[];
 }
 
-/** Trusted, in-process adapter. Only the executor may launch a subprocess. */
-export interface CliDriver {
+/** Runs only the bound binary with executor-controlled limits. Rejects on failure. */
+export type CliInvoke = (argv: string[], authorize?: () => boolean) => Promise<string>;
+
+interface CliDriverBase {
   /** Checked when building the surface and again on invocation. */
   isEnabled(): boolean;
+  isVisible?(entry: CliToolManifestEntry): boolean;
   resolveBinary(): string;
+  childEnv?(): NodeJS.ProcessEnv;
   binaryHint?: string;
+}
+
+interface SingleCommandDriver extends CliDriverBase {
   /** Validate CLI-specific policy and return a complete argument vector or deny. */
   buildArgs(entry: CliToolManifestEntry, input: Record<string, unknown>):
     { argv: string[] } | { error: string };
   parseOutput(stdout: string, entry: CliToolManifestEntry): string;
 }
+
+/** Trusted drivers needing fan-out or custom diagnostics must sanitize child errors. */
+interface OrchestratingDriver extends CliDriverBase {
+  execute(entry: CliToolManifestEntry, input: Record<string, unknown>, invoke: CliInvoke, signal: AbortSignal): Promise<ToolResult>;
+}
+
+export type CliDriver = SingleCommandDriver | OrchestratingDriver;
 
 export interface CliAdapter {
   manifest: CliToolManifest;

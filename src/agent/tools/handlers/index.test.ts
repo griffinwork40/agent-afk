@@ -5,7 +5,11 @@ import { BUILTIN_TOOL_NAMES } from '../schemas.js';
 
 describe('createBuiltinHandlers', () => {
   // The full 51-handler set includes the five opt-in Gmail tools.
-  beforeEach(() => { vi.stubEnv('AFK_GOG_BIN', 'test-gog'); });
+  beforeEach(() => {
+    vi.stubEnv('AFK_GOG_BIN', 'test-gog');
+    vi.stubEnv('AFK_GMAIL_ALLOW_SEND', '1');
+    vi.stubEnv('AFK_GMAIL_NO_SEND', undefined);
+  });
   afterEach(() => vi.unstubAllEnvs());
 
   it('returns a Map with all built-in tools', () => {

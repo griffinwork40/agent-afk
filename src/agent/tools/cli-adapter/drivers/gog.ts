@@ -1,83 +1,130 @@
 import { env } from '../../../../config/env.js';
+import { gmailFailure } from '../../../../gmail/errors.js';
+import { gmailChildEnv } from '../../../../gmail/health.js';
+import { approvedGmailAccounts, gmailEnabled, gmailSendEnabled, resolveGmailAccount } from '../../../../gmail/policy.js';
 import { getGogBinPath } from '../../../../paths.js';
-import type { CliDriver, CliToolManifestEntry } from '../types.js';
+import type { ToolResult } from '../../../providers/shared/tool-result.js';
+import { searchMailboxes, type GmailResponse } from '../gmail-search.js';
+import type { CliDriver, CliInvoke, CliToolManifestEntry } from '../types.js';
 
-/** The path helper has a platform fallback; that is not operator opt-in. */
-export function isGmailEnabled(): boolean {
-  return !!env.AFK_GOG_BIN;
+export { gmailEnabled as isGmailEnabled };
+
+function error(content: string): ToolResult {
+  return { content, isError: true };
 }
 
-function resolveAccount(value: unknown): { account?: string } | { error: string } {
-  const account = typeof value === 'string' ? value : env.AFK_GMAIL_DEFAULT_ACCOUNT;
-  const allowlist = env.AFK_GMAIL_ACCOUNTS;
-  if (allowlist) {
-    // Never let gog pick its own default when an allowlist is in force.
-    if (!account) {
-      return {
-        error: 'AFK_GMAIL_ACCOUNTS is configured but no account was supplied and ' +
-          'AFK_GMAIL_DEFAULT_ACCOUNT is not set. Provide an explicit account.',
-      };
-    }
-    if (!allowlist.split(',').some(s => s.trim() === account)) {
-      return { error: `Account '${account}' is not in the AFK_GMAIL_ACCOUNTS allowlist.` };
-    }
+/** No coercion of arrays/objects, arbitrary flags, or alternate account selectors. */
+function buildArgv(entry: CliToolManifestEntry, input: Record<string, unknown>): string[] | ToolResult {
+  if (Object.keys(input).some(key => !Object.hasOwn(entry.args, key))) {
+    return error('Unknown tool argument.');
   }
-  return account ? { account } : {};
-}
-
-function buildArgs(entry: CliToolManifestEntry, input: Record<string, unknown>) {
-  if (entry.risk === 'send') {
-    if (env.AFK_GMAIL_NO_SEND === '1') {
-      return { error: 'Gmail send operations are blocked by AFK_GMAIL_NO_SEND=1.' };
-    }
-    if (env.AFK_GMAIL_ALLOW_SEND !== '1') {
-      return { error: 'Gmail send operations are disabled. Set AFK_GMAIL_ALLOW_SEND=1 to enable.' };
-    }
-  }
-  const resolved = resolveAccount(input['account']);
-  if ('error' in resolved) return resolved;
-
-  const replyAll = input['reply_all'] === true || input['reply_all'] === 'true';
-  const cmd = entry.name === 'gmail_reply' && replyAll ? ['gmail', 'reply-all'] : entry.cmd;
-  const argv = [...cmd, ...entry.forcedFlags];
-  // Defense in depth (#5742): normally unreachable because denied sends never spawn.
-  if (entry.risk === 'send' && env.AFK_GMAIL_ALLOW_SEND !== '1') argv.push('--gmail-no-send');
-  if (env.NODE_ENV === 'test') argv.push('--dry-run');
-  if (resolved.account) argv.push('--account', resolved.account);
-
+  const flags: string[] = [];
   const positionals: string[] = [];
   for (const [key, def] of Object.entries(entry.args)) {
-    if (key === 'account' || def.executorOnly) continue;
     const value = input[key];
-    if (value === undefined || value === null) {
-      if (def.required) return { error: `Required argument '${key}' was not provided.` };
-      continue;
+    if (value === undefined && !def.required) continue;
+    if (typeof value !== def.type || (typeof value === 'string' &&
+      (!value.trim() || value.trimStart().startsWith('-') || value.includes('\0') ||
+        (def.enum && !def.enum.includes(value))))) {
+      return error(`Invalid or missing argument '${key}'.`);
     }
+    if (key === 'max_results' && (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 100)) {
+      return error('max_results must be an integer between 1 and 100.');
+    }
+    if (key === 'account' || def.executorOnly) continue;
     if (def.positional) {
       positionals.push(String(value));
     } else if (!def.flag) {
-      return { error: `Argument '${key}' has no flag and is not positional — manifest error.` };
-    } else if (def.type === 'boolean') {
-      if (value === true || value === 'true') argv.push(def.flag);
+      return error(`Missing manifest flag for '${key}'.`);
+    } else if (typeof value === 'boolean') {
+      if (value) flags.push(def.flag);
     } else {
-      argv.push(def.flag, String(value));
+      flags.push(`${def.flag}=${value}`);
     }
   }
-  if (positionals.length) argv.push('--', ...positionals);
-  return { argv };
+  if (positionals.length) flags.push('--', ...positionals);
+  return flags;
+}
+
+function needsSource(entry: CliToolManifestEntry, selector: string | undefined): boolean {
+  return !selector && (entry.name === 'gmail_reply' || entry.name === 'gmail_forward') && approvedGmailAccounts().length !== 1;
+}
+
+async function runMailbox(
+  entry: CliToolManifestEntry,
+  selector: string | undefined,
+  args: string[],
+  invoke: CliInvoke,
+): Promise<GmailResponse> {
+  const send = entry.risk === 'send';
+  let resolved;
+  try {
+    resolved = resolveGmailAccount(selector, send);
+  } catch (e) {
+    // Only the policy resolver guarantees safe, user-actionable Error messages.
+    return { failure: { reason: 'denied', message: e instanceof Error ? e.message : 'Gmail access denied.' } };
+  }
+  const account = resolved.email;
+  if (!account || account.trimStart().startsWith('-')) {
+    return { failure: { reason: 'account_required', message: 'Provide an explicit Gmail account or configure a default.' } };
+  }
+  if (send && (resolved.readOnly || !gmailSendEnabled())) {
+    return { failure: { reason: 'denied', message: 'Sending is disabled for this Gmail account.' } };
+  }
+  const argv = [
+    ...entry.cmd, ...entry.forcedFlags,
+    ...(!send ? ['--readonly', '--gmail-no-send'] : []),
+    ...(env.NODE_ENV === 'test' ? ['--dry-run'] : []),
+    '--account', account, ...args,
+  ];
+  let stdout: string;
+  try {
+    // Pin the exact identity across the asynchronous binary check, even if an
+    // alias, default, or the set of approved reply sources changes meanwhile.
+    stdout = await invoke(argv, () => !needsSource(entry, selector) && resolveGmailAccount(selector, send).email === account);
+  } catch (e) {
+    const code = (e as { code?: unknown } | null)?.code;
+    if (code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
+      return { failure: { reason: 'invalid-response', message: 'Gmail output exceeded the process buffer limit.' }, truncated: true };
+    }
+    return { failure: gmailFailure(e), exitCode: typeof code === 'number' ? code : 1 };
+  }
+  try {
+    return { account, data: JSON.parse(stdout) };
+  } catch {
+    const message = send ? 'Invalid Gmail response. Check delivery before retrying.' : 'Invalid Gmail response.';
+    return { failure: { reason: 'invalid-response', message } };
+  }
 }
 
 export const gogDriver: CliDriver = {
-  isEnabled: isGmailEnabled,
-  resolveBinary: () => getGogBinPath(),
-  binaryHint: 'Set AFK_GOG_BIN to override.',
-  buildArgs,
-  parseOutput(stdout) {
-    const raw = stdout.trim();
-    try {
-      return JSON.stringify(JSON.parse(raw), null, 2);
-    } catch {
-      return '[Notice: output was not valid JSON — returning raw text]\n\n' + raw;
+  isEnabled: gmailEnabled,
+  isVisible: entry => entry.risk === 'read' || gmailSendEnabled(),
+  resolveBinary: getGogBinPath,
+  childEnv: gmailChildEnv,
+  async execute(entry, input, invoke, signal) {
+    const args = buildArgv(entry, input);
+    if (!Array.isArray(args)) return args;
+    const selector = input['account'] as string | undefined;
+    if (selector === 'all') {
+      if (entry.name !== 'gmail_search') return error("account='all' is only supported for gmail_search.");
+      const accounts = approvedGmailAccounts();
+      if (!accounts.length) return error('No approved accounts to search. Configure Gmail accounts first.');
+      return searchMailboxes(accounts, email => runMailbox(entry, email, args, invoke), signal);
     }
+    if (needsSource(entry, selector)) {
+      return error('Provide the explicit source account for this Gmail message, even when a default is configured.');
+    }
+    const operation = entry.name === 'gmail_reply' && input['reply_all'] === true
+      ? { ...entry, cmd: ['gmail', 'reply-all'] } : entry;
+    const response = await runMailbox(operation, selector, args, invoke);
+    if ('failure' in response) {
+      const { failure, ...details } = response;
+      return { ...error(`${failure.reason}: ${failure.message}`), ...details };
+    }
+    if (entry.name === 'gmail_search') {
+      return searchMailboxes([response.account], async () => response, signal);
+    }
+    return { content: JSON.stringify(response, null, 2), truncated: false, exitCode: 0 };
   },
 };

@@ -11,16 +11,8 @@
  * Skills in AFK auto-register as `/gmail-setup` slash commands AND become
  * model-callable via the `skill` tool — one module gives both surfaces.
  *
- * ## How the model reads/writes config
- * Four sanctioned subcommands (added to `afk gmail`) read the gog auth layer
- * in-process and emit only safe metadata as JSON:
- *   - `afk gmail check`                → {installed, gogVersion?, accounts[]}
- *   - `afk gmail accounts`             → formatted human-readable list
- *   - `afk gmail set-default <email>`  → {ok, path}
- *   - `afk gmail set-accounts <e,...>` → {ok, path}
- *
- * OAuth tokens are stored in the OS keychain by gog and never cross the
- * model's tool-call boundary. See `prompts/system.md` for the full flow.
+ * Resume from `afk gmail check` rather than storing conversation state.
+ * OAuth is a user-only terminal handoff. See `prompts/system.md`.
  *
  * @module skills/gmail-setup
  */
@@ -43,11 +35,11 @@ async function handler(): Promise<unknown> {
 export const gmailSetupSkill: SkillMetadata = {
   name: 'gmail-setup',
   description:
-    'Guide the user through Gmail setup for AFK. Uses sanctioned `afk gmail` subcommands to check gog CLI install status, verify authenticated accounts, set the default account, and configure the accounts allowlist — OAuth tokens are stored in the OS keychain and never enter the model context. Use when the user wants to connect Gmail, set up gmail_search/gmail_read tools, or configure which accounts AFK can access.',
+    'Set up or resume Gmail access, verify selected mailboxes and manage aliases, default account and read-only or send permissions. OAuth stays in the user’s terminal and browser; never share tokens or credentials in chat.',
   handler,
   context: 'fork',
   whenToUse:
-    'When the user wants to set up Gmail for AFK, connect a Google account, enable gmail_search or gmail_read tools, or configure Gmail account settings. Triggers on "set up gmail", "connect gmail", "gmail setup", "add google account", or when AFK_GMAIL_DEFAULT_ACCOUNT is unset and the user asks about Gmail tools.',
+    'When the user wants to connect, troubleshoot or disable Gmail, add or remove accounts, or change Gmail tool permissions.',
   category: 'Setup & ops',
 };
 
