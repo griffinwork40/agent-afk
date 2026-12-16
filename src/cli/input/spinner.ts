@@ -3,6 +3,7 @@ import { pickRandomVerb, pickRandomGoblinVerb } from '../constants.js';
 import { buildTipPool, selectTip } from '../loading-tips.js';
 import { SPINNER_FRAMES, type SpinnerState } from '../terminal-compositor.types.js';
 import { formatElapsed, formatTipRow } from '../terminal-compositor.scrollback.js';
+import { displayWidth, stripAnsi, truncateDisplayWidth } from '../display.js';
 
 /**
  * Frame cadence during the first {@link SPINNER_WARMUP_MS} of a spin (12.5 Hz),
@@ -53,6 +54,13 @@ export interface SpinnerControllerOptions {
    * can do right now. Pulled on each render, so no extra timer.
    */
   contextTip?: () => string | undefined;
+  /**
+   * Optional live narration line (src/cli/narration/). When it returns text,
+   * that text replaces the verb on the spinner row: narration beats the
+   * work-derived verb, which beats the flavour word. Pulled on each render and
+   * clamped to the row width, since the frame renderer hard-wraps.
+   */
+  narration?: () => string | undefined;
 }
 
 /**
@@ -82,6 +90,7 @@ export class SpinnerController {
   private readonly goblin: boolean;
   private readonly workVerb: (() => string | undefined) | undefined;
   private readonly contextTip: (() => string | undefined) | undefined;
+  private readonly narration: (() => string | undefined) | undefined;
 
   constructor(opts: SpinnerControllerOptions) {
     this.captureMode = opts.captureMode;
@@ -89,6 +98,17 @@ export class SpinnerController {
     this.goblin = opts.goblin ?? false;
     this.workVerb = opts.workVerb;
     this.contextTip = opts.contextTip;
+    this.narration = opts.narration;
+  }
+
+  /** The fresh narration, or undefined. A throwing provider never breaks rendering. */
+  private pullNarration(): string | undefined {
+    try {
+      const text = this.narration?.();
+      return text ? text : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /**
@@ -204,17 +224,27 @@ export class SpinnerController {
     this.lastFrameKey = null;
   }
 
-  /** The composed spinner row, or null when no spinner is active. */
-  renderSpinnerRow(): string | null {
+  /**
+   * The composed spinner row, or null when no spinner is active. `cols` is the
+   * row's display width; when given, a narration label is clamped to fit
+   * beside the glyph and elapsed suffix (verbs are short and never clamped).
+   */
+  renderSpinnerRow(cols?: number): string | null {
     if (!this.state) return null;
     // Goblin theme tints the frame+verb olive; classic stays dim. Width is
     // unchanged (single braille glyph), so no compositor row-budget impact.
     const tint = this.goblin ? palette.goblin : palette.meta;
+    const glyph = SPINNER_FRAMES[this.state.frameIndex]!;
+    const elapsed = formatElapsed(this.state.startedAt);
+    const narration = this.pullNarration();
     // Content centering (AFK_CENTER_CONTENT): returned UNMARGINED — the
     // compositor prefixes the margin when it assembles the frame
     // (terminal-compositor.frame.lines.ts), so it is applied exactly once.
-    return tint(`${SPINNER_FRAMES[this.state.frameIndex]!} ${this.state.verb}...`)
-      + formatElapsed(this.state.startedAt);
+    if (narration === undefined) return tint(`${glyph} ${this.state.verb}...`) + elapsed;
+    const label = cols === undefined
+      ? narration
+      : clampNarration(narration, cols - displayWidth(`${glyph} `) - displayWidth(stripAnsi(elapsed)) - 1);
+    return tint(`${glyph} ${label}`) + elapsed;
   }
 
   /**
@@ -277,4 +307,9 @@ export class SpinnerController {
     this.lastFrameKey = key;
     this.onTick();
   }
+}
+
+/** Fit a plain-text narration into `width` display columns with an ellipsis. */
+export function clampNarration(text: string, width: number): string {
+  return truncateDisplayWidth(text, Math.max(1, width));
 }
