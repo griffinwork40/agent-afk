@@ -196,7 +196,9 @@ During a long turn, AFK can ask the same small model that writes ghost text for 
 
 It is off by default. Turn it on with `AFK_NARRATE_ENABLED=1` or set `interactive.liveNarration` to `true` in `afk.config.json`; the environment variable wins when both are set. The model is the ghost text model, so `AFK_SUGGEST_MODEL` changes it too. Narration works even when ghost text is disabled.
 
-The first call waits until a turn has run for 15 seconds and fires only after a tool finishes. Calls are spaced at least 20 seconds apart, one at a time, with a short timeout and a per-session cap. The request carries your prompt, the last few tool calls, and the tail of the assistant's text, with secrets and control characters scrubbed first. A line expires after about 45 seconds and is cleared when the turn ends, so the spinner falls back to its usual verb rather than showing a stale claim. Failures are silent.
+Narration follows tool activity. A call can be triggered when the turn reaches 15 seconds, when a tool starts, and when a tool finishes. Calls are spaced at least 20 seconds apart, one at a time, with a short timeout and a cap of 500 per session. A trigger that arrives too early is held for the earliest allowed moment, so a single long tool call such as a test run or a subagent dispatch is described within about 20 seconds of starting. No call is made unless a tool has started or finished since the last one.
+
+The request carries your prompt, the last few tool calls, and the tail of the assistant's text. Secrets and control characters are scrubbed before anything is shortened to fit, long opaque strings are dropped, and the reply is scrubbed again before it is shown. A line stays up for as long as the tool activity it describes is current. Once newer tool activity arrives it stays for another 45 seconds at most, then clears from the spinner, tab title, and presence record, so the spinner falls back to its usual verb rather than showing a stale claim. Narration also runs during skill commands such as `/mint`. Failures are silent.
 
 ## Review and revisit a conversation
 

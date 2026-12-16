@@ -7,8 +7,8 @@ import {
   redactNarrationText, validateNarration, NARRATE_LINE_MAX, NARRATE_TOOL_WINDOW,
 } from './narration-context.js';
 import {
-  isNarrationFresh, shouldNarrate, NARRATE_MIN_INTERVAL_MS, NARRATE_MIN_TURN_MS,
-  NARRATE_SESSION_CALL_CAP, NARRATE_TTL_MS,
+  decideNarration, isNarrationFresh, shouldNarrate, NARRATE_GRACE_MS, NARRATE_MIN_INTERVAL_MS,
+  NARRATE_MIN_TURN_MS, NARRATE_SESSION_CALL_CAP,
 } from './narration-policy.js';
 
 const toolUse = (id: string, name = 'grep', input = '{"pattern":"retry"}'): OutputEvent => ({
@@ -27,7 +27,10 @@ const content = (text: string): OutputEvent => ({
 const flush = () => new Promise((r) => setImmediate(r));
 
 describe('shouldNarrate', () => {
-  const base = { now: 100_000, turnStartedAt: 100_000 - NARRATE_MIN_TURN_MS, lastCallAt: undefined, inFlight: false, callsThisSession: 0 };
+  const base = {
+    now: 100_000, turnStartedAt: 100_000 - NARRATE_MIN_TURN_MS, lastCallAt: undefined as number | undefined,
+    inFlight: false, callsThisSession: 0, evidenceVersion: 1, lastCallVersion: undefined as number | undefined,
+  };
   it('fires once the turn is old enough', () => {
     expect(shouldNarrate(base)).toBe(true);
   });
@@ -44,12 +47,26 @@ describe('shouldNarrate', () => {
   it('allows one call in flight', () => {
     expect(shouldNarrate({ ...base, inFlight: true })).toBe(false);
   });
-  it('honours the session cap', () => {
+  it('honours the session cap of 500 (B5)', () => {
+    expect(NARRATE_SESSION_CALL_CAP).toBe(500);
+    expect(shouldNarrate({ ...base, callsThisSession: NARRATE_SESSION_CALL_CAP - 1 })).toBe(true);
     expect(shouldNarrate({ ...base, callsThisSession: NARRATE_SESSION_CALL_CAP })).toBe(false);
   });
-  it('expires narrations after the TTL', () => {
-    expect(isNarrationFresh(0, NARRATE_TTL_MS - 1)).toBe(true);
-    expect(isNarrationFresh(0, NARRATE_TTL_MS)).toBe(false);
+  it('waits for the earliest allowed moment when a gate holds a trigger back (B2)', () => {
+    expect(decideNarration({ ...base, now: base.turnStartedAt + 1_000 }))
+      .toEqual({ kind: 'wait', until: base.turnStartedAt + NARRATE_MIN_TURN_MS });
+    const lastCallAt = base.now - 5_000;
+    expect(decideNarration({ ...base, lastCallAt, lastCallVersion: 0 }))
+      .toEqual({ kind: 'wait', until: lastCallAt + NARRATE_MIN_INTERVAL_MS });
+  });
+  it('never fires when the evidence has not changed since the last call (B4)', () => {
+    expect(decideNarration({ ...base, lastCallVersion: base.evidenceVersion })).toEqual({ kind: 'skip' });
+    expect(decideNarration({ ...base, now: 0, lastCallVersion: base.evidenceVersion })).toEqual({ kind: 'skip' });
+  });
+  it('keeps a line while its evidence is current, then a grace period (B3)', () => {
+    expect(isNarrationFresh(undefined, 10 * 60_000)).toBe(true);
+    expect(isNarrationFresh(0, NARRATE_GRACE_MS - 1)).toBe(true);
+    expect(isNarrationFresh(0, NARRATE_GRACE_MS)).toBe(false);
   });
 });
 
@@ -125,7 +142,7 @@ describe('createLiveNarrator', () => {
     expect(narrator.current()).toBeUndefined();
   });
 
-  it('fires only on tool_result after the min turn age, then shows the line', async () => {
+  it('fires on a tool boundary after the min turn age, then shows the line', async () => {
     const s = setup();
     s.narrator.beginTurn('why does usage double count');
     s.narrator.observe(content('Let me look.'));
@@ -143,7 +160,10 @@ describe('createLiveNarrator', () => {
     expect(s.calls[0]?.user).toContain('why does usage double count');
     expect(s.narrator.current()).toBe('Tracing the retry layer');
     expect(s.pushed).toEqual(['Tracing the retry layer']);
-    s.advance(NARRATE_TTL_MS);
+    s.advance(NARRATE_GRACE_MS * 10);
+    expect(s.narrator.current()).toBe('Tracing the retry layer');
+    s.narrator.observe(toolUse('b'));
+    s.advance(NARRATE_GRACE_MS);
     expect(s.narrator.current()).toBeUndefined();
     s.narrator.endTurn();
     expect(s.pushed.at(-1)).toBeUndefined();
@@ -201,6 +221,8 @@ describe('createLiveNarrator', () => {
     await flush();
     expect(s.completeFn).toHaveBeenCalledTimes(1);
     s.advance(1);
+    s.narrator.observe(toolResult('c'));
+    await flush();
     s.narrator.observe(toolResult('c'));
     await flush();
     expect(s.completeFn).toHaveBeenCalledTimes(2);

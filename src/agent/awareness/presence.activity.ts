@@ -69,7 +69,7 @@ export interface PresenceActivity {
   /**
    * Live narration line for the in-flight turn: a short model-written summary
    * of what the agent is doing right now. Only present while a turn runs with
-   * live narration enabled; cleared at turn end and when the line goes stale.
+   * live narration enabled; cleared at turn end and when the line expires (45 s after newer tool activity supersedes it).
    */
   narration?: string;
 }

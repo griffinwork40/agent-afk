@@ -7,6 +7,12 @@
  * the spinner reads every frame; it returns undefined when disabled, between
  * turns, or once a narration has gone stale.
  *
+ * Triggers are turn start, tool start (final `tool_use_detail`) and
+ * `tool_result`; each consults the pure policy in narration-policy.ts. A
+ * trigger held back by the minimum-turn or minimum-interval gate arms ONE
+ * unref'd trailing timer for the earliest allowed moment, cleared at turn
+ * end. Freshness follows the tool-evidence version, not the wall clock.
+ *
  * Invariant: never throws, and when `enabled()` is false it makes zero model
  * calls and never constructs a provider (the completer is built lazily on the
  * first call). Late replies are dropped by a monotonic call id, the same
@@ -25,7 +31,7 @@ import {
   validateNarration, NARRATE_SYSTEM_PROMPT, type NarrationEvidence,
 } from './narration-context.js';
 import {
-  isNarrationFresh, shouldNarrate, NARRATE_MAX_TOKENS, NARRATE_TIMEOUT_MS, NARRATE_TTL_MS,
+  decideNarration, isNarrationFresh, NARRATE_GRACE_MS, NARRATE_MAX_TOKENS, NARRATE_TIMEOUT_MS,
 } from './narration-policy.js';
 
 export interface LiveNarratorOptions {
@@ -63,8 +69,14 @@ export function createLiveNarrator(opts: LiveNarratorOptions): LiveNarrator {
   let calls = 0;
   let controller: AbortController | null = null;
   let currentId = 0;
-  let line: { text: string; at: number } | null = null;
+  /** Per-turn tool evidence version: bumped on tool start and tool result. */
+  let version = 0;
+  /** Evidence version the last call this turn was built from. */
+  let lastCallVersion: number | undefined;
+  /** The shown line, the version it describes, and when that version was superseded. */
+  let line: { text: string; version: number; supersededAt: number | undefined } | null = null;
   let expiry: ReturnType<typeof setTimeout> | null = null;
+  let trailing: ReturnType<typeof setTimeout> | null = null;
 
   function emit(text: string | undefined): void {
     try { opts.onNarration?.(text); } catch { /* observability only */ }
@@ -74,12 +86,45 @@ export function createLiveNarrator(opts: LiveNarratorOptions): LiveNarrator {
     if (expiry !== null) { clearTimeout(expiry); expiry = null; }
   }
 
-  function publish(text: string): void {
-    line = { text, at: now() };
+  function clearTrailing(): void {
+    if (trailing !== null) { clearTimeout(trailing); trailing = null; }
+  }
+
+  /** Start the grace period once the evidence has moved past the shown line. */
+  function markSuperseded(): void {
+    if (line === null || line.supersededAt !== undefined || line.version === version) return;
+    line.supersededAt = now();
     clearExpiry();
-    expiry = setTimeout(() => { expiry = null; line = null; emit(undefined); }, NARRATE_TTL_MS);
+    expiry = setTimeout(() => { expiry = null; line = null; emit(undefined); }, NARRATE_GRACE_MS);
     expiry.unref?.();
+  }
+
+  function publish(text: string, builtFrom: number): void {
+    clearExpiry();
+    line = { text, version: builtFrom, supersededAt: undefined };
+    markSuperseded();
     emit(text);
+  }
+
+  /** Consult the policy: fire now, arm the single trailing timer, or skip. */
+  function consider(): void {
+    const decision = decideNarration({
+      now: now(), turnStartedAt, lastCallAt, inFlight: controller !== null,
+      callsThisSession: calls, evidenceVersion: version, lastCallVersion,
+    });
+    if (decision.kind === 'fire') { clearTrailing(); void fire(); return; }
+    if (decision.kind !== 'wait' || trailing !== null) return;
+    trailing = setTimeout(() => {
+      trailing = null;
+      if (active) { try { consider(); } catch { /* best-effort */ } }
+    }, Math.max(0, decision.until - now()));
+    trailing.unref?.();
+  }
+
+  function bump(): void {
+    version++;
+    markSuperseded();
+    consider();
   }
 
   function resolve(model: string, baseUrl: string | undefined): CompleteFn | null {
@@ -90,8 +135,10 @@ export function createLiveNarrator(opts: LiveNarratorOptions): LiveNarrator {
 
   async function fire(): Promise<void> {
     const id = ++currentId;
+    const builtFrom = version;
     calls++;
     lastCallAt = now();
+    lastCallVersion = builtFrom;
     const ctl = new AbortController();
     controller = ctl;
     const timer = setTimeout(() => ctl.abort(), NARRATE_TIMEOUT_MS);
@@ -125,7 +172,7 @@ export function createLiveNarrator(opts: LiveNarratorOptions): LiveNarrator {
       }
       if (id !== currentId || !active) return;
       const text = validateNarration(normalizeReply(raced.raw).text);
-      if (text !== undefined) publish(text);
+      if (text !== undefined) publish(text, builtFrom);
     } catch (err) {
       if (!ctl.signal.aborted) {
         try { opts.onError?.(err); } catch { /* ignore */ }
@@ -133,6 +180,8 @@ export function createLiveNarrator(opts: LiveNarratorOptions): LiveNarrator {
     } finally {
       clearTimeout(timer);
       if (controller === ctl) controller = null;
+      // Evidence that moved while this call was out still deserves a line.
+      if (active) { try { consider(); } catch { /* best-effort */ } }
     }
   }
 
@@ -141,6 +190,7 @@ export function createLiveNarrator(opts: LiveNarratorOptions): LiveNarrator {
     controller?.abort();
     controller = null;
     clearExpiry();
+    clearTrailing();
     const had = line !== null;
     line = null;
     active = false;
@@ -155,6 +205,9 @@ export function createLiveNarrator(opts: LiveNarratorOptions): LiveNarrator {
       active = true;
       evidence = emptyEvidence(userText);
       turnStartedAt = now();
+      version = 0;
+      lastCallVersion = undefined;
+      try { consider(); } catch { /* best-effort */ }
     },
     observe(event) {
       if (!active || event.type !== 'chunk') return;
@@ -163,18 +216,17 @@ export function createLiveNarrator(opts: LiveNarratorOptions): LiveNarrator {
         if (c.type === 'content') appendAssistant(evidence, c.content);
         else if (c.type === 'tool_use_detail' && c.pending !== true) {
           pushTool(evidence, { id: c.toolUseId, name: c.toolName, input: c.toolInputRaw ?? c.toolInput });
+          bump();
         } else if (c.type === 'tool_result') {
           markToolResult(evidence, c.toolUseId, c.isError === true);
-          if (shouldNarrate({ now: now(), turnStartedAt, lastCallAt, inFlight: controller !== null, callsThisSession: calls })) {
-            void fire();
-          }
+          bump();
         }
       } catch { /* narration is best-effort */ }
     },
     endTurn: stopTurn,
     current() {
       if (!active || line === null) return undefined;
-      return isNarrationFresh(line.at, now()) ? line.text : undefined;
+      return isNarrationFresh(line.supersededAt, now()) ? line.text : undefined;
     },
     dispose() {
       stopTurn();
