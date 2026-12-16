@@ -112,10 +112,12 @@ describe('createLiveNarrator', () => {
 
   it('makes no calls when the toggle is off', async () => {
     const createCompleter = vi.fn();
+    let clock = 0;
     const narrator = createLiveNarrator({
-      enabled: () => false, getModel: () => ({ model: 'm' }), createCompleter, now: () => 1e9,
+      enabled: () => false, getModel: () => ({ model: 'm' }), createCompleter, now: () => clock,
     });
     narrator.beginTurn('do it');
+    clock = NARRATE_MIN_TURN_MS * 10;
     narrator.observe(toolUse('a'));
     narrator.observe(toolResult('a'));
     await flush();
