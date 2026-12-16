@@ -215,7 +215,7 @@ const writeFileImpl = async (
     if (err instanceof WriteAbortedUntouchedError) {
       return { content: `Aborted; ${file_path} was not modified`, isError: true };
     }
-    const known = fsErrorToToolResult(err, file_path);
+    const known = fsErrorToToolResult(err, file_path, 'Path', 'write');
     if (known) return known;
     if (err instanceof Error) {
       return {
