@@ -65,12 +65,29 @@ function parseToolInput(partialJson: string): unknown {
   }
 }
 
-/** Build the final {@link TurnResult} from accumulated per-block state. Sparse slots are filtered. */
+/**
+ * Build the final {@link TurnResult} from accumulated per-block state.
+ * Sparse slots are filtered.
+ *
+ * When `hasFinalOutputUsage` is false (a shim never sent `message_delta.usage`),
+ * the `output_tokens` from `message_start` is provisional and must NOT be priced
+ * as final. We clear it here so `toProviderUsage → validTokenCount` leaves
+ * `totalCostUsd` unset, causing persistent mode to stop with `cost_unavailable`
+ * rather than pricing a provisional zero as free.
+ */
 function buildTurnResult(
   blocks: Array<BlockAcc | undefined>,
   stopReason: string | null,
   usage: Usage | null,
+  hasFinalOutputUsage: boolean,
 ): TurnResult {
+  if (usage !== null && !hasFinalOutputUsage) {
+    // Cast required: the SDK type marks output_tokens as required (number), but
+    // we deliberately leave it absent so the pricing guard can detect missing
+    // final output counts. This path is only reachable with Anthropic-compatible
+    // shims that omit message_delta.usage; the real Anthropic API always sends it.
+    (usage as unknown as Record<string, unknown>)['output_tokens'] = undefined;
+  }
   const assistantBlocks: ContentBlockParam[] = [];
   const textParts: string[] = [];
 
@@ -192,6 +209,9 @@ export async function* translateMessageStream(
   let stopReason: string | null = null;
   let usage: Usage | null = null;
   let stopped = false;
+  // True once applyDeltaUsage has fired — guards against pricing the provisional
+  // output_tokens from message_start when a shim never sends message_delta.usage.
+  let hasFinalOutputUsage = false;
   // Dedup: only count one warn per stream for the process-global warnCount cap.
   // Both message_start and message_delta can carry input_transformations entries,
   // and the server may echo the same drops in both frames. Counting both exhausts
@@ -337,6 +357,7 @@ export async function* translateMessageStream(
           warnedThisStream = warnDropsDeduped(evt, 'message_delta', warnedThisStream, ctx);
           if (evt.usage) {
             usage = applyDeltaUsage(usage, evt.usage);
+            hasFinalOutputUsage = true;
           }
           break;
         }
@@ -373,5 +394,5 @@ export async function* translateMessageStream(
   }
 
   if (traceEnabled) console.log('[translate] yielding turn-result');
-  yield { kind: 'turn-result', result: buildTurnResult(blocks, stopReason, usage) };
+  yield { kind: 'turn-result', result: buildTurnResult(blocks, stopReason, usage, hasFinalOutputUsage) };
 }

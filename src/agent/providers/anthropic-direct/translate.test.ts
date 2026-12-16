@@ -626,6 +626,42 @@ describe('anthropic-direct translateMessageStream', () => {
     expect(turnResults).toHaveLength(0);
   });
 
+  it('provisional output_tokens from message_start is cleared when message_delta omits usage (shim path)', async () => {
+    // Regression guard for #5771: an Anthropic-compatible shim may send
+    // message_delta WITHOUT a usage payload, leaving the provisional
+    // output_tokens (always 0) from message_start as the only count on record.
+    // Before the fix, buildTurnResult passed that 0 through unchanged, so
+    // toProviderUsage priced it as free (0 USD) rather than leaving cost unset.
+    // After the fix, output_tokens must be undefined when no final usage arrived,
+    // causing validTokenCount to return false and totalCostUsd to stay unset.
+    const events: RawMessageStreamEvent[] = [
+      messageStart({ input_tokens: 100, output_tokens: 0 }),
+      textBlockStart(0),
+      textDelta(0, 'answer'),
+      blockStop(0),
+      // message_delta with NO usage field — shim omits final output count.
+      {
+        type: 'message_delta',
+        delta: { stop_reason: 'end_turn', stop_sequence: null },
+        // deliberately no `usage` key
+      } as unknown as RawMessageStreamEvent,
+      messageStop(),
+    ];
+
+    const out = await collect(
+      translateMessageStream(fromArray(events), { sessionId: SESSION_ID }),
+    );
+
+    const last = out[out.length - 1];
+    if (!last || last.kind !== 'turn-result') {
+      throw new Error('expected turn-result');
+    }
+    // input_tokens from message_start is preserved (it is not provisional).
+    expect(last.result.usage?.input_tokens).toBe(100);
+    // output_tokens must be undefined — the provisional 0 must not survive.
+    expect(last.result.usage?.output_tokens).toBeUndefined();
+  });
+
   it('unrelated mid-stream error (not a network termination) is NOT accepted => error event', async () => {
     // Sanity check: a non-network TypeError must still surface as an error.
     async function* midStreamError(): AsyncIterable<RawMessageStreamEvent> {
