@@ -11,7 +11,8 @@ vi.mock('../../../utils/exec-file.js', () => ({
   execFileAsync: vi.fn(),
 }));
 
-vi.mock('../../../paths.js', () => ({
+vi.mock('../../../paths.js', async original => ({
+  ...await original<typeof import('../../../paths.js')>(),
   getGogBinPath: vi.fn(() => '/opt/homebrew/bin/gog'),
 }));
 
@@ -20,10 +21,12 @@ vi.mock('node:fs/promises', () => ({
 }));
 
 import { executeCliTool } from './executor.js';
+import { gogDriver } from './drivers/gog.js';
 import { execFileAsync } from '../../../utils/exec-file.js';
 import { getGogBinPath } from '../../../paths.js';
 import { access } from 'node:fs/promises';
-import type { CliToolManifestEntry } from './types.js';
+import type { CliDriver } from './types.js';
+import { GMAIL_MANIFEST } from './manifests/gmail.js';
 
 const mockExecFile = vi.mocked(execFileAsync);
 const mockAccess = vi.mocked(access);
@@ -31,30 +34,14 @@ const mockGetGogBinPath = vi.mocked(getGogBinPath);
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
-const READ_ENTRY: CliToolManifestEntry = {
-  name: 'gmail_search',
-  description: 'Search Gmail',
-  cmd: ['gmail', 'search'],
-  risk: 'read',
-  forcedFlags: ['--json', '--results-only'],
-  args: {
-    query: { type: 'string', required: true, positional: true },
-    account: { type: 'string', required: false },
-  },
-};
-
-const SEND_ENTRY: CliToolManifestEntry = {
-  name: 'gmail_send',
-  description: 'Send Gmail',
-  cmd: ['gmail', 'send'],
-  risk: 'send',
-  forcedFlags: ['--json'],
-  args: {
-    to: { type: 'string', required: true, flag: '--to' },
-    subject: { type: 'string', required: true, flag: '--subject' },
-    body: { type: 'string', required: true, flag: '--body' },
-    account: { type: 'string', required: false },
-  },
+const READ_ENTRY = GMAIL_MANIFEST.entries.find(e => e.name === 'gmail_search')!;
+const SEND_ENTRY = GMAIL_MANIFEST.entries.find(e => e.name === 'gmail_send')!;
+// Generic command diagnostics remain bounded. Gmail must never echo them.
+const textDriver: CliDriver = {
+  isEnabled: () => true,
+  resolveBinary: () => 'test-cli',
+  buildArgs: () => ({ argv: ['test'] }),
+  parseOutput: stdout => stdout,
 };
 
 function makeSignal(): AbortSignal {
@@ -67,26 +54,85 @@ describe('executeCliTool', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAccess.mockResolvedValue(undefined);
-    delete process.env['AFK_GMAIL_ALLOW_SEND'];
-    delete process.env['AFK_GMAIL_ACCOUNTS'];
-    delete process.env['AFK_GMAIL_DEFAULT_ACCOUNT'];
+    vi.stubEnv('AFK_GOG_BIN', 'test-gog');
+    vi.stubEnv('AFK_GMAIL_ALLOW_SEND', undefined);
+    vi.stubEnv('AFK_GMAIL_NO_SEND', undefined);
+    vi.stubEnv('AFK_GMAIL_ACCOUNTS', undefined);
+    vi.stubEnv('AFK_GMAIL_DEFAULT_ACCOUNT', 'primary@example.org');
   });
 
-  afterEach(() => {
-    delete process.env['AFK_GMAIL_ALLOW_SEND'];
-    delete process.env['AFK_GMAIL_ACCOUNTS'];
-    delete process.env['AFK_GMAIL_DEFAULT_ACCOUNT'];
-  });
+  afterEach(() => vi.unstubAllEnvs());
 
   it('happy path: parses JSON stdout and returns formatted content', async () => {
     const payload = [{ id: 'abc123', subject: 'Hello' }];
     mockExecFile.mockResolvedValue({ stdout: JSON.stringify(payload), stderr: '' });
 
-    const result = await executeCliTool(READ_ENTRY, { query: 'from:alice' }, makeSignal());
+    const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'from:alice' }, makeSignal());
 
     expect(result.isError).toBeFalsy();
-    expect(result.content).toContain('"id": "abc123"');
+    expect(JSON.parse(result.content).results).toEqual([{ ...payload[0], account: 'primary@example.org' }]);
     expect(result.truncated).toBe(false);
+  });
+
+  it('uses bounded, shell-free execution and surfaces timeout without leaking argv', async () => {
+    const signal = makeSignal();
+    mockExecFile.mockRejectedValue(Object.assign(new Error('command with sensitive args'), { killed: true }));
+    const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, signal);
+    expect(mockExecFile).toHaveBeenCalledWith(expect.any(String), expect.any(Array), expect.objectContaining({
+      signal, shell: false, timeout: 30_000, maxBuffer: 10 * 1024 * 1024,
+    }));
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('timed out');
+    expect(result.content).not.toContain('sensitive');
+  });
+
+  it('does not start work for a pre-cancelled request', async () => {
+    const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, AbortSignal.abort());
+    expect(result).toMatchObject({ isError: true, content: 'Tool execution was cancelled.' });
+    expect(mockAccess).not.toHaveBeenCalled();
+    expect(mockExecFile).not.toHaveBeenCalled();
+  });
+
+  it('reports a hard buffer overflow rather than parsing partial stdout or reporting timeout', async () => {
+    mockExecFile.mockRejectedValue({ code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER', killed: true, stdout: 'partial' });
+    const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, makeSignal());
+    expect(result).toMatchObject({ isError: true, truncated: true, content: expect.stringContaining('buffer') });
+  });
+
+  it('does not spawn after cancellation during access', async () => {
+    const controller = new AbortController();
+    mockAccess.mockImplementationOnce(async () => controller.abort());
+    const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, controller.signal);
+    expect(result).toMatchObject({ isError: true, content: 'Tool execution was cancelled.' });
+    expect(mockExecFile).not.toHaveBeenCalled();
+  });
+
+  it('treats in-flight abort as cancellation rather than timeout', async () => {
+    const controller = new AbortController();
+    mockExecFile.mockImplementationOnce(async () => {
+      controller.abort();
+      throw Object.assign(new Error('cancelled'), { killed: true });
+    });
+    const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, controller.signal);
+    expect(result).toMatchObject({ isError: true, content: 'Tool execution was cancelled.' });
+  });
+
+  it('cancellation takes precedence over a late process result', async () => {
+    const controller = new AbortController();
+    mockExecFile.mockImplementationOnce(async () => {
+      controller.abort();
+      return { stdout: '[]', stderr: '' };
+    });
+    const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, controller.signal);
+    expect(result).toMatchObject({ isError: true, content: 'Tool execution was cancelled.' });
+  });
+
+  it('caps nonzero exit diagnostics as well as success output', async () => {
+    mockExecFile.mockRejectedValue({ code: 7, stderr: `start${'🌿'.repeat(20_000)}end` });
+    const result = await executeCliTool(textDriver, READ_ENTRY, { query: 'test' }, makeSignal());
+    expect(result).toMatchObject({ isError: true, exitCode: 7, truncated: true });
+    expect(Buffer.byteLength(result.content)).toBeLessThanOrEqual(50_000);
+    expect(result.content).toMatch(/^start.*end$/s);
   });
 
   it('non-zero exit returns isError with stderr', async () => {
@@ -97,34 +143,36 @@ describe('executeCliTool', () => {
     });
     mockExecFile.mockRejectedValue(err);
 
-    const result = await executeCliTool(READ_ENTRY, { query: 'test' }, makeSignal());
+    const result = await executeCliTool(textDriver, READ_ENTRY, { query: 'test' }, makeSignal());
 
     expect(result.isError).toBe(true);
     expect(result.content).toContain('authentication failed');
     expect(result.exitCode).toBe(1);
   });
 
-  it('invalid JSON stdout returns raw string with parse-failure notice', async () => {
+  it('reports invalid Gmail JSON without exposing raw content', async () => {
     mockExecFile.mockResolvedValue({ stdout: 'not-json-output', stderr: '' });
 
-    const result = await executeCliTool(READ_ENTRY, { query: 'test' }, makeSignal());
+    const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, makeSignal());
 
-    expect(result.isError).toBeFalsy();
-    expect(result.content).toContain('[Notice: output was not valid JSON');
-    expect(result.content).toContain('not-json-output');
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('invalid-response');
+    expect(result.content).not.toContain('not-json-output');
   });
 
   it('binary missing returns isError', async () => {
     mockAccess.mockRejectedValue(new Error('ENOENT'));
 
-    const result = await executeCliTool(READ_ENTRY, { query: 'test' }, makeSignal());
+    const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, makeSignal());
 
     expect(result.isError).toBe(true);
-    expect(result.content).toContain('CLI binary not found');
+    expect(result.content).toContain('gog-not-found');
+    expect(result.content).not.toContain('/opt/homebrew');
   });
 
   it('send risk blocked when AFK_GMAIL_ALLOW_SEND is not 1', async () => {
     const result = await executeCliTool(
+      gogDriver,
       SEND_ENTRY,
       { to: 'a@b.com', subject: 'Hi', body: 'Hello' },
       makeSignal(),
@@ -140,6 +188,7 @@ describe('executeCliTool', () => {
     mockExecFile.mockResolvedValue({ stdout: '{"ok":true}', stderr: '' });
 
     const result = await executeCliTool(
+      gogDriver,
       SEND_ENTRY,
       { to: 'a@b.com', subject: 'Hi', body: 'Hello' },
       makeSignal(),
@@ -154,16 +203,21 @@ describe('executeCliTool', () => {
     const big = JSON.stringify(Array.from({ length: 5000 }, (_, i) => ({ i, msg: 'x'.repeat(20) })));
     mockExecFile.mockResolvedValue({ stdout: big, stderr: '' });
 
-    const result = await executeCliTool(READ_ENTRY, { query: 'test' }, makeSignal());
+    const result = await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, makeSignal());
 
     expect(result.truncated).toBe(true);
-    expect(Buffer.byteLength(result.content, 'utf8')).toBeLessThan(55_000);
+    expect(Buffer.byteLength(result.content, 'utf8')).toBeLessThanOrEqual(50_000);
+    expect(JSON.parse(result.content).truncated).toBe(true);
+    const raw = await executeCliTool(textDriver, READ_ENTRY, {}, makeSignal());
+    expect(raw.truncated).toBe(true);
+    expect(Buffer.byteLength(raw.content)).toBeLessThanOrEqual(50_000);
   });
 
   it('account validated against allowlist — invalid account returns error', async () => {
     process.env['AFK_GMAIL_ACCOUNTS'] = 'allowed@example.com';
 
     const result = await executeCliTool(
+      gogDriver,
       READ_ENTRY,
       { query: 'test', account: 'other@example.com' },
       makeSignal(),
@@ -179,6 +233,7 @@ describe('executeCliTool', () => {
     mockExecFile.mockResolvedValue({ stdout: '[]', stderr: '' });
 
     const result = await executeCliTool(
+      gogDriver,
       READ_ENTRY,
       { query: 'test', account: 'allowed@example.com' },
       makeSignal(),
@@ -191,7 +246,7 @@ describe('executeCliTool', () => {
     mockGetGogBinPath.mockReturnValue('/custom/bin/gog');
     mockExecFile.mockResolvedValue({ stdout: '[]', stderr: '' });
 
-    await executeCliTool(READ_ENTRY, { query: 'test' }, makeSignal());
+    await executeCliTool(gogDriver, READ_ENTRY, { query: 'test' }, makeSignal());
 
     expect(mockExecFile).toHaveBeenCalledWith(
       '/custom/bin/gog',

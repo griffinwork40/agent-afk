@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "namespace": "imsg",
+  "displayName": "iMessage",
+  "description": "Read iMessage conversations and send messages via the imsg CLI. All operations require explicit user consent before first use.",
+  "entries": [
+    {
+      "name": "chats",
+      "displayName": "List Chats",
+      "description": "List recent iMessage conversations.",
+      "cmd": ["chats"],
+      "risk": "read",
+      "outputMode": "jsonl",
+      "fixedFlags": ["--json"],
+      "args": {
+        "limit": {
+          "type": "integer",
+          "description": "Maximum number of chats to return (1–50).",
+          "required": false,
+          "flag": "--limit",
+          "range": { "min": 1, "max": 50 }
+        }
+      }
+    },
+    {
+      "name": "history",
+      "displayName": "Chat History",
+      "description": "Read messages from a specific iMessage chat.",
+      "cmd": ["history"],
+      "risk": "read",
+      "outputMode": "jsonl",
+      "fixedFlags": ["--json"],
+      "args": {
+        "chat_id": {
+          "type": "integer",
+          "description": "Numeric chat ID returned by imsg_chats.",
+          "required": true,
+          "flag": "--chat-id",
+          "range": { "min": 1 }
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Maximum number of messages to return (1–50).",
+          "required": false,
+          "flag": "--limit",
+          "range": { "min": 1, "max": 50 }
+        }
+      }
+    }
+  ]
+}
