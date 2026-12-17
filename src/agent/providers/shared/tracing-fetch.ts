@@ -17,6 +17,7 @@
  */
 
 import { estimateInputTokens } from './rate-limit-bucket.js';
+import { recordRequestWait } from './request-trace.js';
 import { parseRetryAfterMs } from './retry-after.js';
 import { THROTTLE_STATUSES } from './tracing-fetch-utils.js';
 import type { ThrottleInfo, RateLimitGate } from './tracing-fetch-utils.js';
@@ -84,7 +85,9 @@ export function makeBaseTracingFetch(opts: BaseTracingFetchOptions = {}): typeof
     if (gate) {
       const estimated = estimateInputTokens(init);
       const signal = init?.signal instanceof AbortSignal ? init.signal : undefined;
-      await gate.acquirePermit(estimated, signal);
+      const start = Date.now();
+      try { await gate.acquirePermit(estimated, signal); }
+      finally { recordRequestWait('admissionMs', start); }
     }
 
     const res = await baseFetch(input, init);
