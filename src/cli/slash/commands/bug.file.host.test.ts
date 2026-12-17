@@ -9,6 +9,7 @@ vi.mock('../../../agent/gh.js', async (original) => ({
 
 import { checkGhReady, _resetCacheForTest } from '../../../agent/gh.js';
 import { defaultBugFileDeps } from './bug.file.js';
+import { waitFor } from '../../../__test-utils__/wait-for.js';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -56,7 +57,7 @@ describe('/bug --file host selection', () => {
       return { stdout: '', stderr: '' };
     });
     const ambient = checkGhReady();
-    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    await waitFor(() => expect(release).toBeTypeOf('function'));
     expect(await defaultBugFileDeps.checkGhReady()).toEqual({ ok: true });
     release();
     await ambient;
