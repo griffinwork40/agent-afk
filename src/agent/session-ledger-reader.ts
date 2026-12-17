@@ -90,9 +90,17 @@ const POLL_INTERVAL_MS = 250;
  * and SSE cursors (`<generation>:<position>`) from different generations would
  * collide. Birth time separates them; filesystems that report no birth time
  * (birthtimeMs 0) degrade to the previous dev+ino identity.
+ *
+ * Callers must pass `{ bigint: true }` stats. NTFS file IDs are 64-bit with the
+ * sequence number in the high bits, so a number `ino` above 2^53 rounds and two
+ * adjacent replacement files share one value; NTFS also tunnels the creation
+ * time onto a file renamed over a recently replaced name. Number stats then
+ * gave distinct generations the same id. On POSIX (ino < 2^53) both forms
+ * render identically, so existing cursors stay valid.
  */
-export function ledgerGeneration(stat: { dev: number; ino: number; birthtimeMs: number }): string {
-  return `${stat.dev}-${stat.ino}-${Math.trunc(stat.birthtimeMs)}`;
+export function ledgerGeneration(stat: { dev: number | bigint; ino: number | bigint; birthtimeMs: number | bigint }): string {
+  const birth = typeof stat.birthtimeMs === 'bigint' ? stat.birthtimeMs : Math.trunc(stat.birthtimeMs);
+  return `${stat.dev}-${stat.ino}-${birth}`;
 }
 
 export async function* tailLedger(
@@ -120,16 +128,17 @@ export async function* tailLedger(
     let fd: fsp.FileHandle | null = null;
     try {
       fd = await fsp.open(ledgerPath, 'r');
-      const stat = await fd.stat();
+      const stat = await fd.stat({ bigint: true });
+      const size = Number(stat.size);
       const currentGeneration = ledgerGeneration(stat);
-      if (generation !== currentGeneration || stat.size < fileOffset) {
+      if (generation !== currentGeneration || size < fileOffset) {
         fileOffset = 0;
         lineReader = new IncrementalLineReader();
         generation = currentGeneration;
         opts?.onGeneration?.(generation);
       }
-      if (stat.size <= fileOffset) return;
-      const toRead = stat.size - fileOffset;
+      if (size <= fileOffset) return;
+      const toRead = size - fileOffset;
       const readBuf = Buffer.allocUnsafe(toRead);
       const { bytesRead } = await fd.read(readBuf, 0, toRead, fileOffset);
       if (bytesRead === 0) return;
@@ -156,8 +165,8 @@ export async function* tailLedger(
 
   if (!fromStart) {
     try {
-      const stat = await fsp.stat(ledgerPath);
-      fileOffset = stat.size;
+      const stat = await fsp.stat(ledgerPath, { bigint: true });
+      fileOffset = Number(stat.size);
       generation = ledgerGeneration(stat);
       opts?.onGeneration?.(generation);
     } catch {
