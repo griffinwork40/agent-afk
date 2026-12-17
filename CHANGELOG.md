@@ -12,6 +12,53 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+### Added
+- Gmail: guide setup, verify mailbox access and enforce per-account permissions (#5772) (aa14ff292)
+- memory: add project-recall — cwd-keyed fact injection at session start (#5675) (b567e3fca)
+- desktop: add 7 input tools for macOS computer-use (Tranche 3M) (#5690) (fe6f14e7c)
+- global chat: unread marker — track and display unseen message count (#5728) (047539d5d)
+- REPL: live narration line (opt-in) (#5801) (a77ac01da)
+- model-tier coloring and depth-graded dimming for subagent tree (#5574) (495c09d3a)
+- observe local preflight alongside ship grounding (#5802) (eda45548c)
+- add deterministic workspace preflight and Git regression fixtures (#5776) (ac200d405)
+
+### Fixed
+- key ledger generations on exact 64-bit NTFS file ids (#5855) (b8f7eed1e)
+- add pre-flight resource gate consumer to ToolCallLedger (#5721) (03ec61215)
+- update stale JSDoc and replace invalid 'default' mode string in tests (#5787) (a83270093)
+- forward pendingWrites through DeferringTraceWriter.seal() and normalize node: imports (#5788) (839789762)
+- add failure messages to bare asserts in TestMenuProhibitionVsRunnerUp (#5790) (caa9d9b46)
+- revise GrantableProvider coupling note to present-tense asymmetry (#5786) (3c2deaf55)
+- log ACP backpressure, add -32003 to docs, fix EISDIR hint for write-file (#5796) (8d348638f)
+- sweep detects and prunes orphaned worktree registrations outside .afk-worktrees/ (#5741) (534ba820a)
+- case-insensitive dedup in patch-validate and engine + duplicate test (#5700) (20218e6d3)
+- unify REPL context ratio and limit sources (#5798) (#5803) (fcc81741a)
+- recheck persistent deadline inside connection-phase retry backoff (#5780) (41aa493c5)
+- harden offline Windows chat smoke fixture (#5784) (635a63493)
+- tighten email validation, mock process.exit, fix stale comment (#5783) (4bbf2dd18)
+- extract scheduleAbandonKill helper, rename timedOutWaiters, add clarifying comments (#5795) (bc38a59f7)
+- strengthen F2 latch and F3 drain-consumption assertions (#5789) (c41eb7d02)
+- reword spawn-error comment and add buildGateEnv scrub tests (#5782) (a91239119)
+- patch remaining beta pipeline advisory findings (#5797) (a38193af9)
+- fix stale line-number citation and incomplete debug mock in 5736 test (#5781) (ed7305044)
+- add negative-regression test for "doe not exist" false-positive (#5794) (1193dc87d)
+- clarify installation tab wording in terminal-basics.mdx (#5792) (efb9e5e37)
+- address advisory findings from #5082 — auth retry + worktree context (#5573) (7a6804e09)
+- improve update UX for first-time users (I1, I2, I3) (#5714) (ef7c6effc)
+- migrate docs site to fumadocs-mdx v16 (#5785) (a98778c31)
+- correct dry-run SHA and warn when CI polling loses gh (#5702) (739cc7c5c)
+- use Astra’s 872K subscription window and recover oversized resumed sessions (#5768) (e745d0aef)
+- rename test title from "zero-budget" to MIN_COUNTABLE_TIMEOUT_MS framing (c0b0319a8)
+
+### Changed
+- make the bubblewrap install tolerate unrelated apt source failures (#5849) (77754e1bb)
+- generous waitFor ceilings and a ratchet on bare waits and fixed sleeps (#5850) (ca7266745)
+- wait on events instead of fixed sleeps in relay e2e (#5852) (2fc4ea76e)
+- generous subprocess ceilings and retrying teardown in git-spawning tests (#5848) (7c1bec27d)
+- move remaining misc-category env vars out of env.auth.ts (#5726) (23dc97e8b)
+- remove deprecated ToolHandlerContext.cwd alias (#5705) (8d0cfd805)
+- deflake egress-proxy headers-then-dies and process-job cancel teardown (#5807) (e2c43cd7d)
+
 ## [7.9.0] - 2026-12-15
 
 ### Added
