@@ -9,6 +9,7 @@ import { handleStream } from './stream-route.js';
 import { parseSseChunk } from './sse-protocol.js';
 import { LiveBroker } from './live-broker.js';
 import type { OutputEvent } from '../agent/types/session-types.js';
+import { waitFor } from '../__test-utils__/wait-for.js';
 
 const id = 'live-stream';
 const record = (text: string) => JSON.stringify({ v: 1, ts: Date.now(), kind: 'assistant', text }) + '\n';
@@ -40,17 +41,17 @@ describe('handleStream live frames', () => {
     live.observe(id, text('Hel'));
     const tab = connect(live);
     try {
-      await vi.waitFor(() => expect(tab.frames().some((f) => f.data.type === 'live_snapshot')).toBe(true));
+      await waitFor(() => expect(tab.frames().some((f) => f.data.type === 'live_snapshot')).toBe(true));
       const frames = tab.frames();
       expect(frames[0]!.data.record.text).toBe('old answer');
       expect(frames[1]).toEqual({ id: undefined, data: { type: 'live_snapshot', turn: 1, seg: 0, part: 'text', text: 'Hel' } });
       live.observe(id, text('lo'));
-      await vi.waitFor(() => expect(tab.frames().some((f) => f.data.type === 'live_delta')).toBe(true));
+      await waitFor(() => expect(tab.frames().some((f) => f.data.type === 'live_delta')).toBe(true));
       const delta = tab.frames().find((f) => f.data.type === 'live_delta')!;
       expect(delta).toEqual({ id: undefined, data: { type: 'live_delta', turn: 1, seg: 0, part: 'text', offset: 3, text: 'lo' } });
       // The durable cursor is still the ledger frame's id.
       appendFileSync(getSessionLedgerPath(id), record('next'));
-      await vi.waitFor(() => expect(tab.frames().filter((f) => f.id).length).toBe(2));
+      await waitFor(() => expect(tab.frames().filter((f) => f.id).length).toBe(2));
       const ids = tab.frames().filter((f) => f.id).map((f) => f.id!);
       expect(ids[1]!.split(':')[0]).toBe(ids[0]!.split(':')[0]);
     } finally { tab.disconnect(); await tab.done; live.cancelAll(); }
@@ -61,13 +62,13 @@ describe('handleStream live frames', () => {
     const live = new LiveBroker(0);
     const tab = connect(live);
     try {
-      await vi.waitFor(() => expect(tab.frames()).toHaveLength(1));
+      await waitFor(() => expect(tab.frames()).toHaveLength(1));
       live.beginTurn(id);
       live.observe(id, text('streaming'));
       const file = getSessionLedgerPath(id);
       writeFileSync(`${file}.next`, record('new'));
       renameSync(`${file}.next`, file);
-      await vi.waitFor(() => {
+      await waitFor(() => {
         const frames = tab.frames();
         const reset = frames.findIndex((f) => f.data.reset);
         expect(reset).toBeGreaterThan(0);

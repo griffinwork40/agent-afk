@@ -11,6 +11,7 @@ import { createChildSkillExecutorFactory, createStubParentSession, type ChildPro
 import type { SkillExecutor } from '../skill-executor.js';
 import { executePluginSkill } from './fork-dispatch.js';
 import { observeShipFork } from './ship-preflight-shadow.js';
+import { waitFor } from '../../../__test-utils__/wait-for.js';
 
 vi.mock('../../workspace-preflight.js', () => ({ workspacePreflight: vi.fn() }));
 vi.mock('../../routing-telemetry.js', () => ({ appendRoutingDecision: vi.fn().mockResolvedValue(undefined) }));
@@ -92,10 +93,10 @@ it('joins a real nested skill factory and lazy journal backfill without waiting 
   expect(runGround).toHaveBeenCalledWith(expect.stringMatching(/^You are now executing the ground-state skill\..*\n\nSkill arguments:\nprivate-args$/));
   expect(nested.teardown).toHaveBeenCalledOnce();
   expect(ship.teardown).toHaveBeenCalledOnce();
-  await vi.waitFor(() => expect(rows()).toHaveLength(2));
+  await waitFor(() => expect(rows()).toHaveLength(2));
   expect(probe.mock.calls).toEqual([[{ cwd: dir, mode: 'local' }]]);
   release(sample);
-  await vi.waitFor(() => expect(rows()).toHaveLength(3));
+  await waitFor(() => expect(rows()).toHaveLength(3));
   const events = rows();
   expect(JSON.stringify(events)).not.toContain('private');
   for (const row of events) expect(row).toMatchObject({ version: 1, shipId, durationMs: expect.any(Number), startedAt: expect.any(String) });
@@ -127,7 +128,7 @@ it('preserves run errors and teardown when the local probe also rejects', async 
   vi.spyOn(SubagentManager.prototype, 'forkSubagent').mockResolvedValue(h);
   expect(await ground()).toEqual({ content: 'Plugin skill execution error: private-child-error', isError: true });
   expect(h.teardown).toHaveBeenCalledOnce();
-  await vi.waitFor(() => expect(rows()).toHaveLength(2));
+  await waitFor(() => expect(rows()).toHaveLength(2));
   expect(rows()).toContainEqual(expect.objectContaining({ lifecycle: 'threw', tokens: null }));
   expect(rows()).toContainEqual(expect.objectContaining({ verdict: 'unknown', reasons: ['observer-error'] }));
   expect(JSON.stringify(rows())).not.toContain('private');
@@ -138,10 +139,21 @@ it('never serializes unexpected reasons or partial output and distinguishes canc
   const h = fakeHandle(groundingId, async () => ({ status: 'cancelled', partialOutput: 'private-partial' }));
   vi.spyOn(SubagentManager.prototype, 'forkSubagent').mockResolvedValue(h);
   expect((await ground()).content).toContain('private-partial');
-  await vi.waitFor(() => expect(rows()).toHaveLength(2));
+  await waitFor(() => expect(rows()).toHaveLength(2));
   expect(rows()).toContainEqual(expect.objectContaining({ verdict: 'unknown', reasons: ['invalid-sample'] }));
   expect(rows()).toContainEqual(expect.objectContaining({ lifecycle: 'cancelled', groundingDecision: 'unknown' }));
   expect(JSON.stringify(rows())).not.toContain('private');
+});
+
+it('creates the agent-framework directory with mode 0o700', async () => {
+  const { statSync } = await import('node:fs');
+  rmSync(dir, { recursive: true, force: true });
+  const h = fakeHandle(groundingId, async () => ({ status: 'succeeded', message: { content: 'ok' } }));
+  vi.spyOn(SubagentManager.prototype, 'forkSubagent').mockResolvedValue(h);
+  await ground();
+  await waitFor(() => expect(rows()).toHaveLength(2));
+  const mode = statSync(dir).mode & 0o777;
+  expect(mode).toBe(0o700);
 });
 
 it('contains telemetry path failures without touching the skill response', async () => {
@@ -149,6 +161,45 @@ it('contains telemetry path failures without touching the skill response', async
   const h = fakeHandle(groundingId, async () => ({ status: 'succeeded', message: { content: 'ok' } }));
   vi.spyOn(SubagentManager.prototype, 'forkSubagent').mockResolvedValue(h);
   expect(await ground()).toEqual({ content: 'ok' });
-  await vi.waitFor(() => expect(sink.mock.calls.length).toBeGreaterThanOrEqual(2));
+  await waitFor(() => expect(sink.mock.calls.length).toBeGreaterThanOrEqual(2));
   expect(h.teardown).toHaveBeenCalledOnce();
+});
+
+// R1.6 — PASS sample: localSummary PASS branch must produce verdict:'PASS', reasons:[]
+it('records verdict PASS and empty reasons when preflight passes', async () => {
+  probe.mockResolvedValue({ ...sample, verdict: 'PASS', reasons: [] } as WorkspacePreflight);
+  const h = fakeHandle(groundingId, async () => ({ status: 'succeeded', message: { content: 'ok' } }));
+  vi.spyOn(SubagentManager.prototype, 'forkSubagent').mockResolvedValue(h);
+  await ground();
+  await waitFor(() => expect(rows()).toHaveLength(2));
+  expect(rows().find(r => r.event === 'preflight')).toMatchObject({ verdict: 'PASS', reasons: [] });
+});
+
+// R1.5 — registry fork path: fork-dispatch ids (skill-fork-ground-state-…) admitted by (?:fork-)? regex
+it('samples preflight when ground-state dispatched via registry fork id', async () => {
+  const forkGroundId = 'skill-fork-ground-state-200-1';
+  const h = fakeHandle(forkGroundId, async () => ({ status: 'succeeded', message: { content: 'ok' } }));
+  const obs = observeShipFork(context(), 'ground-state', h);
+  expect(obs).toBeDefined();
+  obs!({ status: 'succeeded', message: { content: 'ok' } } as Parameters<NonNullable<typeof obs>>[0]);
+  await waitFor(() => expect(rows()).toHaveLength(2));
+  expect(rows().find(r => r.event === 'preflight')).toMatchObject({ verdict: 'BLOCK', reasons: ['dirty'] });
+  expect(rows().find(r => r.event === 'ground-state')).toMatchObject({ groundingId: forkGroundId });
+});
+
+// R1.4 — cwd fallback: when handle.session?.cwd and currentCwd are both absent, process.cwd() is used
+it('falls back to process.cwd() for the preflight sample when no cwd is available', async () => {
+  const cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue('/private-fallback-cwd');
+  const noCwdCtx: Parameters<typeof observeShipFork>[0] = {
+    currentCwd: undefined as unknown as string,
+    ctx: {
+      parentSession: { ...createStubParentSession(signal), sessionId: shipId }, skillDispatchName: 'ship',
+      defaultSubagentModel: 'sonnet', resolveApiKeyForModel: () => 'k',
+    } as Parameters<typeof observeShipFork>[0]['ctx'],
+  };
+  const h = fakeHandle(groundingId, vi.fn());
+  const obs = observeShipFork(noCwdCtx, 'ground-state', h);
+  expect(obs).toBeDefined();
+  await waitFor(() => expect(probe).toHaveBeenCalledWith({ cwd: '/private-fallback-cwd', mode: 'local' }));
+  cwdSpy.mockRestore();
 });
