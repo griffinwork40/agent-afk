@@ -255,6 +255,12 @@ jobs:
         # Baseline: .posix-guard-baseline.json (growth-only ratchet).
         run: pnpm audit:posix:check
 
+      - name: Audit test waits (ratchet)
+        # No new bare vi.waitFor calls (Vitest's 1 s default ceiling) and no new
+        # fixed sleeps in tests; use src/__test-utils__/wait-for.ts or wait on an
+        # event. Baseline: .test-waits-baseline.json (growth-only ratchet).
+        run: pnpm audit:test-waits:check
+
       - name: Audit new copy-paste clones (jscpd, ratchet against base ref)
         # Fails only on NEW clones whose fragments overlap lines ADDED in
         # this PR's diff. jscpd fingerprints are content-keyed, so editing
