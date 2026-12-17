@@ -220,6 +220,7 @@ export async function runTurn(
       presentError(classifyError(error));
     }
   } finally {
+    h.narrator?.endTurn(); // abort any in-flight narration; clears spinner/title/presence line
     if (h.capturePathRef) syncCapturePathRef(h.capturePathRef, renderer); // must precede dispose (#1505)
     await teardownTurn({ h, completionWriter, pickerRef, disposeRendererOnce, endTitleTurn });
   }

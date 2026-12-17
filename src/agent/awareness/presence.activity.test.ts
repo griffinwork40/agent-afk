@@ -564,3 +564,38 @@ describe('list_sessions activity field', () => {
     expect(Object.prototype.hasOwnProperty.call(peer, 'activity')).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------
+// setPresenceActivityNarration
+// ---------------------------------------------------------------------------
+
+describe('setPresenceActivityNarration', () => {
+  it('sets, caps, and clears activity.narration while preserving other fields', async () => {
+    await writeInitialPresence();
+    const { setPresenceActivityPromptHead, setPresenceActivityNarration, ACTIVITY_NARRATION_MAX } = await getActivityMod();
+    await setPresenceActivityPromptHead(SESSION_ID, 'fix usage');
+    await setPresenceActivityNarration(SESSION_ID, 'Tracing\nthe retry layer');
+    let rec = await readPresenceRecord();
+    expect(rec?.activity?.narration).toBe('Tracing the retry layer');
+    expect(rec?.activity?.promptHead).toBe('fix usage');
+
+    await setPresenceActivityNarration(SESSION_ID, 'x'.repeat(500));
+    rec = await readPresenceRecord();
+    expect(rec?.activity?.narration?.length).toBe(ACTIVITY_NARRATION_MAX);
+
+    await setPresenceActivityNarration(SESSION_ID, undefined);
+    rec = await readPresenceRecord();
+    expect(rec?.activity?.narration).toBeUndefined();
+    expect(rec?.activity?.promptHead).toBe('fix usage');
+  });
+
+  it('turn end drops a lingering narration', async () => {
+    await writeInitialPresence();
+    const { setPresenceActivityNarration, setPresenceActivityTurnEnd } = await getActivityMod();
+    await setPresenceActivityNarration(SESSION_ID, 'Reading files');
+    await setPresenceActivityTurnEnd(SESSION_ID, 1);
+    const rec = await readPresenceRecord();
+    expect(rec?.activity?.narration).toBeUndefined();
+    expect(rec?.activity?.turns).toBe(1);
+  });
+});

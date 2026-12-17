@@ -19,6 +19,8 @@ import { readFile } from 'fs/promises';
 import { isAbsolute, resolve } from 'path';
 import type { ToolHandlerContext } from '../types.js';
 import { decidePathAccess } from './path-policy.js';
+import { realpathSafe } from './_cwd-utils.js';
+import { patchDedupKey } from './patch-dedup-key.js';
 import { errorMessage } from '../../../utils/errors.js';
 
 // ---------------------------------------------------------------------------
@@ -107,9 +109,15 @@ export async function validatePatchChanges(
 
     // 0. Resolve path for duplicate detection (before access check so denied
     //    paths are tracked too — avoids redundant path_containment errors).
-    const resolvedForDedup = isAbsolute(rawPath)
-      ? rawPath
-      : resolve(resolveBase ?? process.cwd(), rawPath);
+    // realpathSafe canonicalises existing segments but preserves the case of
+    // a not-yet-existing basename (it is also the write target). patchDedupKey
+    // case-folds the key only on a case-insensitive filesystem (macOS APFS,
+    // Windows) so "Foo.ts" and "foo.ts" collide there but not on Linux.
+    const resolvedForDedup = patchDedupKey(realpathSafe(
+      isAbsolute(rawPath)
+        ? rawPath
+        : resolve(resolveBase ?? process.cwd(), rawPath),
+    ));
     const previousRaw = seenPaths.get(resolvedForDedup);
     if (previousRaw !== undefined) {
       errors.push({
@@ -179,13 +187,13 @@ export async function validatePatchChanges(
       // New file with `content` only — that's fine; record null as the
       // sentinel meaning "did not exist before the patch" so the engine can
       // distinguish a new file (null) from an existing empty file ('').
-      fileContents.set(resolvedPath, null);
+      fileContents.set(realpathSafe(resolvedPath), null);
       currentContent = '';
     }
 
     // Store content for rollback (only when not already set by the new-file branch above).
-    if (!fileContents.has(resolvedPath)) {
-      fileContents.set(resolvedPath, currentContent);
+    if (!fileContents.has(realpathSafe(resolvedPath))) {
+      fileContents.set(realpathSafe(resolvedPath), currentContent);
     }
 
     // 6. Hash verification (if expected_hash provided).
