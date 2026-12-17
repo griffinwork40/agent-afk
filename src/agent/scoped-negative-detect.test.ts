@@ -137,8 +137,14 @@ describe('hasNegativeExistencePhrase', () => {
   });
 
   it('does not match "doe not exist" (spurious partial-word match regression)', () => {
-    // "doe" must not match the "do(es)?" pattern — word boundary after "doe" is not "do"
+    // "doe" fails because "e" is neither "es" nor whitespace — the alternation (?:es)? requires
+    // exactly that suffix, so "doe" never matches the \bdo(?:es)? prefix.
     expect(hasNegativeExistencePhrase('doe not exist')).toBe(false);
+  });
+
+  it('does not match "undoes not exist" (leading word-boundary regression)', () => {
+    // \b before "do" prevents matching mid-word; "undoes" must not trigger the pattern.
+    expect(hasNegativeExistencePhrase('undoes not exist')).toBe(false);
   });
 });
 
