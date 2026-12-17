@@ -9,6 +9,9 @@ vi.mock('../../agent/process-liveness.js', () => ({ isProcessAlive: vi.fn(() => 
 vi.mock('../../telegram/manager.js', () => ({ getManagerPaths: () => ({ pidFile: 'bot-marker' }) }));
 vi.mock('node:fs/promises', () => ({ readFile: vi.fn(async () => { throw new Error('ENOENT'); }) }));
 vi.mock('../../agent/storage/native-binding.marker.js', () => ({ usesCachedNativeBinding: vi.fn(() => false) }));
+vi.mock('../../agent/process-liveness.start-time.win32.js', () => ({
+  probeWindowsStartTimes: vi.fn(async (pids: readonly number[]) => new Map(pids.map((p) => [p, START_OF(p)]))),
+}));
 vi.mock('../../service/version-skew.js', () => ({ readServiceStartupSidecar: vi.fn(() => undefined) }));
 vi.mock('../../service/index.js', () => ({
   SERVICE_NAMES: ['telegram', 'daemon'],
@@ -26,6 +29,7 @@ import { readFile } from 'node:fs/promises';
 import { spawn } from 'child_process';
 import { readPresenceFiles, type PresenceRecord } from '../../agent/awareness/presence.js';
 import { isProcessAlive } from '../../agent/process-liveness.js';
+import { probeWindowsStartTimes } from '../../agent/process-liveness.start-time.win32.js';
 import { usesCachedNativeBinding } from '../../agent/storage/native-binding.marker.js';
 import { readServiceStartupSidecar } from '../../service/version-skew.js';
 import { serviceManagerFor, type ServiceManager } from '../../service/index.js';
@@ -33,6 +37,8 @@ import { writePendingUpdateMarker } from '../update-checker.js';
 import { createEbusyDetector, findWindowsUpdateBlockers } from './update.windows.js';
 import { registerUpdateCommand } from './update.js';
 
+/** Deterministic fake OS start time per PID (hoisted for the vi.mock factory). */
+function START_OF(pid: number): number { return 1_700_000_000_000 + pid; }
 const originalPlatform = process.platform;
 let savedExitCode: typeof process.exitCode;
 const setPlatform = (platform: NodeJS.Platform) => {
@@ -51,6 +57,7 @@ beforeEach(() => {
   vi.mocked(readFile).mockRejectedValue(new Error('ENOENT'));
   vi.mocked(isProcessAlive).mockReturnValue(true);
   vi.mocked(usesCachedNativeBinding).mockReturnValue(false);
+  vi.mocked(probeWindowsStartTimes).mockImplementation(async (pids) => new Map(pids.map((p) => [p, START_OF(p)])));
   vi.mocked(readServiceStartupSidecar).mockReturnValue(undefined);
   vi.mocked(serviceManagerFor).mockReturnValue({ status: vi.fn(() => ({ running: false })) } as unknown as ServiceManager);
   savedExitCode = process.exitCode;
@@ -123,8 +130,21 @@ describe('Windows update preflight', () => {
     vi.mocked(readPresenceFiles).mockResolvedValue([presence(123)]);
     vi.mocked(readFile).mockResolvedValue('321');
     expect(await findWindowsUpdateBlockers()).toHaveLength(3);
-    expect(usesCachedNativeBinding).toHaveBeenCalledWith(123);
-    expect(usesCachedNativeBinding).toHaveBeenCalledWith(321);
+    expect(usesCachedNativeBinding).toHaveBeenCalledWith(123, START_OF(123));
+    expect(usesCachedNativeBinding).toHaveBeenCalledWith(321, START_OF(321));
+  });
+
+  it('passes the OS start time so a marker cannot vouch for a reused PID', async () => {
+    vi.mocked(readPresenceFiles).mockResolvedValue([presence(123)]);
+    vi.mocked(probeWindowsStartTimes).mockResolvedValue(new Map([[123, undefined]]));
+    vi.mocked(usesCachedNativeBinding).mockImplementation((_pid, startedAt) => startedAt !== undefined);
+    expect(await findWindowsUpdateBlockers()).toEqual(['afk session (PID 123) — close its terminal/session']);
+    expect(usesCachedNativeBinding).toHaveBeenCalledWith(123, undefined);
+  });
+
+  it('does not probe start times when nothing is running', async () => {
+    expect(await findWindowsUpdateBlockers()).toEqual([]);
+    expect(probeWindowsStartTimes).not.toHaveBeenCalled();
   });
 
   it('ignores stale PID markers', async () => {

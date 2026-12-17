@@ -14,7 +14,7 @@
 import Database from 'better-sqlite3';
 import type BetterSqlite3 from 'better-sqlite3';
 import { resolveNativeBindingPath, type NativeBindingDeps } from './native-binding.js';
-import { writeNativeBindingMarker } from './native-binding.marker.js';
+import { removeNativeBindingMarker, writeNativeBindingMarker } from './native-binding.marker.js';
 
 let resolved: { path: string | undefined } | undefined;
 
@@ -24,6 +24,10 @@ export function getSqliteNativeBinding(deps?: NativeBindingDeps): string | undef
     const path = resolveNativeBindingPath(deps);
     resolved = { path };
     if (path !== undefined) writeNativeBindingMarker(path);
+    // On a win32 fallback to the default binding, a marker at this PID can
+    // only be a leftover from a hard-killed process whose PID we inherited;
+    // clear it so it cannot vouch for us while we hold node_modules open.
+    else if ((deps?.platform ?? process.platform) === 'win32') removeNativeBindingMarker();
   }
   return resolved.path;
 }
