@@ -1116,6 +1116,13 @@
       "category": "model"
     },
     {
+      "name": "AFK_NATIVE_CACHE_DIR",
+      "description": "Override the directory holding cached copies of native addons (better-sqlite3) and the per-process binding markers used by `afk update` on native Windows. Must be an absolute path (not /). Default: $AFK_HOME/native/. Every AFK process that should be recognised by the update guard must see the same value.",
+      "type": "string",
+      "required": false,
+      "category": "paths"
+    },
+    {
       "name": "AFK_NO_ADVISORIES",
       "description": "Set to 1 to suppress interactive-REPL advisories — the cooldown-gated sky-blue ℹ notices shown in the startup banner and between turns (e.g. \"Plugin updates may be available — run afk plugin update\", \"N stale worktrees — run afk worktree list to review\"). Default: advisories on.",
       "type": "boolean",

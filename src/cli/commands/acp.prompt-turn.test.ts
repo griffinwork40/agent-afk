@@ -13,6 +13,7 @@ import {
   AcpTurnFailed, cancelTurn, makeEmitToolCall, runPromptTurn, type LiveSession,
 } from './acp.prompt-turn.js';
 import type { AcpSessionHandle } from './acp.session.js';
+import { waitFor } from '../../__test-utils__/wait-for.js';
 
 const mTranslate = vi.mocked(translate.translateOutputEvent);
 const mFinish = vi.mocked(translate.finishTurn);
@@ -82,7 +83,7 @@ describe('runPromptTurn', () => {
     });
     const { peer, sent } = makePeer();
     const p = runPromptTurn(live, 'x', { peer, log: () => {} });
-    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    await waitFor(() => expect(sent).toHaveLength(1));
     cancelTurn(live, () => {});
     expect(live.translator.cancelled).toBe(true);
     expect(interrupt).toHaveBeenCalledTimes(1);
@@ -163,7 +164,7 @@ describe('runPromptTurn closes announced tool calls on every exit path', () => {
     });
     const { peer, sent } = makePeer();
     const p = runPromptTurn(live, 'x', { peer, log: () => {}, cancelGraceMs: 10 });
-    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    await waitFor(() => expect(sent).toHaveLength(1));
     cancelTurn(live, () => {});
     await expect(p).resolves.toBe('cancelled');
     expect(failedFor(sent, 't1')).toHaveLength(1);

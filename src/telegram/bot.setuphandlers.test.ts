@@ -16,6 +16,7 @@ import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { TelegramBot } from './bot.js';
 import type { Context, Telegraf } from 'telegraf';
 import type { AgentConfig } from '../agent/types.js';
+import { waitFor } from '../__test-utils__/wait-for.js';
 
 // ---------------------------------------------------------------------------
 // Bot factory
@@ -217,8 +218,8 @@ describe('TelegramBot — setupHandlers() closure coverage', () => {
       const mh = (bot as unknown as { messageHandler: { enqueueSlash: (...a: unknown[]) => number | false } }).messageHandler;
       const spy = vi.spyOn(mh, 'enqueueSlash').mockReturnValue(1);
       const api = await fireCommand(bot, '/clear');
-      await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
-      await vi.waitFor(() => expect(api).toHaveBeenCalledWith('sendMessage', expect.objectContaining({ chat_id: 12345 })));
+      await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(api).toHaveBeenCalledWith('sendMessage', expect.objectContaining({ chat_id: 12345 })));
     });
   });
 

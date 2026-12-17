@@ -37,12 +37,18 @@ import { getVersion } from '../../cli/version.js';
  *                          this event (OpenAI path: `auth.source` from
  *                          `resolveOpenAIAuth`). Absent on the Anthropic path
  *                          (emitted on `session_init_start` there instead).
+ * @param subagentId      - The emitting session's own subagent id when it is a
+ *                          fork (`AgentConfig.subagentId`). A fork writes into
+ *                          its parent's trace, so this attributes the id to the
+ *                          child; it also sets `actor: 'subagent'`. Absent for
+ *                          a top-level session (`actor: 'main'`).
  */
 export function emitSessionIdAssigned(
   writer: TraceSink | undefined,
   sessionId: string,
   priorSessionId: string | undefined,
   credentialSource?: string | undefined,
+  subagentId?: string | undefined,
 ): Promise<void> {
   return emitSessionPhase(writer, {
     phase: 'session_id_assigned',
@@ -50,5 +56,7 @@ export function emitSessionIdAssigned(
     ...(priorSessionId !== undefined ? { priorSessionId } : {}),
     afkVersion: getVersion(),
     ...(credentialSource !== undefined ? { credentialSource } : {}),
+    actor: subagentId !== undefined ? 'subagent' : 'main',
+    ...(subagentId !== undefined ? { subagentId } : {}),
   });
 }

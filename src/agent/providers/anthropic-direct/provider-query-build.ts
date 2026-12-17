@@ -174,6 +174,7 @@ export function buildProviderQuery(
     ...(config.endpointConcurrency !== undefined ? { endpointConcurrency: config.endpointConcurrency } : {}),
     ...(config.traceWriter ? { traceWriter: config.traceWriter } : {}),
     ...(config.subagentId !== undefined ? { subagentId: config.subagentId } : {}),
+    ...(config.parentTurnId !== undefined ? { parentTurnId: config.parentTurnId } : {}),
     ...forkAndPersistentOpts(config),
     ...(config.autoResumeOnUsageLimit !== undefined
       ? { autoResumeOnUsageLimit: config.autoResumeOnUsageLimit }
@@ -208,9 +209,7 @@ export function buildProviderQuery(
     // `_currentPermissionMode` (read by getGrants().allowAll) in sync with
     // the query handle's mode. The file-tool half is the dispatcher's
     // setAllowAll(), flipped inside the same setPermissionMode call.
-    onPermissionMode: (mode: string) => {
-      ctx.setCurrentPermissionMode(mode);
-    },
+    onPermissionMode: (mode: string) => { ctx.setCurrentPermissionMode(mode); },
     ...(ctx.mcpManager !== undefined ? { mcpManager: ctx.mcpManager } : {}),
     ...(autoCompactThreshold !== undefined ? { autoCompactThreshold } : {}),
     // Thread the resolved hook registry into the query so auto-compaction
