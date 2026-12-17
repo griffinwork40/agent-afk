@@ -12,6 +12,21 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+### Added
+- witness: attribute streaming requests to turns and workers (#5854) (e5aafa989)
+
+### Fixed
+- match BudgetExceededError stream-json event for budget-cap classification (#5859) (65017b9b6)
+- docs: clarify WSL2 users should follow Linux tab on installation page (#5837) (fd7739dad)
+- update stale 'default' permission-mode comments and deduplicate test (#5827) (53becc1fa)
+- create agent-framework dir with mode 0o700 (#5853) (6a08605f6)
+- windows: load better-sqlite3 from a cached native binding so updates are not blocked (#5861) (a313b2157)
+- tools: resolve witness labels and id prefixes in read_journal (#5860) (4fa94d5db)
+
+### Changed
+- tests: use the waitFor helper in the ship-preflight mkdir test (#5867) (23f616de2)
+- tests: exercise pendingWrites forwarding through DeferringTraceWriter.seal() (#5830) (605ccc751)
+
 ## [7.10.0] - 2026-12-17
 
 ### Added
