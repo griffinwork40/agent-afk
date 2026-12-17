@@ -362,6 +362,10 @@ export class SessionToolDispatcher implements ToolDispatcher {
       // Lets human-blocking handlers tell the elicitation router WHICH session's
       // presence file to mark as waiting-on-a-human.
       ...(this.sessionId !== undefined ? { sessionId: this.sessionId } : {}),
+      // Fork identity for read_journal's "current"/"self"/"parent" aliases.
+      ...(this.rootSessionId !== undefined ? { rootSessionId: this.rootSessionId } : {}),
+      ...(this.subagentId !== undefined ? { subagentId: this.subagentId } : {}),
+      ...(this.parentSessionId !== undefined ? { parentSessionId: this.parentSessionId } : {}),
       ...(this.elicitationKey !== undefined ? { elicitationKey: this.elicitationKey } : {}),
       // #1430: PID registry gates wait_for process condition to session-owned PIDs.
       ...(this.spawnedPidRegistry !== undefined ? { spawnedPidRegistry: this.spawnedPidRegistry } : {}),

@@ -117,6 +117,17 @@ export interface ToolHandlerContext {
    * without a session id, in which case the blocked marker is simply not written.
    */
   sessionId?: string;
+  /**
+   * Fork identity, forwarded from the dispatcher (all undefined on a
+   * top-level session). `rootSessionId` is the depth-0 SDK id whose journal
+   * dir holds every descendant's `subagents/<subagentId>.jsonl`;
+   * `subagentId` is this fork's own handle; `parentSessionId` is the
+   * dispatching session (the root id at depth 1, a sibling handle deeper).
+   * Consumed by read_journal's `current`/`self`/`parent` aliases.
+   */
+  rootSessionId?: string;
+  subagentId?: string;
+  parentSessionId?: string;
   /** {@link AgentConfig.elicitationKey}; ask_question routes by it before `sessionId`. */
   elicitationKey?: string;
   /** Trusted top-level interactive install eligibility; still requires live human consent. */
