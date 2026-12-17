@@ -12,6 +12,8 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [7.11.0] - 2026-12-17
+
 ### Added
 - witness: attribute streaming requests to turns and workers (#5854) (e5aafa989)
 
