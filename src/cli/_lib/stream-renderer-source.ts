@@ -15,6 +15,10 @@ const ORCHESTRATOR_SOURCE_KEY = '__main__';
 
 interface SourceState {
   agentType?: string;
+  /** Resolved model string for this subagent source, forwarded from
+   * `SubagentProgressMeta.model`. Used by the renderer to color the `◉`
+   * glyph by model tier. Absent for the orchestrator source. */
+  model?: string;
   /** Synthetic Agent entry's toolUseId, present only for subagent sources. */
   syntheticAgentToolUseId?: string;
   startedAt: number;
@@ -113,7 +117,7 @@ interface SourceState {
   thinkingPhaseStartedAt?: number;
 }
 
-function freshSourceState(agentType: string | undefined): SourceState {
+function freshSourceState(agentType: string | undefined, model?: string): SourceState {
   const state: SourceState = {
     startedAt: Date.now(),
     lastEventAt: Date.now(),
@@ -124,6 +128,7 @@ function freshSourceState(agentType: string | undefined): SourceState {
     stalledTicks: 0,
   };
   if (agentType !== undefined) state.agentType = agentType;
+  if (model !== undefined) state.model = model;
   return state;
 }
 
