@@ -1,0 +1,46 @@
+/**
+ * REPL wiring for the live narration line (src/cli/narration/): toggle
+ * resolution and the per-REPL narrator whose output fans out to the terminal
+ * tab title and the peer presence file. The spinner pulls `current()` itself.
+ *
+ * @module cli/commands/interactive/repl-narration
+ */
+
+import { setPresenceActivityNarration } from '../../../agent/awareness/presence.activity.js';
+import { env } from '../../../config/env.js';
+import { debugLog } from '../../../utils/debug.js';
+import { setReplTitleNarration } from '../../_lib/repl-terminal-title.js';
+import { createLiveNarrator, type LiveNarrator } from '../../narration/live-narrator.js';
+import type { InteractiveCtx } from './shared.js';
+
+/** Precedence: `AFK_NARRATE_ENABLED` env > `interactive.liveNarration` > default OFF. */
+export function resolveLiveNarration(envRaw: string | undefined, jsonVal: boolean | undefined): boolean {
+  if (envRaw !== undefined && envRaw.trim() !== '') return /^(1|true|yes|on)$/i.test(envRaw.trim());
+  return jsonVal === true;
+}
+
+/** The ctx fields for the JSON-tier REPL toggles (ghost text, live narration); unset keys are omitted. */
+export function replToggleConfig(
+  interactive: { suggestGhost?: boolean; liveNarration?: boolean } | undefined,
+): Pick<InteractiveCtx, 'suggestGhostConfig' | 'liveNarrationConfig'> {
+  return {
+    ...(interactive?.suggestGhost !== undefined ? { suggestGhostConfig: interactive.suggestGhost } : {}),
+    ...(interactive?.liveNarration !== undefined ? { liveNarrationConfig: interactive.liveNarration } : {}),
+  };
+}
+
+/** Build the per-REPL narrator. Makes zero model calls while the toggle is off. */
+export function createReplNarrator(
+  ctx: Pick<InteractiveCtx, 'stats' | 'suggestBaseUrl' | 'liveNarrationConfig'>,
+): LiveNarrator {
+  return createLiveNarrator({
+    enabled: () => resolveLiveNarration(env.AFK_NARRATE_ENABLED, ctx.liveNarrationConfig),
+    getModel: () => ({ model: String(ctx.stats.model), baseUrl: ctx.suggestBaseUrl }),
+    onNarration: (text) => {
+      setReplTitleNarration(text);
+      const sessionId = ctx.stats.sessionId;
+      if (sessionId) void setPresenceActivityNarration(sessionId, text);
+    },
+    onError: (err) => debugLog('[afk narrate] narration call failed:', err),
+  });
+}

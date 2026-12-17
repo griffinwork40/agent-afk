@@ -114,6 +114,9 @@ export async function runOneTurn(
   // Contract: pass rawUserText (pre-injection) so activity.promptHead records
   // what the operator typed, never peer message bodies or bg-result content.
   markPresenceTurn(ctx.stats.sessionId, 'busy', rawUserText);
+  // Same contract: the narrator's model input starts from the RAW user text,
+  // never the composited runText carrying peer or bg-result bodies.
+  ctx.narrator?.beginTurn(rawUserText);
 
   await runTurn(
     { text: runText, attachments: attachments as ImageAttachment[] },
@@ -121,6 +124,7 @@ export async function runOneTurn(
     ctx.stats,
     {
       setInFlight(v: boolean) { turnState.turnInFlight = v; },
+      ...(ctx.narrator ? { narrator: ctx.narrator } : {}),
       onModelFallback(to: string) {
         ctx.stats.model = to as typeof ctx.stats.model;
         ctx.statusLine.repaint(formatStatusFields(ctx.stats, ctx.contextSampler, ctx.gitStatusSampler, maxTurnsNum));
