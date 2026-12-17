@@ -21,6 +21,7 @@ import {
   type StreamDriveStrategy,
   type IterationResult,
 } from './stream-drive.js';
+import { __setRetryBaseDelay } from './retry.js';
 import type { ProviderEvent } from '../../../provider.js';
 import type { StreamState } from '../translate.js';
 
@@ -397,6 +398,50 @@ describe('driveStream — stall-before-content retryable path', () => {
     expect(result?.text).toBe('ok');
     expect(events.filter((e) => e.type === 'error')).toHaveLength(0);
     expect(callCount).toBe(2);
+  });
+});
+
+describe('driveStream — shouldStop recheck after TTFB retry sleep (#5815)', () => {
+  beforeEach(() => { vi.useFakeTimers(); __setRetryBaseDelay(0); });
+  afterEach(() => { __setRetryBaseDelay(null); vi.useRealTimers(); });
+
+  it('returns null with no error event when shouldStop fires after the TTFB retry sleep', async () => {
+    // TTFB fires mid-stream (stream parks before first byte), driveStream
+    // enters the retry-sleep branch (classifyStreamError → retry). After the
+    // sleep, shouldStop returns true — the turn must end cleanly (null, no
+    // error event) rather than re-sending the request.
+    let stopCalls = 0;
+    let callCount = 0;
+    const ctx = makeCtx({
+      ttfbTimeoutMs: 100,
+      stallTimeoutMs: 60_000,
+      shouldStop: async () => { stopCalls++; return true; },
+    });
+
+    // createStream succeeds (conn.ok=true) but the stream parks immediately —
+    // no first byte, TTFB fires, classifyStreamError routes to 'retry'.
+    const strategy: StreamDriveStrategy<{ text: string }> = {
+      createStream: async (signal) => {
+        callCount++;
+        return parkedAbortableStream(signal) as unknown as AsyncIterable<{ text: string }>;
+      },
+      translate: () => [],
+      clarifyError: (e) => (e instanceof Error ? e : new Error(String(e))),
+    };
+
+    const resultPromise = drive(ctx, strategy);
+    // TTFB (100ms) + zero-delay retry sleep.
+    await vi.advanceTimersByTimeAsync(200);
+    await vi.advanceTimersByTimeAsync(200);
+    const { events, result } = await resultPromise;
+
+    // shouldStop must have been consulted at least once after the retry sleep.
+    expect(stopCalls).toBeGreaterThanOrEqual(1);
+    // Turn must end cleanly — null result, no error event.
+    expect(result).toBeNull();
+    expect(events.filter((e) => e.type === 'error')).toHaveLength(0);
+    // Must not have re-sent the request after shouldStop returned true.
+    expect(callCount).toBe(1);
   });
 });
 

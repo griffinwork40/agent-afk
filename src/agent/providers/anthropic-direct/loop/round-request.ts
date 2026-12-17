@@ -247,16 +247,26 @@ async function* attemptSignatureRetry(
   const retryStall = armStreamStallWatchdog(retryTtfb.signal, stallTimeoutMs, traceStreamStall(input));
   try {
     const retryEvents = yield* awaitCreateWithThrottleSignals(
-      createWithEndpointSemaphore(input, input.client, retryParams, input.headers, retryStall.signal, input.signal, traceConnectionRetry(input), traceConnectionLifecycle(input)),
+      createWithEndpointSemaphore(input, input.client, retryParams, input.headers, retryStall.signal, input.signal, traceConnectionRetry(input), traceConnectionLifecycle(input),
+        // Persistent-deadline gate: recheck after each backoff sleep inside the
+        // signature-retry connection so a re-send past the deadline surfaces
+        // 'deadline' cleanly instead of sending a stale request.
+        input.beforeTurnEnd?.shouldStopRound
+          ? async () => !!(await input.beforeTurnEnd!.shouldStopRound!(0, input.signal))
+          : undefined,
+      ),
       input,
       extendOnThrottle(retryTtfb),
     );
     return { kind: 'opened', events: retryEvents, ttfb: retryTtfb, stall: retryStall, requestStartedAt };
-  } catch {
+  } catch (err) {
     // Retry also failed — dispose fresh watchdogs and return null so the caller
     // surfaces the original error unchanged.
     retryTtfb.dispose();
     retryStall.dispose();
+    // Persistent deadline fired during the retry connection phase: rethrow so
+    // openRound's catch block can emit turn.completed cleanly (#5815).
+    if (err instanceof ConnectionDeadlineError) throw err;
     return null;
   }
 }
@@ -497,7 +507,18 @@ export async function* openRound({
     }
     const e = annotateFastError(err, input.fastMode === true);
     if (isInvalidSignatureError(e)) {
-      const hit = yield* attemptSignatureRetry(input, ttfbTimeoutMs, stallTimeoutMs, requestStartedAt);
+      let hit: OpenRoundTransport | null;
+      try {
+        hit = yield* attemptSignatureRetry(input, ttfbTimeoutMs, stallTimeoutMs, requestStartedAt);
+      } catch (retryErr) {
+        // Persistent deadline fired during the signature-retry connection phase:
+        // end the turn cleanly (#5815).
+        if (retryErr instanceof ConnectionDeadlineError) {
+          yield { type: 'turn.completed', usage: turn.terminalUsage(), sessionId: input.ctx.sessionId };
+          return { kind: 'terminated' };
+        }
+        throw retryErr;
+      }
       if (hit !== null) return hit;
       // A user interrupt during the retry is a clean stop, not the stale 400.
       if (input.signal.aborted) {
