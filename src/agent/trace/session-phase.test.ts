@@ -359,6 +359,8 @@ describe('SessionPhaseName union ↔ SessionPhaseNameSchema parity', () => {
     loop_start: true,
     loop_end: true,
     model_ttfb: true,
+    model_request_start: true,
+    model_request_done: true,
     interrupt_halt: true,
     rate_limit: true,
     ttfb_timeout: true,

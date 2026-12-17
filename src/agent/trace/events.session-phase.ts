@@ -26,6 +26,8 @@ export const SessionPhaseNameSchema = z.enum([
   'loop_start',
   'loop_end',
   'model_ttfb',
+  'model_request_start',
+  'model_request_done',
   // Interrupt→halt latency (single event, no paired start). See SessionPhaseName
   // JSDoc in types.ts — carries the ESC→terminal wall-clock in durationMs.
   'interrupt_halt',

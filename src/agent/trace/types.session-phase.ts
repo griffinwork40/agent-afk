@@ -44,6 +44,9 @@ export type SessionPhaseName =
   | 'loop_start'
   | 'loop_end'
   | 'model_ttfb'
+  // Per stream attempt, joined to model_ttfb by metadata.requestId (docs/afk-witness.md).
+  | 'model_request_start'
+  | 'model_request_done'
   | 'context_pressure_wind_down'
   | 'context_pressure_relief'
   | 'catalog_model_upgrade'

@@ -11,6 +11,7 @@
  * @module agent/providers/openai-compatible/query/stream-drive.connection
  */
 
+import { recordRequestWait, RequestTrace } from '../../shared/request-trace.js';
 import type { TraceSink } from '../../../trace/index.js';
 import {
   MAX_CONNECTION_RETRIES,
@@ -65,6 +66,7 @@ export async function runConnectionPhase<TEvent>(
     try {
       // Invariant: turn-driver dispatches tools only after driveStream returns a
       // completed iteration. A failed opener has no tool effects to duplicate.
+      if (networkAttempts || overloadAttempts) RequestTrace.connectionRetry();
       const stream = await createStream(streamSignal);
       if (networkAttempts) trace('connection_recovered', { attempts: networkAttempts + 1, outageMs: budget.elapsedMs() });
       return { ok: true, stream };
@@ -95,6 +97,7 @@ export async function runConnectionPhase<TEvent>(
         // Item 2: sleep on streamSignal so the TTFB watchdog can abort a long
         // retry-after sleep and trigger the retryable TTFB path. Check the user
         // signal after the sleep to distinguish watchdog abort from user interrupt.
+        const start = Date.now();
         const userAborted = await emitAndSleepRetry(
           traceWriter,
           resolvedModel,
@@ -107,6 +110,7 @@ export async function runConnectionPhase<TEvent>(
             attempt,
           },
         );
+        recordRequestWait('connectionBackoffMs', start);
         if (userAborted) return { ok: false, error: 'aborted' };
         // Persistent-mode deadline gate: recheck after backoff sleep so a request
         // that retries past the deadline surfaces 'deadline' rather than re-sending.
