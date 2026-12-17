@@ -12,6 +12,8 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [7.10.0] - 2026-12-17
+
 ### Added
 - Gmail: guide setup, verify mailbox access and enforce per-account permissions (#5772) (aa14ff292)
 - memory: add project-recall — cwd-keyed fact injection at session start (#5675) (b567e3fca)
