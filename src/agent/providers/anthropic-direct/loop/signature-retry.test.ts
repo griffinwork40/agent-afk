@@ -558,9 +558,20 @@ describe('openRound: ConnectionDeadlineError handler yields turn.completed (#581
 // Issue #5815 fix 2: attemptSignatureRetry passes shouldStopRound to
 // createWithEndpointSemaphore so a deadline mid-retry doesn't re-send (#2).
 // Verified via openRound: when beforeTurnEnd.shouldStopRound is set and the
-// connection phase of the RETRY throws ConnectionDeadlineError, the turn ends
-// cleanly.
+// connection phase of the RETRY raises a retryable network error followed by a
+// shouldStop=true check, the turn ends cleanly.
+//
+// Pattern mirrors connection-error.test.ts:324 — vi.useFakeTimers() +
+// vi.runAllTimersAsync() to advance through the retry backoff sleep, plus a
+// vi.fn() shouldStopRound so the invocation count is assertable.
 // ---------------------------------------------------------------------------
+
+// Local stand-in for the SDK's APIConnectionError (same constructor name the
+// classifier keys on; mirrors the stand-in in connection-error.test.ts).
+class APIConnectionError extends Error {
+  readonly status: undefined = undefined;
+  constructor(msg?: string) { super(msg ?? 'Connection error.'); }
+}
 
 describe('openRound signature-retry: shouldStopRound wired into retry connection (#5815)', () => {
   async function collectResults(gen: AsyncGenerator<unknown, unknown, void>) {
@@ -573,8 +584,16 @@ describe('openRound signature-retry: shouldStopRound wired into retry connection
     return { events, returnValue: result.value };
   }
 
+  afterEach(() => { vi.useRealTimers(); });
+
   it('ends the turn cleanly when shouldStopRound fires during the signature-retry connection phase', async () => {
-    const { openRound, ConnectionDeadlineError } = await import('./round-request.js');
+    // Scenario: call 1 raises invalid-signature → attemptSignatureRetry fires.
+    // Call 2 (the retry) raises a retryable network error (APIConnectionError)
+    // → createWithRetry sleeps for backoff → shouldStop returns true →
+    // ConnectionDeadlineError thrown → openRound catches it and yields
+    // turn.completed cleanly. Two sends, one completion, no error event.
+    vi.useFakeTimers();
+    const { openRound } = await import('./round-request.js');
 
     const messages: MessageParam[] = [
       { role: 'user', content: 'turn 1' },
@@ -594,18 +613,20 @@ describe('openRound signature-retry: shouldStopRound wired into retry connection
         create: () => {
           callCount++;
           if (callCount === 1) {
-            // First call: raise invalid-signature to trigger the retry path.
+            // First call: invalid-signature triggers attemptSignatureRetry.
             const e = new Error('400 Invalid `signature` in `thinking` block');
             (e as unknown as Record<string, unknown>)['status'] = 400;
             throw e;
           }
-          // Retry call: deadline fires — simulates shouldStop wired through.
-          throw new ConnectionDeadlineError();
+          // Retry call: retryable network error — createWithRetry will sleep
+          // for backoff, then shouldStop fires → ConnectionDeadlineError.
+          throw new APIConnectionError();
         },
       },
     };
 
     const abortCtrl = new AbortController();
+    const shouldStopRound = vi.fn(async () => true);
     const input = {
       client,
       messages,
@@ -623,9 +644,7 @@ describe('openRound signature-retry: shouldStopRound wired into retry connection
       traceWriter: null,
       ctx: { sessionId: 'test-session' },
       journalSync: undefined,
-      beforeTurnEnd: {
-        shouldStopRound: async () => true,
-      },
+      beforeTurnEnd: { shouldStopRound },
     } as never;
 
     const turn = {
@@ -642,11 +661,16 @@ describe('openRound signature-retry: shouldStopRound wired into retry connection
     } as never;
 
     const gen = openRound({ input, turn, retry, ttfbTimeoutMs: 30_000, stallTimeoutMs: 120_000 });
-    const { events, returnValue } = await collectResults(gen);
+    const resultPromise = collectResults(gen);
+    // Advance through createWithRetry's backoff sleep so shouldStop fires.
+    await vi.runAllTimersAsync();
+    const { events, returnValue } = await resultPromise;
 
-    // Both calls must have fired (first: signature error, second: deadline).
+    // Two sends: call 1 (signature error) + call 2 (network error on retry).
     expect(callCount).toBe(2);
-    // Must yield turn.completed and return terminated — not an error event.
+    // shouldStopRound must have been invoked (wired through to createWithRetry).
+    expect(shouldStopRound).toHaveBeenCalled();
+    // Single turn.completed, no error event.
     const completedEvents = (events as Array<{ type: string }>).filter(
       (e) => e.type === 'turn.completed',
     );

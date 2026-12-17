@@ -272,10 +272,31 @@ async function* attemptSignatureRetry(
     retryTtfb.dispose();
     retryStall.dispose();
     // Persistent deadline fired during the retry connection phase: rethrow so
-    // openRound's catch block can emit turn.completed cleanly (#5815).
+    // handleSignatureRetry can emit turn.completed cleanly (#5815).
     if (err instanceof ConnectionDeadlineError) throw err;
     return null;
   }
+}
+
+/** A null result leaves the original signature error for openRound to surface. */
+async function* handleSignatureRetry(
+  input: RunTurnInput,
+  turn: TurnAccumulator,
+  ttfbTimeoutMs: number,
+  stallTimeoutMs: number,
+  requestStartedAt: number,
+  request: RequestTrace | undefined,
+): AsyncGenerator<ProviderEvent, OpenRoundTransport | { kind: 'terminated' } | null, void> {
+  try {
+    const hit = yield* attemptSignatureRetry(input, ttfbTimeoutMs, stallTimeoutMs, requestStartedAt, request);
+    if (hit !== null || !input.signal.aborted) return hit;
+    request?.end('aborted');
+  } catch (err) {
+    if (!(err instanceof ConnectionDeadlineError)) throw err;
+    request?.end('deadline');
+  }
+  yield { type: 'turn.completed', usage: turn.terminalUsage(), sessionId: input.ctx.sessionId };
+  return { kind: 'terminated' };
 }
 
 /** Everything the connection phase needs from the enclosing turn. */
@@ -526,24 +547,10 @@ export async function* openRound({
     }
     const e = annotateFastError(err, input.fastMode === true);
     if (isInvalidSignatureError(e)) {
-      let hit: OpenRoundTransport | null;
-      try {
-        hit = yield* attemptSignatureRetry(input, ttfbTimeoutMs, stallTimeoutMs, requestStartedAt, request);
-      } catch (retryErr) {
-        // Persistent deadline fired during the signature-retry connection phase:
-        // end the turn cleanly (#5815).
-        if (retryErr instanceof ConnectionDeadlineError) {
-          yield { type: 'turn.completed', usage: turn.terminalUsage(), sessionId: input.ctx.sessionId };
-          return { kind: 'terminated' };
-        }
-        throw retryErr;
-      }
-      if (hit !== null) { handedOff = true; return hit; }
-      // A user interrupt during the retry is a clean stop, not the stale 400.
-      if (input.signal.aborted) {
-        request?.end('aborted');
-        yield { type: 'turn.completed', usage: turn.terminalUsage(), sessionId: input.ctx.sessionId };
-        return { kind: 'terminated' };
+      const result = yield* handleSignatureRetry(input, turn, ttfbTimeoutMs, stallTimeoutMs, requestStartedAt, request);
+      if (result !== null) {
+        handedOff = result.kind === 'opened';
+        return result;
       }
     }
     if (e.message.includes('thinking')) {

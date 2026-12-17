@@ -405,11 +405,11 @@ describe('driveStream — shouldStop recheck after TTFB retry sleep (#5815)', ()
   beforeEach(() => { vi.useFakeTimers(); __setRetryBaseDelay(0); });
   afterEach(() => { __setRetryBaseDelay(null); vi.useRealTimers(); });
 
-  it('returns null with no error event when shouldStop fires after the TTFB retry sleep', async () => {
-    // TTFB fires mid-stream (stream parks before first byte), driveStream
-    // enters the retry-sleep branch (classifyStreamError → retry). After the
-    // sleep, shouldStop returns true — the turn must end cleanly (null, no
-    // error event) rather than re-sending the request.
+  it('returns null with no error event when shouldStop fires after the TTFB retry sleep (mid-stream path)', async () => {
+    // TTFB fires mid-stream (createStream succeeds → conn.ok=true, stream parks
+    // before first byte), driveStream enters the retry-sleep branch
+    // (classifyStreamError → retry). After the sleep, shouldStop returns true —
+    // the turn must end cleanly (null, no error event) rather than re-sending.
     let stopCalls = 0;
     let callCount = 0;
     const ctx = makeCtx({
@@ -424,6 +424,52 @@ describe('driveStream — shouldStop recheck after TTFB retry sleep (#5815)', ()
       createStream: async (signal) => {
         callCount++;
         return parkedAbortableStream(signal) as unknown as AsyncIterable<{ text: string }>;
+      },
+      translate: () => [],
+      clarifyError: (e) => (e instanceof Error ? e : new Error(String(e))),
+    };
+
+    const resultPromise = drive(ctx, strategy);
+    // TTFB (100ms) + zero-delay retry sleep.
+    await vi.advanceTimersByTimeAsync(200);
+    await vi.advanceTimersByTimeAsync(200);
+    const { events, result } = await resultPromise;
+
+    // shouldStop must have been consulted at least once after the retry sleep.
+    expect(stopCalls).toBeGreaterThanOrEqual(1);
+    // Turn must end cleanly — null result, no error event.
+    expect(result).toBeNull();
+    expect(events.filter((e) => e.type === 'error')).toHaveLength(0);
+    // Must not have re-sent the request after shouldStop returned true.
+    expect(callCount).toBe(1);
+  });
+
+  it('returns null with no error event when shouldStop fires after the connection-phase TTFB retry sleep', async () => {
+    // TTFB fires during the connection phase (createStream rejects when the
+    // TTFB watchdog aborts its signal → conn.ok=false, timeouts.ttfb.timedOut()
+    // → driveStream enters the conn-phase TTFB retry sleep). After the sleep,
+    // shouldStop returns true — the turn must end cleanly rather than re-sending.
+    //
+    // This pins the fix added in #5815: the conn.ok=false TTFB path was missing
+    // the shouldStop recheck that the mid-stream retry path already had.
+    let stopCalls = 0;
+    let callCount = 0;
+    const ctx = makeCtx({
+      ttfbTimeoutMs: 100,
+      stallTimeoutMs: 60_000,
+      shouldStop: async () => { stopCalls++; return true; },
+    });
+
+    // createStream parks until the signal (TTFB watchdog) aborts, then rejects
+    // with a non-retryable error — runConnectionPhase returns {ok:false, error}
+    // while timeouts.ttfb.timedOut() is true, exercising the conn-phase TTFB branch.
+    const strategy: StreamDriveStrategy<{ text: string }> = {
+      createStream: async (signal) => {
+        callCount++;
+        return new Promise<AsyncIterable<{ text: string }>>((_resolve, reject) => {
+          if (signal.aborted) { reject(new Error('aborted-by-ttfb')); return; }
+          signal.addEventListener('abort', () => reject(new Error('aborted-by-ttfb')), { once: true });
+        });
       },
       translate: () => [],
       clarifyError: (e) => (e instanceof Error ? e : new Error(String(e))),
