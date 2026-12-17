@@ -67,7 +67,7 @@ export class PlanExitBridge {
    * The permission mode the session was in immediately before entering plan
    * mode, or `undefined` if none was captured (never entered plan, or the prior
    * mode was not directly restorable). An approved plan-exit restores this;
-   * callers fall back to 'default' on `undefined`.
+   * callers fall back to 'bypassPermissions' on `undefined`.
    */
   getPrePlanMode(): PermissionMode | undefined {
     return this.prePlanMode;
