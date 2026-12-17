@@ -1,13 +1,17 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { rmRetry } from '../__test-utils__/rm-retry.js';
 import * as exec from '../utils/exec-file.js';
 import { buildGateEnv } from './tools/handlers/bash-env-scrub.js';
 import { workspacePreflight } from './workspace-preflight.js';
+
+// Each case can run several Git commands after the seven setup calls.
+vi.setConfig({ testTimeout: 60_000 });
 
 let dir: string;
 let origin: string;
@@ -19,7 +23,7 @@ function run(repo: string, ...args: string[]) {
   return execFileSync('git', [
     '--no-optional-locks', '-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid',
     '-c', 'commit.gpgsign=false', '-c', `core.hooksPath=${join(dir, 'no-hooks')}`, ...args,
-  ], { cwd: repo, env, timeout: 5000, encoding: 'utf8', stdio: 'pipe' }).trim();
+  ], { cwd: repo, env, timeout: 30_000, encoding: 'utf8', stdio: 'pipe' }).trim();
 }
 
 function commit(repo: string, text: string) {
@@ -39,13 +43,13 @@ beforeEach(async () => {
   run(origin, 'branch', 'topic');
   run(dir, 'clone', '-q', origin, cwd);
   run(cwd, 'switch', '-q', '--track', 'origin/topic');
-});
+}, 60_000);
 
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
-  rmSync(dir, { recursive: true, force: true });
-});
+  await rmRetry(dir);
+}, 30_000);
 
 it('passes a clean feature locally without network, even with ambient Git overrides', async () => {
   const head = run(cwd, 'rev-parse', 'HEAD');
