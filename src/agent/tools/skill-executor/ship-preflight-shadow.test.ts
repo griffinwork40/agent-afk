@@ -1,4 +1,5 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import * as fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -12,6 +13,10 @@ import type { SkillExecutor } from '../skill-executor.js';
 import { executePluginSkill } from './fork-dispatch.js';
 import { observeShipFork } from './ship-preflight-shadow.js';
 
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof fsp>();
+  return { ...real, mkdir: vi.fn(real.mkdir) };
+});
 vi.mock('../../workspace-preflight.js', () => ({ workspacePreflight: vi.fn() }));
 vi.mock('../../routing-telemetry.js', () => ({ appendRoutingDecision: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../../auth/credential-resolver.js', () => ({
@@ -35,6 +40,7 @@ beforeEach(() => {
   vi.spyOn(env, 'VITEST', 'get').mockReturnValue(undefined);
   vi.spyOn(env, 'NODE_ENV', 'get').mockReturnValue(undefined);
   probe.mockReset().mockResolvedValue(sample);
+  vi.mocked(fsp.mkdir).mockClear();
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -142,6 +148,15 @@ it('never serializes unexpected reasons or partial output and distinguishes canc
   expect(rows()).toContainEqual(expect.objectContaining({ verdict: 'unknown', reasons: ['invalid-sample'] }));
   expect(rows()).toContainEqual(expect.objectContaining({ lifecycle: 'cancelled', groundingDecision: 'unknown' }));
   expect(JSON.stringify(rows())).not.toContain('private');
+});
+
+it('creates agent-framework dir with mode 0o700', async () => {
+  const mkdirSpy = vi.mocked(fsp.mkdir);
+  const h = fakeHandle(groundingId, async () => ({ status: 'succeeded', message: { content: 'ok' } }));
+  vi.spyOn(SubagentManager.prototype, 'forkSubagent').mockResolvedValue(h);
+  expect(await ground()).toEqual({ content: 'ok' });
+  await vi.waitFor(() => expect(mkdirSpy).toHaveBeenCalled());
+  expect(mkdirSpy).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ recursive: true, mode: 0o700 }));
 });
 
 it('contains telemetry path failures without touching the skill response', async () => {
