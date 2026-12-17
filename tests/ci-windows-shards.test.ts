@@ -163,7 +163,7 @@ describe('Windows CI sharding contract', () => {
 
   it('requires offline Windows chat without repository secrets even on forks', () => {
     const smoke = job('smoke-windows');
-    expect(smoke).not.toMatch(/secrets\.ANTHROPIC|^\s*continue-on-error:/m);
+    expect(smoke).not.toMatch(/secrets\.|^    if:/m);
     expect(smoke).toContain('ANTHROPIC_BASE_URL: http://127.0.0.1:41893');
     expect(smoke).toContain('node --import ./tests/fixtures/windows-chat.mjs dist/cli.mjs chat');
     expect(smoke).toContain('ConvertFrom-Json -InputObject $json');
