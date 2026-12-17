@@ -10,6 +10,7 @@ import { wireExecutors } from './wire-executors.js';
 import { InMemoryTraceWriter } from '../trace/writer.js';
 import { managerShutdownConfig } from './manager-shutdown-config.js';
 import type { SubagentExecutorContext } from '../tools/subagent-executor.js';
+import { waitFor } from '../../__test-utils__/wait-for.js';
 
 function makeOpts(traceWriter: InMemoryTraceWriter): Parameters<typeof wireExecutors>[0] {
   return {
@@ -35,7 +36,7 @@ describe('root registry worktree release trace wiring (#4958)', () => {
         registry.createChain({ owner: 'o', rootSessionId: 'r', roundCap: 5, inputs: { writeCapable: false } });
       }
     }
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(traceWriter.events).toContainEqual(expect.objectContaining({
         kind: 'session_phase',
         payload: { phase: 'continuation_worktree', metadata: { chainId: chain.chainId, worktreePath, operation: 'release', outcome: 'preserved', reason: 'dirty', waitOutcome: 'not_needed', waitMs: expect.any(Number) } },

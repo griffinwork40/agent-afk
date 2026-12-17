@@ -30,6 +30,7 @@ import { createHookRegistry } from '../hooks.js';
 import { NdjsonTraceWriter } from './writer.js';
 import { parseTraceJsonl, runReceiptSessionEndHook, type RunReceipt } from './receipt.js';
 import { getReceiptsDir } from '../../paths.js';
+import { waitFor } from '../../__test-utils__/wait-for.js';
 
 async function drainTurn(session: AgentSession, text: string): Promise<void> {
   for await (const event of session.sendMessageStream(text)) {
@@ -108,7 +109,7 @@ describe('reset() keeps the witness trace open (#4884)', () => {
     await session.reset();
     // The outcome hook is fire-and-forget. Wait for its real reset computation
     // to finish BEFORE changing HEAD, without touching the shared memo ourselves.
-    await vi.waitFor(() => expect(upsert).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(upsert).toHaveBeenCalledTimes(1));
     expect(outcomeStore.readRecord(sessionId)?.artifacts.commits).toEqual([]);
     // The reset must not write a receipt: the trace is still live and the
     // next conversation would otherwise overwrite it at close.
@@ -123,7 +124,7 @@ describe('reset() keeps the witness trace open (#4884)', () => {
     const postResetSha = git(repo, 'rev-parse', 'HEAD');
     // No clock advance or cache clear: close must be fresh inside the 60s TTL.
     await session.close();
-    await vi.waitFor(() => expect(upsert).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(upsert).toHaveBeenCalledTimes(2));
 
     const events = parseTraceJsonl(await readFile(writer.getTracePath(), 'utf8'));
     const seals = events.filter((e) => e.kind === 'session_sealed');

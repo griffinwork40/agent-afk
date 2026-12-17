@@ -58,6 +58,7 @@ export interface TurnDriverContext {
   readonly softDeadlineMs: number | undefined;
   readonly traceWriter: import('../../trace/index.js').TraceSink | undefined;
   readonly subagentId: string | undefined;
+  readonly parentTurnId?: string | undefined;
   readonly mcpManager: import('../../mcp/index.js').McpManager | undefined;
   readonly hookRegistry: HookRegistry | undefined;
   readonly throttleQueue: import('./throttle-queue.js').ThrottleQueue | undefined;
@@ -241,6 +242,7 @@ export async function* driveTurns(ctx: TurnDriverContext): AsyncGenerator<Provid
   yield { type: 'session.init', info: buildSessionInfo(ctx) };
 
   const promptIterator = ctx.promptStream[Symbol.asyncIterator]();
+  let inboundTurn = 0;
   try {
     while (!ctx.state.closed) {
       const nextOrClose = await Promise.race([
@@ -251,6 +253,7 @@ export async function* driveTurns(ctx: TurnDriverContext): AsyncGenerator<Provid
       const turnResult = nextOrClose as IteratorResult<ProviderUserTurn>;
       if (turnResult.done) break;
       const turn = turnResult.value;
+      inboundTurn++;
 
       const controller = ctx.abort.begin();
       if (controller.signal.aborted) {
@@ -310,7 +313,11 @@ export async function* driveTurns(ctx: TurnDriverContext): AsyncGenerator<Provid
       const { decision: fastDecision, runInput } = buildTurnRunInput(ctx, controller, system);
       // Admitted above with no await since: the first runTurn must not re-ask
       // (a limit crossed in between would strand the prompt). Replays recheck.
-      if (runInput.turnState) runInput.turnState.preAdmitted = true;
+      if (runInput.turnState) {
+        runInput.turnState.preAdmitted = true;
+        runInput.turnState.requests.turn = inboundTurn;
+        runInput.turnState.requests.parentTurnId = ctx.parentTurnId;
+      }
 
       // Tracks whether THIS turn yielded a terminal event (`turn.completed`
       // → 'done', or `error`). The abort handling below synthesizes a

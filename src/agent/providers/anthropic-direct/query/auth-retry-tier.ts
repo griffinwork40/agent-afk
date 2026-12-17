@@ -126,7 +126,9 @@ export async function* turnWithAuthRetry(
   // Delegate to the shared refresh helper. Same dedup field
   // (`refreshPromise`) coalesces this call with any concurrent
   // `forceClientRefresh()` from the turn-start catch-up or a hot-swap branch above.
+  const authStart = Date.now();
   const refreshed = await adoptFreshClient(ctx, runInput);
+  runInput.turnState?.requests.authWait(authStart);
   if (!refreshed) {
     // Refresher was wired but returned null (token read failed / keychain locked).
     void emitSessionPhase(runInput.traceWriter, {
@@ -183,7 +185,9 @@ export async function* turnWithAuthRetry(
     // inside a retry loop where a prior timeout may already have armed it.
     clearTokenCache();
 
+    const retryStart = Date.now();
     const refreshed2 = await adoptFreshClient(ctx, runInput);
+    runInput.turnState?.requests.authWait(retryStart);
     if (refreshed2) {
       // Prepend the first replay's non-error events before the second replay's
       // events. Those tool/content rounds already executed and their results are
