@@ -74,9 +74,12 @@ async function rows<T>(bin: string, args: string[], deadline: number, key: strin
   }
 }
 
+const FULL_GMAIL_SCOPE = 'https://mail.google.com/';
+
 function summarize(row: z.infer<typeof accountRow>): GmailAccount {
   const { scopes } = row;
-  const full = scopes.includes('https://mail.google.com/');
+  // Exact element match on the scope list; never a URL substring test.
+  const full = scopes.some(scope => scope === FULL_GMAIL_SCOPE);
   const prefix = 'https://www.googleapis.com/auth/gmail.';
   const canSend = full || ['send', 'compose', 'modify'].some(grant => scopes.includes(prefix + grant));
   const reason = row.error ? gmailFailure(row.error).reason : row.valid === false ? 'auth-required' : undefined;
