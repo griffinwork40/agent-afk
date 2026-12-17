@@ -19,6 +19,7 @@
 import type { AgentConfig, AgentModelInput } from '../types.js';
 import type { BundledProviderName } from '../providers/index.js';
 import type { CanUseTool } from '../types/sdk-types.js';
+import { forkTurn } from '../trace/fork-turn.js';
 import type { TraceSink } from '../trace/index.js';
 import type { Surface } from '../awareness/types.js';
 import type { HookRegistry } from '../hooks.js';
@@ -377,6 +378,7 @@ export function assembleChildConfig<T>(args: AssembleChildConfigArgs<T>): AgentC
     // trace file, so without this tag the parent trace cannot say which fork
     // ran which tool (issue #612).
     subagentId: id,
+    parentTurnId: forkTurn.getStore(),
     // Central output-cap signal (#661), stamped UNCONDITIONALLY on EVERY
     // fork. forkSubagent is the single choke point through which the
     // agent-tool, skill, and compose paths all create their child session
