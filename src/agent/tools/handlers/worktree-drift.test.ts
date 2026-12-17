@@ -144,6 +144,20 @@ describe('pre-spawn checkout drift', () => {
     'pushd src; (popd); popd; cd ..',
     'pushd src >/dev/null; popd >/dev/null; cd ..',
     'echo "$(git -C .. status)"; cd src',
+    'true |\n cd src\n git -C .. status',
+    'true |& cd src; git -C .. status',
+    'cd src & git -C .. status',
+    'cd missing; git -C .. status',
+    'cd missing && pwd; cd ..',
+    'cd src; cd -; git -C .. status',
+    'cd -; git status',
+    'cd; git status',
+    'cd ~; git status',
+    'cd "$HOME"; git status',
+    'env -C .. git status',
+    'env --chdir=.. git status',
+    'env -C src -C ../.. git status',
+    'sudo -D .. git status',
   ])('checks drift from the restored directory: %s', async command => {
     const start = vi.fn(() => { throw new Error('unexpected spawn'); });
     const context = { ...ctx, processJobs: { start } as never };
@@ -167,6 +181,8 @@ describe('pre-spawn checkout drift', () => {
       'cd src && echo "$(git -C .. status)" && cd ..',
       `git --git-dir='${gitDir}' --work-tree='${own}' status`, 'git --git-dir .git status',
       `cat '${primary}/note'`, `echo "cd ${primary}"`, 'git diff -C HEAD', 'git commit -C HEAD',
+      'cd src; cd -; git -C . status', 'cd src; cd -; cd src', 'env -C src git -C .. status',
+      'true |& cat; git status', 'echo ok 2>&1 | cat; cd src', 'sleep 1 &>/dev/null; cd src',
       `git -C ${own.replace(/\\/g, '\\\\').replace(/ /g, '\\ ')} status`, `cat <<'EOF'\ncd '${primary}'\nEOF`,
     ]) {
       start.mockClear();

@@ -1,5 +1,6 @@
 /** Best-effort guard for explicit checkout switches, not a general shell write policy. */
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import type { ToolHandlerContext } from '../types.js';
 import { baseName, resolveSegment, tokenizeSegments } from '../readonly-bash.tokenizer.js';
@@ -61,41 +62,97 @@ function gitDenial(checkout: string, cwd: string, argv: readonly string[]): stri
   return undefined;
 }
 
+// Every directory the shell might be in. A `cd` that can fail leaves the old
+// directory possible too, so later selectors are checked against all of them.
+type Cwds = readonly string[];
+interface ShellState { cwds: Cwds; oldpwd: Cwds | undefined; dirs: Cwds[]; vars: Map<string, string> }
+
+const firstDenial = (checkout: string, cwds: Cwds): string | undefined =>
+  cwds.map(cwd => checkoutDenial(checkout, cwd)).find(Boolean);
+const unresolved = (what: string): string =>
+  `Refusing \`${what}\`: its destination cannot be resolved inside your isolated worktree. Use relative paths in the assigned checkout.`;
+const isDir = (target: string): boolean => {
+  try { return statSync(target).isDirectory(); } catch { return false; }
+};
+
+/** The directories a `cd`/`pushd` may leave the shell in, or a denial string. */
+function destination(state: ShellState, cmd: string, dir: string | undefined): Cwds | string | undefined {
+  if (cmd === 'pushd' && dir === undefined) return state.dirs.at(-1); // swap with the stack top
+  if (cmd === 'cd' && dir === '-') return state.oldpwd ?? unresolved('cd -');
+  if (dir === undefined || dir === '~' || dir.startsWith('~/')) {
+    const home = physicalPath(homedir(), dir && dir.length > 1 ? dir.slice(2) : '.');
+    return isDir(home) ? [home] : [...state.cwds, home];
+  }
+  if (dir.startsWith('~') || dir.includes('$') || dir.includes('`') || (cmd === 'pushd' && /^[+-]\d+$/.test(dir))) {
+    return unresolved(`${cmd} ${dir}`);
+  }
+  const targets = state.cwds.map(cwd => physicalPath(cwd, dir));
+  // `cd missing` fails and stays put; a target the script creates first may succeed.
+  return targets.every(isDir) ? targets : [...state.cwds, ...targets];
+}
+
+function changeDir(checkout: string, state: ShellState, cmd: string, dir: string | undefined): string | undefined {
+  const dest = destination(state, cmd, dir);
+  if (dest === undefined) return undefined;
+  if (typeof dest === 'string') return dest;
+  const next = [...new Set(dest)];
+  const denial = firstDenial(checkout, next);
+  if (denial) return denial;
+  if (cmd === 'pushd') {
+    if (dir === undefined) state.dirs.pop();
+    state.dirs.push(state.cwds);
+  }
+  state.oldpwd = state.cwds;
+  state.cwds = next;
+  return undefined;
+}
+
+function checkSegment(checkout: string, state: ShellState, words: readonly string[]): string | undefined {
+  const prefix = /^(?:if|then|else|elif|while|until|do|!|\{)$/.test(words[0]!);
+  const segment = resolveSegment(prefix ? words.slice(1) : words, state.vars);
+  if (!segment) return undefined;
+  // `env -C dir cmd` / `sudo -D dir cmd` run cmd elsewhere without moving the shell.
+  let cwds = state.cwds;
+  for (const dir of segment.chdirs ?? []) {
+    if (dir.startsWith('~') || dir.includes('$') || dir.includes('`')) return unresolved(`-C ${dir}`);
+    cwds = cwds.map(cwd => physicalPath(cwd, dir));
+    const denial = firstDenial(checkout, cwds);
+    if (denial) return denial;
+  }
+  const cmd = baseName(segment.command);
+  if (cmd === 'git' || cmd === 'git.exe') {
+    for (const cwd of cwds) {
+      const denial = gitDenial(checkout, cwd, segment.argv);
+      if (denial) return denial;
+    }
+  } else if (cmd === 'popd') {
+    // +0 selects the current directory, just like bare popd.
+    if (!segment.argv.some(arg => arg !== '+0' && /^(?:-n|[+-]\d+)$/.test(arg))) {
+      const top = state.dirs.pop();
+      if (top) { state.oldpwd = state.cwds; state.cwds = top; }
+    }
+  } else if (cmd === 'cd' || cmd === 'pushd') {
+    if (segment.chdirs) return unresolved(`${cmd} under a directory-switching wrapper`);
+    return changeDir(checkout, state, cmd, segment.argv.find(arg => !/^(?:--|-[LPe@n]+)$/.test(arg)));
+  }
+  return undefined;
+}
+
 function checkScript(command: string, checkout: string, cwd: string): string | undefined {
-  let base = cwd;
-  let dirs: string[] = [];
-  let vars = new Map<string, string>();
-  const parents: { base: string; dirs: string[]; vars: Map<string, string> }[] = [];
+  let state: ShellState = { cwds: [cwd], oldpwd: undefined, dirs: [], vars: new Map() };
+  const parents: ShellState[] = [];
   for (const words of tokenizeSegments(command, { literalPaths: true, subshells: true })) {
     if (words === '(') {
-      parents.push({ base, dirs, vars });
-      dirs = [...dirs];
-      vars = new Map(vars);
+      parents.push(state);
+      state = { ...state, dirs: [...state.dirs], vars: new Map(state.vars) };
       continue;
     }
     if (words === ')') {
-      const parent = parents.pop();
-      if (parent) ({ base, dirs, vars } = parent);
+      state = parents.pop() ?? state;
       continue;
     }
-    const prefix = /^(?:if|then|else|elif|while|until|do|!|\{)$/.test(words[0]!);
-    const segment = resolveSegment(prefix ? words.slice(1) : words, vars);
-    if (!segment) continue;
-    const cmd = baseName(segment.command);
-    if (cmd === 'git' || cmd === 'git.exe') {
-      const denial = gitDenial(checkout, base, segment.argv);
-      if (denial) return denial;
-    } else if (cmd === 'popd') {
-      // +0 selects the current directory, just like bare popd.
-      if (!segment.argv.some(arg => arg !== '+0' && /^(?:-n|[+-]\d+)$/.test(arg))) base = dirs.pop() ?? base;
-    } else if (cmd === 'cd' || cmd === 'pushd') {
-      const dir = segment.argv.find(arg => !/^(?:--|-[LPe@n]+)$/.test(arg));
-      if (!dir || dir === '-') continue;
-      if (cmd === 'pushd') dirs.push(base);
-      base = physicalPath(base, dir);
-      const denial = checkoutDenial(checkout, base);
-      if (denial) return denial;
-    }
+    const denial = checkSegment(checkout, state, words);
+    if (denial) return denial;
   }
   return undefined;
 }
