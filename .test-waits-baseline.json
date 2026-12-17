@@ -1,0 +1,436 @@
+{
+  "entries": {
+    "src/__test-utils__/wait-for.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/__test-utils__/wait-for.ts": {
+      "bareWaitFor": 1,
+      "fixedSleep": 0
+    },
+    "src/agent/abort-cascade.bench.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 5
+    },
+    "src/agent/awareness/presence.peer.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/awareness/presence.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/background-registry.result-persist.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/concurrency-pool.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 3
+    },
+    "src/agent/daemon/handoff-expiry.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/daemon/handoff-store.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 2
+    },
+    "src/agent/daemon/schedule-store.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/daemon/scheduler.retry.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 2
+    },
+    "src/agent/daemon/telemetry-write-guard.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/dag-subagent.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 2
+    },
+    "src/agent/dag.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 4
+    },
+    "src/agent/elicitation-router.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/hook-registry.background.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/hooks-integration.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/hooks-longrunning.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 3
+    },
+    "src/agent/hooks.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 2
+    },
+    "src/agent/hooks/command-executor.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/lsp/exit-cleanup.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 3
+    },
+    "src/agent/lsp/pool.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/lsp/re-review.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/lsp/repo-map.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 2
+    },
+    "src/agent/manifest/write.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/mcp/manager.refresh.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/mcp/manager.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/mcp/stdio-exit-guardian.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 2
+    },
+    "src/agent/plugins/load-entrypoints.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/providers/anthropic-direct.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/providers/anthropic-direct/query/auth-retry-tier.isClosed.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 3
+    },
+    "src/agent/providers/openai-compatible/query/stream-drive.network-termination.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/providers/shared/connection-retry-budget.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/providers/shared/connection-retry-simulation.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/providers/shared/presence-advertise.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 5
+    },
+    "src/agent/providers/shared/presence-signals.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/providers/shared/sleep-with-abort.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/session-ledger-reader.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/session/agent-session.mcp.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 4
+    },
+    "src/agent/session/credential-prime.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 4
+    },
+    "src/agent/session/ledger-lifecycle.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/session/pause-controller.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 12
+    },
+    "src/agent/session/session-shutdown.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/session/session-start.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 3
+    },
+    "src/agent/session/skill-reference.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 2
+    },
+    "src/agent/session/turn-stream-runner.abandoned-turn.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 11
+    },
+    "src/agent/shell-jobs/process-jobs.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 3
+    },
+    "src/agent/subagent-wave.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 3
+    },
+    "src/agent/subagent/billing-trace.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 2
+    },
+    "src/agent/subagent/handle.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 3
+    },
+    "src/agent/tools/descendant-billing.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/tools/detach-bash.settle.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 2
+    },
+    "src/agent/tools/dispatcher.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 15
+    },
+    "src/agent/tools/handlers/bash.detach.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 5
+    },
+    "src/agent/tools/handlers/bash.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/tools/handlers/lsp-diagnostics.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/tools/handlers/lsp-refactor.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/tools/handlers/lsp-symbols.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/tools/handlers/lsp-workspace-edit.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/tools/skill-executor/root-attribution-chain.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/tools/subagent-executor.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 4
+    },
+    "src/agent/tools/subagent/continuation-run.test.ts": {
+      "bareWaitFor": 1,
+      "fixedSleep": 0
+    },
+    "src/agent/tools/tool-health-monitor.integration.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 7
+    },
+    "src/agent/trace/abort.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 2
+    },
+    "src/agent/trace/subagent-lifecycle.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/trace/wiring.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 2
+    },
+    "src/agent/witness-sweep.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/agent/worktree/worktree-occupancy.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 4
+    },
+    "src/browser/playwright/egress-proxy.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 5
+    },
+    "src/cli/commands/acp.server.stdio-races.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 4
+    },
+    "src/cli/commands/acp.server.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 6
+    },
+    "src/cli/commands/interactive/interrupt-picker.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 2
+    },
+    "src/cli/commands/interactive/peer-inbox-notifier.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 3
+    },
+    "src/cli/commands/interactive/peer-inbox-startup-sweep.integration.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/cli/commands/interactive/peer-inbox-startup-sweep.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 3
+    },
+    "src/cli/commands/interactive/repl-loop-wiring.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/cli/commands/interactive/shell-passthrough.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/cli/commands/interactive/task-view-mid-turn.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 6
+    },
+    "src/cli/commands/interactive/turn-handler.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 2
+    },
+    "src/cli/git-status-sampler.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 4
+    },
+    "src/cli/input-box/paste.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 12
+    },
+    "src/cli/input/history.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 3
+    },
+    "src/cli/markdown-stream-format.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/cli/markdown-stream.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/cli/resume-session.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/cli/session-stats.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/cli/session-store.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 2
+    },
+    "src/cli/slash/_lib/run-skill-dispatch-turn.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/cli/slash/commands/editor-spawn.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/cli/slash/commands/editor.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/cli/slash/commands/tasks.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/cli/slash/commands/transcript.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/cli/terminal-compositor.archived-reveal.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/cli/transcript-autosave.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/global-chat/e2e.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 10
+    },
+    "src/http-client/web-request.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/remote/remote-subagent-handle.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 2
+    },
+    "src/telegram/bot.setuphandlers.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 4
+    },
+    "src/telegram/elicitation-handler.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 12
+    },
+    "src/telegram/presence-surface.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/telegram/session-manager.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 9
+    },
+    "src/telegram/streaming.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/telegram/watch.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 18
+    },
+    "src/web-server/auth-jwt.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 2
+    },
+    "src/web-server/server.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 4
+    },
+    "src/web-server/session-owner.rewind.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 1
+    },
+    "src/web-server/stream-route.reset.test.ts": {
+      "bareWaitFor": 8,
+      "fixedSleep": 1
+    },
+    "src/web-server/stream.test.ts": {
+      "bareWaitFor": 0,
+      "fixedSleep": 2
+    }
+  }
+}

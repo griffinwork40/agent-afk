@@ -46,6 +46,7 @@ import { ContinuationRegistry, type ChainRecord } from '../../subagent/continuat
 import { builtinAgents } from '../../agents/builtins.js';
 import { buildIsolationTeardownHook, keepWorktreeForChain, releaseChainWorktree, repoRootFromWorktreePath } from './continuation-worktree.js';
 import { isContinuableChain, recordChainTerminal } from './continuation-dispatch.js';
+import { waitFor } from '../../../__test-utils__/wait-for.js';
 
 
 const ISO = { path: '/repo/.afk-worktrees/iso-agent-tool-1-abc', branch: 'afk/iso', baseRef: 'HEAD', baseSha: 'deadbeef', repoRoot: '/repo' };
@@ -101,7 +102,7 @@ function setup(extra: Partial<SubagentExecutorContext> = {}) {
     executor.execute({ id: `c${n++}`, name: 'agent', input, signal: new AbortController().signal }) as Promise<Out>;
   const settled = async (chainId: string): Promise<ChainRecord> => {
     const chain = registry.get(chainId)!;
-    await vi.waitFor(() => expect(chain.inFlight).toBe(false));
+    await waitFor(() => expect(chain.inFlight).toBe(false));
     return chain;
   };
   return { registry, forkSubagent, delivered, run, settled };
@@ -133,7 +134,7 @@ describe('isolated chain continuability', () => {
     const { registry, delivered, run, settled, forkSubagent } = setup();
     const started = await run({ prompt: 'build it', isolation: 'worktree', mode: 'background' });
     expect(started.isError, started.content).not.toBe(true);
-    await vi.waitFor(() => expect(delivered).toHaveLength(1));
+    await waitFor(() => expect(delivered).toHaveLength(1));
     const result = delivered[0]! as SubagentResult & { continuation?: { chainId: string; continuable: boolean } };
     expect(result.continuation?.continuable).toBe(false);
     expect(String(result.message?.content)).not.toContain('[continuation:');
@@ -231,7 +232,7 @@ describe('session end or reset releases kept worktrees (dispose)', () => {
   }
 
   async function expectReleasedOnce() {
-    await vi.waitFor(() => expect(teardownIsolatedWorktree).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(teardownIsolatedWorktree).toHaveBeenCalledTimes(1));
     expect(teardownIsolatedWorktree).toHaveBeenCalledWith(td);
     expect(execFileAsync.mock.calls.filter((c) => (c[1] as string[]).includes('unlock'))).toHaveLength(1);
   }

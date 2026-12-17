@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { getSessionLedgerDir, getSessionLedgerPath } from '../paths.js';
 import { ledgerGeneration, tailLedger } from './session-ledger-reader.js';
 import type { LedgerRecord } from './session-ledger.js';
+import { waitFor } from '../__test-utils__/wait-for.js';
 
 const id = 'reset-reader';
 const line = (text: string) => JSON.stringify({ v: 1, ts: Date.now(), kind: 'assistant', text }) + '\n';
@@ -29,14 +30,14 @@ describe('tailLedger generation resets', () => {
       for await (const record of tailLedger(id, { fromStart: true, signal: abort.signal, onGeneration: (g) => generations.push(g) })) seen.push(record);
     })();
     try {
-      await vi.waitFor(() => expect(seen).toHaveLength(1));
+      await waitFor(() => expect(seen).toHaveLength(1));
       appendFileSync(getSessionLedgerPath(id), JSON.stringify({ v: 1, ts: Date.now(), kind: 'closed', reason }) + '\n');
       // Let a real polling cycle consume the seal BEFORE the new inode exists.
       await new Promise((resolve) => setTimeout(resolve, 300));
       replace(line('new'.repeat(1000)));
-      await vi.waitFor(() => expect(seen).toHaveLength(2));
+      await waitFor(() => expect(seen).toHaveLength(2));
       replace(line('last'));
-      await vi.waitFor(() => expect(seen).toHaveLength(3));
+      await waitFor(() => expect(seen).toHaveLength(3));
       expect(generations).toHaveLength(3);
       expect(new Set(generations).size).toBe(3);
       expect(seen.map((r) => r.kind)).toEqual(['assistant', 'assistant', 'assistant']);
@@ -51,9 +52,9 @@ describe('tailLedger generation resets', () => {
       for await (const record of tailLedger(id, { fromStart: true, signal: abort.signal })) seen.push(record);
     })();
     try {
-      await vi.waitFor(() => expect(seen).toHaveLength(1));
+      await waitFor(() => expect(seen).toHaveLength(1));
       writeFileSync(getSessionLedgerPath(id), line('x'));
-      await vi.waitFor(() => expect(seen).toHaveLength(2));
+      await waitFor(() => expect(seen).toHaveLength(2));
       expect(seen[1]).toMatchObject({ text: 'x' });
     } finally { abort.abort(); await reading; }
   });

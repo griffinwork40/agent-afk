@@ -11,6 +11,7 @@ import { createChildSkillExecutorFactory, createStubParentSession, type ChildPro
 import type { SkillExecutor } from '../skill-executor.js';
 import { executePluginSkill } from './fork-dispatch.js';
 import { observeShipFork } from './ship-preflight-shadow.js';
+import { waitFor } from '../../../__test-utils__/wait-for.js';
 
 vi.mock('../../workspace-preflight.js', () => ({ workspacePreflight: vi.fn() }));
 vi.mock('../../routing-telemetry.js', () => ({ appendRoutingDecision: vi.fn().mockResolvedValue(undefined) }));
@@ -92,10 +93,10 @@ it('joins a real nested skill factory and lazy journal backfill without waiting 
   expect(runGround).toHaveBeenCalledWith(expect.stringMatching(/^You are now executing the ground-state skill\..*\n\nSkill arguments:\nprivate-args$/));
   expect(nested.teardown).toHaveBeenCalledOnce();
   expect(ship.teardown).toHaveBeenCalledOnce();
-  await vi.waitFor(() => expect(rows()).toHaveLength(2));
+  await waitFor(() => expect(rows()).toHaveLength(2));
   expect(probe.mock.calls).toEqual([[{ cwd: dir, mode: 'local' }]]);
   release(sample);
-  await vi.waitFor(() => expect(rows()).toHaveLength(3));
+  await waitFor(() => expect(rows()).toHaveLength(3));
   const events = rows();
   expect(JSON.stringify(events)).not.toContain('private');
   for (const row of events) expect(row).toMatchObject({ version: 1, shipId, durationMs: expect.any(Number), startedAt: expect.any(String) });
@@ -127,7 +128,7 @@ it('preserves run errors and teardown when the local probe also rejects', async 
   vi.spyOn(SubagentManager.prototype, 'forkSubagent').mockResolvedValue(h);
   expect(await ground()).toEqual({ content: 'Plugin skill execution error: private-child-error', isError: true });
   expect(h.teardown).toHaveBeenCalledOnce();
-  await vi.waitFor(() => expect(rows()).toHaveLength(2));
+  await waitFor(() => expect(rows()).toHaveLength(2));
   expect(rows()).toContainEqual(expect.objectContaining({ lifecycle: 'threw', tokens: null }));
   expect(rows()).toContainEqual(expect.objectContaining({ verdict: 'unknown', reasons: ['observer-error'] }));
   expect(JSON.stringify(rows())).not.toContain('private');
@@ -138,7 +139,7 @@ it('never serializes unexpected reasons or partial output and distinguishes canc
   const h = fakeHandle(groundingId, async () => ({ status: 'cancelled', partialOutput: 'private-partial' }));
   vi.spyOn(SubagentManager.prototype, 'forkSubagent').mockResolvedValue(h);
   expect((await ground()).content).toContain('private-partial');
-  await vi.waitFor(() => expect(rows()).toHaveLength(2));
+  await waitFor(() => expect(rows()).toHaveLength(2));
   expect(rows()).toContainEqual(expect.objectContaining({ verdict: 'unknown', reasons: ['invalid-sample'] }));
   expect(rows()).toContainEqual(expect.objectContaining({ lifecycle: 'cancelled', groundingDecision: 'unknown' }));
   expect(JSON.stringify(rows())).not.toContain('private');
@@ -149,6 +150,6 @@ it('contains telemetry path failures without touching the skill response', async
   const h = fakeHandle(groundingId, async () => ({ status: 'succeeded', message: { content: 'ok' } }));
   vi.spyOn(SubagentManager.prototype, 'forkSubagent').mockResolvedValue(h);
   expect(await ground()).toEqual({ content: 'ok' });
-  await vi.waitFor(() => expect(sink.mock.calls.length).toBeGreaterThanOrEqual(2));
+  await waitFor(() => expect(sink.mock.calls.length).toBeGreaterThanOrEqual(2));
   expect(h.teardown).toHaveBeenCalledOnce();
 });

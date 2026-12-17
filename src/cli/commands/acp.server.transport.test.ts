@@ -10,6 +10,7 @@ vi.mock('./acp.session.js', async importOriginal => ({
 }));
 import { buildAcpSession } from './acp.session.js';
 import { exitAfterServer, runAcpServer } from './acp.server.js';
+import { waitFor } from '../../__test-utils__/wait-for.js';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -25,9 +26,9 @@ function connect(output: Writable = new PassThrough()) {
 }
 async function openSession(connection: ReturnType<typeof connect>): Promise<string> {
   connection.send(request(1, 'initialize', { protocolVersion: 1 }));
-  await vi.waitFor(() => { expect(connection.frames).toHaveLength(1); });
+  await waitFor(() => { expect(connection.frames).toHaveLength(1); });
   connection.send(request(2, 'session/new', { cwd: process.cwd(), mcpServers: [] }));
-  await vi.waitFor(() => { expect(connection.frames).toHaveLength(2); });
+  await waitFor(() => { expect(connection.frames).toHaveLength(2); });
   return (connection.frames[1]!['result'] as { sessionId: string }).sessionId;
 }
 
@@ -62,9 +63,9 @@ describe('ACP connection output safety', () => {
     const input = new PassThrough();
     const done = runAcpServer({ model: 'o3', maxTurns: 1, input, output: process.stdout });
     input.write(JSON.stringify(request(1, 'initialize', { protocolVersion: 1 })) + '\n');
-    await vi.waitFor(() => { expect(stdout).toHaveLength(1); });
+    await waitFor(() => { expect(stdout).toHaveLength(1); });
     input.write(JSON.stringify(request(2, 'session/new', { cwd: process.cwd(), mcpServers: [] })) + '\n');
-    await vi.waitFor(() => { expect(stdout).toHaveLength(2); });
+    await waitFor(() => { expect(stdout).toHaveLength(2); });
     input.end(); await done;
     expect(stdout.flatMap(chunk => chunk.trim().split('\n')).map(line => JSON.parse(line) as unknown))
       .toEqual([expect.objectContaining({ jsonrpc: '2.0', id: 1 }), expect.objectContaining({ jsonrpc: '2.0', id: 2 })]);
@@ -85,7 +86,7 @@ describe('ACP connection output safety', () => {
     const originalListenerCount = connection.output.listenerCount('error') - 1;
     const sid = await openSession(connection);
     connection.send(request(3, 'session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: 'Say hello' }] }));
-    await vi.waitFor(() => { expect(connection.frames).toHaveLength(3); });
+    await waitFor(() => { expect(connection.frames).toHaveLength(3); });
     expect(() => connection.output.emit('error', epipe())).not.toThrow();
     await expect(connection.done).resolves.toBeUndefined();
     expect(session.interrupt).toHaveBeenCalled();

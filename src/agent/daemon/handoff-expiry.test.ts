@@ -23,6 +23,7 @@ import { getTaskRecord } from './lease-store.js';
 import { listPending } from './queue-store.js';
 import { getHandoffsDir } from '../../paths.js';
 import { operatorNotify } from '../operator-notify.js';
+import { waitFor } from '../../__test-utils__/wait-for.js';
 
 vi.mock('../operator-notify.js', () => ({
   operatorNotify: vi.fn().mockResolvedValue(undefined),
@@ -351,7 +352,7 @@ describe('sweepExpiredHandoffs', () => {
     await writeHandoff({ ...record('q-sweep-1', 0), createdAt: new Date(now - 25 * HOUR).toISOString() }, dir);
 
     sweepExpiredHandoffs(queueDir, now);
-    await vi.waitFor(async () => {
+    await waitFor(async () => {
       expect((await readHandoff('q-sweep-1', dir))?.status).toBe('expired');
     });
 
@@ -361,7 +362,7 @@ describe('sweepExpiredHandoffs', () => {
     expect((await readHandoff('q-sweep-2', dir))?.status).toBe('pending');
 
     sweepExpiredHandoffs(queueDir, now + EXPIRY_SWEEP_INTERVAL_MS + 1);
-    await vi.waitFor(async () => {
+    await waitFor(async () => {
       expect((await readHandoff('q-sweep-2', dir))?.status).toBe('expired');
     });
   });
