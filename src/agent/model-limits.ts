@@ -92,6 +92,7 @@ export const MODEL_MAX_OUTPUT_TOKENS: Record<string, number> = {
   // gpt-5.5, gpt-5.6 sol/terra/luna support 128k max output). The gpt-6 values
   // below are an UNVERIFIED estimate carried over from the 5.x family; the Codex
   // catalog exposes no max-output figure to check them against.
+  'gpt-6.3-astra': 128_000,
   'gpt-6.2-sol': 128_000,
   'gpt-6.2-astra': 128_000,
   'gpt-6.1-terra': 128_000,
@@ -408,8 +409,12 @@ export function contextLimitFor(model: ClaudeModel | string, subscriptionPath = 
   if (subscriptionPath) {
     const entry = loadModelsCatalog().get(id);
     if (entry?.context_window && entry.effective_context_window_percent
-      && entry.effective_context_window_percent <= 100) {
-      return Math.floor(entry.context_window * entry.effective_context_window_percent / 100);
+      && entry.effective_context_window_percent > 0 && entry.effective_context_window_percent <= 100) {
+      // Only this OAuth model has been verified beyond the catalog's default window.
+      const max = entry.max_context_window;
+      const window = id === 'gpt-6.3-astra' && max !== undefined && Number.isSafeInteger(max)
+        && max > entry.context_window ? max : entry.context_window;
+      return Math.floor(window * entry.effective_context_window_percent / 100);
     }
   }
   const known = MODEL_CONTEXT_LIMITS[id] ?? MODEL_CONTEXT_LIMITS[id.toLowerCase()];

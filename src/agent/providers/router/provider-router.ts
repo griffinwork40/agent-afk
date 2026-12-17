@@ -162,7 +162,7 @@ export class ProviderRouter implements ProviderQuery {
    * supports it — preventing a model-swap from silently dropping blocking-Stop
    * continuation wiring.
    */
-  private _beforeTurnEnd: ((continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined>) | undefined;
+  private _beforeTurnEnd: (import('../../provider.js').BeforeTurnEndFn) | undefined;
   /** Main-session fallback model: arming, swap, replay (provider-router.fallback.ts). */
   private readonly fallback: ModelFallbackController;
 
@@ -482,7 +482,7 @@ export class ProviderRouter implements ProviderQuery {
    * survives inner provider rebuilds (model swap); `buildInner()` forwards it
    * onto every newly-constructed inner immediately after construction.
    */
-  setBeforeTurnEnd(cb: ((continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined>) | undefined): void {
+  setBeforeTurnEnd(cb: (import('../../provider.js').BeforeTurnEndFn) | undefined): void {
     this._beforeTurnEnd = cb;
     this.active?.query.setBeforeTurnEnd?.(cb);
   }
@@ -574,6 +574,10 @@ export class ProviderRouter implements ProviderQuery {
       messagesBefore: 0,
       messagesAfter: 0,
     };
+  }
+
+  advertisedToolNames(): string[] | undefined {
+    return this.active?.query.advertisedToolNames?.();
   }
 
   journalSnapshot(): JournalMessage[] | undefined {

@@ -13,6 +13,7 @@ import './get-started/index.js';
 import './mint/index.js';
 import './service-setup/index.js';
 import './telegram-setup/index.js';
+import './gmail-setup/index.js';
 
 // User/project-space skills are scanned lazily by registerBuiltinSkillCommands()
 // to avoid blocking module load with filesystem I/O.

@@ -267,13 +267,38 @@ describe('EgressProxy — hostile / broken upstreams never crash the process (#2
   }
 
   it('upstream that sends headers then dies is propagated: the client sees close promptly, not a hang', async () => {
+    // Contract: the upstream answers only AFTER the request arrives, like a
+    // real server. An upstream that writes on accept leaves unread bytes on
+    // the pre-connected socket, and Node >= 22.24 / 26.15 http clients then
+    // reject it as a stale socket ("socket hang up" -> 502) before parsing a
+    // response, which is not the scenario under test. The upstream dies only
+    // once the client has observed the forwarded status line: an event, not a
+    // fixed delay, so "headers forwarded, then death propagated" is ordered.
+    let killUpstream: (() => void) | undefined;
     const up = await rawUpstream((s) => {
-      s.write('HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npartial');
-      setTimeout(() => s.destroy(), 30);
+      s.once('data', () => {
+        s.write('HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npartial');
+        killUpstream = () => s.destroy();
+      });
     });
-    const res = await raw(proxyPort, get(up.port), 3_000);
-    expect(res).toContain('200');
+    const client = net.connect(proxyPort, '127.0.0.1', () => client.write(get(up.port)));
+    client.on('error', () => undefined);
+    let out = '';
+    client.on('data', (d: Buffer) => {
+      out += d.toString();
+      if (out.includes('\r\n\r\n')) { killUpstream?.(); killUpstream = undefined; }
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const outcome = await Promise.race([
+      new Promise<'closed'>((r) => client.once('close', () => r('closed'))),
+      new Promise<'hang'>((r) => { timer = setTimeout(() => r('hang'), 3_000); }),
+    ]);
+    clearTimeout(timer);
+    client.destroy();
     up.server.close();
+    expect(out).toMatch(/^HTTP\/1\.1 200 /);
+    expect(out).not.toContain('502');
+    expect(outcome).toBe('closed');
   });
 
   it('a client that disconnects mid-response cancels the upstream request', async () => {
