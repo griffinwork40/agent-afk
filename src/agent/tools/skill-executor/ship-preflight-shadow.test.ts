@@ -144,6 +144,17 @@ it('never serializes unexpected reasons or partial output and distinguishes canc
   expect(JSON.stringify(rows())).not.toContain('private');
 });
 
+it('creates the agent-framework directory with mode 0o700', async () => {
+  const { statSync } = await import('node:fs');
+  rmSync(dir, { recursive: true, force: true });
+  const h = fakeHandle(groundingId, async () => ({ status: 'succeeded', message: { content: 'ok' } }));
+  vi.spyOn(SubagentManager.prototype, 'forkSubagent').mockResolvedValue(h);
+  await ground();
+  await vi.waitFor(() => expect(rows()).toHaveLength(2));
+  const mode = statSync(dir).mode & 0o777;
+  expect(mode).toBe(0o700);
+});
+
 it('contains telemetry path failures without touching the skill response', async () => {
   const sink = vi.mocked(paths.getAgentFrameworkDir).mockImplementation(() => { throw new Error('no storage'); });
   const h = fakeHandle(groundingId, async () => ({ status: 'succeeded', message: { content: 'ok' } }));
@@ -151,4 +162,43 @@ it('contains telemetry path failures without touching the skill response', async
   expect(await ground()).toEqual({ content: 'ok' });
   await vi.waitFor(() => expect(sink.mock.calls.length).toBeGreaterThanOrEqual(2));
   expect(h.teardown).toHaveBeenCalledOnce();
+});
+
+// R1.6 — PASS sample: localSummary PASS branch must produce verdict:'PASS', reasons:[]
+it('records verdict PASS and empty reasons when preflight passes', async () => {
+  probe.mockResolvedValue({ ...sample, verdict: 'PASS', reasons: [] } as WorkspacePreflight);
+  const h = fakeHandle(groundingId, async () => ({ status: 'succeeded', message: { content: 'ok' } }));
+  vi.spyOn(SubagentManager.prototype, 'forkSubagent').mockResolvedValue(h);
+  await ground();
+  await vi.waitFor(() => expect(rows()).toHaveLength(2));
+  expect(rows().find(r => r.event === 'preflight')).toMatchObject({ verdict: 'PASS', reasons: [] });
+});
+
+// R1.5 — registry fork path: fork-dispatch ids (skill-fork-ground-state-…) admitted by (?:fork-)? regex
+it('samples preflight when ground-state dispatched via registry fork id', async () => {
+  const forkGroundId = 'skill-fork-ground-state-200-1';
+  const h = fakeHandle(forkGroundId, async () => ({ status: 'succeeded', message: { content: 'ok' } }));
+  const obs = observeShipFork(context(), 'ground-state', h);
+  expect(obs).toBeDefined();
+  obs!({ status: 'succeeded', message: { content: 'ok' } } as Parameters<NonNullable<typeof obs>>[0]);
+  await vi.waitFor(() => expect(rows()).toHaveLength(2));
+  expect(rows().find(r => r.event === 'preflight')).toMatchObject({ verdict: 'BLOCK', reasons: ['dirty'] });
+  expect(rows().find(r => r.event === 'ground-state')).toMatchObject({ groundingId: forkGroundId });
+});
+
+// R1.4 — cwd fallback: when handle.session?.cwd and currentCwd are both absent, process.cwd() is used
+it('falls back to process.cwd() for the preflight sample when no cwd is available', async () => {
+  const cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue('/private-fallback-cwd');
+  const noCwdCtx: Parameters<typeof observeShipFork>[0] = {
+    currentCwd: undefined as unknown as string,
+    ctx: {
+      parentSession: { ...createStubParentSession(signal), sessionId: shipId }, skillDispatchName: 'ship',
+      defaultSubagentModel: 'sonnet', resolveApiKeyForModel: () => 'k',
+    } as Parameters<typeof observeShipFork>[0]['ctx'],
+  };
+  const h = fakeHandle(groundingId, vi.fn());
+  const obs = observeShipFork(noCwdCtx, 'ground-state', h);
+  expect(obs).toBeDefined();
+  await vi.waitFor(() => expect(probe).toHaveBeenCalledWith({ cwd: '/private-fallback-cwd', mode: 'local' }));
+  cwdSpy.mockRestore();
 });
