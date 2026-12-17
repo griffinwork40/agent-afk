@@ -12,6 +12,7 @@
  */
 
 import { describe, test, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
+import { waitFor } from '../__test-utils__/wait-for.js';
 
 // ---------------------------------------------------------------------------
 // Hoisted mocks — must be declared before any import that uses them.
@@ -229,7 +230,7 @@ describe('entry.ts — main() happy path', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     try {
       const running = main();
-      await vi.waitFor(() => expect(writeServiceStartupSidecar).toHaveBeenCalledWith('telegram', '1.0.0'));
+      await waitFor(() => expect(writeServiceStartupSidecar).toHaveBeenCalledWith('telegram', '1.0.0'));
       expect(log).toHaveBeenCalledWith(expect.stringContaining('Bot started successfully!'));
       expect(mockBotStop).not.toHaveBeenCalled();
       process.emit('SIGINT');
@@ -258,7 +259,7 @@ describe('entry.ts — main() happy path', () => {
     const { main } = await import('./entry.js');
     try {
       const running = main();
-      await vi.waitFor(() => expect(writeServiceStartupSidecar).toHaveBeenCalledOnce());
+      await waitFor(() => expect(writeServiceStartupSidecar).toHaveBeenCalledOnce());
       if (outcome === 'rejects') failPolling(new Error('409 Conflict'));
       else finishPolling();
       await running;
@@ -334,7 +335,7 @@ describe('entry.ts — main() happy path', () => {
     // pending teardown. process.on must keep both handlers alive until finally.
     const { main } = await import('./entry.js');
     const running = main();
-    await vi.waitFor(() => expect(mockBotStart).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockBotStart).toHaveBeenCalledTimes(1));
 
     const beforeSIGINT = process.listenerCount('SIGINT');
     const beforeSIGTERM = process.listenerCount('SIGTERM');
@@ -366,10 +367,10 @@ describe('entry.ts — main() happy path', () => {
 
     const { main } = await import('./entry.js');
     const running = main();
-    await vi.waitFor(() => expect(mockBotStart).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockBotStart).toHaveBeenCalledTimes(1));
 
     process.emit('SIGTERM');                                     // first: starts shutdown
-    await vi.waitFor(() => expect(mockBotStop).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockBotStop).toHaveBeenCalledTimes(1));
 
     process.emit('SIGTERM');                                     // second: stopping guard absorbs it
     expect(mockBotStop).toHaveBeenCalledTimes(1);               // still exactly one call
@@ -397,14 +398,14 @@ describe('entry.ts — main() happy path', () => {
 
     const { main } = await import('./entry.js');
     const running = main();
-    await vi.waitFor(() => expect(mockBotStart).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockBotStart).toHaveBeenCalledTimes(1));
 
     // Emit both signals synchronously: SIGTERM's onSignal() completes its
     // assignment before SIGINT's onSignal() runs (process.emit is synchronous).
     process.emit('SIGTERM');
     process.emit('SIGINT');
 
-    await vi.waitFor(() => expect(mockBotStop).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockBotStop).toHaveBeenCalledTimes(1));
     // stopping guard absorbed SIGINT — bot.stop() called exactly once.
     expect(mockBotStop).toHaveBeenCalledTimes(1);
 

@@ -8,6 +8,7 @@ import { getSessionLedgerDir, getSessionLedgerPath } from '../paths.js';
 import { handleStream } from './stream-route.js';
 import { parseSseChunk } from './sse-protocol.js';
 import { ChoiceBroker } from './choice-broker.js';
+import { waitFor } from '../__test-utils__/wait-for.js';
 
 const id = 'cancel-stream';
 const record = (text: string) => JSON.stringify({ v: 1, ts: Date.now(), kind: 'assistant', text }) + '\n';
@@ -68,7 +69,7 @@ describe('stream-route cancelSession', () => {
     const req = { corrId: 'active', title: 'Pick', options: [{ value: 'yes', label: 'Yes' }], cancellable: true };
     const answer = choices.choose(id, req);
     const tab = connect(choices);
-    await vi.waitFor(() => expect(tab.frames()).toHaveLength(1));
+    await waitFor(() => expect(tab.frames()).toHaveLength(1));
     tab.disconnect();
     await tab.done;
     // Disconnect triggers unsubscribe → cancelSession (last subscriber).
