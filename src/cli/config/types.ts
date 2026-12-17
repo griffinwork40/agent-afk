@@ -211,6 +211,11 @@ export interface CliConfig {
      */
     suggestGhost?: boolean;
     /**
+     * Live narration line for long REPL turns (spinner row, tab title,
+     * presence). Mirrors `AFK_NARRATE_ENABLED`. `undefined` = default off.
+     */
+    liveNarration?: boolean;
+    /**
      * Persistent default for how the interactive REPL renders extended-thinking
      * blocks: `'summary' | 'live' | 'digest' | 'off'`. Display-only — never
      * changes whether thinking runs (cost/latency unaffected).
@@ -421,6 +426,7 @@ export interface ConfigFileSchema {
     worktreeBase?: string;
     worktreeOnExit?: 'ask' | 'keep' | 'remove';
     suggestGhost?: boolean;
+    liveNarration?: boolean;
     thinkingUi?: 'summary' | 'live' | 'digest' | 'off';
   };
   updatePolicy?: 'notify' | 'auto' | 'off';

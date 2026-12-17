@@ -82,12 +82,11 @@ import {
 
 // ── Desktop computer-use tools ────────────────────────────────────────────
 // Category 'desktop' is stripped by toWireToolDef before the API boundary.
-// Tranche 1: desktop_screenshot only. The eight input tools register in
-// Tranche 3M/3W after real-machine feasibility spikes are complete.
-// desktop_screenshot is NOT in builtinToolSchemas — it is opt-in via
+// desktop_screenshot plus the seven Tranche 3M input tools.
+// None of them are in builtinToolSchemas — they are opt-in via
 // AFK_DESKTOP_ENABLED, appended by buildProviderSchemas via desktopSchemas()
 // (mirrors the AFK_READONLY_GIT_TOOL / readOnlyGitSchemas() pattern).
-import { desktopScreenshotTool } from './schemas.desktop-tools.js';
+import { desktopScreenshotTool, desktopInputToolSchemas } from './schemas.desktop-tools.js';
 export { desktopScreenshotTool } from './schemas.desktop-tools.js';
 
 // ── Orchestration (background jobs, patch-apply, witness) ─────────────────
@@ -247,4 +246,6 @@ export const ALL_TOOL_SCHEMAS: readonly AnthropicToolDef[] = [
   // Included here for closed-world classification (operator-denied group "desktop",
   // CHILD_ALLOWED_TOOLS filter, risk-classifier) but NOT in builtinToolSchemas.
   desktopScreenshotTool,
+  // Tranche 3M input primitives: same opt-in gate and classification rules.
+  ...desktopInputToolSchemas,
 ];

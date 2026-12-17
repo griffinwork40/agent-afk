@@ -444,6 +444,11 @@ export interface TerminalCompositorOptions {
    */
   goblinSpinner?: boolean;
   /**
+   * Live narration pull for the spinner row (see SpinnerControllerOptions.narration).
+   * Omitted = no narration slot; the spinner behaves exactly as before.
+   */
+  narration?: () => string | undefined;
+  /**
    * Enable the blinking input caret (pulse on/off like a terminal cursor).
    * Default `false` — the caller that owns an interactive surface
    * (`InputSurface.armCompositor`) resolves
