@@ -9,6 +9,7 @@ import { handleStream } from './stream-route.js';
 import { parseSseChunk } from './sse-protocol.js';
 import { ChoiceBroker } from './choice-broker.js';
 import { renameWithRetrySync } from '../utils/atomic-write.js';
+import { waitFor } from '../__test-utils__/wait-for.js';
 
 // NTFS model: 64-bit file IDs carry the sequence number in the high bits, so
 // they exceed 2^53, and filesystem tunneling hands a re-created name the old
@@ -70,14 +71,14 @@ describe('stream clear generations (real disk tailers)', () => {
     writeFileSync(getSessionLedgerPath(id), record('old'));
     const tabs = [connect(), connect()];
     try {
-      await vi.waitFor(() => tabs.forEach((tab) => expect(tab.frames()).toHaveLength(1)));
+      await waitFor(() => tabs.forEach((tab) => expect(tab.frames()).toHaveLength(1)));
       appendFileSync(getSessionLedgerPath(id), JSON.stringify({ v: 1, ts: Date.now(), kind: 'closed', reason: 'reset' }) + '\n');
       await new Promise((resolve) => setTimeout(resolve, 300));
       tabs.forEach((tab) => expect(tab.res.end).not.toHaveBeenCalled());
       replace('new'.repeat(1000));
-      await vi.waitFor(() => tabs.forEach((tab) => expect(tab.frames()).toHaveLength(3)));
+      await waitFor(() => tabs.forEach((tab) => expect(tab.frames()).toHaveLength(3)));
       replace('final');
-      await vi.waitFor(() => tabs.forEach((tab) => expect(tab.frames()).toHaveLength(5)));
+      await waitFor(() => tabs.forEach((tab) => expect(tab.frames()).toHaveLength(5)));
       for (const tab of tabs) {
         const frames = tab.frames();
         expect(frames.map((f) => f.data.reset ?? f.data.record.text)).toEqual(['old', true, 'new'.repeat(1000), true, 'final']);
@@ -92,11 +93,11 @@ describe('stream clear generations (real disk tailers)', () => {
     writeFileSync(getSessionLedgerPath(id), record('old'));
     const tab = connect();
     try {
-      await vi.waitFor(() => expect(tab.frames()).toHaveLength(1));
+      await waitFor(() => expect(tab.frames()).toHaveLength(1));
       replace('new');
-      await vi.waitFor(() => expect(tab.frames()).toHaveLength(3));
+      await waitFor(() => expect(tab.frames()).toHaveLength(3));
       replace('final');
-      await vi.waitFor(() => expect(tab.frames()).toHaveLength(5));
+      await waitFor(() => expect(tab.frames()).toHaveLength(5));
       const frames = tab.frames();
       expect(frames.map((f) => f.data.reset ?? f.data.record.text)).toEqual(['old', true, 'new', true, 'final']);
       expect(frames.filter((f) => f.id).map((f) => f.id)).toEqual([
@@ -110,7 +111,7 @@ describe('stream clear generations (real disk tailers)', () => {
   it('restores the active choice after a stale-cursor reset, keeping it answerable', async () => {
     writeFileSync(getSessionLedgerPath(id), record('old'));
     const first = connect();
-    await vi.waitFor(() => expect(first.frames()).toHaveLength(1));
+    await waitFor(() => expect(first.frames()).toHaveLength(1));
     const oldCursor = first.frames()[0]!.id!;
     first.disconnect(); await first.done;
     replace('new');
@@ -119,7 +120,7 @@ describe('stream clear generations (real disk tailers)', () => {
     const answer = choices.choose(id, request);
     const tab = connect(oldCursor, choices);
     try {
-      await vi.waitFor(() => expect(tab.frames().some((f) => f.data.record?.text === 'new')).toBe(true));
+      await waitFor(() => expect(tab.frames().some((f) => f.data.record?.text === 'new')).toBe(true));
       // Model the browser reset reducer, not just the existence of a request:
       // a pre-reset snapshot must not be the only copy of an active choice.
       const visible = new Map<string, unknown>();
@@ -139,13 +140,13 @@ describe('stream clear generations (real disk tailers)', () => {
   it('rebases an old-generation reconnect cursor, then resumes the new generation without duplicates', async () => {
     writeFileSync(getSessionLedgerPath(id), record('old'));
     const first = connect();
-    await vi.waitFor(() => expect(first.frames()).toHaveLength(1));
+    await waitFor(() => expect(first.frames()).toHaveLength(1));
     const oldCursor = first.frames()[0]!.id!;
     first.disconnect(); await first.done;
     replace('new');
     const second = connect(oldCursor);
     try {
-      await vi.waitFor(() => expect(second.frames()).toHaveLength(2));
+      await waitFor(() => expect(second.frames()).toHaveLength(2));
       expect(second.frames()[0]?.data).toEqual({ reset: true });
       expect(second.frames()[1]?.data).toMatchObject({ record: { text: 'new' }, replay: true });
       const newCursor = second.frames()[1]!.id!;
@@ -153,7 +154,7 @@ describe('stream clear generations (real disk tailers)', () => {
       appendFileSync(getSessionLedgerPath(id), record('next'));
       const third = connect(newCursor);
       try {
-        await vi.waitFor(() => expect(third.frames()).toHaveLength(1));
+        await waitFor(() => expect(third.frames()).toHaveLength(1));
         expect(third.frames()[0]?.data.record.text).toBe('next');
       } finally { third.disconnect(); await third.done; }
     } finally { second.disconnect(); await second.done; }
