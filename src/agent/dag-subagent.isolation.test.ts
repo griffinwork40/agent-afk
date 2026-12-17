@@ -251,6 +251,7 @@ describe('runSubagentDAG — isolation:"worktree" wiring', () => {
       expect(forkSpy).toHaveBeenCalledTimes(1);
       const forkArg = forkSpy.mock.calls[0]![0] as { config: { cwd?: string } };
       expect(forkArg.config.cwd).toBe(ISO_RESULT.path);
+      expect(forkArg.config).toHaveProperty('isolatedWorktreePath', ISO_RESULT.path);
     });
 
     it('names the branch from taskSlug when supplied (iso-<clean>-<suffix>)', async () => {

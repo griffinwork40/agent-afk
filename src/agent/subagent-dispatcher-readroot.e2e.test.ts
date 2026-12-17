@@ -214,12 +214,17 @@ interface ToolOutcome {
 async function runForkedTools(
   worktree: string,
   rounds: RawMessageStreamEvent[][],
+  isolated = false,
 ): Promise<ToolOutcome[]> {
   installMockSdk(rounds);
   const manager = new SubagentManager({ cwd: worktree });
   const handle = await manager.forkSubagent({
     parent: { sessionId: undefined },
-    config: { model: 'claude-sonnet-5', apiKey: 'sk-ant-api03-test', permissionMode: 'plan' },
+    config: {
+      model: 'claude-sonnet-5', apiKey: 'sk-ant-api03-test',
+      permissionMode: isolated ? 'bypassPermissions' : 'plan',
+      ...(isolated ? { isolatedWorktreePath: worktree } : {}),
+    },
     agentType: 'readroot-e2e',
   });
 
@@ -281,6 +286,19 @@ describe('forked worktree subagent — live dispatcher read/glob/grep + write-co
   afterEach(async () => {
     __setAnthropicClientFactory(null);
     await fs.rm(tmpRoot, { recursive: true, force: true });
+  });
+
+  it('keeps checkout isolation through a real bypass-mode fork and dispatcher', async () => {
+    const main = path.join(tmpRoot, 'MAIN_ONLY.txt');
+    const outcomes = await runForkedTools(worktree, [
+      toolUseRound('read', 'read_file', { file_path: main }),
+      toolUseRound('drift', 'write_file', { file_path: main, content: 'wrong' }),
+      toolUseRound('own', 'write_file', { file_path: 'own.txt', content: 'right' }),
+      endTurnRound('done'),
+    ], true);
+    expect(outcomes.map(o => o.isError)).toEqual([false, true, false]);
+    expect(await fs.readFile(main, 'utf8')).toBe('MAIN_FILE');
+    expect(await fs.readFile(path.join(worktree, 'own.txt'), 'utf8')).toBe('right');
   });
 
   it('read_file / glob / grep succeed on WORKTREE-relative paths', async () => {

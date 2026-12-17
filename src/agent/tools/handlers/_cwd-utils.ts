@@ -17,6 +17,7 @@ import {
 } from './read-denylist.js';
 import { assertNotDenylisted } from './write-denylist.js';
 import { decidePathAccess } from './path-policy.js';
+import { checkoutDenial } from './worktree-drift.js';
 import { isEnoent, isErrnoCode } from '../../../utils/errors.js';
 import { decideActorContainment, resolvePolicyPath, realpathSafe } from './path-policy.roots.js';
 export { realpathSafe, _resetRootRealpathCacheForTests } from './path-policy.roots.js';
@@ -68,6 +69,13 @@ export function resolveAndContain(
     throw new Error(`Path \`${inputPath}\` is outside the allowed ${noun} [${rootList}].`);
   }
 
+  // A write grant (including implicit temp roots or bypass) never widens
+  // an isolated fork's checkout. Also runs on validatedWriteTarget's
+  // second pass over the final destination of a dangling file symlink.
+  if (mode === 'write' && context?.isolatedWorktreePath !== undefined) {
+    const denial = checkoutDenial(context.isolatedWorktreePath, resolved);
+    if (denial) throw new Error(denial);
+  }
   return resolved;
 }
 

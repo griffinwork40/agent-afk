@@ -179,6 +179,7 @@ describe('isolated chain continuability', () => {
       expect(next.content).toContain('[continuation:');
       const forkArgs = forkSubagent.mock.calls[link]![0] as unknown as { config: { cwd?: string } };
       expect(forkArgs.config.cwd).toBe(ISO.path);
+      expect(forkArgs.config).toHaveProperty('isolatedWorktreePath', ISO.path);
       const chain = await settled(chainId);
       expect(chain.continuations).toBe(link);
       expect(chain.isolatedWorktreePath).toBe(ISO.path);
@@ -202,6 +203,7 @@ describe('isolated chain continuability', () => {
     expect(forkSubagent).toHaveBeenCalledTimes(2);
     const forkArgs = forkSubagent.mock.calls[1]![0] as unknown as { config: { cwd?: string } };
     expect(forkArgs.config.cwd ?? '/repo').toBe('/repo');
+    expect(forkArgs.config).not.toHaveProperty('isolatedWorktreePath');
   });
 });
 

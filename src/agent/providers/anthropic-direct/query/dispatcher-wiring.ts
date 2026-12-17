@@ -219,6 +219,7 @@ function buildQueryTools(args: DispatcherWiringArgs, runtimeStateSource: Runtime
         ...(slotModel !== undefined ? { slotModel } : {}),
         readRoots: args.sharedReadRoots,
         writeRoots: args.sharedWriteRoots,
+        isolatedWorktreePath: config.isolatedWorktreePath,
         ...(config.env !== undefined ? { env: config.env } : {}),
         sessionId,
         ...(config.elicitationKey !== undefined ? { elicitationKey: config.elicitationKey } : {}),

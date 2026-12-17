@@ -156,6 +156,7 @@ export function buildForkedChildConfig(
   const depth = ctx.depth ?? 0;
   const maxDepth = resolveChildMaxDepth(ctx.maxDepth);
   const childConfig: AgentConfig = { ...baseConfig, depth: depth + 1, maxDepth }; // #2266
+  if (ctx.isolatedWorktreePath !== undefined) childConfig.isolatedWorktreePath = ctx.isolatedWorktreePath;
 
   // Invariant (single source of truth for effective allowlist):
   //   readOnly && allowedTools  → intersection(allowedTools, RECON_ALLOWED_TOOLS) ∩ callerCage + readOnlyBash
@@ -205,6 +206,7 @@ export function buildForkedChildConfig(
   // `sessionId` + `messageJournal` after the fork returns (fork-dispatch.ts).
   const childExecutor = new SubagentExecutor({
     subagentManager: childManager,
+    isolatedWorktreePath: childConfig.isolatedWorktreePath,
     parentSession: Object.assign(journalView, createStubParentSession(signal)),
     ...(rootSessionId !== undefined ? { parentRootSessionId: rootSessionId } : {}),
     defaultConfig: {
@@ -289,6 +291,7 @@ export function buildForkedChildConfig(
         baseConfig.skillDispatchName, journalView, // Fix A (#skill-recursion); journal view
         rootSessionId, // #2442
         effectiveAllowed, // L4-02 (#5546): thread caller cage into nested SkillExecutor
+        childConfig.isolatedWorktreePath,
       )
     : undefined;
   // Pass `model` so the factory routes between AnthropicDirect /

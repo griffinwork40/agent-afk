@@ -629,6 +629,8 @@ export function createChildSkillExecutorFactory(
   skillDispatchName?: string,
   journalParent?: JournalParent,
   rootSessionId?: string,
+  callerAllowedTools?: string[],
+  isolatedWorktreePath?: string,
 ) => SkillExecutor {
   const factory: (
     depth: number,
@@ -643,7 +645,8 @@ export function createChildSkillExecutorFactory(
     // SkillExecutor so `ctx.allowedTools` is populated and
     // `buildForkedChildConfig` intersects skill tool lists with it.
     callerAllowedTools?: string[],
-  ) => SkillExecutor = (depth, maxDepth, signal, inheritedCwd, inheritedReadScope, skillDispatchName, journalParent, rootSessionId, callerAllowedTools) => {
+    isolatedWorktreePath?: string,
+  ) => SkillExecutor = (depth, maxDepth, signal, inheritedCwd, inheritedReadScope, skillDispatchName, journalParent, rootSessionId, callerAllowedTools, isolatedWorktreePath) => {
     // Invariant: the closure-captured `cwd` is frozen at bootstrap. For
     // born-named `afk -w` worktrees it is `undefined` (the worktree is
     // created on turn 1 via worktree-autoname, after bootstrap). A later
@@ -755,6 +758,7 @@ export function createChildSkillExecutorFactory(
       // in buildForkedChildConfig falls through — a restricted agent can fork a skill
       // whose tool list exceeds its own cage.
       ...(callerAllowedTools !== undefined ? { allowedTools: callerAllowedTools } : {}),
+      ...(isolatedWorktreePath !== undefined ? { isolatedWorktreePath } : {}),
     });
   };
   return factory;

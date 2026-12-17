@@ -263,6 +263,7 @@ export function wireChildNesting(w: WireChildNestingArgs): WireChildNestingResul
 
     const childExecutor = createChildExecutor({
       subagentManager: childManager,
+      isolatedWorktreePath: childConfig.isolatedWorktreePath,
       parentSession: childParentSession as Pick<IAgentSession, 'sessionId' | 'getInputStreamRef' | 'abortSignal'>,
       defaultConfig: args.defaultConfig,
       ...(args.surface !== undefined ? { surface: args.surface } : {}),
@@ -305,6 +306,7 @@ export function wireChildNesting(w: WireChildNestingArgs): WireChildNestingResul
           childParentSession,
           args.parentRootSessionId,
           effectiveAllowedTools, // L4-02 (#5546): thread caller cage into nested SkillExecutor
+          childConfig.isolatedWorktreePath,
         )
       : undefined;
 

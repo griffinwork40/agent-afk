@@ -54,6 +54,9 @@ const XARGS_OPERAND_OPTS = new Set([
   '-n', '--max-args', '-P', '--max-procs', '-s', '--max-chars', '-d', '--delimiter', '--process-slot-var',
 ]);
 
+type ShellSegment = string[] | '(' | ')';
+type TokenizeOptions = { literalPaths: boolean; subshells?: boolean };
+
 /**
  * Split a command into word-token segments, quote-aware. Single-quoted runs are
  * literal; double-quoted runs are literal EXCEPT `$(…)` / backtick substitutions
@@ -62,8 +65,10 @@ const XARGS_OPERAND_OPTS = new Set([
  * but their content preserved, so `curl -X "POST"` → tokens `[curl, -X, POST]`
  * while `grep "curl -X POST"` keeps `curl` as a NON-command-position arg token.
  */
-export function tokenizeSegments(command: string): string[][] {
-  const segments: string[][] = [];
+export function tokenizeSegments(command: string, options?: TokenizeOptions & { subshells?: false }): string[][];
+export function tokenizeSegments(command: string, options?: TokenizeOptions): ShellSegment[];
+export function tokenizeSegments(command: string, options?: TokenizeOptions): ShellSegment[] {
+  const segments: ShellSegment[] = [];
   const subs: string[] = []; // inner text of $(…)/`…` substitutions, recursed at the end
   let seg: string[] = [];
   let tok = '';
@@ -75,12 +80,23 @@ export function tokenizeSegments(command: string): string[][] {
       hasTok = false;
     }
   };
-  const endSeg = (): void => {
+  let afterPipe = false;
+  const endSeg = (beforePipe = false): void => {
     endTok();
     if (seg.length > 0) {
-      segments.push(seg);
+      // Each simple pipeline stage gets its own copy of the shell state.
+      if (beforePipe || afterPipe) segments.push('(', seg, ')');
+      else segments.push(seg);
       seg = [];
     }
+    afterPipe = beforePipe;
+  };
+  const substitution = (inner: string): void => {
+    // The checkout guard needs the cwd at expansion time, not at script end.
+    if (!options?.subshells) { subs.push(inner); return; }
+    segments.push('(');
+    for (const part of tokenizeSegments(inner, options)) segments.push(part);
+    segments.push(')');
   };
   const readSubstitution = (start: number): number => {
     // start points just past the opening `(`; return index just past the `)`.
@@ -100,13 +116,20 @@ export function tokenizeSegments(command: string): string[][] {
       inner += c;
       j++;
     }
-    subs.push(inner);
+    substitution(inner);
     return j;
   };
   let i = 0;
   const n = command.length;
   while (i < n) {
     const ch = command[i]!;
+    // Only the checkout guard needs path spelling. Preserve the original
+    // classifier semantics for every other caller.
+    if (options?.literalPaths && ch === '\\' && /[ \t\n]/.test(command[i + 1] ?? '')) {
+      if (command[i + 1] !== '\n') { tok += command[i + 1]; hasTok = true; }
+      i += 2;
+      continue;
+    }
     if (ch === "'") {
       hasTok = true;
       i++;
@@ -131,7 +154,7 @@ export function tokenizeSegments(command: string): string[][] {
             i++;
           }
           i++;
-          subs.push(inner);
+          substitution(inner);
         } else {
           tok += command[i]!;
           i++;
@@ -149,7 +172,7 @@ export function tokenizeSegments(command: string): string[][] {
         i++;
       }
       i++;
-      subs.push(inner);
+      substitution(inner);
       continue;
     }
     if (ch === '$' && command[i + 1] === '(') {
@@ -158,7 +181,9 @@ export function tokenizeSegments(command: string): string[][] {
       continue;
     }
     if (ch === ';' || ch === '\n' || ch === '&' || ch === '|' || ch === '(' || ch === ')') {
-      endSeg();
+      const pipe = options?.subshells && ch === '|' && command[i + 1] !== '|' && command[i - 1] !== '|';
+      endSeg(pipe);
+      if (options?.subshells && (ch === '(' || ch === ')')) segments.push(ch);
       i++;
       continue;
     }
@@ -173,7 +198,7 @@ export function tokenizeSegments(command: string): string[][] {
   }
   endSeg();
   for (const s of subs) {
-    for (const inner of tokenizeSegments(s)) segments.push(inner);
+    for (const inner of tokenizeSegments(s, options)) segments.push(inner);
   }
   return segments;
 }
