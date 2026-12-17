@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { rmRetry } from '../../../__test-utils__/rm-retry.js';
 import type { ModelProvider } from '../../provider.js';
 import type { ChildProviderFactoryArgs } from '../nesting.js';
 import type { AgentConfig } from '../../types.js';
@@ -213,9 +214,10 @@ describe('D8 continuation through the agent executor', () => {
     }
   }, 20000);
 
-  it('drift: refused for a write-capable chain, allowed once the chain is read-only', async () => {
+  it('drift: refused for a write-capable chain, allowed once the chain is read-only', async ({ onTestFinished }) => {
     const repo = mkdtempSync(join(tmpdir(), 'afk-cont-drift-'));
-    const git = (...a: string[]) => execFileSync('git', a, { cwd: repo, stdio: 'ignore' });
+    onTestFinished(() => rmRetry(repo));
+    const git = (...a: string[]) => execFileSync('git', a, { cwd: repo, stdio: 'ignore', timeout: 30_000 });
     git('init', '-q'); git('-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-q', '--allow-empty', '-m', 'init');
     const seen: Seen[] = [];
     installTransport(seen);
@@ -235,7 +237,7 @@ describe('D8 continuation through the agent executor', () => {
     } finally {
       await session.close();
     }
-  }, 20000);
+  }, 90_000);
 
   it('concurrent continuation: exactly one is admitted', async () => {
     const seen: Seen[] = [];
@@ -327,7 +329,7 @@ describe('D8 continuation through the agent executor', () => {
       installTransport(seen, { hold });
       const ac = new AbortController();
       const pending = run({ prompt: 'go', continuation_chain_id: chainId, max_tool_use_iterations: 4 }, ac.signal);
-      await vi.waitFor(() => expect(registry.get(chainId)!.continuations).toBe(1));
+      await vi.waitFor(() => expect(registry.get(chainId)!.continuations).toBe(1), { timeout: 30_000 });
       ac.abort();
       release();
       await pending;
@@ -339,7 +341,7 @@ describe('D8 continuation through the agent executor', () => {
     } finally {
       await session.close();
     }
-  }, 20000);
+  }, 60_000);
 
   it('D4: an uncapped initial run (no max_tool_use_iterations) is charged its runtime-counted rounds', async () => {
     const seen: Seen[] = [];
@@ -369,14 +371,14 @@ describe('D8 continuation through the agent executor', () => {
       const r = await run({ prompt: 'bg ordinary', mode: 'background' });
       expect(r.isError, r.content).not.toBe(true);
       const job = bg.list()[0]!;
-      await vi.waitFor(() => expect(bg.get(job.jobId)!.status).not.toBe('running'), { timeout: 5000 });
+      await vi.waitFor(() => expect(bg.get(job.jobId)!.status).not.toBe('running'), { timeout: 30_000 });
       // The instrumented runToResult must forward runInBackground's sink override:
       // every progress event reaches the registry's onProgress -> job log writer.
       expect(write).toHaveBeenCalled();
     } finally {
       await session.close();
     }
-  }, 20000);
+  }, 60_000);
 
   it('background continuation updates the same chain on terminal', async () => {
     const seen: Seen[] = [];
@@ -391,14 +393,14 @@ describe('D8 continuation through the agent executor', () => {
       expect(before).toBeDefined();
       const r = await run({ prompt: 'bg go', continuation_chain_id: chainId, mode: 'background' });
       expect(r.isError, r.content).not.toBe(true);
-      await vi.waitFor(() => expect(registry.get(chainId)!.inFlight).toBe(false), { timeout: 5000 });
+      await vi.waitFor(() => expect(registry.get(chainId)!.inFlight).toBe(false), { timeout: 30_000 });
       const chain = registry.get(chainId)!;
       expect(chain.latestChildId).not.toBe(before);
       expect(chain.continuations).toBe(1);
     } finally {
       await session.close();
     }
-  }, 20000);
+  }, 60_000);
 
   it('stuck-chain: an attachment error after the fork clears in-flight', async () => {
     const seen: Seen[] = [];

@@ -12,7 +12,7 @@
  * @module agent/workspace/workspace-store
  */
 
-import Database from 'better-sqlite3';
+import { openDatabase } from '../storage/open-database.js';
 import type BetterSqlite3 from 'better-sqlite3';
 import type { WorkspaceSubscription } from './workspace-subscription.js';
 import { notifySubscribers } from './workspace-subscription.js';
@@ -153,7 +153,7 @@ export class WorkspaceStore {
   private readonly _subscriptions = new Map<string, WorkspaceSubscription>();
 
   constructor(dbPath?: string) {
-    this.db = new Database(dbPath ?? ':memory:');
+    this.db = openDatabase(dbPath ?? ':memory:');
     configureSqliteConnection(this.db);
     this.db.exec(SCHEMA_SQL);
     this._applyMigrations();

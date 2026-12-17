@@ -9,7 +9,7 @@
  * @module agent/state/state-store
  */
 
-import Database from 'better-sqlite3';
+import { openDatabase } from '../storage/open-database.js';
 import type BetterSqlite3 from 'better-sqlite3';
 import { chmodSync, mkdirSync } from 'fs';
 import { dirname } from 'path';
@@ -90,7 +90,7 @@ export class StateStore {
 
   constructor(dbPath: string) {
     mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 });
-    this.db = new Database(dbPath);
+    this.db = openDatabase(dbPath);
     if (process.platform !== 'win32') {
       try {
         chmodSync(dbPath, 0o600);

@@ -39,6 +39,7 @@ const server = createServer(async (request, response) => {
     response.end(body);
   } catch (err) {
     response.writeHead(500, { 'Content-Type': 'application/json' });
+    // lgtm[js/stack-trace-exposure] loopback-only CI fixture — not user-facing
     response.end(JSON.stringify({ error: String(err) }));
   }
 });
