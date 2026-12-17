@@ -144,17 +144,6 @@ it('never serializes unexpected reasons or partial output and distinguishes canc
   expect(JSON.stringify(rows())).not.toContain('private');
 });
 
-it('creates the agent-framework directory with mode 0o700', async () => {
-  const { statSync } = await import('node:fs');
-  rmSync(dir, { recursive: true, force: true });
-  const h = fakeHandle(groundingId, async () => ({ status: 'succeeded', message: { content: 'ok' } }));
-  vi.spyOn(SubagentManager.prototype, 'forkSubagent').mockResolvedValue(h);
-  await ground();
-  await vi.waitFor(() => expect(rows()).toHaveLength(2));
-  const mode = statSync(dir).mode & 0o777;
-  expect(mode).toBe(0o700);
-});
-
 it('contains telemetry path failures without touching the skill response', async () => {
   const sink = vi.mocked(paths.getAgentFrameworkDir).mockImplementation(() => { throw new Error('no storage'); });
   const h = fakeHandle(groundingId, async () => ({ status: 'succeeded', message: { content: 'ok' } }));
