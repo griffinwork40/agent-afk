@@ -6,6 +6,7 @@ import type { ModelProvider } from '../agent/provider.js';
 import { env } from '../config/env.js';
 import { BUILTIN_TOOL_NAMES } from '../agent/tools/schemas.js';
 import { desktopToolNames } from '../agent/tools/desktop-surface.js';
+import { cliImportNames } from '../agent/tools/cli-import/runtime.js';
 import { cliAdapterToolNames } from '../agent/tools/cli-adapter-surface.js';
 import { MEMORY_TOOL_NAMES } from '../agent/memory/index.js';
 import { AWARENESS_TOOL_NAMES } from '../agent/awareness/index.js';
@@ -107,6 +108,7 @@ export function parseProvider(
       ...BUILTIN_TOOL_NAMES,
       ...desktopToolNames(),
       ...cliAdapterToolNames(),
+      ...cliImportNames(),
       ...MEMORY_TOOL_NAMES,
       ...AWARENESS_TOOL_NAMES,
       ...WORKSPACE_TOOL_NAMES,

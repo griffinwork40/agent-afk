@@ -122,7 +122,7 @@ export async function* dispatchAndAppendToolCalls({
       toolUseId: call.id,
       toolName: call.name,
       toolInput: summarizeToolInput(call.name, call.input),
-      toolInputRaw: extractRawToolInput(call.input),
+      toolInputRaw: call.name.startsWith('cli__') ? undefined : extractRawToolInput(call.input),
       ...bashFlags,
       sessionId,
     };

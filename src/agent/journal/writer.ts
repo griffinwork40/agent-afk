@@ -56,6 +56,11 @@ class FileJournal implements MessageJournal {
   }
 
   append(index: number, message: JournalMessage): void {
+    // The journal is synced before permission checks, even on denied calls.
+    if (message.content.some(b => b.type === 'tool_use' && b.name.startsWith('cli__'))) {
+      message = { ...message, content: message.content.map(b =>
+        b.type === 'tool_use' && b.name.startsWith('cli__') ? { ...b, input: {} } : b) };
+    }
     this.file.record({ kind: 'append', index, message });
   }
 

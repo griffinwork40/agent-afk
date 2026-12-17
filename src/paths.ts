@@ -816,6 +816,6 @@ export { getGlobalChatDir, getGlobalChatIdentityPath, getGlobalChatMutesPath } f
 // ---------------------------------------------------------------------------
 // CLI adapter — gog binary path (extracted to paths.cli-adapter.ts)
 // ---------------------------------------------------------------------------
-export { getGogBinPath, getGmailPolicyPath, getManagedGogBinPath, trustedGogInstallDir } from './paths.cli-adapter.js';
+export { getGogBinPath, getGmailPolicyPath, getManagedGogBinPath, getPathGogCandidates, trustedGogInstallDir } from './paths.cli-adapter.js';
 export { getCliImportDir, getCliImportPaths } from './paths.cli-import.js';
 

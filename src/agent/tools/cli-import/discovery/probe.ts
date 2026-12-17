@@ -30,7 +30,8 @@ export async function runProbe(req: ProbeRequest): Promise<ProbeRecord> {
   }
 }
 
-function spawnBounded(req: ProbeRequest, cwd: string): Promise<ProbeRecord> {
+/** Starts synchronously. The import driver must call inside the final trust lock. */
+export function spawnBounded(req: ProbeRequest, cwd: string, signal?: AbortSignal): Promise<ProbeRecord> {
   const command = req.interpreter ?? req.canonicalPath;
   const args = req.interpreter ? [req.canonicalPath, ...req.argv] : [...req.argv];
   return new Promise(resolve => {
@@ -43,6 +44,7 @@ function spawnBounded(req: ProbeRequest, cwd: string): Promise<ProbeRecord> {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener('abort', stop);
       const stdout = sanitizeText(Buffer.concat(chunks).toString('utf8'), req.maxOutputBytes);
       resolve({ argv: [...req.argv], exitCode, timedOut, truncated, bytes, stdout });
     };
@@ -53,15 +55,22 @@ function spawnBounded(req: ProbeRequest, cwd: string): Promise<ProbeRecord> {
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });
+    const stop = () => {
+      child.kill('SIGKILL');
+      child.stdout.destroy();
+      child.stderr.destroy();
+      finish(null);
+    };
+    signal?.addEventListener('abort', stop, { once: true });
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill('SIGKILL');
+      stop();
     }, req.timeoutMs);
     const onData = (isStdout: boolean) => (data: Buffer) => {
       bytes += data.length;
       if (bytes > req.maxOutputBytes) {
-        if (!truncated) child.kill('SIGKILL');
         truncated = true;
+        stop();
         return;
       }
       if (isStdout) chunks.push(data);

@@ -41,6 +41,7 @@ const COMMAND_SUMMARY_MAX = 160;
  * because load-mode skills never fork a child Agent row to carry the name.
  */
 export function summarizeToolInput(toolName: string, input: unknown): string {
+  if (toolName.startsWith('cli__')) return ' [redacted]';
   if (!input || typeof input !== 'object') return '';
   const obj = input as Record<string, unknown>;
   if (toolName === 'skill' || toolName === 'Skill') {

@@ -76,6 +76,7 @@ export function buildToolCallStartedPayload(args: {
  * accurate sizing. Only `argsFingerprint` uses this function's output.
  */
 function redactSensitiveFields(toolName: string, input: unknown): unknown {
+  if (toolName.startsWith('cli__')) return '[redacted]';
   if (typeof input !== 'object' || input === null) return input;
   const obj = input as Record<string, unknown>;
 

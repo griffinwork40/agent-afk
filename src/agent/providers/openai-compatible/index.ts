@@ -26,6 +26,7 @@ import { composeDispatcherPermissions } from '../../tools/permissions-compose.js
 import { type OpenAICompatibleProviderOptions } from './index.options.js';
 export type { OpenAICompatibleProviderOptions } from './index.options.js';
 import { snapshotOperatorOptions } from '../../tools/operator-denied-dispatcher.js';
+import { importRequest, type ImportRequest } from '../../tools/cli-import/runtime.js';
 import { buildQueryDispatcher } from './index.query-dispatcher.js';
 
 import type { ToolDispatcher } from '../anthropic-direct/tool-dispatcher.js';
@@ -248,6 +249,9 @@ export class OpenAICompatibleProvider implements ModelProvider {
     // its schema list. See wrapDispatcherWithRuntimeState for the invariant.
     // Stamp toolDefs on the external-dispatcher wrapper so query.ts:246 picks
     // up the schema list — mirrors dispatcher-wiring.ts:219 (Anthropic path).
+    let liveMode: string = permissionMode;
+    const imports = this.providerOpts.readOnlyMemory || this.providerOpts.readOnlyState || this.providerOpts.surface === 'daemon'
+      ? undefined : importRequest(config, () => liveMode === 'bypassPermissions');
     const dispatcherFactory = (model: string, mode: string): ToolDispatcher => buildQueryDispatcher({
       config: { ...config, model, cwd: _dispatcherCwd }, permissionMode: mode,
       externalTools: this.providerOpts.tools,
@@ -255,7 +259,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
       schemas: this.schemas, runtimeStateSource,
       readRoots: this._sharedReadRoots, writeRoots: this._sharedWriteRoots,
       sessionId: resolvedSession.id,
-      buildDispatcher: (m, opts) => this.buildDispatcher(m, opts),
+      buildDispatcher: (m, opts) => this.buildDispatcher(m, opts, imports),
     });
     dispatcher = dispatcherFactory(modelName, permissionMode);
 
@@ -275,7 +279,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
     // `_currentPermissionMode` (read by getGrants().allowAll) in sync with the
     // query handle's mode. File-tool half is the dispatcher's setAllowAll().
     buildOpts.onPermissionMode = (mode: string) => {
-      this._currentPermissionMode = mode;
+      this._currentPermissionMode = liveMode = mode;
     };
     if (this.providerOpts.mcpManager !== undefined) buildOpts.mcpManager = this.providerOpts.mcpManager;
     // Fast mode: top-level only (forks are built without a controller in tools/nesting.ts).
@@ -356,6 +360,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
   private buildDispatcher(
     permissionMode: string,
     opts: BuildDispatcherOpts,
+    imports?: ImportRequest,
   ): SessionToolDispatcher {
     const handlers = createBuiltinHandlers(permissionMode, opts.cwd);
     const memoryHandlers = guardChildHotWrites(createMemoryHandlers((this._memoryStore ??= makeDefaultMemoryStore()), undefined, this.providerOpts.surface ?? 'cli'), isForkedChildSession(this.providerOpts.readOnlyState, opts));
@@ -499,7 +504,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
     // AnthropicDirectProvider.buildDispatcher. Top-level REPL sessions only.
     Object.assign(dispatcherOpts, sessionRegistryOpts(opts), headlessSignalOpts(opts));
 
-    return new SessionToolDispatcher(dispatcherOpts);
+    return new SessionToolDispatcher(imports?.(dispatcherOpts) ?? dispatcherOpts);
   }
 
   private ensureSharedRoots(cwd?: string): void {

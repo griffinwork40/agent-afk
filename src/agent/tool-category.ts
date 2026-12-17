@@ -347,7 +347,7 @@ export function isCodeSymbolsMutation(name: string, input: unknown): boolean {
 }
 
 export function categorizeTool(name: string, input?: unknown): ToolCategory {
-  if (isCodeSymbolsMutation(name, input)) return 'write';
+  if (name.startsWith('cli__') || isCodeSymbolsMutation(name, input)) return 'write';
   if (name.startsWith('mcp__') || name.startsWith('MCP__')) return 'mcp';
   if (hasCI(READ_TOOLS, name)) return 'read';
   if (hasCI(WRITE_TOOLS, name)) return 'write';

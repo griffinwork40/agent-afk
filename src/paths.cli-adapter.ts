@@ -106,6 +106,11 @@ function discover(path: string, managed: boolean): string {
   }
 }
 
+/** Deny-list comparisons only: an override or managed install must not mask other copies. */
+export function getPathGogCandidates(): string[] {
+  return (env.PATH ?? '').split(delimiter).filter(absoluteLocal).map(dir => join(dir, executable));
+}
+
 /** Explicit overrides are authoritative, even if missing. A miss is never PATH-executable. */
 export function getGogBinPath(): string {
   const override = env.AFK_GOG_BIN;

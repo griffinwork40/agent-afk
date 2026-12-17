@@ -81,7 +81,7 @@ export async function* dispatchToolCalls(
       toolUseId: block.id,
       toolName: block.name,
       toolInput: summarizeToolInput(block.name, block.input),
-      toolInputRaw: extractRawToolInput(block.input),
+      toolInputRaw: block.name.startsWith('cli__') ? undefined : extractRawToolInput(block.input),
       ...bashFlags,
       sessionId: input.ctx.sessionId,
     };

@@ -15,6 +15,14 @@ import type { EnvVarMeta } from './env.js';
 
 export const CLI_ADAPTER_ENV_REGISTRY = [
   {
+    name: 'AFK_CLI_IMPORTS', type: 'string', required: false, category: 'misc', default: '0',
+    description: 'Set to 1 to enable reviewed user CLI imports in interactive terminal sessions. Off by default.',
+  },
+  {
+    name: 'AFK_CLI_IMPORTS_DISABLED', type: 'string', required: false, category: 'misc', default: '0',
+    description: 'Set to 1 to disable all imported CLI tools, overriding activation and local grants.',
+  },
+  {
     name: 'AFK_GOG_BIN',
     description: 'Absolute path to the gog CLI binary used by the Gmail adapter tools. Defaults to /opt/homebrew/bin/gog.',
     type: 'string',

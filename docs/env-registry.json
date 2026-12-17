@@ -162,6 +162,22 @@
       "category": "display"
     },
     {
+      "name": "AFK_CLI_IMPORTS",
+      "type": "string",
+      "required": false,
+      "category": "misc",
+      "default": "0",
+      "description": "Set to 1 to enable reviewed user CLI imports in interactive terminal sessions. Off by default."
+    },
+    {
+      "name": "AFK_CLI_IMPORTS_DISABLED",
+      "type": "string",
+      "required": false,
+      "category": "misc",
+      "default": "0",
+      "description": "Set to 1 to disable all imported CLI tools, overriding activation and local grants."
+    },
+    {
       "name": "AFK_CLOSED_ROUTER",
       "description": "Set to 1 to enable closed-router credential rotation on subscription-limit 429s. When set, afk shells out to `closed-router rotate --once --json` before entering the multi-hour park loop. On a successful rotation the turn is replayed with the new credential. When all accounts are exhausted (`all-hot`), the existing park behavior applies. Requires `closed-router` to be on PATH. Default: unset (disabled).",
       "type": "boolean",

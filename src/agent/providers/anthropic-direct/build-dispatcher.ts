@@ -57,6 +57,7 @@ import { sortMcpSchemas } from '../../tools/schemas.order.js';
 
 /** Per-call options — the session-scoped half of the dispatcher inputs. */
 export interface BuildDispatcherOptions {
+  imports?: import('../../tools/cli-import/runtime.js').ImportRequest;
   cwd?: string;
   /**
    * Active model input (alias or raw id) whose model-slot
@@ -329,7 +330,7 @@ export function buildDispatcher(
     handlers.set(EXIT_PLAN_MODE_TOOL_NAME, createExitPlanModeHandler(planExitControls));
   }
   addPersistentHandlers(handlers, opts?.persistentMode);
-  return new SessionToolDispatcher({
+  const options: ConstructorParameters<typeof SessionToolDispatcher>[0] = {
     handlers,
     // This provider IS the session's GrantManager. Passing it here lets the
     // dispatcher inject it onto PreToolUse/PostToolUse contexts, so the
@@ -434,5 +435,6 @@ export function buildDispatcher(
     getMcpServerStates: deps.mcpManager
       ? () => deps.mcpManager!.getServerStates()
       : () => [],
-  });
+  };
+  return new SessionToolDispatcher(opts?.imports?.(options) ?? options);
 }

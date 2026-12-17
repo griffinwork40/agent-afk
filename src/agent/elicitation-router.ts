@@ -210,6 +210,13 @@ class ElicitationRouter {
     return this.sessionHandlers.size > 0;
   }
 
+  /** Sensitive one-shot approvals must never go to an async handoff or park-and-notify. */
+  hasLiveHandler(sessionKey: string): boolean {
+    return this.sessionHandlers.has(sessionKey)
+      ? !this.asyncSessionKeys.has(sessionKey)
+      : this.handler !== null && !this.handlerIsAsync;
+  }
+
   /** Number of requests currently waiting in (or executing from) the queue. */
   pendingCount(): number {
     return this.queueDepth;
