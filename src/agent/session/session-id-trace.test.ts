@@ -220,6 +220,50 @@ describe('session_id_assigned — idempotent on duplicate id', () => {
 });
 
 // ---------------------------------------------------------------------------
+// 3b. Fork attribution — a fork shares its parent's trace writer
+// ---------------------------------------------------------------------------
+
+describe('session_id_assigned — fork attribution', () => {
+  it('helper: a subagentId sets actor subagent; without one, actor main and no subagentId', async () => {
+    const writer = new InMemoryTraceWriter();
+    await emitSessionIdAssigned(writer, 'root-id', undefined);
+    await emitSessionIdAssigned(writer, 'child-id', undefined, undefined, 'skill-x-1797000000000-1');
+    const payloads = writer.events.map((e) => e.payload as Record<string, unknown>);
+    expect(payloads[0]).toMatchObject({ sessionId: 'root-id', actor: 'main' });
+    expect('subagentId' in payloads[0]!).toBe(false);
+    expect(payloads[1]).toMatchObject({ sessionId: 'child-id', actor: 'subagent', subagentId: 'skill-x-1797000000000-1' });
+    for (const e of writer.events) expect(() => TraceEventSchema.parse(e)).not.toThrow();
+  });
+
+  it('AgentSession with a fork config stamps its subagentId on the assignment', async () => {
+    const trace = createDefaultTraceWriter();
+    if (!trace) throw new Error('tracing disabled');
+    const provider: MockProviderHandle = createMockProvider({ sessionId: 'fresh-child-id' });
+    const session = new AgentSession(
+      {
+        model: 'sonnet',
+        apiKey: 'key',
+        provider,
+        traceWriter: trace.writer,
+        isSubagentFork: true,
+        subagentId: 'skill-ground-state-1797507080008-1',
+      },
+      trace.writer,
+    );
+    await session.waitForInitialization();
+    await session.close();
+
+    const assigned = sessionIdAssignedLines(await readTraceLines(trace.tracePath));
+    expect(assigned).toHaveLength(1);
+    expect(assigned[0]?.payload).toMatchObject({
+      sessionId: 'fresh-child-id',
+      actor: 'subagent',
+      subagentId: 'skill-ground-state-1797507080008-1',
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
 // 4. Old trace compatibility — missing event must not break schema validation
 // ---------------------------------------------------------------------------
 
