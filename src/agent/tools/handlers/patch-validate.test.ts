@@ -10,6 +10,8 @@ import path from 'path';
 import { randomBytes, createHash } from 'crypto';
 import { validatePatchChanges } from './patch-validate.js';
 import type { PatchFileChange } from './patch-validate.js';
+import { realpathSafe } from './_cwd-utils.js';
+import { isCaseInsensitiveFsAt } from './patch-dedup-key.js';
 
 // Scratch directory outside the repo working tree.
 const tempDir = path.join(
@@ -56,7 +58,7 @@ describe('validatePatchChanges', () => {
     const result = await validatePatchChanges(changes, tempDir, makeCtx());
     expect(result.valid).toBe(true);
     expect(result.errors).toHaveLength(0);
-    expect(result.fileContents.get(filePath)).toBe('hello\n');
+    expect(result.fileContents.get(realpathSafe(filePath))).toBe('hello\n');
   });
 
   it('passes for a valid edit change', async () => {
@@ -246,8 +248,8 @@ describe('validatePatchChanges', () => {
     const result = await validatePatchChanges(changes, tempDir, makeCtx());
     expect(result.valid).toBe(true);
     // Sentinel: null means the file did not exist before the patch.
-    expect(result.fileContents.has(newFilePath)).toBe(true);
-    expect(result.fileContents.get(newFilePath)).toBeNull();
+    expect(result.fileContents.has(realpathSafe(newFilePath))).toBe(true);
+    expect(result.fileContents.get(realpathSafe(newFilePath))).toBeNull();
   });
 
   it('edit_not_found stops further edit validation for that file', async () => {
@@ -286,5 +288,47 @@ describe('validatePatchChanges', () => {
     // Only hash_mismatch; no spurious edit_not_found error.
     expect(result.errors).toHaveLength(1);
     expect(result.errors[0]!.error).toBe('hash_mismatch');
+  });
+
+  it('detects duplicate entries for the same absolute path', async () => {
+    const filePath = await writeTemp('dup-abs.txt', 'hello\n');
+    const changes: PatchFileChange[] = [
+      { path: filePath, content: 'first\n' },
+      { path: filePath, content: 'second\n' },
+    ];
+    const result = await validatePatchChanges(changes, tempDir, makeCtx());
+    expect(result.valid).toBe(false);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]!.error).toBe('duplicate_path');
+    expect(result.errors[0]!.path).toBe(filePath);
+  });
+
+  it('flags differently cased new files as duplicates only on a case-insensitive FS', async () => {
+    // Do NOT pre-create the files: exercises realpathSafe's nonexistent-file
+    // branch. The assertion follows the probe; it never skips.
+    await mkdir(tempDir, { recursive: true });
+    const changes: PatchFileChange[] = [
+      { path: path.join(tempDir, 'NewFileOnly.ts'), content: 'a\n' },
+      { path: path.join(tempDir, 'newfileonly.ts'), content: 'b\n' },
+    ];
+    const result = await validatePatchChanges(changes, tempDir, makeCtx());
+    if (isCaseInsensitiveFsAt(tempDir)) {
+      expect(result.valid).toBe(false);
+      expect(result.errors).toHaveLength(1);
+      expect(result.errors[0]!.error).toBe('duplicate_path');
+    } else {
+      expect(result.valid).toBe(true);
+    }
+  });
+
+  it('keeps the case of a new file in the fileContents key', async () => {
+    await mkdir(tempDir, { recursive: true });
+    const newPath = path.join(tempDir, 'NewFile.ts');
+    const result = await validatePatchChanges([{ path: newPath, content: 'x\n' }], tempDir, makeCtx());
+    expect(result.valid).toBe(true);
+    const keys = [...result.fileContents.keys()];
+    expect(keys).toHaveLength(1);
+    expect(path.basename(keys[0]!)).toBe('NewFile.ts');
+    expect(result.fileContents.get(keys[0]!)).toBeNull();
   });
 });
