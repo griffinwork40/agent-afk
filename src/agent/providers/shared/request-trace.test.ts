@@ -181,7 +181,7 @@ describe('stream request attribution through the real loops and witness schema',
             if (event.type === 'message_start') Object.assign(event.message.usage, { output_tokens: 1 });
             yield event;
           }
-          await new Promise(resolve => setTimeout(resolve, 23));
+          vi.setSystemTime(Date.now() + 23);
           return; // truncated after content
         }
         yield* makeTextStream('secret replay');
