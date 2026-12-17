@@ -114,11 +114,19 @@ interactive terminal, not WSL2."*
 ## Updating on native Windows
 
 Windows locks loaded native binaries (such as `better-sqlite3.node`) while any
-process that opened them is running. Running `afk update` while other afk
-processes are active will fail with an `EBUSY` error.
+process that opened them is running. To keep that from blocking updates, AFK on
+native Windows loads `better-sqlite3` from a content-hashed copy in
+`<AFK home>/native/` instead of from the installed package, and records each
+such process in `<AFK home>/native/procs/`. `afk update` does not wait for
+processes it can confirm are using that copy (the record must match the
+process's current start time, so a reused PID is not trusted).
 
-`afk update` automatically detects blockers before calling npm and prints what
-needs to be stopped:
+Processes started by an older AFK version, processes that fell back to the
+package copy, and any process whose binding or start time cannot be confirmed
+still block the update; running it anyway would fail with an `EBUSY` error.
+The first update to a version with this behaviour may therefore still ask you
+to stop things. `afk update` detects blockers before calling npm and prints
+what needs to be stopped:
 
 ```
 Update aborted: other afk processes may lock native binaries on Windows.
@@ -126,9 +134,9 @@ Update aborted: other afk processes may lock native binaries on Windows.
   telegram service — stop AFK-telegram in Windows Task Scheduler
 ```
 
-**Before running `afk update` on Windows:**
+**If `afk update` lists blockers:**
 
-1. Close all open `afk` terminal sessions.
+1. Close the listed `afk` terminal sessions.
 2. Stop the Telegram bot: `afk telegram stop` (or stop the `AFK-telegram` task
    in Windows Task Scheduler if it was installed as a service).
 3. Stop the daemon: stop its terminal window, or stop the `AFK-daemon` task in

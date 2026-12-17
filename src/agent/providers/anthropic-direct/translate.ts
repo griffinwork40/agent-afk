@@ -187,6 +187,7 @@ export async function* translateMessageStream(
   events: AsyncIterable<RawMessageStreamEvent>,
   ctx: TranslateCtx,
   onRawProgress?: () => void,
+  request?: import('../shared/request-trace.js').RequestTrace,
 ): AsyncIterable<TranslateOutput> {
   const blocks: Array<BlockAcc | undefined> = [];
   let stopReason: string | null = null;
@@ -210,7 +211,10 @@ export async function* translateMessageStream(
       if (traceEnabled) console.log('[translate] SDK evt:', evt.type);
       switch (evt.type) {
         case 'message_start': {
-          if (evt.message?.usage) usage = { ...evt.message.usage };
+          if (evt.message?.usage) {
+            usage = { ...evt.message.usage };
+            request?.usage(usage.input_tokens, usage.output_tokens, usage.cache_read_input_tokens, usage.cache_creation_input_tokens);
+          }
           warnedThisStream = warnDropsDeduped(evt.message, 'message_start', warnedThisStream, ctx);
           break;
         }
@@ -336,6 +340,8 @@ export async function* translateMessageStream(
           // message_start already reported drops, or notify on the delta-only path.
           warnedThisStream = warnDropsDeduped(evt, 'message_delta', warnedThisStream, ctx);
           if (evt.usage) {
+            const u = evt.usage;
+            request?.usage(u.input_tokens, u.output_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens);
             usage = applyDeltaUsage(usage, evt.usage);
           }
           break;

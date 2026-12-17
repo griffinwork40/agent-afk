@@ -60,6 +60,7 @@ import {
   isRegisteredTool as _isRegisteredTool,
   denialReason as _denialReason,
 } from './dispatcher.core-exec.js';
+import { forkTurn } from '../trace/fork-turn.js';
 import type { CoreExecDeps } from './dispatcher.core-exec.js';
 import { resolveMcpServerStates, resolveMaxOutputBytes, type GetMcpServerStates } from './dispatcher.mcp-states.js';
 import type { UserAttention } from './user-yield.js';
@@ -677,7 +678,7 @@ export class SessionToolDispatcher implements ToolDispatcher {
     // runPreDispatchGates). executeBatch() is unaffected — it uses its own
     // gateDeps()/executeCore() sequence per tool, which is correct for batches.
     const cDeps = this.coreExecDeps();
-    const coreResult = await _executeCore(call, cDeps);
+    const coreResult = await forkTurn.run(this._turnTrace?.requests?.turnId, () => _executeCore(call, cDeps));
     noteSettledOutcome(this.repeatFailureGuard, this._toolCallLedger, call, coreResult);
     // Reset-on-success: a completed (non-error) tool call is progress, so the
     // denial breaker's consecutive-denial count restarts. See recordForkReadDenial.
@@ -727,7 +728,7 @@ export class SessionToolDispatcher implements ToolDispatcher {
    * long comment in `dispatcher.core-exec.ts` on {@link executeCore}.
    */
   private async executeCore(call: ToolCall): Promise<ToolResult> {
-    return _executeCore(call, this.coreExecDeps());
+    return forkTurn.run(this._turnTrace?.requests?.turnId, () => _executeCore(call, this.coreExecDeps()));
   }
 
 }

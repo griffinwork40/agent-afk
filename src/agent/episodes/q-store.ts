@@ -24,7 +24,7 @@
  * @module agent/episodes/q-store
  */
 
-import Database from 'better-sqlite3';
+import { openDatabase } from '../storage/open-database.js';
 import type BetterSqlite3 from 'better-sqlite3';
 import { mkdirSync } from 'fs';
 import { join } from 'path';
@@ -106,7 +106,7 @@ export class QEpisodesStore {
     this.dir = storeDir ?? getMemoryDir();
     mkdirSync(this.dir, { recursive: true });
 
-    this.db = new Database(join(this.dir, DB_FILE));
+    this.db = openDatabase(join(this.dir, DB_FILE));
     // Close the handle if setup throws (e.g. SQLITE_NOTADB on a corrupt file):
     // the caller never receives the instance, so it can never call close(), and
     // a leaked handle keeps the file locked on Windows (EBUSY on unlink).

@@ -18,7 +18,7 @@
  * @module agent/episodes/q-ingest
  */
 
-import Database from 'better-sqlite3';
+import { openDatabase } from '../storage/open-database.js';
 import { existsSync, mkdirSync } from 'fs';
 import { join } from 'path';
 import { getMemoryDir } from '../../paths.js';
@@ -160,7 +160,7 @@ export function ingestEpisodes(
   mkdirSync(resolvedStoreDir, { recursive: true });
 
   let store: QEpisodesStore | null = null;
-  let memDb: InstanceType<typeof Database> | null = null;
+  let memDb: ReturnType<typeof openDatabase> | null = null;
 
   let found = 0;
   let upserted = 0;
@@ -173,7 +173,7 @@ export function ingestEpisodes(
     newWatermark = watermark;
 
     // Open AFK memory.db read-only — the adapter must never write to it.
-    memDb = new Database(memoryDbPath, { readonly: true });
+    memDb = openDatabase(memoryDbPath, { readonly: true });
     // Query only episode facts, optionally filtered by watermark for efficiency.
     // Use `created_at >= ?` (not strict `>`) so same-millisecond rows are not
     // silently skipped. Deduplication is handled by upsertEpisode's

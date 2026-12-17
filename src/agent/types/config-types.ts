@@ -897,6 +897,8 @@ export interface AgentConfig {
    * `subagent_lifecycle.started` event for cross-correlation.
    */
   subagentId?: string;
+  /** Witness-only local turn UUID captured at tool-driven fork time. */
+  parentTurnId?: string | undefined;
 
   /**
    * Central per-result tool-output byte cap for THIS session's dispatcher, in
