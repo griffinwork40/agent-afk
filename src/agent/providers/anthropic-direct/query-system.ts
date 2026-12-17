@@ -4,6 +4,8 @@ import { buildPlanModeAddendumBlock } from './plan-mode-addendum.js';
 import { refreshEnvironmentDate } from '../shared/date-rollover.js';
 import { WORKSPACE_PREAMBLE_MARKERS } from '../../workspace/workspace-preamble.js';
 import type { SessionState } from './query/session-state.js';
+import { buildPersistentPromptBlock } from '../../persistent/prompt.js';
+import type { PersistentModeState } from '../../persistent/state.js';
 
 /**
  * Boundary used by `assembleSystemPrompt` (query/system-prompt.ts) to
@@ -119,8 +121,11 @@ export function composeQuerySystem(options: {
    * preamble header string keep their original block layout. See #3924.
    */
   hasWorkspacePreamble?: boolean;
+  /** Session `/persistent` state; its block rides right after the cached stable prefix. */
+  persistentMode?: PersistentModeState | undefined;
 }): ContentBlockParam[] | null {
   const { state, systemPrefix, baseUrl } = options;
+  const persistentText = buildPersistentPromptBlock(options.persistentMode);
   if (state.userSystem) {
     state.userSystem = refreshEnvironmentDate(state.userSystem);
   }
@@ -150,14 +155,21 @@ export function composeQuerySystem(options: {
           cache_control: { type: 'ephemeral', ttl: ttl! },
         });
         if (fork !== null) blocks.push({ type: 'text', text: fork.preambleTail });
+        // Persistent-mode block sits between the cached stable prefix and the
+        // volatile tail: it changes only on toggle or a new turn's deadline.
+        if (persistentText !== null) blocks.push({ type: 'text', text: persistentText });
         blocks.push({ type: 'text', text: split.volatileTail });
       } else {
         // No environment section found — degrade to single block (old behavior).
         blocks.push({ type: 'text', text: state.userSystem });
+        if (persistentText !== null) blocks.push({ type: 'text', text: persistentText });
       }
     } else {
       blocks.push({ type: 'text', text: state.userSystem });
+      if (persistentText !== null) blocks.push({ type: 'text', text: persistentText });
     }
+  } else if (persistentText !== null) {
+    blocks.push({ type: 'text', text: persistentText });
   }
 
   const planBlock = buildPlanModeAddendumBlock(state.currentPermissionMode);

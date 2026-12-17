@@ -484,7 +484,7 @@ describe('waitForHandler — relative path resolution for file type', () => {
     expect((capturedCond as { path: string })?.path).toBe(path.resolve(resolveBase, 'dist/server.js'));
   });
 
-  it('prefers context.resolveBase over context.cwd', async () => {
+  it('resolves relative paths against context.resolveBase', async () => {
     const { evaluateFile } = await import('./wait-for-conditions.js');
     const mockEvalFile = vi.mocked(evaluateFile);
     let capturedCond: unknown;
@@ -493,12 +493,11 @@ describe('waitForHandler — relative path resolution for file type', () => {
       return Promise.resolve({ met: true, detail: 'file exists (0 bytes)' });
     });
 
-    const cwd = path.resolve('/home/user/myproject');
     const resolveBase = path.resolve('/home/user/myproject/packages/app');
     await waitForHandler(
       { type: 'file', path: 'dist/server.js' },
       neverSignal,
-      { cwd, resolveBase } as never,
+      { resolveBase } as never,
     );
 
     expect((capturedCond as { path: string })?.path).toBe(path.resolve(resolveBase, 'dist/server.js'));

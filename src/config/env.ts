@@ -55,6 +55,7 @@ import { HOOKS_ENV_REGISTRY } from './env.hooks.js';
 import { MCP_ENV_REGISTRY } from './env.mcp.js';
 import { MISC_ENV_REGISTRY } from './env.misc.js';
 import { ACP_ENV_REGISTRY } from './env.acp.js';
+import { TOOL_CAPS_ENV_REGISTRY } from './env.tool-caps.js';
 import { MODEL_ENV_REGISTRY } from './env.model.js';
 import { MODEL_TIERS_ENV_REGISTRY } from './env.model-tiers.js';
 import { MODEL_SLOT_CONCURRENCY_ENV_REGISTRY } from './env.model-slot-concurrency.js';
@@ -69,6 +70,7 @@ import { MEMORY_GC_ENV_REGISTRY } from './env.memory-gc.js';
 import { VITALS_ENV_REGISTRY } from './env.vitals.js';
 import { TOOLS_ENV_REGISTRY } from './env.tools.js';
 import { CONTINUATION_ENV_REGISTRY } from './env.continuation.js';
+import { PERSISTENT_ENV_REGISTRY } from './env.persistent.js';
 import { PROMPT_EXPERIMENT_ENV_REGISTRY } from './env.prompt-experiment.js';
 import { SANDBOX_ENV_REGISTRY } from './env.sandbox.js';
 import { EPISODE_ENV_REGISTRY } from './env.episode.js';
@@ -187,6 +189,9 @@ export const ENV_REGISTRY = [
   // AFK_PROMPT_EXPERIMENT: active experiment name (env.prompt-experiment.ts).
   ...PROMPT_EXPERIMENT_ENV_REGISTRY,
 
+  // ── Tool publish / generation caps (env.tool-caps.ts) ───────────────────
+  ...TOOL_CAPS_ENV_REGISTRY,
+
   // ── Filesystem / Rate-limit / Web egress / CLI / Session / Shell (env.misc.ts)
   ...MISC_ENV_REGISTRY,
 
@@ -204,6 +209,9 @@ export const ENV_REGISTRY = [
 
   // ── Subagent continuation chain limits (env.continuation.ts) ─────────────
   ...CONTINUATION_ENV_REGISTRY,
+
+  // ── Persistent mode limits (env.persistent.ts) ──────────────────────────
+  ...PERSISTENT_ENV_REGISTRY,
 
   // ── OS-level bash sandbox (#3845, env.sandbox.ts) ─────────────────────────
   ...SANDBOX_ENV_REGISTRY,
