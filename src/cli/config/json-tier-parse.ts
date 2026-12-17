@@ -18,7 +18,13 @@
 
 import { readFileSync, existsSync } from 'fs';
 import { parseToolsConfig } from './json-tier-parse.tools.js';
-import { warnPermissionModeRemoval } from './permission-mode-warning.js';
+import {
+  warnPermissionModeRemoval,
+  warnPermissionModeUnknown,
+  warnPermissionModeNotConfigurable,
+  type RemovedPermissionMode,
+} from './permission-mode-warning.js';
+import { classifyPermissionMode, isConfigPermissionMode } from '../../utils/permission-mode.js';
 import { parseDaemonBlock } from './json-tier-parse.daemon.js';
 import { parseTelegramBlock } from './json-tier-parse.telegram.js';
 import { parseInteractiveBlock } from './json-tier-parse.interactive.js';
@@ -88,15 +94,25 @@ export function parseJsonConfigFile(configPath: string): ParsedJsonConfigFile | 
     config.systemPrompt = json.systemPrompt;
   }
 
-  if (typeof json.permissionMode === 'string') {
+  if (typeof json.permissionMode === 'string' && json.permissionMode.length > 0) {
     // Validate against the known modes; ignore garbage so a typo can't
     // silently land the session in an unexpected (or dangerous) mode.
-    const pm = json.permissionMode;
-    if (pm === 'plan' || pm === 'bypassPermissions' || pm === 'unrestricted') {
-      // 'unrestricted' is the user-facing name for bypassPermissions.
-      config.permissionMode = (pm === 'unrestricted' ? 'bypassPermissions' : pm) as 'plan' | 'bypassPermissions';
-    } else if (pm === 'default' || pm === 'autonomous') {
-      warnPermissionModeRemoval(pm);
+    // Config files accept only plan and bypassPermissions — the same set
+    // enforced by settable-keys.ts. The wider SDK set (acceptEdits, dontAsk,
+    // auto) is available only via the --permission-mode CLI flag.
+    // 'unrestricted' is the user-facing name for bypassPermissions
+    // (matches settable-keys.ts enumNormalize).
+    const pm = json.permissionMode === 'unrestricted' ? 'bypassPermissions' : json.permissionMode;
+    const kind = classifyPermissionMode(pm);
+    if (kind === 'valid' && isConfigPermissionMode(pm)) {
+      config.permissionMode = pm;
+    } else if (kind === 'removed') {
+      warnPermissionModeRemoval(pm as RemovedPermissionMode);
+    } else if (kind === 'valid') {
+      // Valid SDK mode but not accepted in config files
+      warnPermissionModeNotConfigurable(pm, 'afk.config.json');
+    } else {
+      warnPermissionModeUnknown(pm);
     }
   }
 

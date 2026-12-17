@@ -44,6 +44,6 @@ export function isNetworkError(error: unknown): boolean {
     lc.includes('econnreset') ||
     lc.includes('econnaborted') ||
     lc.includes('socket hang up') ||
-    lc.includes('failed to fetch')
+    lc.includes('failed to fetch') // browser-fetch phrasing; low risk in Node-only CLI
   );
 }

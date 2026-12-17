@@ -33,7 +33,7 @@ export interface HealthRailFields {
   /** Total background processes ever started in this session (high-water mark). */
   totalProcs: number;
   /** Context window fill ratio [0, 1]. */
-  contextRatio: number;
+  contextRatio: number | undefined;
 }
 
 /**
@@ -80,10 +80,10 @@ export function formatHealthRail(fields: HealthRailFields, maxWidth: number): st
       ? palette.info(`${activeSubs}/${totalSubs} subs`)
       : palette.dim('0 subs');
 
-  const pct = Math.round(Math.max(0, Math.min(1, contextRatio)) * 100);
-  const ctxTone =
-    contextRatio > 0.8 ? palette.error : contextRatio > 0.5 ? palette.warning : palette.chrome;
-  const ctxText = palette.dim('ctx ') + ctxTone(`${pct}%`);
+  const ratio = contextRatio ?? 0;
+  const pct = Math.round(Math.max(0, Math.min(1, ratio)) * 100);
+  const ctxTone = ratio > 0.8 ? palette.error : ratio > 0.5 ? palette.warning : palette.chrome;
+  const ctxText = contextRatio === undefined ? palette.dim('ctx ?') : palette.dim('ctx ') + ctxTone(`${pct}%`);
 
   // Procs segment sits AFTER ctx% so it is the first field shed on narrow
   // terminals — ctx% is more important to keep visible. Only rendered when

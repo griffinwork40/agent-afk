@@ -3,11 +3,10 @@
  *
  * Owns the small cluster of state that survives from a mid-turn model-callable
  * `exit_plan_mode` tool call to the post-turn REPL boundary: the pending
- * implement-turn seed, the captured pre-plan permission mode to restore, and
- * the transient Shift+Tab ring-gesture memory. Pure bookkeeping — all provider
- * / metadata I/O stays on the session, which calls
- * {@link PlanExitBridge.recordModeTransition} for the plan capture and drains
- * the seed via {@link PlanExitBridge.takeSeed}.
+ * implement-turn seed and the captured pre-plan permission mode to restore.
+ * Pure bookkeeping — all provider / metadata I/O stays on the session, which
+ * calls {@link PlanExitBridge.recordModeTransition} for the plan capture and
+ * drains the seed via {@link PlanExitBridge.takeSeed}.
  *
  * Lives on the session (not the per-turn dispatcher) so it survives from the
  * mid-turn tool call to the post-turn REPL boundary.
@@ -48,24 +47,6 @@ export class PlanExitBridge {
   private prePlanMode: PermissionMode | undefined;
 
   /**
-   * Ring-gesture memory for the Shift+Tab permission cycle
-   * (`plan → bypassPermissions`, see `cli/permission-mode-cycle.ts`).
-   * `plan`'s only ring-predecessor is `default`, so cycling from a privileged
-   * working mode (e.g. bypass) INTO plan necessarily passes through a TRANSIENT
-   * `default` hop: bypass → default → plan. Without this,
-   * {@link recordModeTransition} would capture that transient `default` as the
-   * pre-plan mode and an approved exit would drop the user to `default` instead
-   * of restoring their real working mode. So on a `<privileged> → default`
-   * transition we stash the mode left behind here; the very next
-   * `default → plan` transition restores it as the pre-plan mode. Cleared at
-   * every turn boundary (see {@link clearModeBeforeDefault}) so it survives ONLY
-   * an uninterrupted Shift+Tab gesture — a genuine rest in `default` (which
-   * submits a turn) clears it, keeping the restore safe: it never escalates back
-   * to bypass after the user actually worked in `default`.
-   */
-  private modeBeforeDefault: PermissionMode | undefined;
-
-  /**
    * Record the plan bookkeeping for a permission-mode transition. Pure state
    * update — the caller applies the actual provider/metadata flip. `current` is
    * the live mode read BEFORE the flip.
@@ -73,40 +54,13 @@ export class PlanExitBridge {
    * Captures the mode being LEFT on the transition INTO plan, so an approved
    * exit can restore it. Guards on the non-plan → plan edge only: a redundant
    * plan → plan flip must not overwrite the real pre-plan mode with 'plan'.
-   * Only `plan` and `bypassPermissions` modes exist now. On any prior mode that
-   * is not directly restorable by a bare flip, reset to undefined so restore
-   * falls back to 'default'.
+   * The ring is now two-stop (`plan ↔ bypassPermissions`); `default` is no
+   * longer in the ring so there is no transient hop to rescue.
    */
   recordModeTransition(mode: PermissionMode, current: PermissionMode | undefined): void {
-    if (mode === 'plan') {
-      if (current !== 'plan') {
-        // Ring-gesture rescue: the Shift+Tab cycle reaches plan only via a
-        // TRANSIENT `default` hop off a privileged mode (bypass → default → plan).
-        // When we're entering plan FROM that transient default, restore the mode
-        // stashed on the hop instead of the default itself. `modeBeforeDefault`
-        // is turn-scoped, so this only fires for an uninterrupted gesture.
-        const effectivePrev =
-          this.modeBeforeDefault !== undefined
-            ? this.modeBeforeDefault
-            : current;
-        this.prePlanMode = effectivePrev;
-      }
-    } else {
-      // Non-plan mode: stash the current mode so a subsequent plan-entry can
-      // restore past this transient hop, then drop any in-flight ring memory
-      // when landing on a concrete working mode (bypass / acceptEdits / …).
-      this.modeBeforeDefault = current !== 'plan' ? current : undefined;
+    if (mode === 'plan' && current !== 'plan') {
+      this.prePlanMode = current;
     }
-  }
-
-  /**
-   * End any in-flight Shift+Tab ring gesture. Called at every turn boundary:
-   * submitting a turn means the user actually RESTED in the current mode, so a
-   * transient-default stash must not survive into a later `default → plan`
-   * (which would wrongly restore bypass after real work in default).
-   */
-  clearModeBeforeDefault(): void {
-    this.modeBeforeDefault = undefined;
   }
 
   /**

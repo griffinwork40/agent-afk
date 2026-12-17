@@ -64,7 +64,7 @@ import type { AnthropicToolDef } from './types.js';
  *   bash, view_image, extract_document,
  *   wait_for, patch_apply, test_run, get_facet, json_query, model_complete,
  *   worktree, config_get, config_set,
- *   read_witness, search_witness,
+ *   read_witness, search_witness, read_journal,
  *   remote_agent, web_scrape, web_request
  *
  * Decision notes:
@@ -90,8 +90,8 @@ import type { AnthropicToolDef } from './types.js';
  *     construction time and placed after ALL builtins. They do not affect the
  *     core prefix of builtinToolSchemas itself.
  *
- * Optional tail (indices INVARIANT_CORE_COUNT..46):
- *   artifact_get, artifact_list, artifact_read,
+ * Optional tail (indices INVARIANT_CORE_COUNT..47):
+ *   artifact_get, artifact_list, artifact_read, artifact_publish,
  *   cancel_background_job, send_message_to_agent, get_background_job_health,
  *   send_telegram,
  *   image_generate, image_edit,

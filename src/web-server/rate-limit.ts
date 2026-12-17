@@ -1,6 +1,13 @@
 /**
  * Simple in-memory rate limiter for auth endpoints.
- * Sliding window, keyed by IP. No external dependency.
+ * Fixed-window, keyed by IP. No external dependency.
+ *
+ * Contract: fixed-window boundary burst — up to 2× maxRequests may be served
+ * in a short interval when requests straddle a window boundary (e.g. 10 at the
+ * end of one window + 10 at the start of the next). This is acceptable for
+ * low-volume auth endpoints. A sliding-log or token-bucket approach would
+ * distribute the allowance more evenly but adds complexity; switch if the burst
+ * becomes a practical concern.
  */
 const DEFAULT_WINDOW_MS = 60_000;
 const DEFAULT_MAX_REQUESTS = 10;

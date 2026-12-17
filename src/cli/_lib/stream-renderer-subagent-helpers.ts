@@ -140,6 +140,12 @@ export function synthesizeAgentEntry(
   // → single "→ Agent(<label>) [subagent]" row.
   if (agentContext !== undefined && ctx.toolLane.mergeAgentLabel(agentContext, label, maxWidth)) {
     source.syntheticAgentToolUseId = agentContext;
+    // Propagate model onto the merged entry so the ◉ glyph gets tier color.
+    // Use setModel (not addStartWithAgentContext) to avoid redundantly
+    // rewriting the prefix that mergeAgentLabel already formatted.
+    if (source.model !== undefined) {
+      ctx.toolLane.setModel(agentContext, source.model);
+    }
     return;
   }
 
@@ -147,7 +153,7 @@ export function synthesizeAgentEntry(
   // already-merged 'Agent' parents (grandchild case), or unresolved agentContext
   // (undefined) — create the synthetic child entry as before.
   const syntheticId = `__synth_agent_${sourceId}`;
-  ctx.toolLane.addStartWithAgentContext(syntheticId, 'Agent', `(${label})`, agentContext, maxWidth);
+  ctx.toolLane.addStartWithAgentContext(syntheticId, 'Agent', `(${label})`, agentContext, maxWidth, source.model);
   source.syntheticAgentToolUseId = syntheticId;
 }
 

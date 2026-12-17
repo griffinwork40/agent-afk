@@ -28,6 +28,7 @@ import {
 import { translateResponsesEvent, type ResponsesStreamEvent } from '../responses-translate.js';
 import { isClaudeFamilyModel, type WireMode } from '../responses-config.js';
 import { PLAN_MODE_ADDENDUM_TEXT } from '../../shared/plan-mode-addendum.js';
+import { buildPersistentPromptBlock } from '../../../persistent/prompt.js';
 import {
   TOOL_USE_LOOP_CAPPED,
   WIND_DOWN_NOTE,
@@ -85,7 +86,7 @@ export interface FinishTurnContext {
   readonly initSessionId: string;
   readonly journal: OpenAIJournalWiring;
   readonly priorTurns: OpenAIMessage[];
-  /** Set to the final usage on each turn.completed emission. */
+  /** Last known context occupancy, unchanged when no round ran. */
   lastUsage: ProviderUsage | null;
 }
 
@@ -105,7 +106,9 @@ export function* finishTurn(
   accumulatedUsage: ProviderUsage,
   turnStartTime: number,
 ): Generator<ProviderEvent> {
-  ctx.lastUsage = accumulatedUsage;
+  // accumulateRoundUsage sets a footprint even for streams without usage.
+  // A preflight-only terminal has none: neither erase nor rebill the last turn.
+  if (accumulatedUsage.contextWindowTokens !== undefined) ctx.lastUsage = accumulatedUsage;
   ctx.journal.sync(ctx.priorTurns); // commit point: turn end (final assistant message)
   yield {
     type: 'turn.completed',
@@ -207,6 +210,7 @@ export async function* runIteration(
   vision: boolean,
   windDown: typeof TOOL_USE_LOOP_CAPPED | typeof SOFT_DEADLINE_WIND_DOWN | typeof CONTEXT_PRESSURE_WIND_DOWN | null,
   synthesisTurns?: OpenAIMessage[],
+  shouldStop?: () => Promise<boolean>,
 ): AsyncGenerator<ProviderEvent, IterationResult | null> {
   ctx.journal.sync(ctx.priorTurns); // commit point: what is about to be sent
   const messages = buildMessages({
@@ -216,7 +220,12 @@ export async function* runIteration(
     vision,
   });
 
-  // Inject plan-mode posture addendum onto the system message.
+  // Persistent-mode block (fixed per-turn deadline; changes only on toggle or
+  // a new user turn), then the plan-mode posture addendum.
+  const persistentText = buildPersistentPromptBlock(ctx.opts.config.persistentMode);
+  if (messages[0]?.role === 'system' && persistentText !== null) {
+    messages[0] = { ...messages[0], content: (messages[0].content as string) + '\n\n' + persistentText };
+  }
   if (messages[0]?.role === 'system' && ctx.currentPermissionMode === 'plan') {
     messages[0] = {
       ...messages[0],
@@ -247,6 +256,7 @@ export async function* runIteration(
     currentModel: ctx.currentModel,
     endpoint: ctx.client.baseURL,
     isClosed: () => ctx.closed,
+    shouldStop,
   };
 
   // Per-endpoint concurrency semaphore (#3886). The key is `openaiBaseUrl`

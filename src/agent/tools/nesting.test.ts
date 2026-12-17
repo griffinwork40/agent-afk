@@ -48,9 +48,8 @@ describe('CHILD_ALLOWED_TOOLS', () => {
     expect(CHILD_ALLOWED_TOOLS).toContain('state_query');
   });
 
-  it("does NOT include 'state_put', 'state_cas', or 'state_delete'", () => {
+  it("does NOT include 'state_put' or 'state_delete'", () => {
     expect(CHILD_ALLOWED_TOOLS).not.toContain('state_put');
-    // state_cas removed
     expect(CHILD_ALLOWED_TOOLS).not.toContain('state_delete');
   });
 

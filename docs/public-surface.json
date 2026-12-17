@@ -188,6 +188,31 @@
     },
     {
       "kind": "command",
+      "name": "afk gmail",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "command",
+      "name": "afk gmail accounts",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "command",
+      "name": "afk gmail check",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "command",
+      "name": "afk gmail set-accounts",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "command",
+      "name": "afk gmail set-default",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "command",
       "name": "afk improve",
       "source": "src/cli/commands/improve/index.ts"
     },
@@ -768,6 +793,11 @@
     },
     {
       "kind": "config",
+      "name": "interactive.liveNarration",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
       "name": "interactive.suggestGhost",
       "source": "src/config/settable-keys.ts"
     },
@@ -904,12 +934,12 @@
     {
       "kind": "env",
       "name": "AFK_ACP_MAX_SESSIONS",
-      "source": "src/config/env.misc.ts"
+      "source": "src/config/env.acp.ts"
     },
     {
       "kind": "env",
       "name": "AFK_ACP_MAX_WRITE_QUEUE",
-      "source": "src/config/env.misc.ts"
+      "source": "src/config/env.acp.ts"
     },
     {
       "kind": "env",
@@ -919,7 +949,7 @@
     {
       "kind": "env",
       "name": "AFK_ARTIFACT_SESSION_LIMIT",
-      "source": "src/config/env.misc.ts"
+      "source": "src/config/env.tool-caps.ts"
     },
     {
       "kind": "env",
@@ -1248,6 +1278,11 @@
     },
     {
       "kind": "env",
+      "name": "AFK_GOAL_CHECKS",
+      "source": "src/config/env.acp.ts"
+    },
+    {
+      "kind": "env",
       "name": "AFK_GOBLIN_MASCOT",
       "source": "src/config/env.ui.ts"
     },
@@ -1269,7 +1304,7 @@
     {
       "kind": "env",
       "name": "AFK_IMAGE_ALLOW_DAEMON",
-      "source": "src/config/env.auth.ts"
+      "source": "src/config/env.tool-caps.ts"
     },
     {
       "kind": "env",
@@ -1279,12 +1314,12 @@
     {
       "kind": "env",
       "name": "AFK_IMAGE_SESSION_LIMIT",
-      "source": "src/config/env.auth.ts"
+      "source": "src/config/env.tool-caps.ts"
     },
     {
       "kind": "env",
       "name": "AFK_INLINE_IMAGES",
-      "source": "src/config/env.auth.ts"
+      "source": "src/config/env.tool-caps.ts"
     },
     {
       "kind": "env",
@@ -1553,6 +1588,11 @@
     },
     {
       "kind": "env",
+      "name": "AFK_NARRATE_ENABLED",
+      "source": "src/config/env.model-tiers.suggest.ts"
+    },
+    {
+      "kind": "env",
       "name": "AFK_NOTIFY",
       "source": "src/config/env.ui.ts"
     },
@@ -1600,6 +1640,26 @@
       "kind": "env",
       "name": "AFK_PEER_POLL_MS",
       "source": "src/config/env.peer.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_PERSISTENT_DEFAULT_HOURS",
+      "source": "src/config/env.persistent.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_PERSISTENT_MAX_CONTINUATIONS",
+      "source": "src/config/env.persistent.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_PERSISTENT_MAX_HOURS",
+      "source": "src/config/env.persistent.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_PERSISTENT_MAX_USD",
+      "source": "src/config/env.persistent.ts"
     },
     {
       "kind": "env",
@@ -3010,6 +3070,31 @@
       "kind": "flag",
       "name": "afk farm --task-slug",
       "source": "src/cli/commands/farm.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk gmail --help",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk gmail accounts --help",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk gmail check --help",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk gmail set-accounts --help",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk gmail set-default --help",
+      "source": "src/cli/commands/gmail.ts"
     },
     {
       "kind": "flag",
@@ -4643,6 +4728,11 @@
     },
     {
       "kind": "slash",
+      "name": "/gmail-setup",
+      "source": "src/skills/gmail-setup/index.ts"
+    },
+    {
+      "kind": "slash",
       "name": "/goal",
       "source": "src/cli/slash/commands/goal.ts"
     },
@@ -4730,6 +4820,11 @@
       "kind": "slash",
       "name": "/peers",
       "source": "src/cli/slash/commands/peers.ts"
+    },
+    {
+      "kind": "slash",
+      "name": "/persistent",
+      "source": "src/cli/slash/commands/persistent.ts"
     },
     {
       "kind": "slash",
@@ -4953,6 +5048,16 @@
     },
     {
       "kind": "tool",
+      "name": "clock_curr_time",
+      "source": "src/agent/persistent/tools.ts"
+    },
+    {
+      "kind": "tool",
+      "name": "clock_sleep",
+      "source": "src/agent/persistent/tools.ts"
+    },
+    {
+      "kind": "tool",
       "name": "code_symbols",
       "source": "src/agent/tools/schemas.lsp-symbols.ts"
     },
@@ -5083,6 +5188,11 @@
     },
     {
       "kind": "tool",
+      "name": "persistent_done",
+      "source": "src/agent/persistent/tools.ts"
+    },
+    {
+      "kind": "tool",
       "name": "procedure_write",
       "source": "src/agent/memory/memory-tools.ts"
     },
@@ -5125,6 +5235,11 @@
       "kind": "tool",
       "name": "send_to_session",
       "source": "src/agent/tools/schemas.peer.ts"
+    },
+    {
+      "kind": "tool",
+      "name": "send_user_message",
+      "source": "src/agent/persistent/tools.ts"
     },
     {
       "kind": "tool",

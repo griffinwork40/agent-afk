@@ -6,6 +6,7 @@ import type { InputSurfaceRefs } from '../../input/input-surface.js';
 import { palette } from '../../palette.js';
 import { classifyError, presentError } from '../../errors/index.js';
 import { type CompletionWriter, type ThinkingUiMode, type TurnHandles } from './shared.js';
+import type { ContextSampler } from '../../context-sampler.js';
 import { StreamRenderer } from '../../_lib/stream-renderer.js';
 import { runWithSink } from '../../../agent/_lib/skill-sink-channel.js';
 import { createTaskViewHandler } from './task-view-mid-turn.js';
@@ -41,6 +42,7 @@ export async function runTurn(
   thinkingUi: ThinkingUiMode = 'summary',
   completionWriter?: CompletionWriter,
   inputSurface?: InputSurfaceRefs,
+  sampler?: ContextSampler,
 ): Promise<void> {
   const historyText = describeForHistory(input.text, input.attachments);
 
@@ -210,6 +212,7 @@ export async function runTurn(
       borrowedCompositor,
       renderer,
       disposeRendererOnce,
+      sampler,
     });
   } catch (error) {
     await disposeRendererOnce();
@@ -217,6 +220,7 @@ export async function runTurn(
       presentError(classifyError(error));
     }
   } finally {
+    h.narrator?.endTurn(); // abort any in-flight narration; clears spinner/title/presence line
     if (h.capturePathRef) syncCapturePathRef(h.capturePathRef, renderer); // must precede dispose (#1505)
     await teardownTurn({ h, completionWriter, pickerRef, disposeRendererOnce, endTitleTurn });
   }

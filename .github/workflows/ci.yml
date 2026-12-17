@@ -470,6 +470,8 @@ jobs:
       - name: Require every Windows shard to pass
         # Pushes to main skip these shards. CI Gate enforces the allowed skips
         # and rejects cancellations; this wrapper passes both through.
+        # A shard that hits timeout-minutes also reports 'cancelled', so the
+        # wrapper treats timeouts the same as a superseded-run cancellation.
         # Check the shard result explicitly: step-level cancelled() reflects
         # this wrapper, not its cancelled dependency (#4962).
         if: ${{ !cancelled() && needs.test-windows-shards.result != 'cancelled' && needs.test-windows-shards.result != 'skipped' }}
@@ -560,10 +562,6 @@ jobs:
     name: Smoke test (Windows CLI)
     runs-on: windows-2022
     timeout-minutes: 10
-    env:
-      # Secrets cannot be referenced directly in a step-level `if`. Exposing the
-      # possibly-empty value here lets the optional chat step test `env` instead.
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -624,12 +622,11 @@ jobs:
           fi
           echo "Windows CLI smoke test passed."
 
-      - name: Smoke test — CLI chat (conditional on API key, issue #1603)
-        # Only runs when ANTHROPIC_API_KEY is available as a repository secret.
-        # It is therefore always skipped for fork PRs, where GitHub withholds
-        # repository secrets. The mandatory --version step above still exercises
-        # the full boot path; this step adds a real API round-trip when possible.
-        if: ${{ env.ANTHROPIC_API_KEY != '' }}
+      - name: Smoke test — CLI chat (offline, mandatory)
+        # Keep fork and upstream checks identical regardless of API credits.
+        env:
+          ANTHROPIC_API_KEY: sk-ant-dummy-offline  # deliberate dummy — requests never reach Anthropic
+          ANTHROPIC_BASE_URL: http://127.0.0.1:41893
         shell: pwsh
         run: |
           # Capture stdout and stderr separately.
@@ -637,7 +634,7 @@ jobs:
           # lines (ora spinner) and the Receipt: line come from stderr, so stdout
           # can be parsed directly without any brace search.
           $stderrFile = New-TemporaryFile
-          $stdout = (node dist/cli.mjs chat "respond with exactly the word OK" --model haiku -f json 2>$stderrFile | Out-String)
+          $stdout = (node --import ./tests/fixtures/windows-chat.mjs dist/cli.mjs chat "respond with exactly the word OK" --model haiku -f json 2>$stderrFile | Out-String)
           $exitCode = $LASTEXITCODE
           $stderrText = Get-Content $stderrFile -Raw
           Remove-Item $stderrFile -ErrorAction SilentlyContinue

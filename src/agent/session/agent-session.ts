@@ -71,6 +71,7 @@ import * as ss from './session-send.js';
 import * as sc from './session-config.js';
 import { toModelInfo, toAgentInfo, toContextUsageResponse, toMcpServerStatus } from './provider-type-mappers.js';
 import { applyStopHookWiring } from './agent-session.stop-hook-wiring.js';
+import { attachPersistentMode } from '../persistent/wiring.js';
 import { observeFallbackNotice } from './agent-session.fallback-observer.js';
 import { bindSessionExecutors, recordSubagentCompletionInTree } from './agent-session.executors.js';
 import { startMcpInit, disconnectOwnedManager } from './agent-session.mcp.js';
@@ -182,6 +183,7 @@ export class AgentSession implements IAgentSession {
             },
           }
         : config;
+    this.config = attachPersistentMode(this.config);
     this.abortController = new AbortController();
     this._hookRegistry = config.hookRegistry;
 
@@ -451,6 +453,7 @@ export class AgentSession implements IAgentSession {
   // predicate into exit_plan_mode — when it returns true the handler skips the
   // elicitation picker so the queued user message drains first.
   setPlanExitQueueCheck(fn: () => boolean): void { if (this.config.planExitControls) this.config.planExitControls.hasPendingUserMessage = fn; }
+  getPersistentMode(): import('../persistent/state.js').PersistentModeState | undefined { return this.config.persistentMode; }
   async takePendingPlanExitSeed(): Promise<{ message: string; mode: PermissionMode } | undefined> { return sc.takePendingPlanExitSeed(this.makeConfigDeps()); }
 
   waitForInitialization(): Promise<SessionMetadata> { return this.stateManager.waitForInitialization(); }
