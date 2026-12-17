@@ -75,7 +75,7 @@ async function record(observation: Observation, fields: object) {
   }) + '\n';
   // Separate stream: no new routing rows or effects on routing aggregates.
   const dir = getAgentFrameworkDir();
-  await mkdir(dir, { recursive: true });
+  await mkdir(dir, { recursive: true, mode: 0o700 });
   await appendFile(join(dir, 'ship-preflight-shadow.jsonl'), line, { mode: 0o600 });
 }
 

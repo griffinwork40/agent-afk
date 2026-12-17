@@ -1623,6 +1623,11 @@
     },
     {
       "kind": "env",
+      "name": "AFK_NATIVE_CACHE_DIR",
+      "source": "src/config/env.paths.ts"
+    },
+    {
+      "kind": "env",
       "name": "AFK_NOTIFY",
       "source": "src/config/env.ui.ts"
     },
