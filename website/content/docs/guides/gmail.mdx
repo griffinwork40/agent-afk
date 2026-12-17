@@ -1,0 +1,49 @@
+---
+title: "Connect and manage Gmail accounts"
+description: "Set up read-only Gmail, choose which mailboxes AFK can search, and optionally allow sending from specific accounts."
+---
+
+Run `/gmail-setup` in AFK. You can stop after any step and run it again. AFK checks what is already set up before suggesting changes. It lists local gog accounts but only checks live Gmail access for configured, permitted mailboxes. Choose which additional addresses to verify. Verification checks the primary identity and runs a small search; an empty inbox is fine. It never sends a message.
+
+If the Google CLI (`gog`) is missing, approve the managed installation during setup or run `afk gmail install --yes` in a terminal to let AFK download and verify it. If your chosen account already works, skip to [Manage access](#manage-access).
+
+## Set up Google sign-in
+
+Use your own Google Cloud project. Keep credentials on the computer running AFK. **Never paste tokens, client files, codes, callback URLs, configuration or terminal logs into chat.** For Telegram or remote sessions, switch to an interactive terminal and browser on the AFK computer, using the same OS account. The assistant cannot perform sign-in for you.
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create or select a project you control. In **APIs & Services → Library**, enable **Gmail API** for that project.
+2. In **Google Auth Platform**, configure the consent screen with an app name, support email and developer contact. Choose **External** for personal Gmail. Internal is only for eligible users within a Workspace organization. Under **Data Access**, add `https://www.googleapis.com/auth/gmail.readonly`. Add `https://www.googleapis.com/auth/gmail.send` only if you want sending.
+3. Under **Clients**, create an OAuth client of type **Desktop app**. Download its JSON file to a private location. Skip creation and import if you already have a working client. Replacing a client can affect other accounts.
+4. **Before signing in**, open **Audience** for an External app and choose **Publish app**. Confirm the status is **In production**. In Testing, Gmail refresh tokens can expire after seven days. Publishing does not verify the app or guarantee approval. Google may require verification, show warnings or limit access. Stop if you do not recognize the app or scopes. Respect Workspace restrictions and consult your administrator if blocked.
+
+For a new client, run this in your terminal, substituting the actual path locally:
+
+```sh
+afk gmail import-client "/private/path/client.json"
+```
+
+Keep the download secure. Return to `/gmail-setup` after each terminal step. For each new mailbox, use its primary address and choose the matching Google account in the browser:
+
+```sh
+afk gmail authorize me@example.com
+```
+
+This requests read-only Gmail access. If you explicitly want to send, reply or forward from that address, use `afk gmail authorize me@example.com --allow-send` instead. Reauthorizing may replace existing gog grants for other services or restore earlier AFK permissions. Check existing access first. Google authorization and AFK permissions are separate.
+
+## Manage access
+
+Run `/gmail-setup` again to add or remove a mailbox, rename an alias, change the default, or change sending permissions. Ask, for example: “Keep home read-only, add work read-only and make work the default.” Without a default, name the mailbox each time. Aliases are local labels, not Google sending identities. Use unique names such as `home` and `work`; `all` is reserved.
+
+Review **every account** before confirming. `afk gmail configure` replaces the entire policy, not just the changed row. It verifies every included account. Omitting an address removes its AFK access. To disconnect everything, ask to disable all accounts, or run `afk gmail configure '{"accounts":[]}'` even when offline. This does not revoke Google grants. To revoke a grant, review [Google Account connections](https://myaccount.google.com/connections); removing a connection may affect other services.
+
+- **Read-only** is the default for new accounts. Choosing **read-send** requires a send grant and explicit approval. Saving any sender with `--allow-send` also sets `AFK_GMAIL_ALLOW_SEND=1` globally. Review retained senders too. Switching back to read-only blocks sending for that mailbox without clearing the global setting.
+- `AFK_GMAIL_NO_SEND=1` overrides send permission. `AFK_GMAIL_ACCOUNTS` still limits which addresses are usable. The policy default replaces `AFK_GMAIL_DEFAULT_ACCOUNT`.
+
+## Search and troubleshoot
+
+Try “Search work for unread receipts” or “Search all approved mailboxes for `newer_than:7d has:attachment`.” Only `gmail_search` accepts `account: "all"`. Check for partial failures before assuming no matches. Keep the source account with each message ID when reading, replying or forwarding. With multiple accounts, specify the source for replies and forwards even with a default.
+
+- **Check access:** `afk gmail accounts` shows effective access. `afk gmail check` adds policy and warnings locally. Both probe configured, permitted addresses. `afk gmail verify me@example.com` probes just that address, without granting AFK access. Send capability reflects scopes and permissions, not a test send.
+- **Sign-in failed:** unlock the local keyring, check the project, API and client, then retry from a desktop terminal. For revoked or expired grants, confirm Production first and authorize again. Resolve duplicate identities or mismatched primary addresses before retrying.
+- **Save failed:** check the policy again. It may have saved before global sending failed. Repair file permissions locally for an unreadable policy. Retry network or quota errors later rather than removing accounts.
+- **Tools missing:** if access checks pass but tools have not refreshed, start a fresh AFK session.

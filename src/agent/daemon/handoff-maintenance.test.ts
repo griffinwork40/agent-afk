@@ -17,6 +17,7 @@ import * as expiry from './handoff-expiry.js';
 import { resumeQueueDir } from './handoff-maintenance.js';
 import { pushIfConfigured } from '../../telegram/push.js';
 import type { AgentSession } from '../session/agent-session.js';
+import { waitFor } from '../../__test-utils__/wait-for.js';
 
 vi.mock('../../telegram/push.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../telegram/push.js')>()),
@@ -102,7 +103,7 @@ describe('handoff maintenance in a non-pull (cron) daemon', () => {
 
     makeScheduler().startHandoffMaintenance(INTERVAL);
 
-    await vi.waitFor(async () => {
+    await waitFor(async () => {
       expect((await readHandoff('q-stale', handoffsDir))?.status).toBe('expired');
     });
     expect((await readHandoff('q-fresh', handoffsDir))?.status).toBe('pending');
@@ -114,12 +115,12 @@ describe('handoff maintenance in a non-pull (cron) daemon', () => {
   it('periodic sweep expires a handoff that goes stale while the daemon runs', async () => {
     await writeHandoff(handoff('q-later'), handoffsDir);
     makeScheduler().startHandoffMaintenance(INTERVAL);
-    await vi.waitFor(() => expect(pushIfConfigured).toHaveBeenCalled()); // startup reminder done
+    await waitFor(() => expect(pushIfConfigured).toHaveBeenCalled()); // startup reminder done
 
     vi.setSystemTime(T0 + 25 * HOUR);
     await vi.advanceTimersByTimeAsync(INTERVAL);
 
-    await vi.waitFor(async () => {
+    await waitFor(async () => {
       expect((await readHandoff('q-later', handoffsDir))?.status).toBe('expired');
     });
     expect(expiry.sweepExpiredHandoffs).toHaveBeenCalledWith(queueDir, expect.any(Number), handoffsDir, expect.any(Function));
@@ -136,12 +137,12 @@ describe('handoff maintenance in a non-pull (cron) daemon', () => {
     makeScheduler().startHandoffMaintenance(INTERVAL);
     await vi.advanceTimersByTimeAsync(INTERVAL);
 
-    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
     const prompt = String(sendMessage.mock.calls[0]?.[0]);
     expect(prompt).toContain('[Resumed task');
     expect(prompt).toContain('/deploy staging');
     expect(prompt).toContain('production');
-    await vi.waitFor(() => expect(telemetry()).toHaveLength(1));
+    await waitFor(() => expect(telemetry()).toHaveLength(1));
     expect(telemetry()[0]).toMatchObject({ trigger: 'pull', status: 'success' });
 
     // Answer consumed; the general pull queue is untouched in non-pull modes.
@@ -149,7 +150,7 @@ describe('handoff maintenance in a non-pull (cron) daemon', () => {
     expect(listPending(queueDir).map((t) => t.command)).toEqual(['/unrelated-general-task']);
     // The resume lease was finalised (no orphan for lease recovery).
     const leased = join(resumeQueueDir(queueDir), 'leased');
-    await vi.waitFor(() => expect(existsSync(leased) ? readdirSync(leased) : []).toEqual([]));
+    await waitFor(() => expect(existsSync(leased) ? readdirSync(leased) : []).toEqual([]));
   });
 
   it('stop() clears the maintenance timer (no leaked handles)', async () => {

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { execFile, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdtempSync, mkdirSync, symlinkSync, realpathSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
-import { rmSyncRetry } from '../../../__test-utils__/rm-sync-retry.js';
+import { rmRetry } from '../../../__test-utils__/rm-retry.js';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
@@ -81,13 +81,13 @@ beforeEach(() => {
   writeFileSync(sentinel, 'unchanged');
   fixtures.floor = [protectedDir];
 });
-afterEach(() => { rmSyncRetry(root); });
+afterEach(() => rmRetry(root), 30_000);
 
 const childEnv = (): NodeJS.ProcessEnv => ({ PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: root, TMPDIR: temp, TMP: temp, TEMP: temp, GIT_CONFIG_NOSYSTEM: '1', GIT_OPTIONAL_LOCKS: '0' });
 
 async function exec(command: string, policy: 'workspace-write' | 'read-only' = 'workspace-write', workingDir = cwd): Promise<{ stdout: string; stderr: string }> {
   const wrapped = buildSandboxedCommand(command, policy, workingDir, temp);
-  return runFile(wrapped.shell, [...wrapped.args, wrapped.command], { cwd: workingDir, timeout: 10_000, env: childEnv() });
+  return runFile(wrapped.shell, [...wrapped.args, wrapped.command], { cwd: workingDir, timeout: 30_000, env: childEnv() });
 }
 
 async function run(command: string, policy: 'workspace-write' | 'read-only' = 'workspace-write', workingDir = cwd): Promise<string> {
@@ -99,7 +99,7 @@ async function run(command: string, policy: 'workspace-write' | 'read-only' = 'w
 // HOME among other things. childEnv() uses a fresh HOME per test and the
 // sandbox denies the cache write, so every sandboxed git call repeated the
 // uncached lookup (about 17x slower when measured locally). On a loaded CI
-// runner the fixture's git calls together exceeded exec()'s 10s timeout
+// runner the fixture's git calls together exceeded exec()'s former 10s timeout
 // (#4790). Prime the cache once, outside the sandbox, with the same env.
 // No platform gate: elsewhere this is a plain `git --version`, or a spawn
 // error that spawnSync reports without throwing.
@@ -108,7 +108,7 @@ function primeXcrunCache(): void {
 }
 
 // Skip when the backend is not installed or kernel namespaces are unavailable.
-describe.skipIf(!functional)(`runtime sandbox regressions (${platform}; sandbox-exec/bwrap required)`, () => {
+describe.skipIf(!functional)(`runtime sandbox regressions (${platform}; sandbox-exec/bwrap required)`, { timeout: 90_000 }, () => {
   it('allows cwd/temp writes, blocks outside writes and symlink escape', async () => {
     // Disjoint Linux grants: its deliberate overlap refusal is tested separately.
     if (platform === 'linux') fixtures.floor = [path.join(root, 'outside-protected')];

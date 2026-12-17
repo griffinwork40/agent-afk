@@ -61,30 +61,15 @@ async function connect(
   });
   await client.connect(); // identity loaded, socket created, open listener registered
   end.triggerOpen();      // schedules async hello (void #open(current))
-  // #hello is async (crypto sign); drain microtasks + one real tick so it completes.
-  // Use 100ms to tolerate CI runners under load (Node 24 crypto can be slow).
-  await new Promise<void>(resolve => setTimeout(resolve, 100));
+  // Wait for the hello frame to be queued into end.sent — crypto sign may be
+  // slow on loaded CI runners; polling beats a fixed sleep.
+  await end.waitForSent(1);
   await relay.flush(connId); // relay processes hello, sends welcome back via end.receive()
-  // welcome frame is delivered synchronously in flush; wait a tick for the
-  // incoming promise chain in the transport to process it (deriveTag is async crypto).
-  await new Promise<void>(resolve => setTimeout(resolve, 100));
+  // welcome frame is delivered synchronously in flush; the incoming promise
+  // chain in the transport processes it (deriveTag is async crypto) — await
+  // the welcome promise directly instead of sleeping.
   const welcome = await welcomeP;
   return { client, store, dir, connId, end, welcome };
-}
-
-/** Wait N ms (lets async crypto / promise chains drain). */
-const tick = (ms = 20) => new Promise<void>(r => setTimeout(r, ms));
-
-/** Start an action, let signing complete, flush the relay, let ack be processed. */
-async function doAction<T>(
-  relay: InMemoryRelay,
-  connId: string,
-  actionP: Promise<T>,
-): Promise<T> {
-  await tick(30); // crypto sign completes, frame is on end.sent
-  await relay.flush(connId); // relay processes frame, sends ack/error back
-  await tick(10); // transport's #incoming chain processes the ack
-  return actionP;
 }
 
 function awaitMsg(client: GlobalChatClient, timeoutMs = 3000) {
@@ -101,11 +86,30 @@ function awaitPresence(client: GlobalChatClient, pred: (n: number) => boolean, t
   });
 }
 
-function awaitError(client: GlobalChatClient, timeoutMs = 3000) {
+function awaitError(client: GlobalChatClient, timeoutMs = 8_000) {
   return new Promise<import('./client-types.js').ChatRelayError>((resolve, reject) => {
     const timer = setTimeout(() => { unsub(); reject(new Error('awaitError timed out')); }, timeoutMs);
     const unsub = client.subscribe({ onError: e => { clearTimeout(timer); unsub(); resolve(e); } });
   });
+}
+
+/**
+ * Start an action, wait for the signed frame to appear in end.sent, flush the
+ * relay, then return the action result. No fixed sleeps: signing completion is
+ * observed via waitForSent(), and the ack is delivered synchronously inside
+ * flush() via end.receive() → the #incoming chain resolves it before flush
+ * returns its own promise.
+ */
+async function doAction<T>(
+  relay: InMemoryRelay,
+  connId: string,
+  end: ClientEnd,
+  actionP: Promise<T>,
+): Promise<T> {
+  const before = end.sent.length;
+  await end.waitForSent(before + 1); // wait for crypto sign to complete
+  await relay.flush(connId);         // relay processes frame, delivers ack/error synchronously
+  return actionP;
 }
 
 // ---------------------------------------------------------------------------
@@ -142,7 +146,7 @@ describe('GlobalChatClient <-> Room e2e', () => {
     const a = await makeUser('alice', 'ip1');
     const b = await makeUser('bob', 'ip2');
     const msgP = awaitMsg(b.client);
-    const result = await doAction(relay, a.connId, a.client.post('Hello from alice'));
+    const result = await doAction(relay, a.connId, a.end, a.client.post('Hello from alice'));
     expect(result.ok).toBe(true);
     const msg = await msgP;
     expect(msg.text).toBe('Hello from alice');
@@ -151,8 +155,8 @@ describe('GlobalChatClient <-> Room e2e', () => {
 
   it('a third user joining later receives backlog in order', async () => {
     const a = await makeUser('alice', 'ip1');
-    expect((await doAction(relay, a.connId, a.client.post('first'))).ok).toBe(true);
-    expect((await doAction(relay, a.connId, a.client.post('second'))).ok).toBe(true);
+    expect((await doAction(relay, a.connId, a.end, a.client.post('first'))).ok).toBe(true);
+    expect((await doAction(relay, a.connId, a.end, a.client.post('second'))).ok).toBe(true);
     const c = await makeUser('charlie', 'ip3');
     expect(c.welcome.backlog.map(m => m.text)).toEqual(['first', 'second']);
     a.client.close(); c.client.close();
@@ -170,12 +174,12 @@ describe('GlobalChatClient <-> Room e2e', () => {
 
   it('a rate-limited post surfaces the relay refusal with a wait time', async () => {
     const a = await makeUser('alice', 'ip1');
-    // Burst=5; post 6 quickly, 6th should be rate_limited
+    // Burst=5; post 6 quickly, 6th should be rate_limited.
+    // Start all 6 concurrently, then wait for all 6 signed frames before flushing.
     const posts: Promise<Awaited<ReturnType<typeof a.client.post>>>[] = [];
     for (let i = 0; i < 6; i++) posts.push(a.client.post(`msg${i}`));
-    await tick(50); // all 6 sign operations complete
+    await a.end.waitForSent(6); // all 6 sign operations complete
     await relay.flush(a.connId); // relay processes all 6; 6th is rate_limited
-    await tick(20); // acks/errors processed
     const results = await Promise.all(posts);
     const limited = results.filter(r => !r.ok && r.code === 'rate_limited');
     expect(limited.length).toBeGreaterThan(0);
@@ -193,7 +197,7 @@ describe('GlobalChatClient <-> Room e2e', () => {
     const maint = await makeMaintainer('maint');
     const victim = await makeUser('victim', 'ip-v');
     const victimErr = awaitError(victim.client);
-    const banned = await doAction(relay, maint.connId, maint.client.admin('ban', victim.identity.pubkey));
+    const banned = await doAction(relay, maint.connId, maint.end, maint.client.admin('ban', victim.identity.pubkey));
     expect(banned.ok).toBe(true);
     expect((await victimErr).code).toBe('banned');
     expect(victim.end.closed).toBe(true);
@@ -209,9 +213,9 @@ describe('GlobalChatClient <-> Room e2e', () => {
     const errP = awaitError(client2);
     await client2.connect();
     end2.triggerOpen();
-    await tick(100); // hello sign completes (100ms tolerates loaded CI runners)
-    await relay.flush(connId2); // relay sends banned error back
-    await tick(50); // transport processes error
+    // Wait for hello sign to complete (queued into end2.sent) before flushing.
+    await end2.waitForSent(1);
+    await relay.flush(connId2); // relay sends banned error back synchronously
     expect((await errP).code).toBe('banned');
     maint.client.close(); victim.client.close(); client2.close();
   });
@@ -226,7 +230,7 @@ describe('GlobalChatClient <-> Room e2e', () => {
     maint.client.subscribe({ onError: e => maintErrors.push(e.code) });
     const presenceP = awaitPresence(bystander.client, n => n === 2);
 
-    const banned = await doAction(relay, maint.connId, maint.client.admin('ban', victim.identity.pubkey));
+    const banned = await doAction(relay, maint.connId, maint.end, maint.client.admin('ban', victim.identity.pubkey));
     expect(banned.ok).toBe(true);
     expect(await presenceP).toBe(2);
     expect(bystanderErrors).toEqual([]);
@@ -237,7 +241,7 @@ describe('GlobalChatClient <-> Room e2e', () => {
     // Both remaining users are still live: a post from the bystander is acked
     // and reaches the maintainer.
     const msgP = awaitMsg(maint.client);
-    const posted = await doAction(relay, bystander.connId, bystander.client.post('still here'));
+    const posted = await doAction(relay, bystander.connId, bystander.end, bystander.client.post('still here'));
     expect(posted.ok).toBe(true);
     expect((await msgP).text).toBe('still here');
     maint.client.close(); bystander.client.close(); victim.client.close();
@@ -245,7 +249,7 @@ describe('GlobalChatClient <-> Room e2e', () => {
 
   it('a non-maintainer admin action is refused with its own result', async () => {
     const a = await makeUser('alice', 'ip-a');
-    const result = await doAction(relay, a.connId, a.client.admin('mode', 'closed'));
+    const result = await doAction(relay, a.connId, a.end, a.client.admin('mode', 'closed'));
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.code).toBe('forbidden');
     expect(await relay.store.getRoomMode()).toBe('open');
@@ -256,11 +260,11 @@ describe('GlobalChatClient <-> Room e2e', () => {
     const maint = await makeMaintainer('maint2');
     const a = await makeUser('alice', 'ip-a');
     const modeP = new Promise<string>(resolve => { a.client.subscribe({ onMode: resolve }); });
-    const modeResult = await doAction(relay, maint.connId, maint.client.admin('mode', 'readonly'));
+    const modeResult = await doAction(relay, maint.connId, maint.end, maint.client.admin('mode', 'readonly'));
     expect(modeResult.ok).toBe(true);
     expect(await modeP).toBe('readonly');
 
-    const result = await doAction(relay, a.connId, a.client.post('should fail'));
+    const result = await doAction(relay, a.connId, a.end, a.client.post('should fail'));
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.code).toBe('readonly');
     maint.client.close(); a.client.close();
@@ -268,7 +272,7 @@ describe('GlobalChatClient <-> Room e2e', () => {
 
   it('three distinct reports hide a message for everyone', async () => {
     const a = await makeUser('alice', 'ip-a');
-    const postResult = await doAction(relay, a.connId, a.client.post('bad content'));
+    const postResult = await doAction(relay, a.connId, a.end, a.client.post('bad content'));
     expect(postResult.ok).toBe(true);
     const msgId = (postResult as { ok: true; id: string }).id;
     const deleted: string[] = [];
@@ -276,13 +280,13 @@ describe('GlobalChatClient <-> Room e2e', () => {
 
     for (let i = 0; i < 3; i++) {
       const r = await makeUser(`reporter${i}`, `ip-r${i}`);
-      const reported = await doAction(relay, r.connId, r.client.report(msgId));
+      const reported = await doAction(relay, r.connId, r.end, r.client.report(msgId));
       expect(reported.ok).toBe(true);
       if (reported.ok) expect(reported.id).not.toBe(msgId); // ack carries the report's own id
       expect(deleted).toEqual(i < 2 ? [] : [msgId]);
       r.client.close();
     }
-    const self = await doAction(relay, a.connId, a.client.report(msgId));
+    const self = await doAction(relay, a.connId, a.end, a.client.report(msgId));
     expect(self.ok).toBe(false); // deleted (and own) message cannot be reported
     expect((await relay.store.getBacklog(50)).some(m => m.id === msgId)).toBe(false);
     a.client.close();
@@ -333,8 +337,11 @@ describe('GlobalChatClient <-> Room e2e', () => {
     const client3 = new GlobalChatClient({ url: 'ws://127.0.0.1/global', identity: s4,
       WebSocket: relay.socketFactory(end3), now: () => t0 });
     const errP = awaitError(client3);
-    await client3.connect(); end3.triggerOpen(); await tick(100); // 100ms tolerates loaded CI
-    await relay.flush(connId3); await tick(50);
+    await client3.connect();
+    end3.triggerOpen();
+    // Wait for hello sign to complete before flushing — no fixed sleep.
+    await end3.waitForSent(1);
+    await relay.flush(connId3);
     const err = await errP;
     expect(err.code).toBe('name_change_too_soon');
     expect(err.retryAfterMs).toBe(600_000);

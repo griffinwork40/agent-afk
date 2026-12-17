@@ -12,6 +12,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { RequestTurn } from '../../shared/request-trace.js';
 import type { ProviderUsage } from '../../../provider.js';
 import type { SOFT_DEADLINE_WIND_DOWN } from '../../shared/soft-deadline.js';
 import type { TOOL_USE_LOOP_CAPPED } from '../../shared/tool-loop-cap.js';
@@ -80,6 +81,7 @@ export class TurnAccumulator {
 
   /** Correlation id for this turn's trace events. */
   readonly taskId: string = randomUUID();
+  readonly requests = new RequestTurn(this.taskId);
 
   /** Wall-clock origin for `durationMs` on every terminal event. */
   readonly startedAt: number = Date.now();

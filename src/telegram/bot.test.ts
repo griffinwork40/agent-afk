@@ -8,6 +8,7 @@ import { isRateLimitError, isNetworkError } from './error-utils';
 import * as skillBridge from '../agent/tools/skill-bridge.js';
 import type { IAgentSession, AgentConfig, SessionState, OutputEvent } from '../agent/types';
 import type { Context, Telegraf } from 'telegraf';
+import { waitFor } from '../__test-utils__/wait-for.js';
 
 // Mock agent session with streaming
 class MockAgentSession implements IAgentSession {
@@ -411,7 +412,7 @@ describe('TelegramBot', () => {
       const started = bot.start();
       void started.catch(() => {});
 
-      await vi.waitFor(() => expect(setCommands).toHaveBeenCalledOnce());
+      await waitFor(() => expect(setCommands).toHaveBeenCalledOnce());
       await started;
       expect(launch).toHaveBeenCalledOnce();
       expect(bot.getStats().running).toBe(true);

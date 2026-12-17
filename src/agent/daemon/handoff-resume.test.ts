@@ -18,6 +18,7 @@ import { resumeQueueDir } from './handoff-maintenance.js';
 import { elicitationRouter, type ElicitationHandler } from '../elicitation-router.js';
 import type { AgentSession } from '../session/agent-session.js';
 import type { AgentConfig } from '../types.js';
+import { waitFor } from '../../__test-utils__/wait-for.js';
 
 vi.mock('../../telegram/push.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../telegram/push.js')>()),
@@ -103,7 +104,7 @@ describe('answered handoff resume keeps the task context', () => {
 
     s.startHandoffMaintenance(INTERVAL);
     await vi.advanceTimersByTimeAsync(INTERVAL);
-    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
     expect(String(sendMessage.mock.calls[1]?.[0])).toContain('[Resumed task');
     expect(spawnedCwds).toEqual([pinnedCwd, pinnedCwd]);
   });
@@ -119,7 +120,7 @@ describe('resume overlap identity is the original task id', () => {
 
     s.startHandoffMaintenance(INTERVAL);
     await vi.advanceTimersByTimeAsync(INTERVAL);
-    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
 
     const fired = await s.tick('task-x');
     expect(fired).toMatchObject({ status: 'skipped', skipReason: 'overlap', taskId: 'task-x' });
@@ -136,7 +137,7 @@ describe('resume overlap identity is the original task id', () => {
     sendMessage.mockReturnValueOnce(run.promise);
 
     const cronRun = s.tick('task-x');
-    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
     s.startHandoffMaintenance(INTERVAL);
     await vi.advanceTimersByTimeAsync(INTERVAL * 2);
     expect(sendMessage).toHaveBeenCalledTimes(1);
@@ -145,7 +146,7 @@ describe('resume overlap identity is the original task id', () => {
     run.resolve();
     await cronRun;
     await vi.advanceTimersByTimeAsync(INTERVAL);
-    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
     expect(String(sendMessage.mock.calls[1]?.[0])).toContain('[Resumed task');
   });
 });
@@ -166,7 +167,7 @@ describe('startup ordering', () => {
 
     makeScheduler().startHandoffMaintenance(INTERVAL);
 
-    await vi.waitFor(async () => {
+    await waitFor(async () => {
       expect((await readHandoff('q-parked', handoffsDir))?.status).toBe('expired');
       expect(existsSync(leased) ? readdirSync(leased).filter((f) => f.endsWith('.json')) : []).toEqual([]);
     });
