@@ -149,7 +149,7 @@ export function buildAgentSession(deps: BuildAgentSessionDeps, sharedMemoryStore
     ...(deps.baseUrl !== undefined ? { baseUrl: deps.baseUrl } : {}),
     ...(deps.enableFileCheckpointing !== undefined ? { enableFileCheckpointing: deps.enableFileCheckpointing } : {}),
     providerFactory: deps.providerFactory,
-  }), undefined, undefined, sharedMemoryStore, deps.noRecall ? { noRecall: true } : undefined), undefined, undefined, sharedMemoryStore))), deps.traceWriter);
+  }), undefined, undefined, sharedMemoryStore, deps.noRecall ? { noRecall: true } : undefined), undefined, undefined, sharedMemoryStore, deps.noRecall ? { noRecall: true } : undefined))), deps.traceWriter);
 }
 
 /**
