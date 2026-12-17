@@ -346,17 +346,23 @@ jobs:
       - name: Install bubblewrap (Linux sandbox runtime tests, issue #4590)
         # bwrap is required by bash-sandbox.runtime.test.ts when AFK_SANDBOX_REQUIRED=1.
         # Only Linux supports the bwrap backend; macOS uses sandbox-exec (pre-installed).
-        # Retry loop: apt mirror DNS can fail transiently (observed 2026-11-11, azure.archive.ubuntu.com).
-        # We refresh the package index on each retry and fail hard if all attempts are exhausted
-        # so the AFK_SANDBOX_REQUIRED guarantee (issue #4590) is never silently bypassed.
         if: runner.os == 'Linux'
+        timeout-minutes: 5
         run: |
-          for attempt in 1 2 3 4 5; do
-            sudo apt-get update -y && sudo apt-get install -y bubblewrap && break
-            echo "apt attempt $attempt failed; retrying in ${attempt}s…"
-            sleep "$attempt"
-            [ "$attempt" -lt 5 ] || { echo "All apt attempts exhausted"; exit 1; }
+          # A third-party runner repo (e.g. packages.microsoft.com returning 403)
+          # can fail `apt-get update` even when Ubuntu's own index is usable, so a
+          # failed update only warns. The install itself is retried because the
+          # Ubuntu mirror can also fail transiently (DNS, observed 2026-11-11), and
+          # the step still fails hard if bwrap is missing so the
+          # AFK_SANDBOX_REQUIRED guarantee (issue #4590) is never silently bypassed.
+          for attempt in 1 2 3; do
+            sudo apt-get -o Acquire::Retries=3 update || echo '::warning::apt update incomplete; trying available indexes'
+            if sudo apt-get -o Acquire::Retries=3 install -y bubblewrap; then break; fi
+            [ "$attempt" -lt 3 ] || { echo 'All apt install attempts exhausted'; exit 1; }
+            echo "apt install attempt $attempt failed; retrying in $((attempt * 5))s"
+            sleep "$((attempt * 5))"
           done
+          command -v bwrap
 
       - name: Test
         env:
