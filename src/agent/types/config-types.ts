@@ -332,6 +332,20 @@ export interface AgentConfig {
   episodeRecall?: string;
 
   /**
+   * Project-recall block (`<project-recall>` block) populated by
+   * {@link injectProjectRecall} at top-level surfaces when
+   * `AFK_FACT_RECALL=1`. Carries facts from the memory archive that match
+   * the current project name (basename of cwd). Placed in the volatile tail
+   * of the system prompt, before `episodeRecall`, so it never thrashes the
+   * stable-prefix cache.
+   *
+   * Unset when `AFK_FACT_RECALL` is not `'1'` or no relevant facts exist.
+   * Empty / whitespace is treated as absent by the provider assembler.
+   * Never set for child sessions (subagents / skills).
+   */
+  projectRecall?: string;
+
+  /**
    * Active goal prompt fragment — injected into the system prompt between
    * hot memory and the `# Environment` block. Built by
    * `buildGoalPromptFragment()` at session construction; empty string or

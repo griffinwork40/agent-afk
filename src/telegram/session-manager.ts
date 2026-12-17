@@ -23,6 +23,7 @@ import { demandLoadSidecar } from './session-manager.demand-load.js';
 import { loadSessionsFromDisk, saveSessionsToDisk } from './session-manager.disk-io.js';
 import { listChatSessionsImpl, switchToSessionImpl } from './session-manager.switcher.js';
 import { buildAndRegisterSession } from './session-manager.session-builder.js';
+import { MemoryStore } from '../agent/memory/index.js';
 import { beginConversationResetImpl, finishConversationResetImpl, resetSessionImpl } from './session-manager.reset.js';
 import { palette } from '../cli/palette.js';
 
@@ -170,6 +171,13 @@ export interface SessionManagerOptions {
   registry?: SessionRegistry;
 
   /**
+   * Shared MemoryStore passed to injectProjectRecall / injectEpisodeRecall so
+   * the Telegram surface does not open a second SQLite handle per session.
+   * When omitted, SessionManager creates one lazily at construction time.
+   */
+  memoryStore?: MemoryStore;
+
+  /**
    * Called fire-and-forget when a new session is created and a wave-manifest
    * resumption offer is available. The caller (TelegramBot) is responsible for
    * forwarding the offer text to the chat. Never invoked when no offers exist.
@@ -201,8 +209,8 @@ export interface SessionManagerOptions {
  * lives in the `Required` half because the constructor always fills it in.
  */
 type ResolvedSessionManagerOptions = Required<
-  Omit<SessionManagerOptions, 'createSession' | 'settingSources' | 'thinking' | 'effort' | 'botCwd' | 'permissionMode' | 'registry' | 'onResumptionOffer' | 'onInjectableForRoute'>
-> & Pick<SessionManagerOptions, 'createSession' | 'settingSources' | 'thinking' | 'effort' | 'botCwd' | 'permissionMode' | 'registry' | 'onResumptionOffer' | 'onInjectableForRoute'>;
+  Omit<SessionManagerOptions, 'createSession' | 'settingSources' | 'thinking' | 'effort' | 'botCwd' | 'permissionMode' | 'registry' | 'onResumptionOffer' | 'onInjectableForRoute' | 'memoryStore'>
+> & Pick<SessionManagerOptions, 'createSession' | 'settingSources' | 'thinking' | 'effort' | 'botCwd' | 'permissionMode' | 'registry' | 'onResumptionOffer' | 'onInjectableForRoute' | 'memoryStore'>;
 
 export class SessionManager {
   private sessions = new Map<string, IAgentSession>();
@@ -255,6 +263,7 @@ export class SessionManager {
       onResumptionOffer: options.onResumptionOffer,
       onInjectableForRoute: options.onInjectableForRoute,
       idleSessionMs: options.idleSessionMs ?? 4 * 60 * 60 * 1000,
+      memoryStore: options.memoryStore ?? new MemoryStore(),
     };
     // Periodic eviction keeps the sessionData AND idle-session maps bounded
     // during long uptime (#1657, #1662). Fire-and-forget: the async return is
@@ -753,7 +762,7 @@ export class SessionManager {
       ...this.sessionData.keys(),
     ]);
     for (const key of allKeys) clearElicitationRouteForKey(key, this.sessionStats, this.sessionData);
-    await Promise.all([...this.sessions.values()].map(s => s.close().catch(e => console.error(palette.error(`Error closing session: ${e instanceof Error ? e.message : String(e)}`)))));
+    await Promise.all([...this.sessions.values()].map(s => s.close().catch(e => console.error(palette.error(`Error closing session: ${e instanceof Error ? e.message : String(e)}`)))));    this.options.memoryStore?.close();
     this.sessions.clear();
   }
 

@@ -142,6 +142,7 @@ async function runConnection(options: AcpServerOptions): Promise<void> {
   /** Wait until the write queue has capacity (no-op when queueMax is 0). */
   const waitForQueueCapacity = (): Promise<void> | undefined => {
     if (queueMax === 0 || queueDepth < queueMax) return undefined;
+    log(`[acp] write queue full (depth=${queueDepth}/${queueMax}); applying backpressure`);
     return new Promise<void>((resolve) => { drainWaiters.push(resolve); });
   };
   const track = (p: Promise<void>): void => {

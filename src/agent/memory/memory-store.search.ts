@@ -21,7 +21,7 @@ import type { Fact, SearchOpts } from './types.js';
  *
  * @param db    Open SQLite database handle (caller guarantees non-null).
  * @param query FTS5 query string (may use operators, phrases, prefix*).
- * @param opts  Optional filters: category, since, source_surface, limit.
+ * @param opts  Optional filters: category, excludeCategory, since, source_surface, limit.
  * @returns     Matching facts with updated access_count / last_accessed.
  */
 export function searchFactsImpl(
@@ -36,6 +36,10 @@ export function searchFactsImpl(
   if (opts?.category) {
     conditions.push('f.category = ?');
     params.push(opts.category);
+  }
+  if (opts?.excludeCategory) {
+    conditions.push('f.category != ?');
+    params.push(opts.excludeCategory);
   }
   if (opts?.since) {
     conditions.push('f.created_at >= ?');

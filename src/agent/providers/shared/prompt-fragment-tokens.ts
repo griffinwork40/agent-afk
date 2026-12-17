@@ -30,6 +30,8 @@ export interface PromptFragments {
   environment?: string;
   manifest?: string;
   agentTypeListing?: string;
+  /** Project-recall block; placed in the volatile tail before episodeRecall. */
+  projectRecall?: string;
   /** Episode-recall block; placed in the volatile tail (#4680). */
   episodeRecall?: string;
 }
@@ -78,6 +80,7 @@ export function logStablePartsTokens(
     goalPrompt?: string;
     manifest: string;
     agentTypeListing?: string;
+    projectRecall?: string;
     episodeRecall?: string;
   },
 ): void {
