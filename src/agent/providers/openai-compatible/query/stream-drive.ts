@@ -237,6 +237,9 @@ export async function* driveStream<TEvent>(
             buildRetryMeta(action),
           );
           if (userAborted) return null;
+          // Persistent-deadline recheck: if the deadline fired during the retry
+          // sleep, end the turn cleanly instead of re-sending the request (#5815).
+          if (ctx.shouldStop && await ctx.shouldStop()) return null;
           continue;
         }
         if (action.kind === 'fatal') {
