@@ -31,6 +31,15 @@ const HOOK_SEMANTICS =
   '(crashed, live, or recorded before this event existed) has UNKNOWN hook volume, ' +
   'not zero. To find blocks, filter with where {"payload.decision":"block"}.';
 
+/** Shared id semantics: `sessionId` is the trace label, `sdkSessionId` the SDK id. */
+const SESSION_ID_SEMANTICS =
+  '\n\nIDS: `sessionId` in results is the witness trace label (the trace directory name), ' +
+  'which is often NOT the SDK session id. When the trace recorded it, results also carry ' +
+  '`sdkSessionId` (per result for read_witness, per match for search_witness): the root ' +
+  "session's id (not an in-process subagent's) that journals and session sidecars are keyed by, " +
+  'and the most direct id to pass to ' +
+  'read_journal or get_facet. read_journal also accepts the trace label itself.';
+
 export const readWitnessTool: AnthropicToolDef = {
   name: 'read_witness',
   category: 'read',
@@ -47,6 +56,7 @@ export const readWitnessTool: AnthropicToolDef = {
     'tool output. Use read_journal to access full conversation content, ' +
     'tool arguments, and tool output from a session\'s message journal. ' +
     'To recall cross-session context by topic, use memory_search.' +
+    SESSION_ID_SEMANTICS +
     HOOK_SEMANTICS,
   input_schema: {
     type: 'object',
@@ -103,6 +113,7 @@ export const searchWitnessTool: AnthropicToolDef = {
     'Use read_journal to access full conversation content, tool arguments, ' +
     'and tool output from a session\'s message journal. ' +
     'To recall cross-session context by topic, use memory_search.' +
+    SESSION_ID_SEMANTICS +
     HOOK_SEMANTICS,
   input_schema: {
     type: 'object',
