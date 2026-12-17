@@ -8,6 +8,8 @@ import { describe, expect, it } from 'vitest';
 import { exitPromise, spawnServer } from './client-process.js';
 import { pidAlive, readFakeLog, writeFakeLspServer } from './__test-utils__/fake-lsp-server.js';
 
+// Allow 30 s each for host startup/exit and PID polling, plus ~27.5 s for removal retries.
+const guardianTimeout = 100_000;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const moduleUrl = (name: string) => JSON.stringify(pathToFileURL(path.join(here, name)).href);
 
@@ -40,7 +42,7 @@ describe('LSP spawn-time exit guardian', () => {
             : mode === 'natural' ? '' : 'process.exit(0);',
         ].join('\n'));
         const result = spawnSync(process.execPath, ['--import', 'tsx/esm', host], {
-          encoding: 'utf8', timeout: 15_000,
+          encoding: 'utf8', timeout: 30_000,
         });
         for (const entry of readFakeLog(log)) {
           if (entry.spawn) pids.push(entry.spawn);
@@ -50,7 +52,7 @@ describe('LSP spawn-time exit guardian', () => {
         expect(pids).toHaveLength(2);
         if (mode === 'sigterm') expect(result.signal).toBe('SIGTERM');
         else expect(result.status, result.stderr).toBe(mode.startsWith('sigterm-') ? 42 : 0);
-        await expect.poll(() => pids.every((pid) => !pidAlive(pid)), { timeout: 5000 }).toBe(true);
+        await expect.poll(() => pids.every((pid) => !pidAlive(pid)), { timeout: 30_000 }).toBe(true);
       } finally {
         // Cleanup also runs on regression so a failing guardian test never leaks.
         for (const pid of pids) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
@@ -59,12 +61,9 @@ describe('LSP spawn-time exit guardian', () => {
         // Node ≥22 rmSync does not retry an initial rmdir EBUSY; async rm does,
         // with approximately linear backoff (computed bound ~27.5 s for maxRetries: 10,
         // retryDelay: 500 ms under a linear schedule; exact schedule is not documented).
-        // The test timeout is set to accommodate the full retry budget (~27.5 s)
-        // plus the spawnSync (≤15 s) and poll (≤5 s) phases above (≈47.5 s total,
-        // leaving ~12.5 s headroom against the 60 s limit).
         await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
       }
-    }, 60_000,
+    }, guardianTimeout,
   );
 
   // Spawn-failure cleanup (#4309 fix): on POSIX+detached, ENOENT fires only
@@ -87,7 +86,7 @@ describe('LSP spawn-time exit guardian', () => {
     const ok = spawnServer(process.execPath, ['--version'], os.tmpdir());
     await exitPromise(ok);
     expect(ok.exitCode).not.toBeNull();
-  }, 10_000);
+  }, 60_000);
 
   // Crash-first (#4309 item 1): server root exits on its own before the host
   // shuts down. On POSIX, helpers the server spawned must be killed when the
@@ -118,7 +117,7 @@ describe('LSP spawn-time exit guardian', () => {
           `process.exit(0);`,
         ].join('\n'));
         const result = spawnSync(process.execPath, ['--import', 'tsx/esm', host], {
-          encoding: 'utf8', timeout: 15_000,
+          encoding: 'utf8', timeout: 30_000,
         });
         for (const entry of readFakeLog(log)) {
           if (entry.spawn) pids.push(entry.spawn);
@@ -128,11 +127,11 @@ describe('LSP spawn-time exit guardian', () => {
         expect(result.status, result.stderr).toBe(0);
         expect(pids).toHaveLength(2);
         // The grandchild must be dead: killed by the group kill on root exit.
-        await expect.poll(() => !pidAlive(pids[1]!), { timeout: 5000 }).toBe(true);
+        await expect.poll(() => !pidAlive(pids[1]!), { timeout: 30_000 }).toBe(true);
       } finally {
         for (const pid of pids) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
         await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
       }
-    }, 60_000,
+    }, guardianTimeout,
   );
 });

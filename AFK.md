@@ -27,6 +27,8 @@ pnpm audit:filesize:update                         # regenerate baseline after a
 pnpm audit:funcsize:check                          # 200-line function ceiling
 pnpm audit:funcsize:update                         # regenerate function baseline
 pnpm audit:module-state:check                      # no duplicated singletons across siblings
+pnpm audit:test-waits:check                        # no new bare vi.waitFor calls or fixed sleeps in tests
+pnpm audit:test-waits:update                       # regenerate baseline after migration
 pnpm audit:clones:check                            # no NEW copy-paste clones vs origin/main
 pnpm fix:pins:check                                # SHA-256 pins for vendored agents + bundled skills
 pnpm audit:deps                                    # pnpm audit --audit-level=critical --prod
