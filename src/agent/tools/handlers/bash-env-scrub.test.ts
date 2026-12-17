@@ -40,13 +40,16 @@ describe('scrubBashEnv', () => {
 });
 
 describe('buildGateEnv', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it('strips AFK_WHATIF_EPISODE and AFK_WHATIF_TOOL_LOG from gate env', () => {
     vi.stubEnv('AFK_WHATIF_EPISODE', 'ep-abc');
     vi.stubEnv('AFK_WHATIF_TOOL_LOG', '/tmp/tool.log');
     const result = buildGateEnv();
     expect(result['AFK_WHATIF_EPISODE']).toBeUndefined();
     expect(result['AFK_WHATIF_TOOL_LOG']).toBeUndefined();
-    vi.unstubAllEnvs();
   });
 
   it('leaves non-credential, non-scrubbed vars intact', () => {
@@ -55,6 +58,5 @@ describe('buildGateEnv', () => {
     const result = buildGateEnv();
     expect(result['MY_CUSTOM_VAR']).toBe('keep-me');
     expect(result['AFK_WHATIF_EPISODE']).toBeUndefined();
-    vi.unstubAllEnvs();
   });
 });

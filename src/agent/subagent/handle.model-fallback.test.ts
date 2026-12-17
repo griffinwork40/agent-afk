@@ -5,6 +5,7 @@ import { AbortGraph } from '../abort-graph.js';
 import { ModelRejectedError } from '../providers/shared/model-rejected-error.js';
 import { InMemoryTraceWriter } from '../trace/index.js';
 import { MODEL_FALLBACK_WARNING_PREFIX, type HandleModelFallback } from './handle.model-fallback.js';
+import { waitFor } from '../../__test-utils__/wait-for.js';
 
 type Script = (signal: AbortSignal) => AsyncGenerator<OutputEvent>;
 
@@ -137,7 +138,7 @@ describe('SubagentHandleImpl — default-tier model fallback', () => {
     };
     const ctx = makeHandle(session(fail(rejected())), { second: session(hang) });
     const p = ctx.handle.runToResult('go');
-    await vi.waitFor(() => expect(ctx.createSession).toHaveBeenCalled());
+    await waitFor(() => expect(ctx.createSession).toHaveBeenCalled());
     ctx.controller.abort('parent');
     release();
     const result = await p;

@@ -2840,8 +2840,12 @@ describe('printTurnFooter — fresh footprint beats stale sampler ratio', () => 
 
     const joined = written.join('\n');
     expect(joined).not.toContain('OVER');
-    // Limit text reflects 828_400 → '828.4k'
-    expect(joined).not.toContain('128'); // static 128k limit not used
+    // At 16.9% the tier is 'quiet' — no context line is emitted at all, so the
+    // static 128k limit string must not appear (it would indicate the sampler
+    // detail was ignored and the old API-key-unaware path was taken).
+    expect(joined).not.toContain('128');
+    // The duration line is always present — sanity check the footer ran.
+    expect(joined).toContain('1s');
   });
 
   it('renders near/over tier from live footprint even when sampler has a stale low ratio', () => {

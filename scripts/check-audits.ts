@@ -64,6 +64,7 @@ export const AUDIT_GATES: readonly string[] = [
   'audit:layer:check',
   'audit:module-state:check',
   'audit:posix:check',
+  'audit:test-waits:check',
   'audit:clones:check',
   'fix:pins:check',
 ];

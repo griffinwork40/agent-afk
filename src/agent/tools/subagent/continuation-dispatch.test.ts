@@ -13,6 +13,7 @@ import { instrumentHandleForChain, annotateChainResult, actorIdentity, JOURNAL_F
 import { admitContinuationCall } from './continuation-run.js';
 import { CHECKPOINT_CAPTURE_DEADLINE_MS } from '../../subagent/continuation-guards.js';
 import { InMemoryTraceWriter } from '../../trace/writer.js';
+import { waitFor } from '../../../__test-utils__/wait-for.js';
 
 const degraded = (w: InMemoryTraceWriter) => w.events
   .filter((e) => e.kind === 'session_phase' && (e.payload as { phase: string }).phase === 'continuation_settle_degraded')
@@ -203,7 +204,7 @@ describe('continuation dispatch wiring', () => {
     const h = handleFor(cappedResult());
     instrumentHandleForChain(h as never, { registry, chain, cwd: undefined, journalUsable: () => true, flushJournal });
     await (h.runToResult as (x: string) => Promise<unknown>)('x'); // the result does not wait for the flush
-    await vi.waitFor(() => expect(flushJournal).toHaveBeenCalled());
+    await waitFor(() => expect(flushJournal).toHaveBeenCalled());
     expect(chain.inFlight).toBe(true); // not cleared before the journal is on disk
     expect(chain.settling).toBeDefined();
     drain();
@@ -226,7 +227,7 @@ describe('continuation dispatch wiring', () => {
     expect(chain.inFlight).toBe(true);
     expect(chain.settling).toBeDefined();
     drain();
-    await vi.waitFor(() => expect(capture).toHaveBeenCalledWith(tmpdir()));
+    await waitFor(() => expect(capture).toHaveBeenCalledWith(tmpdir()));
     expect(chain.inFlight).toBe(true); // checkpoint still running
     checkpointDone({ cwd: tmpdir(), git: false });
     await chain.settling;
@@ -269,7 +270,7 @@ describe('continuation dispatch wiring', () => {
       await (h1.runToResult as (x: string) => Promise<unknown>)('x');
       await vi.advanceTimersByTimeAsync(JOURNAL_FLUSH_TIMEOUT_MS + 1);
       await c1.settling;
-      await vi.waitFor(() => expect(degraded(w1)).toEqual([{ chainId: c1.chainId, childId: 'child-1', reason: 'flush_timeout' }]));
+      await waitFor(() => expect(degraded(w1)).toEqual([{ chainId: c1.chainId, childId: 'child-1', reason: 'flush_timeout' }]));
 
       // checkpoint unavailable (hung capture)
       const w2 = new InMemoryTraceWriter();
@@ -279,7 +280,7 @@ describe('continuation dispatch wiring', () => {
       await (h2.runToResult as (x: string) => Promise<unknown>)('x');
       await vi.advanceTimersByTimeAsync(CHECKPOINT_CAPTURE_DEADLINE_MS + 1);
       await c2.settling;
-      await vi.waitFor(() => expect(degraded(w2)).toEqual([{ chainId: c2.chainId, childId: 'child-1', reason: 'checkpoint_unavailable' }]));
+      await waitFor(() => expect(degraded(w2)).toEqual([{ chainId: c2.chainId, childId: 'child-1', reason: 'checkpoint_unavailable' }]));
       expect(c2.inFlight).toBe(false);
     } finally {
       vi.useRealTimers();
@@ -297,7 +298,7 @@ describe('continuation dispatch wiring', () => {
     await c3.settling;
     expect(c3.inFlight).toBe(false);
     expect(c3.latestChildId).toBeUndefined();
-    await vi.waitFor(() => expect(degraded(w3)).toEqual([{ chainId: c3.chainId, childId: 'child-1', reason: 'error' }]));
+    await waitFor(() => expect(degraded(w3)).toEqual([{ chainId: c3.chainId, childId: 'child-1', reason: 'error' }]));
 
     // a clean settle emits nothing
     const w4 = new InMemoryTraceWriter();
@@ -348,7 +349,7 @@ describe('continuation dispatch wiring', () => {
     expect(payloadResult.continuation?.chainId).toMatch(/^chain_/);
     const delivered = cappedResult();
     resolveRun(delivered);
-    await vi.waitFor(() => expect(bg.get(promoted[0]!.jobId)?.status).toBe('completed'));
+    await waitFor(() => expect(bg.get(promoted[0]!.jobId)?.status).toBe('completed'));
     const chainId = payloadResult.continuation!.chainId;
     expect(delivered.message!.content).toContain(`[continuation: chain_id=${chainId}`);
     expect((delivered as ToolResultWithChain & SubagentResult).continuation?.chainId).toBe(chainId);
@@ -407,7 +408,7 @@ describe('continuation dispatch wiring', () => {
     const r = await exec.execute(call({ prompt: 'bg', mode: 'background' }));
     expect(r.isError, String(r.content)).not.toBe(true);
     const job = bg.list()[0]!;
-    await vi.waitFor(() => expect(bg.get(job.jobId)?.status).toBe('completed'));
+    await waitFor(() => expect(bg.get(job.jobId)?.status).toBe('completed'));
     const delivered = bg.get(job.jobId)!.result!;
     expect(delivered.continuation?.chainId).toMatch(/^chain_[0-9a-f]+$/);
     expect(delivered.continuation?.continuable).toBe(true);
