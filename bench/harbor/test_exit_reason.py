@@ -568,3 +568,19 @@ class TestOversizedResultJson:
         # With cap: head is outside window, tail has no pattern -> unclassified.
         assert result["category"] != "no_credential", \
             "stream cap not enforced: pre-cap content was read"
+
+
+@pytest.mark.parametrize("sep", ["\u2028", "\u2029", "\u0085"])
+def test_unicode_separator_in_chunk_does_not_split_event(tmp_path, sep):
+    """JSON.stringify leaves U+2028/U+2029/U+0085 raw inside strings. Splitting the
+    stream on them would turn chunk prose into quote-free 'plain' fragments."""
+    chunk = json.dumps({
+        "type": "chunk",
+        "chunk": {"type": "content", "content": f"before{sep}BudgetExceededError{sep}after"},
+    }, ensure_ascii=False)
+    assert sep in chunk
+    rate = "afk: error: Rate limit reached. The request was rejected (HTTP 429).\n"
+    trial = make_trial(tmp_path, "t", harbor_message(stdout=chunk))
+    (trial / "agent" / "afk-stream.txt").write_bytes((chunk + "\n" + rate).encode("utf-8"))
+    info = json.loads((trial / "result.json").read_text())["exception_info"]
+    assert classify_trial(trial, info)["category"] == "rate_limit"

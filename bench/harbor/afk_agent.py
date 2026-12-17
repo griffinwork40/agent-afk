@@ -63,6 +63,7 @@ from bench.harbor.afk_config import (
     build_config_write_command,
     validate_context_window,
 )
+from bench.harbor.exit_reason import plain_lines
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -141,22 +142,15 @@ def _has_budget_error_event(output: str) -> bool:
 
 
 def _plain_budget_cap_in_output(output: str) -> bool:
-    """True when any non-JSON line in output matches _BUDGET_CAP_PLAIN_RE.
+    """True when a plain line in output matches _BUDGET_CAP_PLAIN_RE.
 
-    Applies the legacy plain-text regex only to lines that do NOT parse as a
-    JSON object (i.e. json.loads does not return a dict).  Lines that start
-    with '{' but fail to parse are treated as plain text and are eligible for
-    matching.  This prevents model prose quoted inside a chunk event from
-    triggering a false AfkBudgetCapError.
+    "Plain" is exit_reason.plain_lines, the rule the report side also uses: a
+    line that starts with '{' or contains a double quote may be (part of) a
+    stream-json event holding model prose, whole or truncated, so it is never
+    matched.  The legacy classifier line ("afk: error: Session stopped: cost
+    ceiling reached ($X of $Y limit).", src/cli/errors/classifier.ts) has neither.
     """
-    for s, ev in _iter_ndjson_lines(output):
-        # Skip lines that are valid JSON objects — their content is escaped and
-        # must not be matched by the plain-text regex.
-        if isinstance(ev, dict):
-            continue
-        if _BUDGET_CAP_PLAIN_RE.search(s):
-            return True
-    return False
+    return any(_BUDGET_CAP_PLAIN_RE.search(line) for line in plain_lines(output))
 
 
 class AfkAgent(BaseInstalledAgent):
@@ -186,10 +180,10 @@ class AfkAgent(BaseInstalledAgent):
           (a) a stream-json error event with error.name == 'BudgetExceededError'
               (structural check via _has_budget_error_event, unaffected by JSON
               escaping inside chunk content)
-          (b) a non-JSON line matching _BUDGET_CAP_PLAIN_RE — the plain-text
-              classifier phrase from older afk versions.  The plain regex is
-              intentionally NOT applied to lines that parse as JSON objects, so
-              model prose quoting the phrase inside a {"type":"chunk",...} event
+          (b) a plain line (exit_reason.plain_lines) matching _BUDGET_CAP_PLAIN_RE,
+              the classifier phrase from older afk versions.  Lines that start
+              with '{' or contain a double quote are never matched, so model
+              prose inside a whole or truncated {"type":"chunk",...} event
               cannot trigger a false positive.
         """
         output = f"{result.stdout or ''}\n{result.stderr or ''}"

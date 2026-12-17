@@ -386,3 +386,31 @@ class TestDeepNestedJson:
         assert isinstance(exc, AfkBudgetCapError), (
             f"Expected AfkBudgetCapError, got {type(exc).__name__}"
         )
+
+
+# ---------------------------------------------------------------------------
+# Round 3 — a chunk line Harbor cut mid-event (unparseable, starts with '{')
+# must not reach the legacy plain-text regex.
+# ---------------------------------------------------------------------------
+
+class TestTruncatedChunkLine:
+    def _truncated_chunk(self) -> str:
+        line = json.dumps({
+            "type": "chunk",
+            "chunk": {"type": "content", "content": f"quoting: {_LEGACY_PLAIN} and more"},
+        })
+        cut = line[: line.index(_LEGACY_PLAIN) + len(_LEGACY_PLAIN)]
+        with pytest.raises(ValueError):
+            json.loads(cut)
+        return cut
+
+    def test_truncated_chunk_then_rate_limit_is_rate_limit_error(self) -> None:
+        stdout = self._truncated_chunk() + "\n" + _RATE_LIMIT_LINE
+        exc = _agent()._classify_exec_error("afk chat ...", _make_result(stdout))
+        assert isinstance(exc, ApiRateLimitError), type(exc).__name__
+        assert not isinstance(exc, AfkBudgetCapError)
+
+    def test_legacy_line_still_wins_after_truncated_chunk(self) -> None:
+        stdout = self._truncated_chunk() + "\nafk: error: " + _LEGACY_PLAIN
+        exc = _agent()._classify_exec_error("afk chat ...", _make_result(stdout))
+        assert isinstance(exc, AfkBudgetCapError), type(exc).__name__
