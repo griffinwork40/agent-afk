@@ -156,7 +156,7 @@ it('creates agent-framework dir with mode 0o700', async () => {
   const h = fakeHandle(groundingId, async () => ({ status: 'succeeded', message: { content: 'ok' } }));
   vi.spyOn(SubagentManager.prototype, 'forkSubagent').mockResolvedValue(h);
   expect(await ground()).toEqual({ content: 'ok' });
-  await vi.waitFor(() => expect(mkdirSpy).toHaveBeenCalled());
+  await waitFor(() => expect(mkdirSpy).toHaveBeenCalled());
   expect(mkdirSpy).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ recursive: true, mode: 0o700 }));
 });
 
