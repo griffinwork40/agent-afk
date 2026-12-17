@@ -84,19 +84,22 @@ const POLL_INTERVAL_MS = 250;
  *   the poll floor is load-bearing, not belt-and-braces.
  */
 /**
- * Identity of one ledger file generation (a `/clear` or `/rewind` replaces the
- * file). `dev`+`ino` alone is not enough: Linux filesystems reuse a freed inode
- * immediately, so a replacement can inherit the inode of an earlier generation
- * and SSE cursors (`<generation>:<position>`) from different generations would
- * collide. Birth time separates them; filesystems that report no birth time
- * (birthtimeMs 0) degrade to the previous dev+ino identity.
+ * Contract: identity of one ledger file generation (a `/clear` or `/rewind`
+ * replaces the file). `dev`+`ino` alone is not enough: Linux filesystems reuse a
+ * freed inode immediately, so a replacement can inherit the inode of an earlier
+ * generation and SSE cursors (`<generation>:<position>`) from different
+ * generations would collide. Birth time separates them; filesystems that report
+ * no birth time (birthtimeMs 0) degrade to the previous dev+ino identity.
  *
  * Callers must pass `{ bigint: true }` stats. NTFS file IDs are 64-bit with the
  * sequence number in the high bits, so a number `ino` above 2^53 rounds and two
  * adjacent replacement files share one value; NTFS also tunnels the creation
  * time onto a file renamed over a recently replaced name. Number stats then
- * gave distinct generations the same id. On POSIX (ino < 2^53) both forms
- * render identically, so existing cursors stay valid.
+ * gave distinct generations the same id. Ids usually render the same as the
+ * old number form on local POSIX filesystems, but not always (>2^53 inodes on
+ * NFS/overlayfs, or a fractional birth time that rounded up), so a stored
+ * cursor may be seen as stale once after upgrade; stream-route then resets and
+ * replays, which is safe.
  */
 export function ledgerGeneration(stat: { dev: number | bigint; ino: number | bigint; birthtimeMs: number | bigint }): string {
   const birth = typeof stat.birthtimeMs === 'bigint' ? stat.birthtimeMs : Math.trunc(stat.birthtimeMs);
