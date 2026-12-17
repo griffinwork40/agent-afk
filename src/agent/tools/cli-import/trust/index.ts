@@ -62,23 +62,29 @@ export function importDefinition(raw: unknown, expectedRevision: string | null):
 }
 
 type Binding = Pick<LocalDefinition, 'namespace' | 'revision' | 'definitionDigest'> & { readonly scope: 'user' };
-export type Approval = Binding & { readonly identity: ReviewedIdentity; readonly commands: readonly string[] };
+export type Approval = Binding & {
+  readonly identity: ReviewedIdentity;
+  readonly commands: readonly string[];
+  /** Separate human attestation: these specific operations are bounded, non-mutating reads. */
+  readonly persistentReads?: readonly string[];
+};
 
 /** Trusted human-review surface ONLY. Never pass a portable document, model input or project config as approval. */
 export function approveCliImport(approval: Approval): ActiveImport {
   const review = reviewSchema.safeParse(approval);
   if (!review.success) throw new Error('Invalid CLI approval');
-  const { namespace, revision, definitionDigest, commands, identity } = review.data;
+  const { namespace, revision, definitionDigest, commands, identity, persistentReads } = review.data;
   return locked(namespace, (paths, store) => {
     compareRevision(paths, revision);
     const state = reconcile(namespace, paths, store);
     const local = 'active' in state ? state.active : state.disabled;
     if (!local || revision !== local.revision || definitionDigest !== local.definitionDigest ||
-        !checkSelection(local.manifest, commands) || !matchesExecutable(identity)) {
+        !checkSelection(local.manifest, commands, persistentReads) || !matchesExecutable(identity)) {
       throw new Error('CLI approval mismatch; review again');
     }
     return enable(paths, local.manifest, {
       schemaVersion: 1, store, revision: randomUUID(), namespace, definitionDigest, commands, identity, scope: review.data.scope,
+      ...(persistentReads ? { persistentReads } : {}),
     });
   });
 }

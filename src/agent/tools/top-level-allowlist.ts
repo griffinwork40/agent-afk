@@ -1,5 +1,6 @@
 import { BUILTIN_TOOL_NAMES } from './schemas.js';
 import { desktopToolNames } from './desktop-surface.js';
+import { cliImportNames } from './cli-import/runtime.js';
 import { cliAdapterToolNames } from './cli-adapter-surface.js';
 import { MEMORY_TOOL_NAMES } from '../memory/index.js';
 import { AWARENESS_TOOL_NAMES } from '../awareness/index.js';
@@ -31,6 +32,7 @@ export function topLevelSurfaceAllowedTools(mcpToolWireNames: readonly string[] 
     ...BUILTIN_TOOL_NAMES,
     ...desktopToolNames(),
     ...cliAdapterToolNames(),
+    ...cliImportNames(),
     ...MEMORY_TOOL_NAMES,
     ...AWARENESS_TOOL_NAMES,
     ...WORKSPACE_TOOL_NAMES,

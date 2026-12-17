@@ -13,6 +13,7 @@
  */
 
 import { SCHEMA_VERSION, MAX_TOOL_NAME_LEN, MAX_DISPLAY_NAME_LEN, MAX_DESCRIPTION_LEN, MAX_ENTRIES } from './types.js';
+import { containsCredential } from './credentials.js';
 import type { CliImportManifest } from './types.js';
 import { isPlainObject, unknownFields, validateEntry, KNOWN_ENTRY_FIELDS as _EF } from './validate-arg.js';
 
@@ -139,5 +140,6 @@ export function validateManifest(raw: unknown): ValidateOutcome {
   }
 
   if (errs.length > 0) return { ok: false, errors: errs };
+  if (containsCredential(raw)) return { ok: false, errors: ['manifest: credentials are not permitted'] };
   return { ok: true, manifest: raw as unknown as CliImportManifest };
 }

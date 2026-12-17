@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { MAX_ENTRIES, validateManifest, type CliImportManifest } from '../manifest/index.js';
+import { boundedRead } from '../policy.js';
 import { digest, identitySchema, matchesExecutable } from './identity.js';
 import { discard, MAX_DEFINITION_BYTES, persist, readJson, type Paths } from './storage.js';
 
@@ -18,6 +19,7 @@ const reviewFields = {
   identity: identitySchema,
   commands: z.array(z.string()).min(1).max(MAX_ENTRIES),
   scope: z.literal('user'),
+  persistentReads: z.array(z.string()).max(MAX_ENTRIES).optional(),
 };
 // A caller may spread LocalDefinition into its review. Never accept a stored grant as a fresh review.
 export const reviewSchema = z.strictObject({ ...reviewFields, manifest: z.unknown().optional() });
@@ -64,7 +66,9 @@ export function portable(raw: unknown): CliImportManifest {
   return manifest;
 }
 
-export function checkSelection(manifest: CliImportManifest, commands: readonly string[]): boolean {
+export function checkSelection(manifest: CliImportManifest, commands: readonly string[], reads: readonly string[] = []): boolean {
+  if (new Set(reads).size !== reads.length || !reads.every(name => commands.includes(name) &&
+    manifest.entries.some(e => e.name === name && boundedRead(e)))) return false;
   const names = new Set(manifest.entries.map(entry => entry.name));
   return new Set(commands).size === commands.length && commands.every(name => names.has(name));
 }
@@ -137,7 +141,7 @@ export function reconcile(namespace: string, paths: Paths, store: string): State
   const key = digest.safeParse(readJson(paths.key, 128)).data;
   if (!key || !grant || grantMac(grant, key) !== head.grantDigest || grant.namespace !== namespace ||
       grant.store !== store || grant.revision !== head.revision || grant.definitionDigest !== definitionDigest ||
-      !checkSelection(manifest, grant.commands)) {
+      !checkSelection(manifest, grant.commands, grant.persistentReads)) {
     return { reason: 'invalid-grant', disabled: disable(paths, manifest) };
   }
   if (!matchesExecutable(grant.identity)) {

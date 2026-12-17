@@ -25,6 +25,16 @@ The setting takes effect in new sessions. For a single run, use `afk i --permiss
 
 In an interactive session, **Shift+Tab** cycles between `plan` and `bypassPermissions`. Use Shift+Tab to toggle plan mode during a session. `/plan` also controls plan mode.
 
+## Imported CLI tools (experimental)
+
+Imports are off by default. `AFK_CLI_IMPORTS=1` enables only separately reviewed, user-local grants. `AFK_CLI_IMPORTS_DISABLED=1` overrides that switch and every grant. Restart after changing environment settings. Neither variable grants a command. This runtime has no import or onboarding command yet.
+
+Only the interactive terminal can use imports. Session allowlists, operator and model-slot denies, plan mode and hooks still apply. Names are `cli__` followed by the namespace, an underscore and the entry name. Name collisions and tools over budget are omitted (16 imports / 32 KiB; 128 tools / 256 KiB overall). A query keeps its catalog, but disabling a grant or changing the executable invalidates even outstanding calls.
+
+Review the **actual executable and arguments**, not the suggested risk. Each invocation asks by default. If stdin or stdout is piped, AFK denies the request before displaying arguments. Only a separate trusted user review can persist a bounded read. Unknown operations and mutations always need fresh confirmation. Destructive commands, general execution and gated integrations such as Gmail via gog are excluded, including copies of configured, managed or PATH gog binaries. A corrupt or incomplete effect ledger blocks execution. No automated retry: if the outcome is uncertain, verify it independently.
+
+Never include credentials in a definition or call. Approval shows exact arguments locally; policy hooks and the child process can see them. AFK redacts imported arguments from its journal and tool summaries. **Successful output goes to the model and session journal** and may contain private data. The child gets an empty temporary working directory, fixed minimal environment, closed stdin, no shell, 15 seconds and 32 KiB of combined output. This is not a sandbox: only approve binaries you trust to run as your user.
+
 ## What path approval covers
 
 `read_file`, `write_file`, `edit_file`, `list_directory`, `glob`, and `grep` check granted roots in `plan` mode. The initial working directory is granted. For an outside path, you can allow once, allow for the session, persist a grant for later sessions, or deny. Use `/allow-dir` to grant a directory in advance; forked subagents cannot answer an interactive path prompt, so authorize access in the parent first. Noninteractive requests cannot answer a prompt.

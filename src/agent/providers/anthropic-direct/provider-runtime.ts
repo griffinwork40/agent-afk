@@ -56,6 +56,7 @@ export {
   type AnthropicClientFactory,
   type AnthropicDirectProviderOptions,
 } from './provider-options.js';
+import { importRequest } from '../../tools/cli-import/runtime.js';
 import type { ToolPermissionConfig } from '../../tools/permissions.js';
 import { snapshotOperatorPermissions } from '../../tools/operator-denied.js';
 import { withOperatorDeniedDispatcher } from '../../tools/operator-denied-dispatcher.js';
@@ -414,8 +415,11 @@ export class AnthropicDirectProvider implements ModelProvider {
    * captured values — the shared-root arrays are shared BY REFERENCE with every
    * per-query dispatcher, which is how `/allow-dir` grants survive across turns.
    */
-  private queryContext(): ProviderQueryContext {
+  private queryContext(config?: ProviderQueryArgs['config']): ProviderQueryContext {
     const provider = this;
+    let mode: string = config?.permissionMode ?? 'bypassPermissions';
+    const imports = !config || this.readOnlyMemory || this.readOnlyState || this.surface === 'daemon'
+      ? undefined : importRequest(config, () => mode === 'bypassPermissions');
     return {
       get externalTools() { return provider.externalTools; },
       get customToolSchemas() { return provider.customTools.map((t) => t.schema); },
@@ -437,18 +441,18 @@ export class AnthropicDirectProvider implements ModelProvider {
       getCurrentCwd: () => provider.grants.currentCwd,
       setCurrentCwd: (cwd) => { provider.grants.currentCwd = cwd; },
       getCurrentPermissionMode: () => provider.grants.permissionMode,
-      setCurrentPermissionMode: (mode) => { provider.grants.permissionMode = mode; },
+      setCurrentPermissionMode: (value) => { provider.grants.permissionMode = mode = value; },
       getMintedSessionId: () => provider._mintedSessionId,
       setMintedSessionId: (v) => { provider._mintedSessionId = v; },
       getPresenceSessionId: () => provider._presenceSessionId,
       setPresenceSessionId: (v) => { provider._presenceSessionId = v; },
       ensureSharedRoots: (cwd) => { provider.grants.ensureInitialized(cwd); },
-      buildDispatcher: (mode, opts) => provider.buildDispatcher(mode, opts),
+      buildDispatcher: (mode, opts) => provider.buildDispatcher(mode, imports ? { ...opts, imports } : opts),
     };
   }
 
   query(args: ProviderQueryArgs): ProviderQuery {
-    const ctx = this.queryContext();
+    const ctx = this.queryContext(args.config);
     const setup = setUpQuerySession(ctx, args, PROVIDER_NAME, DEFAULT_MODEL);
     const providerQuery = buildProviderQuery(ctx, args, setup);
     // #3532/#3567: release owned stores once per query handle.

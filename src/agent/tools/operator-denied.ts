@@ -74,7 +74,7 @@ export function parseDisabledTools(value: unknown, source: string, customNames: 
       warn(`Ignoring locked core tool "${entry}".`);
     } else if (Object.hasOwn(toolGroups(), entry)) {
       for (const name of toolGroups()[entry]!) names.add(name);
-    } else if (builtinNames().has(entry) || customNames.includes(entry) || isMcpDenyEntry(entry)) {
+    } else if (builtinNames().has(entry) || customNames.includes(entry) || isMcpDenyEntry(entry) || /^cli__[a-z][a-z0-9_]{1,58}$/.test(entry)) {
       names.add(entry);
     } else {
       warn(`Ignoring unknown tool entry "${entry}".`);

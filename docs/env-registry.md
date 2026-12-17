@@ -2,7 +2,7 @@
 
 Generated from `src/config/env.ts`. Do not edit by hand — run `pnpm scan:env` after changing the registry source.
 
-**300 vars** across 13 categories. Every `process.env[...]` read in `src/` outside `src/config/env.ts` is a CI failure (enforced by `pnpm audit:env:check`).
+**302 vars** across 13 categories. Every `process.env[...]` read in `src/` outside `src/config/env.ts` is a CI failure (enforced by `pnpm audit:env:check`).
 
 To add a var: edit `src/config/env.ts` (add a getter on `env` + an entry in `ENV_REGISTRY`), then run `pnpm scan:env`.
 
@@ -300,6 +300,8 @@ To add a var: edit `src/config/env.ts` (add a getter on `env` + an entry in `ENV
   off              – disable the sandbox even if a parent session enabled it (inheriting contexts only).
 Platform support: macOS uses sandbox-exec (deprecated API, still functional as of macOS 15). Linux requires bwrap (bubblewrap); there is no Landlock fallback. Windows and unsupported platforms refuse the spawn. Background bash spawning (run_in_background) is covered via the same mechanism: the sandbox policy is applied at process-launcher level when this variable is set. Reads and network access are not restricted. This is not a VM boundary: pre-existing hardlinks, bind-mount aliases and concurrent host topology changes are not covered. When explicitly set but the sandbox mechanism is unavailable, the spawn is REFUSED rather than silently running unsandboxed (fail-closed). Unset (default): sandbox disabled; existing string-based path guards remain active. Do not set this to make security claims before measuring real-world soak data — the string guards remain the primary line for accidental-access prevention. |
 | `AFK_BG_AUTO_DELIVER` | boolean |  | `1` | `0` | Auto-deliver background subagent results into the model context on the next user turn (interactive REPL). On by default. Set to 0, false, off, or no (case-insensitive) to disable, restoring the manual /bgsub:join retrieval flow. |
+| `AFK_CLI_IMPORTS` | string |  | `0` |  | Set to 1 to enable reviewed user CLI imports in interactive terminal sessions. Off by default. |
+| `AFK_CLI_IMPORTS_DISABLED` | string |  | `0` |  | Set to 1 to disable all imported CLI tools, overriding activation and local grants. |
 | `AFK_CLOSED_ROUTER` | boolean |  |  | `1` | Set to 1 to enable closed-router credential rotation on subscription-limit 429s. When set, afk shells out to `closed-router rotate --once --json` before entering the multi-hour park loop. On a successful rotation the turn is replayed with the new credential. When all accounts are exhausted (`all-hot`), the existing park behavior applies. Requires `closed-router` to be on PATH. Default: unset (disabled). |
 | `AFK_DEMO_CLEAN` | boolean |  |  | `1` | Explicit opt-in to capture-mode. When set to 1, suppresses high-frequency repaint drivers (spinner ticker, live thinking-preview) so recorded artifacts contain each state once instead of once per timer tick. |
 | `AFK_DESKTOP_ENABLED` | boolean |  |  | `1` | Enable the desktop computer-use tool group (`desktop_screenshot` and future input tools). Off by default. Set to `1` or `true` to opt in. The operator must separately grant macOS Screen Recording permission to the responsible process (typically the terminal app); no permission is automated. On Windows, requires a native interactive terminal session — WSL2 is not supported. Linux is not supported. |

@@ -23,7 +23,8 @@ import * as fs from 'node:fs';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { getEffectLedgerPath } from '../../paths.js';
-import { collectAsyncIter, readJsonlFile } from '../../utils/jsonl.js';
+import { isEnoent } from '../../utils/errors.js';
+import { collectAsyncIter, IncrementalLineReader, readJsonlFile } from '../../utils/jsonl.js';
 import { boundedLines, type InputBudget } from '../outcomes/outcomes-input.js';
 import type {
   EffectRecord,
@@ -58,6 +59,38 @@ async function readAllRecords(path: string): Promise<EffectRecord[]> {
   // appendLine uses appendFileSync with mode 0o600 — appendJsonl cannot be
   // used here because it does not support per-file mode bits.
   return collectAsyncIter(readJsonlFile<EffectRecord>(path, { guard: isEffectRecord }));
+}
+
+/** A skipped row can hide an uncertain effect. Even valid JSON at EOF without LF
+ * would absorb the next pending append, so require complete frames for admission. */
+async function readStrictRecords(path: string): Promise<EffectRecord[]> {
+  let file;
+  try { file = await fs.promises.open(path, 'r'); }
+  catch (error) {
+    if (isEnoent(error)) return [];
+    throw error;
+  }
+  try {
+    const records: EffectRecord[] = [];
+    const lines = new IncrementalLineReader();
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    for await (const chunk of file.createReadStream()) {
+      for (const line of lines.feed(decoder.decode(chunk, { stream: true }))) {
+        const row: unknown = JSON.parse(line);
+        if (!isEffectRecord(row) || !row.id || !row.idempotencyKey || !row.operationType ||
+            (row.sessionId !== undefined && typeof row.sessionId !== 'string') ||
+            !['pending', 'executed', 'confirmed', 'failed', 'unknown', 'ambiguous'].includes(row.status)) {
+          throw new Error('effect-ledger: invalid record');
+        }
+        records.push(row);
+      }
+    }
+    decoder.decode();
+    if (lines.bufferedLength) throw new Error('effect-ledger: incomplete record');
+    return records;
+  } finally {
+    await file.close();
+  }
 }
 
 /** Minimal runtime shape-check (not a full schema validator). */
@@ -245,8 +278,9 @@ export class EffectStore {
    * Used by the hook to detect whether an operation was already started so
    * duplicate execution can be skipped.
    */
-  async findByIdempotencyKey(key: string, sessionId?: string): Promise<EffectRecord | null> {
-    const all = await this.readCached();
+  async findByIdempotencyKey(key: string, sessionId?: string, opts?: { strict?: boolean }): Promise<EffectRecord | null> {
+    // Never admit from the tolerant cache: it cannot attest to framing or skipped rows.
+    const all = opts?.strict ? await readStrictRecords(this.path) : await this.readCached();
     const collapsed = collapseById(all);
     const matches = collapsed.filter(
       (r) => r.idempotencyKey === key && (sessionId === undefined || r.sessionId === sessionId),
