@@ -10,6 +10,7 @@ import { TYPESCRIPT_SERVER_DEFINITION } from './typescript-default.js';
 import type { ServerSpec } from './server-spec.js';
 import * as processHelpers from './client-process.js';
 import { writeFakeLspServer, messagesWithMethod, readFakeLog, pidAlive, type FakeServerConfig } from './__test-utils__/fake-lsp-server.js';
+import { waitFor } from '../../__test-utils__/wait-for.js';
 
 const roots: string[] = [];
 const pools: LspServerPool[] = [];
@@ -97,7 +98,7 @@ describe('#4293 re-review integration', () => {
       return original(...args);
     });
     const disposing = client.dispose();
-    await vi.waitFor(() => expect(spy).toHaveBeenCalledOnce());
+    await waitFor(() => expect(spy).toHaveBeenCalledOnce());
     // The fixture exits immediately on stdin EOF. A deferred tree walk must
     // not allow EOF to orphan its long-lived child, on any platform.
     await new Promise((r) => setTimeout(r, 100));

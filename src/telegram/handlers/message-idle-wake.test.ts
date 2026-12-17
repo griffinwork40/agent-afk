@@ -27,6 +27,7 @@ import { BackgroundAgentRegistry } from '../../agent/background-registry.js';
 import type { SubagentHandle, SubagentResult } from '../../agent/subagent.js';
 import { TelegramBgResultNotifier } from '../bg-result-notifier.js';
 import type { SessionManager } from '../session-manager.js';
+import { waitFor } from '../../__test-utils__/wait-for.js';
 
 /** Minimal SessionManager stub; session state is controlled by tests. */
 function makeSessionManager(state: 'idle' | 'streaming' = 'idle'): SessionManager {
@@ -148,7 +149,7 @@ describe('MessageHandler.wakeIdleSession (#3839)', () => {
     const jobId = settleJob(registry, 'background result');
 
     // Allow the synthetic turn to run.
-    await vi.waitFor(() => expect(mockStreamResponse).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockStreamResponse).toHaveBeenCalledTimes(1));
 
     const content = mockStreamResponse.mock.calls[0]![2] as string;
     // Synthetic turn content is the auto-resume directive (not a user message).
@@ -175,7 +176,7 @@ describe('MessageHandler.wakeIdleSession (#3839)', () => {
     // Start a turn that claims the slot.
     const route = { chatId: 8888 };
     handler.wakeIdleSession(route); // first wake — claims slot
-    await vi.waitFor(() => expect(mockStreamResponse).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockStreamResponse).toHaveBeenCalledTimes(1));
 
     // Now wire onInjectable and settle a job — slot is still claimed.
     notifier.onInjectable = () => { handler.wakeIdleSession(route); };
@@ -225,7 +226,7 @@ describe('MessageHandler.wakeIdleSession (#3839)', () => {
 
     // First wake — claims slot and starts first synthetic turn.
     handler.wakeIdleSession({ chatId: 6666 });
-    await vi.waitFor(() => expect(mockStreamResponse).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockStreamResponse).toHaveBeenCalledTimes(1));
 
     // Settle a second job WHILE the first turn is still held (slot claimed).
     // onInjectable fires → wakeIdleSession returns early (claimed).
@@ -237,7 +238,7 @@ describe('MessageHandler.wakeIdleSession (#3839)', () => {
     // Release the first turn. processOne.finally calls postTurnWake which
     // should detect the pending injection and fire a second synthetic turn.
     releaseTurn();
-    await vi.waitFor(() => expect(mockStreamResponse).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mockStreamResponse).toHaveBeenCalledTimes(2));
 
     notifier.dispose();
   });
@@ -262,7 +263,7 @@ describe('MessageHandler.wakeIdleSession (#3839)', () => {
 
     // Both results are held in pendingInjections; the first (and only)
     // synthetic turn drains them together via drainBgInjections.
-    await vi.waitFor(() => expect(mockStreamResponse).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockStreamResponse).toHaveBeenCalledTimes(1));
 
     // Exactly one synthetic turn — second settle either fired into an already-
     // claimed slot or was skipped by hasBgInjections returning false (first
@@ -310,7 +311,7 @@ describe('MessageHandler.wakeIdleSession (#3839)', () => {
 
     wakeIdleSessionImpl(topicRoute, deps as unknown as Parameters<typeof wakeIdleSessionImpl>[1]);
     // processOne is async fire-and-forget; wait for it to run.
-    await vi.waitFor(() => expect(capturedReply).toBeDefined());
+    await waitFor(() => expect(capturedReply).toBeDefined());
 
     // Invoke the synthetic reply to simulate an error notification.
     await capturedReply('Something went wrong');
@@ -347,7 +348,7 @@ describe('MessageHandler.wakeIdleSession (#3839)', () => {
     };
 
     wakeIdleSessionImpl(generalRoute, deps as unknown as Parameters<typeof wakeIdleSessionImpl>[1]);
-    await vi.waitFor(() => expect(capturedReply).toBeDefined());
+    await waitFor(() => expect(capturedReply).toBeDefined());
 
     await capturedReply('Something went wrong');
 
