@@ -80,3 +80,32 @@ which fire on agent events in any session. Worktree setup is narrower: it runs
 only when afk creates a worktree of that same repo, a step whose purpose is to
 run that repo's code. If you would not run a repo's `pnpm install`, don't let
 an agent create worktrees in it.
+
+## Sweeping missing worktree registrations
+
+Use `afk worktree prune --scope all` to preview registrations whose checkout
+paths are missing, including paths outside `.afk-worktrees/`. Only `all` can
+report or clean up those registrations: with the checkout gone, afk cannot
+read its owner metadata. The `interactive` and `diagnose` scopes omit them
+and never stat those foreign paths. A path whose existence cannot be
+determined (for example `EACCES` or `EIO`) is not treated as missing, and its
+retry state is kept. The preview lists a missing registration with a lock afk
+did not set as `locked` with a blocker, matching apply, which leaves it alone.
+An explicit preview does not change retry state.
+
+With `--apply`, afk targets each missing registration separately with
+`git worktree remove` without `--force`; it does not run a repository-wide
+`git worktree prune`. It leaves locks without a reason and locks whose reason
+is not prefixed with `afk:` untouched. Immediately before unlocking, afk re-reads
+the lock and skips the registration if the reason changed. If afk cannot unlock
+its own lock, it does not attempt removal. If removal fails or the checkout path reappears after
+unlock, afk tries to restore the original lock reason and warns if it cannot.
+
+Each registration has a budget of five failed cleanup attempts. On the fifth
+failure, afk reports that manual intervention is needed and stops retrying
+that registration. From the repository root, run `git worktree list --porcelain`
+and inspect the path and its lock before taking action. Retry state is local to
+`.afk-worktrees/.orphan-retry.json`. A change in HEAD or branch resets the budget;
+entries are also cleared when afk observes the checkout back on disk or the
+registration gone. If afk cannot read the retry file, it warns and skips
+registration cleanup rather than retrying without a known budget.
