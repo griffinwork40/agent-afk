@@ -519,10 +519,10 @@ export class LspServerPool {
     // `warmingClient` is only non-null inside the synchronous callback that
     // assigns it, so by the time any async path reaches this point it is
     // already null. `evict()` nulls `warmingClient` without disposing it
-    // (the warming client has not yet resolved); the pool's `start.then`
+    // (the warming client has already resolved); the pool's `start.then`
     // callback disposes any client that resolves after the abort signal fired.
-    // `killAll()` checks `warmingClient` explicitly because it cannot
-    // await — `disposeAll()` can rely on the abort+evict chain instead.
+    // `killAll()` defensively checks `warmingClient` explicitly because it
+    // cannot await — `disposeAll()` can rely on the abort+evict chain instead.
     const starting = all.map((e) => e.starting).filter((p): p is Promise<LspClient> => p !== null);
     // Snapshot evicted disposals before evict() adds more. The `.finally()`
     // microtask on each promise removes settled entries from the live set, so

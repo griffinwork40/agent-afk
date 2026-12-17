@@ -62,12 +62,9 @@ describe('LspClient.start unrefSignal listener removal', () => {
     const original = client.unref.bind(client);
     client.unref = () => { unrefCalled = true; original(); };
 
-    // Abort the signal — the listener should have been removed already
+    // Abort the signal — the listener should have been removed already.
+    // AbortController.abort() runs listeners synchronously, so assert directly.
     unrefController.abort();
-
-    // Give any microtask/event-listener a tick to run
-    await new Promise((r) => setTimeout(r, 10));
-
     expect(unrefCalled).toBe(false);
   }, 15_000);
 });
