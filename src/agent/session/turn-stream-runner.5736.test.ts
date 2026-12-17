@@ -9,7 +9,7 @@
  *   that `consumeDoneEvent` skips `dispatchTurnStop` on the try branch while
  *   the finally block still records `done` and broadcasts it exactly once.
  *
- * Finding 2 (F5, turn-stream-runner.ts:483-489):
+ * Finding 2 (F5, `TurnStreamRunner.runStream` outer-finally suppression branch):
  *   The F5 debugLog suppression branch (`!doneYielded && _doneRecordedThisTurn`)
  *   is reachable only when `dispatchTurnStop` itself throws an `AbortError` —
  *   plain hook errors are swallowed by `dispatchStopHook` and never propagate.
@@ -48,7 +48,10 @@ import type { StopWiring } from '../types/session-types.js';
 //      dispatchStopHook and propagates through consumeDoneEvent's try block,
 //      triggering the outer finally's suppression branch.
 // ---------------------------------------------------------------------------
-vi.mock('../../utils/debug.js', () => ({ debugLog: vi.fn() }));
+vi.mock('../../utils/debug.js', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../utils/debug.js')>();
+  return { ...original, debugLog: vi.fn() };
+});
 
 // Mutable per-test flag read by the hoisted factory below.
 let _throwAbortFromDispatch = false;

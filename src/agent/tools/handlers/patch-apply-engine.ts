@@ -11,6 +11,8 @@
 import { randomBytes } from 'crypto';
 import { writeFile, rename, mkdir, unlink, chmod, stat } from 'fs/promises';
 import { dirname, join, isAbsolute, resolve } from 'path';
+import { realpathSafe } from './_cwd-utils.js';
+import { patchDedupKey } from './patch-dedup-key.js';
 import { computeLineDiff } from '../../../utils/diff.js';
 import type { DiffPayload, DiffHunk } from '../../../utils/diff.js';
 import { sha256Hex } from './patch-validate.js';
@@ -149,20 +151,39 @@ function planPatchChanges(
     // Derive the resolved path using the same logic as the validator:
     // path.resolve(resolveBase, changePath) handles both absolute and relative
     // paths without suffix-collision ambiguity (e.g. "dir/foo.ts" vs "foo.ts").
-    const resolvedPath = isAbsolute(change.path)
-      ? change.path
-      : resolve(resolveBase ?? process.cwd(), change.path);
-    if (seenInPlan.has(resolvedPath)) {
+    // resolvedPath is the case-preserving WRITE TARGET; only the dedup key is
+    // case-folded (and only on a case-insensitive filesystem).
+    const resolvedPath = realpathSafe(
+      isAbsolute(change.path)
+        ? change.path
+        : resolve(resolveBase ?? process.cwd(), change.path),
+    );
+    const dedupKey = patchDedupKey(resolvedPath);
+    if (seenInPlan.has(dedupKey)) {
       throw new Error(
         `patch_apply engine: duplicate destination at plan time: ${resolvedPath}. ` +
         `This is a validator contract violation — combine edits into a single entry.`,
       );
     }
-    seenInPlan.add(resolvedPath);
+    seenInPlan.add(dedupKey);
 
     // null sentinel = new file (did not exist before the patch).
     // '' = existing empty file. Both come from the validator.
-    const storedContent = fileContents.get(resolvedPath);
+    //
+    // History: on Windows, realpathSafe() expands 8.3 short names (e.g.
+    // RUNNER~1 → runneradmin) so the resolvedPath key may differ from the
+    // key the caller used when building fileContents (which may have been
+    // keyed by the original change.path). Fall back to change.path so that
+    // direct-engine callers (e.g. tests) that key the map by the raw path
+    // still find their content instead of silently getting '' (new-file).
+    //
+    // Use has() not ?? so that a null sentinel at resolvedPath is never
+    // mistaken for a missing key and silently falls through to change.path.
+    // null ?? x === x, which would lose the new-file sentinel and cause
+    // rollback to write '' instead of unlinking.
+    const storedContent = fileContents.has(resolvedPath)
+      ? fileContents.get(resolvedPath)
+      : fileContents.get(change.path);
     const isNewFile = storedContent === null;
     const originalContent = storedContent ?? '';
 

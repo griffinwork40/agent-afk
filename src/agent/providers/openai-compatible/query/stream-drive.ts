@@ -96,6 +96,12 @@ export interface StreamDriveContext {
    * When undefined, resolved from AFK_MODEL_STALL_TIMEOUT_MS env.
    */
   stallTimeoutMs?: number;
+  /**
+   * Optional persistent-deadline gate: called after each connection-phase
+   * retry sleep; when it returns true the turn ends with the persistent
+   * `deadline` outcome instead of re-sending the request.
+   */
+  shouldStop?: () => Promise<boolean>;
 }
 
 /**
@@ -142,10 +148,14 @@ export async function* driveStream<TEvent>(
         ctx.traceWriter,
         ctx.currentModel,
         ctx.endpoint,
+        ctx.shouldStop,
       );
 
       if (!conn.ok) {
         if (conn.error === 'aborted') return null;
+        // Persistent deadline crossed during connection-phase backoff: end the
+        // turn cleanly (shouldStopRound already recorded the outcome).
+        if (conn.error === 'deadline') return null;
         // TTFB fired during connection: retryable if budget allows.
         if (timeouts.ttfb.timedOut() && streamRetries < MAX_STREAM_RETRIES) {
           streamRetries++;

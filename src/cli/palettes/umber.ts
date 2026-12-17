@@ -105,4 +105,12 @@ export const umberTones: ThemeTones = {
   modelProviderAnthropic: { fg: '#E49A7A' },
   /** Warm teal — OpenAI provider chip on Umber's dark bg. Same hue as dark theme; sits cleanly against the warm brown background. */
   modelProviderOpenAI: { fg: '#61C9BC' },
+  /** Heavy-tier model marker — warm amber-gold, warmer than dark theme to suit Umber's brown background. */
+  modelTierHeavy: { fg: '#D9AE6A' },
+  /** Medium-tier model marker — warm terracotta copper, Umber-shifted from dark theme. */
+  modelTierMedium: { fg: '#CC9A7E' },
+  /** Light-tier model marker — warm sage, Umber's warm cast applied to the cool sage. */
+  modelTierLight: { fg: '#93B4A8' },
+  /** Local-tier model marker — warm olive, sits well on Umber's brown background. */
+  modelTierLocal: { fg: '#A4AE88' },
 };
