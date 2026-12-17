@@ -34,7 +34,7 @@ import { formatHealthRail, type HealthRailFields } from './health-rail.format.js
 import { contentMargin } from './render/measure.js';
 import { ResizeBus } from './terminal-size.js';
 import { isPlainOutputRequested } from '../config/env.js';
-import { contextLimitFor } from './model-limits.js';
+import { readContext } from './context-reading.js';
 import { CURSOR_SAVE, CURSOR_RESTORE } from './cup-frame-renderer.escapes.js';
 
 export interface HealthRailOptions {
@@ -365,10 +365,8 @@ export class HealthRail {
     if (contextRatioOverride !== undefined) {
       contextRatio = contextRatioOverride;
     } else {
-      const last = stats.turnTokens[stats.turnTokens.length - 1];
-      contextRatio = last !== undefined
-        ? (last.footprint ?? last.input + last.output + last.cache) / contextLimitFor(stats.model)
-        : 0;
+      // Same reading as the footer and status line, minus the sampler (#5798).
+      contextRatio = readContext(stats).ratio ?? 0;
     }
 
     this.snapshot = {

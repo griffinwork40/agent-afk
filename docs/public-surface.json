@@ -793,6 +793,11 @@
     },
     {
       "kind": "config",
+      "name": "interactive.liveNarration",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
       "name": "interactive.suggestGhost",
       "source": "src/config/settable-keys.ts"
     },
@@ -944,7 +949,7 @@
     {
       "kind": "env",
       "name": "AFK_ARTIFACT_SESSION_LIMIT",
-      "source": "src/config/env.misc.ts"
+      "source": "src/config/env.tool-caps.ts"
     },
     {
       "kind": "env",
@@ -1304,7 +1309,7 @@
     {
       "kind": "env",
       "name": "AFK_IMAGE_ALLOW_DAEMON",
-      "source": "src/config/env.auth.ts"
+      "source": "src/config/env.tool-caps.ts"
     },
     {
       "kind": "env",
@@ -1314,12 +1319,12 @@
     {
       "kind": "env",
       "name": "AFK_IMAGE_SESSION_LIMIT",
-      "source": "src/config/env.auth.ts"
+      "source": "src/config/env.tool-caps.ts"
     },
     {
       "kind": "env",
       "name": "AFK_INLINE_IMAGES",
-      "source": "src/config/env.auth.ts"
+      "source": "src/config/env.tool-caps.ts"
     },
     {
       "kind": "env",
@@ -1585,6 +1590,11 @@
       "kind": "env",
       "name": "AFK_MODEL_TTFB_TIMEOUT_MS",
       "source": "src/config/env.model-tiers.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_NARRATE_ENABLED",
+      "source": "src/config/env.model-tiers.suggest.ts"
     },
     {
       "kind": "env",

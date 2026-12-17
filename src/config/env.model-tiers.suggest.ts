@@ -28,6 +28,15 @@ export const SUGGEST_ENV_REGISTRY = [
     category: 'model',
   },
   {
+    name: 'AFK_NARRATE_ENABLED',
+    description: 'Enable the live narration line in the interactive REPL: during a long turn the suggestion model periodically writes a one-line summary of what the agent is doing, shown on the spinner row, in the terminal tab title, and in the peer presence file. Off by default. Set to 1/true/yes/on to enable. Overrides interactive.liveNarration. Uses the same small model as ghost text (AFK_SUGGEST_MODEL).',
+    type: 'boolean',
+    required: false,
+    default: '0',
+    example: '1',
+    category: 'model',
+  },
+  {
     name: 'AFK_SUGGEST_GHOST',
     description: 'Enable REPL ghost-text inline suggestions (Tier-1 history/dropdown + optional Tier-2 LLM). 1 = on (default), 0 = off. Set 0/false/off/no to disable all ghost text. Tier-2 LLM is separately gated by AFK_SUGGEST_ENABLED.',
     type: 'boolean',

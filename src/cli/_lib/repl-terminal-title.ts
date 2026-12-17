@@ -3,9 +3,13 @@ import { formatTerminalTitle, setTerminalTitleIfEnabled } from './capture-mode.j
 // Only the foreground REPL turn owns the terminal title. A fresh set per
 // turn prevents a late prompt cleanup from touching idle, exit, or a new turn.
 let pendingPrompts: Set<symbol> | undefined;
+// Live narration suffix for the busy title (src/cli/narration/). Cleared by
+// every reset so the turn-end idle title always wins over a late narration.
+let narration: string | undefined;
 
 export function setReplTitle(state: 'idle' | 'closed'): void {
   pendingPrompts = undefined;
+  narration = undefined;
   if (state === 'closed') setTerminalTitleIfEnabled(process.stdout, '');
   else writeTitle(false);
 }
@@ -13,12 +17,26 @@ export function setReplTitle(state: 'idle' | 'closed'): void {
 export function startReplTitleTurn(): () => void {
   const prompts = new Set<symbol>();
   pendingPrompts = prompts;
+  narration = undefined;
   writeTitle(true);
   return () => { if (pendingPrompts === prompts) setReplTitle('idle'); };
 }
 
+/**
+ * Set or clear the narration shown on the busy title. No-op outside a turn
+ * (so a late reply cannot resurrect a busy title after turn end) and while a
+ * prompt is pending (the needs-input title wins until it resolves).
+ */
+export function setReplTitleNarration(text: string | undefined): void {
+  if (!pendingPrompts) return;
+  narration = text;
+  if (pendingPrompts.size === 0) writeTitle(true);
+}
+
 function writeTitle(state: boolean | 'needs input'): void {
-  setTerminalTitleIfEnabled(process.stdout, formatTerminalTitle(process.cwd(), state));
+  const base = formatTerminalTitle(process.cwd(), state);
+  const title = state === true && narration ? `${base} · ${narration}` : base;
+  setTerminalTitleIfEnabled(process.stdout, title);
 }
 
 export function beginReplTitlePrompt(signal: AbortSignal): (() => void) | undefined {

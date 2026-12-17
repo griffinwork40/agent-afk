@@ -109,6 +109,9 @@ export async function processStreamEvent(
     handleNoticeEvent(event, stats, h);
   }
 
+  // Live narration tap: the narrator owns its own bounded buffers and never throws.
+  h.narrator?.observe(event);
+
   const isFirstContentEvent = observeFirstContent(turnTtfb, event, state.streamingStarted);
 
   // ── Content / message accumulation ──────────────────────────────────────

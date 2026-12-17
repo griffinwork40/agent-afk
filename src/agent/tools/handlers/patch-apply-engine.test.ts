@@ -3,12 +3,14 @@
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { writeFile, readFile, mkdir, rm } from 'fs/promises';
+import { writeFile, readFile, readdir, mkdir, rm } from 'fs/promises';
 import os from 'os';
 import path from 'path';
 import { randomBytes, createHash } from 'crypto';
 import { applyPatch } from './patch-apply-engine.js';
 import type { PatchFileChange } from './patch-validate.js';
+import { realpathSafe } from './_cwd-utils.js';
+import { isCaseInsensitiveFsAt } from './patch-dedup-key.js';
 
 const tempDir = path.join(
   os.tmpdir(),
@@ -197,5 +199,74 @@ describe('applyPatch (live write)', () => {
     // rename(tmpFile, directory) → EISDIR on POSIX.
     expect(result.status).toBe('partial_failure');
     expect(result.errors.length).toBeGreaterThan(0);
+  });
+});
+
+describe('applyPatch (engine duplicate-destination guard)', () => {
+  it('throws when planPatchChanges receives two entries for the same resolved path', async () => {
+    // Supply the same absolute path twice — bypasses the validator so the
+    // engine's own contract-violation safety net fires.
+    const filePath = await writeTemp('dup.txt', 'original\n');
+    const changes: PatchFileChange[] = [
+      { path: filePath, content: 'first\n' },
+      { path: filePath, content: 'second\n' },
+    ];
+    const fileContents = new Map<string, string | null>([[filePath, 'original\n']]);
+
+    await expect(
+      applyPatch(changes, fileContents, tempDir, false),
+    ).rejects.toThrow(/duplicate destination at plan time/);
+  });
+
+  it('throws on duplicate destination paths in direct engine call', async () => {
+    // Spec item 2: named test for the engine-level duplicate guard.
+    // Two PatchFileChange entries with identical resolved paths bypass the
+    // validator and hit the engine's own seenInPlan contract check.
+    const filePath = await writeTemp('dup-direct.txt', 'hello\n');
+    const changes: PatchFileChange[] = [
+      { path: filePath, content: 'first\n' },
+      { path: filePath, content: 'second\n' },
+    ];
+    const fileContents = new Map<string, string | null>([[filePath, 'hello\n']]);
+
+    await expect(
+      applyPatch(changes, fileContents, tempDir, true),
+    ).rejects.toThrow('duplicate destination at plan time');
+  });
+
+  it('rejects case-variant destinations only on a case-insensitive FS', async () => {
+    // The assertion follows the probe; it never skips.
+    await mkdir(tempDir, { recursive: true });
+    const first = path.join(tempDir, 'CaseDupNew.ts');
+    const second = path.join(tempDir, 'casedupnew.ts');
+    const changes: PatchFileChange[] = [
+      { path: first, content: 'first\n' },
+      { path: second, content: 'second\n' },
+    ];
+    const fileContents = new Map<string, string | null>([
+      [realpathSafe(first), null],
+      [realpathSafe(second), null],
+    ]);
+    const run = applyPatch(changes, fileContents, tempDir, true);
+    if (isCaseInsensitiveFsAt(tempDir)) {
+      await expect(run).rejects.toThrow(/duplicate destination at plan time/);
+    } else {
+      await expect(run).resolves.toMatchObject({ status: 'dry_run' });
+    }
+  });
+});
+
+describe('applyPatch (new-file name case)', () => {
+  it('creates NewFile.ts with exactly that on-disk name', async () => {
+    const subDir = path.join(tempDir, 'MixedCaseDir');
+    await mkdir(tempDir, { recursive: true });
+    const target = path.join(subDir, 'NewFile.ts');
+    const fileContents = new Map<string, string | null>([[realpathSafe(target), null]]);
+
+    const result = await applyPatch([{ path: target, content: 'hi\n' }], fileContents, tempDir, false);
+
+    expect(result.status).toBe('applied');
+    expect(await readdir(tempDir)).toEqual(['MixedCaseDir']);
+    expect(await readdir(subDir)).toEqual(['NewFile.ts']);
   });
 });

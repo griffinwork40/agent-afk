@@ -22,6 +22,34 @@ import type { AgentSession } from '../agent/session.js';
 export interface ContextSamplerOptions {
   /** How many user turns between samples. Defaults to 3. */
   sampleEveryNTurns?: number;
+  /**
+   * Stamp captured when a fetch is dispatched: the REPL's current model and
+   * how many live turn-token entries exist. Consumers use it to tell whether a
+   * cached reading belongs to the current model and is newer than the latest
+   * recorded turn (see cli/context-reading.ts). Absent = unstamped readings.
+   */
+  getStamp?: () => ContextSampleStamp;
+  /**
+   * Whether `model` is served over a subscription wire (ChatGPT OAuth), for
+   * the static window used before the provider reports `maxTokens`. Injected
+   * so this display module never imports the provider/auth registry.
+   */
+  isSubscriptionWire?: (model: string) => boolean;
+}
+
+/** Which model, and which point in the turn sequence, a reading belongs to. */
+export interface ContextSampleStamp {
+  model: string;
+  turnSeq: number;
+}
+
+/** A cached provider reading. `used` is unclamped; `percentage` may be clamped. */
+export interface ContextSampleDetail {
+  used: number;
+  limit: number;
+  percentage: number;
+  model?: string;
+  turnSeq?: number;
 }
 
 /** Narrow session surface used by the sampler — simplifies testing. */
@@ -48,7 +76,11 @@ export class ContextSampler {
   private source: ContextUsageSource;
   private readonly sampleEveryNTurns: number;
   private cachedRatio: number | undefined;
-  private cachedDetail: { used: number; limit: number; percentage: number } | undefined;
+  private cachedDetail: ContextSampleDetail | undefined;
+  /** Provider `maxTokens`, cached even when no percentage is available yet. */
+  private cachedLimit: { limit: number; model?: string } | undefined;
+  private readonly getStamp: (() => ContextSampleStamp) | undefined;
+  private readonly subscriptionWire: ((model: string) => boolean) | undefined;
   private inFlight: Promise<void> | null = null;
   private disposed = false;
   /**
@@ -63,6 +95,8 @@ export class ContextSampler {
   constructor(source: ContextUsageSource, opts: ContextSamplerOptions = {}) {
     this.source = source;
     this.sampleEveryNTurns = opts.sampleEveryNTurns ?? 3;
+    this.getStamp = opts.getStamp;
+    this.subscriptionWire = opts.isSubscriptionWire;
   }
 
   /**
@@ -85,8 +119,22 @@ export class ContextSampler {
   }
 
   /** Latest cached detail (used, limit, percentage), or undefined if we haven't fetched successfully yet. */
-  getDetail(): { used: number; limit: number; percentage: number } | undefined {
+  getDetail(): ContextSampleDetail | undefined {
     return this.cachedDetail;
+  }
+
+  /**
+   * Latest provider `maxTokens` (auth-aware) and the model it was sampled for.
+   * Populated by any successful fetch that reports a positive `maxTokens`,
+   * including the post-init fetch before any usage exists.
+   */
+  getLimit(): { limit: number; model?: string } | undefined {
+    return this.cachedLimit;
+  }
+
+  /** Injected auth signal; false when none was wired (API-key window). */
+  isSubscriptionWire(model: string): boolean {
+    return this.subscriptionWire?.(model) ?? false;
   }
 
   /** Fetch once and update the cache. Dedupes concurrent calls. */
@@ -108,7 +156,13 @@ export class ContextSampler {
     if (this.disposed) return;
     // `turnIndex % N === 1` samples on turn 1, N+1, 2N+1, …
     // That gives an early first reading and a steady cadence afterwards.
-    if (turnIndex % this.sampleEveryNTurns !== 1) return;
+    // A cached limit sampled for a different model (after `/model`) is
+    // re-fetched off-cadence: the turn that just ran rebuilt the provider for
+    // the new model, so its `maxTokens` is now the right window.
+    const model = this.getStamp?.().model;
+    const limitModel = this.cachedLimit?.model;
+    const modelChanged = model !== undefined && limitModel !== undefined && limitModel !== model;
+    if (!modelChanged && turnIndex % this.sampleEveryNTurns !== 1) return;
     await this.refresh();
   }
 
@@ -128,6 +182,7 @@ export class ContextSampler {
   reset(): void {
     this.cachedRatio = undefined;
     this.cachedDetail = undefined;
+    this.cachedLimit = undefined;
     this.inFlight = null;
   }
 
@@ -141,6 +196,7 @@ export class ContextSampler {
     // this fetch is in-flight the generation advances and we discard the stale
     // result below rather than overwriting the new session's cache.
     const capturedGeneration = this.generation;
+    const stamp = this.getStamp?.();
     try {
       const payload = await this.source.getContextUsage();
 
@@ -150,12 +206,17 @@ export class ContextSampler {
       const used = resolveUsedTokens(payload);
       const limit = payload.maxTokens ?? 0;
       const percentage = payload.percentage ?? (used > 0 && limit > 0 ? used / limit * 100 : undefined);
+      const tag = stamp ? { model: stamp.model, turnSeq: stamp.turnSeq } : {};
+
+      // The window is known before any usage is: cache it on its own so the
+      // first turn of a fresh OAuth session divides by the right limit.
+      if (limit > 0) this.cachedLimit = { limit, ...(stamp ? { model: stamp.model } : {}) };
 
       // Update ratio from percentage (API's authoritative value)
       if (typeof percentage === 'number' && Number.isFinite(percentage)) {
         this.cachedRatio = Math.min(1, Math.max(0, percentage / 100));
         // Store detail for consumers that need the breakdown
-        this.cachedDetail = { used, limit, percentage };
+        this.cachedDetail = { used, limit, percentage, ...tag };
       }
       // No percentage → leave cachedRatio and cachedDetail as-is
     } catch {

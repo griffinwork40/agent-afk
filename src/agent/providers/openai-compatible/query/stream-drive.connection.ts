@@ -27,6 +27,8 @@ import { emitSessionPhase } from '../../../trace/emit.js';
 export type ConnectionOutcome<TEvent> =
   | { ok: true; stream: AsyncIterable<TEvent> }
   | { ok: false; error: unknown };
+// Note: `error` may be the sentinel string `'aborted'` (user interrupt during
+// retry sleep) or `'deadline'` (persistent deadline crossed during backoff).
 
 /**
  * Attempt to open a streaming connection, retrying on transient HTTP errors.
@@ -36,6 +38,10 @@ export type ConnectionOutcome<TEvent> =
  * @param userSignal    - The turn-level user abort signal (distinct from watchdog aborts).
  * @param traceWriter   - Session trace sink.
  * @param resolvedModel - Current model name for trace events.
+ * @param endpoint      - Base URL for trace metadata.
+ * @param shouldStop    - Optional persistent-deadline gate: called after each retry
+ *   sleep; when it returns true the connection phase returns `{ ok: false, error: 'deadline' }`
+ *   so the caller can end the turn cleanly instead of re-sending the request.
  * @returns A {@link ConnectionOutcome}: either the open stream or the last error.
  *   Returns `{ ok: false, error: 'aborted' }` (a sentinel string) when the
  *   user signal fired during a retry sleep — the caller must `return null`.
@@ -47,6 +53,7 @@ export async function runConnectionPhase<TEvent>(
   traceWriter: TraceSink | undefined,
   resolvedModel: string,
   endpoint?: string,
+  shouldStop?: () => Promise<boolean>,
 ): Promise<ConnectionOutcome<TEvent>> {
   const budget = new ConnectionRetryBudget();
   const trace = (phase: 'connection_failure' | 'connection_recovered' | 'connection_budget_exhausted', metadata: Record<string, string | number | boolean>): void => {
@@ -101,6 +108,9 @@ export async function runConnectionPhase<TEvent>(
           },
         );
         if (userAborted) return { ok: false, error: 'aborted' };
+        // Persistent-mode deadline gate: recheck after backoff sleep so a request
+        // that retries past the deadline surfaces 'deadline' rather than re-sending.
+        if (shouldStop && await shouldStop()) return { ok: false, error: 'deadline' };
         if (budget.budgetMs !== undefined && streamSignal.aborted) return { ok: false, error: err };
         if (network && budget.budgetMs !== undefined && !budget.canRetry(networkAttempts, MAX_CONNECTION_RETRIES)) {
           trace('connection_budget_exhausted', connectionFailureMetadata(err, budget, endpoint));

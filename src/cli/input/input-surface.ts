@@ -226,6 +226,8 @@ export interface InputSurfaceArmOpts {
     engine: SuggestEngine;
     getContext: () => SuggestContext;
   };
+  /** Live narration pull, forwarded to the compositor's spinner row. */
+  narration?: () => string | undefined;
 }
 
 export class InputSurface {
@@ -407,6 +409,7 @@ export class InputSurface {
       ...(opts.anchorRow !== undefined ? { anchorRow: opts.anchorRow } : {}),
       ...(opts.contentHug !== undefined ? { contentHug: opts.contentHug } : {}),
       ...(opts.suggest ? { suggest: opts.suggest } : {}),
+      ...(opts.narration ? { narration: opts.narration } : {}),
     });
     await compositor.arm();
     compositor.setInputMode('idle');
