@@ -47,10 +47,10 @@ export interface ConfigureSqliteOptions {
 /**
  * Apply standard AFK connection settings to an already-opened SQLite database.
  *
- * Call immediately after `new Database(path)`, before any schema work:
+ * Call immediately after `openDatabase(path)`, before any schema work:
  *
  * ```ts
- * const db = new Database(dbPath);
+ * const db = openDatabase(dbPath);
  * configureSqliteConnection(db);
  * ```
  *

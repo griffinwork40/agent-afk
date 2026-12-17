@@ -181,6 +181,7 @@ export interface AnthropicDirectQueryOptions {
    * Absent for a top-level session. See issue #612.
    */
   subagentId?: string;
+  parentTurnId?: string;
   /**
    * Set to `true` by `assembleChildConfig` when `injectWorkspacePreamble`
    * appended a workspace preamble block to the child's system prompt (#3924).

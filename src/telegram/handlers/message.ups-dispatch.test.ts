@@ -261,6 +261,7 @@ import { MessageHandler } from './message.js';
 import type { IAgentSession } from '../../agent/types.js';
 import type { Context } from 'telegraf';
 import type { Message } from 'telegraf/types';
+import { waitFor } from '../../__test-utils__/wait-for.js';
 
 function makeRoute() {
   return { chatId: 1001, topicId: undefined } as { chatId: number; topicId?: number };
@@ -396,7 +397,7 @@ describe('MessageHandler – UserPromptSubmit wiring', () => {
     expect(inputRef.withdrawFrameworkContext).toHaveBeenCalledExactlyOnceWith('[retry context]');
     expect(pending).toEqual([]);
     await handler.handle(makeCtx(1001, 'other message'));
-    await vi.waitFor(() => expect(delivered).toHaveLength(2));
+    await waitFor(() => expect(delivered).toHaveLength(2));
     expect(delivered).toEqual([
       { content: 'other message', context: [] },
       { content: 'retry me', context: ['[retry context]'] },

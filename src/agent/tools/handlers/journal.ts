@@ -5,6 +5,9 @@
  * that `read_witness` explicitly does NOT carry: complete tool arguments,
  * full tool output, and user/assistant message text.
  *
+ * Session resolution (SDK id, name, witness label, hex prefix) lives in
+ * `journal.resolve.ts`.
+ *
  * Two modes:
  *   - tool_use_id lookup: single tool result via `findToolResultAsync` (async, non-blocking)
  *   - conversation messages: fold + hydrate via `loadJournalMessages` (sync, same pattern
@@ -13,13 +16,11 @@
  * @module agent/tools/handlers/journal
  */
 
-import { readdir, stat } from 'node:fs/promises';
 import type { ToolHandler } from '../types.js';
-import { findToolResultAsync, journalExistsAsync } from '../../journal/reader.async.js';
+import { findToolResultAsync } from '../../journal/reader.async.js';
 import { loadJournalMessages } from '../../journal/reader.js';
-import { resolveSessionByName } from '../../trace/session-name-resolver.js';
-import { getSessionsDir, isSafeLedgerSessionId } from '../../../paths.js';
-import { errorMessage, isErrnoCode } from '../../../utils/errors.js';
+import { errorMessage } from '../../../utils/errors.js';
+import { resolveJournalSessionId } from './journal.resolve.js';
 import type { JournalMessage, JournalResultPart } from '../../journal/types.js';
 
 // ---------------------------------------------------------------------------
@@ -67,82 +68,6 @@ const INPUT_PREVIEW_CAP = 500;
 
 /** Cap on tool result text preview in conversation mode. */
 const RESULT_PREVIEW_CAP = 500;
-
-// ---------------------------------------------------------------------------
-// Session resolution
-// ---------------------------------------------------------------------------
-
-/**
- * Scan state/sessions/ for directories containing `journal.jsonl`,
- * sorted by mtime descending. Returns the session ID of the newest one,
- * or null when none exist.
- *
- * Uses the sessions dir (keyed by SDK session ID) rather than the witness
- * root (keyed by trace label UUID) so the resolved ID is always valid for
- * `getSessionJournalPath(id)`.
- */
-async function resolveLatestJournalSession(): Promise<string | null> {
-  const sessionsDir = getSessionsDir();
-  let names: string[];
-  try {
-    names = await readdir(sessionsDir);
-  } catch (err) {
-    if (isErrnoCode(err, 'ENOENT')) return null;
-    throw err;
-  }
-
-  let bestId: string | null = null;
-  let bestMtime = 0;
-  for (const name of names) {
-    if (!isSafeLedgerSessionId(name)) continue;
-    try {
-      const journalPath = `${sessionsDir}/${name}/journal.jsonl`;
-      const st = await stat(journalPath);
-      if (st.isFile() && st.mtimeMs > bestMtime) {
-        bestMtime = st.mtimeMs;
-        bestId = name;
-      }
-    } catch {
-      // no journal in this dir — skip
-    }
-  }
-  return bestId;
-}
-
-/**
- * Resolve a session identifier to a validated session ID with a journal.
- * Tries: direct ID, session-name lookup. Returns null when unresolvable.
- */
-async function resolveSessionId(
-  raw: string | undefined,
-): Promise<{ sessionId: string } | { error: string }> {
-  if (!raw || raw === 'latest') {
-    const latest = await resolveLatestJournalSession();
-    if (!latest) return { error: 'No sessions found.' };
-    return { sessionId: latest };
-  }
-
-  if (isSafeLedgerSessionId(raw) && (await journalExistsAsync(raw))) {
-    return { sessionId: raw };
-  }
-
-  // Try human-name / session-name resolution.
-  try {
-    const resolved = resolveSessionByName(raw);
-    if (resolved && isSafeLedgerSessionId(resolved.sessionId)) {
-      if (await journalExistsAsync(resolved.sessionId)) {
-        return { sessionId: resolved.sessionId };
-      }
-    }
-  } catch { /* fs error during name scan — fall through */ }
-
-  // Last attempt: the raw value might be valid but have no journal.
-  if (isSafeLedgerSessionId(raw)) {
-    return { error: `No message journal found for session "${raw}". The session may predate the journal or ran with journaling disabled.` };
-  }
-
-  return { error: `Invalid or unresolvable session identifier: "${raw}".` };
-}
 
 // ---------------------------------------------------------------------------
 // Tool-result lookup mode
@@ -333,7 +258,7 @@ export const readJournalHandler: ToolHandler = async (input) => {
   }
 
   const sessionRaw = typeof obj['session'] === 'string' ? obj['session'] : undefined;
-  const resolved = await resolveSessionId(sessionRaw);
+  const resolved = await resolveJournalSessionId(sessionRaw);
   if ('error' in resolved) {
     return { content: `read_journal failed: ${resolved.error}`, isError: true };
   }
