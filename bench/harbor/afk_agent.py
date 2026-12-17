@@ -91,8 +91,18 @@ class AfkBudgetCapError(NonZeroAgentExitCodeError):
     This is agent behaviour (like AgentTimeoutError), not an infrastructure
     failure.  nightly_report.build_record keeps valid_for_comparison=True
     when it sees this exception_type so the night is not invalidated.
-    Message emitted by src/cli/errors/classifier.ts:120:
-      "Session stopped: cost ceiling reached ($X.XXXX of $Y.YYYY limit)."
+
+    Two sources matched (both kept for forward/backward compatibility):
+      1. Stream-json error event (agent-afk >= 7.9.0, --format stream-json):
+           {"type":"error","error":{"name":"BudgetExceededError",
+            "message":"Budget ceiling reached: $X.XXXX cumulative >= $Y.YYYY limit"}}
+         src/utils/errors.ts BudgetExceededError
+      2. Interactive classifier text (older afk / non-stream-json paths):
+           "Session stopped: cost ceiling reached ($X.XXXX of $Y.YYYY limit)."
+         src/cli/errors/classifier.ts:120
+    The pattern is matched against Harbor's exception_message stdout and the
+    name/message fields extracted from stream-json error events by exit_reason
+    _stream_text.  It is never matched against chunk-event content (model prose).
     """
 
 
@@ -124,7 +134,13 @@ class AfkAgent(BaseInstalledAgent):
     # be raised.
     ERROR_PATTERNS = [
         ErrorPattern(
-            r"Session stopped: cost ceiling reached",
+            # Matches both the stream-json error event fields (name + message)
+            # from BudgetExceededError (src/utils/errors.ts, agent-afk >= 7.9.0)
+            # and the interactive classifier wording (src/cli/errors/classifier.ts:120).
+            # Pattern is applied to Harbor's exception_message stdout and to the
+            # name/message fields extracted from stream-json {"type":"error"} events;
+            # it is never applied to chunk-event content (model prose).
+            r"BudgetExceededError|Budget ceiling reached|Session stopped: cost ceiling reached",
             AfkBudgetCapError,
         ),
         *BaseInstalledAgent.ERROR_PATTERNS,

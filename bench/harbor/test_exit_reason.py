@@ -96,6 +96,61 @@ def test_model_prose_is_not_matched(tmp_path):
     assert classify(tmp_path / "b", stream=chunk + "\n" + error_event("boom"))["category"] == "stream_error_unclassified"
 
 
+def test_budget_cap_stream_json_error_event_new_wording(tmp_path):
+    """BudgetExceededError stream-json error event (agent-afk >= 7.9.0) must
+    classify as budget_cap, not rate_limit or NonZeroAgentExitCodeError.
+    The error event name and message fields are extracted by _stream_text and
+    matched against CATEGORIES — model chunk text is never matched.
+    Source: src/utils/errors.ts BudgetExceededError, emitted via stream-json.
+    """
+    stream = error_event(
+        "Budget ceiling reached: $3.0891 cumulative >= $3.0000 limit",
+        name="BudgetExceededError",
+    )
+    assert classify(tmp_path, stream=stream)["category"] == "budget_cap"
+
+
+def test_budget_cap_old_wording_still_works(tmp_path):
+    """The interactive-classifier wording (src/cli/errors/classifier.ts:120)
+    must still classify as budget_cap after the fix.
+    """
+    line = "Session stopped: cost ceiling reached ($2.0100 of $2.0000 limit)."
+    assert classify(tmp_path, stdout=line)["category"] == "budget_cap"
+
+
+def test_budget_cap_takes_precedence_over_rate_limit_noise(tmp_path):
+    """A stream with connection-retry noise (rate_limit pattern) followed by a
+    BudgetExceededError error event must classify as budget_cap, not rate_limit.
+    Categories are ordered most-specific first; budget_cap appears before
+    rate_limit in CATEGORIES so it wins on a first-match scan of the full text.
+    """
+    noise = "Rate limit reached. Retrying in 2s...\n"
+    budget_event = error_event(
+        "Budget ceiling reached: $3.0891 cumulative >= $3.0000 limit",
+        name="BudgetExceededError",
+    )
+    assert classify(tmp_path, stdout=noise, stream=noise + budget_event)["category"] == "budget_cap"
+
+
+def test_budget_cap_model_prose_in_chunk_not_classified(tmp_path):
+    """Model output inside a chunk event that mentions 'Budget ceiling reached'
+    must NOT classify as budget_cap.  _stream_text extracts only error event
+    name/message fields and plain (non-JSON) lines from the stream, never the
+    content inside chunk events.
+    """
+    # A chunk whose content mentions budget — must not trigger budget_cap
+    chunk = json.dumps({
+        "type": "chunk",
+        "chunk": {"type": "content",
+                  "content": "Budget ceiling reached: $3.00 cumulative >= $3.00 limit"},
+    })
+    # No matching plain lines or error events — expect agent_started_unclassified
+    result = classify(tmp_path, stream=chunk + "\n")
+    assert result["category"] != "budget_cap", (
+        "Model prose inside a chunk event must not trigger budget_cap classification"
+    )
+
+
 def test_command_text_is_ignored(tmp_path):
     # The command Harbor echoes must never drive a category.
     trial = make_trial(tmp_path, "t", harbor_message(command="afk chat No Anthropic credential found"))

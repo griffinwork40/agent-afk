@@ -47,8 +47,13 @@ CATEGORIES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         # src/agent/usage/usage-formatter.ts:225 and :229
         ("usage_limit", r"usage limit reached|credit balance is (?:empty|too low)|"
                         r"usage_limit_reached"),
-        # src/cli/errors/classifier.ts:120
-        ("budget_cap", r"Session stopped: cost ceiling reached"),
+        # src/utils/errors.ts BudgetExceededError (agent-afk >= 7.9.0, stream-json
+        # error event name/message) and src/cli/errors/classifier.ts:120 (interactive).
+        # Matched against error event name/message fields and plain stderr lines only;
+        # _stream_text never exposes chunk-event content, so model prose is excluded.
+        # Listed before rate_limit so a stream with both retry noise and a budget-cap
+        # error event classifies as budget_cap (first-match wins).
+        ("budget_cap", r"BudgetExceededError|Budget ceiling reached|Session stopped: cost ceiling reached"),
         # src/agent/session/turn-stream-runner.ts:182
         ("max_turns", r"Maximum turns \(\d+\) exceeded"),
         # src/cli/errors/classifier.ts:233

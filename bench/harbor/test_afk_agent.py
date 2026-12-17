@@ -723,3 +723,54 @@ class TestAfkBudgetCapError:
         compiled = re.compile(pattern, re.IGNORECASE)
         assert not compiled.search("Session stopped: timeout after 900s")
         assert not compiled.search("API Error: 500 Internal server error")
+
+    def test_budget_cap_pattern_matches_stream_json_error_name(self):
+        """AfkBudgetCapError pattern must match the BudgetExceededError name from
+        the stream-json error event (src/utils/errors.ts BudgetExceededError.name).
+        This is the wording emitted by agent-afk 7.9.0 --format stream-json.
+        """
+        import re
+        from bench.harbor.afk_agent import AfkAgent, AfkBudgetCapError
+        pattern = next(
+            p.pattern for p in AfkAgent.ERROR_PATTERNS
+            if p.exception is AfkBudgetCapError
+        )
+        compiled = re.compile(pattern, re.IGNORECASE)
+        # name field from the stream-json error event
+        assert compiled.search("BudgetExceededError"), \
+            f"Pattern {pattern!r} did not match error name 'BudgetExceededError'"
+
+    def test_budget_cap_pattern_matches_stream_json_error_message(self):
+        """AfkBudgetCapError pattern must match the message from the stream-json
+        error event: 'Budget ceiling reached: $X.XXXX cumulative >= $Y.YYYY limit'
+        (src/utils/errors.ts BudgetExceededError constructor).
+        """
+        import re
+        from bench.harbor.afk_agent import AfkAgent, AfkBudgetCapError
+        pattern = next(
+            p.pattern for p in AfkAgent.ERROR_PATTERNS
+            if p.exception is AfkBudgetCapError
+        )
+        compiled = re.compile(pattern, re.IGNORECASE)
+        msg = "Budget ceiling reached: $3.0891 cumulative >= $3.0000 limit"
+        assert compiled.search(msg), \
+            f"Pattern {pattern!r} did not match error message: {msg!r}"
+
+    def test_budget_cap_pattern_does_not_match_model_prose_in_chunk(self):
+        """Model prose inside a chunk event that mentions budget must NOT be
+        classified as a budget cap.  The pattern is matched against Harbor's
+        exception_message stdout (plain lines only, no JSON content) and the
+        stream error event name/message fields — not against chunk content.
+        This test verifies the pattern itself does not accidentally match
+        neutral text that could appear outside those two safe sources.
+        """
+        import re
+        from bench.harbor.afk_agent import AfkAgent, AfkBudgetCapError
+        pattern = next(
+            p.pattern for p in AfkAgent.ERROR_PATTERNS
+            if p.exception is AfkBudgetCapError
+        )
+        compiled = re.compile(pattern, re.IGNORECASE)
+        # Generic prose that should not trigger classification
+        assert not compiled.search("The task budget is $3.00 per run")
+        assert not compiled.search("budget reached its limit per company policy")
