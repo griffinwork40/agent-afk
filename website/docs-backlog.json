@@ -75,6 +75,30 @@
     },
     {
       "kind": "command",
+      "name": "afk tools",
+      "reason": "Preview (#5775 Wave 4, read-only slice): the imported-CLI guide ships with the import/enable lifecycle; until then the command group is listed only in the generated CLI reference.",
+      "added": "2026-12-17"
+    },
+    {
+      "kind": "command",
+      "name": "afk tools dry-run",
+      "reason": "Preview (#5775 Wave 4, read-only slice): the imported-CLI guide ships with the import/enable lifecycle; until then the bounded --version/--help discovery preview that never imports or grants is listed only in the generated CLI reference.",
+      "added": "2026-12-17"
+    },
+    {
+      "kind": "command",
+      "name": "afk tools inspect",
+      "reason": "Preview (#5775 Wave 4, read-only slice): the imported-CLI guide ships with the import/enable lifecycle; until then the per-import argv preview and binding detail is listed only in the generated CLI reference.",
+      "added": "2026-12-17"
+    },
+    {
+      "kind": "command",
+      "name": "afk tools list",
+      "reason": "Preview (#5775 Wave 4, read-only slice): the imported-CLI guide ships with the import/enable lifecycle; until then the trust-store listing with diagnostics is listed only in the generated CLI reference.",
+      "added": "2026-12-17"
+    },
+    {
+      "kind": "command",
       "name": "afk trace export-otlp",
       "reason": "Listed only in the generated CLI reference; no hand-written guide covers converting a sealed witness trace to OTLP/JSON yet.",
       "added": "2026-11-12"

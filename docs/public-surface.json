@@ -633,6 +633,26 @@
     },
     {
       "kind": "command",
+      "name": "afk tools",
+      "source": "src/cli/commands/tools/index.ts"
+    },
+    {
+      "kind": "command",
+      "name": "afk tools dry-run",
+      "source": "src/cli/commands/tools/index.ts"
+    },
+    {
+      "kind": "command",
+      "name": "afk tools inspect",
+      "source": "src/cli/commands/tools/index.ts"
+    },
+    {
+      "kind": "command",
+      "name": "afk tools list",
+      "source": "src/cli/commands/tools/index.ts"
+    },
+    {
+      "kind": "command",
       "name": "afk trace",
       "source": "src/cli/commands/trace.ts"
     },
@@ -4180,6 +4200,46 @@
       "kind": "flag",
       "name": "afk telegram stop --help",
       "source": "src/cli/commands/telegram.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk tools --help",
+      "source": "src/cli/commands/tools/index.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk tools dry-run --help",
+      "source": "src/cli/commands/tools/index.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk tools dry-run --json",
+      "source": "src/cli/commands/tools/index.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk tools dry-run --namespace",
+      "source": "src/cli/commands/tools/index.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk tools inspect --help",
+      "source": "src/cli/commands/tools/index.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk tools inspect --json",
+      "source": "src/cli/commands/tools/index.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk tools list --help",
+      "source": "src/cli/commands/tools/index.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk tools list --json",
+      "source": "src/cli/commands/tools/index.ts"
     },
     {
       "kind": "flag",

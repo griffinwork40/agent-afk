@@ -44,6 +44,7 @@ Usage: `afk [options] [command]`
 | `completion` | Emit shell completion script (zsh\|bash\|fish) |
 | `telegram` | Manage the Agent AFK Telegram bot (setup, start, stop, status) |
 | `gmail` | Manage Gmail accounts and access for AFK |
+| `tools` | Imported CLI tools (preview): list, inspect and dry-run user-reviewed CLI imports |
 | `farm` | Run a task across N speculative git worktree branches in parallel |
 | `worktree` | Manage git worktrees created by afk |
 | `branch` | Manage remote branches created by afk worktrees |
@@ -1414,6 +1415,78 @@ Usage: `afk gmail set-accounts [options] <emails...>`
 
 | Flags | Description | Default |
 | --- | --- | --- |
+| `-h, --help` | display help for command |  |
+
+## `afk tools`
+
+Imported CLI tools (preview): list, inspect and dry-run user-reviewed CLI imports
+
+Usage: `afk tools [options] [command]`
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `-h, --help` | display help for command |  |
+
+### Subcommands
+
+| Command | Description |
+| --- | --- |
+| `list` | List imported CLI definitions and grants from the local trust store |
+| `inspect` | Show commands, parameters, exact argv previews and binding for one import |
+| `dry-run` | Preview tools for one executable with bounded --version/--help probes; never imports or grants |
+
+## `afk tools list`
+
+List imported CLI definitions and grants from the local trust store
+
+Usage: `afk tools list [options]`
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `--json` | Print machine-readable JSON |  |
+| `-h, --help` | display help for command |  |
+
+## `afk tools inspect`
+
+Show commands, parameters, exact argv previews and binding for one import
+
+Usage: `afk tools inspect [options] <name>`
+
+### Arguments
+
+| Argument | Description | Default |
+| --- | --- | --- |
+| `<name>` |  |  |
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `--json` | Print machine-readable JSON |  |
+| `-h, --help` | display help for command |  |
+
+## `afk tools dry-run`
+
+Preview tools for one executable with bounded --version/--help probes; never imports or grants
+
+Usage: `afk tools dry-run [options] <binary>`
+
+### Arguments
+
+| Argument | Description | Default |
+| --- | --- | --- |
+| `<binary>` |  |  |
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `--namespace <name>` | Namespace for the proposed tools (default: derived from the binary name) |  |
+| `--json` | Print a deterministic JSON preview |  |
 | `-h, --help` | display help for command |  |
 
 ## `afk farm`
