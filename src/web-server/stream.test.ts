@@ -62,7 +62,8 @@ function appendRecord(text: string, sessionId = SESSION): void {
 }
 
 function eventId(position: number): string {
-  const stat = fs.statSync(ledgerPath());
+  // bigint: the server keys generations on the exact 64-bit NTFS file id.
+  const stat = fs.statSync(ledgerPath(), { bigint: true });
   return `${ledgerGeneration(stat)}:${position}`;
 }
 
