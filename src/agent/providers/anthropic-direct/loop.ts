@@ -268,7 +268,7 @@ export async function* runTurn(
   // interrupt→halt latency stamp. loop_end fires from the generator's finally
   // block so all exit paths — abort, error, clean end-of-turn, capped — are
   // covered without per-site annotation.
-  const trace = new TurnTrace(input.signal, input.traceWriter, 'anthropic-direct');
+  const trace = new TurnTrace(input.signal, input.traceWriter, 'anthropic-direct', turn.requests);
   input.toolDispatcher.setTurnTrace?.(trace);
 
   try {
@@ -314,7 +314,7 @@ export async function* runTurn(
       ttfb,
       stall,
       stallTimeoutMs,
-      requestStartedAt,
+      request: opened.request,
     });
 
     // The stream phase already yielded this turn's terminal event.

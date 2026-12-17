@@ -24,6 +24,7 @@ vi.mock('../agent/routing-telemetry.js', () => ({
 }));
 
 import { pushIfConfigured } from './push.js';
+import { waitFor } from '../__test-utils__/wait-for.js';
 
 const pushMock = vi.mocked(pushIfConfigured);
 
@@ -90,7 +91,7 @@ describe('TelegramBgResultNotifier', () => {
     fireTerminal(succeed(job.jobId, 'found the answer'));
 
     // Push is deferred via queueMicrotask — wait for it.
-    await vi.waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
     const text = pushMock.mock.calls[0]![0];
     expect(text).toContain('✅');
     expect(text).toContain('completed');
@@ -107,7 +108,7 @@ describe('TelegramBgResultNotifier', () => {
 
     fireTerminal(fail(job.jobId, 'rate limit'));
 
-    await vi.waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
     const text = pushMock.mock.calls[0]![0];
     expect(text).toContain('❌');
     expect(text).toContain('failed');
@@ -140,7 +141,7 @@ describe('TelegramBgResultNotifier', () => {
 
     fireTerminal(succeed(job.jobId, 'done'));
 
-    await vi.waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
     const opts = pushMock.mock.calls[0]![1];
     expect(opts).toEqual({ target: 12345 });
   });
@@ -158,7 +159,7 @@ describe('TelegramBgResultNotifier', () => {
 
     fireTerminal(succeed(job.jobId, 'done'));
 
-    await vi.waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
     const opts = pushMock.mock.calls[0]![1];
     expect(opts).toEqual({ target: 12345, messageThreadId: 77 });
   });
@@ -173,7 +174,7 @@ describe('TelegramBgResultNotifier', () => {
 
     fireTerminal(succeed(job.jobId, 'done'));
 
-    await vi.waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
     const opts = pushMock.mock.calls[0]![1];
     expect(opts).toEqual({ target: undefined });
   });
@@ -235,7 +236,7 @@ describe('TelegramBgResultNotifier', () => {
     fireTerminal(succeed(job.jobId, 'done'));
     // Drain microtask queue — if .catch() were missing, an unhandled
     // rejection would surface here.
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(pushMock).toHaveBeenCalledTimes(1);
     });
   });
@@ -248,7 +249,7 @@ describe('TelegramBgResultNotifier', () => {
 
     fireTerminal(succeed(job.jobId, 'FINDING: the cache key is stale'));
 
-    await vi.waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
     const text = pushMock.mock.calls[0]![0];
     const [header, ...rest] = text.split('\n\n');
     expect(header).toContain('Background task completed: body task');
@@ -261,7 +262,7 @@ describe('TelegramBgResultNotifier', () => {
 
     fireTerminal(fail(job.jobId, 'rate limit'));
 
-    await vi.waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
     expect(pushMock.mock.calls[0]![0]).toContain('rate limit');
   });
 
@@ -273,7 +274,7 @@ describe('TelegramBgResultNotifier', () => {
     // body into a single [REDACTED] token before truncation is reached.
     fireTerminal(succeed(job.jobId, 'output line\n'.repeat(4_000)));
 
-    await vi.waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
     const text = pushMock.mock.calls[0]![0];
     expect(text).toContain(`full result via /bgsub:join ${job.jobId}`);
     expect(Buffer.byteLength(text, 'utf8')).toBeLessThan(17 * 1024);
@@ -294,7 +295,7 @@ describe('TelegramBgResultNotifier', () => {
     fireTerminal(succeed(job.jobId, output));
 
     // Push path — secret must be redacted before leaving the process.
-    await vi.waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
     const pushed = pushMock.mock.calls[0]![0];
     expect(pushed).not.toContain(syntheticKey);
 
@@ -310,7 +311,7 @@ describe('TelegramBgResultNotifier', () => {
 
     fireTerminal(succeed(job.jobId, output));
 
-    await vi.waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
     const pushed = pushMock.mock.calls[0]![0];
     expect(pushed).not.toContain('ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345678');
   });
@@ -331,7 +332,7 @@ describe('TelegramBgResultNotifier', () => {
     fireTerminal(succeed(job.jobId, 'rotation task result'));
 
     // Push path — the label (derived from the prompt) must not expose the key.
-    await vi.waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledTimes(1));
     const pushed = pushMock.mock.calls[0]![0];
     expect(pushed).not.toContain(secretKey);
 
@@ -504,7 +505,7 @@ describe('TelegramBgResultNotifier — deferred push formatting', () => {
     fireTerminal(succeed(job.jobId, 'deferred body'));
 
     // Allow the queueMicrotask callback to run.
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(pushMock).toHaveBeenCalledTimes(1);
     });
 
