@@ -8,6 +8,8 @@ vi.mock('../../agent/daemon-instance.lock.js', () => ({ getDaemonLockPath: () =>
 vi.mock('../../agent/process-liveness.js', () => ({ isProcessAlive: vi.fn(() => true) }));
 vi.mock('../../telegram/manager.js', () => ({ getManagerPaths: () => ({ pidFile: 'bot-marker' }) }));
 vi.mock('node:fs/promises', () => ({ readFile: vi.fn(async () => { throw new Error('ENOENT'); }) }));
+vi.mock('../../agent/storage/native-binding.marker.js', () => ({ usesCachedNativeBinding: vi.fn(() => false) }));
+vi.mock('../../service/version-skew.js', () => ({ readServiceStartupSidecar: vi.fn(() => undefined) }));
 vi.mock('../../service/index.js', () => ({
   SERVICE_NAMES: ['telegram', 'daemon'],
   serviceManagerFor: vi.fn(() => ({ status: vi.fn(() => ({ running: false })) })),
@@ -24,6 +26,8 @@ import { readFile } from 'node:fs/promises';
 import { spawn } from 'child_process';
 import { readPresenceFiles, type PresenceRecord } from '../../agent/awareness/presence.js';
 import { isProcessAlive } from '../../agent/process-liveness.js';
+import { usesCachedNativeBinding } from '../../agent/storage/native-binding.marker.js';
+import { readServiceStartupSidecar } from '../../service/version-skew.js';
 import { serviceManagerFor, type ServiceManager } from '../../service/index.js';
 import { writePendingUpdateMarker } from '../update-checker.js';
 import { createEbusyDetector, findWindowsUpdateBlockers } from './update.windows.js';
@@ -46,6 +50,8 @@ beforeEach(() => {
   vi.mocked(readPresenceFiles).mockResolvedValue([]);
   vi.mocked(readFile).mockRejectedValue(new Error('ENOENT'));
   vi.mocked(isProcessAlive).mockReturnValue(true);
+  vi.mocked(usesCachedNativeBinding).mockReturnValue(false);
+  vi.mocked(readServiceStartupSidecar).mockReturnValue(undefined);
   vi.mocked(serviceManagerFor).mockReturnValue({ status: vi.fn(() => ({ running: false })) } as unknown as ServiceManager);
   savedExitCode = process.exitCode;
   process.exitCode = undefined;
@@ -96,6 +102,29 @@ describe('Windows update preflight', () => {
     vi.mocked(readFile).mockResolvedValue(raw);
     expect(await findWindowsUpdateBlockers()).toEqual([]);
     expect(isProcessAlive).not.toHaveBeenCalled();
+  });
+
+  it('does not block on processes known to load the cached native binding', async () => {
+    vi.mocked(usesCachedNativeBinding).mockImplementation((pid) => pid === 123);
+    vi.mocked(readPresenceFiles).mockResolvedValue([presence(123), presence(456)]);
+    vi.mocked(readFile).mockResolvedValue('123');
+    expect(await findWindowsUpdateBlockers()).toEqual(['afk session (PID 456) — close its terminal/session']);
+  });
+
+  it('skips a running service only when its sidecar PID uses the cached binding', async () => {
+    vi.mocked(serviceManagerFor).mockReturnValue({ status: vi.fn(() => ({ running: true })) } as unknown as ServiceManager);
+    vi.mocked(readServiceStartupSidecar).mockImplementation((name) =>
+      name === 'daemon' ? { version: '1.0.0', pid: 777, startedAt: 'x' } : undefined);
+    vi.mocked(usesCachedNativeBinding).mockImplementation((pid) => pid === 777);
+    expect(await findWindowsUpdateBlockers()).toEqual(['telegram service — stop AFK-telegram in Windows Task Scheduler']);
+  });
+
+  it('still blocks processes with no cached-binding marker (older versions)', async () => {
+    vi.mocked(readPresenceFiles).mockResolvedValue([presence(123)]);
+    vi.mocked(readFile).mockResolvedValue('321');
+    expect(await findWindowsUpdateBlockers()).toHaveLength(3);
+    expect(usesCachedNativeBinding).toHaveBeenCalledWith(123);
+    expect(usesCachedNativeBinding).toHaveBeenCalledWith(321);
   });
 
   it('ignores stale PID markers', async () => {
