@@ -322,12 +322,11 @@ function settleFromCompletedOutput(state: StreamState, output: readonly Response
 function applyResponsesUsage(state: StreamState, event: ResponsesStreamEvent): void {
   const u = event.response?.usage;
   if (!u) return;
-  const inputTokens = u.input_tokens ?? 0;
-  const outputTokens = u.output_tokens ?? 0;
+  // Preserve absence until usageFromState validates both counts for pricing.
   state.usage = {
-    prompt_tokens: inputTokens,
-    completion_tokens: outputTokens,
-    total_tokens: u.total_tokens ?? inputTokens + outputTokens,
+    prompt_tokens: u.input_tokens,
+    completion_tokens: u.output_tokens,
+    total_tokens: u.total_tokens,
     prompt_tokens_details: {
       cached_tokens: u.input_tokens_details?.cached_tokens ?? 0,
       // cache_write_tokens: tokens written to the cache this turn (OpenAI Responses

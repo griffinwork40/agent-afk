@@ -18,6 +18,7 @@ import type { TraceActor } from '../../agent/session/session-identity.js';
 import type { PermissionMode } from '../../agent/types/sdk-types.js';
 import type { TrustedSkillLedger } from '../trusted-skill-ledger.js';
 import type { ImageAttachment } from '../input/attachments.js';
+import type { LiveNarrator } from '../narration/live-narrator.js';
 import type { ResolvedResumeTarget } from '../resume-session.js';
 import type { FastModeContext, FastModeController } from '../../agent/fast-mode.js';
 
@@ -160,6 +161,8 @@ export interface SessionStats {
    * `true` (on); `false` suppresses all three surfaces.
    */
   usageAwareness?: boolean;
+  /** True while `/persistent` is on for the active session (status-line chip). */
+  persistentOn?: boolean;
   /** SDK session ID once initialized. Populated from ResponseMetadata. */
   sessionId?: string;
   /**
@@ -367,6 +370,8 @@ export interface SlashContext {
   stdinElicitationHandler?: ElicitationHandler;
   /** REPL-only title lifecycle for slash commands that run a model turn. */
   startTitleTurn?: () => () => void;
+  /** REPL-only live narrator; slash commands that run a model turn begin, feed, and end it. */
+  narrator?: Pick<LiveNarrator, 'beginTurn' | 'observe' | 'endTurn'>;
   suspendFooter?: () => void; // pause periodic footer writers for pager/editor handoff
   resumeFooter?: () => void;  // resume after child exit
 }

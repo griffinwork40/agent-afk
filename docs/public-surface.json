@@ -793,6 +793,11 @@
     },
     {
       "kind": "config",
+      "name": "interactive.liveNarration",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
       "name": "interactive.suggestGhost",
       "source": "src/config/settable-keys.ts"
     },
@@ -944,7 +949,7 @@
     {
       "kind": "env",
       "name": "AFK_ARTIFACT_SESSION_LIMIT",
-      "source": "src/config/env.misc.ts"
+      "source": "src/config/env.tool-caps.ts"
     },
     {
       "kind": "env",
@@ -1299,7 +1304,7 @@
     {
       "kind": "env",
       "name": "AFK_IMAGE_ALLOW_DAEMON",
-      "source": "src/config/env.auth.ts"
+      "source": "src/config/env.tool-caps.ts"
     },
     {
       "kind": "env",
@@ -1309,12 +1314,12 @@
     {
       "kind": "env",
       "name": "AFK_IMAGE_SESSION_LIMIT",
-      "source": "src/config/env.auth.ts"
+      "source": "src/config/env.tool-caps.ts"
     },
     {
       "kind": "env",
       "name": "AFK_INLINE_IMAGES",
-      "source": "src/config/env.auth.ts"
+      "source": "src/config/env.tool-caps.ts"
     },
     {
       "kind": "env",
@@ -1583,6 +1588,11 @@
     },
     {
       "kind": "env",
+      "name": "AFK_NARRATE_ENABLED",
+      "source": "src/config/env.model-tiers.suggest.ts"
+    },
+    {
+      "kind": "env",
       "name": "AFK_NOTIFY",
       "source": "src/config/env.ui.ts"
     },
@@ -1630,6 +1640,26 @@
       "kind": "env",
       "name": "AFK_PEER_POLL_MS",
       "source": "src/config/env.peer.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_PERSISTENT_DEFAULT_HOURS",
+      "source": "src/config/env.persistent.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_PERSISTENT_MAX_CONTINUATIONS",
+      "source": "src/config/env.persistent.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_PERSISTENT_MAX_HOURS",
+      "source": "src/config/env.persistent.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_PERSISTENT_MAX_USD",
+      "source": "src/config/env.persistent.ts"
     },
     {
       "kind": "env",
@@ -4793,6 +4823,11 @@
     },
     {
       "kind": "slash",
+      "name": "/persistent",
+      "source": "src/cli/slash/commands/persistent.ts"
+    },
+    {
+      "kind": "slash",
       "name": "/plan",
       "source": "src/cli/slash/commands/plan.ts"
     },
@@ -5013,6 +5048,16 @@
     },
     {
       "kind": "tool",
+      "name": "clock_curr_time",
+      "source": "src/agent/persistent/tools.ts"
+    },
+    {
+      "kind": "tool",
+      "name": "clock_sleep",
+      "source": "src/agent/persistent/tools.ts"
+    },
+    {
+      "kind": "tool",
       "name": "code_symbols",
       "source": "src/agent/tools/schemas.lsp-symbols.ts"
     },
@@ -5178,6 +5223,11 @@
     },
     {
       "kind": "tool",
+      "name": "persistent_done",
+      "source": "src/agent/persistent/tools.ts"
+    },
+    {
+      "kind": "tool",
       "name": "procedure_write",
       "source": "src/agent/memory/memory-tools.ts"
     },
@@ -5220,6 +5270,11 @@
       "kind": "tool",
       "name": "send_to_session",
       "source": "src/agent/tools/schemas.peer.ts"
+    },
+    {
+      "kind": "tool",
+      "name": "send_user_message",
+      "source": "src/agent/persistent/tools.ts"
     },
     {
       "kind": "tool",

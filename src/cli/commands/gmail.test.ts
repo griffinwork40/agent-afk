@@ -8,7 +8,7 @@
  * @module cli/commands/gmail.test
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Module mocks ─────────────────────────────────────────────────────────────
 
@@ -41,6 +41,8 @@ function makeExecFileError(message: string): void {
     return {} as ReturnType<typeof execFile>;
   });
 }
+
+let mockExit: ReturnType<typeof vi.spyOn>;
 
 function makeProgram(): Command {
   const program = new Command();
@@ -181,6 +183,11 @@ describe('afk gmail set-default email validation', () => {
     expect(result.ok).toBe(true);
   });
 
+  beforeEach(() => {
+    mockExit = vi.spyOn(process, 'exit').mockImplementation((() => {}) as (code?: number) => never);
+  });
+  afterEach(() => mockExit.mockRestore());
+
   it('rejects email with no @ character', async () => {
     const { output, restore } = captureStdout();
     const program = makeProgram();
@@ -191,6 +198,7 @@ describe('afk gmail set-default email validation', () => {
     const result = JSON.parse(output.join(''));
     expect(result.ok).toBe(false);
     expect(result.reason).toBe('invalid-email');
+    expect(mockExit).toHaveBeenCalledWith(2);
     expect(mockUpsertEnvVar).not.toHaveBeenCalled();
   });
 
@@ -204,6 +212,7 @@ describe('afk gmail set-default email validation', () => {
     const result = JSON.parse(output.join(''));
     expect(result.ok).toBe(false);
     expect(result.reason).toBe('invalid-email');
+    expect(mockExit).toHaveBeenCalledWith(2);
     expect(mockUpsertEnvVar).not.toHaveBeenCalled();
   });
 
@@ -217,6 +226,7 @@ describe('afk gmail set-default email validation', () => {
     const result = JSON.parse(output.join(''));
     expect(result.ok).toBe(false);
     expect(result.reason).toBe('invalid-email');
+    expect(mockExit).toHaveBeenCalledWith(2);
     expect(mockUpsertEnvVar).not.toHaveBeenCalled();
   });
 
@@ -230,6 +240,7 @@ describe('afk gmail set-default email validation', () => {
     const result = JSON.parse(output.join(''));
     expect(result.ok).toBe(false);
     expect(result.reason).toBe('invalid-email');
+    expect(mockExit).toHaveBeenCalledWith(2);
     expect(mockUpsertEnvVar).not.toHaveBeenCalled();
   });
 
@@ -243,6 +254,35 @@ describe('afk gmail set-default email validation', () => {
     const result = JSON.parse(output.join(''));
     expect(result.ok).toBe(false);
     expect(result.reason).toBe('invalid-email');
+    expect(mockExit).toHaveBeenCalledWith(2);
+    expect(mockUpsertEnvVar).not.toHaveBeenCalled();
+  });
+
+  it('rejects multi-@ email (e.g. "foo@@bar")', async () => {
+    const { output, restore } = captureStdout();
+    const program = makeProgram();
+    try {
+      await program.parseAsync(['node', 'afk', 'gmail', 'set-default', 'foo@@bar']);
+    } catch { /* exitOverride */ }
+    restore();
+    const result = JSON.parse(output.join(''));
+    expect(result.ok).toBe(false);
+    expect(result.reason).toBe('invalid-email');
+    expect(mockExit).toHaveBeenCalledWith(2);
+    expect(mockUpsertEnvVar).not.toHaveBeenCalled();
+  });
+
+  it('rejects multi-@ email (e.g. "foo@bar@")', async () => {
+    const { output, restore } = captureStdout();
+    const program = makeProgram();
+    try {
+      await program.parseAsync(['node', 'afk', 'gmail', 'set-default', 'foo@bar@']);
+    } catch { /* exitOverride */ }
+    restore();
+    const result = JSON.parse(output.join(''));
+    expect(result.ok).toBe(false);
+    expect(result.reason).toBe('invalid-email');
+    expect(mockExit).toHaveBeenCalledWith(2);
     expect(mockUpsertEnvVar).not.toHaveBeenCalled();
   });
 });
@@ -317,6 +357,22 @@ describe('afk gmail set-accounts email validation', () => {
     const result = JSON.parse(output.join(''));
     expect(result.ok).toBe(false);
     expect(result.invalid).toContain('bad@');
+    expect(mockUpsertEnvVar).not.toHaveBeenCalled();
+  });
+
+  it('rejects a list containing a multi-@ email (e.g. "foo@@bar")', async () => {
+    const { output, restore } = captureStdout();
+    const program = makeProgram();
+    try {
+      await program.parseAsync([
+        'node', 'afk', 'gmail', 'set-accounts',
+        'foo@@bar', 'good@example.com',
+      ]);
+    } catch { /* exitOverride */ }
+    restore();
+    const result = JSON.parse(output.join(''));
+    expect(result.ok).toBe(false);
+    expect(result.invalid).toContain('foo@@bar');
     expect(mockUpsertEnvVar).not.toHaveBeenCalled();
   });
 });

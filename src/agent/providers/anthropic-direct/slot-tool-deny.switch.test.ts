@@ -8,8 +8,12 @@ import { OpenAICompatibleProvider } from '../openai-compatible/index.js';
 import type { ToolDispatcher } from './tool-dispatcher.js';
 import type { ProviderQuery } from '../../provider.js';
 import type { AnthropicToolDef } from '../../tools/types.js';
+import { PersistentModeState } from '../../persistent/state.js';
+import { PERSISTENT_TOOL_NAMES } from '../../persistent/tools.js';
 import { tool } from '../../tools/custom-tool.js';
 import { jsonConfigTierPaths } from '../../../cli/config/json-tier-paths.js';
+import { infoCommands } from '../../../cli/slash/commands/info.js';
+import type { SlashContext } from '../../../cli/slash/types.js';
 import { DEFAULT_SLOT_BINDINGS, resetSlotBindings, setSlotBindings } from '../../session/model-slots.js';
 
 let project: string;
@@ -53,6 +57,49 @@ function live(q: ProviderQuery): { dispatcher: ToolDispatcher; names: string[] }
 const call = (d: ToolDispatcher, name: string) => d.execute({ signal: new AbortController().signal, id: '1', name, input: {} });
 
 describe.each([['anthropic', AnthropicDirectProvider], ['openai', OpenAICompatibleProvider]] as const)('%s concrete query slot policies', (name, Provider) => {
+  it('/tools follows live toggles and never restores a policy-denied tool from cached metadata', async () => {
+    configure({ disabled: ['clock_sleep'], disabledBySlot: { local: ['persistent_done'] } });
+    const persistentMode = new PersistentModeState(true);
+    const q = new Provider().query({ prompt: empty(), config: { model: 'large', apiKey: 'sk-test', cwd: project, persistentMode } });
+    queries.push(q);
+    const init = await q[Symbol.asyncIterator]().next();
+    if (init.done || init.value.type !== 'session.init') throw new Error('expected session.init');
+    const meta = init.value.info;
+    for (const tool of PERSISTENT_TOOL_NAMES) expect(meta.tools).not.toContain(tool);
+    const command = infoCommands.find(c => c.name === '/tools')!;
+    const list = async () => {
+      const lines: string[] = [];
+      const current = { waitForInitialization: async () => meta, getQuery: () => q, getPersistentMode: () => persistentMode };
+      await command.handler({ session: { current }, out: { line: (line = '') => lines.push(line) } } as unknown as SlashContext, '');
+      const output = lines.join('\n');
+      expect(output).toContain('read_file');
+      return PERSISTENT_TOOL_NAMES.filter(t => output.includes(t));
+    };
+    expect(await list()).toEqual([]);
+    persistentMode.enable();
+    expect(await list()).toEqual(['clock_curr_time', 'send_user_message', 'persistent_done']);
+    await q.setModel('local');
+    expect(await list()).toEqual(['clock_curr_time', 'send_user_message']);
+    persistentMode.disable();
+    expect(await list()).toEqual([]);
+  });
+  it('runtime discovery filters resident persistent tools on every toggle', async () => {
+    const persistentMode = new PersistentModeState(true);
+    const q = new Provider().query({ prompt: empty(), config: { model: 'large', apiKey: 'sk-test', cwd: project, persistentMode } });
+    queries.push(q);
+    const { dispatcher } = live(q);
+    const inventory = async () => {
+      const result = await dispatcher.execute({ signal: new AbortController().signal, id: '1', name: 'get_runtime_state', input: { view: 'tools' } });
+      const names: string[] = JSON.parse(result.content).tools.enabled;
+      expect(names).toContain('get_runtime_state');
+      return PERSISTENT_TOOL_NAMES.filter((t) => names.includes(t));
+    };
+    expect(await inventory()).toEqual([]);
+    persistentMode.enable();
+    expect(await inventory()).toEqual(PERSISTENT_TOOL_NAMES);
+    persistentMode.disable();
+    expect(await inventory()).toEqual([]);
+  });
   // Only openai-compatible advertises customTools on the external-dispatcher
   // path (its catalog is this.schemas); anthropic-direct's external catalog is
   // builtins + get_runtime_state, so there the deny is an execution guard only.

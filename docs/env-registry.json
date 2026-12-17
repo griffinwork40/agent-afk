@@ -1098,6 +1098,15 @@
       "category": "model"
     },
     {
+      "name": "AFK_NARRATE_ENABLED",
+      "description": "Enable the live narration line in the interactive REPL: during a long turn the suggestion model periodically writes a one-line summary of what the agent is doing, shown on the spinner row, in the terminal tab title, and in the peer presence file. Off by default. Set to 1/true/yes/on to enable. Overrides interactive.liveNarration. Uses the same small model as ghost text (AFK_SUGGEST_MODEL).",
+      "type": "boolean",
+      "required": false,
+      "default": "0",
+      "example": "1",
+      "category": "model"
+    },
+    {
       "name": "AFK_NO_ADVISORIES",
       "description": "Set to 1 to suppress interactive-REPL advisories — the cooldown-gated sky-blue ℹ notices shown in the startup banner and between turns (e.g. \"Plugin updates may be available — run afk plugin update\", \"N stale worktrees — run afk worktree list to review\"). Default: advisories on.",
       "type": "boolean",
@@ -1180,6 +1189,42 @@
       "default": "1000",
       "example": "2000",
       "category": "misc"
+    },
+    {
+      "name": "AFK_PERSISTENT_DEFAULT_HOURS",
+      "description": "Default per-turn duration (hours) for `/persistent on` when no duration is given. Clamped to AFK_PERSISTENT_MAX_HOURS.",
+      "type": "number",
+      "required": false,
+      "default": "4",
+      "example": "2",
+      "category": "model"
+    },
+    {
+      "name": "AFK_PERSISTENT_MAX_CONTINUATIONS",
+      "description": "Maximum persistent-mode continuation nudges per user turn. Counted separately from the Stop-hook continuation cap.",
+      "type": "number",
+      "required": false,
+      "default": "50",
+      "example": "20",
+      "category": "model"
+    },
+    {
+      "name": "AFK_PERSISTENT_MAX_HOURS",
+      "description": "Upper bound (hours) on the per-turn duration accepted by `/persistent on`.",
+      "type": "number",
+      "required": false,
+      "default": "24",
+      "example": "12",
+      "category": "model"
+    },
+    {
+      "name": "AFK_PERSISTENT_MAX_USD",
+      "description": "Per-turn spend cap (USD) after which persistent mode stops asking the model to continue.",
+      "type": "number",
+      "required": false,
+      "default": "25",
+      "example": "10",
+      "category": "model"
     },
     {
       "name": "AFK_PLAIN_OUTPUT",

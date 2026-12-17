@@ -16,6 +16,43 @@ function msg(over: Partial<Msg> = {}): Msg {
 }
 
 describe('global chat model', () => {
+  describe('unseenCount', () => {
+    it('increments when addMessage arrives while frozen, skips muted sender', () => {
+      const s = createChatState();
+      addMessage(s, msg());
+      scrollUp(s, 3);
+      // non-muted message: should increment
+      addMessage(s, msg());
+      expect(s.unseenCount).toBe(1);
+      // muted sender: should NOT increment
+      mute(s, KEY_B, 'bob', 'bbbb');
+      addMessage(s, msg({ pubkey: KEY_B, name: 'bob' }));
+      expect(s.unseenCount).toBe(1);
+    });
+
+    it('scrollDown to 0 resets unseenCount to 0', () => {
+      const s = createChatState();
+      addMessage(s, msg());
+      scrollUp(s, 3);
+      addMessage(s, msg());
+      addMessage(s, msg());
+      expect(s.unseenCount).toBe(2);
+      scrollDown(s, 100);
+      expect(s.unseenCount).toBe(0);
+      expect(s.scroll).toBe(0);
+    });
+
+    it('addSystem does NOT increment unseenCount (regression guard)', () => {
+      const s = createChatState();
+      addMessage(s, msg());
+      scrollUp(s, 3);
+      addSystem(s, 'connection dropped', 'error');
+      expect(s.unseenCount).toBe(0);
+      // unseen indicator still shows
+      expect(s.unseen).toBe(true);
+    });
+  });
+
   it('numbers messages and dedupes by id', () => {
     const s = createChatState();
     const m = msg();
