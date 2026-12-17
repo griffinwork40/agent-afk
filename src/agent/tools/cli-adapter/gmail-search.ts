@@ -1,6 +1,6 @@
 /** Cross-mailbox message search. Never deduplicate message IDs across sources. */
 import type { ToolResult } from '../../providers/shared/tool-result.js';
-const CLI_OUTPUT_CAP_BYTES = 50_000;
+import { CLI_OUTPUT_CAP_BYTES } from './executor.js';
 
 const CONCURRENCY = 3;
 

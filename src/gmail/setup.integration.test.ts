@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { Command } from 'commander';
 import { expect, it, vi } from 'vitest';
 import { cliAdapterSchemas, cliAdapterToolNames } from '../agent/tools/cli-adapter-surface.js';
-import { createCliToolHandlers } from '../agent/tools/cli-adapter/handler-factory.js';
+import { executeCliTool } from '../agent/tools/cli-adapter/executor.js';
 import { gogDriver } from '../agent/tools/cli-adapter/drivers/gog.js';
 import { GMAIL_MANIFEST } from '../agent/tools/cli-adapter/manifests/gmail.js';
 import { registerGmailCommand } from '../cli/commands/gmail.js';
@@ -67,9 +67,9 @@ async function configure(policy: GmailPolicy, ...flags: string[]) {
   expect(readGmailPolicy()).toEqual(policy);
 }
 
-function run(name: string, input: Record<string, unknown>) {
-  const handler = createCliToolHandlers(GMAIL_MANIFEST, gogDriver).get(name)!;
-  return handler(input, new AbortController().signal);
+function run(name: string, input: Record<string, string>) {
+  const entry = GMAIL_MANIFEST.entries.find(tool => tool.name === name)!;
+  return executeCliTool(gogDriver, entry, input, new AbortController().signal);
 }
 
 it('applies CLI selections to discovery, schemas and direct execution through disconnect', async () => {
