@@ -21,6 +21,7 @@ vi.mock('dotenv', () => ({
 
 vi.mock('../paths.js', () => ({
   getEnvConfigPath: () => '/tmp/afk-test.env',
+  getGogBinPath: vi.fn(),
   getAgentFrameworkDir: () => '/tmp/afk-agent-framework',
   getJsonConfigPath: () => '/tmp/afk-config.json',
   getStateDatabasePath: () => '/tmp/afk-state.db',

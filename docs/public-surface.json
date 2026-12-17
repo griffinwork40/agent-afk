@@ -198,7 +198,27 @@
     },
     {
       "kind": "command",
+      "name": "afk gmail authorize",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "command",
       "name": "afk gmail check",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "command",
+      "name": "afk gmail configure",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "command",
+      "name": "afk gmail import-client",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "command",
+      "name": "afk gmail install",
       "source": "src/cli/commands/gmail.ts"
     },
     {
@@ -209,6 +229,11 @@
     {
       "kind": "command",
       "name": "afk gmail set-default",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "command",
+      "name": "afk gmail verify",
       "source": "src/cli/commands/gmail.ts"
     },
     {
@@ -3088,7 +3113,42 @@
     },
     {
       "kind": "flag",
+      "name": "afk gmail authorize --allow-send",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk gmail authorize --help",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
       "name": "afk gmail check --help",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk gmail configure --allow-send",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk gmail configure --help",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk gmail import-client --help",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk gmail install --help",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk gmail install --yes",
       "source": "src/cli/commands/gmail.ts"
     },
     {
@@ -3099,6 +3159,11 @@
     {
       "kind": "flag",
       "name": "afk gmail set-default --help",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk gmail verify --help",
       "source": "src/cli/commands/gmail.ts"
     },
     {
