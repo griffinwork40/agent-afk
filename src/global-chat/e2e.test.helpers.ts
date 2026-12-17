@@ -52,6 +52,31 @@ export class ClientEnd implements ChatSocket {
     else if (type === 'error') this._errorListeners.push(listener as VoidListener);
     else if (type === 'message') this._msgListeners.push(listener as MsgListener);
   }
+
+  /**
+   * Resolve when at least `count` frames have been queued into `sent`.
+   * Polls via setImmediate (falls back to setTimeout 0) so we yield to the
+   * event loop without burning CPU. Rejects after `timeoutMs` (default 8 s)
+   * so a stall surfaces quickly rather than timing out at the Vitest ceiling.
+   */
+  waitForSent(count = 1, timeoutMs = 8_000): Promise<void> {
+    if (this.sent.length >= count) return Promise.resolve();
+    return new Promise<void>((resolve, reject) => {
+      const deadline = setTimeout(() => {
+        clearInterval(poll);
+        reject(new Error(
+          `waitForSent: expected ${count} frame(s) in sent[], got ${this.sent.length} after ${timeoutMs} ms`,
+        ));
+      }, timeoutMs);
+      const poll = setInterval(() => {
+        if (this.sent.length >= count) {
+          clearInterval(poll);
+          clearTimeout(deadline);
+          resolve();
+        }
+      }, 5);
+    });
+  }
 }
 
 // ---------------------------------------------------------------------------
