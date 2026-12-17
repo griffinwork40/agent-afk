@@ -212,11 +212,10 @@ export async function executeCliTool(
   // Forced flags first
   args.push(...entry.forcedFlags);
 
-  // Note: the send-risk gate above (L157-174) already returned early when
-  // risk==='send' and ALLOW_SEND!=='1', so this branch is intentionally
-  // unreachable in that case. It is retained as a belt-and-suspenders guard
-  // in case the gate above is ever restructured, but it is not dead code in
-  // the logical sense — it documents the invariant. Verified in #5742.
+  // Note: the "Send-risk gate" section above already returned early when
+  // risk==='send' and ALLOW_SEND!=='1'. This branch is a belt-and-suspenders
+  // guard retained in case that section is ever restructured; it documents
+  // the invariant and is not dead code. Verified in #5742.
   if (entry.risk === 'send' && env.AFK_GMAIL_ALLOW_SEND !== '1') {
     args.push('--gmail-no-send');
   }

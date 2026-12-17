@@ -21,7 +21,7 @@ import type { StoredSession } from '../../session-store.js';
 import type { StatusLine } from '../../status-line.js';
 import type { ReplRenderer } from './repl-renderer.js';
 import type { ResolvedResumeTarget } from '../../resume-session.js';
-import { contextLimitFor } from '../../model-limits.js';
+import { readContext } from '../../context-reading.js';
 import { ContextSampler } from '../../context-sampler.js';
 import type { GitStatusSampler } from '../../git-status-sampler.js';
 import { formatTurnSparkline } from '../../render/context-sparkline.js';
@@ -865,18 +865,9 @@ export const REPL_SPINNER_OPTIONS = {
   discardStdin: false,
 } as const;
 
-export function contextRatio(stats: SessionStats, sampler?: ContextSampler): number {
-  // If sampler has a cached ratio, prefer that (it's from the SDK)
-  if (sampler?.getRatio() !== undefined) {
-    return sampler.getRatio()!;
-  }
-  // Fall back to computing from local stats. Prefer the provider-computed
-  // context-window footprint; input+output+cache mixes cumulative input with
-  // last-round cache and overcounts on tool-heavy turns.
-  const last = stats.turnTokens[stats.turnTokens.length - 1];
-  if (!last) return 0;
-  const used = last.footprint ?? last.input + last.output + last.cache;
-  return used / contextLimitFor(stats.model);
+/** Status-line / health-rail context ratio: the shared REPL reading (#5798). */
+export function contextRatio(stats: SessionStats, sampler?: ContextSampler): number | undefined {
+  return readContext(stats, sampler).ratio;
 }
 
 export function formatStatusFields(
@@ -887,20 +878,7 @@ export function formatStatusFields(
   backgroundRegistry?: BackgroundAgentRegistry,
   maxBudgetUsd?: number,
 ) {
-  const pct = contextRatio(stats, sampler);
-  const contextLimit = contextLimitFor(stats.model);
-
-  // Get used tokens from sampler detail if available, else compute from stats
-  let contextUsedTokens: number | undefined;
-  const detail = sampler?.getDetail();
-  if (detail !== undefined) {
-    contextUsedTokens = detail.used;
-  } else {
-    const last = stats.turnTokens[stats.turnTokens.length - 1];
-    if (last) {
-      contextUsedTokens = last.footprint ?? last.input + last.output + last.cache;
-    }
-  }
+  const { ratio: pct, used: contextUsedTokens, limit: contextLimit } = readContext(stats, sampler);
 
   // Compute sparkline from recent turns (last 5)
   let contextSparkline: string | undefined;
@@ -950,6 +928,7 @@ export function formatStatusFields(
     cost: stats.totalCostUsd,
     tokens: stats.totalTokens,
     contextPct: pct,
+    ...(pct === undefined ? { contextUnknown: true } : {}),
     contextLimit,
     contextUsedTokens,
     contextSparkline,

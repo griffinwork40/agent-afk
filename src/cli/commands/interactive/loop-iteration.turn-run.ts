@@ -12,7 +12,7 @@ import { enableCodeBlockRegister, resetCodeBlockRegister } from '../../code-bloc
 import { MomentumTicker } from './momentum-ticker.js';
 import { palette } from '../../palette.js';
 import { errorMessage } from '../../../utils/errors.js';
-import { formatStatusFields } from './shared.js';
+import { contextRatio, formatStatusFields } from './shared.js';
 import { buildPrompt } from './repl-loop-shared.js';
 import { saveSession } from '../../session-store.js';
 import { runTurn } from './turn-handler.js';
@@ -172,12 +172,14 @@ export async function runOneTurn(
       async onAfterTurn() {
         momentumTicker.stop();
         midTurnToolCount = 0;
-        await ctx.contextSampler.onTurn(ctx.stats.totalTurns);
+        // Replace the pre-resume sample even when historical turns skip the cadence.
+        if (ctx.stats.totalTurns > 1 && ctx.stats.turnTokens.length === 1) await ctx.contextSampler.refresh();
+        else await ctx.contextSampler.onTurn(ctx.stats.totalTurns);
         await ctx.gitStatusSampler.refresh();
         ctx.statusLine.repaint(formatStatusFields(ctx.stats, ctx.contextSampler, ctx.gitStatusSampler, maxTurnsNum));
         ctx.statusLine.rearm();
         loopStageBar?.repaint('observing');
-        healthRail?.update(ctx.stats);
+        healthRail?.update(ctx.stats, contextRatio(ctx.stats, ctx.contextSampler));
         // Pass totalTurns (post-increment) so resumed sessions seed the correct
         // historical count. Pass rawUserText for first-turn promptHead fallback
         // when sessionId was undefined at turn start.
@@ -213,7 +215,7 @@ export async function runOneTurn(
         const midTurnToolCountSnapshot = midTurnToolCount;
         await ctx.contextSampler.refresh();
         ctx.statusLine.repaint(formatStatusFields(ctx.stats, ctx.contextSampler, ctx.gitStatusSampler, maxTurnsNum));
-        healthRail?.update(ctx.stats, ctx.contextSampler.getRatio(), midTurnToolCountSnapshot);
+        healthRail?.update(ctx.stats, contextRatio(ctx.stats, ctx.contextSampler), midTurnToolCountSnapshot);
       },
       ...(loopStageBar
         ? {
@@ -231,6 +233,7 @@ export async function runOneTurn(
     ctx.stats.thinkingUi ?? ctx.options.thinkingUi,
     ctx.completionWriter,
     surface.toRunTurnRefs(buildPrompt(ctx.stats.permissionMode)),
+    ctx.contextSampler,
   );
 
   // Release the mascot band's opacity-toggle reservation between turns so
