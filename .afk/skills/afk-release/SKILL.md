@@ -81,7 +81,7 @@ the argument is smaller than what rule 2 or 3 implies.
    floor was raised (or changed and could not be parsed). That is breaking, so
    the bump must be **major**.
 2. Breaking change: a subject with `!:`, or a `BREAKING CHANGE:` footer
-   (`git log <last-tag>..HEAD --format=%B | grep -n '^BREAKING CHANGE'`).
+   (`git log $(git describe --tags --abbrev=0 --exclude '*-*')..HEAD --format=%B | grep -n '^BREAKING CHANGE'`).
    Bump **major**.
 3. Any `feat:` means **minor**. Any `fix:`, `perf:`, or `refactor:` means
    **patch**.

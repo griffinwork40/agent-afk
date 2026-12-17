@@ -34,7 +34,7 @@ import { formatHealthRail, type HealthRailFields } from './health-rail.format.js
 import { contentMargin } from './render/measure.js';
 import { ResizeBus } from './terminal-size.js';
 import { isPlainOutputRequested } from '../config/env.js';
-import { contextLimitFor } from './model-limits.js';
+import { readContext } from './context-reading.js';
 import { CURSOR_SAVE, CURSOR_RESTORE } from './cup-frame-renderer.escapes.js';
 
 export interface HealthRailOptions {
@@ -52,6 +52,8 @@ export interface HealthRailOptions {
    * Typically `() => ctx.statusLine.getExtraRows()`.
    */
   getExtraRows: () => number;
+  /** Live footer context; undefined means unknown, never reuse an outgoing snapshot. */
+  getContextRatio?: () => number | undefined;
   /**
    * Live accessor for foreground subagent counts.
    *
@@ -97,6 +99,7 @@ export class HealthRail {
   private readonly registry: BackgroundAgentRegistry | undefined;
   private readonly processJobs: ProcessJobRegistry | undefined;
   private readonly getExtraRows: () => number;
+  private readonly getContextRatio: HealthRailOptions['getContextRatio'];
   private readonly getForegroundAgentCounts: (() => { active: number; total: number }) | undefined;
 
   private started = false;
@@ -153,6 +156,7 @@ export class HealthRail {
     this.registry = opts.backgroundRegistry;
     this.processJobs = opts.processJobs;
     this.getExtraRows = opts.getExtraRows;
+    this.getContextRatio = opts.getContextRatio;
     this.getForegroundAgentCounts = opts.getForegroundAgentCounts;
   }
 
@@ -361,10 +365,8 @@ export class HealthRail {
     if (contextRatioOverride !== undefined) {
       contextRatio = contextRatioOverride;
     } else {
-      const last = stats.turnTokens[stats.turnTokens.length - 1];
-      contextRatio = last !== undefined
-        ? (last.footprint ?? last.input + last.output + last.cache) / contextLimitFor(stats.model)
-        : 0;
+      // Same reading as the footer and status line, minus the sampler (#5798).
+      contextRatio = readContext(stats).ratio ?? 0;
     }
 
     this.snapshot = {
@@ -420,7 +422,7 @@ export class HealthRail {
           totalSubs: snap.totalSubs,
           activeProcs: liveActiveProcs,
           totalProcs: snap.totalProcs,
-          contextRatio: snap.contextRatio,
+          contextRatio: this.getContextRatio ? this.getContextRatio() : snap.contextRatio,
         }
       : {
           totalTurns: 0,

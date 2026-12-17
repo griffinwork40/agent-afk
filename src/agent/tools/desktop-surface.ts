@@ -20,7 +20,16 @@
 
 import { env } from '../../config/env.js';
 import { isExplicitlyEnabled } from '../../config/env-helpers.js';
-import { desktopScreenshotTool } from './schemas.desktop-tools.js';
+import {
+  desktopScreenshotTool,
+  desktopMouseMoveTool,
+  desktopMouseClickTool,
+  desktopMouseDragTool,
+  desktopScrollTool,
+  desktopKeyTool,
+  desktopTypeTool,
+  desktopCursorPositionTool,
+} from './schemas.desktop-tools.js';
 import type { AnthropicToolDef } from './types.js';
 
 /** True when `AFK_DESKTOP_ENABLED` is set to 1/true/yes/on. Read live per call. */
@@ -30,12 +39,22 @@ export function isDesktopEnabled(): boolean {
 }
 
 /**
- * Schemas to append to a provider's builtin list: `[desktopScreenshotTool]`
- * while `AFK_DESKTOP_ENABLED` is on, `[]` otherwise (default surface
- * byte-identical). Evaluated at provider construction.
+ * Schemas to append to a provider's builtin list when `AFK_DESKTOP_ENABLED`
+ * is on, `[]` otherwise (default surface byte-identical).
+ * Tranche 3M: all 8 desktop tools (screenshot + 7 input primitives).
  */
 export function desktopSchemas(): AnthropicToolDef[] {
-  return isDesktopEnabled() ? [desktopScreenshotTool] : [];
+  if (!isDesktopEnabled()) return [];
+  return [
+    desktopScreenshotTool,
+    desktopMouseMoveTool,
+    desktopMouseClickTool,
+    desktopMouseDragTool,
+    desktopScrollTool,
+    desktopKeyTool,
+    desktopTypeTool,
+    desktopCursorPositionTool,
+  ];
 }
 
 /** Names for top-level allowlists, gated identically to the advertised schemas. */

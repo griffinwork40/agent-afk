@@ -128,8 +128,12 @@ interface Entry {
   starting: Promise<LspClient> | null;
   /** Acquirers currently waiting on `starting`. */
   waiters: number;
-  /** How many of the current/past waiters gave up via timeout (not abort). */
-  timedOutWaiters: number;
+  /**
+   * Latches to `true` the first time a waiter gives up via timeout (not abort).
+   * A latch — not a count — because the `isLast` logic only needs to know
+   * *whether* any timeout ever fired, not how many.
+   */
+  hadTimeoutWaiter: boolean;
   abortStart: AbortController;
   /**
    * Fired when the last timeout-abandoned acquirer gives up: unrefs the
@@ -216,7 +220,7 @@ export class LspServerPool {
 
   private createEntry(key: string, spec: ServerSpec, root: string, guard: CrashLoopGuard): Entry {
     const entry: Entry = {
-      key, client: null, warmingClient: null, starting: null, waiters: 0, timedOutWaiters: 0,
+      key, client: null, warmingClient: null, starting: null, waiters: 0, hadTimeoutWaiter: false,
       abortStart: new AbortController(), unrefStart: new AbortController(), reRefCount: 0, reRefWasCalled: false,
       idleTimer: null, abandonTimer: null,
       lastAcquiredAt: Date.now(),
@@ -358,11 +362,11 @@ export class LspServerPool {
       throw err;
     } finally {
       for (const c of cleanups) c();
-      if (gaveUpByTimeout) entry.timedOutWaiters++;
+      if (gaveUpByTimeout) entry.hadTimeoutWaiter = true;
       entry.waiters--;
       const isLast = (gaveUpByTimeout || gaveUpByAbort) && entry.waiters === 0
         && entry.starting !== null && this.entries.get(entry.key) === entry;
-      if (isLast && entry.timedOutWaiters > 0) {
+      if (isLast && entry.hadTimeoutWaiter) {
         // At least one acquirer timed out: let the start keep warming under
         // the client's own initialize deadline. Count a real initialize
         // timeout or crash when it lands; a healthy slow server becomes
@@ -387,38 +391,17 @@ export class LspServerPool {
             this.opts.abandonedStartGraceMs ?? ABANDONED_START_GRACE_MS,
             multiplier * opts.timeoutMs,
           );
-          entry.abandonTimer = setTimeout(() => {
-            entry.abandonTimer = null;
-            if (entry.starting && entry.waiters === 0 && this.entries.get(entry.key) === entry) {
-              entry.abortStart.abort();
-              this.evict(entry);
-            }
-          }, warmMs);
-          entry.abandonTimer.unref();
+          this.scheduleAbandonKill(entry, warmMs);
         } else {
           // multiplier=0: no caller-budget cap; fall back to grace-kill so the
           // entry is not left alive indefinitely (custom startClient case).
-          entry.abandonTimer = setTimeout(() => {
-            entry.abandonTimer = null;
-            if (entry.starting && entry.waiters === 0 && this.entries.get(entry.key) === entry) {
-              entry.abortStart.abort();
-              this.evict(entry);
-            }
-          }, this.opts.abandonedStartGraceMs ?? ABANDONED_START_GRACE_MS);
-          entry.abandonTimer.unref();
+          this.scheduleAbandonKill(entry, this.opts.abandonedStartGraceMs ?? ABANDONED_START_GRACE_MS);
         }
       } else if (isLast) {
         // Every acquirer aborted (no timeout): short grace then kill.
         // Grace-killed starts are never incidents: callers' patience says
         // nothing about server health.
-        entry.abandonTimer = setTimeout(() => {
-          entry.abandonTimer = null;
-          if (entry.starting && entry.waiters === 0 && this.entries.get(entry.key) === entry) {
-            entry.abortStart.abort();
-            this.evict(entry);
-          }
-        }, this.opts.abandonedStartGraceMs ?? ABANDONED_START_GRACE_MS);
-        entry.abandonTimer.unref();
+        this.scheduleAbandonKill(entry, this.opts.abandonedStartGraceMs ?? ABANDONED_START_GRACE_MS);
       }
       // Release this waiter's share of the re-ref count. The last decrement
       // (reRefCount reaches 0) calls c.unref() so the event loop can drain
@@ -448,6 +431,22 @@ export class LspServerPool {
         }
       }
     }
+  }
+
+  /**
+   * Schedule a grace-kill of `entry`'s in-flight start after `delayMs` ms.
+   * Fires only when the entry is still the active one, still starting, and
+   * has no waiting acquirers — i.e. it was abandoned by all callers.
+   */
+  private scheduleAbandonKill(entry: Entry, delayMs: number): void {
+    entry.abandonTimer = setTimeout(() => {
+      entry.abandonTimer = null;
+      if (entry.starting && entry.waiters === 0 && this.entries.get(entry.key) === entry) {
+        entry.abortStart.abort();
+        this.evict(entry);
+      }
+    }, delayMs);
+    entry.abandonTimer.unref();
   }
 
   private scheduleIdle(entry: Entry, delayMs?: number): void {
@@ -516,6 +515,12 @@ export class LspServerPool {
     const clients = all.map((e) => e.client).filter((c): c is LspClient => c !== null);
     // A still-starting entry disposes its own client (and awaits its exit)
     // once the abort lands; wait for that too so callers can rm the cwd.
+    // Note: `warmingClient` does not need an explicit check here. `evict()`
+    // clears it and calls `client.dispose()` on the already-ready client;
+    // the abort above causes `LspClient.start` to dispose any client that
+    // resolved after the abort signal fired. `killAll()` checks `warmingClient`
+    // explicitly because it cannot await — `disposeAll()` can rely on the
+    // abort+evict chain instead.
     const starting = all.map((e) => e.starting).filter((p): p is Promise<LspClient> => p !== null);
     // Snapshot evicted disposals before evict() adds more. The `.finally()`
     // microtask on each promise removes settled entries from the live set, so
