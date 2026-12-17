@@ -189,6 +189,8 @@ function hasCorrectionLanguage(text: string): boolean {
  * prompt) used inline bold markers anywhere in the text (e.g. "Task complete.
  * **Done**" or "**Blocked** — needs credentials."). The backfill path must
  * recognize those transcripts; the live REPL/daemon path should not.
+ * `Waiting` is deliberately absent: it postdates the inline-bold era, so a
+ * historical `**Waiting** on CI` is prose, not a terminal state.
  */
 const LEGACY_SELF_REPORT_PATTERN =
   /\*\*(Done|Blocked|Asking|Interrupted)\*\*/i;
