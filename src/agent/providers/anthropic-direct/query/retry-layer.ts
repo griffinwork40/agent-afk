@@ -390,6 +390,7 @@ export class RetryLayer {
     // separate context objects in one turn would diverge if any internal field
     // mutates between the two calls (currently safe, but fragile to maintain).
     const ctx = this.tierContext();
+    const authStart = Date.now();
     if (this.credentialSnapshotStale) {
       await adoptFreshClient(ctx, runInput);
       this.credentialSnapshotStale = false;
@@ -401,6 +402,7 @@ export class RetryLayer {
       // live client's; see `storeAheadOfClient` in usage-limit-catch-up.ts.
       await catchUpStaleCredential(ctx, runInput, 'turn-start');
     }
+    runInput.turnState?.requests.authWait(authStart);
     // Tier composition, outermost first:
     //   network retry → overload pause → usage limit → auth.
     // Each tier receives the next as an explicit parameter, preserving the
