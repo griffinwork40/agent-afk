@@ -33,7 +33,7 @@ import {
 import { armStreamStallWatchdog, type StreamStallHandle } from '../../shared/stream-stall-timeout.js';
 import type { RoundRetryBudget } from './retry-budget.js';
 import { connectionRetryMetadata } from './connection-error.js';
-import { createWithRetry, ConnectionOverloadExhaustedError, type ConnectionRetryInfo, type ConnectionLifecycleInfo } from './connection-create.js';
+import { createWithRetry, ConnectionOverloadExhaustedError, ConnectionDeadlineError, type ConnectionRetryInfo, type ConnectionLifecycleInfo } from './connection-create.js';
 import { awaitCreateWithThrottleSignals } from './throttle-signals.js';
 import { getEndpointSemaphore } from '../../../../config/endpoint-semaphore.js';
 import { dumpThinkingDiagnostic } from './thinking-diagnostic.js';
@@ -63,7 +63,7 @@ export function toWireTool(tool: AnthropicToolDef): WireToolDef {
   };
 }
 
-export { createWithRetry, type ConnectionRetryInfo } from './connection-create.js';
+export { createWithRetry, ConnectionDeadlineError, type ConnectionRetryInfo } from './connection-create.js';
 
 /**
  * Acquire the per-endpoint semaphore (if configured for this turn's baseUrl),
@@ -439,6 +439,12 @@ export async function* openRound({
         input.signal,
         traceConnectionRetry(input),
         traceConnectionLifecycle(input),
+        // Persistent-mode deadline gate: recheck after each backoff sleep so a
+        // connection retry that runs past the deadline surfaces 'deadline' and
+        // ends the turn cleanly instead of re-sending the request.
+        input.beforeTurnEnd?.shouldStopRound
+          ? async () => !!(await input.beforeTurnEnd!.shouldStopRound!(turn.turnCostUsd, input.signal))
+          : undefined,
       ),
       input,
       // Invariant: the TTFB bound is armed ABOVE this call, so its window spans
@@ -482,6 +488,12 @@ export async function* openRound({
     // without modifying `isTransientServerError` or the outer type union.
     if (err instanceof ConnectionOverloadExhaustedError) {
       return { kind: 'overload-exhausted' };
+    }
+    // Persistent-mode deadline crossed during connection-phase backoff: end the
+    // turn cleanly (shouldStopRound already recorded the outcome in PersistentModeState).
+    if (err instanceof ConnectionDeadlineError) {
+      yield { type: 'turn.completed', usage: turn.terminalUsage(), sessionId: input.ctx.sessionId };
+      return { kind: 'terminated' };
     }
     const e = annotateFastError(err, input.fastMode === true);
     if (isInvalidSignatureError(e)) {
