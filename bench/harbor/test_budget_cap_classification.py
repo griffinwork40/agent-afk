@@ -286,3 +286,103 @@ class TestHasBudgetErrorEvent:
     def test_false_for_truncated_json(self):
         # A line that starts with { but is not valid JSON (truncated event)
         assert self._check('{"type":"error","error":{"name":"BudgetExceeded') is False
+
+
+# ---------------------------------------------------------------------------
+# Item 1 — U+2028 / U+2029 / U+0085 inside a chunk line must not split the
+# record and cause a false AfkBudgetCapError when a rate-limit line follows.
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("sep,name", [
+    ("\u2028", "U+2028"),
+    ("\u2029", "U+2029"),
+    ("\u0085", "U+0085"),
+])
+class TestUnicodeSeparatorsInChunk:
+    def _chunk_line(self, sep: str) -> str:
+        """Build a chunk JSON line whose content contains the raw separator
+        before _LEGACY_PLAIN — the way JS JSON.stringify emits it."""
+        obj = {
+            "type": "chunk",
+            "chunk": {
+                "type": "content",
+                "content": f"some preamble{sep}{_LEGACY_PLAIN}",
+            },
+        }
+        line = json.dumps(obj, ensure_ascii=False)
+        # Verify the raw character actually survived serialisation.
+        assert sep in line, f"ensure_ascii=False must leave {name!r} raw"
+        return line
+
+    def test_unicode_sep_chunk_then_rate_limit_is_rate_limit_error(
+        self, sep: str, name: str
+    ) -> None:
+        """Chunk line with raw Unicode line-separator before _LEGACY_PLAIN,
+        followed by _RATE_LIMIT_LINE, must classify as ApiRateLimitError —
+        not AfkBudgetCapError."""
+        stdout = self._chunk_line(sep) + "\n" + _RATE_LIMIT_LINE
+        agent = _agent()
+        result = _make_result(stdout)
+        exc = agent._classify_exec_error("afk chat ...", result)
+        assert isinstance(exc, ApiRateLimitError), (
+            f"[{name}] Expected ApiRateLimitError, got {type(exc).__name__}"
+        )
+        assert not isinstance(exc, AfkBudgetCapError), (
+            f"[{name}] Must not be AfkBudgetCapError"
+        )
+
+
+class TestUnicodeSeparatorInBudgetEvent:
+    def test_budget_event_with_raw_u2028_in_message(self) -> None:
+        """A real BudgetExceededError event whose message contains a raw
+        U+2028 must still classify as AfkBudgetCapError."""
+        obj = {
+            "type": "error",
+            "error": {
+                "name": "BudgetExceededError",
+                "message": "Budget ceiling\u2028reached: $3.00 >= $3.00 limit",
+            },
+        }
+        line = json.dumps(obj, ensure_ascii=False)
+        assert "\u2028" in line
+        agent = _agent()
+        result = _make_result(line)
+        exc = agent._classify_exec_error("afk chat ...", result)
+        assert isinstance(exc, AfkBudgetCapError), (
+            f"Expected AfkBudgetCapError, got {type(exc).__name__}"
+        )
+
+
+# ---------------------------------------------------------------------------
+# Item 2 — deeply nested JSON object must not raise; must classify correctly.
+# ---------------------------------------------------------------------------
+
+def _deep_nested_line(depth: int = 100_000) -> str:
+    """Build a deeply-nested JSON object line that triggers RecursionError
+    inside json.loads."""
+    return '{"a":' * depth + "1" + "}" * depth
+
+
+class TestDeepNestedJson:
+    def test_deep_nested_then_rate_limit_is_rate_limit_error(self) -> None:
+        """Deeply nested JSON line followed by _RATE_LIMIT_LINE must classify
+        as ApiRateLimitError with no exception raised."""
+        stdout = _deep_nested_line() + "\n" + _RATE_LIMIT_LINE
+        agent = _agent()
+        result = _make_result(stdout)
+        exc = agent._classify_exec_error("afk chat ...", result)
+        assert isinstance(exc, ApiRateLimitError), (
+            f"Expected ApiRateLimitError, got {type(exc).__name__}"
+        )
+        assert not isinstance(exc, AfkBudgetCapError)
+
+    def test_deep_nested_then_budget_event_is_budget_cap_error(self) -> None:
+        """Deeply nested JSON line followed by a real BudgetExceededError
+        event must classify as AfkBudgetCapError with no exception raised."""
+        stdout = _deep_nested_line() + "\n" + _BUDGET_EVENT
+        agent = _agent()
+        result = _make_result(stdout)
+        exc = agent._classify_exec_error("afk chat ...", result)
+        assert isinstance(exc, AfkBudgetCapError), (
+            f"Expected AfkBudgetCapError, got {type(exc).__name__}"
+        )

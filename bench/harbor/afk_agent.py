@@ -98,19 +98,43 @@ class AfkBudgetCapError(NonZeroAgentExitCodeError):
 _BUDGET_CAP_PLAIN_RE = re.compile(r"Session stopped: cost ceiling reached", re.IGNORECASE)
 
 
+def _iter_ndjson_lines(output: str):
+    """Yield (stripped_line, parsed_or_None) for each NDJSON line in output.
+
+    Splits strictly on "\\n" (not str.splitlines) to avoid treating U+2028,
+    U+2029, U+0085, and other Unicode line-terminators as record separators.
+    Those characters are legal unescaped inside a JSON string; JavaScript's
+    JSON.stringify leaves them raw, so splitting on them would corrupt the
+    record and produce fragments that bypass the JSON-object guard.
+
+    For lines starting with '{', attempts json.loads and yields the parsed
+    dict (or None on failure).  RecursionError is caught alongside ValueError/
+    TypeError because json.loads raises it on pathologically deep nesting
+    (e.g. 100 000 nested objects); such a line is treated as unparseable.
+    """
+    for raw in output.split("\n"):
+        s = raw.strip()
+        if not s:
+            continue
+        if s.startswith("{"):
+            try:
+                yield s, json.loads(s)
+            except (ValueError, TypeError, RecursionError):
+                # RecursionError: deeply nested JSON exceeds Python's call
+                # stack limit inside json.loads; treat as an unparseable line.
+                yield s, None
+        else:
+            yield s, None
+
+
 def _has_budget_error_event(output: str) -> bool:
     """True when output contains a stream-json error event with error.name ==
     'BudgetExceededError'.  Parses NDJSON structurally so model prose inside
     chunk events (which is JSON-string-escaped) is never matched (base.py:887)."""
-    for line in output.splitlines():
-        s = line.strip()
-        if not s.startswith("{"):
+    for _s, ev in _iter_ndjson_lines(output):
+        if not isinstance(ev, dict):
             continue
-        try:
-            ev = json.loads(s)
-        except (ValueError, TypeError):
-            continue
-        err = ev.get("error") if isinstance(ev, dict) else None
+        err = ev.get("error")
         if ev.get("type") == "error" and isinstance(err, dict) and err.get("name") == "BudgetExceededError":
             return True
     return False
@@ -125,16 +149,11 @@ def _plain_budget_cap_in_output(output: str) -> bool:
     matching.  This prevents model prose quoted inside a chunk event from
     triggering a false AfkBudgetCapError.
     """
-    for line in output.splitlines():
-        s = line.strip()
+    for s, ev in _iter_ndjson_lines(output):
         # Skip lines that are valid JSON objects — their content is escaped and
         # must not be matched by the plain-text regex.
-        if s.startswith("{"):
-            try:
-                if isinstance(json.loads(s), dict):
-                    continue
-            except (ValueError, TypeError):
-                pass  # falls through: treat as plain text
+        if isinstance(ev, dict):
+            continue
         if _BUDGET_CAP_PLAIN_RE.search(s):
             return True
     return False
