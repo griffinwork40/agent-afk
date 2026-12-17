@@ -25,10 +25,9 @@
  * @module cli/input/suggest
  */
 
-import type { ProviderRouteHints } from '../../agent/providers/index.js';
 import { getDeterministicGhost } from './suggest-tier1.js';
-import { createProviderPool, pickModel } from './suggest-provider.js';
-import { createSuggestCredentialResolver } from './suggest-credential.js';
+import { pickModel } from './suggest-provider.js';
+import { createSmallModelCompleter } from './suggest-completer.js';
 import { createPromptSuggestionState } from './suggest-prompt-state.js';
 import { stripGhostControlChars } from './suggest-sanitize.js';
 import { createTier2Runner, DEBOUNCE_MS, TIMEOUT_MS } from './suggest-tier2.js';
@@ -58,8 +57,11 @@ export { getDeterministicGhost } from './suggest-tier1.js';
  */
 export function createSuggestEngine(opts: SuggestEngineOptions = {}): SuggestEngine {
   const timeoutMs = opts.timeoutMs ?? TIMEOUT_MS;
-  const providers = createProviderPool(opts.resolveProviderFn);
-  const credentials = createSuggestCredentialResolver(opts.resolveCredentialFn);
+  const completer = createSmallModelCompleter({
+    ...(opts.completeFn ? { completeFn: opts.completeFn } : {}),
+    ...(opts.resolveProviderFn ? { resolveProviderFn: opts.resolveProviderFn } : {}),
+    ...(opts.resolveCredentialFn ? { resolveCredentialFn: opts.resolveCredentialFn } : {}),
+  });
 
   /**
    * The one call site for the injected record sink. Invariant: recording is
@@ -77,27 +79,10 @@ export function createSuggestEngine(opts: SuggestEngineOptions = {}): SuggestEng
   /**
    * Resolve the completion function both producers share: the injected
    * completer in tests, otherwise a memoized real provider (null when that
-   * provider cannot complete at all).
+   * provider cannot complete at all). See ./suggest-completer.
    */
   function resolveComplete(model: string, ctx: SuggestContext): CompleteFn | null {
-    if (opts.completeFn) return opts.completeFn;
-    const hints: ProviderRouteHints | undefined = ctx.baseUrl
-      ? { openaiBaseUrl: ctx.baseUrl }
-      : undefined;
-    const provider = providers.resolve(model, hints);
-    // Prefer the stop-reason variant so a reply cut at maxTokens is detectable
-    // (see ./suggest-reply); fall back to the text-only complete().
-    const complete = typeof provider.completeWithStop === 'function'
-      ? provider.completeWithStop.bind(provider)
-      : typeof provider.complete === 'function' ? provider.complete.bind(provider) : null;
-    if (complete === null) return null;
-    // Invariant: the credential is resolved for the SUGGESTION model's
-    // provider, never borrowed from the session (see ./suggest-credential).
-    // Attached here, the single chokepoint both producers call through.
-    // cred carries both apiKey and forceChatgptOAuth when the binding
-    // provider is 'chatgpt-oauth', so the Responses wire is selected.
-    const cred = credentials.resolve(model, hints);
-    return (req) => complete(cred !== undefined ? { ...req, ...cred } : req);
+    return completer.resolveComplete(model, ctx.baseUrl);
   }
 
   const tier2 = createTier2Runner({
@@ -136,7 +121,7 @@ export function createSuggestEngine(opts: SuggestEngineOptions = {}): SuggestEng
     tier2.cancel();
     // Close memoized providers — each holds an open SQLite handle that would
     // otherwise leak for the process lifetime.
-    providers.closeAll();
+    completer.closeAll();
   }
 
   return {

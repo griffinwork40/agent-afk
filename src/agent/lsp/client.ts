@@ -187,11 +187,16 @@ export class LspClient {
     // When the pool signals that no acquirer is waiting, drop the event-loop
     // reference so the server keeps warming but won't hold a one-shot process
     // open. The abort signal still controls actual cancellation separately.
+    let onUnref: (() => void) | undefined;
     if (opts.unrefSignal) {
-      opts.unrefSignal.addEventListener('abort', () => client.unref(), { once: true });
+      onUnref = () => client.unref();
+      opts.unrefSignal.addEventListener('abort', onUnref, { once: true });
     }
     try {
       await client.initialize(opts);
+      // Remove the listener so it doesn't fire after a successful start:
+      // the pool manages ref/unref from this point on via its own logic.
+      if (onUnref) opts.unrefSignal?.removeEventListener('abort', onUnref);
       return client;
     } catch (err) {
       await client.dispose();

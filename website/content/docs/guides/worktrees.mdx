@@ -74,6 +74,8 @@ afk worktree prune
 
 Both are dry runs. `afk worktree prune --apply` executes eligible removals; use `--max-age-days-clean` and `--max-age-days-dirty` to adjust thresholds. Defaults are 14 days for clean and 30 days for dirty, with configuration and environment overrides. `empty`, dead-owner, and orphaned checkouts may be reaped; stale dirty work is warned about and preserved. A stale clean checkout with commits ahead is **also preserved and warned about**, not silently deleted. A lock protects a checkout from age-based pruning. `AFK_WORKTREE_BOOT_PRUNE=1` enables startup pruning by the daemon; `AFK_WORKTREE_PRUNE_DISABLE=1` disables the sweep.
 
+Only `--scope all` reports or removes registrations whose checkout paths are missing, including those outside `.afk-worktrees/`. Locks without a reason or with a reason that does not start with `afk:` are left untouched. Cleanup targets one registration at a time without force. After five failed attempts, AFK stops retrying that registration and asks you to inspect it with `git worktree list --porcelain` before taking action.
+
 The `worktree` model tool supports `list`, `keep` with a human-readable `reason`, `release`, and `remove`. Its `remove` preserves the branch ref and refuses dirty, locked, commits-ahead, or non-rebuildable ignored-file checkouts unless explicitly forced. Release a lock before removal. `force: true` can destroy uncommitted or ignored local files, so inspect them first. A checkout saved for commits ahead can be auto-unlocked by a later sweep once all commits reach upstream; dirty checkouts can be auto-unlocked once clean. Explicit keep-on-exit and ignored-local-state locks are not auto-unlocked.
 
 <Callout type="warn">

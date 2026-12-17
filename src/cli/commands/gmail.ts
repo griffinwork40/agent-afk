@@ -157,7 +157,7 @@ export function registerGmailCommand(program: Command): void {
       'Persist AFK_GMAIL_DEFAULT_ACCOUNT=<email> to ~/.afk/config/afk.env; emit JSON {ok, path}',
     )
     .action((email: string) => {
-      if (!email || !email.includes('@') || email.indexOf('@') === 0 || email.indexOf('@') === email.length - 1) {
+      if (!email || email.indexOf('@') === -1 || email.indexOf('@') !== email.lastIndexOf('@') || email.indexOf('@') === 0 || email.lastIndexOf('@') === email.length - 1) {
         process.stdout.write(
           JSON.stringify({ ok: false, reason: 'invalid-email' }) + '\n',
         );
@@ -177,7 +177,7 @@ export function registerGmailCommand(program: Command): void {
       'Persist AFK_GMAIL_ACCOUNTS=<comma-sep allowlist> to ~/.afk/config/afk.env; emit JSON {ok, path}',
     )
     .action((emails: string[]) => {
-      const invalid = emails.filter((e) => !e.includes('@') || e.indexOf('@') === 0 || e.indexOf('@') === e.length - 1);
+      const invalid = emails.filter((e) => e.indexOf('@') === -1 || e.indexOf('@') !== e.lastIndexOf('@') || e.indexOf('@') === 0 || e.lastIndexOf('@') === e.length - 1);
       if (invalid.length > 0) {
         process.stdout.write(
           JSON.stringify({ ok: false, reason: 'invalid-email', invalid }) + '\n',

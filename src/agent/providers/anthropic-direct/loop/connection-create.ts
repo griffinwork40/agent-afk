@@ -11,6 +11,11 @@ export class ConnectionOverloadExhaustedError extends Error {
   constructor() { super('Connection-phase overload budget exhausted'); this.name = 'ConnectionOverloadExhaustedError'; }
 }
 
+/** Thrown when `shouldStop` returns true during a connection-phase retry backoff. */
+export class ConnectionDeadlineError extends Error {
+  constructor() { super('Connection-phase retry stopped by persistent deadline'); this.name = 'ConnectionDeadlineError'; }
+}
+
 export interface ConnectionRetryInfo { attempt: number; delayMs: number; error: Error }
 export interface ConnectionLifecycleInfo {
   phase: 'connection_failure' | 'connection_recovered' | 'connection_budget_exhausted';
@@ -25,6 +30,9 @@ export async function createWithRetry(
   turnSignal: AbortSignal,
   onConnectionRetry?: (info: ConnectionRetryInfo) => void,
   onLifecycle?: (info: ConnectionLifecycleInfo) => void,
+  /** Optional persistent-deadline gate: called after each retry sleep; when it returns
+   * true the connection phase aborts and the caller surfaces a `deadline` outcome. */
+  shouldStop?: () => Promise<boolean>,
 ): Promise<AsyncIterable<unknown>> {
   const budget = new ConnectionRetryBudget();
   let overloadAttempts = 0;
@@ -38,6 +46,9 @@ export async function createWithRetry(
     if (delay > 0) {
       await sleepWithAbort(delay, turnSignal);
       if (turnSignal.aborted) throw new Error('aborted');
+      // Persistent-mode deadline gate: recheck after backoff sleep so a request
+      // that retries past the deadline surfaces 'deadline' rather than re-sending.
+      if (shouldStop && await shouldStop()) throw new ConnectionDeadlineError();
       if (lastConnectionError && budget.budgetMs !== undefined && !budget.canRetry(0, 0)) {
         notify({ phase: 'connection_budget_exhausted', metadata: connectionFailureMetadata(lastConnectionError, budget, client.baseURL) });
         throw lastConnectionError;

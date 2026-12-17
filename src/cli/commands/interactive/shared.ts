@@ -1,4 +1,5 @@
 import * as readline from 'node:readline';
+import type { LiveNarrator } from '../../narration/live-narrator.js';
 import type { TraceSink } from '../../../agent/trace/index.js';
 import { statSync } from 'node:fs';
 import { getQuotaSnapshot } from '../../../agent/quota-cache.js';
@@ -20,7 +21,7 @@ import type { StoredSession } from '../../session-store.js';
 import type { StatusLine } from '../../status-line.js';
 import type { ReplRenderer } from './repl-renderer.js';
 import type { ResolvedResumeTarget } from '../../resume-session.js';
-import { contextLimitFor } from '../../model-limits.js';
+import { readContext } from '../../context-reading.js';
 import { ContextSampler } from '../../context-sampler.js';
 import type { GitStatusSampler } from '../../git-status-sampler.js';
 import { formatTurnSparkline } from '../../render/context-sparkline.js';
@@ -500,6 +501,10 @@ export interface InteractiveCtx {
    * the ghost toggle.
    */
   suggestGhostConfig?: boolean;
+  /** Resolved `interactive.liveNarration` from `afk.config.json` (undefined = default off). */
+  liveNarrationConfig?: boolean;
+  /** Per-REPL live narrator (src/cli/narration/); set by setupSurface on the TTY REPL. */
+  narrator?: LiveNarrator;
   /**
    * When set, the REPL is in task-view mode and this field holds the ID of
    * the subagent being viewed. `/tasks:view <id>` sets this field; pressing
@@ -601,6 +606,8 @@ export interface CompletionWriter {
 
 export interface TurnHandles {
   setInFlight(v: boolean): void;
+  /** Live narrator: fed stream events by processStreamEvent, ended in runTurn's finally. */
+  narrator?: Pick<LiveNarrator, 'observe' | 'endTurn'>;
   /**
    * Fired once at turn start, immediately after the user's submission is
    * normalized (describeForHistory) and before the model stream begins.
@@ -858,18 +865,9 @@ export const REPL_SPINNER_OPTIONS = {
   discardStdin: false,
 } as const;
 
+/** Status-line / health-rail context ratio: the shared REPL reading (#5798). */
 export function contextRatio(stats: SessionStats, sampler?: ContextSampler): number | undefined {
-  const ratio = sampler?.getRatio();
-  if (ratio !== undefined && ratio > 0) return ratio;
-  // Fall back to computing from local stats. Prefer the provider-computed
-  // context-window footprint; input+output+cache mixes cumulative input with
-  // last-round cache and overcounts on tool-heavy turns.
-  const last = stats.turnTokens[stats.turnTokens.length - 1];
-  // Stored turns lack live turnTokens. A zero placeholder is not a measurement.
-  if (!last) return stats.totalTurns > 0 ? undefined : 0;
-  if (ratio === 0) return ratio;
-  const used = last.footprint ?? last.input + last.output + last.cache;
-  return used / contextLimitFor(stats.model);
+  return readContext(stats, sampler).ratio;
 }
 
 export function formatStatusFields(
@@ -880,18 +878,7 @@ export function formatStatusFields(
   backgroundRegistry?: BackgroundAgentRegistry,
   maxBudgetUsd?: number,
 ) {
-  const pct = contextRatio(stats, sampler);
-  const detail = sampler?.getDetail();
-  const contextLimit = detail && detail.limit > 0 ? detail.limit : contextLimitFor(stats.model);
-  let contextUsedTokens: number | undefined;
-  if (detail !== undefined) {
-    contextUsedTokens = detail.used;
-  } else {
-    const last = stats.turnTokens[stats.turnTokens.length - 1];
-    if (last) {
-      contextUsedTokens = last.footprint ?? last.input + last.output + last.cache;
-    }
-  }
+  const { ratio: pct, used: contextUsedTokens, limit: contextLimit } = readContext(stats, sampler);
 
   // Compute sparkline from recent turns (last 5)
   let contextSparkline: string | undefined;
