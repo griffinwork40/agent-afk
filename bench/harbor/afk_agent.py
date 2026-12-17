@@ -44,6 +44,7 @@ Container safety vars (all verified in src/config/env.ts or env.paths.ts):
 from __future__ import annotations
 
 import json
+import re
 import shlex
 from pathlib import Path
 from typing import Any, Literal, override
@@ -51,7 +52,6 @@ from typing import Any, Literal, override
 from harbor.agents.capabilities import AgentCapabilities
 from harbor.agents.installed.base import (
     BaseInstalledAgent,
-    ErrorPattern,
     NonZeroAgentExitCodeError,
     with_prompt_template,
 )
@@ -86,24 +86,34 @@ _SUPPRESSED_ENV: tuple[str, ...] = (
 
 
 class AfkBudgetCapError(NonZeroAgentExitCodeError):
-    """afk exited because --max-budget-usd was reached.
-
-    This is agent behaviour (like AgentTimeoutError), not an infrastructure
-    failure.  nightly_report.build_record keeps valid_for_comparison=True
-    when it sees this exception_type so the night is not invalidated.
-
-    Two sources matched (both kept for forward/backward compatibility):
-      1. Stream-json error event (agent-afk >= 7.9.0, --format stream-json):
-           {"type":"error","error":{"name":"BudgetExceededError",
-            "message":"Budget ceiling reached: $X.XXXX cumulative >= $Y.YYYY limit"}}
-         src/utils/errors.ts BudgetExceededError
-      2. Interactive classifier text (older afk / non-stream-json paths):
-           "Session stopped: cost ceiling reached ($X.XXXX of $Y.YYYY limit)."
-         src/cli/errors/classifier.ts:120
-    The pattern is matched against Harbor's exception_message stdout and the
-    name/message fields extracted from stream-json error events by exit_reason
-    _stream_text.  It is never matched against chunk-event content (model prose).
+    """afk exited because --max-budget-usd was reached (agent behaviour, not
+    infra).  nightly_report.build_record keeps valid_for_comparison=True.
+    Raised by AfkAgent._classify_exec_error from a stream-json error event
+    (name=BudgetExceededError, src/utils/errors.ts, afk >= 7.9.0) or the
+    plain-text classifier line (src/cli/errors/classifier.ts:120).
     """
+
+
+# src/cli/errors/classifier.ts:120 (non-stream-json / older afk paths).
+_BUDGET_CAP_PLAIN_RE = re.compile(r"Session stopped: cost ceiling reached", re.IGNORECASE)
+
+
+def _has_budget_error_event(output: str) -> bool:
+    """True when output contains a stream-json error event with error.name ==
+    'BudgetExceededError'.  Parses NDJSON structurally so model prose inside
+    chunk events (which is JSON-string-escaped) is never matched (base.py:887)."""
+    for line in output.splitlines():
+        s = line.strip()
+        if not s.startswith("{"):
+            continue
+        try:
+            ev = json.loads(s)
+        except (ValueError, TypeError):
+            continue
+        err = ev.get("error") if isinstance(ev, dict) else None
+        if ev.get("type") == "error" and isinstance(err, dict) and err.get("name") == "BudgetExceededError":
+            return True
+    return False
 
 
 class AfkAgent(BaseInstalledAgent):
@@ -122,29 +132,19 @@ class AfkAgent(BaseInstalledAgent):
 
     capabilities = AgentCapabilities(atif=False)
 
-    # Extend the base ERROR_PATTERNS so that afk's budget-cap exit is
-    # classified as AfkBudgetCapError rather than the generic
-    # NonZeroAgentExitCodeError.  nightly_report.build_record then keeps
-    # valid_for_comparison=True (same exemption as AgentTimeoutError).
-    #
-    # Specific patterns are listed first so that a first-match matcher
-    # always selects the most-derived class.  If the base list contained a
-    # catch-all NonZeroAgentExitCodeError pattern and AfkBudgetCapError were
-    # appended after it, the catch-all would win and the subclass would never
-    # be raised.
-    ERROR_PATTERNS = [
-        ErrorPattern(
-            # Matches both the stream-json error event fields (name + message)
-            # from BudgetExceededError (src/utils/errors.ts, agent-afk >= 7.9.0)
-            # and the interactive classifier wording (src/cli/errors/classifier.ts:120).
-            # Pattern is applied to Harbor's exception_message stdout and to the
-            # name/message fields extracted from stream-json {"type":"error"} events;
-            # it is never applied to chunk-event content (model prose).
-            r"BudgetExceededError|Budget ceiling reached|Session stopped: cost ceiling reached",
-            AfkBudgetCapError,
-        ),
-        *BaseInstalledAgent.ERROR_PATTERNS,
-    ]
+    @override
+    def _classify_exec_error(
+        self, command: str, result: Any
+    ) -> NonZeroAgentExitCodeError:
+        """Structural budget-cap check before base-class regex scan (base.py:875).
+        Wins regardless of output position; falls through for all other exits.
+        """
+        output = f"{result.stdout or ''}\n{result.stderr or ''}"
+        if _has_budget_error_event(output) or _BUDGET_CAP_PLAIN_RE.search(output):
+            detail = (f"Command failed (exit {result.return_code}): {self._redact_command(command)}\n"
+                      f"stdout: {self._truncate_output(result.stdout)}\nstderr: {self._truncate_output(result.stderr)}")
+            return AfkBudgetCapError(detail)
+        return super()._classify_exec_error(command, result)
 
     @staticmethod
     @override
