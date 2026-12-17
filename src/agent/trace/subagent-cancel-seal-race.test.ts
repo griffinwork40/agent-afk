@@ -46,9 +46,9 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { mkdtemp, readFile, rm } from 'fs/promises';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import type { IAgentSession, Message, OutputEvent } from '../types.js';
 import { SubagentHandleImpl } from '../subagent/handle.js';
 import { AbortGraph } from '../abort-graph.js';
@@ -82,8 +82,8 @@ class DeferringTraceWriter implements TraceWriter {
     return this.inner.getTracePath();
   }
 
-  async seal(payload: SessionSealedPayload): Promise<void> {
-    return this.inner.seal(payload);
+  async seal(payload: SessionSealedPayload, pendingWrites?: readonly Promise<void>[]): Promise<void> {
+    return this.inner.seal(payload, pendingWrites);
   }
 
   async close(): Promise<void> {
