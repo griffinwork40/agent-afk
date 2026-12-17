@@ -138,7 +138,10 @@ class TestMenuProhibitionVsRunnerUp:
         """The runner-up bullet must include language that distinguishes it from
         presenting a menu (the accountability / post-commit framing)."""
         bullet = _bullet_containing(commitment_section, r"runner-up|alternative.*beat|strongest alternative")
-        assert bullet is not None
+        assert bullet is not None, (
+            "No bullet found in '## Decision commitment' that mentions naming the "
+            "runner-up / strongest alternative."
+        )
         assert re.search(
             r"not a menu|distinct from.*menu|accountability|after committing",
             bullet,
@@ -152,7 +155,9 @@ class TestMenuProhibitionVsRunnerUp:
         """The menu-prohibition bullet itself should NOT be modified to absorb the
         runner-up logic — the two bullets must remain separate."""
         menu_bullet = _bullet_containing(commitment_section, r"menu of fixes|present a menu")
-        assert menu_bullet is not None
+        assert menu_bullet is not None, (
+            "Could not find the menu-prohibition bullet in '## Decision commitment'."
+        )
         # The menu bullet should not contain runner-up language (they're separate)
         assert not re.search(
             r"runner-up|strongest alternative",
