@@ -175,7 +175,7 @@ it('records verdict PASS and empty reasons when preflight passes', async () => {
   const h = fakeHandle(groundingId, async () => ({ status: 'succeeded', message: { content: 'ok' } }));
   vi.spyOn(SubagentManager.prototype, 'forkSubagent').mockResolvedValue(h);
   await ground();
-  await vi.waitFor(() => expect(rows()).toHaveLength(2));
+  await waitFor(() => expect(rows()).toHaveLength(2));
   expect(rows().find(r => r.event === 'preflight')).toMatchObject({ verdict: 'PASS', reasons: [] });
 });
 
@@ -186,7 +186,7 @@ it('samples preflight when ground-state dispatched via registry fork id', async 
   const obs = observeShipFork(context(), 'ground-state', h);
   expect(obs).toBeDefined();
   obs!({ status: 'succeeded', message: { content: 'ok' } } as Parameters<NonNullable<typeof obs>>[0]);
-  await vi.waitFor(() => expect(rows()).toHaveLength(2));
+  await waitFor(() => expect(rows()).toHaveLength(2));
   expect(rows().find(r => r.event === 'preflight')).toMatchObject({ verdict: 'BLOCK', reasons: ['dirty'] });
   expect(rows().find(r => r.event === 'ground-state')).toMatchObject({ groundingId: forkGroundId });
 });
@@ -204,6 +204,6 @@ it('falls back to process.cwd() for the preflight sample when no cwd is availabl
   const h = fakeHandle(groundingId, vi.fn());
   const obs = observeShipFork(noCwdCtx, 'ground-state', h);
   expect(obs).toBeDefined();
-  await vi.waitFor(() => expect(probe).toHaveBeenCalledWith({ cwd: '/private-fallback-cwd', mode: 'local' }));
+  await waitFor(() => expect(probe).toHaveBeenCalledWith({ cwd: '/private-fallback-cwd', mode: 'local' }));
   cwdSpy.mockRestore();
 });
