@@ -244,10 +244,6 @@
       "bareWaitFor": 0,
       "fixedSleep": 4
     },
-    "src/agent/tools/subagent/continuation-run.test.ts": {
-      "bareWaitFor": 1,
-      "fixedSleep": 0
-    },
     "src/agent/tools/tool-health-monitor.integration.test.ts": {
       "bareWaitFor": 0,
       "fixedSleep": 7
@@ -376,10 +372,6 @@
       "bareWaitFor": 0,
       "fixedSleep": 1
     },
-    "src/global-chat/e2e.test.ts": {
-      "bareWaitFor": 0,
-      "fixedSleep": 10
-    },
     "src/http-client/web-request.test.ts": {
       "bareWaitFor": 0,
       "fixedSleep": 1
@@ -425,7 +417,7 @@
       "fixedSleep": 1
     },
     "src/web-server/stream-route.reset.test.ts": {
-      "bareWaitFor": 8,
+      "bareWaitFor": 0,
       "fixedSleep": 1
     },
     "src/web-server/stream.test.ts": {
