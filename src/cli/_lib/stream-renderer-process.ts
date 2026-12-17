@@ -131,7 +131,7 @@ export function processEvent(ctx: ProcessCtx, event: OutputEvent, meta?: Subagen
   let source = ctx.sources.get(sourceId);
 
   if (!source) {
-    source = freshSourceState(meta?.agentType);
+    source = freshSourceState(meta?.agentType, meta?.model);
     ctx.sources.set(sourceId, source);
     if (!isOrchestrator) {
       // Synthesize the `Agent(<label>)` parent on the very first event.
