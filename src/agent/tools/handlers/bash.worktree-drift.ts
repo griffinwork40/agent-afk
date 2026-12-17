@@ -9,7 +9,14 @@ import { checkoutDenial } from './worktree-drift.js';
 
 // Don't normalize `link/..` before the filesystem has followed the link.
 function physicalPath(base: string, value: string): string {
-  return realpathSafe(path.isAbsolute(value) ? value : `${base}${path.sep}${value}`);
+  const root = path.parse(value).root;
+  let current = realpathSafe(path.isAbsolute(value) ? root : base);
+  const relative = path.isAbsolute(value) ? value.slice(root.length) : value;
+  for (const seg of relative.split(/[/\\]+/)) {
+    if (!seg || seg === '.') continue;
+    current = seg === '..' ? path.dirname(current) : realpathSafe(path.join(current, seg));
+  }
+  return current;
 }
 
 // A linked checkout's private admin directory lives OUTSIDE the checkout.

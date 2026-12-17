@@ -127,7 +127,7 @@ describe('pre-spawn checkout drift', () => {
       `git --git-dir "${primary}/.git/worktrees/other" status`,
       'git -C other/../child-other status', 'git -C main/src/.. status',
       'if cd other; then pwd; fi', 'git -C../child-other status',
-      `git -C ${sibling.replace(/ /g, '\\ ')} status`,
+      `git -C ${sibling.replace(/\\/g, '\\\\').replace(/ /g, '\\ ')} status`,
     ]) {
       const result = await bashHandler({ command, run_in_background: true }, signal, context);
       expect(result.content, command).toContain('isolated worktree');
@@ -167,7 +167,7 @@ describe('pre-spawn checkout drift', () => {
       'cd src && echo "$(git -C .. status)" && cd ..',
       `git --git-dir='${gitDir}' --work-tree='${own}' status`, 'git --git-dir .git status',
       `cat '${primary}/note'`, `echo "cd ${primary}"`, 'git diff -C HEAD', 'git commit -C HEAD',
-      `git -C ${own.replace(/ /g, '\\ ')} status`, `cat <<'EOF'\ncd '${primary}'\nEOF`,
+      `git -C ${own.replace(/\\/g, '\\\\').replace(/ /g, '\\ ')} status`, `cat <<'EOF'\ncd '${primary}'\nEOF`,
     ]) {
       start.mockClear();
       await bashHandler({ command, run_in_background: true }, signal, context);
