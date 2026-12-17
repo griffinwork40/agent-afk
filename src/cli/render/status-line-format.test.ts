@@ -633,3 +633,10 @@ describe('foreground model chip', () => {
     expect(formatStatusLine({ model }, 100).trim()).toBe(model);
   });
 });
+
+describe('formatStatusLine — contextUnknown field', () => {
+  it('renders "ctx ?" when contextUnknown is true and no contextPct is provided', () => {
+    const out = stripAll(formatStatusLine({ model: 'sonnet', contextUnknown: true }, 200));
+    expect(out).toContain('ctx ?');
+  });
+});

@@ -64,7 +64,12 @@ function wirePluginInitPromise(
     await autoRegisterPluginPassthroughs(ctx.session.current);
     if (isDebugEnabled()) pendingRefs.notices = getPluginShadowingNoticeLines();
     // Post-init context refresh — see refreshContextAfterInit for contract.
-    await refreshContextAfterInit(ctx, maxTurnsNum);
+    try {
+      await refreshContextAfterInit(ctx, maxTurnsNum);
+    } catch (refreshErr: unknown) {
+      // eslint-disable-next-line no-console
+      console.error(palette.dim('  ⚠ Context refresh failed: ') + errorMessage(refreshErr));
+    }
   }).catch((err: unknown) => {
     // Surface failures instead of silently swallowing them.
     // eslint-disable-next-line no-console
