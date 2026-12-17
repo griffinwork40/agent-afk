@@ -55,6 +55,13 @@ export const PATHS_ENV_REGISTRY = [
     category: 'paths',
   },
   {
+    name: 'AFK_NATIVE_CACHE_DIR',
+    description: 'Override the directory holding cached copies of native addons (better-sqlite3) and the per-process binding markers used by `afk update` on native Windows. Must be an absolute path (not /). Default: $AFK_HOME/native/. Every AFK process that should be recognised by the update guard must see the same value.',
+    type: 'string',
+    required: false,
+    category: 'paths',
+  },
+  {
     name: 'AFK_COMPANION_PRIMER',
     description: 'Opt-in: absolute path to a single companion-primer file. When set, its content is bounded (capped, fenced as <companion-primer>) and appended to the system prompt at session start for top-level sessions (chat/REPL/telegram/daemon), as lower-authority "reflections, not facts" context. Unset (default) = no-op. Only the one named file is ever read — never a directory or repo walk.',
     type: 'string',
