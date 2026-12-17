@@ -23,6 +23,7 @@ import { registerProviderCommand } from '../src/cli/commands/provider.js';
 import { registerCompletionCommand } from '../src/cli/commands/completion.js';
 import { registerTelegramCommand } from '../src/cli/commands/telegram.js';
 import { registerGmailCommand } from '../src/cli/commands/gmail.js';
+import { registerToolsCommand } from '../src/cli/commands/tools/index.js';
 import { registerFarmCommand } from '../src/cli/commands/farm.js';
 import { registerWorktreeCommand } from '../src/cli/commands/worktree.js';
 import { registerBranchCommand } from '../src/cli/commands/branch.js';
@@ -120,6 +121,7 @@ export function buildCli(): Command {
   registerCompletionCommand(program);
   registerTelegramCommand(program);
   registerGmailCommand(program);
+  registerToolsCommand(program);
   registerFarmCommand(program);
   registerWorktreeCommand(program);
   registerBranchCommand(program);
