@@ -6,13 +6,19 @@
  * `sessions/<id>/journal.jsonl` and the session sidecar. The bridge is the
  * `session_phase` / `session_id_assigned` event (see
  * `agent/session/session-id-trace.ts`). A trace can carry several of them when
- * the session id changes mid-trace (resume / fork adoption), so callers get
- * the ids newest first.
+ * the session id changes mid-trace, so callers get the ids newest first.
  *
  * In-process subagents write into their parent's trace, including their own
- * `session_id_assigned` events. Those children also appear as
- * `payload.subagentId` on lifecycle / tool_call events, so ids seen that way
- * are dropped; if that would leave nothing, the unfiltered list is returned.
+ * `session_id_assigned` events; a fork whose parent had no session id (skill
+ * forks, some nested forks) mints a fresh id there. Those must not be read as
+ * the root's id. Per event:
+ *   - `actor` present (current writers): keep it iff `actor === 'main'`.
+ *     Fork events also carry `subagentId`, so an attributed event is never kept.
+ *   - `actor` absent (legacy traces): keep the trace's FIRST assignment (the
+ *     root binds its id during init, before any fork can run), and later ones
+ *     that repeat a kept id or whose `priorSessionId` is a kept id. A child's
+ *     state manager starts with no id, so its first assignment has no prior
+ *     and is dropped.
  *
  * @module agent/trace/assigned-session-ids
  */
@@ -22,9 +28,6 @@ import { isSafeLedgerSessionId } from '../../paths.js';
 
 const MARKER = 'session_id_assigned';
 
-/** `"subagentId":"<id>"` anywhere in a trace line (lifecycle and tool_call payloads). */
-const SUBAGENT_ID_RE = /"subagentId":"([^"\\]+)"/g;
-
 /**
  * Bytes read from the START of a trace when the caller's content was a
  * byte-capped tail: the first assignment is emitted during session init, so it
@@ -32,8 +35,21 @@ const SUBAGENT_ID_RE = /"subagentId":"([^"\\]+)"/g;
  */
 export const ASSIGNED_ID_HEAD_BYTES = 262_144; // 256 KiB
 
-/** Safe id from one NDJSON line, or undefined when it is not an assignment event. */
-function assignedIdFromLine(line: string): string | undefined {
+/** One `session_id_assigned` event as read from a trace line. */
+export interface SessionIdAssignment {
+  seq: number | undefined;
+  sessionId: string;
+  priorSessionId: string | undefined;
+  subagentId: string | undefined;
+  actor: string | undefined;
+}
+
+function optString(v: unknown): string | undefined {
+  return typeof v === 'string' ? v : undefined;
+}
+
+/** Assignment from one NDJSON line, or undefined when it is not an assignment event. */
+function assignmentFromLine(line: string): SessionIdAssignment | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(line);
@@ -41,19 +57,25 @@ function assignedIdFromLine(line: string): string | undefined {
     return undefined;
   }
   if (typeof parsed !== 'object' || parsed === null) return undefined;
-  const ev = parsed as { kind?: unknown; payload?: unknown };
+  const ev = parsed as { kind?: unknown; seq?: unknown; payload?: unknown };
   if (ev.kind !== 'session_phase' || typeof ev.payload !== 'object' || ev.payload === null) return undefined;
-  const p = ev.payload as { phase?: unknown; sessionId?: unknown };
-  if (p.phase !== MARKER || typeof p.sessionId !== 'string') return undefined;
-  return isSafeLedgerSessionId(p.sessionId) ? p.sessionId : undefined;
+  const p = ev.payload as Record<string, unknown>;
+  if (p['phase'] !== MARKER || typeof p['sessionId'] !== 'string') return undefined;
+  return {
+    seq: typeof ev.seq === 'number' ? ev.seq : undefined,
+    sessionId: p['sessionId'],
+    priorSessionId: optString(p['priorSessionId']),
+    subagentId: optString(p['subagentId']),
+    actor: optString(p['actor']),
+  };
 }
 
 /**
- * Assigned session ids in trace (chronological) order. Unsafe ids are dropped.
- * Scans only lines containing the marker, so a large trace is not re-split.
+ * Assignment events in trace (chronological) order, unfiltered. Scans only
+ * lines containing the marker, so a large trace is not re-split.
  */
-export function assignedSessionIdsFromContent(content: string): string[] {
-  const ids: string[] = [];
+export function assignmentsFromContent(content: string): SessionIdAssignment[] {
+  const out: SessionIdAssignment[] = [];
   let from = 0;
   for (;;) {
     const idx = content.indexOf(MARKER, from);
@@ -61,18 +83,42 @@ export function assignedSessionIdsFromContent(content: string): string[] {
     const start = content.lastIndexOf('\n', idx) + 1;
     let end = content.indexOf('\n', idx);
     if (end === -1) end = content.length;
-    const id = assignedIdFromLine(content.slice(start, end));
-    if (id !== undefined) ids.push(id);
+    const a = assignmentFromLine(content.slice(start, end));
+    if (a !== undefined) out.push(a);
     from = end + 1;
   }
-  return ids;
+  return out;
 }
 
-/** Every id that appears as a `subagentId` in the content. */
-export function subagentIdsFromContent(content: string): Set<string> {
-  const ids = new Set<string>();
-  for (const m of content.matchAll(SUBAGENT_ID_RE)) ids.add(m[1]!);
-  return ids;
+/** Every assigned id in trace order, unsafe ids dropped (no root/child filtering). */
+export function assignedSessionIdsFromContent(content: string): string[] {
+  return assignmentsFromContent(content)
+    .map((a) => a.sessionId)
+    .filter((id) => isSafeLedgerSessionId(id));
+}
+
+/**
+ * The root session's ids from chronological assignments (rules in the module
+ * doc), newest first, duplicates collapsed, unsafe ids dropped last so an
+ * unsafe first event still anchors the legacy chain.
+ */
+export function rootSessionIds(assignments: readonly SessionIdAssignment[]): string[] {
+  const kept = new Set<string>();
+  const order: string[] = [];
+  let sawLegacy = false;
+  for (const a of assignments) {
+    let keep: boolean;
+    if (a.actor !== undefined) {
+      keep = a.actor === 'main' && a.subagentId === undefined;
+    } else {
+      keep = !sawLegacy || kept.has(a.sessionId) || (a.priorSessionId !== undefined && kept.has(a.priorSessionId));
+      sawLegacy = true;
+    }
+    if (!keep) continue;
+    kept.add(a.sessionId);
+    order.push(a.sessionId);
+  }
+  return [...new Set(order.reverse())].filter((id) => isSafeLedgerSessionId(id));
 }
 
 /** Read up to `maxBytes` from the start of a file, trimmed to whole lines. */
@@ -94,20 +140,27 @@ export async function readTraceHead(tracePath: string, maxBytes = ASSIGNED_ID_HE
 }
 
 /**
- * Assigned session ids for a trace, newest first, duplicates collapsed,
- * subagent ids excluded (see module doc).
+ * Head events followed by tail events, dropping tail events the head already
+ * covered (seq at or below the head's last seq) when the two reads overlap.
+ */
+function mergeHeadAndTail(head: SessionIdAssignment[], tail: SessionIdAssignment[]): SessionIdAssignment[] {
+  let lastHeadSeq = -1;
+  for (const a of head) if (a.seq !== undefined && a.seq > lastHeadSeq) lastHeadSeq = a.seq;
+  return [...head, ...tail.filter((a) => a.seq === undefined || a.seq > lastHeadSeq)];
+}
+
+/**
+ * The root session's assigned ids for a trace, newest first (see module doc).
  * Reuses the caller's already-read content; when that content was a truncated
- * tail, the file head is read too so the initial assignment is not missed.
+ * tail, the file head is read first so the initial assignment anchors the
+ * chain.
  */
 export async function traceAssignedSessionIds(
   tracePath: string,
   read: { content: string; truncated: boolean },
 ): Promise<string[]> {
-  const head = read.truncated ? await readTraceHead(tracePath) : '';
-  const ids = [...assignedSessionIdsFromContent(head), ...assignedSessionIdsFromContent(read.content)];
-  const newestFirst = [...new Set(ids.reverse())];
-  const subagents = subagentIdsFromContent(read.content);
-  for (const id of subagentIdsFromContent(head)) subagents.add(id);
-  const own = newestFirst.filter((id) => !subagents.has(id));
-  return own.length > 0 ? own : newestFirst;
+  const tail = assignmentsFromContent(read.content);
+  if (!read.truncated) return rootSessionIds(tail);
+  const head = assignmentsFromContent(await readTraceHead(tracePath));
+  return rootSessionIds(mergeHeadAndTail(head, tail));
 }

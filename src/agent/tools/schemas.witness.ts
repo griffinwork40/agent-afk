@@ -35,8 +35,9 @@ const HOOK_SEMANTICS =
 const SESSION_ID_SEMANTICS =
   '\n\nIDS: `sessionId` in results is the witness trace label (the trace directory name), ' +
   'which is often NOT the SDK session id. When the trace recorded it, results also carry ' +
-  '`sdkSessionId` (per result for read_witness, per match for search_witness): the id ' +
-  'journals and session sidecars are keyed by, and the most direct id to pass to ' +
+  '`sdkSessionId` (per result for read_witness, per match for search_witness): the root ' +
+  "session's id (not an in-process subagent's) that journals and session sidecars are keyed by, " +
+  'and the most direct id to pass to ' +
   'read_journal or get_facet. read_journal also accepts the trace label itself.';
 
 export const readWitnessTool: AnthropicToolDef = {

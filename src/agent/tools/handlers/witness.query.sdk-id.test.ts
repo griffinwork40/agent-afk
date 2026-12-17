@@ -1,6 +1,7 @@
 /**
  * read_witness / search_witness additively expose `sdkSessionId`, derived from
- * the trace's newest `session_id_assigned` event (never from filtered events).
+ * the root session's newest `session_id_assigned` event (never from filtered
+ * events, never from an in-process child's assignment in the shared trace).
  * Uses the per-file temp AFK_HOME set by the global test setup.
  */
 
@@ -22,6 +23,7 @@ async function writeTrace(label: string, lines: string[]): Promise<void> {
 
 const WITH = 'label-with-event';
 const WITHOUT = 'label-legacy';
+const WITH_CHILD = 'label-with-unchained-child';
 const SDK_OLD = 'sdk-old-0001';
 const SDK_NEW = 'sdk-new-0002';
 
@@ -29,7 +31,12 @@ beforeEach(async () => {
   await writeTrace(WITH, [
     line('session_phase', 1, { phase: 'session_id_assigned', sessionId: SDK_OLD }),
     line('tool_call', 2, { name: 'bash', phase: 'completed', marker: 'needle' }),
-    line('session_phase', 3, { phase: 'session_id_assigned', sessionId: SDK_NEW }),
+    line('session_phase', 3, { phase: 'session_id_assigned', sessionId: SDK_NEW, priorSessionId: SDK_OLD }),
+  ]);
+  await writeTrace(WITH_CHILD, [
+    line('session_phase', 1, { phase: 'session_id_assigned', sessionId: SDK_OLD }),
+    line('subagent_lifecycle', 2, { transition: 'started', subagentId: 'skill-x-1797507080008-1' }),
+    line('session_phase', 3, { phase: 'session_id_assigned', sessionId: 'openai-pending-1797507080098-dyjvaf' }),
   ]);
   await writeTrace(WITHOUT, [line('tool_call', 1, { name: 'bash', phase: 'completed', marker: 'needle' })]);
 });
@@ -44,6 +51,11 @@ describe('readSessionTrace sdkSessionId', () => {
     expect(res.sessionId).toBe(WITH);
     expect(res.sdkSessionId).toBe(SDK_NEW);
     expect(res.events).toHaveLength(1);
+  });
+
+  it('reports the parent id, not an unchained child assignment in the shared trace', async () => {
+    const res = await readSessionTrace({ session: WITH_CHILD });
+    expect(res.sdkSessionId).toBe(SDK_OLD);
   });
 
   it('omits the field for a legacy trace', async () => {

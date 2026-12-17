@@ -27,13 +27,18 @@ async function writeSessionDirWithoutJournal(sessionId: string): Promise<void> {
   await mkdir(join(getSessionsDir(), sessionId), { recursive: true });
 }
 
-function assignedLine(seq: number, sessionId: string): string {
+function assignedLine(seq: number, sessionId: string, extra: Record<string, unknown> = {}): string {
   return JSON.stringify({
     ts: new Date().toISOString(),
     seq,
     kind: 'session_phase',
-    payload: { phase: 'session_id_assigned', sessionId },
+    payload: { phase: 'session_id_assigned', sessionId, ...extra },
   });
+}
+
+/** Production shape of a child's `subagent_lifecycle.started` in the parent trace. */
+function childStartedLine(seq: number, subagentId: string): string {
+  return JSON.stringify({ ts: 'x', seq, kind: 'subagent_lifecycle', payload: { transition: 'started', subagentId } });
 }
 
 async function writeTrace(label: string, lines: string[]): Promise<string> {
@@ -61,16 +66,16 @@ describe('resolveJournalSessionId — witness label', () => {
     expect(await resolveJournalSessionId(LABEL)).toEqual({ sessionId: SDK_OLD });
   });
 
-  it('picks the newest assigned id that has a journal', async () => {
+  it('picks the newest assigned id that has a journal (legacy chained resume)', async () => {
     await writeJournal(SDK_OLD);
     await writeJournal(SDK_NEW);
-    await writeTrace(LABEL, [assignedLine(1, SDK_OLD), assignedLine(2, SDK_NEW)]);
+    await writeTrace(LABEL, [assignedLine(1, SDK_OLD), assignedLine(2, SDK_NEW, { priorSessionId: SDK_OLD })]);
     expect(await resolveJournalSessionId(LABEL)).toEqual({ sessionId: SDK_NEW });
   });
 
   it('skips a newer assigned id without a journal', async () => {
     await writeJournal(SDK_OLD);
-    await writeTrace(LABEL, [assignedLine(1, SDK_OLD), assignedLine(2, SDK_NEW)]);
+    await writeTrace(LABEL, [assignedLine(1, SDK_OLD), assignedLine(2, SDK_NEW, { priorSessionId: SDK_OLD })]);
     expect(await resolveJournalSessionId(LABEL)).toEqual({ sessionId: SDK_OLD });
   });
 
@@ -94,20 +99,49 @@ describe('resolveJournalSessionId — witness label', () => {
     expect(assignedSessionIdsFromContent(assignedLine(1, '../x'))).toEqual([]);
   });
 
-  it('ignores in-process subagent ids that share the parent trace', async () => {
+  it('ignores an attributed child assignment (payload.subagentId)', async () => {
     await writeJournal(SDK_OLD);
     await writeJournal(SDK_NEW);
-    const child = JSON.stringify({ ts: 'x', seq: 3, kind: 'subagent_lifecycle', payload: { transition: 'started', subagentId: SDK_NEW } });
-    const tracePath = await writeTrace(LABEL, [assignedLine(1, SDK_OLD), child, assignedLine(4, SDK_NEW)]);
+    const lines = [
+      assignedLine(1, SDK_OLD, { actor: 'main' }),
+      childStartedLine(2, 'skill-ground-state-1797507080008-1'),
+      assignedLine(3, SDK_NEW, { actor: 'subagent', subagentId: 'skill-ground-state-1797507080008-1' }),
+    ];
+    const tracePath = await writeTrace(LABEL, lines);
     expect(await resolveJournalSessionId(LABEL)).toEqual({ sessionId: SDK_OLD });
-    const content = [assignedLine(1, SDK_OLD), child, assignedLine(4, SDK_NEW)].join('\n');
-    expect(await traceAssignedSessionIds(tracePath, { content, truncated: false })).toEqual([SDK_OLD]);
+    expect(await traceAssignedSessionIds(tracePath, { content: lines.join('\n'), truncated: false })).toEqual([SDK_OLD]);
+  });
+
+  it('legacy: an unchained child assignment after a fork does not displace the parent', async () => {
+    await writeJournal(SDK_OLD);
+    await writeJournal(SDK_NEW); // the child's own id may even have a journal
+    const lines = [assignedLine(1, SDK_OLD), childStartedLine(2, 'subagent-1-0'), assignedLine(3, SDK_NEW)];
+    const tracePath = await writeTrace(LABEL, lines);
+    expect(await traceAssignedSessionIds(tracePath, { content: lines.join('\n'), truncated: false })).toEqual([SDK_OLD]);
+    expect(await resolveJournalSessionId(LABEL)).toEqual({ sessionId: SDK_OLD });
+    const res = await readJournalHandler({ session: LABEL }, new AbortController().signal);
+    expect(JSON.parse(res.content as string).sessionId).toBe(SDK_OLD);
+  });
+
+  it('legacy: a repeat of the root id after child assignments still counts as the root', async () => {
+    const lines = [assignedLine(1, SDK_OLD), assignedLine(2, SDK_NEW), assignedLine(3, SDK_OLD)];
+    const tracePath = await writeTrace(LABEL, lines);
+    expect(await traceAssignedSessionIds(tracePath, { content: lines.join('\n'), truncated: false })).toEqual([SDK_OLD]);
   });
 
   it('reads the head of a truncated trace for the initial assignment', async () => {
     const tracePath = await writeTrace(LABEL, [assignedLine(1, SDK_OLD), otherLine]);
-    const ids = await traceAssignedSessionIds(tracePath, { content: assignedLine(5, SDK_NEW), truncated: true });
+    const tail = [assignedLine(5, SDK_NEW, { priorSessionId: SDK_OLD }), assignedLine(6, 'child-fresh-0003')].join('\n');
+    const ids = await traceAssignedSessionIds(tracePath, { content: tail, truncated: true });
     expect(ids).toEqual([SDK_NEW, SDK_OLD]);
+  });
+
+  it('truncated: head/tail overlap does not let a tail event re-anchor the chain', async () => {
+    // The head already holds seq 1-2; the overlapping tail repeats seq 2 and adds an unchained child.
+    const head = [assignedLine(1, SDK_OLD), assignedLine(2, SDK_NEW, { priorSessionId: SDK_OLD })];
+    const tracePath = await writeTrace(LABEL, head);
+    const tail = [head[1]!, assignedLine(3, 'child-fresh-0003')].join('\n');
+    expect(await traceAssignedSessionIds(tracePath, { content: tail, truncated: true })).toEqual([SDK_NEW, SDK_OLD]);
   });
 });
 
