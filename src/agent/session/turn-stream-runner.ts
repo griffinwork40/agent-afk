@@ -125,6 +125,16 @@ export class TurnStreamRunner {
    * double-done when `dispatchTurnStop` throws: the real `done` is already in
    * the ledger so `recordSyntheticDone` must be suppressed. Reset at the top
    * of each turn.
+   *
+   * Instance-scoping safety invariant (#5673 F1): `TurnStreamRunner` is used
+   * exclusively by the sequential `AgentSession` runner, which awaits each
+   * `runStream` call to completion before starting the next. No two turns
+   * overlap on the same instance, so resetting this flag at the start of each
+   * turn (line `this._doneRecordedThisTurn = false` inside `runStream`) is
+   * sufficient — there is no concurrent-turn scenario that could cause one
+   * turn's flag to bleed into another. If this class is ever used in a
+   * concurrent context, `_doneRecordedThisTurn` must be turned into a
+   * per-turn local variable.
    */
   private _doneRecordedThisTurn = false;
   /**
@@ -359,6 +369,16 @@ export class TurnStreamRunner {
     // its own. If `ensureLedger` throws after the push but before `startTurn`,
     // no open turn exists to drain the pending message, so it leaks into the
     // next turn. Guard pattern mirrors R2.1 (onTurnStart throw, issue #5175).
+    //
+    // F1 (issue #5672): `withPendingContext` drains the framework-context queue
+    // BEFORE this `ensureLedger` call. If `ensureLedger` were to throw, the
+    // drained context would be permanently lost (no rollback). This is
+    // intentionally not guarded with a rollback because `LedgerLifecycle.ensure()`
+    // is documented as never-throws: it uses only early-return gates and never
+    // propagates exceptions. If that invariant is ever broken, callers will lose
+    // any queued framework context for that turn — the tradeoff is accepted
+    // because the rollback complexity outweighs the risk of the
+    // documented-never-throws invariant being violated.
     try {
       this.ensureLedger();
     } catch (err) {
@@ -412,6 +432,11 @@ export class TurnStreamRunner {
     // No await between the cancellation check above and this line: from here
     // on an interrupt targets this turn.
     const turn = this.turns.startTurn(send, deps, iterator, turnStartMs);
+    // A consumer can leave early: the provider's settlement, not our finally,
+    // owns the persistent deadline (including abandoned-turn drains).
+    const mode = this.deps.getConfig().persistentMode;
+    const owner = mode?.beginTurn(turnStartMs);
+    if (mode && owner) void turn.ended.then(() => mode.settleTurn(owner, turn.interrupted));
 
     try {
       while (true) {
@@ -469,7 +494,17 @@ export class TurnStreamRunner {
         // single terminal while events.jsonl readers always see a `done` with
         // stopReason / durationMs. See turn-stream-runner.fatal-done.ts for the
         // stopReason mapping.
-        if (!doneYielded && !this._doneRecordedThisTurn) this.recordSyntheticDone(turnStartMs, turn.interrupted && !turn.hadProviderError);
+        if (!doneYielded && !this._doneRecordedThisTurn) {
+          this.recordSyntheticDone(turnStartMs, turn.interrupted && !turn.hadProviderError);
+        } else if (!doneYielded && this._doneRecordedThisTurn) {
+          // F5 (#5673): synthetic done suppressed because consumeDoneEvent's
+          // finally block already recorded the real done to the ledger.
+          // Log so the suppression is observable in debug traces rather than
+          // silently skipped.
+          debugLog(
+            'TurnStreamRunner: synthetic done suppressed — real done already recorded by consumeDoneEvent',
+          );
+        }
       }
     }
   }

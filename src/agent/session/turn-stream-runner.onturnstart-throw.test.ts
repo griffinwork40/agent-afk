@@ -16,6 +16,7 @@
 // src/__test-utils__/redirect-paths-env.ts (per-file AFK_HOME sentinel).
 import { describe, it, expect, vi } from 'vitest';
 import { TurnStreamRunner, type TurnRunnerDeps } from './turn-stream-runner.js';
+import { PersistentModeState } from '../persistent/state.js';
 import { LedgerLifecycle } from './ledger-lifecycle.js';
 import type { ProviderEvent } from '../provider.js';
 import type { OutputEvent, SessionState } from '../types.js';
@@ -120,6 +121,44 @@ async function drainStream(
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+it('ignores a late settlement and retains the current turn’s limit outcome', () => {
+  const mode = new PersistentModeState(true);
+  mode.enable();
+  const old = mode.beginTurn()!;
+  const current = mode.beginTurn()!;
+  mode.recordOutcome('budget');
+  mode.settleTurn(old, true);
+  expect(mode.turn()).toBe(current);
+  mode.settleTurn(current, false);
+  expect(mode.turn()).toBeUndefined();
+  expect(mode.lastOutcome()).toBe('budget');
+});
+
+it('settles the persistent turn and replaces the previous result on interruption', async () => {
+  const deps = makeMinimalDeps();
+  const persistentMode = new PersistentModeState(true);
+  persistentMode.enable();
+  const config = { ...deps.getConfig(), persistentMode };
+  deps.getConfig = () => config;
+  const runner = new TurnStreamRunner(deps);
+  const send = () => drainStream(runner.runStream('go', { pushUserMessage: vi.fn() }));
+  let interrupted = false;
+  deps.getProviderIterator = () => (async function* () {
+    expect(persistentMode.isActiveTurn()).toBe(true);
+    if (interrupted) expect(runner.claimInterrupt()).toBe('provider');
+    else persistentMode.markDone('complete', 'ok');
+    yield { type: 'turn.completed' as const, usage: {}, sessionId: 's' };
+  })();
+  await send();
+  expect(persistentMode.turn()).toBeUndefined();
+  expect(persistentMode.lastOutcome()).toBe('complete');
+  interrupted = true;
+  await send();
+  expect(persistentMode.turn()).toBeUndefined();
+  expect(persistentMode.lastOutcome()).toBe('interrupted');
+  expect(persistentMode.isOn()).toBe(true);
+});
 
 describe('onTurnStart throw protection (R2.1 / issue #5175)', () => {
   it('propagates the onTurnStart error to the caller', async () => {

@@ -1,10 +1,12 @@
 import { BUILTIN_TOOL_NAMES } from './schemas.js';
 import { desktopToolNames } from './desktop-surface.js';
+import { cliAdapterToolNames } from './cli-adapter-surface.js';
 import { MEMORY_TOOL_NAMES } from '../memory/index.js';
 import { AWARENESS_TOOL_NAMES } from '../awareness/index.js';
 import { EXIT_PLAN_MODE_TOOL_NAME } from './handlers/exit-plan-mode.js';
 import { WORKSPACE_TOOL_NAMES } from '../workspace/index.js';
 import { STATE_TOOL_NAMES } from '../state/state-tools.js';
+import { PERSISTENT_TOOL_NAMES } from '../persistent/tools.js';
 
 /**
  * Contract: the canonical tool allowlist for a top-level, human-facing surface
@@ -28,11 +30,14 @@ export function topLevelSurfaceAllowedTools(mcpToolWireNames: readonly string[] 
   return [
     ...BUILTIN_TOOL_NAMES,
     ...desktopToolNames(),
+    ...cliAdapterToolNames(),
     ...MEMORY_TOOL_NAMES,
     ...AWARENESS_TOOL_NAMES,
     ...WORKSPACE_TOOL_NAMES,
     ...STATE_TOOL_NAMES,
     EXIT_PLAN_MODE_TOOL_NAME,
+    // Persistent-mode tools: registered resident, advertised only while on.
+    ...PERSISTENT_TOOL_NAMES,
     'agent',
     'skill',
     'compose',

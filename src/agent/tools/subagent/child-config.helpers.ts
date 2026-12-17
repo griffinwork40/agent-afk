@@ -15,7 +15,7 @@ import { isChildWriteCapable } from './write-capability.js';
 import { narrowToCage, scopedDelegateCage } from '../tool-policy.js';
 import { SubagentManager } from '../../subagent.js';
 import { agentChildOrigin, chainCanUseTool, childGateFor } from '../nesting.can-use-tool.js';
-import { applyRootOverrides } from '../dispatch-preparation.js';
+import { applyRootOverrides, resolveNamedAgentToolPolicy } from '../dispatch-preparation.js';
 import type { CanUseTool } from '../../types.js';
 import type { RegisteredAgent, AgentRegistry } from '../../agents/index.js';
 import type { AgentDefinition } from '../../types/sdk-types.js';
@@ -50,14 +50,15 @@ export function resolveChildToolAccess(
   cageReadOnlyBash: boolean | undefined,
   agentRegistry: AgentRegistry | undefined,
 ): ResolvedChildToolAccess {
-  const resolvedAccess =
-    namedAgent !== undefined
-      ? resolveAgentToolAccess(namedAgent, CHILD_ALLOWED_TOOLS)
-      : undefined;
+  // Fifth shared pre-fork stage (#4042 Stage 3): use the shared base so the
+  // bashReadOnly flag and the resolvedAccess object derive from one predicate on
+  // both the agent-tool and compose paths.
+  const base = namedAgent !== undefined ? resolveNamedAgentToolPolicy(namedAgent) : undefined;
+  const resolvedAccess = base?.resolvedAccess;
 
   const effectiveAllowedTools = narrowToCage(resolvedAccess?.allowedTools, cageAllowedTools);
   const effectiveReadOnlyBash =
-    cageReadOnlyBash === true || resolvedAccess?.bashReadOnly === true;
+    cageReadOnlyBash === true || base?.bashReadOnly === true;
 
   const childWriteCapable = isChildWriteCapable(effectiveAllowedTools, effectiveReadOnlyBash);
 

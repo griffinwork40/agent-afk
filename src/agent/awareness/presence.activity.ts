@@ -26,6 +26,8 @@ import { patchPresenceFile } from './presence.js';
 
 /** Maximum length (characters) of {@link PresenceActivity.promptHead}. */
 export const ACTIVITY_PROMPT_HEAD_MAX = 120;
+/** Maximum length (characters) of {@link PresenceActivity.narration}. */
+export const ACTIVITY_NARRATION_MAX = 120;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -64,6 +66,12 @@ export interface PresenceActivity {
    * Absent until the first turn completes.
    */
   lastTurnEndedAt?: string;
+  /**
+   * Live narration line for the in-flight turn: a short model-written summary
+   * of what the agent is doing right now. Only present while a turn runs with
+   * live narration enabled; cleared at turn end and when the line expires (45 s after newer tool activity supersedes it).
+   */
+  narration?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -185,5 +193,27 @@ export async function setPresenceActivityTurnEnd(
       turns: totalTurns,
       lastTurnEndedAt: new Date().toISOString(),
     };
+  });
+}
+
+/**
+ * Set (or clear, with `undefined`) `activity.narration` while a turn runs.
+ * Routed through the serialized patch path like every other activity write.
+ * Best-effort and never throws.
+ */
+export async function setPresenceActivityNarration(
+  sessionId: string,
+  text: string | undefined,
+): Promise<void> {
+  const normalized = text === undefined ? undefined : normalizePromptHead(text)?.slice(0, ACTIVITY_NARRATION_MAX);
+  return patchPresenceFile(sessionId, (rec) => {
+    const prev = rec.activity;
+    if (normalized === undefined) {
+      if (prev?.narration === undefined) return;
+      const { narration: _dropped, ...rest } = prev;
+      rec.activity = rest;
+      return;
+    }
+    rec.activity = { ...(prev ?? { turns: 0 }), narration: normalized };
   });
 }

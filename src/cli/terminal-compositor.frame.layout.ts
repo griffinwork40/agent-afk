@@ -53,7 +53,7 @@ export function gatherChromeRows(
 ): ChromeRows {
   const overlayLines = overlay ? overlay.split('\n') : [];
   const bandWidth = contentBand(cols).width;
-  const spinnerRow = spinnerController.renderSpinnerRow();
+  const spinnerRow = spinnerController.renderSpinnerRow(bandWidth);
   const tipRow = spinnerController.renderTipRow(bandWidth);
   let attachmentRow: string | null = null;
   if (attachments.length > 0) {

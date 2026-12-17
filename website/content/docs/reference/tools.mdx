@@ -32,6 +32,11 @@ For the fastest availability check, ask the agent to call `get_runtime_state` wi
 | `bash` | Execute a shell command. | R, S, D; background processes only in root REPL |
 | `wait_for` | Wait for a URL, file, PID, or command. | R, S, D |
 | `test_run` | Run a detected test suite. | R, S, D |
+| **Persistent mode** (only while `/persistent` is on) | | |
+| `clock_curr_time` | Report the current time, turn deadline, and time left. | R |
+| `clock_sleep` | Wait up to 55 minutes without ending the turn. | R |
+| `send_user_message` | Show the user a progress update mid-turn. | R |
+| `persistent_done` | Record that the work is complete or blocked. | R |
 | **Desktop computer-use** | | |
 | `desktop_screenshot` | Capture the host desktop display or a region. Absent from tool list until operator sets `AFK_DESKTOP_ENABLED`. | R, S, D; macOS supported; native Windows not yet verified (Step 0W pending) |
 | **Browser and web** | | |
@@ -341,6 +346,17 @@ A process wait accepts only a PID spawned by this session's `bash` tool, includi
 | `timeout_ms` | number | | Max wait time in ms (default 120000, max 600000). |
 | `poll_interval_ms` | number | | Delay between polls in ms (default 5000, min 1000). |
 | `backoff` | string | | `none` (default, fixed interval), `linear`, or `exponential`. |
+
+### Persistent-mode tools
+
+Offered only in the interactive REPL while [`/persistent`](/guides/persistent-mode) is on. They are appended after every other tool and hidden again when the mode is turned off.
+
+| Tool | Parameters | Behaviour |
+|------|------------|-----------|
+| `clock_curr_time` | none | Returns `{ now, deadline, remaining_ms }`. |
+| `clock_sleep` | `duration_ms` (integer, ≥ 1) | Waits up to 55 minutes and never past the deadline. Polls about every 500 ms and returns early when you type a message or the turn is interrupted. Reports the time slept and why it stopped. |
+| `send_user_message` | `text` (string) | Prints `∞ <text>` above the input line without ending the turn. Returns an error on surfaces with no display. |
+| `persistent_done` | `status` (`complete` or `blocked`), `summary` (string) | Records that the model is finished or needs you, so persistent mode stops asking it to continue. |
 
 ### `test_run`
 
@@ -688,6 +704,7 @@ Publish a structured finding to the shared session workspace. Entries are visibl
 | `confidence` | number | | Confidence level 0 through 1 (default 1.0). |
 | `relates_to` | array | | IDs of related workspace entries. |
 | `relation_type` | string | | Relationship to `relates_to` entries: `supports`, `contradicts`, `depends_on`, or `supersedes`. |
+| `artifact_id` | string | | Stable artifact ID (`art_<32hex>`) linking this entry to a registered artifact. Malformed IDs are silently dropped. |
 
 ### `workspace_query`
 
@@ -752,7 +769,7 @@ Write a reusable procedure to memory as a markdown file. Procedures persist acro
 
 ## State Store
 
-A namespaced JSON document store that persists across surfaces and sessions, backed by WAL-mode SQLite at `~/.afk/state/kv/kv.db` by default. Documents have a version counter for optimistic concurrency and optional TTL. Namespace and key each use `[A-Za-z0-9_.-]+` with at most 128 characters. Standard subagents have `state_get` and `state_query`, not mutation tools. See [state store](/guides/state-store) for coordination patterns.
+A namespaced JSON document store that persists across surfaces and sessions, backed by WAL-mode SQLite at `~/.afk/state/kv/kv.db` by default. Documents have a version counter and optional TTL. Namespace and key each use `[A-Za-z0-9_.-]+` with at most 128 characters. Standard subagents have `state_get` and `state_query`, not mutation tools. See [state store](/guides/state-store) for coordination patterns.
 
 ### `state_get`
 

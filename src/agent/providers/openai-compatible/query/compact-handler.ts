@@ -160,7 +160,7 @@ export async function runCompactHistory(
   );
   const usedFraction = contextFullnessFraction(
     contextWindowTokensUsed(ctx.lastUsage ?? {}),
-    autoCompactLimitFor(ctx.currentModel),
+    autoCompactLimitFor(ctx.currentModel, ctx.opts.auth.source === 'chatgpt-oauth'),
   );
 
   const summarize = buildCompactSummarize({

@@ -66,6 +66,9 @@ export function parseInteractiveBlock(
   if (typeof raw.suggestGhost === 'boolean') {
     interactive.suggestGhost = raw.suggestGhost;
   }
+  if (typeof raw.liveNarration === 'boolean') {
+    interactive.liveNarration = raw.liveNarration;
+  }
   // Display-only enum; silently ignore anything outside the allowlist
   // rather than throwing — a stray value shouldn't fail config load.
   if (

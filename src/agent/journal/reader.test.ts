@@ -207,11 +207,12 @@ describe('readJournalMetaCwd', () => {
     // META_READ_BYTES by a large preamble line.  The bounded read must not
     // find the meta, so readJournalMetaCwd fails open (returns undefined).
     fs.mkdirSync(getSessionLedgerDir('cwd-boundary'), { recursive: true });
-    // A non-meta record whose JSON serialisation is just over 8192 bytes.
-    // parseJournalLine will reject it (kind 'mark' + oversized label), but it
-    // occupies the entire read window so the meta record following it is never
-    // seen by the bounded read.
+    // A non-meta record whose JSON serialisation exceeds the 8192-byte read
+    // window.  The bounded read never reaches the meta record that follows it,
+    // so readJournalMetaCwd returns undefined regardless of whether
+    // parseJournalLine would accept or reject the preamble line itself.
     const preamble = JSON.stringify({ v: 1, ts: 1, kind: 'mark', label: 'x'.repeat(8200) });
+    expect(preamble.length).toBeGreaterThan(8192);
     fs.writeFileSync(
       getSessionJournalPath('cwd-boundary'),
       preamble + '\n' + metaLine('/should/not/be/seen') + '\n',

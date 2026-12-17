@@ -15,6 +15,7 @@
 
 import type { SessionStats, ToolEvent } from '../../slash/types.js';
 import type { CompletionWriter, TurnHandles } from './shared.js';
+import type { ContextSampler } from '../../context-sampler.js';
 import type { StreamEventState } from './turn-handler.stream-events.js';
 import type { TerminalCompositor } from '../../terminal-compositor.js';
 import type { StreamRenderer } from '../../_lib/stream-renderer.js';
@@ -46,6 +47,8 @@ export interface TurnCompletionContext {
   renderer: StreamRenderer;
   /** Idempotent disposal (owned by `runTurn`). */
   disposeRendererOnce: () => Promise<void>;
+  /** Optional sampler for auth-aware context-limit resolution in footer. */
+  sampler?: ContextSampler;
 }
 
 // ─── Main entry ──────────────────────────────────────────────────────────────
@@ -58,7 +61,7 @@ export interface TurnCompletionContext {
 export async function handleTurnCompletion(ctx: TurnCompletionContext): Promise<void> {
   const {
     state, stats, h, toolEvents, historyText,
-    completionWriter, borrowedCompositor, renderer, disposeRendererOnce,
+    completionWriter, borrowedCompositor, renderer, disposeRendererOnce, sampler,
   } = ctx;
 
   // Strip the terminal-state prose from the pending buffer BEFORE dispose
@@ -138,7 +141,7 @@ export async function handleTurnCompletion(ctx: TurnCompletionContext): Promise<
 
     }
 
-    printTurnFooter(state.doneMeta, stats, writeAbove);
+    printTurnFooter(state.doneMeta, stats, writeAbove, sampler);
     printTurnSeparator(writeAbove, process.stdout);
 
     if (h.onAfterTurn) {

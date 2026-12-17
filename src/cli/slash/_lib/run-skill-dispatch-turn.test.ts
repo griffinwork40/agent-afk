@@ -742,3 +742,31 @@ describe('runSkillDispatchTurn — sidecar autosave', () => {
   });
 });
 
+
+describe('runSkillDispatchTurn — live narration lifecycle', () => {
+  it('begins, feeds, and ends the narrator around the skill stream', async () => {
+    const events = [fakeToolUse('t1'), fakeToolResult('t1'), fakeContent('ok\n'), fakeDone()];
+    const session = fakeSession(events);
+    const { ctx } = makeCtx(session);
+    const calls: string[] = [];
+    const seen: OutputEvent[] = [];
+    ctx.narrator = {
+      beginTurn: (text) => calls.push(`begin:${text}`),
+      observe: (e) => { seen.push(e); },
+      endTurn: () => calls.push('end'),
+    };
+    await runSkillDispatchTurn(ctx, { skillName: 'mint', skillMeta: makeSkill(), args: 'a feature' });
+    expect(calls).toEqual(['begin:/mint a feature', 'end']);
+    expect(seen).toEqual(events);
+  });
+
+  it('ends the narrator even when the stream throws', async () => {
+    const session = fakeSession();
+    session.sendMessageStream.mockImplementation(() => { throw new Error('boom'); });
+    const { ctx } = makeCtx(session);
+    const calls: string[] = [];
+    ctx.narrator = { beginTurn: () => calls.push('begin'), observe: () => {}, endTurn: () => calls.push('end') };
+    await expect(runSkillDispatchTurn(ctx, { skillName: 'mint', skillMeta: makeSkill(), args: '' })).rejects.toThrow('boom');
+    expect(calls).toEqual(['begin', 'end']);
+  });
+});

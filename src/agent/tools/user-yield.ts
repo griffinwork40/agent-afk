@@ -33,7 +33,7 @@ export interface UserAttention {
  * this module a dependency-free leaf; `user-yield.test.ts` pins them against
  * the real tool-name constants.
  */
-export const YIELDABLE_TOOLS: ReadonlySet<string> = new Set(['wait_for', 'exit_plan_mode']);
+export const YIELDABLE_TOOLS: ReadonlySet<string> = new Set(['wait_for', 'exit_plan_mode', 'clock_sleep']);
 
 export function isYieldableTool(name: string): boolean {
   return YIELDABLE_TOOLS.has(name);

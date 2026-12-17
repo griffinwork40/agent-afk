@@ -45,9 +45,8 @@ export function networkPauseBox(opts: {
     '  \u2022 Press Esc to stop waiting',
   ];
 
-  const chip = ' Network paused ';
   const maxContentW = bodyLines.reduce((m, l) => Math.max(m, displayWidth(l)), 0);
-  const rawInner = Math.max(40, displayWidth(chip), maxContentW) + 4;
+  const rawInner = Math.max(40, displayWidth(' Network paused '), maxContentW) + 4;
   let innerW = Math.min(rawInner, Math.min(getTerminalWidth() - 4, 100));
   innerW = Math.min(innerW, maxInnerBoxWidth());
 

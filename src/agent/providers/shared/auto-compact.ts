@@ -102,6 +102,13 @@ export const DEFAULT_AUTO_COMPACT_THRESHOLD = 0.9;
  */
 const SAFE_THRESHOLD_SLACK = 0.04;
 
+/** Live request settings; omitted fields retain the model-only defaults. */
+interface AutoCompactBudget {
+  subscriptionPath?: boolean;
+  /** Effective output reservation after provider-specific clamping. */
+  maxOutputTokens?: number;
+}
+
 /**
  * Returns the maximum safe auto-compaction threshold for a model — the
  * largest fraction of the context window at which compaction can fire and
@@ -109,10 +116,10 @@ const SAFE_THRESHOLD_SLACK = 0.04;
  *
  * Use as a cap on any threshold before passing it to `shouldAutoCompact`.
  */
-export function safeAutoCompactThresholdFor(model: string): number {
-  const contextWindow = contextLimitFor(model);
-  const compactionLimit = autoCompactLimitFor(model);
-  const ceiling = maxOutputTokensFor(model);
+export function safeAutoCompactThresholdFor(model: string, budget: AutoCompactBudget = {}): number {
+  const contextWindow = contextLimitFor(model, budget.subscriptionPath);
+  const compactionLimit = autoCompactLimitFor(model, budget.subscriptionPath);
+  const ceiling = budget.maxOutputTokens ?? maxOutputTokensFor(model);
   if (contextWindow <= 0 || ceiling <= 0) return DEFAULT_AUTO_COMPACT_THRESHOLD;
 
   // When `MODEL_AUTOCOMPACT_BUDGET` shrinks the compaction limit below the
@@ -198,9 +205,10 @@ export function guardContextOverflow(
 export function resolveAutoCompactThreshold(
   autoCompact: AgentConfig['autoCompact'],
   model?: string,
+  budget?: AutoCompactBudget,
 ): number | undefined {
   if (autoCompact === undefined || autoCompact === false) return undefined;
-  const safeCap = model !== undefined ? safeAutoCompactThresholdFor(model) : 1;
+  const safeCap = model !== undefined ? safeAutoCompactThresholdFor(model, budget) : 1;
   if (autoCompact === true) return Math.min(DEFAULT_AUTO_COMPACT_THRESHOLD, safeCap);
   const t = autoCompact.threshold;
   if (typeof t !== 'number' || !Number.isFinite(t) || t <= 0 || t >= 1) {

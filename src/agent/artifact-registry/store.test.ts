@@ -25,6 +25,7 @@ import {
   artifactCount,
   compactIndex,
   listStoreBlobs,
+  sweepExpiredArtifactBlobs,
 } from './store.js';
 import {
   getArtifactStoreDir,
@@ -442,5 +443,123 @@ describe('artifactPut — concurrent identical content', () => {
     expect(blobs).toHaveLength(1);
     // Deduplicated index: readIndex last-write-wins → 1 entry.
     expect(artifactCount(indexPath)).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// sweepExpiredArtifactBlobs (#1415 — retention enforcement)
+// ---------------------------------------------------------------------------
+
+describe('sweepExpiredArtifactBlobs', () => {
+  it('returns zero counts when no artifacts exist', async () => {
+    const result = await sweepExpiredArtifactBlobs(storeDir, indexPath);
+    expect(result.expiredEvicted).toBe(0);
+    expect(result.orphansRemoved).toBe(0);
+  });
+
+  it('does not evict permanent artifacts', async () => {
+    const rec = await artifactPut(
+      { content: Buffer.from('keep forever'), media_type: 'text/plain', retention: 'permanent' },
+      storeDir,
+      indexPath,
+    );
+    // Use a far-future "now" — permanent records must never be touched.
+    const result = await sweepExpiredArtifactBlobs(storeDir, indexPath, Date.now() + 999_999_999);
+    expect(result.expiredEvicted).toBe(0);
+    expect(artifactGet(rec.id, indexPath)).toBeDefined();
+    expect(existsSync(rec.uri)).toBe(true);
+  });
+
+  it('does not evict session artifacts', async () => {
+    const rec = await artifactPut(
+      { content: Buffer.from('session scoped'), media_type: 'text/plain', retention: 'session' },
+      storeDir,
+      indexPath,
+    );
+    const result = await sweepExpiredArtifactBlobs(storeDir, indexPath, Date.now() + 999_999_999);
+    expect(result.expiredEvicted).toBe(0);
+    expect(artifactGet(rec.id, indexPath)).toBeDefined();
+    expect(existsSync(rec.uri)).toBe(true);
+  });
+
+  it('evicts a ttl-expired artifact and removes its blob', async () => {
+    const rec = await artifactPut(
+      { content: Buffer.from('short lived'), media_type: 'text/plain', retention: 'ttl:1000' },
+      storeDir,
+      indexPath,
+    );
+    expect(existsSync(rec.uri)).toBe(true);
+
+    // Simulate time having passed beyond the TTL.
+    const now = rec.created_at + 2000;
+    const result = await sweepExpiredArtifactBlobs(storeDir, indexPath, now);
+
+    expect(result.expiredEvicted).toBe(1);
+    expect(artifactGet(rec.id, indexPath)).toBeUndefined();
+    expect(existsSync(rec.uri)).toBe(false);
+  });
+
+  it('does not evict a ttl artifact whose TTL has not elapsed', async () => {
+    const rec = await artifactPut(
+      { content: Buffer.from('still fresh'), media_type: 'text/plain', retention: 'ttl:86400000' },
+      storeDir,
+      indexPath,
+    );
+    // "now" is just 1 ms after creation — not yet expired.
+    const result = await sweepExpiredArtifactBlobs(storeDir, indexPath, rec.created_at + 1);
+    expect(result.expiredEvicted).toBe(0);
+    expect(artifactGet(rec.id, indexPath)).toBeDefined();
+    expect(existsSync(rec.uri)).toBe(true);
+  });
+
+  it('evicts only the expired ttl artifact when mixed retention types are present', async () => {
+    const perm = await artifactPut(
+      { content: Buffer.from('permanent one'), media_type: 'text/plain', retention: 'permanent' },
+      storeDir,
+      indexPath,
+    );
+    const sess = await artifactPut(
+      { content: Buffer.from('session one'), media_type: 'text/plain', retention: 'session' },
+      storeDir,
+      indexPath,
+    );
+    const ttl = await artifactPut(
+      { content: Buffer.from('ttl one'), media_type: 'text/plain', retention: 'ttl:500' },
+      storeDir,
+      indexPath,
+    );
+
+    const now = ttl.created_at + 1000;
+    const result = await sweepExpiredArtifactBlobs(storeDir, indexPath, now);
+
+    expect(result.expiredEvicted).toBe(1);
+    expect(artifactGet(perm.id, indexPath)).toBeDefined();
+    expect(artifactGet(sess.id, indexPath)).toBeDefined();
+    expect(artifactGet(ttl.id, indexPath)).toBeUndefined();
+    expect(existsSync(perm.uri)).toBe(true);
+    expect(existsSync(sess.uri)).toBe(true);
+    expect(existsSync(ttl.uri)).toBe(false);
+  });
+
+  it('removes orphaned blobs not referenced by any index entry', async () => {
+    // Write a blob file directly into the store (simulates a crashed write).
+    mkdirSync(storeDir, { recursive: true });
+    const orphanPath = join(storeDir, 'deadbeef.txt');
+    writeFileSync(orphanPath, 'orphan content');
+
+    const result = await sweepExpiredArtifactBlobs(storeDir, indexPath);
+    expect(result.orphansRemoved).toBe(1);
+    expect(existsSync(orphanPath)).toBe(false);
+  });
+
+  it('does not remove blobs that are referenced by live index entries', async () => {
+    const rec = await artifactPut(
+      { content: Buffer.from('live artifact'), media_type: 'text/plain', retention: 'session' },
+      storeDir,
+      indexPath,
+    );
+    const result = await sweepExpiredArtifactBlobs(storeDir, indexPath);
+    expect(result.orphansRemoved).toBe(0);
+    expect(existsSync(rec.uri)).toBe(true);
   });
 });

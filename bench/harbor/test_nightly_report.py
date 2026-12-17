@@ -132,6 +132,34 @@ def test_duplicate_date_not_extra_observation(tmp_path):
     assert not regression(records + [duplicate])['alert']
 
 
+def test_append_history_different_spec_same_run_id(tmp_path):
+    """Two arms sharing run_id but different spec_fingerprint must both be appended."""
+    path = tmp_path / 'history.jsonl'
+    job = tmp_path / 'job'
+    trials(job)
+    spec_a = {**SPEC, 'model': 'full-arm'}
+    spec_b = {**SPEC, 'model': 'god-arm'}
+    shared_meta = {**META, 'run_id': 'shared-run-1'}
+    record_a = build_record(job, spec_a, shared_meta)
+    record_b = build_record(job, spec_b, shared_meta)
+    # Fingerprints must differ (different specs)
+    assert record_a['spec_fingerprint'] != record_b['spec_fingerprint']
+    # Both appends must succeed
+    hist_a, appended_a = append_history(path, record_a)
+    assert appended_a is True
+    assert len(hist_a) == 1
+    hist_b, appended_b = append_history(path, record_b)
+    assert appended_b is True
+    assert len(hist_b) == 2
+    assert len(path.read_text().splitlines()) == 2
+    # Re-publishing either must be a no-op
+    _, dup_a = append_history(path, record_a)
+    _, dup_b = append_history(path, record_b)
+    assert dup_a is False
+    assert dup_b is False
+    assert len(path.read_text().splitlines()) == 2
+
+
 def test_append_idempotent_corrupt_fails(tmp_path):
     records = history(tmp_path / 'trials', [[1] * 10])
     path = tmp_path / 'history.jsonl'
