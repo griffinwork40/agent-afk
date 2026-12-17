@@ -137,7 +137,7 @@ export class PreflightResourceRegistry {
   constructor(preconditions: readonly ResourcePrecondition[]) {
     const m = new Map<string, ResourcePrecondition>();
     for (const p of preconditions) {
-      m.set(p.toolName, p);
+      m.set(p.toolName, Object.freeze({ ...p }));
     }
     this.byTool = m;
   }
@@ -191,7 +191,13 @@ export function checkPreflightResourceGate(
   ledger: ToolCallLedgerReader,
   registry: PreflightResourceRegistry = DEFAULT_PREFLIGHT_REGISTRY,
 ): ToolResult | null {
-  const precondition = registry.get(call.name);
+  let precondition: ResourcePrecondition | undefined;
+  try {
+    precondition = registry.get(call.name);
+  } catch {
+    // Failure-isolated: a throwing registry must never block execution.
+    return null;
+  }
   if (precondition === undefined) return null;
 
   let history;
