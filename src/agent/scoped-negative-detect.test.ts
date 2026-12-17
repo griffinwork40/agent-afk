@@ -135,6 +135,11 @@ describe('hasNegativeExistencePhrase', () => {
     // "I will run the tests" — future tense, not a negative claim
     expect(hasNegativeExistencePhrase('I will run the tests now.')).toBe(false);
   });
+
+  it('does not match "doe not exist" (spurious partial-word match regression)', () => {
+    // "doe" must not match the "do(es)?" pattern — word boundary after "doe" is not "do"
+    expect(hasNegativeExistencePhrase('doe not exist')).toBe(false);
+  });
 });
 
 // ─── hasEvidenceToolCall ──────────────────────────────────────────────────────
