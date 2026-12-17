@@ -1,6 +1,5 @@
 /** Gmail setup commands. Only the two terminal actions may initiate OAuth setup. */
 import { spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
 import { Command } from 'commander';
 import { z } from 'zod';
 import { env } from '../../config/env.js';
@@ -212,7 +211,7 @@ export function registerGmailCommand(program: Command): void {
   gmail.command('import-client <file>').description('Store a Google OAuth desktop client in gog (terminal only)')
     .action((file: string) => {
       if (!file || file === '-') return fail('invalid-file');
-      terminalAuth(['credentials', 'set', resolve(file)]);
+      terminalAuth(['credentials', 'set', file]);
     });
   gmail.command('authorize <email>').description('Authorize Gmail read access in a browser (terminal only)')
     .option('--allow-send', 'Request Gmail send scope too; does not change AFK policy')

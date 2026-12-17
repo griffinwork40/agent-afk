@@ -228,10 +228,8 @@ export function registerWorktreeCommand(program: Command): void {
 
       if (result.dryRun) console.log(palette.warning(`🔍 Dry-run mode — no changes made.`)); // console-ok
 
-      // Tally per-verdict instead of an arithmetic subtraction. Orphaned-
-      // registration candidates aren't in `removed` (git worktree prune is
-      // a separate batch call), so the old `candidates - removed - warned`
-      // formula inflated the Skipped count.
+      // Tally verdicts separately from outcomes: a candidate may be removed,
+      // skipped, or fail cleanup, and several warnings can refer to one path.
       const warnCount = result.warnings.filter((w) => w.startsWith('[WARN]')).length;
       const errorCount = result.warnings.filter((w) => w.startsWith('[ERROR]')).length;
       const tallyStr = buildVerdictTallyString(result.candidates);

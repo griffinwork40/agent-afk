@@ -33,6 +33,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      - name: Verify triggered from a tag
+        # workflow_dispatch from a branch ref would pass the prerelease check
+        # (package.json may already contain a prerelease version) but fail here
+        # with a confusing "tag does not match" error.  Catch it early.
+        run: |
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            echo "::error::publish-beta.yml must be triggered from a tag ref (got ref_type=$GITHUB_REF_TYPE, ref=$GITHUB_REF_NAME). Re-run from the correct tag in the GitHub UI."
+            exit 1
+          fi
+
       - name: Verify version is a prerelease
         run: |
           PKG_VERSION=$(jq -r .version package.json)
@@ -58,16 +68,6 @@ jobs:
       # mirrors ci.yml and publish.yml.
       - name: Install dashboard dependencies
         run: cd dashboard && pnpm install --frozen-lockfile
-
-      - name: Verify triggered from a tag
-        # workflow_dispatch from a branch ref would pass the prerelease check
-        # (package.json may already contain a prerelease version) but fail here
-        # with a confusing "tag does not match" error.  Catch it early.
-        run: |
-          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
-            echo "::error::publish-beta.yml must be triggered from a tag ref (got ref_type=$GITHUB_REF_TYPE, ref=$GITHUB_REF_NAME). Re-run from the correct tag in the GitHub UI."
-            exit 1
-          fi
 
       - name: Verify tag matches package.json version
         run: |

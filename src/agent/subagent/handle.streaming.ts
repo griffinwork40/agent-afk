@@ -85,10 +85,15 @@ async function consumeStream<T>(
 
   const activeSink = sinkOverride ?? handle._progressSink ?? getCurrentSink();
 
+  const _sessionModel = handle.session.getSessionMetadata?.()?.model;
   const meta = {
     subagentId: handle.id,
     ...(handle._parentId !== undefined && { parentId: handle._parentId }),
     ...(handle._agentType !== undefined && { agentType: handle._agentType }),
+    // Surface the resolved model so the REPL renderer can color the ◉ glyph
+    // by model tier. Read from session metadata (set at initialization by the
+    // provider); absent until the session negotiates the model with the API.
+    ...(_sessionModel !== undefined && { model: _sessionModel }),
   };
 
   // Progress-aware idle watchdog: fires when the child stream produces no

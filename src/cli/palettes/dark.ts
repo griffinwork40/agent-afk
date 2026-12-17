@@ -123,6 +123,22 @@ export const darkTones = {
   modelProviderAnthropic: { fg: '#E49A7A' },
   /** Teal for OpenAI model names, irrespective of transport. */
   modelProviderOpenAI: { fg: '#61C9BC' },
+  /**
+   * Model-tier coloring for the `◉` turn-root glyph on subagent head rows.
+   * Temperature gradient: warm = expensive, cool = cheap/local.
+   * Applied ONLY to the 3-cell `◉  ` glyph — not to the agent name or stats.
+   *
+   * Design: warm gold → copper → sage → olive, all at OKLCH ~0.72–0.76
+   * so the tier markers register without overwhelming the agent name.
+   */
+  /** Heavy-tier model marker (opus, o3, o4, gpt-4o class) — warm gold. */
+  modelTierHeavy: { fg: '#D4A56A' },
+  /** Medium-tier model marker (sonnet, gpt-4o-mini class) — copper. */
+  modelTierMedium: { fg: '#C4947A' },
+  /** Light-tier model marker (haiku, gpt-4.1-mini class) — cool sage. */
+  modelTierLight: { fg: '#8AADA3' },
+  /** Local-tier model marker (q36, llama, qwen, local openai-compatible) — olive. */
+  modelTierLocal: { fg: '#9CA882' },
 } satisfies Record<string, Tone>;
 
 /**

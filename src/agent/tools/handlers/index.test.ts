@@ -14,7 +14,7 @@ describe('createBuiltinHandlers', () => {
 
   it('returns a Map with all built-in tools', () => {
     const handlers = createBuiltinHandlers();
-    expect(handlers.size).toBe(51);
+    expect(handlers.size).toBe(58);
   });
 
   it('has an entry for every tool in BUILTIN_TOOL_NAMES', () => {
@@ -36,7 +36,7 @@ describe('createBuiltinHandlers', () => {
     // when permissionMode is undefined but cwd is set. Ensure we get a
     // valid map back and bash is still callable.
     const handlers = createBuiltinHandlers(undefined, '/tmp');
-    expect(handlers.size).toBe(51);
+    expect(handlers.size).toBe(58);
     expect(typeof handlers.get('bash')).toBe('function');
     expect(typeof handlers.get('grep')).toBe('function');
     expect(typeof handlers.get('glob')).toBe('function');
@@ -44,7 +44,7 @@ describe('createBuiltinHandlers', () => {
 
   it('cwd parameter: builds handler set with both permissionMode and cwd', () => {
     const handlers = createBuiltinHandlers('default', '/tmp');
-    expect(handlers.size).toBe(51);
+    expect(handlers.size).toBe(58);
     expect(typeof handlers.get('bash')).toBe('function');
   });
 

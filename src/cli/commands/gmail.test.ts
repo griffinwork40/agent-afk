@@ -275,4 +275,5 @@ describe('managed install and terminal-only auth', () => {
     expect(await run('import-client', secret.message)).toEqual({ ok: false, reason: 'auth-failed' });
     expect(process.exitCode).toBe(2);
   });
+
 });

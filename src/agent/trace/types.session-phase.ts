@@ -388,6 +388,20 @@ export type SessionPhaseName =
   // `metadata.status`: HTTP status (401 or 403).
   // `metadata.authMode`: 'oauth' | 'api-key'. PURE OBSERVABILITY.
   | 'auth_retry_outcome'
+  // Emitted instead of `auth_retry_outcome` when the client is already closed
+  // before any 401/403 is seen (the early-exit isClosed() check inside the
+  // event loop). No `status` because no auth error was observed; `outcome` is
+  // encoded in the phase name. `metadata.authMode` only. PURE OBSERVABILITY.
+  | 'auth_retry_closed'
+  // Pre-delay sentinel for the cache-bypass second-refresh path (#5558).
+  // Emitted synchronously BEFORE the `setTimeoutPromise(CACHE_BYPASS_DELAY_MS)`
+  // so trace analytics can distinguish 'we are about to wait' from the terminal
+  // `auth_retry_outcome` that follows. Using a distinct phase name means
+  // `outcome !== 'cache-bypass-delay'` filters are no longer needed to isolate
+  // terminal outcomes from the sentinel. `metadata.status` and
+  // `metadata.authMode` match the `auth_retry_outcome` convention.
+  // PURE OBSERVABILITY.
+  | 'auth_retry_cache_bypass'
   // Closed-router credential rotation attempt (#5048). Single event emitted
   // fire-and-forget by `tryClosedRouterRotate` on every failure path so that
   // `afk trace show` can confirm rotation was attempted and why it did not

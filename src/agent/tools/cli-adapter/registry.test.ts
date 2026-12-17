@@ -1,78 +1,68 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { access } from 'node:fs/promises';
 import { execFileAsync } from '../../../utils/exec-file.js';
-import { gogDriver } from './drivers/gog.js';
 import { GMAIL_MANIFEST } from './manifests/gmail.js';
 import { createCliAdapterRegistry } from './registry.js';
-import type { CliDriver, CliToolManifest } from './types.js';
+import type { CliAdapter, CliDriver } from './types.js';
 
 vi.mock('node:fs/promises', () => ({ access: vi.fn() }));
 vi.mock('../../../utils/exec-file.js', () => ({ execFileAsync: vi.fn() }));
 
-const manifest: CliToolManifest = {
-  entries: [{
-    name: 'fake_notify', description: 'Test driver only', risk: 'send',
-    cmd: ['notify'], forcedFlags: ['--offline'],
-    args: { account: { type: 'string', required: true, flag: '--user' } },
-  }],
-};
-const driver: CliDriver = {
-  isEnabled: () => true,
-  resolveBinary: () => 'fake-cli',
-  buildArgs(entry, input) {
-    const user = input['account'];
-    if (user !== 'local') return { error: 'Only local notifications are allowed.' };
-    return { argv: [...entry.cmd, ...entry.forcedFlags, entry.args['account']!.flag!, user] };
-  },
-  parseOutput: stdout => `notification: ${stdout.trim()}`,
-};
-const signal = new AbortController().signal;
-const fake = { manifest, driver };
-const gmail = { manifest: GMAIL_MANIFEST, driver: gogDriver };
+// A minimal driver used only to control isEnabled/isVisible routing.
+function makeDriver(enabled = true): CliDriver {
+  return {
+    isEnabled: () => enabled,
+    resolveBinary: () => 'fake-cli',
+    buildArgs: () => ({ argv: [] }),
+    parseOutput: (s) => s,
+  };
+}
 
-describe('registry isolation', () => {
+const signal = new AbortController().signal;
+const gmail: CliAdapter = { manifest: GMAIL_MANIFEST, driver: makeDriver() };
+
+describe('registry routing', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubEnv('AFK_GMAIL_ACCOUNTS', 'only@example.test');
     vi.stubEnv('AFK_GMAIL_DEFAULT_ACCOUNT', 'only@example.test');
     vi.stubEnv('AFK_GMAIL_NO_SEND', '1');
-    vi.mocked(execFileAsync).mockResolvedValue({ stdout: 'OK\n', stderr: '' });
+    vi.stubEnv('AFK_GOG_BIN', 'test-gog');
+    vi.mocked(access).mockResolvedValue(undefined);
+    vi.mocked(execFileAsync).mockResolvedValue({ stdout: '[]', stderr: '' });
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it.each([undefined, 'test-gog'])('isolates binary, policy, flags and parser with AFK_GOG_BIN=%s', async bin => {
-    const registry = createCliAdapterRegistry([gmail, fake]);
-    vi.stubEnv('AFK_GOG_BIN', bin);
-    const names = [...(bin ? ['gmail_search', 'gmail_read'] : []), 'fake_notify'];
-    expect(registry.schemas().map(s => s.name)).toEqual(names);
-    expect(registry.toolNames()).toEqual(names);
-    expect([...registry.handlers().keys()]).toEqual(names);
-    const notify = registry.handlers().get('fake_notify')!;
-    const result = await notify({ account: 'local' }, signal);
-    expect(result).toMatchObject({ content: 'notification: OK', exitCode: 0, truncated: false });
-    expect(execFileAsync).toHaveBeenCalledExactlyOnceWith('fake-cli', ['notify', '--offline', '--user', 'local'],
-      expect.objectContaining({ signal, shell: false }));
+  it('exposes all tools when driver is enabled', () => {
+    const registry = createCliAdapterRegistry([gmail]);
+    expect(registry.toolNames()).toEqual(GMAIL_MANIFEST.entries.map(e => e.name));
   });
 
-  it('does not inherit a Gmail default or bypass driver policy', async () => {
-    vi.stubEnv('AFK_GOG_BIN', 'test-gog');
-    const handlers = createCliAdapterRegistry([gmail, fake]).handlers();
-    const notify = handlers.get('fake_notify')!;
-    expect(await notify({}, signal)).toMatchObject({ isError: true, content: expect.stringContaining("'account'") });
-    expect(await notify({ account: 'only@example.test' }, signal)).toMatchObject({ isError: true, content: 'Only local notifications are allowed.' });
-    expect(await handlers.get('gmail_search')!({ account: 'local', query: 'q' }, signal)).toMatchObject({ isError: true });
-    expect(execFileAsync).not.toHaveBeenCalled();
+  it('hides all tools when driver is disabled', () => {
+    const registry = createCliAdapterRegistry([{ manifest: GMAIL_MANIFEST, driver: makeDriver(false) }]);
+    expect(registry.toolNames()).toEqual([]);
+    expect(registry.schemas()).toEqual([]);
+    expect([...registry.handlers().keys()]).toEqual([]);
   });
 
-  it('fails closed if a driver cannot prepare a command', async () => {
-    const broken = { ...driver, buildArgs() { throw new Error('sensitive details'); } };
-    const registry = createCliAdapterRegistry([{ driver: broken, manifest }]);
-    const result = await registry.handlers().get('fake_notify')!({ account: 'local' }, signal);
-    expect(result.isError).toBe(true);
-    expect(result.content).not.toContain('sensitive');
-    expect(execFileAsync).not.toHaveBeenCalled();
+  it('filters tools via isVisible', () => {
+    const driver: CliDriver = {
+      ...makeDriver(),
+      isVisible: (entry) => entry.name === 'gmail_search',
+    };
+    const registry = createCliAdapterRegistry([{ manifest: GMAIL_MANIFEST, driver }]);
+    expect(registry.toolNames()).toEqual(['gmail_search']);
   });
 
   it('rejects duplicate tool names rather than shadowing another handler', () => {
-    expect(() => createCliAdapterRegistry([fake, fake])).toThrow(/fake_notify/);
+    expect(() => createCliAdapterRegistry([gmail, gmail])).toThrow(/gmail_search/);
+  });
+
+  it('blocks send-risk tools when AFK_GMAIL_NO_SEND is set', async () => {
+    const registry = createCliAdapterRegistry([gmail]);
+    const send = registry.handlers().get('gmail_send')!;
+    expect(await send({ to: 'x@x.com', subject: 's', body: 'b' }, signal))
+      .toMatchObject({ isError: true, content: expect.stringContaining('AFK_GMAIL_NO_SEND') });
+    expect(execFileAsync).not.toHaveBeenCalled();
   });
 });

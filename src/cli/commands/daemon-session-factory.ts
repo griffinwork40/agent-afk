@@ -6,7 +6,7 @@ import type { AgentConfig, AgentModelInput } from '../../agent/types.js';
 import { AgentSession } from '../../agent/session.js';
 import { managerShutdownConfig } from '../../agent/session/manager-shutdown-config.js';
 import { withContinuationDispose } from '../../agent/subagent/continuation-dispose.js';
-import { MemoryStore, injectHotMemory, injectGoalPrompt, injectEpisodeRecall } from '../../agent/memory/index.js';
+import { MemoryStore, injectHotMemory, injectGoalPrompt, injectEpisodeRecall, injectProjectRecall } from '../../agent/memory/index.js';
 import { StateStore } from '../../agent/state/state-store.js';
 import { getStateDatabasePath } from '../../paths.js';
 import { injectCompanionPrimer } from '../../agent/companion/index.js';
@@ -186,7 +186,7 @@ export function buildDaemonSessionFactory(
     const unattendedLimits = resolveUnattendedLimits(
       env.AFK_MAX_TOOL_USE_ITERATIONS, env.AFK_MAX_BUDGET_USD, config,
     );
-    const session = new AgentSession(injectGoalPrompt(injectCompanionPrimer(injectEpisodeRecall(injectHotMemory({
+    const session = new AgentSession(injectGoalPrompt(injectCompanionPrimer(injectProjectRecall(injectEpisodeRecall(injectHotMemory({
       ...config,
       ...providerWiring,
       // Daemon sessions are headless by default: no human watches to answer
@@ -207,7 +207,7 @@ export function buildDaemonSessionFactory(
       surface: 'daemon',
       credentialSource: tryCredentialSourceForModel(String(config.model ?? opts.model)),
       ...unattendedLimits,
-    }), undefined, undefined, memoryStore))), ownedTraceWriter);
+    }), undefined, undefined, memoryStore), undefined, undefined, memoryStore))), ownedTraceWriter);
     bound = session;
     const close = session.close.bind(session);
     let closing: Promise<void> | undefined;

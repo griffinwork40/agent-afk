@@ -30,7 +30,7 @@ import type { SuggestContext } from './suggest.js';
  *   2. For anthropic-routed sessions: `AFK_COMPACT_MODEL ?? 'haiku'`
  *   3. For other providers: the session model (`ctx.model`)
  */
-export function pickModel(ctx: SuggestContext): string {
+export function pickModel(ctx: Pick<SuggestContext, 'model'>): string {
   const suggestModel = env.AFK_SUGGEST_MODEL;
   if (suggestModel) return suggestModel;
 
