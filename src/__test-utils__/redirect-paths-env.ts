@@ -135,6 +135,27 @@ if (homedir() !== fakeUserHome) {
   );
 }
 
+/**
+ * Stable native-addon cache for the whole checkout (gitignored, never removed).
+ * Exported for tests that exercise the real cached-binding path.
+ *
+ * Invariant: on win32 `openDatabase()` loads better-sqlite3 from a COPY in the
+ * native cache dir, and Windows refuses to delete a loaded `.node` file until
+ * the process exits (`db.close()` does not unload it). The default cache dir
+ * is `<AFK_HOME>/native`, and AFK_HOME is a per-file (or per-test) temp dir
+ * that gets `rmSync`ed, which fails with EPERM. Pointing AFK_NATIVE_CACHE_DIR
+ * at one dir no test deletes keeps the loaded copy out of every deletable dir
+ * while production behaviour (default dir) is unchanged. Copies are content-
+ * named, so concurrent workers and later runs reuse the same file. Set at
+ * setup-module eval time like AFK_HOME; 'paths' vars are never cleared by
+ * clean-config-env.ts, and tests that rebuild process.env from a snapshot
+ * keep it. Residual: a test that mocks `config/env.js` wholesale sees the
+ * override as unset, so its cache falls back to `<fake HOME>/.afk/native`,
+ * whose afterAll removal below is already best-effort.
+ */
+export const TEST_NATIVE_CACHE_DIR = join(FAKE_USER_HOME_ROOT, '..', 'afk-test-native');
+process.env['AFK_NATIVE_CACHE_DIR'] = TEST_NATIVE_CACHE_DIR; // audit-env-access: allow — see TEST_NATIVE_CACHE_DIR Invariant
+
 let sentinelDir: string | undefined;
 
 if (!OPT_OUT) {

@@ -22,6 +22,8 @@
  * @module agent/providers/openai-compatible/query/stream-drive
  */
 
+import { randomUUID } from 'node:crypto';
+import { RequestTrace, RequestTurn } from '../../shared/request-trace.js';
 import type { ProviderEvent } from '../../../provider.js';
 import { emitSessionPhase } from '../../../trace/emit.js';
 import type { TraceSink } from '../../../trace/index.js';
@@ -70,7 +72,7 @@ export interface StreamDriveStrategy<TEvent> {
   /** Open the streaming connection for this wire (throws on connection failure). */
   createStream: (signal: AbortSignal) => Promise<AsyncIterable<TEvent>>;
   /** Translate one raw wire event into zero or more ProviderEvents, mutating `state`. */
-  translate: (event: TEvent, state: StreamState) => Iterable<ProviderEvent>;
+  translate: (event: TEvent, state: StreamState, request?: RequestTrace) => Iterable<ProviderEvent>;
   /** Coerce a connection- or stream-phase error into the Error surfaced for this wire. */
   clarifyError: (err: unknown) => Error;
   /** Defaults to Chat Completions semantics; Responses usage is terminal, not trailing. */
@@ -79,6 +81,9 @@ export interface StreamDriveStrategy<TEvent> {
 
 /** Session-scoped context the driver needs but does not own. */
 export interface StreamDriveContext {
+  requests?: RequestTurn | undefined;
+  subagentId?: string | undefined;
+  effort?: string | undefined;
   controller: AbortController;
   traceWriter: TraceSink | undefined;
   initSessionId: string;
@@ -128,9 +133,10 @@ export async function* driveStream<TEvent>(
 
   // Retry loop: connection-phase + mid-stream retry with exponential backoff.
   let streamRetries = 0;
+  const requests = ctx.requests ?? (ctx.traceWriter && new RequestTurn(randomUUID()));
   for (;;) {
     const state = createStreamState();
-    const requestStartedAt = Date.now();
+    const request = requests?.start(ctx.traceWriter, 'openai-compatible', ctx.currentModel, ctx.subagentId, ctx.effort, Date.now());
 
     // Arm TTFB + stall guards per attempt. Chain: turn → ttfb → stall.
     const timeouts = armAttemptTimeouts(ctx.controller.signal, ttfbMs, stallMs);
@@ -141,7 +147,7 @@ export async function* driveStream<TEvent>(
       // ── Connection phase ──────────────────────────────────────────────
       // Item 2: pass timeouts.signal as the sleep signal so the TTFB watchdog
       // can abort a long retry-after sleep and trigger the retryable TTFB path.
-      const conn = await runConnectionPhase(
+      const conn = await RequestTrace.open(request, () => runConnectionPhase(
         strategy.createStream,
         timeouts.signal,
         ctx.controller.signal,
@@ -149,15 +155,16 @@ export async function* driveStream<TEvent>(
         ctx.currentModel,
         ctx.endpoint,
         ctx.shouldStop,
-      );
+      ));
 
       if (!conn.ok) {
         if (conn.error === 'aborted') return null;
         // Persistent deadline crossed during connection-phase backoff: end the
         // turn cleanly (shouldStopRound already recorded the outcome).
-        if (conn.error === 'deadline') return null;
+        if (conn.error === 'deadline') { request?.end('deadline'); return null; }
         // TTFB fired during connection: retryable if budget allows.
         if (timeouts.ttfb.timedOut() && streamRetries < MAX_STREAM_RETRIES) {
+          request?.end('retry', 'ttfb');
           streamRetries++;
           yield { type: 'stream.retry', sessionId: ctx.initSessionId };
           const delay = computeBackoffDelay(streamRetries - 1);
@@ -169,11 +176,13 @@ export async function* driveStream<TEvent>(
           if (userAborted) return null;
           continue;
         }
+        request?.end('error');
         yield { type: 'error', error: strategy.clarifyError(conn.error) };
         return null;
       }
 
       // ── Mid-stream consumption with retry ───────────────────────────
+      request?.connected();
       let streamError: unknown = null;
       let ttfbEmitted = false;
       try {
@@ -197,14 +206,10 @@ export async function* driveStream<TEvent>(
           if (!ttfbEmitted) timeouts.ttfb.firstByteSeen();
           timeouts.stall.progress();
 
-          for (const ev of strategy.translate(event, state)) {
+          for (const ev of strategy.translate(event, state, request)) {
             if (!ttfbEmitted) {
               ttfbEmitted = true;
-              void emitSessionPhase(ctx.traceWriter, {
-                phase: 'model_ttfb',
-                durationMs: Date.now() - requestStartedAt,
-                resolvedModel: ctx.currentModel,
-              });
+              request?.first(ev.type);
             }
             contentYieldedThisAttempt = true;
             yield ev;
@@ -230,6 +235,7 @@ export async function* driveStream<TEvent>(
         streamRetries = newStreamRetries;
 
         if (action.kind === 'retry') {
+          request?.end('retry', action.reason === 'ttfb_timeout' ? 'ttfb' : 'stream');
           yield { type: 'stream.retry', sessionId: ctx.initSessionId };
           const userAborted = await emitAndSleepRetry(
             ctx.traceWriter, ctx.currentModel, action.delay,
@@ -243,6 +249,7 @@ export async function* driveStream<TEvent>(
           continue;
         }
         if (action.kind === 'fatal') {
+          request?.end('error');
           yield { type: 'error', error: strategy.clarifyError(action.error) };
           return null;
         }
@@ -268,6 +275,7 @@ export async function* driveStream<TEvent>(
       }
 
       if (streamError !== null) {
+        request?.end('error');
         yield { type: 'error', error: strategy.clarifyError(streamError) };
         return null;
       }
@@ -301,22 +309,29 @@ export async function* driveStream<TEvent>(
       //      cut before any visible answer (reasoningText > 0, assistantText empty);
       //   3. cut-off / non-dispatchable partial tool calls — missing id or name.
       if (state.finishReason === null && state.assistantText.length === 0 && !needsToolDispatch) {
-        yield {
-          type: 'error',
-          error: new StreamIncompleteError(
-            'the model stream ended without a finish_reason and without a ' +
-              'dispatchable response (no visible answer text and no complete tool ' +
-              'call): the response was empty or cut off before any usable content ' +
-              'arrived. The turn is incomplete.',
-          ),
-        };
+        request?.end('error');
+        yield incompleteStreamEvent();
         return null;
       }
 
+      request?.end('completed');
       return { state, events: [], text: state.assistantText, needsToolDispatch };
     } finally {
       // Dispose both handles on every exit path (normal, continue, throw).
       timeouts.dispose();
+      request?.end('aborted');
     }
   }
+}
+
+function incompleteStreamEvent(): ProviderEvent {
+  return {
+    type: 'error',
+    error: new StreamIncompleteError(
+      'the model stream ended without a finish_reason and without a ' +
+        'dispatchable response (no visible answer text and no complete tool ' +
+        'call): the response was empty or cut off before any usable content ' +
+        'arrived. The turn is incomplete.',
+    ),
+  };
 }

@@ -29,6 +29,7 @@ import { InMemoryTraceWriter } from './trace/writer.js';
 import type { SubagentHandle, SubagentResult, SubagentStatus } from './subagent.js';
 import type { Message } from './types.js';
 import { debugLog } from '../utils/debug.js';
+import { waitFor } from '../__test-utils__/wait-for.js';
 
 interface StubHandle extends SubagentHandle {
   /** Captured by `runInBackground` — invoke to trigger terminal-state. */
@@ -1021,7 +1022,7 @@ describe('BackgroundAgentRegistry', () => {
       const metaPath = path.join(bgTestTmpDir, 'state', 'bg', job.jobId, 'meta.json');
       // readFileSync throws ENOENT before the async writeMeta has landed the
       // file; vi.waitFor retries on thrown error, so that's fine.
-      await vi.waitFor(
+      await waitFor(
         () => {
           const rawMeta = fs.readFileSync(metaPath, 'utf8');
           const meta = JSON.parse(rawMeta) as { label: string; promptHash: string };
@@ -1038,7 +1039,7 @@ describe('BackgroundAgentRegistry', () => {
       const job = registry.register({ handle, prompt: 'disk job', model: 'haiku' });
 
       const { BgJobLogReader } = await import('./bg-job-log.js');
-      await vi.waitFor(
+      await waitFor(
         async () => {
           const meta = await BgJobLogReader.readMeta(job.jobId);
           expect(meta).not.toBeNull();
@@ -1069,7 +1070,7 @@ describe('BackgroundAgentRegistry', () => {
       // verify the log file exists after firing terminal + close.
       handle.__fireTerminal(successResult('sub-disk-2', 'done'));
 
-      await vi.waitFor(
+      await waitFor(
         async () => {
           const events = [];
           for await (const e of BgJobLogReader.readEvents(job.jobId)) {
@@ -1104,7 +1105,7 @@ describe('BackgroundAgentRegistry', () => {
       handle.__fireTerminal(successResult('sub-disk-4', 'completed output'));
 
       const { BgJobLogReader } = await import('./bg-job-log.js');
-      await vi.waitFor(
+      await waitFor(
         async () => {
           const meta = await BgJobLogReader.readMeta(job.jobId);
           expect(meta).not.toBeNull();
