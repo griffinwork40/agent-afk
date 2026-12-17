@@ -17,7 +17,9 @@ import { vi } from 'vitest';
 // process operations. `src/web-server/session-owner.rewind.test.ts:85` timed
 // out at 6 236 ms on a Windows shard with the default 1 000 ms ceiling
 // (CI run 49935638913, job 153910272279). A 10 s base ceiling × 2 on win32
-// gives 20 s, well under the 15 000 ms Vitest test timeout, and still
+// would exceed the 15 000 ms Vitest test timeout (vitest.config.ts), so the
+// win32 ceiling is capped at 12 s: a stuck condition then fails with the
+// waitFor's own last assertion error instead of a bare test timeout, and still
 // resolves instantly on green runs.
 //
 // CALLER OVERRIDES
@@ -29,7 +31,7 @@ import { vi } from 'vitest';
 export const DEFAULT_TIMEOUT_MS = 10_000;
 
 /** Default polling ceiling on Windows (ms). */
-export const WIN32_TIMEOUT_MS = 20_000;
+export const WIN32_TIMEOUT_MS = 12_000;
 
 /** Default polling interval (ms). */
 export const DEFAULT_INTERVAL_MS = 50;

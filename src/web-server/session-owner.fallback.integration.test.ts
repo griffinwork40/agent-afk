@@ -23,9 +23,9 @@ import { resetSlotBindings } from '../agent/session/model-slots.js';
 import { getSessionLedgerPath } from '../paths.js';
 import { ledgerRecordToItem } from './shared/ledger-adapter.js';
 import {
-import { waitFor } from '../__test-utils__/wait-for.js';
   installWire, uninstallWire, usageLimit429, modelNotFound404, anthropicText, openaiText,
 } from '../agent/session/__test-utils__/model-fallback-wire.js';
+import { waitFor } from '../__test-utils__/wait-for.js';
 
 useTmpAfkHome();
 const PRIMARY = 'claude-sonnet-4-6';

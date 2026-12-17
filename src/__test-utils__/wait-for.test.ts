@@ -58,7 +58,7 @@ describe('wait-for helper', () => {
 
   it('exports the correct default constants', () => {
     expect(DEFAULT_TIMEOUT_MS).toBe(10_000);
-    expect(WIN32_TIMEOUT_MS).toBe(20_000);
+    expect(WIN32_TIMEOUT_MS).toBe(12_000);
     expect(DEFAULT_INTERVAL_MS).toBe(50);
   });
 

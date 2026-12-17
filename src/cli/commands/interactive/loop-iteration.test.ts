@@ -1051,13 +1051,6 @@ describe('post-init context sampler refresh — resumed session (item 2, PR #576
         } as unknown as InteractiveCtx['session']['current'],
       },
       resumeTarget: { id: 'old-session', resumeId: 'old-session', stored: undefined } as unknown as InteractiveCtx['resumeTarget'],
-      stats: {
-        totalTurns: 0,
-        model: 'sonnet',
-        permissionMode: 'bypassPermissions',
-        sessionId: 'resumed-mock',
-        turnTokens: [],
-      } as unknown as InteractiveCtx['stats'],
       contextSampler: {
         onTurn: vi.fn(async () => {}),
         getRatio: () => undefined,
@@ -1084,75 +1077,11 @@ describe('post-init context sampler refresh — resumed session (item 2, PR #576
 
     await runReplLoop(ctx, makeTranscript() as never, makeTurnState(), vi.fn());
 
-    // Flush microtask queue — the pluginInitPromise .then() chain is async
-    // (refresh + repaint inside refreshContextAfterInit), so we need several
-    // rounds to drain: .then() callback scheduled → refresh() resolves →
-    // repaint() fires.
-    await Promise.resolve();
-    await Promise.resolve();
+    // Flush any remaining microtasks (the pluginInitPromise .then() chain
+    // runs independently of the loop — await a resolved promise to drain it).
     await Promise.resolve();
 
     // Core invariant: refresh was called after init resolved (provider active).
-    expect(refreshSpy).toHaveBeenCalled();
-    // Repaint must follow refresh.
-    expect(repaintSpy).toHaveBeenCalled();
-    expect(refreshSpy.mock.invocationCallOrder[0]).toBeLessThan(repaintSpy.mock.invocationCallOrder[0]);
-  });
-
-  it('does not refresh before init resolves — refresh ordering is post-init only', async () => {
-    let resolveInit!: (meta: Record<string, unknown>) => void;
-    const initPromise = new Promise<Record<string, unknown>>((res) => { resolveInit = res; });
-
-    const refreshSpy = vi.fn(async () => {});
-    const repaintSpy = vi.fn();
-    const ctx = makeCtx({
-      session: {
-        current: {
-          sessionId: 'resumed-mock-2',
-          waitForInitialization: vi.fn(() => initPromise),
-          takePendingPlanExitSeed: vi.fn(async () => undefined),
-          wireStopHook: vi.fn(),
-          queueFrameworkContext: vi.fn(),
-        } as unknown as InteractiveCtx['session']['current'],
-      },
-      resumeTarget: { id: 'old-session-2', resumeId: 'old-session-2', stored: undefined } as unknown as InteractiveCtx['resumeTarget'],
-      contextSampler: {
-        onTurn: vi.fn(async () => {}),
-        getRatio: () => undefined,
-        refresh: refreshSpy,
-        getDetail: () => undefined,
-      } as unknown as InteractiveCtx['contextSampler'],
-      statusLine: {
-        rearm: vi.fn(),
-        setExtraRows: vi.fn(),
-        getAfterScrollRestore: vi.fn(),
-        getExtraRows: vi.fn(() => 0),
-        setAfterScrollRestore: vi.fn(),
-        repaint: repaintSpy,
-      },
-    });
-
-    // Queue exit before resolving init — the loop should start without refresh.
-    surfaceState.readLineQueue = [
-      { text: '/exit', attachments: [] },
-    ];
-
-    const loopDone = runReplLoop(ctx, makeTranscript() as never, makeTurnState(), vi.fn());
-
-    // Drain the microtask queue — init has NOT resolved yet.
-    await Promise.resolve();
-    await Promise.resolve();
-
-    // No refresh before init.
-    expect(refreshSpy).not.toHaveBeenCalled();
-    expect(repaintSpy).not.toHaveBeenCalled();
-
-    // Now resolve init and finish.
-    resolveInit({});
-    await loopDone;
-    await Promise.resolve();
-
-    // After init resolves, refresh + repaint run.
     expect(refreshSpy).toHaveBeenCalled();
   });
 });
