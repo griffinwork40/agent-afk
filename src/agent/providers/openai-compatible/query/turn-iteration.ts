@@ -210,6 +210,7 @@ export async function* runIteration(
   vision: boolean,
   windDown: typeof TOOL_USE_LOOP_CAPPED | typeof SOFT_DEADLINE_WIND_DOWN | typeof CONTEXT_PRESSURE_WIND_DOWN | null,
   synthesisTurns?: OpenAIMessage[],
+  shouldStop?: () => Promise<boolean>,
 ): AsyncGenerator<ProviderEvent, IterationResult | null> {
   ctx.journal.sync(ctx.priorTurns); // commit point: what is about to be sent
   const messages = buildMessages({
@@ -255,6 +256,7 @@ export async function* runIteration(
     currentModel: ctx.currentModel,
     endpoint: ctx.client.baseURL,
     isClosed: () => ctx.closed,
+    shouldStop,
   };
 
   // Per-endpoint concurrency semaphore (#3886). The key is `openaiBaseUrl`

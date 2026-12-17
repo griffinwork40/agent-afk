@@ -266,6 +266,9 @@ describe('ensureLedger throw protection (R2.2 / issue #5562)', () => {
     // ensure was called exactly once for the second run; it returned early via
     // the latch (not the subagent gate, which is bypassed by top-level context).
     expect(secondCallCount.n).toBe(1);
+    // Direct confirmation: initAttempted is true, so the latch (not a full
+    // re-init) caused the early return on the second call.
+    expect((deps.ledger as unknown as { initAttempted: boolean }).initAttempted).toBe(true);
   });
 
   // F3 (issue #5672): assert framework-context queue state after ensureLedger throw.
@@ -316,13 +319,30 @@ describe('ensureLedger throw protection (R2.2 / issue #5562)', () => {
     expect(getContextCalls.length).toBeGreaterThanOrEqual(1);
     expect(getContextCalls[0]).toEqual(['injected-context-item']);
 
-    // prependFrameworkContext wraps non-empty pending context in a
-    // <framework-context> envelope. Since pushUserMessage is never reached
-    // (ensureLedger throws first), we cannot observe the final push — but we
-    // can verify the drain was consumed by checking that the read value was
-    // non-empty. The envelope would appear in effectiveContent if the push ran.
-    // Verify via the envelope constants that the item would have been wrapped.
-    const wouldBeWrapped = `${FRAMEWORK_CONTEXT_OPEN}\ninjected-context-item\n${FRAMEWORK_CONTEXT_CLOSE}`;
-    expect(wouldBeWrapped).toContain('injected-context-item');
+    // withPendingContext() calls prependFrameworkContext(pending, content).
+    // Spy on runner.withPendingContext to confirm the call actually reached it
+    // (not silently skipped before the drain). The spy wraps the real method so
+    // the existing queue-state assertions above remain valid.
+    // NOTE: the spy must be installed before the second runStream call below;
+    // the assertions above already fired against the first runStream call.
+    // Re-run a clean scenario to verify withPendingContext is called:
+    const deps2 = makeMinimalDeps();
+    const pendingQueue2: string[] = ['context-reach-check'];
+    deps2.getPendingFrameworkContext = () => pendingQueue2.slice();
+    deps2.setPendingFrameworkContext = (v: string[]) => { pendingQueue2.length = 0; pendingQueue2.push(...v); };
+    vi.spyOn(deps2.ledger, 'ensure').mockImplementationOnce(() => {
+      throw new Error('ledger throw reach check');
+    });
+    const runner2 = new TurnStreamRunner(deps2);
+    const withPendingContextSpy = vi.spyOn(runner2, 'withPendingContext');
+    const gen2 = runner2.runStream('hello', { pushUserMessage: vi.fn() });
+    await expect(drainStream(gen2)).rejects.toThrow('ledger throw reach check');
+    // withPendingContext was called — the drained value reached prependFrameworkContext.
+    expect(withPendingContextSpy).toHaveBeenCalledOnce();
+    // The return value is the enveloped content (pending was non-empty).
+    const enveloped = withPendingContextSpy.mock.results[0]!.value as string;
+    expect(enveloped).toContain(FRAMEWORK_CONTEXT_OPEN);
+    expect(enveloped).toContain('context-reach-check');
+    expect(enveloped).toContain(FRAMEWORK_CONTEXT_CLOSE);
   });
 });
