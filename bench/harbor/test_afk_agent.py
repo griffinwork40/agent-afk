@@ -688,7 +688,7 @@ class TestGodVariant:
 
 
 # ---------------------------------------------------------------------------
-# Tests: AfkBudgetCapError — ERROR_PATTERNS classification
+# Tests: AfkBudgetCapError — _classify_exec_error classification
 # ---------------------------------------------------------------------------
 
 def _make_classify_result(stdout: str) -> Any:

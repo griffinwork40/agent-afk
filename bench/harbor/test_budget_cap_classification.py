@@ -195,6 +195,56 @@ class TestCaseV:
 
 
 # ---------------------------------------------------------------------------
+# Case (vi): chunk containing _LEGACY_PLAIN + rate-limit line -> NOT budget
+# ---------------------------------------------------------------------------
+
+_CHUNK_WITH_LEGACY_PLAIN = json.dumps({
+    "type": "chunk",
+    "chunk": {
+        "type": "content",
+        "content": _LEGACY_PLAIN,
+    },
+})
+
+
+class TestCaseVI:
+    def test_chunk_with_legacy_plain_and_rate_limit_not_budget_cap(self):
+        """Chunk event whose content contains _LEGACY_PLAIN, followed by a
+        rate-limit line, must NOT be classified as AfkBudgetCapError.
+
+        _BUDGET_CAP_PLAIN_RE must only match non-JSON lines; the phrase inside
+        a JSON chunk event is model prose and must not trigger the override.
+        The expected type matches what the rate-limit-only test (TestCaseIV)
+        asserts: ApiRateLimitError.
+        """
+        stdout = _CHUNK_WITH_LEGACY_PLAIN + "\n" + _RATE_LIMIT_LINE
+        agent = _agent()
+        result = _make_result(stdout)
+        exc = agent._classify_exec_error("afk chat ...", result)
+        assert not isinstance(exc, AfkBudgetCapError), (
+            f"Chunk quoting legacy plain text must not be AfkBudgetCapError, got {type(exc).__name__}"
+        )
+        assert isinstance(exc, ApiRateLimitError), (
+            f"Expected ApiRateLimitError, got {type(exc).__name__}"
+        )
+
+    def test_chunk_with_legacy_plain_alone_not_budget_cap(self):
+        """Chunk event whose content contains _LEGACY_PLAIN, with no other
+        output, must NOT be classified as AfkBudgetCapError.
+
+        Without a following rate-limit line there is no matching ERROR_PATTERNS
+        entry, so the base class falls through to NonZeroAgentExitCodeError
+        (or its subclass); the invariant is simply that it is not AfkBudgetCapError.
+        """
+        agent = _agent()
+        result = _make_result(_CHUNK_WITH_LEGACY_PLAIN)
+        exc = agent._classify_exec_error("afk chat ...", result)
+        assert not isinstance(exc, AfkBudgetCapError), (
+            f"Chunk quoting legacy plain text alone must not be AfkBudgetCapError, got {type(exc).__name__}"
+        )
+
+
+# ---------------------------------------------------------------------------
 # _has_budget_error_event unit tests
 # ---------------------------------------------------------------------------
 

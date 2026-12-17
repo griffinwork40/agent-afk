@@ -116,6 +116,30 @@ def _has_budget_error_event(output: str) -> bool:
     return False
 
 
+def _plain_budget_cap_in_output(output: str) -> bool:
+    """True when any non-JSON line in output matches _BUDGET_CAP_PLAIN_RE.
+
+    Applies the legacy plain-text regex only to lines that do NOT parse as a
+    JSON object (i.e. json.loads does not return a dict).  Lines that start
+    with '{' but fail to parse are treated as plain text and are eligible for
+    matching.  This prevents model prose quoted inside a chunk event from
+    triggering a false AfkBudgetCapError.
+    """
+    for line in output.splitlines():
+        s = line.strip()
+        # Skip lines that are valid JSON objects — their content is escaped and
+        # must not be matched by the plain-text regex.
+        if s.startswith("{"):
+            try:
+                if isinstance(json.loads(s), dict):
+                    continue
+            except (ValueError, TypeError):
+                pass  # falls through: treat as plain text
+        if _BUDGET_CAP_PLAIN_RE.search(s):
+            return True
+    return False
+
+
 class AfkAgent(BaseInstalledAgent):
     """Harbor installed agent for agent-afk (afk CLI).
 
@@ -138,9 +162,19 @@ class AfkAgent(BaseInstalledAgent):
     ) -> NonZeroAgentExitCodeError:
         """Structural budget-cap check before base-class regex scan (base.py:875).
         Wins regardless of output position; falls through for all other exits.
+
+        Two conditions trigger AfkBudgetCapError:
+          (a) a stream-json error event with error.name == 'BudgetExceededError'
+              (structural check via _has_budget_error_event, unaffected by JSON
+              escaping inside chunk content)
+          (b) a non-JSON line matching _BUDGET_CAP_PLAIN_RE — the plain-text
+              classifier phrase from older afk versions.  The plain regex is
+              intentionally NOT applied to lines that parse as JSON objects, so
+              model prose quoting the phrase inside a {"type":"chunk",...} event
+              cannot trigger a false positive.
         """
         output = f"{result.stdout or ''}\n{result.stderr or ''}"
-        if _has_budget_error_event(output) or _BUDGET_CAP_PLAIN_RE.search(output):
+        if _has_budget_error_event(output) or _plain_budget_cap_in_output(output):
             detail = (f"Command failed (exit {result.return_code}): {self._redact_command(command)}\n"
                       f"stdout: {self._truncate_output(result.stdout)}\nstderr: {self._truncate_output(result.stderr)}")
             return AfkBudgetCapError(detail)
