@@ -1,7 +1,9 @@
 import { HookBlockedError } from '../../../../utils/errors.js';
 import { autoCompactLimitFor } from '../../../model-limits.js';
 import {
+  autoCompactCooldownActive,
   contextWindowTokensUsed,
+  noteAutoCompactAttempt,
   observeAutoCompactBaseline,
   resolveAutoCompactThreshold,
   safeAutoCompactThresholdFor,
@@ -28,7 +30,9 @@ export async function autoCompactIfNeeded(
   // Threshold applies to the room above the fixed session footprint (#5890).
   const base = observeAutoCompactBaseline(ctx, used);
   const maxFraction = safeAutoCompactThresholdFor(model, budget);
-  if (threshold === undefined || !shouldAutoCompact(used, limit, threshold, base, maxFraction)) {
+  // Cooldown first, every turn: it records the post-compaction floor (#5890).
+  if (threshold === undefined || autoCompactCooldownActive(ctx, used, limit, base, maxFraction)
+    || !shouldAutoCompact(used, limit, threshold, base, maxFraction)) {
     return 'skipped';
   }
 
@@ -50,6 +54,7 @@ export async function autoCompactIfNeeded(
   if (ctx.closed || hook.signal.aborted) return 'aborted';
   const result = await runCompactHistory(ctx, 'token_threshold');
   if (result.reason === 'aborted') return 'aborted';
+  noteAutoCompactAttempt(ctx, result.compacted, used);
   if (!result.compacted) return 'skipped';
   ctx.lastUsage = null;
   return 'compacted';

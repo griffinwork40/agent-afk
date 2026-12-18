@@ -84,18 +84,95 @@ export function autoCompactTriggerTokens(
 }
 
 /**
- * Per-session fixed-footprint baseline: the SMALLEST context-window footprint
- * observed so far, keyed by the owning session object. The first turn's
- * footprint is mostly system prompt + tools; a later compaction can only lower
- * it toward the true fixed cost. Returns the updated baseline.
+ * Per-session auto-compaction state, keyed by the owning session object:
+ * - `base`: the SMALLEST context-window footprint observed so far. The first
+ *   turn's footprint is mostly system prompt + tools; a later compaction can
+ *   only lower it toward the true fixed cost.
+ * - `floor` / `pendingFloor`: the post-compaction cooldown (#5890 review). See
+ *   {@link autoCompactCooldownActive}.
  */
-const baselines = new WeakMap<object, number>();
+interface AutoCompactOwnerState {
+  base?: number;
+  floor?: number;
+  pendingFloor: boolean;
+}
+const ownerStates = new WeakMap<object, AutoCompactOwnerState>();
+function ownerState(owner: object): AutoCompactOwnerState {
+  let st = ownerStates.get(owner);
+  if (!st) {
+    st = { pendingFloor: false };
+    ownerStates.set(owner, st);
+  }
+  return st;
+}
+
+/** Record a footprint observation and return the updated fixed-footprint baseline. */
 export function observeAutoCompactBaseline(owner: object, usedTokens: number): number {
-  const prior = baselines.get(owner);
-  if (usedTokens <= 0) return prior ?? 0;
-  const next = prior === undefined ? usedTokens : Math.min(prior, usedTokens);
-  baselines.set(owner, next);
-  return next;
+  const st = ownerState(owner);
+  if (usedTokens <= 0) return st.base ?? 0;
+  st.base = st.base === undefined ? usedTokens : Math.min(st.base, usedTokens);
+  return st.base;
+}
+
+/**
+ * Minimum growth, as a fraction of the room above the baseline
+ * (`limit - base`), that usage must gain over the post-compaction floor before
+ * auto-compaction may fire again.
+ */
+export const AUTO_COMPACT_MIN_GAIN_FRACTION = 0.1;
+
+/**
+ * Record that an auto-compaction attempt ran. A successful compaction arms the
+ * cooldown: the NEXT observed footprint (the first turn after the history was
+ * rewritten) becomes the floor. A no-op attempt (history too short,
+ * summarisation failure) records the current footprint as the floor directly,
+ * so a compaction that cannot shrink anything is not retried every turn.
+ */
+export function noteAutoCompactAttempt(owner: object, compacted: boolean, usedTokens: number): void {
+  const st = ownerState(owner);
+  if (compacted) {
+    st.pendingFloor = true;
+    st.floor = undefined;
+  } else {
+    st.pendingFloor = false;
+    st.floor = usedTokens > 0 ? usedTokens : st.floor;
+  }
+}
+
+/**
+ * Contract: return true when auto-compaction must be skipped this turn
+ * because usage has not grown enough since the last compaction (#5890 review).
+ *
+ * Without this, a session whose post-compaction footprint still sits above
+ * the trigger — MCP tool schemas added after turn 1, growing injected
+ * context, or kept turns holding large tool results — re-compacts on every
+ * turn. Call it on EVERY turn boundary with known usage, before
+ * {@link shouldAutoCompact}: the first call after a successful compaction
+ * records the floor and skips. Afterwards compaction may fire again only once
+ * usage reaches `floor + AUTO_COMPACT_MIN_GAIN_FRACTION × (limit - base)`.
+ *
+ * Safety valve: the cooldown never blocks once usage reaches the overflow
+ * guard (`limit × maxFraction`), so it cannot push a session into a
+ * context-window overflow.
+ */
+export function autoCompactCooldownActive(
+  owner: object,
+  usedTokens: number,
+  contextLimit: number,
+  baseTokens = 0,
+  maxFraction = 1,
+): boolean {
+  if (usedTokens <= 0 || contextLimit <= 0) return false;
+  const st = ownerState(owner);
+  if (st.pendingFloor) {
+    st.pendingFloor = false;
+    st.floor = usedTokens;
+    return usedTokens < contextLimit * maxFraction;
+  }
+  if (st.floor === undefined) return false;
+  if (usedTokens >= contextLimit * maxFraction) return false;
+  const room = Math.max(contextLimit - Math.min(Math.max(baseTokens, 0), contextLimit), 0);
+  return usedTokens < st.floor + room * AUTO_COMPACT_MIN_GAIN_FRACTION;
 }
 
 /**
