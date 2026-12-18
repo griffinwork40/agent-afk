@@ -534,6 +534,8 @@ export interface InteractiveCtx {
    * runs (non-TTY surfaces never set it).
    */
   hasPendingUserMessage?: () => boolean;
+  /** Mirrors pending prompts to `afk web` (repl-attach); set by surface-setup. */
+  promptRelay?: import('./prompt-relay.js').PromptRelay;
   /**
    * Setter that wires the live transcript-path getter into the hook registry.
    *

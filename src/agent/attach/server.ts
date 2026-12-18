@@ -30,8 +30,9 @@ import { debugLog } from '../../utils/debug.js';
 import type { OutputEvent } from '../types/session-types.js';
 import {
   ATTACH_HELLO_TIMEOUT_MS, ATTACH_PREAUTH_MAX_BYTES, ATTACH_PROTOCOL_VERSION, AttachLineDecoder, encodeAttachMessage, toWireEvent,
-  type AttachServerMessage, type AttachState, type AttachTurnEndReason, type WireOutputEvent,
+  type AttachPrompt, type AttachPromptEndReason, type AttachServerMessage, type AttachState, type AttachTurnEndReason, type WireOutputEvent,
 } from './protocol.js';
+import type { ElicitationResult } from '../types/sdk-types.js';
 import { clearStaleSocket, ensurePrivateSocketDir, unlinkSocket } from './server.socket.js';
 
 /** REPL-side callbacks. All must be synchronous and must not throw (errors are caught). */
@@ -41,6 +42,10 @@ export interface AttachServerHost {
   send(text: string): { queued: boolean } | { error: string };
   /** Soft-stop the in-flight turn (Esc). No-op when idle. */
   interrupt(): void;
+  /** The prompt the terminal is waiting on (prompt relay), if any. */
+  getPrompt?(): AttachPrompt | undefined;
+  /** Answer prompt `promptId`; refuses stale / unknown ids. */
+  answer?(promptId: string, response: ElicitationResult): { ok: true } | { error: string };
 }
 
 export interface AttachServerOptions {
@@ -62,6 +67,25 @@ interface Client {
   authed: boolean;
   preauthBytes: number;
   helloTimer: ReturnType<typeof setTimeout> | undefined;
+}
+
+function promptField(host: AttachServerHost): { prompt?: AttachPrompt } {
+  try {
+    const prompt = host.getPrompt?.();
+    return prompt ? { prompt } : {};
+  } catch { return {}; }
+}
+
+/** Validate and apply a client's `answer`. Never throws. */
+function answerPrompt(host: AttachServerHost, promptId: unknown, response: unknown): { ok: true } | { error: string } {
+  if (typeof promptId !== 'string' || typeof response !== 'object' || response === null) return { error: 'bad answer' };
+  const action = (response as { action?: unknown }).action;
+  if (action !== 'accept' && action !== 'decline' && action !== 'cancel' && action !== 'skip') return { error: 'bad answer' };
+  const content = (response as { content?: unknown }).content;
+  const result: ElicitationResult = typeof content === 'object' && content !== null && !Array.isArray(content)
+    ? { action, content: content as Record<string, unknown> } : { action };
+  if (!host.answer) return { error: 'unknown_prompt' };
+  try { return host.answer(promptId, result); } catch (err) { return { error: String(err) }; }
 }
 
 /** Constant-time token comparison (hashing first equalizes lengths). */
@@ -161,6 +185,16 @@ export class AttachServer {
     this.broadcast({ t: 'state', state });
   }
 
+  /** The terminal started waiting on a prompt. */
+  broadcastPrompt(prompt: AttachPrompt): void {
+    this.broadcast({ t: 'prompt', prompt });
+  }
+
+  /** The prompt `id` settled (by the terminal, a client, or teardown). */
+  broadcastPromptEnd(id: string, by: AttachPromptEndReason): void {
+    this.broadcast({ t: 'prompt_end', id, by });
+  }
+
   /** Send `bye` to every authenticated client, close the listener, unlink the socket. Idempotent. */
   async stop(reason: string): Promise<void> {
     if (this.stopped) return;
@@ -225,7 +259,7 @@ export class AttachServer {
 
   private handle(client: Client, raw: unknown): void {
     if (typeof raw !== 'object' || raw === null) { if (!client.authed) this.drop(client); return; }
-    const msg = raw as { t?: unknown; id?: unknown; text?: unknown; token?: unknown };
+    const msg = raw as { t?: unknown; id?: unknown; text?: unknown; token?: unknown; promptId?: unknown; response?: unknown };
     if (!client.authed) { this.authenticate(client, msg); return; }
     if (msg.t === 'hello') return; // duplicate hello: already welcomed
     const id = typeof msg.id === 'string' ? msg.id : '';
@@ -242,6 +276,9 @@ export class AttachServer {
     } else if (msg.t === 'interrupt') {
       try { this.host.interrupt(); } catch { /* best-effort */ }
       this.write(client, { t: 'ack', id, ok: true });
+    } else if (msg.t === 'answer') {
+      const res = answerPrompt(this.host, msg.promptId, msg.response);
+      this.write(client, 'error' in res ? { t: 'ack', id, ok: false, error: res.error } : { t: 'ack', id, ok: true });
     }
   }
 
@@ -250,6 +287,7 @@ export class AttachServer {
     this.write(client, {
       t: 'welcome', v: ATTACH_PROTOCOL_VERSION, sessionId: this.sessionId, state: this.safeState(),
       ...(turn ? { turn: { seq: turn.seq, events: [...turn.events], ...(turn.truncated ? { truncated: true } : {}) } } : {}),
+      ...promptField(this.host),
     });
   }
 

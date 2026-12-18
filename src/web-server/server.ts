@@ -43,6 +43,7 @@ import { handleCommand } from './routes.commands.js';
 import { ChoiceBroker } from './choice-broker.js';
 import { wireLive, type ServerContext } from './server.live.js';
 import { dispatchAttachedRoute } from './routes.attached.js';
+import { handleAttachedApprove } from './routes.attached.approve.js';
 import { handleChoiceAnswer } from './routes.choices.js';
 import { handleResumeSession } from './routes.resume.js';
 import { handleRewind } from './routes.rewind.js';
@@ -422,12 +423,15 @@ async function dispatch(
   // elicitations raised by sessions THIS process owns, and the bearer + Origin
   // gates above already ran, so identity is established without the id.
   if (path === '/api/approve' && method === 'POST') {
-    handleApproveByRequestId(ctx, res, await readBody(req));
+    const body = await readBody(req);
+    // Terminal prompt ids (`rp_…`) answer an attached REPL through its prompt relay.
+    if (await handleAttachedApprove(ctx.attach, res, body)) return;
+    handleApproveByRequestId(ctx, res, body);
     return;
   }
 
   if (path === '/api/pending' && method === 'GET') {
-    sendJson(res, 200, { pending: ctx.bridge.list() });
+    sendJson(res, 200, { pending: [...ctx.bridge.list(), ...(ctx.attach?.pendingPrompts() ?? [])] });
     return;
   }
 

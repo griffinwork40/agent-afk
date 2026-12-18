@@ -9,6 +9,7 @@ export function AttachedStatus({ state }: { state: AttachStatePayload | undefine
   if (!state) return null;
   const notices: string[] = [];
   if (!state.connected) notices.push('Reconnecting to the terminal session…');
+  else if (state.promptId) notices.push('Waiting for your answer: reply above or in the terminal');
   else if (state.turnState === 'blocked') notices.push('Waiting for approval in the terminal');
   if (notices.length === 0 && state.queued.length === 0) return null;
   return (

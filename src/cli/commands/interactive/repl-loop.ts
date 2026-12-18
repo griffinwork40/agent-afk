@@ -128,6 +128,7 @@ export async function runReplLoop(
       getSessionId: () => ctx.stats.sessionId ?? ctx.session.current.sessionId,
       getOutputStream: () => ctx.session.current.getOutputStream(),
       surface, turnState, writeLine: (line) => ctx.replRenderer.writeLine(line),
+      ...(ctx.promptRelay ? { promptRelay: ctx.promptRelay } : {}),
     });
     // Schedule a deferred sweep of dead sessions' peer inbox directories.
     // Mirrors the witness sweep: fire-and-forget, unref'd, never blocks startup.

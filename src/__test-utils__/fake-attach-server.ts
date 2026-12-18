@@ -35,6 +35,8 @@ export interface FakeAttachServer {
   welcome: Extract<AttachServerMessage, { t: 'welcome' }>;
   /** Reply to a `send`; default ok + not queued. */
   onSend: (msg: Extract<AttachClientMessage, { t: 'send' }>) => { ok: boolean; queued?: boolean; error?: string };
+  /** Reply to an `answer`; default ok. */
+  onAnswer: (msg: Extract<AttachClientMessage, { t: 'answer' }>) => { ok: boolean; error?: string };
   broadcast(msg: AttachServerMessage): void;
   /** Destroy every client socket (simulates a dropped connection). */
   dropClients(): void;
@@ -52,6 +54,7 @@ export async function startFakeAttachServer(sessionId: string, socketPath = temp
     connections: 0,
     welcome: { t: 'welcome', v: 2, sessionId, state: { turnState: 'idle', queued: [] } },
     onSend: () => ({ ok: true, queued: false }),
+    onAnswer: () => ({ ok: true }),
     broadcast(msg) {
       for (const s of sockets) s.write(encodeAttachMessage(msg));
     },
@@ -80,6 +83,7 @@ export async function startFakeAttachServer(sessionId: string, socketPath = temp
               socket.write(encodeAttachMessage(fake.welcome));
             }
             else if (msg.t === 'send') socket.write(encodeAttachMessage({ t: 'ack', id: msg.id, ...fake.onSend(msg) }));
+            else if (msg.t === 'answer') socket.write(encodeAttachMessage({ t: 'ack', id: msg.id, ...fake.onAnswer(msg) }));
             else if (msg.t === 'interrupt') socket.write(encodeAttachMessage({ t: 'ack', id: msg.id, ok: true }));
           }
         });

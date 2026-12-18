@@ -31,8 +31,13 @@
  */
 
 import type { OutputEvent } from '../types/session-types.js';
+import type { ElicitationRequest, ElicitationResult } from '../types/sdk-types.js';
 
-/** v2: `hello` carries the per-server `token` (v1 had no authentication). */
+/**
+ * v2: `hello` carries the per-server `token` (v1 had no authentication).
+ * Prompt relay (`prompt` / `prompt_end` / `answer`, `welcome.prompt`) is
+ * additive within v2: an older peer ignores message types it does not know.
+ */
 export const ATTACH_PROTOCOL_VERSION = 2;
 
 /** How long a fresh connection may take to send an authenticated `hello`. */
@@ -62,13 +67,29 @@ export interface AttachState {
   queued: string[];
 }
 
+/**
+ * A human-facing prompt (elicitation) the terminal is waiting on, mirrored so
+ * the browser can answer it as a second keyboard. `id` is minted per prompt
+ * and never reused; an answer for any other id is refused.
+ */
+export interface AttachPrompt {
+  id: string;
+  request: ElicitationRequest;
+  createdAt: string;
+}
+
+/** Who settled a prompt: the terminal, an attach client, or teardown (abort/swap/exit). */
+export type AttachPromptEndReason = 'terminal' | 'remote' | 'abort';
+
 export type AttachClientMessage =
   /** Must be the first message. `token` is the server's `attachToken` from presence. */
   | { t: 'hello'; v: number; client: string; token: string }
   /** Submit text exactly as if typed and Enter pressed. Queues when busy. Slash commands allowed. */
   | { t: 'send'; id: string; text: string }
   /** Soft-stop the in-flight turn (same as Esc in the REPL). No-op when idle. */
-  | { t: 'interrupt'; id: string };
+  | { t: 'interrupt'; id: string }
+  /** Answer the pending prompt `promptId`. First answer wins; acks ok:false when stale/unknown. */
+  | { t: 'answer'; id: string; promptId: string; response: ElicitationResult };
 
 export type AttachServerMessage =
   | {
@@ -78,7 +99,13 @@ export type AttachServerMessage =
       state: AttachState;
       /** Present when a turn is in flight: its sequence number and every event so far. */
       turn?: { seq: number; events: WireOutputEvent[]; truncated?: boolean };
+      /** Present when the terminal is waiting on a prompt right now. */
+      prompt?: AttachPrompt;
     }
+  /** The terminal started waiting on a prompt. */
+  | { t: 'prompt'; prompt: AttachPrompt }
+  /** The prompt `id` is settled; clients must drop it. */
+  | { t: 'prompt_end'; id: string; by: AttachPromptEndReason }
   | { t: 'turn_begin'; seq: number; text?: string }
   | { t: 'event'; seq: number; event: WireOutputEvent }
   | { t: 'turn_end'; seq: number; reason: AttachTurnEndReason }

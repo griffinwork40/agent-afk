@@ -9,8 +9,9 @@
  *   - POST commands forwards the input raw the same way and answers with a
  *     no-op CommandResponse, so the composer's command path works unchanged.
  *   - POST interrupt forwards Esc. 200 even when idle (same as owned).
- *   - approve / choices refuse with 409 `answer_in_terminal`: the approval
- *     prompt lives in the REPL's TTY.
+ *   - approve naming a terminal prompt id (`rp_…`) answers it through the
+ *     prompt relay (routes.attached.approve.ts); any other approve, and every
+ *     choices answer, refuses with 409 `answer_in_terminal`.
  *   - A send/interrupt the REPL REFUSES (ack ok:false: a picker or approval
  *     prompt is open, empty text) answers 409 `terminal_refused` with the
  *     REPL's reason as `message`; an unreachable REPL answers 502.
@@ -27,11 +28,12 @@ import { isRecord } from '../utils/type-guards.js';
 import { sendJson } from './routes.js';
 import type { AttachManager } from './attach-manager.js';
 import type { CommandResponse } from './shared/command-wire.js';
+import { handleAttachedApprove } from './routes.attached.approve.js';
 
 const ROUTE = /^\/api\/sessions\/([^/]+)\/(prompt|commands|interrupt|approve|choices\/[^/]+)$/;
 
 export const ANSWER_IN_TERMINAL_MESSAGE =
-  'This session runs in a terminal. Answer approvals and questions there; the browser can send, queue and stop.';
+  'This session runs in a terminal. Answer this prompt there; the browser can send, queue, stop and answer prompts it shows.';
 
 export async function dispatchAttachedRoute(
   attach: AttachManager | undefined,
@@ -53,6 +55,7 @@ export async function dispatchAttachedRoute(
   if (!isSafeLedgerSessionId(id) || owned.has(id)) return false;
   if ((await attach.resolve(id)) === undefined) return false;
   const action = match[2];
+  if (action === 'approve' && (await handleAttachedApprove(attach, res, await readBody(), id))) return true;
   if (action === 'approve' || action.startsWith('choices/')) {
     sendJson(res, 409, { error: 'answer_in_terminal', message: ANSWER_IN_TERMINAL_MESSAGE });
     return true;

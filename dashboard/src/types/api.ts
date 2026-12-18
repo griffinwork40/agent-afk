@@ -156,6 +156,18 @@ export interface PendingApproval {
     questionMin?: number;
     /** Inclusive upper bound for number-type elicitations. */
     questionMax?: number;
+    /** ask_question bounds as sent by the agent (min/max). */
+    min?: number;
+    max?: number;
+    /** Choice questions: offer a free-text answer (`{ value: null, custom_value }`). */
+    allowCustom?: boolean;
+    /** Optional question: offer Skip (`action: 'skip'`). */
+    allowSkip?: boolean;
+    /** MCP / harness elicitation mode; `form` carries `requestedSchema`. */
+    mode?: 'form' | 'url';
+    url?: string;
+    requestedSchema?: Record<string, unknown>;
+    origin?: 'agent';
   };
 }
 

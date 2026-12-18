@@ -12,4 +12,6 @@ export interface AttachStatePayload {
   connected: boolean;
   turnState: 'idle' | 'busy' | 'blocked';
   queued: string[];
+  /** Id of the prompt the terminal waits on; answerable via POST /api/approve. */
+  promptId?: string;
 }

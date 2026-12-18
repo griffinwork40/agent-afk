@@ -1,8 +1,9 @@
 import { useState, useRef } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, ApiError } from '@/lib/api';
 import type { PendingApproval } from '@/types/api';
+import { ActionButton, CustomAnswerInput, FormInput, MultiChoiceInput, UrlInput } from './approval-card-inputs';
 
 interface ApprovalCardsProps {
   approvals: PendingApproval[];
@@ -11,7 +12,7 @@ interface ApprovalCardsProps {
 
 interface ApproveBody {
   requestId: string;
-  response: { action: 'accept' | 'decline'; content?: Record<string, unknown> };
+  response: { action: 'accept' | 'decline' | 'skip'; content?: Record<string, unknown> };
 }
 
 async function answerApproval(body: ApproveBody): Promise<void> {
@@ -37,7 +38,7 @@ function ApprovalCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const answer = async (action: 'accept' | 'decline', content?: Record<string, unknown>) => {
+  const answer = async (action: 'accept' | 'decline' | 'skip', content?: Record<string, unknown>) => {
     if (submitting.current) return;
     submitting.current = true;
     setBusy(true);
@@ -47,7 +48,12 @@ function ApprovalCard({
       // Invariant: return focus only after the approval write succeeds.
       onAnswered();
       document.querySelector<HTMLTextAreaElement>('[data-testid="composer-textarea"]')?.focus();
-    } catch {
+    } catch (err) {
+      // 409: another tab or the terminal answered first; the card is stale.
+      if (err instanceof ApiError && err.status === 409) {
+        onAnswered();
+        return;
+      }
       setError('Failed to submit — try again');
     } finally {
       submitting.current = false;
@@ -55,7 +61,11 @@ function ApprovalCard({
     }
   };
 
-  const type = request.type ?? 'confirm';
+  const type = request.mode === 'form' || request.mode === 'url' ? request.mode : (request.type ?? 'confirm');
+  const min = request.questionMin ?? request.min;
+  const max = request.questionMax ?? request.max;
+  // Contract: confirm answers carry `{ value: boolean }` (see approval-card-inputs.tsx).
+  const confirm = (yes: boolean) => void answer('accept', { value: yes });
 
   return (
     <div
@@ -67,7 +77,7 @@ function ApprovalCard({
         if (type !== 'confirm' || busy || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
         if (e.key.toLowerCase() === 'y' || e.key.toLowerCase() === 'n') {
           e.preventDefault();
-          void answer(e.key.toLowerCase() === 'y' ? 'accept' : 'decline');
+          confirm(e.key.toLowerCase() === 'y');
         }
       }}
       className={cn(
@@ -109,8 +119,8 @@ function ApprovalCard({
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             disabled={busy}
-            {...(request.questionMin !== undefined ? { min: request.questionMin } : {})}
-            {...(request.questionMax !== undefined ? { max: request.questionMax } : {})}
+            {...(min !== undefined ? { min } : {})}
+            {...(max !== undefined ? { max } : {})}
             className={cn(
               'flex-1 rounded border border-input bg-background px-2 py-1 text-sm',
               'focus:outline-none focus:ring-1 focus:ring-ring',
@@ -120,16 +130,16 @@ function ApprovalCard({
             onClick={() => {
               const n = Number(inputValue);
               if (isNaN(n)) return;
-              if (request.questionMin !== undefined && n < request.questionMin) return;
-              if (request.questionMax !== undefined && n > request.questionMax) return;
-              void answer('accept', { number: n });
+              if (min !== undefined && n < min) return;
+              if (max !== undefined && n > max) return;
+              void answer('accept', { value: n });
             }}
             disabled={
               busy ||
               inputValue === '' ||
               isNaN(Number(inputValue)) ||
-              (request.questionMin !== undefined && Number(inputValue) < request.questionMin) ||
-              (request.questionMax !== undefined && Number(inputValue) > request.questionMax)
+              (min !== undefined && Number(inputValue) < min) ||
+              (max !== undefined && Number(inputValue) > max)
             }
             label="Submit"
             variant="primary"
@@ -151,7 +161,7 @@ function ApprovalCard({
             )}
           />
           <ActionButton
-            onClick={() => void answer('accept', { text: inputValue })}
+            onClick={() => void answer('accept', { value: inputValue })}
             disabled={busy}
             label="Submit"
             variant="primary"
@@ -161,17 +171,17 @@ function ApprovalCard({
 
       {type === 'confirm' && (
         <div className="flex gap-2 justify-end">
-          <ActionButton onClick={() => void answer('decline')} disabled={busy} label="No" variant="ghost" />
-          <ActionButton onClick={() => void answer('accept')} disabled={busy} label="Yes" variant="primary" />
+          <ActionButton onClick={() => confirm(false)} disabled={busy} label="No" variant="ghost" />
+          <ActionButton onClick={() => confirm(true)} disabled={busy} label="Yes" variant="primary" />
         </div>
       )}
 
-      {(type === 'choice' || type === 'multi_choice') && (
+      {type === 'choice' && (
         <div className="flex flex-wrap gap-1.5">
           {(request.choices ?? []).map((choice) => (
             <ActionButton
               key={choice}
-              onClick={() => void answer('accept', { choice })}
+              onClick={() => void answer('accept', { value: choice })}
               disabled={busy}
               label={choice}
               variant="outline"
@@ -180,37 +190,27 @@ function ApprovalCard({
         </div>
       )}
 
+      {type === 'multi_choice' && (
+        <MultiChoiceInput choices={request.choices ?? []} busy={busy} answer={(a, c) => void answer(a, c)} />
+      )}
+
+      {(type === 'choice' || type === 'multi_choice') && request.allowCustom && (
+        <CustomAnswerInput busy={busy} answer={(a, c) => void answer(a, c)} />
+      )}
+
+      {type === 'form' && <FormInput request={request} busy={busy} answer={(a, c) => void answer(a, c)} />}
+      {type === 'url' && <UrlInput request={request} busy={busy} answer={(a, c) => void answer(a, c)} />}
+
+      {request.allowSkip && type !== 'form' && type !== 'url' && (
+        <div className="flex justify-end">
+          <ActionButton onClick={() => void answer('skip')} disabled={busy} label="Skip" variant="ghost" />
+        </div>
+      )}
+
       {error && (
         <p role="alert" className="text-xs text-foreground">{error}</p>
       )}
     </div>
-  );
-}
-
-function ActionButton({
-  onClick,
-  disabled,
-  label,
-  variant,
-}: {
-  onClick: () => void;
-  disabled: boolean;
-  label: string;
-  variant: 'primary' | 'ghost' | 'outline';
-}) {
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      className={cn(
-        'rounded px-3 py-1 text-xs font-medium transition-colors disabled:opacity-50',
-        variant === 'primary' && 'bg-primary text-primary-foreground hover:bg-primary/90',
-        variant === 'ghost' && 'text-muted-foreground hover:text-foreground hover:bg-accent',
-        variant === 'outline' && 'border border-border hover:bg-accent',
-      )}
-    >
-      {label}
-    </button>
   );
 }
 

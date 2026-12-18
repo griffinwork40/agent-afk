@@ -16,8 +16,9 @@
  *
  * @module web-server/attach-manager
  */
-import { AttachClient, type AttachWelcome } from '../agent/attach/client.js';
-import type { AttachState } from '../agent/attach/protocol.js';
+import { AttachClient, AttachRejectedError, type AttachWelcome } from '../agent/attach/client.js';
+import type { AttachPrompt, AttachState } from '../agent/attach/protocol.js';
+import type { ElicitationResult } from '../agent/types/sdk-types.js';
 import { readLivePresenceFiles } from '../agent/awareness/presence.js';
 import { fromWireEvent } from '../agent/attach/protocol.js';
 import type { LiveBroker } from './live-broker.js';
@@ -53,7 +54,17 @@ interface Conn {
   gone: boolean;
   /** REPL seq whose live events are ignored (welcome replay was truncated). */
   skip: number | undefined;
+  /** The prompt the terminal is waiting on (cleared on prompt_end, close, drop). */
+  prompt: AttachPrompt | undefined;
 }
+
+/** A terminal prompt as listed by GET /api/pending (PendingElicitation shape). */
+export interface AttachedPending { id: string; sessionId: string; createdAt: string; request: AttachPrompt['request'] }
+
+/** Outcome of answering a terminal prompt from the browser. */
+export type AttachAnswerOutcome = 'ok' | 'unknown' | 'already_answered';
+
+const ENDED_MEMORY = 256;
 
 const IDLE: AttachState = { turnState: 'idle', queued: [] };
 
@@ -61,6 +72,8 @@ export class AttachManager {
   private readonly conns = new Map<string, Conn>();
   private readonly listeners = new Map<string, Set<StateListener>>();
   private cache: { at: number; targets: Map<string, Endpoint> } | undefined;
+  /** Recently settled prompt ids, so a late second answer gets a conflict, not "unknown". */
+  private readonly ended = new Set<string>();
   private stopped = false;
 
   constructor(private readonly broker: LiveBroker, private readonly opts: AttachManagerOptions = {}) {}
@@ -115,11 +128,53 @@ export class AttachManager {
     await client.interrupt();
   }
 
+  /** Every prompt a connected terminal is waiting on, oldest first. */
+  pendingPrompts(): AttachedPending[] {
+    const out: AttachedPending[] = [];
+    for (const c of this.conns.values()) {
+      if (c.prompt && c.client?.isOpen) out.push({ id: c.prompt.id, sessionId: c.sessionId, createdAt: c.prompt.createdAt, request: c.prompt.request });
+    }
+    return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  /** True when `promptId` was live recently and has since settled. */
+  wasAnswered(promptId: string): boolean {
+    return this.ended.has(promptId);
+  }
+
+  /** Session whose terminal currently waits on prompt `promptId`, if any. */
+  sessionForPrompt(promptId: string): string | undefined {
+    for (const c of this.conns.values()) if (c.prompt?.id === promptId) return c.sessionId;
+    return undefined;
+  }
+
+  /**
+   * Answer a terminal prompt. 'already_answered' when the id was live recently
+   * (another tab or the terminal won); 'unknown' when it never was. Throws
+   * when the terminal is unreachable.
+   */
+  async answer(sessionId: string, promptId: string, response: ElicitationResult): Promise<AttachAnswerOutcome> {
+    const conn = this.conns.get(sessionId);
+    if (conn?.prompt?.id !== promptId) return this.ended.has(promptId) ? 'already_answered' : 'unknown';
+    const client = await this.ensure(sessionId);
+    if (!client) throw new Error(`session ${sessionId} is not reachable from this server`);
+    try {
+      await client.answer(promptId, response);
+    } catch (err) {
+      if (err instanceof AttachRejectedError) return 'already_answered';
+      throw err;
+    }
+    this.endPrompt(conn, promptId);
+    return 'ok';
+  }
+
   /** Current state as the browser sees it. */
   statePayload(sessionId: string): AttachStatePayload {
     const conn = this.conns.get(sessionId);
     const state = conn?.state ?? IDLE;
-    return { type: 'attach_state', connected: conn?.client?.isOpen === true, turnState: state.turnState, queued: [...state.queued] };
+    const connected = conn?.client?.isOpen === true;
+    const promptId = connected ? conn?.prompt?.id : undefined;
+    return { type: 'attach_state', connected, turnState: state.turnState, queued: [...state.queued], ...(promptId ? { promptId } : {}) };
   }
 
   subscribeState(sessionId: string, listener: StateListener): () => void {
@@ -145,7 +200,7 @@ export class AttachManager {
   }
 
   private create(sessionId: string, ep: Endpoint): Conn {
-    const conn: Conn = { sessionId, socketPath: ep.socketPath, token: ep.token, client: undefined, connecting: undefined, inflight: undefined, state: IDLE, attempts: 0, timer: undefined, gone: false, skip: undefined };
+    const conn: Conn = { sessionId, socketPath: ep.socketPath, token: ep.token, client: undefined, connecting: undefined, inflight: undefined, state: IDLE, attempts: 0, timer: undefined, gone: false, skip: undefined, prompt: undefined };
     this.conns.set(sessionId, conn);
     return conn;
   }
@@ -180,7 +235,25 @@ export class AttachManager {
       this.broker.replayTurn(id, turn.events.map(fromWireEvent), { resume: conn.inflight === turn.seq });
       conn.inflight = turn.seq;
     }
+    // A prompt pending at (re)connect arrives in welcome; anything older is stale.
+    if (conn.prompt && conn.prompt.id !== welcome.prompt?.id) this.remember(conn.prompt.id);
+    conn.prompt = welcome.prompt;
     this.setState(conn, welcome.state);
+  }
+
+  private endPrompt(conn: Conn, promptId: string): void {
+    this.remember(promptId);
+    if (conn.prompt?.id !== promptId) return;
+    conn.prompt = undefined;
+    this.emit(conn.sessionId);
+  }
+
+  private remember(promptId: string): void {
+    this.ended.add(promptId);
+    if (this.ended.size > ENDED_MEMORY) {
+      const oldest = this.ended.values().next().value;
+      if (oldest !== undefined) this.ended.delete(oldest);
+    }
   }
 
   private handlersFor(conn: Conn): ConstructorParameters<typeof AttachClient>[0]['handlers'] {
@@ -204,6 +277,12 @@ export class AttachManager {
         if (conn.inflight === seq) this.endInflight(conn, reason);
       },
       onState: (state) => this.setState(conn, state),
+      onPrompt: (prompt) => {
+        if (conn.prompt) this.remember(conn.prompt.id);
+        conn.prompt = prompt;
+        this.emit(id);
+      },
+      onPromptEnd: (promptId) => this.endPrompt(conn, promptId),
       onBye: () => { conn.gone = true; },
       onClose: () => this.onClose(conn),
     };
@@ -228,6 +307,8 @@ export class AttachManager {
 
   private onClose(conn: Conn): void {
     if (this.stopped || this.conns.get(conn.sessionId) !== conn) return;
+    // A dropped socket clears the card: the REPL re-sends a still-pending prompt in welcome.
+    if (conn.prompt) { this.remember(conn.prompt.id); conn.prompt = undefined; }
     this.emit(conn.sessionId); // connected: false
     if (conn.gone) {
       this.drop(conn);
@@ -255,6 +336,7 @@ export class AttachManager {
   /** Presence is gone (or the REPL said bye): end any draft turn as interrupted. */
   private drop(conn: Conn): void {
     if (conn.inflight !== undefined) this.endInflight(conn, 'aborted');
+    if (conn.prompt) { this.remember(conn.prompt.id); conn.prompt = undefined; }
     conn.state = IDLE;
     this.conns.delete(conn.sessionId);
     this.emit(conn.sessionId);

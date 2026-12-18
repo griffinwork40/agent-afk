@@ -32,6 +32,7 @@ import type { OutputEvent } from '../../../agent/types/session-types.js';
 import { enqueueSubmission, queuedTexts } from '../../terminal-compositor.queued-access.js';
 import { palette } from '../../palette.js';
 import { debugLog } from '../../../utils/debug.js';
+import type { PromptRelay } from './prompt-relay.js';
 
 /** What the controller needs from the REPL. Structural so tests can fake it. */
 export interface ReplAttachDeps {
@@ -45,6 +46,8 @@ export interface ReplAttachDeps {
   writeLine(text: string): void;
   /** Socket path override (tests). */
   socketPathFor?: (sessionId: string) => string;
+  /** Mirrors the terminal's pending prompt to clients and accepts their answers. */
+  promptRelay?: PromptRelay;
   /** State-poll interval in ms; 0 disables. Default 500. */
   pollMs?: number;
 }
@@ -71,6 +74,7 @@ export class ReplAttach {
   private syncing: Promise<void> = Promise.resolve();
   private readonly timer: NodeJS.Timeout | undefined;
   private readonly offBlocked: () => void;
+  private readonly offPrompt: () => void;
   private readonly onExit = (): void => {
     const p = this.server?.socketPath;
     if (p !== undefined && process.platform !== 'win32') { try { unlinkSync(p); } catch { /* gone */ } }
@@ -82,6 +86,10 @@ export class ReplAttach {
       this.blocked = blocked;
       this.server.broadcastState();
     });
+    this.offPrompt = deps.promptRelay?.subscribe({
+      onPrompt: (prompt, sessionId) => { if (this.ownsPrompt(sessionId)) this.server?.broadcastPrompt(prompt); },
+      onPromptEnd: (id, by) => this.server?.broadcastPromptEnd(id, by),
+    }) ?? (() => undefined);
     const pollMs = deps.pollMs ?? 500;
     if (pollMs > 0) {
       this.timer = setInterval(() => { void this.sync(); this.server?.broadcastState(); }, pollMs);
@@ -200,7 +208,18 @@ export class ReplAttach {
         this.interruptedInSpan = true;
         this.deps.turnState.requestSoftStop?.();
       },
+      getPrompt: () => (this.ownsPrompt(this.deps.promptRelay?.currentSessionId()) ? this.deps.promptRelay?.current() : undefined),
+      answer: (promptId, response) => {
+        const relay = this.deps.promptRelay;
+        if (!relay || !this.ownsPrompt(relay.currentSessionId())) return { error: 'unknown_prompt' };
+        return relay.answer(promptId, response);
+      },
     };
+  }
+
+  /** A prompt raised for another session id (stale across a swap) is never shown or answerable here. */
+  private ownsPrompt(sessionId: string | undefined): boolean {
+    return sessionId === undefined || sessionId === this.server?.sessionId;
   }
 
   private submit(text: string): { queued: boolean } | { error: string } {
@@ -226,6 +245,7 @@ export class ReplAttach {
     this.disposed = true;
     if (this.timer) clearInterval(this.timer);
     this.offBlocked();
+    this.offPrompt();
     process.off('exit', this.onExit);
     await this.syncing;
     await this.retire('shutdown');
