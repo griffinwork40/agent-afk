@@ -718,6 +718,16 @@
     },
     {
       "kind": "config",
+      "name": "autoCompact.enabled",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
+      "name": "autoCompact.threshold",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
       "name": "autoResumeOnUsageLimit",
       "source": "src/config/settable-keys.ts"
     },
@@ -975,6 +985,16 @@
       "kind": "env",
       "name": "AFK_ARTIFACT_SESSION_LIMIT",
       "source": "src/config/env.tool-caps.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_AUTO_COMPACT",
+      "source": "src/config/env.auto-compact.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_AUTO_COMPACT_THRESHOLD",
+      "source": "src/config/env.auto-compact.ts"
     },
     {
       "kind": "env",
