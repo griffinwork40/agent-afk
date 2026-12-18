@@ -463,6 +463,7 @@ const LOADER_KEYS: readonly string[] = [
   'model', 'maxTokens', 'temperature', 'systemPrompt', 'permissionMode',
   'autoRouting.interactive', 'autoRouting.chat', 'autoRouting.telegram',
   'updatePolicy', 'theme', 'autoResumeOnUsageLimit',
+  'autoCompact.enabled', 'autoCompact.threshold',
   'enforceDoneEvidence', 'fileCheckpoints',
   'bgSummaries', 'maxSummaryCallsPerSession',
   'hooks', 'enableShellHooks', 'enablePluginHooks',

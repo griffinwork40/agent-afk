@@ -27,6 +27,18 @@ export interface AutoRoutingConfig {
   telegram?: boolean;
 }
 
+/**
+ * Top-level automatic context compaction settings (afk.config.json
+ * `autoCompact`). Resolved into `AgentConfig.autoCompact` by
+ * `resolveTopLevelAutoCompact()` (cli/config/auto-compact.ts).
+ */
+export interface AutoCompactSettings {
+  /** `false` disables auto-compaction for top-level sessions. Default on. */
+  enabled?: boolean;
+  /** Fraction (exclusive 0-1) of the compaction budget. Default 0.45. */
+  threshold?: number;
+}
+
 export interface CliConfig {
   tools?: { disabled?: string[]; usageAwareness?: boolean };
   apiKey?: string;
@@ -84,6 +96,8 @@ export interface CliConfig {
    */
   permissionMode?: PermissionMode;
   autoRouting?: AutoRoutingConfig;
+  /** Top-level auto-compaction settings; see {@link AutoCompactSettings}. */
+  autoCompact?: AutoCompactSettings;
   /**
    * Daemon defaults sourced from afk.config.json. Stays `undefined` when
    * the user has no `daemon` block — the daemon-options resolver owns the
@@ -387,6 +401,8 @@ export interface ConfigFileSchema {
     chat?: boolean;
     telegram?: boolean;
   };
+  /** Bare boolean shorthand or `{ enabled, threshold }`. See `CliConfig.autoCompact`. */
+  autoCompact?: boolean | { enabled?: unknown; threshold?: unknown };
   daemon?: {
     task?: string;
     taskId?: string;

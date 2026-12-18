@@ -300,6 +300,8 @@ export const CONFIG_KEY_SPECS: readonly ConfigKeySpec[] = [
   { path: 'theme', tier: 'agent', type: 'enum', enumValues: ['dark', 'light', 'umber', 'auto'], description: 'TUI color palette (dark | light | umber | auto). Display-only; auto detects a light/dark background from the terminal and falls back to dark. umber matches the Umber terminal and is dark-only, so auto never selects it.' },
   { path: 'updatePolicy', tier: 'human', type: 'enum', enumValues: ['notify', 'auto', 'off'], description: 'Self-update policy (human-tier: auto self-update is scope-widening).' },
   { path: 'tools.usageAwareness', tier: 'agent', type: 'boolean', description: 'Whether the model sees subscription usage info (vitals, fan-out notice, get_runtime_state). Default: true.' },
+  { path: 'autoCompact.enabled', tier: 'agent', type: 'boolean', description: 'Automatic context compaction for top-level sessions (REPL, chat, Telegram, daemon, web, ACP). Default true; false disables. Env override: AFK_AUTO_COMPACT.' },
+  { path: 'autoCompact.threshold', tier: 'agent', type: 'number', clamp: { min: 0.01, max: 0.99 }, description: 'Fraction (exclusive 0-1) of the model compaction budget at which top-level sessions auto-compact. Default 0.45; still capped at the model safe output-headroom limit. Env override: AFK_AUTO_COMPACT_THRESHOLD.' },
   { path: 'autoResumeOnUsageLimit', tier: 'agent', type: 'boolean', description: 'Auto-resume after a usage-limit pause.' },
   { path: 'bgSummaries', tier: 'agent', type: 'boolean', description: 'Background summarisation.' },
   { path: 'maxSummaryCallsPerSession', tier: 'agent', type: 'number', clamp: { min: 1, max: 500, integer: true }, description: 'Cap on summary calls per session.' },
