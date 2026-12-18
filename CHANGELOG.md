@@ -12,6 +12,8 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [7.12.0] - 2026-12-18
+
 ### Added
 - compact: automatic context compaction is now on by default for top-level sessions (REPL, `afk chat`, Telegram, daemon, web, ACP) and fires at 45% of the model's compaction budget. Disable it with `AFK_AUTO_COMPACT=off` or `autoCompact: false` in afk.config.json; tune it with `AFK_AUTO_COMPACT_THRESHOLD` or `autoCompact.threshold`. Subagent forks are unchanged. (#5890) (b5b352b18)
 - config: `afk config` and `/config view` now show a model slot table (`local`/`small`/`medium`/`large`/`subagent` → model, provider, custom base URL, per-slot key, source) and render from one shared status view-model, so their API-key, thinking, effort and permission-mode wording no longer diverges. Unconfigured slots render as `(unconfigured)` (the `subagent` slot renders as `(unset → <default>)` where `<default>` is derived from `getDefaultSubagentModel`); key values are never printed and base URLs are reduced to `scheme://host[:port]`. `afk config --format json` adds `slots` and `disabledTools` (all existing keys unchanged). The API-key line now names the env var that supplied the key, and reports the Anthropic key chain for `anthropic-direct` models. (#5884) (22e4693a5)
