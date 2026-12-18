@@ -83,7 +83,7 @@ describe('resolveJournalSessionId — witness label', () => {
     await writeTrace(LABEL, [otherLine]);
     const err = errorOf(await resolveJournalSessionId(LABEL));
     expect(err).toMatch(/^No message journal found for session "5c3eec02-/);
-    expect(err).toMatch(/session name, witness trace label, and session id prefix/);
+    expect(err).toMatch(/exact session name, witness trace label, subagent handle, and session id prefix/);
   });
 
   it('names the assigned ids when none of them has a journal', async () => {
@@ -186,7 +186,8 @@ describe('resolveJournalSessionId — hex prefix', () => {
   it('invalid identifier names everything that was tried', async () => {
     expect(errorOf(await resolveJournalSessionId('../../etc/passwd'))).toBe(
       'Invalid or unresolvable session identifier: "../../etc/passwd". ' +
-        'Tried it as a session id, session name, witness trace label, and session id prefix.',
+        'Tried it as a session id, exact session name, witness trace label, subagent handle, and session id ' +
+        'prefix (session-name prefixes are not matched).',
     );
   });
 });
