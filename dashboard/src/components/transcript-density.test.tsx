@@ -45,9 +45,9 @@ describe('transcript density', () => {
     expect(groupIntoSpineSlots([{ kind: 'notice', id: 'n3', text: 'resumed' }])).toEqual([]);
   });
   it('surfaces attention notices as text slots even with no adjacent tool call', () => {
-    const failed: TranscriptItem = { kind: 'notice', id: 'n-fail', text: 'turn failed · error · $0.0010 · 2.1s' };
-    const rateLimit: TranscriptItem = { kind: 'notice', id: 'n-rate', text: 'Rate limited (retrying in 5s)' };
-    const paused: TranscriptItem = { kind: 'notice', id: 'n-pause', text: 'paused — usage limit' };
+    const failed: TranscriptItem = { kind: 'notice', id: 'n-fail', text: 'turn failed · error · $0.0010 · 2.1s', noticeKind: 'turn-failed', stopReason: 'error' };
+    const rateLimit: TranscriptItem = { kind: 'notice', id: 'n-rate', text: 'Rate limited (retrying in 5s)', noticeKind: 'rate-limit', retryAfterMs: 5000 };
+    const paused: TranscriptItem = { kind: 'notice', id: 'n-pause', text: 'paused — usage limit', noticeKind: 'paused' };
 
     expect(groupIntoSpineSlots([failed])).toEqual([{ kind: 'text', item: failed }]);
     expect(groupIntoSpineSlots([rateLimit])).toEqual([{ kind: 'text', item: rateLimit }]);
@@ -56,7 +56,7 @@ describe('transcript density', () => {
   it('ejects attention notices from an execution run, keeping other notices inside', () => {
     const tool: TranscriptItem = { kind: 'tool', id: 't1', name: 'bash', inputPreview: 'echo hi', status: 'ok' };
     const activity: TranscriptItem = { kind: 'notice', id: 'n-act', text: 'Running 1 tool in parallel' };
-    const failed: TranscriptItem = { kind: 'notice', id: 'n-fail', text: 'turn failed · error' };
+    const failed: TranscriptItem = { kind: 'notice', id: 'n-fail', text: 'turn failed · error', noticeKind: 'turn-failed', stopReason: 'error' };
 
     // Activity notice stays inside the run (does not break execution grouping).
     // Failed notice is ejected as a text slot.
@@ -83,16 +83,17 @@ describe('transcript density', () => {
   });
   it('renders attention notices in the transcript even with no adjacent tool call', () => {
     const items: TranscriptItem[] = [
-      { kind: 'notice', id: 'n-fail', text: 'turn failed · error · $0.0010 · 2.1s' },
-      { kind: 'notice', id: 'n-rate', text: 'Rate limited (retrying in 5s)' },
-      { kind: 'notice', id: 'n-pause', text: 'paused — usage limit' },
+      { kind: 'notice', id: 'n-fail', text: 'turn failed · error · $0.0010 · 2.1s', noticeKind: 'turn-failed', stopReason: 'error' },
+      { kind: 'notice', id: 'n-pause', text: 'paused — usage limit', noticeKind: 'paused' },
+      // Newest: a rate limit still being waited out.
+      { kind: 'notice', id: 'n-rate', text: 'Rate limited (retrying in 5s)', noticeKind: 'rate-limit', retryAfterMs: 5000 },
     ];
     render(<TranscriptView items={items} />);
-    expect(screen.getByText('turn failed · error · $0.0010 · 2.1s')).toBeTruthy();
-    expect(screen.getByText('Rate limited (retrying in 5s)')).toBeTruthy();
-    expect(screen.getByText('paused — usage limit')).toBeTruthy();
-    // All three should use the attention-notice testid (amber styling).
-    expect(screen.getAllByTestId('attention-notice')).toHaveLength(3);
+    // Each kind is visible: the failed turn as a failure row, the rate limit as
+    // a waiting row, the pause as an attention notice.
+    expect(screen.getByTestId('failure-row').textContent).toContain('The turn failed');
+    expect(screen.getByTestId('rate-limit-row').textContent).toContain('retrying in 5s');
+    expect(screen.getByTestId('attention-notice').textContent).toBe('paused — usage limit');
   });
   it('keeps routine notices hidden when they are the only items in a spine block', () => {
     const items: TranscriptItem[] = [
