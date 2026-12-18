@@ -49,7 +49,7 @@ function makeFactory(
     surface: 'cli',
     getCwd: () => currentCwd ?? LAUNCH_CWD,
     modelName: 'sonnet',
-    providerName: 'anthropic-direct',
+    providerName: 'anthropic',
     permissionMode: 'bypassPermissions',
     getEnabledToolNames: () => [],
     getMcpTools: () => [] as AnthropicToolDef[],

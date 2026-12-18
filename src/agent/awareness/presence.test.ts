@@ -49,7 +49,7 @@ function mkInfo(overrides: Partial<import('./presence.js').PresenceFileInfo> = {
     surface: 'cli',
     cwd: '/tmp/test-project',
     startedAt: new Date().toISOString(),
-    model: { provider: 'anthropic-direct', name: 'test-model' },
+    model: { provider: 'anthropic', name: 'test-model' },
     workspace: NULL_WS,
     pid: process.pid,
     ...overrides,

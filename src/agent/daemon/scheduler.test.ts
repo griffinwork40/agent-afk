@@ -17,7 +17,7 @@ const schedulerTestState = vi.hoisted(() => ({ cleanupOrder: [] as string[] }));
 
 vi.mock('../providers/index.js', () => ({
   resolveProvider: () => { throw new Error('resolveProvider is not used by scheduler tests'); },
-  providerForModel: () => 'anthropic-direct',
+  providerForModel: () => 'anthropic',
 }));
 
 vi.mock('../default-hook-registry.js', () => ({

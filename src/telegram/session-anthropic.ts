@@ -39,7 +39,7 @@ export async function buildAnthropicTelegramSession(
       ...(telegramOpenaiBaseUrl !== undefined ? { openaiBaseUrl: telegramOpenaiBaseUrl } : {}),
       ...(workspaceStore !== undefined ? { workspaceStore } : {}),
     },
-    providerFactory: ({ executors }) => buildTelegramProvider(ctx, executors, 'anthropic-direct'),
+    providerFactory: ({ executors }) => buildTelegramProvider(ctx, executors, 'anthropic'),
     // Anthropic branch: provider-specific config is only `baseUrl`.
     providerConfig: { ...(telegramBaseUrl !== undefined ? { baseUrl: telegramBaseUrl } : {}) },
   });

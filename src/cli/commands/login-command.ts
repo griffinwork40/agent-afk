@@ -43,7 +43,7 @@ export function registerLoginCommand(program: Command): void {
     .option('--force', 'Override existing credentials even if already authenticated')
     .action(async (token: string | undefined, opts: { force?: boolean }) => {
       const provider = providerForModel(getModel() as string);
-      if (provider === 'openai-compatible' || provider === 'openai-codex') {
+      if (provider === 'openai-compatible') {
         console.log(palette.warning('`afk login` is Anthropic-only.'));
         console.log(''); // console-ok
         console.log(palette.info('For OpenAI-backed models (gpt-*, o1*, o3*, o4*, codex-*), authenticate with one of:'));
@@ -61,11 +61,11 @@ export function registerLoginCommand(program: Command): void {
       // OAuth) or has ANTHROPIC_API_KEY set should not be prompted to paste a
       // key they don't need.
       //
-      // Invariant: only check for anthropic-direct. xAI and other providers
+      // Invariant: only check for the anthropic provider. xAI and other providers
       // have their own credential families -- an Anthropic key in the keychain
       // is irrelevant when the resolved provider is xAI, and falsely reporting
       // "already authenticated" would send the user into a chat that fails.
-      if (!token && !opts.force && provider === 'anthropic-direct') {
+      if (!token && !opts.force && provider === 'anthropic') {
         // Refresh any near-expiry keychain token before checking (same as the
         // first-run detector in src/cli/index.ts).
         await preloadClaudeKeychainOAuth(provider);

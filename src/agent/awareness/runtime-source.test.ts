@@ -47,7 +47,7 @@ function defaultDeps() {
     surface: 'cli',
     getCwd: () => '/work',
     modelName: 'sonnet',
-    providerName: 'anthropic-direct',
+    providerName: 'anthropic',
     permissionMode: 'bypassPermissions',
     getEnabledToolNames: () => ['bash', 'read_file'],
     getMcpTools: () => [] as AnthropicToolDef[],

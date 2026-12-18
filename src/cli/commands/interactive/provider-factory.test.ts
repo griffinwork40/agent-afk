@@ -77,7 +77,7 @@ describe('createMemoizedProviderFactory', () => {
     const seen: FastModeController[] = [];
     const factory = createMemoizedProviderFactory(
       (model) => {
-        if (providerForModel(model) === 'anthropic-direct') {
+        if (providerForModel(model) === 'anthropic') {
           seen.push(controller);
           const p = new AnthropicDirectProvider({ fastModeController: controller });
           built.push(p);
@@ -106,7 +106,7 @@ describe('createMemoizedProviderFactory', () => {
         built.push(p);
         return p;
       },
-      () => 'anthropic-direct',
+      () => 'anthropic',
     );
 
     const a: ModelProvider = factory('claude-sonnet-4-5');

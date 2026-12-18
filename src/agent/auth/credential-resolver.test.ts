@@ -45,7 +45,7 @@ vi.mock('../providers/index.js', async (importOriginal) => {
         return 'openai-compatible' as const;
       }
       if (explicit === 'anthropic' || explicit === 'anthropic-direct') {
-        return 'anthropic-direct' as const;
+        return 'anthropic' as const;
       }
       const m = (model ?? '').toLowerCase();
       if (m.startsWith('grok') || m === 'xai' || m.includes('xai')) {
@@ -55,7 +55,7 @@ vi.mock('../providers/index.js', async (importOriginal) => {
       if (m.startsWith('gpt') || m.startsWith('o1') || m.startsWith('o3')) {
         return 'openai-compatible' as const;
       }
-      return 'anthropic-direct' as const;
+      return 'anthropic' as const;
     },
   };
 });
@@ -170,24 +170,30 @@ describe('preloadClaudeKeychainOAuth — startup refresh guard', () => {
 
   it('skips the refresh when an env credential already takes precedence', async () => {
     process.env.ANTHROPIC_API_KEY = 'sk-ant-api03-env';
-    expect(await preloadClaudeKeychainOAuth('anthropic-direct')).toBeUndefined();
+    expect(await preloadClaudeKeychainOAuth('anthropic')).toBeUndefined();
 
     delete process.env.ANTHROPIC_API_KEY;
     process.env.CLAUDE_CODE_OAUTH_TOKEN = 'sk-ant-oat01-env';
-    expect(await preloadClaudeKeychainOAuth('anthropic-direct')).toBeUndefined();
+    expect(await preloadClaudeKeychainOAuth('anthropic')).toBeUndefined();
 
     expect(refreshClaudeCodeOauthTokenWithStatus).not.toHaveBeenCalled();
   });
 
-  it('refreshes the keychain token (and returns the result) for Anthropic with no env credential', async () => {
+  it('accepts the legacy anthropic-direct provider name', async () => {
     const result = await preloadClaudeKeychainOAuth('anthropic-direct');
+    expect(refreshClaudeCodeOauthTokenWithStatus).toHaveBeenCalledOnce();
+    expect(result?.token).toBe('sk-ant-oat01-refreshed');
+  });
+
+  it('refreshes the keychain token (and returns the result) for Anthropic with no env credential', async () => {
+    const result = await preloadClaudeKeychainOAuth('anthropic');
     expect(refreshClaudeCodeOauthTokenWithStatus).toHaveBeenCalledOnce();
     expect(result?.token).toBe('sk-ant-oat01-refreshed');
     expect(result?.status).toBe('refreshed');
   });
 
   it('uses the refreshed token for later reads when store write-back is unavailable', async () => {
-    await preloadClaudeKeychainOAuth('anthropic-direct');
+    await preloadClaudeKeychainOAuth('anthropic');
 
     expect(loadAnthropicCredential()).toBe('sk-ant-oat01-refreshed');
     expect(resolveCredentialForModel('claude-sonnet-4-6')).toBe('sk-ant-oat01-refreshed');
@@ -195,7 +201,7 @@ describe('preloadClaudeKeychainOAuth — startup refresh guard', () => {
 
   it('prefers the live store over the boot-time cache after an account switch (subagent credential-swap bug)', async () => {
     // Boot on account A: preload caches A's token.
-    await preloadClaudeKeychainOAuth('anthropic-direct');
+    await preloadClaudeKeychainOAuth('anthropic');
     // Operator runs `claude login` → store now holds account B.
     vi.mocked(loadClaudeCodeOauthToken).mockReturnValue('sk-ant-oat01-account-B');
 
