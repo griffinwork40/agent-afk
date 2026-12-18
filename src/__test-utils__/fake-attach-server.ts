@@ -5,6 +5,7 @@
  * `received`, answer sends via `onSend`. Like the real server it requires
  * `hello.token === fake.token` (else it destroys the connection silently).
  */
+import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -18,7 +19,11 @@ import {
 
 export function tempAttachSocketPath(): string {
   const name = `afk-attach-test-${randomUUID().slice(0, 8)}`;
-  return process.platform === 'win32' ? `\\\\.\\pipe\\${name}` : path.join(os.tmpdir(), `${name}.sock`);
+  if (process.platform === 'win32') return `\\\\.\\pipe\\${name}`;
+  // Its own owner-only dir: the real AttachServer refuses a parent it does not
+  // own, and on Linux os.tmpdir() is the shared root-owned /tmp.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'afk-at-'));
+  return path.join(dir, 's.sock');
 }
 
 export interface FakeAttachServer {
