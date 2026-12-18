@@ -15,6 +15,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { chromiumInstallNotice, maybeInstallChromium } from './postinstall-chromium.mjs';
 
 // ─── Module-scope derived paths ────────────────────────────────────────────
 // Computed once so restartLaunchdServices and the main block share the same
@@ -324,11 +325,26 @@ const isMain =
   isMainModule(import.meta.url, process.argv[1]);
 
 if (isMain) {
-  // Only meaningful on macOS/Linux where PATH-based installs are common.
-  if (process.platform === 'win32') {
-    process.exit(0);
+  // The PATH hint and service steps are only meaningful on macOS/Linux; the
+  // Chromium download at the end runs on every platform.
+  if (process.platform !== 'win32') runPosixSteps();
+
+  // LAST step, so the service restarts above are not delayed by a download.
+  // Global installs only (the same isGlobalInstall() guard as the restarts: a
+  // worktree `pnpm install` must not pull ~250 MB). Synchronous, bounded and
+  // fail-open; see scripts/postinstall-chromium.mjs.
+  try {
+    const outcome = maybeInstallChromium({ global: isGlobalInstall(_pkgRoot) });
+    const notice = chromiumInstallNotice(outcome);
+    if (notice !== '') process.stdout.write(notice);
+  } catch {
+    // Never fail the install.
   }
 
+  process.exit(0);
+}
+
+function runPosixSteps() {
   try {
     const prefix = execSync('npm config get prefix', {
       timeout: 2000,
@@ -420,6 +436,4 @@ if (isMain) {
   } catch {
     // Best-effort notice — never block the install.
   }
-
-  process.exit(0);
 }

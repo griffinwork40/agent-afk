@@ -2,7 +2,7 @@
 
 Generated from `src/config/env.ts`. Do not edit by hand — run `pnpm scan:env` after changing the registry source.
 
-**303 vars** across 13 categories. Every `process.env[...]` read in `src/` outside `src/config/env.ts` is a CI failure (enforced by `pnpm audit:env:check`).
+**304 vars** across 13 categories. Every `process.env[...]` read in `src/` outside `src/config/env.ts` is a CI failure (enforced by `pnpm audit:env:check`).
 
 To add a var: edit `src/config/env.ts` (add a getter on `env` + an entry in `ENV_REGISTRY`), then run `pnpm scan:env`.
 
@@ -191,6 +191,7 @@ To add a var: edit `src/config/env.ts` (add a getter on `env` + an entry in `ENV
 | Name | Type | Required | Default | Example | Description |
 |------|------|----------|---------|---------|-------------|
 | `AFK_BROWSER_ALLOWED_DOMAINS` | string |  |  | `github.com,*.atlassian.net` | Comma-separated allowlist of URL host globs. When set, browser_open and any navigation that targets a host outside the list returns status: blocked_by_policy. Unset means no allowlist (permissive). Patterns use simple `*` glob matching against the URL host. Combines with AFK_BROWSER_BLOCKED_DOMAINS — block wins. |
+| `AFK_BROWSER_AUTO_INSTALL` | boolean |  | `true` | `0` | Automatic download of the Playwright Chromium build that the bundled `playwright` version needs. On by default: a global `npm install -g agent-afk` (and `afk update`) installs it during postinstall, and a browser launch that fails because the binary is missing installs it once and retries, on every surface including the daemon and subagents. `0`/`false` disables both; install by hand with the command the launch error prints. `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD` also skips the postinstall step. |
 | `AFK_BROWSER_BACKEND` | string |  | `auto` | `playwright` | Browser provider backend: playwright (Playwright, the only supported backend) or auto (default, resolves to playwright). The legacy value agent-browser is accepted but deprecated — it resolves to playwright and emits a warning. |
 | `AFK_BROWSER_BLOCKED_DOMAINS` | string |  |  | `*.ads.example.com` | Comma-separated blocklist of URL host globs. Browser navigation that matches any entry returns status: blocked_by_policy regardless of the allowlist. |
 | `AFK_BROWSER_CONFIG` | string |  |  | `/path/to/browser.json` | Absolute path to an alternate browser config file. Overrides the default ~/.afk/config/browser.json lookup. Useful for per-project overrides in CI. |

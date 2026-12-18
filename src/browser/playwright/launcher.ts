@@ -23,6 +23,7 @@ import { debugLog } from '../../utils/debug.js';
 import { registerCleanup } from '../../utils/cleanupRegistry.js';
 import { installRenderRouteGuard, renderRefusalError, watchEgressRefusals } from './egress-gate.js';
 import { GuardedEgress, type RefusalLog } from './egress-launch.js';
+import { launchGuardedChromium, launchWithAutoInstall, untilAborted } from './auto-install.js';
 
 // ---------------------------------------------------------------------------
 // Close-with-fallback timeout
@@ -255,7 +256,10 @@ export class BrowserLauncher {
       }
 
       try {
-        const b = await chromium.launch(await this.egress.start(this.config.headless));
+        // Missing chromium binary → one bundled install, then one retry; the
+        // latch below is reached only once the retry has failed too. The
+        // install is never cancelled by a caller's budget (see auto-install.ts).
+        const b = await launchWithAutoInstall(() => launchGuardedChromium(chromium, this.egress, this.config.headless));
         this.browser = b;
         // A success must never leave a latch behind. Nothing can set one while
         // this launch is in flight (the latch short-circuits before we get
@@ -271,7 +275,6 @@ export class BrowserLauncher {
         // the only one where the hint may tell the caller to reset via
         // browser_close. Set at decoration time so the verbatim rethrow at the
         // fast-fail path carries the advice without re-messaging the error.
-        await this.egress.stop(); // a failed launch must not leak the proxy
         const decorated = decoratePlaywrightLaunchError(err, this.config.headless, true);
         // Latch the DECORATED error, not `err`: the fast-failed retry must
         // carry the same install remediation as this first failure.
@@ -460,7 +463,9 @@ export class BrowserLauncher {
       requestGuard?: (url: string) => Promise<void>;
     },
   ): Promise<{ html: string; finalUrl: string; httpStatus: number | null }> {
-    const browser = await this.ensureBrowser();
+    // The launch may be a multi-minute first-time Chromium install: stop
+    // WAITING when the caller's budget expires, but let it finish (auto-install.ts).
+    const browser = await untilAborted(this.ensureBrowser(), opts.signal);
     const context = await browser.newContext(this.contextOptions());
     let guardError: unknown;
 

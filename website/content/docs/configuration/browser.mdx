@@ -8,7 +8,7 @@ AFK's native `browser_*` tools use Playwright Chromium in an isolated context. U
 ## Start browsing
 
 <Steps>
-<Step>Install the Playwright Chromium binary once with `pnpm exec playwright install chromium` in a source checkout, or use the install hint returned by `browser_open` if the browser binary is missing.</Step>
+<Step>AFK downloads the Playwright Chromium browser for you: a global install or `afk update` fetches it during postinstall, and the first browser launch that finds it missing installs it once and retries. The first download can take a few minutes. To install by hand instead, set `AFK_BROWSER_AUTO_INSTALL=0` and run the command from the `browser_open` error (`pnpm exec playwright install chromium` in a source checkout).</Step>
 <Step>Start `afk i` and ask the agent to open a site. `browser_open` navigates, `browser_observe` returns actionable elements, and `browser_act` interacts with them.</Step>
 <Step>Use `browser_screenshot` for visual inspection and `browser_close` when the session is done.</Step>
 </Steps>
@@ -43,6 +43,7 @@ A saved browser profile is a credential. Do not commit, copy into a prompt, or s
 | `AFK_BROWSER_BLOCKED_DOMAINS` | Refuse matching host globs even if allowed. |
 | `AFK_BROWSER_DOM_SNAPSHOTS=1` | Save DOM snapshots with browser witness data. |
 | `AFK_BROWSER_CONFIG` | Point to an alternate browser JSON configuration file. |
+| `AFK_BROWSER_AUTO_INSTALL=0` | Turn off the automatic Chromium download at install time and the install-and-retry on a missing binary. On by default. |
 
 Playwright is the **only native browser backend**. `AFK_BROWSER_BACKEND=auto` (the default) and `playwright` both choose Playwright. The old value `agent-browser` is accepted only for compatibility: it warns and resolves to Playwright, not to a second backend. Browser observations and screenshots are recorded as witness sidecars; password-shaped tool input is redacted from witness metadata, but the page receives what you entered.
 

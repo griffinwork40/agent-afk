@@ -103,4 +103,19 @@ export const BROWSER_ENV_REGISTRY = [
     example: 'work',
     category: 'browser',
   },
+  {
+    name: 'AFK_BROWSER_AUTO_INSTALL',
+    description:
+      'Automatic download of the Playwright Chromium build that the bundled `playwright` ' +
+      'version needs. On by default: a global `npm install -g agent-afk` (and `afk update`) ' +
+      'installs it during postinstall, and a browser launch that fails because the binary is ' +
+      'missing installs it once and retries, on every surface including the daemon and ' +
+      'subagents. `0`/`false` disables both; install by hand with the command the launch ' +
+      'error prints. `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD` also skips the postinstall step.',
+    type: 'boolean',
+    required: false,
+    default: 'true',
+    example: '0',
+    category: 'browser',
+  },
 ] as const satisfies readonly EnvVarMeta[];

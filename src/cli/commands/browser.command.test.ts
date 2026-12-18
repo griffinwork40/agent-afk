@@ -46,6 +46,7 @@ const {
   mockProcessExit,
   mockGuardedEgressStart,
   mockGuardedEgressStop,
+  mockSpawn,
 } = vi.hoisted(() => {
   const existsStore = new Set<string>();
   const written: Map<string, string> = new Map();
@@ -60,6 +61,7 @@ const {
     `/fake/home/.afk/browser/profiles/${profile}`,
   );
   const mockDecoratePlaywrightLaunchError = vi.fn((err: unknown) => err);
+  const mockSpawn = vi.fn();
 
   return {
     mockExistsSync: vi.fn((p: string) => existsStore.has(p)),
@@ -77,6 +79,7 @@ const {
     mockGetBrowserStorageStatePath,
     mockGetBrowserProfileStateDir,
     mockDecoratePlaywrightLaunchError,
+    mockSpawn,
     mockExecFileSync: vi.fn(() => { throw new Error('ENOENT'); }),
     consoleLog: vi.fn(),
     consoleError: vi.fn(),
@@ -116,6 +119,8 @@ vi.mock('../../paths.js', () => ({
 
 vi.mock('../../browser/playwright-missing.js', () => ({
   decoratePlaywrightLaunchError: mockDecoratePlaywrightLaunchError,
+  isChromiumBinaryMissing: (err: unknown) => String(err).includes("Executable doesn't exist"),
+  resolveBundledPlaywrightCli: () => '/pw/cli.js',
 }));
 
 // GuardedEgress mock — delegates to hoisted fns so vi.mock factory can reference them.
@@ -153,7 +158,7 @@ vi.mock('../../utils/errors.js', () => ({
 // child_process mock — detectChromeMajorVersion uses execFileSync
 vi.mock('child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('child_process')>();
-  return { ...actual, execFileSync: mockExecFileSync };
+  return { ...actual, execFileSync: mockExecFileSync, spawn: mockSpawn };
 });
 
 // connect-diagnosis mock — keeps `connect` hermetic: no `npm view` network
@@ -642,6 +647,42 @@ describe('browser login — Playwright launch error', () => {
     expect(mockDecoratePlaywrightLaunchError).toHaveBeenCalledWith(launchErr, false);
   });
 });
+
+describe('browser login — chromium auto-install (#5878)', () => {
+  it('installs once via the bundled CLI, restarts the proxy, and retries the headed launch', async () => {
+    vi.stubEnv('AFK_BROWSER_AUTO_INSTALL', '1');
+    const { resetAutoInstallState } = await import('../../browser/playwright/auto-install.js');
+    resetAutoInstallState();
+    const { EventEmitter } = await import('node:events');
+    mockSpawn.mockImplementationOnce(() => {
+      const child = Object.assign(new EventEmitter(), { stderr: new EventEmitter(), kill: vi.fn(() => true) });
+      queueMicrotask(() => child.emit('close', 0, null));
+      return child;
+    });
+    const { chromium } = await import('playwright');
+    const launch = vi.spyOn(chromium, 'launch');
+    launch.mockClear();
+    launch.mockRejectedValueOnce(new Error("Executable doesn't exist at /ms/chromium-1/chrome"));
+    mockGuardedEgressStart.mockClear();
+    mockGuardedEgressStop.mockClear();
+
+    await program_login_ignoring_enter();
+
+    expect(mockSpawn).toHaveBeenCalledTimes(1);
+    expect(mockSpawn.mock.calls[0]![0]).toBe(process.execPath);
+    expect(mockSpawn.mock.calls[0]![1]).toEqual(['/pw/cli.js', 'install', 'chromium', '--no-progress']);
+    expect(launch).toHaveBeenCalledTimes(2);
+    expect(mockGuardedEgressStart).toHaveBeenCalledTimes(2);
+    expect(consoleLog.mock.calls.map((c) => String(c[0])).some((l) => l.includes('Chromium installed'))).toBe(true);
+  });
+});
+
+/** Run `browser login` to completion or failure; only the launch path matters here. */
+async function program_login_ignoring_enter(): Promise<void> {
+  await makeProgram()
+    .parseAsync(['node', 'afk', 'browser', 'login', 'https://example.com'])
+    .catch(() => undefined);
+}
 
 // ---------------------------------------------------------------------------
 // browser login — GuardedEgress proxy wiring (#3720)

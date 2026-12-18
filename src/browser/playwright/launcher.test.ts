@@ -139,6 +139,13 @@ vi.mock('playwright', () => ({
   },
 }));
 
+// Chromium auto-install: the installer child is a fake, never a real download.
+const spawnMock = vi.hoisted(() => vi.fn());
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return { ...actual, spawn: spawnMock };
+});
+
 vi.mock('../../config/env.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../config/env.js')>();
   return {
@@ -154,6 +161,9 @@ vi.mock('../../http-client/egress-guard.js', async (importOriginal) => {
 
 // Import AFTER the mock so the hoisted mock is in place.
 import { BrowserLauncher } from './launcher.js';
+import { GuardedEgress } from './egress-launch.js';
+import { resetAutoInstallState } from './auto-install.js';
+import { EventEmitter } from 'node:events';
 import type { BrowserConfig } from '../types.js';
 import { chromium } from 'playwright';
 import { getBrowserProfileStateDir, getBrowserStorageStatePath } from '../../paths.js';
@@ -420,6 +430,139 @@ describe('BrowserLauncher', () => {
       expect(r1.status).toBe('rejected');
       expect(r2.status).toBe('rejected');
       expect(chromium.launch).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // ensureBrowser — Chromium auto-install backstop (#5878)
+  // -------------------------------------------------------------------------
+
+  describe('ensureBrowser — chromium auto-install', () => {
+    const MISSING_BINARY = "Executable doesn't exist at /path/to/chromium-1234/chrome";
+
+    /** Install a fake installer child that exits with `code` (now, or on `finish()`). */
+    function fakeInstaller(code: number, auto = true): { finish: () => void } {
+      const children: EventEmitter[] = [];
+      spawnMock.mockImplementation(() => {
+        const child = Object.assign(new EventEmitter(), { stderr: new EventEmitter(), kill: vi.fn(() => true) });
+        children.push(child);
+        if (auto) queueMicrotask(() => child.emit('close', code, null));
+        return child;
+      });
+      return { finish: () => children.forEach((c) => c.emit('close', code, null)) };
+    }
+
+    beforeEach(() => {
+      vi.stubEnv('AFK_BROWSER_AUTO_INSTALL', '1');
+      spawnMock.mockReset();
+      resetAutoInstallState();
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('installs once, restarts the egress proxy, and retries the launch', async () => {
+      const start = vi.spyOn(GuardedEgress.prototype, 'start');
+      const stop = vi.spyOn(GuardedEgress.prototype, 'stop');
+      fakeInstaller(0);
+      vi.mocked(chromium.launch).mockRejectedValueOnce(new Error(MISSING_BINARY));
+      const launcher = new BrowserLauncher(TEST_CONFIG);
+
+      await expect(launcher.ensureBrowser()).resolves.toBe(currentStubBrowser);
+      expect(spawnMock).toHaveBeenCalledTimes(1);
+      const [cmd, argv] = spawnMock.mock.calls[0] as [string, string[]];
+      expect(cmd).toBe(process.execPath);
+      expect(argv.slice(1)).toEqual(['install', 'chromium', '--no-progress']);
+      expect(chromium.launch).toHaveBeenCalledTimes(2);
+      // Proxy stopped after the failed attempt, then started again for the retry.
+      expect(start).toHaveBeenCalledTimes(2);
+      expect(stop.mock.invocationCallOrder.some((o) => o > start.mock.invocationCallOrder[0]! && o < start.mock.invocationCallOrder[1]!)).toBe(true);
+      expect(launcher.isBrowserActive()).toBe(true);
+      // A good install leaves no latch: the next call reuses the live browser.
+      await expect(launcher.ensureBrowser()).resolves.toBe(currentStubBrowser);
+      await launcher.shutdown();
+    });
+
+    it('latches only after the retry also failed', async () => {
+      fakeInstaller(0);
+      vi.mocked(chromium.launch).mockRejectedValue(new Error(MISSING_BINARY));
+      const launcher = new BrowserLauncher(TEST_CONFIG);
+
+      const first = await launcher.ensureBrowser().catch((e: unknown) => e);
+      expect(chromium.launch).toHaveBeenCalledTimes(2);
+      expect((first as Error).message).toContain('install chromium');
+      // Latched: no further launch and no further install.
+      await expect(launcher.ensureBrowser()).rejects.toBe(first);
+      expect(chromium.launch).toHaveBeenCalledTimes(2);
+      expect(spawnMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('a failed install latches the hint plus the attempt, without a retry', async () => {
+      fakeInstaller(1);
+      vi.mocked(chromium.launch).mockRejectedValue(new Error(MISSING_BINARY));
+      const launcher = new BrowserLauncher(TEST_CONFIG);
+
+      const err = (await launcher.ensureBrowser().catch((e: unknown) => e)) as Error;
+      expect(err.message).toContain('An automatic Chromium install was attempted and failed');
+      expect(err.message).toContain('install chromium');
+      expect(chromium.launch).toHaveBeenCalledTimes(1);
+      await expect(launcher.ensureBrowser()).rejects.toBe(err);
+    });
+
+    it('concurrent callers share one launch and one install', async () => {
+      const inst = fakeInstaller(0, false);
+      vi.mocked(chromium.launch).mockRejectedValueOnce(new Error(MISSING_BINARY));
+      const launcher = new BrowserLauncher(TEST_CONFIG);
+
+      const a = launcher.ensureBrowser();
+      const b = launcher.ensureBrowser();
+      await expect.poll(() => spawnMock.mock.calls.length).toBe(1);
+      const c = launcher.ensureBrowser();
+      inst.finish();
+      const [ra, rb, rc] = await Promise.all([a, b, c]);
+      expect(ra).toBe(currentStubBrowser);
+      expect(rb).toBe(ra);
+      expect(rc).toBe(ra);
+      expect(spawnMock).toHaveBeenCalledTimes(1);
+      expect(chromium.launch).toHaveBeenCalledTimes(2);
+      await launcher.shutdown();
+    });
+
+    it('does not install for a non-missing launch error', async () => {
+      fakeInstaller(0);
+      vi.mocked(chromium.launch).mockRejectedValueOnce(new Error('spawn ENOMEM'));
+      const launcher = new BrowserLauncher(TEST_CONFIG);
+      await expect(launcher.ensureBrowser()).rejects.toThrow('spawn ENOMEM');
+      expect(spawnMock).not.toHaveBeenCalled();
+    });
+
+    it('AFK_BROWSER_AUTO_INSTALL=0 disables the install', async () => {
+      vi.stubEnv('AFK_BROWSER_AUTO_INSTALL', '0');
+      fakeInstaller(0);
+      vi.mocked(chromium.launch).mockRejectedValueOnce(new Error(MISSING_BINARY));
+      const launcher = new BrowserLauncher(TEST_CONFIG);
+      await expect(launcher.ensureBrowser()).rejects.toThrow(/install chromium/);
+      expect(spawnMock).not.toHaveBeenCalled();
+      expect(chromium.launch).toHaveBeenCalledTimes(1);
+    });
+
+    it('a render whose budget expires mid-install stops waiting; the install still lands', async () => {
+      const inst = fakeInstaller(0, false);
+      vi.mocked(chromium.launch).mockRejectedValueOnce(new Error(MISSING_BINARY));
+      const launcher = new BrowserLauncher(TEST_CONFIG);
+      const ac = new AbortController();
+
+      const render = launcher.renderHtml('https://example.com', { timeoutMs: 1000, waitUntil: 'load', signal: ac.signal });
+      await expect.poll(() => spawnMock.mock.calls.length).toBe(1);
+      ac.abort();
+      await expect(render).rejects.toThrow(/aborted/);
+
+      // The install finishes in the background and the next call gets a live
+      // browser — no latch from the abandoned wait.
+      inst.finish();
+      await expect(launcher.ensureBrowser()).resolves.toBe(currentStubBrowser);
+      expect(spawnMock).toHaveBeenCalledTimes(1);
+      await launcher.shutdown();
     });
   });
 
