@@ -90,7 +90,7 @@ describe('loop.ts runTurn — interrupt_halt session_phase', () => {
     expect(halts).toHaveLength(1);
     expect(halts[0]!.durationMs).toBeTypeOf('number');
     expect(halts[0]!.durationMs).toBeGreaterThanOrEqual(0);
-    expect(halts[0]!.metadata).toMatchObject({ provider: 'anthropic-direct' });
+    expect(halts[0]!.metadata).toMatchObject({ provider: 'anthropic' });
   });
 
   it('does NOT emit interrupt_halt on a clean (non-interrupted) turn', async () => {

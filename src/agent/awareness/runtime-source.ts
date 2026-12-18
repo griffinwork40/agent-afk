@@ -107,7 +107,7 @@ export interface RuntimeSourceDeps {
   getCwd: () => string;
   /** Resolved model identifier the SDK will be called with. */
   modelName: string;
-  /** Provider name — e.g. 'anthropic-direct' or 'openai-compatible'. */
+  /** Provider name — e.g. 'anthropic' or 'openai-compatible'. */
   providerName: string;
   /** Permission mode active for this query. */
   permissionMode: string;

@@ -162,7 +162,7 @@ async function run(provider: ModelProvider, name: string, input: Record<string, 
 // (not AnthropicDirectProvider) — the correctness bug identified in PR #3270
 // review discussion r4213677334.
 const MODELS = [
-  ['anthropic-direct', 'sonnet'],
+  ['anthropic', 'sonnet'],
   ['openai-compatible', 'gpt-4o'],
 ] as const;
 

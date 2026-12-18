@@ -45,7 +45,7 @@ function realDaemonDispatcher(config: AgentConfig) {
   let minted: string | null = null;
   return wireQueryDispatcher({
     config, model: 'claude-sonnet-4-5', permissionMode: 'bypassPermissions', surface: 'daemon',
-    providerName: 'anthropic-direct', externalTools: undefined, sharedReadRoots: [], sharedWriteRoots: [],
+    providerName: 'anthropic', externalTools: undefined, sharedReadRoots: [], sharedWriteRoots: [],
     getCwd: () => config.cwd ?? '', getDispatcherCwd: () => config.cwd, getMcpTools: () => [],
     getMcpServerStates: () => [], getSubagents: () => ({ active: [], backgroundJobs: [] }) as never,
     getMintedSessionId: () => minted, setMintedSessionId: (v) => { minted = v; },

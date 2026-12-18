@@ -131,7 +131,7 @@ describe('stream request attribution through the real loops and witness schema',
     for (const [id, n, wait] of [['a', 11, 24], ['b', 22, 4]] as const) {
       const own = rows.filter(e => e.metadata['subagentId'] === id);
       expect(new Set(own.map(e => e.metadata['requestId'])).size).toBe(1);
-      expect(own[2]).toMatchObject({ resolvedModel: `claude-${id}`, metadata: { provider: 'anthropic-direct',
+      expect(own[2]).toMatchObject({ resolvedModel: `claude-${id}`, metadata: { provider: 'anthropic',
         admissionMs: wait, ttfbMs: wait, inputTokens: n, cacheReadTokens: n + 1, cacheWriteTokens: 2, status: 'completed' } });
     }
     expect(rows[0]!.metadata['requestId']).not.toBe(rows[1]!.metadata['requestId']);

@@ -191,7 +191,7 @@ describe('thinking and fast preferences', () => {
 
   it('mutates the shared fast controller, while status reports actual eligibility', () => {
     const controller = new FastModeController();
-    const context = { resolvedModelId: 'claude-opus-5', providerFamily: 'anthropic-direct', hasCustomEndpoint: false, executionPath: 'top-level' as const };
+    const context = { resolvedModelId: 'claude-opus-5', providerFamily: 'anthropic', hasCustomEndpoint: false, executionPath: 'top-level' as const };
     expect(readSessionFast(controller, context)).toMatchObject({ preference: 'off', effective: false });
     expect(setSessionFast(controller, ' ON ')).toEqual({ ok: true, preference: 'on' });
     expect(readSessionFast(controller, context)).toEqual({ preference: 'on', effective: true });

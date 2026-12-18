@@ -192,7 +192,7 @@ export async function compactHistory(
   // model, replace sessionSummarize with a foreign one-shot closure. On same
   // family (or unset), returns sessionSummarize unchanged — no extra overhead.
   const summarize = resolveCrossProviderSummarize(
-    'anthropic-direct',
+    'anthropic',
     sessionSummarize,
     env.AFK_COMPACT_MODEL,
     retry,
@@ -270,7 +270,7 @@ export function readMicrocompactOptions(): { thresholdBytes: number; keepLast: n
  * route is resolved by `resolveSummarizerWindow`.
  */
 function summarizerInputBudget(): number {
-  const window = resolveSummarizerWindow('anthropic-direct', env.AFK_COMPACT_MODEL, {
+  const window = resolveSummarizerWindow('anthropic', env.AFK_COMPACT_MODEL, {
     model: readCompactModel(),
     subscriptionPath: false,
   });

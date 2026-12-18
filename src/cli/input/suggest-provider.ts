@@ -35,7 +35,7 @@ export function pickModel(ctx: Pick<SuggestContext, 'model'>): string {
   if (suggestModel) return suggestModel;
 
   const providerName = providerForModel(ctx.model);
-  if (providerName === 'anthropic-direct' || providerName === 'anthropic') {
+  if (providerName === 'anthropic') {
     return env.AFK_COMPACT_MODEL ?? 'haiku';
   }
 

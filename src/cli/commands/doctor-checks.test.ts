@@ -55,7 +55,7 @@ describe('checkAnthropicKey', () => {
       '../../agent/auth/credential-resolver.js'
     );
     await checkAnthropicKey();
-    expect(preloadClaudeKeychainOAuth).toHaveBeenCalledWith('anthropic-direct');
+    expect(preloadClaudeKeychainOAuth).toHaveBeenCalledWith('anthropic');
   });
 });
 

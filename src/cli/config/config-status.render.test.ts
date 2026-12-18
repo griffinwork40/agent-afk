@@ -69,7 +69,7 @@ describe('config status renderers', () => {
     expect(out).toContain('Model Slots:');
     expect(out).toMatch(/local\s+\(unconfigured\)/);
     expect(out).toMatch(/subagent\s+\(unset → medium\)/);
-    expect(out).toMatch(/medium\s+claude-\S+\s+anthropic-direct\s+url default\s+key global\s+\(default\)/);
+    expect(out).toMatch(/medium\s+claude-\S+\s+anthropic\s+url default\s+key global\s+\(default\)/);
     expect(out).toMatch(/API Key: ⚠ not set \(ANTHROPIC_API_KEY \/ CLAUDE_CODE_OAUTH_TOKEN\)/);
   });
 
@@ -104,7 +104,7 @@ describe('config status renderers', () => {
     expect(parsed).toMatchObject({
       model: 'medium',
       model_source: 'default',
-      provider: 'anthropic-direct',
+      provider: 'anthropic',
       apiKey: { present: true, source: 'ANTHROPIC_API_KEY' },
       thinking: null,
       effort: 'high',

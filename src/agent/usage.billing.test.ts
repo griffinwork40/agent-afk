@@ -45,12 +45,12 @@ describe('billing construction', () => {
         cache_read_input_tokens: 900,
         cache_creation_input_tokens: 100,
       }),
-    ).toEqual({ provider: 'anthropic-direct', uncachedInput: 50, cacheRead: 900, cacheWrite: 100, output: 20 });
+    ).toEqual({ provider: 'anthropic', uncachedInput: 50, cacheRead: 900, cacheWrite: 100, output: 20 });
   });
 
   it('anthropic treats null cache fields as zero', () => {
     expect(anthropicBilling({ input_tokens: 5, output_tokens: 1, cache_read_input_tokens: null })).toEqual({
-      provider: 'anthropic-direct',
+      provider: 'anthropic',
       uncachedInput: 5,
       cacheRead: 0,
       cacheWrite: 0,
@@ -250,7 +250,7 @@ describe('sumProviderUsage carries billing (summed) beside the legacy fields', (
     expect(acc.cachedInputTokens).toBe(5_200); // latest round only (unchanged)
     expect(acc.cacheCreationTokens).toBe(300); // latest round only (unchanged)
     expect(acc.billing).toEqual({
-      provider: 'anthropic-direct',
+      provider: 'anthropic',
       uncachedInput: 90,
       cacheRead: 10_200,
       cacheWrite: 5_500,

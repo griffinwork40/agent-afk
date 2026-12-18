@@ -200,7 +200,7 @@ describe('compactHistory: compaction trace trigger', () => {
     expect(runCompactionCoreMock.mock.calls[0]?.[0]).toMatchObject({ summarizerInputMaxChars: 300_000 });
     // The budget must be sized from the resolved summarizer model (the default
     // Anthropic compact model here), on the API-tier table, not the session model.
-    expect(resolveSummarizerWindowMock).toHaveBeenCalledWith('anthropic-direct', undefined, {
+    expect(resolveSummarizerWindowMock).toHaveBeenCalledWith('anthropic', undefined, {
       model: 'claude-haiku-4-5-20251001',
       subscriptionPath: false,
     });

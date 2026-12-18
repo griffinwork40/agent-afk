@@ -442,7 +442,7 @@ export async function* openRound({
   // report time-to-first-byte for THIS model API call.
   const requestStartedAt = Date.now();
   const request = input.traceWriter && turn.requests.start(
-    input.traceWriter, 'anthropic-direct', input.model, input.subagentId, input.effort, requestStartedAt,
+    input.traceWriter, 'anthropic', input.model, input.subagentId, input.effort, requestStartedAt,
   );
   let handedOff = false;
   // Arm the TTFB stall timer for THIS round. `ttfb.signal` is the request

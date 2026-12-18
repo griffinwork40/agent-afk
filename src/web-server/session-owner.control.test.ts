@@ -185,7 +185,7 @@ describe('WebSessionControl', () => {
     }), s.ctx, 'on');
     expect(s.controller.getPreference()).toBe('on');
     expect(s.stats.thinkingUi).toBe('off');
-    expect(s.ctx.getFastModeContext?.()).toMatchObject({ executionPath: 'top-level', providerFamily: 'anthropic-direct' });
+    expect(s.ctx.getFastModeContext?.()).toMatchObject({ executionPath: 'top-level', providerFamily: 'anthropic' });
   });
 
   it('shared bare model handler reports names without opening a picker', async () => {

@@ -34,7 +34,7 @@ function makeContext() {
     capabilities: new Set(['sessionControl']),
     ui: { clearScreen: vi.fn(), repaintStatusLine: vi.fn() },
     ledger: { clear: vi.fn() }, fastMode: new FastModeController(),
-    getFastModeContext: () => ({ resolvedModelId: 'claude-opus-5', providerFamily: 'anthropic-direct', hasCustomEndpoint: false, executionPath: 'top-level' }),
+    getFastModeContext: () => ({ resolvedModelId: 'claude-opus-5', providerFamily: 'anthropic', hasCustomEndpoint: false, executionPath: 'top-level' }),
   } as unknown as SlashContext;
   return { ctx, session, lines };
 }
