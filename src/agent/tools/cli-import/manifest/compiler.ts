@@ -57,8 +57,8 @@ export interface CompiledInputSchema {
 /**
  * A single compiled tool ready for registration with any provider.
  *
- * The `defaultBinary` and `cmd` fields are included so the runtime can build
- * the subprocess argv without re-reading the manifest.
+ * The `cmd` field is included so the runtime can build the subprocess argv
+ * without re-reading the manifest. The binary is resolved by the runtime.
  */
 export interface CompiledTool {
   /** Fully-qualified tool name: `<namespace>_<entry.name>`. */
@@ -277,12 +277,18 @@ export function buildArgv(
     }
   }
 
-  // Emit positional args in order
+  // Emit positional args in order. Once an optional positional is omitted, no
+  // later positional may be supplied: it would shift into the omitted slot.
+  let omitted: string | undefined;
   for (const key of tool.positionalOrder) {
     const raw = input[key];
     if (raw === undefined || raw === null) {
       // Required check already fired above; optional positionals are skipped.
+      omitted ??= key;
       continue;
+    }
+    if (omitted !== undefined) {
+      return { error: `Positional argument '${key}' requires '${omitted}' to be provided.` };
     }
     positionalValues.push(String(raw));
   }

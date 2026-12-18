@@ -818,6 +818,11 @@
     },
     {
       "kind": "config",
+      "name": "interactive.liveNarration",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
       "name": "interactive.suggestGhost",
       "source": "src/config/settable-keys.ts"
     },
@@ -969,7 +974,7 @@
     {
       "kind": "env",
       "name": "AFK_ARTIFACT_SESSION_LIMIT",
-      "source": "src/config/env.misc.ts"
+      "source": "src/config/env.tool-caps.ts"
     },
     {
       "kind": "env",
@@ -1228,6 +1233,11 @@
     },
     {
       "kind": "env",
+      "name": "AFK_FACT_RECALL",
+      "source": "src/config/env.fact-recall.ts"
+    },
+    {
+      "kind": "env",
       "name": "AFK_FILE_CHECKPOINT_BASH_DISABLE",
       "source": "src/config/env.file-checkpoint.ts"
     },
@@ -1324,7 +1334,7 @@
     {
       "kind": "env",
       "name": "AFK_IMAGE_ALLOW_DAEMON",
-      "source": "src/config/env.auth.ts"
+      "source": "src/config/env.tool-caps.ts"
     },
     {
       "kind": "env",
@@ -1334,12 +1344,12 @@
     {
       "kind": "env",
       "name": "AFK_IMAGE_SESSION_LIMIT",
-      "source": "src/config/env.auth.ts"
+      "source": "src/config/env.tool-caps.ts"
     },
     {
       "kind": "env",
       "name": "AFK_INLINE_IMAGES",
-      "source": "src/config/env.auth.ts"
+      "source": "src/config/env.tool-caps.ts"
     },
     {
       "kind": "env",
@@ -1605,6 +1615,16 @@
       "kind": "env",
       "name": "AFK_MODEL_TTFB_TIMEOUT_MS",
       "source": "src/config/env.model-tiers.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_NARRATE_ENABLED",
+      "source": "src/config/env.model-tiers.suggest.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_NATIVE_CACHE_DIR",
+      "source": "src/config/env.paths.ts"
     },
     {
       "kind": "env",
@@ -5138,7 +5158,42 @@
     },
     {
       "kind": "tool",
+      "name": "desktop_cursor_position",
+      "source": "src/agent/tools/schemas.desktop-tools.ts"
+    },
+    {
+      "kind": "tool",
+      "name": "desktop_key",
+      "source": "src/agent/tools/schemas.desktop-tools.ts"
+    },
+    {
+      "kind": "tool",
+      "name": "desktop_mouse_click",
+      "source": "src/agent/tools/schemas.desktop-tools.ts"
+    },
+    {
+      "kind": "tool",
+      "name": "desktop_mouse_drag",
+      "source": "src/agent/tools/schemas.desktop-tools.ts"
+    },
+    {
+      "kind": "tool",
+      "name": "desktop_mouse_move",
+      "source": "src/agent/tools/schemas.desktop-tools.ts"
+    },
+    {
+      "kind": "tool",
       "name": "desktop_screenshot",
+      "source": "src/agent/tools/schemas.desktop-tools.ts"
+    },
+    {
+      "kind": "tool",
+      "name": "desktop_scroll",
+      "source": "src/agent/tools/schemas.desktop-tools.ts"
+    },
+    {
+      "kind": "tool",
+      "name": "desktop_type",
       "source": "src/agent/tools/schemas.desktop-tools.ts"
     },
     {

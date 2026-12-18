@@ -1,4 +1,5 @@
 import type { AnthropicMessagesCreateParams } from '../types.js';
+import { recordRequestWait, RequestTrace } from '../../shared/request-trace.js';
 import { sleepWithAbort } from '../../shared/sleep-with-abort.js';
 import { jitterBackoff } from '../overload-pause.js';
 import { OVERLOAD_BASE_DELAY_MS, OVERLOAD_MAX_RETRIES, isTransientServerError } from './retry-budget.js';
@@ -9,6 +10,11 @@ import { ensureError } from '../../../../utils/errors.js';
 
 export class ConnectionOverloadExhaustedError extends Error {
   constructor() { super('Connection-phase overload budget exhausted'); this.name = 'ConnectionOverloadExhaustedError'; }
+}
+
+/** Thrown when `shouldStop` returns true during a connection-phase retry backoff. */
+export class ConnectionDeadlineError extends Error {
+  constructor() { super('Connection-phase retry stopped by persistent deadline'); this.name = 'ConnectionDeadlineError'; }
 }
 
 export interface ConnectionRetryInfo { attempt: number; delayMs: number; error: Error }
@@ -25,6 +31,9 @@ export async function createWithRetry(
   turnSignal: AbortSignal,
   onConnectionRetry?: (info: ConnectionRetryInfo) => void,
   onLifecycle?: (info: ConnectionLifecycleInfo) => void,
+  /** Optional persistent-deadline gate: called after each retry sleep; when it returns
+   * true the connection phase aborts and the caller surfaces a `deadline` outcome. */
+  shouldStop?: () => Promise<boolean>,
 ): Promise<AsyncIterable<unknown>> {
   const budget = new ConnectionRetryBudget();
   let overloadAttempts = 0;
@@ -36,8 +45,13 @@ export async function createWithRetry(
   };
   for (;;) {
     if (delay > 0) {
+      const start = Date.now();
       await sleepWithAbort(delay, turnSignal);
+      recordRequestWait('connectionBackoffMs', start);
       if (turnSignal.aborted) throw new Error('aborted');
+      // Persistent-mode deadline gate: recheck after backoff sleep so a request
+      // that retries past the deadline surfaces 'deadline' rather than re-sending.
+      if (shouldStop && await shouldStop()) throw new ConnectionDeadlineError();
       if (lastConnectionError && budget.budgetMs !== undefined && !budget.canRetry(0, 0)) {
         notify({ phase: 'connection_budget_exhausted', metadata: connectionFailureMetadata(lastConnectionError, budget, client.baseURL) });
         throw lastConnectionError;
@@ -46,6 +60,7 @@ export async function createWithRetry(
     try {
       // Invariant: tools execute client-side only after consumeRoundStream completes
       // (loop.ts -> runToolRound). Reopening before receiving the stream cannot replay tool side effects.
+      if (connectionAttempts || overloadAttempts) RequestTrace.connectionRetry();
       const stream = await Promise.resolve(
         withoutSdkThinkingDeprecationWarning(() => client.messages.create(params, { headers, signal: requestSignal })),
       ) as AsyncIterable<unknown>;

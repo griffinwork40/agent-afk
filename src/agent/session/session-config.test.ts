@@ -182,8 +182,8 @@ describe('setPermissionMode', () => {
 
   it('calls provider setPermissionMode', async () => {
     const { deps, providerQuery } = makeMockDeps();
-    await setPermissionMode('default', deps);
-    expect(providerQuery.setPermissionMode).toHaveBeenCalledWith('default');
+    await setPermissionMode('bypassPermissions', deps);
+    expect(providerQuery.setPermissionMode).toHaveBeenCalledWith('bypassPermissions');
   });
 
   it('pushes a plan_mode sideband event with mode "plan" when entering plan', async () => {
@@ -194,14 +194,14 @@ describe('setPermissionMode', () => {
 
   it('pushes a plan_mode sideband event with the actual mode when leaving plan', async () => {
     const { deps, pushSidebandEvent } = makeMockDeps();
-    await setPermissionMode('default', deps);
-    expect(pushSidebandEvent).toHaveBeenCalledWith({ type: 'plan_mode', mode: 'default' });
-  });
-
-  it('pushes the actual mode for any non-plan permission mode', async () => {
-    const { deps, pushSidebandEvent } = makeMockDeps();
     await setPermissionMode('bypassPermissions', deps);
     expect(pushSidebandEvent).toHaveBeenCalledWith({ type: 'plan_mode', mode: 'bypassPermissions' });
+  });
+
+  it('pushes the actual mode for a non-plan permission mode (acceptEdits)', async () => {
+    const { deps, pushSidebandEvent } = makeMockDeps();
+    await setPermissionMode('acceptEdits', deps);
+    expect(pushSidebandEvent).toHaveBeenCalledWith({ type: 'plan_mode', mode: 'acceptEdits' });
   });
 });
 
@@ -294,7 +294,7 @@ describe('takePendingPlanExitSeed', () => {
 
   it('atomically drains the seed — a second call returns undefined', async () => {
     const { deps, planExit } = makeMockDeps();
-    planExit.requestImplementSeed('do it', 'default');
+    planExit.requestImplementSeed('do it', 'bypassPermissions');
     await takePendingPlanExitSeed(deps);
     expect(await takePendingPlanExitSeed(deps)).toBeUndefined();
   });
@@ -313,7 +313,7 @@ describe('takePendingPlanExitSeed', () => {
         setPermissionMode: vi.fn().mockRejectedValue(new Error('provider refused')),
       },
     });
-    planExit.requestImplementSeed('go', 'default');
+    planExit.requestImplementSeed('go', 'bypassPermissions');
     const result = await takePendingPlanExitSeed(deps);
     expect(result).toBeUndefined();
     // Seed must have been consumed — no second attempt possible.

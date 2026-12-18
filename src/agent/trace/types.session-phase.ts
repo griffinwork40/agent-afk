@@ -44,6 +44,9 @@ export type SessionPhaseName =
   | 'loop_start'
   | 'loop_end'
   | 'model_ttfb'
+  // Per stream attempt, joined to model_ttfb by metadata.requestId (docs/afk-witness.md).
+  | 'model_request_start'
+  | 'model_request_done'
   | 'context_pressure_wind_down'
   | 'context_pressure_relief'
   | 'catalog_model_upgrade'
@@ -388,6 +391,20 @@ export type SessionPhaseName =
   // `metadata.status`: HTTP status (401 or 403).
   // `metadata.authMode`: 'oauth' | 'api-key'. PURE OBSERVABILITY.
   | 'auth_retry_outcome'
+  // Emitted instead of `auth_retry_outcome` when the client is already closed
+  // before any 401/403 is seen (the early-exit isClosed() check inside the
+  // event loop). No `status` because no auth error was observed; `outcome` is
+  // encoded in the phase name. `metadata.authMode` only. PURE OBSERVABILITY.
+  | 'auth_retry_closed'
+  // Pre-delay sentinel for the cache-bypass second-refresh path (#5558).
+  // Emitted synchronously BEFORE the `setTimeoutPromise(CACHE_BYPASS_DELAY_MS)`
+  // so trace analytics can distinguish 'we are about to wait' from the terminal
+  // `auth_retry_outcome` that follows. Using a distinct phase name means
+  // `outcome !== 'cache-bypass-delay'` filters are no longer needed to isolate
+  // terminal outcomes from the sentinel. `metadata.status` and
+  // `metadata.authMode` match the `auth_retry_outcome` convention.
+  // PURE OBSERVABILITY.
+  | 'auth_retry_cache_bypass'
   // Closed-router credential rotation attempt (#5048). Single event emitted
   // fire-and-forget by `tryClosedRouterRotate` on every failure path so that
   // `afk trace show` can confirm rotation was attempted and why it did not
@@ -469,9 +486,18 @@ export interface SessionPhasePayload {
    * `'main'` for a top-level session, `'subagent'` for a forked child
    * (derived from `parentSessionId`). Answers "main session or subagent?"
    * orthogonally to `origin` — a subagent forked under a Telegram session is
-   * `{ origin: 'telegram', actor: 'subagent' }`.
+   * `{ origin: 'telegram', actor: 'subagent' }`. Also set on
+   * `session_id_assigned`, derived there from `subagentId` instead (a stub-
+   * parented fork has no `parentSessionId`). Absent on older traces.
    */
   actor?: 'main' | 'subagent';
+  /**
+   * The emitting fork's own subagent id. Set ONLY on `session_id_assigned`
+   * events written by a forked child into its parent's trace, so readers can
+   * tell a child's provider id from the root's. Absent for a top-level session
+   * and on older traces.
+   */
+  subagentId?: string;
   /**
    * Provider-issued session id. Set ONLY on `session_id_assigned` events —
    * the canonical durable bridge between a trace file (keyed by its directory

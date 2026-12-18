@@ -1,5 +1,6 @@
 /** Exercise Commander with no real config, network, auth, browser or subprocess. */
 import { spawnSync } from 'node:child_process';
+import { resolve } from 'node:path';
 import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkGmail, type GmailAccount } from '../../gmail/health.js';
@@ -213,7 +214,7 @@ describe('legacy commands', () => {
   });
 
   it.each(['set-default', 'set-accounts'])('blocks invalid emails and ignored writes: %s', async command => {
-    for (const value of ['@', '@bad', 'bad@', 'a@@b', 'bad', `${alice}\nAFK_GMAIL_ALLOW_SEND=1`]) {
+    for (const value of ['@', '@bad', 'bad@', 'a@@b', 'foo@@bar', 'foo@bar@', 'bad', `${alice}\nAFK_GMAIL_ALLOW_SEND=1`]) {
       expect(await run(command, value)).toMatchObject({ ok: false, reason: 'invalid-email' });
     }
     vi.mocked(readGmailPolicy).mockReturnValue({ accounts: [] });
@@ -254,7 +255,7 @@ describe('managed install and terminal-only auth', () => {
     vi.mocked(spawnSync).mockReturnValue({ status: 0 } as ReturnType<typeof spawnSync>);
     const opts = expect.objectContaining({ stdio: 'ignore', shell: false, env: { HOME: '/mock' } });
     expect(await run('import-client', '/tmp/client file.json')).toEqual({ ok: true });
-    expect(spawnSync).toHaveBeenLastCalledWith('/managed/gog', ['auth', 'credentials', 'set', '/tmp/client file.json', '--no-input'], opts);
+    expect(spawnSync).toHaveBeenLastCalledWith('/managed/gog', ['auth', 'credentials', 'set', resolve('/tmp/client file.json'), '--no-input'], opts);
     expect(await run('authorize', alice)).toEqual({ ok: true });
     const args = ['auth', 'add', alice, '--services', 'gmail', '--gmail-scope=readonly', '--force-consent'];
     expect(spawnSync).toHaveBeenLastCalledWith('/managed/gog', [...args, '--no-input'], opts);

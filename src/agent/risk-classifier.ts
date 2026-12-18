@@ -277,6 +277,25 @@ export function classifyRisk(
 }
 
 /**
+ * Classify desktop tools. Returns a verdict for any `desktop_*` tool, or
+ * `undefined` for non-desktop tools so the caller falls through.
+ *
+ * Contract: desktop_screenshot and desktop_cursor_position are read-only
+ * ('safe'). All other desktop_ tools mutate host state via mouse/keyboard
+ * events, so they are 'medium'. Input tools require Accessibility permission
+ * and are gated by AFK_DESKTOP_ENABLED in desktop-provider.ts.
+ */
+function classifyDesktop(tool: string): RiskVerdict | undefined {
+  if (!tool.startsWith('desktop_')) return undefined;
+  if (tool === 'desktop_screenshot' || tool === 'desktop_cursor_position') {
+    return { level: 'safe', category: 'read-only' };
+  }
+  // 'browser-action' is the closest existing category for UI-automation
+  // tools that mutate host state via mouse/keyboard events.
+  return { level: 'medium', category: 'browser-action' };
+}
+
+/**
  * Like {@link classifyRisk}, but also returns a short concrete `reason` naming
  * the rule that fired (always set for `'high'`) so callers can show exactly
  * which rule produced the level.
@@ -409,12 +428,9 @@ export function classifyRiskDetailed(
     return { level: 'safe', category: 'read-only' };
   }
 
-  // ---- desktop capture -----------------------------------------------------
-  // desktop_screenshot reads pixels and changes nothing on the host, so it is
-  // 'safe' like browser_screenshot. Unlike a browser screenshot it can show
-  // anything on the operator's screen, which is why the capability stays off
-  // until AFK_DESKTOP_ENABLED is set (see handlers/desktop-provider.ts).
-  if (tool === 'desktop_screenshot') return { level: 'safe', category: 'read-only' };
+  // ---- desktop tools -------------------------------------------------------
+  const desktopVerdict = classifyDesktop(tool);
+  if (desktopVerdict) return desktopVerdict;
 
   // ---- web_scrape ----------------------------------------------------------
   // web_scrape issues outbound HTTP requests (and optionally headless-browser

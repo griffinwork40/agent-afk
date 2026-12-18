@@ -28,6 +28,7 @@ vi.mock('../../agent/memory/index.js', () => ({
   injectHotMemory: (config: unknown) => config,
   injectEpisodeRecall: (config: unknown) => config,
   injectGoalPrompt: (config: unknown) => config,
+  injectProjectRecall: (config: unknown) => config,
 }));
 vi.mock('../../agent/state/state-store.js', () => ({ StateStore: class { close(): void {} } }));
 vi.mock('../../agent/workspace/workspace-store.js', () => ({ WorkspaceStore: class { close(): void {} } }));

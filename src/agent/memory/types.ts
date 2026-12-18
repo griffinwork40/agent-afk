@@ -99,6 +99,8 @@ export type SourceSurface = 'cli' | 'telegram' | 'daemon' | 'afk' | 'episode-syn
 
 export interface SearchOpts {
   category?: FactCategory;
+  /** Exclude rows of this category inside the query, so they never consume `limit` slots. */
+  excludeCategory?: FactCategory;
   since?: string;
   limit?: number;
   /** Filter by exact source_surface value; limits access-count side effects to matching rows. */

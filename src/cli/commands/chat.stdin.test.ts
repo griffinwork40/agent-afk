@@ -86,6 +86,7 @@ vi.mock('../../agent/memory/index.js', () => ({
   injectHotMemory: (c: unknown) => c,
   injectEpisodeRecall: (c: unknown) => c,
   injectGoalPrompt: (config: unknown) => config,
+  injectProjectRecall: (c: unknown) => c,
   MEMORY_TOOL_NAMES: [],
   // The (unmocked) openai-compatible provider imports these from memory/index.js
   // at module load; empty/no-op stubs keep the mocked memory tool universe empty.

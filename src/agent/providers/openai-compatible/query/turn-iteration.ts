@@ -53,10 +53,13 @@ import {
   getEndpointSemaphore,
   type EndpointSemaphore,
 } from '../../../../config/endpoint-semaphore.js';
+import { recordRequestWait } from '../../shared/request-trace.js';
+import { resolveReasoningEffort } from './model-params.js';
 import { emitSessionPhase } from '../../../trace/emit.js';
 
 /** Live accessors the iteration driver needs from the owning query instance. */
 export interface IterationContext {
+  readonly turnTrace?: import('../../shared/turn-trace.js').TurnTrace | undefined;
   /** File-checkpoint linker for the pushed user turn; absent in tests and when unwired. */
   readonly checkpoint?: { linkUserTurn(message: object, messageIndex: number): void };
   /** Current model id — mutable between turns via setModel. */
@@ -161,7 +164,8 @@ function wrapCreateStreamWithSemaphore<TEvent>(
   if (sem === null) return createStream;
   return async (streamSignal: AbortSignal) => {
     const waitStart = Date.now();
-    await sem.acquire(signal);
+    try { await sem.acquire(signal); }
+    finally { recordRequestWait('semaphoreMs', waitStart); }
     const waitMs = Date.now() - waitStart;
     if (waitMs > 0) {
       void emitSessionPhase(traceWriter, {
@@ -210,6 +214,7 @@ export async function* runIteration(
   vision: boolean,
   windDown: typeof TOOL_USE_LOOP_CAPPED | typeof SOFT_DEADLINE_WIND_DOWN | typeof CONTEXT_PRESSURE_WIND_DOWN | null,
   synthesisTurns?: OpenAIMessage[],
+  shouldStop?: () => Promise<boolean>,
 ): AsyncGenerator<ProviderEvent, IterationResult | null> {
   ctx.journal.sync(ctx.priorTurns); // commit point: what is about to be sent
   const messages = buildMessages({
@@ -254,7 +259,11 @@ export async function* runIteration(
     initSessionId: ctx.initSessionId,
     currentModel: ctx.currentModel,
     endpoint: ctx.client.baseURL,
+    requests: ctx.turnTrace?.requests,
+    subagentId: ctx.opts.config.subagentId,
+    effort: resolveReasoningEffort(ctx.opts.config.effort, ctx.currentModel),
     isClosed: () => ctx.closed,
+    shouldStop,
   };
 
   // Per-endpoint concurrency semaphore (#3886). The key is `openaiBaseUrl`
@@ -296,7 +305,9 @@ export async function* runIteration(
         ctx.currentModel,
         semBaseUrl,
       ),
-      translate: (event, state) => {
+      translate: (event, state, request) => {
+        const u = event.response?.usage;
+        if (u) request?.usage(u.input_tokens, u.output_tokens, u.input_tokens_details?.cached_tokens, u.input_tokens_details?.cache_write_tokens);
         ctx.fastTier.observeResponsesEvent(event);
         return translateResponsesEvent(event, state, ctx.initSessionId);
       },
@@ -324,7 +335,9 @@ export async function* runIteration(
         ctx.currentModel,
         semBaseUrl,
       ),
-      translate: (event, state) => {
+      translate: (event, state, request) => {
+        const u = event.usage;
+        if (u) request?.usage(u.prompt_tokens, u.completion_tokens, u.prompt_tokens_details?.cached_tokens, u.prompt_tokens_details?.cache_write_tokens);
         ctx.fastTier.observeChatChunk(event);
         return translateChunk(event, state, ctx.initSessionId);
       },

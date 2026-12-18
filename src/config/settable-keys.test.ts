@@ -482,7 +482,7 @@ const LOADER_KEYS: readonly string[] = [
   // json-tier-parse.interactive.ts
   'interactive.worktreeAutoname', 'interactive.worktreeBranchPrefix',
   'interactive.worktreeBase', 'interactive.worktreeOnExit',
-  'interactive.suggestGhost', 'interactive.thinkingUi',
+  'interactive.suggestGhost', 'interactive.liveNarration', 'interactive.thinkingUi',
   // config-menu-tools.ts (operator tool deny)
   'tools.usageAwareness', 'tools.disabled', 'tools.disabledBySlot',
   // Human-tier object keys

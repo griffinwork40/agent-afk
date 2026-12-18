@@ -372,6 +372,49 @@ describe('buildArgv', () => {
     expect(result.argv).toContain('5');
   });
 
+  describe('optional positional gaps', () => {
+    function getOptionalPositionalsTool() {
+      const vr = validateManifest({
+        schemaVersion: SCHEMA_VERSION,
+        namespace: 'x',
+        displayName: 'X',
+        description: 'X CLI.',
+        entries: [
+          {
+            name: 'copy',
+            displayName: 'Copy',
+            description: 'Copy items.',
+            cmd: ['copy'],
+            risk: 'write' as const,
+            outputMode: 'text' as const,
+            fixedFlags: [],
+            args: {
+              src: { type: 'string' as const, required: true, positional: 0, length: { maxLength: 64 } },
+              dest: { type: 'string' as const, required: false, positional: 1, length: { maxLength: 64 } },
+              mode: { type: 'string' as const, required: false, positional: 2, length: { maxLength: 64 } },
+            },
+          },
+        ],
+      });
+      if (!vr.ok) throw new Error(vr.errors.join('\n'));
+      const cr = compileManifest(vr.manifest);
+      if (!cr.ok) throw new Error(cr.errors.join('\n'));
+      return cr.tools[0]!;
+    }
+
+    it('errors instead of shifting a later positional into an omitted slot', () => {
+      const result = buildArgv(getOptionalPositionalsTool(), { src: 'a', mode: 'fast' });
+      expect('error' in result).toBe(true);
+      if ('error' in result) expect(result.error).toMatch(/'mode' requires 'dest'/);
+    });
+
+    it('allows trailing optional positionals to be omitted', () => {
+      const result = buildArgv(getOptionalPositionalsTool(), { src: 'a', dest: 'b' });
+      if (!('argv' in result)) throw new Error('expected argv');
+      expect(result.argv).toEqual(['copy', '--', 'a', 'b']);
+    });
+  });
+
   it('is deterministic: same input produces identical argv', () => {
     const tool = getSearchTool();
     const input = { query: 'test', max_results: 5, verbose: true };

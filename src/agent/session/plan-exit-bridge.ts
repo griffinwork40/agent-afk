@@ -40,9 +40,9 @@ export class PlanExitBridge {
    * mode. Captured by {@link recordModeTransition} on the transition INTO
    * 'plan' (covering every entry path — `/plan`, free-text `/plan`, Shift+Tab)
    * and read by an approved plan-exit ({@link getPrePlanMode}) so the
-   * implement-turn restores it instead of forcing 'default'. `undefined` until
+   * implement-turn restores it instead of forcing 'acceptEdits'. `undefined` until
    * the first plan-entry, and reset to `undefined` when the prior mode is not
-   * directly restorable by a bare flip, so restore falls back to 'default'.
+   * directly restorable by a bare flip, so restore falls back to 'acceptEdits'.
    */
   private prePlanMode: PermissionMode | undefined;
 
@@ -67,7 +67,7 @@ export class PlanExitBridge {
    * The permission mode the session was in immediately before entering plan
    * mode, or `undefined` if none was captured (never entered plan, or the prior
    * mode was not directly restorable). An approved plan-exit restores this;
-   * callers fall back to 'default' on `undefined`.
+   * callers fall back to 'bypassPermissions' on `undefined`.
    */
   getPrePlanMode(): PermissionMode | undefined {
     return this.prePlanMode;

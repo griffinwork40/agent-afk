@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { AgentSession } from './agent-session.js';
 import { createMockProvider } from '../__fixtures__/mock-provider.js';
 import { readSessionMeta, readSessionStart } from './session-meta.js';
+import { waitFor } from '../../__test-utils__/wait-for.js';
 
 const repos: string[] = [];
 function git(cwd: string, ...args: string[]): string {
@@ -55,7 +56,7 @@ describe('session initialization git baseline', () => {
       git(cwd, 'switch', '-c', 'after-init');
       expect(commit(cwd)).not.toBe(headSha);
       await turn(session);
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(readSessionStart(sessionId)).toMatchObject({ branch: 'main', headSha });
       });
       const start = readSessionStart(sessionId)!;
@@ -84,7 +85,7 @@ describe('session initialization git baseline', () => {
       await session.waitForInitialization();
       expect(commit(cwd)).not.toBe(resetHead);
       await turn(session);
-      await vi.waitFor(() => {
+      await waitFor(() => {
         expect(readSessionStart(sessionId)?.headSha).toBe(resetHead);
       });
     } finally {
