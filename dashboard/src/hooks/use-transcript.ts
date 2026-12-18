@@ -21,8 +21,10 @@ import type { ChoiceRequest, CommandProgress } from '@/hooks/use-choice-progress
 import type { StreamStatus } from '@/hooks/use-sse-stream';
 import {
   accumulateTotals,
+  interruptedTurnItem,
   ledgerRecordToItem,
   resetIdCounter,
+  turnOpenAfter,
 } from '@/lib/ledger-adapter';
 import type { LedgerRecordLike, SessionTotals, SubagentIndex, ToolIndex, TranscriptItem } from '@/lib/ledger-adapter';
 
@@ -84,6 +86,7 @@ export function useTranscript(sessionId: string | null, onReset?: () => void): U
   const subagentIndexRef = useRef<SubagentIndex>(new Map());
 
   const processedCountRef = useRef(0);
+  const turnOpenRef = useRef(false);
   const clear = useCallback(() => {
     if (!sessionId) return;
     // Server replaces the web transcript projection before returning clear.
@@ -101,6 +104,7 @@ export function useTranscript(sessionId: string | null, onReset?: () => void): U
   useEffect(() => {
     resetIdCounter();
     processedCountRef.current = 0;
+    turnOpenRef.current = false;
     toolIndexRef.current = new Map();
     subagentIndexRef.current = new Map();
     setItems([]);
@@ -136,6 +140,12 @@ export function useTranscript(sessionId: string | null, onReset?: () => void): U
           frame.type?.startsWith('live_')) continue;
       const record = (frame.record ?? raw) as LedgerRecordLike;
       const isReplay = frame.replay === true;
+      const cut = interruptedTurnItem(record, turnOpenRef.current);
+      if (cut) {
+        newItems.push(cut);
+        nextTurnActive = false;
+      }
+      turnOpenRef.current = turnOpenAfter(record, turnOpenRef.current);
 
       // Track turn activity: user records start a turn; done/error records end it.
       if (record.kind === 'user') {
