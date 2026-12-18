@@ -11,6 +11,7 @@
 import { promises as fs } from 'fs';
 import type { ToolHandler, ToolHandlerContext } from '../types.js';
 import { resolveAndContain } from './_cwd-utils.js';
+import { filePathArgWithPathAlias } from './_file-path-arg.js';
 import { fsErrorToToolResult } from './_fs-error.js';
 import { errorMessage } from '../../../utils/errors.js';
 
@@ -44,13 +45,18 @@ const readFileImpl = async (
   }
 
   const obj = input as Record<string, unknown>;
-  const rawFilePath = obj['file_path'];
+  // Tolerance for a common model mistake: grep/glob/list_directory take `path`
+  // while read_file takes `file_path`. When file_path is absent and path is a
+  // string, treat path as file_path. file_path always wins when both are present.
+  const rawFilePath = filePathArgWithPathAlias(obj);
   const offset = obj['offset'] ?? 1;
   const limit = obj['limit'] ?? 2000;
 
   // Validate required field
   if (typeof rawFilePath !== 'string') {
-    return { content: 'Invalid input: file_path must be a string', isError: true };
+    const receivedKeys = Object.keys(obj);
+    const keyHint = receivedKeys.length > 0 ? ` (received keys: ${receivedKeys.join(', ')})` : '';
+    return { content: `Invalid input: file_path must be a string${keyHint}`, isError: true };
   }
 
   // Validate optional fields
