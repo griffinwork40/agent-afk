@@ -409,6 +409,7 @@ describe('SessionPhaseName union ↔ SessionPhaseNameSchema parity', () => {
     subagent_model_fallback: true,
     model_fallback: true,
     round_cap_notice_dropped: true,
+    truncation_recovery: true,
     continuation_settle_degraded: true,
     continuation_worktree: true,
     prompt_fragment_sizes: true,
