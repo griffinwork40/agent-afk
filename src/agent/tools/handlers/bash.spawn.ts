@@ -148,11 +148,13 @@ export function spawnBashProcess(
     proc = spawn(command, { shell: true, ...spawnBaseOpts });
   } catch (err) {
     if (!isE2Big(err)) throw err;
-    // E2BIG fallback: write the command to a temp script and exec sh on it.
-    // spawnViaScriptFile deletes the file in its finally block; the kernel
-    // holds the inode open in the child's fd table until it exits.
+    // E2BIG fallback: write the command to a temp script and run the same
+    // shell on it. `shell: true` means /bin/sh on POSIX (Node's own choice),
+    // so name it explicitly: a bare `sh` would be looked up on the child's
+    // PATH and could be a different shell. The script file is removed when
+    // the child closes.
     debugLog(`[bash] E2BIG fallback: command ${Buffer.byteLength(command, 'utf-8')} bytes → script file`);
-    proc = spawnViaScriptFile(command, spawnBaseOpts);
+    proc = spawnViaScriptFile(command, spawnBaseOpts, '/bin/sh');
   }
 
   // unref() so Node's event loop doesn't hold open the process handle after
