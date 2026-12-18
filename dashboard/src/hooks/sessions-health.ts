@@ -49,14 +49,26 @@ export function getStartedSessionsSeq(): number {
   return startedSeq;
 }
 
+/** Delay before the second look after a stream ends (see refreshSessionsNow). */
+export const END_FOLLOW_UP_MS = 1_500;
+let followUpTimer: ReturnType<typeof setTimeout> | undefined;
+
 /**
- * Ask the session-list poll to run now (no-op before the list hook mounts).
- * The event stream calls this when a session's stream ends: a clean end frame
- * is also what a graceful server shutdown looks like, and only the list poll
- * can tell "this session finished" from "the server is gone".
+ * Ask the session-list poll to run now, and once more shortly after (no-op
+ * before the list hook mounts). The event stream calls this when a session's
+ * stream ends.
+ *
+ * Contract: a clean end frame is also what a graceful server shutdown looks
+ * like, and only the list poll can tell "this session finished" from "the
+ * server is gone". One look is not enough: a server that is shutting down
+ * still answers requests for a moment after it has closed its sessions
+ * (observed: 200 at +144 ms, connection refused after), so the immediate
+ * poll succeeds and the outage would wait for the regular 10 s poll.
  */
 export function refreshSessionsNow(): void {
   healthSnapshot.refresh();
+  clearTimeout(followUpTimer);
+  followUpTimer = setTimeout(() => healthSnapshot.refresh(), END_FOLLOW_UP_MS);
 }
 
 export function useSessionsHealth(): SessionsHealth {
