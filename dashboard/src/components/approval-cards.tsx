@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { AlertTriangle, X } from 'lucide-react';
+import { AlertTriangle, HelpCircle, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { apiFetch } from '@/lib/api';
 import { describeFailure } from '@/lib/describe-failure';
@@ -58,10 +58,16 @@ function ApprovalCard({
 
   const type = request.type ?? 'confirm';
 
+  // D6: question-type approvals (choice, multi_choice, text, number) use a
+  // question-mark icon and a neutral dialog label; only 'confirm' type uses
+  // the warning triangle and "Approval required" framing.
+  const isQuestion = type === 'choice' || type === 'multi_choice' || type === 'text' || type === 'number';
+  const dialogLabel = request.title || (isQuestion ? 'Question' : 'Approval required');
+
   return (
     <div
       role="dialog"
-      aria-label={request.title || 'Approval required'}
+      aria-label={dialogLabel}
       aria-busy={busy}
       tabIndex={0}
       onKeyDown={e => {
@@ -72,12 +78,18 @@ function ApprovalCard({
         }
       }}
       className={cn(
-        'rounded-lg border-2 border-yellow-500/60 bg-yellow-500/5 p-3 text-sm',
+        'rounded-lg border-2 p-3 text-sm',
+        isQuestion
+          ? 'border-blue-500/60 bg-blue-500/5'
+          : 'border-yellow-500/60 bg-yellow-500/5',
         'flex flex-col gap-2 focus-visible:outline-2 focus-visible:outline-ring [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-ring',
       )}
     >
       <div className="flex items-start gap-2">
-        <AlertTriangle className="h-4 w-4 text-yellow-500 mt-0.5 shrink-0" />
+        {isQuestion
+          ? <HelpCircle className="h-4 w-4 text-blue-400 mt-0.5 shrink-0" />
+          : <AlertTriangle className="h-4 w-4 text-yellow-500 mt-0.5 shrink-0" />
+        }
         <div className="flex-1 min-w-0">
           {request.title && (
             <p className="font-semibold text-foreground">{request.title}</p>
