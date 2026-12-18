@@ -64,11 +64,16 @@ export interface SessionOwnerOptions {
   /**
    * Permission mode for browser-started sessions.
    *
-   * Contract: the default is 'default' — REAL approvals. A tool needing consent
-   * raises an elicitation, the bridge holds it, and the browser renders a card.
-   * Choosing 'bypassPermissions' here would make a loopback page able to run any
-   * tool with no consent step, so it must be an explicit operator decision
-   * rather than a default that silently disarms the gate.
+   * `afk web` always passes this explicitly: it resolves the operator's
+   * configured `permissionMode` from `afk.config.json` (defaulting to
+   * `'bypassPermissions'` for new installs via `DEFAULT_CLI_PERMISSION_MODE`)
+   * and the `--bypass-permissions` flag forces `'bypassPermissions'` regardless
+   * of config. When this field is omitted (e.g. library/embedded use), the
+   * in-class fallback is `'bypassPermissions'` — matching the install default
+   * and consistent with `afk serve` (hosted mode), which sets it explicitly.
+   *
+   * Note: 'default' was removed in v6 (`REMOVED_PERMISSION_MODES`). The only
+   * valid values today are `'bypassPermissions'` and `'plan'`.
    */
   permissionMode?: PermissionMode;
   /**
