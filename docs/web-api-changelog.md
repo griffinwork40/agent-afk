@@ -20,6 +20,15 @@
   The dashboard renders it as a notice naming the model the session resumed on
   (the stored model, as in the terminal `/resume`) and the cold prompt cache.
 
+### Unauthenticated browser navigation gets an HTML help page (status unchanged)
+
+- A static-path request that fails authentication and is a navigation
+  (`Sec-Fetch-Mode: navigate`, or no fetch metadata and `Accept` listing
+  `text/html`) now gets a 401 HTML page explaining that the server restarted or
+  the token is wrong, and to reopen the URL `afk web` printed. It carries no
+  token, no script and no session data. Other static requests keep the
+  plain-text 401; `/api/*` keeps the JSON envelope `{ error: "unauthorized" }`.
+
 ## 2026-12-18 — `afk/web-err-server` (stacked on PR #5897)
 
 ### Unified error envelope (additive — no existing codes or statuses renamed)
