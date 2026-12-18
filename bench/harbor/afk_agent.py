@@ -13,7 +13,8 @@ Kwargs (via --agent-kwarg / -ak):
     afk_version npm pin e.g. "5.278.2" (default: latest);
     context_window int override e.g. 128000 (requires agent-afk >= 5.284.0);
     bind_all_slots true|false (default: false; needs context_window): bind every
-        model slot to the model under test so subagents stay on it.
+        model slot to the model under test so subagents stay on it;
+    max_output_tokens int per-reply output cap (needs context_window).
 
 Stream-json done event (cost/token accounting):
     { "type": "done", "metadata": { "totalCostUsd": float|null,
@@ -64,6 +65,7 @@ from harbor.models.agent.context import AgentContext
 from bench.harbor.afk_config import (
     build_config_write_command,
     validate_bind_all_slots,
+    validate_max_output_tokens,
     validate_context_window,
 )
 from bench.harbor.exit_reason import plain_lines
@@ -212,6 +214,7 @@ class AfkAgent(BaseInstalledAgent):
         afk_package: str | None = None,
         context_window: int | None = None,
         bind_all_slots: bool = False,
+        max_output_tokens: int | None = None,
         **kwargs: Any,
     ) -> None:
         self._variant = variant
@@ -224,6 +227,7 @@ class AfkAgent(BaseInstalledAgent):
             raise ValueError("afk_package and afk_version are mutually exclusive")
         self._context_window = validate_context_window(context_window)
         self._bind_all_slots = validate_bind_all_slots(bind_all_slots, self._context_window)
+        self._max_output_tokens = validate_max_output_tokens(max_output_tokens, self._context_window)
         # Accumulated from stream-json for populate_context_post_run
         self._last_done_metadata: dict[str, Any] | None = None
         super().__init__(logs_dir, **kwargs)
@@ -335,6 +339,7 @@ class AfkAgent(BaseInstalledAgent):
                 model_id=self._resolved_model_name() or "",
                 context_window=self._context_window,
                 bind_all_slots=self._bind_all_slots,
+                max_output_tokens=self._max_output_tokens,
             )
             await self.exec_as_agent(environment, command=config_cmd)
 

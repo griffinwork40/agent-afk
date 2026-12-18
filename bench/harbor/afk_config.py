@@ -5,7 +5,8 @@ Extracted from afk_agent.py to keep that file under 350 code lines.
 Public API used by AfkAgent:
     validate_context_window(value) -> int | None
     validate_bind_all_slots(value, context_window) -> bool
-    build_config_write_command(afk_home, model_id, context_window, bind_all_slots) -> str
+    validate_max_output_tokens(value, context_window) -> int | None
+    build_config_write_command(afk_home, model_id, context_window, ...) -> str
 """
 
 from __future__ import annotations
@@ -47,6 +48,30 @@ def validate_context_window(value: int | str | None) -> int | None:
     return n
 
 
+def validate_max_output_tokens(value: int | str | None, context_window: int | None) -> int | None:
+    """Validate the max_output_tokens kwarg (per-reply output cap, in tokens).
+
+    Returns None when unset.  Raises ValueError when it is not a positive
+    integer, is not below context_window, or is set without context_window
+    (the config file is only written when context_window is set).
+    """
+    if value is None:
+        return None
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"max_output_tokens must be a positive integer, got {value!r}")
+    if n <= 0:
+        raise ValueError(f"max_output_tokens must be > 0, got {n}")
+    if context_window is None:
+        raise ValueError("max_output_tokens requires context_window to be set")
+    if n >= context_window:
+        raise ValueError(
+            f"max_output_tokens ({n}) must be below context_window ({context_window})"
+        )
+    return n
+
+
 def validate_bind_all_slots(value: bool | str | None, context_window: int | None) -> bool:
     """Coerce the bind_all_slots kwarg (Harbor passes --ak values as strings).
 
@@ -73,6 +98,7 @@ def build_config_write_command(
     model_id: str,
     context_window: int,
     bind_all_slots: bool = False,
+    max_output_tokens: int | None = None,
 ) -> str:
     """Return a POSIX shell command that writes $AFK_HOME/config/afk.config.json.
 
@@ -89,12 +115,18 @@ def build_config_write_command(
         AFK_PROVIDER=openai-compatible.
 
     bind_all_slots=True writes the same binding to every slot in ALL_SLOTS.
+
+    max_output_tokens adds `maxOutputTokens` to each binding
+    (maxOutputTokensOverrideFor, src/agent/session/model-slots.ts).  Without
+    it afk asks an unknown model for up to 64,000 output tokens per reply.
     """
     binding = {
         "id": model_id,
         "provider": "openai",
         "contextWindow": context_window,
     }
+    if max_output_tokens is not None:
+        binding["maxOutputTokens"] = max_output_tokens
     # bind_all_slots: also point small/medium/large and the `subagent` routing
     # slot at the same model, so a child dispatched by tier name (or by default)
     # stays on the model under test instead of resolving to a Claude id the
