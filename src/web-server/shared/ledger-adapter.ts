@@ -249,6 +249,25 @@ function reopenedItem(record: LedgerRecordLike): TranscriptItem {
 }
 
 /**
+ * Contract: a turn whose `user` record is followed by `closed` or `reopened`
+ * with no `done`/`error` between them was cut off when its process stopped.
+ * Callers track whether a turn is open and ask for this notice on those two
+ * kinds. A process killed outright writes no `closed`, so such a turn stays
+ * open (still "running") until the session is resumed.
+ */
+export function interruptedTurnItem(record: LedgerRecordLike, turnOpen: boolean): TranscriptItem | undefined {
+  if (!turnOpen || (record.kind !== 'closed' && record.kind !== 'reopened')) return undefined;
+  return { kind: 'stopped', id: nextId('n'), text: 'Interrupted: the server stopped before this turn finished' };
+}
+
+/** Whether `record` opens (true), ends (false) or leaves (undefined) a turn. */
+export function turnOpenAfter(record: LedgerRecordLike, open: boolean): boolean {
+  if (record.kind === 'user') return true;
+  if (record.kind === 'done' || record.kind === 'error' || record.kind === 'closed' || record.kind === 'reopened') return false;
+  return open;
+}
+
+/**
  * Render a `done` ledger record to a transcript item.
  * Extracted to keep `ledgerRecordToItem` within the 200-line function ceiling.
  */
@@ -527,7 +546,11 @@ export function ledgerToItems(records: LedgerRecordLike[]): TranscriptItem[] {
   const toolIndex: ToolIndex = new Map();
   const subagentIndex: SubagentIndex = new Map();
   const items: TranscriptItem[] = [];
+  let turnOpen = false;
   for (const record of records) {
+    const cut = interruptedTurnItem(record, turnOpen);
+    if (cut) items.push(cut);
+    turnOpen = turnOpenAfter(record, turnOpen);
     const item = ledgerRecordToItem(record, toolIndex, subagentIndex);
     if (item !== undefined) {
       items.push(item);
