@@ -465,3 +465,217 @@ describe('openRound signature-retry wiring', () => {
     expect((returnValue as { kind: string }).kind).toBe('terminated');
   });
 });
+
+// ---------------------------------------------------------------------------
+// Issue #5815 fix 1: ConnectionDeadlineError in openRound yields turn.completed
+// and returns { kind: 'terminated' } (#4 in the issue body).
+// ---------------------------------------------------------------------------
+
+describe('openRound: ConnectionDeadlineError handler yields turn.completed (#5815)', () => {
+  /** Minimal helpers reused from above. */
+  function makeInput(client: { messages: { create: () => unknown } }) {
+    const abortCtrl = new AbortController();
+    return {
+      client,
+      messages: [{ role: 'user' as const, content: 'hi' }],
+      model: 'claude-sonnet-4-20250514',
+      maxTokens: 1024,
+      system: null,
+      tools: null,
+      thinking: undefined,
+      effort: undefined,
+      temperature: undefined,
+      fastMode: undefined,
+      headers: {} as Record<string, string>,
+      signal: abortCtrl.signal,
+      baseUrl: undefined,
+      traceWriter: null,
+      ctx: { sessionId: 'test-session' },
+      journalSync: undefined,
+    } as never;
+  }
+
+  function makeTurn() {
+    return {
+      windDownReason: null,
+      terminalUsage: () => ({ stopReason: 'end_turn' as const }),
+    } as never;
+  }
+
+  function makeRetry() {
+    return {
+      canRetryTtfb: () => false,
+      ttfbRetries: 0,
+      overloadRetries: 0,
+      streamIncompleteRetries: 0,
+      reset: () => undefined,
+    } as never;
+  }
+
+  async function collectResults(gen: AsyncGenerator<unknown, unknown, void>) {
+    const events: unknown[] = [];
+    let result: IteratorResult<unknown, unknown>;
+    do {
+      result = await gen.next();
+      if (!result.done) events.push(result.value);
+    } while (!result.done);
+    return { events, returnValue: result.value };
+  }
+
+  it('yields turn.completed and returns terminated when the connection phase throws ConnectionDeadlineError', async () => {
+    // Simulate the persistent deadline firing during connection-phase backoff:
+    // createWithRetry throws ConnectionDeadlineError before the stream opens.
+    const { openRound, ConnectionDeadlineError } = await import('./round-request.js');
+    const client = {
+      messages: {
+        create: () => { throw new ConnectionDeadlineError(); },
+      },
+    };
+
+    const gen = openRound({
+      input: makeInput(client),
+      turn: makeTurn(),
+      retry: makeRetry(),
+      ttfbTimeoutMs: 30_000,
+      stallTimeoutMs: 120_000,
+    });
+
+    const { events, returnValue } = await collectResults(gen);
+
+    // Must yield exactly one turn.completed terminal event.
+    const completedEvents = (events as Array<{ type: string }>).filter(
+      (e) => e.type === 'turn.completed',
+    );
+    expect(completedEvents).toHaveLength(1);
+    // Must NOT yield an error event.
+    expect((events as Array<{ type: string }>).filter((e) => e.type === 'error')).toHaveLength(0);
+    // Return kind must be 'terminated'.
+    expect((returnValue as { kind: string }).kind).toBe('terminated');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Issue #5815 fix 2: attemptSignatureRetry passes shouldStopRound to
+// createWithEndpointSemaphore so a deadline mid-retry doesn't re-send (#2).
+// Verified via openRound: when beforeTurnEnd.shouldStopRound is set and the
+// connection phase of the RETRY raises a retryable network error followed by a
+// shouldStop=true check, the turn ends cleanly.
+//
+// Pattern mirrors connection-error.test.ts:324 — vi.useFakeTimers() +
+// vi.runAllTimersAsync() to advance through the retry backoff sleep, plus a
+// vi.fn() shouldStopRound so the invocation count is assertable.
+// ---------------------------------------------------------------------------
+
+// Local stand-in for the SDK's APIConnectionError (same constructor name the
+// classifier keys on; mirrors the stand-in in connection-error.test.ts).
+class APIConnectionError extends Error {
+  readonly status: undefined = undefined;
+  constructor(msg?: string) { super(msg ?? 'Connection error.'); }
+}
+
+describe('openRound signature-retry: shouldStopRound wired into retry connection (#5815)', () => {
+  async function collectResults(gen: AsyncGenerator<unknown, unknown, void>) {
+    const events: unknown[] = [];
+    let result: IteratorResult<unknown, unknown>;
+    do {
+      result = await gen.next();
+      if (!result.done) events.push(result.value);
+    } while (!result.done);
+    return { events, returnValue: result.value };
+  }
+
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('ends the turn cleanly when shouldStopRound fires during the signature-retry connection phase', async () => {
+    // Scenario: call 1 raises invalid-signature → attemptSignatureRetry fires.
+    // Call 2 (the retry) raises a retryable network error (APIConnectionError)
+    // → createWithRetry sleeps for backoff → shouldStop returns true →
+    // ConnectionDeadlineError thrown → openRound catches it and yields
+    // turn.completed cleanly. Two sends, one completion, no error event.
+    vi.useFakeTimers();
+    const { openRound } = await import('./round-request.js');
+
+    const messages: MessageParam[] = [
+      { role: 'user', content: 'turn 1' },
+      {
+        role: 'assistant',
+        content: [
+          { type: 'thinking', thinking: 'r', signature: 's' } as never,
+          { type: 'text', text: 'answer' },
+        ],
+      },
+      { role: 'user', content: 'turn 2' },
+    ];
+
+    let callCount = 0;
+    const client = {
+      messages: {
+        create: () => {
+          callCount++;
+          if (callCount === 1) {
+            // First call: invalid-signature triggers attemptSignatureRetry.
+            const e = new Error('400 Invalid `signature` in `thinking` block');
+            (e as unknown as Record<string, unknown>)['status'] = 400;
+            throw e;
+          }
+          // Retry call: retryable network error — createWithRetry will sleep
+          // for backoff, then shouldStop fires → ConnectionDeadlineError.
+          throw new APIConnectionError();
+        },
+      },
+    };
+
+    const abortCtrl = new AbortController();
+    const shouldStopRound = vi.fn(async () => true);
+    const input = {
+      client,
+      messages,
+      model: 'claude-sonnet-4-20250514',
+      maxTokens: 1024,
+      system: null,
+      tools: null,
+      thinking: undefined,
+      effort: undefined,
+      temperature: undefined,
+      fastMode: undefined,
+      headers: {} as Record<string, string>,
+      signal: abortCtrl.signal,
+      baseUrl: undefined,
+      traceWriter: null,
+      ctx: { sessionId: 'test-session' },
+      journalSync: undefined,
+      beforeTurnEnd: { shouldStopRound },
+    } as never;
+
+    const turn = {
+      windDownReason: null,
+      terminalUsage: () => ({ stopReason: 'end_turn' as const }),
+    } as never;
+
+    const retry = {
+      canRetryTtfb: () => false,
+      ttfbRetries: 0,
+      overloadRetries: 0,
+      streamIncompleteRetries: 0,
+      reset: () => undefined,
+    } as never;
+
+    const gen = openRound({ input, turn, retry, ttfbTimeoutMs: 30_000, stallTimeoutMs: 120_000 });
+    const resultPromise = collectResults(gen);
+    // Advance through createWithRetry's backoff sleep so shouldStop fires.
+    await vi.runAllTimersAsync();
+    const { events, returnValue } = await resultPromise;
+
+    // Two sends: call 1 (signature error) + call 2 (network error on retry).
+    expect(callCount).toBe(2);
+    // shouldStopRound must have been invoked (wired through to createWithRetry).
+    expect(shouldStopRound).toHaveBeenCalled();
+    // Single turn.completed, no error event.
+    const completedEvents = (events as Array<{ type: string }>).filter(
+      (e) => e.type === 'turn.completed',
+    );
+    expect(completedEvents).toHaveLength(1);
+    expect((events as Array<{ type: string }>).filter((e) => e.type === 'error')).toHaveLength(0);
+    expect((returnValue as { kind: string }).kind).toBe('terminated');
+  });
+});

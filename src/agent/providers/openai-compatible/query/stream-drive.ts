@@ -42,7 +42,7 @@ import {
   computeBackoffDelay,
 } from './retry.js';
 import { runConnectionPhase } from './stream-drive.connection.js';
-import { emitAndSleepRetry } from './stream-drive.retry.js';
+import { shouldStopAfterRetrySleep } from './stream-drive.retry.js';
 import { classifyStreamError, type RetryAction } from './stream-drive.stream-error.js';
 
 /** Build the metadata record attached to a stream.retry trace event. */
@@ -102,7 +102,7 @@ export interface StreamDriveContext {
    */
   stallTimeoutMs?: number;
   /**
-   * Optional persistent-deadline gate: called after each connection-phase
+   * Optional persistent-deadline gate: called after each
    * retry sleep; when it returns true the turn ends with the persistent
    * `deadline` outcome instead of re-sending the request.
    */
@@ -122,7 +122,7 @@ export interface StreamDriveContext {
  *
  * Connection phase: {@link runConnectionPhase} (stream-drive.connection.ts).
  * Stream-error classification: {@link classifyStreamError} (stream-drive.stream-error.ts).
- * Emit+sleep helper: {@link emitAndSleepRetry} (stream-drive.retry.ts).
+ * Emit+sleep helper: {@link shouldStopAfterRetrySleep} (stream-drive.retry.ts).
  */
 export async function* driveStream<TEvent>(
   ctx: StreamDriveContext,
@@ -168,12 +168,11 @@ export async function* driveStream<TEvent>(
           streamRetries++;
           yield { type: 'stream.retry', sessionId: ctx.initSessionId };
           const delay = computeBackoffDelay(streamRetries - 1);
-          const userAborted = await emitAndSleepRetry(
-            ctx.traceWriter, ctx.currentModel, delay,
-            ctx.controller.signal, ctx.controller.signal,
+          if (await shouldStopAfterRetrySleep(
+            ctx.traceWriter, ctx.currentModel, delay, ctx.controller.signal,
             { source: 'connection', reason: 'ttfb_timeout', attempt: streamRetries },
-          );
-          if (userAborted) return null;
+            ctx.shouldStop,
+          )) return null;
           continue;
         }
         request?.end('error');
@@ -237,12 +236,10 @@ export async function* driveStream<TEvent>(
         if (action.kind === 'retry') {
           request?.end('retry', action.reason === 'ttfb_timeout' ? 'ttfb' : 'stream');
           yield { type: 'stream.retry', sessionId: ctx.initSessionId };
-          const userAborted = await emitAndSleepRetry(
-            ctx.traceWriter, ctx.currentModel, action.delay,
-            ctx.controller.signal, ctx.controller.signal,
-            buildRetryMeta(action),
-          );
-          if (userAborted) return null;
+          if (await shouldStopAfterRetrySleep(
+            ctx.traceWriter, ctx.currentModel, action.delay, ctx.controller.signal,
+            buildRetryMeta(action), ctx.shouldStop,
+          )) return null;
           continue;
         }
         if (action.kind === 'fatal') {
