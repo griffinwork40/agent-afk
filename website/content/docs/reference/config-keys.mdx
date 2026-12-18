@@ -12,7 +12,7 @@ See [editing configuration](/configuration/editing-config) for file locations an
 | Path | Type | Values or clamp | Tier | Description |
 | --- | --- | --- | --- | --- |
 | `autoCompact.enabled` | boolean |  | agent | Automatic context compaction for top-level sessions (REPL, chat, Telegram, daemon, web, ACP). Default true; false disables. Env override: AFK_AUTO_COMPACT. |
-| `autoCompact.threshold` | number | 0.01 to 0.99 | agent | Fraction (exclusive 0-1) of the model compaction budget at which top-level sessions auto-compact. Default 0.45; still capped at the model safe output-headroom limit. Env override: AFK_AUTO_COMPACT_THRESHOLD. |
+| `autoCompact.threshold` | number | 0.01 to 0.99 | agent | Fraction (exclusive 0-1) of the model compaction budget left after the session fixed footprint (system prompt, tools) at which top-level sessions auto-compact. Default 0.45; still capped at the model safe output-headroom limit. Env override: AFK_AUTO_COMPACT_THRESHOLD. |
 | `autoResumeOnUsageLimit` | boolean |  | agent | Auto-resume after a usage-limit pause. |
 | `autoRouting.chat` | boolean |  | agent | Auto-route model for chat. |
 | `autoRouting.interactive` | boolean |  | agent | Auto-route model in the REPL. |

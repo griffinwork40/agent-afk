@@ -25,7 +25,11 @@ import { loadJsonConfig } from './json-tier.js';
 import { isValidAutoCompactThreshold } from './json-tier-parse.auto-compact.js';
 import type { AutoCompactSettings } from './types.js';
 
-/** Default top-level auto-compaction trigger: 45% of the compaction budget. */
+/**
+ * Default top-level auto-compaction trigger: 45% of the compaction budget left
+ * after the session's fixed footprint (system prompt + tools), see
+ * `autoCompactTriggerTokens` (#5890).
+ */
 export const DEFAULT_TOP_LEVEL_AUTO_COMPACT_THRESHOLD = 0.45;
 
 /** Raw env inputs, injectable for tests. */

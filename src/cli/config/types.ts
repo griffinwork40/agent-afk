@@ -35,7 +35,7 @@ export interface AutoRoutingConfig {
 export interface AutoCompactSettings {
   /** `false` disables auto-compaction for top-level sessions. Default on. */
   enabled?: boolean;
-  /** Fraction (exclusive 0-1) of the compaction budget. Default 0.45. */
+  /** Fraction (exclusive 0-1) of the compaction budget left after the fixed system-prompt footprint. Default 0.45. */
   threshold?: number;
 }
 

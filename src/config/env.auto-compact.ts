@@ -29,7 +29,7 @@ export const AUTO_COMPACT_ENV_REGISTRY = [
   {
     name: 'AFK_AUTO_COMPACT_THRESHOLD',
     description:
-      'Fraction (exclusive 0-1) of the model\'s compaction budget at which top-level sessions auto-compact. ' +
+      'Fraction (exclusive 0-1) of the model\'s compaction budget left after the session\'s fixed footprint (system prompt, tools) at which top-level sessions auto-compact. ' +
       'Default 0.45. Overrides afk.config.json `autoCompact.threshold`. Out-of-range or non-numeric values ' +
       'are ignored (the config value, then the default, applies). The provider still caps the threshold at ' +
       'the model\'s safe output-headroom limit.',

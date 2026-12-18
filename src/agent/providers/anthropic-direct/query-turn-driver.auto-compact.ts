@@ -8,7 +8,12 @@
 
 import type { ProviderEvent } from '../../provider.js';
 import { autoCompactLimitFor } from '../../model-limits.js';
-import { contextWindowTokensUsed, shouldAutoCompact } from './query/auto-compact.js';
+import {
+  contextWindowTokensUsed,
+  observeAutoCompactBaseline,
+  safeAutoCompactThresholdFor,
+  shouldAutoCompact,
+} from './query/auto-compact.js';
 import { HookBlockedError } from '../../../utils/errors.js';
 import type { TurnDriverContext } from './query-turn-driver.js';
 
@@ -44,7 +49,11 @@ export async function* maybeAutoCompact(ctx: TurnDriverContext): AsyncGenerator<
   // conversation prefix (often the bulk of the window) must be
   // counted or compaction never fires before the window overflows.
   const usedTokens = contextWindowTokensUsed(usage);
-  if (!shouldAutoCompact(usedTokens, compactionLimit, ctx.state.autoCompactThreshold)) return;
+  // The threshold applies to the room above the session's fixed footprint
+  // (system prompt + tools), not the whole budget (#5890).
+  const baseTokens = observeAutoCompactBaseline(ctx.state, usedTokens);
+  const maxFraction = safeAutoCompactThresholdFor(ctx.state.requestedModel);
+  if (!shouldAutoCompact(usedTokens, compactionLimit, ctx.state.autoCompactThreshold, baseTokens, maxFraction)) return;
   // Fire-and-await: compact() is async but we hold the turn
   // boundary here (generator suspended at promptIterator.next()
   // on the next iteration). Awaiting inline keeps the ordering

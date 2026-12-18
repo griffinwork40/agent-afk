@@ -16,6 +16,8 @@ export {
   contextFullnessFraction,
   buildContextUsageFields,
   shouldAutoCompact,
+  autoCompactTriggerTokens,
+  observeAutoCompactBaseline,
   guardContextOverflow,
   safeAutoCompactThresholdFor,
 } from '../../shared/auto-compact.js';

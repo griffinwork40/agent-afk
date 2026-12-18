@@ -38,19 +38,64 @@ export type { ContextUsageApiBreakdown, ContextUsageFields } from './context-usa
  *   A value <= 0 means usage is unknown — returns false in that case.
  * @param contextLimit - Model's full context window in tokens.
  *   A value <= 0 means the limit is unknown — returns false.
- * @param threshold - Fraction of the context window (0–1 exclusive) at which
- *   to trigger. Defaults to 0.90. Values outside (0, 1) are treated as
- *   disabled and return false.
+ * @param threshold - Fraction (0–1 exclusive) of the room above `baseTokens`
+ *   at which to trigger. Values outside (0, 1) are treated as disabled and
+ *   return false.
+ * @param baseTokens - Fixed session footprint compaction cannot remove; see
+ *   {@link autoCompactTriggerTokens}. Defaults to 0 (fraction of the limit).
+ * @param maxFraction - Upper bound on the trigger as a fraction of the limit.
  */
 export function shouldAutoCompact(
   usedTokens: number,
   contextLimit: number,
   threshold: number,
+  baseTokens = 0,
+  maxFraction = 1,
 ): boolean {
   if (contextLimit <= 0) return false;
   if (usedTokens <= 0) return false;
   if (threshold <= 0 || threshold >= 1) return false;
-  return usedTokens / contextLimit >= threshold;
+  return usedTokens >= autoCompactTriggerTokens(contextLimit, threshold, baseTokens, maxFraction);
+}
+
+/**
+ * Token count at which auto-compaction fires.
+ *
+ * The threshold is a fraction of the room left AFTER the session's fixed
+ * footprint (`baseTokens`: system prompt + tool schemas + injected context),
+ * not of the whole budget: `base + (limit - base) * threshold`. Compaction
+ * cannot shrink that footprint, so measuring against the whole budget fires
+ * every turn once the footprint alone exceeds `limit * threshold` (a fresh
+ * REPL already sends ~129k tokens against a 200k budget, #5890).
+ *
+ * Capped at `limit * maxFraction` (callers pass the model's safe
+ * output-headroom fraction) so a large baseline never pushes the trigger past
+ * the overflow guard. With `baseTokens = 0` this is plain `limit * threshold`.
+ */
+export function autoCompactTriggerTokens(
+  contextLimit: number,
+  threshold: number,
+  baseTokens = 0,
+  maxFraction = 1,
+): number {
+  const base = Math.min(Math.max(baseTokens, 0), contextLimit);
+  const trigger = base + (contextLimit - base) * threshold;
+  return Math.min(trigger, contextLimit * Math.max(maxFraction, threshold));
+}
+
+/**
+ * Per-session fixed-footprint baseline: the SMALLEST context-window footprint
+ * observed so far, keyed by the owning session object. The first turn's
+ * footprint is mostly system prompt + tools; a later compaction can only lower
+ * it toward the true fixed cost. Returns the updated baseline.
+ */
+const baselines = new WeakMap<object, number>();
+export function observeAutoCompactBaseline(owner: object, usedTokens: number): number {
+  const prior = baselines.get(owner);
+  if (usedTokens <= 0) return prior ?? 0;
+  const next = prior === undefined ? usedTokens : Math.min(prior, usedTokens);
+  baselines.set(owner, next);
+  return next;
 }
 
 /**
