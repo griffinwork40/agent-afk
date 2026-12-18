@@ -24,7 +24,7 @@ export function registerWebCommand(program: Command): void {
     .option('-m, --model <model>', 'model for sessions started from the browser')
     .option(
       '--bypass-permissions',
-      'run browser-started sessions in unrestricted mode (tool approvals are automatic)',
+      'force unrestricted mode for browser-started sessions, overriding afk.config.json permissionMode',
     )
     .action(
       async (options: {
@@ -51,12 +51,18 @@ export function registerWebCommand(program: Command): void {
         // breaks `src/cli/index.test.ts`, which partially mocks ../paths.js and
         // has no reason to satisfy the agent runtime's path surface.
         const { SessionOwner } = await import('../../web-server/session-owner.js');
+        // Follow the operator's configured permissionMode exactly like the REPL
+        // (`options.permissionMode ?? cliConfig.permissionMode`). `loadConfig()`
+        // always returns a value: DEFAULT_CLI_PERMISSION_MODE='bypassPermissions'
+        // is the new-install default, overridable via afk.config.json. The flag
+        // wins over config when present, matching `--permission-mode` semantics.
+        const permissionMode = options.bypassPermissions === true
+          ? 'bypassPermissions' as const
+          : cfg.permissionMode;
         const owner = new SessionOwner({
           model,
           cwd: process.cwd(),
-          ...(options.bypassPermissions === true
-            ? { permissionMode: 'bypassPermissions' as const }
-            : {}),
+          permissionMode,
           // Default on; `fileCheckpoints: false` in afk.config.json opts out (#4271).
           ...(cfg.fileCheckpoints === false ? { fileCheckpoints: false } : {}),
         });

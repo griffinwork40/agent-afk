@@ -154,7 +154,7 @@ export class WebElicitationBridge {
  * promises. Scalars carry no `action`, so there is no shape in which one can
  * legitimately express consent.
  */
-function normalizeResult(response: unknown): ElicitationResult {
+export function normalizeResult(response: unknown): ElicitationResult {
   if (typeof response !== 'object' || response === null) {
     return { action: 'decline' };
   }

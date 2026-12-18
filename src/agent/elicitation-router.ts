@@ -35,6 +35,7 @@
 import type { ElicitationRequest, ElicitationResult } from './types/sdk-types.js';
 import { operatorNotify } from './operator-notify.js';
 import { setPresenceBlocked } from './awareness/presence.js';
+import { emitBlocked } from './attach/blocked-signal.js';
 
 export type ElicitationHandler = (
   request: ElicitationRequest,
@@ -119,6 +120,7 @@ function notifyUnattendedElicitation(request: ElicitationRequest): void {
 function markBlocked(sessionId: string | undefined, blocked: boolean): void {
   if (sessionId === undefined || sessionId === '') return;
   try {
+    emitBlocked(sessionId, blocked);
     void setPresenceBlocked(sessionId, blocked).catch(() => undefined);
   } catch {
     // Never let presence telemetry affect the elicitation path.

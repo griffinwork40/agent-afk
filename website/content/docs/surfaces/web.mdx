@@ -39,9 +39,25 @@ Press **Ctrl+C** in the server terminal when finished. AFK closes its owned sess
 | Session type | What you can do |
 |---|---|
 | Owned by this `afk web` process | Send prompts, invoke skills, approve requests, and interrupt turns. |
+| A running terminal REPL (marked **Terminal**) | Watch it stream live, send messages, queue them behind a running turn, interrupt, and answer its approvals and questions. |
 | Discovered from another process's on-disk session data | Read the transcript and watch updates. Prompts and approvals must happen in the owning process. |
 
 Completed turns in browser-created sessions are saved and can appear in the REPL's `/resume` list. Stopping the server ends the live sessions, not their completed saved history. An interrupted or failed turn is not saved as a completed turn.
+
+### Terminal sessions
+
+Every interactive REPL (`afk`) listens on a private local socket, so `afk web` on the same machine can attach to it while it runs. The REPL keeps running the session; the browser acts as a second screen and keyboard for it:
+
+- Output streams into the browser as the model writes it, including turns you typed in the terminal. Opening the session mid-turn shows the text written so far.
+- A message sent from the browser behaves like text typed at the terminal prompt and pressing **Enter**. If a turn is running, it joins the REPL's own queue, which the browser and the terminal both show. Slash commands run in the REPL.
+- **Stop** in the browser works like **Esc** in the terminal.
+- The terminal marks messages that came from the browser with `⇄ message from afk web`.
+
+When the terminal is waiting on you (a tool approval, an `ask_question`, a plan approval, a path approval, or a language-server install), the same prompt appears as an approval card in the browser. Answer it in either place: the first answer wins, and the other side's prompt closes. Prompts the browser cannot render, such as some MCP forms, show their message with a **Decline** button; answer them in the terminal instead.
+
+While a prompt is open, or a picker such as `/model` is open in the terminal, the browser refuses to send new messages, because the text would land in the prompt. Answer the prompt or close the picker first.
+
+Only your OS user can connect: the socket sits in an owner-only directory, and clients must present a per-session token stored in the owner-only presence file. Set `AFK_REPL_ATTACH=0` to turn the socket off for a REPL.
 
 ### Streaming and queued messages
 
@@ -51,9 +67,9 @@ When a turn is running, **Enter** queues your message in the composer. You can e
 
 ### Tool approvals
 
-Approval cards let you accept or decline requests raised inside this server process. The browser polls the pending-approval endpoint every second. Requests from a separate REPL, daemon, or Telegram process do not become controllable here.
+Approval cards let you accept or decline requests raised inside this server process or by an attached terminal REPL. The browser polls the pending-approval endpoint every second. Requests from a daemon or Telegram process do not become controllable here.
 
-Browser-created sessions use `default` permission mode unless you start the server with `--bypass-permissions`. That flag automatically approves tool use and should be reserved for a trusted environment.
+Browser-created sessions use the `permissionMode` from your `afk.config.json`, the same as the REPL (new installs default to `bypassPermissions`). `--bypass-permissions` forces `bypassPermissions` for browser-created sessions regardless of config, which automatically approves tool use; reserve it for a trusted environment.
 
 ## Slash-command autocomplete
 
@@ -97,7 +113,7 @@ Search cross-session memory and filter by `preference`, `convention`, `decision`
 | `--token` | `AFK_WEB_TOKEN` | A fresh random token per run when omitted. |
 | `--no-open` | None | Do not launch a browser. |
 | `--model`, `-m` | Configured model | Model for sessions started from the browser. |
-| `--bypass-permissions` | None | Automatically approve tools in browser-created sessions. |
+| `--bypass-permissions` | None | Run browser-created sessions in `bypassPermissions` mode, overriding the configured `permissionMode`. |
 
 Flags take precedence over their corresponding environment variables.
 
@@ -131,7 +147,7 @@ After a server restart with a newly generated token, reopen the new printed URL.
 
 ## Limits and troubleshooting
 
-The browser is not a replacement for every REPL command. Use the REPL for terminal-specific controls and for sessions owned by that REPL process. The web server can own multiple live sessions, but stopping it stops those sessions.
+The browser is not a replacement for every REPL command. Use the REPL for terminal-specific controls. A terminal session only appears as **Terminal** while its REPL is running and was started by a version of `afk` that includes the attach socket; otherwise it is listed read-only. The web server can own multiple live sessions, but stopping it stops those sessions.
 
 If a source checkout reports **Web UI bundle not built**, the server needs its frontend assets. Build the web UI with `pnpm build:web-ui` in the source project, then retry. An installed package normally includes the bundle.
 

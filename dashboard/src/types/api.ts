@@ -11,7 +11,8 @@
 
 export interface SessionSummary {
   id: string;
-  mode: 'live' | 'readonly';
+  /** 'attached': a live REPL in a terminal, driven through its attach socket. */
+  mode: 'live' | 'attached' | 'readonly';
   cwd?: string;
   surface?: string;
   updatedAt?: string;
@@ -155,6 +156,18 @@ export interface PendingApproval {
     questionMin?: number;
     /** Inclusive upper bound for number-type elicitations. */
     questionMax?: number;
+    /** ask_question bounds as sent by the agent (min/max). */
+    min?: number;
+    max?: number;
+    /** Choice questions: offer a free-text answer (`{ value: null, custom_value }`). */
+    allowCustom?: boolean;
+    /** Optional question: offer Skip (`action: 'skip'`). */
+    allowSkip?: boolean;
+    /** MCP / harness elicitation mode; `form` carries `requestedSchema`. */
+    mode?: 'form' | 'url';
+    url?: string;
+    requestedSchema?: Record<string, unknown>;
+    origin?: 'agent';
   };
 }
 

@@ -36,6 +36,8 @@ export interface FooterSubsystems {
   processJobNotifier: ProcessJobNotifier | undefined;
   /** Cooldown-gated ambient advisories (`advisories.ts`); drained between turns. Optional so test doubles may omit it. */
   advisoryNotices?: () => string[];
+  /** REPL attach server controller (`repl-attach.ts`); set by `runReplLoop`, absent when disabled. */
+  replAttach?: import('./repl-attach.js').ReplAttach;
 }
 
 /**

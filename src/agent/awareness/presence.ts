@@ -168,6 +168,19 @@ export interface PresenceFileInfo {
    */
   peerInbox?: boolean;
   /**
+   * Local socket path (named pipe on Windows) where this REPL accepts attach
+   * clients such as `afk web`. See `src/agent/attach/protocol.ts`.
+   * Optional/additive: absent for non-REPL surfaces or when attach is disabled.
+   */
+  attachSocket?: string;
+  /**
+   * Per-attach-server secret a client must present in its `hello` (see
+   * `src/agent/attach/protocol.ts`). Present iff `attachSocket` is; rotates
+   * whenever the attach server restarts. Safe here only because presence
+   * files are owner-only (0o600 in a 0o700 dir). Optional/additive.
+   */
+  attachToken?: string;
+  /**
    * What this session is (or was last) working on. Written at REPL turn
    * boundaries by `src/agent/awareness/presence.activity.ts`. Optional/additive:
    * absent for sessions on non-REPL surfaces, or before the first turn ends.
