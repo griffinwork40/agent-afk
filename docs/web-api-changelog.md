@@ -1,5 +1,25 @@
 # Web API Changelog
 
+## 2026-12-18 — `afk/web-resume-stream` (stacked on PR #5907)
+
+### `GET /api/sessions/:id/stream` — a `closed` record ends the stream only when it is the last record
+
+- **Before**: the stream ended (`{ end: true, reason: "session_closed" }`) at
+  the FIRST `closed` record. A session resumed in the browser keeps its id and
+  appends new turns after that record, so those turns were never replayed or
+  streamed.
+- **After**: records after an earlier `closed` replay and stream normally. The
+  end frame is sent only when the ledger's last record is `closed` (a session
+  that is really closed still ends its stream).
+
+### Ledger record `reopened` (additive)
+
+- `POST /api/sessions/:id/resume` (and `/resume <id>`) appends
+  `{ kind: "reopened", model?: string }` to the stored session's ledger before
+  the session takes new turns. Readers that do not know the kind skip it.
+  The dashboard renders it as a notice naming the model the session resumed on
+  (the stored model, as in the terminal `/resume`) and the cold prompt cache.
+
 ## 2026-12-18 — `afk/web-err-server` (stacked on PR #5897)
 
 ### Unified error envelope (additive — no existing codes or statuses renamed)
