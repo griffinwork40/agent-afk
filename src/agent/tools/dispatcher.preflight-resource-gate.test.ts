@@ -215,6 +215,20 @@ describe('checkPreflightResourceGate — success clears the gate', () => {
 // ---------------------------------------------------------------------------
 
 describe('checkPreflightResourceGate — failure isolation', () => {
+  it('returns null when registry.get() throws (fail-open contract)', () => {
+    // A custom PreflightResourceRegistry whose get() throws — must degrade gracefully.
+    const throwingRegistry = new PreflightResourceRegistry([]);
+    // Override get() to throw after construction.
+    (throwingRegistry as unknown as { get: () => never }).get = (): never => {
+      throw new Error('registry.get() exploded');
+    };
+    const reader = makeMockReader(exhaustionHistory(5));
+    expect(() =>
+      checkPreflightResourceGate(toolCall('my_tool'), reader, throwingRegistry),
+    ).not.toThrow();
+    expect(checkPreflightResourceGate(toolCall('my_tool'), reader, throwingRegistry)).toBeNull();
+  });
+
   it('returns null when the ledger lookup throws', () => {
     const throwingReader: ToolCallLedgerReader = {
       currentRound: 0,
@@ -243,6 +257,35 @@ describe('checkPreflightResourceGate — failure isolation', () => {
     const reader = makeMockReader(exhaustionHistory(5));
     expect(() => checkPreflightResourceGate(toolCall('my_tool'), reader, registry)).not.toThrow();
     expect(checkPreflightResourceGate(toolCall('my_tool'), reader, registry)).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Registry immutability
+// ---------------------------------------------------------------------------
+
+describe('PreflightResourceRegistry — immutability', () => {
+  it('stored precondition objects are frozen', () => {
+    const precondition: ResourcePrecondition = {
+      toolName: 'my_tool',
+      isExhaustionError: () => false,
+    };
+    const registry = new PreflightResourceRegistry([precondition]);
+    const stored = registry.get('my_tool');
+    expect(stored).toBeDefined();
+    expect(Object.isFrozen(stored)).toBe(true);
+  });
+
+  it('mutating the original precondition after registration does not affect the stored copy', () => {
+    const precondition = {
+      toolName: 'my_tool',
+      isExhaustionError: (_c: string) => false,
+      threshold: 2,
+    };
+    const registry = new PreflightResourceRegistry([precondition]);
+    // Mutate the original — stored copy must be unaffected.
+    (precondition as { threshold: number }).threshold = 999;
+    expect(registry.get('my_tool')?.threshold).toBe(2);
   });
 });
 
