@@ -11,7 +11,8 @@
 
 export interface SessionSummary {
   id: string;
-  mode: 'live' | 'readonly';
+  /** 'attached': a live REPL in a terminal, driven through its attach socket. */
+  mode: 'live' | 'attached' | 'readonly';
   cwd?: string;
   surface?: string;
   updatedAt?: string;

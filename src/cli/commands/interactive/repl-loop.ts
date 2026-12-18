@@ -8,6 +8,7 @@ import { setupFooterSubsystems, type FooterSubsystems } from './footer-subsystem
 import { runInputLoop } from './loop-iteration.js';
 import { installConsoleBridge } from './console-bridge.js';
 import { schedulePeerInboxSweep } from './peer-inbox-startup-sweep.js';
+import { startReplAttach } from './repl-attach.js';
 import type { TurnState } from './repl-loop-shared.js';
 
 // Re-export so existing importers keep their `import { ..., type TurnState }
@@ -123,6 +124,11 @@ export async function runReplLoop(
     // Start the peer inbox notifier (fs.watch + poll). Best-effort: start()
     // never throws. Disposed in the finally alongside bgResultNotifier.
     footer.peerNotifier.start();
+    footer.replAttach = startReplAttach({
+      getSessionId: () => ctx.stats.sessionId ?? ctx.session.current.sessionId,
+      getOutputStream: () => ctx.session.current.getOutputStream(),
+      surface, turnState, writeLine: (line) => ctx.replRenderer.writeLine(line),
+    });
     // Schedule a deferred sweep of dead sessions' peer inbox directories.
     // Mirrors the witness sweep: fire-and-forget, unref'd, never blocks startup.
     schedulePeerInboxSweep();
@@ -172,6 +178,7 @@ export async function runReplLoop(
     // Stop the peer inbox notifier (watcher + poll). Must run before the
     // process exits so no orphaned interval keeps it alive.
     footer?.peerNotifier.dispose();
+    await footer?.replAttach?.dispose().catch(() => undefined);
     // Stop the footer painters top → bottom so each clears the exact row it
     // painted before the counts below it change. HealthRail is the topmost
     // reserved row, so it must clear first (its stop fires onRowCountChange(0)

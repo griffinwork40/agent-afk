@@ -39,9 +39,23 @@ Press **Ctrl+C** in the server terminal when finished. AFK closes its owned sess
 | Session type | What you can do |
 |---|---|
 | Owned by this `afk web` process | Send prompts, invoke skills, approve requests, and interrupt turns. |
+| A running terminal REPL (marked **Terminal**) | Watch it stream live, send messages, queue them behind a running turn, and interrupt. Approvals stay in the terminal. |
 | Discovered from another process's on-disk session data | Read the transcript and watch updates. Prompts and approvals must happen in the owning process. |
 
 Completed turns in browser-created sessions are saved and can appear in the REPL's `/resume` list. Stopping the server ends the live sessions, not their completed saved history. An interrupted or failed turn is not saved as a completed turn.
+
+### Terminal sessions
+
+Every interactive REPL (`afk`) listens on a private local socket, so `afk web` on the same machine can attach to it while it runs. The REPL keeps running the session; the browser acts as a second screen and keyboard for it:
+
+- Output streams into the browser as the model writes it, including turns you typed in the terminal. Opening the session mid-turn shows the text written so far.
+- A message sent from the browser behaves like text typed at the terminal prompt and pressing **Enter**. If a turn is running, it joins the REPL's own queue, which the browser and the terminal both show. Slash commands run in the REPL.
+- **Stop** in the browser works like **Esc** in the terminal.
+- The terminal marks messages that came from the browser with `⇄ message from afk web`.
+
+The browser refuses to send while the terminal is waiting on an approval or has a picker open, because the text would answer it. Answer the approval or close the picker in the terminal first.
+
+Only your OS user can connect: the socket sits in an owner-only directory, and clients must present a per-session token stored in the owner-only presence file. Set `AFK_REPL_ATTACH=0` to turn the socket off for a REPL.
 
 ### Streaming and queued messages
 
@@ -131,7 +145,7 @@ After a server restart with a newly generated token, reopen the new printed URL.
 
 ## Limits and troubleshooting
 
-The browser is not a replacement for every REPL command. Use the REPL for terminal-specific controls and for sessions owned by that REPL process. The web server can own multiple live sessions, but stopping it stops those sessions.
+The browser is not a replacement for every REPL command. Use the REPL for terminal-specific controls and for approvals in sessions owned by that REPL process. A terminal session only appears as **Terminal** while its REPL is running and was started by a version of `afk` that includes the attach socket; otherwise it is listed read-only. The web server can own multiple live sessions, but stopping it stops those sessions.
 
 If a source checkout reports **Web UI bundle not built**, the server needs its frontend assets. Build the web UI with `pnpm build:web-ui` in the source project, then retry. An installed package normally includes the bundle.
 

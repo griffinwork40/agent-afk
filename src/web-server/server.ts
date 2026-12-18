@@ -42,6 +42,7 @@ import { handleListHandoffs, handleAnswerHandoff } from './routes.handoffs.js';
 import { handleCommand } from './routes.commands.js';
 import { ChoiceBroker } from './choice-broker.js';
 import { wireLive, type ServerContext } from './server.live.js';
+import { dispatchAttachedRoute } from './routes.attached.js';
 import { handleChoiceAnswer } from './routes.choices.js';
 import { handleResumeSession } from './routes.resume.js';
 import { handleRewind } from './routes.rewind.js';
@@ -160,6 +161,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
     bridge,
     choiceBroker,
     liveBroker: live.liveBroker,
+    attach: live.attach,
     submitPrompt:
       options.submitPrompt ??
       (options.owner
@@ -355,7 +357,7 @@ async function dispatch(
 
   const streamMatch = /^\/api\/sessions\/([^/]+)\/stream$/.exec(path);
   if (streamMatch?.[1] && method === 'GET') {
-    await handleStream(req, res, decodeURIComponent(streamMatch[1]), streams, ctx.choiceBroker, ctx.liveBroker);
+    await handleStream(req, res, decodeURIComponent(streamMatch[1]), streams, ctx.choiceBroker, ctx.liveBroker, ctx.attach && { manager: ctx.attach, owned: ctx.owned });
     return;
   }
 
@@ -364,6 +366,9 @@ async function dispatch(
     await handleGetToolResult(res, decodeURIComponent(toolResultMatch[1]), decodeURIComponent(toolResultMatch[2]));
     return;
   }
+
+  // Attached REPL sessions (other processes): forward send/interrupt, refuse approvals.
+  if (await dispatchAttachedRoute(ctx.attach, ctx.owned, res, path, method, () => readBody(req))) return;
 
   const promptMatch = /^\/api\/sessions\/([^/]+)\/prompt$/.exec(path);
   if (promptMatch?.[1] && method === 'POST') {

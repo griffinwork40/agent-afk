@@ -1344,6 +1344,14 @@
       "category": "misc"
     },
     {
+      "name": "AFK_REPL_ATTACH",
+      "description": "Set to 0 to stop the interactive REPL from listening on its per-session local attach socket. By default every REPL accepts same-user clients such as `afk web`, which can watch the live session and send, queue, or interrupt messages as if typed at the prompt.",
+      "type": "boolean",
+      "required": false,
+      "example": "0",
+      "category": "process"
+    },
+    {
       "name": "AFK_RUN_RECEIPT_DISABLED",
       "description": "Disable the post-session run receipt (state/receipts/<label>.json and .md). Set to 1 to skip receipt writes; the underlying witness trace is unaffected. Receipts are also implicitly off when AFK_TRACE_DISABLED=1 (no trace to summarize).",
       "type": "boolean",

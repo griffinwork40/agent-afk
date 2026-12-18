@@ -17,6 +17,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSseStream } from '@/hooks/use-sse-stream';
 import { useLiveDrafts } from '@/hooks/use-live-drafts';
 import { useChoiceProgress } from '@/hooks/use-choice-progress';
+import { useAttachState } from '@/hooks/use-attach-state';
+import type { AttachStatePayload } from '@/types/attach-wire';
 import type { ChoiceRequest, CommandProgress } from '@/hooks/use-choice-progress';
 import type { StreamStatus } from '@/hooks/use-sse-stream';
 import {
@@ -53,6 +55,8 @@ export interface UseTranscriptResult {
    */
   liveTurns: number;
   choices: ChoiceRequest[];
+  /** Terminal (attached) sessions only: the REPL's busy state and queue. */
+  attach: AttachStatePayload | undefined;
   progress: CommandProgress[];
   /** Drop the old generation and refetch from the server's clear boundary. */
   clear: () => void;
@@ -65,6 +69,7 @@ export function useTranscript(sessionId: string | null, onReset?: () => void): U
   const live = useLiveDrafts();
   const { events, status, error, generation } = useSseStream(sessionId, revision, onReset, live.onLive);
   const { choices, progress } = useChoiceProgress(events);
+  const attach = useAttachState(events);
 
   const [items, setItems] = useState<TranscriptItem[]>([]);
   const [totals, setTotals] = useState<SessionTotals>(EMPTY_TOTALS);
@@ -126,7 +131,7 @@ export function useTranscript(sessionId: string | null, onReset?: () => void): U
       const frame = raw as { record?: unknown; replay?: boolean; type?: string };
       // Sideband choice/progress frames are not ledger records.
       if (frame.type === 'choice_request' || frame.type === 'choice_settled' ||
-          frame.type === 'choice_stream_boundary' || frame.type === 'progress' ||
+          frame.type === 'choice_stream_boundary' || frame.type === 'progress' || frame.type === 'attach_state' ||
           frame.type?.startsWith('live_')) continue;
       const record = (frame.record ?? raw) as LedgerRecordLike;
       const isReplay = frame.replay === true;
@@ -200,5 +205,5 @@ export function useTranscript(sessionId: string | null, onReset?: () => void): U
   // Drafts always render after every durable item.
   const merged = useMemo(() => live.drafts.length === 0 ? items : [...items, ...live.drafts], [items, live.drafts]);
 
-  return { items: merged, totals, status, error, turnActive, liveTurns, clear, choices, progress };
+  return { items: merged, totals, status, error, turnActive, liveTurns, clear, choices, progress, attach };
 }
