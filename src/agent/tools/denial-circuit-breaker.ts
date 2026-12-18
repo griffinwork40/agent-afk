@@ -106,9 +106,10 @@ export function isSubagentContainmentDenial(reason: string | undefined): boolean
 /**
  * Best-effort human-readable path for a denied read call, for the abort
  * message. Mirrors path-approval-hook.ts's `extractCandidatePath`:
- * `read_file` uses `file_path`; `list_directory`/`glob`/`grep` use `path`
- * (optional for glob/grep). Falls back to a tool-name marker when no path
- * argument is present.
+ * `read_file` and `extract_document` have their `path` alias normalized to
+ * `file_path` at dispatch, so both always arrive here with `file_path`.
+ * `list_directory`/`glob`/`grep` use `path` (optional for glob/grep).
+ * Falls back to a tool-name marker when no path argument is present.
  */
 export function extractDeniedReadPath(call: ToolCall): string {
   const input = (call.input ?? {}) as Record<string, unknown>;
