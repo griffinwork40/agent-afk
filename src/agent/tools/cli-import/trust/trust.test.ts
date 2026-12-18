@@ -111,6 +111,8 @@ describe('user-only bindings', () => {
     const other = join(root, 'other');
     cpSync(home, other, { recursive: true });
     vi.stubEnv('AFK_HOME', other);
+    // Node 22's cpSync drops directory modes; restore owner-only so the store binding (not perms) is what rejects.
+    for (const dir of [other, getAfkConfigDir(), getCliImportDir()]) chmodSync(dir, 0o700);
     expect(loadCliImports().active).toEqual([]);
     expect(loadCliImports().disabled[0]?.manifest).toEqual(sample);
     vi.stubEnv('AFK_HOME', home);

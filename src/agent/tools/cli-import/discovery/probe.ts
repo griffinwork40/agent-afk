@@ -32,7 +32,9 @@ export async function runProbe(req: ProbeRequest): Promise<ProbeRecord> {
   try {
     return await spawnBounded(req, cwd);
   } finally {
-    await rm(cwd, { recursive: true, force: true });
+    // Best-effort: on Windows a surviving descendant (taskkill /T is async) can hold the cwd (EBUSY).
+    // A leaked empty temp dir must not turn a settled probe into a rejected one.
+    await rm(cwd, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => undefined);
   }
 }
 

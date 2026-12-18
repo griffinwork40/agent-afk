@@ -31,7 +31,11 @@ describe('runProbe', () => {
     const r = await runProbe({ canonicalPath: spy, argv: ['$(touch x)', '--help'], timeoutMs: 5000, maxOutputBytes: 65536, interpreter: process.execPath });
     const out = JSON.parse(r.stdout);
     expect(out.stdin).toBe('');
-    expect(Object.keys(out.env).filter(k => !k.startsWith('__CF'))).toEqual(['LC_ALL', 'NO_COLOR', 'TERM']);
+    // libuv re-adds these on Windows when absent from the child env block (uv_spawn required_vars).
+    const libuvRequired = process.platform === 'win32' ? new Set(['HOMEDRIVE', 'HOMEPATH', 'LOGONSERVER', 'PATH',
+      'SYSTEMDRIVE', 'SYSTEMROOT', 'TEMP', 'USERDOMAIN', 'USERNAME', 'USERPROFILE', 'WINDIR']) : new Set<string>();
+    expect(Object.keys(out.env).filter(k => !k.startsWith('__CF') && !libuvRequired.has(k.toUpperCase())))
+      .toEqual(['LC_ALL', 'NO_COLOR', 'TERM']);
     expect(out.cwd.startsWith(realpathSync(tmpdir()))).toBe(true);
     expect(out.cwd).toContain('afk-cli-discovery-');
     expect(out.argv).toEqual(['$(touch x)', '--help']);
