@@ -41,7 +41,7 @@ export function extractOutcome(assistantText: string): string {
   // Invariant: terminal-state headings are **bold markdown** at the END of
   // the response. A response may contain an earlier corrected verdict followed
   // by the real final verdict, so we must find the LAST match, not the first.
-  const terminalPattern = /\n\*\*(?:Done|Blocked|Asking|Interrupted)\*\*\s*\n/gi;
+  const terminalPattern = /\n\*\*(?:Done|Blocked|Asking|Interrupted|Waiting)\*\*\s*\n/gi;
   let match: RegExpExecArray | null;
   let lastMatch: RegExpExecArray | null = null;
   while ((match = terminalPattern.exec(assistantText)) !== null) {
