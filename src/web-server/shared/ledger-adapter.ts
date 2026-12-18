@@ -232,6 +232,23 @@ function modelFallbackItem(record: LedgerRecordLike): TranscriptItem {
 }
 
 /**
+ * Render the `reopened` marker Resume appends. Resume keeps the session's
+ * stored model (as the terminal `/resume` does), so name it and the cost.
+ */
+function reopenedItem(record: LedgerRecordLike): TranscriptItem {
+  const model = str(record['model']);
+  // 'model-fallback' is the existing standalone model-notice channel: the
+  // transcript spine renders it on its own row instead of folding it into
+  // a collapsed execution block, where this warning would go unseen.
+  return {
+    kind: 'notice', id: nextId('n'), noticeKind: 'model-fallback',
+    text: model
+      ? `Resumed on ${model}, the model this session was created with. Its prompt cache is cold, so the next turn re-reads the whole conversation at full price.`
+      : 'Resumed. The prompt cache is cold, so the next turn re-reads the whole conversation at full price.',
+  };
+}
+
+/**
  * Render a `done` ledger record to a transcript item.
  * Extracted to keep `ledgerRecordToItem` within the 200-line function ceiling.
  */
@@ -383,6 +400,9 @@ export function ledgerRecordToItem(
 
     case 'paused':
       return { kind: 'notice', id: nextId('n'), text: 'paused — usage limit' };
+
+    case 'reopened':
+      return reopenedItem(record);
 
     case 'resumed':
       return { kind: 'notice', id: nextId('n'), text: 'resumed' };
