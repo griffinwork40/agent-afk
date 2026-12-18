@@ -177,7 +177,7 @@ export function renderChat(state: ChatViewState, columns: number, rows: number):
   if (state.unseen && area > 0) {
     const count = state.unseenCount ?? 0;
     const hintPlain = cols < 40
-      ? (count > 0 ? `↓ ${count} new (PgDn)` : '↓ new (PgDn)')
+      ? (count > 0 ? `v ${count} new (PgDn)` : 'v new (PgDn)')
       : (count > 0 ? `-- new messages below (PgDn) · ${count} new --` : '-- new messages below (PgDn) --');
     windowLines[area - 1] = palette.info(hintPlain);
   }

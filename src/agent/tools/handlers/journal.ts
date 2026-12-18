@@ -5,8 +5,9 @@
  * that `read_witness` explicitly does NOT carry: complete tool arguments,
  * full tool output, and user/assistant message text.
  *
- * Session resolution (SDK id, name, witness label, hex prefix) lives in
- * `journal.resolve.ts`.
+ * Session resolution (SDK id, exact name, witness label, subagent handle, hex
+ * prefix, `current`/`self`/`parent`) lives in `journal.resolve.ts`. A
+ * resolution carrying `subagentId` scopes BOTH modes to that child's journal.
  *
  * Two modes:
  *   - tool_use_id lookup: single tool result via `findToolResultAsync` (async, non-blocking)
@@ -17,7 +18,7 @@
  */
 
 import type { ToolHandler } from '../types.js';
-import { findToolResultAsync } from '../../journal/reader.async.js';
+import { findSubagentToolResultAsync, findToolResultAsync } from '../../journal/reader.async.js';
 import { loadJournalMessages } from '../../journal/reader.js';
 import { errorMessage } from '../../../utils/errors.js';
 import { resolveJournalSessionId } from './journal.resolve.js';
@@ -75,13 +76,17 @@ const RESULT_PREVIEW_CAP = 500;
 
 async function lookupToolResult(
   sessionId: string,
+  subagentId: string | undefined,
   toolUseId: string,
 ): Promise<{ content: string; isError?: true }> {
-  const found = await findToolResultAsync(sessionId, toolUseId);
+  const found = subagentId === undefined
+    ? await findToolResultAsync(sessionId, toolUseId)
+    : await findSubagentToolResultAsync(sessionId, subagentId, toolUseId);
   if (!found) {
     return {
       content: JSON.stringify({
         sessionId,
+        ...(subagentId !== undefined ? { subagent_id: subagentId } : {}),
         tool_use_id: toolUseId,
         result: null,
         note: 'Tool result not found in the journal. The tool call may not exist, may still be in progress, or the journal may be absent.',
@@ -203,14 +208,19 @@ function messageMatchesKinds(msg: JournalMessage, kinds: Set<string>): boolean {
 
 function loadConversation(
   sessionId: string,
+  subagentId: string | undefined,
   kinds: Set<string> | undefined,
   limit: number,
 ): { content: string } {
-  const messages = loadJournalMessages(sessionId);
+  const scope = subagentId !== undefined ? { subagent_id: subagentId } : {};
+  const messages = subagentId === undefined
+    ? loadJournalMessages(sessionId)
+    : loadJournalMessages(sessionId, { subagentId });
   if (!messages || messages.length === 0) {
     return {
       content: JSON.stringify({
         sessionId,
+        ...scope,
         messages: [],
         total: 0,
         returned: 0,
@@ -234,6 +244,7 @@ function loadConversation(
   return {
     content: JSON.stringify({
       sessionId,
+      ...scope,
       messages: summaries,
       total,
       returned: summaries.length,
@@ -251,18 +262,23 @@ function clampLimit(raw: unknown): number {
   return Math.max(1, Math.min(MAX_LIMIT, Math.round(raw)));
 }
 
-export const readJournalHandler: ToolHandler = async (input) => {
+export const readJournalHandler: ToolHandler = async (input, _signal, context) => {
   const obj = input && typeof input === 'object' ? (input as Record<string, unknown>) : null;
   if (!obj) {
     return { content: 'Invalid input: expected object', isError: true };
   }
 
   const sessionRaw = typeof obj['session'] === 'string' ? obj['session'] : undefined;
-  const resolved = await resolveJournalSessionId(sessionRaw);
+  const resolved = await resolveJournalSessionId(sessionRaw, context && {
+    sessionId: context.sessionId,
+    rootSessionId: context.rootSessionId,
+    subagentId: context.subagentId,
+    parentSessionId: context.parentSessionId,
+  });
   if ('error' in resolved) {
     return { content: `read_journal failed: ${resolved.error}`, isError: true };
   }
-  const { sessionId } = resolved;
+  const { sessionId, subagentId } = resolved;
 
   // Mode A: single tool result lookup.
   const toolUseId = typeof obj['tool_use_id'] === 'string' ? obj['tool_use_id'] : undefined;
@@ -271,7 +287,7 @@ export const readJournalHandler: ToolHandler = async (input) => {
   }
   if (toolUseId) {
     try {
-      return await lookupToolResult(sessionId, toolUseId);
+      return await lookupToolResult(sessionId, subagentId, toolUseId);
     } catch (err) {
       return { content: `read_journal failed: ${errorMessage(err)}`, isError: true };
     }
@@ -284,7 +300,7 @@ export const readJournalHandler: ToolHandler = async (input) => {
       : undefined;
     const kinds = rawKinds && rawKinds.length > 0 ? new Set(rawKinds) : undefined;
     const limit = clampLimit(obj['limit']);
-    return loadConversation(sessionId, kinds, limit);
+    return loadConversation(sessionId, subagentId, kinds, limit);
   } catch (err) {
     return { content: `read_journal failed: ${errorMessage(err)}`, isError: true };
   }

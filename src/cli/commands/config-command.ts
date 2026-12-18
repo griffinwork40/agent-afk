@@ -22,7 +22,7 @@
 import { Command } from 'commander';
 import { env } from '../../config/env.js';
 import { palette } from '../palette.js';
-import { providerForModel } from '../../agent/providers/index.js';
+import { effectiveModelView } from '../config/model-display.js';
 import { resolveCliPermissionMode } from '../config.js';
 import { errorMessage } from '../../utils/errors.js';
 import {
@@ -41,9 +41,8 @@ export function registerConfigCommand(program: Command): void {
     .description('View or edit AFK configuration (afk.config.json + afk.env)')
     .option('-f, --format <format>', 'Output format (text|json)', 'text')
     .action((options: { format: string }) => {
-      const modelRaw = env.AFK_MODEL ?? env.CLAUDE_MODEL;
-      const model = modelRaw ?? 'sonnet';
-      const provider = providerForModel(modelRaw);
+      const modelView = effectiveModelView();
+      const { model, provider } = modelView;
 
       const anthropicApiKey = env.ANTHROPIC_API_KEY || env.CLAUDE_CODE_OAUTH_TOKEN;
       const openaiKey = env.OPENAI_API_KEY || env.CODEX_API_KEY;
@@ -69,6 +68,10 @@ export function registerConfigCommand(program: Command): void {
       if (options.format === 'json') {
         console.log(JSON.stringify({
           model,
+          model_source: modelView.sourceLabel,
+          ...(modelView.shadowedValue !== undefined
+            ? { model_shadowed_value: modelView.shadowedValue }
+            : {}),
           provider,
           apiKey: {
             present: !!apiKey,
@@ -91,7 +94,8 @@ export function registerConfigCommand(program: Command): void {
       } else {
         console.log(palette.info('📋 Current Configuration:\n'));
 
-        console.log(`  Model: ${palette.info(modelRaw ? model : model + ' (default)')}`);
+        console.log(`  Model: ${palette.info(model)} ${palette.meta(`(${modelView.sourceLabel})`)}`);
+        if (modelView.shadowNote) console.log(`    ${palette.warning(`⚠ ${modelView.shadowNote}`)}`);
         console.log(`  Provider: ${palette.plan(provider)}`);
 
         if (provider === 'anthropic') {

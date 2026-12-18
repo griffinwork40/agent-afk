@@ -48,6 +48,14 @@
 
 import type { MessageParam } from '@anthropic-ai/sdk/resources';
 import { readImageDimensions } from '../../../tools/handlers/_image-dimensions.js';
+// IMAGE_MAX_DIMENSION and IMAGE_MAX_BASE64_CHARS are imported under their
+// canonical names so internal usage is unchanged, then re-exported under the
+// legacy names (MAX_DIMENSION_SINGLE_IMAGE, MAX_IMAGE_BASE64_CHARS) for
+// backward compatibility with existing importers.
+import {
+  IMAGE_MAX_DIMENSION as MAX_DIMENSION_SINGLE_IMAGE,
+  IMAGE_MAX_BASE64_CHARS as MAX_IMAGE_BASE64_CHARS,
+} from '../../../tools/handlers/_image-limits.js';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -69,8 +77,11 @@ export const MAX_DIMENSION_MANY_IMAGES = 2000;
 /**
  * Maximum pixels per side when the request has ≤MANY_IMAGE_THRESHOLD image
  * blocks. Inclusive: an 8 000 px side is accepted. Matches the tool handlers.
+ *
+ * Sourced from `_image-limits.ts` (IMAGE_MAX_DIMENSION) so the value is
+ * defined once. Re-exported for backward compatibility with existing importers.
  */
-export const MAX_DIMENSION_SINGLE_IMAGE = 8000;
+export { MAX_DIMENSION_SINGLE_IMAGE };
 
 /**
  * Anthropic's hard per-image request cap, measured on the BASE64 STRING LENGTH
@@ -78,8 +89,11 @@ export const MAX_DIMENSION_SINGLE_IMAGE = 8000;
  * 10485760 bytes" — about 7.86 MiB of raw bytes). Inclusive: exactly
  * 10 485 760 chars is accepted; one char more is a guaranteed 400. Independent
  * of media type and of pixel dimensions.
+ *
+ * Sourced from `_image-limits.ts` (IMAGE_MAX_BASE64_CHARS); kept here so the
+ * guard's self-contained contract doc remains accurate.
  */
-export const MAX_IMAGE_BASE64_CHARS = 10 * 1024 * 1024;
+export { MAX_IMAGE_BASE64_CHARS };
 
 /** Base64 chars decoded for PNG/GIF/WebP headers (60 raw bytes). */
 const HEADER_PREFIX_CHARS = 80;

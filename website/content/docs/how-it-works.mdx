@@ -93,6 +93,7 @@ The framework asks the agent to finish with a useful terminal state, rather than
 | **Done** | The objective is satisfied, with evidence you can inspect |
 | **Blocked** | An external dependency prevents progress, with an exact unblock condition |
 | **Asking** | A specific question must be answered before proceeding |
+| **Waiting** | The turn ended while a background job the agent started keeps running; its completion wakes the session |
 | **Interrupted** | You halted the work, with state preserved where possible |
 
 Interactive surfaces render outcome information. These task outcomes are different from lower-level runtime events such as a completed turn, an error, or cancellation. A successful API response or process exit does not by itself prove that the task was completed correctly; use [verification](/guides/verification).

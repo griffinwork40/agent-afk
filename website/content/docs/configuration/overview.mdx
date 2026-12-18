@@ -32,6 +32,8 @@ Secrets are entered through a masked prompt with `afk config env set ANTHROPIC_A
 
 Shell environment variables take priority over values loaded from dotenv files. Dotenv loading checks `./.env`, then `~/.afk/config/afk.env`, then legacy `~/.afk.env`, without overwriting an existing value. Matching environment settings, such as `AFK_MODEL`, can override JSON settings.
 
+The default model resolves the same way on every surface (REPL, `afk chat`, `afk status`, Telegram, the daemon): `AFK_MODEL`, then legacy `CLAUDE_MODEL`, then `model` from `./afk.config.json`, then `model` from `~/.afk/config/afk.config.json`, then the `medium` tier. JSON files are not merged: the first config file that loads supplies the whole config, so a project file without `model` means the default applies. `afk config` and `/config view` print the effective model with its source, such as `opus (user afk.config.json)` or `medium (default)`, and warn when an environment variable overrides a file value. `afk config --format json` reports the source as `model_source`.
+
 The operator prompt always starts with the built-in framework prompt. One overlay source is appended: `AFK_SYSTEM_PROMPT` wins, otherwise a `systemPrompt` value from the first applicable JSON config, otherwise nonempty personal and project `AFK.md` files are combined. JSON config is searched from the working directory, user config, then the legacy location. A higher-priority prompt source shadows the `AFK.md` files; `/config view` reports them. See [AFK.md](/configuration/afk-md).
 
 ## Example: allow one plugin hook to see an environment variable

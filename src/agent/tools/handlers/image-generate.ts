@@ -36,19 +36,21 @@ import type { ToolResult } from '../../providers/shared/tool-result.js';
 import { makeSessionCounter } from './_image-operation.js';
 import { h1ModelFetch } from '../../providers/shared/h1-fetch.js';
 import { resolveGenSavePath, callImagesApi } from './image-generate.api.js';
+import { IMAGE_MAX_DIMENSION } from './_image-limits.js';
 
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
 
-// Anthropic's vision API hard-rejects any image whose width OR height exceeds
-// 8000px — mirroring the guard in browser-screenshot.ts.
-const MAX_IMAGE_DIMENSION = 8000;
+// Pixel ceiling sourced from _image-limits.ts so it stays in sync with every
+// other image-handling path (browser-screenshot, view-image, etc.).
+const MAX_IMAGE_DIMENSION = IMAGE_MAX_DIMENSION;
 
-// Base64 byte cap: 2 MB of base64 ≈ 1.5 MB of binary, well within Anthropic's
-// 5 MB sidecar limit but bounded to prevent worst-case context bombs on
-// unexpectedly large API payloads.
-const MAX_BASE64_BYTES = 2 * 1024 * 1024; // 2 MiB
+// Base64 byte cap for inline tool-result images (inspect:true): 2 MiB of
+// base64 ≈ 1.5 MiB binary, well within Anthropic's 5 MiB sidecar limit.
+// Intentionally smaller than IMAGE_MAX_BYTES (5 MiB house cap) — the
+// tool-result rides in the conversation context window.
+const MAX_BASE64_BYTES = 2 * 1024 * 1024; // 2 MiB — see IMAGE_MAX_BYTES note above
 
 /** Models available on the OpenAI Images API (Sept 2026). */
 const VALID_MODELS = new Set([

@@ -65,6 +65,7 @@ Ask for a terminal state and evidence you can inspect:
 | Done | The result, changed artifacts, verification performed, and anything deliberately deferred. |
 | Blocked | The external dependency and exact unblock condition. |
 | Asking | One precise decision needed from you. |
+| Waiting | The still-running background job, what happens when it settles, and where to check its progress. |
 | Interrupted | A preserved checkpoint for resuming halted work. |
 
 A successful process exit or an agent saying Done does not certify the task's correctness. For code work, require meaningful tests or checks **after the last change**.

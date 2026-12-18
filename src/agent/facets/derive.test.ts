@@ -1290,6 +1290,13 @@ describe('deriveSessionFacet', () => {
     expect(facet.outcome_source).toBe('terminal_state');
   });
 
+  it('terminal-state: **Waiting** -> partially_achieved (not aborted, not failed)', () => {
+    const msg = 'Started the loop.\n\n**Waiting**\n- Waiting on: proc-1 merge loop\n- On wake: report results';
+    const facet = deriveSessionFacet(oneAssistant(msg));
+    expect(facet.outcome).toBe('partially_achieved');
+    expect(facet.outcome_source).toBe('terminal_state');
+  });
+
   it('terminal-state: heading-style ### Blocked -> not_achieved', () => {
     const facet = deriveSessionFacet(oneAssistant('Analysis done.\n\n### Blocked\n\nMissing API key.'));
     expect(facet.outcome).toBe('not_achieved');
@@ -1518,6 +1525,7 @@ describe('deriveSessionFacet', () => {
         ['**Blocked**\n- What blocks: API key missing.', 'not_achieved'],
         ['**Asking**\n- Question: which approach?', 'partially_achieved'],
         ['**Interrupted**', 'aborted'],
+        ['**Waiting**\n- Waiting on: proc-1 build', 'partially_achieved'],
       ] as const) {
         const facet = deriveSessionFacet(doneSession({ doneText: heading }));
         expect(facet.outcome).toBe(expected);
