@@ -20,21 +20,11 @@ import { MessageSquare, SquareSlash } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { listNavItems } from '@/lib/nav-registry';
 import { paletteFilter } from '@/lib/fuzzy';
+import { exactNavValue } from '@/lib/palette-exact-nav';
 import { sessionDisplayTitle } from '@/lib/session-title';
 import { formatSlashCommandName } from '@/lib/slash-command';
 import type { SessionSummary, SlashCommand } from '@/types/api';
 import { fetchCommands } from './composer';
-
-// D5: returns true when the query is an exact (case-insensitive) match for any
-// navigation item label or id — used to hoist the Navigation group to the top
-// so Enter activates the nav item instead of the first session in the list.
-function queryMatchesNavExactly(query: string): boolean {
-  if (!query.trim()) return false;
-  const q = query.trim().toLowerCase();
-  return listNavItems().some((item) =>
-    item.label.toLowerCase() === q || item.id.toLowerCase() === q,
-  );
-}
 
 interface CommandPaletteProps {
   onNavigate: (nav: string) => void;
@@ -88,9 +78,6 @@ export function CommandPalette({ onNavigate, sessions = [], onSelectSession, onI
   const [commands, setCommands] = useState<SlashCommand[]>([]);
   const [recentNames, setRecentNames] = useState<string[]>([]);
   const returnFocusRef = useRef<HTMLElement | null>(null);
-  // D5: track the live search query so we can hoist the Navigation group when
-  // the query exactly matches a nav label (preventing a session from winning).
-  const [inputValue, setInputValue] = useState('');
 
   // Toggle on Cmd+K / Ctrl+K. Remember the focus owner BEFORE the input steals it.
   useEffect(() => {
@@ -106,6 +93,18 @@ export function CommandPalette({ onNavigate, sessions = [], onSelectSession, onI
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, []);
+
+  // Selection is controlled so an exact view name can win Enter (see
+  // exactNavValue: cmdk does not rank groups). cmdk reports its own picks
+  // through onValueChange in a layout effect; the passive effect below runs
+  // after it, so the view wins without fighting arrow-key navigation.
+  const [selected, setSelected] = useState('');
+  const [query, setQuery] = useState('');
+  useEffect(() => { if (open) { setSelected(''); setQuery(''); } }, [open]);
+  useEffect(() => {
+    const nav = exactNavValue(query);
+    if (nav) setSelected(nav);
+  }, [query]);
 
   useEffect(() => {
     if (!open || !onInsertCommand) return;
@@ -183,7 +182,7 @@ export function CommandPalette({ onNavigate, sessions = [], onSelectSession, onI
           if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
         }}
       >
-        <Command filter={paletteFilter} loop label="Command palette">
+        <Command filter={paletteFilter} loop label="Command palette" value={selected} onValueChange={setSelected}>
           <div className="flex items-center gap-2 border-b border-border px-4 py-3">
             <svg className="h-4 w-4 shrink-0 text-muted-foreground" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
               fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
@@ -193,7 +192,7 @@ export function CommandPalette({ onNavigate, sessions = [], onSelectSession, onI
             <Command.Input
               autoFocus
               placeholder="Search sessions, commands, views…"
-              onValueChange={setInputValue}
+              onValueChange={setQuery}
               className={cn('flex-1 bg-transparent text-sm outline-none', 'placeholder:text-muted-foreground')}
             />
             <kbd className="hidden rounded border border-border px-1.5 py-0.5 text-xs text-muted-foreground sm:inline-block">ESC</kbd>
@@ -201,20 +200,6 @@ export function CommandPalette({ onNavigate, sessions = [], onSelectSession, onI
 
           <Command.List className="max-h-[min(60vh,24rem)] overflow-y-auto py-2">
             <Command.Empty className="py-6 text-center text-sm text-muted-foreground">No results found.</Command.Empty>
-
-            {/* D5: hoist Navigation above Sessions when the query exactly matches
-                a nav label so Enter activates the nav item, not the first session. */}
-            {queryMatchesNavExactly(inputValue) && (
-              <Command.Group heading="Navigation" className={groupClass}>
-                {listNavItems().map(({ id, label, title, icon: Icon }) => (
-                  <Command.Item key={`nav-top:${id}`} value={`nav-top:${id}`} keywords={[label, title]}
-                    onSelect={() => { close(false); onNavigate(id); }} className={itemClass}>
-                    <Icon className="h-4 w-4 text-muted-foreground" />
-                    {label}
-                  </Command.Item>
-                ))}
-              </Command.Group>
-            )}
 
             {sessions.length > 0 && (
               <Command.Group heading="Sessions" className={groupClass}>
@@ -256,19 +241,15 @@ export function CommandPalette({ onNavigate, sessions = [], onSelectSession, onI
               </Command.Group>
             )}
 
-            {/* Bottom Navigation group: always present so non-exact queries still
-                show nav items; hidden by cmdk when nothing matches the query. */}
-            {!queryMatchesNavExactly(inputValue) && (
-              <Command.Group heading="Navigation" className={groupClass}>
-                {listNavItems().map(({ id, label, title, icon: Icon }) => (
-                  <Command.Item key={id} value={`nav:${id}`} keywords={[label, title]}
-                    onSelect={() => { close(false); onNavigate(id); }} className={itemClass}>
-                    <Icon className="h-4 w-4 text-muted-foreground" />
-                    {label}
-                  </Command.Item>
-                ))}
-              </Command.Group>
-            )}
+            <Command.Group heading="Navigation" className={groupClass}>
+              {listNavItems().map(({ id, label, title, icon: Icon }) => (
+                <Command.Item key={id} value={`nav:${id}`} keywords={[label, title]}
+                  onSelect={() => { close(false); onNavigate(id); }} className={itemClass}>
+                  <Icon className="h-4 w-4 text-muted-foreground" />
+                  {label}
+                </Command.Item>
+              ))}
+            </Command.Group>
           </Command.List>
         </Command>
       </div>
