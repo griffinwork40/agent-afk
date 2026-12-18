@@ -2,6 +2,14 @@
 
 Query-oriented CLI for searching and filtering witness-layer traces across sessions. Wraps the same logic as the agent-side `read_witness` and `search_witness` tools.
 
+## Model request timing
+
+In `afk witness read -k session_phase --json`, join `model_request_start`, optional `model_ttfb`, and `model_request_done` by `payload.metadata.requestId` (local UUID, not a provider header). Anthropic Direct and OpenAI-compatible streaming queries record `payload.resolvedModel`, provider, wire effort when sent, `turnId`, query-local `turn`, and `requestIndex` within that turn (both counts start at 1). A fork carries `subagentId` and, for tool-driven forks, the spawning `parentTurnId`. Use IDs, not event adjacency or ordinals, across workers or model switches.
+
+- `durationMs` on done is wall time for one stream attempt. `ttfbMs` ends at the first translated `firstEvent`, not HTTP headers; `generationMs` runs from there to completion, including consumer delays. Both can be absent, e.g. a failed open or a tool-only stream with no translated event.
+- `openMs` includes observed local `semaphoreMs`, rate-gate `admissionMs` and connection retries (`connectionRetries`, `connectionBackoffMs`). `authMs` is separate pre-request work (Anthropic turn-start check or auth replay, OpenAI OAuth re-resolution). Missing timings are not zero.
+- `status` describes the attempt, not the turn. Stream re-drives get fresh IDs, `retryOf` and `retryGapMs` (wall time between attempts, including backoff and any auth work); connection retries before opening stay within an attempt. `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens` are last reported counts, possibly partial on failure. Anthropic input excludes cache; OpenAI prompt input includes it. These are not billing totals.
+
 ## Subcommands
 
 ### `afk witness read [session]`

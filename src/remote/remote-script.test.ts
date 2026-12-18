@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it, expect } from 'vitest';
@@ -14,6 +14,7 @@ import {
 } from './remote-script.js';
 import { sshArgs } from './ssh-runner.js';
 import { createEventCollector } from './remote-events.js';
+import { rmRetry } from '../__test-utils__/rm-retry.js';
 import { resolveShell } from '../utils/resolve-shell.js';
 
 describe('shQuote / shQuotePath', () => {
@@ -186,7 +187,7 @@ describe('launch script stdin isolation (regression)', () => {
   }
 
   /** Run a single (shell, prompt) pair and assert correctness. */
-  function assertPromptRoundtrip(shell: string, prompt: string, label: string): void {
+  async function assertPromptRoundtrip(shell: string, prompt: string, label: string): Promise<void> {
     const runId = 'test-run-rt';
     const tmpHome = mkdtempSync(path.join(os.tmpdir(), 'afk-rt-'));
     try {
@@ -212,7 +213,7 @@ describe('launch script stdin isolation (regression)', () => {
         // Append `wait` so the shell blocks until the `nohup "$p" … &` background
         // job has fully exited before returning control to execFileSync.  Without
         // this, on Windows-2022 with Git Bash the backgrounded stub process can
-        // still hold tmpHome open after the parent shell exits, causing rmSync in
+        // still hold tmpHome open after the parent shell exits, causing cleanup in
         // the finally block to throw EBUSY/EPERM and mask any assertion failure
         // above it (a vitest throw from finally replaces the original error).
         // The stub afk is `exit 0` so wait returns immediately in practice.
@@ -221,7 +222,7 @@ describe('launch script stdin isolation (regression)', () => {
           input: scriptWithWait,
           cwd: tmpHome,   // item 3: bare `touch PWNED` lands in tmpHome
           env: { HOME: homeForShell, PATH: process.env['PATH'] ?? '/usr/bin:/bin' },
-          timeout: 10_000,
+          timeout: 30_000,
           encoding: 'utf-8',
         });
       } catch (err) {
@@ -241,8 +242,7 @@ describe('launch script stdin isolation (regression)', () => {
       // The detached `nohup "$p" … &` stub inherits cwd tmpHome; on Windows it
       // can still hold the directory for a moment after the shell exits
       // (EBUSY), and a throw here would mask any assertion failure above.
-      // maxRetries makes Node retry EBUSY/ENOTEMPTY/EPERM with backoff.
-      rmSync(tmpHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      await rmRetry(tmpHome);
     }
   }
 
@@ -262,7 +262,7 @@ describe('launch script stdin isolation (regression)', () => {
     ["original",          "line1\n$(touch PWNED) ; echo X `id`\n'quote' \"dq\" \\back"],
   ];
 
-  it('prompt file is byte-identical to input; no PWNED file; PID marker printed', () => {
+  it('prompt file is byte-identical to input; no PWNED file; PID marker printed', async () => {
     const shells = availableShells();
     // On Windows the runner has Git Bash; on POSIX /bin/sh is always present.
     // Fail explicitly rather than passing vacuously when no shell is found.
@@ -270,10 +270,10 @@ describe('launch script stdin isolation (regression)', () => {
 
     for (const shell of shells) {
       for (const [label, prompt] of PAYLOADS) {
-        assertPromptRoundtrip(shell, prompt, label);
+        await assertPromptRoundtrip(shell, prompt, label);
       }
     }
-  });
+  }, 120_000);
 });
 
 // ---------------------------------------------------------------------------
@@ -331,7 +331,7 @@ describe('keychain heredoc read (regression)', () => {
         stdout = execFileSync(shell, ['-s'], {
           input: script,
           env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin' },
-          timeout: 5_000,
+          timeout: 30_000,
           encoding: 'utf-8',
         });
       } catch (err) {
@@ -344,5 +344,5 @@ describe('keychain heredoc read (regression)', () => {
       expect(match, `[${shell}] sentinel line not found in output`).not.toBeNull();
       expect(match![1], `[${shell}] kcpw mismatch`).toBe(password);
     }
-  });
+  }, 60_000);
 });

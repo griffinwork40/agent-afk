@@ -44,6 +44,7 @@ Container safety vars (all verified in src/config/env.ts or env.paths.ts):
 from __future__ import annotations
 
 import json
+import re
 import shlex
 from pathlib import Path
 from typing import Any, Literal, override
@@ -51,7 +52,6 @@ from typing import Any, Literal, override
 from harbor.agents.capabilities import AgentCapabilities
 from harbor.agents.installed.base import (
     BaseInstalledAgent,
-    ErrorPattern,
     NonZeroAgentExitCodeError,
     with_prompt_template,
 )
@@ -63,6 +63,7 @@ from bench.harbor.afk_config import (
     build_config_write_command,
     validate_context_window,
 )
+from bench.harbor.exit_reason import plain_lines
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -86,14 +87,70 @@ _SUPPRESSED_ENV: tuple[str, ...] = (
 
 
 class AfkBudgetCapError(NonZeroAgentExitCodeError):
-    """afk exited because --max-budget-usd was reached.
-
-    This is agent behaviour (like AgentTimeoutError), not an infrastructure
-    failure.  nightly_report.build_record keeps valid_for_comparison=True
-    when it sees this exception_type so the night is not invalidated.
-    Message emitted by src/cli/errors/classifier.ts:120:
-      "Session stopped: cost ceiling reached ($X.XXXX of $Y.YYYY limit)."
+    """afk exited because --max-budget-usd was reached (agent behaviour, not
+    infra).  nightly_report.build_record keeps valid_for_comparison=True.
+    Raised by AfkAgent._classify_exec_error from a stream-json error event
+    (name=BudgetExceededError, src/utils/errors.ts, afk >= 7.9.0) or the
+    plain-text classifier line (src/cli/errors/classifier.ts:120).
     """
+
+
+# src/cli/errors/classifier.ts:120 (non-stream-json / older afk paths).
+_BUDGET_CAP_PLAIN_RE = re.compile(r"Session stopped: cost ceiling reached", re.IGNORECASE)
+
+
+def _iter_ndjson_lines(output: str):
+    """Yield (stripped_line, parsed_or_None) for each NDJSON line in output.
+
+    Splits strictly on "\\n" (not str.splitlines) to avoid treating U+2028,
+    U+2029, U+0085, and other Unicode line-terminators as record separators.
+    Those characters are legal unescaped inside a JSON string; JavaScript's
+    JSON.stringify leaves them raw, so splitting on them would corrupt the
+    record and produce fragments that bypass the JSON-object guard.
+
+    For lines starting with '{', attempts json.loads and yields the parsed
+    dict (or None on failure).  RecursionError is caught alongside ValueError/
+    TypeError because json.loads raises it on pathologically deep nesting
+    (e.g. 100 000 nested objects); such a line is treated as unparseable.
+    """
+    for raw in output.split("\n"):
+        s = raw.strip()
+        if not s:
+            continue
+        if s.startswith("{"):
+            try:
+                yield s, json.loads(s)
+            except (ValueError, TypeError, RecursionError):
+                # RecursionError: deeply nested JSON exceeds Python's call
+                # stack limit inside json.loads; treat as an unparseable line.
+                yield s, None
+        else:
+            yield s, None
+
+
+def _has_budget_error_event(output: str) -> bool:
+    """True when output contains a stream-json error event with error.name ==
+    'BudgetExceededError'.  Parses NDJSON structurally so model prose inside
+    chunk events (which is JSON-string-escaped) is never matched (base.py:887)."""
+    for _s, ev in _iter_ndjson_lines(output):
+        if not isinstance(ev, dict):
+            continue
+        err = ev.get("error")
+        if ev.get("type") == "error" and isinstance(err, dict) and err.get("name") == "BudgetExceededError":
+            return True
+    return False
+
+
+def _plain_budget_cap_in_output(output: str) -> bool:
+    """True when a plain line in output matches _BUDGET_CAP_PLAIN_RE.
+
+    "Plain" is exit_reason.plain_lines, the rule the report side also uses: a
+    line that starts with '{' or contains a double quote may be (part of) a
+    stream-json event holding model prose, whole or truncated, so it is never
+    matched.  The legacy classifier line ("afk: error: Session stopped: cost
+    ceiling reached ($X of $Y limit).", src/cli/errors/classifier.ts) has neither.
+    """
+    return any(_BUDGET_CAP_PLAIN_RE.search(line) for line in plain_lines(output))
 
 
 class AfkAgent(BaseInstalledAgent):
@@ -112,23 +169,29 @@ class AfkAgent(BaseInstalledAgent):
 
     capabilities = AgentCapabilities(atif=False)
 
-    # Extend the base ERROR_PATTERNS so that afk's budget-cap exit is
-    # classified as AfkBudgetCapError rather than the generic
-    # NonZeroAgentExitCodeError.  nightly_report.build_record then keeps
-    # valid_for_comparison=True (same exemption as AgentTimeoutError).
-    #
-    # Specific patterns are listed first so that a first-match matcher
-    # always selects the most-derived class.  If the base list contained a
-    # catch-all NonZeroAgentExitCodeError pattern and AfkBudgetCapError were
-    # appended after it, the catch-all would win and the subclass would never
-    # be raised.
-    ERROR_PATTERNS = [
-        ErrorPattern(
-            r"Session stopped: cost ceiling reached",
-            AfkBudgetCapError,
-        ),
-        *BaseInstalledAgent.ERROR_PATTERNS,
-    ]
+    @override
+    def _classify_exec_error(
+        self, command: str, result: Any
+    ) -> NonZeroAgentExitCodeError:
+        """Structural budget-cap check before base-class regex scan (base.py:875).
+        Wins regardless of output position; falls through for all other exits.
+
+        Two conditions trigger AfkBudgetCapError:
+          (a) a stream-json error event with error.name == 'BudgetExceededError'
+              (structural check via _has_budget_error_event, unaffected by JSON
+              escaping inside chunk content)
+          (b) a plain line (exit_reason.plain_lines) matching _BUDGET_CAP_PLAIN_RE,
+              the classifier phrase from older afk versions.  Lines that start
+              with '{' or contain a double quote are never matched, so model
+              prose inside a whole or truncated {"type":"chunk",...} event
+              cannot trigger a false positive.
+        """
+        output = f"{result.stdout or ''}\n{result.stderr or ''}"
+        if _has_budget_error_event(output) or _plain_budget_cap_in_output(output):
+            detail = (f"Command failed (exit {result.return_code}): {self._redact_command(command)}\n"
+                      f"stdout: {self._truncate_output(result.stdout)}\nstderr: {self._truncate_output(result.stderr)}")
+            return AfkBudgetCapError(detail)
+        return super()._classify_exec_error(command, result)
 
     @staticmethod
     @override

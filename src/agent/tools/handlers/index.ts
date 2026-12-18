@@ -67,8 +67,7 @@ import { listSessionsHandler, sendToSessionHandler } from './peer.js';
 import { createGitReadHandler } from './git-read.js';
 import { isReadOnlyGitToolEnabled, GIT_READ_TOOL_NAME } from '../readonly-git-surface.js';
 import { createCodeSymbolsHandler, LSP_SYMBOLS_TOOL_NAME } from '../lsp-symbols-surface.js';
-import { createCliToolHandlers } from '../cli-adapter/handler-factory.js';
-import { GMAIL_MANIFEST } from '../cli-adapter/manifests/gmail.js';
+import { cliAdapterHandlers } from '../cli-adapter-surface.js';
 
 /**
  * Build the built-in tool handler map for a session.
@@ -162,8 +161,7 @@ export function createBuiltinHandlers(
     ['send_to_session', sendToSessionHandler],
   ]);
   for (const [name, handler] of createArtifactHandlers({ cwd })) handlers.set(name, handler);
-  // Gmail / CLI-adapter tools
-  for (const [name, handler] of createCliToolHandlers(GMAIL_MANIFEST)) {
+  for (const [name, handler] of cliAdapterHandlers()) {
     handlers.set(name, handler);
   }
   // Opt-in structured read-only git tool (#3754); absent unless AFK_READONLY_GIT_TOOL is on.

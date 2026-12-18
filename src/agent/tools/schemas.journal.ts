@@ -27,15 +27,19 @@ export const readJournalTool: AnthropicToolDef = {
     'Filter by `kinds` (user, assistant, tool_use, tool_result) and `limit` to scope the response. ' +
     'Message content is previewed (text capped at 2000 chars, tool inputs at 500 chars) to ' +
     'keep responses manageable.\n\n' +
-    'Session resolution follows the same rules as read_witness: accepts a session ID, ' +
-    'session name, or "latest" (default).',
+    'Session resolution: accepts the full SDK session id (the id journals are keyed by; ' +
+    'read_witness/search_witness return it as `sdkSessionId`), a unique hex prefix of it ' +
+    '(at least 6 hex chars), a witness trace label (the `sessionId` read_witness/search_witness ' +
+    'return), a session name, or "latest" (default).',
   input_schema: {
     type: 'object',
     properties: {
       session: {
         type: 'string',
         description:
-          'Session ID, name, or "latest" (default). Same resolution as read_witness.',
+          'Full SDK session id, unique hex prefix of one (>= 6 hex chars; ambiguous prefixes ' +
+          'error with candidates), witness trace label as returned by read_witness/search_witness ' +
+          '`sessionId`, session name, or "latest" (default).',
       },
       tool_use_id: {
         type: 'string',

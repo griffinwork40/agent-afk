@@ -20,6 +20,7 @@ import { getSessionLedgerPath } from '../paths.js';
 import { handleStream } from './stream-route.js';
 import { parseSseChunk } from './sse-protocol.js';
 import { COMPACT_ACK_TEXT, COMPACT_SUMMARY_HEADER } from '../agent/providers/shared/compaction.js';
+import { waitFor } from '../__test-utils__/wait-for.js';
 
 vi.mock('../cli/session-store.js', () => ({ saveSession: vi.fn() }));
 const rewind = coreCommands.find((cmd) => cmd.name === '/rewind')!;
@@ -89,20 +90,20 @@ describe('web rewind durable projection', () => {
       for (const text of ['first', 'second', 'third']) await turn(s.session, text);
       await s.session.messageJournal!.flush();
       tabs.push(connect(), connect());
-      await vi.waitFor(() => tabs.forEach((tab) => expect(visible(tab)).toHaveLength(6)));
+      await waitFor(() => tabs.forEach((tab) => expect(visible(tab)).toHaveLength(6)));
       const oldCursor = tabs[0]!.frames().at(-1)!.id;
       const before = statSync(getSessionLedgerPath(id)).ino;
       const result = await s.control.execute(rewind, s.ctx, '');
       expect(result.result).toEqual({ kind: 'prefill', message: 'second' });
       expect(statSync(getSessionLedgerPath(id)).ino).not.toBe(before);
       expect(loadJournalMessages(id)?.map((m) => m.content)).toHaveLength(2);
-      await vi.waitFor(() => tabs.forEach((tab) => expect(visible(tab)).toEqual(['first', 'Echo: first'])));
+      await waitFor(() => tabs.forEach((tab) => expect(visible(tab)).toEqual(['first', 'Echo: first'])));
       expect(records().map((r) => r.kind)).toEqual(['meta', 'user', 'assistant', 'done']);
       tabs.push(connect(), connect(oldCursor));
-      await vi.waitFor(() => tabs.forEach((tab) => expect(visible(tab)).toEqual(['first', 'Echo: first'])));
+      await waitFor(() => tabs.forEach((tab) => expect(visible(tab)).toEqual(['first', 'Echo: first'])));
       expect(tabs[3]!.frames()[0]).toMatchObject({ reset: true });
       await turn(s.session, 'replacement');
-      await vi.waitFor(() => tabs.forEach((tab) => expect(visible(tab)).toEqual(['first', 'Echo: first', 'replacement', 'Echo: replacement'])));
+      await waitFor(() => tabs.forEach((tab) => expect(visible(tab)).toEqual(['first', 'Echo: first', 'replacement', 'Echo: replacement'])));
       const cursor = tabs[3]!.frames().at(-1)!.id;
       tabs.push(connect(cursor));
       await new Promise((resolve) => setTimeout(resolve, 300));
@@ -174,11 +175,11 @@ describe('web rewind durable projection', () => {
       await s.control.execute(clear, s.ctx, '');
       for (const text of ['first', 'second', 'third']) await turn(s.session, text);
       tabs.push(connect());
-      await vi.waitFor(() => expect(visible(tabs[0]!)).toHaveLength(6));
+      await waitFor(() => expect(visible(tabs[0]!)).toHaveLength(6));
       await s.control.execute(rewind, s.ctx, '');
-      await vi.waitFor(() => expect(visible(tabs[0]!)).toEqual(['first', 'Echo: first']));
+      await waitFor(() => expect(visible(tabs[0]!)).toEqual(['first', 'Echo: first']));
       await turn(s.session, 'replacement');
-      await vi.waitFor(() => expect(visible(tabs[0]!)).toEqual(['first', 'Echo: first', 'replacement', 'Echo: replacement']));
+      await waitFor(() => expect(visible(tabs[0]!)).toEqual(['first', 'Echo: first', 'replacement', 'Echo: replacement']));
       await s.control.close();
       expect(records().filter((r) => r.kind === 'user').map((r) => r.text)).toEqual(['first', 'replacement']);
       expect(records().filter((r) => r.kind === 'assistant')).toHaveLength(2);
@@ -193,7 +194,7 @@ describe('web rewind durable projection', () => {
     try {
       await turn(s.session, 'first');
       await s.session.messageJournal!.flush();
-      await vi.waitFor(() => expect(records().some((r) => r.kind === 'done')).toBe(true));
+      await waitFor(() => expect(records().some((r) => r.kind === 'done')).toBe(true));
       const before = statSync(getSessionLedgerPath(id)).ino;
       s.ctx.choose = async () => null;
       await s.control.execute(rewind, s.ctx, '');
