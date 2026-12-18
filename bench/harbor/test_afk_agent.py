@@ -53,6 +53,7 @@ def _make_agent(
     max_budget_usd: str | None = None,
     afk_version: str | None = None,
     context_window: int | None = None,
+    bind_all_slots: bool | str | None = None,
     model_name: str | None = None,
     api_key: str | None = "test-key",
     logs_dir: Path | None = None,
@@ -77,13 +78,14 @@ def _make_agent(
 
     agent = AfkAgent.__new__(AfkAgent)
     # Manually set required attributes that BaseInstalledAgent.__init__ would set
-    from bench.harbor.afk_config import validate_context_window
+    from bench.harbor.afk_config import validate_bind_all_slots, validate_context_window
     agent._variant = variant
     agent._max_turns = int(max_turns)
     agent._effort = effort
     agent._max_budget_usd = max_budget_usd
     agent._afk_version = afk_version
     agent._context_window = validate_context_window(context_window)
+    agent._bind_all_slots = validate_bind_all_slots(bind_all_slots, agent._context_window)
     agent._last_done_metadata = None
     agent.logs_dir = logs_dir
     agent.environment_logs_dir = Path("/logs/agent")
@@ -609,6 +611,68 @@ class TestBuildConfigWriteCommand:
         cfg = json.loads(match.group(1))
         assert cfg["models"]["local"]["id"] == "qwen-3.8-27b"
         assert cfg["models"]["local"]["contextWindow"] == 128000
+
+
+# ---------------------------------------------------------------------------
+# Tests: bind_all_slots — keep subagents on the model under test
+# ---------------------------------------------------------------------------
+
+def _config_from(cmd: str) -> dict:
+    import re
+    match = re.search(r"printf '%s' '(.+)' >", cmd)
+    assert match
+    return json.loads(match.group(1))
+
+
+class TestBindAllSlots:
+    def _cmd(self, **kw):
+        from bench.harbor.afk_config import build_config_write_command
+        return build_config_write_command(
+            afk_home="/logs/agent", model_id="local-model", context_window=262144, **kw
+        )
+
+    def test_default_binds_only_local(self):
+        assert list(_config_from(self._cmd())["models"]) == ["local"]
+
+    def test_enabled_binds_every_slot_to_the_same_model(self):
+        models = _config_from(self._cmd(bind_all_slots=True))["models"]
+        assert sorted(models) == ["large", "local", "medium", "small", "subagent"]
+        for binding in models.values():
+            assert binding == {
+                "id": "local-model", "provider": "openai", "contextWindow": 262144,
+            }
+
+    def test_slot_names_match_afk_source(self):
+        """ALL_SLOTS must track SLOT_NAMES in src/agent/session/model-slots.ts."""
+        import re
+        from bench.harbor.afk_config import ALL_SLOTS
+        src = (Path(__file__).resolve().parents[2]
+               / "src/agent/session/model-slots.ts").read_text()
+        match = re.search(r"SLOT_NAMES: readonly SlotName\[\] = \[([^\]]+)\]", src)
+        assert match
+        assert tuple(re.findall(r"'([a-z]+)'", match.group(1))) == ALL_SLOTS
+
+    @pytest.mark.parametrize("value,expected", [
+        (None, False), (False, False), (True, True),
+        ("true", True), ("True", True), ("1", True), ("false", False), ("0", False),
+    ])
+    def test_validate_coerces(self, value, expected):
+        from bench.harbor.afk_config import validate_bind_all_slots
+        assert validate_bind_all_slots(value, 262144) is expected
+
+    def test_validate_rejects_garbage(self):
+        from bench.harbor.afk_config import validate_bind_all_slots
+        with pytest.raises(ValueError, match="true or false"):
+            validate_bind_all_slots("maybe", 262144)
+
+    def test_validate_requires_context_window(self):
+        from bench.harbor.afk_config import validate_bind_all_slots
+        with pytest.raises(ValueError, match="requires context_window"):
+            validate_bind_all_slots(True, None)
+
+    def test_agent_kwarg_is_stored(self):
+        agent = _make_agent(context_window=262144, bind_all_slots="true")
+        assert agent._bind_all_slots is True
 
 
 # ---------------------------------------------------------------------------
