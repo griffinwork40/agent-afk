@@ -38,15 +38,19 @@ vi.mock('../../../trace/emit.js', () => ({
   emitCompaction: emitCompactionMock,
 }));
 
-vi.mock('../../shared/compaction.js', () => ({
-  runCompactionCore: runCompactionCoreMock,
-  readKeepLastN: () => 2,
-  readShrinkFraction: () => 0.5,
-  resolveMicrocompactOptions: () => ({ thresholdBytes: 10_000, keepLast: 1, delegationThresholdBytes: 5_000 }),
-  wrapTranscriptForSummary: (t: string) => t,
-  summarizerInputCharBudget: summarizerInputCharBudgetMock,
-  COMPACT_SUMMARY_MAX_TOKENS: 2_000,
-}));
+vi.mock('../../shared/compaction.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../shared/compaction.js')>();
+  return {
+    ...actual,
+    runCompactionCore: runCompactionCoreMock,
+    readKeepLastN: () => 2,
+    readShrinkFraction: () => 0.5,
+    readMicrocompactOptionsFromEnv: () => ({ thresholdBytes: 10_000, keepLast: 1, delegationThresholdBytes: 5_000 }),
+    wrapTranscriptForSummary: (t: string) => t,
+    summarizerInputCharBudget: summarizerInputCharBudgetMock,
+    COMPACT_SUMMARY_MAX_TOKENS: 2_000,
+  };
+});
 
 vi.mock('../../shared/compact-summarizer.js', () => ({
   // Return the sessionSummarize closure unchanged (same-family mock).
