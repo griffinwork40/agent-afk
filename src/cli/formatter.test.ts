@@ -1,9 +1,16 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import chalk from 'chalk';
 import stringWidth from 'string-width';
 import { renderCardLine, renderMarkdownToTerminal } from './formatter.js';
 import { wrapToWidth } from './wrap.js';
 import { palette } from './palette.js';
+import {
+  disableCodeBlockRegister,
+  enableCodeBlockRegister,
+  getCodeBlock,
+  getCodeBlocks,
+  resetCodeBlockRegister,
+} from './code-block-register.js';
 
 const ANSI_RE = /\x1b\[[0-9;]*m/g;
 const stripAnsi = (s: string): string => s.replace(ANSI_RE, '');
@@ -1047,6 +1054,59 @@ describe('renderMarkdownToTerminal', () => {
   });
 
   // ──────────────────────────────────────────────────────────────────────────
+  // `/cp N` hints: only the commit render registers a code block, inline
+  // commands/URLs never consume a code-block number, and an unregistered
+  // block shows no hint (never "/cp 0").
+  // ──────────────────────────────────────────────────────────────────────────
+  describe('/cp hints', () => {
+    afterEach(() => {
+      disableCodeBlockRegister();
+      resetCodeBlockRegister();
+    });
+
+    const md = [
+      'Run `pnpm test src/a.test.ts` then `git status`, see https://example.com',
+      '',
+      '```bash',
+      'echo one',
+      '```',
+      '',
+      'Also `pnpm lint` and:',
+      '',
+      '```',
+      'echo two',
+      '```',
+      '',
+    ].join('\n');
+
+    it('numbers code blocks densely, skipping inline commands and URLs', () => {
+      enableCodeBlockRegister();
+      resetCodeBlockRegister();
+      const out = stripAnsi(renderMarkdownToTerminal(md, { isCommit: true }));
+      expect(out).toContain('│ bash ── /cp 1');
+      expect(out).toContain('│ ── /cp 2');
+      expect(getCodeBlocks()).toHaveLength(2);
+      expect(getCodeBlock(2)?.text).toBe('echo two');
+    });
+
+    it('a non-commit render (e.g. /transcript) neither registers nor shows a hint', () => {
+      enableCodeBlockRegister();
+      resetCodeBlockRegister();
+      const out = stripAnsi(renderMarkdownToTerminal(md));
+      expect(out).not.toContain('/cp');
+      expect(out).toContain('│ bash\n');
+      expect(getCodeBlocks()).toHaveLength(0);
+    });
+
+    it('a disabled register (non-REPL surface) shows no "/cp 0" hint', () => {
+      const out = stripAnsi(renderMarkdownToTerminal(md, { isCommit: true }));
+      expect(out).not.toContain('/cp');
+      // The untagged block keeps its bare header line, just without a hint.
+      expect(out).toContain('│\n│ echo two');
+    });
+  });
+
+  // ──────────────────────────────────────────────────────────────────────────
   // Code block width capping (HIGH-severity fix): renderCodeBlock must use
   // maxTableWidth to hard-wrap body lines so that wide code lines do not cause
   // the terminal to auto-wrap at col 0, losing the │ gutter on continuation rows.
@@ -1095,13 +1155,13 @@ describe('renderMarkdownToTerminal', () => {
         '```json\n{"longPropertyName":"abcdefghijklmnopqrstuvwxyz"}\n```\n',
         { maxWidth: 20 },
       );
-      // Exclude the copy-hint header line ("│ json ── /cp N") which also
-      // starts with "│ " after stripping ANSI. The filter is intentionally
-      // exact: a prior version used `l.trim() !== '|'` (over-inclusive) and
-      // the `> 1` assertion passed by accident. The JSON body splits into
-      // exactly 3 gutter rows at maxWidth 20.
+      // Exclude the language header line ("│ json", plus " ── /cp N" when
+      // registered) which also starts with "│ " after stripping ANSI. The
+      // filter is intentionally exact: a prior version used `l.trim() !== '|'`
+      // (over-inclusive) and the `> 1` assertion passed by accident. The JSON
+      // body splits into exactly 3 gutter rows at maxWidth 20.
       const bodyLines = raw.split('\n').filter((line) => stripAnsi(line).startsWith('│ ') &&
-        !stripAnsi(line).includes('/cp'));
+        !stripAnsi(line).startsWith('│ json'));
 
       expect(bodyLines).toHaveLength(3);
       for (const line of bodyLines) {
