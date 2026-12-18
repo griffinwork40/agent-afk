@@ -8,8 +8,8 @@
  *
  * Also appends the end-of-turn protocol on interactive surfaces (REPL,
  * Telegram). This is REPL infrastructure: the verdict-ledger / verdict-card
- * UI in `cli/commands/interactive/` depends on the model emitting one of four
- * named terminal states (Done / Blocked / Asking / Interrupted) at the tail
+ * UI in `cli/commands/interactive/` depends on the model emitting one of the
+ * named terminal states (Done / Blocked / Asking / Waiting / Interrupted) at the tail
  * of every turn. Without the directive present, `parseTerminalState()`
  * silently returns null and the rail never renders. Injecting the directive
  * in code — rather than as a tier-4 prompt fallback — means any user-supplied
@@ -106,7 +106,7 @@ Reserve \`ask_question\` for the narrow set of things no tool can resolve: a gen
  *
  * The parser at `src/cli/commands/interactive/terminal-state.ts` walks the
  * last ~40 lines of the assistant's final text looking for a short heading
- * line that resolves to `Done` / `Blocked` / `Asking` / `Interrupted`, then
+ * line that resolves to `Done` / `Blocked` / `Asking` / `Waiting` / `Interrupted`, then
  * captures the bullets that follow. The format below produces output the
  * parser accepts.
  */
@@ -137,10 +137,17 @@ Every turn must end in one externally identifiable terminal state. AFK users nee
 - Assumption it resolves: <what answering clarifies>
 - Once answered: <what you will do>
 
+**Waiting**
+- Waiting on: <the still-running background job you started — its id (proc-… or the background agent id) and what it does>
+- On wake: <what you will do when it settles and the session wakes>
+- Progress: <where its progress can be inspected meanwhile, e.g. get_background_job_health <id> or the log path>
+- Use Waiting only when you end the turn while a background job you own (bash \`run_in_background\` or a background agent) is still running and will wake this session when it settles; nobody needs to act. Never use Interrupted for this.
+
 **Interrupted**
 - What you were doing: <the in-progress task>
 - Where state was saved: <location>
 - What resumption requires: <prerequisites>
+- Use Interrupted only when the user halted the work.
 
 Before emitting a terminal state, consider whether this session produced knowledge reusable across future sessions — a decision with rationale, a surprising debugging learning, a user preference or correction, or a non-obvious project convention. If so, call \`memory_update\` (target: "fact") before the terminal-state block. Do not force a write when there is nothing genuinely new — many sessions have nothing worth persisting, and that is fine.
 

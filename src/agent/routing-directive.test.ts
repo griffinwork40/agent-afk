@@ -265,7 +265,8 @@ describe('assembleSystemPrompt', () => {
   });
 
   describe('END_OF_TURN_DIRECTIVE content', () => {
-    it('names all four terminal kinds', () => {
+    it('names all five terminal kinds', () => {
+      expect(END_OF_TURN_DIRECTIVE).toMatch(/\bWaiting\b/);
       expect(END_OF_TURN_DIRECTIVE).toMatch(/\bDone\b/);
       expect(END_OF_TURN_DIRECTIVE).toMatch(/\bBlocked\b/);
       expect(END_OF_TURN_DIRECTIVE).toMatch(/\bAsking\b/);
@@ -281,6 +282,17 @@ describe('assembleSystemPrompt', () => {
       expect(END_OF_TURN_DIRECTIVE).toContain('**Blocked**');
       expect(END_OF_TURN_DIRECTIVE).toContain('**Asking**');
       expect(END_OF_TURN_DIRECTIVE).toContain('**Interrupted**');
+      expect(END_OF_TURN_DIRECTIVE).toContain('**Waiting**');
+    });
+
+    it('reserves Interrupted for user halts and routes background waits to Waiting', () => {
+      expect(END_OF_TURN_DIRECTIVE).toContain('Use Interrupted only when the user halted the work.');
+      expect(END_OF_TURN_DIRECTIVE).toContain('Never use Interrupted for this.');
+      // Waiting is offered before Interrupted so the model meets the right
+      // state first when its turn ends on a running background job.
+      expect(END_OF_TURN_DIRECTIVE.indexOf('**Waiting**')).toBeLessThan(
+        END_OF_TURN_DIRECTIVE.indexOf('**Interrupted**'),
+      );
     });
 
     it('makes Not checked and Undo omittable when trivially empty', () => {
@@ -384,6 +396,21 @@ describe('assembleSystemPrompt', () => {
       expect(verdict).not.toBeNull();
       expect(verdict?.kind).toBe('asking');
       expect(verdict?.question).toContain('major or minor');
+    });
+
+    it('parses a Waiting response shaped like the directive prescribes', () => {
+      const response = [
+        '**Waiting**',
+        '- Waiting on: proc-3f9a, the PR merge loop',
+        '- On wake: summarize which PRs merged and which failed',
+        '- Progress: get_background_job_health proc-3f9a',
+      ].join('\n');
+
+      const verdict = parseTerminalState(response);
+      expect(verdict?.kind).toBe('waiting');
+      expect(verdict?.waitingOn).toContain('proc-3f9a');
+      expect(verdict?.onWake).toContain('summarize');
+      expect(verdict?.progressAt).toContain('get_background_job_health');
     });
 
     it('parses an Interrupted response shaped like the directive prescribes', () => {

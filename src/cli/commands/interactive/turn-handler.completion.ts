@@ -127,6 +127,7 @@ export async function handleTurnCompletion(ctx: TurnCompletionContext): Promise<
         durationMs: state.doneMeta?.durationMs,
         totalCostUsd: state.doneMeta?.totalCostUsd,
         toolCount: toolEvents.length,
+        ...liveJobsMeta(verdict, h),
       }));
       writeAbove('');
       // Two evidence values: boolean (corroboration) → Telegram label;
@@ -150,5 +151,19 @@ export async function handleTurnCompletion(ctx: TurnCompletionContext): Promise<
         await result.catch(() => { /* best-effort */ });
       }
     }
+  }
+}
+
+/**
+ * Runtime corroboration for a Waiting verdict: how many background jobs are
+ * actually still running. Only read for Waiting cards; a throwing or absent
+ * counter yields no field, so the card falls back to the model's own claim.
+ */
+function liveJobsMeta(verdict: TerminalState, h: TurnHandles): { liveBackgroundJobs?: number } {
+  if (verdict.kind !== 'waiting' || !h.countLiveBackgroundJobs) return {};
+  try {
+    return { liveBackgroundJobs: h.countLiveBackgroundJobs() };
+  } catch {
+    return {};
   }
 }
