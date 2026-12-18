@@ -17,7 +17,7 @@ import { readDisabledToolsByTier } from '../../config/tools-disabled.js';
 import { env } from '../../../config/env.js';
 import { palette } from '../../palette.js';
 import { divider, healthCheckRows, healthCheckSummary } from '../../render.js';
-import { providerForModel } from '../../../agent/providers/index.js';
+import { effectiveModelView } from '../../config/model-display.js';
 import { resolveCliPermissionMode, loadConfig } from '../../config.js';
 import { runDoctorChecks } from '../../commands/doctor-checks.js';
 import { getConfigKeySpec } from '../../../config/settable-keys.js';
@@ -57,9 +57,8 @@ function liveHandle(ctx: SlashContext): LiveApplyHandle {
 
 /** Render the resolved-configuration dump (model, provider, keys, env vars). */
 function renderConfigView(out: Writer): void {
-  const modelRaw = env.AFK_MODEL ?? env.CLAUDE_MODEL;
-  const model = modelRaw ?? 'sonnet';
-  const provider = providerForModel(modelRaw);
+  const modelView = effectiveModelView();
+  const { model, provider } = modelView;
 
   const anthropicApiKey = env.ANTHROPIC_API_KEY || env.CLAUDE_CODE_OAUTH_TOKEN;
   const openaiKey = env.OPENAI_API_KEY || env.CODEX_API_KEY;
@@ -69,7 +68,8 @@ function renderConfigView(out: Writer): void {
   out.line(palette.bold('Configuration'));
   out.line(divider());
 
-  out.line(`  model       ${palette.info(modelRaw ? model : `${model} (default)`)}`);
+  out.line(`  model       ${palette.info(model)} ${palette.meta(`(${modelView.sourceLabel})`)}`);
+  if (modelView.shadowNote) out.line(`              ${palette.warning(`⚠ ${modelView.shadowNote}`)}`);
   out.line(`  provider    ${palette.plan(provider)}`);
 
   if (provider === 'anthropic') {
