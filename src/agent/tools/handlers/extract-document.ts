@@ -272,9 +272,16 @@ const extractDocumentImpl = async (
     return { content: 'Invalid input: expected an object', isError: true };
   }
   const obj = input as Record<string, unknown>;
-  const rawPath = obj['file_path'];
+  // Tolerance for a common model mistake: grep/glob/list_directory take `path`
+  // while extract_document takes `file_path`. When file_path is absent and path
+  // is a string, treat path as file_path. file_path always wins when both present.
+  const rawPath = typeof obj['file_path'] === 'undefined' && typeof obj['path'] === 'string'
+    ? obj['path']
+    : obj['file_path'];
   if (typeof rawPath !== 'string') {
-    return { content: 'Invalid input: file_path must be a string', isError: true };
+    const receivedKeys = Object.keys(obj);
+    const keyHint = receivedKeys.length > 0 ? ` (received keys: ${receivedKeys.join(', ')})` : '';
+    return { content: `Invalid input: file_path must be a string${keyHint}`, isError: true };
   }
 
   let filePath: string;
