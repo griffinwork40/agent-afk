@@ -1,6 +1,8 @@
 /**
  * Single bounded probe: no shell, closed stdin, minimal env, empty temp cwd,
- * per-probe timeout and byte cap. Callers must restrict argv to the plan.
+ * per-probe timeout and byte cap. On timeout or byte-cap, kills the entire
+ * process group (detached spawn) and enforces a hard settle deadline so
+ * descendant-held pipes cannot stall the traversal budget.
  *
  * @module agent/tools/cli-import/discovery/probe
  */
@@ -9,6 +11,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { killProcessGroup } from '../../../../utils/kill-process-group.js';
 import { PROBE_ENV, sanitizeText } from './grammar.js';
 import type { ProbeRecord } from './types.js';
 
@@ -19,6 +22,9 @@ export interface ProbeRequest {
   readonly maxOutputBytes: number;
   readonly interpreter?: string;
 }
+
+/** How long after a kill we force-settle even if 'close' hasn't fired. */
+const HARD_SETTLE_MS = 250;
 
 export async function runProbe(req: ProbeRequest): Promise<ProbeRecord> {
   // Neutral cwd: a fresh empty directory, removed afterwards (teardown in finally).
@@ -39,33 +45,54 @@ function spawnBounded(req: ProbeRequest, cwd: string): Promise<ProbeRecord> {
     let truncated = false;
     let timedOut = false;
     let settled = false;
+    let deadlineTimer: ReturnType<typeof setTimeout> | undefined, killTimer: ReturnType<typeof setTimeout> | undefined;
+
     const finish = (exitCode: number | null) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      clearTimeout(killTimer);
+      clearTimeout(deadlineTimer);
+      // Destroy pipes so lingering descriptors don't hold the event loop.
+      child.stdout?.destroy();
+      child.stderr?.destroy();
       const stdout = sanitizeText(Buffer.concat(chunks).toString('utf8'), req.maxOutputBytes);
       resolve({ argv: [...req.argv], exitCode, timedOut, truncated, bytes, stdout });
     };
+
+    /** Kill the whole group then start the hard-settle deadline. */
+    const killGroup = () => {
+      if (child.pid !== undefined) {
+        killProcessGroup(child.pid);
+      }
+      deadlineTimer = setTimeout(() => finish(null), HARD_SETTLE_MS);
+    };
+
     const child = spawn(command, args, {
       shell: false,
       cwd,
       env: { ...PROBE_ENV },
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
+      detached: true,
     });
-    const timer = setTimeout(() => {
+
+    killTimer = setTimeout(() => {
       timedOut = true;
-      child.kill('SIGKILL');
+      killGroup();
     }, req.timeoutMs);
+
     const onData = (isStdout: boolean) => (data: Buffer) => {
       bytes += data.length;
       if (bytes > req.maxOutputBytes) {
-        if (!truncated) child.kill('SIGKILL');
-        truncated = true;
+        if (!truncated) {
+          truncated = true;
+          killGroup();
+        }
         return;
       }
       if (isStdout) chunks.push(data);
     };
+
     child.stdout.on('data', onData(true));
     child.stderr.on('data', onData(false));
     child.on('error', () => finish(null));

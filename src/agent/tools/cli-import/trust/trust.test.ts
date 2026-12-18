@@ -6,7 +6,8 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getAfkConfigDir, getCliImportDir, getCliImportPaths } from '../../../../paths.js';
+import { getAfkConfigDir } from '../../../../paths.js';
+import { getCliImportDir, getCliImportPaths } from '../../../../paths.cli-import.js';
 import { assertNotDenylisted } from '../../handlers/write-denylist.js';
 import { isReadDenied } from '../../handlers/read-denylist.js';
 import {

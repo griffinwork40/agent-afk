@@ -1,11 +1,14 @@
 /**
  * Probe boundaries against synthetic fixture scenarios (hang, oversized,
  * denied) and probe-side isolation (env, cwd, stdin, no shell).
+ * Also tests group-kill: a probe that spawns a descendant holding pipes
+ * must settle within the hard-deadline window (not hang indefinitely).
  */
-import { realpathSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
+import { waitFor } from '../../../../__test-utils__/wait-for.js';
 import { createFixture, type Scenario } from '../../../../../tests/cli-import/fixture.js';
 import { contacts, type Corpus } from '../../../../../tests/cli-import/corpus.js';
 import { discoverCli } from './discover.js';
@@ -51,6 +54,73 @@ describe('runProbe', () => {
     const r = await runProbe({ canonicalPath: join(tmpdir(), 'afk-missing-binary-xyz'), argv: ['--help'], timeoutMs: 1000, maxOutputBytes: 1024 });
     expect(r.exitCode).toBeNull();
   });
+
+  it('group-kill: settles quickly when probe spawns a descendant holding pipes', async () => {
+    const f = setup();
+    // Fixture: parent spawns a grandchild that holds stdout/stderr via
+    // stdio:'inherit', then the parent hangs. Without group-kill the
+    // grandchild keeps the pipes open and runProbe never settles.
+    const pidFile = join(dirname(f.script), 'grandchild.pid');
+    const script = join(dirname(f.script), 'spawn-descendant.cjs');
+    writeFileSync(script, [
+      'const {spawn} = require("node:child_process");',
+      'const fs = require("node:fs");',
+      // Spawn grandchild inheriting stdio so its open fd holds the pipe.
+      'const gc = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], {stdio:"inherit", detached:false});',
+      // Write grandchild pid to a file so the test can check it afterwards.
+      `fs.writeFileSync(${JSON.stringify(pidFile)}, String(gc.pid));`,
+      // Parent hangs — it must be killed by group kill.
+      'setInterval(()=>{},1000);',
+    ].join('\n'));
+
+    const start = Date.now();
+    const r = await runProbe({
+      canonicalPath: script,
+      argv: [],
+      timeoutMs: 300,
+      maxOutputBytes: 65536,
+      interpreter: process.execPath,
+    });
+    const elapsed = Date.now() - start;
+
+    expect(r.timedOut).toBe(true);
+    // Hard-settle deadline (250 ms) + timeout (300 ms) + generous margin.
+    expect(elapsed).toBeLessThan(2000);
+
+    // On POSIX, verify the grandchild was killed too (group kill, not just the parent).
+    if (process.platform !== 'win32') {
+      const gcPid = Number.parseInt(readFileSync(pidFile, 'utf8'), 10);
+      expect(Number.isInteger(gcPid) && gcPid > 1).toBe(true);
+      await waitFor(() => expect(() => process.kill(gcPid, 0)).toThrow(), { timeout: 2000 });
+    }
+  }, 5000);
+
+  it('group-kill: settles quickly when probe spawns a descendant then overflows byte cap', async () => {
+    const f = setup();
+    const script = join(dirname(f.script), 'spawn-overflow.cjs');
+    writeFileSync(script, [
+      'const {spawn} = require("node:child_process");',
+      // Spawn grandchild inheriting stdio.
+      'spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], {stdio:"inherit", detached:false});',
+      // Parent floods stdout to trigger the byte cap.
+      'const big = "x".repeat(8192);',
+      'const flood = () => { process.stdout.write(big); setImmediate(flood); };',
+      'flood();',
+    ].join('\n'));
+
+    const start = Date.now();
+    const r = await runProbe({
+      canonicalPath: script,
+      argv: [],
+      timeoutMs: 5000,
+      maxOutputBytes: 4096,
+      interpreter: process.execPath,
+    });
+    const elapsed = Date.now() - start;
+
+    expect(r.truncated).toBe(true);
+    expect(elapsed).toBeLessThan(2000);
+  }, 5000);
 });
 
 describe('discovery failure handling', () => {

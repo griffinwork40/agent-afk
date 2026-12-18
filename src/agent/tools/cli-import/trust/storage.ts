@@ -3,7 +3,8 @@ import {
   unlinkSync, writeFileSync, type Stats,
 } from 'node:fs';
 import { resolve } from 'node:path';
-import { getAfkConfigDir, getAfkHome, getCliImportDir, getCliImportPaths } from '../../../../paths.js';
+import { getAfkConfigDir, getAfkHome } from '../../../../paths.js';
+import { getCliImportDir, getCliImportPaths } from '../../../../paths.cli-import.js';
 import { atomicWriteFile } from '../../../../utils/atomic-write.js';
 import { isErrnoCode } from '../../../../utils/errors.js';
 
