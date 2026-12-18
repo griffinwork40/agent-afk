@@ -12,6 +12,9 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+### Fixed
+- config: `model` in afk.config.json is now the default model on every surface (REPL, `afk chat`, `afk status`, farm, ACP, login, web, `model_complete`), not only Telegram, the daemon and whatif; precedence is `AFK_MODEL` > `CLAUDE_MODEL` > project afk.config.json > user afk.config.json > `medium`. `afk config` and `/config` now show the effective model with its source (and default `medium`, not `sonnet`); `afk config --format json` adds `model_source`.
+
 ## [7.11.0] - 2026-12-17
 
 ### Added

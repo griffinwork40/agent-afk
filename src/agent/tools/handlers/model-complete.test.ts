@@ -136,6 +136,17 @@ describe('defaultModelCompleteModel', () => {
     expect(defaultModelCompleteModel()).toBe('medium');
   });
 
+  it('falls back to the afk.config.json model when env is unset', () => {
+    vi.stubEnv('AFK_MODEL', undefined);
+    vi.stubEnv('CLAUDE_MODEL', undefined);
+    vi.stubEnv('AFK_HOME', tmp);
+    mkdirSync(path.join(tmp, 'config'), { recursive: true });
+    writeFileSync(path.join(tmp, 'config', 'afk.config.json'), JSON.stringify({ model: 'opus' }));
+    expect(defaultModelCompleteModel()).toBe('opus');
+    writeFileSync(path.join(tmp, 'config', 'afk.config.json'), JSON.stringify({ model: 'auto' }));
+    expect(defaultModelCompleteModel()).toBe('medium');
+  });
+
   it('routes an omitted model to the AFK_MODEL target', async () => {
     vi.stubEnv('AFK_MODEL', 'haiku');
     await createModelCompleteHandler(tmp)({ prompt: 'x' }, signal());
