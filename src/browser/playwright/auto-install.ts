@@ -14,8 +14,20 @@
  * launch error propagate untouched, because a download cannot cure them.
  *
  * Contract: the install child is spawned with `process.execPath` and an argv
- * array (no shell, so it runs on Windows), with stdio detached from the
- * terminal: a raw write from the child would corrupt the REPL's TUI.
+ * array (no shell, so it runs on Windows), with stdout and stderr going to a
+ * temp log file, never the terminal: a raw write from the child would corrupt
+ * the REPL's TUI. On failure the log's tail is the reported reason.
+ *
+ * Contract (process lifetime): the child is `detached` and holds no pipe to
+ * this process, so when afk exits mid-install the download runs to completion
+ * on its own instead of dying on a closed pipe (otherwise a one-shot run whose
+ * budget is shorter than the download would restart it on every run and never
+ * finish). The child's handle is referenced only while somebody is WAITING
+ * for it ({@link holdInstall}): `afk browser login` and a tool call blocked on
+ * the launch keep the process alive, but once every waiter has gone (abort,
+ * launcher shutdown) the handle is unref'd and a one-shot `afk chat` exits by
+ * draining its event loop. While afk is alive the {@link INSTALL_TIMEOUT_MS}
+ * bound still kills it.
  *
  * Invariant (caller budgets): the install is a module-level singleton that no
  * caller's AbortSignal or deadline cancels. Concurrent launches, from any
@@ -29,6 +41,9 @@
  */
 
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { Browser, BrowserType } from 'playwright';
 import { env } from '../../config/env.js';
 import { debugLog } from '../../utils/debug.js';
@@ -39,19 +54,23 @@ import type { GuardedEgress } from './egress-launch.js';
 /** Upper bound on one install. The full build plus headless shell is ~250 MB. */
 export const INSTALL_TIMEOUT_MS = 10 * 60_000;
 
-/** Keep only the tail of the child's stderr for the failure reason. */
-const STDERR_TAIL_CHARS = 600;
+/** Keep only the tail of the installer's log for the failure reason. */
+const LOG_TAIL_CHARS = 600;
+
+/** Where the installer's stdout/stderr go: a file, or nowhere if it cannot be opened. */
+type InstallOutput = number | 'ignore';
 
 /** Minimal spawn surface, injectable for tests. */
 export type SpawnFn = (
   command: string,
   args: readonly string[],
-  options: { stdio: ['ignore', 'ignore', 'pipe']; windowsHide: boolean },
+  options: { stdio: ['ignore', InstallOutput, InstallOutput]; detached: true; windowsHide: true },
 ) => {
-  stderr: { on(event: 'data', cb: (chunk: unknown) => void): unknown } | null;
   on(event: 'error', cb: (err: Error) => void): unknown;
   on(event: 'close', cb: (code: number | null, signal: string | null) => void): unknown;
   kill(signal?: NodeJS.Signals): boolean;
+  ref(): void;
+  unref(): void;
 };
 
 export interface AutoInstallDeps {
@@ -60,6 +79,8 @@ export interface AutoInstallDeps {
   /** Opt-out check; defaults to {@link autoInstallEnabled}. */
   enabled?: () => boolean;
   timeoutMs?: number;
+  /** Directory for the installer's log file; defaults to `os.tmpdir()`. */
+  logDir?: string;
 }
 
 /** `AFK_BROWSER_AUTO_INSTALL`: on unless set to `0`/`false`/`no`/`off`. */
@@ -74,37 +95,111 @@ export function parseAutoInstallFlag(raw: string | undefined): boolean {
 }
 
 let inflight: Promise<void> | undefined;
+/** The running installer, while one runs; its ref state follows {@link holds}. */
+let activeChild: ReturnType<SpawnFn> | undefined;
+/** Number of callers currently waiting for an install (or a launch running one). */
+let holds = 0;
 
 /** Test-only: forget a settled or abandoned in-flight install. */
 export function resetAutoInstallState(): void {
   inflight = undefined;
+  activeChild = undefined;
+  holds = 0;
 }
 
-function runInstall(cli: string, spawnFn: SpawnFn, timeoutMs: number): Promise<void> {
+function applyHolds(): void {
+  if (holds > 0) activeChild?.ref();
+  else activeChild?.unref();
+}
+
+/**
+ * Declare that the caller is waiting for any install this process runs, so
+ * the installer keeps the event loop alive meanwhile. Returns an idempotent
+ * release. With no holds left, the installer never keeps afk alive.
+ */
+export function holdInstall(): () => void {
+  holds += 1;
+  applyHolds();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    holds -= 1;
+    applyHolds();
+  };
+}
+
+/** Open a fresh log file for one install; `'ignore'` if that is impossible. */
+function openInstallLog(logDir: string): { file: string | undefined; fd: InstallOutput } {
+  const file = path.join(logDir, `afk-chromium-install-${process.pid}-${Date.now()}.log`);
+  try {
+    return { file, fd: fs.openSync(file, 'w') };
+  } catch (err: unknown) {
+    debugLog('[browser] could not open the chromium install log', err);
+    return { file: undefined, fd: 'ignore' };
+  }
+}
+
+/** Last lines of the install log (the failure reason), then delete the log. */
+function takeLogTail(file: string | undefined): string {
+  if (file === undefined) return '';
+  try {
+    const tail = fs.readFileSync(file, 'utf8').slice(-LOG_TAIL_CHARS);
+    return tail.trim().split('\n').slice(-3).join(' ').trim();
+  } catch {
+    return '';
+  } finally {
+    try {
+      fs.rmSync(file, { force: true });
+    } catch {
+      // Best-effort: a leftover log in the temp dir is harmless.
+    }
+  }
+}
+
+function runInstall(cli: string, spawnFn: SpawnFn, timeoutMs: number, logDir: string): Promise<void> {
   return new Promise<void>((resolve, reject) => {
-    let stderr = '';
     let timedOut = false;
-    const child = spawnFn(process.execPath, [cli, 'install', 'chromium', '--no-progress'], {
-      stdio: ['ignore', 'ignore', 'pipe'],
-      windowsHide: true,
-    });
+    const log = openInstallLog(logDir);
+    let child: ReturnType<SpawnFn>;
+    try {
+      child = spawnFn(process.execPath, [cli, 'install', 'chromium', '--no-progress'], {
+        stdio: ['ignore', log.fd, log.fd],
+        detached: true,
+        windowsHide: true,
+      });
+    } catch (err: unknown) {
+      takeLogTail(log.file);
+      reject(new Error(`could not start the Playwright installer: ${errorMessage(err)}`));
+      return;
+    } finally {
+      // The child holds its own copy of the descriptor; ours is not needed.
+      if (typeof log.fd === 'number') fs.closeSync(log.fd);
+    }
+    // Referenced only while somebody waits (holdInstall); detached, so the
+    // download outlives afk if afk exits first.
+    activeChild = child;
+    applyHolds();
+    const done = (): void => {
+      if (activeChild === child) activeChild = undefined;
+    };
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill('SIGTERM');
     }, timeoutMs);
     timer.unref?.();
-    child.stderr?.on('data', (chunk: unknown) => {
-      stderr = (stderr + String(chunk)).slice(-STDERR_TAIL_CHARS);
-    });
     child.on('error', (err: Error) => {
       clearTimeout(timer);
+      done();
+      takeLogTail(log.file);
       reject(new Error(`could not start the Playwright installer: ${err.message}`));
     });
     child.on('close', (code: number | null, signal: string | null) => {
       clearTimeout(timer);
+      done();
+      const tail = takeLogTail(log.file);
       if (code === 0) return resolve();
       if (timedOut) return reject(new Error(`the download did not finish within ${Math.round(timeoutMs / 1000)}s`));
-      const tail = stderr.trim().split('\n').slice(-3).join(' ').trim();
       const status = code !== null ? `exit code ${code}` : `signal ${signal ?? 'unknown'}`;
       reject(new Error(`the installer failed (${status})${tail !== '' ? `: ${tail}` : ''}`));
     });
@@ -121,7 +216,8 @@ export function installChromium(deps: AutoInstallDeps = {}): Promise<void> {
   if (cli === undefined) {
     return Promise.reject(new Error('the bundled Playwright CLI could not be resolved'));
   }
-  const p = runInstall(cli, deps.spawnFn ?? (spawn as unknown as SpawnFn), deps.timeoutMs ?? INSTALL_TIMEOUT_MS);
+  const spawnFn = deps.spawnFn ?? (spawn as unknown as SpawnFn);
+  const p = runInstall(cli, spawnFn, deps.timeoutMs ?? INSTALL_TIMEOUT_MS, deps.logDir ?? os.tmpdir());
   inflight = p;
   const clear = (): void => {
     if (inflight === p) inflight = undefined;
@@ -135,6 +231,13 @@ export interface LaunchWithAutoInstallOptions extends AutoInstallDeps {
   onInstallStart?: () => void;
   /** Called once, after the install exited successfully. */
   onInstallDone?: () => void;
+  /**
+   * Hold the process open while this call waits for the install (default
+   * true: a foreground caller such as `afk browser login`). The launcher
+   * passes false and holds per waiter instead ({@link untilAborted}), so an
+   * abandoned launch never keeps afk alive.
+   */
+  holdProcess?: boolean;
 }
 
 /**
@@ -160,6 +263,7 @@ export async function launchWithAutoInstall<T>(
     if (!isChromiumBinaryMissing(err) || !(opts.enabled ?? autoInstallEnabled)()) throw err;
     debugLog('[browser] chromium binary missing; running bundled playwright install chromium');
     opts.onInstallStart?.();
+    const release = opts.holdProcess === false ? undefined : holdInstall();
     try {
       await installChromium(opts);
     } catch (installErr: unknown) {
@@ -168,6 +272,8 @@ export async function launchWithAutoInstall<T>(
         `${errorMessage(err)}\n\nAn automatic Chromium install was attempted and failed: ${errorMessage(installErr)}`,
         { cause: err },
       );
+    } finally {
+      release?.();
     }
     opts.onInstallDone?.();
     return await attempt();
@@ -193,26 +299,46 @@ export async function launchGuardedChromium(
   }
 }
 
+/** A reason to stop waiting: the signal, and the error the wait rejects with. */
+export type WaitStop = readonly [signal: AbortSignal | undefined, error: () => Error];
+
 /**
- * Wait for `launch` (an `ensureBrowser()` promise) but give up when `signal`
- * aborts. Only the WAIT is abandoned: the launch, and any Chromium install it
- * is running, keeps going in the background and leaves a live browser behind
- * for the next call, so a caller's short budget (web_scrape's render
- * fallback) never cancels a download half-way or latches on a timeout.
+ * Wait for `launch` (an `ensureBrowser()` launch) but give up as soon as any
+ * `stops` signal aborts, rejecting with that stop's error. Only the WAIT is
+ * abandoned: the launch, and any Chromium install it is running, keeps going
+ * in the background and leaves a live browser behind for the next call, so a
+ * caller's short budget (web_scrape's render fallback) never cancels a
+ * download half-way or latches on a timeout.
+ *
+ * While waiting, the caller holds the installer's event-loop reference
+ * ({@link holdInstall}); giving up or settling releases it, so an abandoned
+ * install never keeps afk alive.
  */
-export function untilAborted<T>(launch: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+export function untilAborted<T>(launch: Promise<T>, ...stops: WaitStop[]): Promise<T> {
   // Already aborted: keep the caller's own pre-abort short-circuit (it tears
   // down what it built); only an abort that lands DURING the wait races here.
-  if (signal === undefined || signal.aborted) return launch;
+  // Such a caller is not waiting on our account, so it takes no hold.
+  if (stops.some(([signal]) => signal?.aborted === true)) return launch;
+  const release = holdInstall();
   return new Promise<T>((resolve, reject) => {
-    const onAbort = (): void => {
-      launch.catch(() => undefined); // settles later with nobody awaiting it
-      reject(new Error('render aborted'));
+    const listeners: Array<() => void> = [];
+    const finish = (): void => {
+      release();
+      listeners.forEach((off) => off());
     };
-    signal.addEventListener('abort', onAbort, { once: true });
+    for (const [signal, error] of stops) {
+      if (signal === undefined) continue;
+      const onAbort = (): void => {
+        finish();
+        launch.catch(() => undefined); // settles later with nobody awaiting it
+        reject(error());
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      listeners.push(() => signal.removeEventListener('abort', onAbort));
+    }
     launch.then(
-      (v) => { signal.removeEventListener('abort', onAbort); resolve(v); },
-      (e: unknown) => { signal.removeEventListener('abort', onAbort); reject(e); },
+      (v) => { finish(); resolve(v); },
+      (e: unknown) => { finish(); reject(e); },
     );
   });
 }

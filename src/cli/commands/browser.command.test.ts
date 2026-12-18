@@ -655,7 +655,7 @@ describe('browser login — chromium auto-install (#5878)', () => {
     resetAutoInstallState();
     const { EventEmitter } = await import('node:events');
     mockSpawn.mockImplementationOnce(() => {
-      const child = Object.assign(new EventEmitter(), { stderr: new EventEmitter(), kill: vi.fn(() => true) });
+      const child = Object.assign(new EventEmitter(), { kill: vi.fn(() => true), ref: vi.fn(), unref: vi.fn() });
       queueMicrotask(() => child.emit('close', 0, null));
       return child;
     });

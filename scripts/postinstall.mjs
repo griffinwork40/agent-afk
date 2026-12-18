@@ -330,18 +330,33 @@ if (isMain) {
   if (process.platform !== 'win32') runPosixSteps();
 
   // LAST step, so the service restarts above are not delayed by a download.
-  // Global installs only (the same isGlobalInstall() guard as the restarts: a
-  // worktree `pnpm install` must not pull ~250 MB). Synchronous, bounded and
-  // fail-open; see scripts/postinstall-chromium.mjs.
-  try {
-    const outcome = maybeInstallChromium({ global: isGlobalInstall(_pkgRoot) });
-    const notice = chromiumInstallNotice(outcome);
-    if (notice !== '') process.stdout.write(notice);
-  } catch {
-    // Never fail the install.
-  }
+  runChromiumStep();
 
   process.exit(0);
+}
+
+/**
+ * The postinstall Chromium step (#5878). Global installs only (the same
+ * isGlobalInstall() guard as the service restarts: a worktree `pnpm install`
+ * must not pull ~250 MB). Synchronous, bounded and fail-open; see
+ * scripts/postinstall-chromium.mjs. Dependencies are injectable for tests.
+ *
+ * @param {object}   [deps]
+ * @param {boolean}  [deps.global]  - Defaults to isGlobalInstall(package root).
+ * @param {function} [deps.install] - Defaults to maybeInstallChromium.
+ * @param {function} [deps.write]   - Defaults to process.stdout.write.
+ * @returns {string} The install outcome ('failed' if anything threw).
+ */
+export function runChromiumStep(deps = {}) {
+  try {
+    const global = deps.global ?? isGlobalInstall(_pkgRoot);
+    const outcome = (deps.install ?? maybeInstallChromium)({ global });
+    const notice = chromiumInstallNotice(outcome);
+    if (notice !== '') (deps.write ?? ((s) => process.stdout.write(s)))(notice);
+    return outcome;
+  } catch {
+    return 'failed'; // Never fail the install.
+  }
 }
 
 function runPosixSteps() {

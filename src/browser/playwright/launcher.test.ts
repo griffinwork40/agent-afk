@@ -163,6 +163,7 @@ vi.mock('../../http-client/egress-guard.js', async (importOriginal) => {
 import { BrowserLauncher } from './launcher.js';
 import { GuardedEgress } from './egress-launch.js';
 import { resetAutoInstallState } from './auto-install.js';
+import { LauncherShutDownError } from './launcher.launch.js';
 import { EventEmitter } from 'node:events';
 import type { BrowserConfig } from '../types.js';
 import { chromium } from 'playwright';
@@ -444,7 +445,7 @@ describe('BrowserLauncher', () => {
     function fakeInstaller(code: number, auto = true): { finish: () => void } {
       const children: EventEmitter[] = [];
       spawnMock.mockImplementation(() => {
-        const child = Object.assign(new EventEmitter(), { stderr: new EventEmitter(), kill: vi.fn(() => true) });
+        const child = Object.assign(new EventEmitter(), { kill: vi.fn(() => true), ref: vi.fn(), unref: vi.fn() });
         children.push(child);
         if (auto) queueMicrotask(() => child.emit('close', code, null));
         return child;
@@ -562,6 +563,85 @@ describe('BrowserLauncher', () => {
       inst.finish();
       await expect(launcher.ensureBrowser()).resolves.toBe(currentStubBrowser);
       expect(spawnMock).toHaveBeenCalledTimes(1);
+      await launcher.shutdown();
+    });
+
+    it('the launcher never holds the installer open; a waiting caller does, until shutdown', async () => {
+      const inst = fakeInstaller(0, false);
+      vi.mocked(chromium.launch).mockRejectedValueOnce(new Error(MISSING_BINARY));
+      const launcher = new BrowserLauncher(TEST_CONFIG);
+
+      const waiting = launcher.ensureBrowser();
+      await expect.poll(() => spawnMock.mock.calls.length).toBe(1);
+      const child = spawnMock.mock.results[0]!.value as { ref: ReturnType<typeof vi.fn>; unref: ReturnType<typeof vi.fn> };
+      const [, , options] = spawnMock.mock.calls[0] as [string, string[], { detached: boolean; stdio: unknown[] }];
+      expect(options.detached).toBe(true);
+      expect(options.stdio).not.toContain('pipe');
+      // One caller is waiting → referenced.
+      expect(child.ref).toHaveBeenCalledTimes(1);
+
+      // Shutdown releases the waiter immediately (no wait for the install) and
+      // with it the reference, so a one-shot surface can exit.
+      await launcher.shutdown();
+      await expect(waiting).rejects.toBeInstanceOf(LauncherShutDownError);
+      expect(child.unref.mock.invocationCallOrder.at(-1)!).toBeGreaterThan(child.ref.mock.invocationCallOrder.at(-1)!);
+
+      // The install completing later starts no new launch attempt and stores nothing.
+      inst.finish();
+      await expect.poll(() => spawnMock.mock.results.length).toBe(1);
+      await Promise.resolve();
+      expect(chromium.launch).toHaveBeenCalledTimes(1);
+      expect(launcher.isBrowserActive()).toBe(false);
+    });
+
+    it('a launch that lands after shutdown is closed, its proxy stopped, nothing stored, no latch', async () => {
+      const stop = vi.spyOn(GuardedEgress.prototype, 'stop');
+      let land!: (b: StubBrowser) => void;
+      const late = makeStubBrowser();
+      vi.mocked(chromium.launch).mockImplementationOnce(
+        () => new Promise((resolve) => { land = resolve as (b: StubBrowser) => void; }) as never,
+      );
+      const launcher = new BrowserLauncher(TEST_CONFIG);
+
+      const ac = new AbortController();
+      const render = launcher.renderHtml('https://example.com', { timeoutMs: 1000, waitUntil: 'load', signal: ac.signal });
+      await expect.poll(() => vi.mocked(chromium.launch).mock.calls.length).toBe(1);
+      ac.abort();
+      await expect(render).rejects.toThrow(/aborted/);
+
+      // shutdown() runs with no browser yet and does not wait for the launch.
+      await launcher.shutdown();
+      const stopsBeforeLanding = stop.mock.calls.length;
+
+      land(late);
+      await expect.poll(() => late.close.mock.calls.length).toBe(1);
+      await expect.poll(() => stop.mock.calls.length).toBeGreaterThan(stopsBeforeLanding);
+      expect(launcher.isBrowserActive()).toBe(false);
+      expect(launcher.egressLog()).toBeUndefined();
+
+      // No latch: the launcher is still usable and launches for real.
+      currentStubBrowser = makeStubBrowser();
+      await expect(launcher.ensureBrowser()).resolves.toBe(currentStubBrowser);
+      expect(chromium.launch).toHaveBeenCalledTimes(2);
+      expect(late.newContext).not.toHaveBeenCalled();
+      await launcher.shutdown();
+      expect(currentStubBrowser.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('a launch that fails after shutdown is not latched', async () => {
+      let fail!: (e: Error) => void;
+      vi.mocked(chromium.launch).mockImplementationOnce(
+        () => new Promise((_resolve, reject) => { fail = reject; }) as never,
+      );
+      const launcher = new BrowserLauncher(TEST_CONFIG);
+      const waiting = launcher.ensureBrowser();
+      await expect.poll(() => vi.mocked(chromium.launch).mock.calls.length).toBe(1);
+      await launcher.shutdown();
+      await expect(waiting).rejects.toBeInstanceOf(LauncherShutDownError);
+      fail(new Error('spawn ENOMEM'));
+      // Reuse after shutdown launches again instead of fast-failing on a latch.
+      await expect(launcher.ensureBrowser()).resolves.toBe(currentStubBrowser);
+      expect(chromium.launch).toHaveBeenCalledTimes(2);
       await launcher.shutdown();
     });
   });

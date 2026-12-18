@@ -14,7 +14,10 @@ Chromium build that version needs automatically:
   `afk update --no-restart`, which skips install scripts, or in a source
   checkout), AFK runs the bundled Playwright CLI's `install chromium` once and
   retries the launch once. This happens on every surface, including the daemon
-  and subagents. A first download can take a few minutes.
+  and subagents. A first download can take a few minutes. It runs as its
+  own background process: it never keeps a finished `afk chat` from exiting,
+  and if afk exits first the download still completes, so the next run finds
+  Chromium installed.
 
 Set `AFK_BROWSER_AUTO_INSTALL=0` to turn both off (`PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD`
 also skips the postinstall download). If the automatic install is off or
