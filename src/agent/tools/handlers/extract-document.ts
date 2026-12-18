@@ -18,6 +18,7 @@ import { extname, basename, normalize, isAbsolute } from 'path';
 import { createInflateRaw } from 'zlib';
 import type { ToolHandler, ToolHandlerContext } from '../types.js';
 import { resolveAndContain } from './_cwd-utils.js';
+import { filePathArgWithPathAlias } from './_file-path-arg.js';
 import { fsErrorToToolResult } from './_fs-error.js';
 import { errorMessage } from '../../../utils/errors.js';
 
@@ -275,9 +276,7 @@ const extractDocumentImpl = async (
   // Tolerance for a common model mistake: grep/glob/list_directory take `path`
   // while extract_document takes `file_path`. When file_path is absent and path
   // is a string, treat path as file_path. file_path always wins when both present.
-  const rawPath = typeof obj['file_path'] === 'undefined' && typeof obj['path'] === 'string'
-    ? obj['path']
-    : obj['file_path'];
+  const rawPath = filePathArgWithPathAlias(obj);
   if (typeof rawPath !== 'string') {
     const receivedKeys = Object.keys(obj);
     const keyHint = receivedKeys.length > 0 ? ` (received keys: ${receivedKeys.join(', ')})` : '';

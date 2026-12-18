@@ -30,6 +30,7 @@
 
 import type { ToolCall } from '../providers/anthropic-direct/types.js';
 import type { ToolFailureClass } from '../trace/types.js';
+import { filePathArgWithPathAlias } from './handlers/_file-path-arg.js';
 
 /**
  * Consecutive path-approval read denials (with no intervening successful tool
@@ -112,7 +113,7 @@ export function isSubagentContainmentDenial(reason: string | undefined): boolean
 export function extractDeniedReadPath(call: ToolCall): string {
   const input = (call.input ?? {}) as Record<string, unknown>;
   const raw =
-    call.name === 'read_file' ? input['file_path'] : input['path'];
+    call.name === 'read_file' ? filePathArgWithPathAlias(input) : input['path'];
   if (typeof raw === 'string' && raw.length > 0) return raw;
   return `<${call.name} with no explicit path>`;
 }
