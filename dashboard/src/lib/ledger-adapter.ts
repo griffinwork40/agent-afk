@@ -18,6 +18,9 @@ export type {
   SseStreamFrame,
   ToolIndex,
   SubagentIndex,
+  NoticeKind,
+  FailureClass,
+  ErrorItemFields,
 } from '../../../src/web-server/shared/ledger-adapter';
 
 export {
