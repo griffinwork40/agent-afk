@@ -21,6 +21,7 @@ import { randomUUID } from 'crypto';
 import { readFile, unlink } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { runSips } from '../../agent/tools/handlers/_sips.js';
 import { env } from '../../config/env.js';
 import { escapeShellString } from '../../utils/shell-escape.js';
 import { readClipboardImageLinuxProbe } from './clipboard-image-linux.js';
@@ -143,27 +144,9 @@ function isTiff(buffer: Buffer): boolean {
  * Returns the PNG buffer on success, or null on any failure (sips missing,
  * non-zero exit, read failure).
  */
-async function transcodeTiffToPng(inputPath: string): Promise<Buffer | null> {
+function transcodeTiffToPng(inputPath: string): Promise<Buffer | null> {
   const outPath = join(tmpdir(), `afk-clipboard-${randomUUID()}.png`);
-  const sipsOk = await new Promise<boolean>((resolve) => {
-    const child = spawn('sips', ['-s', 'format', 'png', inputPath, '--out', outPath], {
-      stdio: ['ignore', 'ignore', 'ignore'],
-    });
-    child.on('error', () => resolve(false));
-    child.on('close', (code) => resolve(code === 0));
-  });
-  if (!sipsOk) {
-    unlink(outPath).catch(() => undefined);
-    return null;
-  }
-  try {
-    const buf = await readFile(outPath);
-    return buf.length > 0 ? buf : null;
-  } catch {
-    return null;
-  } finally {
-    unlink(outPath).catch(() => undefined);
-  }
+  return runSips(['-s', 'format', 'png', inputPath, '--out', outPath], outPath);
 }
 
 interface CoerceResult {

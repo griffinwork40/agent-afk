@@ -16,19 +16,20 @@
  * @module cli/input/clipboard-image.shrink
  */
 
-import { spawn } from 'child_process';
 import { randomUUID } from 'crypto';
-import { readFile, unlink, writeFile } from 'fs/promises';
+import { unlink, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { readImageDimensions } from '../../agent/tools/handlers/_image-dimensions.js';
+import { IMAGE_MAX_BYTES, IMAGE_MAX_DIMENSION } from '../../agent/tools/handlers/_image-limits.js';
+import { runSips } from '../../agent/tools/handlers/_sips.js';
 import type { ImageAttachment } from './attachments.js';
 import type { ClipboardImageProbeResult } from './clipboard-image-result.js';
 
-/** Largest raw image attached without re-encoding. */
-const CLIPBOARD_MAX_RAW_BYTES = 5 * 1024 * 1024;
-/** Largest pixel side attached without re-encoding (the API's per-side ceiling). */
-const CLIPBOARD_MAX_DIMENSION = 8000;
+/** Largest raw image attached without re-encoding. Sourced from IMAGE_MAX_BYTES. */
+const CLIPBOARD_MAX_RAW_BYTES = IMAGE_MAX_BYTES;
+/** Largest pixel side attached without re-encoding. Sourced from IMAGE_MAX_DIMENSION. */
+const CLIPBOARD_MAX_DIMENSION = IMAGE_MAX_DIMENSION;
 /** Long side of a re-encoded image. */
 const CLIPBOARD_SHRINK_LONG_SIDE = 2000;
 
@@ -63,24 +64,14 @@ function clipboardLimitBreach(buffer: Buffer, mediaType: ImageAttachment['mediaT
  * Re-encode `inPath` as a JPEG at `outPath` with `sips` and return the bytes,
  * or null on any failure. With `longSide` the image is also resampled so its
  * longer side equals `longSide`; pass it only for an image known to be larger.
- * Both paths belong to the caller, which deletes them.
+ * `outPath` is deleted by runSips on completion; callers that also unlink it
+ * will get a silent no-op.
  */
-export async function sipsToJpeg(inPath: string, outPath: string, longSide?: number): Promise<Buffer | null> {
+export function sipsToJpeg(inPath: string, outPath: string, longSide?: number): Promise<Buffer | null> {
   const args = ['-s', 'format', 'jpeg', '-s', 'formatOptions', JPEG_QUALITY];
   if (longSide !== undefined) args.push('-Z', String(longSide));
   args.push(inPath, '--out', outPath);
-  const ok = await new Promise<boolean>((resolve) => {
-    const child = spawn('sips', args, { stdio: ['ignore', 'ignore', 'ignore'] });
-    child.on('error', () => resolve(false));
-    child.on('close', (code) => resolve(code === 0));
-  });
-  if (!ok) return null;
-  try {
-    const buf = await readFile(outPath);
-    return buf.length > 0 ? buf : null;
-  } catch {
-    return null;
-  }
+  return runSips(args, outPath);
 }
 
 function attach(bytes: Buffer, mediaType: ImageAttachment['mediaType']): ClipboardImageProbeResult {
