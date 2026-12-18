@@ -2733,6 +2733,184 @@ describe('printTurnFooter — subscription-quota line', () => {
   });
 });
 
+describe('printTurnFooter — sampler suppresses spurious over-tier on ChatGPT-OAuth/Astra', () => {
+  // Invariant: an OAuth Astra session with ~400K tokens used of 828,400 effective
+  // must NOT render the error-coloured 'context OVER' line (item 1 fix, PR #5768).
+  // Without the sampler the footer divides by the 272K API-key window and would
+  // compute contextPct ≈ 1.47 → 'over'. With the sampler it uses detail.limit =
+  // 828_400 → contextPct ≈ 0.48 → 'quiet' (no context line at all).
+  it('uses sampler detail.limit when positive and suppresses over tier', () => {
+    const stats = makeStats();
+    // Simulate ~400K tokens in turn stats (would trigger 'over' at 272K limit)
+    stats.turnTokens.push({ input: 390_000, output: 10_000, cache: 0 });
+
+    const sampler = {
+      getRatio: () => 400_000 / 828_400, // ~0.483 — quiet tier
+      getDetail: () => ({ used: 400_000, limit: 828_400, percentage: 48.3 }),
+      onTurn: async () => {},
+      refresh: async () => {},
+    };
+
+    const written: string[] = [];
+    printTurnFooter(
+      { durationMs: 1000, totalCostUsd: 0.05 },
+      stats,
+      (line) => written.push(line),
+      sampler as unknown as Parameters<typeof printTurnFooter>[3],
+    );
+
+    const joined = written.join('\n');
+    expect(joined).not.toContain('OVER');
+    expect(joined).not.toContain('silently truncated');
+  });
+
+  it('shows caution tier at 85% of sampler limit when live footprint matches', () => {
+    // The footer uses the live footprint / sampler.detail.limit as the ratio.
+    // Set the live footprint to 85% of 828_400 so the footer sees caution tier.
+    const usedTokens = Math.round(828_400 * 0.85); // ~704_140
+    const stats = makeStats();
+    stats.turnTokens.push({ input: usedTokens - 5_000, output: 5_000, cache: 0 });
+
+    const sampler = {
+      getRatio: () => 0.85,
+      getDetail: () => ({ used: usedTokens, limit: 828_400, percentage: 85 }),
+      onTurn: async () => {},
+      refresh: async () => {},
+    };
+
+    const written: string[] = [];
+    printTurnFooter(
+      { durationMs: 1000 },
+      stats,
+      (line) => written.push(line),
+      sampler as unknown as Parameters<typeof printTurnFooter>[3],
+    );
+
+    const joined = written.join('\n');
+    expect(joined).not.toContain('OVER');
+    expect(joined).toContain('approaching limit');
+  });
+});
+
+describe('printTurnFooter — fresh footprint beats stale sampler ratio', () => {
+  // Invariant: the footer uses THIS turn's live stats footprint divided by the
+  // auth-aware limit, NOT the cached sampler ratio (which may be up to 3 turns
+  // old — the sampler only refreshes on turns 1, 4, 7… and runs AFTER the footer
+  // prints). The sampler ratio is only used as a fallback when turnTokens is empty.
+
+  // gpt-4o has a known 128k static window in MODEL_CONTEXT_LIMITS, so
+  // 140k tokens in turn stats → ratio ≈ 1.09 → 'over' tier without a sampler.
+  const SMALL_LIMIT_MODEL = 'gpt-4o'; // contextLimitFor → 128_000
+  const SMALL_LIMIT = 128_000;
+
+  it('renders OVER tier from live footprint when no sampler (non-1M model)', () => {
+    const stats = makeStats();
+    stats.model = SMALL_LIMIT_MODEL;
+    // 140k tokens → 140k/128k ≈ 1.09 → 'over'
+    stats.turnTokens.push({ input: 130_000, output: 10_000, cache: 0 });
+
+    const written: string[] = [];
+    printTurnFooter({ durationMs: 500 }, stats, (line) => written.push(line));
+
+    const joined = written.join('\n');
+    expect(joined).toContain('OVER');
+    expect(joined).toContain(String(Math.round(SMALL_LIMIT / 1000))); // limit in k
+  });
+
+  it('suppresses OVER tier when sampler detail.limit of 828_400 covers the footprint', () => {
+    const stats = makeStats();
+    stats.model = SMALL_LIMIT_MODEL;
+    // Same 140k footprint — now within 828_400 (≈16.9%) → quiet tier
+    stats.turnTokens.push({ input: 130_000, output: 10_000, cache: 0 });
+
+    const sampler = {
+      getRatio: () => 0.1, // stale low ratio — must NOT be used for the ratio
+      getDetail: () => ({ used: 140_000, limit: 828_400, percentage: 16.9 }),
+      onTurn: async () => {},
+      refresh: async () => {},
+    };
+
+    const written: string[] = [];
+    printTurnFooter(
+      { durationMs: 500 },
+      stats,
+      (line) => written.push(line),
+      sampler as unknown as Parameters<typeof printTurnFooter>[3],
+    );
+
+    const joined = written.join('\n');
+    expect(joined).not.toContain('OVER');
+    // At 16.9% the tier is 'quiet' — no context line is emitted at all, so the
+    // static 128k limit string must not appear (it would indicate the sampler
+    // detail was ignored and the old API-key-unaware path was taken).
+    expect(joined).not.toContain('128');
+    // The duration line is always present — sanity check the footer ran.
+    expect(joined).toContain('1s');
+  });
+
+  it('renders near/over tier from live footprint even when sampler has a stale low ratio', () => {
+    // Stale sampler ratio = 0.1 (old, before this turn's tokens piled up).
+    // Live footprint puts us at ~96% of the auth-aware limit → 'near' tier.
+    const authLimit = 828_400;
+    const usedNow = Math.round(authLimit * 0.96); // ~795k
+
+    const stats = makeStats();
+    stats.model = SMALL_LIMIT_MODEL;
+    stats.turnTokens.push({ input: usedNow - 5_000, output: 5_000, cache: 0 });
+
+    const sampler = {
+      getRatio: () => 0.1, // stale — footer must NOT use this
+      getDetail: () => ({ used: usedNow, limit: authLimit, percentage: 96 }),
+      onTurn: async () => {},
+      refresh: async () => {},
+    };
+
+    const written: string[] = [];
+    printTurnFooter(
+      { durationMs: 500 },
+      stats,
+      (line) => written.push(line),
+      sampler as unknown as Parameters<typeof printTurnFooter>[3],
+    );
+
+    const joined = written.join('\n');
+    // 96% → 'near' tier, NOT 'quiet' (which stale 0.1 ratio would give)
+    expect(joined).toMatch(/near limit|OVER/);
+    expect(joined).toContain('828.4k');
+  });
+
+  it('falls back to sampler ratio when turnTokens is empty (resumed history)', () => {
+    // No live turns in this session (resumed), so turnTokens is empty.
+    // The sampler holds a reading from a prior turn: 85% of 828_400 → caution.
+    const authLimit = 828_400;
+
+    const stats = makeStats();
+    stats.model = SMALL_LIMIT_MODEL;
+    stats.totalTurns = 3; // prior turns exist in history
+    // turnTokens intentionally left empty
+
+    const sampler = {
+      getRatio: () => 0.85,
+      getDetail: () => ({ used: Math.round(authLimit * 0.85), limit: authLimit, percentage: 85 }),
+      onTurn: async () => {},
+      refresh: async () => {},
+    };
+
+    const written: string[] = [];
+    printTurnFooter(
+      { durationMs: 500 },
+      stats,
+      (line) => written.push(line),
+      sampler as unknown as Parameters<typeof printTurnFooter>[3],
+    );
+
+    const joined = written.join('\n');
+    // 85% → caution tier
+    expect(joined).toContain('approaching limit');
+    expect(joined).toContain('828.4k');
+  });
+});
+
 describe('runTurn — terminal-state dedup: trailing \\n\\n committed-block case (#1407)', () => {
   // When the model emits a trailing \n\n after the terminal-state block the
   // markdown renderer detects a block boundary DURING streaming and commits

@@ -679,9 +679,9 @@ describe('primePromptSuggestion', () => {
     const engine = createSuggestEngine({ completeFn });
 
     const first = engine.primePromptSuggestion(enabledCtx());
-    await vi.waitFor(() => expect(resolveFirst).toBeTypeOf('function'));
+    await waitFor(() => expect(resolveFirst).toBeTypeOf('function'));
     const second = engine.primePromptSuggestion(enabledCtx());
-    await vi.waitFor(() => expect(resolveSecond).toBeTypeOf('function'));
+    await waitFor(() => expect(resolveSecond).toBeTypeOf('function'));
 
     resolveSecond?.('newer action');
     await second;
@@ -702,7 +702,7 @@ describe('primePromptSuggestion', () => {
     });
 
     const prime = engine.primePromptSuggestion(enabledCtx());
-    await vi.waitFor(() => expect(signal).toBeDefined());
+    await waitFor(() => expect(signal).toBeDefined());
     expect(signal?.aborted).toBe(false);
 
     engine.dispose();
@@ -817,6 +817,7 @@ describe('primePromptSuggestion — sanitization ordering', () => {
 import { ReplHistory } from './history.js';
 import { installHistorySubmissionTracker } from '../../cli/commands/interactive/surface-setup.history-tracking.js';
 import type { InputSurface } from '../../cli/input/input-surface.js';
+import { waitFor } from '../../__test-utils__/wait-for.js';
 
 /**
  * Wraps the real `installHistorySubmissionTracker` from surface-setup against

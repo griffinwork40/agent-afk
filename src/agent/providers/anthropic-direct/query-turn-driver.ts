@@ -23,20 +23,20 @@ import type {
   ProviderSessionInfo,
   ProviderUserTurn,
 } from '../../provider.js';
-import { EXIT_PLAN_MODE_TOOL_NAME } from '../../tools/handlers/exit-plan-mode.js';
-import { contextLimitFor } from '../../model-limits.js';
+import { filterTurnTools } from '../../persistent/wiring.js';
+import type { PersistentModeState } from '../../persistent/state.js';
 import type { AnthropicClientLike, AnthropicToolDef } from './types.js';
 import { repairOrphanToolUses } from './query/repair-orphan-tool-uses.js';
 import type { SessionState } from './query/session-state.js';
 import type { AbortCoordinator } from '../shared/abort-coordinator.js';
 import type { RetryLayer } from './query/retry-layer.js';
-import { contextWindowTokensUsed, guardContextOverflow } from './query/auto-compact.js';
 import type { HookRegistry } from '../../hooks.js';
 import { annotateFastError, prepareTurnRequest } from './query/turn-request.js';
 import { maybeAutoCompact } from './query-turn-driver.auto-compact.js';
 import type { FileCheckpointRegistry } from '../../file-checkpoint/file-checkpoint.js';
 import { beginCheckpointTurn, endCheckpointTurn, linkCheckpointTurn } from '../../file-checkpoint/turn-lifecycle.js';
 import { ensureError } from '../../../utils/errors.js';
+import { admissionStopEvent, contextOverflowEvent, hasRoundFootprint } from './query-turn-driver.admission.js';
 
 /** Live accessors the turn driver needs from the owning query. */
 export interface TurnDriverContext {
@@ -58,6 +58,7 @@ export interface TurnDriverContext {
   readonly softDeadlineMs: number | undefined;
   readonly traceWriter: import('../../trace/index.js').TraceSink | undefined;
   readonly subagentId: string | undefined;
+  readonly parentTurnId?: string | undefined;
   readonly mcpManager: import('../../mcp/index.js').McpManager | undefined;
   readonly hookRegistry: HookRegistry | undefined;
   readonly throttleQueue: import('./throttle-queue.js').ThrottleQueue | undefined;
@@ -78,7 +79,7 @@ export interface TurnDriverContext {
    * Finding 3: optional second arg threads the just-finished assistant text so
    * buildStopContext doesn't need to scan stale history.
    */
-  readonly beforeTurnEnd: ((continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined>) | undefined;
+  readonly beforeTurnEnd: (import('../../provider.js').BeforeTurnEndFn) | undefined;
   /**
    * The session's configured working directory — `config.cwd || process.cwd()`.
    * Used instead of bare `process.cwd()` so daemon tasks whose `cwd` differs
@@ -88,10 +89,17 @@ export interface TurnDriverContext {
   readonly cwd: string;
   /** Build the per-turn `system` payload (re-read each turn for date rollover). */
   composeSystem(): ContentBlockParam[] | null;
+  /** Session `/persistent` state (top-level only); gates the per-turn tool list. */
+  readonly persistentMode?: PersistentModeState | undefined;
   /** Synthetic terminal for an interrupted turn that yielded none of its own. */
   makeInterruptedTurnEvent(): ProviderEvent;
   /** Summarize older turns; invoked at the auto-compaction turn boundary. */
   compact(trigger?: import('../../trace/types.compaction.js').CompactionTrigger): Promise<ProviderCompactResult>;
+}
+
+/** Keep discovery and the next wire request on the same policy-filtered catalog. */
+export function activeTools(ctx: TurnDriverContext): AnthropicToolDef[] | null {
+  return ctx.tools ? filterTurnTools(ctx.tools, t => t.name, ctx.state.currentPermissionMode, ctx.persistentMode) : null;
 }
 
 /** The `session.init` payload for this session. */
@@ -101,7 +109,7 @@ function buildSessionInfo(ctx: TurnDriverContext): ProviderSessionInfo {
     model: ctx.state.currentModel,
     permissionMode: ctx.state.currentPermissionMode,
     cwd: ctx.cwd,
-    tools: [],
+    tools: activeTools(ctx)?.map(t => t.name) ?? [],
     slashCommands: [],
     skills: [],
     plugins: [],
@@ -135,9 +143,9 @@ function buildTurnRunInput(
     client: ctx.retry.client as unknown as AnthropicClientLike,
     messages: ctx.state.messages,
     system,
-    tools: ctx.state.currentPermissionMode === 'plan'
-      ? ctx.tools
-      : (ctx.tools?.filter((t) => t.name !== EXIT_PLAN_MODE_TOOL_NAME) ?? null),
+    // Per-turn advertised tools: exit_plan_mode only in plan mode; persistent
+    // tools only while /persistent is on (both registered resident).
+    tools: activeTools(ctx),
     toolDispatcher: ctx.state.toolDispatcher,
     model: ctx.state.currentModel,
     maxTokens: ctx.maxTokens,
@@ -234,6 +242,7 @@ export async function* driveTurns(ctx: TurnDriverContext): AsyncGenerator<Provid
   yield { type: 'session.init', info: buildSessionInfo(ctx) };
 
   const promptIterator = ctx.promptStream[Symbol.asyncIterator]();
+  let inboundTurn = 0;
   try {
     while (!ctx.state.closed) {
       const nextOrClose = await Promise.race([
@@ -244,6 +253,7 @@ export async function* driveTurns(ctx: TurnDriverContext): AsyncGenerator<Provid
       const turnResult = nextOrClose as IteratorResult<ProviderUserTurn>;
       if (turnResult.done) break;
       const turn = turnResult.value;
+      inboundTurn++;
 
       const controller = ctx.abort.begin();
       if (controller.signal.aborted) {
@@ -274,36 +284,16 @@ export async function* driveTurns(ctx: TurnDriverContext): AsyncGenerator<Provid
       // placeholders so the API contract holds and the user can continue.
       repairOrphanToolUses(ctx.state.messages);
 
-      // Context-overflow guard (#962): fail fast with a legible error BEFORE
-      // sending the request when we know the provider will 400 it. Runs BEFORE
-      // the history push so the user message is not left in history on overflow
-      // (allowing /compact to succeed cleanly from the outer while loop). Uses
-      // the stale-by-one-round `lastUsage.contextWindowTokens` as a lower bound —
-      // conservative by design (skips the first turn when lastUsage is null,
-      // never silently shrinks max_tokens). See shared/auto-compact.ts.
-      // Yields an error event (rather than throwing) so the abort controller is
-      // cleared before control returns to the outer loop — throwing here would
-      // skip the inner try/finally that clears it and leave compact() returning
-      // 'turn-in-flight' on any subsequent manual compact call.
-      // Uses `continue` (not `return`) so the outer while loop survives: the
-      // user can /compact and send a new message without the session dying.
-      {
-        let overflowErr: Error | undefined;
-        try {
-          guardContextOverflow(
-            contextWindowTokensUsed(ctx.state.lastUsage ?? {}),
-            ctx.maxTokens,
-            contextLimitFor(ctx.state.requestedModel ?? ctx.state.currentModel),
-            ctx.state.requestedModel ?? ctx.state.currentModel,
-          );
-        } catch (e) {
-          overflowErr = ensureError(e);
-        }
-        if (overflowErr !== undefined) {
-          ctx.abort.clear(controller);
-          yield { type: 'error', error: overflowErr };
-          continue;
-        }
+      // Preflight BEFORE the history push (query-turn-driver.admission.ts): a
+      // context-overflow error (#962) or a persistent-limit refusal (#5762)
+      // ends this prompt with nothing sent. Clear the controller first, then
+      // `continue` so the session survives for /compact or the next message.
+      const preflight = contextOverflowEvent(ctx)
+        ?? await admissionStopEvent(ctx, controller.signal);
+      if (preflight !== undefined) {
+        ctx.abort.clear(controller);
+        yield preflight;
+        continue;
       }
 
       // Append the new user turn to history. Strings and content-block
@@ -321,6 +311,13 @@ export async function* driveTurns(ctx: TurnDriverContext): AsyncGenerator<Provid
       // Extracted to buildTurnRunInput() to keep driveTurns within the function-
       // size ceiling while preserving the full spread-expansion logic.
       const { decision: fastDecision, runInput } = buildTurnRunInput(ctx, controller, system);
+      // Admitted above with no await since: the first runTurn must not re-ask
+      // (a limit crossed in between would strand the prompt). Replays recheck.
+      if (runInput.turnState) {
+        runInput.turnState.preAdmitted = true;
+        runInput.turnState.requests.turn = inboundTurn;
+        runInput.turnState.requests.parentTurnId = ctx.parentTurnId;
+      }
 
       // Tracks whether THIS turn yielded a terminal event (`turn.completed`
       // → 'done', or `error`). The abort handling below synthesizes a
@@ -345,7 +342,7 @@ export async function* driveTurns(ctx: TurnDriverContext): AsyncGenerator<Provid
           // is emitted after we return.
           if (event.type === 'turn.completed') {
             event = stampInterrupted(event, controller.signal);
-            ctx.state.lastUsage = event.usage;
+            if (hasRoundFootprint(event.usage)) ctx.state.lastUsage = event.usage;
             ctx.abort.clear(controller);
             turnEmittedTerminal = true;
             // Invariant: release mutation wiring before publishing completion;

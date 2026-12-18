@@ -111,8 +111,10 @@ function applyInterRound(
  * Apply the provider-side stop-hook seam on natural turn ends.
  *
  * Returns:
- *  - `'continue'`  — a blocking Stop hook fired; messages already updated;
- *                    caller should `continue` the outer model loop.
+ *  - `{ continueWith }` — a blocking Stop hook fired; the assistant text is
+ *                    in history but the nudge is NOT. The caller appends it
+ *                    only after the next round passes admission, so a
+ *                    persistent stop never leaves an unsent nudge behind.
  *  - `'done'`      — non-blocking (or absent); terminal events already yielded;
  *                    caller should `return`.
  *  - `undefined`   — `beforeTurnEnd` not wired or end was not natural;
@@ -125,7 +127,7 @@ async function* applyStopHookSeam(
   turnResult: import('./types.js').TurnResult,
   turn: TurnAccumulator,
   stopHookContinuation: number,
-): AsyncGenerator<ProviderEvent, 'continue' | 'done' | undefined, void> {
+): AsyncGenerator<ProviderEvent, { continueWith: string } | 'done' | undefined, void> {
   const isNaturalEnd = !input.signal.aborted
     && turnResult.stopReason !== 'refusal'
     && !isTruncationStopReason(turnResult.stopReason)
@@ -143,16 +145,48 @@ async function* applyStopHookSeam(
   // Finding 3: extract the assistant text directly from the turn result so
   // buildStopContext receives fresh data without scanning history.
   const assistantTextForSeam = turnResult.text.length > 0 ? turnResult.text : undefined;
-  const seamResult = await input.beforeTurnEnd(stopHookContinuation, assistantTextForSeam);
-  if (seamResult?.continueWith) {
-    input.messages.push({ role: 'user', content: seamResult.continueWith });
-    input.journalSync?.sync(input.messages);
-    return 'continue';
-  }
+  const seamResult = await input.beforeTurnEnd(stopHookContinuation, assistantTextForSeam, { turnCostUsd: turn.turnCostUsd });
+  if (seamResult?.continueWith) return { continueWith: seamResult.continueWith };
   // Non-blocking: emit terminal events with empty assistantBlocks (already pushed above).
   const terminalResult = { ...turnResult, assistantBlocks: [] };
   yield* emitNonToolUseTerminal(terminalResult, input, turn);
   return 'done';
+}
+
+/**
+ * Recheck abort and persistent limits before a request. A refused round yields
+ * the turn's terminal event and returns false; only an admitted round may
+ * commit a deferred Stop-hook nudge to history and the journal.
+ */
+async function* admitRound(
+  input: RunTurnInput,
+  turn: TurnAccumulator,
+  pendingNudge: string | undefined,
+): AsyncGenerator<ProviderEvent, boolean, void> {
+  const preAdmitted = turn.preAdmitted;
+  turn.preAdmitted = false;
+  // Recheck abort after the await: an interrupt during the check must not
+  // commit a nudge or open another request.
+  if (input.signal.aborted || (!preAdmitted && await input.beforeTurnEnd?.shouldStopRound?.(turn.turnCostUsd, input.signal)) || input.signal.aborted) {
+    // Commit accepted history (e.g. the answer before a refused nudge) first.
+    input.journalSync?.sync(input.messages);
+    yield { type: 'turn.completed', usage: turn.terminalUsage(), sessionId: input.ctx.sessionId };
+    return false;
+  }
+  if (pendingNudge !== undefined) {
+    input.messages.push({ role: 'user', content: pendingNudge });
+    input.journalSync?.sync(input.messages);
+  }
+  return true;
+}
+
+/** Refresh context and spend before either a tool dispatch or the turn-end seam. */
+function recordRoundUsage(input: RunTurnInput, result: import('./types.js').TurnResult, turn: TurnAccumulator): void {
+  const roundUsage = toProviderUsage(result.usage, result.stopReason, input.model, input.fastMode ? 'fast' : undefined);
+  // #4883: attribute the latest unified-header observation to THIS round's cost.
+  Object.assign(roundUsage, overageUsageFields(input.overageTracker?.takeForResponse(), roundUsage.totalCostUsd));
+  turn.addRoundUsage(roundUsage);
+  input.onUsageProgress?.(turn.usage);
 }
 
 /**
@@ -180,6 +214,7 @@ export async function* runTurn(
   // re-entry (PR #2714). Persists across the outer while-true so the cap
   // is evaluated per-turn, not per-round.
   let stopHookContinuation = 0;
+  let pendingNudge: string | undefined;
 
   const maxIterations = resolveMaxToolIterations(input.maxToolUseIterations);
   // TIME sibling of the round cap: `0`/unset means no soft deadline (the
@@ -233,19 +268,14 @@ export async function* runTurn(
   // interrupt→halt latency stamp. loop_end fires from the generator's finally
   // block so all exit paths — abort, error, clean end-of-turn, capped — are
   // covered without per-site annotation.
-  const trace = new TurnTrace(input.signal, input.traceWriter, 'anthropic-direct');
+  const trace = new TurnTrace(input.signal, input.traceWriter, 'anthropic-direct', turn.requests);
   input.toolDispatcher.setTurnTrace?.(trace);
 
   try {
   while (true) {
-    if (input.signal.aborted) {
-      yield {
-        type: 'turn.completed',
-        usage: turn.terminalUsage(),
-        sessionId: input.ctx.sessionId,
-      };
-      return;
-    }
+    // Recheck after tools (especially clock_sleep) and continuation segments.
+    if (!(yield* admitRound(input, turn, pendingNudge))) return;
+    pendingNudge = undefined;
 
     const opened = yield* openRound({ input, turn, retry, ttfbTimeoutMs, stallTimeoutMs });
 
@@ -284,7 +314,7 @@ export async function* runTurn(
       ttfb,
       stall,
       stallTimeoutMs,
-      requestStartedAt,
+      request: opened.request,
     });
 
     // The stream phase already yielded this turn's terminal event.
@@ -338,27 +368,25 @@ export async function* runTurn(
     // null-result; reaching here means outcome.kind === 'streamed' and non-null.
     const result = turnResult!;
 
-    const roundUsage = toProviderUsage(result.usage, result.stopReason, input.model, input.fastMode ? 'fast' : undefined);
-    // #4883: attribute the latest unified-header observation to THIS round's cost.
-    Object.assign(roundUsage, overageUsageFields(input.overageTracker?.takeForResponse(), roundUsage.totalCostUsd));
-    turn.addRoundUsage(roundUsage);
-    // Surface per-round cumulative usage so getContextUsage() reflects mid-turn
-    // growth on the status line. Fires on every round including the terminal
-    // end_turn; the authoritative duration-stamped value is still set on
-    // turn.completed immediately after. Synchronous, never awaited.
-    input.onUsageProgress?.(turn.usage);
+    recordRoundUsage(input, result, turn);
 
     if (result.stopReason !== 'tool_use') {
       // stop-hook-continuation rule: delegate to the extracted seam helper so
       // runTurn stays under the 200-line ceiling. See applyStopHookSeam above.
       const seamOutcome = yield* applyStopHookSeam(input, result, turn, stopHookContinuation);
-      if (seamOutcome === 'continue') { stopHookContinuation += 1; continue; }
+      if (typeof seamOutcome === 'object') { stopHookContinuation += 1; pendingNudge = seamOutcome.continueWith; continue; }
       if (seamOutcome === 'done') return;
       // undefined → seam was not active; fall through to normal terminal path.
       yield* emitNonToolUseTerminal(result, input, turn);
       return;
     }
 
+    // Stop before dispatch or history mutation. The non-tool terminal strips
+    // unexecuted tool_use blocks so the next turn cannot inherit orphan IDs.
+    if (await input.beforeTurnEnd?.shouldStopRound?.(turn.turnCostUsd, input.signal)) {
+      yield* emitNonToolUseTerminal(result, input, turn);
+      return;
+    }
     // stopReason === 'tool_use' — dispatch the tools, commit the results, and
     // decide whether the turn keeps going. The whole history mutation contract
     // (assistant push, rollback on throw, tool_result commit) lives inside.

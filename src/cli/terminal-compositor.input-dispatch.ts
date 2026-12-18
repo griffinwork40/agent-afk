@@ -19,7 +19,7 @@
 
 import { InputCore, type InputCoreState } from './input-core.js';
 import { isPrintableGrapheme } from './input/printable.js';
-import { readClipboardImage } from './input/clipboard-image.js';
+import { readClipboardImageProbe } from './input/clipboard-image.js';
 import { MAX_DROPDOWN_ROWS } from './terminal-compositor.autocomplete.js';
 import * as Paste from './terminal-compositor.paste.js';
 import type { AutocompleteState } from './input/autocomplete-state.js';
@@ -294,6 +294,28 @@ function handlePickerKey(self: KeyDispatchHost, char: string | undefined, key: K
   return false;
 }
 
+/**
+ * Probe the clipboard for an image and attach it. One probe runs at a time,
+ * so key repeats cannot spawn concurrent clipboard readers. When nothing is
+ * attached, 'flag-missing' shows the reader's reason; 'silent' shows nothing
+ * (a speculative probe alongside pasted text).
+ */
+function probeClipboardImage(self: KeyDispatchHost, onMissing: 'silent' | 'flag-missing'): void {
+  if (self.clipboardInFlight) return;
+  self.clipboardInFlight = true;
+  readClipboardImageProbe().then((result) => {
+    if (result.ok) {
+      self.clipboardFailureMsg = null;
+      self.attachments.push(result.attachment);
+      self.repaint();
+    } else if (onMissing === 'flag-missing') {
+      self.clipboardFailureMsg = result.message;
+      self.repaint();
+    }
+  }).catch(() => { /* ignore — best-effort clipboard probe */ })
+    .finally(() => { self.clipboardInFlight = false; });
+}
+
 function handlePasteMarkers(self: KeyDispatchHost, sequence: string): boolean {
   // ── Bracketed paste markers ──────────────────────────────────────
   //
@@ -320,26 +342,11 @@ function handlePasteMarkers(self: KeyDispatchHost, sequence: string): boolean {
   }
   if (sequence === '\x1b[201~') {
     self.pasting = false;
-    const probeClipboard = (onMissing: 'silent' | 'flag-missing') => {
-      if (self.clipboardInFlight) return;
-      self.clipboardInFlight = true;
-      readClipboardImage().then((img) => {
-        if (img) {
-          self.clipboardFailureMsg = null;
-          self.attachments.push(img);
-          self.repaint();
-        } else if (onMissing === 'flag-missing') {
-          self.clipboardFailureMsg = '[clipboard: no image found]';
-          self.repaint();
-        }
-      }).catch(() => { /* ignore — best-effort clipboard probe */ })
-        .finally(() => { self.clipboardInFlight = false; });
-    };
     if (self.input.buffer.length === self.pasteStartBufferLen) {
       // Zero-char paste = image-only clipboard. Surface "no image"
       // notice if the probe finds nothing, since the user clearly
       // tried to paste SOMETHING.
-      probeClipboard('flag-missing');
+      probeClipboardImage(self, 'flag-missing');
     } else {
       // Non-empty paste — collapse oversized pastes into a compact
       // `[Pasted text #N +M lines]` placeholder BEFORE the first
@@ -359,7 +366,7 @@ function handlePasteMarkers(self: KeyDispatchHost, sequence: string): boolean {
       // Speculatively probe in case Finder put both text AND image
       // on the pasteboard. Silent on miss; the text pasted normally,
       // no need to surface a clipboard error.
-      probeClipboard('silent');
+      probeClipboardImage(self, 'silent');
     }
     return true;
   }
@@ -502,19 +509,7 @@ function handleClipboardImageKey(self: KeyDispatchHost, key: KeyInfo): boolean {
   // direct repaint is correct. (Per-keystroke TYPING repaints ARE
   // coalesced, but through applyEdit → scheduleRepaint, not this path.)
   if (key?.ctrl && key?.name === 'v') {
-    if (!self.clipboardInFlight) {
-      self.clipboardInFlight = true;
-      readClipboardImage().then((img) => {
-        if (img) {
-          self.clipboardFailureMsg = null;
-          self.attachments.push(img);
-        } else {
-          self.clipboardFailureMsg = '[clipboard: no image found]';
-        }
-        self.repaint();
-      }).catch(() => { /* ignore */ })
-        .finally(() => { self.clipboardInFlight = false; });
-    }
+    probeClipboardImage(self, 'flag-missing');
     return true;
   }
   return false;

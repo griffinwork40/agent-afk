@@ -24,6 +24,7 @@ import type { UserAttention } from './user-yield.js';
 import type { DetachableToolRegistry } from './detach-bash.js';
 import type { ProcessJobRegistry } from '../shell-jobs/process-jobs.js';
 import type { ToolCallLedgerWiring } from './dispatcher.ledger.js';
+import type { PreflightResourceRegistry } from './dispatcher.preflight-resource-gate.js';
 
 export interface SessionToolDispatcherOptions {
   handlers: Map<string, ToolHandler>;
@@ -232,4 +233,12 @@ export interface SessionToolDispatcherOptions {
    * with forked children — each child provider owns its own.
    */
   toolCallLedger?: ToolCallLedgerWiring;
+  /**
+   * Pre-flight resource gate registry (#4476 item 2). When provided, overrides
+   * {@link DEFAULT_PREFLIGHT_REGISTRY} for this dispatcher. Useful in tests and
+   * custom deployments that want a different set of tool-family preconditions
+   * (or an empty registry to disable the gate entirely). When absent, the
+   * production {@link DEFAULT_PREFLIGHT_REGISTRY} is used.
+   */
+  preflightRegistry?: PreflightResourceRegistry;
 }

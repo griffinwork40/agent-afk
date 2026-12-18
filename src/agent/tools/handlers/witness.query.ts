@@ -25,6 +25,7 @@ import { listTraces, resolveLatestSession } from '../../trace/listing.js';
 import { resolveSessionByName } from '../../trace/session-name-resolver.js';
 import type { TraceEvent } from '../../trace/index.js';
 import { readTraceSafe } from './witness.query.io.js';
+import { traceAssignedSessionIds } from '../../trace/assigned-session-ids.js';
 import { parseJsonlLines } from '../../../utils/jsonl.js';
 import {
   isCurrentSession,
@@ -141,7 +142,13 @@ export interface ReadWitnessParams {
 }
 
 export interface ReadWitnessResult {
+  /** Witness trace label (or the caller's selector) — NOT necessarily the SDK id. */
   sessionId: string;
+  /**
+   * SDK session id from the trace's newest `session_id_assigned` event — the
+   * id journals and facets are keyed by. Absent when the trace predates the event.
+   */
+  sdkSessionId?: string;
   events: TraceEvent[];
   totalInTrace: number;
   filtered: number;
@@ -229,8 +236,9 @@ export async function readSessionTrace(
     };
   }
 
-  const { content } = await readTraceSafe(tracePath);
-  const allEvents = parseEvents(content);
+  const read = await readTraceSafe(tracePath);
+  const allEvents = parseEvents(read.content);
+  const [sdkSessionId] = await traceAssignedSessionIds(tracePath, read);
 
   const filter: EventFilter = {
     kinds: params.kinds ? new Set(params.kinds) : undefined,
@@ -256,6 +264,7 @@ export async function readSessionTrace(
 
   return {
     sessionId,
+    ...(sdkSessionId !== undefined ? { sdkSessionId } : {}),
     events: matched,
     totalInTrace: allEvents.length,
     filtered: matched.length,
@@ -280,7 +289,10 @@ export interface SearchWitnessParams {
 }
 
 export interface SearchMatch {
+  /** Witness trace label of the matching session. */
   sessionId: string;
+  /** SDK session id (newest `session_id_assigned`); absent when unknown. */
+  sdkSessionId?: string;
   event: TraceEvent;
   /** The line that matched the query (for context). */
   matchLine: string;
@@ -297,8 +309,6 @@ export interface SearchWitnessResult {
   /**
    * Sessions actually read (after both the top-N slice and any `since` filter,
    * and stopping early once MAX_SEARCH_MATCHES is reached).
-   * Renamed from the previous `sessionsScanned` which only reported this
-   * post-filter count, making it indistinguishable from "only N sessions exist".
    */
   sessionsSearched: number;
   /**
@@ -371,7 +381,8 @@ export async function searchAcrossSessions(
       matchLimitReached = true;
       break;
     }
-    const { content, truncated } = await readTraceSafe(entry.tracePath);
+    const read = await readTraceSafe(entry.tracePath);
+    const { content, truncated } = read;
     sessionsActuallySearched++;
     if (truncated) truncatedSessions.push(entry.sessionId);
     // Pre-filter by query string before parsing to avoid JSON.parse overhead
@@ -380,6 +391,12 @@ export async function searchAcrossSessions(
     const candidateLines = content
       .split('\n')
       .filter((l) => l.trim() !== '' && l.toLowerCase().includes(queryLower));
+
+    // Derived from the whole trace (not the filtered matches), once per session
+    // and only when it produced a match.
+    let sdkIdForEntry: Promise<string | undefined> | undefined;
+    const sdkId = (): Promise<string | undefined> =>
+      (sdkIdForEntry ??= traceAssignedSessionIds(entry.tracePath, read).then((ids) => ids[0]));
 
     for (const line of candidateLines) {
       if (matches.length >= matchLimit) {
@@ -396,8 +413,10 @@ export async function searchAcrossSessions(
         if (payload.name !== params.toolName) continue;
       }
       if (!matchesWhere(event, params.where)) continue;
+      const sdkSessionId = await sdkId();
       matches.push({
         sessionId: entry.sessionId,
+        ...(sdkSessionId !== undefined ? { sdkSessionId } : {}),
         event,
         matchLine: line.length > 500 ? line.slice(0, 500) + '…' : line,
       });

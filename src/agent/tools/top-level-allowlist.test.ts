@@ -18,6 +18,7 @@ import { BUILTIN_TOOL_NAMES } from './schemas.js';
 import { MEMORY_TOOL_NAMES } from '../memory/index.js';
 import { AWARENESS_TOOL_NAMES } from '../awareness/index.js';
 import { EXIT_PLAN_MODE_TOOL_NAME } from './handlers/exit-plan-mode.js';
+import { PERSISTENT_TOOL_NAMES } from '../persistent/tools.js';
 import { WORKSPACE_TOOL_NAMES, WORKSPACE_CHILD_TOOL_NAMES } from '../workspace/index.js';
 import { STATE_TOOL_NAMES } from '../state/state-tools.js';
 import { desktopToolNames } from './desktop-surface.js';
@@ -34,7 +35,12 @@ describe('topLevelSurfaceAllowedTools', () => {
     const allowedTools = topLevelSurfaceAllowedTools();
     expect(allowedTools.includes('desktop_screenshot')).toBe(enabled);
     expect(checkToolPermission('desktop_screenshot', { allowedTools }).allowed).toBe(enabled);
-    expect(desktopToolNames()).toEqual(enabled ? ['desktop_screenshot'] : []);
+    if (enabled) {
+      expect(desktopToolNames()).toHaveLength(8);
+      expect(desktopToolNames()).toContain('desktop_screenshot');
+    } else {
+      expect(desktopToolNames()).toEqual([]);
+    }
     for (const childTools of [CHILD_ALLOWED_TOOLS, RECON_ALLOWED_TOOLS]) {
       expect(childTools).not.toContain('desktop_screenshot');
       expect(checkToolPermission('desktop_screenshot', { allowedTools: [...childTools] }).allowed).toBe(false);
@@ -87,6 +93,7 @@ describe('topLevelSurfaceAllowedTools', () => {
       ...WORKSPACE_TOOL_NAMES,
       ...STATE_TOOL_NAMES,
       EXIT_PLAN_MODE_TOOL_NAME,
+      ...PERSISTENT_TOOL_NAMES,
       'agent',
       'skill',
       'compose',

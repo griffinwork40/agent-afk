@@ -258,6 +258,29 @@ describe('ToolLane.addStartWithAgentContext idempotent update', () => {
   });
 });
 
+describe('ToolLane.setModel — modelTier propagation', () => {
+  it('setModel sets both model and modelTier on an existing tool entry', () => {
+    const lane = new ToolLane();
+    lane.addStart('tu-sm-1', 'Agent', '(researcher)');
+    lane.setModel('tu-sm-1', 'claude-sonnet-4-5');
+    // Access the internal entry via the overlay to confirm tier is applied;
+    // also exercise the entry map directly via a type assertion.
+    const entry = (lane as unknown as { entries: Map<string, unknown> }).entries.get('tu-sm-1') as { model?: string; modelTier?: string };
+    expect(entry.model).toBe('claude-sonnet-4-5');
+    expect(entry.modelTier).toBe('medium');
+  });
+
+  it('addStartWithAgentContext existing-entry path sets modelTier when model supplied', () => {
+    const lane = new ToolLane();
+    lane.addStartWithAgentContext('tu-sm-2', 'Agent', '(worker)', undefined);
+    // Second call with same id — hits the existing-entry branch
+    lane.addStartWithAgentContext('tu-sm-2', 'Agent', '(worker)', undefined, undefined, 'claude-haiku-4-5');
+    const entry = (lane as unknown as { entries: Map<string, unknown> }).entries.get('tu-sm-2') as { model?: string; modelTier?: string };
+    expect(entry.model).toBe('claude-haiku-4-5');
+    expect(entry.modelTier).toBe('light');
+  });
+});
+
 describe('ToolLane.upsertTextChild / removeTextChildrenUnder', () => {
   it('upsertTextChild creates a text child rendered under the parent Agent', () => {
     const lane = new ToolLane();

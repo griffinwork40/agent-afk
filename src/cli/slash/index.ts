@@ -12,6 +12,7 @@ import { infoCommands } from './commands/info.js';
 import { planCmd } from './commands/plan.js';
 import { todoCmd } from './commands/todo.js';
 import { goalCmd } from './commands/goal.js';
+import { persistentCmd } from './commands/persistent.js';
 import { nameCmd } from './commands/name.js';
 import { resumeCmd } from './commands/resume.js';
 import { forkCmd } from './commands/fork.js';
@@ -63,6 +64,7 @@ export function registerAll(): void {
   register(planCmd);
   register(todoCmd);
   register(goalCmd);
+  register(persistentCmd);
   register(nameCmd);
   register(resumeCmd);
   register(forkCmd);

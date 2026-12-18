@@ -89,6 +89,11 @@ describe('formatStatusLine — basic assembly with all fields populated', () => 
     expect(out).toContain('my-project');
   });
 
+  it('renders the persistent chip only while on', () => {
+    expect(stripAll(formatStatusLine({ model: 'sonnet', persistentOn: true }, 200))).toContain('∞ persistent');
+    expect(stripAll(formatStatusLine({ model: 'sonnet' }, 200))).not.toContain('persistent');
+  });
+
   it('renders plan mode chip', () => {
     const out = stripAll(formatStatusLine({ model: 'sonnet', permissionMode: 'plan' }, 200));
     expect(out).toContain('● plan');
@@ -626,5 +631,12 @@ describe('foreground model chip', () => {
   it.each(['sonnet', 'astra', 'small', 'quick'])('keeps the %s name unchanged with color disabled', (model) => {
     chalk.level = 0;
     expect(formatStatusLine({ model }, 100).trim()).toBe(model);
+  });
+});
+
+describe('formatStatusLine — contextUnknown field', () => {
+  it('renders "ctx ?" when contextUnknown is true and no contextPct is provided', () => {
+    const out = stripAll(formatStatusLine({ model: 'sonnet', contextUnknown: true }, 200));
+    expect(out).toContain('ctx ?');
   });
 });

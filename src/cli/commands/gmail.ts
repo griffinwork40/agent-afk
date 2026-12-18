@@ -1,192 +1,230 @@
-/**
- * `afk gmail` command group.
- *
- * Thin CLI veneer over the `gog` CLI auth layer. Provides sanctioned
- * introspection and configuration subcommands used by the `gmail-setup`
- * skill and future doctor/status tooling.
- *
- * Subcommands:
- *   afk gmail check           — gog install status + account list w/ validity
- *   afk gmail accounts        — formatted account list
- *   afk gmail set-default     — persist AFK_GMAIL_DEFAULT_ACCOUNT to afk.env
- *   afk gmail set-accounts    — persist AFK_GMAIL_ACCOUNTS (allowlist) to afk.env
- *
- * Contract: stdout is exactly one JSON object (or formatted text) terminated
- * by a newline. Exit code 0 on any well-formed result; non-zero only for
- * programmer errors (missing positional arg). JSON payloads convey failures.
- *
- * @module cli/commands/gmail
- */
-
+/** Gmail setup commands. Only the two terminal actions may initiate OAuth setup. */
+import { spawnSync } from 'node:child_process';
+import { resolve } from 'node:path';
 import { Command } from 'commander';
-import { execFile } from 'child_process';
-import { promisify } from 'util';
-import { upsertEnvVar } from '../auth-wizard.js';
+import { z } from 'zod';
+import { env } from '../../config/env.js';
+import { checkGmail, gmailChildEnv, type GmailAccount } from '../../gmail/health.js';
+import { installGog } from '../../gmail/install.js';
+import {
+  gmailEnabled, gmailSendEnabled, readGmailPolicy, resolveGmailAccount, saveGmailPolicy,
+  type GmailPolicy,
+} from '../../gmail/policy.js';
 import { getEnvConfigPath, getGogBinPath } from '../../paths.js';
+import { upsertEnvVar } from '../auth-wizard.js';
 import { palette } from '../palette.js';
 
-const execFileAsync = promisify(execFile);
-
-// ── Types ────────────────────────────────────────────────────────────────────
-
-interface GogAccount {
-  email: string;
-  valid: boolean;
-  hasGmail: boolean;
-  scopes: string[];
+function output(result: object): void {
+  process.stdout.write(JSON.stringify(result) + '\n');
 }
 
-interface CheckResult {
-  installed: boolean;
-  gogVersion?: string;
-  accounts: GogAccount[];
-  reason?: string;
+function fail(reason: string, extra: object = {}): void {
+  process.exitCode = 2;
+  output({ ok: false, reason, ...extra });
 }
 
-interface GogJsonAccount {
-  email?: string;
-  account?: string;
-  scopes?: string[];
-  valid?: boolean;
+const emailSchema = z.email().max(254).refine(value => !value.startsWith('-'));
+function isEmail(input: string): boolean {
+  return emailSchema.safeParse(input).success;
 }
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
+// Validate the selection *before* making any live probes. saveGmailPolicy
+// enforces the complete policy invariants again at the persistence boundary.
+const selection = z.strictObject({
+  accounts: z.array(z.strictObject({
+    email: emailSchema,
+    alias: z.string().regex(/^[a-z0-9][a-z0-9_.-]*$/i).refine(a => a.toLowerCase() !== 'all'),
+    access: z.enum(['read-only', 'read-send']),
+  })),
+  defaultAccount: emailSchema.optional(),
+}).refine(({ accounts, defaultAccount }) => {
+  const emails = new Set(accounts.map(a => a.email.toLowerCase()));
+  const aliases = new Set(accounts.map(a => a.alias.toLowerCase()));
+  return emails.size === accounts.length && aliases.size === accounts.length &&
+    (!defaultAccount || emails.has(defaultAccount.toLowerCase()));
+});
 
-function parseGogJsonAccounts(raw: string): GogAccount[] {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return [];
+function legacyEmails(): string[] {
+  const allowed = env.AFK_GMAIL_ACCOUNTS;
+  const raw = allowed ? allowed.split(',') : [env.AFK_GMAIL_DEFAULT_ACCOUNT ?? ''];
+  return [...new Set(raw.map(s => s.trim().toLowerCase()).filter(isEmail))];
+}
+
+function warnings(policy: GmailPolicy | null, saving = false): string[] {
+  const notes: string[] = [];
+  if (env.AFK_GMAIL_NO_SEND === '1') notes.push('AFK_GMAIL_NO_SEND=1 blocks sending.');
+  if (policy && env.AFK_GMAIL_ACCOUNTS) {
+    const allowed = new Set(legacyEmails());
+    const blocked = policy.accounts.filter(a => !allowed.has(a.email.toLowerCase()));
+    if (blocked.length) notes.push(`AFK_GMAIL_ACCOUNTS blocks: ${blocked.map(a => a.email).join(', ')}`);
   }
-  const arr = Array.isArray(parsed) ? parsed : [];
-  return arr.map((item: GogJsonAccount) => {
-    const scopes: string[] = Array.isArray(item.scopes) ? item.scopes : [];
-    return {
-      email: String(item.email ?? item.account ?? ''),
-      valid: item.valid !== false,
-      hasGmail: scopes.some((s: string) =>
-        s.includes('gmail') || s.includes('mail.google'),
-      ),
-      scopes,
-    };
+  if (policy && env.AFK_GMAIL_DEFAULT_ACCOUNT) notes.push('Policy replaces AFK_GMAIL_DEFAULT_ACCOUNT.');
+  if (policy?.accounts.some(a => a.access === 'read-send') && env.AFK_GMAIL_ALLOW_SEND !== '1' &&
+    (!saving || env.AFK_GMAIL_ALLOW_SEND !== undefined)) {
+    notes.push('Check AFK_GMAIL_ALLOW_SEND overrides before sending.');
+  }
+  return notes;
+}
+
+function verified(account: GmailAccount): boolean {
+  return account.verified && account.valid === true && account.hasGmail;
+}
+
+function permitted(email: string, send: boolean): boolean {
+  try {
+    const resolved = resolveGmailAccount(email, send);
+    return resolved.email?.toLowerCase() === email.toLowerCase() && (!send || !resolved.readOnly);
+  } catch {
+    return false;
+  }
+}
+
+async function inspectGmail() {
+  let policy: GmailPolicy | null = null;
+  let policyInvalid = false;
+  try { policy = readGmailPolicy(); } catch { policyInvalid = true; }
+  const selected = policyInvalid ? [] : policy?.accounts.map(a => a.email) ?? legacyEmails();
+  const inventory = await checkGmail(getGogBinPath(), selected.filter(email => permitted(email, false)));
+  const enabled = !policyInvalid && gmailEnabled();
+  const sendEnabled = enabled && gmailSendEnabled();
+  const configured = new Set(selected.map(email => email.toLowerCase()));
+  const accounts = inventory.accounts.map(account => {
+    const read = enabled && configured.has(account.email.toLowerCase()) && verified(account) && permitted(account.email, false);
+    const send = read && sendEnabled && account.canSend && permitted(account.email, true);
+    return { ...account, effectiveAccess: send ? 'read-send' : read ? 'read-only' : 'disabled' };
   });
+  return { ...inventory, accounts, policy, policyInvalid, enabled, sendEnabled, warnings: warnings(policy) };
 }
 
-async function runCheck(gogBin: string): Promise<CheckResult> {
-  // Check installation
-  let gogVersion: string | undefined;
+async function check(formatted: boolean): Promise<void> {
   try {
-    const { stdout } = await execFileAsync(gogBin, ['--version']);
-    gogVersion = stdout.trim();
-  } catch {
-    return { installed: false, accounts: [], reason: 'gog-not-found' };
-  }
+    const result = await inspectGmail();
+    if (!formatted) return output(result);
+    if (!result.installed) return console.log(palette.error('gog not found. Run: afk gmail install --yes'));
+    if (result.policyInvalid) console.log(palette.error('Invalid Gmail policy. Run: afk gmail configure <json>'));
+    if (!result.accounts.length) {
+      return console.log(palette.warning('No accounts available. Run: afk gmail check'));
+    }
+    console.log(palette.heading('Gmail accounts:'));
+    for (const a of result.accounts) {
+      const mark = a.valid === false ? '✗' : verified(a) ? '✓' : '?';
+      console.log(`  ${mark} ${a.email} [${a.hasGmail ? 'gmail' : 'no-gmail'}] ${a.effectiveAccess}`); // console-ok
+      if (a.scopes.length) console.log(palette.dim(`     scopes: ${a.scopes.join(', ')}`));
+    }
+  } catch { fail('check-failed'); }
+}
 
-  // List accounts with validity check
-  let accounts: GogAccount[] = [];
+async function verify(emails: string[]): Promise<GmailAccount[] | undefined> {
   try {
-    const { stdout } = await execFileAsync(gogBin, ['auth', 'list', '--json', '--check']);
-    accounts = parseGogJsonAccounts(stdout);
-  } catch {
-    // Try without --check in case the flag isn't supported
-    try {
-      const { stdout } = await execFileAsync(gogBin, ['auth', 'list', '--json']);
-      accounts = parseGogJsonAccounts(stdout);
-    } catch {
-      // gog installed but no accounts or auth subcommand error
-      accounts = [];
+    const result = await checkGmail(getGogBinPath(), emails);
+    if (!result.installed) fail('gog-not-found');
+    else return result.accounts;
+  } catch { fail('verification-failed'); }
+  return undefined;
+}
+
+function match(accounts: GmailAccount[], email: string): GmailAccount | undefined {
+  const matches = accounts.filter(a => a.email.toLowerCase() === email.toLowerCase());
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+async function configure(json: string, allowSend: boolean): Promise<void> {
+  let policy: GmailPolicy;
+  try { policy = selection.parse(JSON.parse(json)); } catch { return fail('invalid-policy'); }
+  const send = policy.accounts.some(a => a.access === 'read-send');
+  if (send && !allowSend) return fail('allow-send-required');
+  if (send && env.AFK_GMAIL_NO_SEND === '1') return fail('no-send');
+
+  // An empty policy disables Gmail, even when gog is absent or offline.
+  if (policy.accounts.length) {
+    const accounts = await verify(policy.accounts.map(a => a.email));
+    if (!accounts) return;
+    for (const requested of policy.accounts) {
+      const account = match(accounts, requested.email);
+      if (!account || !verified(account)) return fail('verification-failed', { email: requested.email });
+      if (requested.access === 'read-send' && !account.canSend) {
+        return fail('missing-send-scope', { email: requested.email });
+      }
     }
   }
 
-  return { installed: true, gogVersion, accounts };
+  // Always narrow the account set FIRST. A failed write must never enable
+  // sending in legacy mode. Leave unrelated legacy settings intact.
+  try { await saveGmailPolicy(policy); } catch { return fail('policy-save-failed'); }
+  if (send) {
+    try { upsertEnvVar(getEnvConfigPath(), 'AFK_GMAIL_ALLOW_SEND', '1'); } catch {
+      return fail('send-setting-save-failed', { policySaved: true });
+    }
+  }
+  output({ ok: true, warnings: warnings(policy, true) });
 }
 
-// ── Command registration ─────────────────────────────────────────────────────
+function legacy(key: 'AFK_GMAIL_DEFAULT_ACCOUNT' | 'AFK_GMAIL_ACCOUNTS', emails: string[]): void {
+  if (!emails.every(isEmail)) return fail('invalid-email');
+  try {
+    if (readGmailPolicy()) return fail('policy-configured-use-configure');
+  } catch { return fail('invalid-policy'); }
+  try {
+    const path = getEnvConfigPath();
+    upsertEnvVar(path, key, emails.join(','));
+    output({ ok: true, path });
+  } catch { fail('env-save-failed'); }
+}
+
+function terminalAuth(args: string[]): void {
+  if (!process.stdin.isTTY || !process.stdout.isTTY || !process.stderr.isTTY) return fail('terminal-required');
+  try {
+    const bin = getGogBinPath();
+    if (!bin) return fail('gog-not-found');
+    // Browser callback only. Never relay OAuth URLs, keyring prompts or raw
+    // subprocess output to the agent (even on failure).
+    const child = spawnSync(bin, ['auth', ...args, '--no-input'], {
+      shell: false, stdio: 'ignore', env: gmailChildEnv(), timeout: 6 * 60_000,
+    });
+    if (child.error || child.status !== 0) return fail('auth-failed');
+    output({ ok: true });
+  } catch { fail('auth-failed'); }
+}
 
 export function registerGmailCommand(program: Command): void {
-  const gmail = program
-    .command('gmail')
-    .description('Manage Gmail configuration for AFK (gog CLI auth layer)');
-
-  // ── afk gmail check ───────────────────────────────────────────────────────
-
-  gmail
-    .command('check')
-    .description(
-      'Check gog install status and authenticated Gmail accounts; emit JSON ' +
-      '{installed, gogVersion?, accounts: [{email, valid, hasGmail, scopes}]}',
-    )
-    .action(async () => {
-      const result = await runCheck(getGogBinPath());
-      process.stdout.write(JSON.stringify(result) + '\n');
+  const gmail = program.command('gmail').description('Manage Gmail accounts and access for AFK');
+  gmail.command('check').description('Show gog inventory, Gmail policy and verified access as JSON')
+    .action(() => check(false));
+  gmail.command('accounts').description('List authenticated Gmail accounts and verified access')
+    .action(() => check(true));
+  gmail.command('install').description('Install a managed copy of gog').option('--yes', 'Approve installation')
+    .action(async ({ yes }) => {
+      if (!yes) return fail('confirmation-required');
+      try { output({ ok: true, path: await installGog() }); } catch { fail('install-failed'); }
     });
-
-  // ── afk gmail accounts ────────────────────────────────────────────────────
-
-  gmail
-    .command('accounts')
-    .description('List authenticated Gmail accounts in a human-readable format')
-    .action(async () => {
-      const result = await runCheck(getGogBinPath());
-      if (!result.installed) {
-        console.log(palette.error('✗ gog CLI not found. Install with: brew install openclaw/tap/gog'));
-        return;
-      }
-      if (result.accounts.length === 0) {
-        console.log(palette.warning('No accounts authenticated. Run: gog auth add <email> --services gmail'));
-        return;
-      }
-      console.log(palette.heading('Gmail accounts:'));
-      console.log(''); // console-ok
-      for (const acc of result.accounts) {
-        const statusMark = acc.valid ? palette.success('✓') : palette.error('✗');
-        const gmailTag = acc.hasGmail ? palette.success(' [gmail]') : palette.warning(' [no-gmail]');
-        console.log(`  ${statusMark} ${acc.email}${gmailTag}`); // console-ok
-        if (acc.scopes.length > 0) {
-          console.log(palette.dim(`     scopes: ${acc.scopes.join(', ')}`));
-        }
-      }
+  gmail.command('verify <email>').description('Try a live Gmail read for this account only')
+    .action(async (email: string) => {
+      if (!isEmail(email)) return fail('invalid-email');
+      const accounts = await verify([email]);
+      if (!accounts) return;
+      const account = match(accounts, email);
+      if (!account || !verified(account)) return fail('verification-failed', { account });
+      output({ ok: true, account });
     });
-
-  // ── afk gmail set-default <email> ─────────────────────────────────────────
-
-  gmail
-    .command('set-default <email>')
-    .description(
-      'Persist AFK_GMAIL_DEFAULT_ACCOUNT=<email> to ~/.afk/config/afk.env; emit JSON {ok, path}',
-    )
-    .action((email: string) => {
-      if (!email || !email.includes('@')) {
-        process.stdout.write(
-          JSON.stringify({ ok: false, reason: 'invalid-email' }) + '\n',
-        );
-        process.exit(2);
-        return;
-      }
-      const envPath = getEnvConfigPath();
-      upsertEnvVar(envPath, 'AFK_GMAIL_DEFAULT_ACCOUNT', email);
-      process.stdout.write(JSON.stringify({ ok: true, path: envPath }) + '\n');
+  gmail.command('configure <json>').description('Replace Gmail policy; {"accounts":[]} disables all accounts')
+    .option('--allow-send', 'Approve read-send accounts and persist AFK_GMAIL_ALLOW_SEND=1')
+    .action((json: string, { allowSend }) => configure(json, allowSend === true));
+  gmail.command('import-client <file>').description('Store a Google OAuth desktop client in gog (terminal only)')
+    .action((file: string) => {
+      if (!file || file === '-') return fail('invalid-file');
+      terminalAuth(['credentials', 'set', resolve(file)]);
     });
-
-  // ── afk gmail set-accounts <emails...> ───────────────────────────────────
-
-  gmail
-    .command('set-accounts <emails...>')
-    .description(
-      'Persist AFK_GMAIL_ACCOUNTS=<comma-sep allowlist> to ~/.afk/config/afk.env; emit JSON {ok, path}',
-    )
-    .action((emails: string[]) => {
-      const invalid = emails.filter((e) => !e.includes('@'));
-      if (invalid.length > 0) {
-        process.stdout.write(
-          JSON.stringify({ ok: false, reason: 'invalid-email', invalid }) + '\n',
-        );
-        process.exit(2);
-        return;
-      }
-      const envPath = getEnvConfigPath();
-      upsertEnvVar(envPath, 'AFK_GMAIL_ACCOUNTS', emails.join(','));
-      process.stdout.write(JSON.stringify({ ok: true, path: envPath }) + '\n');
+  gmail.command('authorize <email>').description('Authorize Gmail read access in a browser (terminal only)')
+    .option('--allow-send', 'Request Gmail send scope too; does not change AFK policy')
+    .action((email: string, { allowSend }) => {
+      if (!isEmail(email)) return fail('invalid-email');
+      if (allowSend && env.AFK_GMAIL_NO_SEND === '1') return fail('no-send');
+      const args = ['add', email, '--services', 'gmail', '--gmail-scope=readonly', '--force-consent'];
+      if (allowSend) args.push('--extra-scopes=https://www.googleapis.com/auth/gmail.send');
+      terminalAuth(args);
     });
+  gmail.command('set-default <email>').description('Set legacy AFK_GMAIL_DEFAULT_ACCOUNT')
+    .action((email: string) => legacy('AFK_GMAIL_DEFAULT_ACCOUNT', [email]));
+  gmail.command('set-accounts <emails...>').description('Set legacy AFK_GMAIL_ACCOUNTS allowlist')
+    .action((emails: string[]) => legacy('AFK_GMAIL_ACCOUNTS', emails.flatMap(e => e.split(','))));
 }

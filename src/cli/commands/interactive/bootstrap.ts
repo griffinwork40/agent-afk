@@ -1,7 +1,10 @@
 import { registerSurfaceSession } from '../../../agent/session/register-surface-session.js';
+import { replToggleConfig } from './repl-narration.js';
 import { managerShutdownConfig } from '../../../agent/session/manager-shutdown-config.js';
 import { runReplReconcile } from '../../../agent/manifest/startup-reconcile.js';
-import type { SlashContext } from '../../slash/types.js';
+import type { SessionStats, SlashContext } from '../../slash/types.js';
+import { tryCredentialSourceForModel } from '../../../agent/auth/credential-source.js';
+import { explicitProviderHints } from '../../shared-helpers.js';
 import type { SessionRef } from '../../../agent/session-ref.js';
 import type { CliOptions, InteractiveCtx } from './shared.js';
 import { ContextSampler } from '../../context-sampler.js';
@@ -27,6 +30,35 @@ import { withContinuationDispose } from '../../../agent/subagent/continuation-di
 // below) can resolve `buildAgentSession` from this module — the historical
 // import path every existing caller uses.
 export { buildAgentSession } from './bootstrap-session-builder.js';
+
+async function createContextSampler(
+  session: ReturnType<typeof buildAgentSession>,
+  stats: SessionStats,
+  explicitProvider: string | undefined,
+): Promise<ContextSampler> {
+  // Contract: do NOT call sampler.refresh() here even for resumed sessions.
+  // ProviderRouter.getContextUsage() returns {} until lane() sets `active`
+  // (which happens during waitForInitialization()). An early refresh always
+  // reads nothing and leaves the footer showing 'ctx ?' on first paint.
+  // The post-init refresh in loop-iteration.ts fires after waitForInitialization()
+  // resolves and correctly populates the sampler for all session types.
+  // The stamp ties each reading to the model and turn it was taken for, so a
+  // window sampled before `/model` is never paired with the new model (#5798).
+  // The auth signal is the same provenance id the session records at startup;
+  // noStoreRead keeps repaints off the keychain, and the memo re-resolves only
+  // when `/model` changes the model.
+  let wire: { model: string; subscription: boolean } | undefined;
+  return new ContextSampler(session, {
+    getStamp: () => ({ model: String(stats.model), turnSeq: stats.turnTokens.length }),
+    isSubscriptionWire: (model) => {
+      if (wire?.model !== model) {
+        const source = tryCredentialSourceForModel(model, explicitProviderHints(explicitProvider), { noStoreRead: true });
+        wire = { model, subscription: source === 'openai:chatgpt-oauth' };
+      }
+      return wire.subscription;
+    },
+  });
+}
 
 /**
  * Load plugin JS entrypoints and install their hook declarations onto an
@@ -178,7 +210,7 @@ export async function bootstrapSession(
   wireSessionSidebands(sessionRef, rootManager, composeExecutor, backgroundRegistry);
 
   // Resume rebinds the sampler source and resets its cache.
-  const contextSampler = new ContextSampler(session);
+  const contextSampler = await createContextSampler(session, stats, options.provider);
 
   const maxTurnsNum = parseInt(options.maxTurns, 10);
   const slashCtx: SlashContext = createReplSlashContext({
@@ -248,9 +280,7 @@ export async function bootstrapSession(
     // openaiBaseUrl here keeps side-channel completions on the same local/proxy
     // endpoint the session uses instead of falling back to api.openai.com.
     ...(cliConfig.openaiBaseUrl !== undefined ? { suggestBaseUrl: cliConfig.openaiBaseUrl } : {}),
-    ...(cliConfig.interactive?.suggestGhost !== undefined
-      ? { suggestGhostConfig: cliConfig.interactive.suggestGhost }
-      : {}),
+    ...replToggleConfig(cliConfig.interactive),
     hookRegistry,
     addPreviewDiffRef,
   };

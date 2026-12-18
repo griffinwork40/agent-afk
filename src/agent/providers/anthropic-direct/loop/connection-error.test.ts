@@ -15,7 +15,7 @@ import {
   isConnectionPhaseNetworkError,
   isConnectionTimeoutError,
 } from './connection-error.js';
-import { createWithRetry, type ConnectionRetryInfo } from './round-request.js';
+import { createWithRetry, ConnectionDeadlineError, type ConnectionRetryInfo } from './round-request.js';
 import type { AnthropicMessagesCreateParams } from '../types.js';
 
 // Local stand-ins with the SDK's exact constructor names and shapes (no `name`
@@ -318,5 +318,50 @@ describe('connectionRetryMetadata (connection_retry trace payload)', () => {
     expect(out).not.toContain('sk-ant-');
     // The prefix (safe chars) fills the budget; length must be ≤ 200.
     expect(out.length).toBeLessThanOrEqual(200);
+  });
+});
+
+describe('createWithRetry: persistent deadline during connection-phase backoff (#5769)', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  const params = {} as AnthropicMessagesCreateParams;
+  const stream: AsyncIterable<unknown> = { async *[Symbol.asyncIterator]() { /* empty */ } };
+
+  it('throws ConnectionDeadlineError when shouldStop fires after the first retry sleep', async () => {
+    // First attempt fails with a network error → retry sleep → shouldStop returns true.
+    let calls = 0;
+    const create = vi.fn(async () => {
+      calls++;
+      if (calls === 1) throw sdkConnectionError('ECONNRESET');
+      return stream;
+    });
+    const client = { messages: { create } };
+    vi.useFakeTimers();
+    const signal = new AbortController().signal;
+    let stopCalls = 0;
+    const shouldStop = async () => { stopCalls++; return true; };
+    const p = createWithRetry(client, params, {}, signal, signal, undefined, undefined, shouldStop)
+      .then((v) => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e }));
+    await vi.runAllTimersAsync();
+    const res = await p;
+    // The connection phase must NOT re-send after shouldStop returns true.
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(stopCalls).toBe(1);
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.e).toBeInstanceOf(ConnectionDeadlineError);
+  });
+
+  it('does not call shouldStop when no retry sleep occurs (first attempt succeeds)', async () => {
+    const create = vi.fn(async () => stream);
+    const client = { messages: { create } };
+    vi.useFakeTimers();
+    const signal = new AbortController().signal;
+    const shouldStop = vi.fn(async () => true);
+    const p = createWithRetry(client, params, {}, signal, signal, undefined, undefined, shouldStop)
+      .then((v) => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e }));
+    await vi.runAllTimersAsync();
+    const res = await p;
+    expect(res.ok).toBe(true);
+    expect(shouldStop).not.toHaveBeenCalled();
   });
 });

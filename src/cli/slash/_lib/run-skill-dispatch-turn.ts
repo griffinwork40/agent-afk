@@ -133,6 +133,9 @@ export async function runSkillDispatchTurn(
   const pendingTools = new Map<string, ToolEvent>();
 
   const endTitleTurn = ctx.startTitleTurn?.();
+  // Live narration: same begin / observe / end lifecycle as runTurn, so long
+  // skill turns get a narration line too. The narrator never throws.
+  ctx.narrator?.beginTurn(userInput);
   try {
     await renderer.arm();
 
@@ -245,10 +248,12 @@ export async function runSkillDispatchTurn(
           doneFired = true;
           doneMeta = event.metadata;
         }
+        ctx.narrator?.observe(event);
         renderer.sink(event);
       }
     });
   } finally {
+    ctx.narrator?.endTurn();
     ctx.setSoftStopHandler?.(null);
     try {
       await renderer.dispose();

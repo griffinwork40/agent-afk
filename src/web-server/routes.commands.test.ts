@@ -47,6 +47,7 @@ import type { Writer } from '../cli/slash/types.js';
 
 import { handleCommand, normalizeSlashResult } from './routes.commands.js';
 import { ChoiceBroker } from './choice-broker.js';
+import { waitFor } from '../__test-utils__/wait-for.js';
 
 // --- helpers ---
 
@@ -344,7 +345,7 @@ describe('handleCommand', () => {
     });
     const first = makeRes();
     const pending = handleCommand(ctx, first.res, SESSION_ID, { input: '/compact' });
-    await vi.waitFor(() => expect(executeSessionControl).toHaveBeenCalledOnce());
+    await waitFor(() => expect(executeSessionControl).toHaveBeenCalledOnce());
     const second = makeRes();
     await handleCommand(ctx, second.res, SESSION_ID, { input: '/clear' });
     expect(second.json().status).toBe(409);
@@ -381,7 +382,7 @@ describe('handleCommand', () => {
     });
     const result = makeRes();
     const pending = handleCommand(makeCtx({ choiceBroker }), result.res, SESSION_ID, { input: '/help' });
-    await vi.waitFor(() => expect(notices).toHaveBeenCalledWith({ type: 'choice_request', request: expect.objectContaining({ corrId: 'prompt-1' }) }));
+    await waitFor(() => expect(notices).toHaveBeenCalledWith({ type: 'choice_request', request: expect.objectContaining({ corrId: 'prompt-1' }) }));
     expect(choiceBroker.answer(SESSION_ID, 'prompt-1', 'yes')).toBe('answered');
     await pending;
     expect(result.json().status).toBe(200);
@@ -401,7 +402,7 @@ describe('handleCommand', () => {
     }) as unknown as ServerResponse;
     const ctx = makeCtx({ choiceBroker });
     const pending = handleCommand(ctx, response, SESSION_ID, { input: '/help' });
-    await vi.waitFor(() => expect(choiceBroker.answer('other', 'disconnect', 'yes')).toBe('wrong_session'));
+    await waitFor(() => expect(choiceBroker.answer('other', 'disconnect', 'yes')).toBe('wrong_session'));
     response.emit('close');
     await pending;
     expect(choiceBroker.answer(SESSION_ID, 'disconnect', 'yes')).toBe('unknown');

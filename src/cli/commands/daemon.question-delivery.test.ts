@@ -13,6 +13,7 @@ import { readHandoff } from '../../agent/daemon/handoff-store.js';
 import { CronScheduler, type SchedulerOptions } from '../../agent/daemon/scheduler.js';
 import { getHandoffsDir } from '../../paths.js';
 import { operatorNotify } from '../../agent/operator-notify.js';
+import { waitFor } from '../../__test-utils__/wait-for.js';
 
 vi.mock('node-cron', () => ({
   schedule: () => ({ start() {}, stop() {}, destroy() {}, getStatus: () => 'stopped' }),
@@ -141,7 +142,7 @@ describe('cron question Telegram delivery', () => {
     async (request, keyboard) => {
       const { record } = await runTask(request, 'failure');
       expect(record?.status).toBe('success');
-      await vi.waitFor(() => expectQuestion(request, 101, keyboard));
+      await waitFor(() => expectQuestion(request, 101, keyboard));
     },
   );
 
@@ -187,18 +188,18 @@ describe('cron question Telegram delivery', () => {
 
   it('sends only the question to the allowlisted notifyChat alias under always', async () => {
     await runTask(choice, 'always', 'ops');
-    await vi.waitFor(() => expectQuestion(choice, -100200, choiceKeyboard));
+    await waitFor(() => expectQuestion(choice, -100200, choiceKeyboard));
   });
 
   it('falls back to default routing for an unallowlisted notifyChat alias', async () => {
     await runTask(confirm, 'always', 'rogue');
-    await vi.waitFor(() => expectQuestion(confirm, 101, confirmKeyboard));
+    await waitFor(() => expectQuestion(confirm, 101, confirmKeyboard));
   });
 
   it('does not let a long command turn one question into multiple messages', async () => {
     const request = { ...confirm, message: 'Need one answer' };
     await runTask(request, 'always', undefined, undefined, false, 'Long command '.repeat(500));
-    await vi.waitFor(() => expectQuestion(request, 101, confirmKeyboard));
+    await waitFor(() => expectQuestion(request, 101, confirmKeyboard));
   });
 
   it('does not send a completion message after a successful Telegraf send', async () => {
@@ -217,7 +218,7 @@ describe('cron question Telegram delivery', () => {
     const bot = { telegram: { sendMessage } } as unknown as Telegraf;
     await runTask(confirm, 'failure', 'ops', bot);
     expect(sendMessage).toHaveBeenCalledOnce();
-    await vi.waitFor(() => expectQuestion(confirm, -100200, confirmKeyboard));
+    await waitFor(() => expectQuestion(confirm, -100200, confirmKeyboard));
     expect(telegramMessages()[0]).not.toHaveProperty('message_thread_id');
   });
 
@@ -245,14 +246,14 @@ describe('cron question Telegram delivery', () => {
     const bot = { telegram: { sendMessage } } as unknown as Telegraf;
     await runTask(choice, 'failure', undefined, bot);
     expect(sendMessage).toHaveBeenCalledTimes(3);
-    await vi.waitFor(() => expectQuestion(choice, 102, choiceKeyboard));
+    await waitFor(() => expectQuestion(choice, 102, choiceKeyboard));
     expect(telegramMessages()[0]).not.toHaveProperty('message_thread_id');
   });
 
   it('custom mode without a bot: one raw push with buttons per custom target', async () => {
     telegramFileConfig.current = { notify: { mode: 'custom', targets: [102, -100300, 102] } };
     await runTask(confirm, 'failure');
-    await vi.waitFor(() => expect(telegramMessages()).toHaveLength(2));
+    await waitFor(() => expect(telegramMessages()).toHaveLength(2));
     expect(telegramMessages().map((m) => m['chat_id'])).toEqual([102, -100300]);
     for (const m of telegramMessages()) expect(m['reply_markup']).toEqual({ inline_keyboard: confirmKeyboard });
   });
@@ -270,7 +271,7 @@ describe('cron question Telegram delivery', () => {
 
   it('re-notifies a pending question at startup to its allowlisted notifyChat', async () => {
     await runTask(choice, 'failure', 'ops', undefined, true);
-    await vi.waitFor(() => expectQuestion(choice, -100200, choiceKeyboard));
+    await waitFor(() => expectQuestion(choice, -100200, choiceKeyboard));
   });
 
   it('does not re-notify a pending never question at startup', async () => {

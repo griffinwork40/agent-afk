@@ -41,6 +41,13 @@ import { askQuestionHandler } from './ask-question.js';
 // browser tool never load chromium or the playwright package.
 import { browserOpenHandler } from './browser-open.js';
 import { desktopScreenshotHandler } from './desktop-screenshot.js';
+import { desktopMouseMoveHandler } from './desktop-mouse-move.js';
+import { desktopMouseClickHandler } from './desktop-mouse-click.js';
+import { desktopMouseDragHandler } from './desktop-mouse-drag.js';
+import { desktopScrollHandler } from './desktop-scroll.js';
+import { desktopKeyHandler } from './desktop-key.js';
+import { desktopTypeHandler } from './desktop-type.js';
+import { desktopCursorPositionHandler } from './desktop-cursor-position.js';
 import { browserObserveHandler } from './browser-observe.js';
 import { browserActHandler } from './browser-act.js';
 import { browserScreenshotHandler } from './browser-screenshot.js';
@@ -60,8 +67,7 @@ import { listSessionsHandler, sendToSessionHandler } from './peer.js';
 import { createGitReadHandler } from './git-read.js';
 import { isReadOnlyGitToolEnabled, GIT_READ_TOOL_NAME } from '../readonly-git-surface.js';
 import { createCodeSymbolsHandler, LSP_SYMBOLS_TOOL_NAME } from '../lsp-symbols-surface.js';
-import { createCliToolHandlers } from '../cli-adapter/handler-factory.js';
-import { GMAIL_MANIFEST } from '../cli-adapter/manifests/gmail.js';
+import { cliAdapterHandlers } from '../cli-adapter-surface.js';
 
 /**
  * Build the built-in tool handler map for a session.
@@ -133,6 +139,13 @@ export function createBuiltinHandlers(
     ['wait_for', waitForHandler],
     ['browser_open', browserOpenHandler],
     ['desktop_screenshot', desktopScreenshotHandler],
+    ['desktop_mouse_move', desktopMouseMoveHandler],
+    ['desktop_mouse_click', desktopMouseClickHandler],
+    ['desktop_mouse_drag', desktopMouseDragHandler],
+    ['desktop_scroll', desktopScrollHandler],
+    ['desktop_key', desktopKeyHandler],
+    ['desktop_type', desktopTypeHandler],
+    ['desktop_cursor_position', desktopCursorPositionHandler],
     ['browser_observe', browserObserveHandler],
     ['browser_act', browserActHandler],
     ['browser_screenshot', browserScreenshotHandler],
@@ -148,8 +161,7 @@ export function createBuiltinHandlers(
     ['send_to_session', sendToSessionHandler],
   ]);
   for (const [name, handler] of createArtifactHandlers({ cwd })) handlers.set(name, handler);
-  // Gmail / CLI-adapter tools
-  for (const [name, handler] of createCliToolHandlers(GMAIL_MANIFEST)) {
+  for (const [name, handler] of cliAdapterHandlers()) {
     handlers.set(name, handler);
   }
   // Opt-in structured read-only git tool (#3754); absent unless AFK_READONLY_GIT_TOOL is on.
@@ -189,6 +201,13 @@ export {
   waitForHandler,
   patchApplyHandler,
   desktopScreenshotHandler,
+  desktopMouseMoveHandler,
+  desktopMouseClickHandler,
+  desktopMouseDragHandler,
+  desktopScrollHandler,
+  desktopKeyHandler,
+  desktopTypeHandler,
+  desktopCursorPositionHandler,
   browserOpenHandler,
   browserObserveHandler,
   browserActHandler,

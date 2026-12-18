@@ -5,6 +5,7 @@ import { scanPeerInbox } from './peer-inbox-scan.js';
 import { listHeld, releaseHeld, claimPending } from '../../../agent/peer/inbox-store.js';
 import { mkdir, watch } from 'fs/promises';
 import type { PeerEnvelope } from '../../../agent/peer/envelope.js';
+import { waitFor } from '../../../__test-utils__/wait-for.js';
 
 vi.mock('./peer-inbox-scan.js', () => ({ scanPeerInbox: vi.fn() }));
 vi.mock('../../../agent/peer/inbox-store.js', () => ({ listHeld: vi.fn(), releaseHeld: vi.fn(), claimPending: vi.fn() }));
@@ -65,7 +66,7 @@ describe('forceAccept continuations', () => {
     if (stage === 'claimPending') vi.mocked(claimPending).mockReturnValueOnce(gate.promise as Promise<PeerEnvelope>);
     const h = harness();
     const running = h.notifier.forceAccept('all');
-    await vi.waitFor(() => expect(stage === 'listHeld' ? listHeld : stage === 'releaseHeld' ? releaseHeld : claimPending).toHaveBeenCalledOnce());
+    await waitFor(() => expect(stage === 'listHeld' ? listHeld : stage === 'releaseHeld' ? releaseHeld : claimPending).toHaveBeenCalledOnce());
     invalidate(h, 'A-B-A');
     gate.resolve(stage === 'listHeld' ? listed : stage === 'releaseHeld' ? true : envelope);
     expect(await running).toBe(0);
@@ -83,7 +84,7 @@ describe('forceAccept continuations', () => {
     vi.mocked(claimPending).mockReturnValue(gate.promise);
     const h = harness();
     const running = h.notifier.forceAccept('all');
-    await vi.waitFor(() => expect(claimPending).toHaveBeenCalledOnce());
+    await waitFor(() => expect(claimPending).toHaveBeenCalledOnce());
     invalidate(h, kind);
     gate.resolve(envelope);
     expect(await running).toBe(0);
