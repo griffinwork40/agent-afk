@@ -47,8 +47,13 @@ CATEGORIES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         # src/agent/usage/usage-formatter.ts:225 and :229
         ("usage_limit", r"usage limit reached|credit balance is (?:empty|too low)|"
                         r"usage_limit_reached"),
-        # src/cli/errors/classifier.ts:120
-        ("budget_cap", r"Session stopped: cost ceiling reached"),
+        # src/utils/errors.ts BudgetExceededError (agent-afk >= 7.9.0, stream-json
+        # error event name/message) and src/cli/errors/classifier.ts:120 (interactive).
+        # Matched against error event name/message fields and plain stderr lines only;
+        # _stream_text never exposes chunk-event content, so model prose is excluded.
+        # Listed before rate_limit so a stream with both retry noise and a budget-cap
+        # error event classifies as budget_cap (first-match wins).
+        ("budget_cap", r"BudgetExceededError|Budget ceiling reached|Session stopped: cost ceiling reached"),
         # src/agent/session/turn-stream-runner.ts:182
         ("max_turns", r"Maximum turns \(\d+\) exceeded"),
         # src/cli/errors/classifier.ts:233
@@ -102,20 +107,26 @@ def _is_regular_file(path: Path) -> bool:
     return stat.S_ISREG(st.st_mode) and not stat.S_ISLNK(st.st_mode)
 
 
-def _plain_lines(text: str) -> list[str]:
+def plain_lines(text: str) -> list[str]:
     """Lines that cannot be (part of) a stream-json event, which may hold model text.
+
+    The one definition of "plain line" for this package; afk_agent.py imports it
+    so the agent-side and report-side classifiers cannot drift apart.
 
     Harbor keeps only the head and tail of stdout, so an event can be cut
     mid-line; every NDJSON line, whole or cut, contains a double quote.
+    Splits on "\n" only, never str.splitlines: JSON.stringify leaves U+2028,
+    U+2029 and U+0085 raw inside strings, and splitting on them would cut one
+    event into quote-free fragments that look like plain lines.
     """
-    return [line.strip() for line in text.splitlines()
+    return [line.strip() for line in text.split("\n")
             if line.strip() and '"' not in line and not line.lstrip().startswith("{")]
 
 
 def _harbor_output(message: str) -> str:
     """Plain lines after the command in Harbor's message; never the command."""
     marker = message.find("\nstdout: ")
-    return "\n".join(_plain_lines(message[marker:])) if marker >= 0 else ""
+    return "\n".join(plain_lines(message[marker:])) if marker >= 0 else ""
 
 
 def _stream_text(path: Path) -> tuple[str, bool, bool]:
@@ -148,10 +159,10 @@ def _stream_text(path: Path) -> tuple[str, bool, bool]:
     if start:
         raw = raw.partition("\n")[2]  # drop the line the seek cut in half
     parts, events, errored = [], False, False
-    for line in raw.splitlines():
+    for line in raw.split("\n"):  # not splitlines(); see plain_lines
         stripped = line.strip()
         if not stripped.startswith("{"):
-            parts += _plain_lines(stripped)
+            parts += plain_lines(stripped)
             continue
         try:
             event = json.loads(stripped)

@@ -688,38 +688,98 @@ class TestGodVariant:
 
 
 # ---------------------------------------------------------------------------
-# Tests: AfkBudgetCapError — ERROR_PATTERNS classification
+# Tests: AfkBudgetCapError — _classify_exec_error classification
 # ---------------------------------------------------------------------------
 
+def _make_classify_result(stdout: str) -> Any:
+    r = MagicMock()
+    r.stdout = stdout
+    r.stderr = ""
+    r.return_code = 1
+    return r
+
+
+def _make_classify_agent():
+    """Minimal AfkAgent with logger and compiled patterns for _classify_exec_error."""
+    import logging, re as _re
+    from bench.harbor.afk_agent import AfkAgent
+    from harbor.agents.installed.base import BaseInstalledAgent
+    mock_conn = MagicMock()
+    mock_conn.api_key = "test-key"
+    mock_conn.configured_base_url = None
+    mock_conn.provider = None
+    mc_patcher = patch.object(
+        AfkAgent, "model_connection",
+        new_callable=lambda: property(lambda self: mock_conn),
+    )
+    mc_patcher.start()
+    agent = AfkAgent.__new__(AfkAgent)
+    mc_patcher.stop()
+    agent.options = None
+    agent.logger = logging.getLogger("test.classify")
+    agent._compiled_error_patterns = [
+        (_re.compile(p.pattern, _re.IGNORECASE), p.exception)
+        for p in BaseInstalledAgent.ERROR_PATTERNS
+    ]
+    return agent
+
+
 class TestAfkBudgetCapError:
-    """AfkBudgetCapError must be in AfkAgent.ERROR_PATTERNS so that the
-    budget-cap exit message is classified as behaviour, not infra failure."""
+    """AfkBudgetCapError is raised by AfkAgent._classify_exec_error, which
+    checks for a structural budget event before the base-class regex scan."""
 
-    def test_budget_cap_in_error_patterns(self):
-        from bench.harbor.afk_agent import AfkAgent, AfkBudgetCapError
-        pattern_exceptions = [p.exception for p in AfkAgent.ERROR_PATTERNS]
-        assert AfkBudgetCapError in pattern_exceptions
+    def test_override_exists(self):
+        """AfkAgent must override _classify_exec_error (not just ERROR_PATTERNS)."""
+        from bench.harbor.afk_agent import AfkAgent
+        assert "_classify_exec_error" in AfkAgent.__dict__
 
-    def test_budget_cap_pattern_matches_afk_message(self):
-        import re
-        from bench.harbor.afk_agent import AfkAgent, AfkBudgetCapError
-        # Find the pattern for AfkBudgetCapError
-        pattern = next(
-            p.pattern for p in AfkAgent.ERROR_PATTERNS
-            if p.exception is AfkBudgetCapError
-        )
-        compiled = re.compile(pattern, re.IGNORECASE)
-        # Exact message from src/cli/errors/classifier.ts:120
+    def test_budget_error_event_classified(self):
+        """stream-json error event with name BudgetExceededError -> AfkBudgetCapError."""
+        import json
+        from bench.harbor.afk_agent import AfkBudgetCapError
+        event = json.dumps({"type": "error", "error": {
+            "name": "BudgetExceededError",
+            "message": "Budget ceiling reached: $3.00 cumulative >= $3.00 limit",
+        }})
+        agent = _make_classify_agent()
+        exc = agent._classify_exec_error("afk", _make_classify_result(event))
+        assert isinstance(exc, AfkBudgetCapError)
+
+    def test_legacy_plain_text_classified(self):
+        """src/cli/errors/classifier.ts:120 phrase -> AfkBudgetCapError."""
+        from bench.harbor.afk_agent import AfkBudgetCapError
         msg = "Session stopped: cost ceiling reached ($3.1416 of $5.0000 limit)."
-        assert compiled.search(msg), f"Pattern {pattern!r} did not match: {msg!r}"
+        agent = _make_classify_agent()
+        exc = agent._classify_exec_error("afk", _make_classify_result(msg))
+        assert isinstance(exc, AfkBudgetCapError)
 
-    def test_budget_cap_pattern_does_not_match_unrelated(self):
-        import re
-        from bench.harbor.afk_agent import AfkAgent, AfkBudgetCapError
-        pattern = next(
-            p.pattern for p in AfkAgent.ERROR_PATTERNS
-            if p.exception is AfkBudgetCapError
-        )
-        compiled = re.compile(pattern, re.IGNORECASE)
-        assert not compiled.search("Session stopped: timeout after 900s")
-        assert not compiled.search("API Error: 500 Internal server error")
+    def test_chunk_prose_not_classified_as_budget(self):
+        """Model prose in a chunk event must not trigger AfkBudgetCapError."""
+        import json
+        from bench.harbor.afk_agent import AfkBudgetCapError
+        chunk = json.dumps({"type": "chunk", "chunk": {"type": "content",
+            "content": "BudgetExceededError Budget ceiling reached"}})
+        agent = _make_classify_agent()
+        exc = agent._classify_exec_error("afk", _make_classify_result(chunk))
+        assert not isinstance(exc, AfkBudgetCapError)
+
+    def test_budget_event_wins_over_later_rate_limit(self):
+        """Budget event before rate-limit line -> AfkBudgetCapError (not rate-limit)."""
+        import json
+        from bench.harbor.afk_agent import AfkBudgetCapError
+        event = json.dumps({"type": "error", "error": {
+            "name": "BudgetExceededError", "message": "Budget ceiling reached"}})
+        stdout = event + "\nRate limit reached. Retrying in 2s..."
+        agent = _make_classify_agent()
+        exc = agent._classify_exec_error("afk", _make_classify_result(stdout))
+        assert isinstance(exc, AfkBudgetCapError)
+
+    def test_unrelated_messages_not_classified(self):
+        """Timeout and server-error messages must not trigger AfkBudgetCapError."""
+        from bench.harbor.afk_agent import AfkBudgetCapError
+        for msg in ("Session stopped: timeout after 900s",
+                    "API Error: 500 Internal server error"):
+            agent = _make_classify_agent()
+            exc = agent._classify_exec_error("afk", _make_classify_result(msg))
+            assert not isinstance(exc, AfkBudgetCapError), \
+                f"Must not be AfkBudgetCapError for: {msg!r}"
