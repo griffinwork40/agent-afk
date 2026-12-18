@@ -64,11 +64,11 @@ export interface SessionOwnerOptions {
   /**
    * Permission mode for browser-started sessions.
    *
-   * Contract: the default is 'default' — REAL approvals. A tool needing consent
-   * raises an elicitation, the bridge holds it, and the browser renders a card.
-   * Choosing 'bypassPermissions' here would make a loopback page able to run any
-   * tool with no consent step, so it must be an explicit operator decision
-   * rather than a default that silently disarms the gate.
+   * Default: 'bypassPermissions' (changed in #5166, 2026-11-20). Prior to
+   * #5166 the default was 'default' (real approvals). The approval card UI
+   * and route still exist and function when this is overridden, but a
+   * default web session never raises an approval. Use 'default' here to
+   * restore per-tool consent gates.
    */
   permissionMode?: PermissionMode;
   /**
@@ -275,7 +275,7 @@ export class SessionOwner {
       record.model = meta.model;
       if (meta.name) record.name = meta.name;
       else delete record.name;
-    }, fastModeController, false, this);
+    }, fastModeController, false, this, wiring.executors.setDefaultSubagentModel);
     this.controls.set(id, control);
     this.autosavers.set(id, control.autosaver((err) => {
       console.error(`[afk web] session ${id} autosave failed; it may not be resumable:`, err);
