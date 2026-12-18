@@ -14,6 +14,7 @@ import {
   IDLE_STREAM_HEALTH, isPermanentFailure, parseRetryAfterMs, publishStreamHealth, streamFaultMessage,
   type StreamFailure, type StreamFailureKind,
 } from './stream-health';
+import { refreshSessionsNow } from './sessions-health';
 
 export type StreamStatus = 'connecting' | 'open' | 'reconnecting' | 'closed' | 'ended';
 
@@ -328,7 +329,13 @@ export function useSseStream(
       // Contract: stopped is set by explicit stop (cleanup) OR by the
       // terminal frame above. Both paths skip the reconnect.
       if (stopped) {
-        if (ended) setStatus('ended');
+        if (ended) {
+          setStatus('ended');
+          // A graceful server shutdown closes each session cleanly, so the
+          // stream sees an ordinary end frame and never reconnects. Without
+          // this the outage is only noticed by the next 10 s list poll.
+          refreshSessionsNow();
+        }
         return;
       }
 

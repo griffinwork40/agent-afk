@@ -49,6 +49,16 @@ export function getStartedSessionsSeq(): number {
   return startedSeq;
 }
 
+/**
+ * Ask the session-list poll to run now (no-op before the list hook mounts).
+ * The event stream calls this when a session's stream ends: a clean end frame
+ * is also what a graceful server shutdown looks like, and only the list poll
+ * can tell "this session finished" from "the server is gone".
+ */
+export function refreshSessionsNow(): void {
+  healthSnapshot.refresh();
+}
+
 export function useSessionsHealth(): SessionsHealth {
   return useSyncExternalStore(
     (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
