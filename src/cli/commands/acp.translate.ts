@@ -101,18 +101,22 @@ const ABBREV_TOKENS = /^(Dr|Mr|Mrs|Ms|Prof|Rev|Gen|Gov|Sgt|Sr|Jr|St|vs|etc|Vol|C
  * whitespace or end-of-string. Periods after abbreviations (Dr., e.g.) and
  * decimals (1.0) are skipped; a leading list marker (e.g. `1. item`) is also
  * skipped. Only a leading bare digit token is treated as a list marker.
- * The result is trimmed to 118 characters (117 code points + `…`).
+ * The result is trimmed to 118 visible units: 117 Unicode code points + `…`.
  */
 export function extractSessionTitle(text: string): string | undefined {
   // Walk each potential sentence terminator and accept the first real one.
-  const re = /[.!?]/g;
+  const re = /[.!?\u3002\uff01\uff1f]/g;
   let match: RegExpExecArray | null;
   while ((match = re.exec(text)) !== null) {
     const idx = match.index;
     const after = text[idx + 1];
-    // The terminator must be followed by whitespace or end-of-string.
-    if (after !== undefined && !/\s/.test(after)) continue;
-    const candidate = text.slice(0, idx + 1).trim();
+    const isCjk = /^[\u3002\uff01\uff1f]$/.test(match[0]);
+    // CJK terminators are self-delimiting (no after-char requirement).
+    // ASCII terminators must be followed by whitespace, a closing quote/bracket, or end-of-string.
+    if (!isCjk && after !== undefined && !/[\s'"\u2018\u2019\u201c\u201d\)\]\}]/.test(after)) continue;
+    // If the char after the terminator is a closing quote/bracket, include it in the candidate.
+    const closeChar = !isCjk && after !== undefined && /['"\u2018\u2019\u201c\u201d\)\]\}]/.test(after) ? after : '';
+    const candidate = (text.slice(0, idx + 1) + closeChar).trim();
     if (candidate.length === 0 || !/[\p{L}\p{N}]/u.test(candidate)) continue;
     // For '.', reject abbreviation / decimal / list-marker patterns.
     if (match[0] === '.') {
@@ -123,7 +127,8 @@ export function extractSessionTitle(text: string): string | undefined {
       if (/\.\w$/.test(token)) continue;           // dotted abbrev: e.g  i.e  a.m
       if (ABBREV_TOKENS.test(token)) continue;     // known abbreviations
     }
-    return candidate.length <= 120 ? candidate : [...candidate].slice(0, 117).join('') + '\u2026';
+    const cps = [...candidate];
+    return cps.length <= 120 ? candidate : cps.slice(0, 117).join('') + '\u2026';
   }
   return undefined;
 }

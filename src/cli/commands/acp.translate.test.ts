@@ -273,18 +273,38 @@ describe('A3: session title from first assistant message', () => {
       const exact = 'x'.repeat(119) + '.';
       expect(extractSessionTitle(exact)).toBe(exact);
     });
-    it('truncates long titles at 117 code points, not bytes', () => {
-      // 120 accented chars = 120 code points but >120 UTF-16 code units — must truncate at 117 cp
-      const long = '\u00e9'.repeat(120) + '.';
+    it('truncates long titles at 117 code points, not bytes (emoji)', () => {
+      // 10 ASCII + 112 emoji + '.' = 123 code points, 235 UTF-16 units — must truncate at 117 cp
+      const long = 'x'.repeat(10) + '\u{1F600}'.repeat(112) + '.';
       const result = extractSessionTitle(long);
       expect(result).toBeDefined();
       expect([...(result ?? '')].length).toBe(118); // 117 cp + ellipsis
       expect(result).toMatch(/\u2026$/);
+      expect(result).toBe('x'.repeat(10) + '\u{1F600}'.repeat(107) + '\u2026');
+    });
+    it('regression: emoji sentence <=120 code points but >120 UTF-16 units must NOT get ellipsis', () => {
+      // 100 ASCII + 15 emoji + '.' = 116 code points, 131 UTF-16 units.
+      // The old bug: candidate.length (131) > 120 triggered spurious truncation.
+      const input = 'x'.repeat(100) + '\u{1F600}'.repeat(15) + '.';
+      const result = extractSessionTitle(input);
+      expect(result).toBeDefined();
+      expect(result).toBe(input); // returned whole, no ellipsis
+      expect(result).not.toMatch(/\u2026$/);
     });
     it('returns a title for non-ASCII scripts (Unicode letter check)', () => {
       expect(extractSessionTitle('H\u00e9llo! World.')).toBe('H\u00e9llo!');
       expect(extractSessionTitle('\u00d1o\u00f1o. Rest.')).toBe('\u00d1o\u00f1o.');
       expect(extractSessionTitle('caf\u00e9. Rest.')).toBe('caf\u00e9.');
+    });
+    it('treats CJK full-width terminators \u3002\uff01\uff1f as sentence ends', () => {
+      expect(extractSessionTitle('\u65e5\u672c\u8a9e\u306e\u6587\u3067\u3059\u3002\u6b21\u3002')).toBe('\u65e5\u672c\u8a9e\u306e\u6587\u3067\u3059\u3002');
+      expect(extractSessionTitle('\u3053\u3093\u306b\u3061\u306f\uff01\u6b21\u3002')).toBe('\u3053\u3093\u306b\u3061\u306f\uff01');
+      expect(extractSessionTitle('\u672c\u5f53\u306b\uff1f\u6b21\u3002')).toBe('\u672c\u5f53\u306b\uff1f');
+    });
+    it('treats terminator followed by closing quote/bracket as sentence end', () => {
+      expect(extractSessionTitle('He said "hi." Then left.')).toBe('He said "hi."');
+      expect(extractSessionTitle("She said 'bye.' Then left.")).toBe("She said 'bye.'");
+      expect(extractSessionTitle('Done.] More text.')).toBe('Done.]');
     });
   });
 
