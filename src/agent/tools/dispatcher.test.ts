@@ -13,6 +13,7 @@ import { createHookRegistry } from '../hook-registry.js';
 import { InMemoryTraceWriter } from '../trace/writer.js';
 import { REPEAT_FAILURE_REFUSAL_THRESHOLD } from './repeat-failure-guard.js';
 import { DENIAL_CIRCUIT_BREAKER_THRESHOLD } from './denial-circuit-breaker.js';
+import { waitFor } from '../../__test-utils__/wait-for.js';
 
 function makeCall(overrides?: Partial<ToolCall>): ToolCall {
   return {
@@ -596,7 +597,7 @@ describe('SessionToolDispatcher', () => {
       expect(result.content).toContain('tool blew up');
 
       // PostToolUseFailure fired once with correct payload
-      await vi.waitFor(() => expect(failureSpy).toHaveBeenCalledOnce());
+      await waitFor(() => expect(failureSpy).toHaveBeenCalledOnce());
       const callArgs = failureSpy.mock.calls[0] as unknown[];
       expect(callArgs[0]).toMatchObject({
         event: 'PostToolUseFailure',
@@ -621,7 +622,7 @@ describe('SessionToolDispatcher', () => {
       expect(result.isError).toBeUndefined();
       // Drain the event loop by waiting for PostToolUse to fire, then assert
       // PostToolUseFailure did not fire -- avoids the fragile setTimeout fence.
-      await vi.waitFor(() => expect(postSpy).toHaveBeenCalledOnce());
+      await waitFor(() => expect(postSpy).toHaveBeenCalledOnce());
       expect(failureSpy).not.toHaveBeenCalled();
     });
   });

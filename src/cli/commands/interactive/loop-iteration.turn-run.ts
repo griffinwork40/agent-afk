@@ -32,7 +32,7 @@ import { PauseController, formatPauseNote } from '../../../agent/session/pause-c
  * the post-turn Stop dispatch.
  */
 export interface TerminalCapture {
-  kind: 'done' | 'blocked' | 'asking' | 'interrupted' | undefined;
+  kind: 'done' | 'blocked' | 'asking' | 'interrupted' | 'waiting' | undefined;
   doneHasEvidence: boolean | undefined;
   doneClassification: 'no-code-changes' | 'verified' | 'unverified' | undefined;
 }
@@ -186,6 +186,9 @@ export async function runOneTurn(
         markPresenceTurn(ctx.stats.sessionId, 'idle', rawUserText, ctx.stats.totalTurns);
       },
       rearmStatus: () => ctx.statusLine.rearm(),
+      countLiveBackgroundJobs: () =>
+        (ctx.processJobs?.runningCount() ?? 0) +
+        ctx.backgroundRegistry.list().filter((j) => j.status === 'running').length,
       onTerminalState: (state, _meta) => {
         verdictLedger?.push(state);
         // Note: Stop dispatch is handled by the session layer (turn-stream-runner.ts)

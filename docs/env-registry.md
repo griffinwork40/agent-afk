@@ -2,7 +2,7 @@
 
 Generated from `src/config/env.ts`. Do not edit by hand — run `pnpm scan:env` after changing the registry source.
 
-**302 vars** across 13 categories. Every `process.env[...]` read in `src/` outside `src/config/env.ts` is a CI failure (enforced by `pnpm audit:env:check`).
+**303 vars** across 13 categories. Every `process.env[...]` read in `src/` outside `src/config/env.ts` is a CI failure (enforced by `pnpm audit:env:check`).
 
 To add a var: edit `src/config/env.ts` (add a getter on `env` + an entry in `ENV_REGISTRY`), then run `pnpm scan:env`.
 
@@ -131,6 +131,7 @@ To add a var: edit `src/config/env.ts` (add a getter on `env` + an entry in `ENV
 | `AFK_COMPANION_PRIMER` | string |  |  | `/Users/me/Projects/afk-companion/PRIMER.md` | Opt-in: absolute path to a single companion-primer file. When set, its content is bounded (capped, fenced as <companion-primer>) and appended to the system prompt at session start for top-level sessions (chat/REPL/telegram/daemon), as lower-authority "reflections, not facts" context. Unset (default) = no-op. Only the one named file is ever read — never a directory or repo walk. |
 | `AFK_FRAMEWORK_DIR` | string |  |  |  | Override the AFK agent-framework directory used for telemetry and briefs. Default: $AFK_HOME/agent-framework/. |
 | `AFK_HOME` | string |  | `~/.afk` | `/opt/afk` | Override the AFK home directory. Default: ~/.afk/. |
+| `AFK_NATIVE_CACHE_DIR` | string |  |  |  | Override the directory holding cached copies of native addons (better-sqlite3) and the per-process binding markers used by `afk update` on native Windows. Must be an absolute path (not /). Default: $AFK_HOME/native/. Every AFK process that should be recognised by the update guard must see the same value. |
 | `AFK_STATE_DIR` | string |  |  |  | Override the entire AFK state tier (sessions/, todos/, transcripts/, memory/, daemon/, etc.), not just one subdirectory. Must be an absolute path (not /). Default: $AFK_HOME/state/. |
 | `AFK_USER_STORE_PATH` | string |  |  |  | Override the default path for the hosted-mode JSON user store (default: <AFK_STATE_DIR>/users.json). Useful for running multiple isolated `afk serve` instances on the same machine. |
 | `CODEX_HOME` | string |  |  |  | Codex configuration, plugin, and skill directory used for imports. Defaults to ~/.codex. |

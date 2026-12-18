@@ -47,3 +47,16 @@ export async function emitAndSleepRetry(
   await sleepWithAbort(delayMs, sleepSignal);
   return userSignal.aborted;
 }
+
+/** Between attempts only the turn signal is live; check abort before the deadline. */
+export async function shouldStopAfterRetrySleep(
+  traceWriter: TraceSink | undefined,
+  resolvedModel: string,
+  delayMs: number,
+  turnSignal: AbortSignal,
+  meta: Record<string, string | number | boolean>,
+  shouldStop: (() => Promise<boolean>) | undefined,
+): Promise<boolean> {
+  if (await emitAndSleepRetry(traceWriter, resolvedModel, delayMs, turnSignal, turnSignal, meta)) return true;
+  return shouldStop?.() ?? false;
+}

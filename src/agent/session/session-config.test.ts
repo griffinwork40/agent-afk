@@ -198,10 +198,10 @@ describe('setPermissionMode', () => {
     expect(pushSidebandEvent).toHaveBeenCalledWith({ type: 'plan_mode', mode: 'bypassPermissions' });
   });
 
-  it('pushes the actual mode for any non-plan permission mode', async () => {
+  it('pushes the actual mode for a non-plan permission mode (acceptEdits)', async () => {
     const { deps, pushSidebandEvent } = makeMockDeps();
-    await setPermissionMode('bypassPermissions', deps);
-    expect(pushSidebandEvent).toHaveBeenCalledWith({ type: 'plan_mode', mode: 'bypassPermissions' });
+    await setPermissionMode('acceptEdits', deps);
+    expect(pushSidebandEvent).toHaveBeenCalledWith({ type: 'plan_mode', mode: 'acceptEdits' });
   });
 });
 

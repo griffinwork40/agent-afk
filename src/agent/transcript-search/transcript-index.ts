@@ -24,7 +24,7 @@
  * @module agent/transcript-search/transcript-index
  */
 
-import Database from 'better-sqlite3';
+import { openDatabase } from '../storage/open-database.js';
 import type BetterSqlite3 from 'better-sqlite3';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'fs';
 import { join, basename } from 'path';
@@ -155,7 +155,7 @@ export class TranscriptIndex {
     mkdirSync(this.indexDir, { recursive: true, mode: 0o700 });
 
     const dbPath = join(this.indexDir, DB_FILE);
-    const rawDb = new Database(dbPath);
+    const rawDb = openDatabase(dbPath);
     // Defense-in-depth beyond the 0o700 dir: tighten the DB file itself to 0o600
     // so the duplicated transcript content matches the confidentiality of the
     // source transcripts (also 0o600) even if the file is later copied out of the
