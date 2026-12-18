@@ -42,6 +42,8 @@ export const SubagentSucceededPayloadSchema = z.object({
   totalCostUsd: z.number().nonnegative().optional(),
   outputBytes: z.number().int().nonnegative(),
   stopReason: z.string().optional(),
+  blocked: z.literal(true).optional(),
+  blockedReason: z.string().optional(),
   ...BillingLifecycleShape,
 });
 

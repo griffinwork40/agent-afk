@@ -4,6 +4,7 @@ import { billingLifecycleFields } from '../usage.billing.js';
 import type { SubagentHandleImpl } from './handle.js';
 import type { RunBillingContext } from './handle.billing.js';
 import { TOOL_USE_LOOP_CAPPED } from '../providers/shared/tool-loop-cap.js';
+import { blockedLifecycleFields } from './result.blocked.js';
 
 /** Advisory classifier, deliberately narrow: never discard a multiline findings report. */
 export function isNarrationOnly(text: string): boolean {
@@ -80,6 +81,9 @@ export async function emitSuccessfulHandoff<T>(
     // Cumulative run total (#3878); the rollup, not this row, is authoritative.
     ...billingLifecycleFields(billingContext.total),
     ...cappedHandoffFields(message, handle._lastStopReason),
+    // A child that reported Blocked / a scope_check refusal still settles
+    // `succeeded`; stamp it so status-only trace readers can tell.
+    ...blockedLifecycleFields(message.content),
   });
 }
 

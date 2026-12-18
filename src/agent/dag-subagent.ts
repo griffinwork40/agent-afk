@@ -16,6 +16,7 @@ import type { SubagentManager } from './subagent.js';
 import type { JournalParent } from './subagent/fork-types.js';
 import { runDAG, type DAGEdge, type DAGNode, type DAGRunResult } from './dag.js';
 import { attachSubagentContext, annotateIfIncomplete, isIncompleteStopReason } from './subagent/result.js';
+import { annotateIfBlocked } from './subagent/result.blocked.js';
 import { TimeoutError } from '../utils/errors.js';
 import { resolveSoftDeadlineMs } from './providers/shared/soft-deadline.js';
 import { resolveSubagentTimeoutMs } from './subagent/constants.js';
@@ -321,7 +322,9 @@ export async function runSubagentDAG(options: SubagentDAGOptions): Promise<DAGRu
         return result.output;
       }
       const text = result.message?.content;
-      return typeof text === 'string' ? annotateIfIncomplete(text, result.stopReason) : text;
+      return typeof text === 'string'
+        ? annotateIfBlocked(annotateIfIncomplete(text, result.stopReason), result.blocked)
+        : text;
     },
   }));
 
