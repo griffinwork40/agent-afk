@@ -115,7 +115,7 @@ export function applyMicrocompactionFallback<M>(
     compacted: false,
     reason: 'microcompacted',
     messagesBefore,
-    messagesAfter: (messages as M[]).length,
+    messagesAfter: messages.length,
     microcompaction,
   };
 }
