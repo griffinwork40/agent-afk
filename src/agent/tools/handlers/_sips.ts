@@ -29,11 +29,17 @@ import { readFile, unlink } from 'node:fs/promises';
  * abort in-flight sips invocations (e.g. when the tool handler's AbortSignal
  * fires). Abort is treated as a failure — `null` is returned and `outPath`
  * is still cleaned up.
+ *
+ * The optional `timeoutMs`, when > 0, sets a wall-clock deadline. If the
+ * child process has not exited by then it is sent SIGTERM and the call
+ * resolves `null`. The timer is always cleared on close/error so it never
+ * leaks into subsequent tests or calls.
  */
 export async function runSips(
   args: string[],
   outPath: string,
   signal?: AbortSignal,
+  timeoutMs?: number,
 ): Promise<Buffer | null> {
   const ok = await new Promise<boolean>((resolve) => {
     const spawnOpts: Parameters<typeof spawn>[2] = {
@@ -41,8 +47,22 @@ export async function runSips(
       ...(signal !== undefined ? { signal } : {}),
     };
     const child = spawn('sips', args, spawnOpts);
-    child.on('error', () => resolve(false));
-    child.on('close', (code) => resolve(code === 0));
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (timeoutMs !== undefined && timeoutMs > 0) {
+      timer = setTimeout(() => {
+        child.kill();
+        resolve(false);
+      }, timeoutMs);
+    }
+
+    const done = (result: boolean): void => {
+      if (timer !== undefined) clearTimeout(timer);
+      resolve(result);
+    };
+
+    child.on('error', () => done(false));
+    child.on('close', (code) => done(code === 0));
   });
 
   if (!ok) {

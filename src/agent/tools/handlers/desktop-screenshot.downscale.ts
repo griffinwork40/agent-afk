@@ -17,7 +17,7 @@ export type DesktopDownscale = (
 
 /** Best-effort macOS resize via sips; aborts propagate to the handler via its signal check. */
 export const downscaleWithSips: DesktopDownscale = (sourcePath, outPath, longSide, signal) =>
-  runSips(['--resampleHeightWidthMax', String(longSide), sourcePath, '--out', outPath], outPath, signal);
+  runSips(['--resampleHeightWidthMax', String(longSide), sourcePath, '--out', outPath], outPath, signal, 15_000);
 
 interface AttachedImage {
   dataBase64: string;
