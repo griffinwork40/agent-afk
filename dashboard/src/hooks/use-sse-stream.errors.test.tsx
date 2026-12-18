@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useSseStream } from './use-sse-stream';
 import { getStreamHealth } from './stream-health';
+import { END_FOLLOW_UP_MS, IDLE_SESSIONS_HEALTH, publishSessionsHealth } from './sessions-health';
 
 vi.mock('@/lib/api', () => ({ getToken: () => 'token' }));
 
@@ -103,4 +104,24 @@ it.each([
   expect(getStreamHealth().fault).toBe(message);
   // The fault is not a ledger payload.
   expect(result.current.events).toEqual([{ record: { kind: 'user' } }]);
+});
+
+it('asks the session list to refresh when a stream ends, so a graceful server stop is noticed within seconds', async () => {
+  const refresh = vi.fn();
+  publishSessionsHealth({ ...IDLE_SESSIONS_HEALTH, loaded: true, refresh });
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(openResponse([
+    'id: 1:1\ndata: {"record":{"kind":"closed"},"replay":false}\n\n',
+    'data: {"end":true,"reason":"session_closed"}\n\n',
+  ])));
+  const { result } = renderHook(() => useSseStream('one'));
+  await flush();
+  expect(result.current.status).toBe('ended');
+  expect(refresh).toHaveBeenCalledTimes(1);
+  // A server that is shutting down still answers the first look, so a second
+  // one follows once it has had time to go away.
+  await flush(END_FOLLOW_UP_MS - 1);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  await flush(1);
+  expect(refresh).toHaveBeenCalledTimes(2);
+  publishSessionsHealth(IDLE_SESSIONS_HEALTH);
 });
