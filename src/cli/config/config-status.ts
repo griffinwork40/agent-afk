@@ -1,0 +1,145 @@
+/**
+ * Contract: the ONE view-model behind `afk config` (text + `--format json`) and
+ * `/config view`. Both surfaces used to re-derive API-key presence, thinking,
+ * effort and permission mode on their own, and their wording drifted.
+ * `resolveConfigStatus()` resolves everything once into a plain, serializable
+ * object; each surface only RENDERS it (no env reads, no resolution).
+ *
+ * Rules:
+ *   - Pure data: no printing, no palette, no secret values (key presence and
+ *     the env var NAME that supplied it only; base URLs are redacted).
+ *   - Resolution is delegated to the runtime's own resolvers
+ *     (`effectiveModelView`, `resolveCliPermissionMode`,
+ *     `readDisabledToolsByTier`, `computeSlotBindings`) — never re-derived.
+ *
+ * Extension point: to show a new section, add a field to `ConfigStatus` (and
+ * fill it in `resolveConfigStatus`), then add one render line per surface:
+ * `renderConfigStatusText` (afk config), `renderConfigStatusView` (/config
+ * view) and, if it belongs in the JSON, `configStatusJson` (additions only —
+ * existing JSON keys and types are a public contract).
+ *
+ * @module cli/config/config-status
+ */
+
+import { env } from '../../config/env.js';
+import type { BundledProviderName } from '../../agent/providers/index.js';
+import type { PermissionMode } from '../../agent/types/sdk-types.js';
+import { resolveCliPermissionMode } from '../config.js';
+import { effectiveModelView, type EffectiveModelView } from './model-display.js';
+import { readDisabledToolsByTier } from './tools-disabled.js';
+import { resolveSlotStatuses, type SlotStatus } from './config-status.slots.js';
+
+export type { SlotStatus } from './config-status.slots.js';
+export { redactBaseUrl } from './config-status.slots.js';
+
+/** Which credential env var supplied the active provider's key. */
+export type ApiKeySource =
+  | 'ANTHROPIC_API_KEY'
+  | 'CLAUDE_CODE_OAUTH_TOKEN'
+  | 'OPENAI_API_KEY'
+  | 'CODEX_API_KEY'
+  | 'XAI_API_KEY';
+
+export interface ApiKeyStatus {
+  readonly present: boolean;
+  /** The env var that supplied the key, or null when none is set. */
+  readonly source: ApiKeySource | null;
+  /** Every candidate env var for this provider, in precedence order. */
+  readonly candidates: readonly ApiKeySource[];
+  /** What the runtime falls back to when no key is set. */
+  readonly fallbackNote: string;
+}
+
+export interface ConfigStatus {
+  readonly model: EffectiveModelView;
+  readonly provider: BundledProviderName;
+  readonly apiKey: ApiKeyStatus;
+  /** `AFK_THINKING`, or null when unset (SDK default). */
+  readonly thinking: string | null;
+  /** `AFK_EFFORT`, or null when unset (SDK default). */
+  readonly effort: string | null;
+  readonly permissionMode: { readonly mode: PermissionMode; readonly bypass: boolean };
+  /** Union of `tools.disabled` across config tiers, first-seen order. */
+  readonly disabledTools: readonly string[];
+  /** Model slot table in canonical `SLOT_NAMES` order. */
+  readonly slots: readonly SlotStatus[];
+}
+
+const ANTHROPIC_KEYS: readonly ApiKeySource[] = ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'];
+const OPENAI_KEYS: readonly ApiKeySource[] = ['OPENAI_API_KEY', 'CODEX_API_KEY'];
+const XAI_KEYS: readonly ApiKeySource[] = ['XAI_API_KEY'];
+
+/** First truthy candidate wins — same `||` chain the surfaces always used. */
+function keySource(candidates: readonly ApiKeySource[]): ApiKeySource | null {
+  for (const name of candidates) if (env[name]) return name;
+  return null;
+}
+
+/**
+ * Key status for the active provider: the Anthropic chain for
+ * `anthropic`/`anthropic-direct`, `XAI_API_KEY` for the xAI family, and the
+ * OpenAI/Codex chain for everything else (openai-compatible routes).
+ *
+ * History: both surfaces compared against `'anthropic'` only, but the router
+ * returns `'anthropic-direct'`, so a Claude default model used to report the
+ * OpenAI/Codex key chain. Matching both names fixes that.
+ */
+export function resolveApiKeyStatus(provider: BundledProviderName): ApiKeyStatus {
+  if (provider === 'anthropic' || provider === 'anthropic-direct') {
+    return keyStatus(ANTHROPIC_KEYS, 'falls back to OAuth / keychain');
+  }
+  if (provider === 'xai' || provider === 'xai-oauth') {
+    return keyStatus(XAI_KEYS, 'falls back to SuperGrok OAuth (afk provider auth xai login)');
+  }
+  return keyStatus(OPENAI_KEYS, 'falls back to `codex login` state');
+}
+
+function keyStatus(candidates: readonly ApiKeySource[], fallbackNote: string): ApiKeyStatus {
+  const source = keySource(candidates);
+  return { present: source !== null, source, candidates, fallbackNote };
+}
+
+/** Resolve the full config status. Side-effect free apart from file reads. */
+export function resolveConfigStatus(): ConfigStatus {
+  const model = effectiveModelView();
+  const mode = resolveCliPermissionMode();
+  return {
+    model,
+    provider: model.provider,
+    apiKey: resolveApiKeyStatus(model.provider),
+    thinking: env.AFK_THINKING || null,
+    effort: env.AFK_EFFORT || null,
+    permissionMode: { mode, bypass: mode === 'bypassPermissions' },
+    disabledTools: [...new Set(readDisabledToolsByTier().flatMap((t) => t.entries))],
+    slots: resolveSlotStatuses(),
+  };
+}
+
+/**
+ * The `afk config --format json` payload. Every pre-existing key keeps its name
+ * and type; `slots` and `disabledTools` are additive.
+ */
+export function configStatusJson(s: ConfigStatus): Record<string, unknown> {
+  return {
+    model: s.model.model,
+    model_source: s.model.sourceLabel,
+    ...(s.model.shadowedValue !== undefined ? { model_shadowed_value: s.model.shadowedValue } : {}),
+    provider: s.provider,
+    apiKey: { present: s.apiKey.present, source: s.apiKey.source },
+    thinking: s.thinking,
+    effort: s.effort,
+    permissionMode: s.permissionMode.mode,
+    bypass: s.permissionMode.bypass,
+    disabledTools: s.disabledTools,
+    slots: s.slots,
+    raw_env: {
+      AFK_MODEL: env.AFK_MODEL ?? null,
+      AFK_THINKING: env.AFK_THINKING ?? null,
+      AFK_EFFORT: env.AFK_EFFORT ?? null,
+      ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY ? 'set' : 'unset',
+      CLAUDE_CODE_OAUTH_TOKEN: env.CLAUDE_CODE_OAUTH_TOKEN ? 'set' : 'unset',
+      OPENAI_API_KEY: env.OPENAI_API_KEY ? 'set' : 'unset',
+      CODEX_API_KEY: env.CODEX_API_KEY ? 'set' : 'unset',
+    },
+  };
+}

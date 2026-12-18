@@ -20,10 +20,9 @@
  */
 
 import { Command } from 'commander';
-import { env } from '../../config/env.js';
 import { palette } from '../palette.js';
-import { effectiveModelView } from '../config/model-display.js';
-import { resolveCliPermissionMode } from '../config.js';
+import { resolveConfigStatus, configStatusJson } from '../config/config-status.js';
+import { renderConfigStatusText } from '../config/config-status.render.js';
 import { errorMessage } from '../../utils/errors.js';
 import {
   setConfigValue,
@@ -41,77 +40,11 @@ export function registerConfigCommand(program: Command): void {
     .description('View or edit AFK configuration (afk.config.json + afk.env)')
     .option('-f, --format <format>', 'Output format (text|json)', 'text')
     .action((options: { format: string }) => {
-      const modelView = effectiveModelView();
-      const { model, provider } = modelView;
-
-      const anthropicApiKey = env.ANTHROPIC_API_KEY || env.CLAUDE_CODE_OAUTH_TOKEN;
-      const openaiKey = env.OPENAI_API_KEY || env.CODEX_API_KEY;
-      const apiKey = provider === 'anthropic' ? anthropicApiKey : openaiKey;
-
-      const anthropicSource = anthropicApiKey
-        ? env.ANTHROPIC_API_KEY
-          ? 'ANTHROPIC_API_KEY'
-          : 'CLAUDE_CODE_OAUTH_TOKEN'
-        : null;
-
-      const codexSource = openaiKey
-        ? env.OPENAI_API_KEY
-          ? 'OPENAI_API_KEY'
-          : 'CODEX_API_KEY'
-        : null;
-
-      // Effective CLI permission mode (afk chat / interactive). New-install
-      // default is bypass; an afk.config.json `permissionMode` key overrides.
-      const permissionMode = resolveCliPermissionMode();
-      const bypassEnabled = permissionMode === 'bypassPermissions';
-
+      const status = resolveConfigStatus();
       if (options.format === 'json') {
-        console.log(JSON.stringify({
-          model,
-          model_source: modelView.sourceLabel,
-          ...(modelView.shadowedValue !== undefined
-            ? { model_shadowed_value: modelView.shadowedValue }
-            : {}),
-          provider,
-          apiKey: {
-            present: !!apiKey,
-            source: provider === 'anthropic' ? anthropicSource : codexSource,
-          },
-          thinking: env.AFK_THINKING || null,
-          effort: env.AFK_EFFORT || null,
-          permissionMode,
-          bypass: bypassEnabled,
-          raw_env: {
-            AFK_MODEL: env.AFK_MODEL ?? null,
-            AFK_THINKING: env.AFK_THINKING ?? null,
-            AFK_EFFORT: env.AFK_EFFORT ?? null,
-            ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY ? 'set' : 'unset',
-            CLAUDE_CODE_OAUTH_TOKEN: env.CLAUDE_CODE_OAUTH_TOKEN ? 'set' : 'unset',
-            OPENAI_API_KEY: env.OPENAI_API_KEY ? 'set' : 'unset',
-            CODEX_API_KEY: env.CODEX_API_KEY ? 'set' : 'unset',
-          },
-        }, null, 2));
+        console.log(JSON.stringify(configStatusJson(status), null, 2));
       } else {
-        console.log(palette.info('📋 Current Configuration:\n'));
-
-        console.log(`  Model: ${palette.info(model)} ${palette.meta(`(${modelView.sourceLabel})`)}`);
-        if (modelView.shadowNote) console.log(`    ${palette.warning(`⚠ ${modelView.shadowNote}`)}`);
-        console.log(`  Provider: ${palette.plan(provider)}`);
-
-        if (provider === 'anthropic') {
-          console.log(`  API Key: ${apiKey ? palette.success('✓ Set (ANTHROPIC_API_KEY / CLAUDE_CODE_OAUTH_TOKEN)') : palette.warning('⚠ Not set — subprocess will fall back to OAuth / keychain')}`);
-        } else {
-          console.log(`  API Key: ${apiKey ? palette.success('✓ Set (OPENAI_API_KEY / CODEX_API_KEY)') : palette.warning('⚠ Not set — falling back to \`codex login\` state')}`);
-        }
-
-        const thinkingVal = env.AFK_THINKING || '(unset — SDK default)';
-        console.log(`  Thinking: ${palette.info(thinkingVal)}`);
-
-        const effortVal = env.AFK_EFFORT || '(unset — SDK default)';
-        console.log(`  Effort: ${palette.info(effortVal)}`);
-
-        console.log(`  Permission Mode: ${bypassEnabled ? palette.warning(`${permissionMode} (unrestricted — path containment off)`) : palette.info(`${permissionMode} (path containment on)`)}`);
-
+        for (const line of renderConfigStatusText(status)) console.log(line); // console-ok
         console.log(palette.meta('\n  Edit config:'));
         console.log(palette.meta('    afk config set permissionMode plan      # re-enable path containment'));
         console.log(palette.meta('    afk config set <key> <value>      e.g. afk config set model opus'));

@@ -13,12 +13,12 @@
  * compositor via ctx.getCompositor(); non-TTY surfaces fall back to the dump.
  */
 
-import { readDisabledToolsByTier } from '../../config/tools-disabled.js';
 import { env } from '../../../config/env.js';
 import { palette } from '../../palette.js';
 import { divider, healthCheckRows, healthCheckSummary } from '../../render.js';
-import { effectiveModelView } from '../../config/model-display.js';
-import { resolveCliPermissionMode, loadConfig } from '../../config.js';
+import { loadConfig } from '../../config.js';
+import { resolveConfigStatus } from '../../config/config-status.js';
+import { renderConfigStatusView, renderSlotTable } from '../../config/config-status.render.js';
 import { runDoctorChecks } from '../../commands/doctor-checks.js';
 import { getConfigKeySpec } from '../../../config/settable-keys.js';
 import { setConfigValue, RESTART_NOTE } from '../../../config/mutate.js';
@@ -57,48 +57,17 @@ function liveHandle(ctx: SlashContext): LiveApplyHandle {
 
 /** Render the resolved-configuration dump (model, provider, keys, env vars). */
 function renderConfigView(out: Writer): void {
-  const modelView = effectiveModelView();
-  const { model, provider } = modelView;
-
-  const anthropicApiKey = env.ANTHROPIC_API_KEY || env.CLAUDE_CODE_OAUTH_TOKEN;
-  const openaiKey = env.OPENAI_API_KEY || env.CODEX_API_KEY;
-  const apiKey = provider === 'anthropic' ? anthropicApiKey : openaiKey;
+  const status = resolveConfigStatus();
 
   out.line();
   out.line(palette.bold('Configuration'));
   out.line(divider());
+  for (const line of renderConfigStatusView(status)) out.line(line);
 
-  out.line(`  model       ${palette.info(model)} ${palette.meta(`(${modelView.sourceLabel})`)}`);
-  if (modelView.shadowNote) out.line(`              ${palette.warning(`⚠ ${modelView.shadowNote}`)}`);
-  out.line(`  provider    ${palette.plan(provider)}`);
-
-  if (provider === 'anthropic') {
-    const keyStatus = apiKey
-      ? palette.success('✓ set  (ANTHROPIC_API_KEY / CLAUDE_CODE_OAUTH_TOKEN)')
-      : palette.warning('⚠ not set — subprocess falls back to OAuth / keychain');
-    out.line(`  api key     ${keyStatus}`);
-  } else {
-    const openaiSource = env.OPENAI_API_KEY ? 'OPENAI_API_KEY' : 'CODEX_API_KEY';
-    const keyStatus = apiKey
-      ? palette.success(`✓ set  (${openaiSource})`)
-      : palette.warning('⚠ not set — falling back to `codex login` state');
-    out.line(`  api key     ${keyStatus}`);
-  }
-
-  out.line(
-    `  thinking    ${env.AFK_THINKING ? palette.info(env.AFK_THINKING) : palette.dim('(unset — SDK default)')}`,
-  );
-  out.line(
-    `  effort      ${env.AFK_EFFORT ? palette.info(env.AFK_EFFORT) : palette.dim('(unset — SDK default)')}`,
-  );
-  const permissionMode = resolveCliPermissionMode();
-  out.line(
-    `  perm mode   ${permissionMode === 'bypassPermissions'
-      ? palette.warning(`${permissionMode} (unrestricted — containment off)`)
-      : palette.info(`${permissionMode} (containment on)`)}`,
-  );
-  const toolsOff = [...new Set(readDisabledToolsByTier().flatMap((t) => t.entries))];
-  out.line(`  tools off   ${toolsOff.length > 0 ? palette.warning(toolsOff.join(', ')) : palette.dim('(none)')}`);
+  out.line();
+  out.line(palette.bold('Model slots'));
+  out.line(divider());
+  for (const line of renderSlotTable(status.slots, '  ')) out.line(line);
 
   out.line();
   out.line(palette.bold('Environment variables'));

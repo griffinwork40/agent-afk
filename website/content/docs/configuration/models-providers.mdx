@@ -359,8 +359,8 @@ for o-series models that require it.
 ## Debug: what provider is active?
 
 ```bash
-afk config              # shows resolved model and provider
-afk config --format json   # machine-readable configuration summary
+afk config              # resolved model, provider, and the per-tier model slot table
+afk config --format json   # machine-readable summary (includes `slots`)
 afk provider auth diagnose  # targeted credential check per provider
 ```
 

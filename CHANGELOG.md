@@ -12,6 +12,9 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+### Added
+- config: `afk config` and `/config view` now show a model slot table (`local`/`small`/`medium`/`large`/`subagent` → model, provider, custom base URL, per-slot key, source) and render from one shared status view-model, so their API-key, thinking, effort and permission-mode wording no longer diverges. Unconfigured slots render as `(unconfigured)`; key values are never printed and base URLs are reduced to `scheme://host[:port]`. `afk config --format json` adds `slots` and `disabledTools` (all existing keys unchanged). The API-key line now names the env var that supplied the key, and reports the Anthropic key chain for `anthropic-direct` models.
+
 ### Fixed
 - config: `model` in afk.config.json is now the default model on every surface (REPL, `afk chat`, `afk status`, farm, ACP, login, web, `model_complete`), not only Telegram, the daemon and whatif; precedence is `AFK_MODEL` > `CLAUDE_MODEL` > project afk.config.json > user afk.config.json > `medium`. `afk config` and `/config` now show the effective model with its source (and default `medium`, not `sonnet`); `afk config --format json` adds `model_source`.
 
