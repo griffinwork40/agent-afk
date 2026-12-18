@@ -25,6 +25,9 @@ describe('wait_for read-only command policy', () => {
     'test -e result.txt && cat result.txt | grep ready',
     '[ -f result.txt ] && stat result.txt',
     'gh pr checks 123', 'gh run list --limit 1 --json status',
+    'gh run watch 50365803693 --exit-status',
+    'gh run watch 50365803693 --repo griffinwork40/agent-afk --exit-status',
+    'gh run watch 50365803693 --repo owner/repo --exit-status --interval 10',
     'gh pr checks 123 | grep pass && test -s result.txt',
     'curl -I https://example.com', 'git status --short',
     // #2750 regression pin: classifier-safe polls keep quoted jq syntax.
