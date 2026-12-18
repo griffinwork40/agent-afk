@@ -640,40 +640,22 @@ describe('ACP server — write queue cap (issue #5190 item 2)', () => {
   });
 
   it('backpressure log fires once per stall, not once per frame', async () => {
-    // Use a queue cap of 1 and send several requests in rapid succession so
-    // multiple frames hit the full queue before it drains. The stall log must
-    // appear exactly once (on first stall) and the resume log exactly once.
-    const h = startServer({ maxWriteQueue: 1 });
-    // Send initialize + 4 session/new requests back-to-back so frames 2–5
-    // pile up while frame 1 is still in-flight.
+    // With queueMax=2 and 10 rapid-fire requests, frames 3–10 arrive while the
+    // queue is full. The fix clears backpressureActive only when a NEW frame
+    // arrives and finds room — so the stall logs exactly once per episode.
+    // With the OLD logic (clearing in onWriteSettled), stallLogs.length would
+    // equal the number of frames that waited (8), not 1.
+    const h = startServer({ maxWriteQueue: 2 });
     h.send(init);
-    h.send(newSession(2));
-    h.send(newSession(3));
-    h.send(newSession(4));
-    h.send(newSession(5));
-    await h.waitFor(5);
+    for (let i = 2; i <= 10; i++) h.send(newSession(i));
+    await h.waitFor(10);
     await h.end();
     const stallLogs = h.logs.filter((l) => l.includes('applying backpressure'));
     const resumeLogs = h.logs.filter((l) => l.includes('write queue resumed'));
-    // The key invariant: stall logs must never repeat consecutively — no two
-    // adjacent stall logs without a resume in between. This verifies the
-    // log-once-per-stall behaviour: each stall episode logs at most once.
-    expect(stallLogs.length).toBeGreaterThanOrEqual(1);
-    // Interleave check: every stall log must be preceded (in h.logs) by either
-    // the start of the log array or a resume log — never another stall log.
-    let lastWasStall = false;
-    for (const entry of h.logs) {
-      if (entry.includes('applying backpressure')) {
-        expect(lastWasStall, 'two consecutive stall logs without a resume in between').toBe(false);
-        lastWasStall = true;
-      } else if (entry.includes('write queue resumed')) {
-        lastWasStall = false;
-      }
-    }
-    // At least one resume log must follow a stall.
-    expect(resumeLogs.length).toBeGreaterThanOrEqual(1);
-    // All 5 requests completed successfully.
-    expect(h.frames).toHaveLength(5);
+    // Exactly one stall log for the whole episode, and exactly one resume log.
+    expect(stallLogs.length).toBe(1);
+    expect(resumeLogs.length).toBe(1);
+    expect(h.frames).toHaveLength(10);
   });
 });
 
