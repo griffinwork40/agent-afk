@@ -10,6 +10,13 @@ import { HttpError } from './http-error.js';
 
 /** Cap on a request body; prompts are text, so this is generous. */
 const MAX_BODY_BYTES = 1_000_000;
+/**
+ * How much of an oversized body is read and discarded so the client can still
+ * receive the 413. Past this the socket is destroyed: the drain must be
+ * bounded, because `/auth/login` reads a body BEFORE authentication and an
+ * endless upload would otherwise hold a request open for as long as it liked.
+ */
+const MAX_DRAIN_BYTES = 8 * MAX_BODY_BYTES;
 
 export async function readBody(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
@@ -25,8 +32,14 @@ export async function readBody(req: IncomingMessage): Promise<unknown> {
       // before the 413 response — the client then sees ECONNRESET instead of
       // the status code. Consuming (and discarding) the rest of the stream
       // lets the response travel down the still-open connection cleanly.
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      for await (const _ of req) { /* drain */ }
+      let drained = 0;
+      for await (const extra of req) {
+        drained += (extra as Buffer).byteLength;
+        if (drained > MAX_DRAIN_BYTES) {
+          req.destroy();
+          break;
+        }
+      }
       throw new HttpError(413, {
         error: 'payload_too_large',
         message: `Request body exceeds the ${MAX_BODY_BYTES.toLocaleString()} byte limit.`,
