@@ -18,7 +18,7 @@ export const MISC_ENV_REGISTRY = [
   // ── Filesystem ────────────────────────────────────────────────────────────
   {
     name: 'AFK_WRITE_DENYLIST',
-    description: 'Colon-separated list of additional absolute paths that write_file, edit_file, image_generate, and image_edit refuse to write to (semicolon-separated on Windows, matching PATH convention). Each entry is matched as a prefix against the symlink-resolved target path. A leading ~/ is expanded to the home directory (~user/ is not). Built-in credential entries (~/.ssh, ~/.aws, /etc, …) always apply on top and cannot be removed.',
+    description: 'Colon-separated list of additional absolute paths the file-writing tools (write_file, edit_file, patch_apply, image_generate, image_edit) refuse to write to (semicolon-separated on Windows, matching PATH convention). Each entry is matched as a prefix against the symlink-resolved target path. A leading ~/ is expanded to the home directory (~user/ is not). Built-in credential entries (~/.ssh, ~/.aws, /etc, …) always apply on top and cannot be removed.',
     type: 'string',
     required: false,
     example: '/home/user/project/.env:/home/user/secrets',
