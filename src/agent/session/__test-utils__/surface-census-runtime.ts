@@ -157,6 +157,8 @@ export class SurfaceRuntime {
       createMemoizedProviderFactory: (build: unknown) => build,
       registerSurfaceSession: () => ({ dispose() {} }),
       replCanAutoWake: () => true, isAutoDeliverEnabled: () => true,
+      resolveTopLevelAutoCompact: () => ({ threshold: 0.45 }),
+      topLevelAutoCompactFor: (v: unknown) => v ?? { threshold: 0.45 },
     };
     for (const name of ['AnthropicDirectProvider', 'OpenAICompatibleProvider', 'XaiProvider']) {
       values[name] = function(options: Bag) { return self.provider(name, options); };
