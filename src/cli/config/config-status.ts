@@ -89,7 +89,7 @@ export function resolveApiKeyStatus(provider: BundledProviderName): ApiKeyStatus
     return keyStatus(ANTHROPIC_KEYS, 'falls back to OAuth / keychain');
   }
   if (provider === 'xai' || provider === 'xai-oauth') {
-    return keyStatus(XAI_KEYS, 'falls back to SuperGrok OAuth (afk provider auth xai login)');
+    return keyStatus(XAI_KEYS, 'without key: OAuth token used in auto/oauth mode; forced-apikey fails');
   }
   return keyStatus(OPENAI_KEYS, 'falls back to `codex login` state');
 }
@@ -140,6 +140,7 @@ export function configStatusJson(s: ConfigStatus): Record<string, unknown> {
       CLAUDE_CODE_OAUTH_TOKEN: env.CLAUDE_CODE_OAUTH_TOKEN ? 'set' : 'unset',
       OPENAI_API_KEY: env.OPENAI_API_KEY ? 'set' : 'unset',
       CODEX_API_KEY: env.CODEX_API_KEY ? 'set' : 'unset',
+      XAI_API_KEY: env.XAI_API_KEY ? 'set' : 'unset',
     },
   };
 }

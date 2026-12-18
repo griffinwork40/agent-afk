@@ -110,7 +110,7 @@ describe('config status renderers', () => {
       effort: 'high',
       raw_env: {
         AFK_MODEL: null, AFK_THINKING: null, AFK_EFFORT: 'high',
-        ANTHROPIC_API_KEY: 'set', CLAUDE_CODE_OAUTH_TOKEN: 'unset', OPENAI_API_KEY: 'unset', CODEX_API_KEY: 'unset',
+        ANTHROPIC_API_KEY: 'set', CLAUDE_CODE_OAUTH_TOKEN: 'unset', OPENAI_API_KEY: 'unset', CODEX_API_KEY: 'unset', XAI_API_KEY: 'unset',
       },
     });
     expect(Object.keys(parsed['apiKey'] as object).sort()).toEqual(['present', 'source']);
@@ -123,5 +123,18 @@ describe('config status renderers', () => {
       slot: 'local', configured: false, model: null, provider: null, baseUrl: null, apiKeySet: false, source: 'unconfigured',
     });
     expect(JSON.stringify(parsed)).not.toContain('sk-ant-zzz');
+  });
+
+  it('subagent slot shows AFK_DEFAULT_SUBAGENT_MODEL when set', async () => {
+    vi.stubEnv('AFK_DEFAULT_SUBAGENT_MODEL', 'gpt-4o');
+    const out = await cliOutput();
+    expect(out).toMatch(/subagent\s+\(unset → gpt-4o\)/);
+  });
+
+  it('subagent slot inherits parent model for openai-compatible parent', async () => {
+    vi.stubEnv('AFK_MODEL', 'gpt-4o');
+    vi.stubEnv('OPENAI_API_KEY', 'sk-test');
+    const out = await cliOutput();
+    expect(out).toMatch(/subagent\s+\(unset → gpt-4o\)/);
   });
 });

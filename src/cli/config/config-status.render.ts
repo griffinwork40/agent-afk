@@ -15,6 +15,7 @@
 
 import { palette } from '../palette.js';
 import type { ConfigStatus, SlotStatus } from './config-status.js';
+import { getDefaultSubagentModel } from '../../agent/session/default-subagent-model.js';
 
 /** `✓ set (ANTHROPIC_API_KEY)` / `⚠ not set — falls back to …`. */
 function apiKeyText(s: ConfigStatus): string {
@@ -49,7 +50,7 @@ function pad(text: string, width: number): string {
  * fall-through to `medium` (agent/session/model-slots.ts), not a dead slot.
  * Never prints key values; base URLs are already redacted by the view-model.
  */
-export function renderSlotTable(slots: readonly SlotStatus[], indent: string): string[] {
+export function renderSlotTable(slots: readonly SlotStatus[], indent: string, parentModel?: string): string[] {
   const nameW = Math.max(...slots.map((r) => r.slot.length)) + 2;
   const modelW = Math.max(...slots.map((r) => (r.model ?? '').length)) + 2;
   const provW = Math.max(...slots.map((r) => (r.provider ?? '').length)) + 2;
@@ -57,7 +58,7 @@ export function renderSlotTable(slots: readonly SlotStatus[], indent: string): s
     const name = palette.meta(pad(r.slot, nameW));
     if (!r.configured || r.model === null) {
       const extra = [r.baseUrl ? `url ${r.baseUrl}` : '', r.apiKeySet ? 'key set' : ''].filter(Boolean);
-      const state = r.slot === 'subagent' ? 'unset → medium' : 'unconfigured';
+      const state = r.slot === 'subagent' ? `unset → ${getDefaultSubagentModel(parentModel)}` : 'unconfigured';
       const note = extra.length > 0 ? `(${state}; ${extra.join(', ')})` : `(${state})`;
       return `${indent}${name}${palette.dim(note)}`;
     }
@@ -87,7 +88,7 @@ export function renderConfigStatusText(s: ConfigStatus): string[] {
     `  Permission Mode: ${permissionText(s)}`,
     `  Disabled Tools: ${toolsOffText(s)}`,
     '  Model Slots:',
-    ...renderSlotTable(s.slots, '    '),
+    ...renderSlotTable(s.slots, '    ', s.model.model),
   );
   return lines;
 }
