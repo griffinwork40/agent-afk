@@ -104,7 +104,7 @@ To send to one chat instead of the default, the agent's `send_telegram` tool acc
 
 ## Unattended runs and approvals
 
-The Telegram bot sends a compact turn report for each Done, Blocked, Asking, or Interrupted state. The report prefers structured verdict fields rather than tool output, applies secret redaction, and limits notification volume.
+The Telegram bot sends a compact turn report for each Done, Blocked, Asking, Waiting, or Interrupted state. The report prefers structured verdict fields rather than tool output, applies secret redaction, and limits notification volume.
 
 The bot also renders ordinary path approval and agent questions through Telegram prompts. A scheduled daemon task can save a question as a durable handoff; you can answer it in Telegram and the daemon resumes later. See [Permissions](/configuration/permissions) and [Daemon](/surfaces/daemon).
 

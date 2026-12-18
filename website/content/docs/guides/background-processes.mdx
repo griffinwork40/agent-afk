@@ -59,6 +59,8 @@ Use the actual ID returned by your launch. A settled job retains its natural exi
 
 Completion notices carry exit code, signal, duration, byte count, and log location. They are delivered at a safe turn boundary or wake an idle REPL. You do not need to poll just to detect completion. Exit code zero means the command exited successfully, not that the task's result has been verified.
 
+When the agent ends a turn while its own background process or background agent is still running, it ends in the **Waiting** state. The REPL shows a Waiting card naming the job, what the agent will do when the job settles, and where to check progress. The session is idle, not halted: the job's completion wakes it. If no background job is actually running when the card renders, the card says so, because nothing will wake the session. The session wakes only when the job settles, so a long job shows progress only through its log or `get_background_job_health`.
+
 Logs live by default under `~/.afk/state/proc-jobs/`. Each log rotates at 32 MB with one retained rotation. Settled-log quotas and a seven-day stale-directory sweep bound disk use.
 
 <Callout type="warn">

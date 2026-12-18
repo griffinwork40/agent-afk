@@ -277,6 +277,37 @@ describe('parseTerminalState — bullet field mapping', () => {
     expect(v?.resumeRequires).toBe('re-running the failed test');
   });
 
+  it('waiting: recognizes the heading and maps job, wake action, and progress', () => {
+    const text = [
+      'Started the merge loop in the background.',
+      '',
+      '**Waiting**',
+      '- Waiting on: proc-1a2b, the PR merge loop (about 90 minutes)',
+      '- On wake: read the log and report which PRs merged',
+      '- Progress: get_background_job_health proc-1a2b',
+    ].join('\n');
+    const v = parseTerminalState(text);
+    expect(v?.kind).toBe('waiting');
+    expect(v?.waitingOn).toBe('proc-1a2b, the PR merge loop (about 90 minutes)');
+    expect(v?.onWake).toBe('read the log and report which PRs merged');
+    expect(v?.progressAt).toBe('get_background_job_health proc-1a2b');
+    // Waiting must never populate the Interrupted fields.
+    expect(v?.whatWasInProgress).toBeUndefined();
+    expect(v?.resumeRequires).toBeUndefined();
+  });
+
+  it('waiting: tolerates heading styles and paraphrased labels', () => {
+    const v = parseTerminalState('prose\n\n### Waiting.\n- Background job: bg-42 review agent\n- When it settles: merge the PR\n- Inspect: tail the log');
+    expect(v?.kind).toBe('waiting');
+    expect(v?.waitingOn).toBe('bg-42 review agent');
+    expect(v?.onWake).toBe('merge the PR');
+    expect(v?.progressAt).toBe('tail the log');
+  });
+
+  it('waiting: mid-sentence "waiting" is not a heading', () => {
+    expect(parseTerminalState('I am waiting on the build to finish before I continue.')).toBeNull();
+  });
+
   it('handles bullet continuation across two lines', () => {
     const text = `prose\n\nDone\n- What was done: shipped a long-running\n  feature with parts A, B, and C`;
     const v = parseTerminalState(text);
