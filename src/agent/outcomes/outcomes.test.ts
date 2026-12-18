@@ -231,6 +231,9 @@ describe('parseSelfReport', () => {
   it('parses Blocked', () => expect(parseSelfReport('I tried the API.\n\n**Blocked**\n- What blocks: missing token')).toBe('blocked'));
   it('parses Asking', () => expect(parseSelfReport('I need a decision.\n\n**Asking**\n- Question: which approach?')).toBe('asking'));
   it('parses Interrupted', () => expect(parseSelfReport('**Interrupted**')).toBe('interrupted'));
+  it('parses Waiting', () => expect(parseSelfReport('Launched it.\n\n**Waiting**\n- Waiting on: proc-1 build')).toBe('waiting'));
+  it('does not treat a legacy inline **Waiting** as a self-report', () =>
+    expect(parseSelfReport('I am **Waiting** on CI and then I will continue with the rest of the work here.')).toBe('none'));
   it('returns none when absent', () => expect(parseSelfReport('All good, nothing to say.')).toBe('none'));
   it('is case-insensitive', () => expect(parseSelfReport('**done**')).toBe('done'));
 });
@@ -245,11 +248,12 @@ describe('parseSelfReport', () => {
 
 describe('parseSelfReport / parseTerminalState parity', () => {
   // Shared fixtures: [label, assistantText, expected kind]
-  const fixtures: Array<[string, string, 'done' | 'blocked' | 'asking' | 'interrupted' | 'none']> = [
+  const fixtures: Array<[string, string, 'done' | 'blocked' | 'asking' | 'interrupted' | 'waiting' | 'none']> = [
     ['bold **Done**', 'prose\n\n**Done**\n- What was done: fixed it', 'done'],
     ['markdown ### Blocked', 'prose\n\n### Blocked\n- What blocks: no token', 'blocked'],
     ['plain Asking', 'prose\n\nAsking\n- Question: which branch?', 'asking'],
     ['Interrupted with trailing dot', 'prose\n\nInterrupted.\n- In progress: indexing', 'interrupted'],
+    ['bold **Waiting**', 'prose\n\n**Waiting**\n- Waiting on: proc-9 merge loop', 'waiting'],
     ['no terminal state', 'I read the file and it looks fine.', 'none'],
     [
       'fenced-code-block — done inside block must not match',

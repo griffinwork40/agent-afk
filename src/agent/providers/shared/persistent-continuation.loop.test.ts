@@ -10,6 +10,7 @@ import { runTurn } from '../anthropic-direct/loop.js';
 import { makeClient, makeDispatcher, makeTextStream, makeToolUseStream, fromArray, collect, ctx } from '../anthropic-direct/loop.test-helpers.js';
 import { __setOpenAIClientFactory, OpenAICompatibleQuery, type OpenAIClientFactory } from '../openai-compatible/query.js';
 import type { OpenAIChunk } from '../openai-compatible/translate.js';
+import type { ResponsesStreamEvent } from '../openai-compatible/responses-translate.js';
 import type { ProviderEvent, ProviderUserTurn } from '../../provider.js';
 import type { AgentConfig } from '../../types/config-types.js';
 import { buildBeforeTurnEnd } from '../../session/agent-session.stop-hook-wiring.js';
@@ -233,5 +234,89 @@ describe('openai-compatible query', () => {
   it('mode off: no nudge', async () => {
     const r = await run(false);
     expect(r).toMatchObject({ calls: 1, nudges: 0 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #5770 — Responses API: refusal must not be treated as a natural end
+// ---------------------------------------------------------------------------
+
+describe('openai-compatible query — Responses API refusal (#5770)', () => {
+  let responsesScript: ResponsesStreamEvent[][] = [];
+  let responsesSent: unknown[][] = [];
+
+  beforeEach(() => {
+    vi.stubEnv('AFK_VITALS', '0');
+    responsesScript = [];
+    responsesSent = [];
+    const factory: OpenAIClientFactory = () => ({
+      responses: {
+        create: async (args: unknown) => {
+          responsesSent.push(args as unknown[]);
+          const events = responsesScript[responsesSent.length - 1];
+          if (!events) throw new Error('no scripted Responses turn');
+          return (async function* () { for (const e of events) yield e; })();
+        },
+      },
+    }) as unknown as OpenAI;
+    __setOpenAIClientFactory(factory);
+  });
+  afterEach(() => { __setOpenAIClientFactory(null); vi.unstubAllEnvs(); });
+
+  const responsesStop = (text: string): ResponsesStreamEvent[] => [
+    { type: 'response.output_text.delta', delta: text },
+    { type: 'response.completed', response: { status: 'completed', usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } },
+  ];
+  const responsesRefusal = (text: string): ResponsesStreamEvent[] => [
+    { type: 'response.refusal.delta', delta: text },
+    { type: 'response.refusal.done', delta: text },
+    { type: 'response.completed', response: { status: 'completed', usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } },
+  ];
+
+  it('Responses refusal does not invoke the seam (no nudge)', async () => {
+    const { config, state } = persistentConfig(true);
+    responsesScript = [responsesRefusal('I cannot help with that.'), responsesStop('extra')];
+    async function* input(): AsyncIterable<ProviderUserTurn> { yield { content: 'go' }; }
+    const q = new OpenAICompatibleQuery({
+      auth: { apiKey: 'sk', source: 'config' as const },
+      model: 'gpt-5',
+      synthesizedSessionId: 'sid',
+      promptStream: input(),
+      config: { ...config, model: 'gpt-5', apiKey: 'sk' } as unknown as AgentConfig,
+      useResponsesApi: true,
+    });
+    const end = vi.fn(seam(config));
+    q.setBeforeTurnEnd(end);
+    const events: ProviderEvent[] = [];
+    for await (const ev of q) events.push(ev);
+    // The seam must not be invoked — a refusal is not a natural turn end.
+    expect(end).not.toHaveBeenCalled();
+    // Only one Responses API request fired — no continuation.
+    expect(responsesSent).toHaveLength(1);
+    expect(state.turn()?.continuations).toBe(0);
+    // The turn.completed event must carry stopReason 'refusal'.
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'turn.completed', usage: expect.objectContaining({ stopReason: 'refusal' }) }),
+    );
+  });
+
+  it('Responses normal stop invokes the seam (seam is called, refusal is not)', async () => {
+    const { config } = persistentConfig(true);
+    responsesScript = [responsesStop('first')];
+    async function* input(): AsyncIterable<ProviderUserTurn> { yield { content: 'go' }; }
+    const q = new OpenAICompatibleQuery({
+      auth: { apiKey: 'sk', source: 'config' as const },
+      model: 'gpt-5',
+      synthesizedSessionId: 'sid',
+      promptStream: input(),
+      config: { ...config, model: 'gpt-5', apiKey: 'sk' } as unknown as AgentConfig,
+      useResponsesApi: true,
+    });
+    const end = vi.fn(seam(config));
+    q.setBeforeTurnEnd(end);
+    for await (const _ of q) { /* drain */ }
+    // A normal 'stop' turn — the seam IS invoked (contrast with refusal above).
+    expect(end).toHaveBeenCalledOnce();
+    expect(responsesSent).toHaveLength(1);
   });
 });
