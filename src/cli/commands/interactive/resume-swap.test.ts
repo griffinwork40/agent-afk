@@ -293,6 +293,7 @@ describe('performResumeSwap — ContextSampler rebind', () => {
     expect(deps.contextSampler.attach).toHaveBeenCalledOnce();
     const attached = (deps.contextSampler.attach as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as { sessionId: string };
     expect(attached?.sessionId).toBe('new-session-id');
+    expect(deps.sessionRef.current.getContextUsage).toHaveBeenCalledOnce();
   });
 });
 

@@ -123,10 +123,11 @@ function makeCompositeIteration(
   windDownReason: typeof TOOL_USE_LOOP_CAPPED | typeof SOFT_DEADLINE_WIND_DOWN | typeof CONTEXT_PRESSURE_WIND_DOWN | null,
   firstRequestOfTurn: boolean,
   synthesisTurns?: OpenAIMessage[],
+  shouldStop?: () => Promise<boolean>,
 ): ReturnType<typeof runIterationWithQuotaLimitPause> {
   return runIterationWithQuotaLimitPause(
     () => runIterationWithOverloadPause(
-      () => runIteration(ctx, controller, vision, windDownReason, synthesisTurns),
+      () => runIteration(ctx, controller, vision, windDownReason, synthesisTurns, shouldStop),
       {
         surface: ctx.opts.config.surface,
         traceWriter: ctx.traceWriter,
@@ -261,7 +262,7 @@ async function pushAssistantAndCheckStopHook(
 
 
 /** Run the preflight with the live model/auth settings, keeping the driver bounded. */
-function turnContextOverflow(ctx: TurnDriverContext): Error | null {
+export function turnContextOverflow(ctx: TurnDriverContext): Error | null {
   return checkContextOverflow(
     ctx.lastUsage,
     ctx.currentModel,
@@ -275,6 +276,31 @@ function turnContextOverflow(ctx: TurnDriverContext): Error | null {
 function pressureSynthesisTurns(ctx: TurnDriverContext, appendedAt: number): OpenAIMessage[] | undefined {
   const turns = ctx.priorTurns.slice();
   return windDownForContextPressure(ctx, appendedAt, turns) ? turns : undefined;
+}
+
+/**
+ * Build a persistent-deadline gate callback for the connection-phase backoff.
+ *
+ * Returns a function that calls `shouldStopRound` with the LIVE `turnCostUsd`
+ * (read at call time via `getTurnCostUsd`) and signals via `stoppedRef` when
+ * it fires, so the caller can emit `finishTurn` on the null-result path.
+ * Returns `undefined` when no deadline gate is configured (persistent mode off).
+ *
+ * Extracted from `runTurnInner` to keep it under the 200-line ceiling.
+ * All parameters are explicit — no implicit closure over outer locals.
+ */
+function buildConnectionShouldStop(
+  ctx: TurnDriverContext,
+  signal: AbortSignal,
+  getTurnCostUsd: () => number | undefined,
+  stoppedRef: { value: boolean },
+): (() => Promise<boolean>) | undefined {
+  if (!ctx.beforeTurnEnd?.shouldStopRound) return undefined;
+  return async () => {
+    const stop = !!(await ctx.beforeTurnEnd!.shouldStopRound!(getTurnCostUsd(), signal));
+    if (stop) stoppedRef.value = true;
+    return stop;
+  };
 }
 
 /**
@@ -389,9 +415,12 @@ export async function* runTurnInner(
       // Only the turn's first request may ask for a model fallback: a later
       // round or Stop-hook segment already yielded output the replay would repeat.
       const firstRequest = round === 0 && stopHookContinuation === 0;
-      const result = yield* makeCompositeIteration(ctx, controller, vision, windDownReason, firstRequest, synthesisTurns);
+      // Persistent deadline gate inside connection-phase backoff (issue #5769).
+      const stoppedRef = { value: false };
+      const shouldStop = buildConnectionShouldStop(ctx, controller.signal, () => turnCostUsd, stoppedRef);
+      const result = yield* makeCompositeIteration(ctx, controller, vision, windDownReason, firstRequest, synthesisTurns, shouldStop);
       if (result === null) {
-        if (controller.signal.aborted || ctx.closed) {
+        if (controller.signal.aborted || ctx.closed || stoppedRef.value) {
           yield* finishTurn(ctx, sumProviderUsage(turnUsage, accumulatedUsage), turnStartTime);
         }
         return;

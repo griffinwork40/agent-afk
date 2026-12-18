@@ -18,7 +18,7 @@
  * @module agent/memory/facet-fts-store
  */
 
-import Database from 'better-sqlite3';
+import { openDatabase } from '../storage/open-database.js';
 import type BetterSqlite3 from 'better-sqlite3';
 import { existsSync, mkdirSync, readdirSync } from 'fs';
 import { join } from 'path';
@@ -130,7 +130,7 @@ export class FacetFtsStore {
 
   constructor(memoryDir: string) {
     mkdirSync(memoryDir, { recursive: true });
-    this.db = new Database(join(memoryDir, FACET_FTS_DB_FILE));
+    this.db = openDatabase(join(memoryDir, FACET_FTS_DB_FILE));
     configureSqliteConnection(this.db);
 
     const existingVersion = this.db.pragma('user_version', { simple: true }) as number;

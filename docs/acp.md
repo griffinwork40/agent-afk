@@ -443,6 +443,7 @@ is invalid params (from `bad-version-negotiation.ndjson`):
 | `-32601` | Method not found |
 | `-32602` | Invalid params (bad cwd, load or resume with a cwd other than the session's, unsupported block type, unsupported MCP transport, nonempty additional roots, non-null system prompt) |
 | `-32002` | Resource not found (unknown or closed session id); `data.sessionId` repeats the id from the request |
+| `-32003` | Resource exhausted (session cap reached; set `AFK_ACP_MAX_SESSIONS` to raise the limit) |
 | `-32603` | Internal error (provider or session failure; details logged to stderr only) |
 
 There is no `-32001` cancellation error. Cancellation produces a successful

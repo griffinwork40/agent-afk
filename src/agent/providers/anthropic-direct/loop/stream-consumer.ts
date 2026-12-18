@@ -22,7 +22,7 @@ import type { ProviderEvent } from '../../../provider.js';
 import type { RunTurnInput, TurnResult } from '../types.js';
 import { translateMessageStream } from '../translate.js';
 import { abortableStream } from '../../shared/abortable-stream.js';
-import { emitSessionPhase } from '../../../trace/emit.js';
+import type { RequestTrace } from '../../shared/request-trace.js';
 import { env } from '../../../../config/env.js';
 import type { FirstByteTimeoutHandle } from '../../shared/first-byte-timeout.js';
 import {
@@ -49,8 +49,7 @@ export interface StreamConsumerContext {
   stall: StreamStallHandle;
   /** Resolved post-first-byte stall bound, for the operator-facing error text. */
   stallTimeoutMs: number;
-  /** When `messages.create` was initiated, for the `model_ttfb` duration. */
-  requestStartedAt: number;
+  request: RequestTrace | undefined;
 }
 
 /** Mutable per-round flags that track stream outcome as events arrive. */
@@ -75,9 +74,9 @@ interface StreamRoundState {
  */
 export function handleFirstByteIfNeeded(
   state: StreamRoundState,
-  input: RunTurnInput,
+  request: RequestTrace | undefined,
   ttfb: FirstByteTimeoutHandle,
-  requestStartedAt: number,
+  type: string,
 ): void {
   if (state.ttfbEmitted) return;
   state.ttfbEmitted = true;
@@ -88,18 +87,7 @@ export function handleFirstByteIfNeeded(
   // pre-first-token window, so a prefill slower than the bound is treated
   // as a stall before we ever reach here.)
   ttfb.firstByteSeen();
-  // Time-to-first-byte: request initiation (incl. any auth retries inside
-  // createWithRetry) → first translated stream event. Fire-and-forget;
-  // trace latency must never stall the stream.
-  void emitSessionPhase(input.traceWriter, {
-    phase: 'model_ttfb',
-    durationMs: Date.now() - requestStartedAt,
-    // Resolved wire id for THIS call — captures mid-session model
-    // overrides/switches that differ from the session default recorded on
-    // session_init_start. `input.model` is already the resolved id passed
-    // to the Messages API (see the params build).
-    resolvedModel: input.model,
-  });
+  request?.first(type);
 }
 
 /**
@@ -321,7 +309,20 @@ function classifyOutcome(state: StreamRoundState): RoundOutcome {
  * {@link RoundOutcome} tells the orchestrator what to do next; a `terminated`
  * outcome means this function ALREADY yielded the turn's terminal event.
  */
-export async function* consumeRoundStream({
+export async function* consumeRoundStream(ctx: StreamConsumerContext): AsyncGenerator<ProviderEvent, RoundOutcome, void> {
+  const { request } = ctx;
+  try {
+    const outcome = yield* consume(ctx);
+    if (outcome.kind === 'retry') request?.end('retry', outcome.reason);
+    else if (outcome.kind === 'overload-exhausted') request?.end('overload-exhausted');
+    else if (outcome.kind === 'streamed' && outcome.turnResult) request?.end('completed');
+    return outcome;
+  } finally {
+    request?.end('aborted'); // interrupted stream or consumer .return()
+  }
+}
+
+async function* consume({
   events,
   input,
   turn,
@@ -329,7 +330,7 @@ export async function* consumeRoundStream({
   ttfb,
   stall,
   stallTimeoutMs,
-  requestStartedAt,
+  request,
 }: StreamConsumerContext): AsyncGenerator<ProviderEvent, RoundOutcome, void> {
   // Translate the raw SDK events into ProviderEvents and capture the digested
   // TurnResult emitted at end-of-stream.
@@ -366,6 +367,7 @@ export async function* consumeRoundStream({
       // deliberately do not reach here (see translate.ts), so a
       // keep-alive-only stream still fires.
       () => stall.progress(),
+      request,
     )) {
       // First-byte boundary = the first NON-error translated output (a real
       // content/tool event, or the end-of-stream turn-result). An in-band error
@@ -374,7 +376,7 @@ export async function* consumeRoundStream({
       // gating on non-error keeps `ttfb.timedOut()` meaningful in the error
       // branch below and avoids cancelling the timer on a stall.
       if (!state.ttfbEmitted && (out.kind === 'turn-result' || out.event.type !== 'error')) {
-        handleFirstByteIfNeeded(state, input, ttfb, requestStartedAt);
+        handleFirstByteIfNeeded(state, request, ttfb, out.kind === 'turn-result' ? out.kind : out.event.type);
       }
       // Observable progress for the post-first-byte stall watchdog (#762).
       // EVERY translated output re-arms the window, so "slow but streaming"
@@ -392,6 +394,7 @@ export async function* consumeRoundStream({
         if (out.event.type === 'error') {
           const decision = handleInBandError(state, out.event, input, ttfb, stall, stallTimeoutMs, retry);
           if (decision.action === 'yield-and-break') {
+            request?.end('error');
             yield decision.yieldEvent;
           }
           break;
@@ -406,6 +409,7 @@ export async function* consumeRoundStream({
   } catch (err) {
     const result = handleCatchError(state, err, input, turn, ttfb, stall, stallTimeoutMs, retry);
     if (result.done) {
+      request?.end(input.signal.aborted ? 'aborted' : 'error');
       if (result.yieldEvent !== undefined) yield result.yieldEvent;
       return { kind: 'terminated' };
     }

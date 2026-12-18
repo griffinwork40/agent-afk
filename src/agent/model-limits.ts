@@ -409,8 +409,12 @@ export function contextLimitFor(model: ClaudeModel | string, subscriptionPath = 
   if (subscriptionPath) {
     const entry = loadModelsCatalog().get(id);
     if (entry?.context_window && entry.effective_context_window_percent
-      && entry.effective_context_window_percent <= 100) {
-      return Math.floor(entry.context_window * entry.effective_context_window_percent / 100);
+      && entry.effective_context_window_percent > 0 && entry.effective_context_window_percent <= 100) {
+      // Only this OAuth model has been verified beyond the catalog's default window.
+      const max = entry.max_context_window;
+      const window = id === 'gpt-6.3-astra' && max !== undefined && Number.isSafeInteger(max)
+        && max > entry.context_window ? max : entry.context_window;
+      return Math.floor(window * entry.effective_context_window_percent / 100);
     }
   }
   const known = MODEL_CONTEXT_LIMITS[id] ?? MODEL_CONTEXT_LIMITS[id.toLowerCase()];

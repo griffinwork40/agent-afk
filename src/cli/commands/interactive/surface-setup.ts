@@ -9,6 +9,7 @@ import type { MascotBar } from './mascot-bar.js';
 import { buildPrompt, type TurnState } from './repl-loop-shared.js';
 import { installHistorySubmissionTracker } from './surface-setup.history-tracking.js';
 import { buildSuggestConfig } from './surface-setup.suggest-config.js';
+import { createReplNarrator } from './repl-narration.js';
 import { buildSuggestionJournalRecorder } from './surface-setup.suggest-record.js';
 import { buildOutputViewerCallback } from './surface-setup.viewer-callback.js';
 import {
@@ -95,6 +96,13 @@ export async function setupSurface(
     onRecord: buildSuggestionJournalRecorder(ctx.session),
   });
 
+  // Live narration line (default off; see repl-narration.ts). Built for every
+  // TTY REPL so the toggle is read per turn; it makes no model calls while off.
+  const narrator = createReplNarrator(ctx);
+  ctx.narrator = narrator;
+  // Slash-skill turns run their own stream loop (run-skill-dispatch-turn.ts).
+  ctx.slashCtx.narrator = narrator;
+
   // Session-scoped submission tracker (see surface-setup.history-tracking.ts).
   const historyTracker = installHistorySubmissionTracker(surface);
 
@@ -157,6 +165,7 @@ export async function setupSurface(
       baseUrl: ctx.suggestBaseUrl,
       historyTracker,
     }),
+    narration: () => narrator.current(),
   });
 
   // Invariant: install the REPL elicitation handler AFTER armCompositor

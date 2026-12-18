@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { scrubBashEnv } from './bash-env-scrub.js';
+import { scrubBashEnv, buildGateEnv } from './bash-env-scrub.js';
 
 describe('scrubBashEnv', () => {
   it('strips AFK_WHATIF_EPISODE from an explicit env object', () => {
@@ -35,6 +35,28 @@ describe('scrubBashEnv', () => {
   it('is safe when AFK_WHATIF_EPISODE is not present', () => {
     const result = scrubBashEnv({ PATH: '/usr/bin' });
     expect(result['PATH']).toBe('/usr/bin');
+    expect(result['AFK_WHATIF_EPISODE']).toBeUndefined();
+  });
+});
+
+describe('buildGateEnv', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('strips AFK_WHATIF_EPISODE and AFK_WHATIF_TOOL_LOG from gate env', () => {
+    vi.stubEnv('AFK_WHATIF_EPISODE', 'ep-abc');
+    vi.stubEnv('AFK_WHATIF_TOOL_LOG', '/tmp/tool.log');
+    const result = buildGateEnv();
+    expect(result['AFK_WHATIF_EPISODE']).toBeUndefined();
+    expect(result['AFK_WHATIF_TOOL_LOG']).toBeUndefined();
+  });
+
+  it('leaves non-credential, non-scrubbed vars intact', () => {
+    vi.stubEnv('MY_CUSTOM_VAR', 'keep-me');
+    vi.stubEnv('AFK_WHATIF_EPISODE', 'ep-abc');
+    const result = buildGateEnv();
+    expect(result['MY_CUSTOM_VAR']).toBe('keep-me');
     expect(result['AFK_WHATIF_EPISODE']).toBeUndefined();
   });
 });

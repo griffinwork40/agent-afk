@@ -328,8 +328,8 @@ export async function runGoalQualityGates(
       });
     } else if (isSpawnError) {
       const code = redactInlineSecrets(result.error?.message ?? 'unknown');
-      // Capture signal even when error is also set (e.g. SIGKILL during
-      // timeout on some Linux kernels sets both signal and error).
+      // Capture signal even when error is also set — some spawn failures
+      // (e.g. maxBuffer overflow) set both signal (SIGTERM) and error (ENOBUFS) simultaneously.
       const spawnSignal = result.signal != null ? result.signal : undefined;
       results.push({
         command,

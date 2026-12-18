@@ -129,6 +129,10 @@ export function getOutcomeRecordPath(sessionId: string): string {
   return join(getOutcomesDir(), `${sessionId}.json`);
 }
 
+export function getAfkBinDir(): string {
+  return join(getAfkHome(), 'bin');
+}
+
 export function getSkillsDir(): string {
   return join(getAfkHome(), 'skills');
 }
@@ -816,5 +820,5 @@ export { getGlobalChatDir, getGlobalChatIdentityPath, getGlobalChatMutesPath } f
 // ---------------------------------------------------------------------------
 // CLI adapter — gog binary path (extracted to paths.cli-adapter.ts)
 // ---------------------------------------------------------------------------
-export { getGogBinPath } from './paths.cli-adapter.js';
+export { getGogBinPath, getGmailPolicyPath, getManagedGogBinPath, trustedGogInstallDir } from './paths.cli-adapter.js';
 

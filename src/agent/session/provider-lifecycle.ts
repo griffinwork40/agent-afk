@@ -190,7 +190,10 @@ export function buildProviderLifecycle(config: AgentConfig): ProviderLifecycleRe
     // session id first becomes known or changes (e.g. resumed/forked session).
     // Fire-and-forget: the callback must never propagate errors into
     // updateSessionIdentity — see SessionStateManager for the try/catch.
-    (sid, prior) => void emitSessionIdAssigned(config.traceWriter, sid, prior, config.credentialSource),
+    // A fork shares its parent's trace writer, so `config.subagentId` (stamped
+    // on every fork in fork-child-config.ts) attributes the id to the child.
+    (sid, prior) =>
+      void emitSessionIdAssigned(config.traceWriter, sid, prior, config.credentialSource, config.subagentId),
   );
   const inputStream = new QueryInputStream(() => stateManager.getSessionId());
 

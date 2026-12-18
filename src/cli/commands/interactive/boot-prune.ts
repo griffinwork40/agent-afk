@@ -51,7 +51,6 @@ const BOOT_PRUNE_TIMEOUT_MS = 3_000;
 const BOOT_PRUNABLE_VERDICTS = new Set([
   'empty',
   'orphaned-dir',
-  'orphaned-registration',
   'dead-owner',
 ]);
 

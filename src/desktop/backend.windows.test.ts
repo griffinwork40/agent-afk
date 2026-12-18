@@ -326,3 +326,22 @@ describe('Windows backend — scale reporting', () => {
     }
   });
 });
+
+describe('Windows backend — input tool stubs', () => {
+  it('every input method throws UNSUPPORTED_PLATFORM until Tranche 3W', async () => {
+    const { createWindowsBackend } = await import('./backend.windows.js');
+    const backend = createWindowsBackend();
+    const calls: Array<() => Promise<unknown>> = [
+      () => backend.mouseMove({ x: 0, y: 0, display: 0 }),
+      () => backend.mouseClick({ x: 0, y: 0, display: 0, button: 'left', clickCount: 1 }),
+      () => backend.mouseDrag({ startX: 0, startY: 0, endX: 1, endY: 1, display: 0, durationMs: 300 }),
+      () => backend.scroll({ x: 0, y: 0, display: 0, deltaX: 0, deltaY: 3 }),
+      () => backend.key({ keys: 'a' }),
+      () => backend.type({ text: 'a' }),
+      () => backend.cursorPosition({}),
+    ];
+    for (const call of calls) {
+      await expect(call()).rejects.toMatchObject({ code: 'UNSUPPORTED_PLATFORM' });
+    }
+  });
+});
