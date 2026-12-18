@@ -8,13 +8,14 @@ import { SpineTranscript, useSpineSlots } from './transcript-spine';
 import {
   UserMessage,
   AssistantRow,
-  ErrorItem,
   NoticeItem,
   AttentionNoticeItem,
   StoppedItem,
   BgJobItem,
 } from './message-row';
 import { isAttentionNotice } from '@/lib/notice-classifier';
+import { foldFailures, type RateLimitState } from '@/lib/fold-failures';
+import { ErrorFailureRow, TurnFailedRow, RateLimitRow } from './failure-row';
 import type { TranscriptItem } from '@/lib/ledger-adapter';
 import type { ThinkingUiMode } from '@/types/command-wire';
 import { TranscriptSessionContext } from '@/hooks/use-full-tool-result';
@@ -52,7 +53,7 @@ interface TranscriptViewProps {
   rewindIds?: RewindIds;
 }
 
-type RewindIds = { user?: string; assistant?: string; stopped?: string };
+type RewindIds = { user?: string; assistant?: string; stopped?: string; failure?: string };
 
 /** Newest user and assistant item ids — the only rewindable targets. */
 export function newestRewindIds(items: readonly TranscriptItem[]): RewindIds {
@@ -60,6 +61,9 @@ export function newestRewindIds(items: readonly TranscriptItem[]): RewindIds {
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!;
     if (item.kind === 'stopped' && !ids.user && !ids.stopped) ids.stopped = item.id; // newest turn only
+    // The failed turn's row: its error row, else its turn-failed notice (see lib/fold-failures.ts).
+    if (!ids.user && item.kind === 'error') ids.failure = item.id;
+    if (!ids.user && !ids.failure && item.kind === 'notice' && item.noticeKind === 'turn-failed') ids.failure = item.id;
     if (item.kind === 'assistant' && !ids.user && !ids.assistant) ids.assistant = item.id; // newest turn only
     if (item.kind === 'user') { ids.user = item.id; break; }
   }
@@ -111,6 +115,17 @@ interface RenderItemOpts {
   onRetry?: () => void;
   onEdit?: (text: string) => void;
   isBusy?: boolean;
+  /** `rate-limit` notices only: waiting / resolved / failed (lib/fold-failures.ts). */
+  rateLimitState?: RateLimitState;
+}
+
+/** Notice rows: failure-class kinds by their structural `noticeKind`, else plain. */
+function renderNotice(item: Extract<TranscriptItem, { kind: 'notice' }>, opts: RenderItemOpts): React.ReactNode {
+  if (item.noticeKind === 'turn-failed') return <TurnFailedRow item={item} onRetry={opts.onRetry} isBusy={opts.isBusy} />;
+  if (item.noticeKind === 'rate-limit') {
+    return <RateLimitRow text={item.text} state={opts.rateLimitState ?? 'pending'} {...(item.retryAfterMs !== undefined ? { retryAfterMs: item.retryAfterMs } : {})} />;
+  }
+  return isAttentionNotice(item) ? <AttentionNoticeItem text={item.text} /> : <NoticeItem text={item.text} />;
 }
 
 export function renderNonSubagentItem(item: TranscriptItem, isStreamingOrOpts: boolean | RenderItemOpts = false): React.ReactNode {
@@ -121,8 +136,8 @@ export function renderNonSubagentItem(item: TranscriptItem, isStreamingOrOpts: b
     case 'assistant': return <AssistantRow text={item.text} ts={item.ts} isStreaming={isStreaming} onRetry={opts.onRetry} isBusy={opts.isBusy} />;
     case 'thinking':  return <ThinkingPanel text={item.text} isStreaming={isStreaming} />;
     case 'tool':      return <ToolCallCard {...item} />;
-    case 'error':     return <ErrorItem message={item.message} />;
-    case 'notice':    return isAttentionNotice(item) ? <AttentionNoticeItem text={item.text} /> : <NoticeItem text={item.text} />;
+    case 'error':     return <ErrorFailureRow item={item} onRetry={opts.onRetry} isBusy={opts.isBusy} />;
+    case 'notice':    return renderNotice(item, opts);
     case 'stopped':   return <StoppedItem text={item.text} onRetry={opts.onRetry} isBusy={opts.isBusy} />;
     case 'bg_job':    return <BgJobItem item={item} />;
     case 'subagent':  return null;
@@ -136,8 +151,8 @@ function renderTextItem(item: TranscriptItem, isStreamingOrOpts: boolean | Rende
     case 'user':      return <UserMessage text={item.text} ts={item.ts} onEdit={opts.onEdit} isBusy={opts.isBusy} />;
     case 'assistant': return <AssistantRow text={item.text} ts={item.ts} isStreaming={isStreaming} onRetry={opts.onRetry} isBusy={opts.isBusy} />;
     case 'thinking':  return <ThinkingPanel text={item.text} isStreaming={isStreaming} />;
-    case 'error':     return <ErrorItem message={item.message} />;
-    case 'notice':    return isAttentionNotice(item) ? <AttentionNoticeItem text={item.text} /> : <NoticeItem text={item.text} />;
+    case 'error':     return <ErrorFailureRow item={item} onRetry={opts.onRetry} isBusy={opts.isBusy} />;
+    case 'notice':    return renderNotice(item, opts);
     case 'stopped':   return <StoppedItem text={item.text} onRetry={opts.onRetry} isBusy={opts.isBusy} />;
     case 'bg_job':    return <BgJobItem item={item} />;
     default:          return null;
@@ -210,17 +225,21 @@ export function TranscriptView({ sessionId, ...rest }: TranscriptViewProps) {
 
 function TranscriptBody({ items, thinkingUi = 'live', spineMode = true, turnActive = false, hideEmptyState = false, onRetry, onEdit, isBusy, rewindIds }: Omit<TranscriptViewProps, 'sessionId' | 'totals'>) {
   const ownIds = useMemo(() => newestRewindIds(items), [items]);
+  const folded = useMemo(() => foldFailures(items), [items]);
+  const rateLimits = folded.rateLimits;
   const targets = rewindIds ?? ownIds;
   const optsFor = useCallback((item: TranscriptItem, isStreaming: boolean): RenderItemOpts => ({
     isStreaming,
     isBusy,
-    ...(item.id === targets.assistant || item.id === targets.stopped ? { onRetry } : {}),
+    ...(item.id === targets.assistant || item.id === targets.stopped || item.id === targets.failure ? { onRetry } : {}),
     ...(item.id === targets.user ? { onEdit } : {}),
-  }), [targets.user, targets.assistant, targets.stopped, onRetry, onEdit, isBusy]);
+    ...(rateLimits.has(item.id) ? { rateLimitState: rateLimits.get(item.id) } : {}),
+  }), [targets.user, targets.assistant, targets.stopped, targets.failure, onRetry, onEdit, isBusy, rateLimits]);
   // Filter only the render projection, before either grouping path. Never mutate
   // the ledger-backed array: toggling back on restores old and new thinking.
+  // A failed turn shows once: the fatal-done notice folds into the error row.
   const visibleItems = useMemo(() => thinkingUi === 'off'
-    ? items.filter((item) => item.kind !== 'thinking') : items, [items, thinkingUi]);
+    ? folded.items.filter((item) => item.kind !== 'thinking') : folded.items, [folded, thinkingUi]);
   const flatSlots = useMemo(() => groupItems(visibleItems), [visibleItems]);
   const spineSlots = useSpineSlots(visibleItems);
 
