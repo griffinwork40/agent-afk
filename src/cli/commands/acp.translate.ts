@@ -98,9 +98,10 @@ const ABBREV_TOKENS = /^(Dr|Mr|Mrs|Ms|Prof|Rev|Gen|Gov|Sgt|Sr|Jr|St|vs|etc|Vol|C
  * A3: Extract a session title from the first sentence of the first assistant
  * message. Returns the title string if a sentence boundary is found in `text`,
  * otherwise undefined. A sentence ends at `.`, `!`, or `?` followed by
- * whitespace or end-of-string. Periods after abbreviations (Dr., e.g., 1.)
- * and decimals (1.0) are skipped so only real sentence boundaries match.
- * The result is trimmed to 120 characters so it fits in a tab label.
+ * whitespace or end-of-string. Periods after abbreviations (Dr., e.g.) and
+ * decimals (1.0) are skipped; a leading list marker (e.g. `1. item`) is also
+ * skipped. Only a leading bare digit token is treated as a list marker.
+ * The result is trimmed to 118 characters (117 code points + `…`).
  */
 export function extractSessionTitle(text: string): string | undefined {
   // Walk each potential sentence terminator and accept the first real one.
@@ -112,7 +113,7 @@ export function extractSessionTitle(text: string): string | undefined {
     // The terminator must be followed by whitespace or end-of-string.
     if (after !== undefined && !/\s/.test(after)) continue;
     const candidate = text.slice(0, idx + 1).trim();
-    if (candidate.length === 0 || !/\w/.test(candidate)) continue;
+    if (candidate.length === 0 || !/[\p{L}\p{N}]/u.test(candidate)) continue;
     // For '.', reject abbreviation / decimal / list-marker patterns.
     if (match[0] === '.') {
       const before = text.slice(0, idx);
@@ -122,7 +123,7 @@ export function extractSessionTitle(text: string): string | undefined {
       if (/\.\w$/.test(token)) continue;           // dotted abbrev: e.g  i.e  a.m
       if (ABBREV_TOKENS.test(token)) continue;     // known abbreviations
     }
-    return candidate.length <= 120 ? candidate : candidate.slice(0, 117) + '\u2026';
+    return candidate.length <= 120 ? candidate : [...candidate].slice(0, 117).join('') + '\u2026';
   }
   return undefined;
 }

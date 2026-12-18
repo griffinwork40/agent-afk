@@ -273,6 +273,19 @@ describe('A3: session title from first assistant message', () => {
       const exact = 'x'.repeat(119) + '.';
       expect(extractSessionTitle(exact)).toBe(exact);
     });
+    it('truncates long titles at 117 code points, not bytes', () => {
+      // 120 accented chars = 120 code points but >120 UTF-16 code units — must truncate at 117 cp
+      const long = '\u00e9'.repeat(120) + '.';
+      const result = extractSessionTitle(long);
+      expect(result).toBeDefined();
+      expect([...(result ?? '')].length).toBe(118); // 117 cp + ellipsis
+      expect(result).toMatch(/\u2026$/);
+    });
+    it('returns a title for non-ASCII scripts (Unicode letter check)', () => {
+      expect(extractSessionTitle('H\u00e9llo! World.')).toBe('H\u00e9llo!');
+      expect(extractSessionTitle('\u00d1o\u00f1o. Rest.')).toBe('\u00d1o\u00f1o.');
+      expect(extractSessionTitle('caf\u00e9. Rest.')).toBe('caf\u00e9.');
+    });
   });
 
   describe('translateOutputEvent session_info_update emission', () => {
