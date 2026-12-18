@@ -23,6 +23,29 @@ function sourceOf(payload: Record<string, unknown>): AgentSession {
 }
 
 describe('ContextSampler — used-token basis', () => {
+  it('discards an outgoing response without releasing the new session’s in-flight sample', async () => {
+    let finish!: (payload: { percentage: number }) => void;
+    const outgoing = new Promise<{ percentage: number }>((resolve) => { finish = resolve; });
+    const sampler = new ContextSampler({ getContextUsage: () => outgoing });
+    const old = sampler.refresh();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let calls = 0;
+    const incoming = sourceOf({ percentage: 60 });
+    const fetch = incoming.getContextUsage;
+    incoming.getContextUsage = async () => { calls++; await gate; return fetch(); };
+    sampler.attach(incoming);
+    const current = sampler.refresh();
+    finish({ percentage: 90 });
+    await old;
+    expect(sampler.getRatio()).toBeUndefined();
+    const duplicate = sampler.refresh();
+    release();
+    await Promise.all([current, duplicate]);
+    expect(calls).toBe(1);
+    expect(sampler.getRatio()).toBe(0.6);
+  });
+
   it('reports the provider-computed total, not a sum of the mixed-basis fields', async () => {
     // A realistic round-3 payload: input/output accumulated across the turn's
     // rounds, cache counts from the last round only. The naive sum is

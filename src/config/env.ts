@@ -55,6 +55,7 @@ import { HOOKS_ENV_REGISTRY } from './env.hooks.js';
 import { MCP_ENV_REGISTRY } from './env.mcp.js';
 import { MISC_ENV_REGISTRY } from './env.misc.js';
 import { ACP_ENV_REGISTRY } from './env.acp.js';
+import { TOOL_CAPS_ENV_REGISTRY } from './env.tool-caps.js';
 import { MODEL_ENV_REGISTRY } from './env.model.js';
 import { MODEL_TIERS_ENV_REGISTRY } from './env.model-tiers.js';
 import { MODEL_SLOT_CONCURRENCY_ENV_REGISTRY } from './env.model-slot-concurrency.js';
@@ -73,6 +74,7 @@ import { PERSISTENT_ENV_REGISTRY } from './env.persistent.js';
 import { PROMPT_EXPERIMENT_ENV_REGISTRY } from './env.prompt-experiment.js';
 import { SANDBOX_ENV_REGISTRY } from './env.sandbox.js';
 import { EPISODE_ENV_REGISTRY } from './env.episode.js';
+import { FACT_RECALL_ENV_REGISTRY } from './env.fact-recall.js';
 import { TTY_TRACE_ENV_REGISTRY } from './env.tty-trace.js';
 import { DESKTOP_ENV_REGISTRY } from './env.desktop.js';
 import { GLOBAL_CHAT_ENV_REGISTRY } from './env.global-chat.js';
@@ -188,6 +190,9 @@ export const ENV_REGISTRY = [
   // AFK_PROMPT_EXPERIMENT: active experiment name (env.prompt-experiment.ts).
   ...PROMPT_EXPERIMENT_ENV_REGISTRY,
 
+  // ── Tool publish / generation caps (env.tool-caps.ts) ───────────────────
+  ...TOOL_CAPS_ENV_REGISTRY,
+
   // ── Filesystem / Rate-limit / Web egress / CLI / Session / Shell (env.misc.ts)
   ...MISC_ENV_REGISTRY,
 
@@ -214,6 +219,9 @@ export const ENV_REGISTRY = [
 
   // ── Episode synthesis (env.episode.ts) ────────────────────────────────────
   ...EPISODE_ENV_REGISTRY,
+
+  // ── Project-fact recall at session start (env.fact-recall.ts) ────────────
+  ...FACT_RECALL_ENV_REGISTRY,
 
   // ── TTY trace recorder (env.tty-trace.ts) ───────────────────────────────
   ...TTY_TRACE_ENV_REGISTRY,

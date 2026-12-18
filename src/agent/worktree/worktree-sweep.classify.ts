@@ -190,10 +190,13 @@ export interface ParsedWorktree {
 }
 
 export function parseWorktreeList(stdout: string): ParsedWorktree[] {
-  const blocks = stdout.trim().split(/\n\n+/);
+  // Prefer the NUL-delimited form, which emits unquoted paths and reasons.
+  // Also accept newline-delimited porcelain (used by injected Git runners).
+  const nulDelimited = stdout.includes('\0');
+  const blocks = nulDelimited ? stdout.split('\0\0') : stdout.split(/\n\n+/);
   const result: ParsedWorktree[] = [];
   for (const block of blocks) {
-    const lines = block.split('\n');
+    const lines = block.split(nulDelimited ? '\0' : '\n');
     let path = '';
     let head = '';
     let branch = '';
@@ -202,12 +205,14 @@ export function parseWorktreeList(stdout: string): ParsedWorktree[] {
     let prunable = false;
     let isBare = false;
     for (const line of lines) {
-      if (line.startsWith('worktree ')) path = line.slice('worktree '.length).trim();
-      else if (line.startsWith('HEAD ')) head = line.slice('HEAD '.length).trim();
-      else if (line.startsWith('branch ')) branch = line.slice('branch '.length).trim();
-      else if (line.trim().startsWith('locked')) { locked = true; lockReason = line.trim().slice('locked'.length).trim() || undefined; }
-      else if (line.trim() === 'prunable') prunable = true;
-      else if (line.trim() === 'bare') isBare = true;
+      if (line.startsWith('worktree ')) path = line.slice('worktree '.length);
+      else if (line.startsWith('HEAD ')) head = line.slice('HEAD '.length);
+      else if (line.startsWith('branch ')) branch = line.slice('branch '.length);
+      else if (line === 'locked' || line.startsWith('locked ')) {
+        locked = true;
+        lockReason = line.slice('locked '.length) || undefined;
+      } else if (line === 'prunable' || line.startsWith('prunable ')) prunable = true;
+      else if (line === 'bare') isBare = true;
     }
     if (path) result.push({ path, head, branch, locked, lockReason, prunable, isBare });
   }

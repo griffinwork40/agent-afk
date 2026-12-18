@@ -85,6 +85,7 @@ vi.mock('../../agent/memory/index.js', () => ({
   injectHotMemory: (c: unknown) => c,
   injectEpisodeRecall: (c: unknown) => c,
   injectGoalPrompt: (config: unknown) => config,
+  injectProjectRecall: (c: unknown) => c,
   MEMORY_TOOL_NAMES: [],
   memoryToolSchemas: [],
 }));

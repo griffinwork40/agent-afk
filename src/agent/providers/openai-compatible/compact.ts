@@ -303,7 +303,12 @@ export async function compactOpenAIHistory(
       usedFraction: deps.usedFraction,
       shrinkAtFraction: deps.shrinkAtFraction,
       ...(deps.summarizerInputMaxChars !== undefined ? { summarizerInputMaxChars: deps.summarizerInputMaxChars } : {}),
-      summarize: (transcript) => deps.summarize(transcript, controller.signal),
+      summarize: async (transcript) => {
+        const summary = await deps.summarize(transcript, controller.signal);
+        // An SDK can resolve despite interruption. Never splice a cancelled summary.
+        controller.signal.throwIfAborted();
+        return summary;
+      },
       isAborted: () => controller.signal.aborted,
       abortInFlight: () => controller.abort(),
       onSuccess: (info) => {
@@ -328,7 +333,10 @@ export async function compactOpenAIHistory(
     deps.clearAbort(controller);
   }
 
-  // Deterministic microcompaction: after any compaction attempt, clear large/old
+  // Cancellation must not mutate history or be masked by a microcompaction result.
+  if (result.reason === 'aborted') return result;
+
+  // Deterministic microcompaction: after any non-cancelled attempt, clear large/old
   // tool_result CONTENT in place. The sentinel guard inside microcompactToolResults
   // (`isMicrocompactPlaceholder`) prevents double-clearing blocks that were already
   // replaced in a prior pass. This runs unconditionally so a single large tool result

@@ -210,5 +210,6 @@ dispose is undone. The registry stays in use after a reset, so chains minted
 later keep their worktrees as usual. Release is asynchronous and best effort:
 if the process exits or is killed while such a child is still running, or
 before release finishes, the tree stays locked. Recover with
-`git worktree unlock <path>` (the worktree sweep does not automatically unlock
-the `afk: continuation-chain` reason).
+`git worktree unlock <path>` (the sweep does not automatically unlock the
+`afk: continuation-chain` reason while the checkout is still on disk). Missing
+checkout registrations follow the [orphan sweep rules](worktree-setup.md#sweeping-missing-worktree-registrations).

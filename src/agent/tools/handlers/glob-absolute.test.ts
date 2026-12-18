@@ -148,7 +148,7 @@ describe('glob handler — absolute patterns', () => {
       // Simulate a confined session: readRoots only includes cwdDir.
       // Use an explicit ToolHandlerContext type so shape changes are caught
       // at compile time rather than silently bypassing containment here.
-      const context: ToolHandlerContext = { readRoots: [cwdDir], resolveBase: cwdDir, cwd: cwdDir };
+      const context: ToolHandlerContext = { readRoots: [cwdDir], resolveBase: cwdDir };
       const result = await handler({ pattern: `${outsideDir}/*.ts` }, signal(), context);
       expect(result.isError).toBe(true);
     } finally {

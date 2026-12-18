@@ -14,6 +14,7 @@
  * @module agent/providers/anthropic-direct/loop/round-request
  */
 
+import { RequestTrace, recordRequestWait } from '../../shared/request-trace.js';
 import type { ProviderEvent } from '../../../provider.js';
 import type {
   AnthropicMessagesCreateParams,
@@ -33,7 +34,7 @@ import {
 import { armStreamStallWatchdog, type StreamStallHandle } from '../../shared/stream-stall-timeout.js';
 import type { RoundRetryBudget } from './retry-budget.js';
 import { connectionRetryMetadata } from './connection-error.js';
-import { createWithRetry, ConnectionOverloadExhaustedError, type ConnectionRetryInfo, type ConnectionLifecycleInfo } from './connection-create.js';
+import { createWithRetry, ConnectionOverloadExhaustedError, ConnectionDeadlineError, type ConnectionRetryInfo, type ConnectionLifecycleInfo } from './connection-create.js';
 import { awaitCreateWithThrottleSignals } from './throttle-signals.js';
 import { getEndpointSemaphore } from '../../../../config/endpoint-semaphore.js';
 import { dumpThinkingDiagnostic } from './thinking-diagnostic.js';
@@ -63,7 +64,7 @@ export function toWireTool(tool: AnthropicToolDef): WireToolDef {
   };
 }
 
-export { createWithRetry, type ConnectionRetryInfo } from './connection-create.js';
+export { createWithRetry, ConnectionDeadlineError, type ConnectionRetryInfo } from './connection-create.js';
 
 /**
  * Acquire the per-endpoint semaphore (if configured for this turn's baseUrl),
@@ -91,7 +92,8 @@ async function createWithEndpointSemaphore(
   if (sem === null) return createWithRetry(...args);
 
   const waitStart = Date.now();
-  await sem.acquire(turnInput.signal);
+  try { await sem.acquire(turnInput.signal); }
+  finally { recordRequestWait('semaphoreMs', waitStart); }
   const waitMs = Date.now() - waitStart;
 
   // Trace semaphore wait when non-trivial (> 0 ms recorded).
@@ -147,6 +149,7 @@ function traceConnectionRetry(input: RunTurnInput): (info: ConnectionRetryInfo) 
 /** A live model call: the event stream plus the watchdogs guarding it. */
 export interface OpenRoundTransport {
   kind: 'opened';
+  request: RequestTrace | undefined;
   events: AsyncIterable<unknown>;
   ttfb: FirstByteTimeoutHandle;
   stall: StreamStallHandle;
@@ -222,6 +225,7 @@ async function* attemptSignatureRetry(
   ttfbTimeoutMs: number,
   stallTimeoutMs: number,
   requestStartedAt: number,
+  request: RequestTrace | undefined,
 ): AsyncGenerator<ProviderEvent, OpenRoundTransport | null, void> {
   const retryMessages = buildSignatureRetryMessages(input.messages);
   if (retryMessages === null) return null;
@@ -247,18 +251,52 @@ async function* attemptSignatureRetry(
   const retryStall = armStreamStallWatchdog(retryTtfb.signal, stallTimeoutMs, traceStreamStall(input));
   try {
     const retryEvents = yield* awaitCreateWithThrottleSignals(
-      createWithEndpointSemaphore(input, input.client, retryParams, input.headers, retryStall.signal, input.signal, traceConnectionRetry(input), traceConnectionLifecycle(input)),
+      RequestTrace.open(request, () => {
+        RequestTrace.connectionRetry();
+        return createWithEndpointSemaphore(input, input.client, retryParams, input.headers, retryStall.signal, input.signal, traceConnectionRetry(input), traceConnectionLifecycle(input),
+          // Persistent-deadline gate: recheck after each backoff sleep inside the
+          // signature-retry connection so a re-send past the deadline surfaces
+          // 'deadline' cleanly instead of sending a stale request.
+          input.beforeTurnEnd?.shouldStopRound
+            ? async () => !!(await input.beforeTurnEnd!.shouldStopRound!(0, input.signal))
+            : undefined,
+        );
+      }),
       input,
       extendOnThrottle(retryTtfb),
     );
-    return { kind: 'opened', events: retryEvents, ttfb: retryTtfb, stall: retryStall, requestStartedAt };
-  } catch {
+    return { kind: 'opened', events: retryEvents, ttfb: retryTtfb, stall: retryStall, requestStartedAt, request };
+  } catch (err) {
     // Retry also failed — dispose fresh watchdogs and return null so the caller
     // surfaces the original error unchanged.
     retryTtfb.dispose();
     retryStall.dispose();
+    // Persistent deadline fired during the retry connection phase: rethrow so
+    // handleSignatureRetry can emit turn.completed cleanly (#5815).
+    if (err instanceof ConnectionDeadlineError) throw err;
     return null;
   }
+}
+
+/** A null result leaves the original signature error for openRound to surface. */
+async function* handleSignatureRetry(
+  input: RunTurnInput,
+  turn: TurnAccumulator,
+  ttfbTimeoutMs: number,
+  stallTimeoutMs: number,
+  requestStartedAt: number,
+  request: RequestTrace | undefined,
+): AsyncGenerator<ProviderEvent, OpenRoundTransport | { kind: 'terminated' } | null, void> {
+  try {
+    const hit = yield* attemptSignatureRetry(input, ttfbTimeoutMs, stallTimeoutMs, requestStartedAt, request);
+    if (hit !== null || !input.signal.aborted) return hit;
+    request?.end('aborted');
+  } catch (err) {
+    if (!(err instanceof ConnectionDeadlineError)) throw err;
+    request?.end('deadline');
+  }
+  yield { type: 'turn.completed', usage: turn.terminalUsage(), sessionId: input.ctx.sessionId };
+  return { kind: 'terminated' };
 }
 
 /** Everything the connection phase needs from the enclosing turn. */
@@ -316,18 +354,7 @@ export function buildRoundParams(input: Pick<RunTurnInput, 'model' | 'maxTokens'
   };
 }
 
-/**
- * Build this round's request, send it, and hand back a live event stream.
- *
- * Yields any `rate_limit` events surfaced while the create promise is parked.
- */
-export async function* openRound({
-  input,
-  turn,
-  retry,
-  ttfbTimeoutMs,
-  stallTimeoutMs,
-}: OpenRoundContext): AsyncGenerator<ProviderEvent, OpenRoundResult, void> {
+function repairRoundHistory(input: RunTurnInput): void {
   // Invariant: last-resort orphan repair. The primary defense lives in
   // query-turn-driver.ts (repairOrphanToolUses before each new user turn) and
   // tool-round.ts (rollback splice on throw). This third site guards against
@@ -360,7 +387,21 @@ export async function* openRound({
       },
     });
   }
+}
 
+/**
+ * Build this round's request, send it, and hand back a live event stream.
+ *
+ * Yields any `rate_limit` events surfaced while the create promise is parked.
+ */
+export async function* openRound({
+  input,
+  turn,
+  retry,
+  ttfbTimeoutMs,
+  stallTimeoutMs,
+}: OpenRoundContext): AsyncGenerator<ProviderEvent, OpenRoundResult, void> {
+  repairRoundHistory(input);
   // Per-image size ceilings (pixel: 8 000 px, or 2 000 px when >20 images;
   // bytes: 10 MB of base64): replace oversized images with imageOmitted text
   // so one bad image cannot poison the session with a permanent HTTP 400.
@@ -400,6 +441,10 @@ export async function* openRound({
   // Witness layer: stamp request-initiation time so the model_ttfb phase can
   // report time-to-first-byte for THIS model API call.
   const requestStartedAt = Date.now();
+  const request = input.traceWriter && turn.requests.start(
+    input.traceWriter, 'anthropic-direct', input.model, input.subagentId, input.effort, requestStartedAt,
+  );
+  let handedOff = false;
   // Arm the TTFB stall timer for THIS round. `ttfb.signal` is the request
   // signal (caller's turn signal chained with the stall timer). The stream
   // consumer cancels the timer the instant the first CONTENT token arrives, so
@@ -426,7 +471,7 @@ export async function* openRound({
     // value is the resolved stream iterable; a create rejection propagates here
     // exactly as a direct await would.
     const events = yield* awaitCreateWithThrottleSignals(
-      createWithEndpointSemaphore(
+      RequestTrace.open(request, () => createWithEndpointSemaphore(
         input,
         input.client,
         params,
@@ -439,7 +484,13 @@ export async function* openRound({
         input.signal,
         traceConnectionRetry(input),
         traceConnectionLifecycle(input),
-      ),
+        // Persistent-mode deadline gate: recheck after each backoff sleep so a
+        // connection retry that runs past the deadline surfaces 'deadline' and
+        // ends the turn cleanly instead of re-sending the request.
+        input.beforeTurnEnd?.shouldStopRound
+          ? async () => !!(await input.beforeTurnEnd!.shouldStopRound!(turn.turnCostUsd, input.signal))
+          : undefined,
+      )),
       input,
       // Invariant: the TTFB bound is armed ABOVE this call, so its window spans
       // connect + every 429/503/529 backoff the SDK sleeps out INSIDE
@@ -454,7 +505,8 @@ export async function* openRound({
       // subagent idle watchdog applies via pause-window.ts.
       extendOnThrottle(ttfb),
     );
-    return { kind: 'opened', events, ttfb, stall, requestStartedAt };
+    handedOff = true;
+    return { kind: 'opened', events, ttfb, stall, requestStartedAt, request };
   } catch (err) {
     // A TTFB timeout aborts before the first byte (connection-phase stall).
     // Distinguish it from a user interrupt (input.signal) and, while the
@@ -463,11 +515,13 @@ export async function* openRound({
     if (ttfb.timedOut() && !input.signal.aborted && retry.canRetryTtfb()) {
       ttfb.dispose();
       stall.dispose();
+      request?.end('retry', 'ttfb');
       return { kind: 'retry-ttfb', requestStartedAt };
     }
     ttfb.dispose();
     stall.dispose();
     if (input.signal.aborted) {
+      request?.end('aborted');
       yield {
         type: 'turn.completed',
         usage: turn.terminalUsage(),
@@ -481,22 +535,32 @@ export async function* openRound({
     // session. The sentinel type lets us distinguish this from every other error
     // without modifying `isTransientServerError` or the outer type union.
     if (err instanceof ConnectionOverloadExhaustedError) {
+      request?.end('overload-exhausted');
       return { kind: 'overload-exhausted' };
+    }
+    // Persistent-mode deadline crossed during connection-phase backoff: end the
+    // turn cleanly (shouldStopRound already recorded the outcome in PersistentModeState).
+    if (err instanceof ConnectionDeadlineError) {
+      request?.end('deadline');
+      yield { type: 'turn.completed', usage: turn.terminalUsage(), sessionId: input.ctx.sessionId };
+      return { kind: 'terminated' };
     }
     const e = annotateFastError(err, input.fastMode === true);
     if (isInvalidSignatureError(e)) {
-      const hit = yield* attemptSignatureRetry(input, ttfbTimeoutMs, stallTimeoutMs, requestStartedAt);
-      if (hit !== null) return hit;
-      // A user interrupt during the retry is a clean stop, not the stale 400.
-      if (input.signal.aborted) {
-        yield { type: 'turn.completed', usage: turn.terminalUsage(), sessionId: input.ctx.sessionId };
-        return { kind: 'terminated' };
+      const result = yield* handleSignatureRetry(input, turn, ttfbTimeoutMs, stallTimeoutMs, requestStartedAt, request);
+      if (result !== null) {
+        handedOff = result.kind === 'opened';
+        return result;
       }
     }
     if (e.message.includes('thinking')) {
       dumpThinkingDiagnostic(input.messages, e);
     }
+    request?.end('error');
     yield { type: 'error', error: e };
     return { kind: 'terminated' };
+  } finally {
+    if (handedOff) request?.connected();
+    else request?.end('aborted'); // generator closed while yielding a throttle notice
   }
 }

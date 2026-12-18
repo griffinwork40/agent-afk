@@ -4,6 +4,7 @@ export { MemoryStore } from './memory-store.js';
 export { estimateTokens } from './estimate-tokens.js';
 export { loadHotMemory, injectHotMemory, injectEpisodeRecall, scoredEpisodes, EPISODE_RECALL_CAP } from './memory-loader.js';
 export type { InjectEpisodeRecallOptions, ScoredEpisode } from './memory-loader.js';
+export { injectProjectRecall } from './memory-loader.project-recall.js';
 export { injectGoalPrompt } from '../goals/inject.js';
 export { createMemorySessionEndHook, createChildMemoryHotBlockHook } from './memory-hooks.js';
 // isForkedChildSession is @internal — package-private, not public API.

@@ -740,6 +740,7 @@ export class TerminalCompositor {
       // per-frame tool-name lookup is needed here.
       workVerb: () => this.activeToolName,
       contextTip: () => waitHintText({ waiting: this.rootWaitActive, queued: this.hasPendingSubmission() }),
+      ...(opts.narration ? { narration: opts.narration } : {}),
     });
     // Caret blink defaults OFF: enablement (incl. reduced-motion) is resolved
     // by the interactive caller and passed as `caretBlink`, mirroring how the

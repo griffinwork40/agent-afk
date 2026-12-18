@@ -68,6 +68,7 @@ export const CONFIG_ENV_SHADOWS: Readonly<Record<string, readonly string[]>> = {
   theme: ['AFK_THEME'],
   'interactive.thinkingUi': ['AFK_THINKING_UI'],
   'interactive.suggestGhost': ['AFK_SUGGEST_GHOST'],
+  'interactive.liveNarration': ['AFK_NARRATE_ENABLED'],
   'models.local': ['AFK_MODEL_LOCAL'],
   'models.small': ['AFK_MODEL_SMALL'],
   'models.medium': ['AFK_MODEL_MEDIUM'],

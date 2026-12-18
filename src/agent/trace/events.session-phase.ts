@@ -26,6 +26,8 @@ export const SessionPhaseNameSchema = z.enum([
   'loop_start',
   'loop_end',
   'model_ttfb',
+  'model_request_start',
+  'model_request_done',
   // Interrupt→halt latency (single event, no paired start). See SessionPhaseName
   // JSDoc in types.ts — carries the ESC→terminal wall-clock in durationMs.
   'interrupt_halt',
@@ -173,6 +175,15 @@ export const SessionPhaseNameSchema = z.enum([
   // 401/403 trigger; metadata carries outcome, status, authMode. See
   // SessionPhaseName JSDoc in types.session-phase.ts for the full contract.
   'auth_retry_outcome',
+  // Early-exit when client is already closed before any 401/403 is seen.
+  // metadata carries authMode only (no status, no outcome). Must mirror
+  // SessionPhaseName union in types.session-phase.ts.
+  'auth_retry_closed',
+  // Pre-delay sentinel for the cache-bypass second-refresh path (#5558).
+  // Emitted before setTimeoutPromise so analytics can filter terminal outcomes
+  // without special-casing a sentinel outcome string. Must mirror
+  // SessionPhaseName union in types.session-phase.ts.
+  'auth_retry_cache_bypass',
   // Closed-router credential rotation attempt (#5048). Single event emitted
   // fire-and-forget by `tryClosedRouterRotate` on every failure path. Only
   // emitted on failure; a successful rotation is visible via the subsequent
@@ -221,6 +232,8 @@ export const SessionPhasePayloadSchema = z.object({
   // JSDoc in types.ts for the backward-compat contract.
   sessionId: z.string().optional(),
   priorSessionId: z.string().optional(),
+  // Emitting fork's subagent id, set ONLY on a child's `session_id_assigned`.
+  subagentId: z.string().optional(),
   // Running afk version, set ONLY on `session_id_assigned`. Absent on older
   // traces and all other phase kinds. (#3808)
   afkVersion: z.string().optional(),

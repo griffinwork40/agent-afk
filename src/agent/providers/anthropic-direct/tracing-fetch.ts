@@ -29,6 +29,7 @@
  * @module agent/providers/anthropic-direct/tracing-fetch
  */
 
+import { recordRequestWait } from '../shared/request-trace.js';
 import type { TraceSink } from '../../trace/index.js';
 import { emitSessionPhase } from '../../trace/emit.js';
 import { parseRetryAfterMs } from './usage-limit.js';
@@ -72,7 +73,9 @@ export function makeTracingFetch(
     if (gate) {
       const estimated = estimateInputTokens(init);
       const signal = init?.signal instanceof AbortSignal ? init.signal : undefined;
-      await gate.acquirePermit(estimated, signal);
+      const start = Date.now();
+      try { await gate.acquirePermit(estimated, signal); }
+      finally { recordRequestWait('admissionMs', start); }
     }
 
     const res = await baseFetch(input, init);

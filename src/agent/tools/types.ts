@@ -43,7 +43,7 @@ export interface ToolHandlerContext {
   /**
    * @deprecated Use `resolveBase` instead. Populated at runtime as a direct
    * alias of `resolveBase` for back-compatibility with custom tools that read
-   * `context.cwd`. Will be removed in the next semver-major release.
+   * `context.cwd`. Will be removed in 8.0.0.
    *
    * `context.cwd` was removed in #2748 as an internal clean-up. It reaches the
    * public npm surface via the exported `tool()` API (`custom-tool.ts`), making
@@ -52,6 +52,7 @@ export interface ToolHandlerContext {
    * `context.resolveBase` before the next major version.
    */
   cwd?: string;
+
   /**
    * Allowed roots for read-class tools (read_file, glob, grep,
    * list_directory). Defaults to `[resolveBase]` when unset.

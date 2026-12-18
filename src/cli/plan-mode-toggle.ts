@@ -9,7 +9,7 @@
  *
  * Entering plan flips to `'plan'`. EXITING plan RESTORES the mode the session
  * was in before it entered plan (captured by `AgentSession` on the flip into
- * plan, read back via `getPrePlanMode()`), falling back to `'default'` when
+ * plan, read back via `getPrePlanMode()`), falling back to `'acceptEdits'` when
  * none was captured — so a user who planned from bypass lands back in bypass.
  * This mirrors the model-callable `exit_plan_mode` tool's restore behavior.
  *
