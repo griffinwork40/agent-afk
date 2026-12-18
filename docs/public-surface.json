@@ -1033,6 +1033,11 @@
     },
     {
       "kind": "env",
+      "name": "AFK_BROWSER_AUTO_INSTALL",
+      "source": "src/config/env.browser.ts"
+    },
+    {
+      "kind": "env",
       "name": "AFK_BROWSER_BACKEND",
       "source": "src/config/env.browser.ts"
     },

@@ -67,6 +67,11 @@ beforeEach(() => {
   // hang under fake timers). Suites that exercise the gate delete this var or
   // inject `budgetGate` / `fetchUsage` explicitly.
   process.env['AFK_DAEMON_BUDGET_GATE_DISABLED'] = '1'; // audit-env-access: allow — test-safety default, see Invariant
+  // Invariant: Chromium auto-install is OFF by default under test. Any test that
+  // drives a launch failing with "Executable doesn't exist" would otherwise
+  // spawn the real bundled `playwright install chromium` (a ~250 MB download).
+  // Suites that exercise it stub this var to '1' and inject a fake spawn.
+  process.env['AFK_BROWSER_AUTO_INSTALL'] = '0'; // audit-env-access: allow — test-safety default, see Invariant
 });
 
 afterEach(() => {

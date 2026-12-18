@@ -62,6 +62,8 @@ vi.mock('../errors/index.js', () => ({
 
 vi.mock('../../browser/playwright-missing.js', () => ({
   decoratePlaywrightLaunchError: vi.fn((err: unknown) => err),
+  isChromiumBinaryMissing: vi.fn(() => false),
+  resolveBundledPlaywrightCli: vi.fn(() => undefined),
 }));
 
 // Mock paths so no real AFK_HOME is needed

@@ -19,6 +19,7 @@
   "files": [
     "dist/",
     "scripts/postinstall.mjs",
+    "scripts/postinstall-chromium.mjs",
     "NOTICE",
     "assets/demo-placeholder.png"
   ],

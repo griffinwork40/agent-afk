@@ -15,14 +15,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { atomicWriteFileAsync } from '../../utils/atomic-write.js';
-import type { Browser, BrowserContext, BrowserType, Dialog, Page, Request, Response } from 'playwright';
+import type { Browser, BrowserContext, Dialog, Page, Request, Response } from 'playwright';
 import type { BrowserConfig } from '../types.js';
 import { decoratePlaywrightLaunchError } from '../playwright-missing.js';
 import { getBrowserStorageStatePath } from '../../paths.js';
 import { debugLog } from '../../utils/debug.js';
 import { registerCleanup } from '../../utils/cleanupRegistry.js';
 import { installRenderRouteGuard, renderRefusalError, watchEgressRefusals } from './egress-gate.js';
-import { GuardedEgress, type RefusalLog } from './egress-launch.js';
+import type { GuardedEgress, RefusalLog } from './egress-launch.js';
+import { untilAborted, type WaitStop } from './auto-install.js';
+import { LauncherShutDownError, launchUnlessShutDown } from './launcher.launch.js';
 
 // ---------------------------------------------------------------------------
 // Close-with-fallback timeout
@@ -124,11 +126,18 @@ export class BrowserLauncher {
   // "latched an undefined throw"; `unknown` alone conflates the two.
   private launchFailure: { error: unknown } | undefined;
 
-  // Set to true by `shutdown()` so a second call no-ops cleanly.
+  // Set to true by `shutdown()` so a second call no-ops cleanly; a launch
+  // started after it (legitimate reuse) re-arms it.
   private shutdownComplete = false;
 
-  // Guarded egress proxy (#2301): started before, and stopped with, Chromium.
-  private readonly egress = new GuardedEgress();
+  // Invariant: aborted by `shutdown()` and then replaced, so each launch
+  // carries the signal of the lifecycle it started in. A launch outliving its
+  // lifecycle (abandoned mid-install) never stores a browser (launcher.launch.ts).
+  private lifecycle = new AbortController();
+
+  // Guarded egress proxy (#2301) of the live browser: started before, and
+  // stopped with, Chromium. Owned per launch, so undefined until one succeeds.
+  private egress: GuardedEgress | undefined;
 
   constructor(config: BrowserConfig) {
     this.config = config;
@@ -205,6 +214,16 @@ export class BrowserLauncher {
    * so installing chromium mid-session recovers without restarting AFK.
    */
   async ensureBrowser(): Promise<Browser> {
+    return this.awaitLaunch();
+  }
+
+  /**
+   * `ensureBrowser()` body. A caller waiting on an in-flight launch gives up
+   * when `stop` aborts, and every waiter gives up when the launcher shuts
+   * down (rejecting with {@link LauncherShutDownError}); the launch itself is
+   * never cancelled mid-install (auto-install.ts), only discarded on landing.
+   */
+  private async awaitLaunch(stop?: WaitStop): Promise<Browser> {
     // Fast path: already connected.
     if (this.browser !== undefined && this.browser.isConnected()) {
       return this.browser;
@@ -219,70 +238,64 @@ export class BrowserLauncher {
     }
 
     // Crash-recovery path: reference exists but the process is gone. Clear it
-    // so the launch below starts with a clean slate. Existing SessionEntry
-    // objects in `this.sessions` are now dangling — callers must close them
-    // before creating new pages on the fresh browser.
+    // (and its proxy) so the launch below starts with a clean slate. Existing
+    // SessionEntry objects in `this.sessions` are now dangling — callers must
+    // close them before creating new pages on the fresh browser.
     if (this.browser !== undefined && !this.browser.isConnected()) {
       this.browser = undefined;
       this.launchPromise = undefined;
+      void this.egress?.stop();
+      this.egress = undefined;
     }
 
     // Coalesce concurrent callers onto a single promise.
-    if (this.launchPromise !== undefined) {
-      return this.launchPromise;
-    }
+    const launch = this.launchPromise ?? this.startLaunch();
+    const shutDown: WaitStop = [this.lifecycle.signal, () => new LauncherShutDownError()];
+    return untilAborted(launch, ...(stop !== undefined ? [stop, shutDown] : [shutDown]));
+  }
 
-    // Invariant: load playwright LAZILY, not at module top-level. The package
-    // loads `browsers.json` via a dynamic filesystem read at init time, which
-    // Next.js standalone file tracers (@vercel/nft) miss — producing an
-    // incomplete copy that throws MODULE_NOT_FOUND on import (issue #1428). A
-    // top-level `import { chromium } from 'playwright'` would force every
-    // `import('agent-afk')` consumer to pay that init cost even when browser
-    // tools are never used. Importing here confines the resolution to the
-    // first browser launch and lets a missing package flow through the same
-    // decoratePlaywrightLaunchError + latch path as a missing binary.
-    this.launchPromise = (async (): Promise<Browser> => {
-      let chromium: BrowserType;
+  private startLaunch(): Promise<Browser> {
+    const signal = this.lifecycle.signal;
+    this.shutdownComplete = false; // a launcher reused after shutdown must close again
+    const launch: Promise<Browser> = (async (): Promise<Browser> => {
       try {
-        ({ chromium } = await import('playwright'));
+        // Missing chromium binary → one bundled install, then one retry; the
+        // latch below is reached only once the retry has failed too.
+        return await launchUnlessShutDown(this.config.headless, signal, ({ browser, egress }) => {
+          this.browser = browser;
+          this.egress = egress;
+          // A success must never leave a latch behind. Nothing can set one while
+          // this launch is in flight (the latch short-circuits before we get
+          // here), but clearing unconditionally keeps "browser live ⇒ no latch"
+          // true by construction rather than by argument.
+          this.clearLaunchFailure();
+        });
       } catch (err: unknown) {
-        // Import failure (package absent) — decorate + latch the same way a
-        // launch failure would, so the fast-fail path carries the install hint.
-        const decorated = decoratePlaywrightLaunchError(err, this.config.headless, true);
-        this.latchLaunchFailure(decorated);
-        this.launchPromise = undefined;
-        throw decorated;
-      }
-
-      try {
-        const b = await chromium.launch(await this.egress.start(this.config.headless));
-        this.browser = b;
-        // A success must never leave a latch behind. Nothing can set one while
-        // this launch is in flight (the latch short-circuits before we get
-        // here), but clearing unconditionally keeps "browser live ⇒ no latch"
-        // true by construction rather than by argument.
-        this.clearLaunchFailure();
-        return b;
-      } catch (err: unknown) {
+        // Shutdown is not a launch failure: a launch that ended after its
+        // lifecycle was shut down never latches (it would poison a reuse).
+        if (signal.aborted) throw err;
         // Headed and headless need DIFFERENT chromium downloads, and only this
         // frame knows which one was requested — a handler catch sees just a
         // string. Passing it through lets the hint name the missing artifact.
         // `latched: true` — this frame is the only caller that latches, so it is
         // the only one where the hint may tell the caller to reset via
-        // browser_close. Set at decoration time so the verbatim rethrow at the
-        // fast-fail path carries the advice without re-messaging the error.
-        await this.egress.stop(); // a failed launch must not leak the proxy
+        // browser_close. A missing `playwright` package (import failure) takes
+        // this same path. Latch the DECORATED error, not `err`: the fast-failed
+        // retry must carry the same install remediation as this first failure.
         const decorated = decoratePlaywrightLaunchError(err, this.config.headless, true);
-        // Latch the DECORATED error, not `err`: the fast-failed retry must
-        // carry the same install remediation as this first failure.
         this.latchLaunchFailure(decorated);
         throw decorated;
-      } finally {
-        this.launchPromise = undefined;
       }
     })();
-
-    return this.launchPromise;
+    this.launchPromise = launch;
+    // Clear only our own slot (shutdown may have handed it to a newer launch).
+    // Also the handler that keeps a launch every waiter abandoned from
+    // surfacing as an unhandled rejection; waiters see it via untilAborted.
+    const clear = (): void => {
+      if (this.launchPromise === launch) this.launchPromise = undefined;
+    };
+    launch.then(clear, clear);
+    return launch;
   }
 
   /**
@@ -427,7 +440,7 @@ export class BrowserLauncher {
 
   /** Refusal log of the guarded egress proxy, or undefined when the guard is off. */
   egressLog(): RefusalLog | undefined {
-    return this.egress.isActive() ? this.egress : undefined;
+    return this.egress?.isActive() === true ? this.egress : undefined;
   }
 
   // -------------------------------------------------------------------------
@@ -460,7 +473,9 @@ export class BrowserLauncher {
       requestGuard?: (url: string) => Promise<void>;
     },
   ): Promise<{ html: string; finalUrl: string; httpStatus: number | null }> {
-    const browser = await this.ensureBrowser();
+    // The launch may be a multi-minute first-time Chromium install: stop
+    // WAITING when the caller's budget expires, but let it finish (auto-install.ts).
+    const browser = await this.awaitLaunch([opts.signal, () => new Error('render aborted')]);
     const context = await browser.newContext(this.contextOptions());
     let guardError: unknown;
 
@@ -660,6 +675,13 @@ export class BrowserLauncher {
     // Mark complete before async teardown so concurrent shutdown() calls
     // return immediately rather than racing.
     this.shutdownComplete = true;
+    // Synchronously, before any await: an in-flight launch must start no new
+    // attempt and must discard (not store) a browser that lands later, and its
+    // waiters stop waiting. Never awaited: it may be a multi-minute install.
+    // A fresh lifecycle keeps the launcher usable after shutdown.
+    this.lifecycle.abort();
+    this.lifecycle = new AbortController();
+    this.launchPromise = undefined;
 
     // Close all sessions in parallel.
     const sessionIds = [...this.sessions.keys()];
@@ -672,7 +694,9 @@ export class BrowserLauncher {
         // Swallow — browser may already be closed (e.g. crash).
       });
     }
-    await this.egress.stop();
+    const egress = this.egress;
+    this.egress = undefined;
+    await egress?.stop();
   }
 
   /**

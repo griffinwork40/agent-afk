@@ -5,9 +5,25 @@ the agent. They share one Playwright backend per AFK process, with one
 isolated `BrowserContext` per `AgentSession`. Subagents inherit the parent's
 context by reference — same convention as MCP and trace writers.
 
-The Playwright runtime ships as a regular dependency. The Node-side package
-is always installed; the ~300 MB Chromium binaries are not — run
-`pnpm exec playwright install chromium` once before using a browser tool.
+The Playwright runtime ships as a regular dependency, and AFK downloads the
+Chromium build that version needs automatically:
+
+- A global install (`npm install -g agent-afk`, and `afk update`) downloads it
+  at the end of postinstall. A failure there never fails the install.
+- If a browser launch still finds the binary missing (for example after
+  `afk update --no-restart`, which skips install scripts, or in a source
+  checkout), AFK runs the bundled Playwright CLI's `install chromium` once and
+  retries the launch once. This happens on every surface, including the daemon
+  and subagents. A first download can take a few minutes. It runs as its
+  own background process: it never keeps a finished `afk chat` from exiting,
+  and if afk exits first the download still completes, so the next run finds
+  Chromium installed.
+
+Set `AFK_BROWSER_AUTO_INSTALL=0` to turn both off (`PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD`
+also skips the postinstall download). If the automatic install is off or
+fails, the launch error says so and prints the manual command, which uses the
+bundled Playwright CLI. In a source checkout that is equivalent to
+`pnpm exec playwright install chromium`.
 
 For the architectural rationale and full type definitions, see
 [`docs/browser-control-scope.md`](./browser-control-scope.md).
@@ -21,7 +37,8 @@ For the architectural rationale and full type definitions, see
 #    `pnpm install`).
 pnpm install
 
-# 2. Install the Chromium binaries Playwright needs.
+# 2. Optional: download Chromium now. Otherwise the first browser tool call
+#    downloads it automatically.
 pnpm exec playwright install chromium
 
 # 3. In the REPL, ask the agent to drive the browser.
@@ -254,7 +271,11 @@ install (e.g. network failure during a previous run) can leave it missing
 even when listed in `package.json`.
 
 **`browserType.launch: Executable doesn't exist`** — Playwright is installed
-but the Chromium binaries are not. Run `pnpm exec playwright install chromium`.
+but the Chromium binaries are not, and the automatic install was disabled
+(`AFK_BROWSER_AUTO_INSTALL=0`) or failed; the error names the reason (often
+no network access). Run the install command the error prints, or
+`pnpm exec playwright install chromium` in a source checkout, then call
+`browser_close` once so the session retries the launch.
 
 **`browser_act blocked: not in AFK_BROWSER_ALLOWED_DOMAINS`** — the agent
 tried to navigate somewhere outside your allowlist. Adjust
