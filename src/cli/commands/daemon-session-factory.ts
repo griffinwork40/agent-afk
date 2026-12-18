@@ -18,6 +18,7 @@ import { createStubParentSession } from '../../agent/tools/nesting.js';
 import { AnthropicDirectProvider } from '../../agent/providers/anthropic-direct/index.js';
 import { topLevelSurfaceAllowedTools } from '../../agent/tools/top-level-allowlist.js';
 import { WorkspaceStore } from '../../agent/workspace/workspace-store.js';
+import { topLevelAutoCompactFor } from '../config/auto-compact.js';
 
 /**
  * Options for {@link buildDaemonSessionFactory}.
@@ -206,6 +207,9 @@ export function buildDaemonSessionFactory(
       // scheduler/cron session routes through here → 'daemon'.
       surface: 'daemon',
       credentialSource: tryCredentialSourceForModel(String(config.model ?? opts.model)),
+      // Top-level daemon session: default-on auto-compaction unless the
+      // caller's sessionConfig set autoCompact explicitly (explicit wins).
+      autoCompact: topLevelAutoCompactFor(config.autoCompact),
       ...unattendedLimits,
     }), undefined, undefined, memoryStore), undefined, undefined, memoryStore))), ownedTraceWriter);
     bound = session;
