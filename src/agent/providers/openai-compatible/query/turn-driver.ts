@@ -17,7 +17,6 @@ import type { ProviderEvent, ProviderUsage, ProviderUserTurn } from '../../../pr
 import { addPersistentCost } from '../../../persistent/continuation.js';
 import { sumProviderUsage } from '../../../usage.js';
 import { DenialCircuitBreakerError } from '../../../../utils/errors.js';
-import { isTruncationStopReason } from '../../shared/truncation.js';
 import {
   TOOL_USE_LOOP_CAPPED,
   resolveMaxToolIterations,
@@ -60,6 +59,7 @@ import type { TurnTrace } from '../../shared/turn-trace.js';
 import { emitTurnTerminal } from './turn-driver.emit-terminal.js';
 import { windDownFinalText } from './wind-down-final.js';
 import { applyAndSyncSteering } from './turn-driver.steering.js';
+import { recoverTruncatedToolCall, truncatedToolNames } from './turn-driver.truncation-recovery.js';
 
 /**
  * Marker text emitted as the final assistant message when context pressure
@@ -401,6 +401,7 @@ export async function* runTurnInner(
     // is correct (a half-built call would poison history with an incomplete id).
     // The names are captured here for `emitTurnTerminal`'s truncation notice.
     let droppedToolNames: string[] = [];
+    const recovery = { consecutive: 0 };
 
     // Recheck before every request, including after a slow tool or a nudge.
     for (;;) {
@@ -440,18 +441,17 @@ export async function* runTurnInner(
         // because wind-down is the terminal round — any earlier planning text
         // ("Let me write the file…") is not the answer; only this round's text is.
         finalAssistantText = windDownFinalText(result.text);
-        if (isTruncationStopReason(result.state.finishReason)) {
-          droppedToolNames = finalizedToolCalls(result.state).map((c) => c.name);
-        }
+        droppedToolNames = truncatedToolNames(result.state);
         break;
       }
 
       if (!result.needsToolDispatch) {
-        if (isTruncationStopReason(result.state.finishReason)) {
-          droppedToolNames = finalizedToolCalls(result.state).map((c) => c.name);
-        }
-        break;
+        droppedToolNames = truncatedToolNames(result.state);
+        // #5905 bounded re-prompt; round += 1 so re-entry never re-pushes the user turn.
+        if (!recoverTruncatedToolCall(ctx, result.state, droppedToolNames, recovery)) break;
+        round += 1; continue;
       }
+      recovery.consecutive = 0; // a completed (non-truncated) reply resets the bound
 
       // Never append an assistant tool_calls message without matching results.
       if (await ctx.beforeTurnEnd?.shouldStopRound?.(turnCostUsd, controller.signal)) {
