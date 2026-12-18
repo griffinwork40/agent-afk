@@ -28,14 +28,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { tmpdir } from 'os';
 import { readdirSync, unlinkSync } from 'fs';
 import { randomBytes } from 'crypto';
-import { createBashHandler } from './bash.ts';
+import { createBashHandler } from './bash.js';
 import {
   isE2Big,
   isWindowsCommandTooLong,
   e2bigActionableError,
   spawnViaScriptFile,
   MAX_ARG_STRLEN_BYTES,
-} from './bash.spawn.e2big.ts';
+} from './bash.spawn.e2big.js';
 
 // ---------------------------------------------------------------------------
 // Unit tests for the helper module (no real spawns needed)
