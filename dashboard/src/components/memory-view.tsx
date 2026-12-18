@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '@/lib/api';
+import { describeFailure } from '@/lib/describe-failure';
 import { cn } from '@/lib/utils';
 import type { MemorySearchResult, HotMemoryResponse } from '@/types/api';
 
@@ -145,12 +146,16 @@ export function MemoryView() {
   const [results, setResults] = useState<MemorySearchResult[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [hotError, setHotError] = useState<string | null>(null);
 
   // Fetch hot memory on mount
   useEffect(() => {
     apiFetch<HotMemoryResponse>('/api/memory/hot')
       .then(setHot)
-      .catch(() => {/* non-fatal */});
+      .catch((err: unknown) => {
+        const desc = describeFailure(err);
+        if (!desc.aborted) setHotError(`Could not load hot memory: ${desc.message}`);
+      });
   }, []);
 
   const handleSearch = useCallback(
@@ -166,7 +171,7 @@ export function MemoryView() {
         );
         setResults(res.results);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Search failed');
+        setError(`Search failed: ${describeFailure(err).message}`);
       } finally {
         setSearching(false);
       }
@@ -177,6 +182,7 @@ export function MemoryView() {
   return (
     <div className="flex flex-col gap-6 p-4">
       <HotSection hot={hot} />
+      {hotError && <p role="alert" className="text-xs text-status-failed">{hotError}</p>}
 
       <section className="space-y-3">
         <h3 className="text-sm font-semibold text-zinc-200">Search Memory</h3>

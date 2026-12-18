@@ -2,6 +2,7 @@ import { useState, useRef } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { apiFetch } from '@/lib/api';
+import { describeFailure } from '@/lib/describe-failure';
 import type { PendingApproval } from '@/types/api';
 
 interface ApprovalCardsProps {
@@ -47,8 +48,8 @@ function ApprovalCard({
       // Invariant: return focus only after the approval write succeeds.
       onAnswered();
       document.querySelector<HTMLTextAreaElement>('[data-testid="composer-textarea"]')?.focus();
-    } catch {
-      setError('Failed to submit — try again');
+    } catch (err) {
+      setError(`Failed to submit: ${describeFailure(err).message}`);
     } finally {
       submitting.current = false;
       setBusy(false);
