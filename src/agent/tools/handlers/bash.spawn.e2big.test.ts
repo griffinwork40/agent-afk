@@ -31,6 +31,7 @@ import { randomBytes } from 'crypto';
 import { createBashHandler } from './bash.ts';
 import {
   isE2Big,
+  isWindowsCommandTooLong,
   e2bigActionableError,
   spawnViaScriptFile,
   MAX_ARG_STRLEN_BYTES,
@@ -55,6 +56,22 @@ describe('isE2Big', () => {
     expect(isE2Big(null)).toBe(false);
     expect(isE2Big('E2BIG')).toBe(false);
     expect(isE2Big(42)).toBe(false);
+  });
+});
+
+describe('isWindowsCommandTooLong', () => {
+  it('matches ENAMETOOLONG, which is what Windows raises for an oversized command line', () => {
+    expect(isWindowsCommandTooLong(Object.assign(new Error('spawn ENAMETOOLONG'), { code: 'ENAMETOOLONG' }))).toBe(true);
+    expect(isWindowsCommandTooLong(Object.assign(new Error('spawn E2BIG'), { code: 'E2BIG' }))).toBe(true);
+  });
+
+  it('does not match unrelated spawn errors', () => {
+    expect(isWindowsCommandTooLong(Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' }))).toBe(false);
+    expect(isWindowsCommandTooLong(null)).toBe(false);
+  });
+
+  it('POSIX predicate stays narrow: ENAMETOOLONG is not E2BIG', () => {
+    expect(isE2Big(Object.assign(new Error('spawn ENAMETOOLONG'), { code: 'ENAMETOOLONG' }))).toBe(false);
   });
 });
 
@@ -156,6 +173,13 @@ describe('createBashHandler — oversized command (E2BIG fallback)', () => {
     expect(byteLen).toBeGreaterThan(MAX_ARG_STRLEN_BYTES);
 
     const controller = new AbortController();
+    if (process.platform === 'win32') {
+      // No script-file fallback on Windows: the handler must fail with the
+      // actionable message, never a bare `spawn ENAMETOOLONG`.
+      await expect(handler({ command, timeout_ms: 30_000 }, controller.signal))
+        .rejects.toThrow(/Command too large for direct spawn \(windows mode\).*write_file/s);
+      return;
+    }
     const result = await handler({ command, timeout_ms: 30_000 }, controller.signal);
 
     expect(result.isError ?? false).toBe(false);
@@ -168,7 +192,8 @@ describe('createBashHandler — oversized command (E2BIG fallback)', () => {
     const handler = createBashHandler('bypassPermissions');
     const command = buildOversizedCommand(tmpFile);
     const controller = new AbortController();
-    await handler({ command, timeout_ms: 30_000 }, controller.signal);
+    // On Windows the handler rejects (see above); either way nothing may leak.
+    await handler({ command, timeout_ms: 30_000 }, controller.signal).catch(() => undefined);
 
     const after = readdirSync(tmpdir()).filter(f => f.startsWith('.afk-bash-'));
     const leaked = after.filter(f => !before.has(f));

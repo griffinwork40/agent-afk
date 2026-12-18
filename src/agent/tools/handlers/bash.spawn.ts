@@ -22,7 +22,12 @@ import { buildChildEnv } from './bash-env-scrub.js';
 import { resolveShell } from '../../../utils/resolve-shell.js';
 import { parseSandboxPolicy, buildSandboxedCommand, sandboxDescription } from './bash-sandbox.js';
 import { debugLog } from '../../../utils/debug.js';
-import { isE2Big, spawnViaScriptFile, e2bigActionableError } from './bash.spawn.e2big.js';
+import {
+  isE2Big,
+  isWindowsCommandTooLong,
+  spawnViaScriptFile,
+  e2bigActionableError,
+} from './bash.spawn.e2big.js';
 
 /**
  * Assemble `spawn` options and launch the child process.
@@ -131,7 +136,8 @@ export function spawnBashProcess(
     try {
       proc = spawn(shellResolution.shell, [...(shellResolution.args ?? []), command], spawnBaseOpts);
     } catch (err) {
-      if (isE2Big(err)) {
+      // Windows surfaces an oversized command line as ENAMETOOLONG.
+      if (isWindowsCommandTooLong(err)) {
         throw new Error(e2bigActionableError(Buffer.byteLength(command, 'utf-8'), 'windows'));
       }
       throw err;

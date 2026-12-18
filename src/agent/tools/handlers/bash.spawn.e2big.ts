@@ -100,6 +100,22 @@ export function isE2Big(err: unknown): boolean {
   return e.code === 'E2BIG';
 }
 
+/**
+ * Windows reports an oversized command line differently: CreateProcess caps
+ * the whole command line at 32,767 characters and Node surfaces the failure as
+ * `spawn ENAMETOOLONG`, not `E2BIG`. Only the Windows spawn path may use this
+ * predicate: on POSIX, ENAMETOOLONG means a path component is too long, which
+ * says nothing about the command's size.
+ */
+export function isWindowsCommandTooLong(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  const code = (err as SpawnErrorLike).code;
+  return code === 'ENAMETOOLONG' || code === 'E2BIG';
+}
+
+/** CreateProcess limit on the full command line, in UTF-16 code units. */
+export const WINDOWS_COMMAND_LINE_LIMIT = 32_767;
+
 // ---------------------------------------------------------------------------
 // Actionable error (for modes where the script-file fallback is not used)
 // ---------------------------------------------------------------------------
@@ -120,9 +136,12 @@ export type E2BigMode = 'sandbox' | 'windows' | 'background';
  *   - the alternative: write the script with `write_file` and invoke the file.
  */
 export function e2bigActionableError(byteLen: number, mode: E2BigMode): string {
-  const limitNote = `Command is ${byteLen.toLocaleString()} bytes; ` +
-    `OS per-argument limit is ~${MAX_ARG_STRLEN_BYTES.toLocaleString()} bytes on Linux ` +
-    `(~1 MB total argv on macOS).`;
+  const limitNote = mode === 'windows'
+    ? `Command is ${byteLen.toLocaleString()} bytes; Windows limits a whole command line to ` +
+      `${WINDOWS_COMMAND_LINE_LIMIT.toLocaleString()} characters.`
+    : `Command is ${byteLen.toLocaleString()} bytes; ` +
+      `OS per-argument limit is ~${MAX_ARG_STRLEN_BYTES.toLocaleString()} bytes on Linux ` +
+      `(~1 MB total argv on macOS).`;
   const guidance = mode === 'background'
     ? 'Write the script content with the `write_file` tool, then run the file ' +
       'with `bash` using `run_in_background: true`.'
