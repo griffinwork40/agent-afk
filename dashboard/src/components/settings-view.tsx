@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Cpu, Keyboard, Info, FolderOpen, Globe } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
+import { describeFailure } from '@/lib/describe-failure';
 import { cn } from '@/lib/utils';
 import type { ModelInfo, DaemonStatus, ConfigInfo } from '@/types/api';
 
@@ -158,7 +159,7 @@ export function SettingsView() {
   useEffect(() => {
     let cancelled = false;
 
-    const toErr = (e: unknown) => (e instanceof Error ? e.message : 'Failed to load');
+    const toErr = (e: unknown) => `Failed to load: ${describeFailure(e).message}`;
 
     Promise.all([
       apiFetch<ConfigInfo>('/api/config').then(
