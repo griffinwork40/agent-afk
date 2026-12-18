@@ -26,8 +26,7 @@
  * @module agent/tools/operator-denied.slots
  */
 
-import { existsSync, readFileSync } from 'node:fs';
-import { jsonConfigTierPaths } from '../../cli/config/json-tier-paths.js';
+import { readJsonTiers } from '../../config/json-tier-read.js';
 import { getSlotBindings, resolveBinding, SLOT_NAMES, type SlotName } from '../session/model-slots.js';
 import { parseDisabledTools } from './operator-denied.js';
 
@@ -54,14 +53,10 @@ export function slotForActiveModel(model: unknown): SlotName | undefined {
 /** Per-tier raw entries for `slot`, in tier order. Unreadable tiers are skipped. */
 function tierEntries(slot: SlotName): Array<{ path: string; value: unknown }> {
   const out: Array<{ path: string; value: unknown }> = [];
-  for (const { path } of jsonConfigTierPaths()) {
-    if (!existsSync(path)) continue;
-    try {
-      const bySlot = rawBySlot(JSON.parse(readFileSync(path, 'utf8')));
-      if (bySlot && Object.hasOwn(bySlot, slot)) out.push({ path, value: bySlot[slot] });
-    } catch {
-      // Malformed JSON is already reported by the global tools.disabled resolver.
-    }
+  for (const read of readJsonTiers()) {
+    if (read.status !== 'ok') continue; // absent/malformed/not-object: already reported by the global tools.disabled resolver
+    const bySlot = rawBySlot(read.value);
+    if (bySlot && Object.hasOwn(bySlot, slot)) out.push({ path: read.path, value: bySlot[slot] });
   }
   return out;
 }

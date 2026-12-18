@@ -25,9 +25,9 @@
  * @module agent/session/default-model
  */
 
-import { existsSync, readFileSync } from 'node:fs';
 import { env } from '../../config/env.js';
-import { jsonConfigTierPaths, TIER_LABELS, type JsonConfigTier } from '../../config/json-tier-paths.js';
+import { TIER_LABELS, type JsonConfigTier } from '../../config/json-tier-paths.js';
+import { firstLoadedTier, readJsonTiers } from '../../config/json-tier-read.js';
 import { isValidModel } from './model-resolution.js';
 import type { AgentModelInput } from '../types.js';
 
@@ -47,32 +47,19 @@ export interface ResolvedDefaultModel {
   readonly shadowedJson?: { readonly value: string; readonly tier: JsonConfigTier; readonly path: string };
 }
 
-/** Parse one config file; undefined when absent or not a loadable JSON object. */
-function readTier(path: string): Record<string, unknown> | undefined {
-  if (!existsSync(path)) return undefined;
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(path, 'utf-8'));
-    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : undefined;
-  } catch {
-    // Malformed: the loader warns and falls through to the next tier; so do we
-    // (silently, because this runs where warnings would corrupt output).
-    return undefined;
-  }
-}
-
-/** The JSON-tier model, applying the loader's file-level selection. */
+/**
+ * The JSON-tier model, applying the loader's file-level selection: the first
+ * tier that parses to an object supplies the whole config. Malformed files fall
+ * through silently (the loader warns; this runs where a warning would corrupt
+ * output).
+ */
 function resolveJsonModel(): { value: string; tier: JsonConfigTier; path: string } | undefined {
-  for (const { tier, path } of jsonConfigTierPaths()) {
-    const obj = readTier(path);
-    if (obj === undefined) continue;
-    const raw = obj['model'];
-    if (typeof raw !== 'string' || raw.length === 0) return undefined;
-    const lowered = raw.toLowerCase();
-    return { value: isValidModel(lowered) ? lowered : raw, tier, path };
-  }
-  return undefined;
+  const first = firstLoadedTier(readJsonTiers());
+  if (first === undefined) return undefined;
+  const raw = first.value['model'];
+  if (typeof raw !== 'string' || raw.length === 0) return undefined;
+  const lowered = raw.toLowerCase();
+  return { value: isValidModel(lowered) ? lowered : raw, tier: first.tier, path: first.path };
 }
 
 /** Resolve the effective default model and the tier that supplied it. */

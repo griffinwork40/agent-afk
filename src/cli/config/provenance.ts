@@ -27,7 +27,7 @@
  * @module cli/config/provenance
  */
 
-import { readFileSync, existsSync } from 'fs';
+import { readJsonFile } from '../../config/json-tier-read.js';
 import { getEnvVarMeta, getEnvVarValue, isEnvVarSet } from '../../config/env.js';
 import { getAtPath } from '../../config/settable-keys.js';
 import { maskSecret } from '../../config/mutate.js';
@@ -173,18 +173,11 @@ export function shadowNote(prov: ConfigProvenance): string | undefined {
  * answers "what is literally in my file", not "what will load".
  */
 function readRawJsonFile(file: string): Record<string, unknown> | undefined {
-  if (!existsSync(file)) return undefined;
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(file, 'utf-8'));
-    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : undefined;
-  } catch {
-    // A malformed file is skipped by the loader too (json-tier.ts falls through
-    // on parse error), so skipping it here keeps provenance consistent with
-    // what will actually load rather than throwing into the menu render.
-    return undefined;
-  }
+  // absent / malformed / not-object all read as "no file": the loader falls
+  // through a malformed file too, so provenance stays consistent with what
+  // will actually load rather than throwing into the menu render.
+  const read = readJsonFile(file);
+  return read.status === 'ok' ? read.value : undefined;
 }
 
 /**
