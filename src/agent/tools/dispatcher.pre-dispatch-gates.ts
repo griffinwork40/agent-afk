@@ -12,7 +12,9 @@
  *  2b. Read-only-bash gate (classifyBashCommand)
  *  2c. Repeat-loop circuit breaker
  *  2c-bis. Enforcing repeat-FAILURE guard
- *  2d. OBSERVE-ONLY suspected-loop telemetry
+ *  2c-ter. Cross-turn repeat-failure suppression
+ *  2d. Pre-flight resource gate (ledger-backed)
+ *  2e. OBSERVE-ONLY suspected-loop telemetry
  *
  * All state that mutates across calls is carried in a
  * {@link PreDispatchGateMutableState} bag owned by the dispatcher and passed
@@ -57,6 +59,12 @@ import { applyHookBlockRepeatGate as applyHookBlockRepeat } from './dispatcher.h
 import { bashCommandDenialReason } from './dispatcher.pre-dispatch-gates.bash.js';
 import { runCanUseTool } from './dispatcher.pre-dispatch-gates.can-use-tool.js';
 export { runCanUseTool } from './dispatcher.pre-dispatch-gates.can-use-tool.js';
+import {
+  DEFAULT_PREFLIGHT_REGISTRY,
+  type PreflightResourceRegistry,
+} from './dispatcher.preflight-resource-gate.js';
+import { checkLedgerGates } from './dispatcher.pre-dispatch-gates.ledger.js';
+export { CROSS_TURN_REPEAT_FAILURE_THRESHOLD } from './dispatcher.pre-dispatch-gates.ledger.js';
 
 // ---------------------------------------------------------------------------
 // Mutable state
@@ -155,11 +163,20 @@ export interface PreDispatchGateDeps {
   /**
    * Session-scoped tool-call ledger reader (#4476). Used by
    * {@link checkCrossTurnRepeatFailure} to detect inter-turn failure spirals
-   * that the per-turn `RepeatFailureGuard` cannot see (it resets each turn).
-   * Optional: when absent the cross-turn check is skipped (backward-compat,
+   * that the per-turn `RepeatFailureGuard` cannot see (it resets each turn),
+   * and by {@link checkPreflightResourceGate} to detect resource-exhaustion
+   * errors before re-dispatching the same tool.
+   * Optional: when absent both ledger-backed checks are skipped (backward-compat,
    * tests that don't need ledger awareness).
    */
   toolCallLedger?: ToolCallLedgerReader;
+  /**
+   * Pre-flight resource gate registry (#4476 item 2). When present, overrides
+   * {@link DEFAULT_PREFLIGHT_REGISTRY} — useful for tests and custom deployments
+   * that want a different set of tool-family preconditions.
+   * When absent, {@link DEFAULT_PREFLIGHT_REGISTRY} is used.
+   */
+  preflightRegistry?: PreflightResourceRegistry;
 }
 
 // ---------------------------------------------------------------------------
@@ -442,104 +459,6 @@ export function replayObserveSuspectedLoopPostGate(
   observeSuspectedLoop(call, deps);
 }
 
-// ---------------------------------------------------------------------------
-// Cross-turn repeat-failure suppression (#4476 item 3)
-// ---------------------------------------------------------------------------
-
-/**
- * Minimum number of cross-turn error observations of the SAME normalized call
- * required before the cross-turn suppressor fires.
- *
- * The per-turn {@link RepeatFailureGuard} already fires at 3 consecutive
- * within-turn failures. This threshold is set higher (5) so the cross-turn
- * suppressor catches inter-turn spirals (the same call failing across multiple
- * rounds, with a fresh per-turn guard each time) without blocking a tool that
- * occasionally recovers between turns. Five cross-turn failures at the same
- * fingerprint is a strong signal that the environment problem is persistent,
- * not transient.
- */
-export const CROSS_TURN_REPEAT_FAILURE_THRESHOLD = 5;
-
-/**
- * Cross-turn repeat-failure suppression consumer (#4476 item 3).
- *
- * Consults the session-scoped {@link ToolCallLedger} for prior observations of
- * this exact call. If the call has accumulated at least
- * {@link CROSS_TURN_REPEAT_FAILURE_THRESHOLD} error results across the last N
- * turns (the ledger's configured turn window), the call is refused with a hint
- * that quotes the most recent failure — without executing it again.
- *
- * This complements the per-turn {@link RepeatFailureGuard}: that guard resets
- * between turns and catches within-turn streaks; this one spans turns and
- * catches cross-turn spirals where the model retries the same failing call in
- * successive rounds.
- *
- * Returns the blocking `ToolResult` when the threshold is reached, or `null`
- * to proceed. Never throws — a ledger lookup failure degrades gracefully to
- * `null` (allow the call through).
- *
- * Invariant: observe-only gate. It reads the ledger but never writes it;
- * writes happen only via `noteSettledOutcome` after the call settles.
- *
- * @internal Called only from {@link runPreDispatchGates}.
- */
-function checkCrossTurnRepeatFailure(
-  call: ToolCall,
-  ledger: ToolCallLedgerReader,
-  exempt: ReadonlySet<string>,
-): ToolResult | null {
-  if (exempt.has(call.name)) return null;
-  let history;
-  try {
-    history = ledger.lookup(call);
-  } catch {
-    // Failure-isolated: a throwing ledger must never block execution.
-    return null;
-  }
-  if (history.length < CROSS_TURN_REPEAT_FAILURE_THRESHOLD) return null;
-  // Count only errors AFTER the last success, mirroring RepeatFailureGuard's
-  // "success clears the streak" contract. Without this, 5 alternating
-  // fail/success pairs would trigger the gate even though the most recent call
-  // succeeded — a false positive the per-turn guard explicitly avoids.
-  const lastSuccessIdx = history.reduce(
-    (best, e, i) => (e.result.isError !== true ? i : best),
-    -1,
-  );
-  const tail = lastSuccessIdx === -1 ? history : history.slice(lastSuccessIdx + 1);
-  const errorCount = tail.filter((e) => e.result.isError === true).length;
-  if (errorCount < CROSS_TURN_REPEAT_FAILURE_THRESHOLD) return null;
-  // Quote the most recent error for actionability (same pattern as per-turn guard).
-  // Sanitize before reflecting: strip ANSI escape sequences and C0/C1 control
-  // bytes so adversarial tool output cannot inject terminal sequences through
-  // the gate-issued ToolResult (prompt-injection amplification vector).
-  const lastError = [...tail].reverse().find((e) => e.result.isError === true);
-  const rawSummary = lastError
-    ? lastError.result.content.split('\n').find((l) => l.trim() !== '')?.trim() ?? ''
-    : '';
-  // Strip ESC-prefixed sequences then bare C0/C1/DEL bytes, then collapse spaces.
-  const sanitized = rawSummary
-    // eslint-disable-next-line no-control-regex
-    .replace(/\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, '')
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\x00-\x1F\x7F-\x9F]/g, ' ')
-    .replace(/ {2,}/g, ' ')
-    .trim();
-  const truncated = sanitized.length > 240 ? `${sanitized.slice(0, 240)}…` : sanitized;
-  debugLog(
-    `[cross-turn-repeat-failure #4476] refused ${call.name} after ${errorCount} cross-turn errors`,
-  );
-  return {
-    content:
-      `Cross-turn repeat-failure: "${call.name}" has failed ${errorCount} times across recent turns ` +
-      `with the same arguments, so this call was NOT executed again. The last failure was: ` +
-      `${truncated}\n\n` +
-      `Retrying it verbatim will fail the same way. Fix the underlying cause, change the ` +
-      `arguments, use a different tool, or stop and report the blocker.`,
-    isError: true,
-    failureClass: 'repeat-failure',
-  };
-}
-
 /**
  * Options for {@link runPreDispatchGates}.
  */
@@ -729,29 +648,21 @@ export async function runPreDispatchGates(
     if (failureRefusal) return failureRefusal;
   }
 
-  // 2c-ter. Cross-turn repeat-failure suppression (#4476 item 3). Consults
-  // the session-scoped ToolCallLedger for prior error observations spanning
-  // multiple turns. The per-turn guard (2c-bis) only sees within-turn
-  // consecutive failures and resets each round; this gate catches inter-turn
-  // spirals where the same call fails across successive rounds. Read-only
-  // from the ledger; writes happen in noteSettledOutcome after the call
-  // settles.
-  // Skipped on the parallel-gate path (parallelSafe) to match the asymmetric
-  // enforcement of sibling gates 2c and 2c-bis, which also skip on
-  // parallelSafe. Although lookup() is a pure read and cannot race, applying
-  // an enforcing gate only on the sequential path keeps the enforcement model
-  // consistent: the gate fires when the sequential path catches it, and the
-  // parallel-safe path runs the full set of calls without interference.
+  // 2c-ter + 2d. Session-scoped ledger gates (sequential path only).
+  // 2c-ter: cross-turn repeat-failure suppression; 2d: pre-flight resource gate.
+  // Both are read-only from the ledger and skipped on the parallel-gate path
+  // for consistency with 2c-bis. See checkLedgerGates for the per-step details.
   if (!opts?.parallelSafe && deps.toolCallLedger !== undefined) {
-    const crossTurnRefusal = checkCrossTurnRepeatFailure(
+    const ledgerRefusal = checkLedgerGates(
       call,
       deps.toolCallLedger,
       repeatBreakerExemptTools,
+      deps.preflightRegistry ?? DEFAULT_PREFLIGHT_REGISTRY,
     );
-    if (crossTurnRefusal) return crossTurnRefusal;
+    if (ledgerRefusal) return ledgerRefusal;
   }
 
-  // 2d. OBSERVE-ONLY suspected-loop telemetry (forked children only). Records
+  // 2e. OBSERVE-ONLY suspected-loop telemetry (forked children only). Records
   // the fingerprint and emits a `suspected_loop` trace signal on first
   // recurrence past threshold. Pure observability — never blocks, never
   // alters the result, never changes control flow. Runs after the repeat
@@ -759,6 +670,8 @@ export async function runPreDispatchGates(
   // Skipped on the parallel-gate path: the loop detector is observe-only,
   // so skipping it here loses no enforcing signal; the sequential path still
   // runs it.
+  // Note: this is step 2e (renumbered from 2d after the preflight resource gate
+  // was inserted as step 2d in #4476).
   if (!opts?.parallelSafe) {
     observeSuspectedLoop(call, deps);
   }

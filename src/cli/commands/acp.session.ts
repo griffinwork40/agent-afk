@@ -7,7 +7,7 @@ import { wireExecutors } from '../../agent/session/wire-executors.js';
 import { ensurePluginEntrypointsLoaded } from '../../agent/tools/skill-bridge.js';
 import { createDefaultHookRegistry } from '../../agent/default-hook-registry.js';
 import { loadHooksConfig } from '../../agent/hooks/config-loader.js';
-import { MemoryStore, injectHotMemory, injectEpisodeRecall } from '../../agent/memory/index.js';
+import { MemoryStore, injectHotMemory, injectEpisodeRecall, injectProjectRecall } from '../../agent/memory/index.js';
 import { StateStore } from '../../agent/state/state-store.js';
 import { getStateDatabasePath } from '../../paths.js';
 import { createDefaultTraceWriter } from '../../agent/trace/factory.js';
@@ -119,7 +119,7 @@ export async function buildAcpSession(opts: AcpSessionOptions): Promise<AcpSessi
     // Companion/goal injection remains intentionally omitted: those carry
     // additional state dependencies unrelated to ACP (see issue #4725).
     const session = new AgentSession(
-      injectEpisodeRecall(injectHotMemory({
+      injectProjectRecall(injectEpisodeRecall(injectHotMemory({
         model,
         surface: 'cli',
         apiKey,
@@ -150,7 +150,7 @@ export async function buildAcpSession(opts: AcpSessionOptions): Promise<AcpSessi
         ...(traceWriter !== undefined ? { traceWriter } : {}),
         ...(opts.resume !== undefined ? { resume: opts.resume } : {}),
         ...(opts.sessionId !== undefined ? { sessionId: opts.sessionId } : {}),
-      }), undefined, cwd, memoryStore),
+      }), undefined, cwd, memoryStore), undefined, cwd, memoryStore),
       traceWriter,
     );
     bindParent(session);

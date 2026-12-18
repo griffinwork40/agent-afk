@@ -57,6 +57,7 @@ import { resolveModelId } from '../../session/model-resolution.js';
 import { slotDenyKey } from '../../tools/operator-denied.slots.js';
 import { collectSupportedCommands } from '../shared/supported-commands.js';
 import { TurnTrace } from '../shared/turn-trace.js';
+import { RequestTurn } from '../shared/request-trace.js';
 import { debugLog } from '../../../utils/debug.js';
 import {
   formatAuthDiagnostic,
@@ -231,6 +232,7 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
    * so `applyAndSyncSteering` can call `addPaused` on it.
    */
   private _turnTrace: TurnTrace | undefined;
+  private inboundTurn = 0;
 
   /** Live getter — always reflects the current turn's bracket (or undefined). */
   get turnTrace(): TurnTrace | undefined { return this._turnTrace; }
@@ -405,7 +407,10 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
     // tool handlers snapshot files before mutation.
     const checkpointId = this.checkpoint.begin(this.toolDispatcher, userMessageId);
 
-    const trace = new TurnTrace(controller.signal, this.traceWriter, 'openai-compatible');
+    const requests = new RequestTurn(taskId);
+    requests.turn = ++this.inboundTurn;
+    requests.parentTurnId = this.opts.config.parentTurnId;
+    const trace = new TurnTrace(controller.signal, this.traceWriter, 'openai-compatible', requests);
     this._turnTrace = trace;
     this.toolDispatcher?.setTurnTrace?.(trace);
     this.fastTier.beginTurn(this.currentModel);

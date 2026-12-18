@@ -43,7 +43,7 @@ Usage: `afk [options] [command]`
 | `provider` | Provider diagnostics and configuration |
 | `completion` | Emit shell completion script (zsh\|bash\|fish) |
 | `telegram` | Manage the Agent AFK Telegram bot (setup, start, stop, status) |
-| `gmail` | Manage Gmail configuration for AFK (gog CLI auth layer) |
+| `gmail` | Manage Gmail accounts and access for AFK |
 | `farm` | Run a task across N speculative git worktree branches in parallel |
 | `worktree` | Manage git worktrees created by afk |
 | `branch` | Manage remote branches created by afk worktrees |
@@ -1245,7 +1245,7 @@ Guide: [telegram](/surfaces/telegram)
 
 ## `afk gmail`
 
-Manage Gmail configuration for AFK (gog CLI auth layer)
+Manage Gmail accounts and access for AFK
 
 Usage: `afk gmail [options] [command]`
 
@@ -1259,14 +1259,19 @@ Usage: `afk gmail [options] [command]`
 
 | Command | Description |
 | --- | --- |
-| `check` | Check gog install status and authenticated Gmail accounts; emit JSON &#123;installed, gogVersion?, accounts: [&#123;email, valid, hasGmail, scopes&#125;]&#125; |
-| `accounts` | List authenticated Gmail accounts in a human-readable format |
-| `set-default` | Persist AFK_GMAIL_DEFAULT_ACCOUNT=&lt;email&gt; to ~/.afk/config/afk.env; emit JSON &#123;ok, path&#125; |
-| `set-accounts` | Persist AFK_GMAIL_ACCOUNTS=&lt;comma-sep allowlist&gt; to ~/.afk/config/afk.env; emit JSON &#123;ok, path&#125; |
+| `check` | Show gog inventory, Gmail policy and verified access as JSON |
+| `accounts` | List authenticated Gmail accounts and verified access |
+| `install` | Install a managed copy of gog |
+| `verify` | Try a live Gmail read for this account only |
+| `configure` | Replace Gmail policy; &#123;"accounts":[]&#125; disables all accounts |
+| `import-client` | Store a Google OAuth desktop client in gog (terminal only) |
+| `authorize` | Authorize Gmail read access in a browser (terminal only) |
+| `set-default` | Set legacy AFK_GMAIL_DEFAULT_ACCOUNT |
+| `set-accounts` | Set legacy AFK_GMAIL_ACCOUNTS allowlist |
 
 ## `afk gmail check`
 
-Check gog install status and authenticated Gmail accounts; emit JSON &#123;installed, gogVersion?, accounts: [&#123;email, valid, hasGmail, scopes&#125;]&#125;
+Show gog inventory, Gmail policy and verified access as JSON
 
 Usage: `afk gmail check [options]`
 
@@ -1278,7 +1283,7 @@ Usage: `afk gmail check [options]`
 
 ## `afk gmail accounts`
 
-List authenticated Gmail accounts in a human-readable format
+List authenticated Gmail accounts and verified access
 
 Usage: `afk gmail accounts [options]`
 
@@ -1288,9 +1293,96 @@ Usage: `afk gmail accounts [options]`
 | --- | --- | --- |
 | `-h, --help` | display help for command |  |
 
+## `afk gmail install`
+
+Install a managed copy of gog
+
+Usage: `afk gmail install [options]`
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `--yes` | Approve installation |  |
+| `-h, --help` | display help for command |  |
+
+## `afk gmail verify`
+
+Try a live Gmail read for this account only
+
+Usage: `afk gmail verify [options] <email>`
+
+### Arguments
+
+| Argument | Description | Default |
+| --- | --- | --- |
+| `<email>` |  |  |
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `-h, --help` | display help for command |  |
+
+## `afk gmail configure`
+
+Replace Gmail policy; &#123;"accounts":[]&#125; disables all accounts
+
+Usage: `afk gmail configure [options] <json>`
+
+### Arguments
+
+| Argument | Description | Default |
+| --- | --- | --- |
+| `<json>` |  |  |
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `--allow-send` | Approve read-send accounts and persist AFK_GMAIL_ALLOW_SEND=1 |  |
+| `-h, --help` | display help for command |  |
+
+## `afk gmail import-client`
+
+Store a Google OAuth desktop client in gog (terminal only)
+
+Usage: `afk gmail import-client [options] <file>`
+
+### Arguments
+
+| Argument | Description | Default |
+| --- | --- | --- |
+| `<file>` |  |  |
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `-h, --help` | display help for command |  |
+
+## `afk gmail authorize`
+
+Authorize Gmail read access in a browser (terminal only)
+
+Usage: `afk gmail authorize [options] <email>`
+
+### Arguments
+
+| Argument | Description | Default |
+| --- | --- | --- |
+| `<email>` |  |  |
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `--allow-send` | Request Gmail send scope too; does not change AFK policy |  |
+| `-h, --help` | display help for command |  |
+
 ## `afk gmail set-default`
 
-Persist AFK_GMAIL_DEFAULT_ACCOUNT=&lt;email&gt; to ~/.afk/config/afk.env; emit JSON &#123;ok, path&#125;
+Set legacy AFK_GMAIL_DEFAULT_ACCOUNT
 
 Usage: `afk gmail set-default [options] <email>`
 
@@ -1308,7 +1400,7 @@ Usage: `afk gmail set-default [options] <email>`
 
 ## `afk gmail set-accounts`
 
-Persist AFK_GMAIL_ACCOUNTS=&lt;comma-sep allowlist&gt; to ~/.afk/config/afk.env; emit JSON &#123;ok, path&#125;
+Set legacy AFK_GMAIL_ACCOUNTS allowlist
 
 Usage: `afk gmail set-accounts [options] <emails...>`
 

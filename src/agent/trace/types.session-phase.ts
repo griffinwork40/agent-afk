@@ -44,6 +44,9 @@ export type SessionPhaseName =
   | 'loop_start'
   | 'loop_end'
   | 'model_ttfb'
+  // Per stream attempt, joined to model_ttfb by metadata.requestId (docs/afk-witness.md).
+  | 'model_request_start'
+  | 'model_request_done'
   | 'context_pressure_wind_down'
   | 'context_pressure_relief'
   | 'catalog_model_upgrade'
@@ -483,9 +486,18 @@ export interface SessionPhasePayload {
    * `'main'` for a top-level session, `'subagent'` for a forked child
    * (derived from `parentSessionId`). Answers "main session or subagent?"
    * orthogonally to `origin` — a subagent forked under a Telegram session is
-   * `{ origin: 'telegram', actor: 'subagent' }`.
+   * `{ origin: 'telegram', actor: 'subagent' }`. Also set on
+   * `session_id_assigned`, derived there from `subagentId` instead (a stub-
+   * parented fork has no `parentSessionId`). Absent on older traces.
    */
   actor?: 'main' | 'subagent';
+  /**
+   * The emitting fork's own subagent id. Set ONLY on `session_id_assigned`
+   * events written by a forked child into its parent's trace, so readers can
+   * tell a child's provider id from the root's. Absent for a top-level session
+   * and on older traces.
+   */
+  subagentId?: string;
   /**
    * Provider-issued session id. Set ONLY on `session_id_assigned` events —
    * the canonical durable bridge between a trace file (keyed by its directory

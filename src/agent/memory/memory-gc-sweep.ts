@@ -34,7 +34,7 @@
  * @module agent/memory/memory-gc-sweep
  */
 
-import Database from 'better-sqlite3';
+import { openDatabase } from '../storage/open-database.js';
 import { configureSqliteConnection } from '../storage/sqlite.js';
 import { existsSync } from 'node:fs';
 import { stat, writeFile, mkdir } from 'node:fs/promises';
@@ -226,9 +226,9 @@ export async function sweepMemoryGc(
     // unreachable and leaving behind an artifact.
     if (!existsSync(dbPath)) return noop('no-db');
 
-    let db: InstanceType<typeof Database>;
+    let db: ReturnType<typeof openDatabase>;
     try {
-      db = new Database(dbPath, { fileMustExist: true });
+      db = openDatabase(dbPath, { fileMustExist: true });
     } catch {
       return noop('no-db');
     }
