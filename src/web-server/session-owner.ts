@@ -64,11 +64,11 @@ export interface SessionOwnerOptions {
   /**
    * Permission mode for browser-started sessions.
    *
-   * Default: 'bypassPermissions' (changed in #5166, 2026-11-20). Prior to
-   * #5166 the default was 'default' (real approvals). The approval card UI
-   * and route still exist and function when this is overridden, but a
-   * default web session never raises an approval. Use 'default' here to
-   * restore per-tool consent gates.
+   * Default: 'bypassPermissions'. #5166 (2026-11-20) removed the old
+   * 'default' mode (per-tool approval prompts) and made bypass the baseline
+   * on every surface, so a default web session never raises a tool-permission
+   * prompt. The approval card UI and route remain and still carry the
+   * model's questions (ask_question).
    */
   permissionMode?: PermissionMode;
   /**

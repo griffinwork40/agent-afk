@@ -14,14 +14,17 @@ Target column = the stage that delivers the row (S0 generic command route + text
 session-control service, S2 structured output blocks + renderer registry, S3 choice-requests + progress events,
 S4 session lifecycle, S5 Telegram adoption, UX = dashboard-native work).
 
-Baseline measured 2026-12-18 on main @ 4288c9dc9; "Web now" reflects implemented Stages 1–4,
-not the original 2026-10-21 baseline. `/clear`, `/model`, `/name`, `/thinking`, `/fast` and
-`/compact` use canonical session controls; Stage 2 renders shared usage/tokens/MCP reads as
-structured blocks. Stage 3 adds browser choice requests and live progress: bare `/model` opens a
-picker, and `/rewind` selects a previous prompt and prefills the composer. Rewind also replaces
-the durable browser transcript projection with retained journal history. Stage 4 adds `/fork`,
-`/resume`, and `/exit`. Retry and edit-and-resend land via `POST /api/sessions/:id/rewind`
-(separate from the `/rewind` slash-command picker). Telegram remains Stage 5.
+Baseline measured 2026-10-21 on main @ 1c846bee0; “Web now” reflects implemented Stages 1–4,
+not the baseline. A partial re-verification on 2026-12-18 (PR #5911) corrected the rows for
+`/subagent-model`, `/persistent`, `/global`, `/afk` (removed), approvals and retry/edit; every
+other row is as last recorded and may have drifted. `/clear`, `/model`, `/name`, `/thinking`,
+`/fast` and `/compact` use canonical session controls; Stage 2 renders shared usage/tokens/MCP
+reads as structured blocks. Stage 3 adds browser choice requests and live progress: bare
+`/model` opens a picker, and `/rewind` selects a previous prompt and prefills the composer.
+Rewind also replaces the durable browser transcript projection with retained journal history.
+Stage 4 adds `/fork`, `/resume`, and `/exit`. Retry and edit-and-resend land via
+`POST /api/sessions/:id/rewind` (separate from the `/rewind` slash-command picker). Telegram
+remains Stage 5.
 
 ## Slash commands (60 built-in)
 
@@ -93,7 +96,7 @@ Skill commands (plugin, user, builtin, marketplace): **DONE** via `classifySlash
 | Streaming markdown, tool cards, diffs, thinking | DONE | | |
 | Interrupt (Ctrl+C) | DONE | | Stop button |
 | Queued messages while busy | DONE | | queue panel (reorder/edit) |
-| Approvals: confirm/text/choice/multi_choice | PARTIAL | | approval cards exist and function; default web session never raises an approval (bypassPermissions default since #5166, 2026-11-20); set `permissionMode: 'default'` in `SessionOwnerOptions` to restore per-tool consent |
+| Approvals: confirm/text/choice/multi_choice | DONE | | question cards (confirm / text / choice / multi_choice) render and answer; test: `dashboard/src/components/approval-cards.test.tsx`. Tool-permission prompts are a separate matter: `bypassPermissions` has been the baseline on every surface since #5166 (2026-11-20), which removed the `default` mode, so a default web session never raises one |
 | Approvals: number | DONE | S0 | number input card |
 | @file mentions | DONE | | |
 | Slash autocomplete | DONE | | |
