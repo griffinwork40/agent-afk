@@ -12,7 +12,9 @@
  * Invariants (shared by every provider loop that wires this):
  *   1. Recovery fires ONLY when a tool call was in flight at truncation. A
  *      truncated plain-text reply keeps the pre-#5905 behaviour (turn ends
- *      with the truncation notice).
+ *      with the truncation notice). A provider may also report a tool call
+ *      it can only infer (`hiddenToolCall`): some servers buffer a call until
+ *      it is complete and stream nothing for one that was cut.
  *   2. At most {@link MAX_CONSECUTIVE_TRUNCATION_RECOVERIES} recoveries in a
  *      row; a completed (non-truncated) model reply resets the count. The next
  *      consecutive truncation ends the turn exactly as before.
@@ -39,9 +41,10 @@ export function shouldRecoverTruncatedToolCall(
   stopReason: string | null | undefined,
   droppedToolNames: readonly string[],
   consecutiveRecoveries: number,
+  hiddenToolCall = false,
 ): boolean {
   return isTruncationStopReason(stopReason)
-    && droppedToolNames.length > 0
+    && (droppedToolNames.length > 0 || hiddenToolCall)
     && consecutiveRecoveries < MAX_CONSECUTIVE_TRUNCATION_RECOVERIES;
 }
 
@@ -53,8 +56,11 @@ export function shouldRecoverTruncatedToolCall(
 export function truncationRecoveryMessage(droppedToolNames: readonly string[], limit?: number): string {
   const names = [...new Set(droppedToolNames)].join(', ');
   const cap = limit !== undefined && limit > 0 ? `the output limit of ${limit} tokens` : 'the output limit';
+  // No names: the server buffered the call and never reported it (see
+  // hiddenToolCallWasCut in the openai-compatible wiring).
+  const what = names.length > 0 ? `The unfinished ${names} tool call` : 'The tool call you were writing';
   return (
-    `Your previous reply was cut off at ${cap}. The unfinished ${names} tool call was not executed. ` +
+    `Your previous reply was cut off at ${cap}. ${what} was not executed. ` +
     'Continue from here with smaller steps: write large files in several parts (write_file for the first ' +
     'part, then edit_file or shell appends), and keep each tool call well under the limit.'
   );

@@ -57,13 +57,44 @@ export function truncatedToolNames(state: StreamState): string[] {
  * another model round instead of ending the turn; `false` leaves history
  * untouched so the caller's existing terminal path runs unchanged.
  */
+/** Share of the reply's output tokens that must be unaccounted for (see below). */
+const HIDDEN_OUTPUT_MIN_SHARE = 0.5;
+
+/**
+ * True when a truncated reply spent most of its output on something the server
+ * never streamed, which in a tool-calling turn means a tool call.
+ *
+ * External constraint: some OpenAI-compatible servers buffer a tool call until
+ * it is complete. A call cut off by the cap then leaves NO `tool_calls` delta:
+ * only a short lead-in text and a `completion_tokens` count at the cap.
+ * Observed on oMLX: 2,000 output tokens used, about 30 visible, zero tool-call
+ * deltas, so `truncatedToolNames` is empty and the turn ended.
+ *
+ * The test is deliberately strict. Visible characters are counted as one token
+ * each (an over-estimate for every script), reasoning tokens the server
+ * reports are not counted as hidden, and at least half the output must be
+ * unaccounted for. A truncated plain-text answer never qualifies.
+ */
+export function hiddenToolCallWasCut(state: StreamState): boolean {
+  if (!isTruncationStopReason(state.finishReason)) return false;
+  if (finalizedToolCalls(state).length > 0) return false;
+  const usage = state.usage as
+    | { completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number } }
+    | null;
+  const used = (usage?.completion_tokens ?? 0) - (usage?.completion_tokens_details?.reasoning_tokens ?? 0);
+  if (used <= 0) return false;
+  const visibleUpperBound = state.assistantText.length + state.reasoningText.length;
+  return visibleUpperBound < used * HIDDEN_OUTPUT_MIN_SHARE;
+}
+
 export function recoverTruncatedToolCall(
   ctx: TruncationRecoveryContext,
   state: StreamState,
   droppedToolNames: string[],
   recovery: TruncationRecoveryState,
 ): boolean {
-  if (!shouldRecoverTruncatedToolCall(state.finishReason, droppedToolNames, recovery.consecutive)) {
+  const hidden = droppedToolNames.length === 0 && hiddenToolCallWasCut(state);
+  if (!shouldRecoverTruncatedToolCall(state.finishReason, droppedToolNames, recovery.consecutive, hidden)) {
     return false;
   }
   recovery.consecutive += 1;
@@ -80,7 +111,7 @@ export function recoverTruncatedToolCall(
   emitTruncationRecovery(ctx.traceWriter, {
     provider: 'openai-compatible',
     attempt: recovery.consecutive,
-    toolNames: droppedToolNames,
+    toolNames: hidden ? ['(not reported by the server)'] : droppedToolNames,
     stopReason: state.finishReason,
   });
   return true;

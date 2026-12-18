@@ -59,10 +59,24 @@ function truncatedToolRound(text = 'writing the file now'): OpenAIChunk[] {
   ];
 }
 
+/** A plain-text answer that really is 16,000 tokens long (about 3.5 characters per token). */
+const LONG_ANSWER = 'a long partial answer. '.repeat(2500);
+
 function truncatedTextRound(): OpenAIChunk[] {
   return [
-    { choices: [{ delta: { content: 'a long partial answer' } }] },
+    { choices: [{ delta: { content: LONG_ANSWER } }] },
     { choices: [{ delta: {}, finish_reason: 'length' }], usage },
+  ];
+}
+
+/**
+ * What a server that buffers tool calls sends when the cap cuts one off: a
+ * short lead-in, no tool_calls delta at all, and usage at the cap (oMLX).
+ */
+function hiddenToolCallRound(): OpenAIChunk[] {
+  return [
+    { choices: [{ delta: { content: "I'll create the file directly with write_file." } }] },
+    { choices: [{ delta: {}, finish_reason: 'length' }], usage: { prompt_tokens: 38928, completion_tokens: 2000, total_tokens: 40928 } },
   ];
 }
 
@@ -192,6 +206,37 @@ describe('openai-compatible truncation recovery (#5905)', () => {
     expect(completed(events).usage.stopReason).toBe('length');
   });
 
+  it('(e) recovers when the server buffered the cut tool call and streamed nothing for it', async () => {
+    script = [hiddenToolCallRound(), stopRound('done in parts')];
+    const events = await run(2000);
+
+    expect(requests).toHaveLength(2);
+    const recovery = recoveryMessages(requests[1]!);
+    expect(recovery).toHaveLength(1);
+    expect(recovery[0]!.content).toContain('cut off at the output limit of 2000 tokens');
+    expect(recovery[0]!.content).toContain('The tool call you were writing was not executed');
+    expectNoOrphanToolCalls(requests[1]!);
+    expect(assistantTexts(events)).toEqual(['done in parts']);
+    expect(completed(events).usage.stopReason).toBe('stop');
+    const rows = traceRows.filter((r) => r.payload.phase === 'truncation_recovery');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.payload.metadata).toMatchObject({ attempt: 1, toolNames: '(not reported by the server)' });
+  });
+
+  it('(f) hidden-output inference ignores output the server reports as reasoning', async () => {
+    script = [[
+      { choices: [{ delta: { content: 'short answer, cut' } }] },
+      {
+        choices: [{ delta: {}, finish_reason: 'length' }],
+        usage: { prompt_tokens: 10, completion_tokens: 2000, total_tokens: 2010, completion_tokens_details: { reasoning_tokens: 1990 } },
+      } as unknown as OpenAIChunk,
+    ]];
+    const events = await run(2000);
+
+    expect(requests).toHaveLength(1);
+    expect(completed(events).usage.stopReason).toBe('length');
+  });
+
   it('(c) leaves a truncated plain-text reply unchanged (turn ends with the notice)', async () => {
     script = [truncatedTextRound()];
     const events = await run(16000);
@@ -199,7 +244,7 @@ describe('openai-compatible truncation recovery (#5905)', () => {
     expect(requests).toHaveLength(1);
     const texts = assistantTexts(events);
     expect(texts).toHaveLength(1);
-    expect(texts[0]).toContain('a long partial answer');
+    expect(texts[0]).toContain('a long partial answer.');
     expect(texts[0]).toContain('allow a longer reply');
     expect(completed(events).usage.stopReason).toBe('length');
     expect(traceRows.some((r) => r.payload.phase === 'truncation_recovery')).toBe(false);
