@@ -463,7 +463,9 @@ async function dispatch(
 
   // ---- config route --------------------------------------------------------
   if (path === '/api/config' && method === 'GET') {
-    handleGetConfig(res, port, host);
+    // D3: pass the server's launch model so Settings shows what --model was
+    // actually used, not the env/config default which may differ.
+    handleGetConfig(res, port, host, owner?.defaultModel);
     return;
   }
 

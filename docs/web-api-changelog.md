@@ -1,35 +1,22 @@
 # Web API Changelog
 
-Wire-format additions and semantic changes to the web server HTTP API.
-Breaking changes are called out explicitly; additive changes are backwards-compatible
-(new fields, new response shapes) and existing clients can ignore them.
+Additive changes to the `afk web` REST API surface.
 
-## 2026-10-23 — `afk/web-chat-fanin` (PR #4334)
+## `GET /api/config` — added `launchModel` field (web-papercuts)
 
-### `GET /api/sessions` — title semantics change (additive)
+**Change:** The response now includes a `launchModel` string field alongside the
+existing `model` field.
 
-- `title` is now a **humanized slug** (e.g. `"Web Chat Fanin"` instead of
-  `"web-chat-fanin"`). Clients that displayed the raw value need no change;
-  clients that parsed the slug format should use the new `titleExplicit` field
-  to distinguish explicit `/name` titles from auto-derived ones.
-- **New field**: `titleExplicit?: boolean` — `true` when the title was set via
-  an explicit `/name` command. When absent or `false`, the title is
-  auto-derived from the session label slug and may change across versions.
+| Field | Meaning |
+|---|---|
+| `model` | The env/config default model (`AFK_MODEL`, `afk.config.json`, etc.) |
+| `launchModel` | The model the server was actually started with (`--model` flag). Falls back to `model` when no flag was passed. |
 
-### `POST /api/sessions/:id/commands` — `CommandResponse.session` (additive)
+**Motivation (D3):** Settings was showing "Default model: opus" while the server
+was started with `--model haiku`. The two fields can differ: `model` reflects the
+env/config hierarchy; `launchModel` is the value the owner process actually uses.
+Clients should display `launchModel` as the active model and may show `model` as
+the configured default when they differ.
 
-- **New field**: `session.nameExplicit?: boolean` — mirrors `titleExplicit`
-  from the sessions list. `true` when the session name was set explicitly via
-  `/name`; absent or `false` when auto-derived.
-
-### `GET /api/models` — structured catalogue (additive)
-
-- **New field**: `groups: ModelGroup[]` — models organised into labelled groups
-  (e.g. `"Claude"`, `"OpenAI"`, `"Local"`) for picker UI rendering. Each group
-  carries `{ label, models: Model[] }`.
-- **New field**: `default?: string` — the model id the server launched with.
-  Clients can pre-select this in the model picker without a separate config
-  endpoint.
-- `POST /api/sessions` and `POST /api/sessions/:id/prompt`: the `model` field
-  is now **optional** (was required). When omitted, the server uses its launch
-  default. Existing clients that always send `model` are unaffected.
+**Compatibility:** Additive; the field is `string | undefined` in the client type
+(`dashboard/src/types/api.ts`) so older clients that do not read it are unaffected.
