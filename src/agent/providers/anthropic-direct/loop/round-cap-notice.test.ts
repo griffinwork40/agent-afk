@@ -215,7 +215,7 @@ describe('anthropic-direct round-cap notice injection', () => {
       undefined, // traceWriter is undefined in this test
       expect.objectContaining({
         phase: 'round_cap_notice_dropped',
-        metadata: expect.objectContaining({ provider: 'anthropic-direct', round: 2 }),
+        metadata: expect.objectContaining({ provider: 'anthropic', round: 2 }),
       }),
     );
   });

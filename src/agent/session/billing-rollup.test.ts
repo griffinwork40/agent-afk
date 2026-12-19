@@ -25,7 +25,7 @@ describe('BillingRollup', () => {
     expect(r.snapshot()).toEqual({
       total: { uncachedInput: 430, cacheRead: 2_300, cacheWrite: 90, output: 17 },
       byProvider: {
-        'anthropic-direct': { uncachedInput: 30, cacheRead: 1_700, cacheWrite: 90, output: 10 },
+        'anthropic': { uncachedInput: 30, cacheRead: 1_700, cacheWrite: 90, output: 10 },
         'openai-compatible': { uncachedInput: 400, cacheRead: 600, cacheWrite: 0, output: 7 },
       },
     });
@@ -44,7 +44,7 @@ describe('BillingRollup', () => {
     r.add(anth(0, 0, 0, 0));
     expect(r.snapshot()).toEqual({
       total: { uncachedInput: 0, cacheRead: 0, cacheWrite: 0, output: 0 },
-      byProvider: { 'anthropic-direct': { uncachedInput: 0, cacheRead: 0, cacheWrite: 0, output: 0 } },
+      byProvider: { 'anthropic': { uncachedInput: 0, cacheRead: 0, cacheWrite: 0, output: 0 } },
     });
   });
 
@@ -65,12 +65,12 @@ describe('BillingRollup', () => {
     r.add(anth(5, 100, 0, 2)); // normal record added alongside
     const snap = r.snapshot()!;
     expect(snap.byProvider['mixed']).toEqual({ uncachedInput: 210, cacheRead: 300, cacheWrite: 50, output: 13 });
-    expect(snap.byProvider['anthropic-direct']).toEqual({ uncachedInput: 5, cacheRead: 100, cacheWrite: 0, output: 2 });
+    expect(snap.byProvider['anthropic']).toEqual({ uncachedInput: 5, cacheRead: 100, cacheWrite: 0, output: 2 });
     expect(snap.total).toEqual({ uncachedInput: 215, cacheRead: 400, cacheWrite: 50, output: 15 });
     // The warn is the behavioral signal that 'mixed' was produced.
     expect(warnSpy).toHaveBeenCalledOnce();
     // Exhaustive key check: no stale 'openai-compatible' key alongside 'mixed'.
-    expect(Object.keys(snap.byProvider).sort()).toEqual(['anthropic-direct', 'mixed']);
+    expect(Object.keys(snap.byProvider).sort()).toEqual(['anthropic', 'mixed']);
     warnSpy.mockRestore();
   });
 });
@@ -103,7 +103,7 @@ describe('AccountingAccumulator billing wiring', () => {
     expect(snap.subagentCompletedCount).toBe(3);
     expect(snap.subagentRunningTokens).toEqual({ input: 30_017, output: 0, cacheRead: 9_005, cacheCreation: 0 });
     expect(snap.subagentBilling?.byProvider).toEqual({
-      'anthropic-direct': { uncachedInput: 10, cacheRead: 5_000, cacheWrite: 0, output: 0 },
+      'anthropic': { uncachedInput: 10, cacheRead: 5_000, cacheWrite: 0, output: 0 },
       'openai-compatible': { uncachedInput: 3_000, cacheRead: 27_000, cacheWrite: 0, output: 0 },
     });
   });
@@ -122,7 +122,7 @@ describe('AccountingAccumulator billing wiring', () => {
     // $0.50 (succeeded) + $9 (cancelled) = $9.50; failed had no costUsd so contributes $0.
     expect(snap.subagentRunningCostUsd).toBe(9.5);
     expect(snap.subagentBilling?.byProvider).toEqual({
-      'anthropic-direct': { uncachedInput: 17, cacheRead: 3, cacheWrite: 1, output: 2 },
+      'anthropic': { uncachedInput: 17, cacheRead: 3, cacheWrite: 1, output: 2 },
       'openai-compatible': { uncachedInput: 6, cacheRead: 4, cacheWrite: 0, output: 1 },
     });
   });
@@ -164,7 +164,7 @@ describe('session_sealed.billing', () => {
     const sealed = writer.events.find((e) => e.kind === 'session_sealed');
     expect(sealed?.kind).toBe('session_sealed');
     if (sealed?.kind !== 'session_sealed') return;
-    expect(sealed.payload.billing?.root?.byProvider['anthropic-direct']?.cacheRead).toBe(100);
+    expect(sealed.payload.billing?.root?.byProvider['anthropic']?.cacheRead).toBe(100);
     expect(sealed.payload.billing?.subagents?.total).toEqual({ uncachedInput: 40, cacheRead: 60, cacheWrite: 0, output: 0 });
     expect(SessionSealedPayloadSchema.safeParse(sealed.payload).success).toBe(true);
   });

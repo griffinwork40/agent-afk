@@ -60,7 +60,7 @@ export class WebSessionControl {
       getFastModeContext: () => ({
         resolvedModelId: resolveModelId(this.stats.model) ?? String(this.stats.model),
         // WebSessionWiring currently explicitly constructs this provider family.
-        providerFamily: 'anthropic-direct',
+        providerFamily: 'anthropic',
         hasCustomEndpoint: this.hasCustomEndpoint,
         executionPath: 'top-level',
       }),

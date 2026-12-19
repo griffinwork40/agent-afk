@@ -29,7 +29,7 @@ import {
   computeSlotBindings,
   setSlotBindings,
 } from '../agent/session/model-slots.js';
-import { providerForModel, type BundledProviderName } from '../agent/providers/index.js';
+import { providerForModel, type ProviderId } from '../agent/providers/index.js';
 import type { PermissionMode } from '../agent/types/sdk-types.js';
 import type { ImportFromConfig, ImportSourceBinary } from '../config/import-sources.js';
 import {
@@ -257,6 +257,6 @@ export function loadConfig(overrides?: Partial<CliConfig>, cwd: string = process
  * provider name (`anthropic` | `openai-compatible`) — useful when CLI
  * surfaces need to tailor error messages to the active backend.
  */
-export function resolvedProviderName(config: CliConfig): BundledProviderName {
+export function resolvedProviderName(config: CliConfig): ProviderId {
   return providerForModel(config.model as string);
 }

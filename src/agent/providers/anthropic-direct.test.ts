@@ -343,8 +343,8 @@ describe('AnthropicDirectProvider', () => {
     installFactory();
   });
 
-  it('exposes name = "anthropic-direct"', () => {
-    expect(new AnthropicDirectProvider().name).toBe('anthropic-direct');
+  it('exposes name = "anthropic"', () => {
+    expect(new AnthropicDirectProvider().name).toBe('anthropic');
   });
 
   it('emits a synthetic session.init event before the first user turn', async () => {
@@ -1917,7 +1917,7 @@ describe('AnthropicDirectProvider', () => {
         self?: { model?: { provider?: string; name?: string }; cwd?: string };
       };
       expect(snapshot.self).toBeDefined();
-      expect(snapshot.self?.model?.provider).toBe('anthropic-direct');
+      expect(snapshot.self?.model?.provider).toBe('anthropic');
       expect(snapshot.self?.model?.name).toBe('claude-sonnet-5');
       expect(snapshot.self?.cwd).toBeDefined();
 

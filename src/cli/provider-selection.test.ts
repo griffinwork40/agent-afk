@@ -10,6 +10,7 @@ describe('selectCliProvider', () => {
     expect(selectCliProvider('openai-compatible')).toBe('openai-compatible');
     expect(selectCliProvider('openai-codex')).toBe('openai-codex');
     expect(selectCliProvider('anthropic-direct')).toBe('anthropic-direct');
+    expect(selectCliProvider('anthropic')).toBe('anthropic');
     expect(selectCliProvider('xai')).toBe('xai');
   });
 
@@ -38,11 +39,17 @@ describe('cliProviderFamily', () => {
     expect(cliProviderFamily('xai-oauth')).toBe('xai-oauth');
   });
 
-  it('defaults to anthropic-direct when nothing is specified', () => {
-    expect(cliProviderFamily(undefined)).toBe('anthropic-direct');
+  it('defaults to anthropic when nothing is specified', () => {
+    expect(cliProviderFamily(undefined)).toBe('anthropic');
   });
 
-  it('defaults to anthropic-direct for anthropic-direct explicit', () => {
-    expect(cliProviderFamily('anthropic-direct')).toBe('anthropic-direct');
+  it('maps the legacy anthropic-direct alias to the canonical anthropic id', () => {
+    expect(cliProviderFamily('anthropic-direct')).toBe('anthropic');
+    expect(cliProviderFamily('anthropic')).toBe('anthropic');
+  });
+
+  it('auto-routes a Claude model to anthropic (no forced provider)', () => {
+    expect(selectCliProvider(undefined, { model: 'opus' })).toBeUndefined();
+    expect(cliProviderFamily(undefined, { model: 'opus' })).toBe('anthropic');
   });
 });
