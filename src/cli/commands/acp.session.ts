@@ -20,6 +20,7 @@ import { connectAcpMcp } from './acp.session.mcp.js';
 import { resolveAcpPrompt } from './acp.session.prompt.js';
 import { createAcpProvider } from './acp.session.provider.js';
 import { AcpSessionResources, onceAcpShutdown } from './acp.session.resources.js';
+import { resolveTopLevelAutoCompact } from '../config/auto-compact.js';
 
 export interface AcpSessionOptions {
   model: AgentModelInput;
@@ -128,6 +129,8 @@ export async function buildAcpSession(opts: AcpSessionOptions): Promise<AcpSessi
         maxTurns,
         isNonInteractive: true,
         permissionMode,
+        // Top-level session: default-on auto-compaction (env > config > 0.45).
+        autoCompact: resolveTopLevelAutoCompact(),
         hookRegistry: createDefaultHookRegistry(
           () => {},
           'cli',

@@ -21,6 +21,7 @@ import { loadSession } from '../cli/session-store.js';
 import { resumeConfigFor } from '../cli/resume-session.js';
 import { type TelegramRoute } from './route.js';
 import type { SessionData } from './session-manager.js';
+import { resolveTopLevelAutoCompact } from '../cli/config/auto-compact.js';
 
 /** Options subset needed to build a session config. */
 export interface SessionBuilderOptions {
@@ -79,6 +80,8 @@ export async function buildAndRegisterSession(
     // prompts are reachable via elicitation. The dispatcher enforces the rest
     // of the predicate structurally (no parent/subagent/non-interactive).
     lspInstallAllowed: true,
+    // Top-level session: default-on auto-compaction (env > config > 0.45).
+    autoCompact: resolveTopLevelAutoCompact(),
     telegramChatId: route.chatId,
     ...(route.threadId !== undefined ? { telegramThreadId: route.threadId } : {}),
     // Wire the per-session idle-wake hook when the SessionManager was

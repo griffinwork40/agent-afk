@@ -55,8 +55,26 @@ function liveHandle(ctx: SlashContext): LiveApplyHandle {
 // and unknown-argument handling)
 // ---------------------------------------------------------------------------
 
+/**
+ * The live parent model and subagent default, when the surface has a running
+ * session. `defaultSubagentModel` is what subagent dispatch actually uses (set
+ * at bootstrap, changed by `/subagent-model`), so it wins over recomputing.
+ */
+interface LiveSubagentView {
+  parentModel?: string;
+  subagentDefault?: string;
+}
+
+function liveSubagentView(ctx: SlashContext): LiveSubagentView {
+  const stats = ctx.stats as SlashContext['stats'] | undefined;
+  return {
+    ...(stats?.model !== undefined ? { parentModel: String(stats.model) } : {}),
+    ...(stats?.defaultSubagentModel !== undefined ? { subagentDefault: String(stats.defaultSubagentModel) } : {}),
+  };
+}
+
 /** Render the resolved-configuration dump (model, provider, keys, env vars). */
-function renderConfigView(out: Writer): void {
+function renderConfigView(out: Writer, live: LiveSubagentView = {}): void {
   const status = resolveConfigStatus();
 
   out.line();
@@ -67,7 +85,8 @@ function renderConfigView(out: Writer): void {
   out.line();
   out.line(palette.bold('Model slots'));
   out.line(divider());
-  for (const line of renderSlotTable(status.slots, '  ')) out.line(line);
+  const parentModel = live.parentModel ?? status.model.model;
+  for (const line of renderSlotTable(status.slots, '  ', parentModel, live.subagentDefault)) out.line(line);
 
   out.line();
   out.line(palette.bold('Environment variables'));
@@ -195,7 +214,7 @@ const configCmd: SlashCommand = {
     const a = args.trim();
 
     if (a === 'view') {
-      renderConfigView(ctx.out);
+      renderConfigView(ctx.out, liveSubagentView(ctx));
       return 'continue';
     }
     if (a === 'set' || a.startsWith('set ')) {
@@ -203,7 +222,7 @@ const configCmd: SlashCommand = {
     }
     if (a.length > 0 && a !== 'edit' && a !== 'menu') {
       ctx.out.warn(`Unknown argument: ${a}  (usage: /config [view | set <key> <value>])`);
-      renderConfigView(ctx.out);
+      renderConfigView(ctx.out, liveSubagentView(ctx));
       return 'continue';
     }
 
@@ -211,7 +230,7 @@ const configCmd: SlashCommand = {
     // non-TTY surfaces (Telegram, daemon, tests) fall back to the read-only view.
     const compositor = ctx.getCompositor?.() ?? null;
     if (!compositor) {
-      renderConfigView(ctx.out);
+      renderConfigView(ctx.out, liveSubagentView(ctx));
       ctx.out.line(
         palette.dim('  Interactive editing needs a TTY. Use `/config set <key> <value>` or `afk config`.'),
       );
@@ -233,7 +252,7 @@ const configCmd: SlashCommand = {
         `Could not open the settings menu: ${errorMessage(err)}`,
       );
       ctx.out.line(palette.dim('  Showing the read-only view instead:'));
-      renderConfigView(ctx.out);
+      renderConfigView(ctx.out, liveSubagentView(ctx));
     }
     return 'continue';
   },

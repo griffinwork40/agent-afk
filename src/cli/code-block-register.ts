@@ -8,6 +8,13 @@
  * `registerArtifact()` is the generic entry point for non-code artifacts
  * (inline shell commands, standalone URLs, `$`/`>`-prefixed prose commands).
  *
+ * Contract: fenced code blocks and inline artifacts live in SEPARATE lists
+ * with independent 1-based indices. Only code blocks display their index
+ * (the `/cp N` header hint), so only code blocks may consume the numbers
+ * `/cp N` resolves against. Inline artifacts never show an index; when they
+ * shared the sequence, a turn with many inline `git …`/`pnpm …` spans
+ * labelled its third visible code block `/cp 135`.
+ *
  * The register is module-level mutable state. This is acceptable because
  * the REPL is single-threaded and turns are sequential. Call
  * `resetCodeBlockRegister()` at each turn boundary to prevent stale
@@ -24,7 +31,10 @@
 export type ArtifactType = 'code_block' | 'command' | 'url';
 
 export interface ArtifactEntry {
-  /** 1-based index within the current turn. */
+  /**
+   * 1-based index within the current turn, counted separately for code
+   * blocks (`getCodeBlocks`) and inline artifacts (`getInlineArtifacts`).
+   */
   index: number;
   /** Artifact kind: fenced code block, inline CLI command, or URL. */
   type: ArtifactType;
@@ -45,7 +55,8 @@ export interface ArtifactEntry {
  */
 export type CodeBlockEntry = ArtifactEntry;
 
-const artifacts: ArtifactEntry[] = [];
+const codeBlocks: ArtifactEntry[] = [];
+const inlineArtifacts: ArtifactEntry[] = [];
 let enabled = false;
 
 /**
@@ -65,13 +76,15 @@ export function disableCodeBlockRegister(): void {
 }
 
 /**
- * Record any artifact and return its 1-based index.
+ * Record any artifact and return its 1-based index within its own list
+ * (code blocks and inline artifacts are numbered independently).
  * No-op (returns 0) when the register is disabled.
  */
 export function registerArtifact(type: ArtifactType, lang: string, text: string): number {
   if (!enabled) return 0;
-  const index = artifacts.length + 1;
-  artifacts.push({ index, type, lang, text });
+  const list = type === 'code_block' ? codeBlocks : inlineArtifacts;
+  const index = list.length + 1;
+  list.push({ index, type, lang, text });
   return index;
 }
 
@@ -84,17 +97,23 @@ export function registerCodeBlock(lang: string, text: string): number {
   return registerArtifact('code_block', lang, text);
 }
 
-/** All artifacts registered in the current turn. */
+/** Fenced code blocks registered in the current turn, in render order. */
 export function getCodeBlocks(): readonly ArtifactEntry[] {
-  return artifacts;
+  return codeBlocks;
 }
 
-/** Retrieve a single artifact by 1-based index, or undefined if out of range. */
+/** Retrieve a code block by its 1-based `/cp N` index, or undefined if out of range. */
 export function getCodeBlock(n: number): ArtifactEntry | undefined {
-  return artifacts[n - 1];
+  return codeBlocks[n - 1];
 }
 
-/** Clear the register. Call at each turn boundary. */
+/** Inline commands and URLs registered in the current turn (never numbered on screen). */
+export function getInlineArtifacts(): readonly ArtifactEntry[] {
+  return inlineArtifacts;
+}
+
+/** Clear both lists. Call at each turn boundary. */
 export function resetCodeBlockRegister(): void {
-  artifacts.length = 0;
+  codeBlocks.length = 0;
+  inlineArtifacts.length = 0;
 }
