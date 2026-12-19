@@ -434,7 +434,11 @@ describe('startWebServer — owned sessions', () => {
     });
     const res = await post(h, '/api/sessions', {});
     expect(res.status).toBe(500);
-    expect((await res.json()).message).toContain('no api key');
+    // Internal error details are never reflected — the message is a generic safe string.
+    const body = await res.json() as { error: string; message: string };
+    expect(body.error).toBe('session_start_failed');
+    expect(body.message).not.toContain('no api key');
+    expect(body.message).toBeTruthy();
   });
 
   it('exposes pending elicitations so a blocked turn is visible to the browser', async () => {
