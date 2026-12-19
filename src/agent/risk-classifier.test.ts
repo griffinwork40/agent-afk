@@ -649,6 +649,20 @@ describe('classifyRisk — bash safe', () => {
     expect(classifyRisk('bash', { command: 'gh run view 7890 --log' }, ctx)).toBe('safe');
   });
 
+  it('gh run watch → safe (canonical CI poll from wait_for description)', () => {
+    expect(classifyRisk('bash', { command: 'gh run watch 50365803693 --exit-status' }, ctx)).toBe('safe');
+  });
+
+  it('gh run watch with --repo and --interval → safe', () => {
+    expect(
+      classifyRisk(
+        'bash',
+        { command: 'gh run watch 50365803693 --repo owner/repo --exit-status --interval 10' },
+        ctx,
+      ),
+    ).toBe('safe');
+  });
+
   it('gh run list → safe (CI polling use-case from issue #2750)', () => {
     // This exact pattern was the one blocked in the reported session.
     expect(
