@@ -23,6 +23,7 @@ import { useQueue } from './hooks/use-queue';
 import { useCommandOutputs } from './hooks/use-command-outputs';
 import { useSessionUrl } from './hooks/use-session-url';
 import { SessionContent } from './components/session-content';
+import { ConnectionBanner } from './components/connection-banner';
 import { ChoiceDialog } from './components/choice-dialog';
 import { CommandProgress } from './components/command-progress';
 import { apiFetch, ApiError } from './lib/api';
@@ -303,6 +304,7 @@ function Dashboard() {
 
       <ErrorBoundary label="this view" variant="pane" resetKey={`${activeNav}:${selectedSessionId ?? ''}`}>
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <ConnectionBanner />
         {/* Top bar */}
         <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b px-3 md:px-4">
           <div className="flex min-w-0 items-center gap-2">
@@ -354,6 +356,8 @@ function Dashboard() {
                   loading={loading}
                   sessions={sessions}
                   selectedSession={selectedSession}
+                  selectedSessionId={selectedSessionId}
+                  onCloseSession={() => setSelectedSessionId(null)}
                   items={items}
                   cmdItems={cmdItems}
                   totals={totals}
