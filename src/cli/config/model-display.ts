@@ -10,7 +10,7 @@
  * @module cli/config/model-display
  */
 
-import { providerForModel, type BundledProviderName } from '../../agent/providers/index.js';
+import { providerForModel, type ProviderId } from '../../agent/providers/index.js';
 import {
   describeDefaultModelSource,
   resolveDefaultModel,
@@ -21,7 +21,7 @@ export interface EffectiveModelView {
   readonly model: string;
   /** e.g. `env AFK_MODEL`, `user afk.config.json`, `default`. */
   readonly sourceLabel: string;
-  readonly provider: BundledProviderName;
+  readonly provider: ProviderId;
   /** Set when an env var outranks a JSON `model` value. */
   readonly shadowNote?: string;
   /** JSON model value the env var outranks, if any. */

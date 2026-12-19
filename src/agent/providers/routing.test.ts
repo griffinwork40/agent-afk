@@ -3,7 +3,7 @@
  *
  * These tests pin down the mapping that `AgentSession` uses when the caller
  * doesn't supply a custom `provider` — specifically:
- *   - Claude short aliases + `claude-*` ids route to `anthropic-direct`.
+ *   - Claude short aliases + `claude-*` ids route to `anthropic`.
  *   - `gpt-*`, `o1*`, `o3*`, `o4*`, `codex-*` ids route to `openai-compatible`.
  *   - HF-style `org/model` ids (containing `/`) route to `openai-compatible` —
  *     they're served by local OpenAI-shim runners (MLX, llama.cpp, vLLM,
@@ -15,7 +15,7 @@
  *
  * Backward compat: the legacy `'openai-codex'` provider name (which used
  * to wrap `@openai/codex-sdk` before the sibling-provider refactor) is
- * preserved as a deprecated alias in `BundledProviderName`, but
+ * preserved as a deprecated input alias in `ProviderInput`, but
  * `providerForModel` returns the new `'openai-compatible'` name. Callers
  * that still pass `'openai-codex'` explicitly via `--provider` continue
  * to work (parseProvider handles it).
@@ -76,7 +76,7 @@ describe('providerForModel', () => {
       'fable',
       'auto',
     ])('routes short alias %s to anthropic', (alias) => {
-      expect(providerForModel(alias)).toBe('anthropic-direct');
+      expect(providerForModel(alias)).toBe('anthropic');
     });
 
     it.each([
@@ -87,16 +87,16 @@ describe('providerForModel', () => {
       'claude-fable-5',
       'claude-fable-5-2',
     ])('routes full Claude id %s to anthropic', (id) => {
-      expect(providerForModel(id)).toBe('anthropic-direct');
+      expect(providerForModel(id)).toBe('anthropic');
     });
 
     it('is case-insensitive for short aliases', () => {
-      expect(providerForModel('SONNET')).toBe('anthropic-direct');
-      expect(providerForModel('Opus_1m')).toBe('anthropic-direct');
+      expect(providerForModel('SONNET')).toBe('anthropic');
+      expect(providerForModel('Opus_1m')).toBe('anthropic');
     });
 
     it('tolerates surrounding whitespace', () => {
-      expect(providerForModel('  sonnet  ')).toBe('anthropic-direct');
+      expect(providerForModel('  sonnet  ')).toBe('anthropic');
     });
   });
 
@@ -150,7 +150,7 @@ describe('providerForModel', () => {
     it('still routes claude-prefixed ids to anthropic even with a slash later (defensive)', () => {
       // claude- prefix check runs before slash check, so a hypothetical
       // proxy id like `claude-sonnet-4/custom` still goes to anthropic.
-      expect(providerForModel('claude-sonnet-4/custom')).toBe('anthropic-direct');
+      expect(providerForModel('claude-sonnet-4/custom')).toBe('anthropic');
     });
 
     it('does not collide with PR #239 local-* ids (AFK_LOCAL_BASE_URL path)', () => {
@@ -160,21 +160,21 @@ describe('providerForModel', () => {
       // `/`, so the slash heuristic must NOT route them to openai-compatible
       // — keep them on anthropic-direct so the SDK's overridden baseURL
       // is the active endpoint.
-      expect(providerForModel('local-qwen3')).toBe('anthropic-direct');
-      expect(providerForModel('local-deepseek-r1')).toBe('anthropic-direct');
+      expect(providerForModel('local-qwen3')).toBe('anthropic');
+      expect(providerForModel('local-deepseek-r1')).toBe('anthropic');
     });
   });
 
   describe('fallback behaviour', () => {
     it('falls back to anthropic for undefined / empty model', () => {
-      expect(providerForModel(undefined)).toBe('anthropic-direct');
-      expect(providerForModel('')).toBe('anthropic-direct');
-      expect(providerForModel('   ')).toBe('anthropic-direct');
+      expect(providerForModel(undefined)).toBe('anthropic');
+      expect(providerForModel('')).toBe('anthropic');
+      expect(providerForModel('   ')).toBe('anthropic');
     });
 
     it('falls back to anthropic for unknown raw strings (backward compat)', () => {
-      expect(providerForModel('mystery-model')).toBe('anthropic-direct');
-      expect(providerForModel('some-proxy-alias')).toBe('anthropic-direct');
+      expect(providerForModel('mystery-model')).toBe('anthropic');
+      expect(providerForModel('some-proxy-alias')).toBe('anthropic');
     });
   });
 
@@ -189,7 +189,7 @@ describe('providerForModel', () => {
       'local-llama-70b',
       'LOCAL-FOO',
     ])('routes %s to anthropic-direct', (id) => {
-      expect(providerForModel(id)).toBe('anthropic-direct');
+      expect(providerForModel(id)).toBe('anthropic');
     });
 
     it('routes local-* to anthropic-direct even when AFK_OPENAI_BASE_URL is set (defensive)', () => {
@@ -199,8 +199,8 @@ describe('providerForModel', () => {
       // `local-*` arm, Tier 4's env-hint would re-route them to
       // openai-compatible — defeating PR #239's local-server feature.
       process.env['AFK_OPENAI_BASE_URL'] = 'http://localhost:8000/v1';
-      expect(providerForModel('local-qwen3')).toBe('anthropic-direct');
-      expect(providerForModel('local-deepseek-r1')).toBe('anthropic-direct');
+      expect(providerForModel('local-qwen3')).toBe('anthropic');
+      expect(providerForModel('local-deepseek-r1')).toBe('anthropic');
     });
   });
 
@@ -244,8 +244,8 @@ describe('providerForModel', () => {
 
     it('AFK_PROVIDER=anthropic re-routes OpenAI-pattern models', () => {
       process.env['AFK_PROVIDER'] = 'anthropic';
-      expect(providerForModel('gpt-4o')).toBe('anthropic-direct');
-      expect(providerForModel('o3-mini')).toBe('anthropic-direct');
+      expect(providerForModel('gpt-4o')).toBe('anthropic');
+      expect(providerForModel('o3-mini')).toBe('anthropic');
     });
 
     it('accepts the deprecated openai-codex alias', () => {
@@ -263,15 +263,15 @@ describe('providerForModel', () => {
       // best-effort. The CLI flag's parseProvider DOES throw, but that's a
       // surface contract, not an env contract.
       process.env['AFK_PROVIDER'] = 'not-a-real-provider';
-      expect(providerForModel('sonnet')).toBe('anthropic-direct');
+      expect(providerForModel('sonnet')).toBe('anthropic');
       expect(providerForModel('gpt-4o')).toBe('openai-compatible');
     });
 
     it('empty / whitespace AFK_PROVIDER is treated as unset', () => {
       process.env['AFK_PROVIDER'] = '';
-      expect(providerForModel('sonnet')).toBe('anthropic-direct');
+      expect(providerForModel('sonnet')).toBe('anthropic');
       process.env['AFK_PROVIDER'] = '   ';
-      expect(providerForModel('sonnet')).toBe('anthropic-direct');
+      expect(providerForModel('sonnet')).toBe('anthropic');
     });
 
     it('hints.explicit overrides env (CLI flag wins over env var)', () => {
@@ -308,9 +308,9 @@ describe('providerForModel', () => {
       // should still hit Anthropic — the env var alone is not consent to
       // re-route Claude traffic.
       process.env['AFK_OPENAI_BASE_URL'] = 'http://localhost:8000/v1';
-      expect(providerForModel('sonnet')).toBe('anthropic-direct');
-      expect(providerForModel('opus_1m')).toBe('anthropic-direct');
-      expect(providerForModel('claude-opus-4-8')).toBe('anthropic-direct');
+      expect(providerForModel('sonnet')).toBe('anthropic');
+      expect(providerForModel('opus_1m')).toBe('anthropic');
+      expect(providerForModel('claude-opus-4-8')).toBe('anthropic');
     });
 
     it('uses hints.openaiBaseUrl over env (CLI config wins)', () => {
@@ -324,9 +324,9 @@ describe('providerForModel', () => {
 
     it('empty / whitespace AFK_OPENAI_BASE_URL is treated as unset', () => {
       process.env['AFK_OPENAI_BASE_URL'] = '';
-      expect(providerForModel('mystery-model')).toBe('anthropic-direct');
+      expect(providerForModel('mystery-model')).toBe('anthropic');
       process.env['AFK_OPENAI_BASE_URL'] = '   ';
-      expect(providerForModel('mystery-model')).toBe('anthropic-direct');
+      expect(providerForModel('mystery-model')).toBe('anthropic');
     });
 
     it('does not interfere with known OpenAI patterns (Tier 3 still wins)', () => {
@@ -362,12 +362,12 @@ describe('resolveProvider', () => {
   });
 
   it('returns the anthropic adapter for Claude-routed models', () => {
-    expect(resolveProvider('sonnet').name).toBe('anthropic-direct');
-    expect(resolveProvider('claude-opus-4-8').name).toBe('anthropic-direct');
+    expect(resolveProvider('sonnet').name).toBe('anthropic');
+    expect(resolveProvider('claude-opus-4-8').name).toBe('anthropic');
   });
 
   it('returns the anthropic adapter when model is undefined', () => {
-    expect(resolveProvider(undefined).name).toBe('anthropic-direct');
+    expect(resolveProvider(undefined).name).toBe('anthropic');
   });
 
   it('returns a fresh per-call instance for both providers (no shared mutable state)', () => {
@@ -702,7 +702,7 @@ describe('getDefaultSubagentModel — parent-aware fallback', () => {
     for (const parent of nonClaudeParents) {
       const childModel = getDefaultSubagentModel(parent);
       const childProvider = providerForModel(childModel);
-      expect(childProvider).not.toBe('anthropic-direct');
+      expect(childProvider).not.toBe('anthropic');
     }
   });
 });

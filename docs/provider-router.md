@@ -8,7 +8,7 @@ routes to the right provider automatically — no global `AFK_PROVIDER` needed.
 In an interactive session you can switch across provider families mid-conversation:
 
 ```
-afk                      # starts on the default (e.g. a Claude model → anthropic-direct)
+afk                      # starts on the default (e.g. a Claude model → anthropic)
 > /model gpt-5.5         # next turn routes to openai-compatible
 > /model sonnet          # next turn routes back to anthropic-direct
 ```

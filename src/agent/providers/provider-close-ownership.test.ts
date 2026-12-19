@@ -38,7 +38,7 @@ describe('provider.close() store ownership', () => {
   });
 
   const makers = [
-    ['anthropic-direct', (o: object) => new AnthropicDirectProvider(o)],
+    ['anthropic', (o: object) => new AnthropicDirectProvider(o)],
     ['openai-compatible', (o: object) => new OpenAICompatibleProvider(o)],
   ] as const;
 

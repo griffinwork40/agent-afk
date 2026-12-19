@@ -68,7 +68,7 @@ describe('web fallback provider wiring', () => {
   it('omits the fallback factory when the operator pinned a provider', () => {
     vi.stubEnv('AFK_PROVIDER', 'anthropic');
     const wiring = webProviderWiring(options());
-    expect(wiring.provider.name).toBe('anthropic-direct');
+    expect(wiring.provider.name).toBe('anthropic');
     expect(wiring.providerFactory).toBeUndefined();
   });
 });

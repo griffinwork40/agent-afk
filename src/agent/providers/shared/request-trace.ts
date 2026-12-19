@@ -2,10 +2,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { emitSessionPhase } from '../../trace/emit.js';
 import type { TraceSink } from '../../trace/index.js';
+import type { ProviderId } from '../provider-id.js';
 
 type Metadata = Record<string, string | number | boolean>;
 type Status = 'completed' | 'error' | 'aborted' | 'retry' | 'deadline' | 'overload-exhausted';
-type Provider = 'anthropic-direct' | 'openai-compatible';
+type Provider = Extract<ProviderId, 'anthropic' | 'openai-compatible'>;
 const firstEvents = new Set(['delta.text', 'delta.reasoning', 'tool.use.start', 'tool.use', 'turn-result']);
 const efforts = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 const elapsed = (since: number): number => Math.max(0, Date.now() - since);

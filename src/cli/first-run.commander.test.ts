@@ -88,7 +88,7 @@ describe('credential gate after real Commander parsing', () => {
       await expect(program.parseAsync(args, { from: 'user' })).rejects.toThrow('credential-gate-exit');
       expect(exit).toHaveBeenCalledWith(1);
       expect(action).not.toHaveBeenCalled();
-      expect(preloadClaudeKeychainOAuth).toHaveBeenCalledWith('anthropic-direct');
+      expect(preloadClaudeKeychainOAuth).toHaveBeenCalledWith('anthropic');
     },
   );
 
@@ -186,7 +186,7 @@ describe('credential gate after real Commander parsing', () => {
     vi.mocked(loadCredential).mockReturnValue('test-credential');
     const { action } = await parse(args);
     expect(action).toHaveBeenCalledOnce();
-    expect(preloadClaudeKeychainOAuth).toHaveBeenCalledWith('anthropic-direct');
+    expect(preloadClaudeKeychainOAuth).toHaveBeenCalledWith('anthropic');
     expect(loadCredential).toHaveBeenCalledOnce();
   });
 

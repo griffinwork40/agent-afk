@@ -35,7 +35,7 @@ afterEach(() => {
 
 function source(getCwd = () => cwd) {
   return buildRuntimeStateSource({
-    surface: 'cli', getCwd, modelName: 'sonnet', providerName: 'anthropic-direct',
+    surface: 'cli', getCwd, modelName: 'sonnet', providerName: 'anthropic',
     permissionMode: 'bypassPermissions', getEnabledToolNames: () => [], getMcpTools: () => [],
     getMcpServerStates: () => [], getSubagents: () => ({ active: [], backgroundJobs: [] }),
   });

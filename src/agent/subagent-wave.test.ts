@@ -399,7 +399,7 @@ describe('runWave', () => {
       // maxConcurrency: 3 should override the per-provider cap of 1.
       const results = await runWave(
         handles.map((handle, i) => ({ handle, prompt: `p${i}` })),
-        { maxConcurrency: 3, provider: 'anthropic-direct' },
+        { maxConcurrency: 3, provider: 'anthropic' },
       );
 
       expect(results).toHaveLength(3);

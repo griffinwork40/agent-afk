@@ -92,7 +92,7 @@ class FakeQuery {
 class FakeProvider implements ModelProvider {
   readonly queries: FakeQuery[] = [];
   constructor(readonly label: string, public opts: ProviderOpts = {}) {}
-  get name(): string { return this.label === 'openai' ? 'openai-compatible' : 'anthropic-direct'; }
+  get name(): string { return this.label === 'openai' ? 'openai-compatible' : 'anthropic'; }
   query(args: ProviderQueryArgs): ProviderQuery {
     if (this.opts.throwOnQuery) throw new Error(`${this.label} cannot start`);
     const q = new FakeQuery(args.config, args.prompt, `${this.label}#${this.queries.length}`, this.queries.length, this.opts);
@@ -102,7 +102,7 @@ class FakeProvider implements ModelProvider {
 }
 
 const family = (m: string | undefined): string =>
-  (resolveModelId(m) ?? m ?? '').startsWith('gpt') ? 'openai-compatible' : 'anthropic-direct';
+  (resolveModelId(m) ?? m ?? '').startsWith('gpt') ? 'openai-compatible' : 'anthropic';
 
 function makeRouter(o: {
   model?: string;

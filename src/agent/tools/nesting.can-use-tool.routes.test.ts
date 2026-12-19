@@ -132,7 +132,7 @@ async function agentCall(executor: { execute: Wired['subagentExecutor']['execute
   await executor.execute({ id: 'agent-call', name: 'agent', input, signal });
 }
 
-describe.each([['sonnet', 'anthropic-direct'], ['gpt-4o', 'openai-compatible']] as const)('child gate routes — %s', (model, providerName) => {
+describe.each([['sonnet', 'anthropic'], ['gpt-4o', 'openai-compatible']] as const)('child gate routes — %s', (model, providerName) => {
   it('agent tool (unnamed, depth 1): child write_file asks the gate and a deny stops it', async () => {
     const g = recordingGate();
     const w = wire({ childCanUseTool: g.factory, defaultSubagentModel: model });

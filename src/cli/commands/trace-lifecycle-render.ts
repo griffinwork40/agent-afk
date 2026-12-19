@@ -20,7 +20,7 @@ import { formatTokens } from '../format-utils.js';
 
 /**
  * Compact billing suffix for a terminal lifecycle row (#3878), e.g.
- * `  [anthropic-direct in 1.2k / cr 30k / cw 2k / out 900]`. Empty when the
+ * `  [anthropic in 1.2k / cr 30k / cw 2k / out 900]`. Empty when the
  * payload carries no `tokens` (provider reported no usage, or a pre-#3878
  * trace). Plain text like the rest of the line — `line()` owns styling.
  */

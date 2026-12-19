@@ -17,7 +17,7 @@
  */
 
 import { getEnvVarValue } from '../../config/env.js';
-import { providerForModel, type BundledProviderName } from '../../agent/providers/index.js';
+import { providerForModel, type ProviderId } from '../../agent/providers/index.js';
 import {
   SLOT_NAMES,
   computeSlotBindings,
@@ -35,7 +35,7 @@ export interface SlotStatus {
   /** Effective model id, or null when unconfigured. */
   readonly model: string | null;
   /** Provider the slot routes to, or null when unconfigured. */
-  readonly provider: BundledProviderName | null;
+  readonly provider: ProviderId | null;
   /** Redacted endpoint (`scheme://host[:port]` or `custom`), null when unset. */
   readonly baseUrl: string | null;
   /** Whether a per-slot API key is set (env or file). Never the value. */

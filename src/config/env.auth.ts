@@ -142,7 +142,7 @@ export const AUTH_ENV_REGISTRY = [
   },
   {
     name: 'AFK_PROVIDER',
-    description: 'Force provider selection (anthropic | anthropic-direct | openai | openai-compatible | openai-codex | xai | xai-oauth). Overrides the model-name heuristic. Same surface as the --provider CLI flag; CLI flag wins when both are set.',
+    description: 'Force provider selection (anthropic | openai-compatible | openai | xai | xai-oauth; deprecated aliases: anthropic-direct, openai-codex). Overrides the model-name heuristic. Same surface as the --provider CLI flag; CLI flag wins when both are set.',
     type: 'string',
     required: false,
     example: 'openai-compatible',

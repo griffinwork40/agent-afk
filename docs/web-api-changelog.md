@@ -116,3 +116,15 @@ Breaking changes are called out explicitly; additive changes are backwards-compa
 - `POST /api/sessions` and `POST /api/sessions/:id/prompt`: the `model` field
   is now **optional** (was required). When omitted, the server uses its launch
   default. Existing clients that always send `model` are unaffected.
+
+## 2026-12-18 — `afk/web-papercuts` (stacked on PR #5910)
+
+### `GET /api/config` — `launchModel` (additive)
+
+- **New field**: `launchModel: string` — the model this server uses for new
+  sessions (the `--model` flag, or its default). The existing `model` field is
+  unchanged: it is the env/config default (`AFK_MODEL`, `afk.config.json`), and
+  the two can differ. Settings used to show `model`, so a server started with
+  `--model haiku` displayed "Default model: opus".
+- Clients should show `launchModel` as the active model and fall back to
+  `model` when the field is absent (older servers).

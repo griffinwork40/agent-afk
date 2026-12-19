@@ -9,11 +9,11 @@ import type { SubagentLifecyclePayload } from '../../agent/trace/index.js';
 
 const line = (kind: string, detail: string): string => `${kind}|${detail}`;
 const tokens = { uncachedInput: 1_234, cacheRead: 30_000, cacheWrite: 2_000, output: 900 };
-const suffix = '  [anthropic-direct in 1.2k / cr 30k / cw 2k / out 900]';
+const suffix = '  [anthropic in 1.2k / cr 30k / cw 2k / out 900]';
 
 describe('fmtBillingSuffix', () => {
   it('formats provider + compact token counts', () => {
-    expect(fmtBillingSuffix({ provider: 'anthropic-direct', tokens })).toBe(suffix);
+    expect(fmtBillingSuffix({ provider: 'anthropic', tokens })).toBe(suffix);
   });
   it('is empty without tokens, and omits a missing provider', () => {
     expect(fmtBillingSuffix({})).toBe('');
@@ -22,7 +22,7 @@ describe('fmtBillingSuffix', () => {
 });
 
 describe('renderSubagentLifecycle billing suffix', () => {
-  const billing = { provider: 'anthropic-direct', tokens };
+  const billing = { provider: 'anthropic', tokens };
 
   it('succeeded', () => {
     const p: SubagentLifecyclePayload = {

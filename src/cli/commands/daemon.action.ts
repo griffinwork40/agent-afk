@@ -233,7 +233,7 @@ export async function runDaemonAction(options: DaemonActionOptions): Promise<voi
         ? { pullPollIntervalMs: 30_000, queueDir: getQueueDir() }
         : {}),
       tasks,
-      ...(providerForModel(String(daemonModel)) === 'anthropic-direct' &&
+      ...(providerForModel(String(daemonModel)) === 'anthropic' &&
       !env.ANTHROPIC_API_KEY &&
       !env.CLAUDE_CODE_OAUTH_TOKEN
         ? {

@@ -78,7 +78,7 @@ describe('afk config — effective model + source', () => {
     const parsed = JSON.parse(output()) as Record<string, unknown>;
     expect(parsed['model']).toBe('opus');
     expect(parsed['model_source']).toBe('user afk.config.json');
-    expect(parsed['provider']).toBe('anthropic-direct');
+    expect(parsed['provider']).toBe('anthropic');
     for (const k of ['apiKey', 'thinking', 'effort', 'permissionMode', 'bypass', 'raw_env']) {
       expect(parsed).toHaveProperty(k);
     }
