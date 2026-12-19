@@ -28,10 +28,18 @@ export async function dispatchAuthRoutes(
   auth: StaticAuth,
   authLimiter: RateLimiter,
 ): Promise<boolean> {
+  // Contract: this dispatcher is called for EVERY /api/* and /auth/* request
+  // (it runs ahead of the bearer check). Only /auth/* is its business, so
+  // leave before touching the limiter: charging the 10-per-minute login
+  // budget to /api/* traffic 429s the whole dashboard after ten calls.
+  if (!path.startsWith('/auth/')) return false;
   // R1.10: rate-limit all /auth/* routes to prevent brute-force attacks.
   const ip = req.socket.remoteAddress ?? 'unknown';
   if (!authLimiter.check(ip)) {
-    sendJson(res, 429, { error: 'rate_limited', message: 'too many requests' });
+    const retryAfterMs = authLimiter.retryAfterMs(ip);
+    const retryAfterSecs = Math.ceil(retryAfterMs / 1000);
+    res.setHeader('Retry-After', String(retryAfterSecs));
+    sendJson(res, 429, { error: 'rate_limited', message: 'Too many requests. Try again later.', retryAfterMs });
     return true;
   }
   if (userStore !== undefined && jwtSecret !== undefined) {
@@ -49,9 +57,6 @@ export async function dispatchAuthRoutes(
       return true;
     }
   }
-  if (path.startsWith('/auth/')) {
-    sendJson(res, 404, { error: 'not_found', message: `no route for ${method} ${path}` });
-    return true;
-  }
-  return false;
+  sendJson(res, 404, { error: 'not_found', message: `no route for ${method} ${path}` });
+  return true;
 }

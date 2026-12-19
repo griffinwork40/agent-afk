@@ -46,11 +46,17 @@ function pad(text: string, width: number): string {
 
 /**
  * The model-slot table, one row per slot. Unconfigured slots render as
- * `local  (unconfigured)`, except `subagent`, whose empty id is a routing
- * fall-through to `medium` (agent/session/model-slots.ts), not a dead slot.
+ * `local  (unconfigured)`, except `subagent`, whose empty id falls through to
+ * the default subagent model: `subagentDefault` when the caller knows the live
+ * value (REPL `/subagent-model`), else `getDefaultSubagentModel(parentModel)`.
  * Never prints key values; base URLs are already redacted by the view-model.
  */
-export function renderSlotTable(slots: readonly SlotStatus[], indent: string, parentModel?: string): string[] {
+export function renderSlotTable(
+  slots: readonly SlotStatus[],
+  indent: string,
+  parentModel?: string,
+  subagentDefault?: string,
+): string[] {
   const nameW = Math.max(...slots.map((r) => r.slot.length)) + 2;
   const modelW = Math.max(...slots.map((r) => (r.model ?? '').length)) + 2;
   const provW = Math.max(...slots.map((r) => (r.provider ?? '').length)) + 2;
@@ -58,7 +64,9 @@ export function renderSlotTable(slots: readonly SlotStatus[], indent: string, pa
     const name = palette.meta(pad(r.slot, nameW));
     if (!r.configured || r.model === null) {
       const extra = [r.baseUrl ? `url ${r.baseUrl}` : '', r.apiKeySet ? 'key set' : ''].filter(Boolean);
-      const state = r.slot === 'subagent' ? `unset → ${getDefaultSubagentModel(parentModel)}` : 'unconfigured';
+      const state = r.slot === 'subagent'
+        ? `unset → ${subagentDefault ?? getDefaultSubagentModel(parentModel)}`
+        : 'unconfigured';
       const note = extra.length > 0 ? `(${state}; ${extra.join(', ')})` : `(${state})`;
       return `${indent}${name}${palette.dim(note)}`;
     }

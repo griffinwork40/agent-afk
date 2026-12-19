@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { describeFailure } from '@/lib/describe-failure';
+import { useReportFailure } from '@/hooks/use-report-failure';
 import { requestComposerFocus } from '@/lib/composer-focus';
 import type { ChoiceRequest } from '@/hooks/use-choice-progress';
 import { Search } from 'lucide-react';
@@ -66,8 +68,8 @@ function GenericChoiceDialog({ sessionId, request, onAnswered }: ChoiceDialogPro
         method: 'POST', body: JSON.stringify({ value }),
       });
       if (mounted.current) onAnswered();
-    } catch {
-      if (mounted.current) { setError('Could not submit choice. Try again.'); setBusy(false); }
+    } catch (err) {
+      if (mounted.current) { setError(`Could not submit choice: ${describeFailure(err).message}`); setBusy(false); }
     }
   }
 
@@ -197,6 +199,7 @@ function ModelPickerDialog({ sessionId, request, onAnswered, groups, currentMode
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const filterRef = useRef<HTMLInputElement>(null);
+  const reportFailure = useReportFailure();
   const mounted = useRef(true);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -221,8 +224,8 @@ function ModelPickerDialog({ sessionId, request, onAnswered, groups, currentMode
         method: 'POST', body: JSON.stringify({ value }),
       });
       if (mounted.current) onAnswered();
-    } catch {
-      if (mounted.current) { setError('Could not submit. Try again.'); setBusy(false); }
+    } catch (err) {
+      if (mounted.current) { setError(`Could not submit: ${describeFailure(err).message}`); setBusy(false); }
     }
   }
 
@@ -239,7 +242,9 @@ function ModelPickerDialog({ sessionId, request, onAnswered, groups, currentMode
         void apiFetch(
           `/api/sessions/${encodeURIComponent(sessionId)}/choices/${encodeURIComponent(request.corrId)}`,
           { method: 'POST', body: JSON.stringify({ value: null }) },
-        ).catch(() => undefined);
+        // The dialog is gone; if the server never heard the cancel, the turn
+        // stays blocked until its choice timeout, so say so.
+        ).catch((err: unknown) => reportFailure(err, { prefix: 'Could not cancel the choice on the server' }));
       }
     }
   }
@@ -358,6 +363,7 @@ export function ChoiceDialog({ sessionId, request, onAnswered }: ChoiceDialogPro
       // Build label lookup from flat models list for fallback display.
       if (data?.models) setModelLabels(Object.fromEntries(data.models.map((m) => [m.id, m.label])));
       if (data?.default) setCurrentModel(data.default);
+    // Silent on purpose: the picker falls back to the request's own options.
     }).catch(() => undefined);
     return () => { cancelled = true; };
   }, [isPicker]);

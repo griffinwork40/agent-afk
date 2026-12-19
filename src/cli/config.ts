@@ -45,7 +45,7 @@ export type { ImportFromConfig, ImportSourceBinary };
 
 export { getModelId, isValidModel };
 
-export type { AutoRoutingConfig, CliConfig } from './config/types.js';
+export type { AutoCompactSettings, AutoRoutingConfig, CliConfig } from './config/types.js';
 export { DEFAULT_CLI_PERMISSION_MODE } from './config/types.js';
 export {
   loadCredential,
@@ -205,6 +205,7 @@ export function loadConfig(overrides?: Partial<CliConfig>, cwd: string = process
     // afk.config.json / env / override `permissionMode` still wins.
     permissionMode: merged.permissionMode ?? DEFAULT_CLI_PERMISSION_MODE,
     ...(merged.autoRouting !== undefined ? { autoRouting: merged.autoRouting } : {}),
+    ...(merged.autoCompact !== undefined ? { autoCompact: merged.autoCompact } : {}),
     ...(merged.autoResumeOnUsageLimit !== undefined
       ? { autoResumeOnUsageLimit: merged.autoResumeOnUsageLimit }
       : {}),

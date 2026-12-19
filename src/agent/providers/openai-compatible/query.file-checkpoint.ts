@@ -84,8 +84,9 @@ export class FileCheckpointState {
   ): AsyncGenerator<ProviderEvent> {
     for await (const event of events) {
       // Invariant: consumers may rewind on completion without advancing the
-      // generator again, so release the registry before publishing the event.
-      if (event.type === 'turn.completed') this.end(dispatcher);
+      // generator again, so release the registry before publishing the
+      // turn's terminal, whether it completed or failed.
+      if (event.type === 'turn.completed' || event.type === 'error') this.end(dispatcher);
       yield event.type === 'turn.completed' && checkpointId !== undefined
         ? { ...event, userMessageId: checkpointId } : event;
     }

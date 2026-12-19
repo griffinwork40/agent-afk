@@ -38,14 +38,26 @@ vi.mock('../../../trace/emit.js', () => ({
   emitCompaction: emitCompactionMock,
 }));
 
-vi.mock('../../shared/compaction.js', () => ({
-  runCompactionCore: runCompactionCoreMock,
-  readKeepLastN: () => 2,
-  readShrinkFraction: () => 0.5,
-  resolveMicrocompactOptions: () => ({ thresholdBytes: 10_000, keepLast: 1, delegationThresholdBytes: 5_000 }),
-  wrapTranscriptForSummary: (t: string) => t,
-  summarizerInputCharBudget: summarizerInputCharBudgetMock,
-  COMPACT_SUMMARY_MAX_TOKENS: 2_000,
+vi.mock('../../shared/compaction.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../shared/compaction.js')>();
+  return {
+    ...actual,
+    runCompactionCore: runCompactionCoreMock,
+    readKeepLastN: () => 2,
+    readShrinkFraction: () => 0.5,
+    wrapTranscriptForSummary: (t: string) => t,
+    summarizerInputCharBudget: summarizerInputCharBudgetMock,
+    COMPACT_SUMMARY_MAX_TOKENS: 2_000,
+  };
+});
+
+vi.mock('../../shared/compaction.provider-helpers.js', () => ({
+  readMicrocompactOptionsFromEnv: () => ({ thresholdBytes: 10_000, keepLast: 1, delegationThresholdBytes: 5_000 }),
+  buildOnCompactionSuccess: vi.fn((emitFn: (...args: unknown[]) => unknown, traceWriter: unknown, trigger: string) =>
+    (info: Record<string, unknown>) => {
+      void emitFn(traceWriter, { trigger, ...info });
+    }),
+  applyMicrocompactionFallback: vi.fn((_messages: unknown, result: unknown) => result),
 }));
 
 vi.mock('../../shared/compact-summarizer.js', () => ({

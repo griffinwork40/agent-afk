@@ -16,6 +16,7 @@ import { saveSession } from '../cli/session-store.js';
 import type { SessionAutosaver } from '../cli/session-autosave.js';
 import type { AgentSession } from '../agent/session/agent-session.js';
 import type { SlashCommand, SlashContext, SessionStats } from '../cli/slash/types.js';
+import type { AgentModelInput } from '../agent/types.js';
 import type { CommandControl } from './shared/command-wire.js';
 import type { SessionOwner } from './session-owner.js';
 import {
@@ -45,12 +46,16 @@ export class WebSessionControl {
     fastMode = new FastModeController(),
     private readonly hasCustomEndpoint = false,
     private readonly owner?: SessionOwner,
+    private readonly broadcastSubagentModel?: (model: AgentModelInput) => void,
   ) { this.fastMode = fastMode; }
 
   /** Same controller passed to the owning provider, never a UI-only toggle. */
-  context(): Pick<SlashContext, 'fastMode' | 'getFastModeContext'> {
+  context(): Pick<SlashContext, 'fastMode' | 'getFastModeContext' | 'setDefaultSubagentModel'> {
     return {
       fastMode: this.fastMode,
+      ...(this.broadcastSubagentModel !== undefined
+        ? { setDefaultSubagentModel: this.broadcastSubagentModel }
+        : {}),
       getFastModeContext: () => ({
         resolvedModelId: resolveModelId(this.stats.model) ?? String(this.stats.model),
         // WebSessionWiring currently explicitly constructs this provider family.
