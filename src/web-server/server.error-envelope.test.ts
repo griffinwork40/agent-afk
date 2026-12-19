@@ -14,6 +14,7 @@
  * no supertest), matching the convention in server.test.ts.
  */
 
+import { request as httpRequest } from 'node:http';
 import { describe, it, expect, afterEach } from 'vitest';
 import { startWebServer, type WebServerHandle } from './server.js';
 import { HttpError } from './http-error.js';
@@ -103,6 +104,47 @@ describe('oversized body → 413', () => {
     expect(text).toBeTruthy();
   });
 });
+
+describe('oversized body drain is bounded', () => {
+  it('cuts off an endless upload instead of reading it forever, and keeps serving', async () => {
+    const h = await start({ owned: new Set(['s1']), submitPrompt: () => {} });
+    const chunk = Buffer.alloc(1_000_000, 0x61);
+    // Far past the drain cap: reaching this means the server never cut the upload off.
+    const GIVE_UP_BYTES = 64_000_000;
+
+    const outcome = await new Promise<{ sent: number; endedBy: string }>((resolve) => {
+      let sent = 0;
+      let done = false;
+      const finish = (endedBy: string): void => {
+        if (done) return;
+        done = true;
+        req.destroy();
+        resolve({ sent, endedBy });
+      };
+      const req = httpRequest({
+        host: '127.0.0.1', port: h.port, path: '/api/sessions/s1/prompt', method: 'POST',
+        headers: { ...authed(h), origin: `http://127.0.0.1:${h.port}`, 'transfer-encoding': 'chunked' },
+      });
+      req.on('error', () => finish('socket-error'));
+      req.on('close', () => finish('socket-close'));
+      const pump = (): void => {
+        while (!done) {
+          if (sent >= GIVE_UP_BYTES) return finish('never-cut-off');
+          sent += chunk.byteLength;
+          if (!req.write(chunk)) { req.once('drain', pump); return; }
+        }
+      };
+      pump();
+    });
+
+    expect(outcome.endedBy).not.toBe('never-cut-off');
+    expect(outcome.sent).toBeLessThan(GIVE_UP_BYTES);
+
+    const health = await fetch(api(h, '/health'));
+    expect(health.status).toBe(200);
+  });
+});
+
 
 // ---------------------------------------------------------------------------
 // Unexpected throw → generic 500 (no internal details reflected)

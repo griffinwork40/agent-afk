@@ -23,7 +23,7 @@ vi.mock('../agent/permissions-store.js', () => ({ seedPersistedGrants: () => {} 
 const autosaverClose = vi.hoisted(() => vi.fn());
 vi.mock('../cli/session-autosave.js', () => ({ createSessionAutosaver: () => ({ saveTurn: () => {}, close: autosaverClose }) }));
 vi.mock('./session-owner.wiring.js', () => ({ wireWebSession: async () => ({
-  provider: {}, __bindSession: () => {},
+  provider: {}, executors: {}, __bindSession: () => {},
   memoryStore: { close: mocks.memoryClose }, workspaceStore: { close: mocks.workspaceClose },
 }) }));
 import { SessionOwner } from './session-owner.js';

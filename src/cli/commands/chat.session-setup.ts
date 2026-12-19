@@ -38,6 +38,7 @@ import { formatSubagentCompletion } from './interactive/progress-banner.js';
 import type { McpManager } from '../../agent/mcp/index.js';
 import type { PermissionMode } from '../../agent/types/sdk-types.js';
 import type { ProviderRouteHints } from '../../agent/providers/index.js';
+import { resolveTopLevelAutoCompact } from '../config/auto-compact.js';
 
 // ---------------------------------------------------------------------------
 // Parameter / result shapes
@@ -255,6 +256,8 @@ export async function buildChatSession(
     ...(baseUrl !== undefined ? { baseUrl } : {}),
     ...(traceWriter !== undefined ? { traceWriter } : {}),
     ...(autoResumeOnUsageLimit !== undefined ? { autoResumeOnUsageLimit } : {}),
+    // Top-level session: default-on auto-compaction (env > config > 0.45).
+    autoCompact: resolveTopLevelAutoCompact(),
     ...(worktreeCwd !== undefined ? { cwd: worktreeCwd } : {}),
     ...resumeConfig,
     ...providerWiring,

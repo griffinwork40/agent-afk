@@ -10,9 +10,11 @@ import {
   AssistantRow,
   ErrorItem,
   NoticeItem,
+  AttentionNoticeItem,
   StoppedItem,
   BgJobItem,
 } from './message-row';
+import { isAttentionNotice } from '@/lib/notice-classifier';
 import type { TranscriptItem } from '@/lib/ledger-adapter';
 import type { ThinkingUiMode } from '@/types/command-wire';
 import { TranscriptSessionContext } from '@/hooks/use-full-tool-result';
@@ -120,7 +122,7 @@ export function renderNonSubagentItem(item: TranscriptItem, isStreamingOrOpts: b
     case 'thinking':  return <ThinkingPanel text={item.text} isStreaming={isStreaming} />;
     case 'tool':      return <ToolCallCard {...item} />;
     case 'error':     return <ErrorItem message={item.message} />;
-    case 'notice':    return <NoticeItem text={item.text} />;
+    case 'notice':    return isAttentionNotice(item) ? <AttentionNoticeItem text={item.text} /> : <NoticeItem text={item.text} />;
     case 'stopped':   return <StoppedItem text={item.text} onRetry={opts.onRetry} isBusy={opts.isBusy} />;
     case 'bg_job':    return <BgJobItem item={item} />;
     case 'subagent':  return null;
@@ -135,7 +137,7 @@ function renderTextItem(item: TranscriptItem, isStreamingOrOpts: boolean | Rende
     case 'assistant': return <AssistantRow text={item.text} ts={item.ts} isStreaming={isStreaming} onRetry={opts.onRetry} isBusy={opts.isBusy} />;
     case 'thinking':  return <ThinkingPanel text={item.text} isStreaming={isStreaming} />;
     case 'error':     return <ErrorItem message={item.message} />;
-    case 'notice':    return <NoticeItem text={item.text} />;
+    case 'notice':    return isAttentionNotice(item) ? <AttentionNoticeItem text={item.text} /> : <NoticeItem text={item.text} />;
     case 'stopped':   return <StoppedItem text={item.text} onRetry={opts.onRetry} isBusy={opts.isBusy} />;
     case 'bg_job':    return <BgJobItem item={item} />;
     default:          return null;
