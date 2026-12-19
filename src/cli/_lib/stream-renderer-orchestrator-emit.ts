@@ -381,7 +381,9 @@ export function emitMarkdown(text: string, out: Writer): void {
   const contentWidth = process.stdout.isTTY
     ? capToMeasure(Math.max(1, getTerminalWidth() - 2))
     : Number.POSITIVE_INFINITY;
-  const rendered = renderMarkdownToTerminal(text, { maxWidth: contentWidth });
+  // isCommit: this is the one final render of a message that never streamed,
+  // so it owns /cp registration exactly like the streaming commit path.
+  const rendered = renderMarkdownToTerminal(text, { maxWidth: contentWidth, isCommit: true });
   const wrapped = wrapToWidth(rendered, contentWidth, { breakLongWords: true });
   for (const line of wrapped.split('\n')) {
     out.line(line);

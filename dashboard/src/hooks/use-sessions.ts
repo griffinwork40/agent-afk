@@ -1,44 +1,95 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import type { SessionSummary, SessionsResponse } from '@/types/api';
+import type { StreamFailure, StreamFailureKind } from './stream-health';
+import { IDLE_SESSIONS_HEALTH, nextSessionsSeq, publishSessionsHealth, type SessionsHealth } from './sessions-health';
 
 const POLL_INTERVAL_MS = 10_000;
+/** While the list poll is failing, retry sooner: 2 s doubling up to the poll interval. */
+const FAILURE_BASE_MS = 2_000;
 
 interface UseSessionsResult {
   sessions: SessionSummary[];
   loading: boolean;
   error: string | null;
-  refresh: () => void;
+  refresh: () => Promise<void>;
+}
+
+function classify(err: unknown): StreamFailure {
+  const status = typeof (err as { status?: unknown })?.status === 'number' ? (err as { status: number }).status : undefined;
+  const body = (err as { body?: unknown })?.body;
+  const message = typeof (body as { message?: unknown })?.message === 'string' ? (body as { message: string }).message : undefined;
+  let kind: StreamFailureKind = 'network';
+  if (status === 401 || status === 403) kind = 'unauthorized';
+  else if (status === 429) kind = 'rate-limited';
+  else if (status !== undefined) kind = 'unavailable';
+  return { kind, status, message };
+}
+
+function retryAfterFrom(err: unknown): number | undefined {
+  const ms = ((err as { body?: { retryAfterMs?: unknown } })?.body)?.retryAfterMs;
+  return typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 ? ms : undefined;
 }
 
 /**
  * Poll GET /api/sessions on an interval.
  *
  * Sessions are sorted: running/active first (by liveness), then by updatedAt
- * descending. The hook re-fetches every 10s and on manual refresh().
+ * descending. The hook re-fetches every 10s (sooner while failing) and on
+ * manual refresh().
  */
 export function useSessions(): UseSessionsResult {
   const [sessions, setSessions] = useState<SessionSummary[]>([] as SessionSummary[]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const unmountedRef = useRef(false);
+  const healthRef = useRef<SessionsHealth>(IDLE_SESSIONS_HEALTH);
+  const fetchRef = useRef<() => Promise<void>>(async () => undefined);
 
-  const fetchSessions = useCallback(async () => {
-    try {
-      const data = await apiFetch<SessionsResponse>('/api/sessions');
-      setSessions(sortSessions(data.sessions));
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch sessions');
-    } finally {
-      setLoading(false);
-    }
+  const update = useCallback((patch: Partial<SessionsHealth>) => {
+    healthRef.current = { ...healthRef.current, ...patch, refresh: () => void fetchRef.current() };
+    publishSessionsHealth(healthRef.current);
   }, []);
 
+  const fetchSessions = useCallback(async () => {
+    const seq = nextSessionsSeq();
+    let delay = POLL_INTERVAL_MS;
+    try {
+      const data = await apiFetch<SessionsResponse>('/api/sessions');
+      if (unmountedRef.current) return;
+      // A slower, older response must not overwrite a newer one.
+      if (seq < healthRef.current.shownSeq) return;
+      setSessions(sortSessions(data.sessions));
+      setError(null);
+      update({ loaded: true, shownSeq: seq, failure: null, downSince: null, attempt: 0, nextRetryAt: null });
+    } catch (err) {
+      if (unmountedRef.current) return;
+      setError(err instanceof Error ? err.message : 'Failed to fetch sessions');
+      const attempt = healthRef.current.attempt + 1;
+      delay = retryAfterFrom(err) ?? Math.min(FAILURE_BASE_MS * 2 ** (attempt - 1), POLL_INTERVAL_MS);
+      const now = Date.now();
+      update({ failure: classify(err), downSince: healthRef.current.downSince ?? now, attempt, nextRetryAt: now + delay });
+    } finally {
+      if (!unmountedRef.current) {
+        setLoading(false);
+        // One timer chain: any fetch (poll or manual refresh) reschedules the next poll.
+        clearTimeout(timerRef.current);
+        timerRef.current = setTimeout(() => void fetchRef.current(), delay);
+      }
+    }
+  }, [update]);
+  fetchRef.current = fetchSessions;
+
   useEffect(() => {
+    unmountedRef.current = false;
     void fetchSessions();
-    timerRef.current = setInterval(() => void fetchSessions(), POLL_INTERVAL_MS);
-    return () => clearInterval(timerRef.current);
+    return () => {
+      unmountedRef.current = true;
+      clearTimeout(timerRef.current);
+      healthRef.current = IDLE_SESSIONS_HEALTH;
+      publishSessionsHealth(IDLE_SESSIONS_HEALTH);
+    };
   }, [fetchSessions]);
 
   return { sessions, loading, error, refresh: fetchSessions };

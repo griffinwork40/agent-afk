@@ -36,7 +36,10 @@ export async function dispatchAuthRoutes(
   // R1.10: rate-limit all /auth/* routes to prevent brute-force attacks.
   const ip = req.socket.remoteAddress ?? 'unknown';
   if (!authLimiter.check(ip)) {
-    sendJson(res, 429, { error: 'rate_limited', message: 'too many requests' });
+    const retryAfterMs = authLimiter.retryAfterMs(ip);
+    const retryAfterSecs = Math.ceil(retryAfterMs / 1000);
+    res.setHeader('Retry-After', String(retryAfterSecs));
+    sendJson(res, 429, { error: 'rate_limited', message: 'Too many requests. Try again later.', retryAfterMs });
     return true;
   }
   if (userStore !== undefined && jwtSecret !== undefined) {

@@ -38,6 +38,19 @@ export class RateLimiter {
     return entry.count <= this.maxRequests;
   }
 
+  /**
+   * Milliseconds until the current fixed window resets for `ip`.
+   * Returns 0 when no entry exists (not rate-limited) or when the window
+   * has already expired. Safe to call after a failed `check()`.
+   */
+  retryAfterMs(ip: string): number {
+    const now = Date.now();
+    const entry = this.store.get(ip);
+    if (!entry) return 0;
+    const remaining = this.windowMs - (now - entry.windowStart);
+    return remaining > 0 ? remaining : 0;
+  }
+
   private prune(): void {
     const now = Date.now();
     for (const [ip, entry] of this.store) {

@@ -105,7 +105,7 @@ export interface UsageUpdate {
 }
 export interface SessionInfoUpdate {
   sessionUpdate: 'session_info_update';
-  title?: string | null;
+  title?: string;
 }
 export type SessionUpdate = ToolCallStart | ToolCallProgress | UsageUpdate | SessionInfoUpdate | {
   sessionUpdate: 'agent_message_chunk' | 'agent_thought_chunk' | 'user_message_chunk';
