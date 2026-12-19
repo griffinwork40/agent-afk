@@ -63,7 +63,13 @@ export function useTranscript(sessionId: string | null, onReset?: () => void): U
   const revision = sessionId ? revisions[sessionId] ?? 0 : 0;
   // Live drafts (id-less live_* frames) never enter `events`; see use-live-drafts.
   const live = useLiveDrafts();
-  const { events, status, error, generation } = useSseStream(sessionId, revision, onReset, live.onLive);
+  // Contract: `live` itself is a NEW object on every render (it carries the
+  // `drafts` state). Only its callbacks are referentially stable, so effects
+  // must depend on these, never on `live`. Depending on `live` re-runs the
+  // reset effect after every render, which sets state, which re-renders:
+  // an endless loop that wipes the transcript and pegs the tab.
+  const { onLive, claim: claimDraft, settle: settleDrafts, clearAll: clearDrafts } = live;
+  const { events, status, error, generation } = useSseStream(sessionId, revision, onReset, onLive);
   const { choices, progress } = useChoiceProgress(events);
 
   const [items, setItems] = useState<TranscriptItem[]>([]);
@@ -101,8 +107,8 @@ export function useTranscript(sessionId: string | null, onReset?: () => void): U
     setTotals(EMPTY_TOTALS);
     setTurnActive(false);
     setLiveTurns(0);
-    if (generation === 0) live.clearAll();
-  }, [sessionId, revision, generation, live]); // live is stable; clearAll is stable
+    if (generation === 0) clearDrafts();
+  }, [sessionId, revision, generation, clearDrafts]);
 
   // Feed new SSE events into the transcript incrementally. We track how many
   // events we have processed via a ref to avoid depending on items/totals as
@@ -136,7 +142,7 @@ export function useTranscript(sessionId: string | null, onReset?: () => void): U
         nextTurnActive = true;
       } else if (record.kind === 'done' || record.kind === 'error' || record.kind === 'stopped') {
         nextTurnActive = false;
-        live.settle();
+        settleDrafts();
       }
 
       // Count live (non-replay) done/stopped records for the flush trigger.
@@ -156,7 +162,7 @@ export function useTranscript(sessionId: string | null, onReset?: () => void): U
         // so React keeps the same DOM node (no remount/flicker).
         const seg = (record as { seg?: unknown }).seg;
         if (typeof seg === 'number' && (item.kind === 'assistant' || item.kind === 'thinking')) {
-          const draftId = live.claim(item.kind === 'assistant' ? 'text' : 'thinking', seg);
+          const draftId = claimDraft(item.kind === 'assistant' ? 'text' : 'thinking', seg);
           if (draftId !== undefined) item.id = draftId;
         }
         newItems.push(item);
@@ -195,7 +201,7 @@ export function useTranscript(sessionId: string | null, onReset?: () => void): U
     if (liveTurnsDelta > 0) {
       setLiveTurns((prev) => prev + liveTurnsDelta);
     }
-  }, [events, generation]);
+  }, [events, generation, claimDraft, settleDrafts]);
 
   // Drafts always render after every durable item.
   const merged = useMemo(() => live.drafts.length === 0 ? items : [...items, ...live.drafts], [items, live.drafts]);

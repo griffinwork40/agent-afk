@@ -25,7 +25,7 @@
  * `parentId attribution` describe blocks.
  */
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildChildConfig, type BuildChildConfigArgs } from './child-config.js';
 import { UNNAMED_SUBAGENT_WORKER_PROMPT } from '../system-prompt.js';
 import { SUBAGENT_HANDOFF_CONTRACT } from '../../subagent-contract.js';
@@ -902,6 +902,44 @@ describe('buildChildConfig', () => {
         }),
       );
       expect(capturedReadOnly).toBe(true);
+    });
+
+    // Depth-2 coercion (#652): the nested manager must hold the model the child
+    // EFFECTIVELY runs (the coerced substitute), or a grandchild Claude dispatch
+    // has no usable substitute and 404s on the OpenAI backend.
+    describe('nested coercion substitute (#652)', () => {
+      const saved = process.env['AFK_PROVIDER'];
+      afterEach(() => {
+        if (saved === undefined) delete process.env['AFK_PROVIDER'];
+        else process.env['AFK_PROVIDER'] = saved;
+      });
+
+      function nested(model: string, parentModel: string) {
+        let capturedCtx: SubagentExecutorContext | undefined;
+        const { childManager } = buildChildConfig(
+          baseArgs({
+            parsed: parsed({ model }),
+            parentModel,
+            childProviderFactory: vi.fn(() => mockProvider()),
+            createChildExecutor: vi.fn((ctx: SubagentExecutorContext) => {
+              capturedCtx = ctx;
+              return stubChildExecutor();
+            }),
+          }),
+        );
+        const mgr = childManager as unknown as { parentModel: string | undefined };
+        return { managerModel: mgr.parentModel, ctxParentModel: capturedCtx?.parentModel };
+      }
+
+      it('hands the nested manager + executor the coerced model under an openai-compatible force', () => {
+        process.env['AFK_PROVIDER'] = 'openai-compatible';
+        expect(nested('sonnet', 'gpt-5.5')).toEqual({ managerModel: 'gpt-5.5', ctxParentModel: 'gpt-5.5' });
+      });
+
+      it('keeps the requested model when no coercion applies (normal Anthropic routing)', () => {
+        delete process.env['AFK_PROVIDER'];
+        expect(nested('sonnet', 'opus')).toEqual({ managerModel: 'sonnet', ctxParentModel: 'sonnet' });
+      });
     });
 
     it('builds a restricted provider at the depth cap when a cage is present (fail-closed, no fan-out)', () => {

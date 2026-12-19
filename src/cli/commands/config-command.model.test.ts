@@ -50,7 +50,10 @@ describe('afk config — effective model + source', () => {
   it('labels the unconfigured default as medium', async () => {
     await run();
     expect(output()).toMatch(/Model: .*medium.*\(default\)/);
-    expect(output()).not.toContain('sonnet');
+    // Scoped to the Model line: the slot table legitimately lists the medium
+    // tier's concrete id (claude-sonnet-*).
+    const modelLine = output().split('\n').find((l) => l.includes('Model:')) ?? '';
+    expect(modelLine).not.toContain('sonnet');
   });
 
   it('shows the user afk.config.json model and its source; getModel agrees', async () => {
