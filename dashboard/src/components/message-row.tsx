@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils';
-import { AlertCircle, Info, OctagonX } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Info, OctagonX } from 'lucide-react';
 import { MarkdownContent } from './markdown-content';
 import { StreamingText } from './streaming-text';
 import { MessageActions } from './message-actions';
@@ -106,6 +106,27 @@ export function NoticeItem({ text }: { text: string }) {
     <div className="flex items-start gap-2 rounded-md border border-border bg-muted/30 px-3 py-2">
       <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
       <p className="text-xs text-muted-foreground">{text}</p>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// AttentionNoticeItem
+// ---------------------------------------------------------------------------
+
+/**
+ * Amber-tinted inline status row for failure-class notices (turn failed,
+ * rate limited, paused on usage limit). Visually distinct from the muted
+ * NoticeItem so the user can tell something went wrong at a glance.
+ */
+export function AttentionNoticeItem({ text }: { text: string }) {
+  return (
+    <div
+      data-testid="attention-notice"
+      className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2"
+    >
+      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
+      <p className="text-xs text-amber-600 dark:text-amber-400">{text}</p>
     </div>
   );
 }

@@ -12,11 +12,11 @@ export function handleChoiceAnswer(
 ): void {
   if (!requireValidSessionId(res, sessionId)) return;
   if (!ctx.owned.has(sessionId)) {
-    sendJson(res, 409, { error: 'session_not_owned' });
+    sendJson(res, 409, { error: 'session_not_owned', message: `session ${sessionId} is not owned by this server` });
     return;
   }
   if (!ctx.choiceBroker) {
-    sendJson(res, 501, { error: 'choices_not_supported' });
+    sendJson(res, 501, { error: 'choices_not_supported', message: 'choice broker is not configured on this server' });
     return;
   }
   if (typeof body !== 'object' || body === null || !('value' in body) ||
@@ -27,8 +27,8 @@ export function handleChoiceAnswer(
   const result = ctx.choiceBroker.answer(sessionId, corrId, (body as { value: string | null }).value);
   switch (result) {
     case 'answered': sendJson(res, 200, { answered: true }); break;
-    case 'unknown': sendJson(res, 404, { error: 'unknown_choice' }); break;
-    case 'wrong_session': sendJson(res, 409, { error: 'wrong_session' }); break;
-    case 'invalid_value': sendJson(res, 400, { error: 'invalid_choice' }); break;
+    case 'unknown': sendJson(res, 404, { error: 'unknown_choice', message: `no pending choice with id ${corrId}` }); break;
+    case 'wrong_session': sendJson(res, 409, { error: 'wrong_session', message: `choice ${corrId} does not belong to session ${sessionId}` }); break;
+    case 'invalid_value': sendJson(res, 400, { error: 'invalid_choice', message: 'the provided value is not among the allowed options' }); break;
   }
 }

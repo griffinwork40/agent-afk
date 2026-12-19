@@ -6,9 +6,17 @@
  */
 
 import type { IncomingMessage } from 'node:http';
+import { HttpError } from './http-error.js';
 
 /** Cap on a request body; prompts are text, so this is generous. */
 const MAX_BODY_BYTES = 1_000_000;
+/**
+ * How much of an oversized body is read and discarded so the client can still
+ * receive the 413. Past this the socket is destroyed: the drain must be
+ * bounded, because `/auth/login` reads a body BEFORE authentication and an
+ * endless upload would otherwise hold a request open for as long as it liked.
+ */
+const MAX_DRAIN_BYTES = 8 * MAX_BODY_BYTES;
 
 export async function readBody(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
@@ -16,7 +24,28 @@ export async function readBody(req: IncomingMessage): Promise<unknown> {
   for await (const chunk of req) {
     const buf = chunk as Buffer;
     total += buf.byteLength;
-    if (total > MAX_BODY_BYTES) throw new Error('request body too large');
+    if (total > MAX_BODY_BYTES) {
+      // Contract: drain the remaining body before throwing so the socket is
+      // not reset while the client is still writing. Node's HTTP/1.1 keep-alive
+      // reuses the same TCP connection, so an abrupt reset before the client
+      // has finished sending causes a connection-reset RST that may arrive
+      // before the 413 response — the client then sees ECONNRESET instead of
+      // the status code. Consuming (and discarding) the rest of the stream
+      // lets the response travel down the still-open connection cleanly.
+      let drained = 0;
+      for await (const extra of req) {
+        drained += (extra as Buffer).byteLength;
+        if (drained > MAX_DRAIN_BYTES) {
+          req.destroy();
+          break;
+        }
+      }
+      throw new HttpError(413, {
+        error: 'payload_too_large',
+        message: `Request body exceeds the ${MAX_BODY_BYTES.toLocaleString()} byte limit.`,
+        hint: 'Split the request or reduce the payload size.',
+      });
+    }
     chunks.push(buf);
   }
   if (chunks.length === 0) return undefined;
