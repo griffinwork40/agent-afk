@@ -31,6 +31,8 @@ vi.mock('../../agent/memory/index.js', () => ({
 }));
 vi.mock('../../agent/state/state-store.js', () => ({ StateStore: class { close = f.stateClose; } }));
 vi.mock('../../paths.js', () => ({ getStateDatabasePath: () => ':memory:' }));
+// paths.js is partially mocked, so the real config-tier read would throw; stub the resolver.
+vi.mock('../config/auto-compact.js', () => ({ resolveTopLevelAutoCompact: () => ({ threshold: 0.45 }) }));
 vi.mock('../../agent/trace/factory.js', () => ({
   createDefaultTraceWriter: () => ({ writer: f.trace, sessionLabel: 'trace-id', tracePath: 'trace' }),
 }));

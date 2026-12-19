@@ -41,6 +41,8 @@ export function createComposeManager(args: CreateComposeManagerArgs): SubagentMa
     // #2844: pair credential with its source model (credentialModel, not defaultModel) so provider can't mismatch.
     // Built only when a real source model is known; see compose-executor.credential.ts.
     ...buildParentCredentialOpt(ctx.apiKey, ctx.credentialModel ?? ctx.defaultModel),
+    // #652: coercion substitute is the session model, not the credential's source model.
+    ...(ctx.defaultModel !== undefined ? { sessionModel: ctx.defaultModel } : {}),
     // Keep ambient rendering failures isolated from node execution. The
     // forwarding sink resolves the ambient sink per event, so sinks
     // installed after manager construction are still observed.

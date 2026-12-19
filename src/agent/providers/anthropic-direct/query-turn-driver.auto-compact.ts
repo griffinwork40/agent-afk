@@ -8,7 +8,14 @@
 
 import type { ProviderEvent } from '../../provider.js';
 import { autoCompactLimitFor } from '../../model-limits.js';
-import { contextWindowTokensUsed, shouldAutoCompact } from './query/auto-compact.js';
+import {
+  autoCompactCooldownActive,
+  contextWindowTokensUsed,
+  noteAutoCompactAttempt,
+  observeAutoCompactBaseline,
+  safeAutoCompactThresholdFor,
+  shouldAutoCompact,
+} from './query/auto-compact.js';
 import { HookBlockedError } from '../../../utils/errors.js';
 import type { TurnDriverContext } from './query-turn-driver.js';
 
@@ -44,7 +51,13 @@ export async function* maybeAutoCompact(ctx: TurnDriverContext): AsyncGenerator<
   // conversation prefix (often the bulk of the window) must be
   // counted or compaction never fires before the window overflows.
   const usedTokens = contextWindowTokensUsed(usage);
-  if (!shouldAutoCompact(usedTokens, compactionLimit, ctx.state.autoCompactThreshold)) return;
+  // The threshold applies to the room above the session's fixed footprint
+  // (system prompt + tools), not the whole budget (#5890).
+  const baseTokens = observeAutoCompactBaseline(ctx.state, usedTokens);
+  const maxFraction = safeAutoCompactThresholdFor(ctx.state.requestedModel);
+  // Cooldown first, every turn: it records the post-compaction floor (#5890).
+  if (autoCompactCooldownActive(ctx.state, usedTokens, compactionLimit, baseTokens, maxFraction)) return;
+  if (!shouldAutoCompact(usedTokens, compactionLimit, ctx.state.autoCompactThreshold, baseTokens, maxFraction)) return;
   // Fire-and-await: compact() is async but we hold the turn
   // boundary here (generator suspended at promptIterator.next()
   // on the next iteration). Awaiting inline keeps the ordering
@@ -66,6 +79,7 @@ export async function* maybeAutoCompact(ctx: TurnDriverContext): AsyncGenerator<
     // 'token_threshold' is the trace vocabulary for the automatic trigger
     // (matches openai-compatible/query.ts); the hook above keeps 'auto'.
     const compactResult = await ctx.compact('token_threshold');
+    noteAutoCompactAttempt(ctx.state, compactResult.compacted, usedTokens);
     // Reset lastUsage after compaction so the overflow guard (#962) does not
     // false-positive on the next turn: the stale count is no longer a valid
     // lower bound once history has been truncated. The next API call will
