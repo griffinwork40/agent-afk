@@ -5,9 +5,11 @@ import type { InboundAttachmentReader } from '../../content/attachment-registry.
 import type { ImageBlockAttachment } from '../../content/image-blocks.js';
 import { resolveAndContain } from '../handlers/_cwd-utils.js';
 import type { ToolHandlerContext } from '../types.js';
+import { IMAGE_MAX_BYTES as _IMAGE_MAX_BYTES } from '../handlers/_image-limits.js';
 
 export const MAX_SUBAGENT_ATTACHMENT_COUNT = 8;
-export const MAX_SUBAGENT_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+/** Sourced from IMAGE_MAX_BYTES in _image-limits.ts. */
+export const MAX_SUBAGENT_ATTACHMENT_BYTES = _IMAGE_MAX_BYTES;
 
 const MEDIA_TYPES = new Map<string, ImageBlockAttachment['mediaType']>([
   ['.jpg', 'image/jpeg'],

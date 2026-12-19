@@ -28,6 +28,7 @@ import { classifyPermissionMode, isConfigPermissionMode } from '../../utils/perm
 import { parseDaemonBlock } from './json-tier-parse.daemon.js';
 import { parseTelegramBlock } from './json-tier-parse.telegram.js';
 import { parseInteractiveBlock } from './json-tier-parse.interactive.js';
+import { parseAutoCompactBlock } from './json-tier-parse.auto-compact.js';
 import { isValidModel } from '../../agent/session/model-resolution.js';
 import {
   parseModelsConfig,
@@ -139,6 +140,9 @@ export function parseJsonConfigFile(configPath: string): ParsedJsonConfigFile | 
   if (json.theme && ['dark', 'light', 'umber', 'auto'].includes(json.theme)) {
     config.theme = json.theme as 'dark' | 'light' | 'umber' | 'auto';
   }
+
+  const autoCompact = parseAutoCompactBlock(json.autoCompact);
+  if (autoCompact !== undefined) config.autoCompact = autoCompact;
 
   if (typeof json.autoResumeOnUsageLimit === 'boolean') {
     config.autoResumeOnUsageLimit = json.autoResumeOnUsageLimit;

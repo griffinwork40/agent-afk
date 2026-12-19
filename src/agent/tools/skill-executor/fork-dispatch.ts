@@ -85,6 +85,8 @@ function buildSkillForkManager(
     ...(perPath.apiKey !== undefined
       ? { parentCredential: { key: perPath.apiKey, sourceModel: perPath.parentModel } }
       : {}),
+    // #652 coercion substitute: the session's real model, not the key's source model.
+    ...(ctx.defaultModel !== undefined ? { sessionModel: ctx.defaultModel } : {}),
     ...(ctx.baseUrl !== undefined ? { baseUrl: ctx.baseUrl } : {}),
     ...(ctx.traceWriter !== undefined ? { traceWriter: ctx.traceWriter } : {}),
     ...(ctx.surface !== undefined ? { surface: ctx.surface } : {}),
