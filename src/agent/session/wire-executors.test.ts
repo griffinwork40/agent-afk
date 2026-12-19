@@ -60,3 +60,26 @@ describe('wireExecutors: operator overlay reaches the agent executor (#3324)', (
     expect(dc).not.toHaveProperty('operatorOverlay');
   });
 });
+
+describe('wireExecutors: #652 coercion substitute is the session model', () => {
+  it('builds the root manager with the session model, not the credential source model', () => {
+    const signal = new AbortController().signal;
+    const { rootManager } = wireExecutors({
+      surface: 'cli',
+      parentSession: {
+        sessionId: undefined,
+        getInputStreamRef: () => ({ pushUserMessage: () => {} }),
+        abortSignal: signal,
+      } as unknown as SubagentExecutorContext['parentSession'],
+      apiKey: 'k',
+      // `afk chat --model gpt-5.5` with no AFK_MODEL: getModel() is `medium`.
+      model: 'gpt-5.5',
+      managerParentModel: 'medium',
+      defaultSubagentModel: 'gpt-5.5',
+      resolveApiKeyForModel: () => 'k',
+      cwd: tmpHome,
+      agentRegistryWarn: () => {},
+    });
+    expect((rootManager as unknown as { parentModel: string | undefined }).parentModel).toBe('gpt-5.5');
+  });
+});

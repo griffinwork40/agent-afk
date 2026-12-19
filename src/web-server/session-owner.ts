@@ -22,6 +22,7 @@ import { AgentSession } from '../agent/session/agent-session.js';
 import { createDefaultHookRegistry } from '../agent/default-hook-registry.js';
 import { seedPersistedGrants } from '../agent/permissions-store.js';
 import { getApiKeyForModel, resolveBaseSystemPrompt } from '../cli/shared-helpers.js';
+import { resolveTopLevelAutoCompact } from '../cli/config/auto-compact.js';
 import { prewarmWebSessionMcp, wireWebSession, type WebSessionWiringInternal } from './session-owner.wiring.js';
 
 import type { AgentConfig } from '../agent/types.js';
@@ -204,6 +205,8 @@ export class SessionOwner {
       ...(wiring.traceWriter !== undefined ? { traceWriter: wiring.traceWriter } : {}),
       // File checkpointing for /rewind (#4271): default on, opt-out via fileCheckpoints:false.
       enableFileCheckpointing: this.options.fileCheckpoints !== false,
+      // Top-level session: default-on auto-compaction (env > config > 0.45).
+      autoCompact: resolveTopLevelAutoCompact(),
       // Resume/fork fields — only safe resume-specific keys merged here.
       ...(resumeConfig.resume !== undefined ? { resume: resumeConfig.resume } : {}),
       ...(resumeConfig.sessionId !== undefined ? { sessionId: resumeConfig.sessionId } : {}),

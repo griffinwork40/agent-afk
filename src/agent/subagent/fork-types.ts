@@ -281,6 +281,15 @@ export interface SubagentManagerOptions {
    */
   parentCredential?: ParentCredential;
   /**
+   * The model the dispatching session ACTUALLY runs, used only as the #652
+   * cross-provider coercion substitute (see ./child-model-fallback.ts). Distinct
+   * from `parentCredential.sourceModel`, which is the model the key was resolved
+   * FROM and may be the configured default (e.g. the bare `medium` tier) when the
+   * session was launched with `--model <id>`. Never used to derive the
+   * credential-gating provider. Falls back to the credential's source model.
+   */
+  sessionModel?: string;
+  /**
    * API key (or OAuth token) inherited by all forked children whose
    * `config.apiKey` is missing or empty. Mirrors the hookRegistry /
    * permissionBubbler auto-fill pattern in {@link SubagentManager.forkSubagent}.

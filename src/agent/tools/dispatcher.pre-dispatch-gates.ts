@@ -460,6 +460,29 @@ export function replayObserveSuspectedLoopPostGate(
 }
 
 /**
+ * Normalize `path`→`file_path` on `read_file` and `extract_document` inputs
+ * before the gate chain runs. Models conflate the two key names because
+ * `grep`/`glob`/`list_directory` take `path` while the two read-document tools
+ * take `file_path`. When `file_path` is absent and `path` is a string, promote
+ * `path` to `file_path` and remove the alias key. `file_path` always wins when
+ * both are present — no silent clobber.
+ *
+ * Mutates `call.input` in place so every downstream layer (PreToolUse hooks,
+ * ACP display, denial circuit breaker) sees the canonical key.
+ *
+ * @internal Called only from {@link runPreDispatchGates}, step 0.
+ */
+function normalizeFilePathAlias(call: ToolCall): void {
+  if (call.name !== 'read_file' && call.name !== 'extract_document') return;
+  if (call.input === null || typeof call.input !== 'object' || Array.isArray(call.input)) return;
+  const inp = call.input as Record<string, unknown>;
+  if (inp['file_path'] === undefined && typeof inp['path'] === 'string') {
+    inp['file_path'] = inp['path'];
+    delete inp['path'];
+  }
+}
+
+/**
  * Options for {@link runPreDispatchGates}.
  */
 export interface RunPreDispatchGatesOpts {
@@ -501,6 +524,10 @@ export async function runPreDispatchGates(
   repeatCircuitBreakerThreshold: number,
   opts?: RunPreDispatchGatesOpts,
 ): Promise<ToolResult | null> {
+  // 0. Normalize path→file_path alias for read_file / extract_document BEFORE
+  //    PreToolUse hooks run. See normalizeFilePathAlias for the full rule.
+  normalizeFilePathAlias(call);
+
   // 1. PreToolUse hook — can block. Routed through dispatchPreToolUse
   // so the witness-layer hook_decision event lands automatically.
   if (deps.hookRegistry) {

@@ -393,7 +393,7 @@ export function wireExecutors(opts: WireExecutorsOptions): WiredExecutors {
   //    every depth-1 `agent`/`skill` fork on every surface able to publish but
   //    blind to what its siblings had already published.
   const rootManager = new SubagentManager({
-    ...credentialOpt,
+    ...credentialOpt, sessionModel: model, // #652 coercion substitute: the session's real model, not the key's source model
     ...baseUrlOpt,
     ...cwdOpt,
     ...traceOpt,

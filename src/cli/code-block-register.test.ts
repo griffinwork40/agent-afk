@@ -4,6 +4,7 @@ import {
   registerArtifact,
   getCodeBlocks,
   getCodeBlock,
+  getInlineArtifacts,
   resetCodeBlockRegister,
   enableCodeBlockRegister,
   disableCodeBlockRegister,
@@ -103,50 +104,62 @@ describe('code-block-register', () => {
 
   // --- registerArtifact tests (issue #1287) ---
 
-  it('registerArtifact registers a command artifact', () => {
+  it('registerArtifact records a command in the inline list, not the /cp list', () => {
     enableCodeBlockRegister();
     const idx = registerArtifact('command', '', 'pnpm install --prefer-offline');
     expect(idx).toBe(1);
-    expect(getCodeBlock(1)).toEqual({
+    expect(getCodeBlock(1)).toBeUndefined();
+    expect(getInlineArtifacts()).toEqual([{
       index: 1,
       type: 'command',
       lang: '',
       text: 'pnpm install --prefer-offline',
-    });
+    }]);
   });
 
-  it('registerArtifact registers a url artifact', () => {
+  it('registerArtifact records a url in the inline list', () => {
     enableCodeBlockRegister();
     const idx = registerArtifact('url', '', 'https://example.com/docs');
     expect(idx).toBe(1);
-    expect(getCodeBlock(1)).toEqual({
+    expect(getCodeBlocks()).toHaveLength(0);
+    expect(getInlineArtifacts()).toEqual([{
       index: 1,
       type: 'url',
       lang: '',
       text: 'https://example.com/docs',
-    });
+    }]);
   });
 
   it('registerArtifact is a no-op when disabled', () => {
     const idx = registerArtifact('command', '', 'git status');
     expect(idx).toBe(0);
     expect(getCodeBlocks()).toHaveLength(0);
+    expect(getInlineArtifacts()).toHaveLength(0);
   });
 
-  it('mixed code_block and command artifacts share a single index sequence', () => {
+  it('code blocks keep a dense index sequence when inline artifacts are interleaved', () => {
     enableCodeBlockRegister();
-    registerCodeBlock('bash', 'echo hello');
+    expect(registerCodeBlock('bash', 'echo hello')).toBe(1);
     registerArtifact('command', '', 'pnpm test');
     registerArtifact('url', '', 'https://example.com');
-    registerCodeBlock('python', 'print("hi")');
-    const all = getCodeBlocks();
-    expect(all).toHaveLength(4);
-    expect(all.map((a) => ({ idx: a.index, type: a.type }))).toEqual([
+    expect(registerCodeBlock('python', 'print("hi")')).toBe(2);
+    expect(getCodeBlocks().map((a) => ({ idx: a.index, type: a.type }))).toEqual([
       { idx: 1, type: 'code_block' },
-      { idx: 2, type: 'command' },
-      { idx: 3, type: 'url' },
-      { idx: 4, type: 'code_block' },
+      { idx: 2, type: 'code_block' },
     ]);
+    expect(getCodeBlock(2)?.text).toBe('print("hi")');
+    expect(getInlineArtifacts().map((a) => ({ idx: a.index, type: a.type }))).toEqual([
+      { idx: 1, type: 'command' },
+      { idx: 2, type: 'url' },
+    ]);
+  });
+
+  it('resetCodeBlockRegister clears inline artifacts too', () => {
+    enableCodeBlockRegister();
+    registerArtifact('command', '', 'pnpm test');
+    resetCodeBlockRegister();
+    expect(getInlineArtifacts()).toHaveLength(0);
+    expect(registerArtifact('url', '', 'https://example.com')).toBe(1);
   });
 
   it('CodeBlockEntry alias is compatible — registerCodeBlock returns entries with type field', () => {
