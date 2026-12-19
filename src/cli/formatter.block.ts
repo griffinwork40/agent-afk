@@ -86,6 +86,7 @@ export function renderBlockquote(
 export function renderCodeBlock(
   code: Tokens.Code,
   maxTableWidth: number | undefined,
+  isCommit: boolean,
 ): string {
   const lang = code.lang || 'text';
   // Loud-fail empty fences. Without this guard, a model emitting
@@ -106,7 +107,10 @@ export function renderCodeBlock(
   }
   // Register the raw text before any ANSI decoration so `/copy N` can
   // retrieve clean, paste-ready source. The index is 1-based per turn.
-  const blockIndex = registerCodeBlock(lang, code.text);
+  // Only the commit render registers: re-renders of already-committed text
+  // (/transcript, the verdict card) would otherwise consume /cp indices.
+  // 0 means "not registered" and suppresses the hint below.
+  const blockIndex = isCommit ? registerCodeBlock(lang, code.text) : 0;
 
   const highlighted = highlightCode(code.text, lang);
   const rawBodyLines = highlighted.split('\n');
@@ -146,8 +150,12 @@ export function renderCodeBlock(
   // Language tag + copy hint. The `/cp N` hint tells the user which index
   // to pass to `/copy` to grab this block. When there is no explicit
   // language tag, emit a bare hint line instead of no header at all —
-  // the hint is the point.
-  const copyHint = palette.dim(` ── /cp ${blockIndex}`);
+  // the hint is the point. An unregistered block (index 0: register
+  // disabled, or a non-commit render) gets no hint, since `/cp 0` would
+  // name nothing. The header line itself stays either way: nested list and
+  // blockquote layout puts the item prefix on it, so dropping it would pull
+  // the first body row onto the bullet line.
+  const copyHint = blockIndex > 0 ? palette.dim(` ── /cp ${blockIndex}`) : '';
   const header = code.lang
     ? palette.dim(`│ ${code.lang}`) + copyHint + '\n'
     : palette.dim('│') + copyHint + '\n';
