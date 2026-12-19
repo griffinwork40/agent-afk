@@ -66,7 +66,7 @@ export async function runFirstRunDetector(command: Command): Promise<void> {
   // No gate-owned refresh, Anthropic credential lookup, or wizard for a
   // non-Anthropic route. loadConfig() retains its own default-model behavior;
   // missing credentials for the selected route remain provider-specific.
-  if (provider !== 'anthropic-direct') return;
+  if (provider !== 'anthropic') return;
   // Keep the full refresh result, not just `.token`: its status is the only
   // record of WHY no token came back, and the gate below needs it to tell a
   // damaged stored login apart from a genuine first run.

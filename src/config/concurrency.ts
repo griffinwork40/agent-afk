@@ -7,18 +7,22 @@ export const DEFAULT_MAX_CONCURRENT_BACKGROUND_JOBS = 10;
 /**
  * Provider slots that carry per-provider subagent-concurrency overrides.
  *
- * Mapping from the canonical `BundledProviderName` values (as returned by
+ * Mapping from the canonical `ProviderId` values (as returned by
  * `providerForModel`) to the env key that overrides
  * `AFK_MAX_CONCURRENT_SUBAGENT_CALLS` for fan-outs whose tasks run on that
  * provider. When the env key is unset the global fallback is used, so nothing
  * changes unless the operator explicitly configures a per-provider cap.
  *
- * Only `'anthropic-direct'` and `'openai-compatible'` are covered in this
+ * Only `'anthropic'` and `'openai-compatible'` are covered in this
  * first slice; xai and other providers continue to use the global default.
  * Follow-up: per-slot config, safe-tool batches. Part of #3886.
+ *
+ * Keys must be canonical ids, never input aliases like `anthropic-direct`.
+ * config/ cannot import the agent-layer `ProviderId` type, so the check lives
+ * in `agent/subagent/wave.ts` (`_CanonicalConcurrencyKeys`).
  */
 export const PROVIDER_SUBAGENT_CONCURRENCY_KEYS = {
-  'anthropic-direct': 'AFK_MAX_CONCURRENT_SUBAGENT_CALLS_ANTHROPIC',
+  anthropic: 'AFK_MAX_CONCURRENT_SUBAGENT_CALLS_ANTHROPIC',
   'openai-compatible': 'AFK_MAX_CONCURRENT_SUBAGENT_CALLS_OPENAI',
 } as const satisfies Partial<Record<string, ProviderConcurrencyEnvKey>>;
 
@@ -216,7 +220,7 @@ const providerSubagentDefinitions: readonly (ConcurrencyDefinition & {
  * that do not know the provider at the fan-out site are unaffected.
  *
  * @param provider - The canonical provider name as returned by
- *   `providerForModel()` (e.g. `'anthropic-direct'`,
+ *   `providerForModel()` (e.g. `'anthropic'`,
  *   `'openai-compatible'`). Pass `undefined` to skip per-provider lookup.
  * @param warn - Whether to emit a one-shot stderr warning on invalid values.
  */

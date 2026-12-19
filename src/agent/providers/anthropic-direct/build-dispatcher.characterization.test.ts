@@ -63,7 +63,7 @@ function stubSource(enabled: string[] = []): RuntimeStateSource {
       maxDepth: null,
       phaseRole: null,
       cwd: '/work',
-      model: { provider: 'anthropic-direct', name: 'claude-sonnet-5' },
+      model: { provider: 'anthropic', name: 'claude-sonnet-5' },
       permissionMode: 'bypassPermissions',
     }),
     getTools: () => ({ enabled, mcpServers: [] }),

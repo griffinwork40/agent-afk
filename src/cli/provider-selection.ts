@@ -1,7 +1,14 @@
-import { providerForModel, type BundledProviderName } from '../agent/providers/index.js';
+import { providerForModel } from '../agent/providers/index.js';
+import {
+  normalizeProviderId,
+  PROVIDER_NAMES_HELP,
+  type ProviderId,
+} from '../agent/providers/provider-id.js';
 
+/** `--provider` spellings: canonical ids first, then accepted aliases. */
 const VALID_PROVIDERS: readonly string[] = [
-  'anthropic', 'anthropic-direct', 'openai-codex', 'openai', 'openai-compatible', 'xai', 'xai-oauth',
+  'anthropic', 'openai-compatible', 'openai', 'xai', 'xai-oauth',
+  'anthropic-direct', 'openai-codex', // deprecated aliases, still accepted
 ];
 
 export interface CliProviderContext {
@@ -24,10 +31,10 @@ export function selectCliProvider(
     const routed = providerForModel(opts.model, {
       ...(opts.openaiBaseUrl !== undefined ? { openaiBaseUrl: opts.openaiBaseUrl } : {}),
     });
-    if (routed !== 'anthropic-direct') effective = routed;
+    if (routed !== 'anthropic') effective = routed;
   }
   if (effective !== undefined && !VALID_PROVIDERS.includes(effective)) {
-    throw new Error(`Invalid --provider value: ${effective}. Expected one of: ${VALID_PROVIDERS.join(', ')}`);
+    throw new Error(`Invalid --provider value: ${effective}. Expected one of: ${PROVIDER_NAMES_HELP}`);
   }
   return effective;
 }
@@ -36,9 +43,7 @@ export function selectCliProvider(
 export function cliProviderFamily(
   raw: string | undefined,
   opts?: CliProviderContext,
-): BundledProviderName {
+): ProviderId {
   const selected = selectCliProvider(raw, opts);
-  if (selected === 'openai' || selected === 'openai-compatible' || selected === 'openai-codex') return 'openai-compatible';
-  if (selected === 'xai' || selected === 'xai-oauth') return selected;
-  return 'anthropic-direct';
+  return normalizeProviderId(selected) ?? 'anthropic';
 }

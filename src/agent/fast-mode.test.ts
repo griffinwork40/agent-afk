@@ -7,7 +7,7 @@ import {
 } from './fast-mode.js';
 
 const eligible: FastModeContext = {
-  resolvedModelId: 'claude-opus-5', providerFamily: 'anthropic-direct',
+  resolvedModelId: 'claude-opus-5', providerFamily: 'anthropic',
   hasCustomEndpoint: false, executionPath: 'top-level',
 };
 
