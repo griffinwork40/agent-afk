@@ -97,6 +97,8 @@ export function CommandPalette({ onNavigate, sessions = [], onSelectSession, onI
     if (!open || !onInsertCommand) return;
     let cancelled = false;
     setRecentNames(getRecentCommands());
+    // Silent on purpose: the palette still navigates without the command list,
+    // and running a command from the composer reports a real failure.
     fetchCommands().then((cmds) => { if (!cancelled) setCommands(cmds ?? []); }).catch(() => undefined);
     return () => { cancelled = true; };
   }, [open, onInsertCommand]);

@@ -3,7 +3,11 @@
  * transcript with client-local command outputs interleaved at their anchors.
  */
 
+import { useMemo } from 'react';
 import { TranscriptView, newestRewindIds } from './transcript-view';
+import { getStartedSessionsSeq, useSessionsHealth } from '@/hooks/sessions-health';
+import { useStreamHealth } from '@/hooks/stream-health';
+import { describeFailure } from './connection-banner';
 import { CommandOutput } from './command-output';
 import { interleaveCommands } from '@/lib/interleave-commands';
 import type { CommandOutputItem } from '@/hooks/use-command-outputs';
@@ -16,6 +20,8 @@ export function SessionContent({
   loading,
   sessions,
   selectedSession,
+  selectedSessionId,
+  onCloseSession,
   items,
   cmdItems,
   totals,
@@ -37,6 +43,10 @@ export function SessionContent({
   loading: boolean;
   sessions: SessionSummary[];
   selectedSession: SessionSummary | undefined;
+  /** The id in the URL, which may match no listed session. */
+  selectedSessionId?: string | null;
+  /** Leave the current (missing) session and show the list/landing. */
+  onCloseSession?: () => void;
   items: TranscriptItem[];
   cmdItems: CommandOutputItem[];
   totals: SessionTotals;
@@ -56,6 +66,23 @@ export function SessionContent({
    */
   serverCwd?: string;
 }) {
+  const missing = useSelectionMissing(selectedSessionId ?? null, selectedSession);
+  const streamHealth = useStreamHealth();
+  if (selectedSessionId && !selectedSession && missing) {
+    return <SessionNotFound reason={missing} onNewSession={onNewSession} onClose={onCloseSession} starting={starting} />;
+  }
+  if (selectedSessionId && !selectedSession) {
+    // Selected but not listed YET (first load, or a list refresh still in
+    // flight): never fall through to the landing screen.
+    return (
+      <div className="flex h-full items-center justify-center" data-testid="session-pending">
+        <div className="flex flex-col items-center gap-2 text-muted-foreground">
+          <div className="size-6 animate-spin rounded-full border-2 border-current border-t-transparent" />
+          <span className="text-sm">Opening session...</span>
+        </div>
+      </div>
+    );
+  }
   if (loading && !sessions.length) {
     return (
       <div className="flex h-full items-center justify-center">
@@ -90,6 +117,11 @@ export function SessionContent({
             <>
               <div className="size-5 animate-spin rounded-full border-2 border-current border-t-transparent" />
               <span className="text-sm">Connecting to session...</span>
+              {streamHealth.sessionId === selectedSession.id && streamHealth.reason && (
+                <span className="max-w-sm text-center text-xs" data-testid="connecting-reason">
+                  {describeFailure(streamHealth.reason)}
+                </span>
+              )}
             </>
           ) : selectedSession.mode === 'live' ? (
             <div className="mx-auto w-full max-w-xl px-5 py-10 text-center">
@@ -208,6 +240,58 @@ function TranscriptWithCommands({
           </div>
         ),
       )}
+    </div>
+  );
+}
+
+type MissingReason = 'absent' | 'invalid';
+
+/**
+ * Decide whether the selected id is definitively missing.
+ *
+ * Invariant: "absent" needs a session list that was REQUESTED after the id
+ * was selected and came back without it. A list fetched earlier (still
+ * loading, or in flight when a new chat was created) proves nothing, so the
+ * not-found panel cannot flash on first load or right after "New chat".
+ * "invalid" comes from the stream itself: 400 (malformed id) or 404.
+ */
+function useSelectionMissing(selectedSessionId: string | null, selectedSession: SessionSummary | undefined): MissingReason | null {
+  const list = useSessionsHealth();
+  const stream = useStreamHealth();
+  // Deliberately keyed on the id only: the sequence at the moment of selection.
+  const selectedAtSeq = useMemo(() => getStartedSessionsSeq(), [selectedSessionId]);
+  if (!selectedSessionId || selectedSession) return null;
+  if (stream.sessionId === selectedSessionId &&
+      (stream.reason?.kind === 'bad-request' || stream.reason?.kind === 'not-found')) return 'invalid';
+  if (list.loaded && list.shownSeq > selectedAtSeq) return 'absent';
+  return null;
+}
+
+function SessionNotFound({ reason, onNewSession, onClose, starting }: {
+  reason: MissingReason; onNewSession?: () => void; onClose?: () => void; starting?: boolean;
+}) {
+  return (
+    <div className="flex h-full items-center justify-center text-muted-foreground" data-testid="session-not-found">
+      <div role="status" className="max-w-md px-6 py-12 text-center">
+        <h2 className="text-xl font-semibold tracking-tight text-foreground">
+          {reason === 'invalid' ? 'This session link is not valid' : 'Session not found'}
+        </h2>
+        <p className="mt-3 text-sm leading-relaxed">
+          {reason === 'invalid'
+            ? 'The address does not contain a session id this server understands. Check the link, or start over.'
+            : 'This session is not on the afk server. It may have ended when the server restarted, or the link may be from another server.'}
+        </p>
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <button onClick={onNewSession} disabled={starting}
+            className="min-h-11 rounded-xl bg-brand px-5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-brand/90 disabled:opacity-60">
+            {starting ? 'Starting…' : 'New chat'}
+          </button>
+          <button onClick={onClose}
+            className="min-h-11 rounded-xl border px-5 text-sm font-medium text-foreground transition-colors hover:bg-accent">
+            Back to sessions
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
