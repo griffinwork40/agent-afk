@@ -155,7 +155,7 @@ export class SubagentManager {
     this.parentBaseUrl = options.baseUrl;
     this.parentProvider =
       effectiveModel !== undefined ? providerForModel(effectiveModel) : undefined;
-    this.parentModel = effectiveModel;
+    this.parentModel = options.sessionModel ?? effectiveModel; // #652 substitute: the model the session runs
     this.parentCwd = options.cwd;
     this.parentReadRoots = options.parentReadRoots;
     this.parentRootSessionId = options.parentRootSessionId;

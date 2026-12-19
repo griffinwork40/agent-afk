@@ -38,19 +38,141 @@ export type { ContextUsageApiBreakdown, ContextUsageFields } from './context-usa
  *   A value <= 0 means usage is unknown — returns false in that case.
  * @param contextLimit - Model's full context window in tokens.
  *   A value <= 0 means the limit is unknown — returns false.
- * @param threshold - Fraction of the context window (0–1 exclusive) at which
- *   to trigger. Defaults to 0.90. Values outside (0, 1) are treated as
- *   disabled and return false.
+ * @param threshold - Fraction (0–1 exclusive) of the room above `baseTokens`
+ *   at which to trigger. Values outside (0, 1) are treated as disabled and
+ *   return false.
+ * @param baseTokens - Fixed session footprint compaction cannot remove; see
+ *   {@link autoCompactTriggerTokens}. Defaults to 0 (fraction of the limit).
+ * @param maxFraction - Upper bound on the trigger as a fraction of the limit.
  */
 export function shouldAutoCompact(
   usedTokens: number,
   contextLimit: number,
   threshold: number,
+  baseTokens = 0,
+  maxFraction = 1,
 ): boolean {
   if (contextLimit <= 0) return false;
   if (usedTokens <= 0) return false;
   if (threshold <= 0 || threshold >= 1) return false;
-  return usedTokens / contextLimit >= threshold;
+  return usedTokens >= autoCompactTriggerTokens(contextLimit, threshold, baseTokens, maxFraction);
+}
+
+/**
+ * Token count at which auto-compaction fires.
+ *
+ * The threshold is a fraction of the room left AFTER the session's fixed
+ * footprint (`baseTokens`: system prompt + tool schemas + injected context),
+ * not of the whole budget: `base + (limit - base) * threshold`. Compaction
+ * cannot shrink that footprint, so measuring against the whole budget fires
+ * every turn once the footprint alone exceeds `limit * threshold` (a fresh
+ * REPL already sends ~129k tokens against a 200k budget, #5890).
+ *
+ * Capped at `limit * maxFraction` (callers pass the model's safe
+ * output-headroom fraction) so a large baseline never pushes the trigger past
+ * the overflow guard. With `baseTokens = 0` this is plain `limit * threshold`.
+ */
+export function autoCompactTriggerTokens(
+  contextLimit: number,
+  threshold: number,
+  baseTokens = 0,
+  maxFraction = 1,
+): number {
+  const base = Math.min(Math.max(baseTokens, 0), contextLimit);
+  const trigger = base + (contextLimit - base) * threshold;
+  return Math.min(trigger, contextLimit * Math.max(maxFraction, threshold));
+}
+
+/**
+ * Per-session auto-compaction state, keyed by the owning session object:
+ * - `base`: the SMALLEST context-window footprint observed so far. The first
+ *   turn's footprint is mostly system prompt + tools; a later compaction can
+ *   only lower it toward the true fixed cost.
+ * - `floor` / `pendingFloor`: the post-compaction cooldown (#5890 review). See
+ *   {@link autoCompactCooldownActive}.
+ */
+interface AutoCompactOwnerState {
+  base?: number;
+  floor?: number;
+  pendingFloor: boolean;
+}
+const ownerStates = new WeakMap<object, AutoCompactOwnerState>();
+function ownerState(owner: object): AutoCompactOwnerState {
+  let st = ownerStates.get(owner);
+  if (!st) {
+    st = { pendingFloor: false };
+    ownerStates.set(owner, st);
+  }
+  return st;
+}
+
+/** Record a footprint observation and return the updated fixed-footprint baseline. */
+export function observeAutoCompactBaseline(owner: object, usedTokens: number): number {
+  const st = ownerState(owner);
+  if (usedTokens <= 0) return st.base ?? 0;
+  st.base = st.base === undefined ? usedTokens : Math.min(st.base, usedTokens);
+  return st.base;
+}
+
+/**
+ * Minimum growth, as a fraction of the room above the baseline
+ * (`limit - base`), that usage must gain over the post-compaction floor before
+ * auto-compaction may fire again.
+ */
+export const AUTO_COMPACT_MIN_GAIN_FRACTION = 0.1;
+
+/**
+ * Record that an auto-compaction attempt ran. A successful compaction arms the
+ * cooldown: the NEXT observed footprint (the first turn after the history was
+ * rewritten) becomes the floor. A no-op attempt (history too short,
+ * summarisation failure) records the current footprint as the floor directly,
+ * so a compaction that cannot shrink anything is not retried every turn.
+ */
+export function noteAutoCompactAttempt(owner: object, compacted: boolean, usedTokens: number): void {
+  const st = ownerState(owner);
+  if (compacted) {
+    st.pendingFloor = true;
+    st.floor = undefined;
+  } else {
+    st.pendingFloor = false;
+    st.floor = usedTokens > 0 ? usedTokens : st.floor;
+  }
+}
+
+/**
+ * Contract: return true when auto-compaction must be skipped this turn
+ * because usage has not grown enough since the last compaction (#5890 review).
+ *
+ * Without this, a session whose post-compaction footprint still sits above
+ * the trigger — MCP tool schemas added after turn 1, growing injected
+ * context, or kept turns holding large tool results — re-compacts on every
+ * turn. Call it on EVERY turn boundary with known usage, before
+ * {@link shouldAutoCompact}: the first call after a successful compaction
+ * records the floor and skips. Afterwards compaction may fire again only once
+ * usage reaches `floor + AUTO_COMPACT_MIN_GAIN_FRACTION × (limit - base)`.
+ *
+ * Safety valve: the cooldown never blocks once usage reaches the overflow
+ * guard (`limit × maxFraction`), so it cannot push a session into a
+ * context-window overflow.
+ */
+export function autoCompactCooldownActive(
+  owner: object,
+  usedTokens: number,
+  contextLimit: number,
+  baseTokens = 0,
+  maxFraction = 1,
+): boolean {
+  if (usedTokens <= 0 || contextLimit <= 0) return false;
+  const st = ownerState(owner);
+  if (st.pendingFloor) {
+    st.pendingFloor = false;
+    st.floor = usedTokens;
+    return usedTokens < contextLimit * maxFraction;
+  }
+  if (st.floor === undefined) return false;
+  if (usedTokens >= contextLimit * maxFraction) return false;
+  const room = Math.max(contextLimit - Math.min(Math.max(baseTokens, 0), contextLimit), 0);
+  return usedTokens < st.floor + room * AUTO_COMPACT_MIN_GAIN_FRACTION;
 }
 
 /**

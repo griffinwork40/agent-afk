@@ -18,6 +18,7 @@
 import { elicitationRouter } from '../../elicitation-router.js';
 import type { GrantManager } from '../grant-manager.js';
 import { realpathSafe } from '../handlers/_cwd-utils.js';
+import { filePathArgWithPathAlias } from '../handlers/_file-path-arg.js';
 import { appendGrant } from '../../permissions-store.js';
 import type { HookDecision } from '../../hooks.js';
 import { errorMessage } from '../../../utils/errors.js';
@@ -32,9 +33,14 @@ export function extractCandidatePath(
   toolName: string,
   input: Record<string, unknown>,
 ): string | undefined {
-  // read_file / view_image / write_file / edit_file / json_query all use `file_path`.
+  // read_file also accepts `path` when `file_path` is absent; use the handler's
+  // own rule so the hook never skips a path the handler will read.
+  if (toolName === 'read_file') {
+    const p = filePathArgWithPathAlias(input);
+    return typeof p === 'string' ? p : undefined;
+  }
+  // view_image / write_file / edit_file / json_query all use `file_path`.
   if (
-    toolName === 'read_file' ||
     toolName === 'view_image' ||
     toolName === 'write_file' ||
     toolName === 'edit_file' ||

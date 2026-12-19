@@ -1,6 +1,14 @@
 import { HookBlockedError } from '../../../../utils/errors.js';
 import { autoCompactLimitFor } from '../../../model-limits.js';
-import { contextWindowTokensUsed, resolveAutoCompactThreshold, shouldAutoCompact } from '../../shared/auto-compact.js';
+import {
+  autoCompactCooldownActive,
+  contextWindowTokensUsed,
+  noteAutoCompactAttempt,
+  observeAutoCompactBaseline,
+  resolveAutoCompactThreshold,
+  safeAutoCompactThresholdFor,
+  shouldAutoCompact,
+} from '../../shared/auto-compact.js';
 import { runCompactHistory, type CompactHandlerContext } from './compact-handler.js';
 import { resolveEffectiveMaxOutputTokens } from './model-params.js';
 import type { TurnDriverContext } from './turn-driver.js';
@@ -15,12 +23,16 @@ export async function autoCompactIfNeeded(
   // Model swaps and subscription refreshes must not inherit the constructor's cap.
   const model = ctx.currentModel;
   const subscriptionPath = auth.source === 'chatgpt-oauth';
-  const threshold = resolveAutoCompactThreshold(config.autoCompact, model, {
-    subscriptionPath,
-    maxOutputTokens: resolveEffectiveMaxOutputTokens(model, config.maxOutputTokens),
-  });
+  const budget = { subscriptionPath, maxOutputTokens: resolveEffectiveMaxOutputTokens(model, config.maxOutputTokens) };
+  const threshold = resolveAutoCompactThreshold(config.autoCompact, model, budget);
   const limit = autoCompactLimitFor(model, subscriptionPath);
-  if (threshold === undefined || !shouldAutoCompact(contextWindowTokensUsed(ctx.lastUsage), limit, threshold)) {
+  const used = contextWindowTokensUsed(ctx.lastUsage);
+  // Threshold applies to the room above the fixed session footprint (#5890).
+  const base = observeAutoCompactBaseline(ctx, used);
+  const maxFraction = safeAutoCompactThresholdFor(model, budget);
+  // Cooldown first, every turn: it records the post-compaction floor (#5890).
+  if (threshold === undefined || autoCompactCooldownActive(ctx, used, limit, base, maxFraction)
+    || !shouldAutoCompact(used, limit, threshold, base, maxFraction)) {
     return 'skipped';
   }
 
@@ -42,6 +54,7 @@ export async function autoCompactIfNeeded(
   if (ctx.closed || hook.signal.aborted) return 'aborted';
   const result = await runCompactHistory(ctx, 'token_threshold');
   if (result.reason === 'aborted') return 'aborted';
+  noteAutoCompactAttempt(ctx, result.compacted, used);
   if (!result.compacted) return 'skipped';
   ctx.lastUsage = null;
   return 'compacted';

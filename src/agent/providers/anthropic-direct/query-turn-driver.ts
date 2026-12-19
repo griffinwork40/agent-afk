@@ -224,6 +224,25 @@ function endTurnCheckpoint(ctx: TurnDriverContext, checkpoint: FileCheckpointReg
 }
 
 /**
+ * Invariant: release everything that marks this turn in flight (the abort
+ * slot that `rewind`/`compact` read through `abort.isIdle()`, and the
+ * file-checkpoint wiring that `rewindFiles` reads) BEFORE yielding ANY
+ * terminal event — `turn.completed` or `error`. The session consumer stops
+ * pulling at the terminal, so this generator stays suspended at that yield
+ * and the per-turn `finally` does not run until the NEXT turn resumes it; a
+ * release left to the `finally` alone held the slot after every failed turn
+ * until a later turn ran. Idempotent: the `finally` repeats it as a backstop.
+ */
+function releaseTurn(
+  ctx: TurnDriverContext,
+  controller: AbortController,
+  checkpoint: FileCheckpointRegistry | undefined,
+): void {
+  ctx.abort.clear(controller);
+  endTurnCheckpoint(ctx, checkpoint);
+}
+
+/**
  * Invariant: an ESC/Stop interrupt (abort reason 'interrupted') usually ends
  * the turn through the loop's own graceful-abort terminal, which carries the
  * ACCUMULATED usage (stopReason null, or a prior round's 'tool_use'). Stamp it
@@ -343,11 +362,8 @@ export async function* driveTurns(ctx: TurnDriverContext): AsyncGenerator<Provid
           if (event.type === 'turn.completed') {
             event = stampInterrupted(event, controller.signal);
             if (hasRoundFootprint(event.usage)) ctx.state.lastUsage = event.usage;
-            ctx.abort.clear(controller);
             turnEmittedTerminal = true;
-            // Invariant: release mutation wiring before publishing completion;
-            // consumers may rewind without advancing this generator again.
-            endTurnCheckpoint(ctx, checkpoint); ctx.usageHeadersWriter?.flush(); // persist unified headers once per turn (#5012)
+            releaseTurn(ctx, controller, checkpoint); ctx.usageHeadersWriter?.flush(); // persist unified headers once per turn (#5012)
             yield { ...event, ...(checkpoint ? { userMessageId: checkpoint.turnId } : {}) };
             if (ctx.state.closed) return;
             continue;
@@ -355,6 +371,7 @@ export async function* driveTurns(ctx: TurnDriverContext): AsyncGenerator<Provid
           if (ctx.state.closed) return;
           if (event.type === 'error') {
             turnEmittedTerminal = true;
+            releaseTurn(ctx, controller, checkpoint);
           }
           yield event;
         }
@@ -371,19 +388,19 @@ export async function* driveTurns(ctx: TurnDriverContext): AsyncGenerator<Provid
         // iterator — keep working.
         if (ctx.state.closed) return;
         if (controller.signal.aborted) {
-          ctx.abort.clear(controller);
+          releaseTurn(ctx, controller, checkpoint);
           // `loop.ts` yields `turn.completed` on a graceful mid-stream abort,
           // so a terminal event is usually already delivered. Synthesize one
           // only if the throw pre-empted it, so the consumer unwinds instead
           // of hanging on a `next()` that never resolves.
           if (!turnEmittedTerminal) {
-            endTurnCheckpoint(ctx, checkpoint);
             const event = ctx.makeInterruptedTurnEvent();
             yield { ...event, ...(checkpoint ? { userMessageId: checkpoint.turnId } : {}) };
           }
           continue;
         }
         const e = annotateFastError(err, fastDecision?.effective === true);
+        releaseTurn(ctx, controller, checkpoint);
         yield { type: 'error', error: e };
         return;
       } finally {

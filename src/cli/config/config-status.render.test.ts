@@ -34,11 +34,12 @@ describe('config status renderers', () => {
     await program.parseAsync(['node', 'afk', 'config', ...args]);
     return stripAnsi(logSpy.mock.calls.flat().join('\n'));
   }
-  async function slashOutput(): Promise<string> {
+  async function slashOutput(stats?: Partial<SlashContext['stats']>): Promise<string> {
     const lines: string[] = [];
     const push = (t = ''): void => { lines.push(t); };
     const ctx = {
       out: { line: push, raw: push, success: push, info: push, warn: push, error: push },
+      ...(stats ? { stats } : {}),
     } as unknown as SlashContext;
     await configDoctorCommands.find((c) => c.name === '/config')!.handler(ctx, 'view');
     return stripAnsi(lines.join('\n'));
@@ -136,5 +137,23 @@ describe('config status renderers', () => {
     vi.stubEnv('OPENAI_API_KEY', 'sk-test');
     const out = await cliOutput();
     expect(out).toMatch(/subagent\s+\(unset → gpt-4o\)/);
+  });
+
+  it('/config view subagent slot inherits an openai-compatible configured model', async () => {
+    vi.stubEnv('AFK_MODEL', 'gpt-4o');
+    vi.stubEnv('OPENAI_API_KEY', 'sk-test');
+    const out = await slashOutput();
+    expect(out).toMatch(/subagent\s+\(unset → gpt-4o\)/);
+  });
+
+  it('/config view subagent slot follows the live session model', async () => {
+    const out = await slashOutput({ model: 'gpt-4o' });
+    expect(out).toMatch(/subagent\s+\(unset → gpt-4o\)/);
+  });
+
+  it('/config view subagent slot shows a live /subagent-model override', async () => {
+    vi.stubEnv('AFK_MODEL', 'gpt-4o');
+    const out = await slashOutput({ model: 'gpt-4o', defaultSubagentModel: 'large' });
+    expect(out).toMatch(/subagent\s+\(unset → large\)/);
   });
 });
