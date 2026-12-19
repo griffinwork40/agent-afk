@@ -29,7 +29,7 @@ import {
   computeSlotBindings,
   setSlotBindings,
 } from '../agent/session/model-slots.js';
-import { providerForModel, type BundledProviderName } from '../agent/providers/index.js';
+import { providerForModel, type ProviderId } from '../agent/providers/index.js';
 import type { PermissionMode } from '../agent/types/sdk-types.js';
 import type { ImportFromConfig, ImportSourceBinary } from '../config/import-sources.js';
 import {
@@ -45,7 +45,7 @@ export type { ImportFromConfig, ImportSourceBinary };
 
 export { getModelId, isValidModel };
 
-export type { AutoRoutingConfig, CliConfig } from './config/types.js';
+export type { AutoCompactSettings, AutoRoutingConfig, CliConfig } from './config/types.js';
 export { DEFAULT_CLI_PERMISSION_MODE } from './config/types.js';
 export {
   loadCredential,
@@ -205,6 +205,7 @@ export function loadConfig(overrides?: Partial<CliConfig>, cwd: string = process
     // afk.config.json / env / override `permissionMode` still wins.
     permissionMode: merged.permissionMode ?? DEFAULT_CLI_PERMISSION_MODE,
     ...(merged.autoRouting !== undefined ? { autoRouting: merged.autoRouting } : {}),
+    ...(merged.autoCompact !== undefined ? { autoCompact: merged.autoCompact } : {}),
     ...(merged.autoResumeOnUsageLimit !== undefined
       ? { autoResumeOnUsageLimit: merged.autoResumeOnUsageLimit }
       : {}),
@@ -256,6 +257,6 @@ export function loadConfig(overrides?: Partial<CliConfig>, cwd: string = process
  * provider name (`anthropic` | `openai-compatible`) — useful when CLI
  * surfaces need to tailor error messages to the active backend.
  */
-export function resolvedProviderName(config: CliConfig): BundledProviderName {
+export function resolvedProviderName(config: CliConfig): ProviderId {
   return providerForModel(config.model as string);
 }

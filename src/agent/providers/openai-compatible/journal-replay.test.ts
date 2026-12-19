@@ -18,7 +18,7 @@ const mixed: JournalMessage = {
     { type: 'thinking', thinking: 'legacy' },
     { type: 'thinking', thinking: 'cerebras', origin: 'openai-compatible:reasoning' },
     { type: 'thinking', thinking: 'deepseek', origin: 'openai-compatible:reasoning_content' },
-    { type: 'thinking', thinking: 'foreign', origin: 'anthropic-direct', signature: 'sig' },
+    { type: 'thinking', thinking: 'foreign', origin: 'anthropic', signature: 'sig' },
     { type: 'text', text: 'answer' },
   ],
 };

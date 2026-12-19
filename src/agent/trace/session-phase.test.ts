@@ -204,7 +204,7 @@ describe('session_phase payload schema — acceptance', () => {
       SessionPhasePayloadSchema.parse({
         phase: 'interrupt_halt',
         durationMs: 0,
-        metadata: { provider: 'anthropic-direct' },
+        metadata: { provider: 'anthropic' },
       }),
     ).not.toThrow();
     // Bare name-schema acceptance so readers of older/newer JSONL don't reject it.

@@ -869,7 +869,7 @@ export function buildPhaseRestrictedProvider(
   if (route === 'openai-compatible') {
     return new OpenAICompatibleProvider({ permissions, ...store });
   }
-  // 'anthropic' / 'anthropic-direct' / fallback all route here. Mirrors the
+  // 'anthropic' and any other fallback route here. Mirrors the
   // resolveProvider() default to keep the read-only path consistent with
   // the unrestricted path.
   return new AnthropicDirectProvider({ permissions, ...store });

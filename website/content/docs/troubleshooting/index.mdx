@@ -59,7 +59,7 @@ Doctor is a diagnostic command, not a completely offline or side-effect-free che
 
 ## Check a custom model endpoint
 
-For each model slot with a `baseUrl`, doctor requests `GET baseUrl/models` with a three second timeout. Slots routed through `anthropic-direct` are skipped. A trailing `/v1` in your base URL is preserved.
+For each model slot with a `baseUrl`, doctor requests `GET baseUrl/models` with a three second timeout. Slots routed through the `anthropic` provider are skipped. A trailing `/v1` in your base URL is preserved.
 
 | Result | Meaning and remedy |
 |---|---|

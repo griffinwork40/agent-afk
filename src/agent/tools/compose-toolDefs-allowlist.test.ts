@@ -136,7 +136,7 @@ function call(name: string): ToolCall {
 // ---------------------------------------------------------------------------
 
 const MODELS = [
-  ['anthropic-direct', 'sonnet'],
+  ['anthropic', 'sonnet'],
   ['openai-compatible', 'gpt-4o'],
 ] as const;
 

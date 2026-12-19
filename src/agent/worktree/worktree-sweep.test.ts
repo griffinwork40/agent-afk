@@ -2257,7 +2257,7 @@ describe('dead-owner — live-session protection', () => {
       surface: 'cli',
       cwd: repoRoot, // stale launch dir, NOT the worktree
       startedAt: new Date().toISOString(),
-      model: { provider: 'anthropic-direct', name: 'test-model' },
+      model: { provider: 'anthropic', name: 'test-model' },
       workspace: { branch: null, headSha: null, dirty: null, dirtyCount: null, remoteUrl: null },
       pid: process.pid, // alive — this test process
     });
@@ -2333,7 +2333,7 @@ describe('dead-owner — live-session protection', () => {
       surface: 'cli',
       cwd: worktreePath, // live session working INSIDE the worktree
       startedAt: new Date().toISOString(),
-      model: { provider: 'anthropic-direct', name: 'test-model' },
+      model: { provider: 'anthropic', name: 'test-model' },
       workspace: { branch: null, headSha: null, dirty: null, dirtyCount: null, remoteUrl: null },
       pid: process.pid, // alive — this test process
     });

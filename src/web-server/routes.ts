@@ -514,9 +514,11 @@ export async function handleCreateSession(
     const info = await ctx.createSession(request);
     sendJson(res, 201, { session: info });
   } catch (error) {
+    // Log the full error server-side; never reflect internal details to the client.
+    console.error('[web] session start failed:', error);
     sendJson(res, 500, {
       error: 'session_start_failed',
-      message: errorMessage(error),
+      message: 'Failed to start session. Check the server log for details.',
     });
   }
 }
@@ -545,9 +547,10 @@ export async function handleInterrupt(
     await ctx.interrupt(sessionId);
     sendJson(res, 200, { ok: true });
   } catch (error) {
+    console.error('[web] interrupt failed:', error);
     sendJson(res, 500, {
       error: 'interrupt_failed',
-      message: errorMessage(error),
+      message: 'Failed to interrupt session. Check the server log for details.',
     });
   }
 }

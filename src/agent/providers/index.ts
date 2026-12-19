@@ -1,9 +1,10 @@
 /**
  * Provider registry + model-based routing.
  *
- * Two bundled providers:
- *   - `anthropic-direct` — wraps `@anthropic-ai/sdk` Messages API directly.
- *     Default for all Claude models. `'anthropic'` is a silent alias.
+ * Bundled providers (canonical ids — see {@link ProviderId}):
+ *   - `anthropic` — wraps `@anthropic-ai/sdk` Messages API directly
+ *     (implementation lives in `./anthropic-direct/`). Default for all Claude
+ *     models. `'anthropic-direct'` is the accepted legacy input alias.
  *   - `openai-compatible` — talks directly to OpenAI's Chat Completions API
  *     (and any compatible endpoint via baseURL). Default for GPT/o-series
  *     models AND any HF-style `org/model` id (mlx-community/…, TheBloke/…,
@@ -29,9 +30,18 @@ import { providerExecutorOpts } from '../session/session-executors.js';
 import { resolveBinding, type ModelSlots } from '../session/model-slots.js';
 import { isOSeriesModel, OPENAI_COMPAT_THIRD_PARTY_PREFIXES } from '../model-capabilities.js';
 import { env } from '../../config/env.js';
+import { normalizeProviderId, type ProviderId } from './provider-id.js';
+
+export {
+  normalizeProviderId,
+  PROVIDER_NAMES_HELP,
+  type BundledProviderName,
+  type ProviderId,
+  type ProviderInput,
+} from './provider-id.js';
 
 /**
- * Short aliases that route to the `anthropic-direct` provider.
+ * Short aliases that route to the `anthropic` provider.
  *
  * Since `providerForModel` now resolves slot aliases to their concrete bound
  * id *before* consulting this set, the load-bearing entry is `'auto'` — the
@@ -47,25 +57,6 @@ const CLAUDE_SHORT_ALIASES = new Set([
   // 'auto' is a model-router sentinel — not a fixed ID, no MODEL_MAP entry.
   'auto',
 ]);
-
-/**
- * Provider names bundled with the harness.
- *
- * Backward-compat note: `'openai-codex'` is **deprecated** as of the
- * sibling-provider refactor (slices 1-5, 2026-05-18) — the legacy
- * `@openai/codex-sdk`-backed provider has been removed and `'openai-codex'`
- * now resolves to the same `OpenAICompatibleProvider` instance as
- * `'openai-compatible'`. Kept in the union so existing user scripts and
- * configs that pass `--provider openai-codex` keep working. Will be
- * removed in a future major release.
- */
-export type BundledProviderName =
-  | 'anthropic'
-  | 'anthropic-direct'
-  | 'openai-compatible'
-  | 'openai-codex' // deprecated alias for openai-compatible
-  | 'xai'
-  | 'xai-oauth';
 
 /**
  * Optional context for {@link providerForModel}. When omitted, env vars fill
@@ -97,30 +88,6 @@ export interface ProviderRouteHints {
 }
 
 /**
- * Normalize an explicit provider string. Mirrors the alias table in
- * `cli/shared-helpers.ts:parseProvider` so `--provider` and `AFK_PROVIDER`
- * accept the same surface. Unknown / empty values return `undefined` so the
- * caller falls through to model-pattern routing instead of throwing — env
- * vars are best-effort hints, not hard contracts.
- */
-function normalizeExplicitProvider(raw: string | undefined): BundledProviderName | undefined {
-  if (!raw) return undefined;
-  const lowered = raw.trim().toLowerCase();
-  if (!lowered) return undefined;
-  if (lowered === 'anthropic' || lowered === 'anthropic-direct') return 'anthropic-direct';
-  if (
-    lowered === 'openai' ||
-    lowered === 'openai-compatible' ||
-    lowered === 'openai-codex' // deprecated alias, still accepted
-  ) {
-    return 'openai-compatible';
-  }
-  if (lowered === 'xai') return 'xai';
-  if (lowered === 'xai-oauth' || lowered === 'xai_oauth') return 'xai-oauth';
-  return undefined;
-}
-
-/**
  * Decide which bundled provider to use for a given model string.
  *
  * Tier order (highest wins):
@@ -139,7 +106,7 @@ function normalizeExplicitProvider(raw: string | undefined): BundledProviderName
  *   4. **Env hint** — `AFK_OPENAI_BASE_URL` set + unrecognized model name
  *      → `openai-compatible`. Catches arbitrary proxy model names
  *      (`deepseek-v4-pro`, etc.) without requiring `--provider`.
- *   5. **Legacy fallback** — `anthropic-direct`.
+ *   5. **Legacy fallback** — `anthropic`.
  *
  * @param hints Optional routing context. When omitted, `process.env` fills
  *   in (`AFK_PROVIDER`, `AFK_OPENAI_BASE_URL`). Tests pass explicit hints to
@@ -148,7 +115,7 @@ function normalizeExplicitProvider(raw: string | undefined): BundledProviderName
 export function providerForModel(
   model: string | undefined,
   hints?: ProviderRouteHints,
-): BundledProviderName {
+): ProviderId {
   // Read env defaults when hints not supplied. Keeping providerForModel
   // env-aware (rather than threading hints through ~25 call sites) was a
   // deliberate Option A trade-off — the function reads env on every call
@@ -160,7 +127,7 @@ export function providerForModel(
   const openaiBaseUrl = hints?.openaiBaseUrl ?? env.AFK_OPENAI_BASE_URL;
 
   // Tier 1: explicit always wins
-  const explicit = normalizeExplicitProvider(explicitRaw);
+  const explicit = normalizeProviderId(explicitRaw);
   if (explicit) return explicit;
 
   // Resolve slot aliases / custom names → the full binding BEFORE any pattern
@@ -175,8 +142,8 @@ export function providerForModel(
   // Per-slot explicit provider override (Stage 2). Honored after the global
   // --provider / AFK_PROVIDER tier but before id inference, so a tier bound to
   // a bare id on a shim (no gpt-/org-model signal) still routes to its declared
-  // provider rather than defaulting to anthropic-direct.
-  if (binding.provider === 'anthropic') return 'anthropic-direct';
+  // provider rather than defaulting to anthropic.
+  if (binding.provider === 'anthropic') return 'anthropic';
   if (binding.provider === 'openai' || binding.provider === 'chatgpt-oauth')
     return 'openai-compatible';
   if (binding.provider === 'xai') return 'xai';
@@ -186,14 +153,14 @@ export function providerForModel(
   // to the resolved bound id.
   const lowered = binding.id.trim().toLowerCase();
   if (lowered) {
-    if (CLAUDE_SHORT_ALIASES.has(lowered)) return 'anthropic-direct';
-    if (lowered.startsWith('claude-') || lowered.startsWith('claude_')) return 'anthropic-direct';
-    // `local-*` ids route through anthropic-direct + AFK_LOCAL_BASE_URL
+    if (CLAUDE_SHORT_ALIASES.has(lowered)) return 'anthropic';
+    if (lowered.startsWith('claude-') || lowered.startsWith('claude_')) return 'anthropic';
+    // `local-*` ids route through the anthropic provider + AFK_LOCAL_BASE_URL
     // (PR #239 Anthropic-compatible-shim path). Pinning them explicitly
     // here prevents Tier 4's env-hint from misrouting them when the user
     // has both AFK_LOCAL_BASE_URL and AFK_OPENAI_BASE_URL set (e.g. running
     // an Anthropic shim AND an OpenAI shim simultaneously).
-    if (lowered.startsWith('local-') || lowered.startsWith('local_')) return 'anthropic-direct';
+    if (lowered.startsWith('local-') || lowered.startsWith('local_')) return 'anthropic';
   }
 
   // Tier 2.5: Grok / xAI — first-class `xai` family (not generic openai-compatible).
@@ -239,7 +206,7 @@ export function providerForModel(
   // strong signal the tier targets an OpenAI-compatible local shim (Ollama, LM
   // Studio, vLLM, MLX). Without this, an env-configured `local` slot — e.g.
   // AFK_MODEL_LOCAL=llama3.2:3b + AFK_MODEL_LOCAL_BASE_URL=http://localhost:11434/v1
-  // — whose id matches no Tier-3 prefix would misroute to anthropic-direct and
+  // — whose id matches no Tier-3 prefix would misroute to anthropic and
   // POST the shim URL as an Anthropic Messages call. The env path cannot set the
   // explicit `provider` field, so a per-slot baseUrl is the only routing signal
   // available there. Anthropic-compatible shims are still reachable via a
@@ -253,15 +220,13 @@ export function providerForModel(
   if (openaiBaseUrl && openaiBaseUrl.trim()) return 'openai-compatible';
 
   // Tier 5: legacy fallback
-  return 'anthropic-direct';
+  return 'anthropic';
 }
 
 /**
  * Resolve a concrete {@link ModelProvider} instance for a given model string.
  * Used by `AgentSession` when `config.provider` is not explicitly set.
  *
- * `'anthropic'` is a silent alias for `'anthropic-direct'`.
- * `'openai-codex'` is a deprecated silent alias for `'openai-compatible'`.
  *
  * **Per-session isolation:** both bundled providers construct a *fresh*
  * instance on every call. They hold mutable per-session state (the
@@ -317,7 +282,6 @@ export function resolveProvider(
   };
   switch (name) {
     case 'openai-compatible':
-    case 'openai-codex':
       // IMPORTANT: fresh instance per session — see docstring above.
       return new OpenAICompatibleProvider(ctorOpts);
     case 'xai':
@@ -336,7 +300,6 @@ export function resolveProvider(
       });
     }
     case 'anthropic':
-    case 'anthropic-direct':
     default:
       // IMPORTANT: fresh instance per session — see docstring above.
       return new AnthropicDirectProvider(ctorOpts);

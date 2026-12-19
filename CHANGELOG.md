@@ -12,12 +12,50 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
-### Added
-- config: `afk config` and `/config view` now show a model slot table (`local`/`small`/`medium`/`large`/`subagent` → model, provider, custom base URL, per-slot key, source) and render from one shared status view-model, so their API-key, thinking, effort and permission-mode wording no longer diverges. Unconfigured slots render as `(unconfigured)` (the `subagent` slot renders as `(unset → <default>)` where `<default>` is derived from `getDefaultSubagentModel`); key values are never printed and base URLs are reduced to `scheme://host[:port]`. `afk config --format json` adds `slots` and `disabledTools` (all existing keys unchanged). The API-key line now names the env var that supplied the key, and reports the Anthropic key chain for `anthropic-direct` models.
+### Changed
+- providers: `'anthropic'` is now the one canonical provider id for the Anthropic Messages API provider. `providerForModel()` returns `'anthropic'` for Claude models (it used to return `'anthropic-direct'`), and the provider instance's `name` is `'anthropic'`. The SDK exports two new types, `ProviderId` (canonical ids that routing returns: `anthropic`, `openai-compatible`, `xai`, `xai-oauth`) and `ProviderInput` (`ProviderId` plus the deprecated input aliases `anthropic-direct` and `openai-codex`). `BundledProviderName` stays as a deprecated alias of `ProviderInput`. `--provider anthropic-direct`, `AFK_PROVIDER=anthropic-direct` and slot `provider: "anthropic-direct"` keep working. Visible changes: trace `session_phase` `metadata.provider` and request-trace `provider` now say `anthropic`; `session_sealed.billing.*.byProvider` and subagent lifecycle billing record Anthropic usage under the `anthropic` key (traces written before this change keep `anthropic-direct`, so consumers that aggregate across old and new traces should treat both keys as the same provider); new session journals record `provider: "anthropic"` in their `meta` line; `afk config` shows `anthropic` on its provider line; the `--provider` error and help text list canonical names first, with aliases noted.
 
 ### Fixed
 - agent: when a reply hits the output-token limit in the middle of a tool call, the turn no longer ends. The unfinished call is still dropped (never executed), but the loop now tells the model what happened, asks it to continue in smaller steps, and runs another round, at most twice in a row (a completed reply resets the count). A truncated plain-text reply, or a third consecutive truncation, still ends the turn with the existing warning. Wired on both the openai-compatible and anthropic-direct providers; each recovery writes a `truncation_recovery` session-phase trace row (#5905).
-- config: `model` in afk.config.json is now the default model on every surface (REPL, `afk chat`, `afk status`, farm, ACP, login, web, `model_complete`), not only Telegram, the daemon and whatif; precedence is `AFK_MODEL` > `CLAUDE_MODEL` > project afk.config.json > user afk.config.json > `medium`. `afk config` and `/config` now show the effective model with its source (and default `medium`, not `sonnet`); `afk config --format json` adds `model_source`.
+
+## [7.12.0] - 2026-12-18
+
+### Added
+- compact: automatic context compaction is now on by default for top-level sessions (REPL, `afk chat`, Telegram, daemon, web, ACP) and fires at 45% of the model's compaction budget. Disable it with `AFK_AUTO_COMPACT=off` or `autoCompact: false` in afk.config.json; tune it with `AFK_AUTO_COMPACT_THRESHOLD` or `autoCompact.threshold`. Subagent forks are unchanged. (#5890) (b5b352b18)
+- config: `afk config` and `/config view` now show a model slot table (`local`/`small`/`medium`/`large`/`subagent` → model, provider, custom base URL, per-slot key, source) and render from one shared status view-model, so their API-key, thinking, effort and permission-mode wording no longer diverges. Unconfigured slots render as `(unconfigured)` (the `subagent` slot renders as `(unset → <default>)` where `<default>` is derived from `getDefaultSubagentModel`); key values are never printed and base URLs are reduced to `scheme://host[:port]`. `afk config --format json` adds `slots` and `disabledTools` (all existing keys unchanged). The API-key line now names the env var that supplied the key, and reports the Anthropic key chain for `anthropic-direct` models. (#5884) (22e4693a5)
+- repl: add a Waiting terminal state for turns that end on a running background job (#5817) (5677693d0)
+- tools: separate CLI discovery consent from local command grants (#5804) (db4315c94)
+- bench: add `bind_all_slots` so subagents stay on the model under test (#5874) (02e47dfa0)
+
+### Fixed
+- config: `model` in afk.config.json is now the default model on every surface (REPL, `afk chat`, `afk status`, farm, ACP, login, web, `model_complete`), not only Telegram, the daemon and whatif; precedence is `AFK_MODEL` > `CLAUDE_MODEL` > project afk.config.json > user afk.config.json > `medium`. `afk config` and `/config` now show the effective model with its source (and default `medium`, not `sonnet`); `afk config --format json` adds `model_source`. (#5879) (487873343)
+- config: `/config view` shows the live subagent default (the running model, or a `/subagent-model` override) instead of always `unset → medium` (#5912) (18cfb38f6)
+- subagent: coerce Claude children onto the session's real model at depth 1 and 2, including skill forks (#652) (#5885) (31ff31536)
+- tools: tolerate a `path` alias in read_file/extract_document, normalized before PreToolUse hooks run; clearer error messages (#5873) (b015272f3)
+- bash: recover from E2BIG on oversized commands via a script-file fallback (#5880) (706833195)
+- acp: tighten session-title extraction (abbreviations, decimals, list markers, CJK terminators, closing quotes) and truncate by code point with an ellipsis (#5752) (f92857996)
+- acp: log write-queue backpressure once per stall, not once per frame (#5831) (67dc10faf)
+- tools: read_journal resolves subagent handles and current/self, exact names only (#5869) (83e13586a)
+- providers: map OpenAI Responses refusal events to finishReason 'refusal' so persistent mode no longer nudges after a refusal (#5777) (1a079b7eb)
+- providers: guard provisional Anthropic output_tokens (#5779) (f4474dddd)
+- providers: recheck the persistent deadline after TTFB and signature-retry sleeps (#5836) (fe8be8f9c)
+- images: define image size limits once and share the sips helper (#5778) (f38f42b29)
+- tools: preflight resource gate fails open when a registry lookup throws, and stores frozen preconditions (#5834) (82f76c57c)
+- telegram: SessionManager only closes a MemoryStore it created; `--no-recall` also suppresses project recall (#5835) (3b5639cb7)
+- tui: replace the ambiguous-width ↓ glyph with ASCII in the compact unread hint (#5828) (0bdf629c0)
+- ci: broaden the Windows smoke secrets guard (#5842) (8ea01ef00)
+- tests: convert foreign-orphan worktree-sweep tests to NUL-delimited `-z` output (#5829) (6d571bb4c)
+- tests: add an unrefSignal listener-removal test (#5851) (ba79a3b2a)
+- health-rail: remove the dead sampler-less fallback and add createContextSampler tests (#5845) (43f21bcee)
+- tests: cover resumed context sampling (#5847) (be9823b61)
+- tests: replace a vacuous initAttempted assertion with a writer-snapshot check (#5841) (3eb169391)
+- tests: correct the spawn-error example and move unstubAllEnvs to afterEach (#5839) (69d0d14e8)
+- tests: add a leading word-boundary test for scoped-negative (#5838) (fdeeb8042)
+- tests: cover PASS sample, registry fork id and cwd fallback observer paths (#5843) (0fc1f6520)
+
+### Changed
+- compact: extract shared compaction helpers from the provider-specific paths (#5898) (0b0264661)
+- config: a single side-effect-free reader for afk.config.json tiers (#5881) (1d9db2eb6)
 
 ## [7.11.0] - 2026-12-17
 

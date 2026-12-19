@@ -27,7 +27,7 @@ function makeArgs(configOver: Partial<AgentConfig> = {}) {
     model: 'claude-sonnet-4-5',
     permissionMode: 'bypassPermissions',
     surface: 'cli',
-    providerName: 'anthropic-direct',
+    providerName: 'anthropic',
     externalTools: undefined,
     sharedReadRoots: [],
     sharedWriteRoots: [],

@@ -23,7 +23,7 @@ function mkSource(): RuntimeStateSource {
       maxDepth: null,
       phaseRole: null,
       cwd: '/work',
-      model: { provider: 'anthropic-direct', name: 'sonnet' },
+      model: { provider: 'anthropic', name: 'sonnet' },
       permissionMode: 'default',
     }),
     getTools: () => ({

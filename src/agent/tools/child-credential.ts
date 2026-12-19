@@ -1,4 +1,4 @@
-import { providerForModel, type BundledProviderName } from '../providers/index.js';
+import { providerForModel, type ProviderId } from '../providers/index.js';
 
 /**
  * True iff `key` is an Anthropic-shaped credential — an API key
@@ -74,10 +74,10 @@ export function applyParentCredentialFallback(args: {
  *     (`providerForModel(childModel)`) equals the parent's provider; otherwise
  *     `undefined` (never cross the provider boundary). This preserves
  *     legitimate same-provider inheritance — including non-`sk-ant` keys used
- *     by local Anthropic-shim setups, since those route to `anthropic-direct`.
+ *     by local Anthropic-shim setups, since those route to `anthropic`.
  *
  * Fallback when `parentProvider` is absent (legacy callers / direct
- * construction that didn't pass `parentModel`): infer `'anthropic-direct'`
+ * construction that didn't pass `parentModel`): infer `'anthropic'`
  * from an `sk-ant-` key so the forward Anthropic-inheritance path still holds;
  * for any other key the parent provider is unknowable, so FAIL CLOSED — do not
  * inherit (#438). The pre-#438 fallback inherited here on key-shape, which
@@ -87,7 +87,7 @@ export function applyParentCredentialFallback(args: {
  * in the unknown-key case must supply `parentModel`.
  *
  * Invariant: `parentProvider` and `providerForModel(childModel)` are both
- * canonical provider names (`'anthropic-direct'` / `'openai-compatible'`), so
+ * canonical provider ids (`'anthropic'` / `'openai-compatible'`), so
  * the `===` comparison is exact — the manager only ever supplies a
  * `providerForModel()` result.
  */
@@ -95,13 +95,13 @@ export function applyManagerApiKeyFallback(args: {
   childModel: string | undefined;
   configApiKey: string | undefined;
   parentApiKey: string | undefined;
-  parentProvider?: BundledProviderName | undefined;
+  parentProvider?: ProviderId | undefined;
 }): string | undefined {
   const { childModel, configApiKey, parentApiKey, parentProvider } = args;
   if (configApiKey !== undefined && configApiKey.length > 0) return configApiKey;
   if (parentApiKey === undefined) return undefined;
   const effectiveParent =
-    parentProvider ?? (isAnthropicCredential(parentApiKey) ? 'anthropic-direct' : undefined);
+    parentProvider ?? (isAnthropicCredential(parentApiKey) ? 'anthropic' : undefined);
   // Fail closed (#438): provider identity unknowable (no `parentModel`, and a
   // non-`sk-ant` key whose shape reveals nothing) → do NOT inherit. Returning
   // `parentApiKey` here (the pre-#438 behavior) silently disabled the
@@ -117,7 +117,7 @@ export function applyManagerApiKeyFallback(args: {
   // credentialModel wiring fix). One direction only: no corresponding guard for
   // non-Anthropic keys reaching Anthropic children, which are handled by the
   // sameCredentialFamily gate below and the fail-closed path above.
-  if (isAnthropicCredential(parentApiKey) && !sameCredentialFamily(childProvider, 'anthropic-direct')) {
+  if (isAnthropicCredential(parentApiKey) && !sameCredentialFamily(childProvider, 'anthropic')) {
     return undefined;
   }
   return sameCredentialFamily(childProvider, effectiveParent) ? parentApiKey : undefined;
@@ -125,16 +125,15 @@ export function applyManagerApiKeyFallback(args: {
 
 /**
  * Credential families for inheritance. `xai` and `xai-oauth` share the SuperGrok
- * store / XAI_API_KEY surface; openai-codex is an alias of openai-compatible.
+ * store / XAI_API_KEY surface. Inputs are canonical {@link ProviderId}s, so
+ * the deprecated input aliases never reach this comparison.
  */
 export function sameCredentialFamily(
-  a: BundledProviderName,
-  b: BundledProviderName,
+  a: ProviderId,
+  b: ProviderId,
 ): boolean {
-  const norm = (n: BundledProviderName): string => {
+  const norm = (n: ProviderId): string => {
     if (n === 'xai-oauth') return 'xai';
-    if (n === 'openai-codex') return 'openai-compatible';
-    if (n === 'anthropic') return 'anthropic-direct';
     return n;
   };
   return norm(a) === norm(b);
