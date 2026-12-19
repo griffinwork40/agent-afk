@@ -65,6 +65,30 @@ describe('detectBlocked', () => {
     expect(detectBlocked('')).toBeUndefined();
   });
 
+  it('ignores a scope_check quoted inside a fence followed by more prose', () => {
+    const quoted = [
+      'research-agent returns this when it is blocked:',
+      '',
+      '```',
+      'scope_check: "requires implementation: <missing-capability>"',
+      '```',
+      '',
+      'This task was pure research, so it does not apply here.',
+    ].join('\n');
+    expect(detectBlocked(quoted)).toBeUndefined();
+  });
+
+  it('ignores a scope_check field when the message ends in a Done block', () => {
+    const done = [
+      'scope_check: "requires implementation: bash"',
+      '',
+      '**Done**',
+      '- What was done: documented the refusal field',
+    ].join('\n');
+    expect(detectBlocked(done)).toBeUndefined();
+    expect(detectBlocked(`${SCOPE_JSON}\n\n**Done**\n- What was done: quoted the shape`)).toBeUndefined();
+  });
+
   it('caps child-controlled reason text', () => {
     const b = detectBlocked(`scope_check: "requires implementation: ${'x'.repeat(2000)}"`);
     expect(b!.reason.length).toBeLessThanOrEqual(300);
@@ -120,7 +144,7 @@ describe('annotateIfBlocked', () => {
 describe('foregroundCompletionResult — blocked banner', () => {
   const args = {
     handle: { id: 'child-1' } as unknown as SubagentHandle<unknown>,
-    identity: { sessionId: 's', userId: undefined, platform: 'cli' as const },
+    identity: {},
     parentSessionId: 'p', depth: 1, model: 'sonnet' as const, parentModel: 'sonnet' as const,
     idPrefix: undefined, childCwd: undefined,
   };

@@ -9,12 +9,16 @@
  *   2. research-agent's machine-readable refusal field,
  *      `scope_check: "requires implementation: <capability>"`
  *      (src/skills/_agents/prompts/research-agent.md). Matched only in its
- *      field form at the start of a line, never as a mid-sentence mention.
+ *      field form at the start of a line, never as a mid-sentence mention,
+ *      and only when the message carries no other terminal state (a child
+ *      that ends in `Done` merely quoted the field). Lines inside code fences
+ *      are skipped — a quoted example is not a refusal — except a fence that
+ *      ends the message, which is the child's own fenced JSON return.
  *
  * @module agent/subagent/result.blocked
  */
 
-import { parseTerminalState } from '../outcomes/terminal-state.js';
+import { fencedLines, parseTerminalState } from '../outcomes/terminal-state.js';
 
 /** Why and how a child reported it was blocked. */
 export interface SubagentBlocked {
@@ -36,7 +40,31 @@ const MAX_REASON_CHARS = 300;
 // refusal phrase. Anchored at line start so prose that merely mentions
 // `scope_check` mid-sentence never matches.
 const SCOPE_CHECK_RE =
-  /^[ \t]*(?:[-*][ \t]+)?(?:\{[ \t]*)?`?"?scope_check"?[ \t]*:[ \t]*"(requires implementation[^"\n]*)"/m;
+  /^[ \t]*(?:[-*][ \t]+)?(?:\{[ \t]*)?`?"?scope_check"?[ \t]*:[ \t]*"(requires implementation[^"\n]*)"/;
+
+/**
+ * Lines eligible for the scope_check match: every unfenced line, plus the
+ * lines of a fence that closes the message (nothing but blank lines after
+ * it). research-agent often wraps its JSON return in a fence; a fence
+ * followed by more prose is a quoted example, not the return.
+ */
+function scopeCheckCandidates(content: string): string[] {
+  const lines = content.split('\n');
+  const fenced = fencedLines(lines);
+  let end = lines.length;
+  while (end > 0 && (lines[end - 1] ?? '').trim() === '') end--;
+  let trailingStart = end;
+  while (trailingStart > 0 && fenced[trailingStart - 1]) trailingStart--;
+  return lines.filter((_, i) => !fenced[i] || (i >= trailingStart && i < end));
+}
+
+function findScopeCheck(content: string): string | undefined {
+  for (const line of scopeCheckCandidates(content)) {
+    const m = SCOPE_CHECK_RE.exec(line);
+    if (m?.[1] !== undefined) return m[1];
+  }
+  return undefined;
+}
 
 function cap(text: string): string {
   const oneLine = text.replace(/\s+/g, ' ').trim();
@@ -74,9 +102,12 @@ export function detectBlocked(content: string): SubagentBlocked | undefined {
       ...(ts.alreadyDone !== undefined && { alreadyDone: cap(ts.alreadyDone) }),
     };
   }
-  const m = SCOPE_CHECK_RE.exec(content);
-  if (m?.[1] !== undefined) {
-    const detail = m[1].replace(/^requires implementation[\s:—-]*/, '');
+  // Any other terminal state (Done, Asking, …) is the child's verdict; a
+  // scope_check line alongside it is a quotation, not a refusal.
+  if (ts !== null) return undefined;
+  const field = findScopeCheck(content);
+  if (field !== undefined) {
+    const detail = field.replace(/^requires implementation[\s:—-]*/, '');
     return {
       reason: cap(detail ? `requires implementation: ${detail}` : 'requires implementation'),
       source: 'scope_check',
