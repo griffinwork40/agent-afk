@@ -27,6 +27,8 @@
 export interface CmdSegment {
   readonly command: string;
   readonly argv: readonly string[];
+  /** Directories a wrapper switches to before running the command (`env -C dir`, `sudo -D dir`). */
+  readonly chdirs?: readonly string[];
 }
 
 // Wrappers that run their argument command with the same effect — unwrapping
@@ -54,6 +56,9 @@ const XARGS_OPERAND_OPTS = new Set([
   '-n', '--max-args', '-P', '--max-procs', '-s', '--max-chars', '-d', '--delimiter', '--process-slot-var',
 ]);
 
+type ShellSegment = string[] | '(' | ')';
+type TokenizeOptions = { literalPaths: boolean; subshells?: boolean };
+
 /**
  * Split a command into word-token segments, quote-aware. Single-quoted runs are
  * literal; double-quoted runs are literal EXCEPT `$(…)` / backtick substitutions
@@ -62,8 +67,10 @@ const XARGS_OPERAND_OPTS = new Set([
  * but their content preserved, so `curl -X "POST"` → tokens `[curl, -X, POST]`
  * while `grep "curl -X POST"` keeps `curl` as a NON-command-position arg token.
  */
-export function tokenizeSegments(command: string): string[][] {
-  const segments: string[][] = [];
+export function tokenizeSegments(command: string, options?: TokenizeOptions & { subshells?: false }): string[][];
+export function tokenizeSegments(command: string, options?: TokenizeOptions): ShellSegment[];
+export function tokenizeSegments(command: string, options?: TokenizeOptions): ShellSegment[] {
+  const segments: ShellSegment[] = [];
   const subs: string[] = []; // inner text of $(…)/`…` substitutions, recursed at the end
   let seg: string[] = [];
   let tok = '';
@@ -75,12 +82,25 @@ export function tokenizeSegments(command: string): string[][] {
       hasTok = false;
     }
   };
-  const endSeg = (): void => {
+  let afterPipe = false;
+  const endSeg = (beforePipe = false, background = false): void => {
     endTok();
+    // `a |⏎ b` and `a |& b`: an empty segment between operators keeps the pipe open.
+    if (seg.length === 0 && !beforePipe) return;
     if (seg.length > 0) {
-      segments.push(seg);
+      // Each simple pipeline stage (and a `&` job) gets its own copy of the shell state.
+      if (beforePipe || afterPipe || background) segments.push('(', seg, ')');
+      else segments.push(seg);
       seg = [];
     }
+    afterPipe = beforePipe;
+  };
+  const substitution = (inner: string): void => {
+    // The checkout guard needs the cwd at expansion time, not at script end.
+    if (!options?.subshells) { subs.push(inner); return; }
+    segments.push('(');
+    for (const part of tokenizeSegments(inner, options)) segments.push(part);
+    segments.push(')');
   };
   const readSubstitution = (start: number): number => {
     // start points just past the opening `(`; return index just past the `)`.
@@ -100,13 +120,20 @@ export function tokenizeSegments(command: string): string[][] {
       inner += c;
       j++;
     }
-    subs.push(inner);
+    substitution(inner);
     return j;
   };
   let i = 0;
   const n = command.length;
   while (i < n) {
     const ch = command[i]!;
+    // Only the checkout guard needs path spelling. Preserve the original
+    // classifier semantics for every other caller.
+    if (options?.literalPaths && ch === '\\' && /[ \t\n]/.test(command[i + 1] ?? '')) {
+      if (command[i + 1] !== '\n') { tok += command[i + 1]; hasTok = true; }
+      i += 2;
+      continue;
+    }
     if (ch === "'") {
       hasTok = true;
       i++;
@@ -131,7 +158,7 @@ export function tokenizeSegments(command: string): string[][] {
             i++;
           }
           i++;
-          subs.push(inner);
+          substitution(inner);
         } else {
           tok += command[i]!;
           i++;
@@ -149,7 +176,7 @@ export function tokenizeSegments(command: string): string[][] {
         i++;
       }
       i++;
-      subs.push(inner);
+      substitution(inner);
       continue;
     }
     if (ch === '$' && command[i + 1] === '(') {
@@ -158,8 +185,13 @@ export function tokenizeSegments(command: string): string[][] {
       continue;
     }
     if (ch === ';' || ch === '\n' || ch === '&' || ch === '|' || ch === '(' || ch === ')') {
-      endSeg();
-      i++;
+      const pipe = options?.subshells && ch === '|' && command[i + 1] !== '|' && command[i - 1] !== '|';
+      // A lone `&` (not `&&`, `>&`, `&>` or `|&`) runs the job in a subshell.
+      const background = options?.subshells && ch === '&'
+        && !/[&|<>]/.test(command[i - 1] ?? '') && !/[&>]/.test(command[i + 1] ?? '');
+      endSeg(pipe, background);
+      if (options?.subshells && (ch === '(' || ch === ')')) segments.push(ch);
+      i += pipe && command[i + 1] === '&' ? 2 : 1; // `|&` is one operator
       continue;
     }
     if (ch === ' ' || ch === '\t' || ch === '\r') {
@@ -173,7 +205,7 @@ export function tokenizeSegments(command: string): string[][] {
   }
   endSeg();
   for (const s of subs) {
-    for (const inner of tokenizeSegments(s)) segments.push(inner);
+    for (const inner of tokenizeSegments(s, options)) segments.push(inner);
   }
   return segments;
 }
@@ -187,6 +219,14 @@ export function tokenizeSegments(command: string): string[][] {
 export function resolveSegment(rawTokens: readonly string[], vars: Map<string, string>): CmdSegment | null {
   let tokens = [...rawTokens];
   let idx = 0;
+  const chdirs: string[] = [];
+  // Record `-C dir` / `-Cdir` / `--chdir dir` / `--chdir=dir` operands (only the guard reads them).
+  const chdirOperand = (flag: string, short: string): void => {
+    const attached = flag.startsWith('--chdir=') ? flag.slice(8)
+      : flag.startsWith(short) && flag.length > 2 && !flag.startsWith('--') ? flag.slice(2) : undefined;
+    const value = flag === short || flag === '--chdir' ? tokens[idx] : attached;
+    if (value !== undefined) chdirs.push(value);
+  };
   const kw = tokens[idx];
   if (kw === 'export' || kw === 'local' || kw === 'declare') idx++;
   while (idx < tokens.length) {
@@ -224,6 +264,7 @@ export function resolveSegment(rawTokens: readonly string[], vars: Map<string, s
         }
         if (!t.startsWith('-')) break;
         idx++;
+        chdirOperand(t, '-C');
         if (ENV_OPERAND_OPTS.has(t) && idx < tokens.length) idx++; // consume separate operand
       }
     } else if (base === 'xargs') {
@@ -251,12 +292,15 @@ export function resolveSegment(rawTokens: readonly string[], vars: Map<string, s
       while (idx < tokens.length && tokens[idx]!.startsWith('-')) {
         const f = tokens[idx]!;
         idx++;
-        if ((f === '-u' || f === '--user') && idx < tokens.length) idx++;
+        if (base === 'sudo') chdirOperand(f, '-D');
+        const operand = f === '-u' || f === '--user' || (base === 'sudo' && (f === '-D' || f === '--chdir'));
+        if (operand && idx < tokens.length) idx++;
       }
     }
   }
   if (idx >= tokens.length) return null;
-  return { command: tokens[idx]!, argv: tokens.slice(idx + 1) };
+  const argv = tokens.slice(idx + 1);
+  return chdirs.length > 0 ? { command: tokens[idx]!, argv, chdirs } : { command: tokens[idx]!, argv };
 }
 
 // git global flags that consume a following value token (`git -C dir push`,

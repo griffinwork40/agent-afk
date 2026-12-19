@@ -63,6 +63,8 @@ export interface ToolHandlerContext {
    * spawn cwd. Defaults to `[resolveBase]` when unset.
    */
   writeRoots?: string[];
+  /** Independent checkout boundary; bypass and write grants cannot widen it. */
+  isolatedWorktreePath?: string;
   /**
    * Extra environment variables to inject into Bash-tool subprocess
    * spawns. Merged into the child's env on top of `process.env`, with
@@ -79,8 +81,8 @@ export interface ToolHandlerContext {
    */
   env?: Record<string, string>;
   /**
-   * When true, ALL path containment is bypassed: `resolveAndContain` and
-   * `wouldBeRestricted` admit any path. Set by the dispatcher when the session
+   * When true, grant-based containment is bypassed (not credential or
+   * isolated checkout checks). Set by the dispatcher when the session
    * runs in `bypassPermissions` mode. This is the single switch that makes
    * "bypass" actually skip the path-approval prompt AND the handler containment
    * throw. Default (unset) enforces containment against the granted roots.

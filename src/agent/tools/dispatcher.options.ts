@@ -74,9 +74,11 @@ export interface SessionToolDispatcherOptions {
    * Same shared-reference semantics as `readRoots`.
    */
   writeRoots?: string[];
+  /** Fork-local checkout binding, independent of allowAll and mutable grants. */
+  isolatedWorktreePath?: string;
   /**
    * When true, the per-call `ToolHandlerContext` carries `allowAll: true`,
-   * disabling ALL path containment (bypassPermissions mode). Derived by the
+   * disabling grant-based containment (bypassPermissions mode). Derived by the
    * provider's `buildDispatcher` from the session permission mode.
    */
   allowAll?: boolean;

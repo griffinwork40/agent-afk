@@ -422,6 +422,9 @@ export interface AgentConfig {
    */
   writeRoots?: string[];
 
+  /** Runtime-assigned checkout for an isolated fork or descendant. Not a revocable grant or inferred from cwd. */
+  isolatedWorktreePath?: string;
+
   /**
    * Additive extra READ roots from the `agent`-tool `readRoots` param (#662).
    * DISTINCT from {@link readRoots}: `readRoots` PINS the read scope (the

@@ -46,6 +46,7 @@ export interface CwdDependentsFactoryArgs {
     env?: Record<string, string>;
     readRoots?: string[];
     writeRoots?: string[];
+    isolatedWorktreePath?: string;
     sessionId?: string;
     parentSessionId?: string;
     rootSessionId?: string;
@@ -132,6 +133,7 @@ export function createCwdDependentsFactory(args: CwdDependentsFactoryArgs): CwdD
       ...(typeof args.config.model === 'string' ? { slotModel: args.config.model } : {}),
       readRoots: args.sharedReadRoots,
       writeRoots: args.sharedWriteRoots,
+      isolatedWorktreePath: args.config.isolatedWorktreePath,
       ...(args.config.env !== undefined ? { env: args.config.env } : {}),
       sessionId: args.resolvedSessionId,
       ...(args.config.elicitationKey !== undefined ? { elicitationKey: args.config.elicitationKey } : {}),

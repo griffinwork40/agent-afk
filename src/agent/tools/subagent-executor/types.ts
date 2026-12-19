@@ -115,6 +115,7 @@ export interface SubagentExecutorContext {
     // nested SkillExecutor so its `ctx.allowedTools` is set and
     // `buildForkedChildConfig` intersects skill tool lists with it.
     callerAllowedTools?: string[],
+    isolatedWorktreePath?: string,
   ) => SkillExecutor;
   /**
    * Nesting depth this executor sits at. **Required** — pass explicit `0`
@@ -179,6 +180,8 @@ export interface SubagentExecutorContext {
    * applies.
    */
   cwd?: string;
+  /** Inherited by nested agents unless assigned a new isolated checkout. */
+  isolatedWorktreePath?: string;
   /**
    * Witness-layer trace writer inherited from the owning surface. Forwarded
    * into the per-call child {@link SubagentManager} built by

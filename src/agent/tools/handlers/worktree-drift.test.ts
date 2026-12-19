@@ -1,0 +1,193 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { ToolHandlerContext } from '../types.js';
+import { writeFileHandler } from './write-file.js';
+import { editFileHandler } from './edit-file.js';
+import { patchApplyHandler } from './patch-apply.js';
+import { bashHandler } from './bash.js';
+
+const signal = new AbortController().signal;
+let primary: string, own: string, sibling: string, gitDir: string;
+let ctx: ToolHandlerContext;
+const bound = (cwd: string): ToolHandlerContext => ({
+  resolveBase: cwd, isolatedWorktreePath: cwd, allowAll: true, writeRoots: [primary],
+});
+const write = (file_path: string, content = 'wrong', context = ctx) =>
+  writeFileHandler({ file_path, content }, signal, context);
+const edit = (file_path: string) => editFileHandler({ file_path, old_string: 'initial', new_string: 'changed' }, signal, ctx);
+const patch = (target: string) => patchApplyHandler({ changes: [
+  { path: 'note', content: 'changed' }, { path: target, content: 'changed' },
+] }, signal, ctx);
+
+beforeEach(async () => {
+  primary = await realpath(await mkdtemp(path.join(tmpdir(), 'repo with spaces-')));
+  own = path.join(primary, '.afk-worktrees', 'child');
+  sibling = `${own}-other`;
+  gitDir = path.join(primary, '.git', 'worktrees', 'child1');
+  await mkdir(gitDir, { recursive: true });
+  for (const dir of [own, sibling, primary]) {
+    await mkdir(path.join(dir, 'src'), { recursive: true });
+    await writeFile(path.join(dir, 'note'), 'initial');
+  }
+  await writeFile(path.join(own, '.git'), `gitdir: ${gitDir}\n`);
+  await symlink(primary, path.join(own, 'main'), 'junction');
+  await symlink(sibling, path.join(own, 'other'), 'junction');
+  ctx = bound(own);
+});
+afterEach(async () => { await rm(primary, { recursive: true, force: true }); });
+
+describe('explicit isolated checkout, including bypass and temp roots', () => {
+  it.each(['main', 'other'])('denies all writes through %s, with no partial patch', async alias => {
+    const root = alias === 'main' ? primary : sibling;
+    for (const dir of [root, alias, path.relative(own, root)]) {
+      for (const result of [await write(path.join(dir, 'missing', 'new')), await edit(path.join(dir, 'note')), await patch(path.join(dir, 'note'))]) {
+        expect(result.isError, result.content).toBe(true);
+        expect(result.content).toContain('isolated worktree');
+      }
+    }
+    await expect(realpath(path.join(root, 'missing'))).rejects.toMatchObject({ code: 'ENOENT' });
+    for (const dir of [root, own]) expect(await readFile(path.join(dir, 'note'), 'utf8')).toBe('initial');
+  });
+
+  it('rechecks dangling file links before creating parents', async () => {
+    const target = path.join(primary, 'created');
+    await symlink(target, path.join(own, 'dangling'), 'file');
+    expect((await write('dangling')).isError).toBe(true);
+    expect((await patch('dangling')).isError).toBe(true);
+    await expect(realpath(target)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('keeps simultaneous children independent and allows own writes, edits and patches', async () => {
+    await Promise.all([own, sibling].map(async (cwd, i, roots) => {
+      const context = bound(cwd);
+      expect((await write('local', String(i), context)).isError).not.toBe(true);
+      expect((await write(path.join(roots[1 - i]!, 'local'), 'wrong', context)).isError).toBe(true);
+    }));
+    expect(await readFile(path.join(own, 'local'), 'utf8')).toBe('0');
+    expect(await readFile(path.join(sibling, 'local'), 'utf8')).toBe('1');
+    expect((await edit('note')).isError).not.toBe(true);
+    expect((await patch(path.join(own, 'local'))).isError).not.toBe(true);
+    expect(await readFile(path.join(own, 'local'), 'utf8')).toBe('changed');
+  });
+
+  it('keeps two live child dispatchers independent on a shared OpenAI-compatible provider', async () => {
+    const { OpenAICompatibleProvider } = await import('../../providers/openai-compatible/index.js');
+    const provider = new OpenAICompatibleProvider();
+    const roots = [own, sibling];
+    const queries = roots.map(cwd => provider.query({
+      prompt: (async function* () { yield { content: 'unused' }; })(),
+      config: {
+        model: 'gpt-4o-mini', apiKey: 'sk-test-key', permissionMode: 'bypassPermissions',
+        cwd, isolatedWorktreePath: cwd, writeRoots: [primary],
+      },
+    }) as import('../../providers/openai-compatible/query.js').OpenAICompatibleQuery);
+    try {
+      await Promise.all(queries.map(async (query, i) => {
+        const dispatcher = query.toolDispatcher!;
+        const put = (id: string, file_path: string) => dispatcher.execute({
+          id, name: 'write_file', input: { file_path, content: String(i) }, signal,
+        });
+        expect((await put(`own-${i}`, 'child.txt')).isError).not.toBe(true);
+        const cross = await put(`cross-${i}`, path.join(roots[1 - i]!, 'child.txt'));
+        expect(cross.isError, cross.content).toBe(true);
+        expect(cross.content).toContain('isolated worktree');
+      }));
+      for (const [i, cwd] of roots.entries()) expect(await readFile(path.join(cwd, 'child.txt'), 'utf8')).toBe(String(i));
+    } finally {
+      for (const q of queries) q.close();
+    }
+  });
+
+  it('does not infer isolation from cwd or narrow ordinary bypass', async () => {
+    const ordinary = { resolveBase: own, allowAll: true };
+    expect((await write(path.join(primary, 'ok'), 'ok', ordinary)).isError).not.toBe(true);
+    expect((await bashHandler({ command: 'cd ../..' }, signal, ordinary)).isError).not.toBe(true);
+  });
+});
+
+describe('pre-spawn checkout drift', () => {
+  it('refuses foreground drift before even the first command runs', async () => {
+    const result = await bashHandler({ command: `echo ran > marker; cd -- "${primary}"` }, signal, ctx);
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('isolated worktree');
+    await expect(realpath(path.join(own, 'marker'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('rejects explicit checkout changes before background registration', async () => {
+    const start = vi.fn(() => { throw new Error('unexpected spawn'); });
+    const context = { ...ctx, processJobs: { start } as never };
+    for (const command of [
+      `cd '${primary}' && git status`, `pushd "${sibling}"`, 'cd -P ../..', 'pwd; cd main/src',
+      'git -C other status', 'git -C src -C ../../.. status', 'cd src && git -C ../../.. status',
+      `env X=1 git --no-pager -c a.b=c -C "${primary}" diff`,
+      `git --work-tree='${sibling}' status`, 'git --work-tree ../.. status',
+      `git --git-dir="${primary}/.git" status`, 'git --git-dir ../child-other/.git status',
+      `git --git-dir "${primary}/.git/worktrees/other" status`,
+      'git -C other/../child-other status', 'git -C main/src/.. status',
+      'if cd other; then pwd; fi', 'git -C../child-other status',
+      `git -C ${sibling.replace(/\\/g, '\\\\').replace(/ /g, '\\ ')} status`,
+    ]) {
+      const result = await bashHandler({ command, run_in_background: true }, signal, context);
+      expect(result.content, command).toContain('isolated worktree');
+    }
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    '(cd src); git -C .. status',
+    'cd src | cat; cd ..',
+    'pushd src; popd +0; cd ..',
+    'cat | cd src; cd ..',
+    'pushd src && popd && git -C .. status',
+    'pushd src; (popd); popd; cd ..',
+    'pushd src >/dev/null; popd >/dev/null; cd ..',
+    'echo "$(git -C .. status)"; cd src',
+    'true |\n cd src\n git -C .. status',
+    'true |& cd src; git -C .. status',
+    'cd src & git -C .. status',
+    'cd missing; git -C .. status',
+    'cd missing && pwd; cd ..',
+    'cd src; cd -; git -C .. status',
+    'cd -; git status',
+    'cd; git status',
+    'cd ~; git status',
+    'cd "$HOME"; git status',
+    'env -C .. git status',
+    'env --chdir=.. git status',
+    'env -C src -C ../.. git status',
+    'sudo -D .. git status',
+  ])('checks drift from the restored directory: %s', async command => {
+    const start = vi.fn(() => { throw new Error('unexpected spawn'); });
+    const context = { ...ctx, processJobs: { start } as never };
+    const result = await bashHandler({ command, run_in_background: true }, signal, context);
+    expect(result.content).toContain('isolated worktree');
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('allows own selectors, linked git metadata, command arguments and reads', async () => {
+    const start = vi.fn(() => { throw new Error('spawn reached'); });
+    const context = { ...ctx, processJobs: { start } as never };
+    for (const command of [
+      `cd '${own}' && git status`, 'cd src && cd .. && git -C . diff', 'git -C src -C .. status',
+      'cd src && git -C .. status', 'cd src && (cd ..) && git -C .. status',
+      'cd src && pushd .. && popd && git -C .. status',
+      'cd src && pushd .. && popd +0 && cd ..',
+      'pushd src; popd +1; cd ..',
+      'cd src || exit; cd .. | cat; cd ..',
+      `echo '(cd ..)' "pushd src; popd; git -C .. status"`,
+      `(cd src && echo ')' && git -C .. status)`,
+      'cd src && echo "$(git -C .. status)" && cd ..',
+      `git --git-dir='${gitDir}' --work-tree='${own}' status`, 'git --git-dir .git status',
+      `cat '${primary}/note'`, `echo "cd ${primary}"`, 'git diff -C HEAD', 'git commit -C HEAD',
+      'cd src; cd -; git -C . status', 'cd src; cd -; cd src', 'env -C src git -C .. status',
+      'true |& cat; git status', 'echo ok 2>&1 | cat; cd src', 'sleep 1 &>/dev/null; cd src',
+      `git -C ${own.replace(/\\/g, '\\\\').replace(/ /g, '\\ ')} status`, `cat <<'EOF'\ncd '${primary}'\nEOF`,
+    ]) {
+      start.mockClear();
+      await bashHandler({ command, run_in_background: true }, signal, context);
+      expect(start, command).toHaveBeenCalledOnce();
+    }
+  });
+});

@@ -415,6 +415,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
 
     const dispatcherOpts: ConstructorParameters<typeof SessionToolDispatcher>[0] = {
       handlers,
+      isolatedWorktreePath: opts.isolatedWorktreePath,
       // Constraint (semantic invariant): MCP schemas appended AFTER builtins
       // so builtin tool names always take precedence in any overlap. Plan-exit
       // schema appended last, RESIDENT whenever planExitControls is present
