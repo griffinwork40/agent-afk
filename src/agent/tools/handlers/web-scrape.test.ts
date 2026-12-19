@@ -336,8 +336,10 @@ describe('web_scrape handler — markdown mode (fetch-first)', () => {
 
   it('does not double-append the hint when the launcher already decorated the error', async () => {
     // BrowserLauncher decorates a chromium-missing LAUNCH failure at its
-    // source, so the message reaching web_scrape already carries the install
-    // command. Appending a second copy would print the remediation twice.
+    // source; scrape.ts (issue #5878) now trims the render error to its first
+    // line so the multi-line decorated message never reaches the tool result.
+    // The handler therefore appends exactly ONE install hint of its own.
+    // "install chromium" must appear exactly once in the final tool result.
     const fetchFn = makeFetch(() => {
       throw new Error('ENOTFOUND');
     });
@@ -353,11 +355,11 @@ describe('web_scrape handler — markdown mode (fetch-first)', () => {
     const r = await handler({ url: 'https://example.com/x' }, signal());
     expect(r.isError).toBe(true);
     const occurrences = (String(r.content).match(/install chromium/g) ?? []).length;
-    // The decorated error already contains two occurrences of "install chromium":
-    // one from the actual install command and one from the "Do NOT use npx" warning.
-    // web_scrape must NOT append a third copy — hasPlaywrightInstallHint guards that.
-    expect(occurrences).toBe(2);
-    expect(r.content).not.toMatch(/render fallback needs the optional Playwright browser/);
+    // scrape.ts compacts the render error to one line (no banner, no embedded
+    // hint), so the handler appends its own hint once — exactly 1 occurrence.
+    expect(occurrences).toBe(1);
+    // The result must still name the install action.
+    expect(r.content).toMatch(/install chromium/);
   });
 });
 

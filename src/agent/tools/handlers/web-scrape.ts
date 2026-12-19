@@ -307,6 +307,14 @@ export function createWebScrapeHandler(opts: WebScrapeOptions = {}): ToolHandler
           // here for the cases the launcher never sees — chiefly a missing
           // `playwright` package, which fails at dynamic-import time before
           // any launch. Appending unconditionally double-prints the command.
+          //
+          // After issue #5878: scrape.ts trims the render-error to its first
+          // line before embedding it in the outer error message, so `base` no
+          // longer carries the install hint even when BrowserLauncher decorated
+          // the original error. `hasPlaywrightInstallHint(base)` is therefore
+          // the correct guard: it fires only when the OUTER message already has
+          // the hint (e.g. the missing-package path that never goes through
+          // scrape.ts's render-error trimming).
           const hint =
             isPlaywrightMissing(err) && !hasPlaywrightInstallHint(base)
               ? ` (the render fallback needs the optional Playwright browser — run \`${playwrightInstallCommand()}\`)`
