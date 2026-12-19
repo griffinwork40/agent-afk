@@ -14,6 +14,7 @@ import { Composer } from './components/composer';
 import { ApprovalCards } from './components/approval-cards';
 import { MobileSidebar, HamburgerButton } from './components/mobile-sidebar';
 import { ToastProvider, useToast } from './components/toast';
+import { ErrorBoundary } from './components/error-boundary';
 import { useSessions } from './hooks/use-sessions';
 import { usePendingApprovals } from './hooks/use-pending-approvals';
 import { useTranscript } from './hooks/use-transcript';
@@ -123,7 +124,7 @@ function Dashboard() {
   // A refused rewind (409) must surface, never fail silently.
   const rewindFailed = (err: unknown) => {
     const message = err instanceof ApiError && typeof err.body?.['message'] === 'string' ? err.body['message'] : err instanceof Error ? err.message : '';
-    toast(message ? `Could not rewind: ${message}` : 'Could not rewind', 'info');
+    toast(message ? `Could not rewind: ${message}` : 'Could not rewind', 'error');
   };
 
   const [selectedModel, setSelectedModel] = useState<string>();
@@ -187,7 +188,7 @@ function Dashboard() {
       setSelectedSessionId(result.session.id);
       refreshSessions();
     } catch (err) {
-      toast(err instanceof Error ? `Could not resume: ${err.message}` : 'Could not resume this session', 'info');
+      toast(err instanceof Error ? `Could not resume: ${err.message}` : 'Could not resume this session', 'error');
     }
   }, [toast, refreshSessions, setSelectedSessionId]);
 
@@ -208,7 +209,7 @@ function Dashboard() {
       setNewSessionCwd((result.session as { cwd?: string }).cwd);
       await refreshSessions(); // the composer needs the new row; do not wait for the 5 s poll
     } catch (err) {
-      toast(err instanceof Error ? `Could not start chat: ${err.message}` : 'Could not start chat', 'info');
+      toast(err instanceof Error ? `Could not start chat: ${err.message}` : 'Could not start chat', 'error');
     } finally {
       startingRef.current = false;
       setStarting(false);
@@ -301,6 +302,7 @@ function Dashboard() {
           onNewSession={() => void handleNewSession()} starting={starting} />
       </MobileSidebar>
 
+      <ErrorBoundary label="this view" variant="pane" resetKey={`${activeNav}:${selectedSessionId ?? ''}`}>
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <ConnectionBanner />
         {/* Top bar */}
@@ -427,6 +429,7 @@ function Dashboard() {
             )}
         </div>
       </main>
+      </ErrorBoundary>
       {activeNav === 'sessions' && selectedSessionId && activeChoice &&
         <ChoiceDialog key={`${selectedSessionId}:${activeChoice.corrId}`} sessionId={selectedSessionId}
           request={activeChoice} onAnswered={() => setAnsweredChoice(`${selectedSessionId}:${activeChoice.corrId}`)} />}
