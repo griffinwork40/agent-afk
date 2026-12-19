@@ -42,7 +42,7 @@ import { withAdvisory } from '../../../http-client/extraction-advisory.js';
 import {
   hasPlaywrightInstallHint,
   isPlaywrightMissing,
-  playwrightInstallCommand,
+  playwrightMissingHint,
 } from './playwright-hints.js';
 import { abortReason, errorMessage, extractEgressBlockedError, fetchFailedMessage } from '../../../utils/errors.js';
 import { createRequestAbortScope, getScopeAbortMessage } from '../../../utils/abort.js';
@@ -303,21 +303,13 @@ export function createWebScrapeHandler(opts: WebScrapeOptions = {}): ToolHandler
           const base = fetchFailedMessage(err);
           if (base.startsWith('web_scrape HTTP 429')) return { content: base, isError: true };
           // A chromium-missing LAUNCH failure is already decorated by
-          // BrowserLauncher, so `base` may carry the remediation. Only add it
-          // here for the cases the launcher never sees — chiefly a missing
-          // `playwright` package, which fails at dynamic-import time before
-          // any launch. Appending unconditionally double-prints the command.
-          //
-          // After issue #5878: scrape.ts trims the render-error to its first
-          // line before embedding it in the outer error message, so `base` no
-          // longer carries the install hint even when BrowserLauncher decorated
-          // the original error. `hasPlaywrightInstallHint(base)` is therefore
-          // the correct guard: it fires only when the OUTER message already has
-          // the hint (e.g. the missing-package path that never goes through
-          // scrape.ts's render-error trimming).
+          // BrowserLauncher with the full hint (install command + reset note).
+          // Only append here for errors the launcher never sees — a missing
+          // `playwright` package fails at import time, before any launch attempt.
+          // Appending unconditionally double-prints the hint.
           const hint =
             isPlaywrightMissing(err) && !hasPlaywrightInstallHint(base)
-              ? ` (the render fallback needs the optional Playwright browser — run \`${playwrightInstallCommand()}\`)`
+              ? ` ${playwrightMissingHint(err, { latched: true })}`
               : '';
           return { content: `web_scrape markdown error: ${base}${hint}`, isError: true };
         }
