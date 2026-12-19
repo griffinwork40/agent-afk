@@ -27,6 +27,7 @@ import { ConnectionBanner } from './components/connection-banner';
 import { ChoiceDialog } from './components/choice-dialog';
 import { CommandProgress } from './components/command-progress';
 import { apiFetch, ApiError } from './lib/api';
+import { useReportFailure } from './hooks/use-report-failure';
 import type { CommandResponse, ThinkingUiMode } from './types/command-wire';
 import { useRewind } from './hooks/use-rewind';
 import { useTabNotification } from './hooks/use-tab-notification';
@@ -47,6 +48,7 @@ function Dashboard() {
   const sessions = serverSessions.map((session) => ({ ...session, ...sessionUpdates[session.id] }));
   const { approvals, pendingSessionIds } = usePendingApprovals();
   const { toast } = useToast();
+  const reportFailure = useReportFailure();
 
   const [activeNav, setActiveNav] = useState('sessions');
   const [selectedSessionId, setSelectedSessionId] = useSessionUrl();
@@ -193,6 +195,17 @@ function Dashboard() {
   }, [toast, refreshSessions, setSelectedSessionId]);
 
   const handleNewSession = useCallback(async () => {
+    // D1: if we are already on an empty live session (no title, no turns yet),
+    // reuse it rather than piling up idle rows in the sidebar. A session is
+    // considered "empty" when it has no explicit title and the transcript has
+    // not received any items yet. This is the safer change vs. deferred
+    // server-creation because it requires no protocol change.
+    if (selectedSession?.mode === 'live' && !selectedSession.title && items.length === 0) {
+      setActiveNav('sessions');
+      setMobileSidebarOpen(false);
+      return;
+    }
+
     if (startingRef.current) return;
     startingRef.current = true;
     setStarting(true);
@@ -209,12 +222,13 @@ function Dashboard() {
       setNewSessionCwd((result.session as { cwd?: string }).cwd);
       await refreshSessions(); // the composer needs the new row; do not wait for the 5 s poll
     } catch (err) {
-      toast(err instanceof Error ? `Could not start chat: ${err.message}` : 'Could not start chat', 'error');
+      // D9: use reportFailure so raw JSON bodies are described, not surfaced verbatim.
+      reportFailure(err, { prefix: 'Could not start chat' });
     } finally {
       startingRef.current = false;
       setStarting(false);
     }
-  }, [selectedModel, setSelectedSessionId, refreshSessions, toast]);
+  }, [selectedModel, selectedSession, items, setSelectedSessionId, refreshSessions, reportFailure]);
 
   // Abort controller ref: abort in-flight POSTs when the session changes.
   const abortRef = useRef<AbortController | null>(null);
