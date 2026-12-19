@@ -18,7 +18,7 @@ interface QueuePanelProps {
 }
 
 export function QueuePanel({ queue }: QueuePanelProps) {
-  const { entries, moveItemUp, moveItemDown, removeItem, editItem } = queue;
+  const { entries, moveItemUp, moveItemDown, removeItem, editItem, retry } = queue;
 
   if (entries.length === 0) return null;
 
@@ -31,6 +31,9 @@ export function QueuePanel({ queue }: QueuePanelProps) {
         <QueueRow
           key={entry.id}
           text={entry.text}
+          error={entry.error}
+          retrying={entry.retrying}
+          onRetry={i === 0 ? retry : undefined}
           isFirst={i === 0}
           isLast={i === entries.length - 1}
           onMoveUp={() => moveItemUp(i)}
@@ -47,6 +50,10 @@ export function QueuePanel({ queue }: QueuePanelProps) {
 
 interface QueueRowProps {
   text: string;
+  /** Why the last send failed (shown under the row). */
+  error?: string;
+  retrying?: boolean;
+  onRetry?: () => void;
   isFirst: boolean;
   isLast: boolean;
   onMoveUp: () => void;
@@ -57,6 +64,9 @@ interface QueueRowProps {
 
 function QueueRow({
   text,
+  error,
+  retrying,
+  onRetry,
   isFirst,
   isLast,
   onMoveUp,
@@ -91,10 +101,12 @@ function QueueRow({
   }, [text]);
 
   return (
+    <div className="flex flex-col gap-0.5">
     <div
       className={cn(
         'group flex items-center gap-1.5 rounded-md border border-border/50',
         'bg-secondary/50 px-2 py-1 text-sm animate-fade-in',
+        error && !retrying && 'border-status-failed/60',
       )}
     >
       {editing ? (
@@ -137,6 +149,20 @@ function QueueRow({
           <X className="h-3 w-3" />
         </QueueButton>
       </div>
+    </div>
+    {error && (
+      <p
+        role={retrying ? 'status' : 'alert'}
+        className={cn('flex items-center gap-2 px-2 text-xs', retrying ? 'text-muted-foreground' : 'text-status-failed')}
+      >
+        <span className="min-w-0 flex-1">{error}</span>
+        {!retrying && onRetry && (
+          <button type="button" className="shrink-0 underline underline-offset-2 hover:opacity-80" onClick={onRetry}>
+            Send now
+          </button>
+        )}
+      </p>
+    )}
     </div>
   );
 }

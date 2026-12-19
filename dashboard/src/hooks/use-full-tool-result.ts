@@ -39,7 +39,7 @@ export interface FullToolResult {
 
 function describeError(err: unknown): string {
   if (err instanceof ApiError && err.status === 404) {
-    return err.message.includes('journal_not_found')
+    return err.body?.['error'] === 'journal_not_found' || err.message.includes('journal_not_found')
       ? 'Full output unavailable: this session has no message journal.'
       : 'Full output not found in the session journal.';
   }

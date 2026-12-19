@@ -12,16 +12,20 @@ import type { TranscriptItem } from '@/lib/ledger-adapter';
 import { TopologySpine } from './topology-spine';
 import { buildSpineTree } from '@/lib/topology';
 import type { SpineNode } from '@/lib/topology-types';
+import { isAttentionNotice } from '@/lib/notice-classifier';
 
 // Items that represent execution (grouped into spine blocks).
 // 'notice' is included so that activity notices between a tool call and its
 // dispatched subagent do not break the contiguous execution run. The tree
 // builder filters by kind === 'tool' | 'subagent', so notices pass through
 // harmlessly without affecting topology linking.
+// Attention notices (turn failed, rate limited, paused) are excluded so they
+// are always emitted as visible text slots, never swallowed by a spine block.
 const EXECUTION_KINDS = new Set(['tool', 'subagent', 'notice']);
 function isExecutionItem(item: TranscriptItem): boolean {
   return EXECUTION_KINDS.has(item.kind)
-    && !(item.kind === 'notice' && item.noticeKind === 'model-fallback');
+    && !(item.kind === 'notice' && item.noticeKind === 'model-fallback')
+    && !isAttentionNotice(item);
 }
 
 // Items that are prose/text (rendered individually)
