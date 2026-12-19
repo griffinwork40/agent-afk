@@ -57,6 +57,7 @@ import { MISC_ENV_REGISTRY } from './env.misc.js';
 import { ACP_ENV_REGISTRY } from './env.acp.js';
 import { TOOL_CAPS_ENV_REGISTRY } from './env.tool-caps.js';
 import { MODEL_ENV_REGISTRY } from './env.model.js';
+import { AUTO_COMPACT_ENV_REGISTRY } from './env.auto-compact.js';
 import { MODEL_TIERS_ENV_REGISTRY } from './env.model-tiers.js';
 import { MODEL_SLOT_CONCURRENCY_ENV_REGISTRY } from './env.model-slot-concurrency.js';
 import { SUGGEST_ENV_REGISTRY } from './env.model-tiers.suggest.js';
@@ -142,6 +143,8 @@ export const ENV_REGISTRY = [
   // ── Model / agent runtime ─────────────────────────────────────────────────
   // Core compaction / limits / scheduling (env.model.ts)
   ...MODEL_ENV_REGISTRY,
+  // Top-level auto-compaction default + threshold (env.auto-compact.ts)
+  ...AUTO_COMPACT_ENV_REGISTRY,
   // Model tiers, timeouts, suggestions, legacy aliases (env.model-tiers.ts)
   ...MODEL_TIERS_ENV_REGISTRY,
   ...MODEL_SLOT_CONCURRENCY_ENV_REGISTRY,

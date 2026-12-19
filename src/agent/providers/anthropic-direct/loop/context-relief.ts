@@ -14,7 +14,7 @@ import {
   traceContextPressureRelief,
 } from '../../shared/context-pressure.js';
 import { microcompactToolResults } from '../compact.js';
-import { readMicrocompactOptions } from '../query/compact-handler.js';
+import { readMicrocompactOptionsFromEnv } from '../../shared/compaction.provider-helpers.js';
 import type { RunTurnInput } from '../request-types.js';
 import type { TurnAccumulator } from './turn-accumulator.js';
 
@@ -64,7 +64,7 @@ export function relieveChildContextPressure(
   const due = contextReliefDue(lastRoundTokens, appendedBytes, limit);
   if (due === null) return false;
 
-  const opts = readMicrocompactOptions();
+  const opts = readMicrocompactOptionsFromEnv();
   const { blocksCleared, bytesReclaimed, firstClearedIndex } =
     microcompactToolResults(input.messages, opts);
 
