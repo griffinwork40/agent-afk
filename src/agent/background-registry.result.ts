@@ -14,6 +14,7 @@
 import type { SubagentResult } from './subagent.js';
 import type { BackgroundJobStatus } from './background-registry.types.js';
 import { annotateIfIncomplete } from './subagent/result.js';
+import { annotateIfBlocked } from './subagent/result.blocked.js';
 import type { BgJobResult } from './bg-job-log.js';
 import type { BgJobLogWriter } from './bg-job-log.js';
 
@@ -70,7 +71,7 @@ export function extractOutputText(result: SubagentResult, status: BackgroundJobS
     return `Subagent failed — ${errText}${partial}${continuationHint}`;
   }
   const raw = result.message?.content;
-  if (typeof raw === 'string') return annotateIfIncomplete(raw, result.stopReason);
+  if (typeof raw === 'string') return annotateIfBlocked(annotateIfIncomplete(raw, result.stopReason), result.blocked);
   if (raw !== undefined) return JSON.stringify(raw);
   return '';
 }

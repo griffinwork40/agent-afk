@@ -7,6 +7,7 @@ import type { SubagentResult } from '../../subagent/result.js';
 import type { ContinuationResultFields } from './continuation-dispatch.js';
 import type { QueuedNoteClaim } from './queued-note.js';
 import { annotateIfIncomplete, incompleteToolResultFields } from '../../subagent/result.js';
+import { annotateIfBlocked } from '../../subagent/result.blocked.js';
 import { emitTelemetry, truncate, boundedStopReason, measurePartial, buildFailurePayload, type WorktreeContext } from './failure-payload.js';
 import { capSubagentResult } from './foreground-promotion.result-cap.js';
 import { withProvenanceHeader } from './foreground-promotion.provenance.js';
@@ -216,8 +217,10 @@ export function foregroundCompletionResult(
         ? `\n\n[⚠ tool-failure notice: ${failedToolCount} of ${totalToolCount} tool call(s) returned errors. ` +
           `The child's conclusion above may not reflect work that actually landed.]`
         : '';
+    // annotateIfBlocked: the child reported it could NOT do the task (Blocked
+    // terminal state / scope_check refusal) while the run settled succeeded.
     const assembled = withProvenanceHeader(
-      annotateIfIncomplete(content, result.stopReason) + toolFailureSuffix,
+      annotateIfBlocked(annotateIfIncomplete(content, result.stopReason), result.blocked) + toolFailureSuffix,
       model,
       parentModel,
     );
