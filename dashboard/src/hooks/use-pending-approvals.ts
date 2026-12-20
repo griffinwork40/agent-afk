@@ -26,7 +26,10 @@ export function usePendingApprovals(): {
       const data = await apiFetch<PendingResponse>('/api/pending');
       setApprovals(data.pending);
     } catch {
-      // Silently swallow - approval polling is best-effort
+      // Deliberately silent: this polls every second, so a toast per failure
+      // would spam. A dead server is already visible through the stream status
+      // and through any action the user takes (those report their failures);
+      // the last known approvals stay on screen until a poll succeeds.
     }
   }, []);
 

@@ -45,6 +45,7 @@ export const boundaries = new Set([
   'cli/commands/interactive/provider-factory.ts',
   'cli/commands/interactive/terminal-state-gate.ts',
   'cli/config.ts',
+  'cli/config/auto-compact.ts',
   'cli/palette.ts',
   'cli/provider-fallback-factory.ts',
   'cli/provider-parser.ts',

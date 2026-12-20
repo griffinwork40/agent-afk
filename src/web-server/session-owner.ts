@@ -22,6 +22,7 @@ import { AgentSession } from '../agent/session/agent-session.js';
 import { createDefaultHookRegistry } from '../agent/default-hook-registry.js';
 import { seedPersistedGrants } from '../agent/permissions-store.js';
 import { getApiKeyForModel, resolveBaseSystemPrompt } from '../cli/shared-helpers.js';
+import { resolveTopLevelAutoCompact } from '../cli/config/auto-compact.js';
 import { prewarmWebSessionMcp, wireWebSession, type WebSessionWiringInternal } from './session-owner.wiring.js';
 
 import type { AgentConfig } from '../agent/types.js';
@@ -64,11 +65,11 @@ export interface SessionOwnerOptions {
   /**
    * Permission mode for browser-started sessions.
    *
-   * Contract: the default is 'default' — REAL approvals. A tool needing consent
-   * raises an elicitation, the bridge holds it, and the browser renders a card.
-   * Choosing 'bypassPermissions' here would make a loopback page able to run any
-   * tool with no consent step, so it must be an explicit operator decision
-   * rather than a default that silently disarms the gate.
+   * Default: 'bypassPermissions'. #5166 (2026-11-20) removed the old
+   * 'default' mode (per-tool approval prompts) and made bypass the baseline
+   * on every surface, so a default web session never raises a tool-permission
+   * prompt. The approval card UI and route remain and still carry the
+   * model's questions (ask_question).
    */
   permissionMode?: PermissionMode;
   /**
@@ -204,6 +205,8 @@ export class SessionOwner {
       ...(wiring.traceWriter !== undefined ? { traceWriter: wiring.traceWriter } : {}),
       // File checkpointing for /rewind (#4271): default on, opt-out via fileCheckpoints:false.
       enableFileCheckpointing: this.options.fileCheckpoints !== false,
+      // Top-level session: default-on auto-compaction (env > config > 0.45).
+      autoCompact: resolveTopLevelAutoCompact(),
       // Resume/fork fields — only safe resume-specific keys merged here.
       ...(resumeConfig.resume !== undefined ? { resume: resumeConfig.resume } : {}),
       ...(resumeConfig.sessionId !== undefined ? { sessionId: resumeConfig.sessionId } : {}),
@@ -275,7 +278,7 @@ export class SessionOwner {
       record.model = meta.model;
       if (meta.name) record.name = meta.name;
       else delete record.name;
-    }, fastModeController, false, this);
+    }, fastModeController, false, this, wiring.executors.setDefaultSubagentModel);
     this.controls.set(id, control);
     this.autosavers.set(id, control.autosaver((err) => {
       console.error(`[afk web] session ${id} autosave failed; it may not be resumable:`, err);

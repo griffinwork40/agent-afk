@@ -49,10 +49,10 @@ export async function checkAnthropicKey(): Promise<Check> {
   // Attempt a keychain OAuth refresh before checking — without this, an expired
   // Claude Code OAuth token (which expires hourly) causes a false negative.
   // The guard inside `preloadClaudeKeychainOAuth` skips the refresh when an env
-  // credential already exists or the provider isn't anthropic-direct.
+  // credential already exists or the provider isn't anthropic.
   // Use the return value as a fallback: on a locked/read-only keychain the
   // refresh succeeds but write-back fails, so getApiKey() would read stale data.
-  const freshToken = (await preloadClaudeKeychainOAuth('anthropic-direct'))?.token;
+  const freshToken = (await preloadClaudeKeychainOAuth('anthropic'))?.token;
 
   const key = freshToken ?? getApiKey();
   if (key) {

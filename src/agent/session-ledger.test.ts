@@ -288,9 +288,9 @@ describe('projectOutputEvent', () => {
     });
   });
 
-  it('projects errors as message strings', () => {
+  it('projects errors as message strings (plus the errorName marker)', () => {
     const payload = projectOutputEvent({ type: 'error', error: new Error('nope') });
-    expect(payload).toEqual({ kind: 'error', message: 'nope' });
+    expect(payload).toEqual({ kind: 'error', message: 'nope', errorName: 'Error' });
   });
 
   it('projects paused/resumed', () => {

@@ -165,7 +165,7 @@ describe('/fast', () => {
       fastMode: controller,
       getFastModeContext: () => ({
         resolvedModelId: model,
-        providerFamily: 'anthropic-direct',
+        providerFamily: 'anthropic',
         hasCustomEndpoint: false,
         executionPath: 'top-level',
       }),

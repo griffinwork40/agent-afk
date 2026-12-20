@@ -357,6 +357,11 @@ export type SessionPhaseName =
   // silently dropped before this event existed; now a trace row is written so
   // operators can detect the gap. `metadata` carries `provider` and `round`.
   | 'round_cap_notice_dropped'
+  // An output-token truncation cut off a tool call and the loop recovered in
+  // the same turn instead of ending it (providers/shared/truncation-recovery.ts,
+  // #5905). One event per recovery. `metadata`: `provider`, `attempt` (1-based
+  // consecutive recovery), `toolNames` (comma-joined), `stopReason`.
+  | 'truncation_recovery'
   // A subagent-continuation chain's post-result bookkeeping (settling) ended
   // degraded (tools/subagent/continuation-dispatch.ts settleTerminal): the
   // child journal flush timed out or failed (the link does not advance), the

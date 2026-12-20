@@ -20,6 +20,7 @@ import { MessageSquare, SquareSlash } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { listNavItems } from '@/lib/nav-registry';
 import { paletteFilter } from '@/lib/fuzzy';
+import { exactNavValue } from '@/lib/palette-exact-nav';
 import { sessionDisplayTitle } from '@/lib/session-title';
 import { formatSlashCommandName } from '@/lib/slash-command';
 import type { SessionSummary, SlashCommand } from '@/types/api';
@@ -93,10 +94,24 @@ export function CommandPalette({ onNavigate, sessions = [], onSelectSession, onI
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
+  // Selection is controlled so an exact view name can win Enter (see
+  // exactNavValue: cmdk does not rank groups). cmdk reports its own picks
+  // through onValueChange in a layout effect; the passive effect below runs
+  // after it, so the view wins without fighting arrow-key navigation.
+  const [selected, setSelected] = useState('');
+  const [query, setQuery] = useState('');
+  useEffect(() => { if (open) { setSelected(''); setQuery(''); } }, [open]);
+  useEffect(() => {
+    const nav = exactNavValue(query);
+    if (nav) setSelected(nav);
+  }, [query]);
+
   useEffect(() => {
     if (!open || !onInsertCommand) return;
     let cancelled = false;
     setRecentNames(getRecentCommands());
+    // Silent on purpose: the palette still navigates without the command list,
+    // and running a command from the composer reports a real failure.
     fetchCommands().then((cmds) => { if (!cancelled) setCommands(cmds ?? []); }).catch(() => undefined);
     return () => { cancelled = true; };
   }, [open, onInsertCommand]);
@@ -167,7 +182,7 @@ export function CommandPalette({ onNavigate, sessions = [], onSelectSession, onI
           if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
         }}
       >
-        <Command filter={paletteFilter} loop label="Command palette">
+        <Command filter={paletteFilter} loop label="Command palette" value={selected} onValueChange={setSelected}>
           <div className="flex items-center gap-2 border-b border-border px-4 py-3">
             <svg className="h-4 w-4 shrink-0 text-muted-foreground" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
               fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
@@ -177,6 +192,7 @@ export function CommandPalette({ onNavigate, sessions = [], onSelectSession, onI
             <Command.Input
               autoFocus
               placeholder="Search sessions, commands, views…"
+              onValueChange={setQuery}
               className={cn('flex-1 bg-transparent text-sm outline-none', 'placeholder:text-muted-foreground')}
             />
             <kbd className="hidden rounded border border-border px-1.5 py-0.5 text-xs text-muted-foreground sm:inline-block">ESC</kbd>

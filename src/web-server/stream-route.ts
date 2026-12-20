@@ -3,7 +3,6 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tailLedger } from '../agent/session-ledger.js';
 import { formatSseFrame, SSE_END_FRAME } from './sse-protocol.js';
 import { header, requireValidSessionId, SECURITY_HEADERS } from './routes.js';
-import { errorMessage } from '../utils/errors.js';
 import type { ChoiceBroker } from './choice-broker.js';
 import type { ChoiceSsePayload } from './shared/choice-wire.js';
 import type { LiveBroker } from './live-broker.js';
@@ -114,7 +113,9 @@ export async function handleStream(
       res.write(formatSseFrame({ data: SSE_END_FRAME }));
     }
   } catch (err) {
-    if (!closed) res.write(formatSseFrame({ data: { error: errorMessage(err) } }));
+    if (!closed) res.write(formatSseFrame({ data: { type: 'stream_error', message: 'Stream interrupted by a server error.' } }));
+    // Log the real error server-side; never send internal details over the stream.
+    console.error('[web] stream error:', err);
   } finally {
     finish();
   }

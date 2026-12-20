@@ -48,7 +48,7 @@ describe('resolveConfigStatus', () => {
   it('defaults: medium model, no key, SDK-default thinking/effort, no disabled tools', () => {
     const s = resolveConfigStatus();
     expect(s.model.model).toBe('medium');
-    expect(s.provider).toBe('anthropic-direct');
+    expect(s.provider).toBe('anthropic');
     expect(s.apiKey).toMatchObject({ present: false, source: null });
     expect(s.thinking).toBeNull();
     expect(s.effort).toBeNull();
@@ -63,9 +63,9 @@ describe('resolveConfigStatus', () => {
 
   describe('api key source matrix', () => {
     const cases: Array<[string, Record<string, string>, string | null]> = [
-      ['anthropic-direct', { ANTHROPIC_API_KEY: 'a', CLAUDE_CODE_OAUTH_TOKEN: 'b' }, 'ANTHROPIC_API_KEY'],
-      ['anthropic-direct', { CLAUDE_CODE_OAUTH_TOKEN: 'b' }, 'CLAUDE_CODE_OAUTH_TOKEN'],
-      ['anthropic-direct', { OPENAI_API_KEY: 'o' }, null],
+      ['anthropic', { ANTHROPIC_API_KEY: 'a', CLAUDE_CODE_OAUTH_TOKEN: 'b' }, 'ANTHROPIC_API_KEY'],
+      ['anthropic', { CLAUDE_CODE_OAUTH_TOKEN: 'b' }, 'CLAUDE_CODE_OAUTH_TOKEN'],
+      ['anthropic', { OPENAI_API_KEY: 'o' }, null],
       ['openai-compatible', { OPENAI_API_KEY: 'o', CODEX_API_KEY: 'c' }, 'OPENAI_API_KEY'],
       ['openai-compatible', { CODEX_API_KEY: 'c' }, 'CODEX_API_KEY'],
       ['openai-compatible', { ANTHROPIC_API_KEY: 'a' }, null],
@@ -109,7 +109,7 @@ describe('resolveConfigStatus', () => {
         baseUrl: null, apiKeySet: false, source: 'unconfigured',
       });
       expect(slot('subagent').configured).toBe(false);
-      expect(slot('medium')).toMatchObject({ configured: true, source: 'default', provider: 'anthropic-direct' });
+      expect(slot('medium')).toMatchObject({ configured: true, source: 'default', provider: 'anthropic' });
       expect(slot('medium').model).toMatch(/^claude-/);
     });
 

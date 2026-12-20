@@ -111,7 +111,13 @@ export interface ModelInfo {
 export interface ConfigInfo {
   version: string;
   nodeVersion: string;
+  /** Env/config default model (may differ from the server launch --model flag). */
   model: string;
+  /**
+   * The model the server was actually started with (--model flag).
+   * Added in D3; falls back to `model` on older server builds when absent.
+   */
+  launchModel?: string;
   stateDir: string;
   configDir: string;
   afkHome: string;

@@ -22,7 +22,7 @@
  */
 
 import { env } from '../../config/env.js';
-import type { BundledProviderName } from '../../agent/providers/index.js';
+import type { ProviderId } from '../../agent/providers/index.js';
 import type { PermissionMode } from '../../agent/types/sdk-types.js';
 import { resolveCliPermissionMode } from '../config.js';
 import { effectiveModelView, type EffectiveModelView } from './model-display.js';
@@ -52,7 +52,7 @@ export interface ApiKeyStatus {
 
 export interface ConfigStatus {
   readonly model: EffectiveModelView;
-  readonly provider: BundledProviderName;
+  readonly provider: ProviderId;
   readonly apiKey: ApiKeyStatus;
   /** `AFK_THINKING`, or null when unset (SDK default). */
   readonly thinking: string | null;
@@ -76,16 +76,17 @@ function keySource(candidates: readonly ApiKeySource[]): ApiKeySource | null {
 }
 
 /**
- * Key status for the active provider: the Anthropic chain for
- * `anthropic`/`anthropic-direct`, `XAI_API_KEY` for the xAI family, and the
- * OpenAI/Codex chain for everything else (openai-compatible routes).
+ * Key status for the active provider: the Anthropic chain for `anthropic`,
+ * `XAI_API_KEY` for the xAI family, and the OpenAI/Codex chain for everything
+ * else (openai-compatible routes).
  *
- * History: both surfaces compared against `'anthropic'` only, but the router
- * returns `'anthropic-direct'`, so a Claude default model used to report the
- * OpenAI/Codex key chain. Matching both names fixes that.
+ * History: both surfaces compared against `'anthropic'` while the router
+ * returned `'anthropic-direct'`, so a Claude default model reported the
+ * OpenAI/Codex key chain. The router now returns the canonical `'anthropic'`
+ * ({@link ProviderId}), and the compiler rejects comparisons against an alias.
  */
-export function resolveApiKeyStatus(provider: BundledProviderName): ApiKeyStatus {
-  if (provider === 'anthropic' || provider === 'anthropic-direct') {
+export function resolveApiKeyStatus(provider: ProviderId): ApiKeyStatus {
+  if (provider === 'anthropic') {
     return keyStatus(ANTHROPIC_KEYS, 'falls back to OAuth / keychain');
   }
   if (provider === 'xai' || provider === 'xai-oauth') {
