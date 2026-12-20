@@ -95,7 +95,7 @@ Guide: [chat](/surfaces/chat)
 | `--effort <level>` | Effort level: low\|medium\|high\|xhigh\|max |  |
 | `--theme <mode>` | TUI color palette: dark\|light\|umber\|auto. Default dark. umber matches the Umber terminal (dark-only). Also: AFK_THEME env, or theme in afk.config.json. |  |
 | `--max-output-tokens <n\|max>` | Per-response output cap ('max' = model ceiling). Env: AFK_MAX_OUTPUT_TOKENS |  |
-| `--provider <name>` | Provider to use: anthropic\|anthropic-direct\|openai\|openai-compatible\|xai\|xai-oauth. Default: auto-selected by model |  |
+| `--provider <name>` | Provider to use: anthropic\|openai-compatible\|openai\|xai\|xai-oauth (alias: anthropic-direct). Default: auto-selected by model |  |
 | `--dump-prompt [path]` | Dump resolved SDK prompt+options+provenance to file (default: ~/.afk/logs/prompt-dump-&lt;ISO&gt;.json) or "stderr" |  |
 | `-w, --worktree [branch]` | Create a git worktree for an isolated one-shot. Optional value sets the branch name; otherwise auto-named. On clean exit (no uncommitted changes) the worktree and branch are auto-removed; on dirty exit the worktree is preserved. |  |
 | `--worktree-base <ref>` | Base git ref for the worktree created by --worktree. Default: the remote's default branch (origin/main), fetched fresh. Pass HEAD to base on your local checkout instead. Also: AFK_WORKTREE_BASE. |  |
@@ -522,7 +522,7 @@ Guide: [repl](/surfaces/repl)
 | `--effort <level>` | Effort level: low\|medium\|high\|xhigh\|max |  |
 | `--theme <mode>` | TUI color palette: dark\|light\|umber\|auto. Default dark. umber matches the Umber terminal (dark-only). Also: AFK_THEME env, or theme in afk.config.json. Toggle live with /theme. |  |
 | `--max-output-tokens <n\|max>` | Per-response output cap ('max' = model ceiling). Env: AFK_MAX_OUTPUT_TOKENS |  |
-| `--provider <name>` | Provider to use: anthropic\|anthropic-direct\|openai\|openai-compatible\|xai\|xai-oauth. Default: auto-selected by model |  |
+| `--provider <name>` | Provider to use: anthropic\|openai-compatible\|openai\|xai\|xai-oauth (alias: anthropic-direct). Default: auto-selected by model |  |
 | `--dump-prompt [path]` | Dump resolved SDK prompt+options+provenance to file (default: ~/.afk/logs/prompt-dump-&lt;ISO&gt;.json) or "stderr" |  |
 | `-w, --worktree [branch]` | Create a git worktree for an isolated session. Optional value sets the branch name; otherwise auto-named. On clean interactive exit, choose whether to keep or delete it; dirty worktrees are always preserved. |  |
 | `--worktree-base <ref>` | Base git ref for the worktree created by --worktree. Default: the remote's default branch (origin/main), fetched fresh. Pass HEAD to base on your local checkout instead. Also: AFK_WORKTREE_BASE, or interactive.worktreeBase in afk.config.json. |  |

@@ -24,7 +24,7 @@ import { getSlotBindings, type ModelSlots } from './model-slots.js';
  *      provider — GPT/o-series, codex-*, HF-style local ids) → return the
  *      parent model. Without this, a local-only setup silently dispatches
  *      subagents to api.anthropic.com because the literal `'medium'` fallback
- *      below routes back through `providerForModel` → `anthropic-direct`.
+ *      below routes back through `providerForModel` → `anthropic`.
  *   4. `'medium'` (the medium capability tier). Preserved for Claude parents so
  *      the historical cost-management intent — "high-tier parent (e.g. opus)
  *      shouldn't auto-spawn high-tier children" — keeps working; and because it

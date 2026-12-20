@@ -21,6 +21,7 @@ import { emitSessionPhase } from '../trace/emit.js';
 import { isUsageAwarenessEnabled } from '../usage/usage-awareness-toggle.js';
 import type { TraceSink } from '../trace/index.js';
 import { providerForModel } from '../providers/index.js';
+import { normalizeProviderId } from '../providers/provider-id.js';
 import type { UsageRecord } from '../usage/usage-record.js';
 import { readUsageRecord, ANTHROPIC_OAUTH } from '../usage/usage-snapshot.js';
 import { evaluateUsage, type UsageEvaluation } from '../usage/usage-budget.js';
@@ -59,7 +60,7 @@ export async function evaluateDispatchUsage(
 ): Promise<DispatchUsageResult> {
   const none: DispatchUsageResult = { notice: undefined, blocked: false };
   // Only Claude sessions draw down the subscription windows we track.
-  if (provider !== 'anthropic-direct') return none;
+  if (normalizeProviderId(provider) !== 'anthropic') return none;
   if (!isUsageAwarenessEnabled()) return none;
   const now = Date.now();
   const ev = evaluateUsage(readRecord(), now, undefined, model);

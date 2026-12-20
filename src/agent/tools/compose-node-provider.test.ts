@@ -73,7 +73,7 @@ async function runBash(provider: ModelProvider, command: string): Promise<string
 // bare `resolveProvider` fallback. That fallback must carry the gate for a
 // fork and must not for a top-level session. The temp dir is not a git repo,
 // so an unblocked command fails harmlessly inside git.
-describe.each([['anthropic-direct', 'sonnet'], ['openai-compatible', 'gpt-4o']] as const)(
+describe.each([['anthropic', 'sonnet'], ['openai-compatible', 'gpt-4o']] as const)(
   'bare provider fallback — %s',
   (providerName, model) => {
     it('blocks destructive git for a forked child (isSubagentFork)', async () => {

@@ -22,6 +22,7 @@
  */
 
 import { providerForModel, type ProviderRouteHints } from '../providers/index.js';
+import { normalizeProviderId } from '../providers/provider-id.js';
 import { loadClaudeCodeOauthToken, refreshClaudeCodeOauthTokenWithStatus } from './keychain.js';
 import type { ClaudeLoginRefreshResult } from './claude-login-status.js';
 import { env } from '../../config/env.js';
@@ -166,7 +167,7 @@ export function _resetLastResolvedAnthropicCredential(): void {
 export async function preloadClaudeKeychainOAuth(
   provider: string,
 ): Promise<ClaudeLoginRefreshResult | undefined> {
-  if (provider !== 'anthropic-direct') return undefined;
+  if (normalizeProviderId(provider) !== 'anthropic') return undefined;
   if (env.ANTHROPIC_API_KEY || env.CLAUDE_CODE_OAUTH_TOKEN) return undefined;
   const result = await refreshClaudeCodeOauthTokenWithStatus();
   if (result.token) refreshedClaudeCodeOauthToken = result.token;
@@ -254,7 +255,7 @@ export function resolveCredentialForModel(
   hints?: ProviderRouteHints,
 ): string | undefined {
   const provider = providerForModel(model, hints);
-  if (provider === 'openai-compatible' || provider === 'openai-codex') {
+  if (provider === 'openai-compatible') {
     return loadOpenAICredential();
   }
   if (provider === 'xai' || provider === 'xai-oauth') {

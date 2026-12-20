@@ -19,6 +19,7 @@ import type { SlashCommand, SlashContext, SessionStats } from '../cli/slash/type
 import type { AgentModelInput } from '../agent/types.js';
 import type { CommandControl } from './shared/command-wire.js';
 import type { SessionOwner } from './session-owner.js';
+import { liveAgentsCommand } from './session-owner.agents.js';
 import {
   handleWebExit,
   handleWebFork,
@@ -59,7 +60,7 @@ export class WebSessionControl {
       getFastModeContext: () => ({
         resolvedModelId: resolveModelId(this.stats.model) ?? String(this.stats.model),
         // WebSessionWiring currently explicitly constructs this provider family.
-        providerFamily: 'anthropic-direct',
+        providerFamily: 'anthropic',
         hasCustomEndpoint: this.hasCustomEndpoint,
         executionPath: 'top-level',
       }),
@@ -122,6 +123,10 @@ export class WebSessionControl {
       const control = await handleWebResumeTarget(this.owner, this.id, ctx, target);
       return { result: 'continue', control: typeof control === 'string' ? { kind: 'continue' } : control };
     }
+
+    // The registry only holds a "still loading" placeholder for /agents until
+    // a surface asks a live session; the web surface does that here.
+    if (cmd.name === '/agents') cmd = await liveAgentsCommand(this.session, cmd);
 
     Object.assign(ctx, this.context());
     const result = cmd.name === '/rewind'

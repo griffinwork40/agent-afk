@@ -63,14 +63,14 @@ describe('evaluateDispatchUsage', () => {
     ['stale', () => rec({ fiveHour: 0.99, ageMs: USAGE_STALE_AFTER_MS + 1000 })],
   ])('adds nothing when %s', async (_label, read) => {
     const writer = new InMemoryTraceWriter();
-    expect(await evaluateDispatchUsage('anthropic-direct', writer, read)).toEqual(none);
+    expect(await evaluateDispatchUsage('anthropic', writer, read)).toEqual(none);
     expect(phaseEvents(writer)).toHaveLength(0);
   });
 
   it('returns the notice and emits usage_notice on warn', async () => {
     const writer = new InMemoryTraceWriter();
     const resetsAt = Date.now() + 3_600_000;
-    const result = await evaluateDispatchUsage('anthropic-direct', writer, () => rec({ fiveHour: 0.86, fiveHourResetsAt: resetsAt }));
+    const result = await evaluateDispatchUsage('anthropic', writer, () => rec({ fiveHour: 0.86, fiveHourResetsAt: resetsAt }));
     expect(result.notice).toContain('Usage notice: Claude 5h window at 86%');
     expect(result.blocked).toBe(false);
     const events = phaseEvents(writer);
@@ -83,7 +83,7 @@ describe('evaluateDispatchUsage', () => {
 
   it('emits level=over at 100% and sets blocked', async () => {
     const writer = new InMemoryTraceWriter();
-    const result = await evaluateDispatchUsage('anthropic-direct', writer, () => rec({ fiveHour: 1 }));
+    const result = await evaluateDispatchUsage('anthropic', writer, () => rec({ fiveHour: 1 }));
     expect(result.blocked).toBe(true);
     expect(result.notice).toContain('Usage notice');
     const ev = phaseEvents(writer)[0]!;
@@ -92,14 +92,14 @@ describe('evaluateDispatchUsage', () => {
   });
 
   it('works without a trace writer', async () => {
-    const result = await evaluateDispatchUsage('anthropic-direct', undefined, () => rec({ fiveHour: 0.9 }));
+    const result = await evaluateDispatchUsage('anthropic', undefined, () => rec({ fiveHour: 0.9 }));
     expect(result.notice).toBeTruthy();
     expect(result.blocked).toBe(false);
   });
 
   it('returns none when usage awareness is toggled off', async () => {
     setUsageAwareness(false);
-    expect(await evaluateDispatchUsage('anthropic-direct', undefined, () => rec({ fiveHour: 0.95 }))).toEqual(none);
+    expect(await evaluateDispatchUsage('anthropic', undefined, () => rec({ fiveHour: 0.95 }))).toEqual(none);
   });
 
   afterEach(() => resetUsageAwarenessForTests());

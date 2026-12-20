@@ -82,7 +82,7 @@ function makeFactory(
     surface: 'daemon',
     getCwd: () => currentCwd ?? LAUNCH_CWD,
     modelName: 'claude-sonnet-4-5',
-    providerName: 'anthropic-direct',
+    providerName: 'anthropic',
     permissionMode: 'bypassPermissions',
     getEnabledToolNames: () => [],
     getMcpTools: () => [] as AnthropicToolDef[],

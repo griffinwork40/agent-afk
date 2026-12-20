@@ -53,9 +53,9 @@ afterEach(() => {
 
 describe('providerForModel — slot resolution', () => {
   it('routes default tier names to anthropic-direct', () => {
-    expect(providerForModel('small')).toBe('anthropic-direct');
-    expect(providerForModel('medium')).toBe('anthropic-direct');
-    expect(providerForModel('large')).toBe('anthropic-direct');
+    expect(providerForModel('small')).toBe('anthropic');
+    expect(providerForModel('medium')).toBe('anthropic');
+    expect(providerForModel('large')).toBe('anthropic');
   });
 
   it('routes a tier rebound to an OpenAI id via hints.slots', () => {
@@ -63,7 +63,7 @@ describe('providerForModel — slot resolution', () => {
     expect(providerForModel('small', { slots })).toBe('openai-compatible');
     // `haiku` is a fixed identity alias (#548) — a rebound `small` tier must NOT
     // drag it off Claude.
-    expect(providerForModel('haiku', { slots })).toBe('anthropic-direct');
+    expect(providerForModel('haiku', { slots })).toBe('anthropic');
   });
 
   it('routes a tier rebound to a local HF-style id', () => {
@@ -71,7 +71,7 @@ describe('providerForModel — slot resolution', () => {
     expect(providerForModel('medium', { slots })).toBe('openai-compatible');
     // `sonnet` is a fixed identity alias (#548) — a rebound `medium` tier must NOT
     // hijack it (the pre-#548 collision).
-    expect(providerForModel('sonnet', { slots })).toBe('anthropic-direct');
+    expect(providerForModel('sonnet', { slots })).toBe('anthropic');
   });
 
   it('routes by the bound id when matching a user custom name', () => {
@@ -84,17 +84,17 @@ describe('providerForModel — slot resolution', () => {
     expect(providerForModel('large')).toBe('openai-compatible');
     // `opus` is a fixed identity alias (#548) — a rebound `large` tier must NOT
     // drag it off Claude.
-    expect(providerForModel('opus')).toBe('anthropic-direct');
+    expect(providerForModel('opus')).toBe('anthropic');
   });
 
   it('keeps the auto sentinel on anthropic-direct even with rebindings', () => {
     setSlotBindings(makeSlots({ small: { id: 'gpt-4o-mini' } }));
-    expect(providerForModel('auto')).toBe('anthropic-direct');
+    expect(providerForModel('auto')).toBe('anthropic');
   });
 
   it('still lets an explicit provider override win over a rebound tier', () => {
     const slots = makeSlots({ small: { id: 'gpt-4o-mini' } });
-    expect(providerForModel('small', { slots, explicit: 'anthropic' })).toBe('anthropic-direct');
+    expect(providerForModel('small', { slots, explicit: 'anthropic' })).toBe('anthropic');
   });
 });
 
@@ -106,12 +106,12 @@ describe('providerForModel — explicit per-slot provider override (Stage 2)', (
 
   it('routes a non-Claude id to anthropic-direct when the slot declares provider=anthropic', () => {
     const slots = makeSlots({ small: { id: 'custom-shim-model', provider: 'anthropic' } });
-    expect(providerForModel('small', { slots })).toBe('anthropic-direct');
+    expect(providerForModel('small', { slots })).toBe('anthropic');
   });
 
   it('lets the global explicit provider beat the per-slot provider', () => {
     const slots = makeSlots({ small: { id: 'my-local-llama', provider: 'openai' } });
-    expect(providerForModel('small', { slots, explicit: 'anthropic' })).toBe('anthropic-direct');
+    expect(providerForModel('small', { slots, explicit: 'anthropic' })).toBe('anthropic');
   });
 });
 
@@ -131,12 +131,12 @@ describe('providerForModel — per-slot baseUrl routing (Tier 3.5)', () => {
 
   it('keeps a local-* id on anthropic-direct even with a per-slot baseUrl (Anthropic-shim path)', () => {
     const slots = makeSlots({ local: { id: 'local-claude-shim', baseUrl: 'http://localhost:9000' } });
-    expect(providerForModel('local', { slots })).toBe('anthropic-direct');
+    expect(providerForModel('local', { slots })).toBe('anthropic');
   });
 
   it('keeps a claude-* id on anthropic-direct even with a per-slot baseUrl', () => {
     const slots = makeSlots({ medium: { id: 'claude-sonnet-5', baseUrl: 'http://proxy.internal' } });
-    expect(providerForModel('medium', { slots })).toBe('anthropic-direct');
+    expect(providerForModel('medium', { slots })).toBe('anthropic');
   });
 
   it('routes a raw slot id to the slot endpoint via Tier 3.5 baseUrl (#2985)', () => {

@@ -31,6 +31,7 @@ import { readLivePresenceFiles } from '../agent/awareness/presence.js';
 import { reseedStatsFromStored } from '../cli/commands/interactive/shared.js';
 import { getStats } from './session-owner.slash.js';
 import { seedForkLedger } from './fork-ledger.js';
+import { markLedgerReopened } from './session-owner.reopen.js';
 import type { StoredSession as StoredSidecar } from '../cli/session-store.js';
 import type { SlashContext } from '../cli/slash/types.js';
 import type { CommandControl } from './shared/command-wire.js';
@@ -218,6 +219,9 @@ export async function resumeStoredSession(
   if (cwd !== undefined) request.cwd = cwd;
   const info = await owner.create(request, resumeConfig);
   reseedOwnedStats(info.id, found.data, found.data.sessionId ?? found.id);
+  // Like the REPL, a resume keeps the session's stored model; the marker
+  // reopens the ledger stream and tells the transcript which model it runs on.
+  markLedgerReopened(info.id, info.model);
   return info;
 }
 

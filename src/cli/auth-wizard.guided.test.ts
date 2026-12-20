@@ -14,7 +14,7 @@ vi.mock('./auth-wizard.check.js', () => ({ checkCredential: vi.fn() }));
 vi.mock('./auth-wizard.daemon.js', () => ({ isDaemonRunning: vi.fn() }));
 vi.mock('./config.js', () => ({ loadConfig: () => ({}) }));
 vi.mock('./shared-helpers.js', () => ({ getModel: () => 'sonnet' }));
-vi.mock('../agent/providers/index.js', () => ({ providerForModel: () => 'anthropic-direct' }));
+vi.mock('../agent/providers/index.js', () => ({ providerForModel: () => 'anthropic' }));
 vi.mock('../agent/auth/credential-resolver.js', () => ({
   preloadClaudeKeychainOAuth: vi.fn(), resolveAnthropicCredential: () => undefined,
 }));

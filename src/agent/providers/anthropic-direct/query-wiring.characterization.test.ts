@@ -305,7 +305,7 @@ describe('query() characterization (#824) — runtime-state identity fields', ()
     expect(self?.depth).toBe(2);
     expect(self?.maxDepth).toBe(3);
     expect(self?.surface).toBe('daemon');
-    expect(self?.model.provider).toBe('anthropic-direct');
+    expect(self?.model.provider).toBe('anthropic');
     expect(self?.model.name).toBe('claude-sonnet-5');
     // Deliberately BUCKETED, not passed through: the awareness layer reports a
     // coarse 'elevated' | 'default' so the raw mode is not surfaced to the

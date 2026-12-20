@@ -79,7 +79,7 @@ describe('T1: unset compact model', () => {
   it('returns session summarizer unchanged when compactModelRaw is undefined', async () => {
     const key = makeSessionKey();
     const sessionFn = makeSessionFn();
-    const resolved = resolveCrossProviderSummarize('anthropic-direct', sessionFn, undefined, key);
+    const resolved = resolveCrossProviderSummarize('anthropic', sessionFn, undefined, key);
     const result = await resolved('transcript');
     expect(resolved).toBe(sessionFn);
     expect(result).toBe(SESSION_RESULT);
@@ -89,7 +89,7 @@ describe('T1: unset compact model', () => {
   it('returns session summarizer unchanged when compactModelRaw is empty string', async () => {
     const key = makeSessionKey();
     const sessionFn = makeSessionFn();
-    const resolved = resolveCrossProviderSummarize('anthropic-direct', sessionFn, '', key);
+    const resolved = resolveCrossProviderSummarize('anthropic', sessionFn, '', key);
     expect(resolved).toBe(sessionFn);
   });
 });
@@ -103,7 +103,7 @@ describe('T2: same-family compact model', () => {
     const key = makeSessionKey();
     const sessionFn = makeSessionFn();
     const resolved = resolveCrossProviderSummarize(
-      'anthropic-direct',
+      'anthropic',
       sessionFn,
       'claude-haiku-4-5-20251001',
       key,
@@ -141,7 +141,7 @@ describe('T3: Claude session + gpt id + api key', () => {
 
     const sessionFn = makeSessionFn();
     const resolved = resolveCrossProviderSummarize(
-      'anthropic-direct',
+      'anthropic',
       sessionFn,
       'gpt-4o',
       key,
@@ -183,7 +183,7 @@ describe('T4: Claude session + gpt id + ChatGPT-OAuth', () => {
 
     const sessionFn = makeSessionFn();
     const resolved = resolveCrossProviderSummarize(
-      'anthropic-direct',
+      'anthropic',
       sessionFn,
       'gpt-6-luna',
       key,
@@ -290,7 +290,7 @@ describe('T7: failure handling', () => {
 
     const sessionFn = makeSessionFn();
     const resolved = resolveCrossProviderSummarize(
-      'anthropic-direct',
+      'anthropic',
       sessionFn,
       'gpt-4o',
       key,
@@ -319,7 +319,7 @@ describe('T7: failure handling', () => {
     });
 
     const sessionFn = makeSessionFn();
-    const resolved = resolveCrossProviderSummarize('anthropic-direct', sessionFn, 'gpt-4o', key);
+    const resolved = resolveCrossProviderSummarize('anthropic', sessionFn, 'gpt-4o', key);
     await resolved('transcript');
 
     // Only privacy warning on success
@@ -343,7 +343,7 @@ describe('T8: abort propagation', () => {
     });
 
     const sessionFn = makeSessionFn();
-    const resolved = resolveCrossProviderSummarize('anthropic-direct', sessionFn, 'gpt-4o', key);
+    const resolved = resolveCrossProviderSummarize('anthropic', sessionFn, 'gpt-4o', key);
 
     const controller = new AbortController();
     controller.abort();
@@ -382,7 +382,7 @@ describe('T9: xAI cross-provider', () => {
 
     const sessionFn = makeSessionFn();
     const resolved = resolveCrossProviderSummarize(
-      'anthropic-direct',
+      'anthropic',
       sessionFn,
       'grok-3-beta',
       key,
@@ -416,12 +416,12 @@ describe('T10: per-session warning isolation', () => {
 
     const keyA = makeSessionKey();
     const sessionFnA = makeSessionFn();
-    const resolvedA = resolveCrossProviderSummarize('anthropic-direct', sessionFnA, 'gpt-4o', keyA);
+    const resolvedA = resolveCrossProviderSummarize('anthropic', sessionFnA, 'gpt-4o', keyA);
     await resolvedA('transcript-a');
 
     const keyB = makeSessionKey();
     const sessionFnB = makeSessionFn();
-    const resolvedB = resolveCrossProviderSummarize('anthropic-direct', sessionFnB, 'gpt-4o', keyB);
+    const resolvedB = resolveCrossProviderSummarize('anthropic', sessionFnB, 'gpt-4o', keyB);
     await resolvedB('transcript-b');
 
     // Each session must have emitted its own privacy warning (2 total, not 1)
@@ -447,7 +447,7 @@ describe('T11: DOMException abort without signal', () => {
     });
 
     const sessionFn = makeSessionFn();
-    const resolved = resolveCrossProviderSummarize('anthropic-direct', sessionFn, 'gpt-4o', key);
+    const resolved = resolveCrossProviderSummarize('anthropic', sessionFn, 'gpt-4o', key);
 
     // No signal passed — abort detection must rely on err.name only
     await expect(resolved('transcript')).rejects.toMatchObject({ name: 'AbortError' });
@@ -499,7 +499,7 @@ describe('T13: same-session dedup across multiple compaction passes', () => {
     const sessionFn = makeSessionFn();
     for (let i = 0; i < 3; i++) {
       const summarize = resolveCrossProviderSummarize(
-        'anthropic-direct',
+        'anthropic',
         sessionFn,
         'gpt-4o',
         key,
@@ -529,14 +529,14 @@ describe('T14: two sessions with distinct sessionKey → 2 warnings', () => {
     const keyA = makeSessionKey();
     const fnA = makeSessionFn();
     for (let i = 0; i < 2; i++) {
-      const s = resolveCrossProviderSummarize('anthropic-direct', fnA, 'gpt-4o', keyA);
+      const s = resolveCrossProviderSummarize('anthropic', fnA, 'gpt-4o', keyA);
       await s(`a-${i}`);
     }
 
     // Session B: compact 1 time → 1 more warning (total 2, not 1)
     const keyB = makeSessionKey();
     const fnB = makeSessionFn();
-    const s = resolveCrossProviderSummarize('anthropic-direct', fnB, 'gpt-4o', keyB);
+    const s = resolveCrossProviderSummarize('anthropic', fnB, 'gpt-4o', keyB);
     await s('b-0');
 
     expect(warnSpy).toHaveBeenCalledTimes(2);
@@ -636,7 +636,7 @@ describe('T16: raw grok-* model does not force apikey mode', () => {
 
     const sessionFn = makeSessionFn();
     const summarize = resolveCrossProviderSummarize(
-      'anthropic-direct',
+      'anthropic',
       sessionFn,
       'grok-3-beta',
       key,
@@ -676,7 +676,7 @@ describe('T16: raw grok-* model does not force apikey mode', () => {
     // sessionFamily=anthropic-direct + grok-* (resolves to xai) → foreign path
     const sessionFn = makeSessionFn();
     const summarize = resolveCrossProviderSummarize(
-      'anthropic-direct',
+      'anthropic',
       sessionFn,
       'grok-3-beta',
       key,
@@ -715,7 +715,7 @@ describe('T17: xai-oauth target runs OAuth refresh before resolveXaiAuth', () =>
 
     const sessionFn = makeSessionFn();
     const summarize = resolveCrossProviderSummarize(
-      'anthropic-direct',
+      'anthropic',
       sessionFn,
       'grok-3-beta',
       key,
@@ -737,7 +737,7 @@ describe('T17: xai-oauth target runs OAuth refresh before resolveXaiAuth', () =>
 
     const sessionFn = makeSessionFn();
     const summarize = resolveCrossProviderSummarize(
-      'anthropic-direct',
+      'anthropic',
       sessionFn,
       'grok-3-beta',
       key,
@@ -758,7 +758,7 @@ describe('T17: xai-oauth target runs OAuth refresh before resolveXaiAuth', () =>
     const oneShot = vi.spyOn(openaiOneshot, 'oneShotChatCompletionWithStop').mockResolvedValue({ text: FOREIGN_RESULT, stopReason: 'end' as const });
 
     const summarize = resolveCrossProviderSummarize(
-      'anthropic-direct',
+      'anthropic',
       makeSessionFn(),
       'grok-3-beta',
       key,
@@ -901,7 +901,7 @@ describe('T20: failure warning logs err.message', () => {
     });
 
     const sessionFn = makeSessionFn();
-    const resolved = resolveCrossProviderSummarize('anthropic-direct', sessionFn, 'gpt-4o', key);
+    const resolved = resolveCrossProviderSummarize('anthropic', sessionFn, 'gpt-4o', key);
 
     await expect(resolved('transcript')).rejects.toThrow(leakyError.message);
 
@@ -927,7 +927,7 @@ describe('T20: failure warning logs err.message', () => {
     });
 
     const sessionFn = makeSessionFn();
-    const resolved = resolveCrossProviderSummarize('anthropic-direct', sessionFn, 'gpt-4o', key);
+    const resolved = resolveCrossProviderSummarize('anthropic', sessionFn, 'gpt-4o', key);
     await expect(resolved('transcript')).rejects.toThrow(longMsg);
 
     const failureWarn = warnSpy.mock.calls.find((c: unknown[]) =>

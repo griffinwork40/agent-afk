@@ -28,7 +28,17 @@
 import type { SubagentHandle } from './handle.js';
 import type { SubagentResult } from './result.js';
 import { settleWithConcurrencyLimit } from '../concurrency-pool.js';
-import { resolveMaxConcurrentSubagentCallsForProvider } from '../../config/concurrency.js';
+import {
+  resolveMaxConcurrentSubagentCallsForProvider,
+  type PROVIDER_SUBAGENT_CONCURRENCY_KEYS,
+} from '../../config/concurrency.js';
+import type { ProviderId } from '../providers/provider-id.js';
+
+/** Compile-time guard: per-provider concurrency keys are canonical ids. */
+export type _CanonicalConcurrencyKeys =
+  keyof typeof PROVIDER_SUBAGENT_CONCURRENCY_KEYS extends ProviderId ? true : never;
+const _canonicalConcurrencyKeys: _CanonicalConcurrencyKeys = true;
+void _canonicalConcurrencyKeys;
 
 export interface WaveTask<T = unknown> {
   handle: SubagentHandle<T>;
@@ -61,7 +71,7 @@ export interface RunWaveOptions {
   maxConcurrency?: number;
   /**
    * The canonical provider name (as returned by `providerForModel()`) that the
-   * tasks in this wave will run against — e.g. `'anthropic-direct'` or
+   * tasks in this wave will run against — e.g. `'anthropic'` or
    * `'openai-compatible'`. When set AND `maxConcurrency` is not explicitly
    * supplied, the resolver checks `AFK_MAX_CONCURRENT_SUBAGENT_CALLS_ANTHROPIC`
    * / `AFK_MAX_CONCURRENT_SUBAGENT_CALLS_OPENAI` before falling back to the
@@ -69,7 +79,7 @@ export interface RunWaveOptions {
    * (no per-provider lookup) so existing callers that do not set this field
    * behave identically to before #3886. Part of #3886.
    */
-  provider?: string;
+  provider?: ProviderId;
 }
 
 /**
