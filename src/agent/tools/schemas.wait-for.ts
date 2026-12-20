@@ -25,7 +25,8 @@ export const waitForTool: AnthropicToolDef = {
     'Set stdout_contains or stdout_equals to also require specific output (evaluated in Node ' +
     'on the command\'s stdout after exit 0). ' +
     'Canonical CI polling forms: ' +
-    '`gh run watch <run-id> --exit-status` (waits for a workflow run to succeed); ' +
+    '`gh run view <run-id> --json conclusion --jq \'.conclusion\'` with stdout_equals set to "success" ' +
+    '(waits for a workflow run to succeed; non-blocking unlike `gh run watch`); ' +
     '`npm view <pkg>@<version> version` with stdout_equals set to the version string ' +
     '(waits for a package version to appear on the registry). ' +
     'Command restrictions: no compound syntax (&&, ||, ;), no redirects, no shell ' +

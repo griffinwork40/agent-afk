@@ -25,9 +25,6 @@ describe('wait_for read-only command policy', () => {
     'test -e result.txt && cat result.txt | grep ready',
     '[ -f result.txt ] && stat result.txt',
     'gh pr checks 123', 'gh run list --limit 1 --json status',
-    'gh run watch 50365803693 --exit-status',
-    'gh run watch 50365803693 --repo griffinwork40/agent-afk --exit-status',
-    'gh run watch 50365803693 --repo owner/repo --exit-status --interval 10',
     'gh pr checks 123 | grep pass && test -s result.txt',
     'curl -I https://example.com', 'git status --short',
     // #2750 regression pin: classifier-safe polls keep quoted jq syntax.
@@ -37,6 +34,25 @@ describe('wait_for read-only command policy', () => {
     expect(result.data?.['blocked']).toBeUndefined();
     expect(result.met).toBe(true);
     expect(execSync).toHaveBeenCalledWith(command, expect.any(Object));
+  });
+
+  it.each([
+    'gh run watch 50365803693 --exit-status',
+    'gh run watch 50365803693 --repo griffinwork40/agent-afk --exit-status',
+    'gh run watch 50365803693 --repo owner/repo --exit-status --interval 10',
+  ])('refuses gh run watch with non-blocking alternative message: %s', (command) => {
+    const result = evaluateCommand({ type: 'command', command });
+    expect(result.met).toBe(false);
+    expect(result.data?.['blocked']).toBe(true);
+    expect(result.detail).toContain('gh run view');
+    expect(execSync).not.toHaveBeenCalled();
+  });
+
+  it('allows gh run view with --json conclusion', () => {
+    const result = evaluateCommand({ type: 'command', command: "gh run view 123 --json conclusion --jq '.conclusion'" });
+    expect(result.data?.['blocked']).toBeUndefined();
+    expect(result.met).toBe(true);
+    expect(execSync).toHaveBeenCalled();
   });
 
   it.each([

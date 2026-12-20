@@ -167,7 +167,6 @@ const BASH_SAFE: readonly string[] = [
   'gh pr diff',
   'gh run view',
   'gh run list',
-  'gh run watch',
   'gh issue view',
   'gh issue list',
   'gh issue status',

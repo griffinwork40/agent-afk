@@ -105,6 +105,14 @@ export function segmentArgvReason(tokens: readonly string[]): string | undefined
         ? undefined
         : 'npm subcommand is not on the read-only polling allowlist (only view/info/show are allowed)';
     }
+    case 'gh': {
+      // gh run watch blocks the Node event loop for the full run duration (~30 s per poll).
+      // Use `gh run view <id> --json conclusion --jq '.conclusion'` with stdout_equals instead.
+      if (argv[0] === 'run' && argv[1] === 'watch') {
+        return 'gh run watch blocks the event loop; use `gh run view <id> --json conclusion --jq \'.conclusion\'` with stdout_equals: "success" instead';
+      }
+      return undefined;
+    }
     default:
       return undefined;
   }
