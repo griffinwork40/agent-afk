@@ -319,6 +319,18 @@ export async function runSubagentDAG(options: SubagentDAGOptions): Promise<DAGRu
             { subagentId: result.id },
           );
         }
+        // A schema-output node that also reported Blocked should not be
+        // silently returned as a valid result — throw the same way as
+        // isIncompleteStopReason so the DAG treats it as failed. (#5934)
+        if (result.blocked !== undefined) {
+          throw attachSubagentContext(
+            new Error(
+              `Subagent ${originalSpec.id} returned a blocked schema-output result ` +
+                `(blocked: ${result.blocked.reason})`,
+            ),
+            { subagentId: result.id },
+          );
+        }
         return result.output;
       }
       const text = result.message?.content;

@@ -43,7 +43,7 @@
 import { agentTool, composeTool } from '../tools/schemas.js';
 import type { AnthropicToolDef } from '../tools/types.js';
 import type { AgentRegistry } from './types.js';
-import { missingCapabilities } from './tool-def.capabilities.js';
+import { missingAgentCapabilities } from './tool-def.capabilities.js';
 import { getSlotBindings, SLOT_NAMES } from '../session/model-slots.js';
 import { getDefaultSubagentModel, describeDefaultSubagentModelSource } from '../session/default-subagent-model.js';
 import type { AgentModelInput } from '../types.js';
@@ -341,7 +341,7 @@ export function buildAgentTypeListing(
     const meta: string[] = [];
     if (def.maxToolUseIterations) meta.push(`budget: ${def.maxToolUseIterations} rounds`);
     if (def.model) meta.push(`model: ${def.model}`);
-    const missing = missingCapabilities(agent);
+    const missing = missingAgentCapabilities(agent);
     const cannot = missing.length > 0 ? `cannot use: ${missing.join(', ')}` : '';
     const groups = [meta.join(', '), cannot].filter((g) => g.length > 0);
     const suffix = groups.length > 0 ? ` (${groups.join('; ')})` : '';
