@@ -429,6 +429,7 @@ describe('classifyBashCommand', () => {
       'gh pr view 5',
       'gh issue list',
       'gh run list',
+      'gh run watch 50365803693 --exit-status',
       'gh release view',
       'gh workflow list',
       'gh secret list',

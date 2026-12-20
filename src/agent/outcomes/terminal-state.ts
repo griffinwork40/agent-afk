@@ -169,7 +169,7 @@ export function findTerminalStateHeadingOffset(text: string): number {
  *   - The two character families (backtick, tilde) are independent; a ~~~
  *     line never closes a ``` fence and vice versa.
  */
-function fencedLines(lines: string[]): boolean[] {
+export function fencedLines(lines: string[]): boolean[] {
   const isFenced: boolean[] = new Array(lines.length).fill(false);
   // When inside a fence: the character (`` ` `` or `~`) and minimum run
   // length required to close it.

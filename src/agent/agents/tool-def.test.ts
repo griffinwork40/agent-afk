@@ -417,3 +417,35 @@ describe('buildAgentToolDef with nestedAgentAllowlist (#4873)', () => {
     expect(agentTypeProp?.enum).toBeUndefined();
   });
 });
+
+// ---------------------------------------------------------------------------
+// buildAgentTypeListing — "cannot use" capability note
+// ---------------------------------------------------------------------------
+
+describe('buildAgentTypeListing — cannot-use note', () => {
+  const lineFor = (listing: string, name: string) =>
+    listing.split('\n').find((l) => l.startsWith(`- ${name} `) || l.startsWith(`- ${name}:`));
+
+  it('names skill, bash and file writes for research-agent', () => {
+    const line = lineFor(buildAgentTypeListing(builtinAgents()), 'research-agent');
+    expect(line).toContain('budget: 50 rounds; cannot use: skill, bash, file writes)');
+    // research-agent keeps a scoped Agent(git-investigator) grant.
+    expect(line).not.toMatch(/cannot use:[^)]*\bagent\b/);
+  });
+
+  it('adds nothing for a full-surface (inherit-all) type', () => {
+    const listing = buildAgentTypeListing(builtinAgents());
+    expect(lineFor(listing, 'general-purpose')).not.toContain('cannot use');
+    expect(lineFor(buildAgentTypeListing(registryOf('plain')), 'plain')).toBe('- plain: plain does things');
+  });
+
+  it('resolves disallowedTools-only and Claude-Code-style tool names', () => {
+    const registry: AgentRegistry = new Map<string, RegisteredAgent>([
+      ['no-shell', { name: 'no-shell', source: 'builtin', definition: { description: 'd', prompt: 'p', disallowedTools: ['Bash', 'Write'] } }],
+      ['cc-style', { name: 'cc-style', source: 'builtin', definition: { description: 'd', prompt: 'p', tools: ['Read', 'Bash', 'Edit', 'Skill'] } }],
+    ]);
+    const listing = buildAgentTypeListing(registry);
+    expect(lineFor(listing, 'no-shell')).toContain('(cannot use: bash, write_file)');
+    expect(lineFor(listing, 'cc-style')).toContain('(cannot use: write_file, agent)');
+  });
+});

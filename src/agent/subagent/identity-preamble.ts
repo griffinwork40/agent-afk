@@ -76,6 +76,7 @@ export interface SubagentIdentityFacts {
    * zone. Absent = no sentence emitted (conservative: no false assertions).
    */
   cwd?: string;
+  isolatedWorktreePath?: string;
   /**
    * When `true`, the worktree's `.afk-worktree-meta.json` carries
    * `scratchDisposable: true`, meaning `.afk-scratch/` is git-ignored AND
@@ -262,6 +263,12 @@ export function renderSubagentIdentityPreamble(facts: SubagentIdentityFacts): st
     );
   }
 
+  if (facts.isolatedWorktreePath !== undefined) {
+    lines.push('', `Authoritative cwd: ${facts.cwd ?? facts.isolatedWorktreePath}. Your assigned isolated worktree is ` +
+      `${facts.isolatedWorktreePath}. Use relative paths here for edits, tests and Git. Treat absolute paths from ` +
+      'the parent or earlier messages as references only. Never switch to or modify the primary or a sibling checkout.');
+  }
+
   // Worktree rules (no-stash, scratch dir): emitted only when the child's cwd
   // is inside a linked afk worktree, where each is true by construction.
   // The scratch-dir rule is additionally gated on scratchDisposable: true so
@@ -338,6 +345,7 @@ export function injectSubagentIdentityPreamble(
     maxDepth: config.maxDepth,
     nestedAgentAllowlist,
     cwd: config.cwd,
+    isolatedWorktreePath: config.isolatedWorktreePath,
     yieldEnabled,
     resolvedAgentType,
     parentSessionId,

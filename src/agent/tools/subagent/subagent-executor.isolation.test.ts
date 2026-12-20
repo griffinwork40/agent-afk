@@ -190,6 +190,7 @@ describe('SubagentExecutor — isolation:"worktree" wiring', () => {
         config: AgentConfig;
       };
       expect(forkArg.config.cwd).toBe(ISO_RESULT.path);
+      expect(forkArg.config.isolatedWorktreePath).toBe(ISO_RESULT.path);
 
       // isolationTeardown was threaded into the foreground path as
       // { repoRoot, worktreePath } sourced from the create result.
@@ -253,6 +254,7 @@ describe('SubagentExecutor — isolation:"worktree" wiring', () => {
       };
       // cwd on the child config is not the worktree path (isolation was skipped).
       expect(forkArg.config.cwd).not.toBe(ISO_RESULT.path);
+      expect(forkArg.config).not.toHaveProperty('isolatedWorktreePath');
 
       expect(runForegroundWithPromotion).toHaveBeenCalledTimes(1);
       const fgArg = runForegroundWithPromotion.mock.calls[0]![0] as {
@@ -398,8 +400,8 @@ describe('SubagentExecutor — isolation:"worktree" wiring', () => {
   // ------------------------------------------------------------------------
   describe('#4374: depth-2+ nesting inherits worktree cwd', () => {
     it('childManager and child executor receive the worktree path, not the parent repo root', () => {
-      let capturedExecutorCwd: string | undefined;
-      let capturedSkillInheritedCwd: string | undefined;
+      let nested: SubagentExecutorContext | undefined;
+      let skillArgs: Parameters<NonNullable<BuildChildConfigArgs['childSkillExecutorFactory']>> | undefined;
       const args: BuildChildConfigArgs = {
         parsed: { prompt: 'test' } as never,
         namedAgent: undefined,
@@ -410,17 +412,21 @@ describe('SubagentExecutor — isolation:"worktree" wiring', () => {
         defaultConfig: { apiKey: 'test-key', systemPrompt: 'test' },
         defaultSubagentModel: 'sonnet',
         childProviderFactory: () => ({}) as never,
-        createChildExecutor: (ctx) => { capturedExecutorCwd = ctx.cwd; return {} as never; },
+        createChildExecutor: (ctx) => {
+          nested = ctx;
+          return {} as never;
+        },
         // #4392: spy on the skill executor factory to verify nestingCwd threads
         // through wireChildNesting to the childSkillExecutorFactory call site.
-        childSkillExecutorFactory: (_depth, _maxDepth, _signal, inheritedCwd) => {
-          capturedSkillInheritedCwd = inheritedCwd;
+        childSkillExecutorFactory: (...args) => {
+          skillArgs = args;
           return {} as never;
         },
       };
 
       const pre = buildChildConfigWithoutNesting(args);
       const worktreePath = '/repo/.afk-worktrees/iso-test';
+      pre.childConfig.isolatedWorktreePath = worktreePath;
 
       // Phase 2: pass the worktree path as nestingCwd (simulating what
       // executeOnce does after setupIsolationWorktree mutated childConfig.cwd).
@@ -433,12 +439,23 @@ describe('SubagentExecutor — isolation:"worktree" wiring', () => {
 
       // The child executor context's cwd should also be the worktree path,
       // so depth-2 buildChildConfig receives the correct currentCwd.
-      expect(capturedExecutorCwd).toBe(worktreePath);
+      expect(nested?.cwd).toBe(worktreePath);
+      expect(nested?.isolatedWorktreePath).toBe(worktreePath);
 
       // #4392: childSkillExecutorFactory must also receive the worktree path as
       // its inheritedCwd so that skill forks dispatched from depth-2+ agents
       // inherit the correct write root, not the parent repo root.
-      expect(capturedSkillInheritedCwd).toBe(worktreePath);
+      expect(skillArgs?.[3]).toBe(worktreePath);
+      expect(skillArgs?.[9]).toBe(worktreePath);
+    });
+
+    it('binds ordinary descendants and rejects a nested cwd back in the primary', async () => {
+      const executor = makeExecutor({ cwd: ISO_RESULT.path, isolatedWorktreePath: ISO_RESULT.path });
+      await executor.execute(makeCall({ input: { prompt: 'inspect' } }));
+      expect(mockSubagentMgr.forkSubagent.mock.calls[0]![0].config.isolatedWorktreePath).toBe(ISO_RESULT.path);
+      const drift = await executor.execute(makeCall({ input: { prompt: 'inspect', cwd: ISO_RESULT.repoRoot } }));
+      expect(drift.isError).toBe(true);
+      expect(mockSubagentMgr.forkSubagent).toHaveBeenCalledTimes(1);
     });
 
     it('non-isolated dispatch without parsed.cwd: nesting uses args.currentCwd', () => {

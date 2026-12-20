@@ -37,6 +37,25 @@ describe('wait_for read-only command policy', () => {
   });
 
   it.each([
+    'gh run watch 50365803693 --exit-status',
+    'gh run watch 50365803693 --repo griffinwork40/agent-afk --exit-status',
+    'gh run watch 50365803693 --repo owner/repo --exit-status --interval 10',
+  ])('refuses gh run watch with non-blocking alternative message: %s', (command) => {
+    const result = evaluateCommand({ type: 'command', command });
+    expect(result.met).toBe(false);
+    expect(result.data?.['blocked']).toBe(true);
+    expect(result.detail).toContain('gh run view');
+    expect(execSync).not.toHaveBeenCalled();
+  });
+
+  it('allows gh run view with --json conclusion', () => {
+    const result = evaluateCommand({ type: 'command', command: "gh run view 123 --json conclusion --jq '.conclusion'" });
+    expect(result.data?.['blocked']).toBeUndefined();
+    expect(result.met).toBe(true);
+    expect(execSync).toHaveBeenCalled();
+  });
+
+  it.each([
     'rm result.txt', 'rm -rf output', 'cat result.txt > copy.txt',
     'cat result.txt>copy.txt', 'true >>copy.txt', 'test -f x 2>/dev/null',
     'git push', 'curl -X POST https://example.com',

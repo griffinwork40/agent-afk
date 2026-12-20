@@ -14,6 +14,7 @@ import { cappedHandoffFields, type CappedHandoff } from './capped-handoff.js';
 import { extractStructuredOutput } from '../output-extractor.js';
 import { parseSignal, type Signal } from '../signal-block.js';
 import { parseTerminalState } from '../outcomes/terminal-state.js';
+import { detectBlocked, messageText, type SubagentBlocked } from './result.blocked.js';
 import { TOOL_USE_LOOP_CAPPED } from '../providers/shared/tool-loop-cap.js';
 import { SOFT_DEADLINE_WIND_DOWN } from '../providers/shared/soft-deadline.js';
 import { CONTEXT_PRESSURE_WIND_DOWN } from '../providers/shared/context-pressure.js';
@@ -353,6 +354,14 @@ export interface SubagentResult<T = unknown> extends Partial<CappedHandoff> {
     assumption?: string;
     onceAnswered?: string;
   };
+  /**
+   * Set when the child's final message reports it could NOT do the task — a
+   * `Blocked` terminal state, or research-agent's
+   * `scope_check: "requires implementation: …"` refusal — even though the run
+   * settled `succeeded`. Consumers must not treat such a result as a completed
+   * answer; see {@link annotateIfBlocked} in `result.blocked.ts`.
+   */
+  blocked?: SubagentBlocked;
 }
 
 /**
@@ -400,13 +409,13 @@ export function buildResultFromMessage<T>(
   // splits on '\n', and JSON.stringify produces single-line JSON that collapses
   // every block into one line, silently breaking detection for extended-thinking
   // models whose content is ContentBlock[] (#4297 SEC-1/F-C3).
-  const contentStr = typeof message.content === 'string'
-    ? message.content
-    : (message.content as Array<{ type: string; text?: string }>)
-        .filter((b) => b.type === 'text')
-        .map((b) => b.text ?? '')
-        .join('\n');
+  const contentStr = messageText(message.content);
   const needsInput = detectNeedsInput(contentStr);
+  // A blocked child is tagged on every branch below. Unlike needsInput it does
+  // NOT bypass schema validation: a refusal that fails the schema still fails
+  // the run (as before), now with the blocked reason attached.
+  const blocked = needsInput === undefined ? detectBlocked(contentStr) : undefined;
+  const blockedField = blocked !== undefined ? { blocked } : {};
 
   if (!outputSchema || needsInput !== undefined) {
     return {
@@ -418,6 +427,7 @@ export function buildResultFromMessage<T>(
       ...(signal !== undefined && { signal }),
       ...(stopReason !== undefined && { stopReason }),
       ...(needsInput !== undefined && { needsInput }),
+      ...blockedField,
     };
   }
 
@@ -433,6 +443,7 @@ export function buildResultFromMessage<T>(
       trace,
       ...(signal !== undefined && { signal }),
       ...(stopReason !== undefined && { stopReason }),
+      ...blockedField,
     };
   }
 
@@ -448,6 +459,7 @@ export function buildResultFromMessage<T>(
     trace,
     ...(signal !== undefined && { signal }),
     ...(stopReason !== undefined && { stopReason }),
+    ...blockedField,
   };
 }
 

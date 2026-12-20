@@ -21,6 +21,7 @@ export interface BuildDispatcherOpts {
   slotModel?: string;
   readRoots?: string[];
   writeRoots?: string[];
+  isolatedWorktreePath?: string;
   sessionId?: string;
   /** Per-session elicitation-handler key — parity with anthropic-direct. */
   elicitationKey?: string;
