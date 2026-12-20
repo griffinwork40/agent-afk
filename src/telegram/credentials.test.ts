@@ -36,7 +36,7 @@ describe('isOpenAiRoutedProvider', () => {
   it('covers both the current and the legacy provider name', () => {
     expect(isOpenAiRoutedProvider('openai-compatible')).toBe(true);
     expect(isOpenAiRoutedProvider('openai-codex')).toBe(true);
-    expect(isOpenAiRoutedProvider('anthropic-direct')).toBe(false);
+    expect(isOpenAiRoutedProvider('anthropic')).toBe(false);
   });
 });
 
@@ -45,7 +45,7 @@ describe('isXaiRoutedProvider', () => {
     expect(isXaiRoutedProvider('xai')).toBe(true);
     expect(isXaiRoutedProvider('xai-oauth')).toBe(true);
     expect(isXaiRoutedProvider('openai-compatible')).toBe(false);
-    expect(isXaiRoutedProvider('anthropic-direct')).toBe(false);
+    expect(isXaiRoutedProvider('anthropic')).toBe(false);
   });
 });
 
@@ -127,21 +127,21 @@ describe('planTelegramCredential — OpenAI-routed models', () => {
 
 describe('planTelegramCredential — Claude models', () => {
   it('routes an oauth-shaped token to CLAUDE_CODE_OAUTH_TOKEN', () => {
-    const plan = planTelegramCredential('anthropic-direct', {
+    const plan = planTelegramCredential('anthropic', {
       loadAnthropicCredential: () => OAUTH_TOKEN,
     });
     expect(plan).toMatchObject({ kind: 'anthropic', envVar: 'CLAUDE_CODE_OAUTH_TOKEN' });
   });
 
   it('routes an api-key-shaped token to ANTHROPIC_API_KEY', () => {
-    const plan = planTelegramCredential('anthropic-direct', {
+    const plan = planTelegramCredential('anthropic', {
       loadAnthropicCredential: () => API_KEY,
     });
     expect(plan).toMatchObject({ kind: 'anthropic', envVar: 'ANTHROPIC_API_KEY' });
   });
 
   it('reports missing when the loader returns undefined', () => {
-    const plan = planTelegramCredential('anthropic-direct', {
+    const plan = planTelegramCredential('anthropic', {
       loadAnthropicCredential: () => undefined,
     });
     expect(plan.kind).toBe('missing');
@@ -149,7 +149,7 @@ describe('planTelegramCredential — Claude models', () => {
   });
 
   it('treats an empty-string credential as missing', () => {
-    const plan = planTelegramCredential('anthropic-direct', {
+    const plan = planTelegramCredential('anthropic', {
       loadAnthropicCredential: () => '',
     });
     expect(plan.kind).toBe('missing');
@@ -161,7 +161,7 @@ describe('planTelegramCredential — Claude models', () => {
     // store still returns undefined — the fresh token must not be discarded.
     const storeRead = () => undefined; // expired / write-back failed
     const refreshedToken = OAUTH_TOKEN;
-    const plan = planTelegramCredential('anthropic-direct', {
+    const plan = planTelegramCredential('anthropic', {
       loadAnthropicCredential: () => storeRead() ?? refreshedToken,
     });
     expect(plan).toMatchObject({
@@ -172,7 +172,7 @@ describe('planTelegramCredential — Claude models', () => {
   });
 
   it('is pure — writes nothing to process.env', () => {
-    planTelegramCredential('anthropic-direct', { loadAnthropicCredential: () => OAUTH_TOKEN });
+    planTelegramCredential('anthropic', { loadAnthropicCredential: () => OAUTH_TOKEN });
     expect(process.env['CLAUDE_CODE_OAUTH_TOKEN']).toBeUndefined();
     expect(process.env['ANTHROPIC_API_KEY']).toBeUndefined();
   });
@@ -181,7 +181,7 @@ describe('planTelegramCredential — Claude models', () => {
 describe('applyTelegramCredentialPlan', () => {
   it('stashes an oauth token and threads it onto config.apiKey', () => {
     const config: { apiKey?: string | undefined } = {};
-    const plan = planTelegramCredential('anthropic-direct', {
+    const plan = planTelegramCredential('anthropic', {
       loadAnthropicCredential: () => OAUTH_TOKEN,
     });
     expect(applyTelegramCredentialPlan(plan, config, { log: () => {} })).toBe(true);
@@ -192,7 +192,7 @@ describe('applyTelegramCredentialPlan', () => {
 
   it('stashes an api-key token under ANTHROPIC_API_KEY', () => {
     const config: { apiKey?: string | undefined } = {};
-    const plan = planTelegramCredential('anthropic-direct', {
+    const plan = planTelegramCredential('anthropic', {
       loadAnthropicCredential: () => API_KEY,
     });
     applyTelegramCredentialPlan(plan, config, { log: () => {} });
@@ -204,7 +204,7 @@ describe('applyTelegramCredentialPlan', () => {
   it('returns false and emits errors for a missing credential, without exiting', () => {
     const error = vi.fn();
     const config: { apiKey?: string | undefined } = {};
-    const plan = planTelegramCredential('anthropic-direct', {
+    const plan = planTelegramCredential('anthropic', {
       loadAnthropicCredential: () => undefined,
     });
     expect(applyTelegramCredentialPlan(plan, config, { error })).toBe(false);
@@ -221,7 +221,7 @@ describe('applyTelegramCredentialPlan', () => {
 
   it('emits the plan notices to the log sink', () => {
     const log = vi.fn();
-    const plan = planTelegramCredential('anthropic-direct', {
+    const plan = planTelegramCredential('anthropic', {
       loadAnthropicCredential: () => OAUTH_TOKEN,
     });
     applyTelegramCredentialPlan(plan, {}, { log });
@@ -231,7 +231,7 @@ describe('applyTelegramCredentialPlan', () => {
 
   it('never logs the credential itself', () => {
     const log = vi.fn();
-    const plan = planTelegramCredential('anthropic-direct', {
+    const plan = planTelegramCredential('anthropic', {
       loadAnthropicCredential: () => OAUTH_TOKEN,
     });
     applyTelegramCredentialPlan(plan, {}, { log });

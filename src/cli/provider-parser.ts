@@ -1,4 +1,5 @@
 import { AnthropicDirectProvider } from '../agent/providers/index.js';
+import { normalizeProviderId } from '../agent/providers/provider-id.js';
 import { OpenAICompatibleProvider } from '../agent/providers/openai-compatible/index.js';
 import { XaiProvider } from '../agent/providers/xai/index.js';
 import { resolveXaiConstructionAuthMode } from '../agent/providers/xai/force-mode.js';
@@ -41,7 +42,7 @@ export type ParseProviderOptions = {
   /**
    * Base URL for OpenAI-compatible endpoint (e.g. local mlx_lm.server,
    * Ollama OpenAI-compat). Forwarded to OpenAICompatibleProvider as
-   * `baseURL`. Ignored when the selected provider is anthropic-direct.
+   * `baseURL`. Ignored when the selected provider is anthropic.
    */
   openaiBaseUrl?: string;
   fastModeController?: import('../agent/fast-mode.js').FastModeController;
@@ -54,7 +55,7 @@ export type ParseProviderOptions = {
  * Optionally accepts executors to enable the Agent and Skill tools.
  *
  * When `raw` is undefined AND `opts.model` is supplied, the function consults
- * `providerForModel(model)` to auto-select between `anthropic-direct` and
+ * `providerForModel(model)` to auto-select between `anthropic` and
  * `openai-compatible`. This is what lets `AFK_OPENAI_BASE_URL=… AFK_MODEL=mlx-community/…`
  * route to the local OpenAI-shim server without an explicit `--provider` flag.
  * Without a model hint, returns `undefined` so the CLI falls back to its
@@ -123,7 +124,7 @@ export function parseProvider(
     if (opts?.mcpManager) list.push(...opts.mcpManager.getMcpToolWireNames());
     return list;
   };
-  if (effective === 'anthropic' || effective === 'anthropic-direct') {
+  if (normalizeProviderId(effective) === 'anthropic') {
     return new AnthropicDirectProvider({
       permissions: { allowedTools: allowedToolsFor() },
       ...(opts?.canUseTool !== undefined ? { canUseTool: opts.canUseTool } : {}),

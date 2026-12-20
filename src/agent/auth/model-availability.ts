@@ -90,7 +90,7 @@ export function modelAvailability(model: string | undefined, bindings?: ModelSlo
     // otherwise an explicit bindings arg diverging from the process-global
     // singleton would be checked against the wrong credential family.
     const provider = providerForModel(model, bindings ? { slots: bindings } : undefined);
-    if (provider === 'anthropic-direct') {
+    if (provider === 'anthropic') {
       const ok = !!loadAnthropicCredential();
       return { available: ok, needs: 'anthropic', hint: ok ? undefined : 'needs Claude sign-in / ANTHROPIC_API_KEY' };
     }

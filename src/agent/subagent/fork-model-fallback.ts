@@ -22,7 +22,7 @@
 import { AgentSession } from '../session.js';
 import type { AgentConfig } from '../types.js';
 import type { ModelProvider } from '../provider.js';
-import type { BundledProviderName } from '../providers/index.js';
+import type { ProviderId } from '../providers/index.js';
 import { providerForModel } from '../providers/index.js';
 import { resolveCredentialForModel } from '../auth/credential-resolver.js';
 import { applyManagerApiKeyFallback, applyParentCredentialFallback } from '../tools/child-credential.js';
@@ -38,7 +38,7 @@ export interface BuildForkModelFallbackArgs<T> {
   id: string;
   parentApiKey: string | undefined;
   parentBaseUrl: string | undefined;
-  parentProvider: BundledProviderName | undefined;
+  parentProvider: ProviderId | undefined;
   workspaceStore: WorkspaceStore | undefined;
 }
 

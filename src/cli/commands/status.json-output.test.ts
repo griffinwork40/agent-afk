@@ -116,7 +116,7 @@ describe('afk status --format json provider credential mapping', () => {
   });
 
   it('Anthropic-only user: anthropic.ok=true, xai.ok=false', async () => {
-    vi.mocked(providerForModel).mockReturnValue('anthropic-direct');
+    vi.mocked(providerForModel).mockReturnValue('anthropic');
     vi.mocked(getModel).mockReturnValue('claude-sonnet-4-5');
     vi.mocked(getApiKeyForModel).mockReturnValue('sk-ant-test');
     vi.mocked(resolveAnthropicCredential).mockReturnValue({ token: 'sk-ant-test', source: 'ANTHROPIC_API_KEY' });
@@ -138,7 +138,7 @@ describe('afk status --format json provider credential mapping', () => {
   });
 
   it('text format: describeCredentialSource receives the resolved source from the single loader call (#4817)', async () => {
-    vi.mocked(providerForModel).mockReturnValue('anthropic-direct');
+    vi.mocked(providerForModel).mockReturnValue('anthropic');
     vi.mocked(getModel).mockReturnValue('claude-sonnet-4-5');
     vi.mocked(getApiKeyForModel).mockReturnValue('sk-ant-test');
     vi.mocked(resolveAnthropicCredential).mockReturnValue({ token: 'sk-ant-test', source: 'ANTHROPIC_API_KEY' });

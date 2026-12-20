@@ -134,7 +134,7 @@ describe('credentialSourceForModel', () => {
   });
 
   it('auto routes only to the Anthropic provider, so it records the Anthropic tier', () => {
-    expect(providerForModel('auto')).toBe('anthropic-direct');
+    expect(providerForModel('auto')).toBe('anthropic');
     expect(credentialSourceForModel('auto')).toBe('claude-code-keychain');
     // An explicit provider reroutes auto as a whole; the id follows that provider.
     vi.stubEnv('OPENAI_API_KEY', 'sk-proj-x');

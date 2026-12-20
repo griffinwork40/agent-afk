@@ -204,7 +204,9 @@ export function SettingsView() {
 
       {/* Model configuration */}
       <Section icon={Cpu} title="Model">
-        <Row label="Default model" value={cfg ? cfg.model : loading} mono />
+        {/* D3: show launchModel (the --model flag) when present; fall back to
+            the env/config default for older server builds that omit it. */}
+        <Row label="Default model" value={cfg ? (cfg.launchModel ?? cfg.model) : loading} mono />
         {data.modelsError ? (
           <div className="px-4 py-3 text-xs text-status-failed">{data.modelsError}</div>
         ) : data.models === null ? (

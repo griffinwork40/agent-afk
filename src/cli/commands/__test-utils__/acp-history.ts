@@ -16,6 +16,7 @@ export function seedHistory(root: string, journalId: string = persistedId): void
   ];
   const records: JournalRecord[] = [
     { v: 1, ts: 1, kind: 'meta', sessionId: journalId, writerId: 'acp-golden-history',
+      // Legacy on-disk provider id: old journals must keep loading.
       cwd: root, model: 'claude-sonnet-4-5', provider: 'anthropic-direct' },
     ...messages.map((message, index): JournalRecord => ({ v: 1, ts: index + 2,
       kind: 'append', index, message })),

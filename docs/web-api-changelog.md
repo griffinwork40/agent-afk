@@ -1,5 +1,34 @@
 # Web API Changelog
 
+## 2026-12-18 — `afk/web-resume-stream` (stacked on PR #5907)
+
+### `GET /api/sessions/:id/stream` — a `closed` record ends the stream only when it is the last record
+
+- **Before**: the stream ended (`{ end: true, reason: "session_closed" }`) at
+  the FIRST `closed` record. A session resumed in the browser keeps its id and
+  appends new turns after that record, so those turns were never replayed or
+  streamed.
+- **After**: records after an earlier `closed` replay and stream normally. The
+  end frame is sent only when the ledger's last record is `closed` (a session
+  that is really closed still ends its stream).
+
+### Ledger record `reopened` (additive)
+
+- `POST /api/sessions/:id/resume` (and `/resume <id>`) appends
+  `{ kind: "reopened", model?: string }` to the stored session's ledger before
+  the session takes new turns. Readers that do not know the kind skip it.
+  The dashboard renders it as a notice naming the model the session resumed on
+  (the stored model, as in the terminal `/resume`) and the cold prompt cache.
+
+### Unauthenticated browser navigation gets an HTML help page (status unchanged)
+
+- A static-path request that fails authentication and is a navigation
+  (`Sec-Fetch-Mode: navigate`, or no fetch metadata and `Accept` listing
+  `text/html`) now gets a 401 HTML page explaining that the server restarted or
+  the token is wrong, and to reopen the URL `afk web` printed. It carries no
+  token, no script and no session data. Other static requests keep the
+  plain-text 401; `/api/*` keeps the JSON envelope `{ error: "unauthorized" }`.
+
 ## 2026-12-18 — `afk/web-err-server` (stacked on PR #5897)
 
 ### Unified error envelope (additive — no existing codes or statuses renamed)
@@ -87,3 +116,15 @@ Breaking changes are called out explicitly; additive changes are backwards-compa
 - `POST /api/sessions` and `POST /api/sessions/:id/prompt`: the `model` field
   is now **optional** (was required). When omitted, the server uses its launch
   default. Existing clients that always send `model` are unaffected.
+
+## 2026-12-18 — `afk/web-papercuts` (stacked on PR #5910)
+
+### `GET /api/config` — `launchModel` (additive)
+
+- **New field**: `launchModel: string` — the model this server uses for new
+  sessions (the `--model` flag, or its default). The existing `model` field is
+  unchanged: it is the env/config default (`AFK_MODEL`, `afk.config.json`), and
+  the two can differ. Settings used to show `model`, so a server started with
+  `--model haiku` displayed "Default model: opus".
+- Clients should show `launchModel` as the active model and fall back to
+  `model` when the field is absent (older servers).

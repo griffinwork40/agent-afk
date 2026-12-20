@@ -86,7 +86,7 @@ function setup(withAgentTool: boolean): {
       setUpQuerySession(
         ctx,
         { prompt: makePrompt(), config: BASE_CONFIG },
-        'anthropic-direct',
+        'anthropic',
         'claude-sonnet-4-5',
       ),
   };

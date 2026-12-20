@@ -59,12 +59,12 @@ export function sessionNeedsStoredLogin(config: AgentConfig, model: string | und
   const startupModel = typeof config.model === 'string' ? config.model : undefined;
   const effective = model ?? startupModel;
   if (effective === undefined) return false;
-  if (providerForModel(effective) !== 'anthropic-direct') return false;
+  if (providerForModel(effective) !== 'anthropic') return false;
   // Mirrors ProviderRouter.resolveInner: config.apiKey is used only for the
   // family it was resolved for, so it rules the stored login out only when
   // the session started on the Anthropic family.
   const hasKey = config.apiKey !== undefined && config.apiKey.length > 0;
-  if (hasKey && providerForModel(startupModel) === 'anthropic-direct') return false;
+  if (hasKey && providerForModel(startupModel) === 'anthropic') return false;
   // A model slot may carry its own key or endpoint; then the stored login is
   // not the credential in play. Scratch target: never mutate the session config.
   const probe: SlotCredentialTarget = { model: effective };
@@ -90,7 +90,7 @@ export function sessionNeedsStoredLogin(config: AgentConfig, model: string | und
 export async function primeSessionCredential(config: AgentConfig, model: string | undefined): Promise<void> {
   if (!sessionNeedsStoredLogin(config, model)) return;
   try {
-    const result = await preloadClaudeKeychainOAuth('anthropic-direct');
+    const result = await preloadClaudeKeychainOAuth('anthropic');
     if (result !== undefined) (config as ConfigWithPrime)[PRIME_RESULT] = result;
   } catch {
     /* preload never throws; defensive so priming can never break a session */

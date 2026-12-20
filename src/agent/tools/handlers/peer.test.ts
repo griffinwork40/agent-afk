@@ -86,7 +86,7 @@ async function writeSession(
     surface: 'cli',
     cwd: '/tmp/fake',
     startedAt: new Date().toISOString(),
-    model: { provider: 'anthropic-direct', name: 'claude' },
+    model: { provider: 'anthropic', name: 'claude' },
     workspace: NULL_WS,
     pid: process.pid, // alive
     ...(opts.peerInbox !== undefined ? { peerInbox: opts.peerInbox } : {}),

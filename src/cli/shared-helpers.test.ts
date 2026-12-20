@@ -32,7 +32,7 @@ describe('getApiKey / getModel provider agreement (regression: default-model div
   // defaults to the literal 'sonnet'). With both model env vars unset and
   // AFK_OPENAI_BASE_URL set, `providerForModel(undefined)` fell through to the
   // Tier-4 env hint -> 'openai-compatible' (OPENAI_API_KEY), while getModel()
-  // returned 'sonnet' -> 'anthropic-direct'. The session then paired an
+  // returned 'sonnet' -> 'anthropic'. The session then paired an
   // anthropic-routed model with an OpenAI credential (401s downstream).
   const ORIG_ENV = { ...process.env };
 
@@ -63,7 +63,7 @@ describe('getApiKey / getModel provider agreement (regression: default-model div
 
     // getModel() defaults to the `medium` tier -> claude-sonnet-5 -> anthropic-direct.
     expect(resolvedModel).toBe('medium');
-    expect(providerForModel(resolvedModel)).toBe('anthropic-direct');
+    expect(providerForModel(resolvedModel)).toBe('anthropic');
 
     // getApiKey() must agree: it should resolve the Anthropic credential,
     // not fall through the AFK_OPENAI_BASE_URL Tier-4 hint via an undefined model.
