@@ -131,9 +131,12 @@ export function holdInstall(): () => void {
 
 /** Open a fresh log file for one install; `'ignore'` if that is impossible. */
 function openInstallLog(logDir: string): { file: string | undefined; fd: InstallOutput } {
+  // History: use 'wx' (O_CREAT | O_EXCL) so a pre-existing path or planted
+  // symlink causes EEXIST rather than silently truncating the target file.
+  // On collision the install continues with output discarded (fd: 'ignore').
   const file = path.join(logDir, `afk-chromium-install-${process.pid}-${Date.now()}.log`);
   try {
-    return { file, fd: fs.openSync(file, 'w') };
+    return { file, fd: fs.openSync(file, 'wx') };
   } catch (err: unknown) {
     debugLog('[browser] could not open the chromium install log', err);
     return { file: undefined, fd: 'ignore' };

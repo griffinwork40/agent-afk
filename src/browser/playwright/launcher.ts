@@ -687,15 +687,17 @@ export class BrowserLauncher {
     const sessionIds = [...this.sessions.keys()];
     await Promise.all(sessionIds.map((id) => this.closeSession(id)));
 
-    if (this.browser !== undefined) {
-      const browser = this.browser;
-      this.browser = undefined;
+    // Copy to locals before the first await so reads after any suspend point
+    // see the values that were live at shutdown entry, not a later mutation.
+    const browser = this.browser;
+    const egress = this.egress;
+    this.browser = undefined;
+    this.egress = undefined;
+    if (browser !== undefined) {
       await browser.close().catch(() => {
         // Swallow — browser may already be closed (e.g. crash).
       });
     }
-    const egress = this.egress;
-    this.egress = undefined;
     await egress?.stop();
   }
 
