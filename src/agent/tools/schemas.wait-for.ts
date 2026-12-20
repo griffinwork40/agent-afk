@@ -29,6 +29,11 @@ export const waitForTool: AnthropicToolDef = {
     '(waits for a workflow run to succeed; non-blocking unlike `gh run watch`); ' +
     '`npm view <pkg>@<version> version` with stdout_equals set to the version string ' +
     '(waits for a package version to appear on the registry). ' +
+    'Example: stdout_contains set to "completed" with command "gh run list --limit 1 --json status --jq \'.[0].status\'". ' +
+    'Note on `gh run view` + stdout_equals: a failed or cancelled run outputs "failure" or ' +
+    '"cancelled", which never matches stdout_equals "success" — the poll runs to its full ' +
+    'timeout. To stop on any terminal state instead of timing out, use stdout_contains set ' +
+    'to a non-empty string (matches any non-empty conclusion) and then check the value. ' +
     'Command restrictions: no compound syntax (&&, ||, ;), no redirects, no shell ' +
     'expansion or substitution, and only allowlisted read-only commands (test, ls, cat, ' +
     'grep, git status, gh, npm view …). For file existence/content use type=file; for HTTP use ' +

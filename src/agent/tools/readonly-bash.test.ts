@@ -429,7 +429,7 @@ describe('classifyBashCommand', () => {
       'gh pr view 5',
       'gh issue list',
       'gh run list',
-      'gh run watch 50365803693 --exit-status',
+      'gh run watch 50365803693 --exit-status', // non-mutating here; wait_for separately refuses it (blocks the event loop)
       'gh release view',
       'gh workflow list',
       'gh secret list',
