@@ -167,6 +167,11 @@ describe('pre-spawn checkout drift', () => {
     'export CDPATH=..; cd child-other',
     'cd src/deep; OLDPWD=../../..; cd -',
     Array.from({ length: 20 }, (_, i) => `cd missing${i}`).join('; '),
+    // #5941: four bash bypasses closed
+    'false && mkdir -p a/b; cd a/b; git -C ../.. status',
+    'cd "$(dirname "$PWD")"; git status',
+    'cd .\\.;  git status',
+    'false && cd src; git -C .. status',
   ])('checks drift from the restored directory: %s', async command => {
     const start = vi.fn(() => { throw new Error('unexpected spawn'); });
     const context = { ...ctx, processJobs: { start } as never };

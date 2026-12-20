@@ -60,7 +60,7 @@ const XARGS_OPERAND_OPTS = new Set([
   '-n', '--max-args', '-P', '--max-procs', '-s', '--max-chars', '-d', '--delimiter', '--process-slot-var',
 ]);
 
-type ShellSegment = string[] | '(' | ')';
+type ShellSegment = string[] | '(' | ')' | '&&' | ';';
 type TokenizeOptions = { literalPaths?: boolean; subshells?: boolean };
 
 /**
@@ -70,6 +70,9 @@ type TokenizeOptions = { literalPaths?: boolean; subshells?: boolean };
  * `; | & ( )` and newlines are segment boundaries. Quote characters are removed
  * but their content preserved, so `curl -X "POST"` → tokens `[curl, -X, POST]`
  * while `grep "curl -X POST"` keeps `curl` as a NON-command-position arg token.
+ * When `subshells` is set, `&&` and `||` emit a `'&&'` marker between their
+ * segments so callers can treat the following segment as conditional, and
+ * `;`/newline emits a `';'` marker to signal that any `&&`/`||` chain ended.
  */
 export function tokenizeSegments(command: string, options?: TokenizeOptions & { subshells?: false }): string[][];
 export function tokenizeSegments(command: string, options?: TokenizeOptions): ShellSegment[];
@@ -159,6 +162,8 @@ export function tokenizeSegments(command: string, options?: TokenizeOptions): Sh
       i++;
       while (i < n && command[i] !== '"') {
         if (command[i] === '$' && command[i + 1] === '(') {
+          // Mark the token unresolvable: the substitution result is unknown.
+          tok += '$';
           i = readSubstitution(i + 2);
         } else if (command[i] === '`') {
           i++;
@@ -199,9 +204,18 @@ export function tokenizeSegments(command: string, options?: TokenizeOptions): Sh
       // A lone `&` (not `&&`, `>&`, `&>` or `|&`) runs the job in a subshell.
       const background = options?.subshells && ch === '&'
         && !/[&|<>]/.test(command[i - 1] ?? '') && !/[&>]/.test(command[i + 1] ?? '');
+      // `&&` and `||` mark the NEXT segment as conditional (may not execute).
+      const andOr = options?.subshells && !pipe && !background
+        && ((ch === '&' && command[i + 1] === '&') || (ch === '|' && command[i + 1] === '|'));
+      // `;` and bare newline end any `&&`/`||` chain (the shell is back to a
+      // known single state) — emit a marker so callers can reset chain tracking.
+      const semi = options?.subshells && !pipe && !background && !andOr
+        && (ch === ';' || ch === '\n');
       endSeg(pipe, background);
+      if (andOr) segments.push('&&');
+      if (semi) segments.push(';');
       if (options?.subshells && (ch === '(' || ch === ')')) segments.push(ch);
-      i += pipe && command[i + 1] === '&' ? 2 : 1; // `|&` is one operator
+      i += (pipe && command[i + 1] === '&') || andOr ? 2 : 1; // `|&` and `&&`/`||` are two-char operators
       continue;
     }
     if (ch === ' ' || ch === '\t' || ch === '\r') {

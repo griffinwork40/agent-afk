@@ -9,13 +9,18 @@ import { realpathSafe } from './path-policy.roots.js';
 import { checkoutDenial } from './worktree-drift.js';
 
 // Don't normalize `link/..` before the filesystem has followed the link.
+// On POSIX, `\` is an escape character, not a path separator — `cd .\.` is
+// a literal three-char path, not `../..`. Never split on `\` here.
 function physicalPath(base: string, value: string): string {
   const root = path.parse(value).root;
   let current = realpathSafe(path.isAbsolute(value) ? root : base);
   const relative = path.isAbsolute(value) ? value.slice(root.length) : value;
-  for (const seg of relative.split(/[/\\]+/)) {
+  for (const seg of relative.split(/\/+/)) {
     if (!seg || seg === '.') continue;
-    current = seg === '..' ? path.dirname(current) : realpathSafe(path.join(current, seg));
+    // Use string concat, not path.join: path.join normalises `\` as a separator
+    // on all platforms, so `path.join('/a/b', '.\\.')` → `/a` on POSIX where
+    // `.\\.` is a literal filename that cannot be `..`.
+    current = seg === '..' ? path.dirname(current) : realpathSafe(current + '/' + seg);
   }
   return current;
 }
@@ -70,6 +75,13 @@ interface ShellState {
   /** Physical paths `mkdir` created earlier; shared with subshells, like the filesystem. */
   created: Set<string>;
   cdVarsTouched: boolean;
+  /** True when the immediately preceding operator was `&&` or `||`. */
+  conditional: boolean;
+  /**
+   * Cwds at the START of the current `&&`/`||` chain. At `;` we merge these
+   * back so the guard sees both "chain ran" and "chain was short-circuited".
+   */
+  chainEntry: Cwds | undefined;
 }
 // Each `cd` into a missing directory keeps the old one possible too, so the set
 // can double per `cd`. Past this many candidates, refuse rather than spend
@@ -87,8 +99,13 @@ const isDir = (target: string): boolean => {
   try { return statSync(target).isDirectory(); } catch { return false; }
 };
 
-/** Record `mkdir [-p] [-m mode] dir…` targets (and their missing parents) as existing. */
+/**
+ * Record `mkdir [-p] [-m mode] dir…` targets (and their missing parents) as
+ * existing — but only when the command is in UNCONDITIONAL position. After
+ * `&&`/`||` the mkdir may not run, so we must not assume the directory exists.
+ */
 function recordMkdir(state: ShellState, cwds: Cwds, argv: readonly string[]): void {
+  if (state.conditional) return; // mkdir after && / || may not execute
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === '-m' || arg === '--mode') { i++; continue; }
@@ -110,11 +127,15 @@ function destination(state: ShellState, cmd: string, dir: string | undefined): C
     const home = physicalPath(homedir(), dir && dir.length > 1 ? dir.slice(2) : '.');
     return exists(home) ? [home] : [...state.cwds, home];
   }
-  if (dir.startsWith('~') || dir.includes('$') || dir.includes('`') || (cmd === 'pushd' && /^[+-]\d+$/.test(dir))) {
+  if (dir.startsWith('~') || dir.includes('$') || dir.includes('`') || dir.includes('\\')
+    || (cmd === 'pushd' && /^[+-]\d+$/.test(dir))) {
     return unresolved(`${cmd} ${dir}`);
   }
   const targets = state.cwds.map(cwd => physicalPath(cwd, dir));
   // `cd missing` fails and stays put; a target created by an unparsed command may succeed.
+  // When conditional (after `&&`/`||`), proceed normally: if the cd target exists we update
+  // cwds to it, otherwise keep old+new. endChain() merges chainEntry back at `;` so the
+  // guard still sees the "chain short-circuited" state at the next unconditional command.
   return targets.every(exists) ? targets : [...state.cwds, ...targets];
 }
 
@@ -172,9 +193,25 @@ function checkSegment(checkout: string, state: ShellState, words: readonly strin
 }
 
 function checkScript(command: string, checkout: string, cwd: string): string | undefined {
-  let state: ShellState = { cwds: [cwd], oldpwd: undefined, dirs: [], vars: new Map(), created: new Set(), cdVarsTouched: false };
+  let state: ShellState = { cwds: [cwd], oldpwd: undefined, dirs: [], vars: new Map(), created: new Set(), cdVarsTouched: false, conditional: false, chainEntry: undefined };
   const parents: ShellState[] = [];
+  const endChain = (): void => {
+    // `;` or end-of-script: merge chainEntry so the guard sees both the
+    // "chain ran completely" state AND the "chain was short-circuited" state.
+    if (state.chainEntry !== undefined) {
+      state.cwds = [...new Set([...state.cwds, ...state.chainEntry])];
+      state.chainEntry = undefined;
+    }
+    state.conditional = false;
+  };
   for (const words of tokenizeSegments(command, { literalPaths: true, subshells: true })) {
+    if (words === '&&') {
+      // Record the cwds at chain entry (first `&&` wins).
+      if (state.chainEntry === undefined) state.chainEntry = state.cwds;
+      state.conditional = true;
+      continue;
+    }
+    if (words === ';') { endChain(); continue; }
     if (words === '(') {
       parents.push(state);
       state = { ...state, dirs: [...state.dirs], vars: new Map(state.vars) };
@@ -184,9 +221,14 @@ function checkScript(command: string, checkout: string, cwd: string): string | u
       state = parents.pop() ?? state;
       continue;
     }
+    if (!Array.isArray(words)) continue; // exhaustive: '(', ')', '&&', ';' handled above
     const denial = checkSegment(checkout, state, words);
+    // Reset only the per-segment conditional flag; chainEntry persists until ';'.
+    state.conditional = false;
     if (denial) return denial;
   }
+  // End-of-script acts like `;`: check the final state with chainEntry merged.
+  endChain();
   return undefined;
 }
 
