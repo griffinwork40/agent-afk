@@ -128,6 +128,16 @@ describe('pre-spawn checkout drift', () => {
       'git -C other/../child-other status', 'git -C main/src/.. status',
       'if cd other; then pwd; fi', 'git -C../child-other status',
       `git -C ${sibling.replace(/\\/g, '\\\\').replace(/ /g, '\\ ')} status`,
+      // item 1 (#5939): in-script $VAR used as git -C target
+      `x=${sibling}; git -C $x status`,
+      `x=other; git -C $x status`,
+      // item 3 (#5939): exec unwrap
+      `exec git -C other status`,
+      `exec git --work-tree='${sibling}' status`,
+      // item 4 (#5939): GIT_DIR / GIT_WORK_TREE env selectors before git (relative paths)
+      `GIT_DIR=../../.git git status`,
+      `GIT_WORK_TREE=.. git status`,
+      `GIT_DIR=../child-other/.git GIT_WORK_TREE=../child-other git status`,
     ]) {
       const result = await bashHandler({ command, run_in_background: true }, signal, context);
       expect(result.content, command).toContain('isolated worktree');
@@ -203,6 +213,8 @@ describe('pre-spawn checkout drift', () => {
       'mkdir -p build && cd build && cd .. && ls', 'mkdir -p a/b && cd a/b && cd ../.. && git status',
       'echo "# not a comment" && cd src', 'cd src # cd ../..',
       `git -C ${own.replace(/\\/g, '\\\\').replace(/ /g, '\\ ')} status`, `cat <<'EOF'\ncd '${primary}'\nEOF`,
+      // item 6 (#5939): env -S with no path traversal must not be a false deny
+      "env -S 'ls -la'", "env -S 'git status'", "env -S 'git log --oneline'",
     ]) {
       start.mockClear();
       await bashHandler({ command, run_in_background: true }, signal, context);

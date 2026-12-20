@@ -42,7 +42,7 @@ export interface CmdSegment {
 // judged in command position (its quoted-payload form `eval "git push"` remains
 // out of scope per the module's threat model, like `sh -c`).
 const NOOP_WRAPPERS = new Set([
-  'env', 'xargs', 'command', 'builtin', 'sudo', 'nice', 'time', 'timeout', 'nohup', 'stdbuf', 'busybox', 'eval',
+  'env', 'xargs', 'command', 'builtin', 'exec', 'sudo', 'nice', 'time', 'timeout', 'nohup', 'stdbuf', 'busybox', 'eval',
 ]);
 
 /** Command base name: drop a leading path (`/usr/bin/git`) and an escaping backslash (`\git`). */
