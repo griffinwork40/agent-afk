@@ -100,6 +100,7 @@ export interface BuildChildConfigArgs {
     // nested SkillExecutor so its `ctx.allowedTools` is set and
     // `buildForkedChildConfig` intersects skill tool lists with it.
     callerAllowedTools?: string[],
+    isolatedWorktreePath?: string,
   ) => SkillExecutor;
   surface?: Surface;
   allowedTools?: string[];

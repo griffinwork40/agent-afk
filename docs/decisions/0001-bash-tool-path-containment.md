@@ -6,6 +6,8 @@ Tracked as **C4** (see [`CHANGELOG.md`](../../CHANGELOG.md)). Closes issue #354.
 
 ---
 
+**Amendment — isolated subagents.** The generic path scan remains advisory. A separate pre-spawn check applies only to explicitly bound isolated checkouts (not ordinary `cwd` or interactive `-w` sessions). It rejects literal `cd`, `pushd`, and Git checkout selectors outside the assigned tree even under bypass, before either foreground or background launch. The linked checkout's own Git admin directory is allowed for `--git-dir`. This is an accidental-drift guard, not a shell parser or substitute for OS sandboxing.
+
 ## Context
 
 Every typed filesystem handler (`read_file`, `write_file`, `edit_file`, `glob`,

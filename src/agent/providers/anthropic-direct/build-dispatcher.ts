@@ -66,6 +66,7 @@ export interface BuildDispatcherOptions {
   slotModel?: string;
   readRoots?: string[];
   writeRoots?: string[];
+  isolatedWorktreePath?: string;
   env?: Record<string, string>;
   sessionId?: string;
   /** Per-session elicitation-handler key ({@link AgentConfig.elicitationKey}). */
@@ -383,6 +384,7 @@ export function buildDispatcher(
     cwd: opts?.cwd,
     readRoots: opts?.readRoots,
     writeRoots: opts?.writeRoots,
+    isolatedWorktreePath: opts?.isolatedWorktreePath,
     ...(opts?.env !== undefined ? { env: opts.env } : {}),
     sessionId: opts?.sessionId,
     ...(opts?.elicitationKey !== undefined ? { elicitationKey: opts.elicitationKey } : {}),
