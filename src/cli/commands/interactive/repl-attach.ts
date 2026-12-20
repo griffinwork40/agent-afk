@@ -24,7 +24,7 @@
 import { unlinkSync } from 'node:fs';
 import { env } from '../../../config/env.js';
 import { getAttachSocketPath } from '../../../paths.attach.js';
-import { patchPresenceFile } from '../../../agent/awareness/presence.js';
+import { patchPresenceFile, patchPresenceFileSync, type PresenceFileInfo } from '../../../agent/awareness/presence.js';
 import { AttachServer, type AttachServerHost } from '../../../agent/attach/server.js';
 import { onBlockedChange } from '../../../agent/attach/blocked-signal.js';
 import type { AttachState, AttachTurnEndReason } from '../../../agent/attach/protocol.js';
@@ -65,6 +65,11 @@ export function classifyTurnEnd(events: readonly OutputEvent[], threw: boolean, 
   return done.metadata?.stopReason === 'interrupted' ? 'aborted' : 'done';
 }
 
+function clearAttachFields(rec: PresenceFileInfo): void {
+  delete rec.attachSocket;
+  delete rec.attachToken;
+}
+
 export class ReplAttach {
   private server: AttachServer | null = null;
   private inSpan = false;
@@ -75,9 +80,12 @@ export class ReplAttach {
   private readonly timer: NodeJS.Timeout | undefined;
   private readonly offBlocked: () => void;
   private readonly offPrompt: () => void;
+  /** Exit: withdraw the advertised socket + token synchronously, then unlink the socket. */
   private readonly onExit = (): void => {
-    const p = this.server?.socketPath;
-    if (p !== undefined && process.platform !== 'win32') { try { unlinkSync(p); } catch { /* gone */ } }
+    const server = this.server;
+    if (!server) return;
+    patchPresenceFileSync(server.sessionId, clearAttachFields);
+    if (process.platform !== 'win32') { try { unlinkSync(server.socketPath); } catch { /* gone */ } }
   };
 
   constructor(private readonly deps: ReplAttachDeps) {
@@ -104,6 +112,8 @@ export class ReplAttach {
   get sessionId(): string | undefined { return this.server?.sessionId; }
   /** The live server's auth token (tests / diagnostics; clients read it from presence). */
   get token(): string | undefined { return this.server?.token; }
+  /** Run the process-exit cleanup now (tests). */
+  runExitCleanup(): void { this.onExit(); }
 
   /** Restart the server if the REPL's session id changed. Serialized. */
   sync(): Promise<void> {
@@ -133,7 +143,7 @@ export class ReplAttach {
     if (!old) return;
     this.server = null;
     await old.stop(reason);
-    await patchPresenceFile(old.sessionId, (rec) => { delete rec.attachSocket; delete rec.attachToken; });
+    await patchPresenceFile(old.sessionId, clearAttachFields);
   }
 
   /** Publish socket + token (owner-only presence file). Each server instance has its own token. */

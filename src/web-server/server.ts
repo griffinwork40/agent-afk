@@ -41,7 +41,7 @@ import { handleGetConfig } from './routes.config.js';
 import { handleListHandoffs, handleAnswerHandoff } from './routes.handoffs.js';
 import { handleCommand } from './routes.commands.js';
 import { ChoiceBroker } from './choice-broker.js';
-import { wireLive, type ServerContext } from './server.live.js';
+import { attachRefusal, wireLive, type ServerContext } from './server.live.js';
 import { dispatchAttachedRoute } from './routes.attached.js';
 import { handleAttachedApprove } from './routes.attached.approve.js';
 import { handleChoiceAnswer } from './routes.choices.js';
@@ -90,6 +90,12 @@ export interface WebServerOptions {
    * read-only and `POST /api/sessions` reports 501 rather than pretending.
    */
   owner?: SessionOwner;
+  /**
+   * Attach to the host user's running terminal REPLs (see server.live.ts).
+   * Default false. Only `afk web` passes true; refused (startup error) on a
+   * non-loopback bind or when JWT auth is on.
+   */
+  attach?: boolean;
 }
 
 export interface WebServerHandle {
@@ -140,6 +146,8 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
   // expressible, and reading the token off that flag would yield `undefined`.
   const token = hasToken ? (options.token as string) : mintToken();
   const jwtSecret = isJwtAuthEnabled() ? env.AFK_JWT_SECRET : undefined;
+  const attachRefused = attachRefusal(options.attach, host, jwtSecret !== undefined);
+  if (attachRefused !== undefined) throw new Error(attachRefused);
   const userStore = jwtSecret !== undefined ? new UserStore(defaultUserStorePath()) : undefined;
   // Invariant: minted independently of `token` and never compared against it.
   // This is the ONLY value the reload cookie carries, so a sibling loopback
@@ -152,7 +160,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
   bridge.install();
   const choiceBroker = new ChoiceBroker();
   options.owner?.setChoiceCancellation?.((id) => choiceBroker.cancelSession(id));
-  const live = wireLive(options.owner);
+  const live = wireLive(options.owner, options.attach === true);
 
   /** Abort controllers for in-flight SSE streams, so shutdown can end them. */
   const streams = new Set<AbortController>();
@@ -358,7 +366,7 @@ async function dispatch(
 
   if (path === '/api/sessions' && method === 'GET') {
     const ownedList = owner?.list?.() ?? [];
-    await handleListSessions(ctx, res, new Map(ownedList.map((s) => [s.id, s.model])), new Map(ownedList.map((s) => [s.id, s.cwd])));
+    await handleListSessions(ctx, res, new Map(ownedList.map((s) => [s.id, s.model])), new Map(ownedList.map((s) => [s.id, s.cwd])), ctx.attach !== undefined);
     return;
   }
 
@@ -374,7 +382,7 @@ async function dispatch(
     return;
   }
 
-  // Attached REPL sessions (other processes): forward send/interrupt, refuse approvals.
+  // Attached REPL sessions (other processes; only when attach is on): forward send/interrupt/answers.
   if (await dispatchAttachedRoute(ctx.attach, ctx.owned, res, path, method, () => readBody(req))) return;
 
   const promptMatch = /^\/api\/sessions\/([^/]+)\/prompt$/.exec(path);
@@ -389,7 +397,6 @@ async function dispatch(
     return;
   }
 
-
   const commandMatch = /^\/api\/sessions\/([^/]+)\/commands$/.exec(path);
   if (commandMatch?.[1] && method === 'POST') {
     await handleCommand(ctx, res, decodeURIComponent(commandMatch[1]), await readBody(req));
@@ -401,7 +408,6 @@ async function dispatch(
     handleChoiceAnswer(ctx, res, decodeURIComponent(choiceMatch[1]), decodeURIComponent(choiceMatch[2]), await readBody(req));
     return;
   }
-
 
   if (path === '/api/sessions' && method === 'POST') {
     await handleCreateSession(ctx, res, await readBody(req), requestUserId);

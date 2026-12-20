@@ -56,6 +56,8 @@ function stubCreateDeps(capturedRef: { config: AgentConfig | undefined }): void 
     traceWriter: undefined,
     mcpManager: undefined,
     __bindSession: vi.fn(),
+    // create() hands executors.setDefaultSubagentModel to the session control.
+    executors: {},
   } as unknown as wiringMod.WebSessionWiringInternal);
 
   vi.spyOn(agentSessionMod, 'AgentSession').mockImplementation(

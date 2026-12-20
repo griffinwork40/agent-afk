@@ -136,9 +136,12 @@ export async function handleListSessions(
   res: ServerResponse,
   ownedModels: ReadonlyMap<string, string> = new Map(),
   ownedCwds: ReadonlyMap<string, string> = new Map(),
+  attachEnabled = true,
 ): Promise<void> {
   const sessions = (await listWebSessions(ctx.owned)).map((session) => ({
     ...session,
+    // No attach manager on this server: a running REPL is view-only here.
+    ...(!attachEnabled && session.mode === 'attached' ? { mode: 'readonly' as const } : {}),
     ...(ownedModels.has(session.id) ? { model: ownedModels.get(session.id) } : {}),
     ...(session.cwd === undefined && ownedCwds.has(session.id) ? { cwd: ownedCwds.get(session.id) } : {}),
   }));

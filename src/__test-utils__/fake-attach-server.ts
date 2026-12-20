@@ -1,13 +1,12 @@
 /**
- * Fake REPL attach server for tests: a real local socket (unix socket in
- * os.tmpdir(), named pipe on Windows) speaking the attach NDJSON protocol.
+ * Fake REPL attach server for tests: a real local socket (unix socket in the
+ * attach socket dir, named pipe on Windows) speaking the attach NDJSON protocol.
  * Tests script it: set `welcome`, push messages with `broadcast`, inspect
  * `received`, answer sends via `onSend`. Like the real server it requires
  * `hello.token === fake.token` (else it destroys the connection silently).
  */
 import * as fs from 'node:fs';
 import * as net from 'node:net';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {
@@ -16,14 +15,14 @@ import {
   type AttachClientMessage,
   type AttachServerMessage,
 } from '../agent/attach/protocol.js';
+import { getAttachSocketPath } from '../paths.attach.js';
 
 export function tempAttachSocketPath(): string {
-  const name = `afk-attach-test-${randomUUID().slice(0, 8)}`;
-  if (process.platform === 'win32') return `\\\\.\\pipe\\${name}`;
-  // Its own owner-only dir: the real AttachServer refuses a parent it does not
-  // own, and on Linux os.tmpdir() is the shared root-owned /tmp.
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'afk-at-'));
-  return path.join(dir, 's.sock');
+  // A real attach path (inside the owner-only attach dir / pipe prefix): the
+  // AttachManager refuses presence records pointing anywhere else.
+  const socketPath = getAttachSocketPath(`test-${randomUUID()}`);
+  if (process.platform !== 'win32') fs.mkdirSync(path.dirname(socketPath), { recursive: true, mode: 0o700 });
+  return socketPath;
 }
 
 export interface FakeAttachServer {

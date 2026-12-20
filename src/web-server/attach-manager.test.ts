@@ -4,7 +4,7 @@ import { LiveBroker } from './live-broker.js';
 import type { LiveSsePayload } from './shared/live-wire.js';
 import type { AttachStatePayload } from './shared/attach-wire.js';
 import type { WireOutputEvent } from '../agent/attach/protocol.js';
-import { startFakeAttachServer, type FakeAttachServer } from '../__test-utils__/fake-attach-server.js';
+import { startFakeAttachServer, tempAttachSocketPath, type FakeAttachServer } from '../__test-utils__/fake-attach-server.js';
 import { waitFor } from '../__test-utils__/wait-for.js';
 
 const text = (content: string): WireOutputEvent => ({ type: 'chunk', chunk: { type: 'content', content } });
@@ -39,6 +39,23 @@ describe('AttachManager', () => {
     const { mgr } = await setup();
     await expect(mgr.ensure('other')).resolves.toBeUndefined();
     await expect(mgr.send('other', 'x')).rejects.toThrow('not reachable');
+  });
+
+  it('refuses a presence record whose attachSocket is outside the attach dir', async () => {
+    const srv = await startFakeAttachServer('s1', tempAttachSocketPath());
+    server = srv;
+    const outside = process.platform === 'win32' ? '\\\\.\\pipe\\not-afk' : '/tmp/not-afk-attach.sock';
+    const mgr = new AttachManager(new LiveBroker(0), {
+      listPresence: async () => [
+        { sessionId: 'evil', attachSocket: outside, attachToken: srv.token },
+        { sessionId: 's1', attachSocket: srv.socketPath, attachToken: srv.token },
+      ],
+      presenceTtlMs: 0,
+    });
+    manager = mgr;
+    await expect(mgr.resolve('evil')).resolves.toBeUndefined();
+    await expect(mgr.ensure('evil')).resolves.toBeUndefined();
+    await expect(mgr.resolve('s1')).resolves.toBe(srv.socketPath);
   });
 
   it('mid-turn join: replays silently, snapshots only the open segment, then streams with matching seg numbers', async () => {

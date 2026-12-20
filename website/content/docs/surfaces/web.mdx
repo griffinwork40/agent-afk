@@ -57,7 +57,9 @@ When the terminal is waiting on you (a tool approval, an `ask_question`, a plan 
 
 While a prompt is open, or a picker such as `/model` is open in the terminal, the browser refuses to send new messages, because the text would land in the prompt. Answer the prompt or close the picker first.
 
-Only your OS user can connect: the socket sits in an owner-only directory, and clients must present a per-session token stored in the owner-only presence file. Set `AFK_REPL_ATTACH=0` to turn the socket off for a REPL.
+Only your OS user can connect: the socket sits in an owner-only directory, and clients must present a per-session token stored in the owner-only presence file. On Windows the named pipe keeps Node's default permissions, so that token is the only gate there. Set `AFK_REPL_ATTACH=0` to turn the socket off for a REPL.
+
+`afk web` attaches only when it is bound to a loopback address and JWT logins (`AFK_JWT_SECRET`) are off; otherwise terminal sessions are listed read-only. The hosted server mode never attaches.
 
 ### Streaming and queued messages
 

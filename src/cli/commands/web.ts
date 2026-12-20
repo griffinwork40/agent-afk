@@ -5,6 +5,8 @@ import { openInBrowser } from '../../insights/open.js';
 import { startWebServer } from '../../web-server/server.js';
 import { resolveWebHost, resolveWebPort, resolveWebToken } from '../web-options.js';
 import { loadConfig } from '../config.js';
+import { isLoopbackHost } from '../../web-server/auth.js';
+import { isJwtAuthEnabled } from '../../web-server/auth-jwt.js';
 
 /**
  * `afk web` — serve the browser surface for live agent sessions.
@@ -71,6 +73,8 @@ export function registerWebCommand(program: Command): void {
           port,
           host,
           owner,
+          // Terminal REPL attach: only for a loopback, single-user `afk web`.
+          attach: isAttachAllowed(host),
           tokenExplicit,
           ...(token !== undefined ? { token } : {}),
         });
@@ -83,6 +87,7 @@ export function registerWebCommand(program: Command): void {
         if (handle.host !== '127.0.0.1' && handle.host !== 'localhost') {
           console.log(palette.warning(`  Bound to a non-loopback address. This surface can run tools and edit files — keep the token secret and prefer a tunnel over exposing the port.`));
         }
+        if (!isAttachAllowed(host)) console.log(palette.meta('  Terminal REPLs are read-only here: attach needs a loopback bind and no JWT auth.'));
         console.log(palette.meta(`  New sessions run in ${process.cwd()} on ${model}.`));
         if (options.bypassPermissions === true) {
           console.log(palette.warning('  --bypass-permissions: browser-started sessions run tools with NO approval step.'));
@@ -121,4 +126,13 @@ export function registerWebCommand(program: Command): void {
         }
       },
     );
+}
+
+/**
+ * Whether `afk web` asks for terminal REPL attach. A non-loopback bind or JWT
+ * logins would let a non-owner drive this user's REPLs, so those run without
+ * attach (REPLs list read-only) instead of failing to start.
+ */
+export function isAttachAllowed(host: string): boolean {
+  return isLoopbackHost(host) && !isJwtAuthEnabled();
 }

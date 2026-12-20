@@ -8,8 +8,13 @@
  * hash of the session id, so the full path is ~45 chars:
  * `/tmp/afk-attach-<uid>/<16hex>.sock`.
  *
- * Windows uses a named pipe (`\\.\pipe\afk-attach-<user>-<16hex>`); there is
- * no directory, so the owner-only guarantee comes from the pipe's default ACL.
+ * Windows uses a named pipe (`\\.\pipe\afk-attach-<user>-<16hex>`). There is
+ * no directory, and Node cannot set a pipe ACL: the pipe gets Node's default
+ * security descriptor, which grants read access beyond the owner (see
+ * `agent/attach/protocol.ts`). Residual risk, accepted: on Windows the ONLY
+ * gate is the per-server 256-bit `attachToken`, compared in constant time and
+ * stored in the owner-only presence file. A client without it receives zero
+ * bytes and is dropped before any message is processed.
  *
  * @module paths.attach
  */
@@ -39,4 +44,21 @@ export function getAttachSocketPath(sessionId: string): string {
   const leaf = createHash('sha256').update(sessionId).digest('hex').slice(0, 16);
   if (process.platform === 'win32') return `\\\\.\\pipe\\afk-attach-${ownerTag()}-${leaf}`;
   return path.join(getAttachSocketDir(), `${leaf}.sock`);
+}
+
+/**
+ * Whether `socketPath` is an attach endpoint this module would have minted:
+ * a direct child of {@link getAttachSocketDir} (POSIX), or a pipe under this
+ * user's `afk-attach-<user>-` prefix (Windows). Clients refuse anything else,
+ * so a tampered presence record cannot point them (and their token) at an
+ * arbitrary socket.
+ */
+export function isAttachSocketPath(socketPath: string): boolean {
+  if (process.platform === 'win32') {
+    const prefix = `\\\\.\\pipe\\afk-attach-${ownerTag()}-`;
+    const rest = socketPath.startsWith(prefix) ? socketPath.slice(prefix.length) : '';
+    return /^[0-9A-Za-z_-]+$/.test(rest);
+  }
+  if (!path.isAbsolute(socketPath) || path.normalize(socketPath) !== socketPath) return false;
+  return path.dirname(socketPath) === getAttachSocketDir() && path.basename(socketPath).endsWith('.sock');
 }

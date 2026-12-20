@@ -21,7 +21,7 @@
  */
 
 import { mkdir, writeFile, unlink, readdir, readFile } from 'fs/promises';
-import { unlinkSync, existsSync, mkdirSync, writeFileSync } from 'fs';
+import { unlinkSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { atomicWriteFileAsync } from '../../utils/atomic-write.js';
 import { join } from 'path';
 import { getPresenceDir } from '../../paths.js';
@@ -570,6 +570,23 @@ export function removePresenceFileSync(sessionId: string): void {
     if (existsSync(filePath)) {
       unlinkSync(filePath);
     }
+  } catch {
+    // Swallow — best-effort.
+  }
+}
+
+/**
+ * Synchronous {@link patchPresenceFile}, for `process.on('exit')` handlers
+ * where the async write queue cannot be drained. Like
+ * {@link removePresenceFileSync} it is deliberately NOT enrolled in the queue.
+ * No-op when the file is absent. Never throws.
+ */
+export function patchPresenceFileSync(sessionId: string, patch: (record: PresenceFileInfo) => void): void {
+  try {
+    const filePath = presenceFilePath(sessionId);
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as PresenceFileInfo;
+    patch(parsed);
+    writeFileSync(filePath, JSON.stringify(parsed, null, 2), { encoding: 'utf8', mode: 0o600 });
   } catch {
     // Swallow — best-effort.
   }

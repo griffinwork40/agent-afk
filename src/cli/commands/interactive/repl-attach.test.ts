@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OutputBroadcast } from '../../../agent/session/output-broadcast.js';
 import { TestAttachClient } from '../../../agent/attach/server.test-helpers.js';
 import { readPresenceFiles, writePresenceFileSync, type PresenceFileInfo } from '../../../agent/awareness/presence.js';
+import { getPresenceDir } from '../../../paths.js';
 import { emitBlocked } from '../../../agent/attach/blocked-signal.js';
 import { classifyTurnEnd, startReplAttach, type ReplAttach, type ReplAttachDeps } from './repl-attach.js';
 import type { SubmissionPayload } from '../../terminal-compositor.types.js';
@@ -193,6 +194,25 @@ describe('ReplAttach', () => {
     const s2 = await rec('s2');
     expect(s2?.attachSocket).toBeUndefined();
     expect(s2?.attachToken).toBeUndefined();
+  });
+
+  it('process exit clears attachSocket + attachToken from presence synchronously', async () => {
+    writePresenceFileSync({
+      sessionId: 'sx', surface: 'cli', cwd: dir, startedAt: new Date().toISOString(), model: { provider: 'anthropic-direct', name: 'm' } as never,
+      workspace: { branch: null, headSha: null, dirty: null, dirtyCount: null, remoteUrl: null } as never, pid: process.pid,
+    } as PresenceFileInfo);
+    const t = makeDeps({ id: 'sx' });
+    attach = startReplAttach(t.deps)!;
+    await attach.sync();
+    const rec = async () => (await readPresenceFiles()).find((r) => r.sessionId === 'sx');
+    expect((await rec())?.attachToken).toBe(attach.token);
+    const socketPath = attach.socketPath!;
+    attach.runExitCleanup();
+    // No await between the call and the read: the clear must already be on disk.
+    const raw = JSON.parse(fs.readFileSync(path.join(getPresenceDir(), 'sx.json'), 'utf8')) as PresenceFileInfo;
+    expect(raw.attachSocket).toBeUndefined();
+    expect(raw.attachToken).toBeUndefined();
+    if (process.platform !== 'win32') expect(fs.existsSync(socketPath)).toBe(false);
   });
 
   it('a session swap says bye to old clients and never leaks the new session', async () => {

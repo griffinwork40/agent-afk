@@ -21,6 +21,7 @@ import type { AttachPrompt, AttachState } from '../agent/attach/protocol.js';
 import type { ElicitationResult } from '../agent/types/sdk-types.js';
 import { readLivePresenceFiles } from '../agent/awareness/presence.js';
 import { fromWireEvent } from '../agent/attach/protocol.js';
+import { isAttachSocketPath } from '../paths.attach.js';
 import type { LiveBroker } from './live-broker.js';
 import type { AttachStatePayload } from './shared/attach-wire.js';
 
@@ -91,7 +92,9 @@ export class AttachManager {
       const targets = new Map<string, Endpoint>();
       try {
         for (const r of await list()) {
-          if (r.attachSocket && r.attachToken) targets.set(r.sessionId, { socketPath: r.attachSocket, token: r.attachToken });
+          // Invariant: only connect (and hand the token) to a socket inside this
+          // user's attach dir / pipe prefix; a tampered record is not attachable.
+          if (r.attachSocket && r.attachToken && isAttachSocketPath(r.attachSocket)) targets.set(r.sessionId, { socketPath: r.attachSocket, token: r.attachToken });
         }
       } catch {
         // Unreadable presence: nothing is attachable right now.

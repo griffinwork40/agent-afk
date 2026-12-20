@@ -7,7 +7,7 @@ import {
 } from 'react';
 import { Send, Square } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, ApiError } from '@/lib/api';
 import { describeFailure } from '@/lib/describe-failure';
 import { useReportFailure } from '@/hooks/use-report-failure';
 import {
