@@ -353,10 +353,10 @@ export class SessionWatchManager {
         const line = renderLedgerRecord(rec);
         if (!line) continue;
         batch.push(line);
-        if (rec.kind === 'closed') {
-          flush();
-          break;
-        }
+        // Do NOT break on 'closed': a resumed session appends a 'reopened'
+        // record right after 'closed' in the same tail, so stopping here would
+        // skip all subsequent turns. Let tailLedger end the iterator naturally
+        // (it stops only when the file is sealed and no more bytes arrive).
         if (!flushTimer) {
           flushTimer = setTimeout(flush, FLUSH_INTERVAL_MS);
           // Don't hold the process open for a pending flush.

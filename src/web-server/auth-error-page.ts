@@ -22,7 +22,7 @@ const STYLE =
 const STYLE_HASH = `'sha256-${createHash('sha256').update(STYLE).digest('base64')}'`;
 
 /** CSP for the error page: no script, no connections, only the hashed style. */
-export const AUTH_ERROR_PAGE_CSP = `default-src 'none'; style-src ${STYLE_HASH}; img-src data:`;
+export const AUTH_ERROR_PAGE_CSP = `default-src 'none'; style-src ${STYLE_HASH}`;
 
 export const AUTH_ERROR_PAGE_HTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

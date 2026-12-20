@@ -11,18 +11,26 @@
  * the session's own writer appends after it with O_APPEND. Best-effort.
  */
 
-import { appendFileSync, existsSync } from 'node:fs';
+import { closeSync, openSync, writeSync } from 'node:fs';
+import { constants as fsConstants } from 'node:fs';
 import { getSessionLedgerPath, isSafeLedgerSessionId } from '../paths.js';
 
 export function markLedgerReopened(sessionId: string, model: string | undefined): boolean {
   if (!isSafeLedgerSessionId(sessionId)) return false;
+  let fd = -1;
   try {
     const path = getSessionLedgerPath(sessionId);
-    if (!existsSync(path)) return false;
+    // Open without O_CREAT: if the ledger was deleted between our check and
+    // the append, we get ENOENT rather than silently creating a file that
+    // holds only the reopened marker (which would confuse every consumer).
+    fd = openSync(path, fsConstants.O_WRONLY | fsConstants.O_APPEND);
     const record = { v: 1, ts: Date.now(), kind: 'reopened', ...(model !== undefined ? { model } : {}) };
-    appendFileSync(path, `${JSON.stringify(record)}\n`, { mode: 0o600 });
+    writeSync(fd, `${JSON.stringify(record)}\n`);
     return true;
-  } catch {
+  } catch (err) {
+    // ENOENT = ledger does not exist (or was deleted mid-call); treat as false.
     return false;
+  } finally {
+    if (fd >= 0) { try { closeSync(fd); } catch { /* ignore close errors */ } }
   }
 }
