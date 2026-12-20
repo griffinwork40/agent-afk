@@ -20,6 +20,10 @@ import {
   findCompactionBoundary,
   isFreshUserTurn,
 } from './compact.js';
+import {
+  TRUNCATION_RECOVERY_PREFIX,
+  truncationRecoveryMessage,
+} from '../shared/truncation-recovery.js';
 
 describe('isFreshUserTurn', () => {
   it('returns true for string-content user message', () => {
@@ -48,6 +52,16 @@ describe('isFreshUserTurn', () => {
 
   it('returns false for assistant messages', () => {
     expect(isFreshUserTurn({ role: 'assistant', content: 'hi' })).toBe(false);
+  });
+
+  it('returns false for a synthetic truncation-recovery message (item 1 — #5933)', () => {
+    // The recovery message is a plain string starting with TRUNCATION_RECOVERY_PREFIX;
+    // it must not count as a compaction boundary.
+    const recovery = truncationRecoveryMessage(['write_file'], 4096);
+    expect(recovery.startsWith(TRUNCATION_RECOVERY_PREFIX)).toBe(true);
+    expect(isFreshUserTurn({ role: 'user', content: recovery })).toBe(false);
+    // no-name (hidden call) variant
+    expect(isFreshUserTurn({ role: 'user', content: truncationRecoveryMessage([]) })).toBe(false);
   });
 });
 

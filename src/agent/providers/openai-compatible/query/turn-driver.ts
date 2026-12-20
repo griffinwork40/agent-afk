@@ -374,6 +374,9 @@ export async function* runTurnInner(
   const maxIterations = resolveMaxToolIterations(ctx.opts.config.maxToolUseIterations);
   const softDeadlineMs = ctx.opts.config.softDeadlineMs ?? 0;
 
+  // #5933: per-turn (above the segment loop), matching anthropic-direct loop.ts.
+  const recovery = { consecutive: 0 };
+
   // Outer loop: each iteration is one "mini-turn" (initial + any continuations
   // triggered by a blocking Stop hook). The vast majority of runs execute
   // exactly once; only blocking Stop hooks cause a second iteration.
@@ -393,15 +396,9 @@ export async function* runTurnInner(
     let windDownReason: typeof TOOL_USE_LOOP_CAPPED | typeof SOFT_DEADLINE_WIND_DOWN | typeof CONTEXT_PRESSURE_WIND_DOWN | null = null;
     let round = 0;
     let toolCallCount = 0;
-    // Invariant: tool calls that were being streamed when the output cap cut the
-    // round off. `isToolCallStop` returns false for any truncation finish reason,
-    // so a call truncated mid-arguments sets needsToolDispatch=false and is
-    // discarded in-memory — it never reaches `dispatchAndAppend`, which is the
-    // ONLY site that builds an assistant `tool_calls` message. That silent drop
-    // is correct (a half-built call would poison history with an incomplete id).
-    // The names are captured here for `emitTurnTerminal`'s truncation notice.
+    // Names of tool calls cut by the output cap; kept for `emitTurnTerminal`.
+    // A truncated call is discarded in-memory (never reaches dispatchAndAppend).
     let droppedToolNames: string[] = [];
-    const recovery = { consecutive: 0 };
 
     // Recheck before every request, including after a slow tool or a nudge.
     for (;;) {

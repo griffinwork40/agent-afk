@@ -44,6 +44,7 @@ import {
   type MicrocompactResult,
   type ToolResultRef,
 } from '../shared/compaction.js';
+import { TRUNCATION_RECOVERY_PREFIX } from '../shared/truncation-recovery.js';
 
 // Re-export the shared constants so existing importers (compact-handler.ts,
 // compact.test.ts) keep resolving them from this module.
@@ -51,15 +52,19 @@ export { COMPACT_ACK_TEXT, COMPACT_SUMMARY_HEADER, COMPACT_SYSTEM_PROMPT };
 
 /**
  * Test whether a `MessageParam` represents a fresh user turn — real user input
- * rather than a tool-result follow-up the loop synthesized.
+ * rather than a tool-result follow-up or synthetic harness message the loop
+ * synthesized.
  *
- * String content is always fresh. Array content is fresh only if no block is a
- * `tool_result`.
+ * String content is fresh unless it is a synthetic truncation-recovery nudge
+ * (identified by {@link TRUNCATION_RECOVERY_PREFIX}). Array content is fresh
+ * only if no block is a `tool_result`.
  */
 export function isFreshUserTurn(msg: MessageParam): boolean {
   if (msg.role !== 'user') return false;
   const content = msg.content;
-  if (typeof content === 'string') return true;
+  if (typeof content === 'string') {
+    return !content.startsWith(TRUNCATION_RECOVERY_PREFIX);
+  }
   if (!Array.isArray(content)) return false;
   for (const block of content) {
     const t = (block as { type?: string }).type;
