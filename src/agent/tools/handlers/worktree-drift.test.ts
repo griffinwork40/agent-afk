@@ -219,7 +219,9 @@ describe('bashCheckoutDenial directory-state uncertainty', () => {
     'false && mkdir -p a/b; cd a/b; git -C ../.. status',
     '(false && mkdir -p a/b); cd a/b; git -C ../.. status',
     'cd "$(dirname "$PWD")"; git status',
-    ...(process.platform === 'win32' ? [] : ['cd .\\.; git status', 'c\\d ..']),
+    // Windows treats backslashes as directory separators, POSIX as escapes.
+    process.platform === 'win32' ? 'cd .\\..; git status' : 'cd .\\.; git status',
+    process.platform === 'win32' ? 'cd src\\..\\..' : 'c\\d ..',
     'false && cd src; git -C .. status',
     'false || cd src; git -C .. status',
   ])('denies %s', command => {
