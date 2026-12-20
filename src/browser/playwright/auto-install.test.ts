@@ -290,20 +290,27 @@ describe('installer process lifetime', () => {
   });
 
   it('a pre-existing file at the log path is not truncated (symlink-safety)', async () => {
-    // Plant a victim file and a symlink pointing at it in the log dir.
-    const victim = path.join(logDir, 'victim.txt');
-    fs.writeFileSync(victim, 'secret');
-    // Derive the exact log filename the installer would use and plant a symlink.
-    const logName = `afk-chromium-install-${process.pid}-${Date.now()}.log`;
-    const symlink = path.join(logDir, logName);
-    fs.symlinkSync(victim, symlink);
+    // Pin Date.now so the planted symlink name matches exactly what openInstallLog will compute.
+    const T = 1_700_000_000_000;
+    const dateSpy = vi.spyOn(Date, 'now').mockReturnValue(T);
+    try {
+      // Plant a victim file and a symlink pointing at it in the log dir.
+      const victim = path.join(logDir, 'victim.txt');
+      fs.writeFileSync(victim, 'secret');
+      // Derive the exact log filename the installer would use and plant a symlink.
+      const logName = `afk-chromium-install-${process.pid}-${T}.log`;
+      const symlink = path.join(logDir, logName);
+      fs.symlinkSync(victim, symlink);
 
-    const { spawnFn, calls } = fakeSpawn(0);
-    // openInstallLog must not truncate the victim via the symlink.
-    await installChromium({ spawnFn, resolveCli: () => '/pw/cli.js', logDir });
-    // Install still ran (fell back to 'ignore' stdio).
-    expect(calls[0]!.options.stdio).toEqual(['ignore', 'ignore', 'ignore']);
-    // Victim file is intact.
-    expect(fs.readFileSync(victim, 'utf8')).toBe('secret');
+      const { spawnFn, calls } = fakeSpawn(0);
+      // openInstallLog must not truncate the victim via the symlink.
+      await installChromium({ spawnFn, resolveCli: () => '/pw/cli.js', logDir });
+      // Install still ran (fell back to 'ignore' stdio).
+      expect(calls[0]!.options.stdio).toEqual(['ignore', 'ignore', 'ignore']);
+      // Victim file is intact.
+      expect(fs.readFileSync(victim, 'utf8')).toBe('secret');
+    } finally {
+      dateSpy.mockRestore();
+    }
   });
 });
