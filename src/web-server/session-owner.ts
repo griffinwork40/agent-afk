@@ -65,10 +65,17 @@ export interface SessionOwnerOptions {
   /**
    * Permission mode for browser-started sessions.
    *
-   * Default: 'bypassPermissions'. #5166 (2026-11-20) removed the old
-   * 'default' mode (per-tool approval prompts) and made bypass the baseline
-   * on every surface, so a default web session never raises a tool-permission
-   * prompt. The approval card UI and route remain and still carry the
+   * `afk web` always passes this explicitly: it resolves the operator's
+   * configured `permissionMode` from `afk.config.json` (defaulting to
+   * `'bypassPermissions'` for new installs via `DEFAULT_CLI_PERMISSION_MODE`)
+   * and the `--bypass-permissions` flag forces `'bypassPermissions'` regardless
+   * of config. When this field is omitted (e.g. library/embedded use), the
+   * in-class fallback is `'bypassPermissions'` — matching the install default
+   * and consistent with `afk serve` (hosted mode), which sets it explicitly.
+   *
+   * Note: #5166 (2026-11-20) removed the old 'default' mode (per-tool approval
+   * prompts); the only valid values today are `'bypassPermissions'` and
+   * `'plan'`. The approval card UI and route remain and still carry the
    * model's questions (ask_question).
    */
   permissionMode?: PermissionMode;

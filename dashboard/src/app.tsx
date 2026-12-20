@@ -32,6 +32,7 @@ import type { CommandResponse, ThinkingUiMode } from './types/command-wire';
 import { useRewind } from './hooks/use-rewind';
 import { useTabNotification } from './hooks/use-tab-notification';
 import { sessionDisplayTitle } from './lib/session-title';
+import { AttachedStatus } from './components/attached-status';
 
 
 export function App() {
@@ -62,7 +63,7 @@ function Dashboard() {
   const resetEpochs = useRef<Record<string, number>>({});
   const clearStartedAt = useRef<Record<string, number>>({});
   const pendingClearReset = useRef<Record<string, boolean>>({});
-  const { items, totals, status, turnActive, liveTurns, choices, progress } = useTranscript(selectedSessionId, () => {
+  const { items, totals, status, turnActive, liveTurns, choices, progress, attach } = useTranscript(selectedSessionId, () => {
     if (!selectedSessionId) return;
     resetEpochs.current[selectedSessionId] = (resetEpochs.current[selectedSessionId] ?? 0) + 1;
     clearCmdItems(selectedSessionId, pendingClearReset.current[selectedSessionId]);
@@ -111,7 +112,9 @@ function Dashboard() {
     setMobileSidebarOpen(false);
   };
 
-  const isBusy = turnActive;
+  // Terminal sessions: the REPL's own state is authoritative (it also covers queued turns).
+  const attached = selectedSession?.mode === 'attached';
+  const isBusy = turnActive || (attached && attach !== undefined && attach.turnState !== 'idle');
 
   // Retry / edit-and-resend via POST /api/sessions/:id/rewind.
   const { retry, editAndResend } = useRewind(selectedSessionId ?? '', isBusy);
@@ -293,7 +296,7 @@ function Dashboard() {
         onNavigate={handleNavigate}
         sessions={sessions}
         onSelectSession={handleSelectSession}
-        {...(selectedSession?.mode === 'live' && selectedSessionId
+        {...((selectedSession?.mode === 'live' || attached) && selectedSessionId
           ? { onInsertCommand: (text: string) => { setActiveNav('sessions'); setPrefill({ text, nonce: Date.now(), sessionId: selectedSessionId }); } }
           : {})}
       />
@@ -400,7 +403,7 @@ function Dashboard() {
 
           </div>
             {/* Invariant: only the transcript scrolls; turn controls stay in the viewport. */}
-            {activeNav === 'sessions' && selectedSession && selectedSession.mode === 'live' && (
+            {activeNav === 'sessions' && selectedSession && selectedSession.mode !== 'readonly' && (
               <div className="relative shrink-0 pb-[env(safe-area-inset-bottom)]" data-testid="composer-dock">
                 {showScrollButton && (
                   <div className="pointer-events-none absolute inset-x-0 bottom-full flex justify-center pb-2">
@@ -417,13 +420,14 @@ function Dashboard() {
                 {approvals.length > 0 && (
                   <ApprovalCards approvals={approvals} />
                 )}
+                {attached && <AttachedStatus state={attach} />}
                 <Composer
                   key={selectedSession.id}
                   sessionId={selectedSession.id}
                   prefill={prefill?.sessionId === selectedSession.id ? prefill : undefined}
                   sessionMode={selectedSession.mode}
                   isBusy={isBusy}
-                  queue={queue}
+                  queue={attached ? undefined : queue}
                   onModelSelect={setSelectedModel}
                   currentModel={currentModel}
                   onPromptSent={scrollToBottom}

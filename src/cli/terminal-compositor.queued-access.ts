@@ -121,3 +121,22 @@ export function dropQueued(self: QueuedAccessHost, snapshot: QueuedSnapshot): nu
   self.repaint();
   return dropped;
 }
+
+/**
+ * Commit `payload` to the typed-ahead FIFO exactly as a streaming-mode Enter
+ * does, for an out-of-band keyboard (the REPL attach server). When the prompt
+ * is idle with a submit handler installed, the caller flips the compositor to
+ * `'idle'` afterwards, whose flush drains this payload through the same
+ * `onSubmit` path a typed line takes. Does not join a post-ESC coalesce epoch:
+ * an external message always runs as its own turn.
+ */
+export function enqueueSubmission(self: QueuedAccessHost, payload: SubmissionPayload): void {
+  self.pendingSubmissions.push(payload);
+  self.queued = true;
+  self.repaint();
+}
+
+/** Display texts of every queued payload, oldest first. */
+export function queuedTexts(self: QueuedAccessHost): string[] {
+  return self.pendingSubmissions.map((p) => p.displayText ?? p.text);
+}

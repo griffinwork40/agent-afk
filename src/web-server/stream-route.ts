@@ -7,6 +7,8 @@ import type { ChoiceBroker } from './choice-broker.js';
 import type { ChoiceSsePayload } from './shared/choice-wire.js';
 import type { LiveBroker } from './live-broker.js';
 import type { LiveSsePayload } from './shared/live-wire.js';
+import type { AttachManager } from './attach-manager.js';
+import { subscribeAttached } from './stream-route.attached.js';
 
 const HEARTBEAT_MS = 15_000;
 
@@ -22,6 +24,7 @@ export async function handleStream(
   streams?: Set<AbortController>,
   choices?: ChoiceBroker,
   live?: LiveBroker,
+  attach?: { manager: AttachManager; owned: ReadonlySet<string> },
 ): Promise<void> {
   if (!requireValidSessionId(res, sessionId)) return;
   res.writeHead(200, {
@@ -63,6 +66,10 @@ export async function handleStream(
     for (const frame of live.snapshot(sessionId)) writeLive(frame);
   };
   const unsubscribeLive = live?.subscribe(sessionId, writeLive);
+  // Attached REPL sessions: connect on demand and stream its input-side state.
+  const attached = attach && !attach.owned.has(sessionId)
+    ? subscribeAttached(attach.manager, sessionId, (frame) => { if (!closed) res.write(formatSseFrame({ data: frame })); })
+    : undefined;
   const heartbeat = setInterval(() => {
     if (!closed) res.write(': ping\n\n');
   }, HEARTBEAT_MS);
@@ -74,6 +81,7 @@ export async function handleStream(
     streams?.delete(controller);
     unsubscribe?.();
     unsubscribeLive?.();
+    attached?.stop();
     res.end();
   };
   req.on('close', finish);
@@ -97,6 +105,7 @@ export async function handleStream(
           choices?.replayPending(sessionId, writeChoice);
           // The client dropped its drafts on reset; rebuild open segments.
           writeLiveSnapshot();
+          attached?.resend();
         }
         generation = next;
         position = 0;

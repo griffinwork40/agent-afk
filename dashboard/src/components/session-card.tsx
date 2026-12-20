@@ -6,6 +6,7 @@ import {
 } from './session-status-badge';
 import { RotateCcw } from 'lucide-react';
 import { sessionDisplayTitle } from '@/lib/session-title';
+import { TerminalBadge } from './attached-status';
 
 /** Format a date as relative time ("2m ago", "3h ago", "Jan 5"). */
 function relativeTime(iso: string): string {
@@ -74,7 +75,10 @@ export function SessionCard({
           <span className="line-clamp-2 text-sm font-medium leading-snug">
             {title}
           </span>
-          <SessionStatusBadge status={status} running={running} className="shrink-0" />
+          <span className="flex shrink-0 items-center gap-1">
+            {session.mode === 'attached' && <TerminalBadge />}
+            <SessionStatusBadge status={status} running={running} className="shrink-0" />
+          </span>
         </div>
 
         {/* Meta row

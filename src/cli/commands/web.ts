@@ -5,6 +5,8 @@ import { openInBrowser } from '../../insights/open.js';
 import { startWebServer } from '../../web-server/server.js';
 import { resolveWebHost, resolveWebPort, resolveWebToken } from '../web-options.js';
 import { loadConfig } from '../config.js';
+import { isLoopbackHost } from '../../web-server/auth.js';
+import { isJwtAuthEnabled } from '../../web-server/auth-jwt.js';
 
 /**
  * `afk web` — serve the browser surface for live agent sessions.
@@ -24,7 +26,7 @@ export function registerWebCommand(program: Command): void {
     .option('-m, --model <model>', 'model for sessions started from the browser')
     .option(
       '--bypass-permissions',
-      'run browser-started sessions in unrestricted mode (tool approvals are automatic)',
+      'force unrestricted mode for browser-started sessions, overriding afk.config.json permissionMode',
     )
     .action(
       async (options: {
@@ -51,12 +53,18 @@ export function registerWebCommand(program: Command): void {
         // breaks `src/cli/index.test.ts`, which partially mocks ../paths.js and
         // has no reason to satisfy the agent runtime's path surface.
         const { SessionOwner } = await import('../../web-server/session-owner.js');
+        // Follow the operator's configured permissionMode exactly like the REPL
+        // (`options.permissionMode ?? cliConfig.permissionMode`). `loadConfig()`
+        // always returns a value: DEFAULT_CLI_PERMISSION_MODE='bypassPermissions'
+        // is the new-install default, overridable via afk.config.json. The flag
+        // wins over config when present, matching `--permission-mode` semantics.
+        const permissionMode = options.bypassPermissions === true
+          ? 'bypassPermissions' as const
+          : cfg.permissionMode;
         const owner = new SessionOwner({
           model,
           cwd: process.cwd(),
-          ...(options.bypassPermissions === true
-            ? { permissionMode: 'bypassPermissions' as const }
-            : {}),
+          permissionMode,
           // Default on; `fileCheckpoints: false` in afk.config.json opts out (#4271).
           ...(cfg.fileCheckpoints === false ? { fileCheckpoints: false } : {}),
         });
@@ -65,6 +73,8 @@ export function registerWebCommand(program: Command): void {
           port,
           host,
           owner,
+          // Terminal REPL attach: only for a loopback, single-user `afk web`.
+          attach: isAttachAllowed(host),
           tokenExplicit,
           ...(token !== undefined ? { token } : {}),
         });
@@ -77,6 +87,7 @@ export function registerWebCommand(program: Command): void {
         if (handle.host !== '127.0.0.1' && handle.host !== 'localhost') {
           console.log(palette.warning(`  Bound to a non-loopback address. This surface can run tools and edit files — keep the token secret and prefer a tunnel over exposing the port.`));
         }
+        if (!isAttachAllowed(host)) console.log(palette.meta('  Terminal REPLs are read-only here: attach needs a loopback bind and no JWT auth.'));
         console.log(palette.meta(`  New sessions run in ${process.cwd()} on ${model}.`));
         if (options.bypassPermissions === true) {
           console.log(palette.warning('  --bypass-permissions: browser-started sessions run tools with NO approval step.'));
@@ -115,4 +126,13 @@ export function registerWebCommand(program: Command): void {
         }
       },
     );
+}
+
+/**
+ * Whether `afk web` asks for terminal REPL attach. A non-loopback bind or JWT
+ * logins would let a non-owner drive this user's REPLs, so those run without
+ * attach (REPLs list read-only) instead of failing to start.
+ */
+export function isAttachAllowed(host: string): boolean {
+  return isLoopbackHost(host) && !isJwtAuthEnabled();
 }

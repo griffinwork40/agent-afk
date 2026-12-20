@@ -6,6 +6,9 @@ import * as api from '@/lib/api';
 
 vi.mock('@/lib/api', () => ({
   apiFetch: vi.fn().mockResolvedValue({}),
+  ApiError: class ApiError extends Error {
+    constructor(public readonly status: number, message: string) { super(message); }
+  },
 }));
 
 function makeApproval(overrides: Partial<PendingApproval['request']> = {}): PendingApproval {
@@ -59,7 +62,7 @@ describe('ApprovalCards — number type', () => {
         '/api/approve',
         expect.objectContaining({
           method: 'POST',
-          body: expect.stringContaining('"number":7'),
+          body: expect.stringContaining('"content":{"value":7}'),
         }),
       );
     });
@@ -145,7 +148,7 @@ describe('approval accessibility', () => {
     fireEvent.keyDown(card, { key: 'y' });
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByRole('textbox')).toHaveFocus();
-    expect(api.apiFetch).toHaveBeenLastCalledWith('/api/approve', expect.objectContaining({ body: expect.stringContaining('"action":"accept"') }));
+    expect(api.apiFetch).toHaveBeenLastCalledWith('/api/approve', expect.objectContaining({ body: expect.stringContaining('"action":"accept","content":{"value":true}') }));
   });
   it('declines with N but ignores modified shortcuts and repeated submissions', async () => {
     render(<ApprovalCards approvals={[makeApproval()]} />);
@@ -157,7 +160,7 @@ describe('approval accessibility', () => {
     fireEvent.keyDown(card, { key: 'y' });
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(vi.mocked(api.apiFetch).mock.calls.length).toBe(before + 1);
-    expect(api.apiFetch).toHaveBeenLastCalledWith('/api/approve', expect.objectContaining({ body: expect.stringContaining('"action":"decline"') }));
+    expect(api.apiFetch).toHaveBeenLastCalledWith('/api/approve', expect.objectContaining({ body: expect.stringContaining('"content":{"value":false}') }));
   });
   it('retains the card and focus on a failed request', async () => {
     vi.mocked(api.apiFetch).mockRejectedValueOnce(new Error('offline'));
@@ -166,5 +169,64 @@ describe('approval accessibility', () => {
     fireEvent.keyDown(card, { key: 'y' });
     await vi.waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Failed to submit'));
     expect(card).toHaveFocus();
+  });
+});
+
+describe('ApprovalCards — answer content shapes', () => {
+  const lastBody = () => JSON.parse(String((vi.mocked(api.apiFetch).mock.lastCall?.[1] as { body: string }).body)) as { requestId: string; response: unknown };
+
+  it('confirm Yes sends { value: true } and No sends { value: false }', async () => {
+    render(<ApprovalCards approvals={[makeApproval({ type: 'confirm' })]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Yes' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(lastBody().response).toEqual({ action: 'accept', content: { value: true } });
+    render(<ApprovalCards approvals={[{ ...makeApproval({ type: 'confirm' }), id: 'req-2' }]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'No' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(lastBody()).toEqual({ requestId: 'req-2', response: { action: 'accept', content: { value: false } } });
+  });
+
+  it('choice sends { value }, and allowCustom sends { value: null, custom_value }', async () => {
+    render(<ApprovalCards approvals={[makeApproval({ type: 'choice', choices: ['red', 'blue'], allowCustom: true })]} />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your own answer' }), { target: { value: 'green please' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(lastBody().response).toEqual({ action: 'accept', content: { value: null, custom_value: 'green please' } });
+    render(<ApprovalCards approvals={[{ ...makeApproval({ type: 'choice', choices: ['red', 'blue'] }), id: 'req-3' }]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'blue' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(lastBody().response).toEqual({ action: 'accept', content: { value: 'blue' } });
+  });
+
+  it('multi_choice sends the checked values', async () => {
+    render(<ApprovalCards approvals={[makeApproval({ type: 'multi_choice', choices: ['a', 'b', 'c'] })]} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'a' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'c' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(lastBody().response).toEqual({ action: 'accept', content: { value: ['a', 'c'] } });
+  });
+
+  it('path-approval form sends { choice } from its enum', async () => {
+    const schema = { type: 'object', properties: { choice: { type: 'string', enum: ['once', 'session', 'persist', 'deny'] } }, required: ['choice'] };
+    render(<ApprovalCards approvals={[makeApproval({ type: undefined, mode: 'form', requestedSchema: schema })]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'session' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(lastBody().response).toEqual({ action: 'accept', content: { choice: 'session' } });
+  });
+
+  it('a form the browser cannot render offers decline only', () => {
+    const schema = { type: 'object', properties: { a: { type: 'string' }, b: { type: 'number' } } };
+    render(<ApprovalCards approvals={[makeApproval({ type: undefined, mode: 'form', requestedSchema: schema })]} />);
+    expect(screen.getByText(/only be filled in where it was asked/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Decline' })).toBeTruthy();
+  });
+
+  it('a 409 (answered elsewhere) removes the card without an error', async () => {
+    vi.mocked(api.apiFetch).mockRejectedValueOnce(new api.ApiError(409, 'already_answered'));
+    render(<ApprovalCards approvals={[makeApproval({ type: 'confirm' })]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Yes' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

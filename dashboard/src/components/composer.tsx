@@ -7,7 +7,7 @@ import {
 } from 'react';
 import { Send, Square } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, ApiError } from '@/lib/api';
 import { describeFailure } from '@/lib/describe-failure';
 import { useReportFailure } from '@/hooks/use-report-failure';
 import {
@@ -28,7 +28,7 @@ import { useComposerFocusRequest } from '@/lib/composer-focus';
 
 interface ComposerProps {
   sessionId: string;
-  sessionMode: 'live' | 'readonly';
+  sessionMode: 'live' | 'attached' | 'readonly';
   isBusy: boolean;
   /** Queue for mid-run message management. */
   queue?: UseQueueResult;
@@ -246,6 +246,20 @@ export function Composer({
     if (!trimmed || submitting || disabled) return;
     setSubmitting(true);
     try {
+      // A terminal session dispatches its own slash commands and queues while busy.
+      if (sessionMode === 'attached') {
+        try {
+          await submitPrompt(trimmed);
+        } catch (err) {
+          // e.g. 409 terminal_refused "a picker is open in the terminal": say why.
+          onToast?.(err instanceof ApiError && typeof err.body?.message === 'string' ? err.body.message : String(err));
+          return; // keep the text so the user can retry
+        }
+        history.push(trimmed);
+        setText('');
+        draft.clear();
+        return;
+      }
       if (trimmed.startsWith('/')) {
         const cmds = await fetchCommands();
         const token = trimmed.split(/\s+/)[0]!;
@@ -300,7 +314,7 @@ export function Composer({
     } finally {
       setSubmitting(false);
     }
-  }, [text, submitting, disabled, submitPrompt, submitCommand, onToast, history, draft, isBusy, queue, reportFailure, reportCommandFailure]);
+  }, [text, submitting, disabled, sessionMode, submitPrompt, submitCommand, onToast, history, draft, isBusy, queue, reportFailure, reportCommandFailure]);
   submitRef.current = submit;
 
   const interrupt = useCallback(async () => {

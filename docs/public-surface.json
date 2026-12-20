@@ -1783,6 +1783,11 @@
     },
     {
       "kind": "env",
+      "name": "AFK_REPL_ATTACH",
+      "source": "src/config/env.attach.ts"
+    },
+    {
+      "kind": "env",
       "name": "AFK_RUN_RECEIPT_DISABLED",
       "source": "src/config/env.debug.ts"
     },
