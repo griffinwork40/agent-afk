@@ -32,6 +32,7 @@ import type { BackgroundSummarizer } from '../../../agent/background-summarizer.
 import { BgJobLogReader } from '../../../agent/bg-job-log.js';
 import type { BgJobResult } from '../../../agent/bg-job-log.js';
 import { annotateIfIncomplete, isIncompleteStopReason } from '../../../agent/subagent/result.js';
+import { annotateIfBlocked } from '../../../agent/subagent/result.blocked.js';
 import { stripEscapeSequences } from '../../../utils/terminal-sanitize.js';
 import { formatDiskEvent } from '../../output-event-format.js';
 import { getBgJobResult } from '../../../paths.js';
@@ -136,7 +137,7 @@ function printJobDetail(ctx: Parameters<SlashCommand['handler']>[0], job: Backgr
     // the one delivery consumer that lacked the marker — matches the
     // model-injection path (bg-result-notifier.ts) and foreground/skill/DAG
     // delivery paths. No-op for a clean completion.
-    const text = annotateIfIncomplete(rawText, result.stopReason);
+    const text = annotateIfBlocked(annotateIfIncomplete(rawText, result.stopReason), result.blocked);
     const lines = text.split('\n').slice(0, 40);
     for (const line of lines) ctx.out.line(`  ${line}`);
     if (text.split('\n').length > 40) {

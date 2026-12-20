@@ -23,9 +23,21 @@
  * @module web-server/shared/ledger-adapter
  */
 
+import { errorItemFields, type ErrorItemFields } from './ledger-adapter.failure.js';
+
+export type { FailureClass, ErrorItemFields } from './ledger-adapter.failure.js';
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
+
+/**
+ * Structural discriminant set where the adapter creates a notice. The
+ * dashboard identifies failure-class notices by this, never by their text:
+ * `turn-failed` (fatal `done`), `rate-limit` (provider backoff in progress),
+ * `paused` (usage-limit pause). Absent = routine notice.
+ */
+export type NoticeKind = 'model-fallback' | 'turn-failed' | 'rate-limit' | 'paused';
 
 export type TranscriptItem =
   | { kind: 'user'; id: string; text: string; ts?: number }
@@ -49,8 +61,14 @@ export type TranscriptItem =
       diff?: string;
       durationMs?: number;
     }
-  | { kind: 'error'; id: string; message: string }
-  | { kind: 'notice'; id: string; text: string; noticeKind?: 'model-fallback' }
+  | ({ kind: 'error'; id: string } & ErrorItemFields)
+  | {
+      kind: 'notice'; id: string; text: string; noticeKind?: NoticeKind;
+      /** `turn-failed` only: the fatal stopReason (error, budget_ceiling, stalled). */
+      stopReason?: string;
+      /** `rate-limit` only: the provider's retry delay. */
+      retryAfterMs?: number;
+    }
   | { kind: 'stopped'; id: string; text: string }
   | {
       kind: 'subagent';
@@ -307,6 +325,8 @@ function doneRecordToItem(record: LedgerRecordLike): TranscriptItem {
     return {
       kind: 'notice',
       id: nextId('n'),
+      noticeKind: 'turn-failed',
+      stopReason,
       text: bits.length ? `${label} · ${bits.join(' · ')}` : label,
     };
   }
@@ -410,7 +430,7 @@ export function ledgerRecordToItem(
 
     case 'error':
       settleRunningTools(toolIndex);
-      return { kind: 'error', id: nextId('e'), message: str(record['message']) ?? 'error' };
+      return { kind: 'error', id: nextId('e'), ...errorItemFields(record) };
 
     case 'done': {
       settleRunningTools(toolIndex);
@@ -418,7 +438,7 @@ export function ledgerRecordToItem(
     }
 
     case 'paused':
-      return { kind: 'notice', id: nextId('n'), text: 'paused — usage limit' };
+      return { kind: 'notice', id: nextId('n'), noticeKind: 'paused', text: 'paused — usage limit' };
 
     case 'reopened':
       return reopenedItem(record);
@@ -436,7 +456,10 @@ export function ledgerRecordToItem(
     case 'rate_limit': {
       const retryMs = num(record['retryAfterMs']);
       const suffix = retryMs !== undefined ? ` (retrying in ${Math.ceil(retryMs / 1000)}s)` : '';
-      return { kind: 'notice', id: nextId('n'), text: `Rate limited${suffix}` };
+      return {
+        kind: 'notice', id: nextId('n'), noticeKind: 'rate-limit', text: `Rate limited${suffix}`,
+        ...(retryMs !== undefined ? { retryAfterMs: retryMs } : {}),
+      };
     }
 
     case 'progress':

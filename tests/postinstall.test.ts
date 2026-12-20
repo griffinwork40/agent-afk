@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join, resolve, dirname } from 'path';
 import { tmpdir } from 'os';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -62,6 +62,11 @@ type MaybeRestartServicesFn = (opts?: {
   restartFn?: (opts?: { labels?: string[] }) => string[];
 }) => string[];
 type IsMainModuleFn = (metaUrl: string, argv1?: string) => boolean;
+type RunChromiumStepFn = (deps?: {
+  global?: boolean;
+  install?: (opts: { global: boolean }) => string;
+  write?: (s: string) => void;
+}) => string;
 
 let killStaleDaemon: KillStaleDaemonFn;
 let isManualBotRunning: IsManualBotRunningFn;
@@ -69,6 +74,7 @@ let restartLaunchdServices: RestartLaunchdServicesFn;
 let isGlobalInstall: IsGlobalInstallFn;
 let maybeRestartServices: MaybeRestartServicesFn;
 let isMainModule: IsMainModuleFn;
+let runChromiumStep: RunChromiumStepFn;
 
 beforeAll(async () => {
   // Dynamic import avoids TypeScript transform issues with plain .mjs files.
@@ -82,6 +88,7 @@ beforeAll(async () => {
   isGlobalInstall = mod.isGlobalInstall as IsGlobalInstallFn;
   maybeRestartServices = mod.maybeRestartServices as MaybeRestartServicesFn;
   isMainModule = mod.isMainModule as IsMainModuleFn;
+  runChromiumStep = mod.runChromiumStep as RunChromiumStepFn;
 });
 
 describe('killStaleDaemon', () => {
@@ -563,5 +570,42 @@ describe('isMainModule', () => {
     // realpathSync throws for both, and the fallback fileURLToPath comparison
     // sees different paths, so isMainModule returns false.
     expect(isMainModule(scriptUrl, otherPath)).toBe(false);
+  });
+});
+
+// The Chromium download (#5878) is unit-tested in isolation in
+// postinstall-chromium.test.ts; these pin that postinstall.mjs actually runs it.
+describe('runChromiumStep (postinstall wiring)', () => {
+  it('the main block runs the Chromium step', () => {
+    const src = readFileSync(resolve(_testDir, '..', 'scripts', 'postinstall.mjs'), 'utf8');
+    const main = src.slice(src.indexOf('if (isMain) {'), src.indexOf('process.exit(0);'));
+    expect(main).toContain('runChromiumStep();');
+  });
+
+  it('passes the global flag to the installer and prints its notice', () => {
+    const install = vi.fn(() => 'installed');
+    const write = vi.fn();
+    expect(runChromiumStep({ global: true, install, write })).toBe('installed');
+    expect(install).toHaveBeenCalledWith({ global: true });
+    expect(write).toHaveBeenCalledWith(expect.stringContaining('Installed the Playwright Chromium browser'));
+  });
+
+  it('defaults the global flag to isGlobalInstall(): a non-global install skips silently', () => {
+    vi.stubEnv('npm_config_global', '');
+    try {
+      const install = vi.fn(() => 'not-global');
+      const write = vi.fn();
+      expect(runChromiumStep({ install, write })).toBe('not-global');
+      expect(install).toHaveBeenCalledWith({ global: false });
+      expect(write).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('is fail-open when the installer throws', () => {
+    const write = vi.fn();
+    expect(runChromiumStep({ global: true, install: () => { throw new Error('boom'); }, write })).toBe('failed');
+    expect(write).not.toHaveBeenCalled();
   });
 });

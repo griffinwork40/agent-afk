@@ -29,6 +29,7 @@ import type { EgressGuardOptions } from './egress-guard.js';
 import { debugLog } from '../utils/debug.js';
 import { errorMessage } from '../utils/errors.js';
 import { rateLimitMessage } from './retryFetch.js';
+import { isPlaywrightMissing } from '../browser/playwright-missing.js';
 
 /** Content-types we treat as HTML (run the extraction pipeline). */
 const HTMLISH_RE = /(text\/html|application\/xhtml\+xml)/i;
@@ -316,7 +317,18 @@ export async function scrapeToMarkdown(url: string, opts: ScrapeOptions): Promis
     // content, degrade gracefully to it. If a missing-Playwright error is the
     // only signal AND we have nothing, re-throw it so the handler can hint.
     if (fetched === null) {
-      const rMsg = errorMessage(renderErr);
+      const rMsgRaw = errorMessage(renderErr);
+      // Trim multi-line render errors to their first meaningful line.
+      // Playwright's missing-browser failure emits a multi-line ASCII-art
+      // install banner; the model-facing message must be one line so it is
+      // actionable rather than paid-for noise (issue #5878). For the
+      // Playwright-missing case specifically, replace the entire raw message
+      // with a compact token so the handler's `isPlaywrightMissing` +
+      // `hasPlaywrightInstallHint` guard still fires correctly on `cause` and
+      // appends the install command exactly once.
+      const rMsg = isPlaywrightMissing(renderErr)
+        ? 'render fallback unavailable (no Playwright browser installed)'
+        : (rMsgRaw.split('\n')[0]?.trimEnd() ?? rMsgRaw);
       const fMsg =
         fetchErr instanceof Error ? fetchErr.message : `HTTP ${fetchStatus ?? 'error'}`;
       const err = new Error(

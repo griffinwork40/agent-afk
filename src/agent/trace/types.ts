@@ -480,6 +480,16 @@ export interface SubagentSucceededPayload extends SubagentBillingFields {
    * with `succeeded` status. Absent when the provider reported no stop reason.
    */
   stopReason?: string;
+  /**
+   * `true` when the child's final message reported it could NOT do the task
+   * (a `Blocked` terminal state or a `scope_check: "requires implementation…"`
+   * refusal) even though the run settled `succeeded`. Deliberately separate
+   * from `incomplete`, which means a capped/stream-cut partial. Absent
+   * otherwise.
+   */
+  blocked?: true;
+  /** `<source>: <short reason>`; present only alongside `blocked: true`. */
+  blockedReason?: string;
 }
 
 export interface SubagentFailedPayload extends SubagentBillingFields {
