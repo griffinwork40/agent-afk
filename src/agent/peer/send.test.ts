@@ -73,7 +73,7 @@ async function fakeSession(
     surface: 'cli',
     cwd: '/tmp/fake',
     startedAt: new Date().toISOString(),
-    model: { provider: 'anthropic-direct', name: 'claude-3-5' },
+    model: { provider: 'anthropic', name: 'claude-3-5' },
     workspace: NULL_WS,
     pid: process.pid, // alive: same pid as test process
     ...(overrides.name !== undefined ? { name: overrides.name } : {}),

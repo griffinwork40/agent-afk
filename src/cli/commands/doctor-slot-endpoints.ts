@@ -269,7 +269,7 @@ export async function checkSlotEndpoints(deps: SlotEndpointDeps = {}): Promise<C
     const baseUrl = bindings[slot]?.baseUrl;
     if (!baseUrl || !baseUrl.trim()) continue;
     const route = await routeOf(slot, bindings);
-    if (route === 'anthropic-direct') continue;
+    if (route === 'anthropic') continue;
     targets.push({ slot, baseUrl, route });
   }
   return Promise.all(

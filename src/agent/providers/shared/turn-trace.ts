@@ -21,6 +21,7 @@
  */
 
 import type { RequestTurn } from './request-trace.js';
+import type { ProviderId } from '../provider-id.js';
 import type { TraceSink } from '../../trace/index.js';
 import { emitSessionPhase } from '../../trace/emit.js';
 
@@ -52,7 +53,7 @@ export class TurnTrace {
   constructor(
     private readonly signal: AbortSignal,
     private readonly traceWriter: TraceSink | undefined,
-    private readonly provider: 'anthropic-direct' | 'openai-compatible',
+    private readonly provider: Extract<ProviderId, 'anthropic' | 'openai-compatible'>,
     readonly requests?: RequestTurn,
   ) {
     // Invariant: emit order matches the pre-split loop prologue — `loop_start`

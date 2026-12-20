@@ -56,8 +56,9 @@ export const SLOT_NAMES: readonly SlotName[] = ['local', 'small', 'medium', 'lar
  * Per-slot provider family. Optional override for the id-inferred provider —
  * needed when a tier targets an OpenAI-compatible shim that serves a bare id
  * with no `gpt-`/`o*`/`org/model` signal, or an Anthropic-compatible shim. The
- * concrete bundled providers are `anthropic-direct` / `openai-compatible`;
- * `anthropic`/`openai` are accepted shorthands.
+ * routing ids are `anthropic` / `openai-compatible` (see `ProviderId`);
+ * `openai` is the slot spelling, and `anthropic-direct` / `openai-compatible`
+ * are accepted aliases.
  *
  * `chatgpt-oauth` routes to `openai-compatible` but additionally forces the
  * ChatGPT-subscription OAuth credential (`~/.codex/auth.json`) + backend for

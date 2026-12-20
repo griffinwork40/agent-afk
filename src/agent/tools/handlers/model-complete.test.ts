@@ -152,7 +152,7 @@ describe('defaultModelCompleteModel', () => {
     await createModelCompleteHandler(tmp)({ prompt: 'x' }, signal());
     expect(routedOneShotWithStop.mock.calls[0]?.[0]).toMatchObject({
       model: CLAUDE_HAIKU_ID,
-      provider: 'anthropic-direct',
+      provider: 'anthropic',
     });
   });
 });
@@ -181,7 +181,7 @@ describe('model_complete handler', () => {
     await handler({ prompt: 'b', model: 'haiku', system: 'be terse' }, signal());
     expect(routedOneShotWithStop.mock.calls[1]?.[0]).toMatchObject({
       model: CLAUDE_HAIKU_ID,
-      provider: 'anthropic-direct',
+      provider: 'anthropic',
       system: 'be terse',
     });
   });

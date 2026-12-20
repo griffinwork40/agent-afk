@@ -16,7 +16,7 @@ import { Command } from 'commander';
 // --- mocks declared before any import that might transitively load them ---
 
 vi.mock('../../agent/providers/index.js', () => ({
-  providerForModel: vi.fn(() => 'anthropic-direct'),
+  providerForModel: vi.fn(() => 'anthropic'),
 }));
 
 vi.mock('../../agent/auth/credential-resolver.js', () => ({
@@ -74,7 +74,7 @@ describe('registerLoginCommand skip-auth branch', () => {
     await program.parseAsync(['node', 'afk', 'login']);
 
     // preload should have been called
-    expect(preloadClaudeKeychainOAuth).toHaveBeenCalledWith('anthropic-direct');
+    expect(preloadClaudeKeychainOAuth).toHaveBeenCalledWith('anthropic');
     // runAuthWizard must NOT have been called
     expect(runAuthWizard).not.toHaveBeenCalled();
     // Should have printed the "already authenticated" message
@@ -97,7 +97,7 @@ describe('registerLoginCommand skip-auth branch', () => {
     await program.parseAsync(['node', 'afk', 'login']);
 
     // The keychain-refresh guard runs before the credential check.
-    expect(preloadClaudeKeychainOAuth).toHaveBeenCalledWith('anthropic-direct');
+    expect(preloadClaudeKeychainOAuth).toHaveBeenCalledWith('anthropic');
     // No credential found -- must fall through to runAuthWizard.
     expect(runAuthWizard).toHaveBeenCalledWith(undefined);
     // Must NOT have printed the "already authenticated" early-exit message.

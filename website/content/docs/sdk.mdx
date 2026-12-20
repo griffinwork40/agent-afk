@@ -473,21 +473,23 @@ AFK routes each session to a provider based on the model id. Usually the model s
 ```ts
 import { providerForModel, resolveProvider } from 'agent-afk';
 
-providerForModel('sonnet');            // 'anthropic-direct'
+providerForModel('sonnet');            // 'anthropic'
 providerForModel('gpt-4o');            // 'openai-compatible'
 providerForModel('Qwen/Qwen2.5-72B');  // 'openai-compatible' (any org/model id)
 ```
 
 | Model id pattern | Routes to |
 |---|---|
-| `claude-*`, `opus`, `sonnet`, `haiku`, `auto`, `local-*` | `anthropic-direct` |
+| `claude-*`, `opus`, `sonnet`, `haiku`, `auto`, `local-*` | `anthropic` |
 | `gpt-*`, `o1*` / `o3*` / `o4*`, `codex-*`, and any `org/model` id (contains `/`) | `openai-compatible` |
 | `grok-*` | `xai` (authentication selects API key or OAuth unless forced) |
 
 These are default routing rules. Explicit provider selection, slot bindings, and custom endpoints can change the result.
 
 `resolveProvider()` returns a fresh provider instance for a model; `providerForModel()` returns
-just the provider name. To inject your own backend (or a mock in tests), pass a `provider`
+just the provider id, typed `ProviderId` (`'anthropic' | 'openai-compatible' | 'xai' | 'xai-oauth'`).
+Earlier releases returned `'anthropic-direct'` for Claude models; `ProviderInput` is the wider type of
+names accepted as input, including the deprecated aliases `'anthropic-direct'` and `'openai-codex'`. To inject your own backend (or a mock in tests), pass a `provider`
 instance directly on the config:
 
 ```ts

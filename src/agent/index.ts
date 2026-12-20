@@ -11,7 +11,7 @@ export { createCanUseToolHook } from './permissions.js';
 export { BudgetExceededError } from '../utils/errors.js';
 export { OpenAICompatibleProvider, openaiCompatibleProvider } from './providers/openai-compatible/index.js';
 export { providerForModel, resolveProvider } from './providers/index.js';
-export type { BundledProviderName } from './providers/index.js';
+export type { BundledProviderName, ProviderId, ProviderInput } from './providers/index.js';
 export type {
   AccountInfo,
   AgentConfig,

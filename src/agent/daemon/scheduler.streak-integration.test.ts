@@ -12,7 +12,7 @@ import { enqueue } from './queue-store.js';
 import { getSchedulesPath } from '../../paths.js';
 
 vi.mock('node-cron', () => ({ schedule: vi.fn(() => ({ stop() {}, destroy() {} })) }));
-vi.mock('../providers/index.js', () => ({ providerForModel: () => 'anthropic-direct' }));
+vi.mock('../providers/index.js', () => ({ providerForModel: () => 'anthropic' }));
 vi.mock('../default-hook-registry.js', () => ({ createDefaultHookRegistry: () => ({ registry: undefined, memoryStore: { close() {} } }) }));
 import { CronScheduler } from './scheduler.js';
 import { _resetDaemonDefaultCwdCache } from './session-spawn.js';

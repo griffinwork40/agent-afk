@@ -154,7 +154,7 @@ function assertAfkBinExists(afkBin: string): void {
 function assertCredentialPresent(model: string): void {
   const provider = providerForModel(model);
   // Skip the check for non-Anthropic providers — they use their own credentials.
-  if (provider !== 'anthropic-direct') return;
+  if (provider !== 'anthropic') return;
 
   if (resolveAnthropicCredential()) return;
 

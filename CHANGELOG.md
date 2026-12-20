@@ -12,6 +12,9 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+### Changed
+- providers: `'anthropic'` is now the one canonical provider id for the Anthropic Messages API provider. `providerForModel()` returns `'anthropic'` for Claude models (it used to return `'anthropic-direct'`), and the provider instance's `name` is `'anthropic'`. The SDK exports two new types, `ProviderId` (canonical ids that routing returns: `anthropic`, `openai-compatible`, `xai`, `xai-oauth`) and `ProviderInput` (`ProviderId` plus the deprecated input aliases `anthropic-direct` and `openai-codex`). `BundledProviderName` stays as a deprecated alias of `ProviderInput`. `--provider anthropic-direct`, `AFK_PROVIDER=anthropic-direct` and slot `provider: "anthropic-direct"` keep working. Visible changes: trace `session_phase` `metadata.provider` and request-trace `provider` now say `anthropic`; `session_sealed.billing.*.byProvider` and subagent lifecycle billing record Anthropic usage under the `anthropic` key (traces written before this change keep `anthropic-direct`, so consumers that aggregate across old and new traces should treat both keys as the same provider); new session journals record `provider: "anthropic"` in their `meta` line; `afk config` shows `anthropic` on its provider line; the `--provider` error and help text list canonical names first, with aliases noted.
+
 ## [7.12.0] - 2026-12-18
 
 ### Added

@@ -92,7 +92,7 @@ export function resolveDaemonUsageTarget(
   chatgptSignedIn: () => boolean = () => resolveOpenAIAuth(apiKey).source === 'chatgpt-oauth',
 ): UsageTarget | null {
   const provider = providerForModel(model ?? 'sonnet');
-  if (provider === 'anthropic-direct') return ANTHROPIC_OAUTH;
+  if (provider === 'anthropic') return ANTHROPIC_OAUTH;
   if (provider === 'openai-compatible') {
     try {
       return chatgptSignedIn() ? CODEX_SUBSCRIPTION : null;
