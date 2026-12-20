@@ -119,7 +119,7 @@ describe('resolveOneShotTarget', () => {
 
   it('resolves an identity alias and passes a raw id through', () => {
     setSlotBindings({ ...DEFAULT_SLOT_BINDINGS });
-    expect(resolveOneShotTarget('opus')).toMatchObject({ model: CLAUDE_OPUS_ID, provider: 'anthropic-direct' });
+    expect(resolveOneShotTarget('opus')).toMatchObject({ model: CLAUDE_OPUS_ID, provider: 'anthropic' });
     expect(resolveOneShotTarget('gpt-4o-mini')).toMatchObject({ model: 'gpt-4o-mini', provider: 'openai-compatible' });
   });
 });
@@ -217,7 +217,7 @@ describe('routedOneShotWithStop — anthropic-direct branch', () => {
 
     const result = await routedOneShotWithStop({
       model: 'claude-haiku-4-5',
-      provider: 'anthropic-direct',
+      provider: 'anthropic',
       binding: {},
       system: 'sys',
       user: 'usr',
@@ -246,7 +246,7 @@ describe('routedOneShotWithStop — anthropic-direct branch', () => {
 
     await routedOneShotWithStop({
       model: 'claude-opus-5-5',
-      provider: 'anthropic-direct',
+      provider: 'anthropic',
       binding: { apiKey: 'sk-ant-explicit' },
       system: 'sys',
       user: 'usr',
@@ -269,7 +269,7 @@ describe('routedOneShotWithStop — anthropic-direct branch', () => {
 
     const result = await routedOneShotWithStop({
       model: 'claude-haiku-4-5',
-      provider: 'anthropic-direct',
+      provider: 'anthropic',
       binding: { apiKey: 'sk-ant-k' },
       system: 'sys',
       user: 'usr',
@@ -287,7 +287,7 @@ describe('routedOneShotWithStop — anthropic-direct branch', () => {
 
     await expect(routedOneShotWithStop({
       model: 'claude-haiku-4-5',
-      provider: 'anthropic-direct',
+      provider: 'anthropic',
       binding: { baseUrl: 'https://custom.proxy.example.com/v1' },
       system: 'sys',
       user: 'usr',
@@ -307,7 +307,7 @@ describe('routedOneShotWithStop — anthropic-direct branch', () => {
 
     const result = await routedOneShotWithStop({
       model: 'claude-haiku-4-5',
-      provider: 'anthropic-direct',
+      provider: 'anthropic',
       binding: { baseUrl: 'https://custom.proxy.example.com/v1', apiKey: 'sk-ant-custom' },
       system: 'sys',
       user: 'usr',
@@ -331,7 +331,7 @@ describe('routedOneShotWithStop — anthropic-direct branch', () => {
 
     await expect(routedOneShotWithStop({
       model: 'claude-haiku-4-5',
-      provider: 'anthropic-direct',
+      provider: 'anthropic',
       binding: {},
       system: 'sys',
       user: 'usr',

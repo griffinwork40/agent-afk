@@ -14,6 +14,7 @@ import { Composer } from './components/composer';
 import { ApprovalCards } from './components/approval-cards';
 import { MobileSidebar, HamburgerButton } from './components/mobile-sidebar';
 import { ToastProvider, useToast } from './components/toast';
+import { ErrorBoundary } from './components/error-boundary';
 import { useSessions } from './hooks/use-sessions';
 import { usePendingApprovals } from './hooks/use-pending-approvals';
 import { useTranscript } from './hooks/use-transcript';
@@ -22,9 +23,11 @@ import { useQueue } from './hooks/use-queue';
 import { useCommandOutputs } from './hooks/use-command-outputs';
 import { useSessionUrl } from './hooks/use-session-url';
 import { SessionContent } from './components/session-content';
+import { ConnectionBanner } from './components/connection-banner';
 import { ChoiceDialog } from './components/choice-dialog';
 import { CommandProgress } from './components/command-progress';
 import { apiFetch, ApiError } from './lib/api';
+import { useReportFailure } from './hooks/use-report-failure';
 import type { CommandResponse, ThinkingUiMode } from './types/command-wire';
 import { useRewind } from './hooks/use-rewind';
 import { useTabNotification } from './hooks/use-tab-notification';
@@ -46,6 +49,7 @@ function Dashboard() {
   const sessions = serverSessions.map((session) => ({ ...session, ...sessionUpdates[session.id] }));
   const { approvals, pendingSessionIds } = usePendingApprovals();
   const { toast } = useToast();
+  const reportFailure = useReportFailure();
 
   const [activeNav, setActiveNav] = useState('sessions');
   const [selectedSessionId, setSelectedSessionId] = useSessionUrl();
@@ -125,7 +129,7 @@ function Dashboard() {
   // A refused rewind (409) must surface, never fail silently.
   const rewindFailed = (err: unknown) => {
     const message = err instanceof ApiError && typeof err.body?.['message'] === 'string' ? err.body['message'] : err instanceof Error ? err.message : '';
-    toast(message ? `Could not rewind: ${message}` : 'Could not rewind', 'info');
+    toast(message ? `Could not rewind: ${message}` : 'Could not rewind', 'error');
   };
 
   const [selectedModel, setSelectedModel] = useState<string>();
@@ -189,11 +193,22 @@ function Dashboard() {
       setSelectedSessionId(result.session.id);
       refreshSessions();
     } catch (err) {
-      toast(err instanceof Error ? `Could not resume: ${err.message}` : 'Could not resume this session', 'info');
+      toast(err instanceof Error ? `Could not resume: ${err.message}` : 'Could not resume this session', 'error');
     }
   }, [toast, refreshSessions, setSelectedSessionId]);
 
   const handleNewSession = useCallback(async () => {
+    // D1: if we are already on an empty live session (no title, no turns yet),
+    // reuse it rather than piling up idle rows in the sidebar. A session is
+    // considered "empty" when it has no explicit title and the transcript has
+    // not received any items yet. This is the safer change vs. deferred
+    // server-creation because it requires no protocol change.
+    if (selectedSession?.mode === 'live' && !selectedSession.title && items.length === 0) {
+      setActiveNav('sessions');
+      setMobileSidebarOpen(false);
+      return;
+    }
+
     if (startingRef.current) return;
     startingRef.current = true;
     setStarting(true);
@@ -210,12 +225,13 @@ function Dashboard() {
       setNewSessionCwd((result.session as { cwd?: string }).cwd);
       await refreshSessions(); // the composer needs the new row; do not wait for the 5 s poll
     } catch (err) {
-      toast(err instanceof Error ? `Could not start chat: ${err.message}` : 'Could not start chat', 'info');
+      // D9: use reportFailure so raw JSON bodies are described, not surfaced verbatim.
+      reportFailure(err, { prefix: 'Could not start chat' });
     } finally {
       startingRef.current = false;
       setStarting(false);
     }
-  }, [selectedModel, setSelectedSessionId, refreshSessions, toast]);
+  }, [selectedModel, selectedSession, items, setSelectedSessionId, refreshSessions, reportFailure]);
 
   // Abort controller ref: abort in-flight POSTs when the session changes.
   const abortRef = useRef<AbortController | null>(null);
@@ -303,7 +319,9 @@ function Dashboard() {
           onNewSession={() => void handleNewSession()} starting={starting} />
       </MobileSidebar>
 
+      <ErrorBoundary label="this view" variant="pane" resetKey={`${activeNav}:${selectedSessionId ?? ''}`}>
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <ConnectionBanner />
         {/* Top bar */}
         <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b px-3 md:px-4">
           <div className="flex min-w-0 items-center gap-2">
@@ -355,6 +373,8 @@ function Dashboard() {
                   loading={loading}
                   sessions={sessions}
                   selectedSession={selectedSession}
+                  selectedSessionId={selectedSessionId}
+                  onCloseSession={() => setSelectedSessionId(null)}
                   items={items}
                   cmdItems={cmdItems}
                   totals={totals}
@@ -427,6 +447,7 @@ function Dashboard() {
             )}
         </div>
       </main>
+      </ErrorBoundary>
       {activeNav === 'sessions' && selectedSessionId && activeChoice &&
         <ChoiceDialog key={`${selectedSessionId}:${activeChoice.corrId}`} sessionId={selectedSessionId}
           request={activeChoice} onAnswered={() => setAnsweredChoice(`${selectedSessionId}:${activeChoice.corrId}`)} />}

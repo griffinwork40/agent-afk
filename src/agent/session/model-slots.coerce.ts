@@ -128,7 +128,7 @@ export function coerceSlotBindingInput(
       return {
         ok: false,
         error:
-          'model binding "provider" must be one of: anthropic, openai (aliases: anthropic-direct, openai-compatible)',
+          'model binding "provider" must be one of: anthropic, openai, chatgpt-oauth, xai, xai-oauth (aliases: anthropic-direct, openai-compatible)',
       };
     }
     binding.provider = provider;

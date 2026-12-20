@@ -32,7 +32,7 @@ function mkSelf(overrides: Partial<RuntimeSelf> = {}): RuntimeSelf {
     maxDepth: null,
     phaseRole: null,
     cwd: '/Users/me/project',
-    model: { provider: 'anthropic-direct', name: 'claude-sonnet-5' },
+    model: { provider: 'anthropic', name: 'claude-sonnet-5' },
     permissionMode: 'default',
     ...overrides,
   };

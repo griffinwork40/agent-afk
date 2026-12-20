@@ -174,6 +174,15 @@ describe('extractDocumentHandler', () => {
       const result = await extractDocumentHandler({ file_path: filePath }, signal);
       expect(result.content).toContain('word/document.xml not found');
     });
+
+    it('accepts path alias when file_path is absent', async () => {
+      const docx = buildDocx('<w:p><w:r><w:t>Alias Works</w:t></w:r></w:p>');
+      const filePath = join(tmpDir, 'alias.docx');
+      await fs.writeFile(filePath, docx);
+      const result = await extractDocumentHandler({ path: filePath }, signal);
+      expect(result.isError).not.toBe(true);
+      expect(result.content).toContain('Alias Works');
+    });
   });
 
   describe('.zip extraction', () => {

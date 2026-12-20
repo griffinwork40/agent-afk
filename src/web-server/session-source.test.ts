@@ -160,7 +160,7 @@ describe('listWebSessions', () => {
       surface: 'cli',
       cwd: '/tmp/alive',
       startedAt: new Date().toISOString(),
-      model: { provider: 'anthropic-direct', name: 'test-model' },
+      model: { provider: 'anthropic', name: 'test-model' },
       workspace: NULL_WS,
       pid: process.pid,
     });

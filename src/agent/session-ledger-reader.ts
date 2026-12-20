@@ -78,7 +78,9 @@ const POLL_INTERVAL_MS = 250;
  * - `fromStart: true` replays existing records first; otherwise starts at
  *   the current end of file (or 0 if the file doesn't exist yet).
  * - Reset seals are nonterminal; inode replacement (or shrink) rebases framing
- *   and offsets. Other `closed` records terminate the tail.
+ *   and offsets. Another `closed` terminates the tail only when it is the last
+ *   record in the file: a resumed session appends a `reopened` marker and its
+ *   new turns after the earlier `closed`, and those must still replay/stream.
  * - `fs.watch` on the ledger directory is the wakeup; a 250ms poll is the
  *   fallback — on macOS watch events are coalesced/dropped under load, so
  *   the poll floor is load-bearing, not belt-and-braces.
@@ -129,6 +131,7 @@ export async function* tailLedger(
 
   async function* readNewRecords(): AsyncGenerator<LedgerRecord> {
     let fd: fsp.FileHandle | null = null;
+    let heldClosed: LedgerRecord | null = null;
     try {
       fd = await fsp.open(ledgerPath, 'r');
       const stat = await fd.stat({ bigint: true });
@@ -153,9 +156,15 @@ export async function* tailLedger(
         // replacing the file. Existing readers must stay alive through that
         // interval, not send session_end.
         if (rec.kind === 'closed' && (rec.reason === 'reset' || rec.reason === 'rewind')) continue;
-        if (rec.kind === 'closed') sawClosed = true;
-        yield rec;
-        if (sawClosed) return;
+        // A resumed session appends after its earlier `closed`, so a `closed`
+        // ends the tail only when nothing follows it in the file.
+        if (heldClosed) yield heldClosed;
+        heldClosed = rec.kind === 'closed' ? rec : null;
+        if (!heldClosed) yield rec;
+      }
+      if (heldClosed) {
+        sawClosed = true;
+        yield heldClosed;
       }
     } catch (e) {
       if (!isErrnoCode(e, 'ENOENT')) {

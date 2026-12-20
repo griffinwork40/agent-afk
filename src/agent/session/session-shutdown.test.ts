@@ -81,7 +81,7 @@ describe('SessionShutdown — billing rollups on session_sealed (#3878)', () => 
     const { shutdown, writer } = sealWith(acc);
     await shutdown.dispatchOnce('close');
     const payload = sealedPayload(writer);
-    expect(payload.billing?.root?.byProvider['anthropic-direct']).toEqual({ uncachedInput: 10, cacheRead: 90, cacheWrite: 0, output: 2 });
+    expect(payload.billing?.root?.byProvider['anthropic']).toEqual({ uncachedInput: 10, cacheRead: 90, cacheWrite: 0, output: 2 });
     expect(payload.billing?.subagents?.total).toEqual({ uncachedInput: 40, cacheRead: 60, cacheWrite: 0, output: 5 });
     expect(SessionSealedPayloadSchema.safeParse(payload).success).toBe(true);
   });

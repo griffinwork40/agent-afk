@@ -70,13 +70,15 @@ describe('parseProvider — Agent tool allowlist wiring (PR #84)', () => {
     expect(parseProvider(undefined)).toBeUndefined();
   });
 
-  it("'anthropic' is a silent alias for anthropic-direct", () => {
-    const provider = parseProvider('anthropic');
-    expect(provider).toBeInstanceOf(AnthropicDirectProvider);
+  it("'anthropic' (canonical) and 'anthropic-direct' (legacy alias, any case) both build the Anthropic provider", () => {
+    expect(parseProvider('anthropic')).toBeInstanceOf(AnthropicDirectProvider);
+    expect(parseProvider('anthropic-direct')).toBeInstanceOf(AnthropicDirectProvider);
   });
 
   it('throws on an unknown provider, listing the valid set', () => {
     expect(() => parseProvider('bogus')).toThrow(/Invalid --provider value/);
+    // Canonical name first; the legacy alias is still listed.
+    expect(() => parseProvider('bogus')).toThrow(/Expected one of: anthropic, openai-compatible/);
     expect(() => parseProvider('bogus')).toThrow(/anthropic-direct/);
   });
 

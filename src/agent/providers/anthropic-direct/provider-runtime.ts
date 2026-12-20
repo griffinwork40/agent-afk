@@ -78,7 +78,7 @@ import { CLAUDE_SONNET_ID } from '../../session/model-slots.js';
 // Re-exported so the historical import path stays valid after the split.
 export { resolveUserSystem } from './provider-query-setup.js';
 
-const PROVIDER_NAME = 'anthropic-direct';
+const PROVIDER_NAME = 'anthropic';
 // Contract: a query arriving with no model resolves to whatever the `sonnet`
 // alias and the `medium` tier resolve to. Delegating to CLAUDE_SONNET_ID makes
 // that structural rather than a hand-synced duplicate literal — bumping the
