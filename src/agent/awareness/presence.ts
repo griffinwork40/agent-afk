@@ -22,7 +22,7 @@
 
 import { mkdir, writeFile, unlink, readdir, readFile } from 'fs/promises';
 import { unlinkSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
-import { atomicWriteFileAsync } from '../../utils/atomic-write.js';
+import { atomicWriteFile, atomicWriteFileAsync } from '../../utils/atomic-write.js';
 import { join } from 'path';
 import { getPresenceDir } from '../../paths.js';
 import type { RuntimeWorkspace } from './types.js';
@@ -586,7 +586,10 @@ export function patchPresenceFileSync(sessionId: string, patch: (record: Presenc
     const filePath = presenceFilePath(sessionId);
     const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as PresenceFileInfo;
     patch(parsed);
-    writeFileSync(filePath, JSON.stringify(parsed, null, 2), { encoding: 'utf8', mode: 0o600 });
+    // Use temp-file + rename so a reaper delete between the read and the write
+    // cannot resurrect a stale record (the rename is atomic; a missing dest is
+    // fine — the record lands or it does not). See advisory #5940 item 3.
+    atomicWriteFile(filePath, JSON.stringify(parsed, null, 2), { mode: 0o600, mkdirp: false });
   } catch {
     // Swallow — best-effort.
   }
