@@ -34,7 +34,7 @@ function setup(cwd?: string, readRoots?: string[]) {
   const session = setUpQuerySession(
     ctx,
     { prompt: (async function* () { yield { content: 'inspect cwd' }; })(), config },
-    'anthropic-direct',
+    'anthropic',
     'claude-sonnet-4-5',
   );
   return { ctx, build, session };

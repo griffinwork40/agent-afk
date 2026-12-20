@@ -44,7 +44,7 @@ import type { SubagentExecutor } from './subagent-executor.js';
 
 const WS_TOOLS = ['workspace_publish', 'workspace_query'];
 const ROUTES = [
-  ['anthropic-direct', 'sonnet'],
+  ['anthropic', 'sonnet'],
   ['openai-compatible', 'gpt-4o'],
 ] as const;
 

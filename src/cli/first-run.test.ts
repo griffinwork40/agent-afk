@@ -23,7 +23,7 @@ vi.mock('../agent/providers/index.js', async (importOriginal) => {
   const original = await importOriginal<typeof import('../agent/providers/index.js')>();
   return {
     ...original,
-    providerForModel: vi.fn(() => 'anthropic-direct'),
+    providerForModel: vi.fn(() => 'anthropic'),
   };
 });
 
@@ -115,7 +115,7 @@ describe('runFirstRunDetector', () => {
   it.each(['daemon', 'farm'])('never prompts unattended %s even with terminals', async (name) => {
     vi.mocked(loadCredential).mockReturnValue(undefined);
     vi.mocked(preloadClaudeKeychainOAuth).mockResolvedValue(undefined);
-    vi.mocked(providerForModel).mockReturnValue('anthropic-direct');
+    vi.mocked(providerForModel).mockReturnValue('anthropic');
     Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
     await runFirstRunDetector(commandFor(name));
     expect(runAuthWizard).not.toHaveBeenCalled();
@@ -125,7 +125,7 @@ describe('runFirstRunDetector', () => {
   it('refuses a service-like redirected stdout even when stdin is a terminal', async () => {
     vi.mocked(loadCredential).mockReturnValue(undefined);
     vi.mocked(preloadClaudeKeychainOAuth).mockResolvedValue(undefined);
-    vi.mocked(providerForModel).mockReturnValue('anthropic-direct');
+    vi.mocked(providerForModel).mockReturnValue('anthropic');
     Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
     Object.defineProperty(process.stdout, 'isTTY', { value: false, configurable: true });
     await runFirstRunDetector(commandFor());
@@ -136,7 +136,7 @@ describe('runFirstRunDetector', () => {
 
   it('skips the wizard when a credential is already present', async () => {
     vi.mocked(loadCredential).mockReturnValue('sk-ant-api03-existing-key');
-    vi.mocked(providerForModel).mockReturnValue('anthropic-direct');
+    vi.mocked(providerForModel).mockReturnValue('anthropic');
 
     await runFirstRunDetector(commandFor());
 
@@ -160,7 +160,7 @@ describe('runFirstRunDetector', () => {
 
   it('writes to stderr and exits 1 when no credential and non-TTY', async () => {
     vi.mocked(loadCredential).mockReturnValue(undefined);
-    vi.mocked(providerForModel).mockReturnValue('anthropic-direct');
+    vi.mocked(providerForModel).mockReturnValue('anthropic');
 
     // Force non-TTY environment
     Object.defineProperty(process.stdin, 'isTTY', {
@@ -180,7 +180,7 @@ describe('runFirstRunDetector', () => {
 
   it('calls runAuthWizard and does not exit when no credential and TTY', async () => {
     vi.mocked(loadCredential).mockReturnValue(undefined);
-    vi.mocked(providerForModel).mockReturnValue('anthropic-direct');
+    vi.mocked(providerForModel).mockReturnValue('anthropic');
     vi.mocked(runAuthWizard).mockResolvedValue(undefined);
 
     // Force TTY environment
@@ -198,7 +198,7 @@ describe('runFirstRunDetector', () => {
 
   it('refreshes the keychain OAuth token BEFORE the sync credential read', async () => {
     const order: string[] = [];
-    vi.mocked(providerForModel).mockReturnValue('anthropic-direct');
+    vi.mocked(providerForModel).mockReturnValue('anthropic');
     vi.mocked(preloadClaudeKeychainOAuth).mockImplementation(async () => {
       order.push('preload');
       return undefined;
@@ -210,7 +210,7 @@ describe('runFirstRunDetector', () => {
 
     await runFirstRunDetector(commandFor('daemon'));
 
-    expect(preloadClaudeKeychainOAuth).toHaveBeenCalledWith('anthropic-direct');
+    expect(preloadClaudeKeychainOAuth).toHaveBeenCalledWith('anthropic');
     expect(order).toEqual(['preload', 'loadCredential']);
   });
 
@@ -219,7 +219,7 @@ describe('runFirstRunDetector', () => {
     // loadCredential() return undefined, so before this fix the non-TTY daemon
     // exited(1) here — before the command action's own refresh could run. The
     // preload now writes a fresh token back so the post-preload read succeeds.
-    vi.mocked(providerForModel).mockReturnValue('anthropic-direct');
+    vi.mocked(providerForModel).mockReturnValue('anthropic');
     let refreshed = false;
     vi.mocked(preloadClaudeKeychainOAuth).mockImplementation(async () => {
       refreshed = true;
@@ -241,7 +241,7 @@ describe('runFirstRunDetector', () => {
   });
 
   it('uses the refreshed token when credential-store write-back fails', async () => {
-    vi.mocked(providerForModel).mockReturnValue('anthropic-direct');
+    vi.mocked(providerForModel).mockReturnValue('anthropic');
     vi.mocked(preloadClaudeKeychainOAuth).mockResolvedValue({ token: 'sk-ant-oat01-fresh', status: 'refreshed' as const });
     vi.mocked(loadCredential).mockReturnValue(undefined);
     Object.defineProperty(process.stdin, 'isTTY', {
@@ -262,7 +262,7 @@ describe('runFirstRunDetector', () => {
     // (e.g. not yet expired). `refreshedToken` is truthy so `credential` is set
     // and `if (credential) return` fires before the unusable-login gate — the
     // wizard must NOT be called and the process must NOT exit.
-    vi.mocked(providerForModel).mockReturnValue('anthropic-direct');
+    vi.mocked(providerForModel).mockReturnValue('anthropic');
     vi.mocked(preloadClaudeKeychainOAuth).mockResolvedValue({
       token: 'tok-valid',
       status: 'refresh-failed' as const,
@@ -289,7 +289,7 @@ describe('runFirstRunDetector', () => {
 
   function stubNoCredential() {
     vi.mocked(loadCredential).mockReturnValue(undefined);
-    vi.mocked(providerForModel).mockReturnValue('anthropic-direct');
+    vi.mocked(providerForModel).mockReturnValue('anthropic');
     Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
   }
 
@@ -343,7 +343,7 @@ describe('runFirstRunDetector', () => {
 
   it('unattended: an unusable stored login keeps the original prefix and adds the reason', async () => {
     vi.mocked(loadCredential).mockReturnValue(undefined);
-    vi.mocked(providerForModel).mockReturnValue('anthropic-direct');
+    vi.mocked(providerForModel).mockReturnValue('anthropic');
     vi.mocked(preloadClaudeKeychainOAuth).mockResolvedValue({ status: 'unreadable' });
     Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
 

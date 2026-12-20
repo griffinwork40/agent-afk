@@ -584,6 +584,8 @@ describe('SessionOwner.create — enableFileCheckpointing wiring (#4271)', () =>
       systemPromptSource: undefined,
       traceWriter: undefined,
       mcpManager: undefined,
+      // create() hands executors.setDefaultSubagentModel to the session control.
+      executors: {},
       __bindSession: vi.fn(),
     } as unknown as wiringMod.WebSessionWiringInternal);
 

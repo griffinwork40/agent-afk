@@ -193,7 +193,7 @@ describe('AgentSession — cross-provider switch via ProviderRouter', () => {
       expect(anthropicCreateMock).toHaveBeenCalledTimes(1);
 
       // The factory was invoked at least once for each family.
-      expect(factoryCalls).toContain('anthropic-direct');
+      expect(factoryCalls).toContain('anthropic');
       expect(factoryCalls).toContain('openai-compatible');
 
       // Turn count survived the provider swap (not reset by family switch).

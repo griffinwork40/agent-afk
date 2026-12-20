@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Cpu, Keyboard, Info, FolderOpen, Globe } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
+import { describeFailure } from '@/lib/describe-failure';
 import { cn } from '@/lib/utils';
 import type { ModelInfo, DaemonStatus, ConfigInfo } from '@/types/api';
 
@@ -158,7 +159,7 @@ export function SettingsView() {
   useEffect(() => {
     let cancelled = false;
 
-    const toErr = (e: unknown) => (e instanceof Error ? e.message : 'Failed to load');
+    const toErr = (e: unknown) => `Failed to load: ${describeFailure(e).message}`;
 
     Promise.all([
       apiFetch<ConfigInfo>('/api/config').then(
@@ -203,7 +204,9 @@ export function SettingsView() {
 
       {/* Model configuration */}
       <Section icon={Cpu} title="Model">
-        <Row label="Default model" value={cfg ? cfg.model : loading} mono />
+        {/* D3: show launchModel (the --model flag) when present; fall back to
+            the env/config default for older server builds that omit it. */}
+        <Row label="Default model" value={cfg ? (cfg.launchModel ?? cfg.model) : loading} mono />
         {data.modelsError ? (
           <div className="px-4 py-3 text-xs text-status-failed">{data.modelsError}</div>
         ) : data.models === null ? (

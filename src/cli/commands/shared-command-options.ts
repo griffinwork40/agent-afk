@@ -86,7 +86,7 @@ export function applySharedChatOptions(
       parseThemeFlag,
     )
     .option('--max-output-tokens <n|max>', "Per-response output cap ('max' = model ceiling). Env: AFK_MAX_OUTPUT_TOKENS")
-    .option('--provider <name>', 'Provider to use: anthropic|anthropic-direct|openai|openai-compatible|xai|xai-oauth. Default: auto-selected by model')
+    .option('--provider <name>', 'Provider to use: anthropic|openai-compatible|openai|xai|xai-oauth (alias: anthropic-direct). Default: auto-selected by model')
     .option('--dump-prompt [path]', 'Dump resolved SDK prompt+options+provenance to file (default: ~/.afk/logs/prompt-dump-<ISO>.json) or "stderr"')
     .option(
       '-w, --worktree [branch]',

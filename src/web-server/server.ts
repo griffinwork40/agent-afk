@@ -49,8 +49,8 @@ import { resumeStoredSessionById } from './session-owner.lifecycle.js';
 import { wireWsTransport } from './ws-transport.js';
 import { RateLimiter } from './rate-limit.js';
 
-import { errorMessage } from '../utils/errors.js';
 import { readBody } from './server.body.js';
+import { HttpError } from './http-error.js';
 
 export const DEFAULT_WEB_PORT = 4141;
 export const DEFAULT_WEB_HOST = '127.0.0.1';
@@ -203,9 +203,15 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
         res.end();
         return;
       }
+      if (err instanceof HttpError) {
+        sendJson(res, err.status, err.envelope);
+        return;
+      }
+      // Never reflect internal error details to the browser — log server-side only.
+      console.error('[web] unhandled dispatch error:', err);
       sendJson(res, 500, {
         error: 'internal',
-        message: errorMessage(err),
+        message: 'An unexpected error occurred. Check the server log for details.',
       });
     });
   });
@@ -463,7 +469,9 @@ async function dispatch(
 
   // ---- config route --------------------------------------------------------
   if (path === '/api/config' && method === 'GET') {
-    handleGetConfig(res, port, host);
+    // D3: pass the server's launch model so Settings shows what --model was
+    // actually used, not the env/config default which may differ.
+    handleGetConfig(res, port, host, owner?.defaultModel);
     return;
   }
 

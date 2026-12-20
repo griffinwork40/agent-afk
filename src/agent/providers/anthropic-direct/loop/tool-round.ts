@@ -207,7 +207,7 @@ export async function* runToolRound(
       // so we cannot deliver the notice — emit an observable trace event instead.
       void emitSessionPhase(input.traceWriter, {
         phase: 'round_cap_notice_dropped',
-        metadata: { provider: 'anthropic-direct', round: turn.iterations },
+        metadata: { provider: 'anthropic', round: turn.iterations },
       });
     }
   }

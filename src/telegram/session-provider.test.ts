@@ -42,7 +42,7 @@ function permissionsOf(provider: unknown): { allowedTools?: string[] } | undefin
 
 describe('buildTelegramProvider — permission allowlist (#5275)', () => {
   it('passes an allowlist for the anthropic-direct family', () => {
-    const provider = buildTelegramProvider(makeCtx(), executors, 'anthropic-direct');
+    const provider = buildTelegramProvider(makeCtx(), executors, 'anthropic');
     const perms = permissionsOf(provider);
     expect(perms?.allowedTools).toBeDefined();
     expect(Array.isArray(perms?.allowedTools)).toBe(true);
@@ -73,7 +73,7 @@ describe('buildTelegramProvider — permission allowlist (#5275)', () => {
     vi.stubEnv('OPENAI_API_KEY', 'sk-test');
     vi.stubEnv('XAI_API_KEY', 'xai-test');
     const ctx = makeCtx();
-    const anthropic = permissionsOf(buildTelegramProvider(ctx, executors, 'anthropic-direct'));
+    const anthropic = permissionsOf(buildTelegramProvider(ctx, executors, 'anthropic'));
     const openai = permissionsOf(buildTelegramProvider(ctx, executors, 'openai-compatible'));
     const xai = permissionsOf(buildTelegramProvider(ctx, executors, 'xai'));
     expect(new Set(anthropic?.allowedTools)).toEqual(new Set(openai?.allowedTools));
@@ -85,7 +85,7 @@ describe('buildTelegramProvider — permission allowlist (#5275)', () => {
     vi.stubEnv('OPENAI_API_KEY', 'sk-test');
     vi.stubEnv('XAI_API_KEY', 'xai-test');
     const ctx = makeCtx({ mcpManager: { getMcpToolWireNames: () => ['mcp__custom__op'] } as never });
-    for (const family of ['anthropic-direct', 'openai-compatible', 'xai'] as const) {
+    for (const family of ['anthropic', 'openai-compatible', 'xai'] as const) {
       const perms = permissionsOf(buildTelegramProvider(ctx, executors, family));
       expect(perms?.allowedTools).toContain('mcp__custom__op');
     }

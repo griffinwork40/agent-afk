@@ -43,7 +43,7 @@ export function prepareTurnRequest(input: TurnRequestInput): {
 } {
   const decision = input.fastModeController?.snapshotTurn({
     resolvedModelId: input.model,
-    providerFamily: 'anthropic-direct',
+    providerFamily: 'anthropic',
     hasCustomEndpoint: input.baseUrl !== undefined,
     executionPath: 'top-level',
   });

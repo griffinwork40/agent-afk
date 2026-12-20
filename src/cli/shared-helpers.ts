@@ -1,6 +1,7 @@
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { ProviderRouteHints } from '../agent/providers/index.js';
+import { normalizeProviderId } from '../agent/providers/provider-id.js';
 import type { AgentModelInput, ThinkingConfig, EffortLevel } from '../agent/types.js';
 import { loadOpenAICredential, resolveCredentialForModel } from '../agent/auth/credential-resolver.js';
 import { env } from '../config/env.js';
@@ -352,8 +353,7 @@ export function activateDumpPrompt(
   // openai-compatible and other non-Anthropic providers will not produce a dump file.
   if (
     provider !== undefined &&
-    provider !== 'anthropic' &&
-    provider !== 'anthropic-direct'
+    normalizeProviderId(provider) !== 'anthropic'
   ) {
     console.error(
       `[--dump-prompt] WARNING: active provider (${provider}) does not support prompt dumping. No file will be written.`,

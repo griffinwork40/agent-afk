@@ -119,7 +119,8 @@ export interface ProviderUsage {
  * calls; hit rate = `cacheRead / (uncachedInput + cacheRead + cacheWrite)`.
  *
  * `provider` is one of:
- *   - `'anthropic-direct'` — Anthropic Messages API adapter.
+ *   - `'anthropic'` — Anthropic Messages API adapter (sessions recorded
+ *     before the canonical-id change used `'anthropic-direct'`).
  *   - `'openai-compatible'` — OpenAI-compatible adapter.
  *   - `'mixed'` — sentinel emitted by `sumBillingUsage` when two records from
  *     different providers are summed (e.g. a multi-provider child session).

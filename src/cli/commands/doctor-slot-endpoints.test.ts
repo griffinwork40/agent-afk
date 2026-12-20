@@ -145,7 +145,7 @@ describe('checkSlotEndpoints', () => {
     const checks = await checkSlotEndpoints({
       bindings: slots({ local: { id: 'local-foo', baseUrl: `${base}/ok/v1` } }),
       fetchImpl: fetchImpl as unknown as typeof fetch,
-      routeOf: routed('anthropic-direct'),
+      routeOf: routed('anthropic'),
     });
     expect(checks).toEqual([]);
     expect(fetchImpl).not.toHaveBeenCalled();
@@ -242,7 +242,7 @@ describe('checkSlotEndpoints', () => {
 
     expect(lastAuthHeader()).toBeUndefined();
     expect(checks[0]!.detail).toContain('auth unverified');
-    expect(checks[0]!.detail).toContain('anthropic-direct endpoint');
+    expect(checks[0]!.detail).toContain('with a anthropic endpoint');
     expect(allText(checks)).not.toContain(SECRET);
   });
 

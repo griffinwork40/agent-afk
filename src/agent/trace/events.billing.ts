@@ -58,8 +58,9 @@ export type BillingRollupSnapshot = z.infer<typeof BillingRollupSchema>;
  */
 export interface SubagentBillingFields {
   /**
-   * Bundled provider family that served this child (`anthropic-direct` |
-   * `openai-compatible` | `mixed`), from its billing usage. `'mixed'` is
+   * Bundled provider family that served this child (`anthropic` |
+   * `openai-compatible` | `mixed`; traces written before the canonical-id
+   * change carry `anthropic-direct`), from its billing usage. `'mixed'` is
    * emitted when the child's turns spanned more than one provider family.
    * Absent when the provider reported no usage.
    */

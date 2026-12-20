@@ -18,6 +18,7 @@ import { card } from '../render.js';
 import { commitBlockAbove } from './commit-block.js';
 import { StreamingMarkdownRenderer } from '../markdown-stream.js';
 import { syntheticResult, formatDoneSummary } from './stream-renderer-source.js';
+import { detectBlocked, messageText } from '../../agent/subagent/result.blocked.js';
 import type { OrchestratorCtx } from './stream-renderer-orchestrator.js';
 import { setComposedOverlay } from './stream-renderer-orchestrator.js';
 import {
@@ -138,6 +139,8 @@ export function handleSubagentEvent(
       return;
 
     case 'message':
+      // Last message wins: the child's final answer decides the Done row glyph.
+      source.blocked = detectBlocked(messageText(event.message.content)) !== undefined;
       return;
 
     case 'error':
