@@ -65,7 +65,19 @@ function gitDenial(checkout: string, cwd: string, argv: readonly string[]): stri
 // Every directory the shell might be in. A `cd` that can fail leaves the old
 // directory possible too, so later selectors are checked against all of them.
 type Cwds = readonly string[];
-interface ShellState { cwds: Cwds; oldpwd: Cwds | undefined; dirs: Cwds[]; vars: Map<string, string> }
+interface ShellState {
+  cwds: Cwds; oldpwd: Cwds | undefined; dirs: Cwds[]; vars: Map<string, string>;
+  /** Physical paths `mkdir` created earlier; shared with subshells, like the filesystem. */
+  created: Set<string>;
+  cdVarsTouched: boolean;
+}
+// Each `cd` into a missing directory keeps the old one possible too, so the set
+// can double per `cd`. Past this many candidates, refuse rather than spend
+// seconds of synchronous stat/realpath before spawn.
+const MAX_CWDS = 16;
+// `cd`/`pushd` resolve through CDPATH and `cd -` through OLDPWD; once a script
+// touches either, its destinations are no longer predictable.
+const CD_VARS = /\b(?:CDPATH|OLDPWD)\b/;
 
 const firstDenial = (checkout: string, cwds: Cwds): string | undefined =>
   cwds.map(cwd => checkoutDenial(checkout, cwd)).find(Boolean);
@@ -75,20 +87,35 @@ const isDir = (target: string): boolean => {
   try { return statSync(target).isDirectory(); } catch { return false; }
 };
 
+/** Record `mkdir [-p] [-m mode] dir…` targets (and their missing parents) as existing. */
+function recordMkdir(state: ShellState, cwds: Cwds, argv: readonly string[]): void {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === '-m' || arg === '--mode') { i++; continue; }
+    if (arg.startsWith('-') || arg.includes('$') || arg.includes('`')) continue;
+    for (const cwd of cwds) {
+      for (let dir = physicalPath(cwd, arg); !isDir(dir) && !state.created.has(dir); dir = path.dirname(dir)) {
+        state.created.add(dir);
+      }
+    }
+  }
+}
+
 /** The directories a `cd`/`pushd` may leave the shell in, or a denial string. */
 function destination(state: ShellState, cmd: string, dir: string | undefined): Cwds | string | undefined {
   if (cmd === 'pushd' && dir === undefined) return state.dirs.at(-1); // swap with the stack top
   if (cmd === 'cd' && dir === '-') return state.oldpwd ?? unresolved('cd -');
+  const exists = (target: string): boolean => state.created.has(target) || isDir(target);
   if (dir === undefined || dir === '~' || dir.startsWith('~/')) {
     const home = physicalPath(homedir(), dir && dir.length > 1 ? dir.slice(2) : '.');
-    return isDir(home) ? [home] : [...state.cwds, home];
+    return exists(home) ? [home] : [...state.cwds, home];
   }
   if (dir.startsWith('~') || dir.includes('$') || dir.includes('`') || (cmd === 'pushd' && /^[+-]\d+$/.test(dir))) {
     return unresolved(`${cmd} ${dir}`);
   }
   const targets = state.cwds.map(cwd => physicalPath(cwd, dir));
-  // `cd missing` fails and stays put; a target the script creates first may succeed.
-  return targets.every(isDir) ? targets : [...state.cwds, ...targets];
+  // `cd missing` fails and stays put; a target created by an unparsed command may succeed.
+  return targets.every(exists) ? targets : [...state.cwds, ...targets];
 }
 
 function changeDir(checkout: string, state: ShellState, cmd: string, dir: string | undefined): string | undefined {
@@ -96,6 +123,7 @@ function changeDir(checkout: string, state: ShellState, cmd: string, dir: string
   if (dest === undefined) return undefined;
   if (typeof dest === 'string') return dest;
   const next = [...new Set(dest)];
+  if (next.length > MAX_CWDS) return unresolved(`${cmd} ${dir ?? ''}`.trimEnd());
   const denial = firstDenial(checkout, next);
   if (denial) return denial;
   if (cmd === 'pushd') {
@@ -109,8 +137,10 @@ function changeDir(checkout: string, state: ShellState, cmd: string, dir: string
 
 function checkSegment(checkout: string, state: ShellState, words: readonly string[]): string | undefined {
   const prefix = /^(?:if|then|else|elif|while|until|do|!|\{)$/.test(words[0]!);
+  if (words.some(word => CD_VARS.test(word))) state.cdVarsTouched = true;
   const segment = resolveSegment(prefix ? words.slice(1) : words, state.vars);
   if (!segment) return undefined;
+  if (segment.splitString) return unresolved('env -S');
   // `env -C dir cmd` / `sudo -D dir cmd` run cmd elsewhere without moving the shell.
   let cwds = state.cwds;
   for (const dir of segment.chdirs ?? []) {
@@ -131,15 +161,18 @@ function checkSegment(checkout: string, state: ShellState, words: readonly strin
       const top = state.dirs.pop();
       if (top) { state.oldpwd = state.cwds; state.cwds = top; }
     }
+  } else if (cmd === 'mkdir') {
+    recordMkdir(state, cwds, segment.argv);
   } else if (cmd === 'cd' || cmd === 'pushd') {
     if (segment.chdirs) return unresolved(`${cmd} under a directory-switching wrapper`);
+    if (state.cdVarsTouched) return unresolved(`${cmd} after CDPATH/OLDPWD is set`);
     return changeDir(checkout, state, cmd, segment.argv.find(arg => !/^(?:--|-[LPe@n]+)$/.test(arg)));
   }
   return undefined;
 }
 
 function checkScript(command: string, checkout: string, cwd: string): string | undefined {
-  let state: ShellState = { cwds: [cwd], oldpwd: undefined, dirs: [], vars: new Map() };
+  let state: ShellState = { cwds: [cwd], oldpwd: undefined, dirs: [], vars: new Map(), created: new Set(), cdVarsTouched: false };
   const parents: ShellState[] = [];
   for (const words of tokenizeSegments(command, { literalPaths: true, subshells: true })) {
     if (words === '(') {

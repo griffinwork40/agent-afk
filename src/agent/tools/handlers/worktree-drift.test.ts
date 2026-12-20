@@ -158,12 +158,29 @@ describe('pre-spawn checkout drift', () => {
     'env --chdir=.. git status',
     'env -C src -C ../.. git status',
     'sudo -D .. git status',
+    'builtin cd ..',
+    'env -S "git -C .. status"',
+    'env -iC .. git status',
+    'env -i -C.. git status',
+    'true | # c\ncd src\ngit -C .. status',
+    'CDPATH=..; cd child-other',
+    'export CDPATH=..; cd child-other',
+    'cd src/deep; OLDPWD=../../..; cd -',
+    Array.from({ length: 20 }, (_, i) => `cd missing${i}`).join('; '),
   ])('checks drift from the restored directory: %s', async command => {
     const start = vi.fn(() => { throw new Error('unexpected spawn'); });
     const context = { ...ctx, processJobs: { start } as never };
     const result = await bashHandler({ command, run_in_background: true }, signal, context);
     expect(result.content).toContain('isolated worktree');
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it('bounds the cost of many cds into missing directories', async () => {
+    const command = Array.from({ length: 20 }, (_, i) => `cd missing${i}`).join('; ');
+    const startedAt = performance.now();
+    const result = await bashHandler({ command, run_in_background: true }, signal, ctx);
+    expect(performance.now() - startedAt).toBeLessThan(100);
+    expect(result.content).toContain('cannot be resolved');
   });
 
   it('allows own selectors, linked git metadata, command arguments and reads', async () => {
@@ -183,6 +200,8 @@ describe('pre-spawn checkout drift', () => {
       `cat '${primary}/note'`, `echo "cd ${primary}"`, 'git diff -C HEAD', 'git commit -C HEAD',
       'cd src; cd -; git -C . status', 'cd src; cd -; cd src', 'env -C src git -C .. status',
       'true |& cat; git status', 'echo ok 2>&1 | cat; cd src', 'sleep 1 &>/dev/null; cd src',
+      'mkdir -p build && cd build && cd .. && ls', 'mkdir -p a/b && cd a/b && cd ../.. && git status',
+      'echo "# not a comment" && cd src', 'cd src # cd ../..',
       `git -C ${own.replace(/\\/g, '\\\\').replace(/ /g, '\\ ')} status`, `cat <<'EOF'\ncd '${primary}'\nEOF`,
     ]) {
       start.mockClear();
