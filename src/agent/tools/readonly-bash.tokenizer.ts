@@ -60,7 +60,8 @@ const XARGS_OPERAND_OPTS = new Set([
   '-n', '--max-args', '-P', '--max-procs', '-s', '--max-chars', '-d', '--delimiter', '--process-slot-var',
 ]);
 
-type ShellSegment = string[] | '(' | ')';
+// `&&`/`||` (subshells mode only) mark the next command as conditional.
+type ShellSegment = string[] | '(' | ')' | '&&' | '||';
 type TokenizeOptions = { literalPaths?: boolean; subshells?: boolean };
 
 /**
@@ -102,9 +103,12 @@ export function tokenizeSegments(command: string, options?: TokenizeOptions): Sh
   const substitution = (inner: string): void => {
     // The checkout guard needs the cwd at expansion time, not at script end.
     if (!options?.subshells) { subs.push(inner); return; }
+    const marker = segments.at(-1);
     segments.push('(');
     for (const part of tokenizeSegments(inner, options)) segments.push(part);
     segments.push(')');
+    // The enclosing command is still the one after `&&`/`||`.
+    if (marker === '&&' || marker === '||') segments.push(marker);
   };
   const readSubstitution = (start: number): number => {
     // start points just past the opening `(`; return index just past the `)`.
@@ -133,7 +137,10 @@ export function tokenizeSegments(command: string, options?: TokenizeOptions): Sh
     const ch = command[i]!;
     // Only the checkout guard needs path spelling. Preserve the original
     // classifier semantics for every other caller.
-    if (options?.literalPaths && ch === '\\' && /[ \t\n]/.test(command[i + 1] ?? '')) {
+    // An unquoted backslash quotes the next character (POSIX: `.\.` is `..`).
+    // Windows shells may read it as a separator, so there only whitespace escapes.
+    if (options?.literalPaths && ch === '\\' && i + 1 < n
+      && (process.platform !== 'win32' || /[ \t\n]/.test(command[i + 1]!))) {
       if (command[i + 1] !== '\n') { tok += command[i + 1]; hasTok = true; }
       i += 2;
       continue;
@@ -159,8 +166,11 @@ export function tokenizeSegments(command: string, options?: TokenizeOptions): Sh
       i++;
       while (i < n && command[i] !== '"') {
         if (command[i] === '$' && command[i + 1] === '(') {
+          // Keep a marker so the guard sees an unresolvable word, not an empty one.
+          if (options?.literalPaths) tok += '$';
           i = readSubstitution(i + 2);
         } else if (command[i] === '`') {
+          if (options?.literalPaths) tok += '`';
           i++;
           let inner = '';
           while (i < n && command[i] !== '`') {
@@ -195,6 +205,13 @@ export function tokenizeSegments(command: string, options?: TokenizeOptions): Sh
       continue;
     }
     if (ch === ';' || ch === '\n' || ch === '&' || ch === '|' || ch === '(' || ch === ')') {
+      const andOr = options?.subshells && (ch === '&' || ch === '|') && command[i + 1] === ch;
+      if (andOr) {
+        endSeg();
+        segments.push(ch === '&' ? '&&' : '||');
+        i += 2;
+        continue;
+      }
       const pipe = options?.subshells && ch === '|' && command[i + 1] !== '|' && command[i - 1] !== '|';
       // A lone `&` (not `&&`, `>&`, `&>` or `|&`) runs the job in a subshell.
       const background = options?.subshells && ch === '&'
