@@ -79,6 +79,7 @@ import { TurnAccumulator } from './loop/turn-accumulator.js';
 import { TurnTrace } from '../shared/turn-trace.js';
 import { applyBeforeNextRound } from './loop/inter-round.js';
 import { relieveChildContextPressure } from './loop/context-relief.js';
+import { recoverTruncatedToolUse } from './loop/truncation-recovery.js';
 import { assertNever } from '../../../utils/type-guards.js';
 // ---------------------------------------------------------------------------
 // Inter-round helpers: extracted to keep runTurn under the 200-line ceiling
@@ -215,6 +216,7 @@ export async function* runTurn(
   // is evaluated per-turn, not per-round.
   let stopHookContinuation = 0;
   let pendingNudge: string | undefined;
+  const truncRecovery = { consecutive: 0 }; // #5905: consecutive truncation recoveries
 
   const maxIterations = resolveMaxToolIterations(input.maxToolUseIterations);
   // TIME sibling of the round cap: `0`/unset means no soft deadline (the
@@ -369,8 +371,12 @@ export async function* runTurn(
     const result = turnResult!;
 
     recordRoundUsage(input, result, turn);
+    if (!isTruncationStopReason(result.stopReason)) truncRecovery.consecutive = 0; // completed reply resets the bound
 
     if (result.stopReason !== 'tool_use') {
+      // #5905: a truncation that cut off a tool call gets a bounded re-prompt.
+      pendingNudge = recoverTruncatedToolUse(input, result, turn.windDownReason !== null, truncRecovery);
+      if (pendingNudge !== undefined) continue;
       // stop-hook-continuation rule: delegate to the extracted seam helper so
       // runTurn stays under the 200-line ceiling. See applyStopHookSeam above.
       const seamOutcome = yield* applyStopHookSeam(input, result, turn, stopHookContinuation);

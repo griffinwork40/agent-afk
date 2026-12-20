@@ -159,6 +159,9 @@ export const SessionPhaseNameSchema = z.enum([
   // allow injection. See SessionPhaseName JSDoc in types.session-phase.ts.
   // metadata: { provider, round }
   'round_cap_notice_dropped',
+  // Same-turn recovery after a truncation cut off a tool call (#5905).
+  // metadata: { provider, attempt, toolNames, stopReason }. Must mirror types.session-phase.ts.
+  'truncation_recovery',
   // Continuation chain settling ended degraded (continuation-dispatch.ts).
   // metadata: { chainId, childId, reason }. Must mirror types.session-phase.ts.
   'continuation_settle_degraded',
