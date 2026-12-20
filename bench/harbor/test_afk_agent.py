@@ -53,6 +53,8 @@ def _make_agent(
     max_budget_usd: str | None = None,
     afk_version: str | None = None,
     context_window: int | None = None,
+    bind_all_slots: bool | str | None = None,
+    max_output_tokens: int | str | None = None,
     model_name: str | None = None,
     api_key: str | None = "test-key",
     logs_dir: Path | None = None,
@@ -77,13 +79,17 @@ def _make_agent(
 
     agent = AfkAgent.__new__(AfkAgent)
     # Manually set required attributes that BaseInstalledAgent.__init__ would set
-    from bench.harbor.afk_config import validate_context_window
+    from bench.harbor.afk_config import (
+        validate_bind_all_slots, validate_context_window, validate_max_output_tokens,
+    )
     agent._variant = variant
     agent._max_turns = int(max_turns)
     agent._effort = effort
     agent._max_budget_usd = max_budget_usd
     agent._afk_version = afk_version
     agent._context_window = validate_context_window(context_window)
+    agent._bind_all_slots = validate_bind_all_slots(bind_all_slots, agent._context_window)
+    agent._max_output_tokens = validate_max_output_tokens(max_output_tokens, agent._context_window)
     agent._last_done_metadata = None
     agent.logs_dir = logs_dir
     agent.environment_logs_dir = Path("/logs/agent")
@@ -612,6 +618,115 @@ class TestBuildConfigWriteCommand:
 
 
 # ---------------------------------------------------------------------------
+# Tests: bind_all_slots — keep subagents on the model under test
+# ---------------------------------------------------------------------------
+
+def _config_from(cmd: str) -> dict:
+    import re
+    match = re.search(r"printf '%s' '(.+)' >", cmd)
+    assert match
+    return json.loads(match.group(1))
+
+
+class TestBindAllSlots:
+    def _cmd(self, **kw):
+        from bench.harbor.afk_config import build_config_write_command
+        return build_config_write_command(
+            afk_home="/logs/agent", model_id="local-model", context_window=262144, **kw
+        )
+
+    def test_default_binds_only_local(self):
+        assert list(_config_from(self._cmd())["models"]) == ["local"]
+
+    def test_enabled_binds_every_slot_to_the_same_model(self):
+        models = _config_from(self._cmd(bind_all_slots=True))["models"]
+        assert sorted(models) == ["large", "local", "medium", "small", "subagent"]
+        for binding in models.values():
+            assert binding == {
+                "id": "local-model", "provider": "openai", "contextWindow": 262144,
+            }
+
+    def test_slot_names_match_afk_source(self):
+        """ALL_SLOTS must track SLOT_NAMES in src/agent/session/model-slots.ts."""
+        import re
+        from bench.harbor.afk_config import ALL_SLOTS
+        src = (Path(__file__).resolve().parents[2]
+               / "src/agent/session/model-slots.ts").read_text()
+        match = re.search(r"SLOT_NAMES: readonly SlotName\[\] = \[([^\]]+)\]", src)
+        assert match
+        assert tuple(re.findall(r"'([a-z]+)'", match.group(1))) == ALL_SLOTS
+
+    @pytest.mark.parametrize("value,expected", [
+        (None, False), (False, False), (True, True),
+        ("true", True), ("True", True), ("1", True), ("false", False), ("0", False),
+    ])
+    def test_validate_coerces(self, value, expected):
+        from bench.harbor.afk_config import validate_bind_all_slots
+        assert validate_bind_all_slots(value, 262144) is expected
+
+    def test_validate_rejects_garbage(self):
+        from bench.harbor.afk_config import validate_bind_all_slots
+        with pytest.raises(ValueError, match="true or false"):
+            validate_bind_all_slots("maybe", 262144)
+
+    def test_validate_requires_context_window(self):
+        from bench.harbor.afk_config import validate_bind_all_slots
+        with pytest.raises(ValueError, match="requires context_window"):
+            validate_bind_all_slots(True, None)
+
+    def test_agent_kwarg_is_stored(self):
+        agent = _make_agent(context_window=262144, bind_all_slots="true")
+        assert agent._bind_all_slots is True
+
+
+class TestMaxOutputTokens:
+    def _cmd(self, **kw):
+        from bench.harbor.afk_config import build_config_write_command
+        return build_config_write_command(
+            afk_home="/logs/agent", model_id="local-model", context_window=262144, **kw
+        )
+
+    def test_absent_by_default(self):
+        assert "maxOutputTokens" not in _config_from(self._cmd())["models"]["local"]
+
+    def test_written_to_the_local_binding(self):
+        cfg = _config_from(self._cmd(max_output_tokens=16000))
+        assert cfg["models"]["local"]["maxOutputTokens"] == 16000
+
+    def test_written_to_every_slot_with_bind_all_slots(self):
+        models = _config_from(self._cmd(max_output_tokens=16000, bind_all_slots=True))["models"]
+        assert {b["maxOutputTokens"] for b in models.values()} == {16000}
+        assert len(models) == 5
+
+    def test_key_name_matches_afk_source(self):
+        """afk reads `maxOutputTokens` from the slot binding; keep the spelling in sync."""
+        src = (Path(__file__).resolve().parents[2]
+               / "src/agent/session/model-slots.ts").read_text()
+        assert "obj['maxOutputTokens']" in src
+
+    @pytest.mark.parametrize("value,expected", [(None, None), (16000, 16000), ("16000", 16000)])
+    def test_validate_accepts(self, value, expected):
+        from bench.harbor.afk_config import validate_max_output_tokens
+        assert validate_max_output_tokens(value, 262144) == expected
+
+    @pytest.mark.parametrize("value,cw,match", [
+        ("lots", 262144, "positive integer"),
+        (0, 262144, "> 0"),
+        (-5, 262144, "> 0"),
+        (16000, None, "requires context_window"),
+        (262144, 262144, "below context_window"),
+    ])
+    def test_validate_rejects(self, value, cw, match):
+        from bench.harbor.afk_config import validate_max_output_tokens
+        with pytest.raises(ValueError, match=match):
+            validate_max_output_tokens(value, cw)
+
+    def test_agent_kwarg_is_stored(self):
+        agent = _make_agent(context_window=262144, max_output_tokens="16000")
+        assert agent._max_output_tokens == 16000
+
+
+# ---------------------------------------------------------------------------
 # Tests: god variant — instruction prefix and env
 # ---------------------------------------------------------------------------
 
@@ -688,38 +803,98 @@ class TestGodVariant:
 
 
 # ---------------------------------------------------------------------------
-# Tests: AfkBudgetCapError — ERROR_PATTERNS classification
+# Tests: AfkBudgetCapError — _classify_exec_error classification
 # ---------------------------------------------------------------------------
 
+def _make_classify_result(stdout: str) -> Any:
+    r = MagicMock()
+    r.stdout = stdout
+    r.stderr = ""
+    r.return_code = 1
+    return r
+
+
+def _make_classify_agent():
+    """Minimal AfkAgent with logger and compiled patterns for _classify_exec_error."""
+    import logging, re as _re
+    from bench.harbor.afk_agent import AfkAgent
+    from harbor.agents.installed.base import BaseInstalledAgent
+    mock_conn = MagicMock()
+    mock_conn.api_key = "test-key"
+    mock_conn.configured_base_url = None
+    mock_conn.provider = None
+    mc_patcher = patch.object(
+        AfkAgent, "model_connection",
+        new_callable=lambda: property(lambda self: mock_conn),
+    )
+    mc_patcher.start()
+    agent = AfkAgent.__new__(AfkAgent)
+    mc_patcher.stop()
+    agent.options = None
+    agent.logger = logging.getLogger("test.classify")
+    agent._compiled_error_patterns = [
+        (_re.compile(p.pattern, _re.IGNORECASE), p.exception)
+        for p in BaseInstalledAgent.ERROR_PATTERNS
+    ]
+    return agent
+
+
 class TestAfkBudgetCapError:
-    """AfkBudgetCapError must be in AfkAgent.ERROR_PATTERNS so that the
-    budget-cap exit message is classified as behaviour, not infra failure."""
+    """AfkBudgetCapError is raised by AfkAgent._classify_exec_error, which
+    checks for a structural budget event before the base-class regex scan."""
 
-    def test_budget_cap_in_error_patterns(self):
-        from bench.harbor.afk_agent import AfkAgent, AfkBudgetCapError
-        pattern_exceptions = [p.exception for p in AfkAgent.ERROR_PATTERNS]
-        assert AfkBudgetCapError in pattern_exceptions
+    def test_override_exists(self):
+        """AfkAgent must override _classify_exec_error (not just ERROR_PATTERNS)."""
+        from bench.harbor.afk_agent import AfkAgent
+        assert "_classify_exec_error" in AfkAgent.__dict__
 
-    def test_budget_cap_pattern_matches_afk_message(self):
-        import re
-        from bench.harbor.afk_agent import AfkAgent, AfkBudgetCapError
-        # Find the pattern for AfkBudgetCapError
-        pattern = next(
-            p.pattern for p in AfkAgent.ERROR_PATTERNS
-            if p.exception is AfkBudgetCapError
-        )
-        compiled = re.compile(pattern, re.IGNORECASE)
-        # Exact message from src/cli/errors/classifier.ts:120
+    def test_budget_error_event_classified(self):
+        """stream-json error event with name BudgetExceededError -> AfkBudgetCapError."""
+        import json
+        from bench.harbor.afk_agent import AfkBudgetCapError
+        event = json.dumps({"type": "error", "error": {
+            "name": "BudgetExceededError",
+            "message": "Budget ceiling reached: $3.00 cumulative >= $3.00 limit",
+        }})
+        agent = _make_classify_agent()
+        exc = agent._classify_exec_error("afk", _make_classify_result(event))
+        assert isinstance(exc, AfkBudgetCapError)
+
+    def test_legacy_plain_text_classified(self):
+        """src/cli/errors/classifier.ts:120 phrase -> AfkBudgetCapError."""
+        from bench.harbor.afk_agent import AfkBudgetCapError
         msg = "Session stopped: cost ceiling reached ($3.1416 of $5.0000 limit)."
-        assert compiled.search(msg), f"Pattern {pattern!r} did not match: {msg!r}"
+        agent = _make_classify_agent()
+        exc = agent._classify_exec_error("afk", _make_classify_result(msg))
+        assert isinstance(exc, AfkBudgetCapError)
 
-    def test_budget_cap_pattern_does_not_match_unrelated(self):
-        import re
-        from bench.harbor.afk_agent import AfkAgent, AfkBudgetCapError
-        pattern = next(
-            p.pattern for p in AfkAgent.ERROR_PATTERNS
-            if p.exception is AfkBudgetCapError
-        )
-        compiled = re.compile(pattern, re.IGNORECASE)
-        assert not compiled.search("Session stopped: timeout after 900s")
-        assert not compiled.search("API Error: 500 Internal server error")
+    def test_chunk_prose_not_classified_as_budget(self):
+        """Model prose in a chunk event must not trigger AfkBudgetCapError."""
+        import json
+        from bench.harbor.afk_agent import AfkBudgetCapError
+        chunk = json.dumps({"type": "chunk", "chunk": {"type": "content",
+            "content": "BudgetExceededError Budget ceiling reached"}})
+        agent = _make_classify_agent()
+        exc = agent._classify_exec_error("afk", _make_classify_result(chunk))
+        assert not isinstance(exc, AfkBudgetCapError)
+
+    def test_budget_event_wins_over_later_rate_limit(self):
+        """Budget event before rate-limit line -> AfkBudgetCapError (not rate-limit)."""
+        import json
+        from bench.harbor.afk_agent import AfkBudgetCapError
+        event = json.dumps({"type": "error", "error": {
+            "name": "BudgetExceededError", "message": "Budget ceiling reached"}})
+        stdout = event + "\nRate limit reached. Retrying in 2s..."
+        agent = _make_classify_agent()
+        exc = agent._classify_exec_error("afk", _make_classify_result(stdout))
+        assert isinstance(exc, AfkBudgetCapError)
+
+    def test_unrelated_messages_not_classified(self):
+        """Timeout and server-error messages must not trigger AfkBudgetCapError."""
+        from bench.harbor.afk_agent import AfkBudgetCapError
+        for msg in ("Session stopped: timeout after 900s",
+                    "API Error: 500 Internal server error"):
+            agent = _make_classify_agent()
+            exc = agent._classify_exec_error("afk", _make_classify_result(msg))
+            assert not isinstance(exc, AfkBudgetCapError), \
+                f"Must not be AfkBudgetCapError for: {msg!r}"

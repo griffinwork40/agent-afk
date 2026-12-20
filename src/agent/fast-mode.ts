@@ -1,3 +1,5 @@
+import type { ProviderId } from './providers/provider-id.js';
+
 export type FastModePreference = 'on' | 'off';
 export type FastExecutionPath =
   | 'top-level' | 'child' | 'subagent' | 'skill' | 'compaction'
@@ -40,10 +42,10 @@ export type FastTurnDecision = FastModeStatus;
  * only `'openai-compatible'` appears in this set. Both ChatGPT-OAuth and
  * API-key OpenAI sessions share the same provider-family string.
  */
-const FAST_CAPABLE_PROVIDERS = new Set([
-  'anthropic-direct',
+const FAST_CAPABLE_PROVIDERS = new Set<string>([
+  'anthropic',
   'openai-compatible',
-]);
+] satisfies ProviderId[]);
 
 /**
  * Anthropic: supported Opus models for the Fast tier.
@@ -91,7 +93,7 @@ export function resolveFastModeStatus(
   if (context.executionPath !== 'top-level') return Object.freeze({ preference, effective: false, reason: 'excluded-execution-path' });
 
   // Per-provider model eligibility.
-  if (context.providerFamily === 'anthropic-direct') {
+  if (context.providerFamily === 'anthropic') {
     if (!SUPPORTED_OPUS.test(context.resolvedModelId)) return Object.freeze({ preference, effective: false, reason: 'unsupported-model' });
   } else if (context.providerFamily === 'openai-compatible') {
     if (!isOpenAIModelEligible(context)) return Object.freeze({ preference, effective: false, reason: 'unsupported-model' });

@@ -15,7 +15,7 @@ function attentionOf(provider: unknown, opts: Record<string, unknown>): UserAtte
 }
 
 const providers = [
-  ['anthropic-direct', () => new AnthropicDirectProvider()],
+  ['anthropic', () => new AnthropicDirectProvider()],
   ['openai-compatible', () => new OpenAICompatibleProvider({})],
 ] as const;
 

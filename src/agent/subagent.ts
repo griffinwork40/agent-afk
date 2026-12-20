@@ -35,7 +35,7 @@ import { isScratchDisposable } from './worktree/worktree-scratch.js';
 import { extractWorktreePath, isWorktreeCwd } from './manifest/worktree.js';
 import { type ReadScopeInputs } from './subagent-read-scope.js';
 import { resolveReadScope, composeWriteRoots } from './subagent/resolve-fork-scope.js';
-import { providerForModel, type BundledProviderName } from './providers/index.js';
+import { providerForModel, type ProviderId } from './providers/index.js';
 import { validatePhaseRole } from './subagent/fork-validation.js';
 import { assembleChildConfig, type ParentForkFields } from './subagent/fork-child-config.js';
 import { buildForkModelFallback } from './subagent/fork-model-fallback.js';
@@ -99,7 +99,7 @@ export class SubagentManager {
   // Derived once from options.parentModel (constructor). Source of truth for
   // the both-direction cross-provider credential gate in forkSubagent —
   // avoids guessing the parent's provider from the key's shape at fork time.
-  private readonly parentProvider: BundledProviderName | undefined;
+  private readonly parentProvider: ProviderId | undefined;
   // Parent session model string, retained for the #652 cross-provider child
   // model coercion in forkSubagent: coerceCrossProviderChildModel needs the
   // concrete parent model as the OpenAI/gpt substitute target, not just the
@@ -155,7 +155,7 @@ export class SubagentManager {
     this.parentBaseUrl = options.baseUrl;
     this.parentProvider =
       effectiveModel !== undefined ? providerForModel(effectiveModel) : undefined;
-    this.parentModel = effectiveModel;
+    this.parentModel = options.sessionModel ?? effectiveModel; // #652 substitute: the model the session runs
     this.parentCwd = options.cwd;
     this.parentReadRoots = options.parentReadRoots;
     this.parentRootSessionId = options.parentRootSessionId;

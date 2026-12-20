@@ -29,7 +29,7 @@ export async function checkAnthropicCredential(): Promise<AnthropicCredentialSta
   // comes from THIS invocation's own refresh attempt, not the process-global
   // `lastClaudeLoginStatus()` which is overwritten by every session in the
   // process (Telegram bot, daemon, SDK embedder).
-  const primeResult = await preloadClaudeKeychainOAuth('anthropic-direct');
+  const primeResult = await preloadClaudeKeychainOAuth('anthropic');
   const cred = resolveAnthropicCredential();
   if (cred) return { ok: true, source: cred.source };
   return {

@@ -2405,6 +2405,26 @@ describe('SessionToolDispatcher grant API', () => {
     expect(capturedContext?.env).toEqual({ PLUGIN_ROOT: '/fake/plugin' });
   });
 
+  it('handlerContext forwards fork identity (root/subagent/parent ids) for read_journal aliases', async () => {
+    let capturedContext: import('./types.js').ToolHandlerContext | undefined;
+    const capturingHandler: import('./types.js').ToolHandler = async (_input, _signal, ctx) => {
+      capturedContext = ctx;
+      return { content: 'ok' };
+    };
+    const d = new SessionToolDispatcher({
+      handlers: new Map([['capture', capturingHandler]]),
+      schemas: [],
+      permissions: { allowedTools: ['capture'] },
+      sessionId: 'root-sdk', rootSessionId: 'root-sdk', subagentId: 'child-1797524441035-5', parentSessionId: 'root-sdk',
+    });
+
+    await d.execute(makeCall({ name: 'capture' }));
+
+    expect(capturedContext).toMatchObject({
+      sessionId: 'root-sdk', rootSessionId: 'root-sdk', subagentId: 'child-1797524441035-5', parentSessionId: 'root-sdk',
+    });
+  });
+
   it('handlerContext omits env when opts.env is unset (back-compat)', async () => {
     let capturedContext: import('./types.js').ToolHandlerContext | undefined;
     const capturingHandler: import('./types.js').ToolHandler = async (_input, _signal, ctx) => {

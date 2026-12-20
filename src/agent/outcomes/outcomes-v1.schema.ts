@@ -69,7 +69,7 @@ export const OutcomesV1Schema = z.object({
   filesChangedTruncated: z.boolean(),
   schedules: z.array(OutcomeScheduleSchema),
   services: z.array(OutcomeServiceSchema),
-  terminalState: z.enum(['done', 'blocked', 'asking', 'interrupted']).nullable(),
+  terminalState: z.enum(['done', 'blocked', 'asking', 'interrupted', 'waiting']).nullable(),
 });
 
 export type OutcomesV1 = z.infer<typeof OutcomesV1Schema>;

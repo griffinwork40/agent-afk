@@ -27,7 +27,7 @@ export function registerStatusCommand(program: Command): void {
         // Quick test: create and close a session using the resolved provider.
         // Both openai-compatible and anthropic-direct construct synchronously
         // — no real wire call happens before close().
-        const isOpenAI = provider === 'openai-compatible' || provider === 'openai-codex';
+        const isOpenAI = provider === 'openai-compatible';
         const isXai = provider === 'xai' || provider === 'xai-oauth';
         const session = new AgentSession({
           // Use the fastest model per provider for the check.

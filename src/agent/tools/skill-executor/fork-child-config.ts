@@ -12,6 +12,7 @@
  */
 
 import { SubagentManager } from '../../subagent.js';
+import { coerceCrossProviderChildModel } from '../../subagent/child-model-fallback.js';
 import { chainCanUseTool, childGateFor, skillChildOrigin } from '../nesting.can-use-tool.js';
 import { resolveChildManagerReadRoots } from '../../subagent-read-scope.js';
 import type { AgentConfig } from '../../types/config-types.js';
@@ -59,9 +60,11 @@ function buildSkillChildManager(
   currentCwd: string | undefined,
   childInheritedReadRoots: string[] | undefined,
   rootSessionId: string | undefined,
+  sessionModel: string | undefined,
 ): SubagentManager {
   return new SubagentManager({
     parentAbortSignal: signal,
+    ...(sessionModel !== undefined ? { sessionModel } : {}), // #652 coercion substitute
     ...(ctx.onSubagentSucceeded !== undefined ? { onSubagentSucceeded: ctx.onSubagentSucceeded } : {}),
     ...(ctx.traceWriter !== undefined ? { traceWriter: ctx.traceWriter } : {}),
     // Trace origin (#469): inherit the owning surface like traceWriter/cwd so
@@ -201,7 +204,13 @@ export function buildForkedChildConfig(
   // child executor, and the nested skill executor so every descendant credits
   // artifacts to the root record (child-attribution.ts).
   const rootSessionId = ctx.parentRootSessionId ?? ctx.parentSession.sessionId;
-  const childManager = buildSkillChildManager(ctx, signal, currentCwd, childInheritedReadRoots, rootSessionId);
+  // #652: the model this skill child EFFECTIVELY runs — its fork manager
+  // (fork-dispatch.ts, sessionModel = ctx.defaultModel) coerces a Claude child
+  // forced onto openai-compatible to the session model. Its own `agent` forks
+  // need that as their substitute, mirroring subagent/child-config.helpers.ts.
+  const effectiveChildModel = childConfig.model === undefined ? undefined
+    : coerceCrossProviderChildModel(String(childConfig.model), ctx.defaultModel).model;
+  const childManager = buildSkillChildManager(ctx, signal, currentCwd, childInheritedReadRoots, rootSessionId, effectiveChildModel);
   // `journalView` IS the executor's parent: the caller backfills its
   // `sessionId` + `messageJournal` after the fork returns (fork-dispatch.ts).
   const childExecutor = new SubagentExecutor({
@@ -279,7 +288,7 @@ export function buildForkedChildConfig(
     // dispatch `agent_type`-named sub-agents. The child's model becomes
     // the grandchildren's `inherit` anchor.
     ...(ctx.agentRegistry !== undefined ? { agentRegistry: ctx.agentRegistry } : {}),
-    ...(childConfig.model !== undefined ? { parentModel: childConfig.model } : {}),
+    ...(effectiveChildModel !== undefined ? { parentModel: effectiveChildModel } : {}),
   });
   // Read-scope inheritance (#547): hand THIS child's read scope to the
   // grandchild SkillExecutor so its own skill forks inherit ⊇ it.

@@ -253,19 +253,50 @@ async function* attemptSignatureRetry(
     const retryEvents = yield* awaitCreateWithThrottleSignals(
       RequestTrace.open(request, () => {
         RequestTrace.connectionRetry();
-        return createWithEndpointSemaphore(input, input.client, retryParams, input.headers, retryStall.signal, input.signal, traceConnectionRetry(input), traceConnectionLifecycle(input));
+        return createWithEndpointSemaphore(input, input.client, retryParams, input.headers, retryStall.signal, input.signal, traceConnectionRetry(input), traceConnectionLifecycle(input),
+          // Persistent-deadline gate: recheck after each backoff sleep inside the
+          // signature-retry connection so a re-send past the deadline surfaces
+          // 'deadline' cleanly instead of sending a stale request.
+          input.beforeTurnEnd?.shouldStopRound
+            ? async () => !!(await input.beforeTurnEnd!.shouldStopRound!(0, input.signal))
+            : undefined,
+        );
       }),
       input,
       extendOnThrottle(retryTtfb),
     );
     return { kind: 'opened', events: retryEvents, ttfb: retryTtfb, stall: retryStall, requestStartedAt, request };
-  } catch {
+  } catch (err) {
     // Retry also failed — dispose fresh watchdogs and return null so the caller
     // surfaces the original error unchanged.
     retryTtfb.dispose();
     retryStall.dispose();
+    // Persistent deadline fired during the retry connection phase: rethrow so
+    // handleSignatureRetry can emit turn.completed cleanly (#5815).
+    if (err instanceof ConnectionDeadlineError) throw err;
     return null;
   }
+}
+
+/** A null result leaves the original signature error for openRound to surface. */
+async function* handleSignatureRetry(
+  input: RunTurnInput,
+  turn: TurnAccumulator,
+  ttfbTimeoutMs: number,
+  stallTimeoutMs: number,
+  requestStartedAt: number,
+  request: RequestTrace | undefined,
+): AsyncGenerator<ProviderEvent, OpenRoundTransport | { kind: 'terminated' } | null, void> {
+  try {
+    const hit = yield* attemptSignatureRetry(input, ttfbTimeoutMs, stallTimeoutMs, requestStartedAt, request);
+    if (hit !== null || !input.signal.aborted) return hit;
+    request?.end('aborted');
+  } catch (err) {
+    if (!(err instanceof ConnectionDeadlineError)) throw err;
+    request?.end('deadline');
+  }
+  yield { type: 'turn.completed', usage: turn.terminalUsage(), sessionId: input.ctx.sessionId };
+  return { kind: 'terminated' };
 }
 
 /** Everything the connection phase needs from the enclosing turn. */
@@ -411,7 +442,7 @@ export async function* openRound({
   // report time-to-first-byte for THIS model API call.
   const requestStartedAt = Date.now();
   const request = input.traceWriter && turn.requests.start(
-    input.traceWriter, 'anthropic-direct', input.model, input.subagentId, input.effort, requestStartedAt,
+    input.traceWriter, 'anthropic', input.model, input.subagentId, input.effort, requestStartedAt,
   );
   let handedOff = false;
   // Arm the TTFB stall timer for THIS round. `ttfb.signal` is the request
@@ -516,13 +547,10 @@ export async function* openRound({
     }
     const e = annotateFastError(err, input.fastMode === true);
     if (isInvalidSignatureError(e)) {
-      const hit = yield* attemptSignatureRetry(input, ttfbTimeoutMs, stallTimeoutMs, requestStartedAt, request);
-      if (hit !== null) { handedOff = true; return hit; }
-      // A user interrupt during the retry is a clean stop, not the stale 400.
-      if (input.signal.aborted) {
-        request?.end('aborted');
-        yield { type: 'turn.completed', usage: turn.terminalUsage(), sessionId: input.ctx.sessionId };
-        return { kind: 'terminated' };
+      const result = yield* handleSignatureRetry(input, turn, ttfbTimeoutMs, stallTimeoutMs, requestStartedAt, request);
+      if (result !== null) {
+        handedOff = result.kind === 'opened';
+        return result;
       }
     }
     if (e.message.includes('thinking')) {

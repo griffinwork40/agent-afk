@@ -38,14 +38,26 @@ vi.mock('../../../trace/emit.js', () => ({
   emitCompaction: emitCompactionMock,
 }));
 
-vi.mock('../../shared/compaction.js', () => ({
-  runCompactionCore: runCompactionCoreMock,
-  readKeepLastN: () => 2,
-  readShrinkFraction: () => 0.5,
-  resolveMicrocompactOptions: () => ({ thresholdBytes: 10_000, keepLast: 1, delegationThresholdBytes: 5_000 }),
-  wrapTranscriptForSummary: (t: string) => t,
-  summarizerInputCharBudget: summarizerInputCharBudgetMock,
-  COMPACT_SUMMARY_MAX_TOKENS: 2_000,
+vi.mock('../../shared/compaction.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../shared/compaction.js')>();
+  return {
+    ...actual,
+    runCompactionCore: runCompactionCoreMock,
+    readKeepLastN: () => 2,
+    readShrinkFraction: () => 0.5,
+    wrapTranscriptForSummary: (t: string) => t,
+    summarizerInputCharBudget: summarizerInputCharBudgetMock,
+    COMPACT_SUMMARY_MAX_TOKENS: 2_000,
+  };
+});
+
+vi.mock('../../shared/compaction.provider-helpers.js', () => ({
+  readMicrocompactOptionsFromEnv: () => ({ thresholdBytes: 10_000, keepLast: 1, delegationThresholdBytes: 5_000 }),
+  buildOnCompactionSuccess: vi.fn((emitFn: (...args: unknown[]) => unknown, traceWriter: unknown, trigger: string) =>
+    (info: Record<string, unknown>) => {
+      void emitFn(traceWriter, { trigger, ...info });
+    }),
+  applyMicrocompactionFallback: vi.fn((_messages: unknown, result: unknown) => result),
 }));
 
 vi.mock('../../shared/compact-summarizer.js', () => ({
@@ -200,7 +212,7 @@ describe('compactHistory: compaction trace trigger', () => {
     expect(runCompactionCoreMock.mock.calls[0]?.[0]).toMatchObject({ summarizerInputMaxChars: 300_000 });
     // The budget must be sized from the resolved summarizer model (the default
     // Anthropic compact model here), on the API-tier table, not the session model.
-    expect(resolveSummarizerWindowMock).toHaveBeenCalledWith('anthropic-direct', undefined, {
+    expect(resolveSummarizerWindowMock).toHaveBeenCalledWith('anthropic', undefined, {
       model: 'claude-haiku-4-5-20251001',
       subscriptionPath: false,
     });

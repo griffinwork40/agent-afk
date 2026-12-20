@@ -65,7 +65,7 @@ async function writeInitialPresence(sessionId: string = SESSION_ID): Promise<voi
     surface: 'cli',
     cwd: '/tmp/test',
     startedAt: new Date().toISOString(),
-    model: { provider: 'anthropic-direct', name: 'test-model' },
+    model: { provider: 'anthropic', name: 'test-model' },
     workspace: NULL_WS,
     pid: process.pid,
   });

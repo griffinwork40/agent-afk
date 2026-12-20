@@ -37,7 +37,7 @@ function makeMock(handler: ExecHandler): MockExecFile {
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** Build a git worktree list --porcelain output block */
+/** Build a git worktree list --porcelain output block (newline-delimited) */
 function worktreeBlock(opts: {
   path: string;
   head?: string;
@@ -57,6 +57,31 @@ function worktreeBlock(opts: {
   if (opts.locked) lines.push('locked');
   if (opts.prunable) lines.push('prunable');
   return lines.join('\n');
+}
+
+/** Build a git worktree list --porcelain -z output block (NUL-delimited lines) */
+function worktreeBlockNul(opts: {
+  path: string;
+  head?: string;
+  branch?: string;
+  locked?: boolean;
+  lockReason?: string;
+  prunable?: boolean;
+  isBare?: boolean;
+}): string {
+  const lines: string[] = [];
+  lines.push(`worktree ${opts.path}`);
+  lines.push(`HEAD ${opts.head ?? 'abc1234abc1234abc1234abc1234abc1234abc1234'}`);
+  if (opts.isBare) {
+    lines.push('bare');
+  } else {
+    lines.push(`branch ${opts.branch ?? 'refs/heads/afk/test-branch'}`);
+  }
+  if (opts.locked) {
+    lines.push(opts.lockReason ? `locked ${opts.lockReason}` : 'locked');
+  }
+  if (opts.prunable) lines.push('prunable');
+  return lines.join('\0');
 }
 
 /**
@@ -1004,13 +1029,13 @@ describe('foreign-orphaned-registration', () => {
   it('detects orphaned registration outside .afk-worktrees/', async () => {
     const foreignPath = join(repoRoot, '..', 'afk-foreign-ghost-unlocked');
 
-    const mainBlock = worktreeBlock({ path: repoRoot });
-    const foreignBlock = worktreeBlock({ path: foreignPath, head: 'fff111' });
-    const porcelainOut = `${mainBlock}\n\n${foreignBlock}\n`;
+    const mainBlock = worktreeBlockNul({ path: repoRoot });
+    const foreignBlock = worktreeBlockNul({ path: foreignPath, head: 'fff111' });
+    const nulOut = `${mainBlock}\0\0${foreignBlock}\0\0`;
 
     const mock = makeMock(async ({ args }) => {
-      if (args.includes('list') && args.includes('--porcelain')) {
-        return { stdout: porcelainOut, stderr: '' };
+      if (args.includes('list') && args.includes('--porcelain') && args.includes('-z')) {
+        return { stdout: nulOut, stderr: '' };
       }
       return { stdout: '', stderr: '' };
     });
@@ -1035,17 +1060,21 @@ describe('foreign-orphaned-registration', () => {
     // never global `git worktree prune`.
     const foreignPath = join(repoRoot, '..', 'afk-foreign-ghost-locked');
 
-    const mainBlock = worktreeBlock({ path: repoRoot });
-    // Build the block manually with an explicit afk: lockReason so the engine
+    const mainBlock = worktreeBlockNul({ path: repoRoot });
+    // Build the block with an explicit afk: lockReason so the engine
     // recognises it as its own and proceeds with unlock+remove.
-    const foreignBlock =
-      `worktree ${foreignPath}\nHEAD fff222\nbranch refs/heads/afk/test-branch\n` +
-      `locked afk: isolated-worktree preserved (commits-ahead)`;
-    const porcelainOut = `${mainBlock}\n\n${foreignBlock}\n`;
+    const foreignBlock = worktreeBlockNul({
+      path: foreignPath,
+      head: 'fff222',
+      branch: 'refs/heads/afk/test-branch',
+      locked: true,
+      lockReason: 'afk: isolated-worktree preserved (commits-ahead)',
+    });
+    const nulOut = `${mainBlock}\0\0${foreignBlock}\0\0`;
 
     const mock = makeMock(async ({ args }) => {
-      if (args.includes('list') && args.includes('--porcelain')) {
-        return { stdout: porcelainOut, stderr: '' };
+      if (args.includes('list') && args.includes('--porcelain') && args.includes('-z')) {
+        return { stdout: nulOut, stderr: '' };
       }
       return { stdout: '', stderr: '' };
     });
@@ -1092,13 +1121,13 @@ describe('foreign-orphaned-registration', () => {
   it('skips unlock and removal in dry-run mode', async () => {
     const foreignPath = join(repoRoot, '..', 'afk-foreign-ghost-dryrun');
 
-    const mainBlock = worktreeBlock({ path: repoRoot });
-    const foreignBlock = worktreeBlock({ path: foreignPath, head: 'fff333', locked: true });
-    const porcelainOut = `${mainBlock}\n\n${foreignBlock}\n`;
+    const mainBlock = worktreeBlockNul({ path: repoRoot });
+    const foreignBlock = worktreeBlockNul({ path: foreignPath, head: 'fff333', locked: true });
+    const nulOut = `${mainBlock}\0\0${foreignBlock}\0\0`;
 
     const mock = makeMock(async ({ args }) => {
-      if (args.includes('list') && args.includes('--porcelain')) {
-        return { stdout: porcelainOut, stderr: '' };
+      if (args.includes('list') && args.includes('--porcelain') && args.includes('-z')) {
+        return { stdout: nulOut, stderr: '' };
       }
       return { stdout: '', stderr: '' };
     });
@@ -2228,7 +2257,7 @@ describe('dead-owner — live-session protection', () => {
       surface: 'cli',
       cwd: repoRoot, // stale launch dir, NOT the worktree
       startedAt: new Date().toISOString(),
-      model: { provider: 'anthropic-direct', name: 'test-model' },
+      model: { provider: 'anthropic', name: 'test-model' },
       workspace: { branch: null, headSha: null, dirty: null, dirtyCount: null, remoteUrl: null },
       pid: process.pid, // alive — this test process
     });
@@ -2304,7 +2333,7 @@ describe('dead-owner — live-session protection', () => {
       surface: 'cli',
       cwd: worktreePath, // live session working INSIDE the worktree
       startedAt: new Date().toISOString(),
-      model: { provider: 'anthropic-direct', name: 'test-model' },
+      model: { provider: 'anthropic', name: 'test-model' },
       workspace: { branch: null, headSha: null, dirty: null, dirtyCount: null, remoteUrl: null },
       pid: process.pid, // alive — this test process
     });

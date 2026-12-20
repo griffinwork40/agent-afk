@@ -16,11 +16,12 @@
  */
 
 import type { SlotProvider } from './model-slots.js';
+import type { ProviderId } from '../providers/provider-id.js';
 
-export type SlotEndpointRoute = 'anthropic-direct' | 'openai-compatible' | 'xai';
+export type SlotEndpointRoute = Extract<ProviderId, 'anthropic' | 'openai-compatible' | 'xai'>;
 
 export function explicitSlotRoute(provider: SlotProvider | undefined): SlotEndpointRoute | undefined {
-  if (provider === 'anthropic') return 'anthropic-direct';
+  if (provider === 'anthropic') return 'anthropic';
   if (provider === 'openai' || provider === 'chatgpt-oauth') return 'openai-compatible';
   if (provider === 'xai' || provider === 'xai-oauth') return 'xai';
   return undefined;

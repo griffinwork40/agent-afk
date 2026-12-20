@@ -148,10 +148,12 @@ export function renderCardLine(text: string): string {
 interface RenderMarkdownOptions {
   maxWidth?: number;
   /**
-   * When true, artifact registration (`registerArtifact`) fires for inline
-   * commands and URLs found during this render. Must be false (or omitted)
-   * during streaming pending-buffer repaints so that a single response block
-   * is not registered N+1 times, which would shift all /copy indices.
+   * When true, artifact registration fires for fenced code blocks, inline
+   * commands, and URLs found during this render, and code blocks show their
+   * `/cp N` hint. Must be false (or omitted) during streaming pending-buffer
+   * repaints and re-renders of already-committed text (/transcript, the
+   * verdict card) so a block is not registered twice, which would shift all
+   * /copy indices.
    */
   isCommit?: boolean;
 }
@@ -243,7 +245,7 @@ export function renderMarkdownToTerminal(text: string, opts: RenderMarkdownOptio
           break;
         }
         case 'code':
-          result = renderCodeBlock(token as Tokens.Code, availableWidth);
+          result = renderCodeBlock(token as Tokens.Code, availableWidth, commitOnly);
           break;
         case 'codespan': {
           const raw = (token as Tokens.Codespan).text;

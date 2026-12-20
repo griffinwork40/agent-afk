@@ -44,7 +44,7 @@ function loopEndPayload(written: TraceEventInput[]): SessionPhasePayload | undef
 
 function makeTrace(sink: ReturnType<typeof makeSink>['sink']) {
   const ctrl = new AbortController();
-  return { trace: new TurnTrace(ctrl.signal, sink, 'anthropic-direct'), ctrl };
+  return { trace: new TurnTrace(ctrl.signal, sink, 'anthropic'), ctrl };
 }
 
 // ---------------------------------------------------------------------------

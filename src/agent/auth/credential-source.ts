@@ -204,7 +204,7 @@ export function credentialSourceForModel(
 ): string | undefined {
   const binding = resolveBinding(model, hints?.slots);
   const provider = providerForModel(model, hints);
-  if (provider === 'openai-compatible' || provider === 'openai-codex') return openaiSource(binding, hints, opts);
+  if (provider === 'openai-compatible') return openaiSource(binding, hints, opts);
   if (provider === 'xai' || provider === 'xai-oauth') return xaiSource(binding, provider, hints, opts);
   return anthropicSource(binding, opts);
 }

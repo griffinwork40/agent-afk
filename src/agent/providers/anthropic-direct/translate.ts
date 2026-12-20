@@ -65,12 +65,29 @@ function parseToolInput(partialJson: string): unknown {
   }
 }
 
-/** Build the final {@link TurnResult} from accumulated per-block state. Sparse slots are filtered. */
+/**
+ * Build the final {@link TurnResult} from accumulated per-block state.
+ * Sparse slots are filtered.
+ *
+ * When `hasFinalOutputUsage` is false (a shim never sent `message_delta.usage`),
+ * the `output_tokens` from `message_start` is provisional and must NOT be priced
+ * as final. We clear it here so `toProviderUsage → validTokenCount` leaves
+ * `totalCostUsd` unset, causing persistent mode to stop with `cost_unavailable`
+ * rather than pricing a provisional zero as free.
+ */
 function buildTurnResult(
   blocks: Array<BlockAcc | undefined>,
   stopReason: string | null,
   usage: Usage | null,
+  hasFinalOutputUsage: boolean,
 ): TurnResult {
+  if (usage !== null && !hasFinalOutputUsage) {
+    // Cast required: the SDK type marks output_tokens as required (number), but
+    // we deliberately leave it absent so the pricing guard can detect missing
+    // final output counts. This path is only reachable with Anthropic-compatible
+    // shims that omit message_delta.usage; the real Anthropic API always sends it.
+    (usage as unknown as Record<string, unknown>)['output_tokens'] = undefined;
+  }
   const assistantBlocks: ContentBlockParam[] = [];
   const textParts: string[] = [];
 
@@ -163,6 +180,30 @@ function applyDeltaUsage(
 }
 
 /**
+ * Process a `message_delta` event: update stop reason, dedup-warn on drops,
+ * and apply final usage. Returns updated state values.
+ *
+ * Extracted from {@link translateMessageStream} to stay under the 200-line
+ * function ceiling. Takes only explicit parameters — no closure captures.
+ */
+function applyMessageDelta(
+  evt: Extract<RawMessageStreamEvent, { type: 'message_delta' }>,
+  existingUsage: Usage | null,
+  warnedThisStream: boolean,
+  ctx: TranslateCtx,
+  request: import('../shared/request-trace.js').RequestTrace | undefined,
+): { stopReason: string | null; usage: Usage | null; hasFinalOutputUsage: boolean; warnedThisStream: boolean } {
+  const stopReason = evt.delta?.stop_reason !== undefined ? evt.delta.stop_reason : null;
+  const warned = warnDropsDeduped(evt, 'message_delta', warnedThisStream, ctx);
+  if (evt.usage) {
+    const u = evt.usage;
+    request?.usage(u.input_tokens, u.output_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens);
+    return { stopReason, usage: applyDeltaUsage(existingUsage, evt.usage), hasFinalOutputUsage: true, warnedThisStream: warned };
+  }
+  return { stopReason, usage: existingUsage, hasFinalOutputUsage: false, warnedThisStream: warned };
+}
+
+/**
  * Async generator that translates an Anthropic streaming response into
  * harness-shaped {@link TranslateOutput} items.
  *
@@ -193,6 +234,9 @@ export async function* translateMessageStream(
   let stopReason: string | null = null;
   let usage: Usage | null = null;
   let stopped = false;
+  // True once applyDeltaUsage has fired — guards against pricing the provisional
+  // output_tokens from message_start when a shim never sends message_delta.usage.
+  let hasFinalOutputUsage = false;
   // Dedup: only count one warn per stream for the process-global warnCount cap.
   // Both message_start and message_delta can carry input_transformations entries,
   // and the server may echo the same drops in both frames. Counting both exhausts
@@ -331,19 +375,15 @@ export async function* translateMessageStream(
         }
 
         case 'message_delta': {
-          if (evt.delta && evt.delta.stop_reason !== undefined) {
-            stopReason = evt.delta.stop_reason;
-          }
           // After a server-side model fallback the final message_delta carries
           // the serving model's input_transformations entries (docs: preserved-thinking).
           // Trace every drop-bearing frame; suppress another console notice when
           // message_start already reported drops, or notify on the delta-only path.
-          warnedThisStream = warnDropsDeduped(evt, 'message_delta', warnedThisStream, ctx);
-          if (evt.usage) {
-            const u = evt.usage;
-            request?.usage(u.input_tokens, u.output_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens);
-            usage = applyDeltaUsage(usage, evt.usage);
-          }
+          const delta = applyMessageDelta(evt, usage, warnedThisStream, ctx, request);
+          if (delta.stopReason !== null) stopReason = delta.stopReason;
+          usage = delta.usage;
+          if (delta.hasFinalOutputUsage) hasFinalOutputUsage = true;
+          warnedThisStream = delta.warnedThisStream;
           break;
         }
 
@@ -379,5 +419,5 @@ export async function* translateMessageStream(
   }
 
   if (traceEnabled) console.log('[translate] yielding turn-result');
-  yield { kind: 'turn-result', result: buildTurnResult(blocks, stopReason, usage) };
+  yield { kind: 'turn-result', result: buildTurnResult(blocks, stopReason, usage, hasFinalOutputUsage) };
 }

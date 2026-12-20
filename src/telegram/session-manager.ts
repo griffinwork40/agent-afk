@@ -245,8 +245,14 @@ export class SessionManager {
   private options: ResolvedSessionManagerOptions; // idleSessionMs is in the Required half
   /** Timer handle for periodic sessionData eviction. Unref'd so it never prevents process exit. */
   private _evictionTimer: ReturnType<typeof setInterval> | undefined;
+  /** True when this manager created its own MemoryStore; false when one was injected by the caller. */
+  private _ownsMemoryStore = false;
 
   constructor(options: SessionManagerOptions) {
+    // Track whether this manager created its own store so closeAll() only closes
+    // stores it owns — not stores injected by the caller (e.g. entry.ts's
+    // sharedMemoryStore which has its own teardown path). (#5819)
+    this._ownsMemoryStore = options.memoryStore === undefined;
     this.options = {
       dataDir: options.dataDir || './data/telegram-sessions',
       // Default to the `medium` capability TIER (not the fixed `'sonnet'` identity
@@ -762,7 +768,10 @@ export class SessionManager {
       ...this.sessionData.keys(),
     ]);
     for (const key of allKeys) clearElicitationRouteForKey(key, this.sessionStats, this.sessionData);
-    await Promise.all([...this.sessions.values()].map(s => s.close().catch(e => console.error(palette.error(`Error closing session: ${e instanceof Error ? e.message : String(e)}`)))));    this.options.memoryStore?.close();
+    await Promise.all([...this.sessions.values()].map(s => s.close().catch(e => console.error(palette.error(`Error closing session: ${e instanceof Error ? e.message : String(e)}`)))));
+    // Only close the store this manager created; caller-owned stores have their
+    // own teardown path (e.g. entry.ts closes sharedMemoryStore itself). (#5819)
+    if (this._ownsMemoryStore) this.options.memoryStore?.close();
     this.sessions.clear();
   }
 

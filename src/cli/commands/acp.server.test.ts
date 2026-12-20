@@ -638,6 +638,25 @@ describe('ACP server — write queue cap (issue #5190 item 2)', () => {
     expect(out[0]!.result).toBeDefined();
     expect(out[1]!.result).toEqual({ sessionId: FIXTURE_ID });
   });
+
+  it('backpressure log fires once per stall, not once per frame', async () => {
+    // With queueMax=2 and 10 rapid-fire requests, frames 3–10 arrive while the
+    // queue is full. The fix clears backpressureActive only when a NEW frame
+    // arrives and finds room — so the stall logs exactly once per episode.
+    // With the OLD logic (clearing in onWriteSettled), stallLogs.length would
+    // equal the number of frames that waited (8), not 1.
+    const h = startServer({ maxWriteQueue: 2 });
+    h.send(init);
+    for (let i = 2; i <= 10; i++) h.send(newSession(i));
+    await h.waitFor(10);
+    await h.end();
+    const stallLogs = h.logs.filter((l) => l.includes('applying backpressure'));
+    const resumeLogs = h.logs.filter((l) => l.includes('write queue resumed'));
+    // Exactly one stall log for the whole episode, and exactly one resume log.
+    expect(stallLogs.length).toBe(1);
+    expect(resumeLogs.length).toBe(1);
+    expect(h.frames).toHaveLength(10);
+  });
 });
 
 describe('ACP server — transport safety', () => {

@@ -38,7 +38,7 @@ export function anthropicBilling(u: {
   cache_creation_input_tokens?: number | null;
 }): BillingUsage {
   return {
-    provider: 'anthropic-direct',
+    provider: 'anthropic',
     uncachedInput: nonNeg(u.input_tokens),
     cacheRead: nonNeg(u.cache_read_input_tokens),
     cacheWrite: nonNeg(u.cache_creation_input_tokens),

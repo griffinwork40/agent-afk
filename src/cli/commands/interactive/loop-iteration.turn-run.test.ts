@@ -403,3 +403,45 @@ describe('runOneTurn — pause note rides the framework-context queue', () => {
     pauseConsumeLastPauseDurationSpy.mockReturnValue(undefined);
   });
 });
+
+describe('runOneTurn — resumed-session first-turn context refresh (#5800)', () => {
+  // Invariant: when totalTurns > 1 and turnTokens has exactly one entry the
+  // sampler's refresh() path is taken (not onTurn) so the status line shows the
+  // resumed session's real context usage on the very first post-resume turn.
+  const runTurnMock = vi.mocked(runTurn);
+
+  beforeEach(() => {
+    pauseCheckSpy.mockClear();
+    pauseCheckSpy.mockResolvedValue(undefined);
+    runTurnMock.mockClear();
+    runTurnMock.mockResolvedValue(undefined);
+  });
+
+  it('calls refresh (not onTurn) when totalTurns=5 and turnTokens has one entry', async () => {
+    const signal = makeAbortSignal();
+    const ctx = makeCtx(signal);
+    // Simulate a resumed session: 5 prior turns, one turnTokens entry recorded.
+    ctx.stats.totalTurns = 5;
+    ctx.stats.turnTokens = [{ input: 10_000, output: 2_000, cache: 0 }];
+
+    const refreshSpy = vi.fn(async () => {});
+    const onTurnSpy = vi.fn(async () => {});
+    (ctx.contextSampler as unknown as Record<string, unknown>).refresh = refreshSpy;
+    (ctx.contextSampler as unknown as Record<string, unknown>).onTurn = onTurnSpy;
+
+    // Make runTurn call onAfterTurn so the refresh branch is exercised.
+    runTurnMock.mockImplementationOnce(async (_prompt, _session, _stats, handles) => {
+      await (handles as { onAfterTurn: () => Promise<void> }).onAfterTurn();
+    });
+
+    await runOneTurn(
+      'hello', [], ctx, makeTurnState(), asFooter(makeFooter()),
+      makeTranscript() as unknown as TranscriptHandle,
+      makeSurface() as unknown as InputSurface,
+      vi.fn(), undefined, [false], 'hello',
+    );
+
+    expect(refreshSpy).toHaveBeenCalled();
+    expect(onTurnSpy).not.toHaveBeenCalled();
+  });
+});
