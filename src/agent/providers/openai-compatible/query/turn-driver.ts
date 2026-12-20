@@ -447,9 +447,9 @@ export async function* runTurnInner(
 
       if (!result.needsToolDispatch) {
         droppedToolNames = truncatedToolNames(result.state);
-        // #5905 bounded re-prompt; round += 1 so re-entry never re-pushes the user turn.
+        // #5905 bounded re-prompt; never re-push the user turn or the cut lead-in (already in history).
         if (!recoverTruncatedToolCall(ctx, result.state, droppedToolNames, recovery)) break;
-        round += 1; continue;
+        finalAssistantText = ''; round += 1; continue;
       }
       recovery.consecutive = 0; // a completed (non-truncated) reply resets the bound
 

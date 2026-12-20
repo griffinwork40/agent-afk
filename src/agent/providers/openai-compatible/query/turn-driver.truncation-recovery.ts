@@ -33,6 +33,8 @@ export interface TruncationRecoveryContext {
   readonly journal: OpenAIJournalWiring;
   readonly traceWriter: TraceSink | undefined;
   readonly opts: { readonly config: { readonly maxOutputTokens?: number } };
+  /** Tools advertised on this round's request; no tools means no hidden tool call. */
+  activeOpenAITools(): readonly unknown[] | undefined;
 }
 
 /** Consecutive-recovery counter for one turn segment. */
@@ -73,14 +75,17 @@ const HIDDEN_OUTPUT_MIN_SHARE = 0.5;
  * The test is deliberately strict. Visible characters are counted as one token
  * each (an over-estimate for every script), reasoning tokens the server
  * reports are not counted as hidden, and at least half the output must be
- * unaccounted for. A truncated plain-text answer never qualifies.
+ * unaccounted for. A truncated plain-text answer never qualifies, and nothing
+ * qualifies when no tools were advertised (the model could not have been
+ * writing a tool call). On the Responses wire, hidden reasoning arrives as
+ * `output_tokens_details.reasoning_tokens` and is mapped onto
+ * `completion_tokens_details.reasoning_tokens` by `applyResponsesUsage`.
  */
-export function hiddenToolCallWasCut(state: StreamState): boolean {
+export function hiddenToolCallWasCut(state: StreamState, toolsAdvertised: boolean): boolean {
+  if (!toolsAdvertised) return false;
   if (!isTruncationStopReason(state.finishReason)) return false;
   if (finalizedToolCalls(state).length > 0) return false;
-  const usage = state.usage as
-    | { completion_tokens?: number; completion_tokens_details?: { reasoning_tokens?: number } }
-    | null;
+  const usage = state.usage;
   const used = (usage?.completion_tokens ?? 0) - (usage?.completion_tokens_details?.reasoning_tokens ?? 0);
   if (used <= 0) return false;
   const visibleUpperBound = state.assistantText.length + state.reasoningText.length;
@@ -93,7 +98,8 @@ export function recoverTruncatedToolCall(
   droppedToolNames: string[],
   recovery: TruncationRecoveryState,
 ): boolean {
-  const hidden = droppedToolNames.length === 0 && hiddenToolCallWasCut(state);
+  const toolsAdvertised = (ctx.activeOpenAITools()?.length ?? 0) > 0;
+  const hidden = droppedToolNames.length === 0 && hiddenToolCallWasCut(state, toolsAdvertised);
   if (!shouldRecoverTruncatedToolCall(state.finishReason, droppedToolNames, recovery.consecutive, hidden)) {
     return false;
   }

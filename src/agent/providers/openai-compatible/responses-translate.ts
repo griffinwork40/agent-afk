@@ -81,6 +81,7 @@ export interface ResponsesStreamEvent {
       output_tokens?: number;
       total_tokens?: number;
       input_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number };
+      output_tokens_details?: { reasoning_tokens?: number };
     };
     incomplete_details?: { reason?: string };
     /** Carried by `response.failed`; contains the server's error code + message. */
@@ -369,5 +370,10 @@ function applyResponsesUsage(state: StreamState, event: ResponsesStreamEvent): v
         ? { cache_write_tokens: u.input_tokens_details.cache_write_tokens }
         : {}),
     },
+    // Hidden reasoning is part of output_tokens but never streamed as text;
+    // the truncation-recovery heuristic must subtract it (#5905).
+    ...(u.output_tokens_details?.reasoning_tokens !== undefined
+      ? { completion_tokens_details: { reasoning_tokens: u.output_tokens_details.reasoning_tokens } }
+      : {}),
   };
 }

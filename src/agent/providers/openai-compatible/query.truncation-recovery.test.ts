@@ -13,6 +13,7 @@ import type OpenAI from 'openai';
 import type { ProviderEvent, ProviderUserTurn } from '../../provider.js';
 import type { AgentConfig } from '../../types/config-types.js';
 import type { OpenAIChunk } from './translate.js';
+import type { ResponsesStreamEvent } from './responses-translate.js';
 import type { ToolResult } from '../anthropic-direct/types.js';
 import type { TraceSink } from '../../trace/writer.js';
 import { __setOpenAIClientFactory, OpenAICompatibleQuery, type OpenAIClientFactory } from './query.js';
@@ -22,6 +23,8 @@ type WireMessage = { role: string; content?: unknown; tool_calls?: Array<{ id: s
 
 let requests: WireMessage[][] = [];
 let script: OpenAIChunk[][] = [];
+let responsesScript: ResponsesStreamEvent[][] = [];
+let responsesRequests = 0;
 
 function installScriptedClient(): void {
   const factory: OpenAIClientFactory = () =>
@@ -38,9 +41,23 @@ function installScriptedClient(): void {
           },
         },
       },
+      responses: {
+        create: async () => {
+          const events = responsesScript[responsesRequests++];
+          if (!events) throw new Error(`scripted Responses round ${responsesRequests - 1} not defined`);
+          return (async function* () {
+            for (const e of events) yield e;
+          })();
+        },
+      },
     }) as unknown as OpenAI;
   __setOpenAIClientFactory(factory);
 }
+
+/** Tool defs the dispatcher advertises (the hidden-call inference needs tools on the request). */
+const TOOL_DEFS = [
+  { name: 'write_file', description: 'write', input_schema: { type: 'object', properties: {} } },
+];
 
 const usage = { prompt_tokens: 10, completion_tokens: 16000, total_tokens: 16010 };
 
@@ -105,9 +122,13 @@ const writer = {
   getTracePath: () => 'in-memory://trace',
 } as unknown as TraceSink;
 
-async function run(maxOutputTokens?: number): Promise<ProviderEvent[]> {
+async function run(
+  maxOutputTokens?: number,
+  opts: { tools?: boolean; useResponsesApi?: boolean } = {},
+): Promise<ProviderEvent[]> {
   const dispatcher = {
     execute: async (): Promise<ToolResult> => ({ content: 'file contents' }),
+    ...(opts.tools === false ? {} : { toolDefs: TOOL_DEFS }),
   };
   const q = new OpenAICompatibleQuery({
     auth: { apiKey: 'k', source: 'config', last4: 'test' },
@@ -117,6 +138,7 @@ async function run(maxOutputTokens?: number): Promise<ProviderEvent[]> {
     config: { model: 'gpt-4o-mini', apiKey: 'sk-test', ...(maxOutputTokens ? { maxOutputTokens } : {}) } as AgentConfig,
     toolDispatcher: dispatcher,
     traceWriter: writer,
+    ...(opts.useResponsesApi ? { useResponsesApi: true } : {}),
   });
   const out: ProviderEvent[] = [];
   for await (const ev of q) out.push(ev);
@@ -148,6 +170,8 @@ function completed(events: ProviderEvent[]): Extract<ProviderEvent, { type: 'tur
 beforeEach(() => {
   requests = [];
   script = [];
+  responsesScript = [];
+  responsesRequests = 0;
   traceRows.length = 0;
   installScriptedClient();
 });
@@ -268,5 +292,70 @@ describe('openai-compatible truncation recovery (#5905)', () => {
       .filter((r) => r.payload.phase === 'truncation_recovery')
       .map((r) => r.payload.metadata?.['attempt']);
     expect(attempts).toEqual([1, 2, 1, 2]);
+  });
+  it('(g) never infers a hidden tool call when no tools were advertised', async () => {
+    script = [hiddenToolCallRound()];
+    const events = await run(2000, { tools: false });
+
+    expect(requests).toHaveLength(1);
+    expect(completed(events).usage.stopReason).toBe('length');
+    expect(traceRows.some((r) => r.payload.phase === 'truncation_recovery')).toBe(false);
+  });
+
+  it('(h) does not re-push the cut lead-in when the recovered round ends with empty text', async () => {
+    script = [hiddenToolCallRound(), stopRound(''), stopRound('next turn')];
+    const events = await run(2000);
+
+    expect(requests).toHaveLength(2);
+    const leadIn = "I'll create the file directly with write_file.";
+    // The lead-in was kept once, before the recovery message — never surfaced again as the answer.
+    expect(requests[1]!.filter((m) => m.role === 'assistant' && m.content === leadIn)).toHaveLength(1);
+    expect(assistantTexts(events).filter((t) => t.includes(leadIn))).toHaveLength(0);
+    expect(completed(events).usage.stopReason).toBe('stop');
+  });
+
+  describe('Responses wire', () => {
+    function incompleteRound(reasoningTokens?: number): ResponsesStreamEvent[] {
+      return [
+        { type: 'response.output_text.delta', delta: 'short lead-in' },
+        {
+          type: 'response.incomplete',
+          response: {
+            status: 'incomplete',
+            incomplete_details: { reason: 'max_output_tokens' },
+            usage: {
+              input_tokens: 10,
+              output_tokens: 2000,
+              total_tokens: 2010,
+              ...(reasoningTokens !== undefined ? { output_tokens_details: { reasoning_tokens: reasoningTokens } } : {}),
+            },
+          },
+        },
+      ];
+    }
+    const completedRound: ResponsesStreamEvent[] = [
+      { type: 'response.output_text.delta', delta: 'done in parts' },
+      { type: 'response.completed', response: { status: 'completed', usage: { input_tokens: 5, output_tokens: 5, total_tokens: 10 } } },
+    ];
+
+    it('(i) a reasoning model cut off during hidden reasoning is NOT treated as a cut tool call', async () => {
+      responsesScript = [incompleteRound(1990)];
+      const events = await run(2000, { useResponsesApi: true });
+
+      expect(responsesRequests).toBe(1);
+      expect(completed(events).usage.stopReason).toBe('max_output_tokens');
+      expect(traceRows.some((r) => r.payload.phase === 'truncation_recovery')).toBe(false);
+    });
+
+    it('(j) still recovers a hidden cut tool call when no reasoning is reported', async () => {
+      responsesScript = [incompleteRound(), completedRound];
+      const events = await run(2000, { useResponsesApi: true });
+
+      expect(responsesRequests).toBe(2);
+      expect(assistantTexts(events)).toEqual(['done in parts']);
+      const rows = traceRows.filter((r) => r.payload.phase === 'truncation_recovery');
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.payload.metadata).toMatchObject({ toolNames: '(not reported by the server)', stopReason: 'max_output_tokens' });
+    });
   });
 });
