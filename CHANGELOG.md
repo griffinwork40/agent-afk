@@ -12,11 +12,33 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [7.13.0] - 2026-12-21
+
+### Added
+- web: attach `afk web` to live terminal REPL sessions (#5903) (172a0c5ad)
+- browser: auto-install the Playwright Chromium build (#5918) (cd20a8da1)
+- web: structured failure records and plain-language failed-turn rows (#5915) (71fb8a4c6)
+- web: tell the user when the server is unreachable or the session is gone (#5909) (17b979f37)
+- web: surface failure-class notices when no tool call is adjacent (#5906) (731f56840)
+- web: wire `/subagent-model` on web; web-parity matrix updated to Stage 4 (#5911) (4f06ed71e)
+
 ### Changed
-- providers: `'anthropic'` is now the one canonical provider id for the Anthropic Messages API provider. `providerForModel()` returns `'anthropic'` for Claude models (it used to return `'anthropic-direct'`), and the provider instance's `name` is `'anthropic'`. The SDK exports two new types, `ProviderId` (canonical ids that routing returns: `anthropic`, `openai-compatible`, `xai`, `xai-oauth`) and `ProviderInput` (`ProviderId` plus the deprecated input aliases `anthropic-direct` and `openai-codex`). `BundledProviderName` stays as a deprecated alias of `ProviderInput`. `--provider anthropic-direct`, `AFK_PROVIDER=anthropic-direct` and slot `provider: "anthropic-direct"` keep working. Visible changes: trace `session_phase` `metadata.provider` and request-trace `provider` now say `anthropic`; `session_sealed.billing.*.byProvider` and subagent lifecycle billing record Anthropic usage under the `anthropic` key (traces written before this change keep `anthropic-direct`, so consumers that aggregate across old and new traces should treat both keys as the same provider); new session journals record `provider: "anthropic"` in their `meta` line; `afk config` shows `anthropic` on its provider line; the `--provider` error and help text list canonical names first, with aliases noted.
+- providers: `'anthropic'` is now the one canonical provider id for the Anthropic Messages API provider. `providerForModel()` returns `'anthropic'` for Claude models (it used to return `'anthropic-direct'`), and the provider instance's `name` is `'anthropic'`. The SDK exports two new types, `ProviderId` (canonical ids that routing returns: `anthropic`, `openai-compatible`, `xai`, `xai-oauth`) and `ProviderInput` (`ProviderId` plus the deprecated input aliases `anthropic-direct` and `openai-codex`). `BundledProviderName` stays as a deprecated alias of `ProviderInput`. `--provider anthropic-direct`, `AFK_PROVIDER=anthropic-direct` and slot `provider: "anthropic-direct"` keep working. Visible changes: trace `session_phase` `metadata.provider` and request-trace `provider` now say `anthropic`; `session_sealed.billing.*.byProvider` and subagent lifecycle billing record Anthropic usage under the `anthropic` key (traces written before this change keep `anthropic-direct`, so consumers that aggregate across old and new traces should treat both keys as the same provider); new session journals record `provider: "anthropic"` in their `meta` line; `afk config` shows `anthropic` on its provider line; the `--provider` error and help text list canonical names first, with aliases noted. (#5895) (7b31e0296)
 
 ### Fixed
-- agent: when a reply hits the output-token limit in the middle of a tool call, the turn no longer ends. The unfinished call is still dropped (never executed), but the loop now tells the model what happened, asks it to continue in smaller steps, and runs another round, at most twice in a row (a completed reply resets the count). A truncated plain-text reply, or a third consecutive truncation, still ends the turn with the existing warning. Wired on both the openai-compatible and anthropic-direct providers; each recovery writes a `truncation_recovery` session-phase trace row (#5905).
+- agent: when a reply hits the output-token limit in the middle of a tool call, the turn no longer ends. The unfinished call is still dropped (never executed), but the loop now tells the model what happened, asks it to continue in smaller steps, and runs another round, at most twice in a row (a completed reply resets the count). A truncated plain-text reply, or a third consecutive truncation, still ends the turn with the existing warning. Wired on both the openai-compatible and anthropic-direct providers; each recovery writes a `truncation_recovery` session-phase trace row (#5905) (cb51ab85a)
+- web: unbreak the `afk web` chat (API 429s, blank transcript, fail-open dashboard tests) (#5897) (b63afd434)
+- web: resumed sessions stream their new turns; explain expired links and server-stopped turns (#5917) (e92fd83c0)
+- web: 7 browser GUI papercuts (D1, D3-D9) (#5913) (11a96f35a)
+- web: tell the browser user when a request fails, and never lose their text (#5910) (67e60129b)
+- web-server: unified error envelope with HttpError, 413 for oversized bodies (#5907) (8ef55bdf3)
+- agent: guard isolated agents against worktree drift (#5857) (f2d9f9b2a)
+- agent: release a failed turn's in-flight state before its error terminal (#5919) (cfb851868)
+- subagent: report blocked children instead of success (#5916) (ab1969e8b)
+- wait_for: recommend a non-blocking `gh run view` poll; refuse `gh run watch` (#5914) (2c31bc592)
+- web_scrape: trim the Playwright banner from render-failure errors (#5878) (#5892) (47fc5e5aa)
+- cli: number `/cp` hints by code block only, and only on the commit render (#5896) (df7c3cb37)
+- env: fix the `AFK_WRITE_DENYLIST` registry description (separator, match semantics, tool list) (#5891) (998b49827)
 
 ## [7.12.0] - 2026-12-18
 
