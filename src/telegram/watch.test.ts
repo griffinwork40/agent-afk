@@ -425,9 +425,14 @@ describe('SessionWatchManager — resumed session streams turns after closed+reo
 
     const sent: string[] = [];
     const manager = new SessionWatchManager();
-    // start() registers the watch synchronously; the tail's first poll fires
-    // within 250ms. Write phase 2 immediately — the poll will pick it up.
-    manager.start(55, id, async (text) => { sent.push(text); });
+    // start() with onCaughtUp: the callback fires inside tailLedger once the
+    // initial fsp.stat has completed and fileOffset is set to the current EOF.
+    // Appending phase 2 only after that point guarantees the new bytes land
+    // *after* the recorded offset, so the tail will not skip them.
+    let caughtUp!: () => void;
+    const attached = new Promise<void>((resolve) => { caughtUp = resolve; });
+    manager.start(55, id, async (text) => { sent.push(text); }, undefined, caughtUp);
+    await attached;
 
     // Phase 2: write closed+reopened+new turn atomically in one appendFileSync
     // so tailLedger sees them all in a single read (closed is NOT the last
