@@ -31,7 +31,7 @@ export interface CmdSegment {
   readonly argv: readonly string[];
   /** Directories a wrapper switches to before running the command (`env -C dir`, `sudo -D dir`). */
   readonly chdirs?: readonly string[];
-  /** `env -S` re-split a quoted payload; its quoting is only approximated. */
+  /** `env -S` payload used quotes, escapes or `$`/backtick, which the whitespace split only approximates. */
   readonly splitString?: true;
 }
 

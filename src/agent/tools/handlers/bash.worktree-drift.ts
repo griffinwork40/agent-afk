@@ -50,7 +50,7 @@ function gitDenial(checkout: string, cwd: string, argv: readonly string[], vars:
       const raw = token === '-C' ? argv[++i] : token.slice(2).replace(/^=/, '');
       if (!raw) continue;
       const value = expandVar(raw, vars);
-      if (value.includes('$') || value.includes('`')) continue; // unresolved — leave to best-effort
+      if (value.includes('$') || value.includes('`')) return unresolved(`git -C ${raw}`);
       base = physicalPath(base, value);
       const denial = checkoutDenial(checkout, base);
       if (denial) return denial;
@@ -63,7 +63,7 @@ function gitDenial(checkout: string, cwd: string, argv: readonly string[], vars:
   }
   // Git interprets relative --git-dir/--work-tree against the final -C.
   for (const { flag, value } of selectors) {
-    if (value.includes('$') || value.includes('`')) continue; // unresolved
+    if (value.includes('$') || value.includes('`')) return unresolved(`git ${flag} ${value}`);
     const target = physicalPath(base, value);
     const denial = checkoutDenial(checkout, target);
     if (denial && !(flag === '--git-dir' && ownGitDir(checkout, target))) return denial;
@@ -78,7 +78,8 @@ const GIT_ENV_SELECTORS = ['GIT_DIR', 'GIT_WORK_TREE'] as const;
 function gitEnvDenial(checkout: string, base: string, vars: ReadonlyMap<string, string>): string | undefined {
   for (const key of GIT_ENV_SELECTORS) {
     const value = vars.get(key);
-    if (!value || value.includes('$') || value.includes('`')) continue;
+    if (!value) continue;
+    if (value.includes('$') || value.includes('`')) return unresolved(`${key}=${value}`);
     const target = physicalPath(base, value);
     const denial = checkoutDenial(checkout, target);
     if (denial && !(key === 'GIT_DIR' && ownGitDir(checkout, target))) return denial;
@@ -177,10 +178,10 @@ function checkSegment(checkout: string, state: ShellState, words: readonly strin
   const segment = resolveSegment(prefix ? words.slice(1) : words, state.vars);
   if (!segment) return undefined;
   // `env -C dir cmd` / `sudo -D dir cmd` run cmd elsewhere without moving the shell.
-  // Note: `env -S payload` splices the payload back into argv in consumeEnvOptions, so the
-  // effective command is already visible below. Only refuse if quoting is too ambiguous to
-  // resolve the wrapped command at all (splitString AND no resolvable command token).
-  if (segment.splitString && segment.command.includes('$')) return unresolved('env -S');
+  // `env -S payload` is spliced back into argv, so a plain-word payload is checked
+  // below like any command. splitString marks a payload with quotes, escapes or
+  // `$`/backtick, whose real split the whitespace split cannot reproduce: refuse it.
+  if (segment.splitString) return unresolved('env -S');
   let cwds = state.cwds;
   for (const dir of segment.chdirs ?? []) {
     if (dir.startsWith('~') || dir.includes('$') || dir.includes('`')) return unresolved(`-C ${dir}`);
