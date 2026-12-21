@@ -332,7 +332,7 @@ is the bulk of the cost, not the code.
 **Real integration point (grepped, not invented).** `src/cli/slash/commands/`
 holds `afk`, `allow-dir`, `bgsub`, `config-doctor`, `editor`,
 `fork`, `info` (owns `/cost /tokens /history /model /tools /mcp /debug
-/usage /limits`), `init`, `keys`, `name`, `plan`, `reauth`, `resume`, `retry`,
+/usage /limits`), `init`, `keys`, `name`, `plan`, `resume`, `retry`,
 `search`, `sh`, `stats`, `theme`, `thinking`, `todo`, `transcript`,
 `worktree`. Of these, **`/config view`**
 (`src/cli/slash/commands/config-doctor.ts:139-190`, rendering logic
