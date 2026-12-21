@@ -310,6 +310,20 @@ function actualPort(server: Server): number {
   return typeof addr === 'object' && addr !== null ? addr.port : 0;
 }
 
+/**
+ * GET /api/pending — list all elicitations awaiting a browser answer.
+ *
+ * Response mixes two id namespaces:
+ *   - Web-owned elicitation ids  → `el_<N>`     (from ctx.bridge, WebElicitationBridge)
+ *   - Terminal prompt relay ids  → `rp_<UUID>`  (from ctx.attach, AttachManager)
+ *
+ * POST /api/approve routes by id prefix: `rp_` ids go to handleAttachedApprove,
+ * everything else to handleApproveByRequestId.  See routes.attached.approve.ts.
+ */
+function handlePending(ctx: ServerContext, res: ServerResponse): void {
+  sendJson(res, 200, { pending: [...ctx.bridge.list(), ...(ctx.attach?.pendingPrompts() ?? [])] });
+}
+
 async function dispatch(
   req: IncomingMessage,
   res: ServerResponse,
@@ -443,7 +457,7 @@ async function dispatch(
   }
 
   if (path === '/api/pending' && method === 'GET') {
-    sendJson(res, 200, { pending: [...ctx.bridge.list(), ...(ctx.attach?.pendingPrompts() ?? [])] });
+    handlePending(ctx, res);
     return;
   }
 
