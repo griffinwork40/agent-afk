@@ -37,7 +37,10 @@ export interface TruncationRecoveryContext {
   activeOpenAITools(): readonly unknown[] | undefined;
 }
 
-/** Consecutive-recovery counter for one turn segment. */
+/**
+ * Consecutive-recovery counter for one user turn. It lives across Stop-hook
+ * segments and is reset by any non-truncated reply.
+ */
 export interface TruncationRecoveryState {
   consecutive: number;
 }
