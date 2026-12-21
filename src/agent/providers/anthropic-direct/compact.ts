@@ -55,9 +55,10 @@ export { COMPACT_ACK_TEXT, COMPACT_SUMMARY_HEADER, COMPACT_SYSTEM_PROMPT };
  * rather than a tool-result follow-up or synthetic harness message the loop
  * synthesized.
  *
- * String content is fresh unless it is a synthetic truncation-recovery nudge
- * (identified by {@link TRUNCATION_RECOVERY_PREFIX}). Array content is fresh
- * only if no block is a `tool_result`.
+ * Content is fresh unless it is a synthetic truncation-recovery nudge
+ * (identified by {@link TRUNCATION_RECOVERY_PREFIX}), whether stored as a
+ * string or, after resume, as text blocks. Array content is also not fresh
+ * when any block is a `tool_result`.
  */
 export function isFreshUserTurn(msg: MessageParam): boolean {
   if (msg.role !== 'user') return false;
@@ -66,11 +67,15 @@ export function isFreshUserTurn(msg: MessageParam): boolean {
     return !content.startsWith(TRUNCATION_RECOVERY_PREFIX);
   }
   if (!Array.isArray(content)) return false;
+  const texts: string[] = [];
   for (const block of content) {
-    const t = (block as { type?: string }).type;
-    if (t === 'tool_result') return false;
+    const b = block as { type?: string; text?: unknown };
+    if (b.type === 'tool_result') return false;
+    if (b.type === 'text' && typeof b.text === 'string') texts.push(b.text);
   }
-  return true;
+  // A resumed session stores string content as `[{type:'text'}]`
+  // (journal-adapter.ts toJournal), so the recovery nudge can arrive here.
+  return !texts.join('').startsWith(TRUNCATION_RECOVERY_PREFIX);
 }
 
 /**

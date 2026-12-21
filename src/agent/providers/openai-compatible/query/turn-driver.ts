@@ -60,6 +60,7 @@ import { emitTurnTerminal } from './turn-driver.emit-terminal.js';
 import { windDownFinalText } from './wind-down-final.js';
 import { applyAndSyncSteering } from './turn-driver.steering.js';
 import { recoverTruncatedToolCall, truncatedToolNames } from './turn-driver.truncation-recovery.js';
+import { isTruncationStopReason } from '../../shared/truncation.js';
 
 /**
  * Marker text emitted as the final assistant message when context pressure
@@ -431,6 +432,9 @@ export async function* runTurnInner(
       if (result.text.length > 0) finalAssistantText = result.text;
       finalReasoningText = result.state.reasoningText;
       finalReasoningField = result.state.reasoningField;
+      // Any non-truncated reply (tool call OR plain answer) resets the bound, so
+      // the counter cannot leak across Stop-hook segments (anthropic-direct/loop.ts).
+      if (!isTruncationStopReason(result.state.finishReason)) recovery.consecutive = 0;
 
       if (windDownReason !== null) {
         // Tools stay advertised on wind-down; NEVER dispatch. See wind-down-final.ts.
@@ -448,7 +452,6 @@ export async function* runTurnInner(
         if (!recoverTruncatedToolCall(ctx, result.state, droppedToolNames, recovery)) break;
         finalAssistantText = ''; round += 1; continue;
       }
-      recovery.consecutive = 0; // a completed (non-truncated) reply resets the bound
 
       // Never append an assistant tool_calls message without matching results.
       if (await ctx.beforeTurnEnd?.shouldStopRound?.(turnCostUsd, controller.signal)) {
