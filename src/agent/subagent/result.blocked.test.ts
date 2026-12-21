@@ -93,6 +93,40 @@ describe('detectBlocked', () => {
     const b = detectBlocked(`scope_check: "requires implementation: ${'x'.repeat(2000)}"`);
     expect(b!.reason.length).toBeLessThanOrEqual(300);
   });
+
+  // item 1 (#5934): a scope_check field inside a fence that is the LAST thing
+  // in the message (no prose after the closing fence) is treated as the
+  // child's own JSON return, so it IS flagged blocked.  This pins the current
+  // behaviour so any future change to scopeCheckCandidates is explicit.
+  it('flags a scope_check field inside a trailing fence (last fence, nothing after it)', () => {
+    const trailing = [
+      'Here is my structured return:',
+      '',
+      '```json',
+      '{',
+      '  "scope_check": "requires implementation: skill tool invocation"',
+      '}',
+      '```',
+    ].join('\n');
+    const b = detectBlocked(trailing);
+    expect(b?.source).toBe('scope_check');
+    expect(b?.reason).toContain('requires implementation: skill tool invocation');
+  });
+
+  it('ignores a scope_check field inside a fence that has non-blank prose after it', () => {
+    const quoted = [
+      'The research-agent returns this when blocked:',
+      '',
+      '```json',
+      '{',
+      '  "scope_check": "requires implementation: skill tool invocation"',
+      '}',
+      '```',
+      '',
+      'Because this task is pure research, that field does not apply.',
+    ].join('\n');
+    expect(detectBlocked(quoted)).toBeUndefined();
+  });
 });
 
 describe('messageText', () => {
