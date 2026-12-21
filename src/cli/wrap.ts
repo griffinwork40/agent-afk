@@ -86,12 +86,10 @@ export function hardWrapToWidth(text: string, width: number): string {
  * CupFrameRenderer uses this to decide whether to append EL0 (`\x1b[K`)
  * after a rendered line.  It must use the SAME width library that
  * `hardWrapToWidth` / `wrap-ansi` uses internally (currently `string-width`
- * 8.3.0 resolved by `wrap-ansi` 10.0.2).  Using `displayWidth` from
- * `display.ts` (which imports `string-width` 9.0.0) instead produces
- * disagreements on some code points (lone regional indicators, digit+VS16,
- * …): 9.0.0 rates them wider than 8.3.0, so a row that is one cell short of
- * full-width by the wrap measure looks full-width to `displayWidth` and the
- * EL0 is incorrectly skipped, leaving a stale cell at the last column.
+ * 9.0.0 resolved by `wrap-ansi` 11.0.0).  Both this predicate and
+ * `displayWidth` from `display.ts` now share the same `string-width` 9.0.0
+ * semantics, so measurements agree on all code points (lone regional
+ * indicators, digit+VS16, …) and the EL0 guard is applied consistently.
  *
  * The predicate is: appending a one-cell ASCII sentinel and re-wrapping at
  * `width` causes a split (`\n` appears) iff the original line is ≥ `width`

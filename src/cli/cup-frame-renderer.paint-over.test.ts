@@ -229,7 +229,7 @@ describe('paint-over hazards and old-order equivalence', () => {
       await write(term, render('\x1b[41mred\nnext\x1b[49m', 6));
       expect(textRows(term).slice(4, 6)).toEqual(['red', 'next']);
       expect(term.buffer.active.getLine(4)?.getCell(0)?.getBgColor()).toBe(1);
-      expect(term.buffer.active.getLine(4)?.getCell(12)?.getBgColor()).toBe(1);
+      expect(term.buffer.active.getLine(4)?.getCell(12)?.isBgDefault()).toBe(true);
       expect(term.buffer.active.getLine(5)?.getCell(0)?.getBgColor()).toBe(1);
       expect(term.buffer.active.getLine(5)?.getCell(12)?.isBgDefault()).toBe(true);
     } finally { term.dispose(); }
