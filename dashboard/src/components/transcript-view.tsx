@@ -53,7 +53,7 @@ interface TranscriptViewProps {
   rewindIds?: RewindIds;
 }
 
-type RewindIds = { user?: string; assistant?: string; stopped?: string; failure?: string };
+type RewindIds = { user?: string; assistant?: string; stopped?: string; failure?: string; failureIsNotice?: boolean };
 
 /** Newest user and assistant item ids — the only rewindable targets. */
 export function newestRewindIds(items: readonly TranscriptItem[]): RewindIds {
@@ -61,9 +61,18 @@ export function newestRewindIds(items: readonly TranscriptItem[]): RewindIds {
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!;
     if (item.kind === 'stopped' && !ids.user && !ids.stopped) ids.stopped = item.id; // newest turn only
-    // The failed turn's row: its error row, else its turn-failed notice (see lib/fold-failures.ts).
-    if (!ids.user && item.kind === 'error') ids.failure = item.id;
-    if (!ids.user && !ids.failure && item.kind === 'notice' && item.noticeKind === 'turn-failed') ids.failure = item.id;
+    // The failed turn's row: its error row (newest one), else its turn-failed notice
+    // (see lib/fold-failures.ts). An error row wins over a turn-failed notice, so an
+    // error always overwrites a previously-set notice id. Among multiple error rows in
+    // the same turn, only the newest (first seen in this newest→oldest scan) is kept.
+    if (!ids.user && item.kind === 'error' && (ids.failure === undefined || ids.failureIsNotice)) {
+      ids.failure = item.id;
+      ids.failureIsNotice = false;
+    }
+    if (!ids.user && !ids.failure && item.kind === 'notice' && item.noticeKind === 'turn-failed') {
+      ids.failure = item.id;
+      ids.failureIsNotice = true;
+    }
     if (item.kind === 'assistant' && !ids.user && !ids.assistant) ids.assistant = item.id; // newest turn only
     if (item.kind === 'user') { ids.user = item.id; break; }
   }

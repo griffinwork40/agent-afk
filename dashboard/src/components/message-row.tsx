@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils';
-import { AlertCircle, AlertTriangle, Info, OctagonX } from 'lucide-react';
+import { AlertTriangle, Info, OctagonX } from 'lucide-react';
 import { MarkdownContent } from './markdown-content';
 import { StreamingText } from './streaming-text';
 import { MessageActions } from './message-actions';
@@ -78,20 +78,6 @@ export function AssistantRow({
         )}
       </div>
       <MessageActions kind="assistant" text={text} ts={ts} onRetry={onRetry} isBusy={isBusy} />
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// ErrorItem
-// ---------------------------------------------------------------------------
-
-/** Destructive-tinted card for runtime errors surfaced in the transcript. */
-export function ErrorItem({ message }: { message: string }) {
-  return (
-    <div className="flex items-start gap-2.5 rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3">
-      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-status-failed" />
-      <p className="text-sm leading-relaxed text-status-failed">{message}</p>
     </div>
   );
 }
