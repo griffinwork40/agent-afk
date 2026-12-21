@@ -10,7 +10,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type OpenAI from 'openai';
-import type { ProviderEvent, ProviderUserTurn } from '../../provider.js';
+import type { BeforeTurnEndFn, ProviderEvent, ProviderUserTurn } from '../../provider.js';
 import type { AgentConfig } from '../../types/config-types.js';
 import type { OpenAIChunk } from './translate.js';
 import type { ResponsesStreamEvent } from './responses-translate.js';
@@ -124,7 +124,7 @@ const writer = {
 
 async function run(
   maxOutputTokens?: number,
-  opts: { tools?: boolean; useResponsesApi?: boolean } = {},
+  opts: { tools?: boolean; useResponsesApi?: boolean; beforeTurnEnd?: BeforeTurnEndFn } = {},
 ): Promise<ProviderEvent[]> {
   const dispatcher = {
     execute: async (): Promise<ToolResult> => ({ content: 'file contents' }),
@@ -140,6 +140,7 @@ async function run(
     traceWriter: writer,
     ...(opts.useResponsesApi ? { useResponsesApi: true } : {}),
   });
+  if (opts.beforeTurnEnd) q.setBeforeTurnEnd(opts.beforeTurnEnd);
   const out: ProviderEvent[] = [];
   for await (const ev of q) out.push(ev);
   return out;
@@ -293,6 +294,32 @@ describe('openai-compatible truncation recovery (#5905)', () => {
       .map((r) => r.payload.metadata?.['attempt']);
     expect(attempts).toEqual([1, 2, 1, 2]);
   });
+  it('(k) a plain reply resets the bound, so it does not leak into a Stop-hook segment', async () => {
+    script = [
+      truncatedToolRound('one'), truncatedToolRound('two'),
+      stopRound('segment one done'),
+      truncatedToolRound('three'),
+      stopRound('segment two done'),
+    ];
+    const continuations: number[] = [];
+    const beforeTurnEnd: BeforeTurnEndFn = async (continuation) => {
+      continuations.push(continuation);
+      return continuation === 0 ? { continueWith: 'keep going' } : undefined;
+    };
+    const events = await run(16000, { beforeTurnEnd });
+
+    // Without the reset, the Stop-hook segment's first truncation would find the
+    // budget spent (2) and end the turn after 4 requests.
+    expect(requests).toHaveLength(5);
+    expect(continuations).toEqual([0, 1]);
+    expectNoOrphanToolCalls(requests[4]!);
+    expect(completed(events).usage.stopReason).toBe('stop');
+    const attempts = traceRows
+      .filter((r) => r.payload.phase === 'truncation_recovery')
+      .map((r) => r.payload.metadata?.['attempt']);
+    expect(attempts).toEqual([1, 2, 1]);
+  });
+
   it('(g) never infers a hidden tool call when no tools were advertised', async () => {
     script = [hiddenToolCallRound()];
     const events = await run(2000, { tools: false });

@@ -38,9 +38,11 @@ export function pollSyntaxReason(command: string, analysis: CommandAnalysis = an
  * classifier. When `segmentArgvReason` returns `undefined` for such a segment
  * the segment is considered read-only.
  *
- * Currently: `npm` — only `view`/`info`/`show` subcommands are allowed there.
+ * `npm` — only `view`/`info`/`show` subcommands are allowed there.
+ * `gh`  — positive subcommand allowlist (run view/list, pr view/checks/list,
+ *         issue list, api, …); `gh run watch` and mutating subcommands refused.
  */
-const ARGV_ALLOWLIST_FAMILIES = new Set(['npm']);
+const ARGV_ALLOWLIST_FAMILIES = new Set(['npm', 'gh']);
 
 /** Small, fail-closed addition to the existing risk classifier, not a shell interpreter. */
 export function isReadOnlyPoll(command: string, cwd: string): boolean {
