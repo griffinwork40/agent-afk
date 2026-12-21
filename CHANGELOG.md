@@ -12,6 +12,8 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [7.13.0] - 2026-12-21
+
 ### Added
 - web: attach `afk web` to live terminal REPL sessions (#5903) (172a0c5ad)
 - browser: auto-install the Playwright Chromium build (#5918) (cd20a8da1)
