@@ -35,6 +35,8 @@ export interface PullTickContext {
   runOnce: (task: ScheduledTask, trigger: 'pull') => Promise<TelemetryRecord>;
   /** True while a run holding this overlap key is in flight (scheduler.inFlightTasks). */
   isOverlapBusy?: (overlapKey: string) => boolean;
+  /** Receives each answered-handoff sweep so the scheduler's stop() can drain it (#3925). */
+  trackSweep?: (sweep: Promise<void>) => void;
 }
 
 /**
@@ -58,12 +60,12 @@ function resumeBlockedByOverlap(ctx: PullTickContext): boolean {
 
 /**
  * Process any answered handoffs in `queueDir`, logging re-enqueue counts and
- * errors to stderr. Fire-and-forget: the returned Promise is always void-cast
- * at call sites — this function is the single canonical implementation of the
+ * errors to stderr. Never rejects; the returned Promise lets stop() drain the
+ * sweep (#3925) — this function is the single canonical implementation of the
  * four formerly copy-pasted sweep blocks.
  */
-export function sweepAnsweredHandoffs(queueDir: string, handoffsDir?: string): void {
-  void processAnsweredHandoffs(queueDir, handoffsDir)
+export function sweepAnsweredHandoffs(queueDir: string, handoffsDir?: string): Promise<void> {
+  return processAnsweredHandoffs(queueDir, handoffsDir)
     .then((r) => {
       if (r.requeued > 0) {
         // eslint-disable-next-line no-console
@@ -106,7 +108,7 @@ export async function executePullTick(ctx: PullTickContext): Promise<void> {
       // Expiry is NOT swept here: handoff-maintenance.ts owns the periodic
       // expiry sweep for every trigger mode (#1416), so pull mode never
       // sweeps twice.
-      sweepAnsweredHandoffs(ctx.queueDir, ctx.handoffsDir);
+      ctx.trackSweep?.(sweepAnsweredHandoffs(ctx.queueDir, ctx.handoffsDir));
       return;
     }
     // A resume task (answered handoff, #1416) carries the asking task's
@@ -142,7 +144,7 @@ export async function executePullTick(ctx: PullTickContext): Promise<void> {
       // startup) will re-enqueue or dead-letter based on the record's attempts.
     }
     // If the session answered a handoff during this run, re-enqueue it now.
-    sweepAnsweredHandoffs(ctx.queueDir, ctx.handoffsDir);
+    ctx.trackSweep?.(sweepAnsweredHandoffs(ctx.queueDir, ctx.handoffsDir));
   } catch (err) {
     // Errors thrown INSIDE runOnce are captured there and written to
     // telemetry. Errors reaching here come from the dequeue path (now
