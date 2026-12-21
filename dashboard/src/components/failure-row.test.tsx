@@ -64,6 +64,17 @@ describe('failed turn rows', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
   });
 
+  it('two errors in one turn: Retry on the newest (last) error row, not the older one', () => {
+    const error1 = { kind: 'error', message: 'first error', status: 429, errorType: 'rate_limit_error', errorName: 'RateLimitError' };
+    const error2 = { kind: 'error', message: 'second error', status: 500, errorName: 'Error' };
+    renderLedger([user, error1, error2, fatalDone]);
+    const rows = screen.getAllByTestId('failure-row');
+    expect(rows).toHaveLength(2);
+    // Only the newest (last) error row gets Retry
+    expect(within(rows[0]!).queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(within(rows[1]!).getByRole('button', { name: 'Retry' })).toBeTruthy();
+  });
+
   it('only the newest turn offers Retry', () => {
     renderLedger([
       user, { kind: 'error', message: 'old', errorName: 'Error' }, fatalDone,
