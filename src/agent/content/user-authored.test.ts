@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hasToolResultBlock, isUserAuthoredTurn, messageText } from './user-authored.js';
+import { TRUNCATION_RECOVERY_PREFIX, truncationRecoveryMessage } from '../providers/shared/truncation-recovery.js';
 
 const toolResult = { type: 'tool_result', tool_use_id: 't1', content: 'ok' };
 
@@ -55,5 +56,17 @@ describe('isUserAuthoredTurn', () => {
 
   it('does not filter a typed prompt by its text, even one that looks like a harness note', () => {
     expect(isUserAuthoredTurn({ role: 'user', content: '[vitals] what does this line mean?' })).toBe(true);
+  });
+
+  it('rejects synthetic truncation-recovery nudges (item 1 — #5933)', () => {
+    // A message produced by truncationRecoveryMessage starts with
+    // TRUNCATION_RECOVERY_PREFIX and must not appear in the /rewind picker.
+    const recovery = truncationRecoveryMessage(['write_file'], 4096);
+    expect(recovery.startsWith(TRUNCATION_RECOVERY_PREFIX)).toBe(true);
+    expect(isUserAuthoredTurn({ role: 'user', content: recovery })).toBe(false);
+    // No-name variant (hidden call)
+    expect(isUserAuthoredTurn({ role: 'user', content: truncationRecoveryMessage([]) })).toBe(false);
+    // The prefix itself, without trailing text, is also excluded
+    expect(isUserAuthoredTurn({ role: 'user', content: TRUNCATION_RECOVERY_PREFIX + 'extra' })).toBe(false);
   });
 });

@@ -60,6 +60,26 @@ describe('capped child handoff', () => {
     expect(result.roundsUsed).toBeUndefined();
     expect(result.message?.content).toBe('Clean answer.');
   });
+
+  // item 3 (#5934): a child that hit its tool-round cap AND emitted a Blocked
+  // terminal state gets BOTH `incomplete` and `blocked` on the result.  The
+  // intended behaviour is that both signals are preserved — the caller can
+  // decide which is more urgent.  This test pins that so any change is explicit.
+  it('carries both incomplete and blocked when capped child also refused', async () => {
+    const blockedFinal = [
+      'I ran out of rounds before I could finish.',
+      '',
+      '**Blocked**',
+      '- What blocks: I have no `skill` tool on this surface',
+      '- What must change to unblock: dispatch a general-purpose agent',
+      '- What has already been done: read the SKILL.md',
+    ].join('\n');
+    const { result } = await run(blockedFinal, 'tool_use_loop_capped');
+    expect(result.incomplete).toBe(true);
+    expect(result.incompleteReason).toBe('tool_use_loop_capped');
+    expect(result.blocked?.source).toBe('terminal_state');
+    expect(result.blocked?.reason).toContain('no `skill` tool');
+  });
   it('exposes the actual journal pointer without using renderer nesting identities', () => {
     const accumulator = new CappedHandoffAccumulator();
     const session = { messageJournal: { path: '/actual/root/subagents/child.jsonl' } } as unknown as IAgentSession;

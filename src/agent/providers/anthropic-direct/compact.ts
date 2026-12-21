@@ -44,6 +44,7 @@ import {
   type MicrocompactResult,
   type ToolResultRef,
 } from '../shared/compaction.js';
+import { TRUNCATION_RECOVERY_PREFIX } from '../shared/truncation-recovery.js';
 
 // Re-export the shared constants so existing importers (compact-handler.ts,
 // compact.test.ts) keep resolving them from this module.
@@ -51,21 +52,30 @@ export { COMPACT_ACK_TEXT, COMPACT_SUMMARY_HEADER, COMPACT_SYSTEM_PROMPT };
 
 /**
  * Test whether a `MessageParam` represents a fresh user turn — real user input
- * rather than a tool-result follow-up the loop synthesized.
+ * rather than a tool-result follow-up or synthetic harness message the loop
+ * synthesized.
  *
- * String content is always fresh. Array content is fresh only if no block is a
- * `tool_result`.
+ * Content is fresh unless it is a synthetic truncation-recovery nudge
+ * (identified by {@link TRUNCATION_RECOVERY_PREFIX}), whether stored as a
+ * string or, after resume, as text blocks. Array content is also not fresh
+ * when any block is a `tool_result`.
  */
 export function isFreshUserTurn(msg: MessageParam): boolean {
   if (msg.role !== 'user') return false;
   const content = msg.content;
-  if (typeof content === 'string') return true;
-  if (!Array.isArray(content)) return false;
-  for (const block of content) {
-    const t = (block as { type?: string }).type;
-    if (t === 'tool_result') return false;
+  if (typeof content === 'string') {
+    return !content.startsWith(TRUNCATION_RECOVERY_PREFIX);
   }
-  return true;
+  if (!Array.isArray(content)) return false;
+  const texts: string[] = [];
+  for (const block of content) {
+    const b = block as { type?: string; text?: unknown };
+    if (b.type === 'tool_result') return false;
+    if (b.type === 'text' && typeof b.text === 'string') texts.push(b.text);
+  }
+  // A resumed session stores string content as `[{type:'text'}]`
+  // (journal-adapter.ts toJournal), so the recovery nudge can arrive here.
+  return !texts.join('').startsWith(TRUNCATION_RECOVERY_PREFIX);
 }
 
 /**

@@ -58,16 +58,23 @@ import {
 // Re-export for callers (e.g. query.ts) that still import from this module.
 export { readShrinkFraction };
 import type { OpenAIMessage } from './messages.js';
+import { TRUNCATION_RECOVERY_PREFIX } from '../shared/truncation-recovery.js';
 
 /** Read the `tool_calls` array off an assistant message, or return `undefined`. */
 function toolCallsOf(msg: OpenAIMessage): OpenAIMessage['tool_calls'] {
   return Array.isArray(msg.tool_calls) ? msg.tool_calls : undefined;
 }
 
-
-/** True for real user input. Tool results are `role:'tool'`, not `'user'`. */
+/**
+ * True for real user input. Tool results are `role:'tool'`, not `'user'`.
+ * Synthetic truncation-recovery nudges carry `role:'user'` but are excluded
+ * so they are not treated as compaction boundaries (see dispatch-append.ts
+ * for the same reasoning applied to vitals notes).
+ */
 export function isFreshUserTurn(msg: OpenAIMessage): boolean {
-  return msg.role === 'user';
+  if (msg.role !== 'user') return false;
+  if (typeof msg.content === 'string' && msg.content.startsWith(TRUNCATION_RECOVERY_PREFIX)) return false;
+  return true;
 }
 
 /** Render one OpenAI message as a transcript block (speaker + flattened content). */

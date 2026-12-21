@@ -12,6 +12,10 @@ import {
 } from './compact.js';
 import { COMPACT_ACK_TEXT, COMPACT_SUMMARY_HEADER, isMicrocompactPlaceholder } from '../shared/compaction.js';
 import type { OpenAIMessage } from './messages.js';
+import {
+  TRUNCATION_RECOVERY_PREFIX,
+  truncationRecoveryMessage,
+} from '../shared/truncation-recovery.js';
 
 describe('openai isFreshUserTurn', () => {
   it('is true only for role:user', () => {
@@ -19,6 +23,18 @@ describe('openai isFreshUserTurn', () => {
     expect(isFreshUserTurn({ role: 'assistant', content: 'hi' })).toBe(false);
     expect(isFreshUserTurn({ role: 'tool', content: 'r', tool_call_id: 'c' })).toBe(false);
     expect(isFreshUserTurn({ role: 'system', content: 'sys' })).toBe(false);
+  });
+
+  it('returns false for a synthetic truncation-recovery message (item 1 — #5933)', () => {
+    // Recovery messages carry role:'user' so the loop can feed them back into
+    // history, but must not count as compaction boundaries.
+    const recovery = truncationRecoveryMessage(['bash'], 2048);
+    expect(recovery.startsWith(TRUNCATION_RECOVERY_PREFIX)).toBe(true);
+    expect(isFreshUserTurn({ role: 'user', content: recovery })).toBe(false);
+    // no-name (hidden call) variant
+    expect(isFreshUserTurn({ role: 'user', content: truncationRecoveryMessage([]) })).toBe(false);
+    // normal user messages are not affected
+    expect(isFreshUserTurn({ role: 'user', content: 'hello' })).toBe(true);
   });
 });
 

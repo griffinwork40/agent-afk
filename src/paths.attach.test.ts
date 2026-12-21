@@ -18,4 +18,20 @@ describe('isAttachSocketPath', () => {
     ];
     for (const p of outside) expect(isAttachSocketPath(p)).toBe(false);
   });
+
+  it('rejects paths with trailing slashes', () => {
+    const dir = getAttachSocketDir();
+    // path.normalize preserves trailing slashes on Node, so dirname/basename
+    // would still match the expected values without the explicit trailing-slash
+    // guard in isAttachSocketPath.
+    expect(isAttachSocketPath(getAttachSocketPath('abc') + '/')).toBe(false);
+    expect(isAttachSocketPath(dir + '/')).toBe(false);
+  });
+
+  it('rejects paths containing . or .. segments', () => {
+    const dir = getAttachSocketDir();
+    // path.join normalises these away, so construct raw strings to keep the segments.
+    expect(isAttachSocketPath(`${dir}/./x.sock`)).toBe(false);
+    expect(isAttachSocketPath(`${dir}/../${path.basename(dir)}/x.sock`)).toBe(false);
+  });
 });
