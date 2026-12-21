@@ -31,7 +31,7 @@ export interface CmdSegment {
   readonly argv: readonly string[];
   /** Directories a wrapper switches to before running the command (`env -C dir`, `sudo -D dir`). */
   readonly chdirs?: readonly string[];
-  /** `env -S` re-split a quoted payload; its quoting is only approximated. */
+  /** `env -S` payload used quotes, escapes or `$`/backtick, which the whitespace split only approximates. */
   readonly splitString?: true;
 }
 
@@ -42,7 +42,7 @@ export interface CmdSegment {
 // judged in command position (its quoted-payload form `eval "git push"` remains
 // out of scope per the module's threat model, like `sh -c`).
 const NOOP_WRAPPERS = new Set([
-  'env', 'xargs', 'command', 'builtin', 'sudo', 'nice', 'time', 'timeout', 'nohup', 'stdbuf', 'busybox', 'eval',
+  'env', 'xargs', 'command', 'builtin', 'exec', 'sudo', 'nice', 'time', 'timeout', 'nohup', 'stdbuf', 'busybox', 'eval',
 ]);
 
 /** Command base name: drop a leading path (`/usr/bin/git`) and an escaping backslash (`\git`). */

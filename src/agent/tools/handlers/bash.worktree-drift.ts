@@ -32,8 +32,14 @@ function ownGitDir(checkout: string, target: string): boolean {
   }
 }
 
+/** Expand a one-level `$VAR` / `${VAR}` reference from the script's variable map. */
+function expandVar(value: string, vars: ReadonlyMap<string, string>): string {
+  const m = /^\$\{?([A-Za-z_]\w*)\}?$/.exec(value);
+  return m !== null ? (vars.get(m[1]!) ?? value) : value;
+}
+
 /** Only global options: e.g. `git commit -C HEAD` is NOT a directory switch. */
-function gitDenial(checkout: string, cwd: string, argv: readonly string[]): string | undefined {
+function gitDenial(checkout: string, cwd: string, argv: readonly string[], vars: ReadonlyMap<string, string>): string | undefined {
   let base = cwd;
   const selectors: { flag: string; value: string }[] = [];
   for (let i = 0; i < argv.length; i++) {
@@ -41,8 +47,10 @@ function gitDenial(checkout: string, cwd: string, argv: readonly string[]): stri
     if (!token.startsWith('-') || token === '--') break;
     if (token === '-c' || token === '--config-env' || token === '--namespace') { i++; continue; }
     if (token.startsWith('-C')) {
-      const value = token === '-C' ? argv[++i] : token.slice(2).replace(/^=/, '');
-      if (!value) continue;
+      const raw = token === '-C' ? argv[++i] : token.slice(2).replace(/^=/, '');
+      if (!raw) continue;
+      const value = expandVar(raw, vars);
+      if (value.includes('$') || value.includes('`')) return unresolved(`git -C ${raw}`);
       base = physicalPath(base, value);
       const denial = checkoutDenial(checkout, base);
       if (denial) return denial;
@@ -50,14 +58,31 @@ function gitDenial(checkout: string, cwd: string, argv: readonly string[]): stri
     }
     const option = /^(--git-dir|--work-tree)(?:=(.*))?$/.exec(token);
     if (!option) continue;
-    const value = option[2] ?? argv[++i];
-    if (value) selectors.push({ flag: option[1]!, value });
+    const raw = option[2] ?? argv[++i];
+    if (raw) selectors.push({ flag: option[1]!, value: expandVar(raw, vars) });
   }
   // Git interprets relative --git-dir/--work-tree against the final -C.
   for (const { flag, value } of selectors) {
+    if (value.includes('$') || value.includes('`')) return unresolved(`git ${flag} ${value}`);
     const target = physicalPath(base, value);
     const denial = checkoutDenial(checkout, target);
     if (denial && !(flag === '--git-dir' && ownGitDir(checkout, target))) return denial;
+  }
+  return undefined;
+}
+
+// Environment variable names git uses as repository selectors.
+const GIT_ENV_SELECTORS = ['GIT_DIR', 'GIT_WORK_TREE'] as const;
+
+/** Check git env-var selectors (GIT_DIR, GIT_WORK_TREE) set before the git command. */
+function gitEnvDenial(checkout: string, base: string, vars: ReadonlyMap<string, string>): string | undefined {
+  for (const key of GIT_ENV_SELECTORS) {
+    const value = vars.get(key);
+    if (!value) continue;
+    if (value.includes('$') || value.includes('`')) return unresolved(`${key}=${value}`);
+    const target = physicalPath(base, value);
+    const denial = checkoutDenial(checkout, target);
+    if (denial && !(key === 'GIT_DIR' && ownGitDir(checkout, target))) return denial;
   }
   return undefined;
 }
@@ -152,8 +177,11 @@ function checkSegment(checkout: string, state: ShellState, words: readonly strin
   if (words.some(word => CD_VARS.test(word))) state.cdVarsTouched = true;
   const segment = resolveSegment(prefix ? words.slice(1) : words, state.vars);
   if (!segment) return undefined;
-  if (segment.splitString) return unresolved('env -S');
   // `env -C dir cmd` / `sudo -D dir cmd` run cmd elsewhere without moving the shell.
+  // `env -S payload` is spliced back into argv, so a plain-word payload is checked
+  // below like any command. splitString marks a payload with quotes, escapes or
+  // `$`/backtick, whose real split the whitespace split cannot reproduce: refuse it.
+  if (segment.splitString) return unresolved('env -S');
   let cwds = state.cwds;
   for (const dir of segment.chdirs ?? []) {
     if (dir.startsWith('~') || dir.includes('$') || dir.includes('`')) return unresolved(`-C ${dir}`);
@@ -164,7 +192,7 @@ function checkSegment(checkout: string, state: ShellState, words: readonly strin
   const cmd = baseName(segment.command);
   if (cmd === 'git' || cmd === 'git.exe') {
     for (const cwd of cwds) {
-      const denial = gitDenial(checkout, cwd, segment.argv);
+      const denial = gitEnvDenial(checkout, cwd, state.vars) ?? gitDenial(checkout, cwd, segment.argv, state.vars);
       if (denial) return denial;
     }
   } else if (cmd === 'popd') {

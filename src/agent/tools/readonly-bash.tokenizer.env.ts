@@ -15,8 +15,9 @@ const ENV_LONG_OPERAND = new Set(['--unset', '--chdir', '--split-string', '--arg
  * `tokens` in place: a `-S`/`--split-string` payload is split on whitespace and
  * spliced back in, as env itself does. Combined short flags (`-iC dir`) are
  * expanded so the operand is never mistaken for the command. Returns the index
- * of the wrapped command and whether a split string was seen (its quoting and
- * `${VAR}` expansion are only approximated, so the checkout guard refuses it).
+ * of the wrapped command and whether a split-string payload used quotes,
+ * escapes or `$`/backtick (only approximated here, so the checkout guard
+ * refuses it). A payload of plain words splits exactly as env splits it.
  */
 export function consumeEnvOptions(
   tokens: string[], start: number, vars: Map<string, string>, chdirs: string[],
@@ -29,7 +30,9 @@ export function consumeEnvOptions(
     if (value === undefined) return;
     if (flag === 'C' || flag === '--chdir') chdirs.push(value);
     if (flag === 'S' || flag === '--split-string') {
-      splitString = true;
+      // env strips quotes, honours backslash escapes and expands ${VAR} in the
+      // payload; a plain whitespace split only matches env when none appear.
+      if (/['"\\$`]/.test(value)) splitString = true;
       tokens.splice(idx, 0, ...value.split(/\s+/).filter(Boolean));
     }
   };
