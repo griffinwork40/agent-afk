@@ -55,6 +55,11 @@ export const FAILURE_COPY: Readonly<Record<FailureClass | 'stalled', FailureCopy
     title: 'Network error',
     hint: 'Unable to reach the API endpoint. Check your internet connection and try again.',
   },
+  timeout: {
+    // classifier.ts §4: TimeoutError — wall-clock withTimeout expiry.
+    title: 'The operation timed out',
+    hint: 'The request took too long. Retry the turn.',
+  },
   stalled: {
     title: 'The model stopped responding',
     hint: 'The response stalled and was stopped. Retry the turn.',
