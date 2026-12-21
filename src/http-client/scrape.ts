@@ -29,7 +29,7 @@ import type { EgressGuardOptions } from './egress-guard.js';
 import { debugLog } from '../utils/debug.js';
 import { errorMessage } from '../utils/errors.js';
 import { rateLimitMessage } from './retryFetch.js';
-import { isPlaywrightMissing } from '../browser/playwright-missing.js';
+import { isChromiumBinaryMissing, isPlaywrightMissing } from '../browser/playwright-missing.js';
 
 /** Content-types we treat as HTML (run the extraction pipeline). */
 const HTMLISH_RE = /(text\/html|application\/xhtml\+xml)/i;
@@ -326,9 +326,11 @@ export async function scrapeToMarkdown(url: string, opts: ScrapeOptions): Promis
       // with a compact token so the handler's `isPlaywrightMissing` +
       // `hasPlaywrightInstallHint` guard still fires correctly on `cause` and
       // appends the install command exactly once.
-      const rMsg = isPlaywrightMissing(renderErr)
-        ? 'render fallback unavailable (no Playwright browser installed)'
-        : (rMsgRaw.split('\n')[0]?.trimEnd() ?? rMsgRaw);
+      const rMsg = isChromiumBinaryMissing(renderErr)
+        ? 'render fallback unavailable (Playwright chromium binary not installed)'
+        : isPlaywrightMissing(renderErr)
+          ? 'render fallback unavailable (Playwright package not installed)'
+          : (rMsgRaw.split('\n')[0]?.trimEnd() ?? rMsgRaw);
       const fMsg =
         fetchErr instanceof Error ? fetchErr.message : `HTTP ${fetchStatus ?? 'error'}`;
       const err = new Error(

@@ -70,7 +70,16 @@ interface ShellState {
   /** Physical paths `mkdir` created earlier; shared with subshells, like the filesystem. */
   created: Set<string>;
   cdVarsTouched: boolean;
+  /** States before each `&&`/`||` of the current list: the list may stop at any of them. */
+  skipped: Snapshot[];
+  /** `mkdir` targets recorded under a condition; only possibly created once the list ends. */
+  tentative: string[];
+  /** Inside an and-or list (or a subshell that itself may not run). */
+  cond: boolean; baseCond: boolean;
+  /** The pushd stack differs between possible paths. */
+  dirsUnknown: boolean;
 }
+type Snapshot = Pick<ShellState, 'cwds' | 'oldpwd' | 'dirs'>;
 // Each `cd` into a missing directory keeps the old one possible too, so the set
 // can double per `cd`. Past this many candidates, refuse rather than spend
 // seconds of synchronous stat/realpath before spawn.
@@ -96,6 +105,7 @@ function recordMkdir(state: ShellState, cwds: Cwds, argv: readonly string[]): vo
     for (const cwd of cwds) {
       for (let dir = physicalPath(cwd, arg); !isDir(dir) && !state.created.has(dir); dir = path.dirname(dir)) {
         state.created.add(dir);
+        if (state.cond) state.tentative.push(dir);
       }
     }
   }
@@ -103,7 +113,9 @@ function recordMkdir(state: ShellState, cwds: Cwds, argv: readonly string[]): vo
 
 /** The directories a `cd`/`pushd` may leave the shell in, or a denial string. */
 function destination(state: ShellState, cmd: string, dir: string | undefined): Cwds | string | undefined {
-  if (cmd === 'pushd' && dir === undefined) return state.dirs.at(-1); // swap with the stack top
+  if (cmd === 'pushd' && dir === undefined) {
+    return state.dirsUnknown ? unresolved('pushd') : state.dirs.at(-1); // swap with the stack top
+  }
   if (cmd === 'cd' && dir === '-') return state.oldpwd ?? unresolved('cd -');
   const exists = (target: string): boolean => state.created.has(target) || isDir(target);
   if (dir === undefined || dir === '~' || dir.startsWith('~/')) {
@@ -156,6 +168,7 @@ function checkSegment(checkout: string, state: ShellState, words: readonly strin
       if (denial) return denial;
     }
   } else if (cmd === 'popd') {
+    if (state.dirsUnknown) return unresolved('popd after a conditional directory change');
     // +0 selects the current directory, just like bare popd.
     if (!segment.argv.some(arg => arg !== '+0' && /^(?:-n|[+-]\d+)$/.test(arg))) {
       const top = state.dirs.pop();
@@ -171,19 +184,66 @@ function checkSegment(checkout: string, state: ShellState, words: readonly strin
   return undefined;
 }
 
+const union = (lists: readonly Cwds[]): Cwds => [...new Set(lists.flat())];
+
+/**
+ * End an and-or list: any command after a `&&`/`||` may not have run, so every
+ * state before one stays possible, and its `mkdir`s only possibly happened.
+ */
+function endList(state: ShellState): string | undefined {
+  const { skipped } = state;
+  state.skipped = [];
+  if (!state.baseCond) {
+    for (const dir of state.tentative) state.created.delete(dir);
+    state.tentative = [];
+  }
+  state.cond = state.baseCond;
+  if (skipped.length === 0) return undefined;
+  state.cwds = union([state.cwds, ...skipped.map(s => s.cwds)]);
+  if (state.cwds.length > MAX_CWDS) return unresolved('cd after a conditional directory change');
+  const oldpwds = [state.oldpwd, ...skipped.map(s => s.oldpwd)];
+  state.oldpwd = oldpwds.some(o => o === undefined) ? undefined : union(oldpwds as Cwds[]);
+  const same = (dirs: readonly Cwds[]): boolean =>
+    dirs.length === state.dirs.length && dirs.every((d, i) => d === state.dirs[i]);
+  if (!skipped.every(s => same(s.dirs))) state.dirsUnknown = true;
+  return undefined;
+}
+
 function checkScript(command: string, checkout: string, cwd: string): string | undefined {
-  let state: ShellState = { cwds: [cwd], oldpwd: undefined, dirs: [], vars: new Map(), created: new Set(), cdVarsTouched: false };
+  let state: ShellState = {
+    cwds: [cwd], oldpwd: undefined, dirs: [], vars: new Map(), created: new Set(), cdVarsTouched: false,
+    skipped: [], tentative: [], cond: false, baseCond: false, dirsUnknown: false,
+  };
   const parents: ShellState[] = [];
+  let afterAndOr = false;
   for (const words of tokenizeSegments(command, { literalPaths: true, subshells: true })) {
+    if (words === '&&' || words === '||') {
+      state.skipped.push({ cwds: state.cwds, oldpwd: state.oldpwd, dirs: [...state.dirs] });
+      state.cond = true;
+      afterAndOr = true;
+      continue;
+    }
     if (words === '(') {
       parents.push(state);
-      state = { ...state, dirs: [...state.dirs], vars: new Map(state.vars) };
+      state = {
+        ...state, dirs: [...state.dirs], vars: new Map(state.vars),
+        skipped: [], tentative: [], baseCond: state.cond,
+      };
+      afterAndOr = false;
       continue;
     }
     if (words === ')') {
+      const child = state;
       state = parents.pop() ?? state;
+      if (state !== child) state.tentative.push(...child.tentative);
+      afterAndOr = false;
       continue;
     }
+    if (!afterAndOr) {
+      const denial = endList(state);
+      if (denial) return denial;
+    }
+    afterAndOr = false;
     const denial = checkSegment(checkout, state, words);
     if (denial) return denial;
   }

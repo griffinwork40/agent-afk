@@ -263,7 +263,8 @@ export async function launchWithAutoInstall<T>(
   try {
     return await attempt();
   } catch (err: unknown) {
-    if (!isChromiumBinaryMissing(err) || !(opts.enabled ?? autoInstallEnabled)()) throw err;
+    const isEnabled = opts.enabled ?? autoInstallEnabled;
+    if (!isChromiumBinaryMissing(err) || !isEnabled()) throw err;
     debugLog('[browser] chromium binary missing; running bundled playwright install chromium');
     opts.onInstallStart?.();
     const release = opts.holdProcess === false ? undefined : holdInstall();
