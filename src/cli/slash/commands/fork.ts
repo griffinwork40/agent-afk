@@ -27,6 +27,7 @@ import { copyToClipboard } from '../../clipboard.js';
 import { trySpawnTab, type SpawnOutcome, type TerminalKind } from '../../terminal-spawn/index.js';
 import type { SlashCommand, SlashContext } from '../types.js';
 import { errorMessage } from '../../../utils/errors.js';
+import { env } from '../../../config/env.js';
 
 const TERMINAL_LABELS: Record<TerminalKind, string> = {
   'tmux': 'tmux',
@@ -123,6 +124,13 @@ export const forkCmd: SlashCommand = {
     const interactive = typeof ctx.requestResume === 'function' && process.stdout.isTTY === true;
     const spawn = trySpawnTab({ forkId: id, model: ctx.stats.model, cwd, interactive });
     const copied = !spawn.spawned && interactive && copyToClipboard(command);
+    if (copied && env.AFK_COPY_COUNT_INDICATOR) {
+      const compositor = ctx.getCompositor?.();
+      if (compositor) {
+        compositor.clipboardCopyMsg = `✂ ${command.length.toLocaleString()} chars`;
+        compositor.repaint();
+      }
+    }
 
     ctx.out.success(palette.success('Forked') + palette.dim(`  ${path}`));
     ctx.out.line();

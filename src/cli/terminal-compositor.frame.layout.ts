@@ -50,6 +50,7 @@ export function gatherChromeRows(
   clipboardFailureMsgRef: { value: string | null },
   cols: number,
   modeNotice: string | null = null,
+  clipboardCopyMsgRef: { value: string | null } = { value: null },
 ): ChromeRows {
   const overlayLines = overlay ? overlay.split('\n') : [];
   const bandWidth = contentBand(cols).width;
@@ -61,6 +62,9 @@ export function gatherChromeRows(
   } else if (clipboardFailureMsgRef.value !== null) {
     attachmentRow = palette.dim(clipboardFailureMsgRef.value);
     clipboardFailureMsgRef.value = null;
+  } else if (clipboardCopyMsgRef.value !== null) {
+    attachmentRow = palette.dim(clipboardCopyMsgRef.value);
+    clipboardCopyMsgRef.value = null;
   } else if (modeNotice !== null) {
     attachmentRow = truncateDisplayWidth(modeNotice, Math.max(1, bandWidth - 1));
   }

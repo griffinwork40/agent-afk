@@ -274,6 +274,14 @@ export class TerminalCompositor {
    */
   clipboardFailureMsg: string | null = null;
   /**
+   * Transient "✂ N chars" notice emitted after a successful text copy.
+   * Follows the same consume-on-render pattern as {@link clipboardFailureMsg}:
+   * set by any copy call site when `AFK_COPY_COUNT_INDICATOR` is enabled,
+   * rendered once, then cleared in the frame layout pass.
+   * @internal Relaxed from `private` for the frame / reset modules.
+   */
+  clipboardCopyMsg: string | null = null;
+  /**
    * Transient Shift+Tab permission-mode notice, rendered in the live frame
    * instead of scrollback; see terminal-compositor.mode-notice.ts.
    * @internal Relaxed from `private` for the frame/input-dispatch/reset modules.

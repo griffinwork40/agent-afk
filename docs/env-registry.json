@@ -264,6 +264,15 @@
       "category": "model"
     },
     {
+      "name": "AFK_COPY_COUNT_INDICATOR",
+      "description": "Show a transient \"✂ N chars\" notice in the REPL status area after any successful text copy operation (code-block Ctrl+C, /copy, /fork resume command). The message is consumed on the next repaint — it disappears as soon as the user types or the spinner ticks. Default off (opt-in).",
+      "type": "boolean",
+      "required": false,
+      "default": "0",
+      "example": "1",
+      "category": "misc"
+    },
+    {
       "name": "AFK_DAEMON_BUDGET_GATE_DISABLED",
       "description": "Set to 1 to disable the subscription-usage budget gate for daemon/cron agent tasks. When unset (default) the daemon checks Claude subscription utilization before starting each agent task and skips the run if any window is at or above AFK_DAEMON_BUDGET_SKIP_PCT. Shell and builtin tasks are never gated regardless of this setting.",
       "type": "boolean",
