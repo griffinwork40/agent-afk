@@ -22,6 +22,8 @@ export type FailureClass =
   | 'usage_limit'
   | 'budget'
   | 'network'
+  | 'timeout'
+  | 'stalled'
   | 'unknown';
 
 /** Structured fields of an `error` transcript item, minus its id. */
@@ -39,7 +41,11 @@ const s = (r: Rec, k: string): string | undefined => (typeof r[k] === 'string' ?
 const n = (r: Rec, k: string): number | undefined => (typeof r[k] === 'number' ? (r[k] as number) : undefined);
 
 const NETWORK_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'EPIPE', 'UND_ERR_SOCKET']);
-const NETWORK_NAMES = new Set(['APIConnectionError', 'APIConnectionTimeoutError', 'TimeoutError', 'IdleWatchdogError', 'StreamIncompleteError']);
+const NETWORK_NAMES = new Set(['APIConnectionError', 'APIConnectionTimeoutError', 'StreamIncompleteError']);
+// TimeoutError → wall-clock timeout (classifier.ts §4); IdleWatchdogError → stall.
+// Both were previously lumped into 'network' which showed misleading copy.
+const TIMEOUT_NAMES = new Set(['TimeoutError']);
+const STALLED_NAMES = new Set(['IdleWatchdogError']);
 const AUTH_TYPES = new Set(['authentication_error', 'permission_error']);
 const AUTH_NAMES = new Set(['AuthenticationError', 'PermissionDeniedError']);
 const MODEL_CODES = new Set(['model_not_found', 'model_rejected']);
@@ -69,6 +75,8 @@ export function classifyLedgerError(r: Rec): FailureClass | undefined {
   if (status === 404 || type === 'not_found_error' || name === 'ModelRejectedError' || (code !== undefined && MODEL_CODES.has(code))) return 'model';
   if (status === 429 || type === 'rate_limit_error') return 'rate_limit';
   if (status === 529 || status === 503 || type === 'overloaded_error') return 'overloaded';
+  if (name !== undefined && TIMEOUT_NAMES.has(name)) return 'timeout';
+  if (name !== undefined && STALLED_NAMES.has(name)) return 'stalled';
   if ((code !== undefined && NETWORK_CODES.has(code)) || (name !== undefined && NETWORK_NAMES.has(name))) return 'network';
   return 'unknown';
 }

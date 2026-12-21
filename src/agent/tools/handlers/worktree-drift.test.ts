@@ -7,6 +7,7 @@ import { writeFileHandler } from './write-file.js';
 import { editFileHandler } from './edit-file.js';
 import { patchApplyHandler } from './patch-apply.js';
 import { bashHandler } from './bash.js';
+import { bashCheckoutDenial } from './bash.worktree-drift.js';
 
 const signal = new AbortController().signal;
 let primary: string, own: string, sibling: string, gitDir: string;
@@ -220,5 +221,31 @@ describe('pre-spawn checkout drift', () => {
       await bashHandler({ command, run_in_background: true }, signal, context);
       expect(start, command).toHaveBeenCalledOnce();
     }
+  });
+});
+
+// #5941: directory states the guard must not assume were reached.
+describe('bashCheckoutDenial directory-state uncertainty', () => {
+  it.each([
+    'git -C .. status',
+    'false && mkdir -p a/b; cd a/b; git -C ../.. status',
+    '(false && mkdir -p a/b); cd a/b; git -C ../.. status',
+    'cd "$(dirname "$PWD")"; git status',
+    // Windows treats backslashes as directory separators, POSIX as escapes.
+    process.platform === 'win32' ? 'cd .\\..; git status' : 'cd .\\.; git status',
+    process.platform === 'win32' ? 'cd src\\..\\..' : 'c\\d ..',
+    'false && cd src; git -C .. status',
+    'false || cd src; git -C .. status',
+  ])('denies %s', command => {
+    expect(bashCheckoutDenial(command, ctx)).toContain('isolated worktree');
+  });
+
+  it.each([
+    'mkdir -p a/b && cd a/b && cd ../.. && git status', 'mkdir -p a/b; cd a/b; git -C ../.. status',
+    'cd src || exit; cd .. | cat; cd ..', 'cd src && git -C .. status', 'cd src && cd .. && git -C . diff',
+    'cd src && echo "$(git -C .. status)" && cd ..', 'echo "a\\b" && cd src', 'cd src; cd -; git -C . status',
+    'cd src && pushd .. && popd && git -C .. status',
+  ])('allows %s', command => {
+    expect(bashCheckoutDenial(command, ctx)).toBeUndefined();
   });
 });
