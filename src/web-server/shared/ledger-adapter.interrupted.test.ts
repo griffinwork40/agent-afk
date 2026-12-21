@@ -8,6 +8,19 @@ describe('ledger adapter: a turn cut off by a server stop', () => {
     expect((items[2] as { text: string }).text).toMatch(/server stopped/);
   });
 
+  it('uses "aborted" text when closed reason is "abort" (SIGINT)', () => {
+    const items = ledgerToItems([{ kind: 'user', text: 'hi' }, { kind: 'closed', reason: 'abort' }]);
+    expect(items.map((i) => i.kind)).toEqual(['user', 'stopped']);
+    expect((items[1] as { text: string }).text).toMatch(/aborted/);
+    expect((items[1] as { text: string }).text).not.toMatch(/server stopped/);
+  });
+
+  it('uses generic "stopped (reason)" text for other non-close reasons', () => {
+    const items = ledgerToItems([{ kind: 'user', text: 'hi' }, { kind: 'closed', reason: 'timeout' }]);
+    expect(items.map((i) => i.kind)).toEqual(['user', 'stopped']);
+    expect((items[1] as { text: string }).text).toMatch(/timeout/);
+  });
+
   it('adds nothing when the turn finished before closed', () => {
     const items = ledgerToItems([{ kind: 'user', text: 'hi' }, { kind: 'done' }, { kind: 'closed' }]);
     expect(items.map((i) => i.kind)).toEqual(['user', 'notice']);

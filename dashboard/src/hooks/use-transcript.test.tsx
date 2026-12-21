@@ -103,3 +103,58 @@ describe('useTranscript clear generations', () => {
     expect(JSON.stringify(result.current.items)).not.toContain('first session');
   });
 });
+
+// ---------------------------------------------------------------------------
+// Item 4 (#5932): live-path Interrupted detection and turnOpenRef reset
+// A `closed` record arriving live (non-replay) while a turn is open must
+// produce a `stopped` item and reset turnActive to false.
+// ---------------------------------------------------------------------------
+
+describe('useTranscript live-path: closed record interrupts an open turn', () => {
+  it('emits a stopped item and resets turnActive when closed arrives live during an open turn', async () => {
+    const source = stream();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(source.response));
+    const { result } = renderHook(() => useTranscript('session-interrupted'));
+    await waitFor(() => expect(result.current.status).toBe('open'));
+
+    act(() => {
+      // Replay historical: user turn started, never finished.
+      source.send(1, { kind: 'user', text: 'question' }, true);
+      // Live: server stopped mid-turn (closed arrives live, not replay).
+      source.send(2, { kind: 'closed', reason: 'close' }, false);
+    });
+
+    await waitFor(() => expect(result.current.items.some((i) => i.kind === 'stopped')).toBe(true));
+
+    const kinds = result.current.items.map((i) => i.kind);
+    expect(kinds).toContain('user');
+    expect(kinds).toContain('stopped');
+    // turnActive must have been reset to false by the closed record.
+    expect(result.current.turnActive).toBe(false);
+  });
+
+  it('resets turnOpenRef so a subsequent user turn is not treated as interrupted', async () => {
+    const source = stream();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(source.response));
+    const { result } = renderHook(() => useTranscript('session-resumed'));
+    await waitFor(() => expect(result.current.status).toBe('open'));
+
+    act(() => {
+      source.send(1, { kind: 'user', text: 'old turn' }, true);
+      // closed resets turnOpenRef
+      source.send(2, { kind: 'closed', reason: 'close' }, false);
+      // reopened marker from Resume
+      source.send(3, { kind: 'reopened', model: 'haiku' }, false);
+      // new turn — must NOT produce a second stopped item
+      source.send(4, { kind: 'user', text: 'new turn' }, false);
+      source.send(5, { kind: 'done', costUsd: 0, durationMs: 1 }, false);
+    });
+
+    await waitFor(() => expect(result.current.liveTurns).toBeGreaterThan(0));
+
+    const kinds = result.current.items.map((i) => i.kind);
+    // Exactly one stopped item (for old turn), not two.
+    expect(kinds.filter((k) => k === 'stopped')).toHaveLength(1);
+    expect(JSON.stringify(result.current.items)).toContain('new turn');
+  });
+});

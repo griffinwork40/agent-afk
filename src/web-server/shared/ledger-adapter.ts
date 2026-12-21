@@ -24,6 +24,9 @@
  */
 
 import { errorItemFields, type ErrorItemFields } from './ledger-adapter.failure.js';
+import { nextId, resetIdCounter as _resetIdCounter } from './ledger-adapter.counter.js';
+import { interruptedTurnItem, turnOpenAfter } from './ledger-adapter.interrupted.js';
+export { interruptedTurnItem, turnOpenAfter } from './ledger-adapter.interrupted.js';
 
 export type { FailureClass, ErrorItemFields } from './ledger-adapter.failure.js';
 
@@ -143,19 +146,12 @@ export type ToolIndex = Map<string, ToolCallItem>;
 export type SubagentIndex = Map<string, SubagentItem>;
 
 // ---------------------------------------------------------------------------
-// ID counter — monotonic, reset between sessions
+// ID counter — monotonic, reset between sessions (lives in ledger-adapter.counter.ts)
 // ---------------------------------------------------------------------------
-
-let counter = 0;
 
 /** Reset to 0 between session switches to prevent cross-session id collisions. */
 export function resetIdCounter(): void {
-  counter = 0;
-}
-
-function nextId(prefix: string): string {
-  counter += 1;
-  return `${prefix}_${counter}`;
+  _resetIdCounter();
 }
 
 // ---------------------------------------------------------------------------
@@ -266,24 +262,8 @@ function reopenedItem(record: LedgerRecordLike): TranscriptItem {
   };
 }
 
-/**
- * Contract: a turn whose `user` record is followed by `closed` or `reopened`
- * with no `done`/`error` between them was cut off when its process stopped.
- * Callers track whether a turn is open and ask for this notice on those two
- * kinds. A process killed outright writes no `closed`, so such a turn stays
- * open (still "running") until the session is resumed.
- */
-export function interruptedTurnItem(record: LedgerRecordLike, turnOpen: boolean): TranscriptItem | undefined {
-  if (!turnOpen || (record.kind !== 'closed' && record.kind !== 'reopened')) return undefined;
-  return { kind: 'stopped', id: nextId('n'), text: 'Interrupted: the server stopped before this turn finished' };
-}
-
-/** Whether `record` opens (true), ends (false) or leaves (undefined) a turn. */
-export function turnOpenAfter(record: LedgerRecordLike, open: boolean): boolean {
-  if (record.kind === 'user') return true;
-  if (record.kind === 'done' || record.kind === 'error' || record.kind === 'closed' || record.kind === 'reopened') return false;
-  return open;
-}
+// interruptedTurnItem and turnOpenAfter live in ledger-adapter.interrupted.ts
+// and are re-exported at the top of this file.
 
 /**
  * Render a `done` ledger record to a transcript item.
