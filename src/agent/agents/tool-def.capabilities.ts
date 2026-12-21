@@ -28,7 +28,7 @@ const CURATED_TOOLS: readonly string[] = CAPABILITIES.flatMap((c) => c.tools);
  * pool (`CHILD_ALLOWED_TOOLS`) contains all of them, and only their presence
  * is inspected here, so a disallow-only definition resolves identically.
  */
-export function missingCapabilities(agent: RegisteredAgent): string[] {
+export function missingAgentCapabilities(agent: RegisteredAgent): string[] {
   const { allowedTools } = resolveAgentToolAccess(agent, CURATED_TOOLS);
   if (allowedTools === undefined) return [];
   const have = new Set(allowedTools);
