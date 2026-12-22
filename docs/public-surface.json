@@ -368,6 +368,11 @@
     },
     {
       "kind": "command",
+      "name": "afk mascot",
+      "source": "src/cli/commands/mascot-command.ts"
+    },
+    {
+      "kind": "command",
       "name": "afk migrate",
       "source": "src/cli/commands/migrate.ts"
     },
@@ -570,6 +575,16 @@
       "kind": "command",
       "name": "afk service upgrade",
       "source": "src/cli/commands/service.ts"
+    },
+    {
+      "kind": "command",
+      "name": "afk setup",
+      "source": "src/cli/commands/setup.ts"
+    },
+    {
+      "kind": "command",
+      "name": "afk setup terminal",
+      "source": "src/cli/commands/setup.ts"
     },
     {
       "kind": "command",
@@ -3733,6 +3748,26 @@
     },
     {
       "kind": "flag",
+      "name": "afk mascot --frames",
+      "source": "src/cli/commands/mascot-command.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk mascot --help",
+      "source": "src/cli/commands/mascot-command.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk mascot --mini",
+      "source": "src/cli/commands/mascot-command.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk mascot --state",
+      "source": "src/cli/commands/mascot-command.ts"
+    },
+    {
+      "kind": "flag",
       "name": "afk migrate --dry-run",
       "source": "src/cli/commands/migrate.ts"
     },
@@ -4140,6 +4175,21 @@
       "kind": "flag",
       "name": "afk service upgrade --no-watch",
       "source": "src/cli/commands/service.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk setup --help",
+      "source": "src/cli/commands/setup.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk setup terminal --help",
+      "source": "src/cli/commands/setup.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk setup terminal --yes",
+      "source": "src/cli/commands/setup.ts"
     },
     {
       "kind": "flag",

@@ -141,9 +141,8 @@ describe('guided sign-in', () => {
     expect(promptSecret).not.toHaveBeenCalled(); expect(checkCredential).not.toHaveBeenCalled();
     expect(output()).not.toContain('afk is free');
   });
-  it('setup is an alias reaching the same guided flow', async () => {
+  it('login no longer claims the `setup` alias (owned by `afk setup`)', () => {
     const program = new Command(); registerLoginCommand(program);
-    await program.parseAsync(['setup'], { from: 'user' });
-    expect(checkCredential).toHaveBeenCalledOnce(); expect(upsertEnvVar).toHaveBeenCalledOnce();
+    expect(program.commands.find((c) => c.name() === 'login')?.aliases()).not.toContain('setup');
   });
 });

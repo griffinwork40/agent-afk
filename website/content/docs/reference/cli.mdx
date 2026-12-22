@@ -39,6 +39,7 @@ Usage: `afk [options] [command]`
 | `status` | Check agent connection status |
 | `usage` | Show API usage per provider/account: per-minute headroom, 429 freezes, 5h/7d windows, data age |
 | `doctor` | Check system health and configuration |
+| `setup` | Configure your environment for AFK (see subcommands; credentials: `afk login`) |
 | `migrate` | Import plugins, skills, and MCP servers from Claude Code / Codex / Hermes into AFK |
 | `provider` | Provider diagnostics and configuration |
 | `completion` | Emit shell completion script (zsh\|bash\|fish) |
@@ -60,6 +61,7 @@ Usage: `afk [options] [command]`
 | `browser` | Give the agent web hands: connect your real Chrome, or save a login it reuses |
 | `improve` | Self-improvement pipeline: scan traces, triage cards, draft proposals, generate replay eval-cases. |
 | `shell-init` | Emit the optional `afk` shell wrapper that cd's the parent shell into a preserved worktree on exit. Default: auto-detect from $SHELL (falls back to bash). Install: `eval "$(afk shell-init)"` (or pipe to `source` in fish). NOTE: the emitted function overrides any existing `afk` alias or function in your shell. |
+| `mascot` | Render the AFK mascot |
 | `transcript` | Search and index session transcripts. Transcripts are autosaved at ~/.afk/state/transcripts/. Run `afk transcript reindex` once before searching. |
 | `insights` | Generate a local usage analytics report from AFK telemetry |
 | `captures` | List bash output captures — full output files written when a command produces more than 100 KB. Captures live under the witness directory and are evicted automatically by the 30-day / 2 GiB retention sweep. |
@@ -545,8 +547,6 @@ Save an Anthropic API key or OAuth token for afk to use
 
 Usage: `afk login [options] [token]`
 
-Aliases: `setup`
-
 Guide: [api-keys](/configuration/api-keys)
 
 ### Arguments
@@ -925,6 +925,37 @@ Guide: [troubleshooting](/troubleshooting)
 | Flags | Description | Default |
 | --- | --- | --- |
 | `-f, --format <format>` | Output format (text\|json) | `"text"` |
+| `-h, --help` | display help for command |  |
+
+## `afk setup`
+
+Configure your environment for AFK (see subcommands; credentials: `afk login`)
+
+Usage: `afk setup [options] [command]`
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `-h, --help` | display help for command |  |
+
+### Subcommands
+
+| Command | Description |
+| --- | --- |
+| `terminal` | Configure tmux mouse scrollback and the Hyper copy-count indicator |
+
+## `afk setup terminal`
+
+Configure tmux mouse scrollback and the Hyper copy-count indicator
+
+Usage: `afk setup terminal [options]`
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `-y, --yes` | Apply all changes without prompting |  |
 | `-h, --help` | display help for command |  |
 
 ## `afk migrate`
@@ -2713,6 +2744,21 @@ Guide: [installation](/installation)
 
 | Flags | Description | Default |
 | --- | --- | --- |
+| `-h, --help` | display help for command |  |
+
+## `afk mascot`
+
+Render the AFK mascot
+
+Usage: `afk mascot [options]`
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `-s, --state <state>` | Mascot state (idle\|working\|alert) | `"idle"` |
+| `--mini` | Render the 3-row mini mascot |  |
+| `--frames` | Animate the mini mascot through all frames (Ctrl+C to exit) |  |
 | `-h, --help` | display help for command |  |
 
 ## `afk transcript`
