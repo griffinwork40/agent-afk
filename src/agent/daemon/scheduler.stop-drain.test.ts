@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CronScheduler } from './scheduler.js';
 import { enqueue } from './queue-store.js';
+import { resetUsageLedgerForTests } from '../usage/usage-ledger.js';
 import type { AgentSession } from '../session/agent-session.js';
 import { waitFor } from '../../__test-utils__/wait-for.js';
 
@@ -37,6 +38,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  // Windows cannot unlink kv.db while the pull tick's usage ledger is open.
+  resetUsageLedgerForTests();
   if (savedAfkHome === undefined) delete process.env['AFK_HOME'];
   else process.env['AFK_HOME'] = savedAfkHome;
   if (savedAllowProjectMcp === undefined) delete process.env['AFK_ALLOW_PROJECT_MCP'];
