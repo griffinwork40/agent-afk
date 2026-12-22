@@ -368,11 +368,6 @@
     },
     {
       "kind": "command",
-      "name": "afk mascot",
-      "source": "src/cli/commands/mascot-command.ts"
-    },
-    {
-      "kind": "command",
       "name": "afk migrate",
       "source": "src/cli/commands/migrate.ts"
     },
@@ -3745,26 +3740,6 @@
       "kind": "flag",
       "name": "afk marketplace update --ref",
       "source": "src/cli/commands/marketplace.subcommands.ts"
-    },
-    {
-      "kind": "flag",
-      "name": "afk mascot --frames",
-      "source": "src/cli/commands/mascot-command.ts"
-    },
-    {
-      "kind": "flag",
-      "name": "afk mascot --help",
-      "source": "src/cli/commands/mascot-command.ts"
-    },
-    {
-      "kind": "flag",
-      "name": "afk mascot --mini",
-      "source": "src/cli/commands/mascot-command.ts"
-    },
-    {
-      "kind": "flag",
-      "name": "afk mascot --state",
-      "source": "src/cli/commands/mascot-command.ts"
     },
     {
       "kind": "flag",

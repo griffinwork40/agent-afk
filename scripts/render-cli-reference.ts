@@ -40,7 +40,6 @@ import { registerRestartCommand } from '../src/cli/commands/restart.js';
 import { registerBrowserCommand } from '../src/cli/commands/browser.js';
 import { registerImproveCommand } from '../src/cli/commands/improve/index.js';
 import { registerShellInitCommand } from '../src/cli/commands/shell-init.js';
-import { registerMascotCommand } from '../src/cli/commands/mascot-command.js';
 import { registerTranscriptCommand } from '../src/cli/commands/transcript.js';
 import { registerInsightsCommand } from '../src/cli/commands/insights.js';
 import { registerCapturesCommand } from '../src/cli/commands/captures.js';
@@ -139,7 +138,6 @@ export function buildCli(): Command {
   registerBrowserCommand(program);
   registerImproveCommand(program);
   registerShellInitCommand(program);
-  registerMascotCommand(program);
   registerTranscriptCommand(program);
   registerInsightsCommand(program);
   registerCapturesCommand(program);

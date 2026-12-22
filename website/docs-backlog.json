@@ -45,12 +45,6 @@
     },
     {
       "kind": "command",
-      "name": "afk mascot",
-      "reason": "New command wrapping the existing half-block pixel-art mascot renderer. Supports --state idle|working|alert, --mini, and --frames animation. No hand-written guide yet.",
-      "added": "2026-12-21"
-    },
-    {
-      "kind": "command",
       "name": "afk pause",
       "reason": "Listed only in the generated CLI reference; no hand-written guide covers freezing all running AFK sessions via pause.lock yet.",
       "added": "2026-11-12"
