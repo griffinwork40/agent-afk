@@ -235,3 +235,52 @@ describe('createLiveNarrator', () => {
     s.narrator.dispose();
   });
 });
+
+describe('fire() null-completer and throw accounting', () => {
+  const turnStartedAt = 100_000;
+
+  it('resolve() returns null → no recursion, onError not called', async () => {
+    const onError = vi.fn();
+    const narrator = createLiveNarrator({
+      enabled: () => true,
+      getModel: () => ({ model: 'claude-3-haiku-20240307' }),
+      createCompleter: () => ({ resolveComplete: () => null, closeAll: () => {} }),
+      now: () => turnStartedAt + NARRATE_MIN_TURN_MS + 1,
+      onError,
+    });
+    narrator.beginTurn('test');
+    await flush();
+    expect(onError).not.toHaveBeenCalled();
+    expect(() => narrator.endTurn()).not.toThrow();
+  });
+
+  it('resolve() throws → no recursion, onError called at most once', async () => {
+    const onError = vi.fn();
+    const narrator = createLiveNarrator({
+      enabled: () => true,
+      getModel: () => ({ model: 'claude-3-haiku-20240307' }),
+      createCompleter: () => ({
+        resolveComplete: () => { throw new Error('no provider'); },
+        closeAll: () => {},
+      }),
+      now: () => turnStartedAt + NARRATE_MIN_TURN_MS + 1,
+      onError,
+    });
+    narrator.beginTurn('test');
+    await flush();
+    expect(onError.mock.calls.length).toBeLessThanOrEqual(1);
+  });
+
+  it('decideNarration({inFlight:true, now < earliest}) → skip', () => {
+    const result = decideNarration({
+      now: turnStartedAt + NARRATE_MIN_TURN_MS - 1,
+      turnStartedAt,
+      lastCallAt: undefined,
+      inFlight: true,
+      callsThisSession: 0,
+      evidenceVersion: 1,
+      lastCallVersion: undefined,
+    });
+    expect(result).toEqual({ kind: 'skip' });
+  });
+});

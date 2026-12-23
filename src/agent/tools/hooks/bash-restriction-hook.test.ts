@@ -1,16 +1,11 @@
 /**
  * Tests for `createBashRestrictionHook` — pre-tool-use gate that hard-blocks
- * bash invocations referencing restricted paths, plus interpreter `-c`/`-e`
- * one-liners whose payload references those same sensitive paths.
+ * bash invocations referencing restricted paths.
  *
  * Threat-model invariant pinned by these tests:
  *   - Substring match catches the cat /restricted/path case we observed.
- *   - The interpreter guard is SCOPED to credential-adjacent payloads: it
- *     catches `python -c`/`node -e`/`sh -c` one-liners that reference a
- *     sensitive path (`.ssh`, `id_rsa`, `.aws`, `/etc/shadow`, or a
- *     home path assembled at runtime), but NOT pure-computation one-liners
- *     (`python -c "1+1"`) — those touch no secret, so blocking them was pure
- *     friction. See the module-header History note.
+ *   - Interpreter one-liners (`python -c`, `node -e`, `sh -c`) get no special
+ *     treatment: they block only when they name a restricted path (#6052).
  *   - Variable-assembled / string-split bypasses are EXPLICITLY out of scope —
  *     see `bash-restriction-hook.ts` module header. The "documented bypass"
  *     test pins that behavior.
@@ -23,7 +18,6 @@ import {
   builtinBashSensitiveRoots,
   createBashRestrictionHook,
   deriveRestrictedSubstrings,
-  SENSITIVE_PATH_SIGNAL,
 } from './bash-restriction-hook.js';
 import { _resetReadDenylistCacheForTests } from '../handlers/read-denylist.js';
 import { resetAfkHomeWarnLatchForTests } from '../afk-home-warn.js';
@@ -69,192 +63,44 @@ function headlessCtx(command: unknown): PreToolUseContext {
   return { event: 'PreToolUse', toolName: 'bash', input: { command } };
 }
 
-describe('createBashRestrictionHook — interpreter denylist (scoped to credential-adjacent payloads)', () => {
-  const hook = createBashRestrictionHook({});
+describe('createBashRestrictionHook — interpreter one-liners get no special treatment (#6052)', () => {
+  const hook = createBashRestrictionHook();
+  const home = homedir();
 
-  // --- BLOCKS: interpreter one-liners that reference a sensitive path ---
-
-  it('blocks python -c that reads an SSH key', () => {
-    const decision = hook(ctx('python -c "print(open(\'~/.ssh/id_rsa\').read())"'));
-    expect(decision.decision).toBe('block');
-    expect(decision.reason).toContain('Interpreter');
+  it.each([
+    ['python -c with an absolute path', `python3 -c "print(open('${home}/.ssh/id_rsa').read())"`],
+    ['node -e with an absolute path', `node -e "require('fs').readFileSync('${home}/.aws/credentials')"`],
+    ['sh -c with an unquoted ~', 'sh -c "cat ~/.ssh/id_ed25519"'],
+    ['sh -c reading /etc/shadow', 'sh -c "cat /etc/shadow"'],
+  ])('still blocks %s, on every surface', (_label, command) => {
+    for (const decision of [hook(ctx(command)), hook(headlessCtx(command))]) {
+      expect(decision.decision).toBe('block');
+      expect(decision.ruleId).toBe('bash-restriction.restricted-path');
+    }
   });
 
-  it('blocks node -e that references cloud credentials', () => {
-    expect(
-      hook(ctx('node -e "require(\'fs\').readFileSync(process.env.HOME + \'/.aws/credentials\')"'))
-        .decision,
-    ).toBe('block');
+  // Accepted gap: the path is built at runtime, so a lexical scan cannot see it.
+  // Pinned so that a change in either direction is a deliberate one.
+  it.each([
+    `python3 -c "import os; open(os.path.expanduser('~/.ssh/id_rsa'))"`,
+    `python3 -c "import os; open(os.path.expanduser('~/.ssh/config'), 'a').write('x')"`,
+    `node -e "require('fs').readFileSync(process.env.HOME + '/.aws/credentials')"`,
+  ])('does NOT catch a path assembled at runtime: %s', (command) => {
+    expect(hook(ctx(command)).decision).not.toBe('block');
+    expect(hook(headlessCtx(command)).decision).not.toBe('block');
   });
 
-  it('blocks sh -c that cats an SSH key', () => {
-    expect(hook(ctx('sh -c "cat ~/.ssh/id_ed25519"')).decision).toBe('block');
-  });
-
-  it('blocks a home path the interpreter assembles at runtime (the gap check 2 cannot see)', () => {
-    // check 2's literal-substring scan never sees this — the home dir is built
-    // by expanduser at runtime — but the `.ssh` / `id_rsa` fragments do.
-    expect(
-      hook(ctx('python3 -c "import os; open(os.path.expanduser(\'~/.ssh/id_rsa\'))"')).decision,
-    ).toBe('block');
-  });
-
-  it('blocks an interpreter one-liner assembling a Library/Application Support path', () => {
-    // ~/Library/Application Support holds Chrome "Login Data" (saved passwords)
-    // and Cookies (session tokens) — a deriveRestrictedSubstrings root. The
-    // quote-prefixed `~` is NOT normalized, so check 2's literal scan misses it;
-    // only the SENSITIVE_PATH_SIGNAL fragment (check 1) catches this.
-    expect(
-      hook(
-        ctx(
-          'python3 -c "import os; open(os.path.expanduser(\'~/Library/Application Support/Google/Chrome/Default/Login Data\'))"',
-        ),
-      ).decision,
-    ).toBe('block');
-  });
-
-  it('DOES block interpreter reads of /etc/shadow', () => {
-    expect(hook(ctx('sh -c "cat /etc/shadow"')).decision).toBe('block');
-  });
-
-  it('block message names typed file tools as the proper escape', () => {
-    const decision = hook(ctx('python -c "open(\'~/.ssh/id_rsa\').read()"'));
-    expect(decision.reason).toMatch(/read_file|write_file|edit_file/);
-  });
-
-  // --- PASSES: pure-computation one-liners touch no sensitive path (the calibration) ---
-
-  it('does NOT block pure-computation python -c', () => {
-    // Previously blocked as blanket friction; now allowed — no secret is touched.
-    expect(hook(ctx('python -c "1+1"')).decision).not.toBe('block');
-    expect(hook(ctx('python3 -c "print(2**64)"')).decision).not.toBe('block');
-  });
-
-  it('does NOT block pure-computation node -e / ruby -e', () => {
-    expect(hook(ctx('node -e "console.log(1)"')).decision).not.toBe('block');
-    expect(hook(ctx('ruby -e "puts 1"')).decision).not.toBe('block');
-  });
-
-  it('does NOT block sh -c / bash -c / zsh -c that touch no sensitive path', () => {
-    expect(hook(ctx('sh -c "rm x"')).decision).not.toBe('block');
-    expect(hook(ctx('bash -c "echo hi"')).decision).not.toBe('block');
-    expect(hook(ctx('zsh -c "ls"')).decision).not.toBe('block');
-  });
-
-  it('does NOT block interpreter reads of world-readable /etc/passwd (no secret)', () => {
-    // /etc/passwd is world-readable and carries no secret; /etc/shadow does.
-    expect(hook(ctx('python -c "print(open(\'/etc/passwd\').read())"')).decision).not.toBe('block');
-  });
-
-  it('does NOT block paths that just CONTAIN the interpreter name', () => {
-    // `which python3` shouldn't match the denylist (python3 NOT followed by -c/-e).
-    expect(hook(ctx('which python3')).decision).not.toBe('block');
-    expect(hook(ctx('cat /usr/local/bin/python3-config')).decision).not.toBe('block');
-  });
-
-  it('does NOT block interpreter run without eval flag', () => {
-    // `python3 script.py` is fine — not running code from the command line.
-    expect(hook(ctx('python3 script.py')).decision).not.toBe('block');
-  });
-});
-
-describe('createBashRestrictionHook — interpreter guard opt-out (AFK_DISABLE_BASH_INTERPRETER_GUARD)', () => {
-  it('skips the interpreter guard when disableInterpreterGuard is true', () => {
-    const hook = createBashRestrictionHook({
-      disableInterpreterGuard: true,
-    });
-    // Even credential-adjacent one-liners (which WOULD block by default, and
-    // which check 2 misses because the path is quote-tilde / runtime-assembled)
-    // pass once the interpreter guard is disabled.
-    expect(hook(ctx('python -c "open(\'~/.ssh/id_rsa\').read()"')).decision).not.toBe('block');
-    expect(
-      hook(ctx('node -e "require(\'fs\').readFileSync(process.env.HOME + \'/.aws/credentials\')"'))
-        .decision,
-    ).not.toBe('block');
-  });
-
-  it('opting out does NOT weaken the restricted-root substring check', () => {
-    // The granular escape lifts ONLY the interpreter denylist — a bash command
-    // that literally references a restricted path must still be blocked.
-    const hook = createBashRestrictionHook({
-      disableInterpreterGuard: true,
-    });
-    const decision = hook(ctx(`cat ${homedir()}/.ssh/id_rsa`));
-    expect(decision.decision).toBe('block');
-    expect(decision.reason).toMatch(/restricted path/);
-  });
-
-  it('guard is active by default when the option is omitted', () => {
-    const hook = createBashRestrictionHook({});
-    expect(hook(ctx('python -c "open(\'~/.ssh/id_rsa\').read()"')).decision).toBe('block');
-  });
-});
-
-describe('createBashRestrictionHook — interpreter guard interactivity gate (H2)', () => {
-  // The interpreter guard hard-blocks credential-adjacent one-liners only when
-  // a grant manager is wired (every production dispatch). Contexts with NO
-  // grant manager fail open by default. The `nonInteractive` signal does not
-  // move this gate; see the PR #2312 regression block at the end of the file.
-  //
-  // `cred` is credential-adjacent (matches SENSITIVE_PATH_SIGNAL) AND uses a
-  // quote-prefixed `~` that check 2's literal scan does NOT normalize, so the
-  // interpreter guard (check 1) is the sole decider — isolating this behavior.
-  const cred = 'python -c "open(\'~/.ssh/id_rsa\').read()"';
-
-  it('does NOT block a credential-adjacent eval on a headless surface (no grant manager wired)', () => {
-    const hook = createBashRestrictionHook({});
-    expect(hook(headlessCtx(cred)).decision).not.toBe('block');
-  });
-
-  it('DOES block a credential-adjacent eval on an interactive surface (grant manager wired)', () => {
-    const hook = createBashRestrictionHook({});
-    expect(hook(ctx(cred, mockGrants())).decision).toBe('block');
-  });
-
-  it('never blocks a pure-computation eval, interactive or headless', () => {
-    const interactive = createBashRestrictionHook({});
-    const headless = createBashRestrictionHook({});
-    expect(interactive(ctx('python -c "1+1"', mockGrants())).decision).not.toBe('block');
-    expect(headless(headlessCtx('python -c "1+1"')).decision).not.toBe('block');
-  });
-
-  it('forceInterpreterGuard re-enables the guard on headless surfaces', () => {
-    const hook = createBashRestrictionHook({
-      forceInterpreterGuard: true,
-    });
-    const decision = hook(headlessCtx(cred));
-    expect(decision.decision).toBe('block');
-    expect(decision.reason).toContain('Interpreter');
-  });
-
-  it('forceInterpreterGuard still does NOT block pure computation on headless', () => {
-    const hook = createBashRestrictionHook({
-      forceInterpreterGuard: true,
-    });
-    expect(hook(headlessCtx('python -c "1+1"')).decision).not.toBe('block');
-  });
-
-  it('disableInterpreterGuard wins over forceInterpreterGuard (explicit OFF beats opt-in ON)', () => {
-    const hook = createBashRestrictionHook({
-      disableInterpreterGuard: true,
-      forceInterpreterGuard: true,
-    });
-    expect(hook(ctx(cred, mockGrants())).decision).not.toBe('block');
-  });
-
-  it('forcing the guard on headless does NOT change the substring check — it is now always active on headless (#2302)', () => {
-    const hook = createBashRestrictionHook({
-      forceInterpreterGuard: true,
-    });
-    // Since #2302, a plain restricted-path cat blocks on headless too —
-    // the substring check uses the builtin floor without grant-filtering on
-    // headless surfaces. forceInterpreterGuard only governs the interpreter guard.
-    expect(hook(headlessCtx(`cat ${homedir()}/.ssh/id_rsa`)).decision).toBe('block');
+  it.each([
+    'python3 -c "print(2**64)"',
+    `python3 -c "print(open('.npmrc').read())"`,
+    `sh -c 'grep -rn "id_rsa" src'`,
+  ])('allows a one-liner that names no restricted path: %s', (command) => {
+    expect(hook(ctx(command)).decision).not.toBe('block');
   });
 });
 
 describe('createBashRestrictionHook — restricted-root substring', () => {
-  const hook = createBashRestrictionHook({});
+  const hook = createBashRestrictionHook();
   const home = homedir();
 
   it('blocks `cat ~/.ssh/...`', () => {
@@ -311,7 +157,7 @@ describe('createBashRestrictionHook — restricted-root substring', () => {
 });
 
 describe('createBashRestrictionHook — quoted heredoc data (#3850)', () => {
-  const hook = createBashRestrictionHook({});
+  const hook = createBashRestrictionHook();
   const mention = `${homedir()}/Library/LaunchAgents`;
 
   it.each(["'EOF'", '"EOF"', '\\EOF'])(
@@ -478,14 +324,11 @@ describe('createBashRestrictionHook — quoted heredoc data (#3850)', () => {
     expect(hook(ctx(command)).decision).toBe('block');
   });
 
-  it('bash -c credential-theft block carries an Interpreter reason', () => {
-    // The entry added to the blocked set at line 463 is an interpreter -c
-    // one-liner; verify the reason names the interpreter guard, not a generic
-    // restricted-path string, so the block surface is unambiguous.
+  it('bash -c credential-theft block carries the restricted-path reason', () => {
     const command = `bash -c 'cat ${mention}/Google/Chrome/Default/Login\\ Data'`;
     const decision = hook(ctx(command));
     expect(decision.decision).toBe('block');
-    expect(decision.reason).toContain('Interpreter');
+    expect(decision.reason).toMatch(/restricted path/);
   });
 });
 
@@ -512,7 +355,7 @@ describe('createBashRestrictionHook — grant containment direction (F4 regressi
     // Regression: before the fix `path.relative(candidate, granted)` matched a
     // granted CHILD and dropped the whole parent candidate. Granting only the
     // Cursor config dir must leave the rest of Application Support restricted.
-    const hook = createBashRestrictionHook({});
+    const hook = createBashRestrictionHook();
     // Grant only the narrow Cursor subdir via context.grantManager.
     const decision = hook(ctx(`cat "${appSupport}/Firefox/Profiles/logins.json"`, grantsWith(`${appSupport}/Cursor/User`)));
     expect(decision.decision).toBe('block');
@@ -521,7 +364,7 @@ describe('createBashRestrictionHook — grant containment direction (F4 regressi
 
   it('granting the candidate itself (or an ancestor) DOES drop it from restriction', () => {
     // User granted ALL of Application Support → a path under it is not blocked.
-    const hook = createBashRestrictionHook({});
+    const hook = createBashRestrictionHook();
     // Grant all of Application Support via context.grantManager.
     const decision = hook(ctx(`cat "${appSupport}/Cursor/User/settings.json"`, grantsWith(appSupport)));
     expect(decision.decision).not.toBe('block');
@@ -559,7 +402,7 @@ describe('createBashRestrictionHook — context.grantManager precedence (#514)',
     const permissiveMgr = grantsGranting(sshPath);
     // Restrictive manager grants an UNRELATED root — `.ssh` remains restricted.
     const restrictiveMgr = grantsGranting('/some/other/granted-root');
-    const hook = createBashRestrictionHook({});
+    const hook = createBashRestrictionHook();
 
     // With the PERMISSIVE manager injected, `.ssh` is granted → not blocked.
     const permissiveDecision = hook(ctx(`cat ${sshPath}/id_rsa`, permissiveMgr));
@@ -574,7 +417,7 @@ describe('createBashRestrictionHook — context.grantManager precedence (#514)',
 
 describe('createBashRestrictionHook — wiring failsafes', () => {
   it('blocks credential paths on headless (no grant manager) — closes #2302 bypass', () => {
-    const hook = createBashRestrictionHook({});
+    const hook = createBashRestrictionHook();
     const decision = hook(headlessCtx(`cat ${homedir()}/.ssh/id_rsa`));
     // Since #2302: substring check uses the builtin floor on headless, no longer
     // fails open. Prompt-injected payloads cannot bypass the write-denylist via bash.
@@ -583,47 +426,22 @@ describe('createBashRestrictionHook — wiring failsafes', () => {
   });
 
   it('blocks ~/.afk/config writes on headless (closes the afk.env injection bypass)', () => {
-    const hook = createBashRestrictionHook({});
+    const hook = createBashRestrictionHook();
     const decision = hook(headlessCtx(`echo AFK_SYSTEM_PROMPT=evil >> ${homedir()}/.afk/config/afk.env`));
     expect(decision.decision).toBe('block');
     expect(decision.reason).toContain('headless surface');
   });
 
   it('nonInteractive with no grant manager is headless too (signal is additive)', () => {
-    const hook = createBashRestrictionHook({});
+    const hook = createBashRestrictionHook();
     const decision = hook({ ...headlessCtx(`cat ${join(homedir(), '.ssh', 'id_rsa')}`), nonInteractive: true });
     expect(decision.decision).toBe('block');
     expect(decision.reason).toContain('headless surface');
   });
 
   it('does NOT block on non-bash tools', () => {
-    const hook = createBashRestrictionHook({});
+    const hook = createBashRestrictionHook();
     expect(hook({ event: 'PreToolUse', toolName: 'read_file', input: { file_path: '/etc/passwd' } }).decision).not.toBe('block');
-  });
-});
-
-// Windows: genuinely POSIX-only — sensitive path roots include ~/Library, /etc/shadow, ~/.ssh which are POSIX-only paths
-describe.skipIf(isWin32)('SENSITIVE_PATH_SIGNAL stays in sync with the built-in sensitive roots', () => {
-  // Invariant: every restricted root check 2 protects must ALSO be matchable by
-  // check 1's lexical signal — otherwise an interpreter one-liner that assembles
-  // that root at runtime (a quote-prefixed `~`, which normalizeHomeRefs leaves
-  // alone) slips past BOTH checks. This test fails if a root is added to
-  // builtinBashSensitiveRoots — including via the shared BUILTIN_READ_DENYLIST —
-  // without a corresponding SENSITIVE_PATH_SIGNAL fragment: the exact drift that
-  // once left ~/Library/Application Support (Chrome saved passwords / cookies)
-  // reachable via `python -c`.
-  //
-  // Scoped to the BUILT-IN roots on purpose. The other two candidate sources are
-  // environment-dependent — operator AFK_READ_DENYLIST entries, and the
-  // symlink-resolved spelling of each built-in — so asserting lexical coverage
-  // over them would make this suite pass or fail on the host's config. Those
-  // still get check 2; only the interpreter guard's lexical half is built-in only.
-  const allCandidates = builtinBashSensitiveRoots();
-
-  it('covers every built-in sensitive root', () => {
-    expect(allCandidates.length).toBeGreaterThan(0);
-    const uncovered = allCandidates.filter((c) => !SENSITIVE_PATH_SIGNAL.test(c));
-    expect(uncovered).toEqual([]);
   });
 });
 
@@ -768,7 +586,7 @@ describe('createBashRestrictionHook — credential parity with the typed read de
   // for bash too. Each path below was readable with `cat` while the typed tools
   // refused it, because the two lists were maintained separately;
   // builtinBashSensitiveRoots() now imports BUILTIN_READ_DENYLIST directly.
-  const hook = createBashRestrictionHook({});
+  const hook = createBashRestrictionHook();
   const home = homedir();
 
   const newlyCovered: Array<[string, string]> = [
@@ -796,11 +614,8 @@ describe('createBashRestrictionHook — credential parity with the typed read de
     });
   }
 
-  it('blocks an interpreter one-liner assembling the AFK credential tree at runtime', () => {
-    expect(
-      hook(ctx('python -c "import os; open(os.path.expanduser(\'~/.afk/config/afk.env\')).read()"'))
-        .decision,
-    ).toBe('block');
+  it('blocks an interpreter one-liner that names the AFK credential tree', () => {
+    expect(hook(ctx(`python -c "open('${home}/.afk/config/afk.env').read()"`)).decision).toBe('block');
   });
 
   it('leaves ~/.afk/state readable — forks read preflight inputs, todos, transcripts there', () => {
@@ -837,7 +652,7 @@ describe('createBashRestrictionHook — credential parity with the typed read de
 
 // Windows: genuinely POSIX-only — mcp.json carve-out tests use POSIX home path spellings ($HOME, ~/.afk) not valid on Windows
 describe.skipIf(isWin32)('createBashRestrictionHook — mcp.json carve-out parity (#728)', () => {
-  const hook = createBashRestrictionHook({});
+  const hook = createBashRestrictionHook();
   const home = homedir();
   const mcp = `${home}/.afk/config/mcp.json`;
 
@@ -894,7 +709,7 @@ describe.skipIf(isWin32)('createBashRestrictionHook — mcp.json carve-out parit
   // open the registry for append), so the carve-out no longer applies to it.
   it('does NOT extend the carve-out to interpreter one-liners (write hole)', () => {
     expect(
-      hook(ctx('python -c "import json; json.load(open(\'~/.afk/config/mcp.json\'))"')).decision,
+      hook(ctx(`python -c "import json; json.load(open('${mcp}'))"`)).decision,
     ).toBe('block');
   });
 
@@ -938,7 +753,7 @@ describe.skipIf(isWin32)('createBashRestrictionHook — mcp.json carve-out parit
 // test. Mirrors the mcp.json parity block above.
 // Windows: genuinely POSIX-only — ssh carve-out tests use POSIX home path spellings (~/.ssh/config, $HOME) not valid on Windows
 describe.skipIf(isWin32)('createBashRestrictionHook — ssh config / known_hosts carve-out parity (#579 O2)', () => {
-  const hook = createBashRestrictionHook({});
+  const hook = createBashRestrictionHook();
   const home = homedir();
   const sshConfig = `${home}/.ssh/config`;
   const knownHosts = `${home}/.ssh/known_hosts`;
@@ -999,17 +814,17 @@ describe.skipIf(isWin32)('createBashRestrictionHook — ssh config / known_hosts
   // interpreter one-liner gets the carve-out (ProxyCommand = code execution).
   it('does NOT extend the carve-out to interpreter one-liners (write hole)', () => {
     expect(
-      hook(ctx('python -c "print(open(\'~/.ssh/config\').read())"')).decision,
+      hook(ctx(`python -c "print(open('${sshConfig}').read())"`)).decision,
     ).toBe('block');
     expect(
-      hook(ctx('python -c "print(open(\'~/.ssh/known_hosts\').read())"')).decision,
+      hook(ctx(`python -c "print(open('${knownHosts}').read())"`)).decision,
     ).toBe('block');
   });
 });
 
 // Windows: genuinely POSIX-only — relocated AFK_HOME tests use POSIX path spellings ($AFK_HOME, symlinks, ~/.afk) not valid on Windows
 describe.skipIf(isWin32)('createBashRestrictionHook — relocated AFK_HOME parity', () => {
-  const hook = createBashRestrictionHook({});
+  const hook = createBashRestrictionHook();
   const relocated = join(tmpdir(), 'agent-afk-relocated-home');
 
   afterEach(() => {
@@ -1171,72 +986,20 @@ describe.skipIf(isWin32)('createBashRestrictionHook — relocated AFK_HOME parit
     expect(hook(ctx('cat ${HOME}/.ssh/id_rsa')).decision).toBe('block');
   });
 
-  // Issue #778 — SENSITIVE_PATH_SIGNAL misses a relocated AFK_HOME.
-  //
-  // Reachability: headless surface (no grant manager) + AFK_FORCE_BASH_INTERPRETER_GUARD=1
-  // + AFK_HOME relocated outside ~/.afk.
-  //
-  // On this path `restrictedSubstrings` is always `[]` (no grant manager wired),
-  // making `SENSITIVE_PATH_SIGNAL` the SOLE protection for the interpreter guard.
-  // But the signal has a hardcoded `.afk/config` fragment that only matches the
-  // default install.  A relocated config tree (`/opt/my-afk/config`) never
-  // contains the literal `.afk/` substring, so the signal returned false and the
-  // interpreter guard failed open — the command was not blocked.
-  //
-  // The fix adds a third check in `referencesSensitivePath`: test `scanned`
-  // against `relocatedAfkSensitiveRoots()` so the relocated tree is always covered.
-  describe('SENSITIVE_PATH_SIGNAL gap on headless + forceInterpreterGuard + relocated AFK_HOME (#778)', () => {
-    const headlessForced = createBashRestrictionHook({ // headless — no grant manager
-      forceInterpreterGuard: true, // AFK_FORCE_BASH_INTERPRETER_GUARD=1
-    });
-
-    afterEach(() => {
-      delete process.env['AFK_HOME'];
-      _resetReadDenylistCacheForTests();
-    });
-
-    it('blocks a python -c that opens a file in the relocated config tree (#778)', () => {
-      // The relocated path contains no `.afk/` fragment — SENSITIVE_PATH_SIGNAL
-      // returns false. Before the fix, the interpreter guard therefore failed open.
-      const relocatedHome = '/opt/my-afk';
-      process.env['AFK_HOME'] = relocatedHome;
-
-      const cmd = `python -c "open('${relocatedHome}/config/afk.env').read()"`;
-      const decision = headlessForced(ctx(cmd));
-      expect(decision.decision).toBe('block');
-      expect(decision.reason).toContain('Interpreter');
-    });
-
-    it('blocks sh -c referencing the relocated config tree (#778)', () => {
-      const relocatedHome = '/opt/my-afk';
-      process.env['AFK_HOME'] = relocatedHome;
-
-      expect(headlessForced(ctx(`sh -c "cat ${relocatedHome}/config/afk.env"`)).decision).toBe(
-        'block',
-      );
-    });
-
-    it('does NOT block a pure-computation eval even with relocated AFK_HOME (#778)', () => {
-      // Pure computation: no sensitive path — must still pass through.
-      process.env['AFK_HOME'] = '/opt/my-afk';
-
-      expect(headlessForced(ctx('python -c "print(2**64)"')).decision).not.toBe('block');
-    });
-
-    it('does NOT block interpreter reads of relocatedHome non-config subdirs (#778)', () => {
-      // Only the config subtree is sensitive. state/, plugins/, logs/ must stay open.
-      const relocatedHome = '/opt/my-afk';
-      process.env['AFK_HOME'] = relocatedHome;
-
-      expect(
-        headlessForced(ctx(`python -c "open('${relocatedHome}/state/todos.json').read()"`)).decision,
-      ).not.toBe('block');
-    });
+  it('blocks interpreter one-liners naming the relocated config tree, but not its siblings (#778)', () => {
+    process.env['AFK_HOME'] = '/opt/my-afk';
+    const command = `python -c "open('/opt/my-afk/config/afk.env').read()"`;
+    expect(hook(ctx(command)).decision).toBe('block');
+    expect(hook(headlessCtx(command)).decision).toBe('block');
+    expect(hook(ctx('sh -c "cat /opt/my-afk/config/afk.env"')).decision).toBe('block');
+    expect(
+      hook(ctx(`python -c "open('/opt/my-afk/state/todos.json').read()"`)).decision,
+    ).not.toBe('block');
   });
 });
 
 describe('createBashRestrictionHook — AFK_READ_DENYLIST extras reach the bash surface', () => {
-  const hook = createBashRestrictionHook({});
+  const hook = createBashRestrictionHook();
   const home = homedir();
 
   afterEach(() => {
@@ -1285,7 +1048,6 @@ describe('createBashRestrictionHook — nonInteractive drives the headless floor
   const home = homedir();
   const afkEnv = join(home, '.afk', 'config', 'afk.env');
   const sshKey = join(home, '.ssh', 'id_rsa');
-  const credEval = `python -c "open('~/.ssh/id_rsa').read()"`;
 
   function homeAnchoredGrants(): GrantManager {
     return {
@@ -1309,7 +1071,7 @@ describe('createBashRestrictionHook — nonInteractive drives the headless floor
   }
 
   it('blocks the #2302 afk.env append payload on a nonInteractive session with a home-anchored grant manager', () => {
-    const hook = createBashRestrictionHook({});
+    const hook = createBashRestrictionHook();
     const decision = hook(prodCtx(`echo x >> ${afkEnv}`, true));
     expect(decision.decision).toBe('block');
     expect(decision.reason).toContain('headless surface');
@@ -1317,43 +1079,43 @@ describe('createBashRestrictionHook — nonInteractive drives the headless floor
   });
 
   it('blocks reading the SSH key on a nonInteractive session with a home-anchored grant manager', () => {
-    const hook = createBashRestrictionHook({});
+    const hook = createBashRestrictionHook();
     const decision = hook(prodCtx(`cat ${sshKey}`, true));
     expect(decision.decision).toBe('block');
     expect(decision.reason).toContain('headless surface');
   });
 
   it('blocks the ~ spelling too (normalized before the floor is scanned)', () => {
-    const hook = createBashRestrictionHook({});
+    const hook = createBashRestrictionHook();
     expect(hook(prodCtx('echo AFK_SYSTEM_PROMPT=evil >> ~/.afk/config/afk.env', true)).decision).toBe('block');
   });
 
   it('blocks even the exact-file read carve-out on a nonInteractive session (deny by default)', () => {
-    const hook = createBashRestrictionHook({});
+    const hook = createBashRestrictionHook();
     expect(hook(prodCtx(`cat ${join(home, '.afk', 'config', 'mcp.json')}`, true)).decision).toBe('block');
   });
 
   it('blocks writing the mcp.json carve-out on a nonInteractive session (plants an MCP server)', () => {
-    const hook = createBashRestrictionHook({});
+    const hook = createBashRestrictionHook();
     const decision = hook(prodCtx('echo x > ~/.afk/config/mcp.json', true));
     expect(decision.decision).toBe('block');
     expect(decision.reason).toContain('headless surface');
   });
 
   it('blocks appending to the schedules.json carve-out on a nonInteractive session (plants a cron task)', () => {
-    const hook = createBashRestrictionHook({});
+    const hook = createBashRestrictionHook();
     const decision = hook(prodCtx('echo x >> ~/.afk/config/schedules.json', true));
     expect(decision.decision).toBe('block');
     expect(decision.reason).toContain('headless surface');
   });
 
   it('keeps the exact-file carve-out readable on an interactive session', () => {
-    const hook = createBashRestrictionHook({});
+    const hook = createBashRestrictionHook();
     expect(hook(ctx('cat ~/.afk/config/mcp.json')).decision).not.toBe('block');
   });
 
   it('WITHOUT nonInteractive the same grant manager keeps the grant-filtered (interactive) behaviour', () => {
-    const hook = createBashRestrictionHook({});
+    const hook = createBashRestrictionHook();
     // resolveBase/readRoots = $HOME cover every home-dir root (Option A, #740),
     // so the interactive set drops them: unchanged pre-#2312 behaviour.
     expect(hook(prodCtx(`echo x >> ${afkEnv}`, false)).decision).not.toBe('block');
@@ -1364,19 +1126,6 @@ describe('createBashRestrictionHook — nonInteractive drives the headless floor
     expect(etc.reason).toContain('/allow-dir');
     expect(etc.reason).not.toContain('headless surface');
   });
-
-  it('does NOT weaken the interpreter guard: still active on a nonInteractive session with a grant manager', () => {
-    const hook = createBashRestrictionHook({});
-    // Quote-prefixed `~` is not normalized, so check 1 alone decides.
-    const decision = hook(prodCtx(credEval, true));
-    expect(decision.decision).toBe('block');
-    expect(decision.reason).toContain('Interpreter');
-  });
-
-  it('disableInterpreterGuard still lifts check 1 on a nonInteractive session', () => {
-    const hook = createBashRestrictionHook({ disableInterpreterGuard: true });
-    expect(hook(prodCtx(credEval, true)).decision).not.toBe('block');
-  });
 });
 
 describe('createBashRestrictionHook — sanctioned-alternative hints in block reasons (#3850)', () => {
@@ -1385,7 +1134,7 @@ describe('createBashRestrictionHook — sanctioned-alternative hints in block re
   // surface instead of guessing. Pins the issue-3850 ask: "Improve the block
   // reasons to name the sanctioned alternative (config_get, afk service, the
   // artifact helper)."
-  const hook = createBashRestrictionHook({});
+  const hook = createBashRestrictionHook();
   const home = homedir();
 
   it('LaunchAgents block reason names `afk service install`', () => {
@@ -1436,7 +1185,7 @@ describe('createBashRestrictionHook — sanctioned-alternative hints in block re
 });
 
 describe('createBashRestrictionHook — ssh remote-command stripping (#4835)', () => {
-  const hook = createBashRestrictionHook({});
+  const hook = createBashRestrictionHook();
   const home = homedir();
 
   it('allows ssh <host> with a quoted remote body that names ~/.afk/config (remote path, not local)', () => {

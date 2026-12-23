@@ -12,7 +12,10 @@ export type Paths = ReturnType<typeof getCliImportPaths>;
 export const MAX_DEFINITION_BYTES = 4 * 1024 * 1024;
 
 function checkOwner(stat: Stats, mask: number): void {
-  // Windows mode bits don't describe ACLs; rely on the user's private config ACL there.
+  // Windows: `process.getuid` is undefined — POSIX mode-bit and uid checks are
+  // skipped entirely.  Ownership and permission enforcement on Windows is out of
+  // scope; the user's private config-directory ACL (set by the OS at profile
+  // creation) is the security boundary there.
   if (process.getuid && (stat.uid !== process.getuid() || (stat.mode & mask) !== 0)) {
     throw new Error('Unsafe CLI import ownership or permissions');
   }
@@ -40,7 +43,14 @@ export function locked<T>(namespace: string, fn: (paths: Paths, store: string) =
   try {
     writeFileSync(paths.lock, String(process.pid), { mode: 0o600, flag: 'wx' });
   } catch (err) {
-    if (isErrnoCode(err, 'EEXIST')) throw new Error('CLI import locked; check lock owner before retrying');
+    if (isErrnoCode(err, 'EEXIST')) {
+      let holder = '(unknown)';
+      try { holder = readFileSync(paths.lock, 'utf8').trim(); } catch { /* ignore */ }
+      throw new Error(
+        `CLI import locked by PID ${holder} — lock file: ${paths.lock}. ` +
+        'If that process is no longer running, delete the lock file and retry.',
+      );
+    }
     throw err;
   }
   try {

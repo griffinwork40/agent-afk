@@ -93,6 +93,14 @@ export type LedgerPayload =
        * events only.
        */
       parentToolUseId?: string;
+      /**
+       * True when the subagent technically succeeded (no thrown error) but its
+       * own output indicated it could not complete the task (scope_check refusal,
+       * Blocked terminal state). Present on 'succeeded' events only.
+       */
+      blocked?: true;
+      /** `<source>: <short reason>`; present only alongside `blocked: true`. */
+      blockedReason?: string;
     }
   /** Background-job state transition (Wave 0-C / Wave 1). */
   | { kind: 'background_job'; jobId: string; status: string; label?: string }
@@ -245,6 +253,8 @@ export function projectOutputEvent(event: OutputEvent): LedgerPayload | null {
         ...(event.turnCount != null ? { turnCount: event.turnCount } : {}),
         ...(event.stopReason ? { stopReason: event.stopReason } : {}),
         ...(event.parentToolUseId ? { parentToolUseId: event.parentToolUseId } : {}),
+        ...(event.blocked ? { blocked: true as const } : {}),
+        ...(event.blockedReason !== undefined ? { blockedReason: event.blockedReason } : {}),
       };
     case 'background_job':
       return {
