@@ -39,12 +39,7 @@ import {
   evaluateSessionStartGates,
   type SessionStartSkipReason,
 } from './gates.js';
-import {
-  sweepAnsweredHandoffs,
-  executePullTick,
-  fireOnTaskComplete,
-  type PullTickContext,
-} from './scheduler.pull-tick.js';
+import { sweepAnsweredHandoffs, executePullTick, fireOnTaskComplete, type PullTickContext } from './scheduler.pull-tick.js';
 import { makeCwdErrorRecord, snapshotInFlightTasks, makeOverlapSkipRecord, makeSessionStartSkipRecord, makeBudgetSkipRecord, makeTelemetryUnwritableSkipRecord, makeDisabledSkipRecord, OverlapAlertLatch, formatOverlapAlertMessage } from './scheduler.overlap-guard.js';
 import { BudgetAlertLatch, evaluateBudgetGate, formatBudgetSkipMessage, resolveDaemonUsageTarget } from './budget-gate.js';
 import { ensureTelemetrySink, probeTelemetryWritable, TelemetryAlertLatch } from './telemetry-write-guard.js';
@@ -52,6 +47,7 @@ import { FailureStreakTracker } from './scheduler.failure-streak.js';
 import { evaluateRunAtGate, applyAutoDisable, warnMalformedDate } from './scheduler.runat-gate.js';
 import { overlapKeyOf } from './handoff-resume-context.js';
 import { buildSpawnOptions } from './scheduler.spawn-options.js';
+import { PendingWork } from './pending-work.js';
 
 export interface SchedulerOptions {
   /** Per-tick session config; merged with defaults at spawn time. */
@@ -254,6 +250,8 @@ export class CronScheduler {
   readonly failureStreaks = new FailureStreakTracker();
   /** Aborted by `stop()` so an in-progress retry backoff ends promptly (#3243). */
   private shutdownController = new AbortController();
+  /** Answered-handoff fs sweeps that stop() drains; never session runs (#3925). */
+  private readonly handoffSweeps = new PendingWork();
   // TODO(#337-hook): hook-driven dequeue path will share isDequeuing mutex
 
   constructor(options: SchedulerOptions = {}) {
@@ -407,7 +405,7 @@ export class CronScheduler {
     // freshly-reset, non-aborted shutdownController, spawning agent sessions
     // after shutdown has begun. Stopping the cron tasks first closes that gap.
     for (const taskId of this.registry.keys()) this.unregister(taskId);
-    await this.handoffMaintenance?.stop();
+    await Promise.all([this.handoffMaintenance?.stop(), this.handoffSweeps.drain()]);
     this.handoffMaintenance = undefined;
   }
 
@@ -427,7 +425,7 @@ export class CronScheduler {
     // Main-queue lease recovery is deferred — see startHandoffMaintenance (#3880).
 
     // Pick up any answers that arrived while the daemon was down.
-    sweepAnsweredHandoffs(this.queueDir, this.options.handoffsDir);
+    this.handoffSweeps.track(sweepAnsweredHandoffs(this.queueDir, this.options.handoffsDir));
     this.pullPollTimer = setInterval(() => { void this.pullTick(this.queueDir); }, interval).unref();
   }
 
@@ -463,6 +461,7 @@ export class CronScheduler {
       // park it there (resume-queue tasks are not in the main pull queue).
       runOnce: (task, trigger) => this.runOnce(task, trigger, queueDir),
       isOverlapBusy: (key) => this.inFlightTasks.has(key),
+      trackSweep: (p) => this.handoffSweeps.track(p),
     };
     return executePullTick(ctx);
   }

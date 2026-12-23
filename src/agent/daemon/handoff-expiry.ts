@@ -184,17 +184,18 @@ let lastSweepAt = 0;
 let sweepInFlight = false;
 
 /**
- * Periodic, fire-and-forget expiry sweep, called from the handoff maintenance
- * tick (handoff-maintenance.ts) in every daemon trigger mode.
+ * Periodic expiry sweep, called from the handoff maintenance tick
+ * (handoff-maintenance.ts) in every daemon trigger mode.
  * Runs at most once per `EXPIRY_SWEEP_INTERVAL_MS` and never overlaps itself.
+ * Never rejects; the returned Promise lets stop() drain the sweep (#3925).
  */
 export function sweepExpiredHandoffs(
   queueDir: string,
   now: number = Date.now(),
   handoffsDir?: string,
   isInFlight?: (taskId: string) => boolean,
-): void {
-  if (sweepInFlight || now - lastSweepAt < EXPIRY_SWEEP_INTERVAL_MS) return;
+): Promise<void> {
+  if (sweepInFlight || now - lastSweepAt < EXPIRY_SWEEP_INTERVAL_MS) return Promise.resolve();
   lastSweepAt = now;
   sweepInFlight = true;
   const expireOpts: Parameters<typeof expireStaleHandoffs>[0] = {
@@ -203,7 +204,8 @@ export function sweepExpiredHandoffs(
     ...(handoffsDir !== undefined && { handoffsDir }),
     ...(isInFlight !== undefined && { isInFlight }),
   };
-  void expireStaleHandoffs(expireOpts)
+  return expireStaleHandoffs(expireOpts)
+    .then(() => undefined)
     .catch((err: unknown) => {
       // eslint-disable-next-line no-console
       console.error(`[daemon] handoff-expiry: sweep failed: ${errorMessage(err)}`);

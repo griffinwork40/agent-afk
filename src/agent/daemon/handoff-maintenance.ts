@@ -28,6 +28,7 @@ import { join } from 'node:path';
 import type { Telegraf } from 'telegraf';
 import { recoverPendingHandoffs } from './handoff-wiring.js';
 import { processAnsweredHandoffs } from './handoff-consume.js';
+import { PendingWork } from './pending-work.js';
 import { RESUME_QUEUE_SUBDIR, sweepExpiredHandoffs } from './handoff-expiry.js';
 import { recoverExpiredLeases } from './lease-store.js';
 import { errorMessage } from '../../utils/errors.js';
@@ -128,14 +129,31 @@ export async function runStartupRecovery(opts: HandoffMaintenanceOpts, resumeDir
   }
 }
 
-/** Consume answered handoffs into the resume queue, then run one resume task. */
-export async function consumeAndResume(opts: HandoffMaintenanceOpts, resumeDir: string): Promise<void> {
+async function consumeAnswered(opts: HandoffMaintenanceOpts, resumeDir: string): Promise<void> {
   try {
     const r = await processAnsweredHandoffs(resumeDir, opts.handoffsDir);
     if (r.requeued > 0) log(`queued ${r.requeued} answered handoff(s) for resume`);
   } catch (err) {
     log(`answer sweep failed: ${errorMessage(err)}`);
   }
+}
+
+/**
+ * Consume answered handoffs into the resume queue, then run one resume task.
+ * Only the consume sweep is tracked for stop() to drain; the resume run is an
+ * agent session and must never hold up shutdown (#3925).
+ */
+export async function consumeAndResume(
+  opts: HandoffMaintenanceOpts,
+  resumeDir: string,
+  work = new PendingWork(),
+  isStopped: () => boolean = () => false,
+): Promise<void> {
+  const consumed = consumeAnswered(opts, resumeDir);
+  work.track(consumed);
+  await consumed;
+  // stop() began mid-sweep: a resume run would dequeue (mkdir) after it resolved.
+  if (isStopped()) return;
   try {
     await opts.drainResumeQueue(resumeDir);
   } catch (err) {
@@ -156,21 +174,25 @@ export function startHandoffMaintenance(opts: HandoffMaintenanceOpts): HandoffMa
   // Keep a reference to the startup promise so stop() can await it.
   const startupRecovery = runStartupRecovery(opts, resumeDir);
   let resuming = false;
+  let stopped = false;
+  const sweeps = new PendingWork();
   const timer = setInterval(() => {
     // Expiry runs every tick, even while a long resume run is in progress.
-    sweepExpiredHandoffs(opts.queueDir, Date.now(), opts.handoffsDir, opts.isInFlight);
+    sweeps.track(sweepExpiredHandoffs(opts.queueDir, Date.now(), opts.handoffsDir, opts.isInFlight));
     if (resuming) return;
     resuming = true;
-    void consumeAndResume(opts, resumeDir).finally(() => { resuming = false; });
+    void consumeAndResume(opts, resumeDir, sweeps, () => stopped).finally(() => { resuming = false; });
   }, opts.intervalMs ?? HANDOFF_MAINTENANCE_INTERVAL_MS);
   timer.unref();
   return {
     stop: async () => {
       clearInterval(timer);
-      // Await the startup recovery so no in-flight writes race a subsequent
-      // directory removal by the caller (e.g. test teardown rmSync). The
-      // promise is already settled in the happy path; this is a no-op then.
+      stopped = true;
+      // Await the startup recovery and in-flight fs sweeps (not resume runs)
+      // so no writes race a subsequent directory removal by the caller (e.g.
+      // test teardown rmSync). Both are no-ops once settled.
       await startupRecovery;
+      await sweeps.drain();
     },
   };
 }

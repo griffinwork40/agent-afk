@@ -1,6 +1,6 @@
 /**
  * Regression tests for HandoffMaintenanceHandle.stop() — slow startup recovery
- * (#3948).
+ * (#3948) and in-flight handoff sweeps (#3925).
  *
  * These tests live in a dedicated file so the `vi.mock('./handoff-wiring.js')`
  * hoisting applies at module scope without interfering with the broader
@@ -16,6 +16,7 @@ import { join } from 'node:path';
 const recoveryState = vi.hoisted(() => ({
   gate: null as Promise<void> | null,
   settled: false,
+  consumeGate: null as Promise<void> | null,
 }));
 
 vi.mock('./handoff-wiring.js', () => ({
@@ -33,8 +34,15 @@ vi.mock('./lease-store.js', () => ({
 }));
 
 vi.mock('./handoff-expiry.js', () => ({
-  sweepExpiredHandoffs: () => {},
+  sweepExpiredHandoffs: async () => {},
   RESUME_QUEUE_SUBDIR: 'handoff-resume',
+}));
+
+vi.mock('./handoff-consume.js', () => ({
+  processAnsweredHandoffs: async () => {
+    if (recoveryState.consumeGate) await recoveryState.consumeGate;
+    return { requeued: 0, cleaned: 0 };
+  },
 }));
 
 import { startHandoffMaintenance } from './handoff-maintenance.js';
@@ -45,6 +53,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'afk-handoff-stop-'));
   recoveryState.gate = null;
   recoveryState.settled = false;
+  recoveryState.consumeGate = null;
 });
 
 afterEach(() => {
@@ -92,6 +101,38 @@ describe('HandoffMaintenanceHandle.stop() — slow startup recovery (#3948)', ()
     expect(recoveryState.settled).toBe(true);
 
     // A second stop() must not throw and must resolve quickly.
+    await handle.stop();
+  });
+});
+
+describe('HandoffMaintenanceHandle.stop() — in-flight tick work (#3925)', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('stop() drains an in-flight answered-handoff sweep and starts no resume run after it', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    let releaseConsume!: () => void;
+    recoveryState.consumeGate = new Promise<void>((r) => { releaseConsume = r; });
+    const drainResumeQueue = vi.fn(async () => {});
+    const handle = startHandoffMaintenance({ queueDir: dir, drainResumeQueue, intervalMs: 1_000 });
+    await vi.advanceTimersByTimeAsync(1_000); // one tick: consume sweep now blocked
+
+    let stopResolved = false;
+    const stopPromise = handle.stop().then(() => { stopResolved = true; });
+    await new Promise<void>((r) => setImmediate(r));
+    expect(stopResolved).toBe(false);
+
+    releaseConsume();
+    await stopPromise;
+    await new Promise<void>((r) => setImmediate(r));
+    expect(drainResumeQueue).not.toHaveBeenCalled();
+  });
+
+  it('stop() does not wait for an in-flight resume run (an agent session)', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const drainResumeQueue = vi.fn(() => new Promise<void>(() => {})); // never settles
+    const handle = startHandoffMaintenance({ queueDir: dir, drainResumeQueue, intervalMs: 1_000 });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(drainResumeQueue).toHaveBeenCalledTimes(1);
     await handle.stop();
   });
 });
