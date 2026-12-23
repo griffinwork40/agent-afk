@@ -6,6 +6,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createBrowserScreenshotHandler } from './browser-screenshot.js';
 import type { BrowserProvider } from '../../../browser/provider.js';
 import type { ScreenshotResult } from '../../../browser/types.js';
+import * as artifactStore from '../../artifact-registry/store.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -291,5 +292,95 @@ describe('browser_screenshot handler — abort signal', () => {
     expect(r.isError).toBe(true);
     expect(r.content).toMatch(/aborted/);
     expect(getBrowserProvider).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Artifact auto-registration (#1415)
+// ---------------------------------------------------------------------------
+
+describe('browser_screenshot handler — artifact auto-registration (#1415)', () => {
+  it('calls artifactPut with the screenshot path and image/png media type', async () => {
+    const putSpy = vi.spyOn(artifactStore, 'artifactPut').mockResolvedValue({
+      id: 'art_aabbccdd11223344556677889900aabb',
+      uri: '/some/store/aabb.png',
+      media_type: 'image/png',
+      hash: 'aabbccdd11223344556677889900aabb11223344556677889900aabbccdd1122',
+      size: 42000,
+      producer: { tool_name: 'browser_screenshot' },
+      inputs: [],
+      tags: {},
+      created_at: Date.now(),
+      retention: 'session',
+    });
+
+    const result = makeScreenshotResult({
+      path: '/home/user/.afk/state/witness/sid/browser/screenshots/snap.png',
+    });
+    const provider = makeProvider({ screenshot: vi.fn().mockResolvedValue(result) });
+    const handler = createBrowserScreenshotHandler({ getBrowserProvider: vi.fn().mockResolvedValue(provider) });
+
+    const r = await handler({}, makeSignal());
+
+    expect(r.isError).toBeUndefined();
+    expect(putSpy).toHaveBeenCalledOnce();
+    expect(putSpy).toHaveBeenCalledWith(expect.objectContaining({
+      path: '/home/user/.afk/state/witness/sid/browser/screenshots/snap.png',
+      media_type: 'image/png',
+      retention: 'session',
+    }));
+
+    putSpy.mockRestore();
+  });
+
+  it('does not error when artifactPut throws (best-effort)', async () => {
+    const putSpy = vi.spyOn(artifactStore, 'artifactPut').mockRejectedValue(new Error('disk full'));
+
+    const provider = makeProvider();
+    const handler = createBrowserScreenshotHandler({ getBrowserProvider: vi.fn().mockResolvedValue(provider) });
+
+    const r = await handler({}, makeSignal());
+
+    // The screenshot result must still succeed even though registration failed.
+    expect(r.isError).toBeUndefined();
+    expect(r.content).toBeTruthy();
+
+    putSpy.mockRestore();
+  });
+
+  it('passes producer session_id and subagent_id from context', async () => {
+    const putSpy = vi.spyOn(artifactStore, 'artifactPut').mockResolvedValue({
+      id: 'art_aabbccdd11223344556677889900aabb',
+      uri: '/some/store/aabb.png',
+      media_type: 'image/png',
+      hash: 'aabbccdd11223344556677889900aabb11223344556677889900aabbccdd1122',
+      size: 42000,
+      producer: { tool_name: 'browser_screenshot' },
+      inputs: [],
+      tags: {},
+      created_at: Date.now(),
+      retention: 'session',
+    });
+
+    const provider = makeProvider();
+    const handler = createBrowserScreenshotHandler({ getBrowserProvider: vi.fn().mockResolvedValue(provider) });
+    const context = {
+      sessionId: 'sess-abc',
+      subagentId: 'sub-xyz',
+      toolUseId: 'tu-001',
+      traceWriter: undefined,
+    } as Parameters<typeof handler>[2];
+
+    await handler({}, makeSignal(), context);
+
+    expect(putSpy).toHaveBeenCalledWith(expect.objectContaining({
+      producer: expect.objectContaining({
+        session_id: 'sess-abc',
+        subagent_id: 'sub-xyz',
+        tool_name: 'browser_screenshot',
+      }),
+    }));
+
+    putSpy.mockRestore();
   });
 });
