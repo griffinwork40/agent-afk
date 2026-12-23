@@ -128,10 +128,13 @@ export async function* tailLedger(
   let lineReader = new IncrementalLineReader();
   let generation: string | undefined;
   let sawClosed = false;
+  // Held across poll boundaries: a `closed` record at the end of one read
+  // may be followed by `reopened` at the start of the next (resume case).
+  // Keep it pending until the next poll confirms nothing more follows.
+  let heldClosed: LedgerRecord | null = null;
 
   async function* readNewRecords(): AsyncGenerator<LedgerRecord> {
     let fd: fsp.FileHandle | null = null;
-    let heldClosed: LedgerRecord | null = null;
     try {
       fd = await fsp.open(ledgerPath, 'r');
       const stat = await fd.stat({ bigint: true });
@@ -143,7 +146,16 @@ export async function* tailLedger(
         generation = currentGeneration;
         opts?.onGeneration?.(generation);
       }
-      if (size <= fileOffset) return;
+      if (size <= fileOffset) {
+        // No new bytes: if we still hold a closed from the previous poll,
+        // nothing followed it — it is terminal.
+        if (heldClosed) {
+          sawClosed = true;
+          yield heldClosed;
+          heldClosed = null;
+        }
+        return;
+      }
       const toRead = size - fileOffset;
       const readBuf = Buffer.allocUnsafe(toRead);
       const { bytesRead } = await fd.read(readBuf, 0, toRead, fileOffset);
@@ -156,16 +168,15 @@ export async function* tailLedger(
         // replacing the file. Existing readers must stay alive through that
         // interval, not send session_end.
         if (rec.kind === 'closed' && (rec.reason === 'reset' || rec.reason === 'rewind')) continue;
-        // A resumed session appends after its earlier `closed`, so a `closed`
-        // ends the tail only when nothing follows it in the file.
+        // A resumed session appends a `reopened` record right after `closed`,
+        // possibly in a later poll. Hold the closed across poll boundaries so
+        // a `closed` at end-of-read does not prematurely end the tail.
         if (heldClosed) yield heldClosed;
         heldClosed = rec.kind === 'closed' ? rec : null;
         if (!heldClosed) yield rec;
       }
-      if (heldClosed) {
-        sawClosed = true;
-        yield heldClosed;
-      }
+      // `heldClosed` at end-of-read: defer termination to the next poll.
+      // If no new bytes arrive then, it will be flushed as terminal above.
     } catch (e) {
       if (!isErrnoCode(e, 'ENOENT')) {
         process.stderr.write(`[afk] session-ledger: tail read error for ${sessionId}: ${String(e)}\n`);

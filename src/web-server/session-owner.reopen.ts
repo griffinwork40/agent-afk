@@ -11,8 +11,7 @@
  * the session's own writer appends after it with O_APPEND. Best-effort.
  */
 
-import { closeSync, openSync, writeSync } from 'node:fs';
-import { constants as fsConstants } from 'node:fs';
+import { closeSync, constants as fsConstants, openSync, writeSync } from 'node:fs';
 import { getSessionLedgerPath, isSafeLedgerSessionId } from '../paths.js';
 
 export function markLedgerReopened(sessionId: string, model: string | undefined): boolean {
@@ -27,7 +26,7 @@ export function markLedgerReopened(sessionId: string, model: string | undefined)
     const record = { v: 1, ts: Date.now(), kind: 'reopened', ...(model !== undefined ? { model } : {}) };
     writeSync(fd, `${JSON.stringify(record)}\n`);
     return true;
-  } catch (err) {
+  } catch {
     // ENOENT = ledger does not exist (or was deleted mid-call); treat as false.
     return false;
   } finally {
