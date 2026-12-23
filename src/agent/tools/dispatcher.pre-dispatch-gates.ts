@@ -467,8 +467,9 @@ export function replayObserveSuspectedLoopPostGate(
  * `path` to `file_path` and remove the alias key. `file_path` always wins when
  * both are present — no silent clobber.
  *
- * Mutates `call.input` in place so every downstream layer (PreToolUse hooks,
- * ACP display, denial circuit breaker) sees the canonical key.
+ * Uses a shallow copy (`call.input = { ...inp, file_path }`) rather than
+ * mutating in place, so the original `tool_use` block object in live Anthropic
+ * session history is never altered (#5902).
  *
  * @internal Called only from {@link runPreDispatchGates}, step 0.
  */
@@ -477,8 +478,8 @@ function normalizeFilePathAlias(call: ToolCall): void {
   if (call.input === null || typeof call.input !== 'object' || Array.isArray(call.input)) return;
   const inp = call.input as Record<string, unknown>;
   if (inp['file_path'] === undefined && typeof inp['path'] === 'string') {
-    inp['file_path'] = inp['path'];
-    delete inp['path'];
+    call.input = { ...inp, file_path: inp['path'] };
+    delete (call.input as Record<string, unknown>)['path'];
   }
 }
 
