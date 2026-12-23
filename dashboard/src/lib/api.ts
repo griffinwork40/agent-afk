@@ -186,7 +186,10 @@ function proseOf(value: unknown): string | undefined {
 export class ApiError extends Error {
   /** Parsed JSON body from the error response, if available. */
   readonly body: Record<string, unknown> | undefined;
-  /** The response body as received. */
+  /**
+   * The response body as received — unfiltered server text.
+   * Do not display this directly; pass the error to `describeFailure()` instead.
+   */
   readonly rawBody: string;
   /** From the `Retry-After` header, when present. */
   readonly retryAfterMs: number | undefined;
