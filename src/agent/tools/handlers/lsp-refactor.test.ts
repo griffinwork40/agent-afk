@@ -43,7 +43,7 @@ describe('rename', () => {
     const changes = { ...edit().changes, ...edit(pathToFileURL(second).href).changes };
     server({ capabilities: { renameProvider: { prepareProvider: true } }, workspaceEdit: { changes } });
     const result = await run({ subcommand: 'rename', new_name: 'newName', line: 1, col: 7 });
-    expect(result.isError).not.toBe(true);
+    expect(result.isError, result.content).not.toBe(true);
     expect(await readFile(source, 'utf8')).toBe('const newName = 1;\n');
     expect(await readFile(second, 'utf8')).toBe('const newName = 2;\n');
     const methods = readFakeLog(log).flatMap((e) => e.msg?.method ?? []);
