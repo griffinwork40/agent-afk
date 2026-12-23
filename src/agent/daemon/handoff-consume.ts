@@ -23,7 +23,7 @@ import { join } from 'node:path';
 import { mkdirSync } from 'node:fs';
 import { assertSafeJobId, getHandoffsDir } from '../../paths.js';
 import type { HandoffRecord } from './handoff-store.js';
-import { enqueue } from './queue-store.js';
+import { enqueue, listPending } from './queue-store.js';
 import { pickResumeFields } from './handoff-resume-context.js';
 import { errorMessage, isErrnoCode} from '../../utils/errors.js';
 import { redactInlineSecrets } from '../session/prompt-dump.js';
@@ -258,7 +258,16 @@ async function recoverOrphanedClaims(
       }
       if (record.status === 'answered') {
         const command = buildHandoffResumeCommand(record);
-        enqueue(command, resumeEnqueueOpts(record), queueDir);
+        // Guard: skip if this task is already pending in the queue.
+        // A crash between enqueue and unlink leaves a stale .claiming-* file
+        // whose originalTaskId is already represented in the queue. Enqueuing
+        // again would produce a duplicate entry for the same answered handoff.
+        const alreadyQueued = listPending(queueDir).some(
+          (t) => t.originalTaskId === record.taskId,
+        );
+        if (!alreadyQueued) {
+          enqueue(command, resumeEnqueueOpts(record), queueDir);
+        }
       }
       await unlink(fullPath);
     } catch {

@@ -493,4 +493,65 @@ describe('processAnsweredHandoffs', () => {
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('dead-lettered'));
     errorSpy.mockRestore();
   });
+
+  // -------------------------------------------------------------------------
+  // Regression: orphaned .claiming-* recovery must not double-enqueue (#5980)
+  // -------------------------------------------------------------------------
+
+  it('does not double-enqueue when a stale .claiming-* file survives a crash after enqueue', async () => {
+    // Simulate: processAnsweredHandoffs ran, enqueued the task, then crashed
+    // before it could unlink the .claiming-* file.
+    // On the next sweep, recoverOrphanedClaims sees the stale claim and must
+    // NOT enqueue a second entry because originalTaskId is already in the queue.
+
+    const taskId = 'q-5980-regression-rrr';
+    const record = makeAnsweredRecord({ taskId });
+
+    // Step 1: normal sweep — claims, enqueues, cleans up.
+    await writeHandoff(record, handoffsDir);
+    const first = await processAnsweredHandoffs(queueDir, handoffsDir);
+    expect(first.requeued).toBe(1);
+    expect(listPending(queueDir)).toHaveLength(1);
+
+    // Step 2: simulate crash-survivor — restore the .claiming-* file with
+    // the original content and back-date it so the stale check fires.
+    const { utimes } = await import('node:fs/promises');
+    const claimFile = join(handoffsDir, `.claiming-${taskId}.json`);
+    await writeFile(claimFile, JSON.stringify(record), 'utf-8');
+    const twoMinutesAgo = (Date.now() - 120_000) / 1000;
+    await utimes(claimFile, twoMinutesAgo, twoMinutesAgo);
+
+    // Step 3: second sweep — recoverOrphanedClaims must detect the duplicate
+    // and skip the enqueue.
+    const second = await processAnsweredHandoffs(queueDir, handoffsDir);
+    expect(second.requeued).toBe(0);
+
+    // Queue must still have exactly one entry — not two.
+    expect(listPending(queueDir)).toHaveLength(1);
+
+    // The stale claim file must have been cleaned up.
+    expect(existsSync(claimFile)).toBe(false);
+  });
+
+  it('still enqueues a fresh question for the same task when the original answer is not yet queued', async () => {
+    // Control: a .claiming-* file for a taskId that has NO corresponding queue
+    // entry must still be enqueued (the first enqueue was the one that crashed,
+    // not the cleanup).
+
+    const taskId = 'q-5980-control-sss';
+    const record = makeAnsweredRecord({ taskId });
+
+    // Write a stale .claiming-* file with no prior queue entry.
+    const { utimes } = await import('node:fs/promises');
+    const claimFile = join(handoffsDir, `.claiming-${taskId}.json`);
+    await writeFile(claimFile, JSON.stringify(record), 'utf-8');
+    const twoMinutesAgo = (Date.now() - 120_000) / 1000;
+    await utimes(claimFile, twoMinutesAgo, twoMinutesAgo);
+
+    await processAnsweredHandoffs(queueDir, handoffsDir);
+
+    // Must be enqueued exactly once.
+    expect(listPending(queueDir)).toHaveLength(1);
+    expect(listPending(queueDir)[0]!.originalTaskId).toBe(taskId);
+  });
 });
