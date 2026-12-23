@@ -12,6 +12,9 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+### Added
+- models: make Claude Opus 5.6 the opus/large default; `opus-5.5` aliases stay pinned to 5.5, and Opus 5.6 gets the drop_block thinking binding (#5983) (f7639b34f)
+
 ### Fixed
 - plugins: stop silently truncating SKILL.md and command bodies at 64 KiB (#6019) (4bb0234be)
 - bash: close four worktree-drift guard bypasses (#5954) (0ce428e26)
