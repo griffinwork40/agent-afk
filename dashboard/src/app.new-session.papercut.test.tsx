@@ -24,14 +24,16 @@ vi.mock('@/lib/api', () => ({
   },
 }));
 
+const mockUseSessions = vi.fn(() => ({ sessions: [], loading: false, error: null, refresh: vi.fn() }));
 vi.mock('@/hooks/use-sessions', () => ({
-  useSessions: () => ({ sessions: [], loading: false, error: null, refresh: vi.fn() }),
+  useSessions: (...args: unknown[]) => mockUseSessions(...args),
 }));
 vi.mock('@/hooks/use-pending-approvals', () => ({
   usePendingApprovals: () => ({ approvals: [], pendingSessionIds: new Set() }),
 }));
+const mockUseTranscript = vi.fn(() => ({ items: [], totals: {}, status: 'idle', turnActive: false, liveTurns: 0, choices: [], progress: [], attach: vi.fn() }));
 vi.mock('@/hooks/use-transcript', () => ({
-  useTranscript: () => ({ items: [], totals: {}, status: 'idle', turnActive: false, liveTurns: 0, choices: [], progress: null }),
+  useTranscript: (...args: unknown[]) => mockUseTranscript(...args),
 }));
 vi.mock('@/hooks/use-scroll-pin', () => ({
   useScrollPin: () => ({ containerRef: { current: null }, scrollToBottom: vi.fn(), isPinned: true, showScrollButton: false, hasNewContent: false, notifyNewContent: vi.fn() }),
@@ -40,8 +42,9 @@ vi.mock('@/hooks/use-rewind', () => ({
   useRewind: () => ({ retry: vi.fn(), editAndResend: vi.fn() }),
 }));
 vi.mock('@/hooks/use-tab-notification', () => ({ useTabNotification: () => undefined }));
+const mockUseSessionUrl = vi.fn(() => [null as string | null, vi.fn()]);
 vi.mock('@/hooks/use-session-url', () => ({
-  useSessionUrl: () => [null, vi.fn()],
+  useSessionUrl: (...args: unknown[]) => mockUseSessionUrl(...args),
 }));
 vi.mock('@/hooks/use-command-outputs', () => ({
   useCommandOutputs: () => ({ itemsFor: () => [], addItem: vi.fn(), clearItems: vi.fn() }),
@@ -62,7 +65,44 @@ import { apiFetch, ApiError } from '@/lib/api';
 import { App } from './app';
 
 describe('New chat (D1 + D9)', () => {
+  it('D1: clicking New chat on an empty open live session reuses it instead of creating a new one', async () => {
+    // Set up a live session with no title and an open SSE connection.
+    const sessionId = 's-live-empty';
+    mockUseSessionUrl.mockReturnValue([sessionId, vi.fn()]);
+    mockUseSessions.mockReturnValue({
+      sessions: [{ id: sessionId, mode: 'live', title: undefined, model: undefined }],
+      loading: false,
+      error: null,
+      refresh: vi.fn(),
+    });
+    // Transcript has no items and the stream is open — this is the guard condition.
+    mockUseTranscript.mockReturnValue({
+      items: [], totals: {}, status: 'open', turnActive: false, liveTurns: 0, choices: [], progress: [], attach: vi.fn(),
+    });
+
+    // apiFetch should NOT be called if the guard fires.
+    vi.mocked(apiFetch).mockResolvedValue({ session: { id: sessionId } });
+
+    render(<App />);
+
+    const btns = screen.getAllByRole('button', { name: 'New chat' });
+    await act(async () => { fireEvent.click(btns[0]!); });
+
+    // Guard must have fired: no POST to /api/sessions.
+    expect(vi.mocked(apiFetch)).not.toHaveBeenCalledWith(
+      '/api/sessions',
+      expect.anything(),
+    );
+  });
+
   it('D9: failure toast shows human-readable message, not raw JSON body', async () => {
+    // Reset to default mocks (no selected session, transcript idle).
+    mockUseSessionUrl.mockReturnValue([null, vi.fn()]);
+    mockUseSessions.mockReturnValue({ sessions: [], loading: false, error: null, refresh: vi.fn() });
+    mockUseTranscript.mockReturnValue({
+      items: [], totals: {}, status: 'idle', turnActive: false, liveTurns: 0, choices: [], progress: [], attach: vi.fn(),
+    });
+
     // Simulate a server error with a JSON body — raw message would be ugly JSON.
     const rawBody = { error: 'internal', message: 'Database lock timeout' };
     vi.mocked(apiFetch).mockRejectedValue(
@@ -75,13 +115,9 @@ describe('New chat (D1 + D9)', () => {
     const btns = screen.getAllByRole('button', { name: 'New chat' });
     await act(async () => { fireEvent.click(btns[0]!); });
 
-    // A toast must appear with a human-readable message.
+    // A toast must appear with a human-readable message (not raw JSON).
     await waitFor(() => {
-      const toasts = screen.queryAllByRole('alert');
-      if (toasts.length === 0) {
-        // Toast may not use role=alert; look for the message text instead.
-        return;
-      }
+      expect(document.body.textContent).toContain('Could not start chat');
     });
 
     // The raw JSON must NOT appear in any toast text.
