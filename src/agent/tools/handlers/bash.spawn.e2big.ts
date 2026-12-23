@@ -7,15 +7,19 @@
  * the shell process is ever started, so the model receives only the bare
  * message "spawn E2BIG" with no hint about what went wrong or how to fix it.
  *
- * This module provides two exports:
+ * This module provides four exports:
  *
  *   • `isE2Big(err)` — predicate, true when `err.code === 'E2BIG'`.
+ *   • `isWindowsCommandTooLong(err)` — predicate for Windows oversized command.
  *   • `spawnViaScriptFile(command, spawnOpts)` — write the command to a
- *     private temp script file in `os.tmpdir()`, spawn the shell on that
- *     file, delete the file in a `finally`. Returns the ChildProcess.
+ *     private temp script file (preferring the session-private TMPDIR from
+ *     `spawnOpts.env`, falling back to `os.tmpdir()`), spawn the shell on
+ *     that file, and delete it on the child's `'close'` event.
+ *     Returns the ChildProcess.
  *   • `e2bigActionableError(byteLen, mode)` — human+model-readable message
  *     for execution modes where the script-file fallback is not safe (sandbox,
- *     Windows) so the model can self-correct instead of receiving a bare code.
+ *     background, Windows) so the model can self-correct instead of receiving
+ *     a bare code.
  *
  * # Security and hook invariants
  *
@@ -29,14 +33,14 @@
  * # Temp file conventions (REJ-007 / INV-023 / TST-007)
  *
  *   • Named with `crypto.randomBytes(6)` — no Date.now() or pid+Date.now().
- *   • Created under `os.tmpdir()` — no literal `/tmp` paths.
- *   • Mode 0o700 (owner execute; script file needs +x for the shell, but
- *     the shell is passed the file as an argument so 0o600 is fine — we
- *     use 0o600 to match TST-007 and avoid a brief world-readable window).
- *   • Deleted in a `finally` block after the child process is returned.
- *     Because Node returns the ChildProcess synchronously from `spawn()`,
- *     we can safely delete the script immediately after `spawn()` returns —
- *     the kernel keeps the inode open via the child's fd table until it exits.
+ *   • Created under the session-private TMPDIR from `spawnOpts.env` when
+ *     available (so session cleanup removes leftovers), falling back to
+ *     `os.tmpdir()` — never a literal `/tmp` path.
+ *   • Mode 0o600 (owner read/write only — no world-readable window; the
+ *     shell receives the file as an argument so +x is not required).
+ *   • Deleted on the child's `'close'` event (safe on both Linux and macOS;
+ *     see the note in `spawnViaScriptFile` for why immediate unlink is
+ *     skipped on macOS).
  *
  * # Platform scope
  *
@@ -156,12 +160,19 @@ export function e2bigActionableError(byteLen: number, mode: E2BigMode): string {
 // ---------------------------------------------------------------------------
 
 /**
- * Write `command` to a private temp script file in `os.tmpdir()`, spawn the
- * shell on that file, then delete the file (best-effort) before returning.
+ * Write `command` to a private temp script file and spawn the shell on it.
  *
- * The kernel keeps the inode open via the child process's file descriptor
- * table until the child exits, so it is safe to unlink the file immediately
- * after `spawn()` returns — the shell has already `exec`-ed into the file.
+ * The temp dir is taken from `spawnOpts.env.TMPDIR` (the session-private
+ * directory set by `buildChildEnv`) when available, falling back to
+ * `os.tmpdir()`. Using the session-private dir means the OS-level session
+ * cleanup sweep removes any leftover on abnormal exit, mitigating the leak
+ * that would otherwise persist if the parent is SIGKILL-ed before the
+ * child's `'close'` handler fires.
+ *
+ * Note: an immediate `unlinkSync` after `spawn()` is safe on Linux (execve
+ * holds the inode open) but races on macOS where `/bin/sh` re-opens the
+ * script by pathname after `exec`. We delete on `'close'` instead — safe
+ * on both platforms, and the file is 0o600 so it is never world-readable.
  *
  * @param command    The raw shell command string (unchanged from what hooks saw).
  * @param spawnOpts  The same spawn options that the caller would have passed to
@@ -177,17 +188,22 @@ export function spawnViaScriptFile(
 ): ChildProcess {
   // Contract: Invariant INV-023 — all file persistence through atomic-write.
   // However, this temp file is not a persistent config artifact; it is a
-  // transient execution scratch file that is immediately unlinked after spawn.
+  // transient execution scratch file that is unlinked on the child's 'close'.
   // atomic-write's tmp+rename pattern would leave the file in a different
-  // directory than os.tmpdir() (the rename target would be there) and would
-  // create two files momentarily. Using writeFileSync directly in os.tmpdir()
-  // with a random name and 0o600 mode satisfies INV-023's intent (crash-safe
-  // transience + no world-readable window) without the rename overhead.
+  // directory (the rename target) and create two files momentarily. Using
+  // writeFileSync directly with a random name and 0o600 mode satisfies
+  // INV-023's intent (crash-safe transience + no world-readable window)
+  // without the rename overhead.
   //
+  // Dir priority: session-private TMPDIR from spawnOpts.env (set by
+  // buildChildEnv, so the OS-level session cleanup sweep reclaims leftovers
+  // on abnormal parent exit), falling back to os.tmpdir().
   // Temp file naming: crypto.randomBytes(6) per REJ-007 (no Date.now() / pid).
   // Mode 0o600 per TST-007 (never world-readable).
+  const env = (spawnOpts as { env?: Record<string, string | undefined> } | undefined)?.env ?? {};
+  const tmpDir = env['TMPDIR'] ?? env['TMP'] ?? env['TEMP'] ?? os.tmpdir();
   const hex = randomBytes(6).toString('hex');
-  const scriptPath = join(os.tmpdir(), `.afk-bash-${hex}.sh`);
+  const scriptPath = join(tmpDir, `.afk-bash-${hex}.sh`);
 
   writeFileSync(scriptPath, command, { mode: 0o600, encoding: 'utf-8' });
 
@@ -210,6 +226,9 @@ export function spawnViaScriptFile(
     try { unlinkSync(scriptPath); } catch { /* best-effort */ }
   });
 
-  proc.unref();
+  // Note: proc.unref() is intentionally omitted here. The caller (bash.spawn.ts)
+  // calls proc.unref() after spawnViaScriptFile returns. A second unref() here
+  // would be redundant (calling unref() twice is a no-op in Node, but it
+  // creates confusion; the caller owns the unref contract).
   return proc;
 }
