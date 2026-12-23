@@ -23,7 +23,7 @@ export const GRACE_MS = 2_000;
 export const RECONNECTED_MS = 2_500;
 const TICK_MS = 500;
 
-type RetryableOutage = { kind: 'rate-limited' | 'unavailable' | 'network'; since: number; nextRetryAt: number | null; attempt: number; message?: string };
+type RetryableOutage = { kind: 'rate-limited' | 'unavailable' | 'network'; since: number; nextRetryAt: number | null; attempt: number; status?: number; message?: string };
 type Outage = { kind: 'unauthorized'; message?: string } | RetryableOutage;
 
 /** Plain-words description of a failure (no countdown). */
@@ -62,7 +62,7 @@ function useOutage(): { outage: Outage | null; retryNow: () => void } {
     const kind = s.reason.kind;
     if (kind !== 'network' && kind !== 'unavailable' && kind !== 'rate-limited') continue;
     if (!best) {
-      best = { kind, since: s.since, nextRetryAt: s.nextRetryAt, attempt: s.attempt, message: s.reason.message };
+      best = { kind, since: s.since, nextRetryAt: s.nextRetryAt, attempt: s.attempt, status: s.reason.status, message: s.reason.message };
       continue;
     }
     // Merge: the strongest kind names the outage, earliest start, soonest retry.
@@ -74,6 +74,7 @@ function useOutage(): { outage: Outage | null; retryNow: () => void } {
       since: Math.min(best.since, s.since),
       nextRetryAt,
       attempt: Math.max(best.attempt, s.attempt),
+      status: stronger ? s.reason.status : best.status,
       message: stronger ? s.reason.message : best.message,
     };
   }
@@ -97,7 +98,10 @@ export function ConnectionBanner() {
   const list = useSessionsHealth();
   const [reconnectedUntil, setReconnectedUntil] = useState<number | null>(null);
   const shownRef = useRef(false);
-  const now = useNow(outage !== null || reconnectedUntil !== null);
+  // useNow ticks every 500 ms for the countdown; skip for auth-only outages
+  // (permanent — no countdown or retry timer is ever shown for them).
+  const retryableOutage = outage !== null && outage.kind !== 'unauthorized';
+  const now = useNow(retryableOutage || reconnectedUntil !== null);
 
   const visible = outage !== null && (outage.kind === 'unauthorized' || now - outage.since >= GRACE_MS);
 
@@ -106,12 +110,14 @@ export function ConnectionBanner() {
   const streamOpen = stream.status === 'open';
   const listOk = list.loaded && list.failure === null;
   const streamWaiting = stream.reason !== null && stream.nextRetryAt !== null;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: fire only when streamOpen flips
   useEffect(() => {
     if (streamOpen && list.failure) list.refresh();
-  }, [streamOpen]);
+  }, [streamOpen]); // eslint-disable-line react-hooks/exhaustive-deps -- intentional: fire only when streamOpen flips
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: fire only when listOk flips
   useEffect(() => {
     if (listOk && streamWaiting) stream.retryNow();
-  }, [listOk]);
+  }, [listOk]); // eslint-disable-line react-hooks/exhaustive-deps -- intentional: fire only when listOk flips
 
   useEffect(() => {
     if (visible) {
@@ -139,11 +145,7 @@ export function ConnectionBanner() {
       );
     }
     const seconds = outage.nextRetryAt === null ? null : Math.max(0, Math.ceil((outage.nextRetryAt - now) / 1000));
-    const headline = outage.kind === 'network'
-      ? 'Cannot reach the afk server.'
-      : outage.kind === 'rate-limited'
-        ? 'The afk server is rate limiting requests.'
-        : 'The afk server is temporarily unavailable.';
+    const headline = describeFailure({ kind: outage.kind, status: outage.status, message: outage.message });
     const detail = outage.kind === 'network'
       ? 'Check that afk web is still running in your terminal.'
       : outage.message;
