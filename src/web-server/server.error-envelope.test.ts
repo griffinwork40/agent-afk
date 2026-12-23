@@ -18,6 +18,8 @@ import { request as httpRequest } from 'node:http';
 import { describe, it, expect, afterEach } from 'vitest';
 import { startWebServer, type WebServerHandle } from './server.js';
 import { HttpError } from './http-error.js';
+import { handleChoiceAnswer } from './routes.choices.js';
+import type { SessionOwner } from './session-owner.js';
 
 let handle: WebServerHandle | undefined;
 
@@ -140,6 +142,9 @@ describe('oversized body drain is bounded', () => {
     expect(outcome.endedBy).not.toBe('never-cut-off');
     expect(outcome.sent).toBeLessThan(GIVE_UP_BYTES);
 
+    // The raw socket is destroyed by the server before a response is written,
+    // so there is no response status to assert here. The server must keep
+    // serving subsequent requests after the drain.
     const health = await fetch(api(h, '/health'));
     expect(health.status).toBe(200);
   });
@@ -214,28 +219,27 @@ describe('choices errors carry message', () => {
     expect(body.message.length).toBeGreaterThan(0);
   });
 
-  it('choices_not_supported has a message (no choice broker wired)', async () => {
-    // choiceBroker is absent when no owner is wired. We also need the session in
-    // `owned` so the route reaches the broker check rather than 409ing first.
-    // No owner → ctx.choiceBroker is undefined → 501 choices_not_supported.
-    const h = await start({ owned: new Set(['s1']) });
-    // Verify choiceBroker is absent by using the choices route without an owner:
-    // the route guard order is: requireValidSessionId → owned check → choiceBroker check.
-    // With owned set but no broker, we expect 501.
-    const res = await fetch(api(h, '/api/sessions/s1/choices/c1'), {
-      method: 'POST',
-      headers: {
-        ...authed(h),
-        'content-type': 'application/json',
-        origin: `http://127.0.0.1:${h.port}`,
-      },
-      body: JSON.stringify({ value: 'x' }),
-    });
-    // choices_not_supported (501) when no broker, unknown_choice (404) when broker
-    // present but corrId unknown — both are acceptable; check whichever fires.
-    // The important invariant is that the response has a message field.
-    const body = await res.json() as { error: string; message: string };
-    expect([501, 404]).toContain(res.status);
+  it('choices_not_supported has a message (no choice broker wired)', () => {
+    // startWebServer always creates a ChoiceBroker, so the 501 branch is
+    // unreachable via the HTTP stack. Call handleChoiceAnswer directly with
+    // choiceBroker: undefined to exercise that branch in isolation.
+    const owned = new Set<string>(['s1']);
+    const responses: Array<{ status: number; body: unknown }> = [];
+    const fakeRes = {
+      writeHead: (status: number, _headers?: unknown) => { responses.push({ status, body: null }); },
+      setHeader: () => {},
+      end: (data: string) => { if (responses.length) responses[responses.length - 1].body = JSON.parse(data); },
+    } as unknown as import('node:http').ServerResponse;
+    handleChoiceAnswer(
+      { owned, choiceBroker: undefined, submitPrompt: () => {} } as unknown as import('./routes.js').RouteContext,
+      fakeRes,
+      's1',
+      'c1',
+      { value: 'x' },
+    );
+    expect(responses[0]?.status).toBe(501);
+    const body = responses[0]?.body as { error: string; message: string };
+    expect(body.error).toBe('choices_not_supported');
     expect(typeof body.message).toBe('string');
     expect(body.message.length).toBeGreaterThan(0);
   });
@@ -243,7 +247,7 @@ describe('choices errors carry message', () => {
   it('bad_request (malformed body) has a message', async () => {
     // Use an owner so the choice broker is present, then send wrong body shape
     const owned = new Set<string>(['s1']);
-    const h = await start({ owner: { owned, create: async () => ({ id: 's1', cwd: '/tmp', model: 'm', createdAt: 'n' }), submitPrompt: () => {} } as never });
+    const h = await start({ owner: { owned, create: async () => ({ id: 's1', cwd: '/tmp', model: 'm', createdAt: 'n' }), submitPrompt: () => {} } as Partial<SessionOwner> as SessionOwner });
     const res = await fetch(api(h, '/api/sessions/s1/choices/c1'), {
       method: 'POST',
       headers: { ...authed(h), 'content-type': 'application/json', origin: `http://127.0.0.1:${h.port}` },
@@ -284,7 +288,7 @@ describe('429 auth rate limit carries Retry-After', () => {
     expect(typeof body.retryAfterMs).toBe('number');
     expect(body.retryAfterMs).toBeGreaterThan(0);
 
-    // Retry-After in seconds should be ceil(retryAfterMs / 1000)
-    expect(Number(retryAfter)).toBe(Math.ceil((body.retryAfterMs ?? 0) / 1000));
+    // Retry-After in seconds should be max(1, ceil(retryAfterMs / 1000))
+    expect(Number(retryAfter)).toBe(Math.max(1, Math.ceil((body.retryAfterMs ?? 0) / 1000)));
   });
 });

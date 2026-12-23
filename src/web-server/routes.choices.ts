@@ -27,8 +27,8 @@ export function handleChoiceAnswer(
   const result = ctx.choiceBroker.answer(sessionId, corrId, (body as { value: string | null }).value);
   switch (result) {
     case 'answered': sendJson(res, 200, { answered: true }); break;
-    case 'unknown': sendJson(res, 404, { error: 'unknown_choice', message: `no pending choice with id ${corrId}` }); break;
-    case 'wrong_session': sendJson(res, 409, { error: 'wrong_session', message: `choice ${corrId} does not belong to session ${sessionId}` }); break;
+    case 'unknown': sendJson(res, 404, { error: 'unknown_choice', message: 'no pending choice with that id' }); break;
+    case 'wrong_session': sendJson(res, 409, { error: 'wrong_session', message: 'choice does not belong to this session' }); break;
     case 'invalid_value': sendJson(res, 400, { error: 'invalid_choice', message: 'the provided value is not among the allowed options' }); break;
   }
 }

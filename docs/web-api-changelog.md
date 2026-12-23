@@ -1,5 +1,9 @@
 # Web API Changelog
 
+Wire-format additions and semantic changes to the web server HTTP API.
+Breaking changes are called out explicitly; additive changes are backwards-compatible
+(new fields, new response shapes) and existing clients can ignore them.
+
 ## 2026-12-18 — `afk/web-resume-stream` (stacked on PR #5907)
 
 ### `GET /api/sessions/:id/stream` — a `closed` record ends the stream only when it is the last record
@@ -82,10 +86,6 @@ optional fields: `hint`, `retryAfterMs`. Existing extra fields (`suggestion`,
 - **Before**: `{ error: "<message>" }` with no `type` field (dropped by client).
 - **After**: `{ type: "stream_error", message: "<safe text>" }`. Internal error
   details are logged server-side only.
-
-Wire-format additions and semantic changes to the web server HTTP API.
-Breaking changes are called out explicitly; additive changes are backwards-compatible
-(new fields, new response shapes) and existing clients can ignore them.
 
 ## 2026-10-23 — `afk/web-chat-fanin` (PR #4334)
 

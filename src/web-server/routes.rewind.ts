@@ -36,7 +36,6 @@ import { createWebSlashContext } from './slash-context.web.js';
 import { BufferingWriter } from './writer.buffer.js';
 import { getStats } from './session-owner.slash.js';
 import { stripVTControlCharacters } from 'node:util';
-import { errorMessage } from '../utils/errors.js';
 import { stripPreDrainPreamble } from '../agent/session/preamble-strip.js';
 
 function requireOwned(ctx: RouteContext, res: ServerResponse, id: string): boolean {
@@ -160,7 +159,7 @@ export async function handleRewind(
     ctx.submitPrompt(sessionId, textToSend);
     sendJson(res, 200, { ok: true, rewound: true, sent: textToSend });
   } catch (err) {
-    sendJson(res, 500, { error: 'rewind_failed', message: errorMessage(err) });
+    sendJson(res, 500, { error: 'rewind_failed', message: 'An internal error occurred while processing the rewind.' });
   } finally {
     ctx.releaseTurn?.(sessionId);
   }
