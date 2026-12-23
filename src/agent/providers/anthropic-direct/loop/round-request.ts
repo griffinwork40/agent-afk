@@ -23,7 +23,7 @@ import type {
   WireToolDef,
 } from '../types.js';
 import { annotateFastError } from '../query/turn-request.js';
-import { clampBreakpoints, getMessagesTtl, isCacheEnabled, withMessagesBreakpoint } from '../cache-policy.js';
+import { clampBreakpoints, getEffectiveMessagesTtl, isCacheEnabled, withMessagesBreakpoint } from '../cache-policy.js';
 import { repairOrphanToolUses } from '../query/repair-orphan-tool-uses.js';
 import { emitSessionPhase } from '../../../trace/emit.js';
 import {
@@ -236,7 +236,7 @@ async function* attemptSignatureRetry(
   const retryParams = buildRoundParams({
     ...input,
     messages: isCacheEnabled({ baseUrl: input.baseUrl })
-      ? withMessagesBreakpoint(input.messages, getMessagesTtl(input.subagentId !== undefined))
+      ? withMessagesBreakpoint(input.messages, getEffectiveMessagesTtl(input.subagentId !== undefined, input.lastRoundCompletedAt))
       : input.messages,
     // Wind-down rounds keep the SAME tools array so the request prefix stays
     // byte-identical and server-side prefix/prompt caches remain valid.
@@ -422,7 +422,7 @@ export async function* openRound({
   // prefix-hash matches up to a 20-block window, so the moving marker still
   // hits prior writes within the tool-use loop and across consecutive turns.
   const messagesForRequest = isCacheEnabled({ baseUrl: input.baseUrl })
-    ? withMessagesBreakpoint(input.messages, getMessagesTtl(input.subagentId !== undefined))
+    ? withMessagesBreakpoint(input.messages, getEffectiveMessagesTtl(input.subagentId !== undefined, input.lastRoundCompletedAt))
     : input.messages;
 
   const params: AnthropicMessagesCreateParams = buildRoundParams({

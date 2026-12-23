@@ -85,6 +85,25 @@ export function getCacheTtl(): '5m' | '1h' {
 }
 
 /**
+ * Inter-round gap threshold (ms) above which a forked child upgrades its
+ * message-history cache TTL from `'5m'` to `'1h'`.
+ *
+ * When a tool call runs longer than 5 minutes the `'5m'` cache write from the
+ * previous round will have expired before the next request fires, forcing a
+ * full context rewrite at the more-expensive 1.25× write rate anyway. Upgrading
+ * to `'1h'` for that one request pays the 2× write rate but guarantees the
+ * cache entry survives the long pause — a net saving whenever the same prefix
+ * is reused at least once more in the remaining tool-use rounds.
+ *
+ * The threshold is set to the 5-minute TTL window minus a small safety margin
+ * (10 s) to avoid a race where the cache entry expires just as the next request
+ * arrives.
+ *
+ * @internal — exported for unit tests only; not part of the public API.
+ */
+export const LONG_INTER_ROUND_THRESHOLD_MS = 5 * 60 * 1000 - 10_000; // 4m50s
+
+/**
  * Contract: TTL for the **message-history** cache breakpoint.
  *
  * Returns `'5m'` for forked child sessions (`isForkedChild = true`) unless
@@ -105,6 +124,48 @@ export function getMessagesTtl(isForkedChild: boolean): '5m' | '1h' {
   // Forked children default to the cheap 5-minute tier; top-level sessions
   // keep the full 1-hour default so the operator context survives idle waits.
   return isForkedChild ? CHILD_MESSAGES_TTL : TTL_DEFAULT;
+}
+
+/**
+ * Contract: effective TTL for the **message-history** cache breakpoint,
+ * accounting for long inter-round gaps.
+ *
+ * Identical to {@link getMessagesTtl} except when ALL of the following hold:
+ *  - the session is a forked child (`isForkedChild = true`),
+ *  - `lastRoundCompletedAt` is provided (i.e. at least one round has
+ *    already completed), and
+ *  - the wall-clock gap since that round exceeds
+ *    {@link LONG_INTER_ROUND_THRESHOLD_MS} (≈ 4m 50s).
+ *
+ * In that case the base TTL is `'1h'` regardless of the forked-child default.
+ * Rationale: a tool call longer than the 5-minute TTL window will have expired
+ * the previous round's `'5m'` cache entry before the next request arrives, so
+ * the cheaper write rate is irrelevant — the write will happen at full cost
+ * anyway. Upgrading to `'1h'` for that request preserves the prefix across any
+ * remaining rounds and reduces total cache-write cost for the continuation.
+ *
+ * The operator `AFK_PROMPT_CACHE_TTL` override still wins in every context;
+ * this function is a no-op when the override is set. See issue #5415.
+ */
+export function getEffectiveMessagesTtl(
+  isForkedChild: boolean,
+  lastRoundCompletedAt?: number,
+): '5m' | '1h' {
+  const raw = env.AFK_PROMPT_CACHE_TTL;
+  // Explicit operator override wins in every context — do not upgrade.
+  if (raw === '5m') return '5m';
+  if (raw === '1h') return '1h';
+  // Top-level sessions always use '1h'; nothing to upgrade.
+  if (!isForkedChild) return TTL_DEFAULT;
+  // Forked child: upgrade from '5m' to '1h' when the inter-round gap is long
+  // enough that the previous '5m' cache entry has likely expired.
+  if (
+    lastRoundCompletedAt !== undefined &&
+    Date.now() - lastRoundCompletedAt >= LONG_INTER_ROUND_THRESHOLD_MS
+  ) {
+    return '1h';
+  }
+  return CHILD_MESSAGES_TTL;
 }
 
 /**
