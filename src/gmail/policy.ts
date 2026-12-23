@@ -76,8 +76,7 @@ function noSendSet(): boolean {
 }
 
 function sendAllowed(): boolean {
-  const allow = env.AFK_GMAIL_ALLOW_SEND;
-  return !noSendSet() && allow !== undefined && allow !== '' && isExplicitlyEnabled(allow);
+  return !noSendSet() && env.AFK_GMAIL_ALLOW_SEND === '1';
 }
 
 export function resolveGmailAccount(input: string | undefined, send: boolean): { email?: string; readOnly: boolean } {

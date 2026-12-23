@@ -192,4 +192,22 @@ describe('Gmail account selection', () => {
       expect(resolveGmailAccount(work.email, true)).toMatchObject({ email: work.email, readOnly: false });
     },
   );
+
+  it.each(['true', 'yes', 'on', '1 ', 'TRUE', 'YES', 'ON'])(
+    'AFK_GMAIL_ALLOW_SEND=%s does NOT enable sending (requires exact "1")',
+    async allowValue => {
+      await saveGmailPolicy(policy);
+      vi.stubEnv('AFK_GMAIL_ALLOW_SEND', allowValue);
+      expect(gmailSendEnabled()).toBe(false);
+      expect(() => resolveGmailAccount(work.email, true)).toThrow(/AFK_GMAIL_ALLOW_SEND=1/);
+      expect(resolveGmailAccount(work.email, false).readOnly).toBe(true);
+    },
+  );
+
+  it('AFK_GMAIL_ALLOW_SEND=1 enables sending', async () => {
+    await saveGmailPolicy(policy);
+    vi.stubEnv('AFK_GMAIL_ALLOW_SEND', '1');
+    expect(gmailSendEnabled()).toBe(true);
+    expect(resolveGmailAccount(work.email, true)).toMatchObject({ email: work.email, readOnly: false });
+  });
 });
