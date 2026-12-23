@@ -30,6 +30,7 @@ import { detectAuthMode } from '../agent/providers/anthropic-direct/auth.js';
 import { loadXaiApiKey } from '../agent/auth/credential-resolver.js';
 import { resolveXaiAuth } from '../agent/providers/xai/auth.js';
 import { loadCredential } from '../cli/config.js';
+import { normalizeProviderId } from '../agent/providers/provider-id.js';
 
 /** The env var a resolved Anthropic credential is stashed into, by token shape. */
 export type AnthropicAuthEnvVar = 'CLAUDE_CODE_OAUTH_TOKEN' | 'ANTHROPIC_API_KEY';
@@ -60,7 +61,7 @@ export interface TelegramCredentialDeps {
 
 /** True for the provider names that route to an OpenAI-compatible endpoint. */
 export function isOpenAiRoutedProvider(providerName: string): boolean {
-  return providerName === 'openai-compatible' || providerName === 'openai-codex';
+  return normalizeProviderId(providerName) === 'openai-compatible';
 }
 
 /** True for first-class xAI / Grok provider family. */
