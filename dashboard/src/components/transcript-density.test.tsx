@@ -48,10 +48,15 @@ describe('transcript density', () => {
     const failed: TranscriptItem = { kind: 'notice', id: 'n-fail', text: 'turn failed · error · $0.0010 · 2.1s', noticeKind: 'turn-failed', stopReason: 'error' };
     const rateLimit: TranscriptItem = { kind: 'notice', id: 'n-rate', text: 'Rate limited (retrying in 5s)', noticeKind: 'rate-limit', retryAfterMs: 5000 };
     const paused: TranscriptItem = { kind: 'notice', id: 'n-pause', text: 'paused — usage limit', noticeKind: 'paused' };
+    // budget_ceiling and stalled are fatal stopReasons that also set noticeKind: 'turn-failed'
+    const budget: TranscriptItem = { kind: 'notice', id: 'n-budget', text: 'turn failed · budget_ceiling · $0.0500 · 60.0s', noticeKind: 'turn-failed', stopReason: 'budget_ceiling' };
+    const stalled: TranscriptItem = { kind: 'notice', id: 'n-stall', text: 'turn failed · stalled · $0.0020 · 10.0s', noticeKind: 'turn-failed', stopReason: 'stalled' };
 
     expect(groupIntoSpineSlots([failed])).toEqual([{ kind: 'text', item: failed }]);
     expect(groupIntoSpineSlots([rateLimit])).toEqual([{ kind: 'text', item: rateLimit }]);
     expect(groupIntoSpineSlots([paused])).toEqual([{ kind: 'text', item: paused }]);
+    expect(groupIntoSpineSlots([budget])).toEqual([{ kind: 'text', item: budget }]);
+    expect(groupIntoSpineSlots([stalled])).toEqual([{ kind: 'text', item: stalled }]);
   });
   it('ejects attention notices from an execution run, keeping other notices inside', () => {
     const tool: TranscriptItem = { kind: 'tool', id: 't1', name: 'bash', inputPreview: 'echo hi', status: 'ok' };

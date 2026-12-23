@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import type { SessionSummary, SessionsResponse } from '@/types/api';
 import type { StreamFailure, StreamFailureKind } from './stream-health';
-import { IDLE_SESSIONS_HEALTH, nextSessionsSeq, publishSessionsHealth, type SessionsHealth } from './sessions-health';
+import { cancelSessionsFollowUp, IDLE_SESSIONS_HEALTH, nextSessionsSeq, publishSessionsHealth, type SessionsHealth } from './sessions-health';
 
 const POLL_INTERVAL_MS = 10_000;
 /** While the list poll is failing, retry sooner: 2 s doubling up to the poll interval. */
@@ -20,15 +20,20 @@ function classify(err: unknown): StreamFailure {
   const body = (err as { body?: unknown })?.body;
   const message = typeof (body as { message?: unknown })?.message === 'string' ? (body as { message: string }).message : undefined;
   let kind: StreamFailureKind = 'network';
-  if (status === 401 || status === 403) kind = 'unauthorized';
+  if (status === 401) kind = 'unauthorized';
+  else if (status === 403) kind = 'forbidden';
   else if (status === 429) kind = 'rate-limited';
   else if (status !== undefined) kind = 'unavailable';
   return { kind, status, message };
 }
 
+/** Upper bound matches MAX_RETRY_AFTER_MS in use-sse-stream.ts. */
+const MAX_RETRY_AFTER_MS = 5 * 60_000;
+
 function retryAfterFrom(err: unknown): number | undefined {
   const ms = ((err as { body?: { retryAfterMs?: unknown } })?.body)?.retryAfterMs;
-  return typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 ? ms : undefined;
+  if (typeof ms === 'number' && Number.isFinite(ms) && ms >= 0) return Math.min(ms, MAX_RETRY_AFTER_MS);
+  return undefined;
 }
 
 /**
@@ -87,6 +92,7 @@ export function useSessions(): UseSessionsResult {
     return () => {
       unmountedRef.current = true;
       clearTimeout(timerRef.current);
+      cancelSessionsFollowUp();
       healthRef.current = IDLE_SESSIONS_HEALTH;
       publishSessionsHealth(IDLE_SESSIONS_HEALTH);
     };
