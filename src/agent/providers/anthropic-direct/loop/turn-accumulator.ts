@@ -83,6 +83,19 @@ export class TurnAccumulator {
   readonly taskId: string = randomUUID();
   readonly requests = new RequestTurn(this.taskId);
 
+  /**
+   * Wall-clock time (ms) the previous model request of this turn was SENT —
+   * the `requestStartedAt` of the last round whose create was handed off, or
+   * `undefined` before the first one. The prompt cache is written (and its TTL
+   * clock starts) when that request is processed, so `now - this` is the age of
+   * the previous cache write. `openRound` reads it BEFORE stamping the next
+   * messages breakpoint (`getEffectiveMessagesTtl`, #5415) and overwrites it
+   * once the new request is handed off. Measuring from tool completion instead
+   * would always see a ~0 ms gap, because the next request is built right after
+   * the tools return.
+   */
+  lastRequestStartedAt: number | undefined = undefined;
+
   /** Wall-clock origin for `durationMs` on every terminal event. */
   readonly startedAt: number = Date.now();
 

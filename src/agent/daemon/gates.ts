@@ -36,7 +36,14 @@ export type SessionStartSkipReason =
    * queue may still reach `runOnce`. Writing a `skipped/disabled` row ensures
    * there is no unexplained gap in `get_schedule_history`. (#4831 item 1)
    */
-  | 'disabled';
+  | 'disabled'
+  /**
+   * A cron slot that should have fired while the daemon was not running
+   * (crashed, stopped, or restarted). Written retroactively on daemon startup
+   * by `backfillMissedSlots` so the gap is visible in `get_schedule_history`
+   * rather than appearing as unexplained silence. (#4831 part 2)
+   */
+  | 'missed';
 
 export interface GateDecision {
   fire: boolean;
