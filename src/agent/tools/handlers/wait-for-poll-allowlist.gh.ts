@@ -63,6 +63,9 @@ const METHOD_FLAG = /^(?:-X|--method)(?:=?(.*))$/;
 /** The GraphQL endpoint (bare, rooted, or full URL), which accepts mutations. */
 const GRAPHQL_ENDPOINT = /(?:^|\/)graphql\/?(?:\?.*)?$/i;
 
+/** Refuse `-H`/`--header` values that smuggle a method-override directive. */
+const METHOD_OVERRIDE_HEADER = /method-override/i;
+
 const HELP_API = 'gh api is limited to GET reads with --jq/--paginate/-H/-i/--hostname/--cache/-t';
 
 /** Why a `gh api` argv (after `api`) is refused, or undefined for a read-only GET. */
@@ -76,8 +79,20 @@ export function ghApiReason(argv: readonly string[]): string | undefined {
       if (value?.toUpperCase() !== 'GET') return `gh api --method ${value ?? '<missing>'} is not allowed; ${HELP_API}`;
       continue;
     }
-    if (!t.startsWith('-') && GRAPHQL_ENDPOINT.test(t)) return `gh api graphql is not allowed (it accepts mutations); ${HELP_API}`;
+    // Strip URL fragment before testing for the graphql endpoint so that
+    // `gh api https://api.github.com/graphql#` does not slip past.
+    if (!t.startsWith('-') && GRAPHQL_ENDPOINT.test(t.replace(/#.*$/, '')))
+      return `gh api graphql is not allowed (it accepts mutations); ${HELP_API}`;
     rest.push(t);
+  }
+  // Check -H/--header values for method-override smuggling after argvAllowed
+  // has validated flags, so we also catch `-H X-HTTP-Method-Override: POST`.
+  for (let i = 0; i < rest.length; i++) {
+    const t = rest[i]!;
+    if ((t === '-H' || t === '--header') && METHOD_OVERRIDE_HEADER.test(rest[i + 1] ?? ''))
+      return `gh api -H with method-override is not allowed; ${HELP_API}`;
+    if (/^-H(.+)$/.test(t) && METHOD_OVERRIDE_HEADER.test(t.slice(2)))
+      return `gh api -H with method-override is not allowed; ${HELP_API}`;
   }
   return argvAllowed(rest, GH_API) ? undefined : `gh api flag is not on the read-only allowlist; ${HELP_API}`;
 }
@@ -88,13 +103,32 @@ function isWatchOrWeb(token: string, allowShortW: boolean): boolean {
   return !allowShortW && /^-[A-Za-z]*w/.test(token);
 }
 
+/**
+ * Skip leading global `-R <repo>`/`--repo <repo>` flags before the subcommand.
+ * `gh -R owner/repo pr view 1` is equivalent to `gh pr view 1 --repo owner/repo`
+ * and should be allowed by the same subcommand rules.
+ */
+function skipGlobalRepo(argv: readonly string[]): readonly string[] {
+  let i = 0;
+  while (i < argv.length) {
+    const t = argv[i]!;
+    if (t === '-R' || t === '--repo') { i += 2; continue; }
+    if (/^(?:-R|--repo=)/.test(t)) { i += 1; continue; }
+    break;
+  }
+  return i === 0 ? argv : argv.slice(i);
+}
+
 /** Why one `gh` argv (after `gh`) is refused, or undefined when it is a read-only poll. */
 export function ghArgvReason(argv: readonly string[]): string | undefined {
-  const family = argv[0];
+  // A global -R/--repo flag before the subcommand is valid gh syntax; skip it
+  // so `gh -R o/r pr view 1` is judged on `pr view 1`, not on `-R`.
+  const normalised = skipGlobalRepo(argv);
+  const family = normalised[0];
   if (family === undefined) {
     return 'gh requires a subcommand; use an allowlisted form such as `gh run view`, `gh pr checks`, or `gh issue list`';
   }
-  if (family === 'run' && argv[1] === 'watch') {
+  if (family === 'run' && normalised[1] === 'watch') {
     return 'gh run watch does not return until the run finishes; poll `gh run view <id> --json status --jq \'.status\'` with stdout_equals: "completed" instead';
   }
   const allowed = GH_SAFE_SUBCOMMANDS.get(family);
@@ -102,14 +136,14 @@ export function ghArgvReason(argv: readonly string[]): string | undefined {
     return `gh ${family} is not on the wait_for allowlist; use a read-only subcommand (run view/list, pr view/checks/list, issue list, api, …)`;
   }
   if (allowed !== null) {
-    const sub = argv[1];
+    const sub = normalised[1];
     if (sub === undefined || !allowed.has(sub)) {
       return `gh ${family} ${sub ?? '<missing>'} is not on the wait_for allowlist; allowed: ${[...allowed].join(', ')}`;
     }
   }
-  const allowShortW = family === 'run' && argv[1] === 'list'; // -w = --workflow there
-  if (argv.some((t) => isWatchOrWeb(t, allowShortW))) {
+  const allowShortW = family === 'run' && normalised[1] === 'list'; // -w = --workflow there
+  if (normalised.some((t) => isWatchOrWeb(t, allowShortW))) {
     return 'gh --watch/--web is not allowed in wait_for (never returns or opens a browser)';
   }
-  return family === 'api' ? ghApiReason(argv.slice(1)) : undefined;
+  return family === 'api' ? ghApiReason(normalised.slice(1)) : undefined;
 }
