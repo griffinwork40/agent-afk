@@ -20,6 +20,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { runAcpServer } from '../cli/commands/acp.server.js';
 import { bearerFromHeader, tokensMatch } from './auth.js';
 import { verifyAccessToken, isJwtShaped } from './auth-jwt.js';
+import type { FailedAuthLimiter } from './rate-limit.js';
 
 /** How often to send WebSocket ping frames (ms). */
 const PING_INTERVAL_MS = 30_000;
@@ -45,6 +46,13 @@ export interface WsTransportOptions {
    * Defaults to process.cwd() so WS sessions cannot escape the operator workspace.
    */
   allowedCwd?: string;
+  /**
+   * Shared per-IP limiter for failed bearer/JWT attempts. When supplied, a 429
+   * is returned (instead of 401) once the threshold is exceeded. The same
+   * instance is checked on the HTTP /api/* path so split-transport brute-force
+   * is counted against a single budget.
+   */
+  failedAuthLimiter?: FailedAuthLimiter;
 }
 
 /**
@@ -54,7 +62,7 @@ export interface WsTransportOptions {
  * closes the WebSocket server. Call it from the HTTP server's `stop()` path.
  */
 export function wireWsTransport(options: WsTransportOptions): () => Promise<void> {
-  const { server, token, model, maxTurns = 0, jwtSecret } = options;
+  const { server, token, model, maxTurns = 0, jwtSecret, failedAuthLimiter } = options;
   const allowedCwd = options.allowedCwd ?? process.cwd();
   const log = options.log ?? ((line: string) => {
     process.stderr.write(line.endsWith('\n') ? line : `${line}\n`);
@@ -91,14 +99,26 @@ export function wireWsTransport(options: WsTransportOptions): () => Promise<void
     // as authenticateRequest (R1.9), now applied on the WS upgrade path too.
     if (!jwtAccepted && jwtSecret && provided && isJwtShaped(provided)) {
       log('[ws] upgrade rejected: JWT-shaped token failed verification');
-      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      const ip = (req.socket as { remoteAddress?: string }).remoteAddress ?? 'unknown';
+      if (failedAuthLimiter && !failedAuthLimiter.recordFailure(ip)) {
+        const retryAfterSecs = Math.ceil(failedAuthLimiter.retryAfterMs(ip) / 1000);
+        socket.write(`HTTP/1.1 429 Too Many Requests\r\nRetry-After: ${retryAfterSecs}\r\n\r\n`);
+      } else {
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      }
       socket.destroy();
       return;
     }
 
     if (!jwtAccepted && !tokensMatch(token, provided)) {
       log('[ws] upgrade rejected: invalid or missing bearer token');
-      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      const ip = (req.socket as { remoteAddress?: string }).remoteAddress ?? 'unknown';
+      if (failedAuthLimiter && !failedAuthLimiter.recordFailure(ip)) {
+        const retryAfterSecs = Math.ceil(failedAuthLimiter.retryAfterMs(ip) / 1000);
+        socket.write(`HTTP/1.1 429 Too Many Requests\r\nRetry-After: ${retryAfterSecs}\r\n\r\n`);
+      } else {
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      }
       socket.destroy();
       return;
     }

@@ -1,5 +1,5 @@
 /**
- * Simple in-memory rate limiter for auth endpoints.
+ * Simple in-memory rate limiter for auth endpoints and failed-auth attempts.
  * Fixed-window, keyed by IP. No external dependency.
  *
  * Contract: fixed-window boundary burst — up to 2× maxRequests may be served
@@ -43,6 +43,74 @@ export class RateLimiter {
    * Returns 0 when no entry exists (not rate-limited) or when the window
    * has already expired. Safe to call after a failed `check()`.
    */
+  retryAfterMs(ip: string): number {
+    const now = Date.now();
+    const entry = this.store.get(ip);
+    if (!entry) return 0;
+    const remaining = this.windowMs - (now - entry.windowStart);
+    return remaining > 0 ? remaining : 0;
+  }
+
+  private prune(): void {
+    const now = Date.now();
+    for (const [ip, entry] of this.store) {
+      if (now - entry.windowStart > this.windowMs) this.store.delete(ip);
+    }
+  }
+
+  stop(): void { clearInterval(this.cleanupTimer); }
+}
+
+/**
+ * Per-IP limiter for FAILED bearer/JWT authentication attempts on /api/* and /ws.
+ *
+ * Counts only failures (never successful auth), so legitimate high-volume API
+ * traffic is unaffected. Threshold is intentionally higher than the login
+ * limiter (20 vs 10) to avoid tripping on quick token rotation, while still
+ * bounding brute-force attempts against a weak --token or AFK_WEB_TOKEN.
+ *
+ * Shared between the HTTP dispatch path (server.ts) and the WebSocket upgrade
+ * path (ws-transport.ts) so a single attacker cannot split attempts across
+ * transports to stay under each individual threshold.
+ *
+ * Usage:
+ *   if (!failedAuthLimiter.recordFailure(ip)) {
+ *     // respond 429, include Retry-After
+ *   }
+ */
+const FAILED_AUTH_WINDOW_MS = 60_000;
+const FAILED_AUTH_MAX_FAILURES = 20;
+
+export class FailedAuthLimiter {
+  private readonly store = new Map<string, Entry>();
+  private readonly windowMs: number;
+  private readonly maxFailures: number;
+  private readonly cleanupTimer: ReturnType<typeof setInterval>;
+
+  constructor(windowMs = FAILED_AUTH_WINDOW_MS, maxFailures = FAILED_AUTH_MAX_FAILURES) {
+    this.windowMs = windowMs;
+    this.maxFailures = maxFailures;
+    this.cleanupTimer = setInterval(() => this.prune(), this.windowMs);
+    if (this.cleanupTimer.unref) this.cleanupTimer.unref();
+  }
+
+  /**
+   * Record one failed auth attempt for `ip`.
+   * Returns true when the attempt is within the threshold (allow the 401 through).
+   * Returns false when the threshold is exceeded (caller should return 429).
+   */
+  recordFailure(ip: string): boolean {
+    const now = Date.now();
+    const entry = this.store.get(ip);
+    if (!entry || now - entry.windowStart > this.windowMs) {
+      this.store.set(ip, { count: 1, windowStart: now });
+      return true;
+    }
+    entry.count++;
+    return entry.count <= this.maxFailures;
+  }
+
+  /** Milliseconds until the window resets for `ip`. 0 when not rate-limited. */
   retryAfterMs(ip: string): number {
     const now = Date.now();
     const entry = this.store.get(ip);
