@@ -222,7 +222,7 @@ describe('paint-over hazards and old-order equivalence', () => {
     } finally { term.dispose(); }
   });
 
-  it('records unclosed background policy: erase with ending attributes, preserve continuation', async () => {
+  it('closes a background at each newline: erased tail is default, next row reopens it', async () => {
     const { render } = setup(16, 8);
     const term = terminal(16, 8);
     try {

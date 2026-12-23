@@ -4,7 +4,8 @@
 
 import { describe, it, expect } from 'vitest';
 import chalk from 'chalk';
-import { wrapToWidth } from './wrap.js';
+import wrapAnsi from 'wrap-ansi';
+import { hardWrapToWidth, isFullWidthByWrap, wrapToWidth } from './wrap.js';
 
 const stripAnsi = (text: string): string => text.replace(/\x1B\[[0-9;]*m/g, '');
 
@@ -200,5 +201,65 @@ describe('wrapToWidth — CJK and emoji cell-width (Phase 3B audit)', () => {
     // The ASCII and all CJK characters must survive.
     const text = lines.join(' ').replace(/\s+/g, '');
     expect(text).toBe(mixed.replace(/\s+/g, ''));
+  });
+});
+
+describe('hardWrapToWidth — regional indicators', () => {
+  const LONE = '\u{1F1FA}';
+  const FLAG = '\u{1F1FA}\u{1F1F8}';
+  const direct = (text: string, width: number): string =>
+    wrapAnsi(text, width, { hard: true, trim: false, wordWrap: false });
+
+  it('leaves styled text with a flag exactly as wrap-ansi wraps it', () => {
+    const text = `\x1b[31mhello ${FLAG} world and more\x1b[39m`;
+    expect(hardWrapToWidth(text, 10)).toBe(
+      `\x1b[31mhello ${FLAG} w\x1b[39m\n\x1b[31morld and m\x1b[39m\n\x1b[31more\x1b[39m`,
+    );
+  });
+
+  it('counts a lone indicator as 1 cell in styled text', () => {
+    expect(hardWrapToWidth(`\x1b[31mabc${LONE}defgh\x1b[39m`, 5)).toBe(
+      `\x1b[31mabc${LONE}d\x1b[39m\n\x1b[31mefgh\x1b[39m`,
+    );
+  });
+
+  it.each([
+    ['existing newlines', `ab${LONE}c\nde${LONE}fghij\n\nk`, `ab${LONE}c\nde${LONE}fg\nhij\n\nk`],
+    ['tabs', `\t${LONE}abc`, `     \n   ${LONE}a\nbc`],
+    ['different indicators', '\u{1F1FA}aaaa\u{1F1EB}bbbb', '\u{1F1FA}aaaa\n\u{1F1EB}bbbb'],
+    ['a run of three', `${FLAG}${LONE}abc`, `${FLAG}${LONE}ab\nc`],
+  ])('keeps the text intact with %s', (_name, text, expected) => {
+    expect(hardWrapToWidth(text, 5)).toBe(expected);
+  });
+
+  it('restores indicators in a hyperlink URI repeated on every row', () => {
+    const open = `\x1b]8;;https://x.test/${LONE}\x07`;
+    const close = '\x1b]8;;\x07';
+    expect(hardWrapToWidth(`${open}abcde\u{1F1EB}fg${close}`, 5)).toBe(
+      `${open}abcde${close}\n${open}\u{1F1EB}fg${close}`,
+    );
+  });
+
+  it('keeps a flag whose halves have a style code between them together', () => {
+    const text = `abcd\u{1F1FA}\x1b[31m\u{1F1F8}ef\x1b[39m`;
+    expect(hardWrapToWidth(text, 5)).toBe(direct(text, 5));
+    expect(stripAnsi(hardWrapToWidth(text, 5))).toBe(`abcd\n${FLAG}ef`);
+  });
+
+  it('does not turn private-use characters in the input into indicators', () => {
+    const glyphs = '\uE000\uE014\uE800';
+    expect(hardWrapToWidth(`${glyphs}${LONE}abc`, 5)).toBe(`${glyphs}${LONE}a\nbc`);
+  });
+
+  it('keeps the text when no private-use block is free', () => {
+    const glyphs = Array.from({ length: 0x1900 }, (_, i) => String.fromCodePoint(0xe000 + i)).join('');
+    const wrapped = hardWrapToWidth(`${glyphs}${LONE}abc`, 50);
+    expect(wrapped.replaceAll('\n', '')).toBe(`${glyphs}${LONE}abc`);
+  });
+
+  it('isFullWidthByWrap counts a lone indicator as 1 cell and a flag as 2', () => {
+    expect(isFullWidthByWrap(`abc${LONE}`, 5)).toBe(false);
+    expect(isFullWidthByWrap(`abcd${LONE}`, 5)).toBe(true);
+    expect(isFullWidthByWrap(`\x1b[31mabc${FLAG}\x1b[39m`, 5)).toBe(true);
   });
 });
