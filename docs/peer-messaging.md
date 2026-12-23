@@ -75,8 +75,8 @@ Returns an array of live peer sessions excluding self. Each entry:
 | `pendingMessages` | `number` | Count of unread messages already queued in the session's inbox |
 | `blocked` | `boolean` | Whether the session is currently waiting on a human elicitation |
 | `acceptsMessages` | `boolean` | `true` when the session has a peer-inbox receiver (REPL sessions only in v1); `false` means `send_to_session` will refuse with `no-receiver` |
-| `activity` | `object?` | What the session is working on (absent until the first REPL turn ends) |
-| `activity.promptHead` | `string?` | First ≤120 chars of the raw user-typed text, whitespace-collapsed and redacted of secrets; set at turn start so a busy session shows the current prompt. Absent only if the session id was not yet minted when the first turn started and no raw text was available at turn end. |
+| `activity` | `object?` | What the session is working on. Available once the REPL records activity for its first turn. |
+| `activity.promptHead` | `string?` | Up to 120 characters of typed input after collapsing whitespace. Updated for model turns, skill commands, and `/init` once the session ID is known. Secrets are not redacted. Automatic wakeups and injected messages do not replace the preview. |
 | `activity.turns` | `number` | Total completed turns for this session (seeded from `stats.totalTurns`, so it survives resume and reflects the true historical count) |
 | `activity.lastTurnEndedAt` | `string?` | ISO timestamp of when the most recent turn completed |
 

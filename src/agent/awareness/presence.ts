@@ -442,6 +442,9 @@ export async function touchPresenceHeartbeat(
  * sibling modules (`presence.peer.ts`) that add fields: routing through here
  * keeps every writer in ONE queue, so their read-modify-write cycles can never
  * drop each other's mutations. No-op when the file is absent. Never throws.
+ *
+ * Match the heartbeat's guarded atomic write so an unlink outside the queue
+ * (such as process exit cleanup) prevents a pending patch from committing.
  */
 export async function patchPresenceFile(
   sessionId: string,
@@ -452,16 +455,11 @@ export async function patchPresenceFile(
       const filePath = presenceFilePath(sessionId);
       const parsed = JSON.parse(await readFile(filePath, 'utf8')) as PresenceFileInfo;
       patch(parsed);
-      // Non-atomic writeFile is deliberate here. The PR that introduced this
-      // function (#2869) intentionally limited atomic writes to updatePresenceCwd,
-      // where the worktree-sweep guard requires crash-safety. All patchPresenceFile
-      // callers — setPresenceBlocked (presence.ts), setPresenceName,
-      // setPresenceNameIfUnset, setPresenceTurnState, setPresencePeerInbox
-      // (presence.peer.ts), setPresenceActivityPromptHead,
-      // setPresenceActivityTurnEnd (presence.activity.ts) — are best-effort
-      // markers where a partial write is equally harmless — if the process dies
-      // mid-write the presence file is removed at cleanup anyway.
-      await writeFile(filePath, JSON.stringify(parsed, null, 2), { encoding: 'utf8', mode: 0o600 });
+      await atomicWriteFileAsync(filePath, JSON.stringify(parsed, null, 2), {
+        mode: 0o600,
+        mkdirp: false,
+        commitGuard: () => existsSync(filePath),
+      });
     } catch {
       // Best-effort — presence is non-critical.
     }
