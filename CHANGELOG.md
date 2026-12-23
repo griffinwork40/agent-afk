@@ -12,6 +12,35 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [7.14.0] - 2026-12-23
+
+### Added
+- models: make Claude Opus 5.6 the opus/large default; `opus-5.5` aliases stay pinned to 5.5, and Opus 5.6 gets the drop_block thinking binding (#5983) (f7639b34f)
+
+### Fixed
+- plugins: stop silently truncating SKILL.md and command bodies at 64 KiB (#6019) (4bb0234be)
+- bash: close four worktree-drift guard bypasses (#5954) (0ce428e26)
+- tools: guard $VAR in git -C, exec unwrap, GIT_DIR/GIT_WORK_TREE selectors, env -S false deny (#5958) (d0aa6cdc5)
+- tools: gh positive allowlist, stdout_equals note, run-watch comment (#5956) (4ec973c63)
+- desktop: input region coordinates and drag duration (#5833) (a1032ef44)
+- agent: exclude truncation-recovery messages from fresh-turn predicates; lift recovery counter; sanitise tool names (#5963) (f9637aa42)
+- agent: blocked schema-output guard order, DAG tests, nit fixes (#5995) (c699f48f9)
+- agent: blocked schema-output throw, capped+blocked test, bg blocked tests, rename missingAgentCapabilities (#5961) (dcd42cd35)
+- web: advisory fixes from #5917 review (#5964) (e99d85240)
+- web: address actionable advisories from #5903 attach review (#5957) (e506d3ae8)
+- web: advisory findings from #5915 — timeout/stalled classes, rate-limit+stopped, multi-error Retry, dead ErrorItem (#5962) (f0e6edcf7)
+- http-client: distinguish binary-missing vs package-missing labels; add missing test assertions (#5960) (3d311acd4)
+- browser: extract isEnabled variable in launchWithAutoInstall for readability (#5955) (7bd81e34d)
+- cli: use node: protocol prefix in doctor-checks.subsystem import (#6014) (10b920525)
+
+### Changed
+- deps: bump the prod-minor-patch group across 1 directory with 7 updates (#5966) (f773843a3)
+- deps: bump next from 16.5.1 to 16.5.3 in /website (#5949) (a1197c5c6)
+- dev-deps: bump the dashboard-dev-minor-patch group across 1 directory with 3 updates (#5948) (1c0a5b819)
+- dev-deps: bump @types/react from 19.3.3 to 19.3.4 in /website (#5946) (671e5e39e)
+- test: wait for both chat posts and report LSP rename errors (#5981) (33cdf4e50)
+- docs: drop removed /reauth from pr845 scoping command list (#5953) (56f706fe9)
+
 ## [7.13.0] - 2026-12-21
 
 ### Added
@@ -26,7 +55,7 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 - providers: `'anthropic'` is now the one canonical provider id for the Anthropic Messages API provider. `providerForModel()` returns `'anthropic'` for Claude models (it used to return `'anthropic-direct'`), and the provider instance's `name` is `'anthropic'`. The SDK exports two new types, `ProviderId` (canonical ids that routing returns: `anthropic`, `openai-compatible`, `xai`, `xai-oauth`) and `ProviderInput` (`ProviderId` plus the deprecated input aliases `anthropic-direct` and `openai-codex`). `BundledProviderName` stays as a deprecated alias of `ProviderInput`. `--provider anthropic-direct`, `AFK_PROVIDER=anthropic-direct` and slot `provider: "anthropic-direct"` keep working. Visible changes: trace `session_phase` `metadata.provider` and request-trace `provider` now say `anthropic`; `session_sealed.billing.*.byProvider` and subagent lifecycle billing record Anthropic usage under the `anthropic` key (traces written before this change keep `anthropic-direct`, so consumers that aggregate across old and new traces should treat both keys as the same provider); new session journals record `provider: "anthropic"` in their `meta` line; `afk config` shows `anthropic` on its provider line; the `--provider` error and help text list canonical names first, with aliases noted. (#5895) (7b31e0296)
 
 ### Fixed
-- agent: when a reply hits the output-token limit in the middle of a tool call, the turn no longer ends. The unfinished call is still dropped (never executed), but the loop now tells the model what happened, asks it to continue in smaller steps, and runs another round, at most twice in a row (a completed reply resets the count). A truncated plain-text reply, or a third consecutive truncation, still ends the turn with the existing warning. Wired on both the openai-compatible and anthropic-direct providers; each recovery writes a `truncation_recovery` session-phase trace row (#5905) (cb51ab85a)
+- agent: when a reply hits the output-token limit in the middle of a tool call, the turn no longer ends. The unfinished call is still dropped (never executed), but the loop now tells the model what happened, asks it to continue in smaller steps, and runs another round, at most twice in a row (a completed reply resets the count). A truncated plain-text reply, or a third consecutive truncation, still ends the turn with the existing warning. Wired on both the openai-compatible and anthropic providers; each recovery writes a `truncation_recovery` session-phase trace row (#5905) (cb51ab85a)
 - web: unbreak the `afk web` chat (API 429s, blank transcript, fail-open dashboard tests) (#5897) (b63afd434)
 - web: resumed sessions stream their new turns; explain expired links and server-stopped turns (#5917) (e92fd83c0)
 - web: 7 browser GUI papercuts (D1, D3-D9) (#5913) (11a96f35a)
