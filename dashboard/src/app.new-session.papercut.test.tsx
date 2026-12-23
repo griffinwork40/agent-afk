@@ -5,6 +5,9 @@
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import type { useSessions } from '@/hooks/use-sessions';
+import type { useTranscript } from '@/hooks/use-transcript';
+import type { useSessionUrl } from '@/hooks/use-session-url';
 
 // ---- module mocks -----------------------------------------------------------
 
@@ -24,16 +27,16 @@ vi.mock('@/lib/api', () => ({
   },
 }));
 
-const mockUseSessions = vi.fn(() => ({ sessions: [], loading: false, error: null, refresh: vi.fn() }));
+const mockUseSessions = vi.fn<typeof useSessions>(() => ({ sessions: [], loading: false, error: null, refresh: vi.fn() }));
 vi.mock('@/hooks/use-sessions', () => ({
-  useSessions: (...args: unknown[]) => mockUseSessions(...args),
+  useSessions: (...args: Parameters<typeof useSessions>) => mockUseSessions(...args),
 }));
 vi.mock('@/hooks/use-pending-approvals', () => ({
   usePendingApprovals: () => ({ approvals: [], pendingSessionIds: new Set() }),
 }));
-const mockUseTranscript = vi.fn(() => ({ items: [], totals: {}, status: 'idle', turnActive: false, liveTurns: 0, choices: [], progress: [], attach: vi.fn() }));
+const mockUseTranscript = vi.fn<typeof useTranscript>(() => ({ items: [], totals: { costUsd: 0, durationMs: 0, turns: 0 }, status: 'closed', error: null, turnActive: false, liveTurns: 0, choices: [], progress: [], attach: undefined, clear: vi.fn() }));
 vi.mock('@/hooks/use-transcript', () => ({
-  useTranscript: (...args: unknown[]) => mockUseTranscript(...args),
+  useTranscript: (...args: Parameters<typeof useTranscript>) => mockUseTranscript(...args),
 }));
 vi.mock('@/hooks/use-scroll-pin', () => ({
   useScrollPin: () => ({ containerRef: { current: null }, scrollToBottom: vi.fn(), isPinned: true, showScrollButton: false, hasNewContent: false, notifyNewContent: vi.fn() }),
@@ -42,9 +45,9 @@ vi.mock('@/hooks/use-rewind', () => ({
   useRewind: () => ({ retry: vi.fn(), editAndResend: vi.fn() }),
 }));
 vi.mock('@/hooks/use-tab-notification', () => ({ useTabNotification: () => undefined }));
-const mockUseSessionUrl = vi.fn(() => [null as string | null, vi.fn()]);
+const mockUseSessionUrl = vi.fn<typeof useSessionUrl>(() => [null, vi.fn()]);
 vi.mock('@/hooks/use-session-url', () => ({
-  useSessionUrl: (...args: unknown[]) => mockUseSessionUrl(...args),
+  useSessionUrl: (...args: Parameters<typeof useSessionUrl>) => mockUseSessionUrl(...args),
 }));
 vi.mock('@/hooks/use-command-outputs', () => ({
   useCommandOutputs: () => ({ itemsFor: () => [], addItem: vi.fn(), clearItems: vi.fn() }),
@@ -77,7 +80,7 @@ describe('New chat (D1 + D9)', () => {
     });
     // Transcript has no items and the stream is open — this is the guard condition.
     mockUseTranscript.mockReturnValue({
-      items: [], totals: {}, status: 'open', turnActive: false, liveTurns: 0, choices: [], progress: [], attach: vi.fn(),
+      items: [], totals: { costUsd: 0, durationMs: 0, turns: 0 }, status: 'open', error: null, turnActive: false, liveTurns: 0, choices: [], progress: [], attach: undefined, clear: vi.fn(),
     });
 
     // apiFetch should NOT be called if the guard fires.
@@ -100,7 +103,7 @@ describe('New chat (D1 + D9)', () => {
     mockUseSessionUrl.mockReturnValue([null, vi.fn()]);
     mockUseSessions.mockReturnValue({ sessions: [], loading: false, error: null, refresh: vi.fn() });
     mockUseTranscript.mockReturnValue({
-      items: [], totals: {}, status: 'idle', turnActive: false, liveTurns: 0, choices: [], progress: [], attach: vi.fn(),
+      items: [], totals: { costUsd: 0, durationMs: 0, turns: 0 }, status: 'closed', error: null, turnActive: false, liveTurns: 0, choices: [], progress: [], attach: undefined, clear: vi.fn(),
     });
 
     // Simulate a server error with a JSON body — raw message would be ugly JSON.
