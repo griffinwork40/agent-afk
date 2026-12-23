@@ -1,6 +1,7 @@
 import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { env } from '../config/env.js';
+import { isExplicitlyEnabled } from '../config/env-helpers.js';
 import { getGmailPolicyPath } from '../paths.js';
 import { atomicWriteFileAsync } from '../utils/atomic-write.js';
 
@@ -69,15 +70,20 @@ export function approvedGmailAccounts(): string[] {
   return policy.accounts.map(a => a.email).filter(address => !allowed || allowed.has(address.toLowerCase()));
 }
 
+function noSendSet(): boolean {
+  const v = env.AFK_GMAIL_NO_SEND;
+  return v !== undefined && v !== '' && isExplicitlyEnabled(v);
+}
+
 function sendAllowed(): boolean {
-  return env.AFK_GMAIL_NO_SEND !== '1' && env.AFK_GMAIL_ALLOW_SEND === '1';
+  return !noSendSet() && env.AFK_GMAIL_ALLOW_SEND === '1';
 }
 
 export function resolveGmailAccount(input: string | undefined, send: boolean): { email?: string; readOnly: boolean } {
   const policy = readGmailPolicy();
   if (send && !sendAllowed()) {
-    throw new Error(env.AFK_GMAIL_NO_SEND === '1'
-      ? 'Gmail sending blocked by AFK_GMAIL_NO_SEND=1.'
+    throw new Error(noSendSet()
+      ? 'Gmail sending blocked by AFK_GMAIL_NO_SEND.'
       : 'Gmail sending requires AFK_GMAIL_ALLOW_SEND=1.');
   }
   const allowed = legacyAllowlist();

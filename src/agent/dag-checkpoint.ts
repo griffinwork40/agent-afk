@@ -12,8 +12,10 @@
  * a different hash, causing `loadCheckpoint` to reject the stale file and
  * return null — forcing a clean re-run.
  *
- * Node outputs are truncated to 10 KB each to bound checkpoint file size;
- * the full output is NOT persisted (callers that need it must re-run the node).
+ * Node outputs are truncated to 10 KB each to bound checkpoint file size.
+ * When a node's output exceeds the limit the node ID is recorded in
+ * `truncatedNodes`; the resume path in dag.ts re-runs those nodes instead of
+ * treating the cut string as a complete output.
  *
  * @module agent/dag-checkpoint
  */
@@ -52,6 +54,12 @@ export interface DAGCheckpoint {
    * Only string-serialisable outputs are stored; non-string values are JSON-encoded.
    */
   nodeOutputs: Record<string, string>;
+  /**
+   * Node IDs whose stored output was truncated to fit the byte limit.
+   * On resume, these nodes are re-run rather than skipped so downstream nodes
+   * always receive a complete output.
+   */
+  truncatedNodes?: string[];
   /** Node IDs that failed in the checkpointed run. */
   failedNodes: string[];
   /**
@@ -180,4 +188,16 @@ export function serializeOutput(value: unknown): string {
     result = result.slice(0, -1);
   }
   return result;
+}
+
+/**
+ * Returns true when {@link serializeOutput} would truncate the value.
+ *
+ * Used by the checkpoint-save path in dag.ts to populate `truncatedNodes` so
+ * the resume path knows which nodes must be re-run rather than skipped.
+ */
+export function isOutputTruncated(value: unknown): boolean {
+  if (value === undefined) return false;
+  const str = typeof value === 'string' ? value : JSON.stringify(value) ?? '';
+  return Buffer.byteLength(str, 'utf8') > MAX_OUTPUT_BYTES_PER_NODE;
 }

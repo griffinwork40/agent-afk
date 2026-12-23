@@ -13,7 +13,7 @@
 
 import { access, constants, readFile, writeFile, unlink } from 'fs/promises';
 import nodePath from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath } from 'node:url';
 import { getStateDatabasePath, getSettingsPath, getWitnessRoot } from '../../paths.js';
 import { getDaemonLockPath } from '../../agent/daemon-instance.lock.js';
 import { isErrnoCode } from '../../utils/errors.js';

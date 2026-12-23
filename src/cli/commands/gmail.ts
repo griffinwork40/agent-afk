@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { Command } from 'commander';
 import { z } from 'zod';
 import { env } from '../../config/env.js';
+import { isExplicitlyEnabled } from '../../config/env-helpers.js';
 import { checkGmail, gmailChildEnv, type GmailAccount } from '../../gmail/health.js';
 import { installGog } from '../../gmail/install.js';
 import {
@@ -52,7 +53,8 @@ function legacyEmails(): string[] {
 
 function warnings(policy: GmailPolicy | null, saving = false): string[] {
   const notes: string[] = [];
-  if (env.AFK_GMAIL_NO_SEND === '1') notes.push('AFK_GMAIL_NO_SEND=1 blocks sending.');
+  const noSendRaw = env.AFK_GMAIL_NO_SEND;
+  if (noSendRaw && isExplicitlyEnabled(noSendRaw)) notes.push('AFK_GMAIL_NO_SEND blocks sending.');
   if (policy && env.AFK_GMAIL_ACCOUNTS) {
     const allowed = new Set(legacyEmails());
     const blocked = policy.accounts.filter(a => !allowed.has(a.email.toLowerCase()));
@@ -133,7 +135,8 @@ async function configure(json: string, allowSend: boolean): Promise<void> {
   try { policy = selection.parse(JSON.parse(json)); } catch { return fail('invalid-policy'); }
   const send = policy.accounts.some(a => a.access === 'read-send');
   if (send && !allowSend) return fail('allow-send-required');
-  if (send && env.AFK_GMAIL_NO_SEND === '1') return fail('no-send');
+  const noSendCfg = env.AFK_GMAIL_NO_SEND;
+  if (send && noSendCfg && isExplicitlyEnabled(noSendCfg)) return fail('no-send');
 
   // An empty policy disables Gmail, even when gog is absent or offline.
   if (policy.accounts.length) {
@@ -218,7 +221,8 @@ export function registerGmailCommand(program: Command): void {
     .option('--allow-send', 'Request Gmail send scope too; does not change AFK policy')
     .action((email: string, { allowSend }) => {
       if (!isEmail(email)) return fail('invalid-email');
-      if (allowSend && env.AFK_GMAIL_NO_SEND === '1') return fail('no-send');
+      const noSendAuth = env.AFK_GMAIL_NO_SEND;
+      if (allowSend && noSendAuth && isExplicitlyEnabled(noSendAuth)) return fail('no-send');
       const args = ['add', email, '--services', 'gmail', '--gmail-scope=readonly', '--force-consent'];
       if (allowSend) args.push('--extra-scopes=https://www.googleapis.com/auth/gmail.send');
       terminalAuth(args);

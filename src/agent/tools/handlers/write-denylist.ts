@@ -1,9 +1,9 @@
 /**
  * Shared write-denylist utilities for file-writing tool handlers.
  *
- * Both `write_file` and `edit_file` write to the filesystem and must enforce
- * the same denylist. This module is the single source of truth so the two
- * handlers stay in sync automatically.
+ * File-writing tools (write_file, edit_file, patch_apply, image_generate,
+ * image_edit) and the bash sandbox all enforce the same denylist. This module
+ * is the single source of truth so every consumer stays in sync automatically.
  *
  * Symlink safety: `path.resolve` normalises `.`/`..` segments but does NOT
  * dereference symlinks — a symlink `~/link → ~/.ssh` would bypass a denylist

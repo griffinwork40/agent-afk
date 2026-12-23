@@ -84,8 +84,10 @@ def validate_bind_all_slots(value: bool | str | None, context_window: int | None
         text = str(value).strip().lower()
         if text in ("true", "1", "yes"):
             enabled = True
-        elif text in ("false", "0", "no", ""):
+        elif text in ("false", "0", "no"):
             enabled = False
+        elif text == "":
+            raise ValueError("bind_all_slots must be true or false, got ''")
         else:
             raise ValueError(f"bind_all_slots must be true or false, got {value!r}")
     if enabled and context_window is None:
@@ -119,6 +121,9 @@ def build_config_write_command(
     max_output_tokens adds `maxOutputTokens` to each binding
     (maxOutputTokensOverrideFor, src/agent/session/model-slots.ts).  Without
     it afk asks an unknown model for up to 64,000 output tokens per reply.
+    maxOutputTokensOverrideFor() matches binding.id === concreteId (same
+    id-match rule as contextWindowOverrideFor), so it honours the override
+    regardless of which slot the binding lives on.
     """
     binding = {
         "id": model_id,
