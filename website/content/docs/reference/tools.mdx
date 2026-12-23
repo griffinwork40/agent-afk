@@ -468,9 +468,9 @@ The attached screenshot is in image pixels, and is downscaled to a 1092 px long 
 
 Input tools require **Accessibility permission** (System Settings → Privacy & Security → Accessibility) in addition to the Screen Recording permission needed for screenshots. They use a compiled Swift CLI helper (`afk-desktop-input`) that posts CGEvents; the helper is compiled from source on first use and cached at `~/.afk/bin/`.
 
-Input tools are `concurrencySafe: false` and must not run in parallel. All input tools are classified as `medium` risk except `desktop_cursor_position` which is `safe` (read-only). Like `desktop_screenshot`, input tools are excluded from forked child agents.
+Input tools are `concurrencySafe: false` and must not run in parallel, except `desktop_cursor_position` which is `concurrencySafe: true` (read-only). All input tools are classified as `medium` risk except `desktop_cursor_position` which is `safe`. Like `desktop_screenshot`, input tools are excluded from forked child agents.
 
-**macOS only.** Windows and Linux input backends are not yet implemented; the tools throw `INPUT_FAILED` on those platforms.
+**macOS only.** Windows and Linux input backends are not yet implemented; the tools throw `UNSUPPORTED_PLATFORM` on those platforms.
 
 ### `desktop_mouse_move`
 
