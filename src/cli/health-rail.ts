@@ -34,7 +34,6 @@ import { formatHealthRail, type HealthRailFields } from './health-rail.format.js
 import { contentMargin } from './render/measure.js';
 import { ResizeBus } from './terminal-size.js';
 import { isPlainOutputRequested } from '../config/env.js';
-import { readContext } from './context-reading.js';
 import { CURSOR_SAVE, CURSOR_RESTORE } from './cup-frame-renderer.escapes.js';
 
 export interface HealthRailOptions {
@@ -295,20 +294,10 @@ export class HealthRail {
    *
    * @param contextRatioOverride When provided, use this value as the context
    *   fill ratio instead of deriving it from `stats.turnTokens`. Pass
-   *   `contextSampler.getRatio()` in `onContextProgress` callbacks so the
-   *   rail reflects live mid-turn context usage rather than the stale
-   *   end-of-previous-turn snapshot.
-   */
-  /**
-   * Push a new snapshot. Called after every turn completion and mid-turn on
-   * tool-call boundaries. If the rail has not started yet, fields are buffered
-   * for the first repaint; otherwise the row is repainted immediately.
-   *
-   * @param contextRatioOverride When provided, use this value as the context
-   *   fill ratio instead of deriving it from `stats.turnTokens`. Pass
-   *   `contextSampler.getRatio()` in `onContextProgress` callbacks so the
-   *   rail reflects live mid-turn context usage rather than the stale
-   *   end-of-previous-turn snapshot.
+   *   `contextRatio(stats, sampler)` from the shared helper so the rail
+   *   reflects live mid-turn context usage rather than the stale
+   *   end-of-previous-turn snapshot. Required — callers must always supply
+   *   this; the sampler-less fallback branch was removed in #5808.
    * @param midTurnToolCalls When provided, add this count on top of the
    *   completed-turn tool calls so in-progress tools are visible before
    *   recordTurn() populates stats.turns. Pass `toolEvents.length` from
@@ -358,16 +347,11 @@ export class HealthRail {
       0,
     );
 
-    // Derive context ratio: prefer the live override (from contextSampler)
-    // when available; fall back to deriving from the most recent turn's token
-    // footprint (which is only populated by recordTurn at end-of-turn).
-    let contextRatio: number;
-    if (contextRatioOverride !== undefined) {
-      contextRatio = contextRatioOverride;
-    } else {
-      // Same reading as the footer and status line, minus the sampler (#5798).
-      contextRatio = readContext(stats).ratio ?? 0;
-    }
+    // Derive context ratio from the caller-supplied override. Production callers
+    // (loop-iteration.turn-run.ts) always pass contextRatio(stats, sampler);
+    // the sampler-less fallback was removed in #5808 because it ignored the
+    // OAuth window and was only reachable from tests.
+    const contextRatio: number = contextRatioOverride ?? 0;
 
     this.snapshot = {
       totalTurns: stats.totalTurns,
@@ -379,6 +363,9 @@ export class HealthRail {
       totalSubs,
       activeProcs,
       totalProcs: this.totalProcsEver,
+      // Clamp to [0,1] for the rail's filled-bar display. readContext() is
+      // deliberately unclamped so OVER conditions (ratio > 1) are surfaced in
+      // the footer; the rail only shows a fill level and must not overflow.
       contextRatio: Math.max(0, Math.min(1, contextRatio)),
     };
 

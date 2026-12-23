@@ -1,9 +1,11 @@
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { ProviderRouteHints } from '../agent/providers/index.js';
+import { normalizeProviderId } from '../agent/providers/provider-id.js';
 import type { AgentModelInput, ThinkingConfig, EffortLevel } from '../agent/types.js';
 import { loadOpenAICredential, resolveCredentialForModel } from '../agent/auth/credential-resolver.js';
 import { env } from '../config/env.js';
+import { resolveDefaultModel } from '../agent/session/default-model.js';
 import type { GrantManager } from './slash/commands/allow-dir.js';
 
 export {
@@ -93,20 +95,23 @@ export function explicitProviderHints(
 }
 
 /**
- * Get the configured model string from the environment.
+ * Get the operator's default model.
  *
  * Precedence: `AFK_MODEL` (canonical) → `CLAUDE_MODEL` (legacy alias) →
- * `'medium'` (default). Defaulting to the `medium` capability TIER (not the
- * fixed `'sonnet'` identity alias) is deliberate: a user who rebinds
+ * project `afk.config.json` `model` → user `afk.config.json` `model` →
+ * `'medium'` (default). Delegates to {@link resolveDefaultModel}, the single
+ * side-effect-free resolver shared with `afk config`, `/config`, the web
+ * config route and `model_complete`, so every surface agrees on what the JSON
+ * `model` key means. Defaulting to the `medium` capability TIER (not the fixed
+ * `'sonnet'` identity alias) is deliberate: a user who rebinds
  * `AFK_MODEL_MEDIUM` / `models.medium` changes the default session model, while
  * an unconfigured install still resolves `medium` → Claude Sonnet. The return
  * value is a bare `AgentModelInput` — tier aliases, Claude identity handles, and
  * any provider-native id all pass through untouched to the downstream resolver.
+ * An empty env var falls through to the JSON tiers (as before, to `'medium'`).
  */
 export function getModel(): AgentModelInput {
-  const raw = env.AFK_MODEL ?? env.CLAUDE_MODEL;
-  if (!raw || raw.length === 0) return 'medium';
-  return raw;
+  return resolveDefaultModel().value;
 }
 
 // Relocated to the agent layer (#3442) so `createWiredExecutors` can use it
@@ -348,8 +353,7 @@ export function activateDumpPrompt(
   // openai-compatible and other non-Anthropic providers will not produce a dump file.
   if (
     provider !== undefined &&
-    provider !== 'anthropic' &&
-    provider !== 'anthropic-direct'
+    normalizeProviderId(provider) !== 'anthropic'
   ) {
     console.error(
       `[--dump-prompt] WARNING: active provider (${provider}) does not support prompt dumping. No file will be written.`,

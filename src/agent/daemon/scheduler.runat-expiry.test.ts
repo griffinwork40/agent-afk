@@ -19,10 +19,11 @@ import type { AgentSession } from '../session/agent-session.js';
 import type { ScheduledTask } from './triggers.js';
 import { validateScheduledTask } from './triggers.js';
 import { loadSchedules, addSchedule, updateSchedule, toScheduledTask } from './schedule-store.js';
+import { waitFor } from '../../__test-utils__/wait-for.js';
 
 vi.mock('../providers/index.js', () => ({
   resolveProvider: () => { throw new Error('not used'); },
-  providerForModel: () => 'anthropic-direct',
+  providerForModel: () => 'anthropic',
 }));
 
 vi.mock('../default-hook-registry.js', () => ({
@@ -229,7 +230,7 @@ describe('CronScheduler — runAt one-shot', () => {
     const poll = vi.mocked(cron.schedule).mock.calls.at(-1)![1] as () => void;
     try {
       const running = scheduler.tick('one-shot');
-      await vi.waitFor(() => expect(session.sendMessage).toHaveBeenCalledOnce());
+      await waitFor(() => expect(session.sendMessage).toHaveBeenCalledOnce());
       poll();
       poll();
       await Promise.resolve();

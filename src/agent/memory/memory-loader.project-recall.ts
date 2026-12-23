@@ -88,15 +88,24 @@ function buildProjectRecallBlock(facts: Fact[]): string {
  * @param store     - Pre-constructed MemoryStore to avoid opening a second
  *                    SQLite handle when the caller already owns one.
  */
+/** Options accepted by {@link injectProjectRecall}. */
+export interface InjectProjectRecallOpts {
+  /** When true, skip project recall entirely — mirrors the `--no-recall` CLI flag. (#5819) */
+  noRecall?: boolean;
+}
+
 export function injectProjectRecall(
   config: AgentConfig,
   memoryDir?: string,
   cwd?: string,
   store?: MemoryStore,
+  opts?: InjectProjectRecallOpts,
 ): AgentConfig {
   // Gate: opt-in only (AFK_FACT_RECALL=1), and skip subagent forks.
   if (env.AFK_FACT_RECALL !== '1') return config;
   if (config.parentSessionId) return config;
+  // Per-session suppression: --no-recall disables both episode and project recall. (#5819)
+  if (opts?.noRecall === true) return config;
 
   // Resolve the project name from cwd → config.cwd → process.cwd().
   const effectiveCwd = cwd ?? config.cwd ?? process.cwd();

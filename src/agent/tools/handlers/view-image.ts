@@ -24,19 +24,22 @@ import type { ToolHandler, ToolHandlerContext } from '../types.js';
 import type { ToolResult } from '../../providers/shared/tool-result.js';
 import { resolveAndContain } from './_cwd-utils.js';
 import { readImageDimensions } from './_image-dimensions.js';
+import { IMAGE_MAX_DIMENSION } from './_image-limits.js';
 import { errorMessage } from '../../../utils/errors.js';
 
 // ---------------------------------------------------------------------------
-// Constants — mirror browser-screenshot.ts (L32) and image-generate.ts (L46, L51)
+// Constants
 // ---------------------------------------------------------------------------
 
-// Anthropic's vision API hard-rejects any image whose width OR height exceeds
-// 8000px — mirrors MAX_IMAGE_DIMENSION in browser-screenshot.ts and image-generate.ts.
-const MAX_IMAGE_DIMENSION = 8000;
+// Pixel ceiling — imported from _image-limits.ts so it stays in sync with
+// every other image-handling path.
+const MAX_IMAGE_DIMENSION = IMAGE_MAX_DIMENSION;
 
-// Base64 byte cap — 2 MiB of base64 to bound worst-case context consumption.
-// Same value as MAX_BASE64_BYTES in image-generate.ts.
-const MAX_BASE64_BYTES = 2 * 1024 * 1024; // 2 MiB
+// Base64 byte cap — 2 MiB of base64 to bound worst-case context consumption
+// for inline tool-result images. Intentionally smaller than IMAGE_MAX_BYTES
+// (5 MiB house cap): the tool result rides in the conversation context window,
+// whereas the house cap governs sidecar storage and inbound attachments.
+const MAX_BASE64_BYTES = 2 * 1024 * 1024; // 2 MiB — see IMAGE_MAX_BYTES note above
 
 // ---------------------------------------------------------------------------
 // MIME map

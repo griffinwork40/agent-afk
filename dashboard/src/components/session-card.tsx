@@ -6,6 +6,7 @@ import {
 } from './session-status-badge';
 import { RotateCcw } from 'lucide-react';
 import { sessionDisplayTitle } from '@/lib/session-title';
+import { TerminalBadge } from './attached-status';
 
 /** Format a date as relative time ("2m ago", "3h ago", "Jan 5"). */
 function relativeTime(iso: string): string {
@@ -74,7 +75,10 @@ export function SessionCard({
           <span className="line-clamp-2 text-sm font-medium leading-snug">
             {title}
           </span>
-          <SessionStatusBadge status={status} running={running} className="shrink-0" />
+          <span className="flex shrink-0 items-center gap-1">
+            {session.mode === 'attached' && <TerminalBadge />}
+            <SessionStatusBadge status={status} running={running} className="shrink-0" />
+          </span>
         </div>
 
         {/* Meta row
@@ -98,7 +102,9 @@ export function SessionCard({
         </div>
       </button>
 
-      {/* Resume action for past (readonly) sessions */}
+      {/* Resume action for past (readonly) sessions.
+          D7: always visible so touch users and keyboard navigators can reach it;
+          was opacity-0 / hover-only before this fix. */}
       {session.mode === 'readonly' && session.alive !== true && onResume && (
         <button
           onClick={(e) => { e.stopPropagation(); onResume(session.id); }}
@@ -106,7 +112,7 @@ export function SessionCard({
             'flex items-center gap-1.5 self-start rounded px-2 py-0.5',
             'text-xs text-muted-foreground transition-colors',
             'hover:bg-accent hover:text-foreground',
-            'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
+            'focus-visible:ring-2 focus-visible:ring-ring',
           )}
           title="Resume this session"
           aria-label="Resume this session"

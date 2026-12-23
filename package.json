@@ -1,6 +1,6 @@
 {
   "name": "agent-afk",
-  "version": "7.9.0",
+  "version": "7.13.0",
   "description": "Open-source coding-agent harness you can actually change — own the loop (prompts, gates, routing, skills, terminal states), use any model, run long tasks while you're away.",
   "main": "dist/index.mjs",
   "types": "dist/index.d.ts",
@@ -19,6 +19,7 @@
   "files": [
     "dist/",
     "scripts/postinstall.mjs",
+    "scripts/postinstall-chromium.mjs",
     "NOTICE",
     "assets/demo-placeholder.png"
   ],
@@ -95,6 +96,10 @@
     "audit:posix:check": "tsx scripts/check-posix-guard.ts --check",
     "audit:posix:list": "tsx scripts/check-posix-guard.ts --list",
     "audit:posix:update": "tsx scripts/check-posix-guard.ts --update-baseline",
+    "audit:test-waits": "tsx scripts/check-test-waits.ts",
+    "audit:test-waits:check": "tsx scripts/check-test-waits.ts --check",
+    "audit:test-waits:list": "tsx scripts/check-test-waits.ts --list",
+    "audit:test-waits:update": "tsx scripts/check-test-waits.ts --update-baseline",
     "audit:git-locks:check": "tsx scripts/check-git-read-flags.ts",
     "audit:layer": "tsx scripts/audit-layer-imports.ts",
     "audit:layer:check": "tsx scripts/audit-layer-imports.ts --check",

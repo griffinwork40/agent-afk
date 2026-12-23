@@ -14,7 +14,8 @@
  *   1. Exact match on sidecar filename id
  *   2. Exact match on `.sessionId`
  *   3. Exact match on `.name`
- *   4. Unique prefix match on `.name` (≥ MIN_PREFIX_LEN chars)
+ *   4. Unique prefix match on `.name` (≥ MIN_PREFIX_LEN chars; skipped with
+ *      `{ allowPrefix: false }`)
  *
  * Returns the resolved SDK `sessionId`, or `undefined` when no match is found.
  *
@@ -102,6 +103,15 @@ function loadAllSidecars(sessionsDir: string): SidecarEntry[] {
 // Public API
 // ---------------------------------------------------------------------------
 
+export interface ResolveSessionByNameOptions {
+  /**
+   * Allow pass 2 (unique name-prefix match). Default true. read_journal passes
+   * false: a prefix like "current" or "parent" silently resolved to unrelated
+   * sessions named "current-goal…" / "parent…".
+   */
+  allowPrefix?: boolean;
+}
+
 /**
  * Resolve a caller-supplied string (human name, sidecar id, or SDK session id)
  * to a `ResolvedSession`. Returns `undefined` when no match is found.
@@ -112,6 +122,7 @@ function loadAllSidecars(sessionsDir: string): SidecarEntry[] {
 export function resolveSessionByName(
   idOrName: string,
   sessionsDir: string = getSessionsDir(),
+  options: ResolveSessionByNameOptions = {},
 ): ResolvedSession | undefined {
   const entries = loadAllSidecars(sessionsDir);
 
@@ -140,7 +151,7 @@ export function resolveSessionByName(
   }
 
   // Pass 2: unique prefix match on name (≥ MIN_PREFIX_LEN chars to avoid noise)
-  if (idOrName.length >= MIN_PREFIX_LEN) {
+  if (options.allowPrefix !== false && idOrName.length >= MIN_PREFIX_LEN) {
     const prefixMatches = entries.filter(
       (e) => e.data.name !== undefined && e.data.name.startsWith(idOrName),
     );

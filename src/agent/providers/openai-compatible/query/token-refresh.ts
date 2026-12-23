@@ -59,6 +59,7 @@ export const MID_TURN_REFRESH_MESSAGE =
  * Kept narrow so this module never imports the full query class (avoids cycles).
  */
 export interface OAuthRefreshContext {
+  readonly turnTrace?: import('../../shared/turn-trace.js').TurnTrace | undefined;
   /** The live auth resolution — read to determine source + current token. */
   readonly opts: { readonly auth: OpenAIAuthResolution; readonly config: { readonly forceChatgptOAuth?: boolean } };
   /**
@@ -160,7 +161,9 @@ export async function* wrapTurnWithOAuthRefresh(
   // 401 detected — attempt a token refresh (read-only: AFK never writes auth).
   const currentKey = ctx.opts.auth.apiKey;
   const forceChatgptOAuth = ctx.opts.config.forceChatgptOAuth ?? false;
+  const authStart = Date.now();
   const freshAuth = resolveOpenAIAuth(undefined, authDeps, forceChatgptOAuth);
+  ctx.turnTrace?.requests?.authWait(authStart);
 
   // Conditions under which we retry: the fresh resolution is a valid chatgpt-oauth
   // token that is DIFFERENT from the one that just 401'd.

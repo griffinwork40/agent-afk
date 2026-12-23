@@ -26,6 +26,7 @@ describe('normalizeSlotProvider', () => {
     expect(normalizeSlotProvider('Anthropic')).toBe('anthropic');
     expect(normalizeSlotProvider('ANTHROPIC')).toBe('anthropic');
     expect(normalizeSlotProvider('anthropic-direct')).toBe('anthropic');
+    expect(normalizeSlotProvider('ANTHROPIC-DIRECT')).toBe('anthropic');
     expect(normalizeSlotProvider('  anthropic  ')).toBe('anthropic');
   });
 
@@ -33,6 +34,8 @@ describe('normalizeSlotProvider', () => {
     expect(normalizeSlotProvider('openai')).toBe('openai');
     expect(normalizeSlotProvider('OpenAI')).toBe('openai');
     expect(normalizeSlotProvider('openai-compatible')).toBe('openai');
+    // `openai-codex` is a --provider-only legacy alias; slots never accepted it.
+    expect(normalizeSlotProvider('openai-codex')).toBeUndefined();
   });
 
   it('maps "chatgpt-oauth" variants to "chatgpt-oauth"', () => {

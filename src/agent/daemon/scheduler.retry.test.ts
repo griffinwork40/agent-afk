@@ -16,7 +16,7 @@ vi.mock('node-cron', () => ({
 
 vi.mock('../providers/index.js', () => ({
   resolveProvider: () => { throw new Error('not used in retry tests'); },
-  providerForModel: () => 'anthropic-direct',
+  providerForModel: () => 'anthropic',
 }));
 
 vi.mock('../default-hook-registry.js', () => ({

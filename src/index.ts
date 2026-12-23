@@ -24,6 +24,8 @@ export type {
   AgentConfig,
   AgentModelInput,
   BundledProviderName,
+  ProviderId,
+  ProviderInput,
   CanUseTool,
   CanUseToolContext,
   ClaudeModel,

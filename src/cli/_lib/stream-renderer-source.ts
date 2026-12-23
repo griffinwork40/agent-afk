@@ -77,6 +77,12 @@ interface SourceState {
    */
   currentTextEntryId?: string;
   done: boolean;
+  /**
+   * Subagent only — set from the child's final message when it reported it
+   * could NOT do the task (see `agent/subagent/result.blocked.ts`). Swaps the
+   * `✓ Done` row for `⚠ Blocked`.
+   */
+  blocked?: boolean;
   responseMetadata?: ResponseMetadata;
   errored: boolean;
   /** Timestamp (ms) of the last processed event. Used for pause-annotation staleness detection. */
@@ -172,6 +178,10 @@ function formatDoneSummary(source: SourceState): string {
   const thinkingNote = source.thinkingLane?.inlineSummary();
   if (thinkingNote) stats.push(thinkingNote);
   const statsStr = stats.join(' · ');
+  // A child that reported Blocked settled `succeeded` but did not do the task.
+  if (source.blocked === true) {
+    return palette.warning('⚠') + palette.dim(statsStr ? ` Blocked  ${statsStr}` : ' Blocked');
+  }
   // C-6: ✓ Done  stats (no parentheses, ✓ prefix in success tone)
   return palette.success('✓') + palette.dim(statsStr ? ` Done  ${statsStr}` : ' Done');
 }

@@ -96,7 +96,7 @@ describe('depth-3 abandoned billing stream reaches root session_sealed (#3961)',
                 if (event.type === 'turn.completed' && deepest) {
                   stalled();
                   await gate;
-                  event.usage = { ...event.usage, billing: { provider: 'anthropic-direct', uncachedInput: 300, cacheRead: 0, cacheWrite: 0, output: 7 } };
+                  event.usage = { ...event.usage, billing: { provider: 'anthropic', uncachedInput: 300, cacheRead: 0, cacheWrite: 0, output: 7 } };
                 }
                 yield event;
               }
@@ -157,7 +157,7 @@ describe('descendant billing reaches root session_sealed exactly once', () => {
                 if (event.type === 'turn.completed') {
                   const n = (index + 1) * 10;
                   event.usage = { ...event.usage, inputTokens: n, outputTokens: n / 10, totalCostUsd: n / 1000,
-                    billing: { provider: 'anthropic-direct', uncachedInput: n, cacheRead: n * 2, cacheWrite: n * 3, output: n / 10 } };
+                    billing: { provider: 'anthropic', uncachedInput: n, cacheRead: n * 2, cacheWrite: n * 3, output: n / 10 } };
                 }
                 yield event;
               }
@@ -188,7 +188,7 @@ describe('descendant billing reaches root session_sealed exactly once', () => {
     const sum = chain.length * (chain.length + 1) / 2 * 10;
     expect(sealed.payload.billing?.subagents).toEqual({
       total: { uncachedInput: sum, cacheRead: sum * 2, cacheWrite: sum * 3, output: sum / 10 },
-      byProvider: { 'anthropic-direct': { uncachedInput: sum, cacheRead: sum * 2, cacheWrite: sum * 3, output: sum / 10 } },
+      byProvider: { 'anthropic': { uncachedInput: sum, cacheRead: sum * 2, cacheWrite: sum * 3, output: sum / 10 } },
     });
     expect(sealed.payload.subagentCount).toBe(chain.length);
     expect(sealed.payload.subagentTokens?.input).toBe(sum);

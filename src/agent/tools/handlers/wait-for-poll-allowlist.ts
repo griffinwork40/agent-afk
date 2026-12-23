@@ -10,6 +10,8 @@
  *
  *   - git, curl, wget: POSITIVE per-family flag allowlists (unknown flag → refuse).
  *   - find: every write/exec action primary is refused.
+ *   - npm: only `view`/`info`/`show`.
+ *   - gh: positive subcommand + `gh api` flag allowlists (wait-for-poll-allowlist.gh).
  *
  * Programs outside these families keep whichever gate already admitted them
  * (the read-only builtin set or the classifier's exact-word safe table).
@@ -20,6 +22,7 @@
 
 import { tokenizeSegments } from '../readonly-bash.tokenizer.js';
 import { argvAllowed, type ArgvSpec } from './wait-for-poll-allowlist.argv.js';
+import { ghArgvReason } from './wait-for-poll-allowlist.gh.js';
 import { gitArgvAllowed } from './wait-for-poll-allowlist.git.js';
 
 const set = (words: string): ReadonlySet<string> => new Set(words.trim().split(/\s+/));
@@ -105,6 +108,10 @@ export function segmentArgvReason(tokens: readonly string[]): string | undefined
         ? undefined
         : 'npm subcommand is not on the read-only polling allowlist (only view/info/show are allowed)';
     }
+    case 'gh':
+      // Positive subcommand allowlist; `gh api` also gets a positive flag
+      // allowlist (GET only, no request body, no graphql). See `.gh.ts`.
+      return ghArgvReason(argv);
     default:
       return undefined;
   }

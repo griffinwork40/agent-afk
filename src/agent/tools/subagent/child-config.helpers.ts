@@ -14,6 +14,7 @@ import { isChildReplaySafe } from './retry-safety.js';
 import { isChildWriteCapable } from './write-capability.js';
 import { narrowToCage, scopedDelegateCage } from '../tool-policy.js';
 import { SubagentManager } from '../../subagent.js';
+import { coerceCrossProviderChildModel } from '../../subagent/child-model-fallback.js';
 import { agentChildOrigin, chainCanUseTool, childGateFor } from '../nesting.can-use-tool.js';
 import { applyRootOverrides, resolveNamedAgentToolPolicy } from '../dispatch-preparation.js';
 import type { CanUseTool } from '../../types.js';
@@ -258,11 +259,16 @@ export function wireChildNesting(w: WireChildNestingArgs): WireChildNestingResul
   const { args, childConfig, effectiveAllowedTools, effectiveReadOnlyBash, resolvedAccess, depth, maxDepth, signal, currentCwd, createChildExecutor } = w;
 
   if (args.childProviderFactory && depth < maxDepth) {
-    const childManager = buildNestedChildManager(args, signal, currentCwd);
+    // #652: the model this child EFFECTIVELY runs — forkSubagent coerces a
+    // Claude child forced onto openai-compatible to the dispatching session's
+    // model (args.parentModel). Its own forks need that as their substitute.
+    const effectiveChildModel = coerceCrossProviderChildModel(String(childConfig.model), args.parentModel).model ?? String(childConfig.model);
+    const childManager = buildNestedChildManager(args, signal, currentCwd, effectiveChildModel);
     const childParentSession = createStubParentSession(signal) as ChildParentSession;
 
     const childExecutor = createChildExecutor({
       subagentManager: childManager,
+      isolatedWorktreePath: childConfig.isolatedWorktreePath,
       parentSession: childParentSession as Pick<IAgentSession, 'sessionId' | 'getInputStreamRef' | 'abortSignal'>,
       defaultConfig: args.defaultConfig,
       ...(args.surface !== undefined ? { surface: args.surface } : {}),
@@ -293,7 +299,7 @@ export function wireChildNesting(w: WireChildNestingArgs): WireChildNestingResul
             delegationCeiling: args.delegationCeiling ?? { tools: args.allowedTools },
           }
         : {}),
-      parentModel: childConfig.model,
+      parentModel: effectiveChildModel,
       ...(args.parentRootSessionId !== undefined ? { parentRootSessionId: args.parentRootSessionId } : {}),
     });
 
@@ -305,6 +311,7 @@ export function wireChildNesting(w: WireChildNestingArgs): WireChildNestingResul
           childParentSession,
           args.parentRootSessionId,
           effectiveAllowedTools, // L4-02 (#5546): thread caller cage into nested SkillExecutor
+          childConfig.isolatedWorktreePath,
         )
       : undefined;
 
@@ -363,9 +370,11 @@ export function buildNestedChildManager(
     'parentRootSessionId' | 'hookRegistry' | 'onSubagentSucceeded' | 'parentBillingStreams'>,
   signal: AbortSignal,
   currentCwd: string | undefined,
+  sessionModel?: string,
 ): SubagentManager {
   return new SubagentManager({
     parentAbortSignal: signal,
+    ...(sessionModel !== undefined ? { sessionModel } : {}),
     ...(args.onSubagentSucceeded !== undefined ? { onSubagentSucceeded: args.onSubagentSucceeded } : {}),
     ...(currentCwd !== undefined ? { cwd: currentCwd } : {}),
     ...(args.childInheritedReadRoots !== undefined ? { parentReadRoots: args.childInheritedReadRoots } : {}),

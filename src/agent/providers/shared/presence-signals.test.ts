@@ -51,7 +51,7 @@ function record(sessionId: string): Parameters<typeof writePresenceFile>[0] {
     actor: 'main',
     cwd: '/tmp',
     startedAt: new Date().toISOString(),
-    model: { provider: 'anthropic-direct', name: 'claude-sonnet-5' },
+    model: { provider: 'anthropic', name: 'claude-sonnet-5' },
     workspace: { branch: null, headSha: null, dirty: false, dirtyCount: 0, remoteUrl: null },
     pid: process.pid,
   };

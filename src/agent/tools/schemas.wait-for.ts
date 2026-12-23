@@ -25,9 +25,16 @@ export const waitForTool: AnthropicToolDef = {
     'Set stdout_contains or stdout_equals to also require specific output (evaluated in Node ' +
     'on the command\'s stdout after exit 0). ' +
     'Canonical CI polling forms: ' +
-    '`gh run watch <run-id> --exit-status` (waits for a workflow run to succeed); ' +
+    '`gh run view <run-id> --json conclusion --jq \'.conclusion\'` with stdout_equals set to "success" ' +
+    '(waits for a workflow run to succeed; non-blocking unlike `gh run watch`); ' +
     '`npm view <pkg>@<version> version` with stdout_equals set to the version string ' +
     '(waits for a package version to appear on the registry). ' +
+    'Example: stdout_contains set to "completed" with command "gh run list --limit 1 --json status --jq \'.[0].status\'". ' +
+    'Note on `gh run view` + stdout_equals: a failed or cancelled run outputs "failure" or ' +
+    '"cancelled", which never matches stdout_equals "success" — the poll runs to its full ' +
+    'timeout. To stop on any terminal state instead of timing out, poll ' +
+    '`gh run view <run-id> --json status --jq \'.status\'` with stdout_equals set to "completed" ' +
+    '(every finished run reports it), then read the conclusion with a separate command. ' +
     'Command restrictions: no compound syntax (&&, ||, ;), no redirects, no shell ' +
     'expansion or substitution, and only allowlisted read-only commands (test, ls, cat, ' +
     'grep, git status, gh, npm view …). For file existence/content use type=file; for HTTP use ' +

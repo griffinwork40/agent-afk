@@ -1,21 +1,32 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readFile, unlink } from 'node:fs/promises';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import { downscaleWithSips, buildAttachedImage } from './desktop-screenshot.downscale.js';
+import { EventEmitter } from 'node:events';
 
-const { execAsync } = vi.hoisted(() => ({ execAsync: vi.fn() }));
-vi.mock('node:child_process', async () => {
-  const { promisify } = await import('node:util');
-  return { execFile: Object.assign(vi.fn(), { [promisify.custom]: execAsync }) };
-});
+// _sips.ts (used by downscaleWithSips) shells out via node:child_process spawn.
+const { mockSpawn } = vi.hoisted(() => ({ mockSpawn: vi.fn() }));
+vi.mock('node:child_process', () => ({ spawn: mockSpawn }));
 vi.mock('node:fs/promises', () => ({ readFile: vi.fn(), unlink: vi.fn() }));
+
+import { downscaleWithSips, buildAttachedImage } from './desktop-screenshot.downscale.js';
+import { readFile, unlink } from 'node:fs/promises';
 
 const source = path.join(os.tmpdir(), 'private-screenshot.png');
 const out = path.join(os.tmpdir(), 'private-attachment.png');
+
+/** Build a minimal fake ChildProcess that fires 'close' (or 'error') asynchronously. */
+function fakeChild(code: number | null, emitError = false): ReturnType<typeof mockSpawn> {
+  const ee = new EventEmitter();
+  setImmediate(() => {
+    if (emitError) ee.emit('error', new Error('spawn failed'));
+    else ee.emit('close', code);
+  });
+  return ee as ReturnType<typeof mockSpawn>;
+}
+
 beforeEach(() => {
-  execAsync.mockResolvedValue({ stdout: '', stderr: '' });
-  vi.mocked(readFile).mockResolvedValue(Buffer.alloc(33));
+  mockSpawn.mockReturnValue(fakeChild(0));
+  vi.mocked(readFile).mockResolvedValue(Buffer.alloc(33) as unknown as string);
   vi.mocked(unlink).mockResolvedValue(undefined);
 });
 afterEach(() => vi.resetAllMocks());
@@ -25,22 +36,19 @@ describe('sips downscale', () => {
     const signal = new AbortController().signal;
     const result = await downscaleWithSips(source, out, 1092, signal);
     expect(result).toEqual(Buffer.alloc(33));
-    expect(execAsync).toHaveBeenCalledWith('sips', ['--resampleHeightWidthMax', '1092', source, '--out', out], {
-      timeout: 15_000, signal,
-    });
-    expect(unlink).toHaveBeenCalledWith(out);
+    expect(mockSpawn).toHaveBeenCalledWith(
+      'sips',
+      ['--resampleHeightWidthMax', '1092', source, '--out', out],
+      expect.objectContaining({ signal }),
+    );
+    expect(vi.mocked(unlink)).toHaveBeenCalledWith(out);
   });
 
-  it('cleans the temporary output when the resize child aborts', async () => {
-    const controller = new AbortController();
-    execAsync.mockImplementation(async (_cmd, _args, options: { signal: AbortSignal }) => {
-      expect(options.signal).toBe(controller.signal);
-      controller.abort('cancelled');
-      throw new Error('AbortError');
-    });
-    expect(await downscaleWithSips(source, out, 1092, controller.signal)).toBeNull();
-    expect(readFile).not.toHaveBeenCalled();
-    expect(unlink).toHaveBeenCalledWith(out);
+  it('cleans the temporary output when the resize child errors', async () => {
+    mockSpawn.mockReturnValue(fakeChild(null, true));
+    expect(await downscaleWithSips(source, out, 1092, new AbortController().signal)).toBeNull();
+    expect(vi.mocked(readFile)).not.toHaveBeenCalled();
+    expect(vi.mocked(unlink)).toHaveBeenCalledWith(out);
   });
 
   it('keeps valid original images without launching a resize', async () => {

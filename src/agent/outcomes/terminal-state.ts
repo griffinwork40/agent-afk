@@ -32,8 +32,15 @@
  * @module agent/outcomes/terminal-state
  */
 
-/** The four terminal states named in the AFK system prompt. */
-export type TerminalKind = 'done' | 'blocked' | 'asking' | 'interrupted';
+/**
+ * The terminal states named in the AFK end-of-turn protocol.
+ *
+ * `waiting` means the turn ended while a background job the agent owns
+ * (a `bash run_in_background` process or a background subagent) is still
+ * running and will wake the session when it settles. It is distinct from
+ * `interrupted`, which means the USER halted the work.
+ */
+export type TerminalKind = 'done' | 'blocked' | 'asking' | 'interrupted' | 'waiting';
 
 /**
  * Parsed representation of a terminal-state declaration.
@@ -90,6 +97,12 @@ export interface TerminalState {
   stateLocation?: string;
   /** Interrupted: "What resumption requires". */
   resumeRequires?: string;
+  /** Waiting: "Waiting on" — the still-running background job (id + what it does). */
+  waitingOn?: string;
+  /** Waiting: "On wake" — what the agent will do when the job settles. */
+  onWake?: string;
+  /** Waiting: "Progress" — where the job's progress can be inspected. */
+  progressAt?: string;
   /** All non-heading lines under the state header, joined. Useful as a fallback body. */
   rawBody: string;
 }
@@ -156,7 +169,7 @@ export function findTerminalStateHeadingOffset(text: string): number {
  *   - The two character families (backtick, tilde) are independent; a ~~~
  *     line never closes a ``` fence and vice versa.
  */
-function fencedLines(lines: string[]): boolean[] {
+export function fencedLines(lines: string[]): boolean[] {
   const isFenced: boolean[] = new Array(lines.length).fill(false);
   // When inside a fence: the character (`` ` `` or `~`) and minimum run
   // length required to close it.
@@ -298,6 +311,7 @@ function lineToKind(line: string): TerminalKind | null {
   if (lower === 'blocked') return 'blocked';
   if (lower === 'asking') return 'asking';
   if (lower === 'interrupted') return 'interrupted';
+  if (lower === 'waiting') return 'waiting';
   return null;
 }
 
@@ -487,6 +501,16 @@ function mapBulletsToFields(
       if (stateLocation !== undefined) out.stateLocation = stateLocation;
       const resumeRequires = find('resumption', 'resume', 'requires');
       if (resumeRequires !== undefined) out.resumeRequires = resumeRequires;
+      return out;
+    }
+    case 'waiting': {
+      const out: Partial<TerminalState> = {};
+      const waitingOn = find('waiting', 'job');
+      if (waitingOn !== undefined) out.waitingOn = waitingOn;
+      const onWake = find('wake', 'settles', 'when it');
+      if (onWake !== undefined) out.onWake = onWake;
+      const progressAt = find('progress', 'inspect', 'log');
+      if (progressAt !== undefined) out.progressAt = progressAt;
       return out;
     }
   }

@@ -23,9 +23,24 @@
  * @module web-server/shared/ledger-adapter
  */
 
+import { errorItemFields, type ErrorItemFields } from './ledger-adapter.failure.js';
+import { nextId, resetIdCounter as _resetIdCounter } from './ledger-adapter.counter.js';
+import { interruptedTurnItem, turnOpenAfter } from './ledger-adapter.interrupted.js';
+export { interruptedTurnItem, turnOpenAfter } from './ledger-adapter.interrupted.js';
+
+export type { FailureClass, ErrorItemFields } from './ledger-adapter.failure.js';
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
+
+/**
+ * Structural discriminant set where the adapter creates a notice. The
+ * dashboard identifies failure-class notices by this, never by their text:
+ * `turn-failed` (fatal `done`), `rate-limit` (provider backoff in progress),
+ * `paused` (usage-limit pause). Absent = routine notice.
+ */
+export type NoticeKind = 'model-fallback' | 'turn-failed' | 'rate-limit' | 'paused';
 
 export type TranscriptItem =
   | { kind: 'user'; id: string; text: string; ts?: number }
@@ -49,8 +64,14 @@ export type TranscriptItem =
       diff?: string;
       durationMs?: number;
     }
-  | { kind: 'error'; id: string; message: string }
-  | { kind: 'notice'; id: string; text: string; noticeKind?: 'model-fallback' }
+  | ({ kind: 'error'; id: string } & ErrorItemFields)
+  | {
+      kind: 'notice'; id: string; text: string; noticeKind?: NoticeKind;
+      /** `turn-failed` only: the fatal stopReason (error, budget_ceiling, stalled). */
+      stopReason?: string;
+      /** `rate-limit` only: the provider's retry delay. */
+      retryAfterMs?: number;
+    }
   | { kind: 'stopped'; id: string; text: string }
   | {
       kind: 'subagent';
@@ -125,19 +146,12 @@ export type ToolIndex = Map<string, ToolCallItem>;
 export type SubagentIndex = Map<string, SubagentItem>;
 
 // ---------------------------------------------------------------------------
-// ID counter — monotonic, reset between sessions
+// ID counter — monotonic, reset between sessions (lives in ledger-adapter.counter.ts)
 // ---------------------------------------------------------------------------
-
-let counter = 0;
 
 /** Reset to 0 between session switches to prevent cross-session id collisions. */
 export function resetIdCounter(): void {
-  counter = 0;
-}
-
-function nextId(prefix: string): string {
-  counter += 1;
-  return `${prefix}_${counter}`;
+  _resetIdCounter();
 }
 
 // ---------------------------------------------------------------------------
@@ -232,6 +246,26 @@ function modelFallbackItem(record: LedgerRecordLike): TranscriptItem {
 }
 
 /**
+ * Render the `reopened` marker Resume appends. Resume keeps the session's
+ * stored model (as the terminal `/resume` does), so name it and the cost.
+ */
+function reopenedItem(record: LedgerRecordLike): TranscriptItem {
+  const model = str(record['model']);
+  // 'model-fallback' is the existing standalone model-notice channel: the
+  // transcript spine renders it on its own row instead of folding it into
+  // a collapsed execution block, where this warning would go unseen.
+  return {
+    kind: 'notice', id: nextId('n'), noticeKind: 'model-fallback',
+    text: model
+      ? `Resumed on ${model}, the model this session was created with. Its prompt cache is cold, so the next turn re-reads the whole conversation at full price.`
+      : 'Resumed. The prompt cache is cold, so the next turn re-reads the whole conversation at full price.',
+  };
+}
+
+// interruptedTurnItem and turnOpenAfter live in ledger-adapter.interrupted.ts
+// and are re-exported at the top of this file.
+
+/**
  * Render a `done` ledger record to a transcript item.
  * Extracted to keep `ledgerRecordToItem` within the 200-line function ceiling.
  */
@@ -271,6 +305,8 @@ function doneRecordToItem(record: LedgerRecordLike): TranscriptItem {
     return {
       kind: 'notice',
       id: nextId('n'),
+      noticeKind: 'turn-failed',
+      stopReason,
       text: bits.length ? `${label} · ${bits.join(' · ')}` : label,
     };
   }
@@ -374,7 +410,7 @@ export function ledgerRecordToItem(
 
     case 'error':
       settleRunningTools(toolIndex);
-      return { kind: 'error', id: nextId('e'), message: str(record['message']) ?? 'error' };
+      return { kind: 'error', id: nextId('e'), ...errorItemFields(record) };
 
     case 'done': {
       settleRunningTools(toolIndex);
@@ -382,7 +418,10 @@ export function ledgerRecordToItem(
     }
 
     case 'paused':
-      return { kind: 'notice', id: nextId('n'), text: 'paused — usage limit' };
+      return { kind: 'notice', id: nextId('n'), noticeKind: 'paused', text: 'paused — usage limit' };
+
+    case 'reopened':
+      return reopenedItem(record);
 
     case 'resumed':
       return { kind: 'notice', id: nextId('n'), text: 'resumed' };
@@ -397,7 +436,10 @@ export function ledgerRecordToItem(
     case 'rate_limit': {
       const retryMs = num(record['retryAfterMs']);
       const suffix = retryMs !== undefined ? ` (retrying in ${Math.ceil(retryMs / 1000)}s)` : '';
-      return { kind: 'notice', id: nextId('n'), text: `Rate limited${suffix}` };
+      return {
+        kind: 'notice', id: nextId('n'), noticeKind: 'rate-limit', text: `Rate limited${suffix}`,
+        ...(retryMs !== undefined ? { retryAfterMs: retryMs } : {}),
+      };
     }
 
     case 'progress':
@@ -507,7 +549,11 @@ export function ledgerToItems(records: LedgerRecordLike[]): TranscriptItem[] {
   const toolIndex: ToolIndex = new Map();
   const subagentIndex: SubagentIndex = new Map();
   const items: TranscriptItem[] = [];
+  let turnOpen = false;
   for (const record of records) {
+    const cut = interruptedTurnItem(record, turnOpen);
+    if (cut) items.push(cut);
+    turnOpen = turnOpenAfter(record, turnOpen);
     const item = ledgerRecordToItem(record, toolIndex, subagentIndex);
     if (item !== undefined) {
       items.push(item);

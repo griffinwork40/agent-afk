@@ -27,6 +27,7 @@ import { handleSlashCommand, runPluginPreflight } from './loop-iteration.slash-b
 import { dispatchUserPromptSubmit, queueTurnHookContext } from './loop-iteration.hooks.js';
 import { wireReplStopHook } from './loop-iteration.stop-wiring.js';
 import { runOneTurn } from './loop-iteration.turn-run.js';
+import { trackSpan } from './repl-attach.js';
 import { createVersionNotice } from './version-notice.js';
 import { setupPeerBoundary, applyDeferPeers } from './loop-iteration.boundary.js';
 
@@ -64,7 +65,12 @@ function wirePluginInitPromise(
     await autoRegisterPluginPassthroughs(ctx.session.current);
     if (isDebugEnabled()) pendingRefs.notices = getPluginShadowingNoticeLines();
     // Post-init context refresh — see refreshContextAfterInit for contract.
-    await refreshContextAfterInit(ctx, maxTurnsNum);
+    try {
+      await refreshContextAfterInit(ctx, maxTurnsNum);
+    } catch (refreshErr: unknown) {
+      // eslint-disable-next-line no-console
+      console.error(palette.dim('  ⚠ Context refresh failed: ') + errorMessage(refreshErr));
+    }
   }).catch((err: unknown) => {
     // Surface failures instead of silently swallowing them.
     // eslint-disable-next-line no-console
@@ -252,11 +258,11 @@ export async function runInputLoop(
     // Slash-command branch.
     let isPluginForward = false;
     if (text.startsWith('/')) {
-      const slashResult = await handleSlashCommand(
+      const slashResult = await trackSpan(footer.replAttach, text, () => handleSlashCommand(
         text, attachments ?? [], ctx, transcript, verdictLedger,
         () => pendingStopInjection,
         () => { pendingStopInjection = undefined; },
-      );
+      ));
       if (slashResult.action === 'exit') return;
       if (slashResult.action === 'continue') continue;
       if (slashResult.action === 'submit') {
@@ -298,10 +304,10 @@ export async function runInputLoop(
     // Contract: pass `text` (raw, pre-injection) as rawUserText so the presence
     // activity.promptHead records what the operator typed, never peer message
     // bodies or bg-subagent-result content that are prepended into `runText`.
-    await runOneTurn(
+    await trackSpan(footer.replAttach, text, () => runOneTurn(
       runText, attachments ?? [], ctx, turnState, footer,
       transcript, surface, installSoftStop, maxTurnsNum, autosaveState, text,
-    );
+    ));
 
     // Stop is dispatched by the session layer (turn-stream-runner.ts) via
     // wireStopHook(). The REPL no longer dispatches Stop itself. injectContext

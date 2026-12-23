@@ -39,6 +39,7 @@ import {
   resolveSwiftSourcePath,
 } from './backend.macos.swift-helper.js';
 import { DesktopBackendError } from './types.js';
+import { waitFor } from '../__test-utils__/wait-for.js';
 
 const SWIFT_DIR = nodePath.join(nodePath.dirname(fileURLToPath(import.meta.url)), 'swift');
 const SOURCE = nodePath.join(SWIFT_DIR, 'afk-desktop-input.swift');
@@ -289,7 +290,7 @@ describe('invokeSwiftHelper — timeout and abort', () => {
     }) as unknown as typeof execFile);
     const ctrl = new AbortController();
     const pending = invokeSwiftHelper({ action: 'mouse_click' }, ctrl.signal);
-    await vi.waitFor(() => expect(execFile).toHaveBeenCalled());
+    await waitFor(() => expect(execFile).toHaveBeenCalled());
     ctrl.abort('cancelled during compile');
     finishCompile();
     await expect(pending).resolves.toEqual({ aborted: true, reason: 'cancelled during compile' });
@@ -305,7 +306,7 @@ describe('invokeSwiftHelper — timeout and abort', () => {
     });
     vi.mocked(spawn).mockReturnValue(child as unknown as ReturnType<typeof spawn>);
     const pending = invokeSwiftHelper({ action: 'mouse_drag' }, ctrl.signal);
-    await vi.waitFor(() => expect(spawn).toHaveBeenCalled());
+    await waitFor(() => expect(spawn).toHaveBeenCalled());
     ctrl.abort('stop');
     await expect(pending).resolves.toEqual({ aborted: true, reason: 'stop' });
     expect(child.kill).toHaveBeenCalled();

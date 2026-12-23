@@ -316,6 +316,15 @@ describe('injectSubagentIdentityPreamble', () => {
     expect(sp).not.toContain(SCOPED_PREFIX);
   });
 
+  it('names the authoritative checkout only for explicitly isolated forks', () => {
+    const cfg: AgentConfig = { model: 'sonnet', systemPrompt: 'TASK PROMPT', cwd: WORKTREE_CWD, depth: 1, isNonInteractive: true };
+    const bound = injectSubagentIdentityPreamble({ ...cfg, isolatedWorktreePath: WORKTREE_CWD });
+    expect(bound.systemPrompt).toContain(`Authoritative cwd: ${WORKTREE_CWD}`);
+    expect(bound.systemPrompt).toContain('primary');
+    expect(bound.systemPrompt).toContain('sibling');
+    expect(injectSubagentIdentityPreamble(cfg).systemPrompt).not.toContain('Authoritative cwd');
+  });
+
   it('injects stash rule when config.cwd is a worktree path', () => {
     const cfg = {
       systemPrompt: 'TASK PROMPT',

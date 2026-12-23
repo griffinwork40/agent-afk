@@ -77,7 +77,7 @@ export const VerifiedOutcomeSchema = z.object({
   state: z.enum(['provisional', 'settled']),
   settles_after: z.string().nullable(),
   session_kind: z.enum(['mutating', 'text']),
-  self_report: z.enum(['done', 'blocked', 'asking', 'interrupted', 'none']),
+  self_report: z.enum(['done', 'blocked', 'asking', 'interrupted', 'waiting', 'none']),
   artifacts: ArtifactsSchema,
   votes: z.array(VoteSchema),
   history: z.array(HistoryEntrySchema),

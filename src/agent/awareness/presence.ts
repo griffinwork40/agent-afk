@@ -21,8 +21,8 @@
  */
 
 import { mkdir, writeFile, unlink, readdir, readFile } from 'fs/promises';
-import { unlinkSync, existsSync, mkdirSync, writeFileSync } from 'fs';
-import { atomicWriteFileAsync } from '../../utils/atomic-write.js';
+import { unlinkSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { atomicWriteFile, atomicWriteFileAsync } from '../../utils/atomic-write.js';
 import { join } from 'path';
 import { getPresenceDir } from '../../paths.js';
 import type { RuntimeWorkspace } from './types.js';
@@ -167,6 +167,19 @@ export interface PresenceFileInfo {
    * no receiver in v1). Optional/additive.
    */
   peerInbox?: boolean;
+  /**
+   * Local socket path (named pipe on Windows) where this REPL accepts attach
+   * clients such as `afk web`. See `src/agent/attach/protocol.ts`.
+   * Optional/additive: absent for non-REPL surfaces or when attach is disabled.
+   */
+  attachSocket?: string;
+  /**
+   * Per-attach-server secret a client must present in its `hello` (see
+   * `src/agent/attach/protocol.ts`). Present iff `attachSocket` is; rotates
+   * whenever the attach server restarts. Safe here only because presence
+   * files are owner-only (0o600 in a 0o700 dir). Optional/additive.
+   */
+  attachToken?: string;
   /**
    * What this session is (or was last) working on. Written at REPL turn
    * boundaries by `src/agent/awareness/presence.activity.ts`. Optional/additive:
@@ -557,6 +570,26 @@ export function removePresenceFileSync(sessionId: string): void {
     if (existsSync(filePath)) {
       unlinkSync(filePath);
     }
+  } catch {
+    // Swallow — best-effort.
+  }
+}
+
+/**
+ * Synchronous {@link patchPresenceFile}, for `process.on('exit')` handlers
+ * where the async write queue cannot be drained. Like
+ * {@link removePresenceFileSync} it is deliberately NOT enrolled in the queue.
+ * No-op when the file is absent. Never throws.
+ */
+export function patchPresenceFileSync(sessionId: string, patch: (record: PresenceFileInfo) => void): void {
+  try {
+    const filePath = presenceFilePath(sessionId);
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as PresenceFileInfo;
+    patch(parsed);
+    // Use temp-file + rename so a reaper delete between the read and the write
+    // cannot resurrect a stale record (the rename is atomic; a missing dest is
+    // fine — the record lands or it does not). See advisory #5940 item 3.
+    atomicWriteFile(filePath, JSON.stringify(parsed, null, 2), { mode: 0o600, mkdirp: false });
   } catch {
     // Swallow — best-effort.
   }

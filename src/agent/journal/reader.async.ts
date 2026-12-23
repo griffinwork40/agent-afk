@@ -171,3 +171,27 @@ export async function findToolResultAsync(
   const block = hydrateBlock(best.block) as ToolResultBlock;
   return best.subagentId !== undefined ? { block, subagentId: best.subagentId } : { block };
 }
+
+/**
+ * Child-scoped lookup: scan ONLY `subagents/<subagentId>.jsonl` under
+ * `sessionId` — never the root journal or sibling children (a sibling may
+ * reuse the same tool_use id). Used by read_journal when the caller named a
+ * subagent handle; root lookups keep the all-journal scan above.
+ */
+export async function findSubagentToolResultAsync(
+  sessionId: string,
+  subagentId: string,
+  toolUseId: string,
+): Promise<ToolResultLookup | null> {
+  if (typeof sessionId !== 'string' || !isSafeLedgerSessionId(sessionId)) return null;
+  if (typeof toolUseId !== 'string' || toolUseId.length === 0) return null;
+  let path: string;
+  try {
+    path = getSubagentJournalPath(sessionId, subagentId);
+  } catch {
+    return null;
+  }
+  const hit = await scanFileAsync(path, toolUseId);
+  if (!hit) return null;
+  return { block: hydrateBlock(hit.block) as ToolResultBlock, subagentId };
+}

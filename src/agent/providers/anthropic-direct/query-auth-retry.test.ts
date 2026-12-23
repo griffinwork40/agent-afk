@@ -203,9 +203,10 @@ describe('AnthropicDirectProvider — OAuth token refresh retry', () => {
     });
 
     const provider = new AnthropicDirectProvider();
+    const writer = new InMemoryTraceWriter();
     const query = provider.query({
-      prompt: singleInput('test'),
-      config: { model: 'claude-sonnet-5', apiKey: 'sk-ant-oat01-test' },
+      prompt: singleInput('private prompt'),
+      config: { model: 'claude-sonnet-5', apiKey: 'sk-ant-oat01-test', traceWriter: writer, subagentId: 'worker-1' },
     });
 
     // Inject the refresher after construction by accessing the private field via type coercion.
@@ -220,6 +221,17 @@ describe('AnthropicDirectProvider — OAuth token refresh retry', () => {
 
     // Verify that messages.create was called twice (initial 401 + retry).
     expect(messagesCreateMock).toHaveBeenCalledTimes(2);
+    const attempts = writer.events.flatMap(e => e.kind === 'session_phase' && e.payload.phase === 'model_request_done'
+      ? [e.payload.metadata!] : []);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0]).toMatchObject({ status: 'error', turn: 1, subagentId: 'worker-1', authMs: expect.any(Number) });
+    expect(attempts[0]).not.toHaveProperty('ttfbMs');
+    expect(attempts[1]).toMatchObject({
+      status: 'completed', requestIndex: 2, retryOf: attempts[0]!['requestId'], turnId: attempts[0]!['turnId'],
+      authMs: expect.any(Number), inputTokens: 5, outputTokens: 4,
+    });
+    expect(attempts[1]!['requestId']).not.toEqual(attempts[0]!['requestId']);
+    expect(JSON.stringify(attempts)).not.toMatch(/private prompt|Unauthorized|sk-ant|Success after refresh/);
 
     // Verify that the turn completed successfully with the retried response.
     const completed = events.find((e) => e.type === 'turn.completed');

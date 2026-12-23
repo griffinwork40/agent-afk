@@ -13,6 +13,7 @@ import { readTurnLog } from './turn-log.js';
 import { createBashHandler } from '../tools/handlers/bash.js';
 import { spawnBashProcess } from '../tools/handlers/bash.spawn.js';
 import { DetachableToolRegistry } from '../tools/detach-registry.js';
+import { waitFor } from '../../__test-utils__/wait-for.js';
 
 vi.mock('./git-snapshot.js', () => ({ captureWorkspaceTree: vi.fn(), diffTrees: vi.fn() }));
 vi.mock('../tools/handlers/bash.spawn.js', () => ({ spawnBashProcess: vi.fn() }));
@@ -284,7 +285,7 @@ describe('bash checkpoint hook', () => {
   it('captures once at detach and records partial, not at later close', async () => {
     const detachRegistry = new DetachableToolRegistry();
     const run = createBashHandler('default', root)({ command: 'fake' }, new AbortController().signal, { fileCheckpoint: registry, detachRegistry, toolUseId: 'tool' });
-    await vi.waitFor(() => expect(spawnBashProcess).toHaveBeenCalledOnce());
+    await waitFor(() => expect(spawnBashProcess).toHaveBeenCalledOnce());
     detachRegistry.detachAll();
     await run;
     expect(outcome()).toEqual([expect.objectContaining({ status: 'partial', reason: expect.stringContaining('detached') })]);

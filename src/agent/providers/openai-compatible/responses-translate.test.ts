@@ -404,3 +404,75 @@ describe('translateResponsesEvent — overload bypass shapes (#2843)', () => {
     expect(state.finishReason).toBe('failed');
   });
 });
+
+// ---------------------------------------------------------------------------
+// #5770 — refusal events must map to finishReason 'refusal', not 'stop'
+// ---------------------------------------------------------------------------
+
+describe('translateResponsesEvent — refusal (#5770)', () => {
+  it('response.refusal.delta + response.completed sets finishReason to refusal, not stop', () => {
+    const { state } = collect([
+      { type: 'response.output_text.delta', delta: 'I cannot' },
+      { type: 'response.refusal.delta', delta: 'I cannot help with that.' },
+      { type: 'response.refusal.done', delta: 'I cannot help with that.' },
+      { type: 'response.completed', response: { status: 'completed' } },
+    ]);
+    expect(state.finishReason).toBe('refusal');
+    expect(isToolCallStop(state)).toBe(false);
+  });
+
+  it('response.refusal.delta alone (no .done) is sufficient to mark refusal', () => {
+    const { state } = collect([
+      { type: 'response.refusal.delta', delta: 'No.' },
+      { type: 'response.completed', response: { status: 'completed' } },
+    ]);
+    expect(state.finishReason).toBe('refusal');
+  });
+
+  it('response.refusal.done alone is sufficient to mark refusal', () => {
+    const { state } = collect([
+      { type: 'response.refusal.done', delta: 'No.' },
+      { type: 'response.completed', response: { status: 'completed' } },
+    ]);
+    expect(state.finishReason).toBe('refusal');
+  });
+
+  it('a normal text-only turn without any refusal event is still stop', () => {
+    const { state } = collect([
+      { type: 'response.output_text.delta', delta: 'Hello' },
+      { type: 'response.completed', response: { status: 'completed' } },
+    ]);
+    expect(state.finishReason).toBe('stop');
+  });
+
+  it('refusal does not interfere with tool-call stop (tool_calls takes precedence)', () => {
+    // Pathological: both refusal and function_call present — tool_calls wins.
+    const { state } = collect([
+      { type: 'response.refusal.delta', delta: 'refuse' },
+      {
+        type: 'response.output_item.added',
+        output_index: 0,
+        item: { type: 'function_call', call_id: 'c0', name: 'bash', arguments: '' },
+      },
+      { type: 'response.function_call_arguments.delta', output_index: 0, delta: '{}' },
+      { type: 'response.completed', response: { status: 'completed' } },
+    ]);
+    expect(state.finishReason).toBe('tool_calls');
+  });
+
+  it('refusal events are isolated per StreamState instance (no cross-turn leakage)', () => {
+    // First stream sees a refusal.
+    const { state: s1 } = collect([
+      { type: 'response.refusal.delta', delta: 'refuse' },
+      { type: 'response.completed', response: { status: 'completed' } },
+    ]);
+    expect(s1.finishReason).toBe('refusal');
+
+    // Second stream is independent — must not inherit the first's refusal flag.
+    const { state: s2 } = collect([
+      { type: 'response.output_text.delta', delta: 'hi' },
+      { type: 'response.completed', response: { status: 'completed' } },
+    ]);
+    expect(s2.finishReason).toBe('stop');
+  });
+});

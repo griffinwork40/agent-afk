@@ -25,6 +25,7 @@ import { ContinuationRegistry } from '../../subagent/continuation-registry.js';
 import { instrumentHandleForChain, markChainPromoted, wireDispatchChain } from './continuation-dispatch.js';
 import { releaseChainWorktree } from './continuation-worktree.js';
 import { buildContinuationRegistry } from '../../session/wire-executors.js';
+import { waitFor } from '../../../__test-utils__/wait-for.js';
 
 const REPO = path.join(os.tmpdir(), 'nested-teardown-repo');
 const TREE = path.join(REPO, '.afk-worktrees', 'iso-agent-tool-1');
@@ -109,7 +110,7 @@ describe('kept worktree release waits for the link nested teardown', () => {
     expect(unlocks()).toHaveLength(0);
     nested.resolve();
     await teardown;
-    await vi.waitFor(() => expect(teardownIsolatedWorktree).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(teardownIsolatedWorktree).toHaveBeenCalledTimes(1));
     expect(teardownIsolatedWorktree).toHaveBeenCalledWith({ repoRoot: REPO, worktreePath: TREE });
     expect(events).toEqual(['nested-start', 'nested-done', 'handle-teardown', 'unlock']);
   });
@@ -129,7 +130,7 @@ describe('kept worktree release waits for the link nested teardown', () => {
     nested.resolve();
     await teardown;
     registry.dispose();
-    await vi.waitFor(() => expect(teardownIsolatedWorktree).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(teardownIsolatedWorktree).toHaveBeenCalledTimes(1));
     expect(unlocks()).toHaveLength(1);
     expect(onEvict).toHaveBeenCalledTimes(1);
   });
@@ -148,7 +149,7 @@ describe('kept worktree release waits for the link nested teardown', () => {
     const teardown = handle.teardown();
     nested.resolve();
     await teardown;
-    await vi.waitFor(() => expect(teardownIsolatedWorktree).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(teardownIsolatedWorktree).toHaveBeenCalledTimes(1));
   });
 
   it('fast case: nested teardown already finished, dispose releases at once', async () => {
@@ -158,7 +159,7 @@ describe('kept worktree release waits for the link nested teardown', () => {
     nested.resolve();
     await handle.teardown();
     registry.dispose();
-    await vi.waitFor(() => expect(teardownIsolatedWorktree).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(teardownIsolatedWorktree).toHaveBeenCalledTimes(1));
     expect(unlocks()).toHaveLength(1);
     expect(events).toEqual(['nested-start', 'nested-done', 'handle-teardown']);
   });
@@ -235,7 +236,7 @@ describe('run-mode integration: wrapped teardown is reached by each run mode', (
     expect(teardownIsolatedWorktree).not.toHaveBeenCalled();
     nested.resolve();
     await fgDone;
-    await vi.waitFor(() => expect(teardownIsolatedWorktree).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(teardownIsolatedWorktree).toHaveBeenCalledTimes(1));
     expect(events).toEqual(['nested-start', 'nested-done', 'handle-teardown', 'unlock']);
   });
 
@@ -253,7 +254,7 @@ describe('run-mode integration: wrapped teardown is reached by each run mode', (
     expect(teardownIsolatedWorktree).not.toHaveBeenCalled();
     nested.resolve();
     await handle.teardown();
-    await vi.waitFor(() => expect(teardownIsolatedWorktree).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(teardownIsolatedWorktree).toHaveBeenCalledTimes(1));
     expect(events).toContain('nested-done');
     expect(events).toContain('handle-teardown');
     expect(events.indexOf('nested-done')).toBeLessThan(events.indexOf('handle-teardown'));
@@ -271,7 +272,7 @@ describe('run-mode integration: wrapped teardown is reached by each run mode', (
     expect(teardownIsolatedWorktree).not.toHaveBeenCalled();
     nested.resolve();
     await handle.teardown();
-    await vi.waitFor(() => expect(teardownIsolatedWorktree).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(teardownIsolatedWorktree).toHaveBeenCalledTimes(1));
     expect(events).toEqual(['nested-start', 'nested-done', 'handle-teardown', 'unlock']);
   });
 });

@@ -734,3 +734,103 @@ describe('scrapeToMarkdown — extraction advisory', () => {
     expect(out.advisory).toBeUndefined();
   });
 });
+
+// Contract: render-failure error trimming (issue #5878)
+// When both fetch AND render fail, the combined error must be ONE line.
+// Playwright's missing-browser failure emits a multi-line ASCII-art banner;
+// the scraper must not forward it verbatim into the tool result.
+describe('render-failure error message trimming', () => {
+  // The exact banner text Playwright 1.x emits when the chromium executable is absent.
+  const PLAYWRIGHT_BANNER_ERROR =
+    "browserType.launch: Executable doesn't exist at /root/.cache/ms-playwright/chromium_headless_shell-1260/chrome-headless-shell-linux64/chrome-headless-shell\n" +
+    '╔════════════════════════════════════════════════════════════╗\n' +
+    '║ Looks like Playwright was just installed or updated.       ║\n' +
+    '║ Please run the following command to download new browsers: ║\n' +
+    '║                                                            ║\n' +
+    '║     npx playwright install                                 ║\n' +
+    '║                                                            ║\n' +
+    '║ <3 Playwright Team                                         ║\n' +
+    '╚════════════════════════════════════════════════════════════╝';
+
+  it('trims the Playwright banner to one line and includes fetch status and install guidance', async () => {
+    // fetch returns 403 — no body, falls through to render escalation
+    const fetchFn = vi.fn(async () =>
+      makeResponse({ status: 403, contentType: 'text/html', body: '' }),
+    );
+    const renderFn: RenderFn = async () => {
+      throw new Error(PLAYWRIGHT_BANNER_ERROR);
+    };
+
+    await expect(
+      scrapeToMarkdown('https://example.com/', {
+        fetchFn: fetchFn as unknown as typeof fetch,
+        renderFn,
+        timeoutMs: 5000,
+        signal: freshSignal(),
+        lookupFn: publicLookup,
+      }),
+    ).rejects.toSatisfy((err: unknown) => {
+      if (!(err instanceof Error)) return false;
+      const msg = err.message;
+      // Must be a single line
+      if (msg.includes('\n')) return false;
+      // Must contain box-drawing-free text — no ASCII art characters
+      if (/[╔╗╚╝║═]/.test(msg)) return false;
+      // Must reference the fetch failure
+      if (!msg.includes('fetch failed') && !msg.includes('HTTP 403') && !msg.includes('403')) return false;
+      // Must say render failed
+      if (!msg.includes('render failed')) return false;
+      return true;
+    });
+  });
+
+  it('result message contains no box-drawing characters from the Playwright banner', async () => {
+    const fetchFn = vi.fn(async () =>
+      makeResponse({ status: 403, contentType: 'text/html', body: '' }),
+    );
+    const renderFn: RenderFn = async () => {
+      throw new Error(PLAYWRIGHT_BANNER_ERROR);
+    };
+
+    let caughtMsg = '';
+    try {
+      await scrapeToMarkdown('https://example.com/', {
+        fetchFn: fetchFn as unknown as typeof fetch,
+        renderFn,
+        timeoutMs: 5000,
+        signal: freshSignal(),
+        lookupFn: publicLookup,
+      });
+    } catch (err) {
+      caughtMsg = err instanceof Error ? err.message : String(err);
+    }
+
+    expect(caughtMsg).not.toMatch(/[╔╗╚╝║═]/);
+    expect(caughtMsg).not.toContain('\n');
+  });
+
+  it('a non-banner render failure keeps its first line intact', async () => {
+    const fetchFn = vi.fn(async () =>
+      makeResponse({ status: 403, contentType: 'text/html', body: '' }),
+    );
+    const renderFn: RenderFn = async () => {
+      throw new Error('net::ERR_CONNECTION_REFUSED at https://example.com/');
+    };
+
+    let caughtMsg = '';
+    try {
+      await scrapeToMarkdown('https://example.com/', {
+        fetchFn: fetchFn as unknown as typeof fetch,
+        renderFn,
+        timeoutMs: 5000,
+        signal: freshSignal(),
+        lookupFn: publicLookup,
+      });
+    } catch (err) {
+      caughtMsg = err instanceof Error ? err.message : String(err);
+    }
+
+    expect(caughtMsg).toContain('net::ERR_CONNECTION_REFUSED');
+    expect(caughtMsg).not.toContain('\n');
+  });
+});

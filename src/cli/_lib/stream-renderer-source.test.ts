@@ -51,3 +51,15 @@ describe('formatDoneSummary', () => {
     expect(summary).not.toMatch(/wall/);
   });
 });
+
+describe('formatDoneSummary — blocked child', () => {
+  it('renders ⚠ Blocked instead of ✓ Done when the child reported Blocked', () => {
+    const source = freshSourceState('research-agent');
+    source.startedAt = Date.now() - 2100;
+    source.stats.toolUses = 2;
+    source.blocked = true;
+    const summary = stripAnsi(formatDoneSummary(source));
+    expect(summary).toMatch(/^⚠ Blocked {2}2 tool calls/);
+    expect(summary).not.toContain('Done');
+  });
+});

@@ -26,6 +26,7 @@ import { interruptedBashResult } from './bash-interrupted.js';
 import { applyBashDetach, execOnDetach } from '../detach-bash.js';
 import type { OnDetachParams } from '../detach-bash.js';
 import { startBackgroundBash } from './bash.background.js';
+import { bashCheckoutDenial } from './bash.worktree-drift.js';
 import { MAX_PROCESS_MAX_RUNTIME_MS } from '../../shell-jobs/process-jobs.js';
 import { spawnBashProcess } from './bash.spawn.js';
 import { attachStreamHandlers } from './bash.overflow.js';
@@ -210,7 +211,8 @@ function formatClampedWarningResult(
  * so any execFile form still ends up as `sh -c <command>`. Real containment
  * would need an OS sandbox; see `docs/scoping/bash-execfile-migration.md`.
  *
- * Path containment (advisory-only): unlike the typed filesystem handlers,
+ * Explicit isolated forks have a separate pre-spawn checkout switch guard.
+ * General path containment (advisory-only): unlike the typed filesystem handlers,
  * which route every path through `resolveAndContain` and hard-reject writes
  * outside `writeRoots`, bash cannot reliably know which paths a `shell: true`
  * command will touch — the command string is opaque. So instead of blocking,
@@ -281,6 +283,8 @@ export function createBashHandler(
   return async (input: unknown, signal: AbortSignal, context?: ToolHandlerContext) => {
     let { command, timeout_ms, background, explicitTimeout, clampedTimeoutWarning } = parseBashInput(input);
 
+    const denial = bashCheckoutDenial(command, context, cwd);
+    if (denial) return { content: denial, isError: true, failureClass: 'permission-denied' };
     const checkpoint = context?.fileCheckpoint ? await beginBashCheckpoint(context.fileCheckpoint, cwd ?? context.resolveBase ?? process.cwd(),
       signal.aborted ? 'aborted before spawn' : background ? 'run_in_background' : undefined, signal) : undefined;
     if (signal.aborted) {
