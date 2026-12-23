@@ -148,6 +148,9 @@ export function createTelegramSessionFactory(
         ...(sessionConfig.telegramOnInjectable !== undefined
           ? { onInjectable: sessionConfig.telegramOnInjectable }
           : {}),
+        // File checkpointing for /rewind (#4271): default on for the Telegram
+        // surface (matches REPL behaviour); no opt-out exposed yet.
+        enableFileCheckpointing: true,
         reportSession: (session) => {
           returnedSession = session;
           const close = session.close.bind(session);
