@@ -58,6 +58,17 @@ export interface JournalMeta {
   cwd?: string;
   /** Running afk package version (baked in at build time via `__AFK_VERSION__`). */
   afkVersion?: string;
+  /**
+   * The `tool_use_id` of the `agent`/`skill`/`compose` call in the PARENT
+   * session that dispatched this subagent. Present only on subagent journals
+   * (journals written to `sessions/<id>/subagents/<subagentId>.jsonl`).
+   * Written since #4909; absent on older subagent journals — treat as unknown.
+   *
+   * Used by export renderers to nest the child transcript under the tool call
+   * that spawned it, reconstructing the visual subagent tree without touching
+   * the live-rendering path.
+   */
+  parentToolUseId?: string;
 }
 
 /** State shared by a session's top-level journal and all of its subagent journals. */
@@ -231,6 +242,7 @@ export class JournalFileWriter {
         ...(m.model !== undefined ? { model: m.model } : {}),
         ...(m.cwd !== undefined ? { cwd: m.cwd } : {}),
         ...(m.afkVersion !== undefined ? { afkVersion: m.afkVersion } : {}),
+        ...(m.parentToolUseId !== undefined ? { parentToolUseId: m.parentToolUseId } : {}),
       }) + '\n'
     );
   }

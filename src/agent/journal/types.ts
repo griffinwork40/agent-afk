@@ -174,6 +174,12 @@ export type JournalRecord =
       cwd?: string;
       /** Running afk package version at the time the journal was written. Absent in older journals. */
       afkVersion?: string;
+      /**
+       * The `tool_use_id` of the dispatch call in the parent session that spawned
+       * this subagent. Set only on subagent journals; absent on older journals.
+       * Written since #4909 via `JournalMeta.parentToolUseId`.
+       */
+      parentToolUseId?: string;
       /** Set when this journal was created by /fork. */
       forkedFrom?: { sessionId: string; length: number };
     })

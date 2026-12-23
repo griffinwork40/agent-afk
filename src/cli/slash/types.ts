@@ -47,6 +47,23 @@ export type ResumeSwapResult =
  */
 export type ThinkingUiMode = 'summary' | 'live' | 'digest' | 'off';
 
+/**
+ * A child subagent session nested under the tool call that dispatched it.
+ * Loaded at export time from `sessions/<rootId>/subagents/<subagentId>.jsonl`
+ * and attached to the matching `ToolEvent` by the export loader (#4909).
+ * Both renderers recurse under the tool block when this field is present.
+ */
+export interface ExportChildSession {
+  /** The subagent id (`<handle>` from `sessions/<root>/subagents/<handle>.jsonl`). */
+  subagentId: string;
+  /** Model stamped on the child journal's meta record. */
+  model?: string;
+  /** Turns extracted from the child journal (same shape as top-level turns). */
+  turns: TurnRecord[];
+  /** Grandchildren, keyed and loaded recursively. Same shape; depth-bounded at render time. */
+  children?: ExportChildSession[];
+}
+
 /** A recorded tool invocation within a turn — persisted for post-mortem diagnosis. */
 export interface ToolEvent {
   toolName: string;
@@ -79,6 +96,14 @@ export interface ToolEvent {
    * pipe's last stage rather than the test runner's exit status.
    */
   resultTail?: string;
+  /**
+   * Nested subagent transcript, loaded at export time from the child journal
+   * when this tool call dispatched a subagent (`agent`, `skill`, `compose`).
+   * Absent for non-dispatch tool calls and for dispatch calls where no child
+   * journal exists on disk (e.g. legacy sessions, backgrounded tasks).
+   * Never persisted to the sidecar — populated transiently during export only.
+   */
+  childSession?: ExportChildSession;
 }
 
 /** A single stored user/assistant exchange — used by /history. */

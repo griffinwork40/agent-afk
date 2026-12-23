@@ -4,7 +4,7 @@ import { basename } from 'node:path';
 import { handleCommandError } from '../errors/index.js';
 import { findSession, SESSION_SIDECAR_EXT, type FoundSession } from '../session-store.js';
 import { createSessionStats } from '../slash/session-stats.js';
-import { renderSessionExport, resolveExportOutputPath, type ExportFormat } from '../session-export.js';
+import { renderSessionExport, resolveExportOutputPath, loadSubagentTree, type ExportFormat } from '../session-export.js';
 import { atomicWriteFileAsync } from '../../utils/atomic-write.js';
 import { loadTrace } from './trace.js';
 import { journalSessionCandidates } from './trace-results.js';
@@ -42,7 +42,8 @@ export async function exportSavedSession(
     sessionStartTime: stored.startedAt,
     unpricedTurns: stored.unpricedTurns ?? 0,
   };
-  const content = renderSessionExport(stats, options.format);
+  const tree = loadSubagentTree(stats.sessionId);
+  const content = renderSessionExport(stats, options.format, tree);
   // Use the validated sidecar filename, not an untrusted display name or id
   // embedded in its JSON, as the default output stem.
   const [outPath, hint] = await resolveExportOutputPath(options.format, options.out, basename(found.path, SESSION_SIDECAR_EXT), true);

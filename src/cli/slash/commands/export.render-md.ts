@@ -15,7 +15,9 @@
 import { redactInlineSecrets } from '../../../agent/session/prompt-dump.js';
 import { formatCost, formatDuration } from '../../format-utils.js';
 import { escapeHtml } from './export.render-html.js';
-import type { TurnRecord, SessionStats } from '../types.js';
+import type { TurnRecord, SessionStats, ExportChildSession } from '../types.js';
+import type { SubagentTree } from '../../session-export.subagent-loader.js';
+import { EMPTY_SUBAGENT_TREE } from '../../session-export.subagent-loader.js';
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -61,6 +63,9 @@ function safeFence(content: string): string {
 
 const MD_RESULT_LIMIT = 4000;
 
+/** Maximum render depth for nested child sessions (guards against malformed data). */
+const MD_MAX_CHILD_DEPTH = 6;
+
 function renderToolBlock(toolName: string, input: string, result: string | undefined, isError: boolean): string {
   const safeInput = redactInlineSecrets(input);
   const rawResult = result !== undefined ? redactInlineSecrets(result) : '';
@@ -89,10 +94,68 @@ function renderToolBlock(toolName: string, input: string, result: string | undef
 }
 
 // ---------------------------------------------------------------------------
+// child-session nesting
+// ---------------------------------------------------------------------------
+
+/**
+ * Render a nested subagent transcript as indented markdown.
+ * `depth` guards against infinite recursion on malformed data.
+ */
+function renderChildSession(child: ExportChildSession, depth: number): string {
+  if (depth > MD_MAX_CHILD_DEPTH) return '';
+  const indent = '  '.repeat(depth);
+  const lines: string[] = [];
+  const modelNote = child.model ? ` · \`${child.model}\`` : '';
+  lines.push(`${indent}> **Subagent** \`${escapeHtml(child.subagentId)}\`${modelNote}`);
+  lines.push('');
+
+  for (let i = 0; i < child.turns.length; i++) {
+    const turn = child.turns[i]!;
+    lines.push(`${indent}> **Turn ${i + 1}**`);
+    lines.push('');
+    if (turn.user) {
+      lines.push(`${indent}> *User*`);
+      lines.push('');
+      lines.push(`${indent}> ${redactInlineSecrets(turn.user).replace(/\n/g, `\n${indent}> `)}`);
+      lines.push('');
+    }
+    if (turn.toolEvents && turn.toolEvents.length > 0) {
+      lines.push(`${indent}> *Tool calls*`);
+      lines.push('');
+      for (const ev of turn.toolEvents) {
+        lines.push(renderToolBlock(ev.toolName, ev.input, ev.result, ev.isError ?? false)
+          .split('\n').map((l) => `${indent}> ${l}`).join('\n'));
+        lines.push('');
+        // Recurse into grandchildren if linked.
+        if (ev.childSession) {
+          lines.push(renderChildSession(ev.childSession, depth + 1));
+        }
+      }
+    }
+    if (turn.assistant) {
+      lines.push(`${indent}> *Assistant*`);
+      lines.push('');
+      lines.push(`${indent}> ${redactInlineSecrets(turn.assistant).replace(/\n/g, `\n${indent}> `)}`);
+      lines.push('');
+    }
+  }
+
+  // Render any unlinked grandchildren (pre-#4909 journals without parentToolUseId).
+  if (child.children && child.children.length > 0) {
+    for (const grandchild of child.children) {
+      lines.push(renderChildSession(grandchild, depth + 1));
+    }
+  }
+
+  return lines.join('\n');
+}
+
+// ---------------------------------------------------------------------------
 // main export
 // ---------------------------------------------------------------------------
 
-export function renderSessionMarkdown(stats: SessionStats): string {
+export function renderSessionMarkdown(stats: SessionStats, tree?: SubagentTree): string {
+  const subagentTree = tree ?? EMPTY_SUBAGENT_TREE;
   const { turns, model, sessionStartTime, totalCostUsd, totalDurationMs, unpricedTurns } = stats;
   const lines: string[] = [];
 
@@ -145,6 +208,14 @@ export function renderSessionMarkdown(stats: SessionStats): string {
       for (const ev of turn.toolEvents) {
         lines.push(renderToolBlock(ev.toolName, ev.input, ev.result, ev.isError ?? false));
         lines.push('');
+        // Nest child subagent transcript when available. Look up by dispatch
+        // toolUseId first (journals written since #4909), then fall back to any
+        // child attached directly on the ToolEvent (pre-loaded by caller).
+        const child = ev.childSession ?? subagentTree.byToolUseId.get(ev.toolUseId);
+        if (child) {
+          lines.push(renderChildSession(child, 1));
+          lines.push('');
+        }
       }
     }
 
@@ -152,6 +223,20 @@ export function renderSessionMarkdown(stats: SessionStats): string {
     lines.push('');
     lines.push(redactInlineSecrets(turn.assistant));
     lines.push('');
+    lines.push('---');
+    lines.push('');
+  }
+
+  // Unlinked subagents: journals without a parentToolUseId (pre-#4909 sessions).
+  if (subagentTree.unlinked.length > 0) {
+    lines.push('## Subagent Sessions (unlinked)');
+    lines.push('');
+    lines.push('> These subagent transcripts have no dispatch tool-call link (session predates #4909).');
+    lines.push('');
+    for (const child of subagentTree.unlinked) {
+      lines.push(renderChildSession(child, 0));
+      lines.push('');
+    }
     lines.push('---');
     lines.push('');
   }

@@ -5,11 +5,25 @@ import { getAfkHome } from '../paths.js';
 import { renderSessionMarkdown } from './slash/commands/export.render-md.js';
 import { renderSessionHtml } from './slash/commands/export.render-html.js';
 import type { SessionStats } from './slash/types.js';
+import { EMPTY_SUBAGENT_TREE, type SubagentTree } from './session-export.subagent-loader.js';
 
 export type ExportFormat = 'md' | 'html';
 
-export function renderSessionExport(stats: SessionStats, format: ExportFormat): string {
-  return format === 'html' ? renderSessionHtml(stats) : renderSessionMarkdown(stats);
+// Re-export so callers can build a tree and pass it back in.
+export type { SubagentTree } from './session-export.subagent-loader.js';
+export { loadSubagentTree, EMPTY_SUBAGENT_TREE } from './session-export.subagent-loader.js';
+
+/**
+ * Render `stats` to the requested format, optionally nesting child subagent
+ * transcripts under their dispatch tool calls.
+ *
+ * When `tree` is omitted the render falls back to `EMPTY_SUBAGENT_TREE`
+ * (no child nesting), preserving backward compatibility with all existing
+ * callers that do not pass a tree.
+ */
+export function renderSessionExport(stats: SessionStats, format: ExportFormat, tree?: SubagentTree): string {
+  const resolved = tree ?? EMPTY_SUBAGENT_TREE;
+  return format === 'html' ? renderSessionHtml(stats, resolved) : renderSessionMarkdown(stats, resolved);
 }
 
 /**
