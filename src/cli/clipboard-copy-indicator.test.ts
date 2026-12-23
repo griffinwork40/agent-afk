@@ -1,12 +1,11 @@
 /**
- * Tests for the AFK_COPY_COUNT_INDICATOR feature.
+ * Tests for the clipboard copy-count indicator.
  *
  * Verifies that:
- *   1. `clipboardCopyMsg` is set after a successful copy when the feature is enabled.
- *   2. `clipboardCopyMsg` is consumed (cleared to null) on the next repaint via
+ *   1. `clipboardCopyMsg` is consumed (cleared to null) on the next repaint via
  *      gatherChromeRows, matching the clipboardFailureMsg consume-on-render pattern.
- *   3. `clipboardCopyMsg` is cleared by resetState() (disarm/rearm cycle).
- *   4. The message is NOT set when the feature is disabled (default off).
+ *   2. `clipboardCopyMsg` is cleared by resetState() (disarm/rearm cycle).
+ *   3. Clipboard-failure notice takes priority over copy-count notice.
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';

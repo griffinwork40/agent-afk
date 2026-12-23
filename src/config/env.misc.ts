@@ -326,20 +326,6 @@ export const MISC_ENV_REGISTRY = [
     category: 'misc',
   },
 
-  // ── CLI / copy count indicator ────────────────────────────────────────────
-  {
-    name: 'AFK_COPY_COUNT_INDICATOR',
-    description:
-      'Show a transient "✂ N chars" notice in the REPL status area after any ' +
-      'successful text copy operation (code-block Ctrl+C, /copy, /fork resume ' +
-      'command). The message is consumed on the next repaint — it disappears as ' +
-      'soon as the user types or the spinner ticks. Default off (opt-in).',
-    type: 'boolean',
-    required: false,
-    default: '0',
-    example: '1',
-    category: 'misc',
-  },
 
   // ── Skill manifest ────────────────────────────────────────────────────────
   {
