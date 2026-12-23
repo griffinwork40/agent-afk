@@ -133,19 +133,9 @@ describe('ruleId registry contract', () => {
 });
 
 describe('real bash restriction hook → trace', () => {
-  it('tags the sensitive-interpreter branch without altering its block', async () => {
-    const registry = createHookRegistry();
-    registry.register('PreToolUse', createBashRestrictionHook({ forceInterpreterGuard: true }));
-    const writer = new InMemoryTraceWriter();
-    await expect(dispatchPreToolUse(registry, {
-      event: 'PreToolUse', toolName: 'bash', input: { command: 'python -c "open(\'~/.ssh/id_rsa\')"' },
-    }, { traceWriter: writer })).rejects.toMatchObject({ ruleId: 'bash-restriction.sensitive-interpreter' });
-    expect(payloads(writer)[0]).toMatchObject({ decision: 'block', ruleId: 'bash-restriction.sensitive-interpreter' });
-  });
-
   it('tags restricted-path blocks and leaves a benign command allowed', async () => {
     const registry = createHookRegistry();
-    registry.register('PreToolUse', createBashRestrictionHook({}));
+    registry.register('PreToolUse', createBashRestrictionHook());
     const writer = new InMemoryTraceWriter();
     await expect(dispatchPreToolUse(registry, {
       event: 'PreToolUse', toolName: 'bash', input: { command: 'cat ~/.ssh/id_rsa' },

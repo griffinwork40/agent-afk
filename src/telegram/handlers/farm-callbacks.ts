@@ -49,6 +49,7 @@ import { safeAnswer, type LogFn } from './farm-callbacks.helpers.js';
 import { handleOpenPr } from './farm-callbacks.open-pr.js';
 import { handleRespawn } from './farm-callbacks.respawn.js';
 import { execFileAsync } from '../../utils/exec-file.js';
+import { splitLongMessage } from '../formatter.js';
 
 // ---------------------------------------------------------------------------
 // M1: Per-slug in-process lock to prevent double-tap races on Open PR / Respawn
@@ -370,9 +371,12 @@ async function handleDiff(
       `\nCommits:\n${logOut.stdout.trim() || '(none)'}\n` +
       `\nStat:\n${statOut.stdout.trim() || '(no changes)'}`;
 
-    // Telegram messages cap at 4096 chars; truncate defensively. The push
-    // path already truncates outbound messages too, but `ctx.reply` doesn't.
-    await ctx.reply(body.slice(0, 4000));
+    // Telegram messages cap at 4096 chars; split across multiple messages so
+    // no content is silently dropped. The push path splits too, but ctx.reply
+    // doesn't go through it.
+    for (const chunk of splitLongMessage(body)) {
+      await ctx.reply(chunk);
+    }
   } catch (err) {
     log('[farm-callback] diff failed:', err);
     try {

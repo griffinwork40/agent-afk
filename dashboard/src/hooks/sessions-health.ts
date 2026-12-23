@@ -71,6 +71,15 @@ export function refreshSessionsNow(): void {
   followUpTimer = setTimeout(() => healthSnapshot.refresh(), END_FOLLOW_UP_MS);
 }
 
+/**
+ * Cancel the pending follow-up timer. Call in useSessions cleanup so the
+ * module-level timer does not outlive the hook and leak across tests.
+ */
+export function cancelSessionsFollowUp(): void {
+  clearTimeout(followUpTimer);
+  followUpTimer = undefined;
+}
+
 export function useSessionsHealth(): SessionsHealth {
   return useSyncExternalStore(
     (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
