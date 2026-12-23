@@ -102,12 +102,6 @@ function applyInterRound(
 ): void {
   relieveChildContextPressure(input, turn);
   applyBeforeNextRound(input, input.beforeNextRound?.(), trace);
-  // Record the wall-clock time at which this tool round completed so the next
-  // openRound call can detect a long inter-round gap (> LONG_INTER_ROUND_THRESHOLD_MS)
-  // and upgrade the message-history cache TTL from '5m' to '1h', preventing a
-  // full context rewrite when a slow tool call has outlived the 5m cache window.
-  // See getEffectiveMessagesTtl in cache-policy.ts and issue #5415.
-  input.lastRoundCompletedAt = Date.now();
 }
 
 // ---------------------------------------------------------------------------

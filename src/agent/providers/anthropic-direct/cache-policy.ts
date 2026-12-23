@@ -132,40 +132,40 @@ export function getMessagesTtl(isForkedChild: boolean): '5m' | '1h' {
  *
  * Identical to {@link getMessagesTtl} except when ALL of the following hold:
  *  - the session is a forked child (`isForkedChild = true`),
- *  - `lastRoundCompletedAt` is provided (i.e. at least one round has
- *    already completed), and
- *  - the wall-clock gap since that round exceeds
+ *  - no `AFK_PROMPT_CACHE_TTL` override is set,
+ *  - `lastRequestStartedAt` is provided (an earlier request of this turn was
+ *    sent, so a `'5m'` messages entry was written at roughly that time), and
+ *  - the wall-clock gap since then is at least
  *    {@link LONG_INTER_ROUND_THRESHOLD_MS} (≈ 4m 50s).
  *
- * In that case the base TTL is `'1h'` regardless of the forked-child default.
- * Rationale: a tool call longer than the 5-minute TTL window will have expired
- * the previous round's `'5m'` cache entry before the next request arrives, so
- * the cheaper write rate is irrelevant — the write will happen at full cost
- * anyway. Upgrading to `'1h'` for that request preserves the prefix across any
- * remaining rounds and reduces total cache-write cost for the continuation.
+ * In that case the result is upgraded to {@link getCacheTtl} (`'1h'`): the
+ * previous `'5m'` entry has likely expired, so this request rewrites the prefix
+ * at full write cost anyway, and the longer TTL keeps it alive for the rest of
+ * the run. See issue #5415.
  *
- * The operator `AFK_PROMPT_CACHE_TTL` override still wins in every context;
- * this function is a no-op when the override is set. See issue #5415.
+ * Invariant: the result never exceeds `getCacheTtl()` — the upgrade returns
+ * `getCacheTtl()` itself, and every other `'1h'` path is `getMessagesTtl`'s.
+ * So a `'1h'` result implies the system breakpoint is `'1h'` too, which is
+ * exactly what {@link isExtendedCacheTtlActive} keys the beta header on. The
+ * single-authority coupling therefore holds for the gap path without that
+ * predicate needing to know about inter-round gaps (pinned by tests in
+ * `cache-policy.test.ts` and `extended-cache-ttl-beta.test.ts`).
  */
 export function getEffectiveMessagesTtl(
   isForkedChild: boolean,
-  lastRoundCompletedAt?: number,
+  lastRequestStartedAt?: number,
 ): '5m' | '1h' {
-  const raw = env.AFK_PROMPT_CACHE_TTL;
-  // Explicit operator override wins in every context — do not upgrade.
-  if (raw === '5m') return '5m';
-  if (raw === '1h') return '1h';
-  // Top-level sessions always use '1h'; nothing to upgrade.
-  if (!isForkedChild) return TTL_DEFAULT;
-  // Forked child: upgrade from '5m' to '1h' when the inter-round gap is long
-  // enough that the previous '5m' cache entry has likely expired.
+  const base = getMessagesTtl(isForkedChild);
+  // Already at the long tier, or the operator pinned the TTL explicitly — the
+  // override wins in every context, so never upgrade past it.
+  if (base === '1h' || env.AFK_PROMPT_CACHE_TTL === '5m') return base;
   if (
-    lastRoundCompletedAt !== undefined &&
-    Date.now() - lastRoundCompletedAt >= LONG_INTER_ROUND_THRESHOLD_MS
+    lastRequestStartedAt !== undefined &&
+    Date.now() - lastRequestStartedAt >= LONG_INTER_ROUND_THRESHOLD_MS
   ) {
-    return '1h';
+    return getCacheTtl();
   }
-  return CHILD_MESSAGES_TTL;
+  return base;
 }
 
 /**
@@ -181,6 +181,10 @@ export function getEffectiveMessagesTtl(
  *    → no breakpoint is stamped, so the beta must NOT be sent (keeps the
  *    local-mode invariant that no `anthropic-beta` reaches a shim).
  *  - `AFK_PROMPT_CACHE_TTL=5m` → the 5m default needs no beta.
+ *
+ * Covers the message-history breakpoint too: neither `getMessagesTtl` nor the
+ * gap-upgraded `getEffectiveMessagesTtl` (#5415) ever returns a TTL longer than
+ * `getCacheTtl()`, so whenever any breakpoint asks for `'1h'` this is true.
  */
 export function isExtendedCacheTtlActive(opts?: { baseUrl?: string }): boolean {
   return isCacheEnabled(opts) && getCacheTtl() === '1h';

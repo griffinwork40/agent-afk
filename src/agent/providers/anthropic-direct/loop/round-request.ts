@@ -226,6 +226,7 @@ async function* attemptSignatureRetry(
   stallTimeoutMs: number,
   requestStartedAt: number,
   request: RequestTrace | undefined,
+  messagesTtl: '5m' | '1h',
 ): AsyncGenerator<ProviderEvent, OpenRoundTransport | null, void> {
   const retryMessages = buildSignatureRetryMessages(input.messages);
   if (retryMessages === null) return null;
@@ -236,7 +237,7 @@ async function* attemptSignatureRetry(
   const retryParams = buildRoundParams({
     ...input,
     messages: isCacheEnabled({ baseUrl: input.baseUrl })
-      ? withMessagesBreakpoint(input.messages, getEffectiveMessagesTtl(input.subagentId !== undefined, input.lastRoundCompletedAt))
+      ? withMessagesBreakpoint(input.messages, messagesTtl)
       : input.messages,
     // Wind-down rounds keep the SAME tools array so the request prefix stays
     // byte-identical and server-side prefix/prompt caches remain valid.
@@ -286,9 +287,10 @@ async function* handleSignatureRetry(
   stallTimeoutMs: number,
   requestStartedAt: number,
   request: RequestTrace | undefined,
+  messagesTtl: '5m' | '1h',
 ): AsyncGenerator<ProviderEvent, OpenRoundTransport | { kind: 'terminated' } | null, void> {
   try {
-    const hit = yield* attemptSignatureRetry(input, ttfbTimeoutMs, stallTimeoutMs, requestStartedAt, request);
+    const hit = yield* attemptSignatureRetry(input, ttfbTimeoutMs, stallTimeoutMs, requestStartedAt, request, messagesTtl);
     if (hit !== null || !input.signal.aborted) return hit;
     request?.end('aborted');
   } catch (err) {
@@ -421,8 +423,12 @@ export async function* openRound({
   // accumulates back into stored history. Cache lookup walks back over
   // prefix-hash matches up to a 20-block window, so the moving marker still
   // hits prior writes within the tool-use loop and across consecutive turns.
+  // The TTL is chosen from the age of the PREVIOUS request's cache write
+  // (`turn.lastRequestStartedAt`, read before this request overwrites it), so a
+  // slow stream + tool round that outlived the 5m window upgrades to 1h (#5415).
+  const messagesTtl = getEffectiveMessagesTtl(input.subagentId !== undefined, turn.lastRequestStartedAt);
   const messagesForRequest = isCacheEnabled({ baseUrl: input.baseUrl })
-    ? withMessagesBreakpoint(input.messages, getEffectiveMessagesTtl(input.subagentId !== undefined, input.lastRoundCompletedAt))
+    ? withMessagesBreakpoint(input.messages, messagesTtl)
     : input.messages;
 
   const params: AnthropicMessagesCreateParams = buildRoundParams({
@@ -547,7 +553,7 @@ export async function* openRound({
     }
     const e = annotateFastError(err, input.fastMode === true);
     if (isInvalidSignatureError(e)) {
-      const result = yield* handleSignatureRetry(input, turn, ttfbTimeoutMs, stallTimeoutMs, requestStartedAt, request);
+      const result = yield* handleSignatureRetry(input, turn, ttfbTimeoutMs, stallTimeoutMs, requestStartedAt, request, messagesTtl);
       if (result !== null) {
         handedOff = result.kind === 'opened';
         return result;
@@ -560,7 +566,11 @@ export async function* openRound({
     yield { type: 'error', error: e };
     return { kind: 'terminated' };
   } finally {
-    if (handedOff) request?.connected();
-    else request?.end('aborted'); // generator closed while yielding a throttle notice
+    if (handedOff) {
+      request?.connected();
+      // Only a handed-off request wrote (or refreshed) the cache; a failed or
+      // re-driven attempt must not reset the gap clock.
+      turn.lastRequestStartedAt = requestStartedAt;
+    } else request?.end('aborted'); // generator closed while yielding a throttle notice
   }
 }

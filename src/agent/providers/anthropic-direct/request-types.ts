@@ -65,15 +65,6 @@ export interface RunTurnInput {
   /** Journal differ; `sync(messages)` at each commit point (docs/message-journal.md). */
   journalSync?: import('../../journal/index.js').JournalSync<MessageParam>;
   /**
-   * Wall-clock timestamp (ms) of the most recently completed tool-use round,
-   * set by `applyInterRound` in `loop.ts`. Used by `openRound` to detect
-   * long inter-round gaps (> {@link LONG_INTER_ROUND_THRESHOLD_MS}) and upgrade
-   * the message-history cache TTL from `'5m'` to `'1h'` for that one request,
-   * preventing a full context rewrite when the previous `'5m'` entry has already
-   * expired. `undefined` before the first tool-use round completes. See #5415.
-   */
-  lastRoundCompletedAt?: number;
-  /**
    * Contract: the turn-scoped accumulator (wall-clock origin, completed-round
    * count, wind-down reason, summed usage) for the USER TURN this input belongs
    * to. Created once per user turn by `prepareTurnRequest`; `runTurn` reuses it
