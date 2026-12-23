@@ -43,7 +43,7 @@ import { builtinBashSensitiveRoots } from './bash-restriction-hook.builtin-roots
 
 /**
  * The deduplicated union of all sensitive-root candidates consulted by the bash
- * restriction hook's check-2 substring scan.
+ * restriction hook's substring scan.
  *
  * Sources (in precedence order, deduplicated via `Set`):
  *   1. `builtinBashSensitiveRoots()` — bash-only extras plus the typed-tool
@@ -54,8 +54,7 @@ import { builtinBashSensitiveRoots } from './bash-restriction-hook.builtin-roots
  *      (un-resolved), because bash commands name symlinks, not their targets.
  *   4. `relocatedAfkSensitiveRoots()` — non-empty only when `AFK_HOME` is
  *      set outside the default `~/.afk`; ensures a relocated config tree is
- *      covered even when SENSITIVE_PATH_SIGNAL's hardcoded `.afk/config`
- *      fragment does not match the relocated path.
+ *      covered too.
  *
  * Both `deriveRestrictedSubstrings` (interactive) and
  * `headlessRestrictedSubstrings` (headless) start from this same set; they
