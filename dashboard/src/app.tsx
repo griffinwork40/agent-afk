@@ -406,7 +406,12 @@ function Dashboard() {
             {activeNav === 'sessions' && selectedSession && selectedSession.mode !== 'readonly' && (
               <div className="relative shrink-0 pb-[env(safe-area-inset-bottom)]" data-testid="composer-dock">
                 {showScrollButton && (
-                  <div className="pointer-events-none absolute inset-x-0 bottom-full flex justify-center pb-2">
+                  // History: on mobile the pill used absolute/bottom-full relative to the
+                  // composer dock. When the soft keyboard is raised the dock sits near
+                  // mid-screen, so the pill covered body text. Fix: fixed on mobile so the
+                  // pill always sits just above the viewport bottom; md: restores the
+                  // original absolute/bottom-full anchoring inside the composer column.
+                  <div className="pointer-events-none fixed inset-x-0 bottom-20 flex justify-center md:absolute md:bottom-full md:pb-2">
                     <button
                       onClick={scrollToBottom}
                       aria-label={hasNewContent ? 'New messages' : 'Jump to latest'}
