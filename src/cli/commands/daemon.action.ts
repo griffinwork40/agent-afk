@@ -264,6 +264,18 @@ export async function runDaemonAction(options: DaemonActionOptions): Promise<voi
       process.exit(record.status === 'success' ? 0 : 1);
     }
 
+    // #4831: record cron slots missed while the daemon was down. Ordered
+    // before fireOnStart() so a `both` task's sessionstart row cannot become
+    // the backfill high-water mark and hide the outage. Never fatal.
+    try {
+      const missed = await handle.backfillOnStart();
+      for (const [id, count] of missed) {
+        console.log(palette.dim(`  ⏭ backfilled ${count} missed cron slot(s) for '${id}'`));
+      }
+    } catch (err) {
+      console.log(palette.warning(`⚠ missed-slot backfill failed: ${err instanceof Error ? err.message : String(err)}`));
+    }
+
     if (trigger === 'sessionstart' || trigger === 'both') {
       const records = await handle.fireOnStart();
       for (const record of records) {

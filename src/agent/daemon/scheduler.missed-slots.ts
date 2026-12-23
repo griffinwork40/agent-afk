@@ -11,8 +11,11 @@
  * ## Algorithm
  * 1. Read the most recent telemetry entry for the task (via `readTelemetryHistory`).
  * 2. Walk minute-by-minute from `lastFiredMs + 1 minute` up to (but not
- *    including) `nowMs`, checking each UTC-minute boundary against the parsed
- *    cron expression.
+ *    including) `nowMs`, checking each minute boundary against the parsed
+ *    cron expression in the host's LOCAL time zone. The daemon registers
+ *    `cron.schedule()` without a `timezone` option, so node-cron fires in
+ *    local time; matching in UTC would record slots that never fired (and
+ *    miss real ones) on any non-UTC host.
  * 3. Write a `missed` row for each matching slot, capped at `MISSED_BACKFILL_CAP`
  *    (24) rows per task to bound a long outage.
  * 4. Idempotency: the last-fired lookup reads existing telemetry including any
@@ -57,20 +60,25 @@ interface ParsedCron {
 }
 
 /**
- * Returns `true` when the UTC wall-clock instant `d` matches the
- * fully-expanded `parsed` cron field arrays.
+ * Returns `true` when the instant `d`, read in the host's LOCAL time zone,
+ * matches the fully-expanded `parsed` cron field arrays.
  *
- * node-cron uses 0-indexed months (January = 1) and 0-indexed weekdays
- * (Sunday = 0), which aligns with `Date.prototype.getUTCMonth() + 1` and
- * `Date.prototype.getUTCDay()`.
+ * Invariant: local getters, not UTC. `CronScheduler.register()` calls
+ * `cron.schedule()` with no `timezone` option, so node-cron evaluates the
+ * expression against local wall-clock time; this matcher must agree or the
+ * backfill disagrees with what the live scheduler would have fired.
+ *
+ * node-cron uses 1-indexed months (January = 1) and 0-indexed weekdays
+ * (Sunday = 0), which aligns with `Date.prototype.getMonth() + 1` and
+ * `Date.prototype.getDay()`.
  */
 function matchesCron(parsed: ParsedCron, d: Date): boolean {
   return (
-    parsed.minute.includes(d.getUTCMinutes()) &&
-    parsed.hour.includes(d.getUTCHours()) &&
-    parsed.dayOfMonth.includes(d.getUTCDate()) &&
-    parsed.month.includes(d.getUTCMonth() + 1) &&
-    parsed.dayOfWeek.includes(d.getUTCDay())
+    parsed.minute.includes(d.getMinutes()) &&
+    parsed.hour.includes(d.getHours()) &&
+    parsed.dayOfMonth.includes(d.getDate()) &&
+    parsed.month.includes(d.getMonth() + 1) &&
+    parsed.dayOfWeek.includes(d.getDay())
   );
 }
 
@@ -78,8 +86,9 @@ function matchesCron(parsed: ParsedCron, d: Date): boolean {
  * Enumerate cron slots (as ms timestamps) that fell between `afterMs`
  * (exclusive) and `beforeMs` (exclusive), up to `cap` entries.
  *
- * The walk starts at the first whole UTC-minute strictly after `afterMs`
- * and stops at the first whole UTC-minute at-or-after `beforeMs`.
+ * The walk starts at the first whole minute strictly after `afterMs` and
+ * stops at the first whole minute at-or-after `beforeMs`. Each minute is
+ * matched in local time (see {@link matchesCron}).
  *
  * @param expr     5-field cron expression (node-cron format).
  * @param afterMs  Lower bound, exclusive (last-fired timestamp or 0).

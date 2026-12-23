@@ -43,6 +43,7 @@ vi.mock('../../agent/daemon.js', () => ({
     unregisterTask: vi.fn(),
     tickOnce: vi.fn(),
     fireOnStart: vi.fn(async () => []),
+    backfillOnStart: vi.fn(async () => new Map()),
     stop: vi.fn(async () => undefined),
   })),
 }));
@@ -323,6 +324,51 @@ describe('afk daemon (CLI integration)', () => {
     expect(mainTask?.command).toBe('/my-task --auto');
     expect(mainTask?.trigger).toBe('cron');
     expect(mainTask?.cronExpression).toBe('0 */6 * * *');
+  });
+
+  // PR #6009 review: backfillOnStart() was defined but never called from the
+  // startup path, so outages still wrote no `missed` telemetry rows.
+  it('backfills missed cron slots at startup (cron trigger)', async () => {
+    await runDaemon('--task', '/my-task --auto', '--cron', '0 */6 * * *');
+
+    const handle = await mockStartDaemon.mock.results[0]?.value;
+    expect(handle.backfillOnStart).toHaveBeenCalledOnce();
+    expect(handle.fireOnStart).not.toHaveBeenCalled();
+  });
+
+  it('backfills missed cron slots BEFORE firing sessionstart tasks', async () => {
+    await runDaemon('--task', '/my-task', '--trigger', 'both', '--cron', '0 9 * * *');
+
+    const handle = await mockStartDaemon.mock.results[0]?.value;
+    expect(handle.backfillOnStart).toHaveBeenCalledOnce();
+    expect(handle.fireOnStart).toHaveBeenCalledOnce();
+    expect(handle.backfillOnStart.mock.invocationCallOrder[0]).toBeLessThan(
+      handle.fireOnStart.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('a failing backfill does not abort daemon startup', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    mockStartDaemon.mockImplementationOnce(async () => ({
+      port: 7777,
+      host: '127.0.0.1',
+      scheduler: { getInFlightTasks: () => [] },
+      registerTask: vi.fn(),
+      unregisterTask: vi.fn(),
+      tickOnce: vi.fn(),
+      fireOnStart: vi.fn(async () => []),
+      backfillOnStart: vi.fn(async () => { throw new Error('telemetry unreadable'); }),
+      stop: vi.fn(async () => undefined),
+    }) as unknown as Awaited<ReturnType<typeof startDaemon>>);
+
+    await runDaemon('--task', '/my-task');
+    const output = logSpy.mock.calls.map((c) => String(c[0])).join('\n');
+    logSpy.mockRestore();
+
+    const handle = await mockStartDaemon.mock.results[0]?.value;
+    expect(handle.fireOnStart).toHaveBeenCalledOnce();
+    expect(output).toContain('missed-slot backfill failed: telemetry unreadable');
+    expect(output).toContain('Daemon listening');
   });
 
   it('errors when --cron is provided but no task is configured', async () => {
@@ -694,6 +740,9 @@ describe('registerDaemonCrashHandlers', () => {
         unregisterTask: vi.fn(),
         tickOnce: vi.fn(),
         fireOnStart: vi.fn(async () => []),
+      backfillOnStart: vi.fn(async () => new Map()),
+        backfillOnStart: vi.fn(async () => new Map()),
+    backfillOnStart: vi.fn(async () => new Map()),
         stop: vi.fn(async () => undefined),
       } as unknown as Awaited<ReturnType<typeof startDaemon>>;
     });
@@ -722,6 +771,8 @@ describe('registerDaemonCrashHandlers', () => {
       unregisterTask: vi.fn(),
       tickOnce: vi.fn(),
       fireOnStart: vi.fn(async () => []),
+      backfillOnStart: vi.fn(async () => new Map()),
+    backfillOnStart: vi.fn(async () => new Map()),
       stop: vi.fn(async () => undefined),
     }) as unknown as Awaited<ReturnType<typeof startDaemon>>);
 

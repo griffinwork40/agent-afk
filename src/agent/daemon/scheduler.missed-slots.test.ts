@@ -84,6 +84,15 @@ function makeTask(overrides: Partial<ScheduledTask> = {}): ScheduledTask {
   };
 }
 
+/**
+ * ISO string for a LOCAL wall-clock time. Cron slots are matched in the
+ * host's local zone (node-cron's default), so fixtures are written as local
+ * times (no `Z`) to keep these tests independent of the runner's TZ.
+ */
+function iso(localDateTime: string): string {
+  return new Date(Date.parse(localDateTime)).toISOString();
+}
+
 /** Write a minimal telemetry row for a task at a given ISO timestamp. */
 function writeTelemetryRow(path: string, taskId: string, triggeredAt: string, status = 'success'): void {
   const row: Partial<TelemetryRecord> = { taskId, triggeredAt, status: status as TelemetryRecord['status'], command: 'run digest', trigger: 'cron', durationMs: 100 };
@@ -101,43 +110,43 @@ describe('enumerateMissedSlots', () => {
   });
 
   it('returns empty array for a window narrower than one minute', () => {
-    const base = Date.parse('2026-12-22T09:00:00Z');
+    const base = Date.parse('2026-12-22T09:00:00');
     expect(enumerateMissedSlots('0 9 * * *', base, base + 59_000, 24)).toEqual([]);
   });
 
   it('detects a single missed daily slot', () => {
-    // Last fired: Dec 20 09:00 UTC; now: Dec 21 09:30 UTC → one missed slot on Dec 21
-    const after = Date.parse('2026-12-20T09:00:00Z');
-    const before = Date.parse('2026-12-21T09:30:00Z');
+    // Last fired: Dec 20 09:00 local; now: Dec 21 09:30 local → one missed slot on Dec 21
+    const after = Date.parse('2026-12-20T09:00:00');
+    const before = Date.parse('2026-12-21T09:30:00');
     const slots = enumerateMissedSlots('0 9 * * *', after, before, 24);
     expect(slots).toHaveLength(1);
-    expect(new Date(slots[0]!).toISOString()).toBe('2026-12-21T09:00:00.000Z');
+    expect(new Date(slots[0]!).toISOString()).toBe(iso('2026-12-21T09:00:00'));
   });
 
   it('detects multiple missed daily slots', () => {
     // Last fired: Dec 20 09:00; now: Dec 23 10:00 → Dec 21, Dec 22, Dec 23 09:00
-    const after = Date.parse('2026-12-20T09:00:00Z');
-    const before = Date.parse('2026-12-23T10:00:00Z');
+    const after = Date.parse('2026-12-20T09:00:00');
+    const before = Date.parse('2026-12-23T10:00:00');
     const slots = enumerateMissedSlots('0 9 * * *', after, before, 24);
     expect(slots).toHaveLength(3);
-    expect(new Date(slots[0]!).toISOString()).toBe('2026-12-21T09:00:00.000Z');
-    expect(new Date(slots[2]!).toISOString()).toBe('2026-12-23T09:00:00.000Z');
+    expect(new Date(slots[0]!).toISOString()).toBe(iso('2026-12-21T09:00:00'));
+    expect(new Date(slots[2]!).toISOString()).toBe(iso('2026-12-23T09:00:00'));
   });
 
   it('detects multiple missed every-5-min slots', () => {
     // Last fired: 09:00; now: 09:20 → 09:05, 09:10, 09:15
-    const after = Date.parse('2026-12-22T09:00:00Z');
-    const before = Date.parse('2026-12-22T09:20:00Z');
+    const after = Date.parse('2026-12-22T09:00:00');
+    const before = Date.parse('2026-12-22T09:20:00');
     const slots = enumerateMissedSlots('*/5 * * * *', after, before, 24);
     expect(slots).toHaveLength(3);
-    expect(new Date(slots[0]!).toISOString()).toBe('2026-12-22T09:05:00.000Z');
-    expect(new Date(slots[2]!).toISOString()).toBe('2026-12-22T09:15:00.000Z');
+    expect(new Date(slots[0]!).toISOString()).toBe(iso('2026-12-22T09:05:00'));
+    expect(new Date(slots[2]!).toISOString()).toBe(iso('2026-12-22T09:15:00'));
   });
 
   it('caps results at the specified cap', () => {
     // 7-day gap on a minutely task would produce 10 080 slots — cap at 24
-    const after = Date.parse('2026-12-15T00:00:00Z');
-    const before = Date.parse('2026-12-22T00:00:00Z');
+    const after = Date.parse('2026-12-15T00:00:00');
+    const before = Date.parse('2026-12-22T00:00:00');
     const slots = enumerateMissedSlots('* * * * *', after, before, 24);
     expect(slots).toHaveLength(24);
   });
@@ -148,22 +157,37 @@ describe('enumerateMissedSlots', () => {
 
   it('excludes the beforeMs boundary (the current minute is not yet missed)', () => {
     // nowMs is exactly on the slot — that slot has not *missed*, it is *now*
-    const after = Date.parse('2026-12-20T09:00:00Z');
-    const before = Date.parse('2026-12-22T09:00:00Z'); // exactly the slot
+    const after = Date.parse('2026-12-20T09:00:00');
+    const before = Date.parse('2026-12-22T09:00:00'); // exactly the slot
     const slots = enumerateMissedSlots('0 9 * * *', after, before, 24);
     // Dec 21 09:00 is missed; Dec 22 09:00 is excluded (== beforeMs / now)
     expect(slots).toHaveLength(1);
-    expect(new Date(slots[0]!).toISOString()).toBe('2026-12-21T09:00:00.000Z');
+    expect(new Date(slots[0]!).toISOString()).toBe(iso('2026-12-21T09:00:00'));
   });
 
   it('excludes the afterMs boundary (already fired)', () => {
     // The slot at exactly afterMs already fired — do not re-report it
-    const after = Date.parse('2026-12-21T09:00:00Z');
-    const before = Date.parse('2026-12-22T09:30:00Z');
+    const after = Date.parse('2026-12-21T09:00:00');
+    const before = Date.parse('2026-12-22T09:30:00');
     const slots = enumerateMissedSlots('0 9 * * *', after, before, 24);
     // Only Dec 22 09:00 is missed
     expect(slots).toHaveLength(1);
-    expect(new Date(slots[0]!).toISOString()).toBe('2026-12-22T09:00:00.000Z');
+    expect(new Date(slots[0]!).toISOString()).toBe(iso('2026-12-22T09:00:00'));
+  });
+
+  // Review finding (PR #6009): node-cron fires in local time (no `timezone`
+  // option), so slots must be matched in local time, not UTC.
+  it('matches slots in local time, not UTC (non-UTC host)', () => {
+    vi.stubEnv('TZ', 'America/New_York');
+    try {
+      // 09:00 New York in December (EST, UTC-5) is 14:00 UTC.
+      const after = Date.parse('2026-12-20T15:00:00Z');
+      const before = Date.parse('2026-12-21T15:00:00Z');
+      const slots = enumerateMissedSlots('0 9 * * *', after, before, 24);
+      expect(slots.map((ms) => new Date(ms).toISOString())).toEqual(['2026-12-21T14:00:00.000Z']);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('returns empty for an unparseable expression without throwing', () => {
@@ -172,8 +196,8 @@ describe('enumerateMissedSlots', () => {
   });
 
   it('returns slots in ascending order', () => {
-    const after = Date.parse('2026-12-20T09:00:00Z');
-    const before = Date.parse('2026-12-22T10:00:00Z');
+    const after = Date.parse('2026-12-20T09:00:00');
+    const before = Date.parse('2026-12-22T10:00:00');
     const slots = enumerateMissedSlots('0 9 * * *', after, before, 24);
     for (let i = 1; i < slots.length; i++) {
       expect(slots[i]!).toBeGreaterThan(slots[i - 1]!);
@@ -186,7 +210,7 @@ describe('enumerateMissedSlots', () => {
 // ---------------------------------------------------------------------------
 
 describe('makeMissedSlotRecord', () => {
-  const SLOT_MS = Date.parse('2026-12-21T09:00:00Z');
+  const SLOT_MS = Date.parse('2026-12-21T09:00:00');
 
   it('returns status:skipped with skipReason:missed', () => {
     const record = makeMissedSlotRecord(makeTask(), SLOT_MS);
@@ -255,12 +279,12 @@ describe('backfillMissedSlots', () => {
 
   it('writes missed rows for each gap slot', async () => {
     // Last run: Dec 20 09:00; now: Dec 22 09:30 → two missed slots
-    writeTelemetryRow(telemetryPath, 'daily-digest', '2026-12-20T09:00:00.000Z');
+    writeTelemetryRow(telemetryPath, 'daily-digest', iso('2026-12-20T09:00:00'));
 
     const written: TelemetryRecord[] = [];
     const count = await backfillMissedSlots({
       task: makeTask(),
-      nowMs: Date.parse('2026-12-22T09:30:00Z'),
+      nowMs: Date.parse('2026-12-22T09:30:00'),
       telemetryPath,
       writeTelemetry: (r) => { written.push(r); },
     });
@@ -268,14 +292,14 @@ describe('backfillMissedSlots', () => {
     expect(count).toBe(2);
     expect(written).toHaveLength(2);
     expect(written[0]!.skipReason).toBe('missed');
-    expect(written[0]!.triggeredAt).toBe('2026-12-21T09:00:00.000Z');
-    expect(written[1]!.triggeredAt).toBe('2026-12-22T09:00:00.000Z');
+    expect(written[0]!.triggeredAt).toBe(iso('2026-12-21T09:00:00'));
+    expect(written[1]!.triggeredAt).toBe(iso('2026-12-22T09:00:00'));
   });
 
   it('returns 0 when no prior telemetry exists (never-run task)', async () => {
     const count = await backfillMissedSlots({
       task: makeTask(),
-      nowMs: Date.parse('2026-12-22T09:30:00Z'),
+      nowMs: Date.parse('2026-12-22T09:30:00'),
       telemetryPath,
       writeTelemetry: () => {},
     });
@@ -284,10 +308,10 @@ describe('backfillMissedSlots', () => {
 
   it('returns 0 when no slots fell in the gap', async () => {
     // Last run was 10 minutes ago on a daily task — no missed slots
-    writeTelemetryRow(telemetryPath, 'daily-digest', '2026-12-22T09:00:00.000Z');
+    writeTelemetryRow(telemetryPath, 'daily-digest', iso('2026-12-22T09:00:00'));
     const count = await backfillMissedSlots({
       task: makeTask(),
-      nowMs: Date.parse('2026-12-22T09:10:00Z'),
+      nowMs: Date.parse('2026-12-22T09:10:00'),
       telemetryPath,
       writeTelemetry: () => {},
     });
@@ -296,11 +320,11 @@ describe('backfillMissedSlots', () => {
 
   it('caps at MISSED_BACKFILL_CAP rows even for a long outage', async () => {
     // 30-day gap on a daily task → 29 slots, capped at 24
-    writeTelemetryRow(telemetryPath, 'daily-digest', '2026-11-21T09:00:00.000Z');
+    writeTelemetryRow(telemetryPath, 'daily-digest', iso('2026-11-21T09:00:00'));
     const written: TelemetryRecord[] = [];
     const count = await backfillMissedSlots({
       task: makeTask(),
-      nowMs: Date.parse('2026-12-22T09:30:00Z'),
+      nowMs: Date.parse('2026-12-22T09:30:00'),
       telemetryPath,
       writeTelemetry: (r) => { written.push(r); },
     });
@@ -310,9 +334,9 @@ describe('backfillMissedSlots', () => {
 
   it('is idempotent: a second call does not duplicate rows', async () => {
     // First backfill writes rows into the telemetry file.
-    writeTelemetryRow(telemetryPath, 'daily-digest', '2026-12-20T09:00:00.000Z');
+    writeTelemetryRow(telemetryPath, 'daily-digest', iso('2026-12-20T09:00:00'));
 
-    const nowMs = Date.parse('2026-12-22T09:30:00Z');
+    const nowMs = Date.parse('2026-12-22T09:30:00');
 
     // First pass: writes 2 missed rows to the telemetry file directly.
     const firstWritten: TelemetryRecord[] = [];
@@ -341,10 +365,10 @@ describe('backfillMissedSlots', () => {
   });
 
   it('skips tasks with no cronExpression', async () => {
-    writeTelemetryRow(telemetryPath, 'runat-task', '2026-12-20T09:00:00.000Z');
+    writeTelemetryRow(telemetryPath, 'runat-task', iso('2026-12-20T09:00:00'));
     const count = await backfillMissedSlots({
       task: makeTask({ cronExpression: undefined, trigger: 'cron' }),
-      nowMs: Date.parse('2026-12-22T09:30:00Z'),
+      nowMs: Date.parse('2026-12-22T09:30:00'),
       telemetryPath,
       writeTelemetry: () => { throw new Error('should not be called'); },
     });
@@ -352,10 +376,10 @@ describe('backfillMissedSlots', () => {
   });
 
   it('skips sessionstart-only tasks', async () => {
-    writeTelemetryRow(telemetryPath, 'ss-task', '2026-12-20T09:00:00.000Z');
+    writeTelemetryRow(telemetryPath, 'ss-task', iso('2026-12-20T09:00:00'));
     const count = await backfillMissedSlots({
       task: makeTask({ trigger: 'sessionstart', cronExpression: undefined }),
-      nowMs: Date.parse('2026-12-22T09:30:00Z'),
+      nowMs: Date.parse('2026-12-22T09:30:00'),
       telemetryPath,
       writeTelemetry: () => { throw new Error('should not be called'); },
     });
@@ -363,11 +387,11 @@ describe('backfillMissedSlots', () => {
   });
 
   it('uses a custom cap when provided', async () => {
-    writeTelemetryRow(telemetryPath, 'daily-digest', '2026-11-21T09:00:00.000Z');
+    writeTelemetryRow(telemetryPath, 'daily-digest', iso('2026-11-21T09:00:00'));
     const written: TelemetryRecord[] = [];
     const count = await backfillMissedSlots({
       task: makeTask(),
-      nowMs: Date.parse('2026-12-22T09:30:00Z'),
+      nowMs: Date.parse('2026-12-22T09:30:00'),
       telemetryPath,
       writeTelemetry: (r) => { written.push(r); },
       cap: 3,
@@ -398,9 +422,9 @@ describe('CronScheduler.backfillOnStart()', () => {
 
   it('writes missed rows for all registered cron tasks with gaps', async () => {
     // Seed telemetry: last run was two days ago at 09:00
-    writeTelemetryRow(telemetryPath, 'morning-task', '2026-12-20T09:00:00.000Z');
+    writeTelemetryRow(telemetryPath, 'morning-task', iso('2026-12-20T09:00:00'));
 
-    const nowMs = Date.parse('2026-12-22T09:30:00Z');
+    const nowMs = Date.parse('2026-12-22T09:30:00');
     const scheduler = new CronScheduler({ telemetryPath, now: () => nowMs });
 
     scheduler.register({
@@ -421,17 +445,17 @@ describe('CronScheduler.backfillOnStart()', () => {
       .map((l) => JSON.parse(l) as TelemetryRecord)
       .filter((r) => r.taskId === 'morning-task' && r.skipReason === 'missed');
     expect(missedRows).toHaveLength(2);
-    expect(missedRows[0]!.triggeredAt).toBe('2026-12-21T09:00:00.000Z');
-    expect(missedRows[1]!.triggeredAt).toBe('2026-12-22T09:00:00.000Z');
+    expect(missedRows[0]!.triggeredAt).toBe(iso('2026-12-21T09:00:00'));
+    expect(missedRows[1]!.triggeredAt).toBe(iso('2026-12-22T09:00:00'));
 
     await scheduler.stop();
   });
 
   it('returns empty map when no tasks have gaps', async () => {
     // Last run was 10 minutes ago — no missed slots on a daily task
-    writeTelemetryRow(telemetryPath, 'morning-task', '2026-12-22T09:00:00.000Z');
+    writeTelemetryRow(telemetryPath, 'morning-task', iso('2026-12-22T09:00:00'));
 
-    const nowMs = Date.parse('2026-12-22T09:10:00Z');
+    const nowMs = Date.parse('2026-12-22T09:10:00');
     const scheduler = new CronScheduler({ telemetryPath, now: () => nowMs });
 
     scheduler.register({
@@ -449,9 +473,9 @@ describe('CronScheduler.backfillOnStart()', () => {
   });
 
   it('skips sessionstart-only tasks', async () => {
-    writeTelemetryRow(telemetryPath, 'ss-task', '2026-12-20T09:00:00.000Z');
+    writeTelemetryRow(telemetryPath, 'ss-task', iso('2026-12-20T09:00:00'));
 
-    const nowMs = Date.parse('2026-12-22T09:30:00Z');
+    const nowMs = Date.parse('2026-12-22T09:30:00');
     const scheduler = new CronScheduler({ telemetryPath, now: () => nowMs });
 
     scheduler.register({
@@ -468,10 +492,10 @@ describe('CronScheduler.backfillOnStart()', () => {
   });
 
   it('handles multiple tasks independently', async () => {
-    writeTelemetryRow(telemetryPath, 'task-a', '2026-12-20T09:00:00.000Z');
-    writeTelemetryRow(telemetryPath, 'task-b', '2026-12-21T14:00:00.000Z');
+    writeTelemetryRow(telemetryPath, 'task-a', iso('2026-12-20T09:00:00'));
+    writeTelemetryRow(telemetryPath, 'task-b', iso('2026-12-21T14:00:00'));
 
-    const nowMs = Date.parse('2026-12-22T15:00:00Z');
+    const nowMs = Date.parse('2026-12-22T15:00:00');
     const scheduler = new CronScheduler({ telemetryPath, now: () => nowMs });
 
     scheduler.register({ taskId: 'task-a', command: 'a', trigger: 'cron', cronExpression: '0 9 * * *', executor: 'shell' });
