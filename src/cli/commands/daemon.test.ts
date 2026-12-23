@@ -740,9 +740,7 @@ describe('registerDaemonCrashHandlers', () => {
         unregisterTask: vi.fn(),
         tickOnce: vi.fn(),
         fireOnStart: vi.fn(async () => []),
-      backfillOnStart: vi.fn(async () => new Map()),
         backfillOnStart: vi.fn(async () => new Map()),
-    backfillOnStart: vi.fn(async () => new Map()),
         stop: vi.fn(async () => undefined),
       } as unknown as Awaited<ReturnType<typeof startDaemon>>;
     });
@@ -772,7 +770,6 @@ describe('registerDaemonCrashHandlers', () => {
       tickOnce: vi.fn(),
       fireOnStart: vi.fn(async () => []),
       backfillOnStart: vi.fn(async () => new Map()),
-    backfillOnStart: vi.fn(async () => new Map()),
       stop: vi.fn(async () => undefined),
     }) as unknown as Awaited<ReturnType<typeof startDaemon>>);
 
