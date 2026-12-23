@@ -110,7 +110,9 @@ export interface AtomicWriteOptions {
    * call resolves `false` instead of `true`.
    *
    * Invariant: when set, the guard and the rename run SYNCHRONOUSLY in one
-   * event-loop tick (`renameSync`, no Windows retry loop). An async rename is
+   * event-loop tick (`renameSync`). A transient Windows rename error is retried
+   * after a delay, and every attempt evaluates the guard again in the same tick
+   * as its rename, so a retry can never commit on a stale check. An async rename is
    * dispatched to the threadpool, so other JS on this thread (e.g. a
    * synchronous unlink of `dest`) could run between the guard and the syscall
    * and the rename would resurrect a file the guard just saw. With the sync
@@ -295,6 +297,8 @@ export function atomicWriteFile(
  */
 export interface _AtomicWriteAsyncTestInternals {
   renameFn?: (from: string, to: string) => Promise<void>;
+  /** Replaces `renameSync` on the `commitGuard` path. */
+  renameSyncFn?: (from: string, to: string) => void;
   platform?: string;
 }
 
@@ -337,13 +341,17 @@ export async function atomicWriteFileAsync(
     // Commit point: an abort that landed after the temp write must not rename.
     opts.signal?.throwIfAborted();
     if (opts.commitGuard !== undefined) {
-      // Same tick: see the `commitGuard` invariant.
-      if (!opts.commitGuard()) {
-        await rm(tmp, { force: true });
-        return false;
-      }
-      renameSync(tmp, dest);
-      return true;
+      const guard = opts.commitGuard;
+      const commit = _testInternals?.renameSyncFn ?? renameSync;
+      let committed = false;
+      // Same tick: no await between guard and rename. See the `commitGuard` invariant.
+      await renameWithRetry(tmp, dest, undefined, _platform, async (from, to) => {
+        if (!guard()) return;
+        commit(from, to);
+        committed = true;
+      });
+      if (!committed) await rm(tmp, { force: true });
+      return committed;
     }
     await renameWithRetry(tmp, dest, undefined, _platform, _renameFn);
     return true;

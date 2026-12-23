@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, existsSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { rmSyncRetry } from '../__test-utils__/rm-sync-retry.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -564,4 +564,28 @@ describe('atomicWriteFileAsync commitGuard', () => {
     expect(await atomicWriteFileAsync(dest, 'x', { commitGuard: () => existsSync(dest) })).toBe(false);
     expect(readdirSync(dir)).toEqual([]);
   });
+
+  it.each(['commits after a retry', 'drops the write when the file goes away before the retry'])(
+    'Windows sharing violation: %s', async (outcome) => {
+      const removed = outcome.startsWith('drops');
+      const dest = join(dir, 'f.json');
+      writeFileSync(dest, 'old');
+      let attempts = 0;
+      const internals: _AtomicWriteAsyncTestInternals = {
+        platform: 'win32',
+        renameSyncFn: (from, to) => {
+          if (++attempts === 1) {
+            if (removed) rmSync(dest);
+            throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
+          }
+          renameSync(from, to);
+        },
+      };
+      const written = await atomicWriteFileAsync(dest, 'new', { commitGuard: () => existsSync(dest) }, internals);
+      expect(written).toBe(!removed);
+      expect(attempts).toBe(removed ? 1 : 2);
+      expect(readdirSync(dir)).toEqual(removed ? [] : ['f.json']);
+      if (!removed) expect(readFileSync(dest, 'utf8')).toBe('new');
+    },
+  );
 });
