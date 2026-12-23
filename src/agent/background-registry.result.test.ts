@@ -62,7 +62,7 @@ describe('extractOutputText — blocked banner (item 4, #5934)', () => {
   it('returns the error string for a failed job and ignores blocked detection', () => {
     const result = buildResultFromMessage('sub-fail', 'failed', msg(''), undefined);
     // Override with a real error field (buildResultFromMessage doesn't set error on 'failed' status)
-    const withError = { ...result, error: { name: 'Error', message: 'something went wrong' } };
+    const withError = { ...result, error: new Error('something went wrong') };
     const out = extractOutputText(withError, 'failed');
     expect(out).toContain('Subagent failed');
     expect(out).toContain('something went wrong');
