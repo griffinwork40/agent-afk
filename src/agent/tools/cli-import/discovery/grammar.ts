@@ -40,7 +40,15 @@ export function resolveLimits(partial: Partial<ProbeLimits> | undefined): ProbeL
   return out;
 }
 
-/** Minimal, fixed child environment. Nothing is inherited from the parent. */
+/**
+ * Minimal, fixed child environment. Nothing is inherited from the parent.
+ *
+ * Windows caveat: libuv re-injects a set of required variables
+ * (`PATH`, `USERPROFILE`, `USERNAME`, `SYSTEMROOT`, `TEMP`, etc.) into the
+ * child environment even when they are absent from the supplied env block
+ * (`uv_spawn` required_vars).  The minimal-env contract is therefore weaker
+ * on Windows — those extra keys will appear in the child's `process.env`.
+ */
 export const PROBE_ENV: Readonly<Record<string, string>> = Object.freeze({
   LC_ALL: 'C',
   NO_COLOR: '1',
