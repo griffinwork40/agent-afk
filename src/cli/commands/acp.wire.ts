@@ -141,6 +141,14 @@ export interface TranslatorState {
    * emitted. Prevents re-emission on subsequent assistant message chunks.
    */
   titleEmitted?: boolean;
+  /**
+   * A3: accumulates content-chunk text across streamed chunks until the first
+   * sentence boundary is found. Allows a sentence split across two chunks
+   * (e.g. "Hello, world" + ". More text.") to still produce a title.
+   * Capped at 2000 characters (matches the scan cap in extractSessionTitle).
+   * Cleared once titleEmitted is set.
+   */
+  titleAccum?: string;
 }
 export interface TranslatorContext { cwd: string }
 export type TurnMetadata = ResponseMetadata;

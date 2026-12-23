@@ -306,6 +306,47 @@ describe('A3: session title from first assistant message', () => {
       expect(extractSessionTitle("She said 'bye.' Then left.")).toBe("She said 'bye.'");
       expect(extractSessionTitle('Done.] More text.')).toBe('Done.]');
     });
+    it('item1: scan cap — input longer than 2000 chars is not scanned past the cap', () => {
+      // A real sentence beyond the 2000-char cap must NOT be returned.
+      const beyond = 'x'.repeat(2010) + '. Found this.';
+      expect(extractSessionTitle(beyond)).toBeUndefined();
+      // A sentence within the cap is still found.
+      const within = 'Hello world. ' + 'x'.repeat(2010);
+      expect(extractSessionTitle(within)).toBe('Hello world.');
+    });
+    it('item1: scan cap — worst-case quadratic input completes in linear time', () => {
+      // 'Dr. ' repeated 25 000 times = 100 000 chars. Without the 2000-char cap
+      // this takes ~3 s. With the cap it must finish well under 100 ms.
+      const text = 'Dr. '.repeat(25000);
+      const start = Date.now();
+      extractSessionTitle(text);
+      expect(Date.now() - start).toBeLessThan(100);
+    });
+    it('item2: truncation uses grapheme clusters — ZWJ emoji is never split', () => {
+      // family ZWJ emoji = U+1F468 U+200D U+1F469 U+200D U+1F466 (5 code points, 1 grapheme)
+      // 116 ASCII + ZWJ-family (5 cp, 1 grapheme) + 10 'y' + '.' = 128 graphemes total.
+      // Slice at 117 graphemes lands on the ZWJ cluster (grapheme 116, 0-based).
+      // Old code-point-based cut would split it; new grapheme-based cut keeps it whole.
+      const zwj = '\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F466}';
+      const input = 'x'.repeat(116) + zwj + 'y'.repeat(10) + '.';
+      const result = extractSessionTitle(input);
+      expect(result).toBeDefined();
+      expect(result).toMatch(/\u2026$/);
+      // The grapheme immediately before '…' must be the intact ZWJ cluster.
+      const seg = new Intl.Segmenter('en', { granularity: 'grapheme' });
+      const graphemes = [...seg.segment(result ?? '')].map(s => s.segment);
+      const beforeEllipsis = graphemes[graphemes.length - 2] ?? '';
+      expect(beforeEllipsis).toBe(zwj);
+    });
+    it('item2: truncation trims trailing space before ellipsis', () => {
+      // 116 'x' + ' ' + 'y'.repeat(10) + '.' = 128 graphemes; slice at 117 graphemes
+      // lands on the space, so without trimEnd() the result would be 'xxx… ' before '…'.
+      const input2 = 'x'.repeat(116) + ' ' + 'y'.repeat(10) + '.';
+      const result2 = extractSessionTitle(input2);
+      expect(result2).toBeDefined();
+      expect(result2).toMatch(/\u2026$/);
+      expect(result2).not.toMatch(/ \u2026$/); // no space immediately before ellipsis
+    });
   });
 
   describe('translateOutputEvent session_info_update emission', () => {
@@ -341,10 +382,26 @@ describe('A3: session title from first assistant message', () => {
     });
     it('emits session_info_update on the first content chunk that has a sentence, even if earlier chunks lacked one', () => {
       const st = createTranslatorState();
+      // Chunks are raw streamed tokens — no implicit space between them.
+      // The accumulated text is 'Still goingNow done. Rest follows.' and the
+      // title is extracted from the full accumulation (item 5 fix).
       checked(emit(st, { type: 'content', content: 'Still going' }));
       const updates = checked(emit(st, { type: 'content', content: 'Now done. Rest follows.' }));
       expect(updates).toHaveLength(2);
-      expect(updates[1]).toEqual({ sessionUpdate: 'session_info_update', title: 'Now done.' });
+      expect(updates[1]).toEqual({ sessionUpdate: 'session_info_update', title: 'Still goingNow done.' });
+    });
+    it('emits session_info_update when a sentence is split across two chunks', () => {
+      // Item 5: a sentence boundary that falls mid-stream (e.g. "Hello, world" in
+      // chunk 1 and ". More text." in chunk 2) previously gave no title. The
+      // accumulator now detects it.
+      const st = createTranslatorState();
+      expect(checked(emit(st, { type: 'content', content: 'Hello, world' }))).toHaveLength(1);
+      expect(st.titleEmitted).toBeUndefined();
+      const updates = checked(emit(st, { type: 'content', content: '. More text.' }));
+      expect(updates).toHaveLength(2);
+      expect(updates[1]).toEqual({ sessionUpdate: 'session_info_update', title: 'Hello, world.' });
+      expect(st.titleEmitted).toBe(true);
+      expect(st.titleAccum).toBeUndefined();
     });
     it('titleEmitted is sticky across turns — session_info_update is never re-emitted on a subsequent turn', () => {
       // A3 invariant: one title per session lifetime. Even after finishTurn resets

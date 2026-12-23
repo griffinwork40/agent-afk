@@ -98,37 +98,51 @@ const ABBREV_TOKENS = /^(Dr|Mr|Mrs|Ms|Prof|Rev|Gen|Gov|Sgt|Sr|Jr|St|vs|etc|Vol|C
  * A3: Extract a session title from the first sentence of the first assistant
  * message. Returns the title string if a sentence boundary is found in `text`,
  * otherwise undefined. A sentence ends at `.`, `!`, or `?` followed by
- * whitespace or end-of-string. Periods after abbreviations (Dr., e.g.) and
- * decimals (1.0) are skipped; a leading list marker (e.g. `1. item`) is also
- * skipped. Only a leading bare digit token is treated as a list marker.
- * The result is trimmed to 118 visible units: 117 Unicode code points + `…`.
+ * whitespace, a closing quote/bracket (`'"'"'"\u2018\u2019\u201c\u201d)\]}`) or
+ * end-of-string; CJK full-stop terminators (`\u3002\uff01\uff1f`) are
+ * self-delimiting. Periods after abbreviations (Dr., e.g.) and decimals (1.0)
+ * are skipped; a leading list marker (e.g. `1. item`) is also skipped. Only a
+ * leading bare digit token is treated as a list marker.
+ * The result is trimmed to 118 visible units: 117 Unicode grapheme clusters + `…`.
+ * Note: `etc` is in ABBREV_TOKENS, so a real sentence ending in "etc." merges
+ * with the next one. This is a deliberate trade-off (false negatives preferred
+ * over false positives for common abbreviations).
  */
 export function extractSessionTitle(text: string): string | undefined {
+  // Cap the scan to the first 2000 characters. The input is one streamed chunk
+  // and a real sentence always starts within the opening prose; without a cap
+  // the rejected-period loop over text.slice(0, idx) is O(n²) in the worst
+  // case (e.g. 'Dr. ' repeated): 100 k chars → ~3 s, 400 k chars → ~53 s.
+  const scanText = text.length > 2000 ? text.slice(0, 2000) : text;
   // Walk each potential sentence terminator and accept the first real one.
   const re = /[.!?\u3002\uff01\uff1f]/g;
   let match: RegExpExecArray | null;
-  while ((match = re.exec(text)) !== null) {
+  while ((match = re.exec(scanText)) !== null) {
     const idx = match.index;
-    const after = text[idx + 1];
+    const after = scanText[idx + 1];
     const isCjk = /^[\u3002\uff01\uff1f]$/.test(match[0]);
     // CJK terminators are self-delimiting (no after-char requirement).
     // ASCII terminators must be followed by whitespace, a closing quote/bracket, or end-of-string.
     if (!isCjk && after !== undefined && !/[\s'"\u2018\u2019\u201c\u201d\)\]\}]/.test(after)) continue;
     // If the char after the terminator is a closing quote/bracket, include it in the candidate.
     const closeChar = !isCjk && after !== undefined && /['"\u2018\u2019\u201c\u201d\)\]\}]/.test(after) ? after : '';
-    const candidate = (text.slice(0, idx + 1) + closeChar).trim();
+    const candidate = (scanText.slice(0, idx + 1) + closeChar).trim();
     if (candidate.length === 0 || !/[\p{L}\p{N}]/u.test(candidate)) continue;
     // For '.', reject abbreviation / decimal / list-marker patterns.
     if (match[0] === '.') {
-      const before = text.slice(0, idx);
+      const before = scanText.slice(0, idx);
       const tokenMatch = /(\S+)$/.exec(before);
       const token = tokenMatch?.[1] ?? '';
       if (/^\d+$/.test(token) && before.trim() === token) continue; // leading list marker: "1. item"
       if (/\.\w$/.test(token)) continue;           // dotted abbrev: e.g  i.e  a.m
       if (ABBREV_TOKENS.test(token)) continue;     // known abbreviations
     }
-    const cps = [...candidate];
-    return cps.length <= 120 ? candidate : cps.slice(0, 117).join('') + '\u2026';
+    // Truncate at 117 grapheme clusters (not code points) so ZWJ emoji and
+    // combining-mark sequences are never split. trimEnd() removes any trailing
+    // space that would otherwise appear immediately before `…`.
+    const graphemes = [...new Intl.Segmenter().segment(candidate)];
+    if (graphemes.length <= 120) return candidate;
+    return graphemes.slice(0, 117).map(s => s.segment).join('').trimEnd() + '\u2026';
   }
   return undefined;
 }
@@ -151,13 +165,19 @@ export function translateOutputEvent(ev: OutputEvent, st: TranslatorState, ctx: 
       // A3: emit session_info_update with the session title on the first
       // assistant message chunk that completes a sentence. Thinking chunks
       // are skipped — only visible content shapes the conversation title.
+      // Accumulate across chunks so a sentence split at a chunk boundary
+      // (e.g. "Hello, world" + ". More.") still produces a title.
       if (chunk.type === 'content' && !st.titleEmitted) {
-        const title = extractSessionTitle(chunk.content);
+        const prev = st.titleAccum ?? '';
+        const accum = prev.length < 2000 ? prev + chunk.content : prev;
+        const title = extractSessionTitle(accum);
         if (title !== undefined) {
           st.titleEmitted = true;
+          st.titleAccum = undefined;
           const titleUpdate: SessionInfoUpdate = { sessionUpdate: 'session_info_update', title };
           return [update, titleUpdate];
         }
+        st.titleAccum = accum.length > 2000 ? accum.slice(0, 2000) : accum;
       }
       return [update];
     }
