@@ -39,6 +39,17 @@ describe('apiFetch timeout', () => {
     await expect(p).rejects.toMatchObject({ name: 'AbortError' });
   });
 
+  it('an already-aborted signal is an AbortError, not a timeout', async () => {
+    // fetch mock that also rejects immediately when the signal is already aborted
+    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_, reject) => {
+      if (init?.signal?.aborted) { reject(new DOMException('aborted', 'AbortError')); return; }
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+    })));
+    const ac = new AbortController();
+    ac.abort();
+    await expect(apiFetch('/api/sessions', { signal: ac.signal })).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
   it('commands get the long ceiling; everything else the default', () => {
     expect(defaultTimeoutFor('/api/sessions/abc/commands', 'POST')).toBe(COMMAND_TIMEOUT_MS);
     expect(defaultTimeoutFor('/api/sessions/abc/prompt', 'POST')).toBe(DEFAULT_TIMEOUT_MS);
