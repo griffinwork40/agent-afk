@@ -109,7 +109,7 @@ import { isProvablyReadOnly } from './bash-restriction-hook.readonly-gate.js';
 import { EXACT_REF_TAIL, scrubSshPubKeyRefs } from './bash-restriction-hook.pubkey-scrub.js';
 import { safeRealpath } from '../handlers/write-denylist.js';
 import { decidePathAccess } from '../handlers/path-policy.js';
-import { buildSensitiveRootCandidates } from './bash-restriction-hook.policy.js';
+import { buildSensitiveRootCandidates, selectRestrictedSubstrings } from './bash-restriction-hook.policy.js';
 
 /**
  * Interpreter denylist regex. Matches `<interpreter> -<flag>` where flag is
@@ -262,10 +262,12 @@ export function createBashRestrictionHook(opts: BashRestrictionHookOptions) {
     const scanned = scrub
       ? scrubSshPubKeyRefs(scrubAllowlistedRefs(normalized, home, afkHome), home)
       : normalized;
-    const restrictedSubstrings =
-      grantManager !== undefined && !headless
-        ? deriveRestrictedSubstrings(grantManager.getGrants())
-        : headlessRestrictedSubstrings();
+    const restrictedSubstrings = selectRestrictedSubstrings(
+      grantManager,
+      headless,
+      deriveRestrictedSubstrings,
+      headlessRestrictedSubstrings,
+    );
 
     // 1. Interpreter-eval guard — hard block, SCOPED to credential-adjacent
     // one-liners.
