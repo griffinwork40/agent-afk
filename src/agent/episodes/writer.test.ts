@@ -84,10 +84,15 @@ describe('sanitizeNarrative', () => {
     expect(result).toContain('&gt;');
   });
 
-  it('caps narrative at 2000 chars', () => {
+  it('caps narrative with a visible headAndTail marker when over 2000 bytes', () => {
+    // Previously this was a silent .slice(0, 2000); now headAndTail inserts a
+    // visible truncation marker so callers know content was trimmed. (#6020)
     const long = 'a'.repeat(3000);
     const result = sanitizeNarrative(long);
-    expect(result.length).toBe(2000);
+    expect(result).toContain('bytes truncated');
+    // Both the head and the tail of the original text must survive.
+    expect(result.startsWith('a')).toBe(true);
+    expect(result.endsWith('a')).toBe(true);
   });
 
   it('handles empty string', () => {

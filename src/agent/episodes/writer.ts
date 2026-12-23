@@ -10,8 +10,12 @@
 
 import { MemoryStore } from '../memory/memory-store.js';
 import type { EpisodeRecord } from './types.js';
+import { headAndTail } from '../tools/handlers/_output-cap.js';
 
-const NARRATIVE_CAP = 2_000;
+// When a narrative exceeds this byte budget it is capped in the reader
+// (here), not at write time in the bridge. The cut is visible via the
+// headAndTail marker so callers know content was trimmed. See #6020.
+const NARRATIVE_CAP_BYTES = 2_000;
 
 // FTS5 operator characters that break tokenization when they appear in
 // stored content and are later used in FTS queries.
@@ -31,13 +35,13 @@ const FTS5_UNSAFE = /(?<!\p{L})AND(?!\p{L})|(?<!\p{L})OR(?!\p{L})|(?<!\p{L})NOT(
  * surface raw fact content.
  */
 export function sanitizeNarrative(text: string): string {
-  return text
+  const sanitized = text
     .replace(FTS5_UNSAFE, ' ')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/\s{2,}/g, ' ')
-    .trim()
-    .slice(0, NARRATIVE_CAP);
+    .trim();
+  return headAndTail(sanitized, NARRATIVE_CAP_BYTES);
 }
 
 /**

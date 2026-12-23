@@ -2141,4 +2141,18 @@ describe('deriveSessionFacet — preamble stripping in firstPrompt (#4586)', () 
     expect(facet.underlying_goal).toBe('Deploy the auth service');
     expect(facet.first_prompt).toBe('Deploy the auth service');
   });
+
+  // --- round-trip: 3000-char first prompt stored whole (#6020) ---
+
+  it('stores a 3000-char first_prompt without truncation (#6020)', () => {
+    // Previously underlying_goal and first_prompt were silently sliced to
+    // 1000 chars (GOAL_CAP). The full text must now round-trip unchanged.
+    const longPrompt = 'x'.repeat(3000);
+    const facet = deriveSessionFacet(makeSession([
+      { user: longPrompt, assistant: 'Done.', timestamp: 1, toolEvents: [] },
+    ]));
+    expect(facet.underlying_goal).toBe(longPrompt);
+    expect(facet.first_prompt).toBe(longPrompt);
+    expect(facet.underlying_goal).toHaveLength(3000);
+  });
 });

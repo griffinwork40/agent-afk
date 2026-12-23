@@ -57,12 +57,11 @@ export function buildEpisodeFromFacet(sessionId: string): EpisodeRecord | null {
     // Tags from goal_categories keys
     const tags = Object.keys(facet.goal_categories).slice(0, 5);
 
-    // Narrative: deterministic combination of goal + approach + outcome
-    const narrative = [
-      goal.slice(0, 100),
-      approach.slice(0, 100),
-      outcome.slice(0, 100),
-    ].join('. ') + '.';
+    // Narrative: deterministic combination of goal + approach + outcome.
+    // No write-time truncation — length limits live in the reader (writer.ts
+    // sanitizeNarrative caps with a visible headAndTail marker, not a silent
+    // slice). See #6020.
+    const narrative = [goal, approach, outcome].join('. ') + '.';
 
     return {
       sessionId,

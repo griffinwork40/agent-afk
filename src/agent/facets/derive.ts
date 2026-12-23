@@ -65,7 +65,6 @@ export interface DeriveOptions {
   traceSignals?: TraceSignals;
 }
 
-const GOAL_CAP = 1000;
 const SUMMARY_CAP = 240;
 const SLASH_CMD_RE = /^\s*\/([a-zA-Z][\w-]*)/
 
@@ -362,8 +361,8 @@ export function deriveSessionFacet(
     end_time: new Date(session.savedAt).toISOString(),
     duration_minutes: Number((durationMs / 60000).toFixed(2)),
 
-    underlying_goal: firstPrompt.slice(0, GOAL_CAP),
-    first_prompt: firstPrompt.slice(0, GOAL_CAP),
+    underlying_goal: firstPrompt,
+    first_prompt: firstPrompt,
     goal_categories: { [sessionType]: 1 },
     session_type: sessionType,
     brief_summary: briefSummary,

@@ -240,4 +240,31 @@ describe('buildEpisodeFromFacet', () => {
     // source field ('cli' in this fixture), not to undefined (#4864).
     expect(ep?.source).toBe('cli');
   });
+
+  // --- narrative fields not cut at 100 chars at write time (#6020) ---
+
+  it('narrative fields are not truncated at 100 chars (#6020)', async () => {
+    // Previously each of goal/approach/outcome was sliced to 100 chars before
+    // being joined into the narrative. The full text must now appear in the
+    // narrative so readers receive complete information.
+    const longGoal = 'G'.repeat(300);
+    const longOutcome = 'O'.repeat(300);
+    vi.doMock('../facets/store.js', () => ({
+      getOrDeriveFacet: () => makeFacet({
+        underlying_goal: longGoal,
+        primary_success: longOutcome,
+        skills: [],
+        commands: [],
+        tool_counts: {},
+      }),
+    }));
+    const { buildEpisodeFromFacet } = await import('./facet-bridge.js');
+    const ep = buildEpisodeFromFacet('test-session-abc');
+    expect(ep).not.toBeNull();
+    // goal field must be the full 300-char string
+    expect(ep!.goal).toHaveLength(300);
+    // narrative must contain the full goal (not truncated to 100)
+    expect(ep!.narrative).toContain(longGoal);
+    expect(ep!.narrative).toContain(longOutcome);
+  });
 });
