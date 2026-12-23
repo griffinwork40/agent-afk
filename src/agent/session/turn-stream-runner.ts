@@ -42,6 +42,7 @@ import type { Message } from '../types.js';
 import type { ToolEventMin } from '../done-evidence.js';
 import { dispatchTurnStop } from './turn-stream-runner.stop.js';
 import type { StopWiring } from '../types/session-types.js';
+import { defaultWarnBudget } from './turn-stream-runner.budget-warn.js';
 
 /**
  * Cost already counted against `maxBudgetUsd`: own turns + completed subagents,
@@ -296,6 +297,11 @@ export class TurnStreamRunner {
         const ctrl = getAbortController();
         if (!ctrl.signal.aborted) ctrl.abort(reason);
       },
+      // 80% budget warning (#2194): emit a console notice so unattended
+      // surfaces (Telegram, daemon logs) can surface the approaching ceiling
+      // before the session aborts. The callback is intentionally thin here —
+      // the bot layer can override via a higher-level hook or config.onBudgetWarn.
+      ...(config.maxBudgetUsd !== undefined ? { warnBudget: defaultWarnBudget } : {}),
       // Witness layer: thread the writer so the stream consumer can emit
       // the `budget` trace event on the turn that crosses maxBudgetUsd.
       ...(config.traceWriter ? { traceWriter: config.traceWriter } : {}),

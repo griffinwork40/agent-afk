@@ -93,6 +93,21 @@ export function handleTurnCompleted(
     typeof metadata.totalCostUsd === 'number'
   ) {
     deps._runningCostUsd = (deps._runningCostUsd ?? 0) + metadata.totalCostUsd;
+
+    // 80% warning: fire once when running cost first crosses 80% of the
+    // ceiling. Only fires when below the 100% abort threshold (the abort
+    // takes precedence on the same turn). Deduped via `_warnedBudget` so
+    // it fires at most once per session loop regardless of turn count.
+    if (
+      deps.warnBudget !== undefined &&
+      !deps._warnedBudget &&
+      deps._runningCostUsd < deps.maxBudgetUsd &&
+      deps._runningCostUsd >= deps.maxBudgetUsd * 0.8
+    ) {
+      deps._warnedBudget = true;
+      deps.warnBudget(deps._runningCostUsd, deps.maxBudgetUsd);
+    }
+
     if (deps._runningCostUsd >= deps.maxBudgetUsd) {
       // Witness layer: emit the threshold-breach record BEFORE the
       // controller aborts. Three reasons for the ordering:
