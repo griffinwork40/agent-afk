@@ -231,7 +231,7 @@ export const waitForHandler: ToolHandler = async (
       // timeout.
       case 'file':   return evaluateFile(condition, pollSignal);
       case 'process': return Promise.resolve(evaluateProcess(condition, context?.spawnedPidRegistry));
-      case 'command': return Promise.resolve(evaluateCommand(condition));
+      case 'command': return evaluateCommand(condition, pollSignal);
     }
   };
 

@@ -45,11 +45,38 @@ vi.mock('node:fs/promises', () => ({
 }));
 
 // ---------------------------------------------------------------------------
-// Mock child_process.execSync
+// Mock child_process.spawn (replaces execSync after async evaluateCommand fix)
 // ---------------------------------------------------------------------------
-vi.mock('node:child_process', () => ({
-  execSync: vi.fn(),
+const spawnState = vi.hoisted(() => ({
+  stdout: Buffer.from(''),
+  exitCode: 0 as number | null,
+  abortOnSpawn: false,
 }));
+
+vi.mock('node:child_process', () => {
+  const { EventEmitter } = require('node:events');
+  return {
+    spawn: vi.fn((_cmd: unknown, _args: unknown, _opts: unknown) => {
+      const child = new EventEmitter() as {
+        stdout: typeof EventEmitter.prototype;
+        kill: () => void;
+        [k: string]: unknown;
+      };
+      child.stdout = new EventEmitter();
+      child.kill = vi.fn();
+      if (spawnState.abortOnSpawn) {
+        // Simulate immediate abort: emit close with null
+        setImmediate(() => child.emit('close', null));
+      } else {
+        setImmediate(() => {
+          child.stdout.emit('data', spawnState.stdout);
+          child.emit('close', spawnState.exitCode);
+        });
+      }
+      return child;
+    }),
+  };
+});
 
 // ---------------------------------------------------------------------------
 // Mock _cwd-utils so evaluateFile containment tests are deterministic.
@@ -63,7 +90,7 @@ import { evaluateUrl, evaluateFile, evaluateProcess, evaluateCommand } from './w
 import { guardedFetch, EgressBlockedError } from '../../../http-client/egress-guard.js';
 import { analyzeCommand } from '../../command-classifier.js';
 import * as fsPromises from 'node:fs/promises';
-import { execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { resolveAndContain } from './_cwd-utils.js';
 import { SpawnedPidRegistry } from './pid-registry.js';
 
@@ -71,7 +98,7 @@ const mockGuardedFetch = vi.mocked(guardedFetch);
 const mockAnalyzeCommand = vi.mocked(analyzeCommand);
 const mockStat = vi.mocked(fsPromises.stat);
 const mockReadFile = vi.mocked(fsPromises.readFile);
-const mockExecSync = vi.mocked(execSync);
+const mockSpawn = vi.mocked(spawn);
 const mockResolveAndContain = vi.mocked(resolveAndContain);
 
 // A never-aborting signal for tests that don't test cancellation.
@@ -413,6 +440,9 @@ describe('evaluateProcess', () => {
 describe('evaluateCommand', () => {
   beforeEach(() => {
     analysisState.risk = 'safe';
+    spawnState.stdout = Buffer.from('');
+    spawnState.exitCode = 0;
+    spawnState.abortOnSpawn = false;
   });
 
   afterEach(() => {
@@ -422,93 +452,93 @@ describe('evaluateCommand', () => {
     vi.restoreAllMocks();
   });
 
-  it('returns met:true when command exits 0', () => {
-    mockExecSync.mockReturnValue(Buffer.from(''));
-    const result = evaluateCommand({ type: 'command', command: 'true' });
+  it('returns met:true when command exits 0', async () => {
+    spawnState.stdout = Buffer.from('');
+    spawnState.exitCode = 0;
+    const result = await evaluateCommand({ type: 'command', command: 'true' });
     expect(result.met).toBe(true);
     expect(result.detail).toContain('exited 0');
   });
 
-  it('returns met:false when command exits non-zero', () => {
-    mockExecSync.mockImplementation(() => {
-      throw Object.assign(new Error('exit 1'), { status: 1 });
-    });
-    const result = evaluateCommand({ type: 'command', command: 'false' });
+  it('returns met:false when command exits non-zero', async () => {
+    spawnState.exitCode = 1;
+    const result = await evaluateCommand({ type: 'command', command: 'false' });
     expect(result.met).toBe(false);
     expect(result.detail).toContain('exited 1');
   });
 
-  it('blocks high-risk commands before execSync is called', () => {
+  it('blocks high-risk commands before spawn is called', async () => {
     // Simulate the classifier flagging a dangerous command (rm -rf, sudo, etc.)
     analysisState.risk = 'high';
-    const result = evaluateCommand({ type: 'command', command: 'rm -rf /' });
+    const result = await evaluateCommand({ type: 'command', command: 'rm -rf /' });
     expect(result.met).toBe(false);
     expect(result.detail).toContain('blocked by risk classifier');
     expect(result.data?.blocked).toBe(true);
-    // execSync must NOT have been called
-    expect(mockExecSync).not.toHaveBeenCalled();
+    // spawn must NOT have been called
+    expect(mockSpawn).not.toHaveBeenCalled();
   });
 
-  it('analyzeCommand is called once per evaluateCommand invocation', () => {
+  it('analyzeCommand is called once per evaluateCommand invocation', async () => {
     // Note: the mock shim calls real analyzeCommand internally, so this assertion
     // verifies that evaluateCommand invokes analyzeCommand once per invocation
     // with the command string — not that the facets themselves are memoised
     // across multiple evaluateCommand calls.
-    mockExecSync.mockReturnValue(Buffer.from(''));
-    evaluateCommand({ type: 'command', command: 'echo hello', cwd: '/tmp' });
+    spawnState.stdout = Buffer.from('');
+    await evaluateCommand({ type: 'command', command: 'echo hello', cwd: '/tmp' });
     expect(mockAnalyzeCommand).toHaveBeenCalledWith('echo hello');
     expect(mockAnalyzeCommand).toHaveBeenCalledTimes(1);
   });
 
-  // #2913: Confirm gh run list is allowed through to execSync (not blocked).
+  // #2913: Confirm gh run list is allowed through to spawn (not blocked).
   // The real BASH_SAFE allowlist is exercised by risk-classifier.test.ts; this
   // test pins that evaluateCommand passes 'gh run list' to the classifier and
   // executes it when the classifier returns 'safe'.
-  it('#2913: gh run list — passes through to execSync when classifier returns safe', () => {
+  it('#2913: gh run list — passes through to spawn when classifier returns safe', async () => {
     // Shared analysis risk defaults to 'safe' in beforeEach.
-    mockExecSync.mockReturnValue(Buffer.from('[{"status":"completed"}]'));
-    const result = evaluateCommand({ type: 'command', command: 'gh run list --limit 1 --json status' });
+    spawnState.stdout = Buffer.from('[{"status":"completed"}]');
+    spawnState.exitCode = 0;
+    const result = await evaluateCommand({ type: 'command', command: 'gh run list --limit 1 --json status' });
     expect(result.met).toBe(true);
     expect(mockAnalyzeCommand).toHaveBeenCalledWith('gh run list --limit 1 --json status');
     expect(mockAnalyzeCommand).toHaveBeenCalledTimes(1);
-    expect(mockExecSync).toHaveBeenCalledWith(expect.stringContaining('gh run list'), expect.any(Object));
+    expect(mockSpawn).toHaveBeenCalled();
   });
 
   // H-1: Medium-risk commands must now be blocked (only 'safe' is allowed)
-  it('H-1: blocks medium-risk commands before execSync is called', () => {
+  it('H-1: blocks medium-risk commands before spawn is called', async () => {
     analysisState.risk = 'medium';
-    const result = evaluateCommand({ type: 'command', command: 'mv source destination' });
+    const result = await evaluateCommand({ type: 'command', command: 'mv source destination' });
     expect(result.met).toBe(false);
     expect(result.detail).toContain('blocked by risk classifier (medium risk)');
     expect(result.data?.blocked).toBe(true);
-    expect(mockExecSync).not.toHaveBeenCalled();
+    expect(mockSpawn).not.toHaveBeenCalled();
   });
 
-  it('H-1: blocks unknown-risk commands (defaults to medium) before execSync is called', () => {
+  it('H-1: blocks unknown-risk commands (defaults to medium) before spawn is called', async () => {
     analysisState.risk = 'unknown';
-    const result = evaluateCommand({ type: 'command', command: 'some-unknown-cmd' });
+    const result = await evaluateCommand({ type: 'command', command: 'some-unknown-cmd' });
     expect(result.met).toBe(false);
     expect(result.detail).toContain('blocked by risk classifier');
     expect(result.data?.blocked).toBe(true);
-    expect(mockExecSync).not.toHaveBeenCalled();
+    expect(mockSpawn).not.toHaveBeenCalled();
   });
 
-  // L-2: Detect SIGTERM timeout and report 'command timed out'
-  it('L-2: reports "command timed out" when execSync is killed by SIGTERM', () => {
-    mockExecSync.mockImplementation(() => {
-      throw Object.assign(new Error('Command failed'), { killed: true, signal: 'SIGTERM', status: null });
-    });
-    const result = evaluateCommand({ type: 'command', command: 'sleep 60' });
+  // L-2 (spawn variant): aborted signal reports 'command aborted'
+  it('L-2: reports "command aborted" when AbortSignal fires', async () => {
+    const ac = new AbortController();
+    ac.abort();
+    const result = await evaluateCommand({ type: 'command', command: 'sleep 60' }, ac.signal);
     expect(result.met).toBe(false);
-    expect(result.detail).toContain('command timed out (30s limit)');
+    expect(result.detail).toContain('command aborted');
     expect(result.data?.timedOut).toBe(true);
   });
 
   // #4828: stdout_contains output condition
   describe('stdout_contains', () => {
-    it('returns met:true when command exits 0 and stdout contains the substring', () => {
-      mockExecSync.mockReturnValue('completed\n' as unknown as Buffer);
-      const result = evaluateCommand({
+    it('returns met:true when command exits 0 and stdout contains the substring', async () => {
+      spawnState.stdout = Buffer.from('completed\n');
+      spawnState.exitCode = 0;
+      const result = await evaluateCommand({
         type: 'command',
         command: 'gh run list --limit 1 --json status',
         stdout_contains: 'completed',
@@ -517,9 +547,10 @@ describe('evaluateCommand', () => {
       expect(result.detail).toContain('exited 0');
     });
 
-    it('returns met:false when command exits 0 but stdout does not contain the substring', () => {
-      mockExecSync.mockReturnValue('in_progress\n' as unknown as Buffer);
-      const result = evaluateCommand({
+    it('returns met:false when command exits 0 but stdout does not contain the substring', async () => {
+      spawnState.stdout = Buffer.from('in_progress\n');
+      spawnState.exitCode = 0;
+      const result = await evaluateCommand({
         type: 'command',
         command: 'gh run list --limit 1 --json status',
         stdout_contains: 'completed',
@@ -530,11 +561,9 @@ describe('evaluateCommand', () => {
       expect(result.data?.exitCode).toBe(0);
     });
 
-    it('returns met:false when command exits non-zero (stdout_contains not evaluated)', () => {
-      mockExecSync.mockImplementation(() => {
-        throw Object.assign(new Error('exit 1'), { status: 1 });
-      });
-      const result = evaluateCommand({
+    it('returns met:false when command exits non-zero (stdout_contains not evaluated)', async () => {
+      spawnState.exitCode = 1;
+      const result = await evaluateCommand({
         type: 'command',
         command: 'false',
         stdout_contains: 'anything',
@@ -543,9 +572,10 @@ describe('evaluateCommand', () => {
       expect(result.detail).toContain('exited 1');
     });
 
-    it('returns met:true when stdout_contains is an empty string (always matches)', () => {
-      mockExecSync.mockReturnValue('some output' as unknown as Buffer);
-      const result = evaluateCommand({
+    it('returns met:true when stdout_contains is an empty string (always matches)', async () => {
+      spawnState.stdout = Buffer.from('some output');
+      spawnState.exitCode = 0;
+      const result = await evaluateCommand({
         type: 'command',
         command: 'true',
         stdout_contains: '',
@@ -556,9 +586,10 @@ describe('evaluateCommand', () => {
 
   // #4828: stdout_equals output condition
   describe('stdout_equals', () => {
-    it('returns met:true when command exits 0 and trimmed stdout equals the expected string', () => {
-      mockExecSync.mockReturnValue('1.2.3\n' as unknown as Buffer);
-      const result = evaluateCommand({
+    it('returns met:true when command exits 0 and trimmed stdout equals the expected string', async () => {
+      spawnState.stdout = Buffer.from('1.2.3\n');
+      spawnState.exitCode = 0;
+      const result = await evaluateCommand({
         type: 'command',
         command: 'npm view my-pkg@1.2.3 version',
         stdout_equals: '1.2.3',
@@ -567,9 +598,10 @@ describe('evaluateCommand', () => {
       expect(result.detail).toContain('exited 0');
     });
 
-    it('returns met:false when trimmed stdout does not equal the expected string', () => {
-      mockExecSync.mockReturnValue('1.2.2\n' as unknown as Buffer);
-      const result = evaluateCommand({
+    it('returns met:false when trimmed stdout does not equal the expected string', async () => {
+      spawnState.stdout = Buffer.from('1.2.2\n');
+      spawnState.exitCode = 0;
+      const result = await evaluateCommand({
         type: 'command',
         command: 'npm view my-pkg@1.2.3 version',
         stdout_equals: '1.2.3',
@@ -580,9 +612,10 @@ describe('evaluateCommand', () => {
       expect(result.data?.exitCode).toBe(0);
     });
 
-    it('trims whitespace before comparison', () => {
-      mockExecSync.mockReturnValue('  hello world  \n' as unknown as Buffer);
-      const result = evaluateCommand({
+    it('trims whitespace before comparison', async () => {
+      spawnState.stdout = Buffer.from('  hello world  \n');
+      spawnState.exitCode = 0;
+      const result = await evaluateCommand({
         type: 'command',
         command: 'true',
         stdout_equals: 'hello world',
@@ -590,11 +623,9 @@ describe('evaluateCommand', () => {
       expect(result.met).toBe(true);
     });
 
-    it('returns met:false when command exits non-zero (stdout_equals not evaluated)', () => {
-      mockExecSync.mockImplementation(() => {
-        throw Object.assign(new Error('exit 1'), { status: 1 });
-      });
-      const result = evaluateCommand({
+    it('returns met:false when command exits non-zero (stdout_equals not evaluated)', async () => {
+      spawnState.exitCode = 1;
+      const result = await evaluateCommand({
         type: 'command',
         command: 'false',
         stdout_equals: '1.2.3',
@@ -603,10 +634,11 @@ describe('evaluateCommand', () => {
       expect(result.detail).toContain('exited 1');
     });
 
-    it('checks stdout_contains before stdout_equals when both are set', () => {
+    it('checks stdout_contains before stdout_equals when both are set', async () => {
       // stdout_contains is checked first; if it fails, stdout_equals is not reached
-      mockExecSync.mockReturnValue('something else\n' as unknown as Buffer);
-      const result = evaluateCommand({
+      spawnState.stdout = Buffer.from('something else\n');
+      spawnState.exitCode = 0;
+      const result = await evaluateCommand({
         type: 'command',
         command: 'true',
         stdout_contains: 'expected',

@@ -25,7 +25,7 @@ vi.mock('./wait-for-conditions.js', () => ({
   evaluateUrl: vi.fn().mockResolvedValue({ met: true, detail: 'HTTP 200' }),
   evaluateFile: vi.fn().mockResolvedValue({ met: true, detail: 'file exists (10 bytes)' }),
   evaluateProcess: vi.fn().mockReturnValue({ met: true, detail: 'pid 12345 has exited' }),
-  evaluateCommand: vi.fn().mockReturnValue({ met: true, detail: 'command exited 0' }),
+  evaluateCommand: vi.fn().mockResolvedValue({ met: true, detail: 'command exited 0' }),
 }));
 
 // ---------------------------------------------------------------------------
@@ -379,7 +379,7 @@ describe('waitForHandler — #4226 command cwd field', () => {
     let capturedCond: unknown;
     mockEvalCmd.mockImplementationOnce((cond) => {
       capturedCond = cond;
-      return { met: true, detail: 'command exited 0' };
+      return Promise.resolve({ met: true, detail: 'command exited 0' });
     });
 
     const resolveBase = path.resolve('/home/user/project');
@@ -398,7 +398,7 @@ describe('waitForHandler — #4226 command cwd field', () => {
     let capturedCond: unknown;
     mockEvalCmd.mockImplementationOnce((cond) => {
       capturedCond = cond;
-      return { met: true, detail: 'command exited 0' };
+      return Promise.resolve({ met: true, detail: 'command exited 0' });
     });
 
     const resolveBase = path.resolve('/home/user/project');
@@ -419,7 +419,7 @@ describe('waitForHandler — #4226 command cwd field', () => {
     let capturedCond: unknown;
     mockEvalCmd.mockImplementationOnce((cond) => {
       capturedCond = cond;
-      return { met: true, detail: 'command exited 0' };
+      return Promise.resolve({ met: true, detail: 'command exited 0' });
     });
 
     const resolveBase = path.resolve('/home/user/project');
@@ -544,7 +544,7 @@ describe('waitForHandler — #4828 stdout_contains / stdout_equals wired through
     let capturedCond: unknown;
     mockEvalCmd.mockImplementationOnce((cond) => {
       capturedCond = cond;
-      return { met: true, detail: 'command exited 0' };
+      return Promise.resolve({ met: true, detail: 'command exited 0' });
     });
 
     await waitForHandler(
@@ -561,7 +561,7 @@ describe('waitForHandler — #4828 stdout_contains / stdout_equals wired through
     let capturedCond: unknown;
     mockEvalCmd.mockImplementationOnce((cond) => {
       capturedCond = cond;
-      return { met: true, detail: 'command exited 0' };
+      return Promise.resolve({ met: true, detail: 'command exited 0' });
     });
 
     await waitForHandler(
@@ -578,7 +578,7 @@ describe('waitForHandler — #4828 stdout_contains / stdout_equals wired through
     let capturedCond: unknown;
     mockEvalCmd.mockImplementationOnce((cond) => {
       capturedCond = cond;
-      return { met: true, detail: 'command exited 0' };
+      return Promise.resolve({ met: true, detail: 'command exited 0' });
     });
 
     await waitForHandler(
@@ -597,7 +597,7 @@ describe('waitForHandler — #4828 stdout_contains / stdout_equals wired through
     let capturedCond: unknown;
     mockEvalCmd.mockImplementationOnce((cond) => {
       capturedCond = cond;
-      return { met: true, detail: 'command exited 0' };
+      return Promise.resolve({ met: true, detail: 'command exited 0' });
     });
 
     await waitForHandler({ type: 'command', command: 'true' }, neverSignal);

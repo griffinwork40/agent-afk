@@ -9,7 +9,8 @@
  */
 
 import * as fs from 'node:fs/promises';
-import { execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { resolveShell } from '../../../utils/resolve-shell.js';
 import { guardedFetch } from '../../../http-client/egress-guard.js';
 import { analyzeCommand } from '../../command-classifier.js';
 import { pollRefusalReason } from './wait-for-command-policy.js';
@@ -243,7 +244,10 @@ export function evaluateProcess(
 // Command evaluator
 // ---------------------------------------------------------------------------
 
-export function evaluateCommand(cond: CommandCondition): WaitResult {
+export async function evaluateCommand(
+  cond: CommandCondition,
+  signal?: AbortSignal,
+): Promise<WaitResult> {
   // Invariant: retain the bash classifier's high-risk veto. Only wait_for gets
   // the tokenized read-only supplement; unknown commands still fail closed.
   const cwd = cond.cwd ?? process.cwd();
@@ -263,30 +267,29 @@ export function evaluateCommand(cond: CommandCondition): WaitResult {
     };
   }
 
+  // Spawn the command via resolveShell() so Windows (Git Bash / PowerShell)
+  // and POSIX use the same shell as the bash tool. stdout is captured into a
+  // buffer; stderr is ignored (matching the previous execSync behaviour).
+  // The per-poll AbortSignal is forwarded so the child is killed when the
+  // poll deadline fires or the session is cancelled — no event-loop blocking.
   let stdout: Buffer;
+  let exitCode: number | null;
   try {
-    stdout = execSync(cond.command, {
-      cwd: cond.cwd,
-      stdio: 'pipe',
-      timeout: 30_000,
-    }) ?? Buffer.alloc(0);
-  } catch (err) {
-    // L-2: Detect execSync timeout (killed: true + signal: 'SIGTERM') and report
-    // it distinctly so callers know the command ran but was too slow, not that
-    // it errored.
-    const e = err as { status?: number; killed?: boolean; signal?: string };
-    if (e.killed === true && e.signal === 'SIGTERM') {
-      return {
-        met: false,
-        detail: `command timed out (30s limit)`,
-        data: { command: cond.command, timedOut: true },
-      };
-    }
-    const status = e.status ?? -1;
+    ({ stdout, exitCode } = await spawnCollect(cond.command, cwd, signal));
+  } catch {
+    // spawnCollect only rejects when the AbortSignal fires.
     return {
       met: false,
-      detail: `command exited ${status}`,
-      data: { command: cond.command, exitCode: status },
+      detail: `command aborted`,
+      data: { command: cond.command, timedOut: true },
+    };
+  }
+
+  if (exitCode !== 0) {
+    return {
+      met: false,
+      detail: `command exited ${exitCode ?? -1}`,
+      data: { command: cond.command, exitCode: exitCode ?? -1 },
     };
   }
 
@@ -311,4 +314,65 @@ export function evaluateCommand(cond: CommandCondition): WaitResult {
   }
 
   return { met: true, detail: `command exited 0`, data: { command: cond.command } };
+}
+
+// ---------------------------------------------------------------------------
+// Internal helper — spawn shell and collect stdout
+// ---------------------------------------------------------------------------
+
+interface SpawnResult {
+  stdout: Buffer;
+  exitCode: number | null;
+}
+
+/**
+ * Run `command` via the platform shell (resolveShell) and collect stdout.
+ *
+ * Resolves with `{ stdout, exitCode }` on normal exit (including non-zero).
+ * Rejects when `signal` is aborted before the child exits, after sending
+ * SIGTERM to the child.
+ */
+function spawnCollect(
+  command: string,
+  cwd: string,
+  signal?: AbortSignal,
+): Promise<SpawnResult> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new Error('aborted'));
+      return;
+    }
+
+    const { shell, args = [] } = resolveShell();
+    // When shell === true (POSIX), pass the command string directly to spawn
+    // with shell:true so Node routes it through the platform default shell.
+    // When shell is a path (Windows Git Bash / PowerShell), invoke it explicitly
+    // with the resolver-supplied args prefix.
+    const child = shell === true
+      ? spawn(command, { cwd, shell: true, stdio: ['ignore', 'pipe', 'ignore'] })
+      : spawn(shell, [...args, command], { cwd, shell: false, stdio: ['ignore', 'pipe', 'ignore'] });
+
+    const chunks: Buffer[] = [];
+    child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
+
+    const onAbort = (): void => {
+      child.kill('SIGTERM');
+      reject((signal as AbortSignal).reason ?? new Error('aborted'));
+    };
+
+    if (signal !== undefined) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    child.on('close', (code) => {
+      if (signal !== undefined) {
+        signal.removeEventListener('abort', onAbort);
+      }
+      if (signal?.aborted) {
+        // Race: close fired after abort was signalled; rejection already sent.
+        return;
+      }
+      resolve({ stdout: Buffer.concat(chunks), exitCode: code });
+    });
+  });
 }
