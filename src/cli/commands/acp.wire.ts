@@ -105,9 +105,14 @@ export interface UsageUpdate {
 }
 export interface SessionInfoUpdate {
   sessionUpdate: 'session_info_update';
-  title?: string | null;
+  title?: string;
 }
-export type SessionUpdate = ToolCallStart | ToolCallProgress | UsageUpdate | SessionInfoUpdate | {
+/** A4: emitted when the session enters or exits plan mode. */
+export interface CurrentModeUpdate {
+  sessionUpdate: 'current_mode_update';
+  currentModeId: string;
+}
+export type SessionUpdate = ToolCallStart | ToolCallProgress | UsageUpdate | SessionInfoUpdate | CurrentModeUpdate | {
   sessionUpdate: 'agent_message_chunk' | 'agent_thought_chunk' | 'user_message_chunk';
   content: TextContent;
   messageId?: string;

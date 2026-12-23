@@ -22,6 +22,12 @@ import { buildChildEnv } from './bash-env-scrub.js';
 import { resolveShell } from '../../../utils/resolve-shell.js';
 import { parseSandboxPolicy, buildSandboxedCommand, sandboxDescription } from './bash-sandbox.js';
 import { debugLog } from '../../../utils/debug.js';
+import {
+  isE2Big,
+  isWindowsCommandTooLong,
+  spawnViaScriptFile,
+  e2bigActionableError,
+} from './bash.spawn.e2big.js';
 
 /**
  * Assemble `spawn` options and launch the child process.
@@ -30,10 +36,18 @@ import { debugLog } from '../../../utils/debug.js';
  * OS-level sandbox before spawning. The function throws (fail-closed) if
  * the requested sandbox is unavailable on the current platform.
  *
+ * When `spawn()` fails synchronously with `E2BIG` (command string exceeds the
+ * OS per-argument limit), the unsandboxed POSIX path falls back to writing the
+ * command to a private temp script file and invoking the shell on that file.
+ * Sandbox and Windows paths return an actionable error instead (see
+ * {@link e2bigActionableError}).
+ *
  * @param command   Raw shell command string from the model.
  * @param context   Optional per-call handler context (resolveBase, env, …).
  * @param cwd       Factory-level session cwd (worktree isolation anchor).
  * @returns The spawned {@link ChildProcess}.
+ * @throws An `Error` with a human-readable `message` (not a bare `E2BIG`) when
+ *   the command is too large for sandbox or Windows execution modes.
  */
 export function spawnBashProcess(
   command: string,
@@ -79,11 +93,21 @@ export function spawnBashProcess(
     // sandboxed.shell is the sandbox binary (sandbox-exec / bwrap).
     // sandboxed.args are the pre-command arguments.
     // sandboxed.command is the original shell command string, passed last.
-    const proc = spawn(
-      sandboxed.shell,
-      [...sandboxed.args, sandboxed.command],
-      spawnBaseOpts,
-    );
+    let proc: ChildProcess;
+    try {
+      proc = spawn(
+        sandboxed.shell,
+        [...sandboxed.args, sandboxed.command],
+        spawnBaseOpts,
+      );
+    } catch (err) {
+      if (isE2Big(err)) {
+        // Sandbox profiles would need explicit read access to the temp file;
+        // return an actionable error instead of a silent script-file bypass.
+        throw new Error(e2bigActionableError(Buffer.byteLength(command, 'utf-8'), 'sandbox'));
+      }
+      throw err;
+    }
     proc.unref();
     return proc;
   }
@@ -95,12 +119,49 @@ export function spawnBashProcess(
   // POSIX-style commands the model emits actually work (cmd.exe would not).
   const shellResolution = resolveShell();
 
-  const proc =
-    shellResolution.shell === true
-      ? // POSIX: let Node pick /bin/sh via shell:true (existing behaviour)
-        spawn(command, { shell: true, ...spawnBaseOpts })
-      : // Windows: spawn the explicit shell with the command as a positional arg
-        spawn(shellResolution.shell, [...(shellResolution.args ?? []), command], spawnBaseOpts);
+  // ── E2BIG fallback (POSIX only) ────────────────────────────────────────
+  // On Linux, a single argv element > MAX_ARG_STRLEN (131,072 bytes) causes
+  // spawn() to throw synchronously with { code: 'E2BIG' }. macOS raises the
+  // same code when the total argv+env exceeds ARG_MAX (~1 MB). Both platforms
+  // are fixed by writing the command to a temp script file and invoking the
+  // shell on the file — the kernel keeps the inode open via the child's fd
+  // table, so the file can be safely unlinked before the process exits.
+  //
+  // Windows: Git Bash / PowerShell have different invocation conventions and
+  // line-ending semantics; we return an actionable error directing the model
+  // to use write_file + bash instead of silently mis-executing the script.
+  if (shellResolution.shell !== true) {
+    // Windows path: explicit shell binary (Git Bash / PowerShell).
+    let proc: ChildProcess;
+    try {
+      proc = spawn(shellResolution.shell, [...(shellResolution.args ?? []), command], spawnBaseOpts);
+    } catch (err) {
+      // Windows surfaces an oversized command line as ENAMETOOLONG.
+      if (isWindowsCommandTooLong(err)) {
+        throw new Error(e2bigActionableError(Buffer.byteLength(command, 'utf-8'), 'windows'));
+      }
+      throw err;
+    }
+    proc.unref();
+    return proc;
+  }
+
+  // POSIX path: shell: true means Node will exec `/bin/sh -c <command>`.
+  // Try the direct spawn first (fast path, works for the vast majority of
+  // commands); fall back to the script-file approach only on E2BIG.
+  let proc: ChildProcess;
+  try {
+    proc = spawn(command, { shell: true, ...spawnBaseOpts });
+  } catch (err) {
+    if (!isE2Big(err)) throw err;
+    // E2BIG fallback: write the command to a temp script and run the same
+    // shell on it. `shell: true` means /bin/sh on POSIX (Node's own choice),
+    // so name it explicitly: a bare `sh` would be looked up on the child's
+    // PATH and could be a different shell. The script file is removed when
+    // the child closes.
+    debugLog(`[bash] E2BIG fallback: command ${Buffer.byteLength(command, 'utf-8')} bytes → script file`);
+    proc = spawnViaScriptFile(command, spawnBaseOpts, '/bin/sh');
+  }
 
   // unref() so Node's event loop doesn't hold open the process handle after
   // detach — belt-and-suspenders alongside detached: true.

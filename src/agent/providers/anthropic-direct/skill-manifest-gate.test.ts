@@ -71,7 +71,7 @@ function setup(opts: { skillExecutor?: boolean; permissions?: ToolPermissionConf
       setUpQuerySession(
         ctx,
         { prompt: makePrompt(), config: BASE_CONFIG },
-        'anthropic-direct',
+        'anthropic',
         'claude-sonnet-4-5',
       ).toolSystemAppend,
   };

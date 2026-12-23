@@ -4,7 +4,9 @@ const mocks = vi.hoisted(() => ({
   findSession: vi.fn(),
   readLivePresenceFiles: vi.fn(),
   stats: new Map<string, Record<string, unknown>>(),
+  markLedgerReopened: vi.fn(),
 }));
+vi.mock('./session-owner.reopen.js', () => ({ markLedgerReopened: mocks.markLedgerReopened }));
 vi.mock('./session-owner.slash.js', () => ({ getStats: (id: string) => mocks.stats.get(id) }));
 vi.mock('../cli/session-store.js', () => ({
   findSession: mocks.findSession,
@@ -33,6 +35,20 @@ describe('resumeStoredSessionById', () => {
     const o = owner();
     expect(await resumeStoredSessionById(o, 'side-1')).toEqual({ kind: 'resumed', id: 'prov-1' });
     expect(o.create).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the stored model (as the REPL /resume does) and marks the ledger reopened with it', async () => {
+    mocks.readLivePresenceFiles.mockResolvedValue([]);
+    const o = { create: vi.fn(async () => ({ id: 'prov-1', model: 'haiku' })) } as unknown as SessionOwner & { create: ReturnType<typeof vi.fn> };
+    await resumeStoredSessionById(o, 'side-1');
+    expect(o.create.mock.calls[0]?.[0]).toMatchObject({ model: 'haiku' });
+    expect(mocks.markLedgerReopened).toHaveBeenCalledWith('prov-1', 'haiku');
+  });
+
+  it('never marks a ledger when the session is live elsewhere', async () => {
+    mocks.readLivePresenceFiles.mockResolvedValue([{ sessionId: 'prov-1' }]);
+    expect(await resumeStoredSessionById(owner(), 'side-1')).toEqual({ kind: 'live-elsewhere' });
+    expect(mocks.markLedgerReopened).not.toHaveBeenCalled();
   });
 
   it('carries the stored turns, cost and name into the new session (so /cost and /fork work)', async () => {

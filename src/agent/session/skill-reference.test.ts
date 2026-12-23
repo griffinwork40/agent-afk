@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { OutputEvent } from '../types.js';
+import { waitFor } from '../../__test-utils__/wait-for.js';
 
 const appendRoutingDecision = vi.fn(async (_entry: unknown) => {});
 vi.mock('../routing-telemetry.js', () => ({
@@ -118,7 +119,7 @@ describe('observeSkillReferences', () => {
     const out: OutputEvent[] = [];
     for await (const e of observeSkillReferences(scan, events(input), ctx)) out.push(e);
     expect(out).toEqual(input);
-    await vi.waitFor(() => expect(appendRoutingDecision).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(appendRoutingDecision).toHaveBeenCalledTimes(2));
     expect(appendRoutingDecision.mock.calls.map((c) => c[0])).toEqual([
       expect.objectContaining({ event: 'skill.reference_seen', requested_name: 'research', invoked: true, in_question: false, origin: 'cli', actor: 'main', parent_session_id: 's-1' }),
       expect.objectContaining({ requested_name: 'devils-advocate', invoked: false }),

@@ -15,6 +15,7 @@ import {
   signedHello, awaitWelcome,
   type KeyPairCtx, type FakeIdentityStore,
 } from './client.test.helpers.js';
+import { waitFor } from '../__test-utils__/wait-for.js';
 
 // ============================================================
 // 1. URL VALIDATION
@@ -1168,7 +1169,7 @@ describe('concurrent inflight actions', () => {
     await flushAsync();
     expect(sentOfType(sock, 'post')).toHaveLength(0);
     release();
-    await flushAsync();
+    await waitFor(() => expect(sentOfType(sock, 'post')).toHaveLength(2));
     const posts = sentOfType<Record<string, unknown>>(sock, 'post');
     expect(posts.map(p => p['text'])).toEqual(['first message', 'second message']);
     for (const p of posts) sock.triggerMessageStr({ t: 'ack', id: p['id'] as string });

@@ -1,7 +1,7 @@
 import type { OutputEvent } from '../../agent/types/session-types.js';
 import type { ToolUseDetailChunk, ToolResultChunk, ToolDiffChunk } from '../../agent/types/message-types.js';
 import type {
-  FinishedTurn, SessionInfoUpdate, SessionUpdate, TranslatorContext, TranslatorState, TurnMetadata,
+  CurrentModeUpdate, FinishedTurn, SessionInfoUpdate, SessionUpdate, TranslatorContext, TranslatorState, TurnMetadata,
   TranslatorToolState, ToolCallStart, StopReason,
 } from './acp.wire.js';
 import { toolKind, toolTitle, toolLocations } from './acp.tool-kind.js';
@@ -90,28 +90,59 @@ function translateToolDiff(chunk: ToolDiffChunk, st: TranslatorState, ctx: Trans
   return [{ sessionUpdate: 'tool_call_update', toolCallId: chunk.toolUseId, content: [...tool.content] }];
 }
 
+// Invariant: ABBREV_TOKENS is checked only when the candidate terminator is '.'
+// — '!' and '?' have no common abbreviation false-positives.
+const ABBREV_TOKENS = /^(Dr|Mr|Mrs|Ms|Prof|Rev|Gen|Gov|Sgt|Sr|Jr|St|vs|etc|Vol|Ch|Dept|Inc|Corp|Ltd|Co|Ave|Blvd|approx|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$/i;
+
 /**
  * A3: Extract a session title from the first sentence of the first assistant
  * message. Returns the title string if a sentence boundary is found in `text`,
- * otherwise undefined. A sentence ends at `.`, `!`, or `?` optionally followed
- * by whitespace. The result is trimmed to 120 characters so it fits in a tab
- * label; shorter is fine — a natural sentence often ends in 60–80 characters.
+ * otherwise undefined. A sentence ends at `.`, `!`, or `?` followed by
+ * whitespace or end-of-string. Periods after abbreviations (Dr., e.g.) and
+ * decimals (1.0) are skipped; a leading list marker (e.g. `1. item`) is also
+ * skipped. Only a leading bare digit token is treated as a list marker.
+ * The result is trimmed to 118 visible units: 117 Unicode code points + `…`.
  */
 export function extractSessionTitle(text: string): string | undefined {
-  // Match up to the first sentence terminator (.!?), requiring at least one
-  // word character before it so a bare '.' or ' . ' yields no title.
-  const m = /^(.*?\w.*?[.!?])/.exec(text);
-  if (!m) return undefined;
-  // m[1] is always defined: the regex has exactly one capturing group.
-  const sentence = (m[1] ?? '').trim();
-  if (sentence.length === 0) return undefined;
-  return sentence.length <= 120 ? sentence : sentence.slice(0, 120);
+  // Walk each potential sentence terminator and accept the first real one.
+  const re = /[.!?\u3002\uff01\uff1f]/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(text)) !== null) {
+    const idx = match.index;
+    const after = text[idx + 1];
+    const isCjk = /^[\u3002\uff01\uff1f]$/.test(match[0]);
+    // CJK terminators are self-delimiting (no after-char requirement).
+    // ASCII terminators must be followed by whitespace, a closing quote/bracket, or end-of-string.
+    if (!isCjk && after !== undefined && !/[\s'"\u2018\u2019\u201c\u201d\)\]\}]/.test(after)) continue;
+    // If the char after the terminator is a closing quote/bracket, include it in the candidate.
+    const closeChar = !isCjk && after !== undefined && /['"\u2018\u2019\u201c\u201d\)\]\}]/.test(after) ? after : '';
+    const candidate = (text.slice(0, idx + 1) + closeChar).trim();
+    if (candidate.length === 0 || !/[\p{L}\p{N}]/u.test(candidate)) continue;
+    // For '.', reject abbreviation / decimal / list-marker patterns.
+    if (match[0] === '.') {
+      const before = text.slice(0, idx);
+      const tokenMatch = /(\S+)$/.exec(before);
+      const token = tokenMatch?.[1] ?? '';
+      if (/^\d+$/.test(token) && before.trim() === token) continue; // leading list marker: "1. item"
+      if (/\.\w$/.test(token)) continue;           // dotted abbrev: e.g  i.e  a.m
+      if (ABBREV_TOKENS.test(token)) continue;     // known abbreviations
+    }
+    const cps = [...candidate];
+    return cps.length <= 120 ? candidate : cps.slice(0, 117).join('') + '\u2026';
+  }
+  return undefined;
 }
 
 export function translateOutputEvent(ev: OutputEvent, st: TranslatorState, ctx: TranslatorContext): SessionUpdate[] {
   if (ev.type === 'done') {
     if (ev.metadata !== undefined) (st as LocalState)[doneMetadata] = ev.metadata;
     return [];
+  }
+  // A4: plan-mode transitions → current_mode_update so inferay can render the
+  // plan-mode indicator without parsing assistant text.
+  if (ev.type === 'plan_mode') {
+    const modeUpdate: CurrentModeUpdate = { sessionUpdate: 'current_mode_update', currentModeId: ev.mode };
+    return [modeUpdate];
   }
   // Final message events duplicate streamed text. Summary/progress/lifecycle
   // markers are not provider reasoning and have no advertised ACP equivalent.

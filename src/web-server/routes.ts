@@ -136,9 +136,12 @@ export async function handleListSessions(
   res: ServerResponse,
   ownedModels: ReadonlyMap<string, string> = new Map(),
   ownedCwds: ReadonlyMap<string, string> = new Map(),
+  attachEnabled = true,
 ): Promise<void> {
   const sessions = (await listWebSessions(ctx.owned)).map((session) => ({
     ...session,
+    // No attach manager on this server: a running REPL is view-only here.
+    ...(!attachEnabled && session.mode === 'attached' ? { mode: 'readonly' as const } : {}),
     ...(ownedModels.has(session.id) ? { model: ownedModels.get(session.id) } : {}),
     ...(session.cwd === undefined && ownedCwds.has(session.id) ? { cwd: ownedCwds.get(session.id) } : {}),
   }));
@@ -514,9 +517,11 @@ export async function handleCreateSession(
     const info = await ctx.createSession(request);
     sendJson(res, 201, { session: info });
   } catch (error) {
+    // Log the full error server-side; never reflect internal details to the client.
+    console.error('[web] session start failed:', error);
     sendJson(res, 500, {
       error: 'session_start_failed',
-      message: errorMessage(error),
+      message: 'Failed to start session. Check the server log for details.',
     });
   }
 }
@@ -545,9 +550,10 @@ export async function handleInterrupt(
     await ctx.interrupt(sessionId);
     sendJson(res, 200, { ok: true });
   } catch (error) {
+    console.error('[web] interrupt failed:', error);
     sendJson(res, 500, {
       error: 'interrupt_failed',
-      message: errorMessage(error),
+      message: 'Failed to interrupt session. Check the server log for details.',
     });
   }
 }

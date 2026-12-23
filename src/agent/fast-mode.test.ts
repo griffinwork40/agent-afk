@@ -7,7 +7,7 @@ import {
 } from './fast-mode.js';
 
 const eligible: FastModeContext = {
-  resolvedModelId: 'claude-opus-5', providerFamily: 'anthropic-direct',
+  resolvedModelId: 'claude-opus-5', providerFamily: 'anthropic',
   hasCustomEndpoint: false, executionPath: 'top-level',
 };
 
@@ -33,6 +33,7 @@ describe('FastModeController — Anthropic', () => {
   it.each([
     ['claude-sonnet-5', 'unsupported-model'], ['x-claude-opus-5', 'unsupported-model'],
     ['claude-opus-50', 'unsupported-model'], ['claude-opus-4-7', 'unsupported-model'],
+    ['claude-opus-5-6', 'unsupported-model'], ['claude-opus-5-6-20261221', 'unsupported-model'],
   ] as const)('rejects Anthropic model %s', (model, reason) => {
     expect(resolveFastModeStatus('on', { ...eligible, resolvedModelId: model })).toMatchObject({ effective: false, reason });
   });

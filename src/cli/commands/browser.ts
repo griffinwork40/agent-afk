@@ -38,6 +38,7 @@ import { palette } from '../palette.js';
 import { handleCommandError } from '../errors/index.js';
 import { decoratePlaywrightLaunchError } from '../../browser/playwright-missing.js';
 import { GuardedEgress } from '../../browser/playwright/egress-launch.js';
+import { launchGuardedChromium, launchWithAutoInstall } from '../../browser/playwright/auto-install.js';
 import { getMcpConfigPath, type McpConfigFile } from '../../agent/mcp/index.js';
 import type { McpServerConfig } from '../../agent/mcp/types.js';
 import { errorMessage } from '../../utils/errors.js';
@@ -309,8 +310,15 @@ export function registerBrowserCommand(program: Command): void {
         // login could otherwise reach private/link-local addresses that the
         // proxy would block. AFK_WEB_ALLOW_PRIVATE_HOSTS opts out, matching the
         // existing behaviour for web_scrape / browser_open / browser_act.
-        const launchOptions = await guardedEgress.start(false);
-        const browserInstance = await chromium.launch(launchOptions).catch((err: unknown) => {
+        //
+        // A missing chromium binary is installed once via the bundled
+        // Playwright CLI and the launch retried once (#5878); the proxy is
+        // restarted per attempt by launchGuardedChromium. Status lines print
+        // only around the real install, and "done" only after it succeeded.
+        const browserInstance = await launchWithAutoInstall(() => launchGuardedChromium(chromium, guardedEgress, false), {
+          onInstallStart: () => console.log(palette.meta('Chromium is not installed; downloading it now (one time, may take a few minutes)…')),
+          onInstallDone: () => console.log(palette.meta('Chromium installed; retrying the launch.')),
+        }).catch((err: unknown) => {
           throw decoratePlaywrightLaunchError(err, false);
         });
         // Restore an existing session if present, so re-running login refreshes

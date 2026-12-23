@@ -80,6 +80,36 @@ export class LiveBroker implements LiveSink {
     if (event.type === 'done' || event.type === 'error') live.ended = event.type;
   }
 
+  /**
+   * Adopt a turn already in flight elsewhere (a REPL joined mid-turn): number
+   * it like `beginTurn`, feed its events so far SILENTLY (their sealed
+   * segments are already durable ledger records), then publish a snapshot of
+   * the open segments. Publishing the replay as deltas would raise drafts for
+   * segments the client already rendered from the ledger.
+   *
+   * `resume: true` re-adopts the turn currently streaming under the SAME turn
+   * number (an attach reconnect inside one REPL turn): the tracker restarts
+   * from the full replay and the snapshot overwrites the clients' drafts.
+   */
+  replayTurn(sessionId: string, events: readonly OutputEvent[], opts: { resume?: boolean } = {}): void {
+    const current = this.sessions.get(sessionId);
+    if (opts.resume && current) {
+      clearTimeout(current.timer);
+      current.pending = [];
+      current.tracker = new SegmentTracker();
+      current.ended = undefined;
+    } else {
+      this.beginTurn(sessionId);
+    }
+    const live = this.sessions.get(sessionId);
+    if (!live) return;
+    for (const event of events) {
+      live.tracker.observe(event);
+      if (event.type === 'done' || event.type === 'error') live.ended = event.type;
+    }
+    for (const frame of this.snapshot(sessionId)) this.publish(sessionId, frame);
+  }
+
   /** Always called once per turn (in a finally): flushes and drops turn state. */
   endTurn(sessionId: string, reason: LiveEndReason): void {
     const live = this.sessions.get(sessionId);

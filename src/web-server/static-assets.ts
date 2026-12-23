@@ -19,6 +19,7 @@ import {
   tokensMatch,
 } from './auth.js';
 import type { HandoffNonces } from './handoff.js';
+import { AUTH_ERROR_PAGE_CSP, AUTH_ERROR_PAGE_HTML, isNavigationRequest } from './auth-error-page.js';
 
 /**
  * Credentials `serveStatic` authenticates against.
@@ -117,6 +118,16 @@ export async function serveStatic(
   const bootstrap = viaQueryToken || viaNonce;
   const authed = bootstrap || tokensMatch(auth.docKey, docKeyFromCookie(req.headers.cookie));
   if (!authed) {
+    if (isNavigationRequest(req)) {
+      res.writeHead(401, {
+        ...SECURITY_HEADERS,
+        'content-security-policy': AUTH_ERROR_PAGE_CSP,
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+      });
+      res.end(AUTH_ERROR_PAGE_HTML);
+      return;
+    }
     res.writeHead(401, { ...SECURITY_HEADERS, 'content-type': 'text/plain; charset=utf-8' });
     res.end('Missing or invalid token. Use the URL printed by `afk web`.');
     return;

@@ -21,6 +21,7 @@ import { runRemoteAgent, type RemoteRunOutcome } from '../../../remote/remote-ru
 import { defaultSshRunner, type SshRunner } from '../../../remote/ssh-runner.js';
 import { readUnlockPassword, type ReadUnlockPassword } from '../../../remote/keychain-unlock.js';
 import { annotateIfIncomplete, incompleteToolResultFields } from '../../subagent/result.js';
+import { capForModel } from './_output-cap.js';
 
 /** Reply characters returned before truncation. */
 export const MAX_REPLY_CHARS = 100_000;
@@ -124,9 +125,8 @@ function formatOutcome(outcome: RemoteRunOutcome, host: RemoteHost, runId: strin
     : undefined;
   const footer = `\n\n[remote_agent: ${where}; pass resume="${sessionId}" to continue there]`;
   const rawReply = outcome.message.trim() === '' ? '(remote agent finished with an empty reply)' : outcome.message;
-  // Truncate the raw reply BEFORE framing so </remote-output> always survives.
-  const truncated = rawReply.length > MAX_REPLY_CHARS;
-  const clipped = truncated ? `${rawReply.slice(0, MAX_REPLY_CHARS)}\n… [truncated at ${MAX_REPLY_CHARS} chars]` : rawReply;
+  // Cap the raw reply BEFORE framing so </remote-output> always survives.
+  const { content: clipped, truncated } = capForModel(rawReply);
   // Annotate the reply if the remote child ended with an incomplete stop reason
   // (soft deadline, content-safety refusal, etc.) so the parent model does not
   // treat the partial text as a final answer (#5548 L3-03).

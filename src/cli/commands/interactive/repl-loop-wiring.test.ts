@@ -64,7 +64,7 @@ vi.mock('./verdict-ledger.js', () => ({
   })),
 }));
 vi.mock('../../debug-banner.js', () => ({ renderDebugBanner: () => '' }));
-vi.mock('../../../utils/debug.js', () => ({ isDebugEnabled: () => false }));
+vi.mock('../../../utils/debug.js', () => ({ isDebugEnabled: () => false, debugLog: () => undefined }));
 vi.mock('../../permission-mode-cycle.js', () => ({
   cyclePermissionMode: vi.fn(async () => {}),
 }));

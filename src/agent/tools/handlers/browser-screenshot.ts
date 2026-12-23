@@ -22,6 +22,7 @@ import type { Target } from '../../../browser/types.js';
 import { emitBrowserEvent } from '../../trace/emit.js';
 import { acquireBrowserProvider } from './browser-provider.js';
 import { abortReason, errorMessage } from '../../../utils/errors.js';
+import { IMAGE_MAX_DIMENSION } from './_image-limits.js';
 
 const VALID_TARGET_KINDS = ['semantic', 'element_id', 'selector'] as const;
 
@@ -29,7 +30,8 @@ const VALID_TARGET_KINDS = ['semantic', 'element_id', 'selector'] as const;
 // height exceeds 8000px (docs: "Build with Claude › Vision › General limits").
 // This is a pixel ceiling independent of byte size — enforced here, not in the
 // provider, because the provider is model-agnostic and this is a model limit.
-const MAX_IMAGE_DIMENSION = 8000;
+// Value sourced from _image-limits.ts (IMAGE_MAX_DIMENSION).
+const MAX_IMAGE_DIMENSION = IMAGE_MAX_DIMENSION;
 
 interface ParsedScreenshotInput {
   target?: Target;

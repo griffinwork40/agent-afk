@@ -17,6 +17,7 @@
 import type { EnvVarMeta } from './env.js';
 import { SESSION_TMPDIR_ENV_REGISTRY } from './env.session-tmpdir.js';
 import { FILE_CHECKPOINT_ENV_REGISTRY } from './env.file-checkpoint.js';
+import { ATTACH_ENV_REGISTRY } from './env.attach.js';
 
 export const SESSION_STORAGE_ENV_REGISTRY = [
   {
@@ -47,4 +48,6 @@ export const SESSION_STORAGE_ENV_REGISTRY = [
   ...SESSION_TMPDIR_ENV_REGISTRY,
   // File-checkpoint retention (env.file-checkpoint.ts), spliced the same way.
   ...FILE_CHECKPOINT_ENV_REGISTRY,
+  // REPL attach socket (env.attach.ts), spliced the same way.
+  ...ATTACH_ENV_REGISTRY,
 ] as const satisfies readonly EnvVarMeta[];

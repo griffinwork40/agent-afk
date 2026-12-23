@@ -1,62 +1,44 @@
 #!/usr/bin/env node
-// Contract: vitest's main process hangs after all 44+ jsdom test files
-// complete (open handles from Vite's transform pipeline prevent exit,
-// eventually OOMing at 4 GB). Tests finish in ~5 s; vitest never prints
-// its summary or exits.
+// Contract: run vitest once and pass its exit code through unchanged. A run
+// that never exits is a FAILURE: it is killed at the hard ceiling and this
+// wrapper exits non-zero, naming the hang.
 //
-// This wrapper detects output quiescence (no stdout for 5 s after test
-// results have been flowing) as the "tests done" signal, then kills the
-// hung process. If any failure marker appears in the output, the wrapper
-// exits non-zero.
+// History: this wrapper used to treat 5 s of stdout silence as "the tests are
+// done", kill vitest, and exit 0 unless a failure marker had been printed. It
+// was written for a "vitest hangs after the tests finish" symptom. That hang
+// was a real bug: an endless render loop in use-transcript.ts that stalled
+// four test files, which this wrapper then reported as a pass for two months
+// while the chat pane showed no messages. Never bring the silence heuristic
+// back; a hang is information.
 
 import { spawn } from 'node:child_process';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const vitestBin = resolve(__dirname, '..', 'node_modules', '.bin', 'vitest');
+const HARD_CEILING_MS = 300_000;
 
-const args = ['run', ...process.argv.slice(2)];
-const child = spawn(vitestBin, args, {
-  stdio: ['inherit', 'pipe', 'inherit'],
-});
+const here = dirname(fileURLToPath(import.meta.url));
+const vitestBin = resolve(here, '..', 'node_modules', '.bin', 'vitest');
 
-let sawFailure = false;
-let idleTimer = null;
+const child = spawn(vitestBin, ['run', ...process.argv.slice(2)], { stdio: 'inherit' });
 
-function resetIdle() {
-  if (idleTimer) clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => {
-    // No output for 5 s after tests were flowing — vitest is hung.
-    child.kill('SIGKILL');
-    process.exit(sawFailure ? 1 : 0);
-  }, 5_000);
-}
-
-// Start the idle clock immediately so a pre-output hang (e.g. vitest
-// stalls during module resolution) is caught within 5 s, not 120 s.
-resetIdle();
-
-child.stdout.on('data', (chunk) => {
-  process.stdout.write(chunk);
-  const text = chunk.toString();
-  // Match vitest's summary format ("N failed") but not test names that
-  // happen to contain the word "failed".
-  if (/\bFAIL\b|✗|×|\d+\s+failed/.test(text)) sawFailure = true;
-  resetIdle();
-});
-
-child.on('close', (code) => {
-  if (idleTimer) clearTimeout(idleTimer);
-  process.exit(code !== null ? code : (sawFailure ? 1 : 0));
-});
-
-// Absolute ceiling: 120 s. If nothing happened by then, something is
-// very wrong — exit non-zero with a diagnostic.
-setTimeout(() => {
+const ceiling = setTimeout(() => {
   process.stderr.write(
-    '\n[run-tests] 120s hard timeout reached — killing hung vitest process\n',
+    `\n[run-tests] vitest did not exit within ${HARD_CEILING_MS / 1000}s. Treating the hang as a failure.\n` +
+    '[run-tests] A test file that never reports usually means a render or timer loop in the code under test.\n',
   );
   child.kill('SIGKILL');
   process.exit(1);
-}, 120_000);
+}, HARD_CEILING_MS);
+
+child.on('error', (err) => {
+  clearTimeout(ceiling);
+  process.stderr.write(`[run-tests] could not start vitest: ${err.message}\n`);
+  process.exit(1);
+});
+
+child.on('close', (code, signal) => {
+  clearTimeout(ceiling);
+  if (signal) process.stderr.write(`[run-tests] vitest was killed by ${signal}\n`);
+  process.exit(code ?? 1);
+});

@@ -233,7 +233,7 @@ export function loadEnvConfig(): Partial<CliConfig> {
   // openai-compatible provider then sees `config.apiKey === undefined` and its
   // own auth resolver correctly reads `OPENAI_API_KEY` / `~/.codex/auth.json`.
   const providerName = providerForModel(modelRaw);
-  if (providerName === 'anthropic-direct') {
+  if (providerName === 'anthropic') {
     const credential = loadCredential();
     if (credential !== undefined) {
       config.apiKey = credential;

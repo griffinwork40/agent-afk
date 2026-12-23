@@ -27,7 +27,7 @@
  * @module cli/config/provenance
  */
 
-import { readFileSync, existsSync } from 'fs';
+import { readJsonFile } from '../../config/json-tier-read.js';
 import { getEnvVarMeta, getEnvVarValue, isEnvVarSet } from '../../config/env.js';
 import { getAtPath } from '../../config/settable-keys.js';
 import { maskSecret } from '../../config/mutate.js';
@@ -48,6 +48,7 @@ import { NO_PROVENANCE_CACHE, type ProvenanceCache } from './provenance-cache.js
  *   temperature            cli/config/env-tier.ts:268-272  (gated: Number.isFinite)
  *   systemPrompt           cli/config/env-tier.ts:275-276
  *   autoRouting.*          cli/config/env-tier.ts:279-281  (sets interactive/chat/telegram)
+ *   autoCompact.*          cli/config/auto-compact.ts      (resolveTopLevelAutoCompact; gated)
  *   theme                  cli/theme.ts:136-146            (resolveTheme)
  *   interactive.thinkingUi cli/commands/interactive.ts:158 (resolveThinkingUi)
  *   interactive.suggestGhost cli/commands/interactive/repl-loop.ts:85
@@ -65,6 +66,8 @@ export const CONFIG_ENV_SHADOWS: Readonly<Record<string, readonly string[]>> = {
   'autoRouting.interactive': ['AFK_AUTO_ROUTING'],
   'autoRouting.chat': ['AFK_AUTO_ROUTING'],
   'autoRouting.telegram': ['AFK_AUTO_ROUTING'],
+  'autoCompact.enabled': ['AFK_AUTO_COMPACT'],
+  'autoCompact.threshold': ['AFK_AUTO_COMPACT_THRESHOLD'],
   theme: ['AFK_THEME'],
   'interactive.thinkingUi': ['AFK_THINKING_UI'],
   'interactive.suggestGhost': ['AFK_SUGGEST_GHOST'],
@@ -83,6 +86,11 @@ export const CONFIG_ENV_SHADOWS: Readonly<Record<string, readonly string[]>> = {
 const PARSE_GATED: Readonly<Record<string, (raw: string) => boolean>> = {
   AFK_MAX_TOKENS: (raw) => Number.isInteger(Number(raw)),
   AFK_TEMPERATURE: (raw) => Number.isFinite(Number(raw)),
+  AFK_AUTO_COMPACT: (raw) => /^(0|false|no|off|1|true|yes|on)$/i.test(raw.trim()),
+  AFK_AUTO_COMPACT_THRESHOLD: (raw) => {
+    const n = Number(raw);
+    return Number.isFinite(n) && n > 0 && n < 1;
+  },
 };
 
 // ── Result shape ─────────────────────────────────────────────────────────────
@@ -173,18 +181,11 @@ export function shadowNote(prov: ConfigProvenance): string | undefined {
  * answers "what is literally in my file", not "what will load".
  */
 function readRawJsonFile(file: string): Record<string, unknown> | undefined {
-  if (!existsSync(file)) return undefined;
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(file, 'utf-8'));
-    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : undefined;
-  } catch {
-    // A malformed file is skipped by the loader too (json-tier.ts falls through
-    // on parse error), so skipping it here keeps provenance consistent with
-    // what will actually load rather than throwing into the menu render.
-    return undefined;
-  }
+  // absent / malformed / not-object all read as "no file": the loader falls
+  // through a malformed file too, so provenance stays consistent with what
+  // will actually load rather than throwing into the menu render.
+  const read = readJsonFile(file);
+  return read.status === 'ok' ? read.value : undefined;
 }
 
 /**

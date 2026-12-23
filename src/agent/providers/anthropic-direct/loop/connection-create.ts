@@ -1,4 +1,5 @@
 import type { AnthropicMessagesCreateParams } from '../types.js';
+import { recordRequestWait, RequestTrace } from '../../shared/request-trace.js';
 import { sleepWithAbort } from '../../shared/sleep-with-abort.js';
 import { jitterBackoff } from '../overload-pause.js';
 import { OVERLOAD_BASE_DELAY_MS, OVERLOAD_MAX_RETRIES, isTransientServerError } from './retry-budget.js';
@@ -44,7 +45,9 @@ export async function createWithRetry(
   };
   for (;;) {
     if (delay > 0) {
+      const start = Date.now();
       await sleepWithAbort(delay, turnSignal);
+      recordRequestWait('connectionBackoffMs', start);
       if (turnSignal.aborted) throw new Error('aborted');
       // Persistent-mode deadline gate: recheck after backoff sleep so a request
       // that retries past the deadline surfaces 'deadline' rather than re-sending.
@@ -57,6 +60,7 @@ export async function createWithRetry(
     try {
       // Invariant: tools execute client-side only after consumeRoundStream completes
       // (loop.ts -> runToolRound). Reopening before receiving the stream cannot replay tool side effects.
+      if (connectionAttempts || overloadAttempts) RequestTrace.connectionRetry();
       const stream = await Promise.resolve(
         withoutSdkThinkingDeprecationWarning(() => client.messages.create(params, { headers, signal: requestSignal })),
       ) as AsyncIterable<unknown>;

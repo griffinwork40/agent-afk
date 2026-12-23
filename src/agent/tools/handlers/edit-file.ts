@@ -49,7 +49,9 @@ function parseEditFileInput(input: unknown): {
   const editInput = input as EditFileInput;
 
   if (typeof editInput.file_path !== 'string') {
-    throw new Error('Input must have a "file_path" field of type string');
+    const receivedKeys = Object.keys(input as object);
+    const keyHint = receivedKeys.length > 0 ? ` (received keys: ${receivedKeys.join(', ')})` : '';
+    throw new Error(`Input must have a "file_path" field of type string${keyHint}`);
   }
 
   if (typeof editInput.old_string !== 'string') {

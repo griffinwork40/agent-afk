@@ -22,6 +22,7 @@ import { replyContextPrefix, type RepliedMessage } from '../reply-context.js';
 import { forwardProvenancePrefix } from '../forward-provenance.js';
 import { addressedToBot } from './message.addressed-to-bot.js';
 import { fetchAndClassifyPhoto } from './message.media-helpers.js';
+import { IMAGE_MAX_BYTES } from '../../agent/tools/handlers/_image-limits.js';
 import type { SessionManager } from '../session-manager.js';
 import type { Telegraf } from 'telegraf';
 
@@ -101,7 +102,7 @@ export async function handlePhotoImpl(
 
   // H2: hard cap -- Telegram CDN files can be large; bail early to avoid
   // downloading something the Anthropic API will reject anyway.
-  const MAX_PHOTO_BYTES = 5 * 1024 * 1024; // 5 MB
+  const MAX_PHOTO_BYTES = IMAGE_MAX_BYTES; // 5 MiB — sourced from _image-limits.ts
   if (largest.file_size != null && largest.file_size > MAX_PHOTO_BYTES) {
     log(`Photo handling: oversized file (${largest.file_size} bytes) rejected for chat ${chatId}`);
     await ctx.reply('❌ Image is too large (max 5 MB). Please send a smaller photo.');

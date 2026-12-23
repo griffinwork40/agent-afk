@@ -44,7 +44,7 @@ import {
   COMPACT_SYSTEM_PROMPT,
   wrapTranscriptForSummary,
 } from './compaction.summarizer-input.js';
-import type { BundledProviderName } from '../index.js';
+import type { ProviderId } from '../index.js';
 
 /** Summarize closure shape used by both compact-handler and openai-compatible query. */
 export type SummarizeFn = (transcript: string, signal?: AbortSignal) => Promise<string>;
@@ -86,7 +86,7 @@ function getOrCreateSet(map: WeakMap<object, Set<string>>, key: object): Set<str
  *     passes.
  *
  * @param sessionFamily - The bundled provider name for the current session
- *   (e.g. `'anthropic-direct'`, `'openai-compatible'`, `'xai'`).
+ *   (e.g. `'anthropic'`, `'openai-compatible'`, `'xai'`).
  * @param sessionSummarize - The session's own summarize closure (used for
  *   same-provider compaction and returned unchanged on no foreign target).
  * @param compactModelRaw - The raw AFK_COMPACT_MODEL value (may be a slot alias).
@@ -96,7 +96,7 @@ function getOrCreateSet(map: WeakMap<object, Set<string>>, key: object): Set<str
  *   independently across compaction passes.
  */
 export function resolveCrossProviderSummarize(
-  sessionFamily: BundledProviderName,
+  sessionFamily: ProviderId,
   sessionSummarize: SummarizeFn,
   compactModelRaw: string | undefined,
   sessionKey: object,
@@ -109,12 +109,9 @@ export function resolveCrossProviderSummarize(
   return buildForeignSummarize(foreign.model, foreign.provider, foreign.binding, sessionKey);
 }
 
-/** Collapse provider aliases so `anthropic`/`anthropic-direct` etc. compare equal. */
-function normalizeFamily(family: BundledProviderName): BundledProviderName {
-  return family === 'anthropic' ? 'anthropic-direct' :
-    family === 'openai-codex' ? 'openai-compatible' :
-    family === 'xai-oauth' ? 'xai' :
-    family;
+/** Collapse the xAI auth variants so `xai`/`xai-oauth` compare equal. */
+function normalizeFamily(family: ProviderId): ProviderId {
+  return family === 'xai-oauth' ? 'xai' : family;
 }
 
 /**
@@ -127,7 +124,7 @@ function normalizeFamily(family: BundledProviderName): BundledProviderName {
  * with the route.
  */
 function resolveForeignCompactTarget(
-  sessionFamily: BundledProviderName,
+  sessionFamily: ProviderId,
   compactModelRaw: string | undefined,
 ): OneShotTarget | undefined {
   if (!compactModelRaw || compactModelRaw.trim().length === 0) return undefined;
@@ -158,7 +155,7 @@ export interface SummarizerWindow {
  *     `one-shot-router.ts`). Anthropic and xAI targets never use it.
  */
 export function resolveSummarizerWindow(
-  sessionFamily: BundledProviderName,
+  sessionFamily: ProviderId,
   compactModelRaw: string | undefined,
   session: SummarizerWindow,
 ): SummarizerWindow {
@@ -189,7 +186,7 @@ const COMPACT_LABEL: OneShotLabel = {
  */
 function buildForeignSummarize(
   targetModel: string,
-  targetProvider: BundledProviderName,
+  targetProvider: ProviderId,
   binding: OneShotBinding,
   sessionKey: object,
 ): SummarizeFn {

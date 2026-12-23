@@ -2,8 +2,6 @@
 
 **This is an autonomous coding agent.** I built this because I was frustrated with Claude and all of the mainstream AI agents. Agent AFK allows you to achieve things you don't actually know how to do. This has been proven quite a few times at this point. You have to actually **want** this in your life, or at least be curious in order to try it.
 
-**Start a task and walk away.** AFK builds the feature, verifies its own work, and can text you when it's done. You come back to a receipt of every step, every decision, and what's waiting on you.
-
 Open source. Runs locally. Works with any subscription, any model provider, including local models. Your keys, your machine, your rules.
 
 [![npm version](https://img.shields.io/npm/v/agent-afk.svg)](https://www.npmjs.com/package/agent-afk)
@@ -30,14 +28,7 @@ That's it. You're in.
 
 Never used a terminal? Start here: [docs.agentafk.com/terminal-basics](https://docs.agentafk.com/terminal-basics)
 
-**Already using Claude Code or Codex?** `afk login` detects your existing credentials. `afk migrate` imports your plugins, skills, and MCP servers.
-
-<details>
-<summary>Using pnpm?</summary>
-
-`pnpm add -g agent-afk` works, but pnpm 10+ blocks build scripts by default and skips `postinstall` (see [#2199](https://github.com/griffinwork40/agent-afk/issues/2199)). Run `pnpm approve-builds -g` after install, or use `npm install -g agent-afk` instead. If a daemon was running, restart it with `afk service restart daemon`. On Linux you must always run this after an upgrade. If you have a Telegram bot running, also run `afk telegram restart`.
-
-</details>
+**Already using Claude Code or Codex?** `afk` detects your existing credentials. `afk migrate` imports your plugins, skills, and MCP servers (not recommended, but if ya really want).
 
 <details>
 <summary>Codex migration details</summary>
@@ -50,9 +41,8 @@ Codex imports use `CODEX_HOME` when set (otherwise `~/.codex`) and discover shar
 
 ## What you can do with it
 
-- **Chat from your terminal** — `afk chat "..."` for one-shot, `afk` for an interactive REPL with full tool access (Bash, file ops, web fetch, grep/glob, subagents).
-- **Hand long work off to a daemon** — `afk daemon` runs headless. Pair it with `send_telegram` and you get pings on your phone when work lands in a terminal state.
-- **Read the trace** — every run writes an append-only record of what the agent did. `afk trace show` prints it back as a human-readable receipt — tool calls, gate decisions, subagent lifecycles, cost — so you can audit a run without reaching for `jq`.
+- **Chat from your terminal** — `afk` for an interactive REPL with full tool access (god of your computer).
+- **Hand long work off to a daemon** — `afk daemon` runs headless. Pair it with `send_telegram` and you get pings on your phone when work lands completed.
 - **Message AFK from Telegram** — `afk telegram setup` walks you through bot token + allowlist. After that you have a private chat surface backed by the same session manager as the REPL.
 - **Built-in orchestration skills** — `/mint`, `/diagnose`, `/spec`, `/research`, `/ship`, `/review` dispatch subagent waves. `/mint` takes a feature idea and runs spec → research → plan → parallelize → build → verify → ship. `/diagnose` forks parallel root-cause hypotheses for failing tests and bugs.
 - **Cross-session memory** — Agent AFK remembers preferences, decisions, and procedures across runs. See [Memory](#memory) below.
@@ -95,18 +85,15 @@ Codex imports use `CODEX_HOME` when set (otherwise `~/.codex`) and discover shar
 Optional, in order of usefulness:
 
 ```bash
-# Pick a model — opus | sonnet | haiku | fable (Anthropic) or codex (OpenAI)
+# Pick a model — opus | sonnet | haiku | fable (Anthropic) or astra (OpenAI)
 AFK_MODEL=sonnet
 
 # Enable the Telegram bot + send_telegram tool
 TELEGRAM_BOT_TOKEN=1234567890:ABC...
 AFK_TELEGRAM_ALLOWED_CHAT_IDS=12345678
-
-# Optional per-session cost cap (unset = no limit)
-# AFK_MAX_BUDGET_USD=5.00
 ```
 
-**Project-scoped system prompt.** Drop an `AFK.md` at your project root and `afk` appends it to its built-in framework prompt whenever you run from that directory — your instructions layer on top of the base, they don't replace it. No frontmatter needed.
+**Project-scoped custom instructions.** Drop an `AFK.md` at your project root and `afk` appends it to its built-in framework prompt whenever you run from that directory — your instructions layer on top of the base.
 
 **Check what resolved.** `afk config` dumps the live configuration. `afk doctor` validates keys, paths, and provider connectivity.
 

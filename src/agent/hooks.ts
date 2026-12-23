@@ -402,7 +402,7 @@ export interface StopContext {
    * terminal states. Inlines the cli-layer `TerminalKind` union rather than
    * importing it, keeping the agent layer free of a cli runtime dependency.
    */
-  terminalState?: 'done' | 'blocked' | 'asking' | 'interrupted';
+  terminalState?: 'done' | 'blocked' | 'asking' | 'interrupted' | 'waiting';
   /**
    * True when the completed turn produced observable evidence supporting the
    * Done claim — at least one successful evidence tool AND, if code changed,

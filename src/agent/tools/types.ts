@@ -63,6 +63,8 @@ export interface ToolHandlerContext {
    * spawn cwd. Defaults to `[resolveBase]` when unset.
    */
   writeRoots?: string[];
+  /** Independent checkout boundary; bypass and write grants cannot widen it. */
+  isolatedWorktreePath?: string;
   /**
    * Extra environment variables to inject into Bash-tool subprocess
    * spawns. Merged into the child's env on top of `process.env`, with
@@ -79,8 +81,8 @@ export interface ToolHandlerContext {
    */
   env?: Record<string, string>;
   /**
-   * When true, ALL path containment is bypassed: `resolveAndContain` and
-   * `wouldBeRestricted` admit any path. Set by the dispatcher when the session
+   * When true, grant-based containment is bypassed (not credential or
+   * isolated checkout checks). Set by the dispatcher when the session
    * runs in `bypassPermissions` mode. This is the single switch that makes
    * "bypass" actually skip the path-approval prompt AND the handler containment
    * throw. Default (unset) enforces containment against the granted roots.
@@ -117,6 +119,17 @@ export interface ToolHandlerContext {
    * without a session id, in which case the blocked marker is simply not written.
    */
   sessionId?: string;
+  /**
+   * Fork identity, forwarded from the dispatcher (all undefined on a
+   * top-level session). `rootSessionId` is the depth-0 SDK id whose journal
+   * dir holds every descendant's `subagents/<subagentId>.jsonl`;
+   * `subagentId` is this fork's own handle; `parentSessionId` is the
+   * dispatching session (the root id at depth 1, a sibling handle deeper).
+   * Consumed by read_journal's `current`/`self`/`parent` aliases.
+   */
+  rootSessionId?: string;
+  subagentId?: string;
+  parentSessionId?: string;
   /** {@link AgentConfig.elicitationKey}; ask_question routes by it before `sessionId`. */
   elicitationKey?: string;
   /** Trusted top-level interactive install eligibility; still requires live human consent. */

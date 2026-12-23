@@ -4,7 +4,8 @@
  *
  * Contract:
  *   - `model` defaults to the operator's configured default model
- *     (`AFK_MODEL` → legacy `CLAUDE_MODEL` → `medium`; see
+ *     (`AFK_MODEL` → legacy `CLAUDE_MODEL` → afk.config.json `model` →
+ *     `medium`; see
  *     {@link defaultModelCompleteModel}).
  *   - `model` resolves through the slot table (`resolveOneShotTarget`), so a
  *     slot / custom name / identity alias / raw id gets the same provider,
@@ -25,7 +26,7 @@ import type { ToolHandler, ToolHandlerContext, ToolResult } from '../types.js';
 import { resolveAndContain } from './_cwd-utils.js';
 import { fsErrorToToolResult } from './_fs-error.js';
 import { errorMessage } from '../../../utils/errors.js';
-import { env } from '../../../config/env.js';
+import { DEFAULT_MODEL_FALLBACK, resolveDefaultModel } from '../../session/default-model.js';
 import { unconfiguredSlotError } from '../../session/model-slots.js';
 import {
   resolveOneShotTarget,
@@ -33,18 +34,20 @@ import {
   type OneShotLabel,
   type OneShotStopReason,
 } from '../../providers/shared/one-shot-router.js';
+import { capForModel } from './_output-cap.js';
 
-/** Tier used when no default model is configured (matches `AFK_MODEL`'s own default). */
-const FALLBACK_MODEL = 'medium';
+/** Tier used when no default model is configured (matches `getModel()`'s own default). */
+const FALLBACK_MODEL = DEFAULT_MODEL_FALLBACK;
 
 /**
- * Model used when the caller names none: the operator's configured default,
- * `AFK_MODEL` (legacy `CLAUDE_MODEL`), else the `medium` tier. The `auto`
- * routing sentinel is not a model, so it maps to the fallback tier too.
- * Read per call so a changed env is honoured without a restart.
+ * Model used when the caller names none: the operator's configured default
+ * via the shared resolver (`AFK_MODEL` → legacy `CLAUDE_MODEL` → project/user
+ * afk.config.json `model`), else the `medium` tier. The `auto` routing
+ * sentinel is not a model, so it maps to the fallback tier too. Read per call
+ * so a changed env or config file is honoured without a restart.
  */
 export function defaultModelCompleteModel(): string {
-  const raw = (env.AFK_MODEL ?? env.CLAUDE_MODEL ?? '').trim();
+  const raw = String(resolveDefaultModel().value).trim();
   return raw === '' || raw.toLowerCase() === 'auto' ? FALLBACK_MODEL : raw;
 }
 const DEFAULT_MAX_TOKENS = 4096;
@@ -189,11 +192,9 @@ async function modelCompleteImpl(
   if (reply.trim() === '') {
     return { content: `(empty reply; try a larger max_tokens if this is a reasoning model)${truncNote}${footer}` };
   }
-  if (reply.length > MAX_REPLY_CHARS) {
-    return {
-      content: `${reply.slice(0, MAX_REPLY_CHARS)}\n… [truncated at ${MAX_REPLY_CHARS} chars]${truncNote}${footer}`,
-      truncated: true,
-    };
+  const { content: cappedReply, truncated } = capForModel(reply);
+  if (truncated) {
+    return { content: `${cappedReply}${truncNote}${footer}`, truncated: true };
   }
   return { content: `${reply}${truncNote}${footer}` };
 }

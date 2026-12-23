@@ -422,6 +422,9 @@ export interface AgentConfig {
    */
   writeRoots?: string[];
 
+  /** Runtime-assigned checkout for an isolated fork or descendant. Not a revocable grant or inferred from cwd. */
+  isolatedWorktreePath?: string;
+
   /**
    * Additive extra READ roots from the `agent`-tool `readRoots` param (#662).
    * DISTINCT from {@link readRoots}: `readRoots` PINS the read scope (the
@@ -894,6 +897,8 @@ export interface AgentConfig {
    * `subagent_lifecycle.started` event for cross-correlation.
    */
   subagentId?: string;
+  /** Witness-only local turn UUID captured at tool-driven fork time. */
+  parentTurnId?: string | undefined;
 
   /**
    * Central per-result tool-output byte cap for THIS session's dispatcher, in

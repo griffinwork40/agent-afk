@@ -72,13 +72,16 @@ const SLASH_CMD_RE = /^\s*\/([a-zA-Z][\w-]*)/
 /**
  * Map a parsed TerminalKind to a FacetOutcome.
  * Mapping: done -> fully_achieved; asking -> partially_achieved;
- *          blocked -> not_achieved; interrupted -> aborted.
+ *          blocked -> not_achieved; interrupted -> aborted;
+ *          waiting -> partially_achieved (work continues in a background job
+ *          that will wake the session: not a failure, not a user halt).
  */
 function terminalKindToOutcome(kind: string): FacetOutcome {
   if (kind === 'done') return 'fully_achieved';
   if (kind === 'asking') return 'partially_achieved';
   if (kind === 'blocked') return 'not_achieved';
   if (kind === 'interrupted') return 'aborted';
+  if (kind === 'waiting') return 'partially_achieved';
   return 'unknown';
 }
 

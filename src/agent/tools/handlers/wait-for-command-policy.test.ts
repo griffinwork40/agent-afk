@@ -37,6 +37,25 @@ describe('wait_for read-only command policy', () => {
   });
 
   it.each([
+    'gh run watch 50365803693 --exit-status',
+    'gh run watch 50365803693 --repo griffinwork40/agent-afk --exit-status',
+    'gh run watch 50365803693 --repo owner/repo --exit-status --interval 10',
+  ])('refuses gh run watch with non-blocking alternative message: %s', (command) => {
+    const result = evaluateCommand({ type: 'command', command });
+    expect(result.met).toBe(false);
+    expect(result.data?.['blocked']).toBe(true);
+    expect(result.detail).toContain('gh run view');
+    expect(execSync).not.toHaveBeenCalled();
+  });
+
+  it('allows gh run view with --json conclusion', () => {
+    const result = evaluateCommand({ type: 'command', command: "gh run view 123 --json conclusion --jq '.conclusion'" });
+    expect(result.data?.['blocked']).toBeUndefined();
+    expect(result.met).toBe(true);
+    expect(execSync).toHaveBeenCalled();
+  });
+
+  it.each([
     'rm result.txt', 'rm -rf output', 'cat result.txt > copy.txt',
     'cat result.txt>copy.txt', 'true >>copy.txt', 'test -f x 2>/dev/null',
     'git push', 'curl -X POST https://example.com',
@@ -170,6 +189,74 @@ describe('wait_for npm view allowlist', () => {
     'npm update',
     'npm uninstall my-pkg',
   ])('refuses non-read-only npm subcommand: %s', (command) => {
+    const result = evaluateCommand({ type: 'command', command });
+    expect(result.met).toBe(false);
+    expect(result.data?.['blocked']).toBe(true);
+    expect(execSync).not.toHaveBeenCalled();
+  });
+});
+
+// #5937: gh positive subcommand allowlist
+describe('wait_for gh subcommand allowlist', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(execSync).mockReturnValue(Buffer.from(''));
+  });
+
+  it.each([
+    // run family
+    "gh run view 123 --json conclusion --jq '.conclusion'",
+    'gh run list --limit 1 --json status',
+    'gh run list',
+    // pr family
+    'gh pr view 456 --json state',
+    'gh pr checks 123',
+    "gh pr checks 1 --json state --jq '.[] | select(.state==\"FAILURE\")'",
+    'gh pr list --json number --jq ".[0].number"',
+    'gh pr diff 123',
+    'gh pr status',
+    // issue family
+    'gh issue list --state open',
+    'gh issue view 42 --json state',
+    'gh issue status',
+    // release family
+    'gh release view v1.0.0',
+    'gh release list',
+    // workflow family
+    'gh workflow list',
+    // repo family
+    'gh repo view owner/repo --json defaultBranchRef',
+    // api (GET-style metadata)
+    'gh api repos/owner/repo/pulls --jq ".[0].number"',
+    'gh api /repos/owner/repo/actions/runs/123 --jq ".conclusion"',
+    // misc read-only families
+    'gh secret list',
+    'gh variable list',
+  ])('executes allowed gh read-only poll: %s', (command) => {
+    const result = evaluateCommand({ type: 'command', command });
+    expect(result.data?.['blocked']).toBeUndefined();
+    expect(result.met).toBe(true);
+    expect(execSync).toHaveBeenCalled();
+  });
+
+  it.each([
+    // run watch blocks the event loop
+    'gh run watch 50365803693 --exit-status',
+    'gh run watch 50365803693 --repo owner/repo --exit-status',
+    // mutating subcommands
+    'gh run rerun 123',
+    'gh run cancel 123',
+    'gh pr merge 123',
+    'gh pr edit 123',
+    'gh pr create',
+    'gh issue create',
+    'gh issue close 42',
+    'gh release create v2.0.0',
+    'gh secret set MY_SECRET',
+    // unknown families
+    'gh ssh-key list',
+    'gh gpg-key list',
+  ])('refuses disallowed gh subcommand: %s', (command) => {
     const result = evaluateCommand({ type: 'command', command });
     expect(result.met).toBe(false);
     expect(result.data?.['blocked']).toBe(true);

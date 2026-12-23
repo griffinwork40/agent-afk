@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { execFile } from 'node:child_process';
-import { readFile, unlink } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { promisify } from 'node:util';
+import { join, dirname } from 'node:path';
+import { IMAGE_MAX_DIMENSION } from './_image-limits.js';
+import { runSips } from './_sips.js';
 
-const execFileAsync = promisify(execFile);
-const MAX_IMAGE_DIMENSION = 8000;
+const MAX_IMAGE_DIMENSION = IMAGE_MAX_DIMENSION;
+// Base64 byte cap for the attachment: 2 MiB — intentionally smaller than
+// IMAGE_MAX_BYTES (5 MiB house cap) because the attachment rides in the
+// conversation context window, not just a sidecar.
 const MAX_BASE64_BYTES = 2 * 1024 * 1024;
 // See desktop-screenshot.ts for the long-side derivation. Full-res sidecars are preserved.
 export const ATTACHED_LONG_SIDE = 1092;
@@ -14,22 +15,9 @@ export type DesktopDownscale = (
   sourcePath: string, outPath: string, longSide: number, signal: AbortSignal,
 ) => Promise<Buffer | null>;
 
-/** Best-effort macOS resize; aborts propagate to the handler via its signal check. */
-export const downscaleWithSips: DesktopDownscale = async (sourcePath, outPath, longSide, signal) => {
-  try {
-    await execFileAsync(
-      'sips',
-      ['--resampleHeightWidthMax', String(longSide), sourcePath, '--out', outPath],
-      { timeout: 15_000, signal },
-    );
-    const buf = await readFile(outPath);
-    return buf.length > 0 ? buf : null;
-  } catch {
-    return null;
-  } finally {
-    await unlink(outPath).catch(() => undefined);
-  }
-};
+/** Best-effort macOS resize via sips; aborts propagate to the handler via its signal check. */
+export const downscaleWithSips: DesktopDownscale = (sourcePath, outPath, longSide, signal) =>
+  runSips(['--resampleHeightWidthMax', String(longSide), sourcePath, '--out', outPath], outPath, signal, 15_000);
 
 interface AttachedImage {
   dataBase64: string;

@@ -880,3 +880,28 @@ describe('handleSubagentEvent — pending tool_use_detail dedup (E: 2× count bu
     expect(source.stats.toolUses).toBe(2);
   });
 });
+
+describe('handleSubagentEvent — blocked child Done row', () => {
+  function run(finalText: string): string {
+    const lane = new ToolLane();
+    const ctx = makeCtx(lane);
+    const source: SourceState = freshSourceState('research-agent');
+    synthesizeAgentEntry('src-blk', source, ctx, undefined);
+    const message = { role: 'assistant', content: finalText, timestamp: new Date() };
+    handleSubagentEvent({ type: 'message', message } as OutputEvent, 'src-blk', source, ctx);
+    handleSubagentEvent({ type: 'done' } as OutputEvent, 'src-blk', source, ctx);
+    return stripAnsi(lane.getOverlay() + '\n' + JSON.stringify([...getEntries(lane).values()]));
+  }
+
+  it('shows ⚠ Blocked when the final message is a scope_check refusal', () => {
+    const out = run('{\n  "scope_check": "requires implementation: skill tool"\n}');
+    expect(out).toContain('Blocked');
+    expect(out).not.toContain('✓ Done');
+  });
+
+  it('keeps ✓ Done for a normal final message', () => {
+    const out = run('Found it at src/a.ts:1.');
+    expect(out).toContain('Done');
+    expect(out).not.toContain('Blocked');
+  });
+});

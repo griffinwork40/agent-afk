@@ -31,7 +31,7 @@ export function createWebSlashContext(
   stats: SessionStats,
   writer: BufferingWriter,
   cwd: string,
-  controls: Pick<SlashContext, 'fastMode' | 'getFastModeContext'> = {},
+  controls: Pick<SlashContext, 'fastMode' | 'getFastModeContext' | 'setDefaultSubagentModel'> = {},
 ): SlashContext {
   // cwd lives on SessionStats, not SlashContext — populate it there so
   // commands that read ctx.stats.cwd (e.g. /tasks) see the correct path.
@@ -44,6 +44,11 @@ export function createWebSlashContext(
     ui: NO_OP_UI,
     fastMode: controls.fastMode,
     getFastModeContext: controls.getFastModeContext,
+    // Production callers (routes.commands.ts, routes.rewind.ts) never pass
+    // setDefaultSubagentModel here; the real wiring is Object.assign(ctx,
+    // this.context()) in session-owner.control.ts which overwrites this field
+    // after construction. The `controls` parameter exists for tests only.
+    setDefaultSubagentModel: controls.setDefaultSubagentModel,
     // Intentionally absent: setSoftStopHandler, getCompositor, ledger,
     // requestResume, mcpManager, etc.
     // Commands needing these integrations declare positive requirements.

@@ -47,7 +47,7 @@ import {
   COMPACT_SUMMARY_MAX_TOKENS,
   readKeepLastN,
   readShrinkFraction,
-  resolveMicrocompactOptions,
+
   runCompactionCore,
   summarizerInputCharBudget,
   wrapTranscriptForSummary,
@@ -63,6 +63,12 @@ import {
 } from '../../shared/auto-compact.js';
 import { autoCompactLimitFor } from '../../../model-limits.js';
 import { emitCompaction, emitSessionPhase } from '../../../trace/emit.js';
+import type { EmitCompactionFn } from '../../shared/compaction.provider-helpers.js';
+import {
+  readMicrocompactOptionsFromEnv,
+  buildOnCompactionSuccess,
+  applyMicrocompactionFallback,
+} from '../../shared/compaction.provider-helpers.js';
 import { traceTransientRetry, traceExhaustedRetry } from '../../shared/transient-retry.trace.js';
 import { DEFAULT_TRANSIENT_MAX_RETRIES } from '../../shared/transient-retry.js';
 import { resolveModelId } from '../../../session/model-resolution.js';
@@ -192,7 +198,7 @@ export async function compactHistory(
   // model, replace sessionSummarize with a foreign one-shot closure. On same
   // family (or unset), returns sessionSummarize unchanged — no extra overhead.
   const summarize = resolveCrossProviderSummarize(
-    'anthropic-direct',
+    'anthropic',
     sessionSummarize,
     env.AFK_COMPACT_MODEL,
     retry,
@@ -213,20 +219,7 @@ export async function compactHistory(
       summarize: (transcript: string) => summarize(transcript, controller.signal),
       isAborted: () => controller.signal.aborted,
       abortInFlight: () => controller.abort(),
-      onSuccess: (info) => {
-        // Fire-and-forget; emitCompaction swallows writer errors internally.
-        void emitCompaction(traceWriter, {
-          trigger: deps.trigger ?? 'manual',
-          preCompactionMessages: info.olderSlice,
-          summary: info.summary,
-          keptTailCount: info.keptTailCount,
-          keepLastNConfig: info.keepLastN,
-          messagesBefore: info.messagesBefore,
-          messagesAfter: info.messagesAfter,
-          tokensSavedEstimate: info.tokensSavedEstimate,
-          summarizerInputCharsDropped: info.summarizerInputCharsDropped,
-        });
-      },
+      onSuccess: buildOnCompactionSuccess(emitCompaction as EmitCompactionFn, traceWriter, deps.trigger ?? 'manual'),
       onRetry: traceTransientRetry(traceWriter, 'compaction', DEFAULT_TRANSIENT_MAX_RETRIES),
       onExhausted: traceExhaustedRetry(traceWriter, 'compaction', DEFAULT_TRANSIENT_MAX_RETRIES),
       signal: controller.signal,
@@ -239,28 +232,13 @@ export async function compactHistory(
   // attempt so large tool results in the kept tail are also cleared. The
   // sentinel guard inside microcompactToolResults (`isMicrocompactPlaceholder`)
   // prevents double-clearing any block already replaced in a prior pass.
-  const opts = readMicrocompactOptions();
-  const { blocksCleared, bytesReclaimed, firstClearedIndex } = microcompactToolResults(state.messages, opts);
-  if (blocksCleared === 0) return result;
-  const microcompaction = { blocksCleared, bytesReclaimed, ...(firstClearedIndex !== undefined ? { firstClearedIndex } : {}) };
-  // A successful summary keeps its own result; the cleared counts ride along
-  // so surfaces can report them instead of silently dropping them.
-  if (result.compacted) return { ...result, microcompaction };
-  return {
-    compacted: false,
-    reason: 'microcompacted',
+  const opts = readMicrocompactOptionsFromEnv();
+  return applyMicrocompactionFallback(
+    state.messages,
+    result,
     messagesBefore,
-    messagesAfter: state.messages.length,
-    microcompaction,
-  };
-}
-
-/** Resolve the microcompaction threshold/keep-last from env (see shared resolver). */
-export function readMicrocompactOptions(): { thresholdBytes: number; keepLast: number; delegationThresholdBytes: number } {
-  return resolveMicrocompactOptions(
-    env.AFK_MICROCOMPACT_TOOL_RESULT_BYTES,
-    env.AFK_MICROCOMPACT_KEEP_LAST,
-    env.AFK_MICROCOMPACT_DELEGATION_BYTES,
+    microcompactToolResults,
+    opts,
   );
 }
 
@@ -270,7 +248,7 @@ export function readMicrocompactOptions(): { thresholdBytes: number; keepLast: n
  * route is resolved by `resolveSummarizerWindow`.
  */
 function summarizerInputBudget(): number {
-  const window = resolveSummarizerWindow('anthropic-direct', env.AFK_COMPACT_MODEL, {
+  const window = resolveSummarizerWindow('anthropic', env.AFK_COMPACT_MODEL, {
     model: readCompactModel(),
     subscriptionPath: false,
   });

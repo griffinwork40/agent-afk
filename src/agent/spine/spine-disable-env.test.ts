@@ -128,7 +128,7 @@ describe('providerForModel routing for credential-gate (fix #3893)', () => {
   it('routes "local" to anthropic-direct (local- prefix)', async () => {
     const { providerForModel } = await import('../providers/index.js');
     // 'local' alone doesn't start with 'local-'; check 'local-llm' which does
-    expect(providerForModel('local-llm', {})).toBe('anthropic-direct');
+    expect(providerForModel('local-llm', {})).toBe('anthropic');
   });
 
   it('routes "gpt-4o" to openai-compatible', async () => {
@@ -139,7 +139,7 @@ describe('providerForModel routing for credential-gate (fix #3893)', () => {
   it('routes "sonnet" to anthropic-direct under default bindings', async () => {
     const { providerForModel } = await import('../providers/index.js');
     // sonnet is in CLAUDE_SHORT_ALIASES (MODEL_MAP keys)
-    expect(providerForModel('sonnet', {})).toBe('anthropic-direct');
+    expect(providerForModel('sonnet', {})).toBe('anthropic');
   });
 
   it('routes "grok-3" to xai', async () => {

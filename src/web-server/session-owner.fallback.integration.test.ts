@@ -25,6 +25,7 @@ import { ledgerRecordToItem } from './shared/ledger-adapter.js';
 import {
   installWire, uninstallWire, usageLimit429, modelNotFound404, anthropicText, openaiText,
 } from '../agent/session/__test-utils__/model-fallback-wire.js';
+import { waitFor } from '../__test-utils__/wait-for.js';
 
 useTmpAfkHome();
 const PRIMARY = 'claude-sonnet-4-6';
@@ -45,7 +46,7 @@ async function turn(owner: SessionOwner, id: string) {
   // Acceptance is synchronous; wait on the owner's actual serialized turn.
   await (owner as unknown as { turns: Map<string, Promise<void>> }).turns.get(id);
   // The ledger is intentionally fire-and-forget; wait for its disk projection.
-  await vi.waitFor(() => expect(records(id).some(record => record['kind'] === 'done' || record['kind'] === 'error')).toBe(true));
+  await waitFor(() => expect(records(id).some(record => record['kind'] === 'done' || record['kind'] === 'error')).toBe(true));
 }
 function records(id: string): Array<Record<string, unknown>> {
   return readFileSync(getSessionLedgerPath(id), 'utf8').trim().split('\n').map(line => JSON.parse(line));

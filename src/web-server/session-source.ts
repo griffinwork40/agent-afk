@@ -24,11 +24,17 @@ import { isPreamble, extractUserContent, extractPreDrainUserContent, isPreDrainP
 import { readSidecarNameInfo } from './session-name-head.js';
 import { readSessionMeta } from '../agent/session/session-meta.js';
 
+export type WebSessionMode = 'live' | 'attached' | 'readonly';
+
 /** One agent session as the web UI's session list can render it. */
 export interface WebSessionSummary {
   id: string;
-  /** 'live' iff `id` was a member of the `owned` set passed to {@link listWebSessions}. */
-  mode: 'live' | 'readonly';
+  /**
+   * 'live' iff `id` was a member of the `owned` set passed to {@link listWebSessions};
+   * 'attached' for an alive foreign REPL whose presence advertises `attachSocket`
+   * (driven through the attach socket); everything else 'readonly'.
+   */
+  mode: WebSessionMode;
   cwd?: string;
   /** Originating surface if known (cli/telegram/daemon). */
   surface?: string;
@@ -170,10 +176,13 @@ async function scanLedgerSessions(): Promise<Map<string, Date>> {
  * `readPresenceFiles` is even reached). `null` tells the caller to leave
  * every foreign session's `alive` field undefined rather than guessing.
  */
-async function readAliveIds(): Promise<Set<string> | null> {
+async function readAliveIds(): Promise<{ alive: Set<string>; attachable: Set<string> } | null> {
   try {
     const records = await readLivePresenceFiles();
-    return new Set(records.map((r) => r.sessionId));
+    return {
+      alive: new Set(records.map((r) => r.sessionId)),
+      attachable: new Set(records.filter((r) => typeof r.attachSocket === 'string' && r.attachSocket.length > 0 && typeof r.attachToken === 'string' && r.attachToken.length > 0).map((r) => r.sessionId)),
+    };
   } catch {
     return null;
   }
@@ -252,7 +261,7 @@ export async function listWebSessions(
 
   const summaries = await Promise.all(
     [...ids].map(async (id): Promise<WebSessionSummary> => {
-      const mode: 'live' | 'readonly' = owned.has(id) ? 'live' : 'readonly';
+      const mode: WebSessionMode = owned.has(id) ? 'live' : aliveIds?.attachable.has(id) ? 'attached' : 'readonly';
       const [head, sidecar] = await Promise.all([readLedgerHead(id), readSidecarNameInfo(id)]);
       const mtime = onDisk.get(id);
 
@@ -263,7 +272,7 @@ export async function listWebSessions(
       if (title !== undefined) summary.title = title;
       if (sidecar.name !== undefined && sidecar.explicit) summary.titleExplicit = true;
       if (mtime !== undefined) summary.updatedAt = mtime.toISOString();
-      if (mode === 'readonly' && aliveIds !== null) summary.alive = aliveIds.has(id);
+      if (mode !== 'live' && aliveIds !== null) summary.alive = aliveIds.alive.has(id);
       const model = head.model;
       if (model !== undefined) summary.model = model;
       return summary;

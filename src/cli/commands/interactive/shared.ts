@@ -534,6 +534,8 @@ export interface InteractiveCtx {
    * runs (non-TTY surfaces never set it).
    */
   hasPendingUserMessage?: () => boolean;
+  /** Mirrors pending prompts to `afk web` (repl-attach); set by surface-setup. */
+  promptRelay?: import('./prompt-relay.js').PromptRelay;
   /**
    * Setter that wires the live transcript-path getter into the hook registry.
    *
@@ -656,7 +658,7 @@ export interface TurnHandles {
   rearmStatus?(): void;
   /**
    * Fired exactly once per turn when the assistant's final text matched
-   * AFK's terminal-state contract (Done / Blocked / Asking / Interrupted).
+   * AFK's terminal-state contract (Done / Blocked / Asking / Waiting / Interrupted).
    * The REPL uses this to push the parsed state onto the verdict ledger
    * so the trajectory rail above the next prompt updates immediately.
    *
@@ -670,6 +672,13 @@ export interface TurnHandles {
    * onto the post-turn `Stop` hook's {@link StopContext} so the terminal-state
    * gate can flag a self-certified `Done` with nothing behind it.
    */
+  /**
+   * Count of background jobs (bash `run_in_background` processes plus
+   * background subagents) still running. Read once at turn completion so a
+   * Waiting verdict card can corroborate the model's "a job will wake me"
+   * claim. Absent on surfaces that do not track background jobs.
+   */
+  countLiveBackgroundJobs?(): number;
   onTerminalState?(
     state: import('./terminal-state.js').TerminalState,
     meta?: {

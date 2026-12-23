@@ -170,7 +170,7 @@ describe('Dashboard session controls', () => {
     vi.mocked(apiFetch).mockRejectedValueOnce(new Error('Reset failed'));
     fireEvent.change(ta, { target: { value: '/clear ' } });
     fireEvent.keyDown(ta, { key: 'Enter' });
-    await screen.findByText('Error: Reset failed');
+    await screen.findByText('/clear failed: Reset failed');
     expect(screen.getByText('Keep this output')).toBeTruthy();
     expect(streams).toHaveLength(1);
     expect((ta as HTMLTextAreaElement).value).toBe('/clear ');
@@ -208,7 +208,7 @@ describe('Dashboard session controls', () => {
     await selectFirst();
     vi.mocked(apiFetch).mockRejectedValueOnce(new Error('Model unavailable'));
     fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), { target: { value: 'opus' } });
-    await screen.findByText('Error: Model unavailable');
+    await screen.findByText('/model failed: Model unavailable');
     expect((screen.getByRole('combobox', { name: 'Model' }) as HTMLSelectElement).value).toBe('haiku');
   });
 

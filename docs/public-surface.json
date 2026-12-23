@@ -198,7 +198,27 @@
     },
     {
       "kind": "command",
+      "name": "afk gmail authorize",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "command",
       "name": "afk gmail check",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "command",
+      "name": "afk gmail configure",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "command",
+      "name": "afk gmail import-client",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "command",
+      "name": "afk gmail install",
       "source": "src/cli/commands/gmail.ts"
     },
     {
@@ -209,6 +229,11 @@
     {
       "kind": "command",
       "name": "afk gmail set-default",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "command",
+      "name": "afk gmail verify",
       "source": "src/cli/commands/gmail.ts"
     },
     {
@@ -693,6 +718,16 @@
     },
     {
       "kind": "config",
+      "name": "autoCompact.enabled",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
+      "name": "autoCompact.threshold",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
       "name": "autoResumeOnUsageLimit",
       "source": "src/config/settable-keys.ts"
     },
@@ -953,6 +988,16 @@
     },
     {
       "kind": "env",
+      "name": "AFK_AUTO_COMPACT",
+      "source": "src/config/env.auto-compact.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_AUTO_COMPACT_THRESHOLD",
+      "source": "src/config/env.auto-compact.ts"
+    },
+    {
+      "kind": "env",
       "name": "AFK_AUTO_ROUTING",
       "source": "src/config/env.daemon.ts"
     },
@@ -984,6 +1029,11 @@
     {
       "kind": "env",
       "name": "AFK_BROWSER_ALLOWED_DOMAINS",
+      "source": "src/config/env.browser.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_BROWSER_AUTO_INSTALL",
       "source": "src/config/env.browser.ts"
     },
     {
@@ -1143,11 +1193,6 @@
     },
     {
       "kind": "env",
-      "name": "AFK_DISABLE_BASH_INTERPRETER_GUARD",
-      "source": "src/config/env.model.ts"
-    },
-    {
-      "kind": "env",
       "name": "AFK_DISABLE_PATH_APPROVAL",
       "source": "src/config/env.model.ts"
     },
@@ -1240,11 +1285,6 @@
       "kind": "env",
       "name": "AFK_FILE_CHECKPOINT_RETENTION_DISABLE",
       "source": "src/config/env.file-checkpoint.ts"
-    },
-    {
-      "kind": "env",
-      "name": "AFK_FORCE_BASH_INTERPRETER_GUARD",
-      "source": "src/config/env.model.ts"
     },
     {
       "kind": "env",
@@ -1598,6 +1638,11 @@
     },
     {
       "kind": "env",
+      "name": "AFK_NATIVE_CACHE_DIR",
+      "source": "src/config/env.paths.ts"
+    },
+    {
+      "kind": "env",
       "name": "AFK_NOTIFY",
       "source": "src/config/env.ui.ts"
     },
@@ -1725,6 +1770,11 @@
       "kind": "env",
       "name": "AFK_REMOTE_DEPTH",
       "source": "src/config/env.misc.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_REPL_ATTACH",
+      "source": "src/config/env.attach.ts"
     },
     {
       "kind": "env",
@@ -3088,7 +3138,42 @@
     },
     {
       "kind": "flag",
+      "name": "afk gmail authorize --allow-send",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk gmail authorize --help",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
       "name": "afk gmail check --help",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk gmail configure --allow-send",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk gmail configure --help",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk gmail import-client --help",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk gmail install --help",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk gmail install --yes",
       "source": "src/cli/commands/gmail.ts"
     },
     {
@@ -3099,6 +3184,11 @@
     {
       "kind": "flag",
       "name": "afk gmail set-default --help",
+      "source": "src/cli/commands/gmail.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk gmail verify --help",
       "source": "src/cli/commands/gmail.ts"
     },
     {

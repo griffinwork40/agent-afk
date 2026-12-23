@@ -8,6 +8,8 @@ import {
 import { Send, Square } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { apiFetch, ApiError } from '@/lib/api';
+import { describeFailure } from '@/lib/describe-failure';
+import { useReportFailure } from '@/hooks/use-report-failure';
 import {
   formatSlashCommandName,
   slashCommandMatchesQuery,
@@ -26,7 +28,7 @@ import { useComposerFocusRequest } from '@/lib/composer-focus';
 
 interface ComposerProps {
   sessionId: string;
-  sessionMode: 'live' | 'readonly';
+  sessionMode: 'live' | 'attached' | 'readonly';
   isBusy: boolean;
   /** Queue for mid-run message management. */
   queue?: UseQueueResult;
@@ -93,27 +95,6 @@ function getSlashQuery(text: string): string | null {
   return space === -1 ? text.slice(1) : null; // only before first space
 }
 
-/** Human-readable error message from a failed /commands POST. */
-function commandErrorMessage(err: unknown, token: string): string {
-  if (!(err instanceof ApiError)) return String(err);
-  const body = err.body;
-  const errorCode = typeof body?.error === 'string' ? body.error : '';
-  if (errorCode === 'command_gated') {
-    const reason = typeof body?.reason === 'string' ? body.reason : '';
-    return reason || (typeof body?.message === 'string' ? body.message : err.message);
-  }
-  if (errorCode === 'unknown_command') {
-    const suggestion = typeof body?.suggestion === 'string' ? body.suggestion : '';
-    return suggestion
-      ? `Unknown command ${token}. Did you mean ${suggestion}?`
-      : `Unknown command ${token}.`;
-  }
-  if (errorCode === 'session_busy') {
-    return 'Session is busy — try again when the turn finishes.';
-  }
-  return typeof body?.message === 'string' ? body.message : err.message;
-}
-
 /** Main prompt composer — textarea + send/stop controls. */
 export function Composer({
   sessionId,
@@ -139,6 +120,14 @@ export function Composer({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lifetimeRef = useRef({ active: true });
   const history = useComposerHistory(sessionId);
+  const reportFailure = useReportFailure(onToast);
+  const submitRef = useRef<(overrideText?: string) => Promise<void>>(async () => {});
+  /** Unknown/gated commands read fine alone; anything else names the command. */
+  const reportCommandFailure = useCallback((err: unknown, token: string) => {
+    const code = describeFailure(err).code;
+    const prefix = code === 'unknown_command' || code === 'command_gated' ? undefined : `${token} failed`;
+    reportFailure(err, { command: token, prefix });
+  }, [reportFailure]);
 
   useEffect(() => {
     const lifetime = { active: true };
@@ -197,6 +186,8 @@ export function Composer({
       let cancelled = false;
       fetchCommands()
         .then((cmds) => { if (!cancelled) setCommands(cmds ?? []); })
+        // Autocomplete is an aid: the command still runs on Enter, and submit
+        // reports a real failure. Stay quiet here rather than toast per keystroke.
         .catch(() => undefined);
       return () => { cancelled = true; };
     }
@@ -244,17 +235,31 @@ export function Composer({
     try {
       await submitCommand(`/model ${modelId}`);
     } catch (err) {
-      onToast?.(commandErrorMessage(err, '/model'));
+      reportCommandFailure(err, '/model');
     } finally {
       setSubmitting(false);
     }
-  }, [disabled, submitting, isBusy, currentModel, submitCommand, onToast]);
+  }, [disabled, submitting, isBusy, currentModel, submitCommand, reportCommandFailure]);
 
   const submit = useCallback(async (overrideText?: string) => {
     const trimmed = (overrideText ?? text).trim();
     if (!trimmed || submitting || disabled) return;
     setSubmitting(true);
     try {
+      // A terminal session dispatches its own slash commands and queues while busy.
+      if (sessionMode === 'attached') {
+        try {
+          await submitPrompt(trimmed);
+        } catch (err) {
+          // e.g. 409 terminal_refused "a picker is open in the terminal": say why.
+          onToast?.(err instanceof ApiError && typeof err.body?.message === 'string' ? err.body.message : String(err));
+          return; // keep the text so the user can retry
+        }
+        history.push(trimmed);
+        setText('');
+        draft.clear();
+        return;
+      }
       if (trimmed.startsWith('/')) {
         const cmds = await fetchCommands();
         const token = trimmed.split(/\s+/)[0]!;
@@ -294,7 +299,7 @@ export function Composer({
             draft.clear();
           }
         } catch (err) {
-          onToast?.(commandErrorMessage(err, token));
+          reportCommandFailure(err, token);
         }
         return;
       }
@@ -303,20 +308,22 @@ export function Composer({
       history.push(trimmed);
       setText('');
       draft.clear();
-    } catch {
-      // Leave text intact so user can retry
+    } catch (err) {
+      // The text stays in the composer; say why it was not sent.
+      reportFailure(err, { prefix: 'Not sent', retry: () => void submitRef.current() });
     } finally {
       setSubmitting(false);
     }
-  }, [text, submitting, disabled, submitPrompt, submitCommand, onToast, history, draft, isBusy, queue]);
+  }, [text, submitting, disabled, sessionMode, submitPrompt, submitCommand, onToast, history, draft, isBusy, queue, reportFailure, reportCommandFailure]);
+  submitRef.current = submit;
 
   const interrupt = useCallback(async () => {
     try {
       await apiFetch(`/api/sessions/${sessionId}/interrupt`, { method: 'POST' });
-    } catch {
-      // Best-effort
+    } catch (err) {
+      reportFailure(err, { prefix: 'Could not stop the turn' });
     }
-  }, [sessionId]);
+  }, [sessionId, reportFailure]);
 
   const selectCommand = useCallback((name: string) => {
     recordRecentCommand(name);

@@ -23,6 +23,7 @@
  */
 
 import { annotateIfIncomplete, incompleteToolResultFields } from '../../subagent/result.js';
+import { annotateIfBlocked } from '../../subagent/result.blocked.js';
 import type { SubagentResult } from '../../subagent/result.js';
 import { capForModel } from '../handlers/_output-cap.js';
 import type { ToolResult } from '../types.js';
@@ -73,7 +74,10 @@ function renderPartial(marker: string, partial: string): Pick<ToolResult, 'conte
  */
 export function renderForkOutcome(result: SubagentResult, noOutputError: string): ToolResult {
   if (result.status === 'succeeded' && result.message) {
-    const baseContent = annotateIfIncomplete(result.message.content, result.stopReason);
+    const baseContent = annotateIfBlocked(
+      annotateIfIncomplete(result.message.content, result.stopReason),
+      result.blocked,
+    );
 
     // When the child yielded an Asking block, prepend a structured needs_input
     // header so the parent can recognise it and answer via continuation or

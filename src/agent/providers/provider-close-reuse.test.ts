@@ -16,7 +16,7 @@ vi.mock('./shared/provider-stores.js', () => ({
 }));
 
 const makers = [
-  ['anthropic-direct', () => new AnthropicDirectProvider({ surface: 'daemon' })],
+  ['anthropic', () => new AnthropicDirectProvider({ surface: 'daemon' })],
   ['openai-compatible', () => new OpenAICompatibleProvider({ surface: 'daemon' })],
 ] as const;
 
@@ -59,7 +59,7 @@ describe('provider.close() owned store reuse', () => {
       const query = () => provider.query({
         prompt: (async function* () {})(),
         config: {
-          model: name === 'anthropic-direct' ? 'claude-sonnet-4-6' : 'gpt-4o-mini',
+          model: name === 'anthropic' ? 'claude-sonnet-4-6' : 'gpt-4o-mini',
           apiKey: 'test-key',
           cwd: dir,
           sessionId: 'close-reuse',
@@ -163,7 +163,7 @@ describe('provider stale-close guard (#3567)', () => {
       const makeQuery = (sessionId: string) => provider.query({
         prompt: (async function* () {})(),
         config: {
-          model: providerName === 'anthropic-direct' ? 'claude-sonnet-4-6' : 'gpt-4o-mini',
+          model: providerName === 'anthropic' ? 'claude-sonnet-4-6' : 'gpt-4o-mini',
           apiKey: 'test-key',
           cwd: dir,
           sessionId,

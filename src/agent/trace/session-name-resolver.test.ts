@@ -99,6 +99,15 @@ describe('prefix-name resolution', () => {
     expect(result).toEqual({ sessionId, sidecarId, reason: 'prefix-name' });
   });
 
+  it('{ allowPrefix: false } skips the prefix pass but keeps exact matches', () => {
+    writeSidecar('cg', { sessionId: 'sdk-cg', name: 'current-goal-session', savedAt: 1000 });
+    expect(resolveSessionByName('current', tmpDir, { allowPrefix: false })).toBeUndefined();
+    expect(resolveSessionByName('current', tmpDir)?.reason).toBe('prefix-name');
+    expect(resolveSessionByName('current-goal-session', tmpDir, { allowPrefix: false })).toEqual({
+      sessionId: 'sdk-cg', sidecarId: 'cg', reason: 'exact-name',
+    });
+  });
+
   it('returns undefined when prefix matches multiple sessions', () => {
     writeSidecar('s1', { sessionId: 'sdk-s1', name: 'shared-prefix-alpha', savedAt: 1000 });
     writeSidecar('s2', { sessionId: 'sdk-s2', name: 'shared-prefix-beta', savedAt: 2000 });

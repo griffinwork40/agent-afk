@@ -3,10 +3,17 @@
  * consumer that walks conversation history looking for human turns: the
  * Esc-Esc rewind listers of both providers and the journal transcript replay.
  *
- * Invariant: the decision is STRUCTURAL, never textual. A role:user message
- * that carries a `tool_result` block is a tool-round carrier: the harness
- * appends its own sibling text blocks there (queued messages from a promoted
- * subagent, the per-round `[vitals]` note; see
+ * Invariant: the decision is STRUCTURAL, never textual — with one textual
+ * exception: synthetic truncation-recovery nudges (see
+ * `providers/shared/truncation-recovery.ts`) carry `role:'user'` so the
+ * provider loop can feed them back into history, but they are harness
+ * messages, not human turns. They are excluded here by their shared
+ * {@link TRUNCATION_RECOVERY_PREFIX} so they do not appear in the /rewind
+ * picker and do not count as compaction boundaries.
+ *
+ * A role:user message that carries a `tool_result` block is a tool-round
+ * carrier: the harness appends its own sibling text blocks there (queued
+ * messages from a promoted subagent, the per-round `[vitals]` note; see
  * `providers/anthropic-direct/loop/tool-results.ts`), so its text is never a
  * human turn. Treating it as one floods the rewind picker with every tool
  * round, and truncating at one discards real tool results, orphans the
@@ -21,6 +28,8 @@
  *
  * @module agent/content/user-authored
  */
+
+import { TRUNCATION_RECOVERY_PREFIX } from '../providers/shared/truncation-recovery.js';
 
 /** Any content block: a `type` discriminant and, for text blocks, `text`. */
 export interface BlockLike {
@@ -52,11 +61,15 @@ export function messageText(content: MessageLike['content'], separator = ' '): s
 
 /**
  * True for a message a human authored: role `user`, no `tool_result` block,
- * and at least one non-empty text block. Image-only turns are excluded (there
- * is no text to preview or reload).
+ * not a synthetic truncation-recovery nudge, and at least one non-empty text
+ * block. Image-only turns are excluded (there is no text to preview or
+ * reload).
  */
 export function isUserAuthoredTurn(message: MessageLike): boolean {
   if (message.role !== 'user') return false;
   if (hasToolResultBlock(message.content)) return false;
-  return messageText(message.content).trim().length > 0;
+  const text = messageText(message.content).trim();
+  if (text.length === 0) return false;
+  if (text.startsWith(TRUNCATION_RECOVERY_PREFIX)) return false;
+  return true;
 }

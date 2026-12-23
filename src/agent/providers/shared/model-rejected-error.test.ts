@@ -26,24 +26,24 @@ describe('classifyModelRejection — eligible (structured)', () => {
 
   it('Anthropic 404 not_found_error naming the model is eligible', () => {
     const err = sdkError(404, { type: 'error', error: { type: 'not_found_error', message: 'model: claude-nope' } });
-    expect(classifyModelRejection(err, 'claude-nope', 'anthropic-direct')).toBeInstanceOf(ModelRejectedError);
+    expect(classifyModelRejection(err, 'claude-nope', 'anthropic')).toBeInstanceOf(ModelRejectedError);
   });
 
   it('Anthropic 400 invalid model is eligible', () => {
     const err = sdkError(400, { type: 'error', error: { type: 'invalid_request_error', message: 'model: invalid model name' } });
-    expect(classifyModelRejection(err, 'bad', 'anthropic-direct')).toBeInstanceOf(ModelRejectedError);
+    expect(classifyModelRejection(err, 'bad', 'anthropic')).toBeInstanceOf(ModelRejectedError);
   });
 });
 
 describe('classifyModelRejection — NOT eligible', () => {
   it('prompt-too-long 400', () => {
     const err = sdkError(400, { type: 'error', error: { type: 'invalid_request_error', message: 'prompt is too long: 250000 tokens > 200000 maximum' } });
-    expect(classifyModelRejection(err, 'sonnet', 'anthropic-direct')).toBeUndefined();
+    expect(classifyModelRejection(err, 'sonnet', 'anthropic')).toBeUndefined();
   });
 
   it('bad tool schema 400', () => {
     const err = sdkError(400, { type: 'error', error: { type: 'invalid_request_error', message: 'tools.3.input_schema: invalid JSON schema' } });
-    expect(classifyModelRejection(err, 'sonnet', 'anthropic-direct')).toBeUndefined();
+    expect(classifyModelRejection(err, 'sonnet', 'anthropic')).toBeUndefined();
   });
 
   it('ChatGPT backend 400 whose body is about the context window is not typed', () => {
@@ -54,7 +54,7 @@ describe('classifyModelRejection — NOT eligible', () => {
 
   it('403 oauth_not_allowed_for_organization', () => {
     const err = sdkError(403, { type: 'error', error: { type: 'permission_error', message: 'oauth_not_allowed_for_organization model' } });
-    expect(classifyModelRejection(err, 'sonnet', 'anthropic-direct')).toBeUndefined();
+    expect(classifyModelRejection(err, 'sonnet', 'anthropic')).toBeUndefined();
   });
 
   it('429 even with model_not_found-ish body', () => {
@@ -63,11 +63,11 @@ describe('classifyModelRejection — NOT eligible', () => {
   });
 
   it.each([500, 502, 503, 529])('%i', (status) => {
-    expect(classifyModelRejection(sdkError(status, { type: 'error', error: { type: 'not_found_error', message: 'model: x' } }), 'x', 'anthropic-direct')).toBeUndefined();
+    expect(classifyModelRejection(sdkError(status, { type: 'error', error: { type: 'not_found_error', message: 'model: x' } }), 'x', 'anthropic')).toBeUndefined();
   });
 
   it('plain Error whose MESSAGE mentions a 404 model (prose is never parsed)', () => {
-    expect(classifyModelRejection(new Error('HTTP 404 model not found: x'), 'x', 'anthropic-direct')).toBeUndefined();
+    expect(classifyModelRejection(new Error('HTTP 404 model not found: x'), 'x', 'anthropic')).toBeUndefined();
   });
 
   it('non-ChatGPT backend 400 passes through clarifyResponsesError untyped', () => {

@@ -12,6 +12,168 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [7.14.0] - 2026-12-23
+
+### Added
+- models: make Claude Opus 5.6 the opus/large default; `opus-5.5` aliases stay pinned to 5.5, and Opus 5.6 gets the drop_block thinking binding (#5983) (f7639b34f)
+
+### Fixed
+- plugins: stop silently truncating SKILL.md and command bodies at 64 KiB (#6019) (4bb0234be)
+- bash: close four worktree-drift guard bypasses (#5954) (0ce428e26)
+- tools: guard $VAR in git -C, exec unwrap, GIT_DIR/GIT_WORK_TREE selectors, env -S false deny (#5958) (d0aa6cdc5)
+- tools: gh positive allowlist, stdout_equals note, run-watch comment (#5956) (4ec973c63)
+- desktop: input region coordinates and drag duration (#5833) (a1032ef44)
+- agent: exclude truncation-recovery messages from fresh-turn predicates; lift recovery counter; sanitise tool names (#5963) (f9637aa42)
+- agent: blocked schema-output guard order, DAG tests, nit fixes (#5995) (c699f48f9)
+- agent: blocked schema-output throw, capped+blocked test, bg blocked tests, rename missingAgentCapabilities (#5961) (dcd42cd35)
+- web: advisory fixes from #5917 review (#5964) (e99d85240)
+- web: address actionable advisories from #5903 attach review (#5957) (e506d3ae8)
+- web: advisory findings from #5915 — timeout/stalled classes, rate-limit+stopped, multi-error Retry, dead ErrorItem (#5962) (f0e6edcf7)
+- http-client: distinguish binary-missing vs package-missing labels; add missing test assertions (#5960) (3d311acd4)
+- browser: extract isEnabled variable in launchWithAutoInstall for readability (#5955) (7bd81e34d)
+- cli: use node: protocol prefix in doctor-checks.subsystem import (#6014) (10b920525)
+
+### Changed
+- deps: bump the prod-minor-patch group across 1 directory with 7 updates (#5966) (f773843a3)
+- deps: bump next from 16.5.1 to 16.5.3 in /website (#5949) (a1197c5c6)
+- dev-deps: bump the dashboard-dev-minor-patch group across 1 directory with 3 updates (#5948) (1c0a5b819)
+- dev-deps: bump @types/react from 19.3.3 to 19.3.4 in /website (#5946) (671e5e39e)
+- test: wait for both chat posts and report LSP rename errors (#5981) (33cdf4e50)
+- docs: drop removed /reauth from pr845 scoping command list (#5953) (56f706fe9)
+
+## [7.13.0] - 2026-12-21
+
+### Added
+- web: attach `afk web` to live terminal REPL sessions (#5903) (172a0c5ad)
+- browser: auto-install the Playwright Chromium build (#5918) (cd20a8da1)
+- web: structured failure records and plain-language failed-turn rows (#5915) (71fb8a4c6)
+- web: tell the user when the server is unreachable or the session is gone (#5909) (17b979f37)
+- web: surface failure-class notices when no tool call is adjacent (#5906) (731f56840)
+- web: wire `/subagent-model` on web; web-parity matrix updated to Stage 4 (#5911) (4f06ed71e)
+
+### Changed
+- providers: `'anthropic'` is now the one canonical provider id for the Anthropic Messages API provider. `providerForModel()` returns `'anthropic'` for Claude models (it used to return `'anthropic-direct'`), and the provider instance's `name` is `'anthropic'`. The SDK exports two new types, `ProviderId` (canonical ids that routing returns: `anthropic`, `openai-compatible`, `xai`, `xai-oauth`) and `ProviderInput` (`ProviderId` plus the deprecated input aliases `anthropic-direct` and `openai-codex`). `BundledProviderName` stays as a deprecated alias of `ProviderInput`. `--provider anthropic-direct`, `AFK_PROVIDER=anthropic-direct` and slot `provider: "anthropic-direct"` keep working. Visible changes: trace `session_phase` `metadata.provider` and request-trace `provider` now say `anthropic`; `session_sealed.billing.*.byProvider` and subagent lifecycle billing record Anthropic usage under the `anthropic` key (traces written before this change keep `anthropic-direct`, so consumers that aggregate across old and new traces should treat both keys as the same provider); new session journals record `provider: "anthropic"` in their `meta` line; `afk config` shows `anthropic` on its provider line; the `--provider` error and help text list canonical names first, with aliases noted. (#5895) (7b31e0296)
+
+### Fixed
+- agent: when a reply hits the output-token limit in the middle of a tool call, the turn no longer ends. The unfinished call is still dropped (never executed), but the loop now tells the model what happened, asks it to continue in smaller steps, and runs another round, at most twice in a row (a completed reply resets the count). A truncated plain-text reply, or a third consecutive truncation, still ends the turn with the existing warning. Wired on both the openai-compatible and anthropic providers; each recovery writes a `truncation_recovery` session-phase trace row (#5905) (cb51ab85a)
+- web: unbreak the `afk web` chat (API 429s, blank transcript, fail-open dashboard tests) (#5897) (b63afd434)
+- web: resumed sessions stream their new turns; explain expired links and server-stopped turns (#5917) (e92fd83c0)
+- web: 7 browser GUI papercuts (D1, D3-D9) (#5913) (11a96f35a)
+- web: tell the browser user when a request fails, and never lose their text (#5910) (67e60129b)
+- web-server: unified error envelope with HttpError, 413 for oversized bodies (#5907) (8ef55bdf3)
+- agent: guard isolated agents against worktree drift (#5857) (f2d9f9b2a)
+- agent: release a failed turn's in-flight state before its error terminal (#5919) (cfb851868)
+- subagent: report blocked children instead of success (#5916) (ab1969e8b)
+- wait_for: recommend a non-blocking `gh run view` poll; refuse `gh run watch` (#5914) (2c31bc592)
+- web_scrape: trim the Playwright banner from render-failure errors (#5878) (#5892) (47fc5e5aa)
+- cli: number `/cp` hints by code block only, and only on the commit render (#5896) (df7c3cb37)
+- env: fix the `AFK_WRITE_DENYLIST` registry description (separator, match semantics, tool list) (#5891) (998b49827)
+
+## [7.12.0] - 2026-12-18
+
+### Added
+- compact: automatic context compaction is now on by default for top-level sessions (REPL, `afk chat`, Telegram, daemon, web, ACP) and fires at 45% of the model's compaction budget. Disable it with `AFK_AUTO_COMPACT=off` or `autoCompact: false` in afk.config.json; tune it with `AFK_AUTO_COMPACT_THRESHOLD` or `autoCompact.threshold`. Subagent forks are unchanged. (#5890) (b5b352b18)
+- config: `afk config` and `/config view` now show a model slot table (`local`/`small`/`medium`/`large`/`subagent` → model, provider, custom base URL, per-slot key, source) and render from one shared status view-model, so their API-key, thinking, effort and permission-mode wording no longer diverges. Unconfigured slots render as `(unconfigured)` (the `subagent` slot renders as `(unset → <default>)` where `<default>` is derived from `getDefaultSubagentModel`); key values are never printed and base URLs are reduced to `scheme://host[:port]`. `afk config --format json` adds `slots` and `disabledTools` (all existing keys unchanged). The API-key line now names the env var that supplied the key, and reports the Anthropic key chain for `anthropic-direct` models. (#5884) (22e4693a5)
+- repl: add a Waiting terminal state for turns that end on a running background job (#5817) (5677693d0)
+- tools: separate CLI discovery consent from local command grants (#5804) (db4315c94)
+- bench: add `bind_all_slots` so subagents stay on the model under test (#5874) (02e47dfa0)
+
+### Fixed
+- config: `model` in afk.config.json is now the default model on every surface (REPL, `afk chat`, `afk status`, farm, ACP, login, web, `model_complete`), not only Telegram, the daemon and whatif; precedence is `AFK_MODEL` > `CLAUDE_MODEL` > project afk.config.json > user afk.config.json > `medium`. `afk config` and `/config` now show the effective model with its source (and default `medium`, not `sonnet`); `afk config --format json` adds `model_source`. (#5879) (487873343)
+- config: `/config view` shows the live subagent default (the running model, or a `/subagent-model` override) instead of always `unset → medium` (#5912) (18cfb38f6)
+- subagent: coerce Claude children onto the session's real model at depth 1 and 2, including skill forks (#652) (#5885) (31ff31536)
+- tools: tolerate a `path` alias in read_file/extract_document, normalized before PreToolUse hooks run; clearer error messages (#5873) (b015272f3)
+- bash: recover from E2BIG on oversized commands via a script-file fallback (#5880) (706833195)
+- acp: tighten session-title extraction (abbreviations, decimals, list markers, CJK terminators, closing quotes) and truncate by code point with an ellipsis (#5752) (f92857996)
+- acp: log write-queue backpressure once per stall, not once per frame (#5831) (67dc10faf)
+- tools: read_journal resolves subagent handles and current/self, exact names only (#5869) (83e13586a)
+- providers: map OpenAI Responses refusal events to finishReason 'refusal' so persistent mode no longer nudges after a refusal (#5777) (1a079b7eb)
+- providers: guard provisional Anthropic output_tokens (#5779) (f4474dddd)
+- providers: recheck the persistent deadline after TTFB and signature-retry sleeps (#5836) (fe8be8f9c)
+- images: define image size limits once and share the sips helper (#5778) (f38f42b29)
+- tools: preflight resource gate fails open when a registry lookup throws, and stores frozen preconditions (#5834) (82f76c57c)
+- telegram: SessionManager only closes a MemoryStore it created; `--no-recall` also suppresses project recall (#5835) (3b5639cb7)
+- tui: replace the ambiguous-width ↓ glyph with ASCII in the compact unread hint (#5828) (0bdf629c0)
+- ci: broaden the Windows smoke secrets guard (#5842) (8ea01ef00)
+- tests: convert foreign-orphan worktree-sweep tests to NUL-delimited `-z` output (#5829) (6d571bb4c)
+- tests: add an unrefSignal listener-removal test (#5851) (ba79a3b2a)
+- health-rail: remove the dead sampler-less fallback and add createContextSampler tests (#5845) (43f21bcee)
+- tests: cover resumed context sampling (#5847) (be9823b61)
+- tests: replace a vacuous initAttempted assertion with a writer-snapshot check (#5841) (3eb169391)
+- tests: correct the spawn-error example and move unstubAllEnvs to afterEach (#5839) (69d0d14e8)
+- tests: add a leading word-boundary test for scoped-negative (#5838) (fdeeb8042)
+- tests: cover PASS sample, registry fork id and cwd fallback observer paths (#5843) (0fc1f6520)
+
+### Changed
+- compact: extract shared compaction helpers from the provider-specific paths (#5898) (0b0264661)
+- config: a single side-effect-free reader for afk.config.json tiers (#5881) (1d9db2eb6)
+
+## [7.11.0] - 2026-12-17
+
+### Added
+- witness: attribute streaming requests to turns and workers (#5854) (e5aafa989)
+
+### Fixed
+- match BudgetExceededError stream-json event for budget-cap classification (#5859) (65017b9b6)
+- docs: clarify WSL2 users should follow Linux tab on installation page (#5837) (fd7739dad)
+- update stale 'default' permission-mode comments and deduplicate test (#5827) (53becc1fa)
+- create agent-framework dir with mode 0o700 (#5853) (6a08605f6)
+- windows: load better-sqlite3 from a cached native binding so updates are not blocked (#5861) (a313b2157)
+- tools: resolve witness labels and id prefixes in read_journal (#5860) (4fa94d5db)
+
+### Changed
+- tests: use the waitFor helper in the ship-preflight mkdir test (#5867) (23f616de2)
+- tests: exercise pendingWrites forwarding through DeferringTraceWriter.seal() (#5830) (605ccc751)
+
+## [7.10.0] - 2026-12-17
+
+### Added
+- Gmail: guide setup, verify mailbox access and enforce per-account permissions (#5772) (aa14ff292)
+- memory: add project-recall — cwd-keyed fact injection at session start (#5675) (b567e3fca)
+- desktop: add 7 input tools for macOS computer-use (Tranche 3M) (#5690) (fe6f14e7c)
+- global chat: unread marker — track and display unseen message count (#5728) (047539d5d)
+- REPL: live narration line (opt-in) (#5801) (a77ac01da)
+- model-tier coloring and depth-graded dimming for subagent tree (#5574) (495c09d3a)
+- observe local preflight alongside ship grounding (#5802) (eda45548c)
+- add deterministic workspace preflight and Git regression fixtures (#5776) (ac200d405)
+
+### Fixed
+- key ledger generations on exact 64-bit NTFS file ids (#5855) (b8f7eed1e)
+- add pre-flight resource gate consumer to ToolCallLedger (#5721) (03ec61215)
+- update stale JSDoc and replace invalid 'default' mode string in tests (#5787) (a83270093)
+- forward pendingWrites through DeferringTraceWriter.seal() and normalize node: imports (#5788) (839789762)
+- add failure messages to bare asserts in TestMenuProhibitionVsRunnerUp (#5790) (caa9d9b46)
+- revise GrantableProvider coupling note to present-tense asymmetry (#5786) (3c2deaf55)
+- log ACP backpressure, add -32003 to docs, fix EISDIR hint for write-file (#5796) (8d348638f)
+- sweep detects and prunes orphaned worktree registrations outside .afk-worktrees/ (#5741) (534ba820a)
+- case-insensitive dedup in patch-validate and engine + duplicate test (#5700) (20218e6d3)
+- unify REPL context ratio and limit sources (#5798) (#5803) (fcc81741a)
+- recheck persistent deadline inside connection-phase retry backoff (#5780) (41aa493c5)
+- harden offline Windows chat smoke fixture (#5784) (635a63493)
+- tighten email validation, mock process.exit, fix stale comment (#5783) (4bbf2dd18)
+- extract scheduleAbandonKill helper, rename timedOutWaiters, add clarifying comments (#5795) (bc38a59f7)
+- strengthen F2 latch and F3 drain-consumption assertions (#5789) (c41eb7d02)
+- reword spawn-error comment and add buildGateEnv scrub tests (#5782) (a91239119)
+- patch remaining beta pipeline advisory findings (#5797) (a38193af9)
+- fix stale line-number citation and incomplete debug mock in 5736 test (#5781) (ed7305044)
+- add negative-regression test for "doe not exist" false-positive (#5794) (1193dc87d)
+- clarify installation tab wording in terminal-basics.mdx (#5792) (efb9e5e37)
+- address advisory findings from #5082 — auth retry + worktree context (#5573) (7a6804e09)
+- improve update UX for first-time users (I1, I2, I3) (#5714) (ef7c6effc)
+- migrate docs site to fumadocs-mdx v16 (#5785) (a98778c31)
+- correct dry-run SHA and warn when CI polling loses gh (#5702) (739cc7c5c)
+- use Astra’s 872K subscription window and recover oversized resumed sessions (#5768) (e745d0aef)
+- rename test title from "zero-budget" to MIN_COUNTABLE_TIMEOUT_MS framing (c0b0319a8)
+
+### Changed
+- make the bubblewrap install tolerate unrelated apt source failures (#5849) (77754e1bb)
+- generous waitFor ceilings and a ratchet on bare waits and fixed sleeps (#5850) (ca7266745)
+- wait on events instead of fixed sleeps in relay e2e (#5852) (2fc4ea76e)
+- generous subprocess ceilings and retrying teardown in git-spawning tests (#5848) (7c1bec27d)
+- move remaining misc-category env vars out of env.auth.ts (#5726) (23dc97e8b)
+- remove deprecated ToolHandlerContext.cwd alias (#5705) (8d0cfd805)
+- deflake egress-proxy headers-then-dies and process-job cancel teardown (#5807) (e2c43cd7d)
+
 ## [7.9.0] - 2026-12-15
 
 ### Added
