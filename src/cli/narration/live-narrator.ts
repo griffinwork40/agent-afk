@@ -148,13 +148,13 @@ export function createLiveNarrator(opts: LiveNarratorOptions): LiveNarrator {
       ctl.signal.addEventListener('abort', () => res({ ok: false }), { once: true });
     });
     try {
+      lastCallVersion = builtFrom;
       const { model: sessionModel, baseUrl } = opts.getModel();
       const model = pickModel({ model: sessionModel });
       const complete = resolve(model, baseUrl);
       if (complete === null) return;
       calls++;
       lastCallAt = now();
-      lastCallVersion = builtFrom;
       const raced = await Promise.race([
         complete({
           system: NARRATE_SYSTEM_PROMPT,
