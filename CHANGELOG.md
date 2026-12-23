@@ -29,6 +29,7 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 - web: advisory findings from #5915 — timeout/stalled classes, rate-limit+stopped, multi-error Retry, dead ErrorItem (#5962) (f0e6edcf7)
 - http-client: distinguish binary-missing vs package-missing labels; add missing test assertions (#5960) (3d311acd4)
 - browser: extract isEnabled variable in launchWithAutoInstall for readability (#5955) (7bd81e34d)
+- cli: use node: protocol prefix in doctor-checks.subsystem import (#6014) (10b920525)
 
 ### Changed
 - deps: bump the prod-minor-patch group across 1 directory with 7 updates (#5966) (f773843a3)
