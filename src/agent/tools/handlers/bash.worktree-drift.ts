@@ -48,9 +48,11 @@ function gitDenial(checkout: string, cwd: string, argv: readonly string[], vars:
     if (token === '-c' || token === '--config-env' || token === '--namespace') { i++; continue; }
     if (token.startsWith('-C')) {
       const raw = token === '-C' ? argv[++i] : token.slice(2).replace(/^=/, '');
-      if (!raw) continue;
+      // A missing or sentinel value means the next token was a command substitution
+      // that the tokenizer could not resolve — treat as unresolvable.
+      if (!raw || raw === '\x00') return unresolved('git -C <substitution>');
       const value = expandVar(raw, vars);
-      if (value.includes('$') || value.includes('`')) return unresolved(`git -C ${raw}`);
+      if (value.startsWith('~') || value.includes('$') || value.includes('`')) return unresolved(`git -C ${raw}`);
       base = physicalPath(base, value);
       const denial = checkoutDenial(checkout, base);
       if (denial) return denial;
@@ -59,7 +61,9 @@ function gitDenial(checkout: string, cwd: string, argv: readonly string[], vars:
     const option = /^(--git-dir|--work-tree)(?:=(.*))?$/.exec(token);
     if (!option) continue;
     const raw = option[2] ?? argv[++i];
-    if (raw) selectors.push({ flag: option[1]!, value: expandVar(raw, vars) });
+    // A missing or sentinel value means a substitution was not resolvable — refuse.
+    if (!raw || raw === '\x00') return unresolved(`git ${option[1]!} <substitution>`);
+    selectors.push({ flag: option[1]!, value: expandVar(raw, vars) });
   }
   // Git interprets relative --git-dir/--work-tree against the final -C.
   for (const { flag, value } of selectors) {
@@ -72,7 +76,7 @@ function gitDenial(checkout: string, cwd: string, argv: readonly string[], vars:
 }
 
 // Environment variable names git uses as repository selectors.
-const GIT_ENV_SELECTORS = ['GIT_DIR', 'GIT_WORK_TREE'] as const;
+const GIT_ENV_SELECTORS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR'] as const;
 
 /** Check git env-var selectors (GIT_DIR, GIT_WORK_TREE) set before the git command. */
 function gitEnvDenial(checkout: string, base: string, vars: ReadonlyMap<string, string>): string | undefined {

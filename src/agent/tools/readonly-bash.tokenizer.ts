@@ -100,7 +100,7 @@ export function tokenizeSegments(command: string, options?: TokenizeOptions): Sh
     }
     afterPipe = beforePipe;
   };
-  const substitution = (inner: string): void => {
+  const substitution = (inner: string, interWord = false): void => {
     // The checkout guard needs the cwd at expansion time, not at script end.
     if (!options?.subshells) { subs.push(inner); return; }
     const marker = segments.at(-1);
@@ -109,8 +109,13 @@ export function tokenizeSegments(command: string, options?: TokenizeOptions): Sh
     segments.push(')');
     // The enclosing command is still the one after `&&`/`||`.
     if (marker === '&&' || marker === '||') segments.push(marker);
+    // For a substitution that stands alone between words (not embedded inside a
+    // quoted or attached token), inject a sentinel so flag-value readers (e.g.
+    // `git -C $(…)`) see a placeholder rather than silently treating the NEXT
+    // real word as the flag value.
+    if (interWord) seg.push('\x00');
   };
-  const readSubstitution = (start: number): number => {
+  const readSubstitution = (start: number, interWord = false): number => {
     // start points just past the opening `(`; return index just past the `)`.
     let j = start;
     let depth = 1;
@@ -128,7 +133,7 @@ export function tokenizeSegments(command: string, options?: TokenizeOptions): Sh
       inner += c;
       j++;
     }
-    substitution(inner);
+    substitution(inner, interWord);
     return j;
   };
   let i = 0;
@@ -196,12 +201,12 @@ export function tokenizeSegments(command: string, options?: TokenizeOptions): Sh
         i++;
       }
       i++;
-      substitution(inner);
+      substitution(inner, true);
       continue;
     }
     if (ch === '$' && command[i + 1] === '(') {
       endTok();
-      i = readSubstitution(i + 2);
+      i = readSubstitution(i + 2, true);
       continue;
     }
     if (ch === ';' || ch === '\n' || ch === '&' || ch === '|' || ch === '(' || ch === ')') {
@@ -306,12 +311,14 @@ export function resolveSegment(rawTokens: readonly string[], vars: Map<string, s
         if (f === '-n' && idx < tokens.length) idx++;
       }
     } else {
-      // command / sudo / nohup / time / stdbuf: skip their own leading flags.
+      // command / sudo / nohup / time / stdbuf / exec: skip their own leading flags.
       while (idx < tokens.length && tokens[idx]!.startsWith('-')) {
         const f = tokens[idx]!;
         idx++;
         if (base === 'sudo') chdirOperand(f, '-D');
-        const operand = f === '-u' || f === '--user' || (base === 'sudo' && (f === '-D' || f === '--chdir'));
+        // `exec -a name cmd` — `-a` takes its argv[0]-replacement operand before the command.
+        const operand = f === '-u' || f === '--user' || (base === 'sudo' && (f === '-D' || f === '--chdir'))
+          || (base === 'exec' && (f === '-a' || f === '--argv0'));
         if (operand && idx < tokens.length) idx++;
       }
     }

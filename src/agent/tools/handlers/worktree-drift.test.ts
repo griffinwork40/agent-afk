@@ -139,6 +139,20 @@ describe('pre-spawn checkout drift', () => {
       `GIT_DIR=../../.git git status`,
       `GIT_WORK_TREE=.. git status`,
       `GIT_DIR=../child-other/.git GIT_WORK_TREE=../child-other git status`,
+      // remaining items (#5939 follow-up):
+      // item 1b: unquoted $() / backtick in git -C / --git-dir stripped by tokenizer
+      'git -C $(echo ..) status',
+      'git -C `echo ..` status',
+      'git --git-dir=`echo ..`/.git status',
+      'git --git-dir $(echo ..) status',
+      // item 2: git -C ~ / git -C ~/x
+      'git -C ~ status',
+      'git -C ~/other status',
+      // item 3b: exec -a foo git -C ..
+      'exec -a foo git -C other status',
+      'exec --argv0 foo git -C other status',
+      // item 4b: GIT_COMMON_DIR env selector
+      'GIT_COMMON_DIR=../../.git git status',
     ]) {
       const result = await bashHandler({ command, run_in_background: true }, signal, context);
       expect(result.content, command).toContain('isolated worktree');
