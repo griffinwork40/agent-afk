@@ -12,6 +12,29 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+### Fixed
+- plugins: stop silently truncating SKILL.md and command bodies at 64 KiB (#6019) (4bb0234be)
+- bash: close four worktree-drift guard bypasses (#5954) (0ce428e26)
+- tools: guard $VAR in git -C, exec unwrap, GIT_DIR/GIT_WORK_TREE selectors, env -S false deny (#5958) (d0aa6cdc5)
+- tools: gh positive allowlist, stdout_equals note, run-watch comment (#5956) (4ec973c63)
+- desktop: input region coordinates and drag duration (#5833) (a1032ef44)
+- agent: exclude truncation-recovery messages from fresh-turn predicates; lift recovery counter; sanitise tool names (#5963) (f9637aa42)
+- agent: blocked schema-output guard order, DAG tests, nit fixes (#5995) (c699f48f9)
+- agent: blocked schema-output throw, capped+blocked test, bg blocked tests, rename missingAgentCapabilities (#5961) (dcd42cd35)
+- web: advisory fixes from #5917 review (#5964) (e99d85240)
+- web: address actionable advisories from #5903 attach review (#5957) (e506d3ae8)
+- web: advisory findings from #5915 — timeout/stalled classes, rate-limit+stopped, multi-error Retry, dead ErrorItem (#5962) (f0e6edcf7)
+- http-client: distinguish binary-missing vs package-missing labels; add missing test assertions (#5960) (3d311acd4)
+- browser: extract isEnabled variable in launchWithAutoInstall for readability (#5955) (7bd81e34d)
+
+### Changed
+- deps: bump the prod-minor-patch group across 1 directory with 7 updates (#5966) (f773843a3)
+- deps: bump next from 16.5.1 to 16.5.3 in /website (#5949) (a1197c5c6)
+- dev-deps: bump the dashboard-dev-minor-patch group across 1 directory with 3 updates (#5948) (1c0a5b819)
+- dev-deps: bump @types/react from 19.3.3 to 19.3.4 in /website (#5946) (671e5e39e)
+- test: wait for both chat posts and report LSP rename errors (#5981) (33cdf4e50)
+- docs: drop removed /reauth from pr845 scoping command list (#5953) (56f706fe9)
+
 ## [7.13.0] - 2026-12-21
 
 ### Added
