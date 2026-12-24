@@ -320,8 +320,12 @@ export async function evaluateCommand(
 // Internal helper — spawn shell and collect stdout
 // ---------------------------------------------------------------------------
 
+/** `execSync`'s default `maxBuffer`: more stdout than this is a condition miss. */
+const MAX_STDOUT_BYTES = 1024 * 1024;
+
 interface SpawnResult {
   stdout: Buffer;
+  /** `null` when there is no exit code: spawn failure, stdout overflow, or signal death. */
   exitCode: number | null;
 }
 
@@ -329,7 +333,10 @@ interface SpawnResult {
  * Run `command` via the platform shell (resolveShell) and collect stdout.
  *
  * Resolves with `{ stdout, exitCode }` on normal exit (including non-zero).
- * Rejects when `signal` is aborted before the child exits, after sending
+ * Resolves with `exitCode: null` when the child cannot be spawned or writes
+ * more than {@link MAX_STDOUT_BYTES}, which the caller reports as
+ * `command exited -1`, as it did when this was `execSync`.
+ * Rejects only when `signal` is aborted before the child exits, after sending
  * SIGTERM to the child.
  */
 function spawnCollect(
@@ -343,36 +350,62 @@ function spawnCollect(
       return;
     }
 
-    const { shell, args = [] } = resolveShell();
-    // When shell === true (POSIX), pass the command string directly to spawn
-    // with shell:true so Node routes it through the platform default shell.
-    // When shell is a path (Windows Git Bash / PowerShell), invoke it explicitly
-    // with the resolver-supplied args prefix.
-    const child = shell === true
-      ? spawn(command, { cwd, shell: true, stdio: ['ignore', 'pipe', 'ignore'] })
-      : spawn(shell, [...args, command], { cwd, shell: false, stdio: ['ignore', 'pipe', 'ignore'] });
-
-    const chunks: Buffer[] = [];
-    child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
-
-    const onAbort = (): void => {
-      child.kill('SIGTERM');
-      reject((signal as AbortSignal).reason ?? new Error('aborted'));
+    const finish = (exitCode: number | null, stdout: Buffer = Buffer.alloc(0)): void => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve({ stdout, exitCode });
     };
 
-    if (signal !== undefined) {
-      signal.addEventListener('abort', onAbort, { once: true });
+    let child: ReturnType<typeof spawnShell>;
+    try {
+      child = spawnShell(command, cwd);
+    } catch {
+      // spawn throws synchronously for some failures (e.g. ENOTDIR, E2BIG).
+      resolve({ stdout: Buffer.alloc(0), exitCode: null });
+      return;
     }
 
-    child.on('close', (code) => {
-      if (signal !== undefined) {
-        signal.removeEventListener('abort', onAbort);
-      }
-      if (signal?.aborted) {
-        // Race: close fired after abort was signalled; rejection already sent.
+    // Destroying the pipe also stops pipeline members that outlive the shell.
+    const stop = (): void => {
+      child.kill('SIGTERM');
+      child.stdout?.destroy();
+    };
+
+    function onAbort(): void {
+      stop();
+      reject(signal?.reason ?? new Error('aborted'));
+    }
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    // Attach before touching stdout: on EMFILE/ENFILE Node returns a child with
+    // no stdout and emits `error` on the next tick. `close` may follow `error`;
+    // the promise is already settled by then, so it is a no-op.
+    child.on('error', () => finish(null));
+
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    child.stdout?.on('data', (chunk: Buffer) => {
+      bytes += chunk.length;
+      if (bytes > MAX_STDOUT_BYTES) {
+        chunks.length = 0;
+        stop();
+        finish(null);
         return;
       }
-      resolve({ stdout: Buffer.concat(chunks), exitCode: code });
+      chunks.push(chunk);
     });
+
+    child.on('close', (code) => finish(code, Buffer.concat(chunks)));
   });
+}
+
+/**
+ * When `shell` is true (POSIX), Node routes the command string through the
+ * platform default shell. When it is a path (Windows Git Bash / PowerShell),
+ * invoke it explicitly with the resolver-supplied args prefix.
+ */
+function spawnShell(command: string, cwd: string) {
+  const { shell, args = [] } = resolveShell();
+  return shell === true
+    ? spawn(command, { cwd, shell: true, stdio: ['ignore', 'pipe', 'ignore'] })
+    : spawn(shell, [...args, command], { cwd, shell: false, stdio: ['ignore', 'pipe', 'ignore'] });
 }

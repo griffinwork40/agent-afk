@@ -50,32 +50,11 @@ vi.mock('node:fs/promises', () => ({
 const spawnState = vi.hoisted(() => ({
   stdout: Buffer.from(''),
   exitCode: 0 as number | null,
-  abortOnSpawn: false,
 }));
 
-vi.mock('node:child_process', () => {
-  const { EventEmitter } = require('node:events');
-  return {
-    spawn: vi.fn((_cmd: unknown, _args: unknown, _opts: unknown) => {
-      const child = new EventEmitter() as {
-        stdout: typeof EventEmitter.prototype;
-        kill: () => void;
-        [k: string]: unknown;
-      };
-      child.stdout = new EventEmitter();
-      child.kill = vi.fn();
-      if (spawnState.abortOnSpawn) {
-        // Simulate immediate abort: emit close with null
-        setImmediate(() => child.emit('close', null));
-      } else {
-        setImmediate(() => {
-          child.stdout.emit('data', spawnState.stdout);
-          child.emit('close', spawnState.exitCode);
-        });
-      }
-      return child;
-    }),
-  };
+vi.mock('node:child_process', async () => {
+  const { fakeSpawnChild } = await import('./__test-utils__/fake-spawn-child.js');
+  return { spawn: vi.fn(() => fakeSpawnChild(spawnState)) };
 });
 
 // ---------------------------------------------------------------------------
@@ -91,6 +70,8 @@ import { guardedFetch, EgressBlockedError } from '../../../http-client/egress-gu
 import { analyzeCommand } from '../../command-classifier.js';
 import * as fsPromises from 'node:fs/promises';
 import { spawn } from 'node:child_process';
+import { getEventListeners } from 'node:events';
+import { fakeSpawnFailure } from './__test-utils__/fake-spawn-child.js';
 import { resolveAndContain } from './_cwd-utils.js';
 import { SpawnedPidRegistry } from './pid-registry.js';
 
@@ -442,7 +423,6 @@ describe('evaluateCommand', () => {
     analysisState.risk = 'safe';
     spawnState.stdout = Buffer.from('');
     spawnState.exitCode = 0;
-    spawnState.abortOnSpawn = false;
   });
 
   afterEach(() => {
@@ -530,7 +510,34 @@ describe('evaluateCommand', () => {
     const result = await evaluateCommand({ type: 'command', command: 'sleep 60' }, ac.signal);
     expect(result.met).toBe(false);
     expect(result.detail).toContain('command aborted');
-    expect(result.data?.timedOut).toBe(true);
+    expect(result.data?.['timedOut']).toBe(true);
+  });
+
+  it('kills the running child when the AbortSignal fires mid-command', async () => {
+    const ac = new AbortController();
+    const pending = evaluateCommand({ type: 'command', command: 'true' }, ac.signal);
+    ac.abort();
+    await expect(pending).resolves.toMatchObject({ met: false, detail: 'command aborted', data: { timedOut: true } });
+    expect(mockSpawn.mock.results[0]?.value.kill).toHaveBeenCalledWith('SIGTERM');
+  });
+
+  it('reports a miss and drops the abort listener when spawn fails without a stdout pipe', async () => {
+    mockSpawn.mockImplementationOnce(() => fakeSpawnFailure());
+    const { signal } = new AbortController();
+    const result = await evaluateCommand({ type: 'command', command: 'true' }, signal);
+    expect(result).toMatchObject({ met: false, detail: 'command exited -1', data: { exitCode: -1 } });
+    expect(getEventListeners(signal, 'abort')).toHaveLength(0);
+  });
+
+  it('kills the child and closes its pipe when stdout exceeds the cap', async () => {
+    spawnState.stdout = Buffer.alloc(1024 * 1024 + 1);
+    const { signal } = new AbortController();
+    const result = await evaluateCommand({ type: 'command', command: 'cat big.bin' }, signal);
+    expect(result).toMatchObject({ met: false, detail: 'command exited -1', data: { exitCode: -1 } });
+    const child = mockSpawn.mock.results[0]?.value;
+    expect(child?.kill).toHaveBeenCalledWith('SIGTERM');
+    expect(child?.stdout?.destroy).toHaveBeenCalled();
+    expect(getEventListeners(signal, 'abort')).toHaveLength(0);
   });
 
   // #4828: stdout_contains output condition
