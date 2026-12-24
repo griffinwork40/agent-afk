@@ -262,7 +262,7 @@ export function wireChildNesting(w: WireChildNestingArgs): WireChildNestingResul
     // #652: the model this child EFFECTIVELY runs — forkSubagent coerces a
     // Claude child forced onto openai-compatible to the dispatching session's
     // model (args.parentModel). Its own forks need that as their substitute.
-    const effectiveChildModel = coerceCrossProviderChildModel(String(childConfig.model), args.parentModel).model ?? String(childConfig.model);
+    const effectiveChildModel = coerceCrossProviderChildModel(childConfig.model, args.parentModel).model ?? childConfig.model;
     const childManager = buildNestedChildManager(args, signal, currentCwd, effectiveChildModel);
     const childParentSession = createStubParentSession(signal) as ChildParentSession;
 

@@ -228,7 +228,7 @@ export function loadXaiApiKey(): string | undefined {
  * Resolve a provider-appropriate credential for the given model string.
  *
  * Routing:
- *   - `openai-compatible` or `openai-codex` models → `OPENAI_API_KEY` /
+ *   - `openai-compatible` models → `OPENAI_API_KEY` /
  *     `CODEX_API_KEY` (never the Anthropic keychain).
  *   - `xai` / `xai-oauth` → `XAI_API_KEY` only (never SuperGrok OAuth tokens;
  *     never OpenAI keys). OAuth is owned by `XaiProvider` + the xAI store.

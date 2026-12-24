@@ -55,8 +55,9 @@ const MAX_STDERR = 16_384;
 /**
  * L6-05: Maximum bytes buffered for a single unfinished follow line in the
  * stream transport.  Aligns with the reply cap applied by the tool formatter
- * (MAX_REPLY_CHARS = 100_000 in handlers/remote-agent.ts) so a runaway line
- * cannot consume unbounded memory before the formatter clips the final reply.
+ * (capForModel / MODEL_CAP_BYTES = 100_000 in handlers/remote-agent.ts) so a
+ * runaway line cannot consume unbounded memory before the formatter clips the
+ * final reply.
  */
 const MAX_STREAM_BUF = 100_000;
 
