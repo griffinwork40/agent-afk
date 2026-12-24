@@ -17,12 +17,12 @@ import { palette } from '../palette.js';
 import type { ConfigStatus, SlotStatus } from './config-status.js';
 import { getDefaultSubagentModel } from '../../agent/session/default-subagent-model.js';
 
-/** `✓ set (ANTHROPIC_API_KEY)` / `⚠ not set — falls back to …`. */
+/** `✓ set (ANTHROPIC_API_KEY)` / `✓ set (per-slot key …)` / `⚠ not set — falls back to …`. */
 function apiKeyText(s: ConfigStatus): string {
   const k = s.apiKey;
-  return k.present && k.source
-    ? palette.success(`✓ set (${k.source})`)
-    : palette.warning(`⚠ not set (${k.candidates.join(' / ')}) — ${k.fallbackNote}`);
+  if (k.present && k.source) return palette.success(`✓ set (${k.source})`);
+  if (k.present && !k.source) return palette.success(`✓ set (${k.fallbackNote})`);
+  return palette.warning(`⚠ not set (${k.candidates.join(' / ')}) — ${k.fallbackNote}`);
 }
 
 function unsetText(value: string | null): string {

@@ -20,6 +20,7 @@ import {
   loadCheckpoint,
   clearCheckpoint,
   serializeOutput,
+  isOutputTruncated,
   type DAGCheckpoint,
 } from './dag-checkpoint.js';
 
@@ -185,6 +186,34 @@ function markTransitiveSkipped(
   }
 }
 
+/**
+ * Build a {@link DAGCheckpoint} from the current in-flight execution state.
+ *
+ * Extracted from `runDAG` to keep that function within the 200-line ceiling.
+ */
+function buildCheckpoint(
+  dagHash: string,
+  completed: Set<string>,
+  outputs: Record<string, unknown>,
+  failed: Array<{ id: string; error: Error }>,
+  skipped: Set<string>,
+): DAGCheckpoint {
+  return {
+    dagHash,
+    completedNodes: Array.from(completed).filter((id) => !failed.some((f) => f.id === id)),
+    nodeOutputs: Object.fromEntries(
+      Object.entries(outputs).map(([id, val]) => [id, serializeOutput(val)]),
+    ),
+    truncatedNodes: Object.entries(outputs)
+      .filter(([, val]) => isOutputTruncated(val))
+      .map(([id]) => id),
+    failedNodes: failed.map((f) => f.id),
+    nodeErrors: Object.fromEntries(failed.map((f) => [f.id, f.error.message])),
+    skippedNodes: Array.from(skipped),
+    timestamp: Date.now(),
+  };
+}
+
 export async function runDAG(
   graph: DAGGraph,
   signal: AbortSignal,
@@ -210,8 +239,12 @@ export async function runDAG(
   if (dagId !== undefined) {
     const prior = await loadCheckpoint(dagId, dagHash);
     if (prior !== null) {
+      // Nodes whose output was truncated must be re-run so downstream receives
+      // a complete value; treat them as if they were never checkpointed.
+      const truncatedSet = new Set(prior.truncatedNodes ?? []);
       // Re-hydrate state from the checkpoint so completed layers are skipped.
       for (const nodeId of prior.completedNodes) {
+        if (truncatedSet.has(nodeId)) continue; // re-run this node
         const storedOutput = prior.nodeOutputs[nodeId];
         // Deserialize: serializeOutput JSON-stringifies objects so a stored
         // value may be a JSON string that represents the original object.
@@ -353,17 +386,7 @@ export async function runDAG(
 
       // Checkpoint after each layer so a restart can skip completed work.
       if (dagId !== undefined && !dagController.signal.aborted) {
-        const checkpoint: DAGCheckpoint = {
-          dagHash,
-          completedNodes: Array.from(completed).filter((id) => !failed.some((f) => f.id === id)),
-          nodeOutputs: Object.fromEntries(
-            Object.entries(outputs).map(([id, val]) => [id, serializeOutput(val)]),
-          ),
-          failedNodes: failed.map((f) => f.id),
-          nodeErrors: Object.fromEntries(failed.map((f) => [f.id, f.error.message])),
-          skippedNodes: Array.from(skipped),
-          timestamp: Date.now(),
-        };
+        const checkpoint = buildCheckpoint(dagHash, completed, outputs, failed, skipped);
         await saveCheckpoint(dagId, checkpoint).catch(() => { /* non-fatal */ });
       }
     }
