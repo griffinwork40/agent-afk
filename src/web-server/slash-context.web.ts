@@ -44,6 +44,10 @@ export function createWebSlashContext(
     ui: NO_OP_UI,
     fastMode: controls.fastMode,
     getFastModeContext: controls.getFastModeContext,
+    // Production callers (routes.commands.ts, routes.rewind.ts) never pass
+    // setDefaultSubagentModel here; the real wiring is Object.assign(ctx,
+    // this.context()) in session-owner.control.ts which overwrites this field
+    // after construction. The `controls` parameter exists for tests only.
     setDefaultSubagentModel: controls.setDefaultSubagentModel,
     // Intentionally absent: setSoftStopHandler, getCompositor, ledger,
     // requestResume, mcpManager, etc.

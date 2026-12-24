@@ -13,6 +13,9 @@
  *   - Terminal title lifecycle, including prompts and surfaces without the title hook
  */
 
+import { readPresenceFiles, writePresenceFile } from '../../../agent/awareness/presence.js';
+import { startPresenceTurn } from '../../commands/interactive/turn-presence.js';
+import { waitFor } from '../../../__test-utils__/wait-for.js';
 import { basename } from 'node:path';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources';
@@ -56,6 +59,7 @@ function makeStats(): SessionStats {
   return {
     totalTurns: 0,
     totalCostUsd: 0,
+    unpricedTurns: 0,
     totalTokens: 0,
     totalDurationMs: 0,
     sessionStartTime: Date.now(),
@@ -769,4 +773,38 @@ describe('runSkillDispatchTurn — live narration lifecycle', () => {
     await expect(runSkillDispatchTurn(ctx, { skillName: 'mint', skillMeta: makeSkill(), args: '' })).rejects.toThrow('boom');
     expect(calls).toEqual(['begin', 'end']);
   });
+});
+
+
+it.each(['complete', 'interrupt', 'throw'] as const)('publishes skill presence through %s', async (exit) => {
+  const sessionId = `presence-skill-${exit}`;
+  await writePresenceFile({
+    sessionId, surface: 'cli', cwd: process.cwd(), startedAt: new Date().toISOString(),
+    model: { provider: 'test', name: 'test' }, pid: process.pid,
+    workspace: { branch: null, headSha: null, dirty: null, dirtyCount: null, remoteUrl: null },
+  });
+  const session = fakeSession();
+  const { ctx } = makeCtx(session);
+  let interrupt: (() => void) | null = null;
+  ctx.setSoftStopHandler = (handler) => { interrupt = handler; };
+  ctx.startPresenceTurn = (input) => startPresenceTurn({
+    sessionId, waitForInitialization: async () => ({ sessionId }),
+  }, input, ctx.stats);
+  const read = async () => (await readPresenceFiles()).find((rec) => rec.sessionId === sessionId);
+  session.sendMessageStream.mockImplementation(async function* () {
+    await waitFor(async () => expect(await read()).toMatchObject({
+      turnState: 'busy', activity: { promptHead: '/alias typed flags' },
+    }), { timeout: 2000 });
+    if (exit === 'throw') throw new Error('stream failed');
+    if (exit === 'interrupt') interrupt?.();
+    yield fakeDone();
+  });
+  const turn = runSkillDispatchTurn(ctx, {
+    skillName: 'mint', skillMeta: makeSkill(), args: 'effective args', rawInput: '/alias   typed flags',
+  });
+  if (exit === 'throw') await expect(turn).rejects.toThrow('stream failed');
+  else await turn;
+  await waitFor(async () => expect(await read()).toMatchObject({
+    turnState: 'idle', activity: { promptHead: '/alias typed flags', turns: exit === 'complete' ? 1 : 0 },
+  }));
 });

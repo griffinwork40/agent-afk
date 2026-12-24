@@ -10,8 +10,11 @@ vi.mock('../routing-telemetry.js', () => ({
 
 import { resolveCredentialForModel } from '../auth/credential-resolver.js';
 import { defaultTierModelFallback } from '../subagent/resolve-child-model.js';
-import { prepareDispatchModel, resolveChildMaxDepth, applyRootOverrides, resolveDispatchNodeModel, type DispatchCredentialPolicy } from './dispatch-preparation.js';
+import { prepareDispatchModel, resolveChildMaxDepth, applyRootOverrides, resolveDispatchNodeModel, resolveNamedAgentToolPolicy, type DispatchCredentialPolicy } from './dispatch-preparation.js';
 import { buildChildConfigWithoutNesting, type BuildChildConfigArgs } from './subagent/child-config.js';
+import { resolveChildToolAccess } from './subagent/child-config.helpers.js';
+import { resolveComposeNodeAgent } from './compose-agent-resolve.js';
+import type { RegisteredAgent } from '../agents/index.js';
 import { buildComposeDagNode, type BuildComposeDagNodeArgs } from './compose-executor.node-build.js';
 import type { SubagentDAGNode } from '../dag-subagent.js';
 import { preflightComposeCall } from './compose-executor.preflight.js';
@@ -496,5 +499,108 @@ describe('resolveDispatchNodeModel (#4042 Stage 3 — shared DAG-layer model res
       resolveApiKeyForModel: () => 'key',
     });
     expect(dagModel).toBe(composeResolved.model);
+  });
+});
+
+describe('resolveNamedAgentToolPolicy (#4042 Stage 3 — shared tool-policy base parity)', () => {
+  // Evidence of the consolidation: both resolveChildToolAccess (agent-tool path,
+  // child-config.helpers.ts:57) and resolveComposeNodeAgent (compose path,
+  // compose-agent-resolve.ts:185) now delegate to resolveNamedAgentToolPolicy as
+  // their first step, so bashReadOnly and writeCapable always derive from one
+  // predicate regardless of which caller invokes them.
+  //
+  // These tests guard against a future regression where either path re-inlines
+  // the flag derivation independently, allowing them to diverge.
+
+  function makeAgent(overrides: Partial<RegisteredAgent['definition']> & Pick<RegisteredAgent['definition'], 'tools'>): RegisteredAgent {
+    return {
+      name: 'test-agent',
+      source: 'user',
+      definition: {
+        description: 'test',
+        prompt: 'worker',
+        ...overrides,
+      },
+    };
+  }
+
+  it('shared base, agent path, and compose path all agree on bashReadOnly=false for a write-capable agent', () => {
+    const agent = makeAgent({ tools: ['read_file', 'write_file', 'bash'] });
+
+    const base = resolveNamedAgentToolPolicy(agent);
+    // Agent path: resolveChildToolAccess wraps the shared base; no cage supplied
+    // so effectiveReadOnlyBash equals the base bashReadOnly flag.
+    const agentPath = resolveChildToolAccess(agent, undefined, undefined, undefined);
+    // Compose path: resolveComposeNodeAgent wraps the shared base.
+    const composePath = resolveComposeNodeAgent('test-agent', new Map([['test-agent', agent]]));
+
+    expect(base.bashReadOnly).toBe(false);
+    expect(base.writeCapable).toBe(true);
+
+    // Agent path parity
+    expect(agentPath.effectiveReadOnlyBash).toBe(base.bashReadOnly);
+    expect(agentPath.childWriteCapable).toBe(base.writeCapable);
+
+    // Compose path parity (readOnlyBash/readOnly are only set when true)
+    expect(composePath.readOnlyBash).toBeUndefined();
+    expect(composePath.readOnly).toBeUndefined();
+  });
+
+  it('shared base, agent path, and compose path all agree on bashReadOnly=false and writeCapable=false for a read-only-tools agent', () => {
+    const agent = makeAgent({ tools: ['read_file', 'grep'] });
+
+    const base = resolveNamedAgentToolPolicy(agent);
+    const agentPath = resolveChildToolAccess(agent, undefined, undefined, undefined);
+    const composePath = resolveComposeNodeAgent('test-agent', new Map([['test-agent', agent]]));
+
+    expect(base.bashReadOnly).toBe(false);
+    expect(base.writeCapable).toBe(false);
+
+    expect(agentPath.effectiveReadOnlyBash).toBe(false);
+    expect(agentPath.childWriteCapable).toBe(false);
+
+    // Compose path: readOnly is set only when true
+    expect(composePath.readOnly).toBe(true);
+  });
+
+  it('shared base, agent path, and compose path all agree on bashReadOnly=true for a bash-read-only agent', () => {
+    // A bashReadOnly agent has bash in its tools but the flag blocks mutation.
+    const agent: RegisteredAgent = {
+      name: 'test-agent',
+      source: 'user',
+      bashReadOnly: true,
+      definition: { description: 'test', prompt: 'worker', tools: ['read_file', 'bash'] },
+    };
+
+    const base = resolveNamedAgentToolPolicy(agent);
+    const agentPath = resolveChildToolAccess(agent, undefined, undefined, undefined);
+    const composePath = resolveComposeNodeAgent('test-agent', new Map([['test-agent', agent]]));
+
+    expect(base.bashReadOnly).toBe(true);
+
+    // Agent path: cage readOnlyBash is undefined so the base flag dominates.
+    expect(agentPath.effectiveReadOnlyBash).toBe(true);
+
+    // Compose path: readOnlyBash is set when true
+    expect(composePath.readOnlyBash).toBe(true);
+  });
+
+  it('agent cage can further restrict bashReadOnly independently of the shared base', () => {
+    // A write-capable agent with no bashReadOnly definition field can still be
+    // restricted by the dispatcher cage. The shared base returns bashReadOnly=false;
+    // the agent path ORs with the cage, so the final flag is true.
+    // The compose path has no cage concept — it uses only the shared base.
+    const agent = makeAgent({ tools: ['read_file', 'bash'] });
+
+    const base = resolveNamedAgentToolPolicy(agent);
+    expect(base.bashReadOnly).toBe(false);
+
+    // Agent path with cage readOnlyBash=true
+    const agentPathCaged = resolveChildToolAccess(agent, undefined, true, undefined);
+    expect(agentPathCaged.effectiveReadOnlyBash).toBe(true);
+
+    // Agent path without cage: matches the shared base
+    const agentPathUncaged = resolveChildToolAccess(agent, undefined, undefined, undefined);
+    expect(agentPathUncaged.effectiveReadOnlyBash).toBe(false);
   });
 });

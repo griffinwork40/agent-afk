@@ -23,7 +23,7 @@
  * @module agent/tools/readonly-bash.tokenizer
  */
 
-import { consumeEnvOptions } from './readonly-bash.tokenizer.env.js';
+import { SUBSTITUTION, assignedValue, consumeEnvOptions } from './readonly-bash.tokenizer.env.js';
 
 /** A resolved command segment: the effective command token + its remaining argv. */
 export interface CmdSegment {
@@ -110,6 +110,13 @@ export function tokenizeSegments(command: string, options?: TokenizeOptions): Sh
     // The enclosing command is still the one after `&&`/`||`.
     if (marker === '&&' || marker === '||') segments.push(marker);
   };
+  // An unquoted substitution is part of its word: `git -C $(…)` has an (unknown)
+  // operand, and `FOO=$(…) cd ..` still runs `cd`. Other callers keep the split.
+  const unquotedSubstitution = (): void => {
+    if (!options?.subshells) { endTok(); return; }
+    tok += SUBSTITUTION;
+    hasTok = true;
+  };
   const readSubstitution = (start: number): number => {
     // start points just past the opening `(`; return index just past the `)`.
     let j = start;
@@ -188,7 +195,7 @@ export function tokenizeSegments(command: string, options?: TokenizeOptions): Sh
       continue;
     }
     if (ch === '`') {
-      endTok();
+      unquotedSubstitution();
       i++;
       let inner = '';
       while (i < n && command[i] !== '`') {
@@ -200,7 +207,7 @@ export function tokenizeSegments(command: string, options?: TokenizeOptions): Sh
       continue;
     }
     if (ch === '$' && command[i + 1] === '(') {
-      endTok();
+      unquotedSubstitution();
       i = readSubstitution(i + 2);
       continue;
     }
@@ -260,11 +267,13 @@ export function resolveSegment(rawTokens: readonly string[], vars: Map<string, s
   while (idx < tokens.length) {
     const m = /^([A-Za-z_]\w*)=(.*)$/.exec(tokens[idx]!);
     if (m === null) break;
-    vars.set(m[1]!, m[2]!);
+    vars.set(m[1]!, assignedValue(m[2]!));
     idx++;
   }
   for (let guard = 0; idx < tokens.length && guard < 12; guard++) {
     const cur = tokens[idx]!;
+    // `$(…) cd ..` / `timeout $(…) cd ..`: it may expand to nothing, so judge the next word.
+    if (cur === SUBSTITUTION) { idx++; continue; }
     const vm = /^\$\{?([A-Za-z_]\w*)\}?$/.exec(cur);
     if (vm !== null) {
       const val = vars.get(vm[1]!);
@@ -306,12 +315,14 @@ export function resolveSegment(rawTokens: readonly string[], vars: Map<string, s
         if (f === '-n' && idx < tokens.length) idx++;
       }
     } else {
-      // command / sudo / nohup / time / stdbuf: skip their own leading flags.
+      // command / sudo / nohup / time / stdbuf / exec: skip their own leading flags.
       while (idx < tokens.length && tokens[idx]!.startsWith('-')) {
         const f = tokens[idx]!;
         idx++;
         if (base === 'sudo') chdirOperand(f, '-D');
-        const operand = f === '-u' || f === '--user' || (base === 'sudo' && (f === '-D' || f === '--chdir'));
+        // `exec -a name cmd` — `-a` takes its argv[0]-replacement operand before the command.
+        const operand = f === '-u' || f === '--user' || (base === 'sudo' && (f === '-D' || f === '--chdir'))
+          || (base === 'exec' && (f === '-a' || f === '--argv0'));
         if (operand && idx < tokens.length) idx++;
       }
     }
