@@ -203,7 +203,7 @@ function Dashboard() {
     // considered "empty" when it has no explicit title and the transcript has
     // not received any items yet. This is the safer change vs. deferred
     // server-creation because it requires no protocol change.
-    if (selectedSession?.mode === 'live' && !selectedSession.title && items.length === 0) {
+    if (selectedSession?.mode === 'live' && !selectedSession.title && items.length === 0 && status === 'open') {
       setActiveNav('sessions');
       setMobileSidebarOpen(false);
       return;
@@ -231,7 +231,7 @@ function Dashboard() {
       startingRef.current = false;
       setStarting(false);
     }
-  }, [selectedModel, selectedSession, items, setSelectedSessionId, refreshSessions, reportFailure]);
+  }, [selectedModel, selectedSession, items, status, setSelectedSessionId, refreshSessions, reportFailure]);
 
   // Abort controller ref: abort in-flight POSTs when the session changes.
   const abortRef = useRef<AbortController | null>(null);
