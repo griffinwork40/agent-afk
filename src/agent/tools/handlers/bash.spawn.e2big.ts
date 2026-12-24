@@ -62,7 +62,7 @@
 
 import { spawn } from 'child_process';
 import os from 'os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { writeFileSync, unlinkSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import type { ChildProcess } from 'child_process';
@@ -201,9 +201,14 @@ export function spawnViaScriptFile(
   // Temp file naming: crypto.randomBytes(6) per REJ-007 (no Date.now() / pid).
   // Mode 0o600 per TST-007 (never world-readable).
   const env = (spawnOpts as { env?: Record<string, string | undefined> } | undefined)?.env ?? {};
-  const tmpDir = env['TMPDIR'] ?? env['TMP'] ?? env['TEMP'] ?? os.tmpdir();
+  const tmpDir = env['TMPDIR'] || env['TMP'] || env['TEMP'] || os.tmpdir();
+  // Resolve relative TMPDIR against the child's cwd so that writeFileSync and
+  // /bin/sh agree on the file location (bash-sandbox.ts:259 uses the same
+  // pattern). An empty-string env var slips past `??` but not `||`, matching
+  // the guard in bash.spawn.ts:87.
+  const effectiveCwd = (spawnOpts as { cwd?: string } | undefined)?.cwd ?? process.cwd();
   const hex = randomBytes(6).toString('hex');
-  const scriptPath = join(tmpDir, `.afk-bash-${hex}.sh`);
+  const scriptPath = join(resolve(effectiveCwd, tmpDir), `.afk-bash-${hex}.sh`);
 
   writeFileSync(scriptPath, command, { mode: 0o600, encoding: 'utf-8' });
 

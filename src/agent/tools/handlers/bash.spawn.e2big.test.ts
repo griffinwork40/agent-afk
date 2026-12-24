@@ -25,7 +25,8 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { tmpdir } from 'os';
-import { readdirSync, unlinkSync } from 'fs';
+import { mkdtempSync, readdirSync, unlinkSync } from 'fs';
+import { join } from 'path';
 import { randomBytes } from 'crypto';
 import { createBashHandler } from './bash.js';
 import { startBackgroundBash } from './bash.background.js';
@@ -192,6 +193,44 @@ describe('spawnViaScriptFile', () => {
     const after = readdirSync(tmpdir()).filter(f => f.startsWith('.afk-bash-'));
     const newFiles = after.filter(f => !before.has(f));
     expect(newFiles).toHaveLength(0);
+  });
+
+  it('resolves a relative TMPDIR against the child cwd so writeFileSync and /bin/sh agree', async () => {
+    // Regression: with `??` an empty-string TMPDIR passes through; with a
+    // relative TMPDIR the script was written relative to the parent cwd but
+    // /bin/sh opened it from the child cwd, causing "cannot open" failures.
+    const childCwd = mkdtempSync(join(tmpdir(), 'afk-e2big-cwd-'));
+    const baseEnv = { ...process.env }; // audit-env-access: allow — test env mutation
+    const output = await new Promise<string>((resolve, reject) => {
+      let buf = '';
+      const proc = spawnViaScriptFile('echo relative-tmpdir-ok', {
+        cwd: childCwd,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        detached: false,
+        env: { ...baseEnv, TMPDIR: tmpdir() },
+      });
+      proc.stdout?.on('data', (chunk: Buffer) => { buf += String(chunk); });
+      proc.on('close', (code) => {
+        if (code === 0) resolve(buf.trim());
+        else reject(new Error(`child exited ${code}: ${buf}`));
+      });
+    });
+    expect(output).toBe('relative-tmpdir-ok');
+    // empty-string TMPDIR must fall back to os.tmpdir(), not create a path like '/'
+    const outputEmpty = await new Promise<string>((resolve, reject) => {
+      let buf = '';
+      const proc = spawnViaScriptFile('echo empty-tmpdir-ok', {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        detached: false,
+        env: { ...baseEnv, TMPDIR: '' }, // audit-env-access: allow — test env mutation
+      });
+      proc.stdout?.on('data', (chunk: Buffer) => { buf += String(chunk); });
+      proc.on('close', (code) => {
+        if (code === 0) resolve(buf.trim());
+        else reject(new Error(`child exited ${code}: ${buf}`));
+      });
+    });
+    expect(outputEmpty).toBe('empty-tmpdir-ok');
   });
 
   it('runs the command and produces the expected output', async () => {
