@@ -255,7 +255,7 @@ describe('oneShotCompletion (T21 + T22)', () => {
 
   it('(T22b) resolves all canonical short aliases (opus/sonnet/haiku)', async () => {
     const cases: Array<[string, string]> = [
-      ['opus', 'claude-opus-5-5'],
+      ['opus', 'claude-opus-5-6'],
       ['sonnet', 'claude-sonnet-4-6'],
       ['haiku', 'claude-haiku-5-5'],
     ];

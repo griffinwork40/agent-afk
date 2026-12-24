@@ -21,12 +21,11 @@ import { resolveAndContain } from './_cwd-utils.js';
 import { filePathArgWithPathAlias } from './_file-path-arg.js';
 import { fsErrorToToolResult } from './_fs-error.js';
 import { errorMessage } from '../../../utils/errors.js';
+import { capForModel } from './_output-cap.js';
 
 /** Max decompressed bytes before we stop reading (4 MB). */
 const MAX_DECOMPRESSED_BYTES = 4 * 1024 * 1024;
 
-/** Max output text length returned to the model (512 KB of text). */
-const MAX_OUTPUT_CHARS = 512 * 1024;
 
 // ── ZIP Central-Directory parser (minimal, no npm deps) ──────────────
 
@@ -302,7 +301,8 @@ const extractDocumentImpl = async (
     // PDF uses subprocess — no buffer read needed
     if (ext === '.pdf') {
       const text = await extractPdf(filePath, signal);
-      return { content: text.length > MAX_OUTPUT_CHARS ? text.slice(0, MAX_OUTPUT_CHARS) + '\n\n[… truncated]' : text };
+      const { content, truncated } = capForModel(text);
+      return truncated ? { content, truncated } : { content };
     }
 
     // All other formats are ZIP-based — read into buffer
@@ -320,7 +320,8 @@ const extractDocumentImpl = async (
       case '.zip':  text = await extractZip(buf);  break;
       default:      text = '[Unsupported format]';  break;
     }
-    return { content: text.length > MAX_OUTPUT_CHARS ? text.slice(0, MAX_OUTPUT_CHARS) + '\n\n[… truncated]' : text };
+    const { content: capped, truncated: wasTruncated } = capForModel(text);
+    return wasTruncated ? { content: capped, truncated: true } : { content: capped };
   } catch (err) {
     const known = fsErrorToToolResult(err, filePath, 'File');
     if (known) return known;

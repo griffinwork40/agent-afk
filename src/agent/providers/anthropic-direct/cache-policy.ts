@@ -85,6 +85,25 @@ export function getCacheTtl(): '5m' | '1h' {
 }
 
 /**
+ * Inter-round gap threshold (ms) above which a forked child upgrades its
+ * message-history cache TTL from `'5m'` to `'1h'`.
+ *
+ * When a tool call runs longer than 5 minutes the `'5m'` cache write from the
+ * previous round will have expired before the next request fires, forcing a
+ * full context rewrite at the more-expensive 1.25× write rate anyway. Upgrading
+ * to `'1h'` for that one request pays the 2× write rate but guarantees the
+ * cache entry survives the long pause — a net saving whenever the same prefix
+ * is reused at least once more in the remaining tool-use rounds.
+ *
+ * The threshold is set to the 5-minute TTL window minus a small safety margin
+ * (10 s) to avoid a race where the cache entry expires just as the next request
+ * arrives.
+ *
+ * @internal — exported for unit tests only; not part of the public API.
+ */
+export const LONG_INTER_ROUND_THRESHOLD_MS = 5 * 60 * 1000 - 10_000; // 4m50s
+
+/**
  * Contract: TTL for the **message-history** cache breakpoint.
  *
  * Returns `'5m'` for forked child sessions (`isForkedChild = true`) unless
@@ -108,6 +127,48 @@ export function getMessagesTtl(isForkedChild: boolean): '5m' | '1h' {
 }
 
 /**
+ * Contract: effective TTL for the **message-history** cache breakpoint,
+ * accounting for long inter-round gaps.
+ *
+ * Identical to {@link getMessagesTtl} except when ALL of the following hold:
+ *  - the session is a forked child (`isForkedChild = true`),
+ *  - no `AFK_PROMPT_CACHE_TTL` override is set,
+ *  - `lastRequestStartedAt` is provided (an earlier request of this turn was
+ *    sent, so a `'5m'` messages entry was written at roughly that time), and
+ *  - the wall-clock gap since then is at least
+ *    {@link LONG_INTER_ROUND_THRESHOLD_MS} (≈ 4m 50s).
+ *
+ * In that case the result is upgraded to {@link getCacheTtl} (`'1h'`): the
+ * previous `'5m'` entry has likely expired, so this request rewrites the prefix
+ * at full write cost anyway, and the longer TTL keeps it alive for the rest of
+ * the run. See issue #5415.
+ *
+ * Invariant: the result never exceeds `getCacheTtl()` — the upgrade returns
+ * `getCacheTtl()` itself, and every other `'1h'` path is `getMessagesTtl`'s.
+ * So a `'1h'` result implies the system breakpoint is `'1h'` too, which is
+ * exactly what {@link isExtendedCacheTtlActive} keys the beta header on. The
+ * single-authority coupling therefore holds for the gap path without that
+ * predicate needing to know about inter-round gaps (pinned by tests in
+ * `cache-policy.test.ts` and `extended-cache-ttl-beta.test.ts`).
+ */
+export function getEffectiveMessagesTtl(
+  isForkedChild: boolean,
+  lastRequestStartedAt?: number,
+): '5m' | '1h' {
+  const base = getMessagesTtl(isForkedChild);
+  // Already at the long tier, or the operator pinned the TTL explicitly — the
+  // override wins in every context, so never upgrade past it.
+  if (base === '1h' || env.AFK_PROMPT_CACHE_TTL === '5m') return base;
+  if (
+    lastRequestStartedAt !== undefined &&
+    Date.now() - lastRequestStartedAt >= LONG_INTER_ROUND_THRESHOLD_MS
+  ) {
+    return getCacheTtl();
+  }
+  return base;
+}
+
+/**
  * Contract: true exactly when a request will carry a `ttl: '1h'` breakpoint,
  * i.e. when the header layer MUST negotiate `extended-cache-ttl-2025-04-11`
  * for that TTL to be honored. Sole authority for that coupling — header
@@ -120,6 +181,10 @@ export function getMessagesTtl(isForkedChild: boolean): '5m' | '1h' {
  *    → no breakpoint is stamped, so the beta must NOT be sent (keeps the
  *    local-mode invariant that no `anthropic-beta` reaches a shim).
  *  - `AFK_PROMPT_CACHE_TTL=5m` → the 5m default needs no beta.
+ *
+ * Covers the message-history breakpoint too: neither `getMessagesTtl` nor the
+ * gap-upgraded `getEffectiveMessagesTtl` (#5415) ever returns a TTL longer than
+ * `getCacheTtl()`, so whenever any breakpoint asks for `'1h'` this is true.
  */
 export function isExtendedCacheTtlActive(opts?: { baseUrl?: string }): boolean {
   return isCacheEnabled(opts) && getCacheTtl() === '1h';

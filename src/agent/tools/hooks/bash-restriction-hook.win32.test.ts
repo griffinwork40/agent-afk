@@ -100,9 +100,7 @@ describe('bash-restriction hook under win32 semantics — credential floor holds
   beforeEach(async () => {
     const mod = await loadHook('C:\\Users\\alice');
     mgr = winGrants();
-    // Interpreter guard OFF so every decision below is check 2 (the substring
-    // floor) alone — the check that was failing open.
-    hook = mod.createBashRestrictionHook({ disableInterpreterGuard: true });
+    hook = mod.createBashRestrictionHook();
   });
 
   it.each([
@@ -161,9 +159,9 @@ describe('bash-restriction hook under win32 semantics — credential floor holds
     expect(hook(ctx('cat C:\\Users\\alice\\.afk\\config\\mcp.json.bak', mgr)).decision).toBe('block');
   });
 
-  it('interpreter guard still catches a native-path one-liner when enabled', async () => {
+  it('blocks an interpreter one-liner that names a native path', async () => {
     const mod = await import('./bash-restriction-hook.js');
-    const guarded = mod.createBashRestrictionHook({});
+    const guarded = mod.createBashRestrictionHook();
     expect(
       guarded(ctx('python -c "open(r\'C:\\Users\\alice\\.ssh\\id_rsa\').read()"', winGrants())).decision,
     ).toBe('block');
@@ -171,7 +169,7 @@ describe('bash-restriction hook under win32 semantics — credential floor holds
 
   it('an explicit grant of the credential root still lifts it (grant filter unchanged)', async () => {
     const mod = await import('./bash-restriction-hook.js');
-    const granted = mod.createBashRestrictionHook({ disableInterpreterGuard: true });
+    const granted = mod.createBashRestrictionHook();
     const grantedMgr = winGrants('C:\\Users\\alice\\.ssh');
     expect(granted(ctx('cat ~/.ssh/id_rsa', grantedMgr)).decision).not.toBe('block');
     expect(granted(ctx('cat ~/.aws/credentials', grantedMgr)).decision).toBe('block');
@@ -188,7 +186,7 @@ describe('bash-restriction hook under win32 semantics — 8.3 short-name home (#
   beforeEach(async () => {
     const mod = await loadHook('C:\\Users\\ALICE~1', [['C:\\Users\\ALICE~1', 'C:\\Users\\alice.long']]);
     mgr = winGrants();
-    hook = mod.createBashRestrictionHook({ disableInterpreterGuard: true });
+    hook = mod.createBashRestrictionHook();
   });
 
   it.each([
@@ -205,7 +203,7 @@ describe('bash-restriction hook under win32 semantics — 8.3 short-name home (#
     // Same directory, two spellings: the read denylist keys .ssh to the long
     // form while `/allow-dir ~/.ssh` resolves through the raw short home.
     const mod = await import('./bash-restriction-hook.js');
-    const granted = mod.createBashRestrictionHook({ disableInterpreterGuard: true });
+    const granted = mod.createBashRestrictionHook();
     const grantedMgr = winGrants('C:\\Users\\ALICE~1\\.ssh');
     expect(granted(ctx('cat ~/.ssh/id_rsa', grantedMgr)).decision).not.toBe('block');
     expect(granted(ctx('cat C:\\Users\\alice.long\\.ssh\\id_rsa', grantedMgr)).decision).not.toBe('block');
@@ -214,7 +212,7 @@ describe('bash-restriction hook under win32 semantics — 8.3 short-name home (#
 
   it('a grant on an unrelated MSYS-looking dir cannot lift the floor', async () => {
     const mod = await import('./bash-restriction-hook.js');
-    const granted = mod.createBashRestrictionHook({ disableInterpreterGuard: true });
+    const granted = mod.createBashRestrictionHook();
     const grantedMgr = winGrants('C:\\c');
     expect(granted(ctx('cat /c/Users/alice.long/.ssh/id_rsa', grantedMgr)).decision).toBe('block');
   });

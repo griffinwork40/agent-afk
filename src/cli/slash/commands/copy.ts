@@ -19,6 +19,7 @@ import { palette } from '../../palette.js';
 import { copyToClipboard } from '../../clipboard.js';
 import { getCodeBlock, getCodeBlocks } from '../../code-block-register.js';
 import { stripMarkdown } from './copy.strip-markdown.js';
+import { showCopyCountNotice } from '../copy-count-notice.js';
 import type { SlashCommand } from '../types.js';
 
 export const copyCmd: SlashCommand = {
@@ -83,6 +84,7 @@ export const copyCmd: SlashCommand = {
           palette.dim(`(${label}, ${lines} line${lines === 1 ? '' : 's'})`) +
           palette.dim(' to clipboard'),
         );
+        showCopyCountNotice(ctx, block.text);
       } else {
         out.warn('Clipboard write failed — the block content is in /transcript.');
       }
@@ -101,6 +103,7 @@ export const copyCmd: SlashCommand = {
           palette.dim(`(${chars} chars, ${lines} line${lines === 1 ? '' : 's'})`) +
           palette.dim(' to clipboard'),
         );
+        showCopyCountNotice(ctx, plain);
       } else {
         out.warn('Clipboard write failed — the full response is in /transcript.');
       }
@@ -123,6 +126,7 @@ export const copyCmd: SlashCommand = {
         palette.dim(`(${chars} chars, ${lines} line${lines === 1 ? '' : 's'})`) +
         palette.dim(' to clipboard'),
       );
+      showCopyCountNotice(ctx, assistantText);
     } else {
       out.warn('Clipboard write failed — the full response is in /transcript.');
     }

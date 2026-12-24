@@ -337,8 +337,11 @@ func doMouseDrag(params: [String: Any]) {
     }
     mouseUp.post(tap: .cghidEventTap)
     setDragState(held: false, at: endPt)
+    // Report the actual elapsed duration, which is floored to numPoints * intervalUs
+    // (minimum ~50 ms for 5 steps × 10 ms), not the raw requested durationMs.
+    let actualDurationMs = Int(numPoints) * Int(intervalUs) / 1000
     succeed(["startX": sx, "startY": sy, "endX": ex, "endY": ey,
-             "display": displayIndex, "durationMs": durationMs])
+             "display": displayIndex, "durationMs": actualDurationMs])
 }
 
 func doScroll(params: [String: Any]) {
