@@ -28,6 +28,8 @@ import { resolveCliPermissionMode } from '../config.js';
 import { effectiveModelView, type EffectiveModelView } from './model-display.js';
 import { readDisabledToolsByTier } from './tools-disabled.js';
 import { resolveSlotStatuses, type SlotStatus } from './config-status.slots.js';
+import { slotForInput, computeSlotBindings } from '../../agent/session/model-slots.js';
+import { loadJsonConfig } from './json-tier.js';
 
 export type { SlotStatus } from './config-status.slots.js';
 export { redactBaseUrl } from './config-status.slots.js';
@@ -80,6 +82,10 @@ function keySource(candidates: readonly ApiKeySource[]): ApiKeySource | null {
  * `XAI_API_KEY` for the xAI family, and the OpenAI/Codex chain for everything
  * else (openai-compatible routes).
  *
+ * For `xai-oauth` (forced OAuth, never reads `XAI_API_KEY`), the env key is
+ * irrelevant — a set `XAI_API_KEY` is never consumed, so it is reported as not
+ * present to avoid a misleading `✓ set` display.
+ *
  * History: both surfaces compared against `'anthropic'` while the router
  * returned `'anthropic-direct'`, so a Claude default model reported the
  * OpenAI/Codex key chain. The router now returns the canonical `'anthropic'`
@@ -89,7 +95,17 @@ export function resolveApiKeyStatus(provider: ProviderId): ApiKeyStatus {
   if (provider === 'anthropic') {
     return keyStatus(ANTHROPIC_KEYS, 'falls back to OAuth / keychain');
   }
-  if (provider === 'xai' || provider === 'xai-oauth') {
+  if (provider === 'xai-oauth') {
+    // Forced OAuth: XAI_API_KEY is never read by the runtime, so showing it
+    // as "set" would be misleading. Report it as not applicable.
+    return {
+      present: false,
+      source: null,
+      candidates: XAI_KEYS,
+      fallbackNote: 'forced OAuth — XAI_API_KEY is not used',
+    };
+  }
+  if (provider === 'xai') {
     return keyStatus(XAI_KEYS, 'without key: OAuth token used in auto/oauth mode; forced-apikey fails');
   }
   return keyStatus(OPENAI_KEYS, 'falls back to `codex login` state');
@@ -100,19 +116,56 @@ function keyStatus(candidates: readonly ApiKeySource[], fallbackNote: string): A
   return { present: source !== null, source, candidates, fallbackNote };
 }
 
+/**
+ * When the effective model is a slot alias (e.g. `AFK_MODEL=local`) and that
+ * slot has its own `apiKey` set, the global-credential check in
+ * `resolveApiKeyStatus` returns `present: false` even though the runtime WILL
+ * find a key (the per-slot one). Overlay `present: true` with the slot's own
+ * source label so the top-level key line is accurate.
+ */
+function overlaySlotApiKey(
+  base: ApiKeyStatus,
+  modelInput: string,
+  slots: readonly SlotStatus[],
+): ApiKeyStatus {
+  if (base.present) return base; // global key already found — no overlay needed
+  const { modelsPartial } = loadJsonConfig();
+  const bindings = computeSlotBindings(modelsPartial);
+  const slotName = slotForInput(modelInput, bindings);
+  if (!slotName) return base;
+  // Forced-OAuth providers never read a per-slot key; overlay would be misleading.
+  if (bindings[slotName]?.provider === 'xai-oauth' || bindings[slotName]?.provider === 'chatgpt-oauth') return base;
+  const slotRow = slots.find((s) => s.slot === slotName);
+  if (!slotRow?.apiKeySet) return base;
+  // Per-slot key is set. Report it as present; source is the slot env var or
+  // config file label (never the raw key value).
+  return {
+    present: true,
+    source: null, // ApiKeySource is global-env-only; per-slot key has no entry
+    candidates: base.candidates,
+    fallbackNote: `per-slot key (${slotRow.source})`,
+  };
+}
+
 /** Resolve the full config status. Side-effect free apart from file reads. */
 export function resolveConfigStatus(): ConfigStatus {
   const model = effectiveModelView();
   const mode = resolveCliPermissionMode();
+  const slots = resolveSlotStatuses();
+  const apiKey = overlaySlotApiKey(
+    resolveApiKeyStatus(model.provider),
+    model.model,
+    slots,
+  );
   return {
     model,
     provider: model.provider,
-    apiKey: resolveApiKeyStatus(model.provider),
+    apiKey,
     thinking: env.AFK_THINKING || null,
     effort: env.AFK_EFFORT || null,
     permissionMode: { mode, bypass: mode === 'bypassPermissions' },
     disabledTools: [...new Set(readDisabledToolsByTier().flatMap((t) => t.entries))],
-    slots: resolveSlotStatuses(),
+    slots,
   };
 }
 
