@@ -159,6 +159,8 @@ export async function handleRewind(
     ctx.submitPrompt(sessionId, textToSend);
     sendJson(res, 200, { ok: true, rewound: true, sent: textToSend });
   } catch (err) {
+    // Never reflect internal error details to the browser: log server-side only.
+    console.error('[web] rewind failed:', err);
     sendJson(res, 500, { error: 'rewind_failed', message: 'An internal error occurred while processing the rewind.' });
   } finally {
     ctx.releaseTurn?.(sessionId);

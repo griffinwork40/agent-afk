@@ -108,9 +108,14 @@ describe('handleGetToolResult', () => {
   });
 
   it('500s (does not throw) when the reader throws', async () => {
-    mockFind.mockRejectedValue(new Error('disk gone'));
+    const failure = new Error('disk gone');
+    mockFind.mockRejectedValue(failure);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { res, json } = makeRes();
     await handleGetToolResult(res, 'sess-1', 'toolu_1');
+    // The detail goes to the server log only, never to the client.
+    expect(log).toHaveBeenCalledWith(expect.any(String), failure);
+    log.mockRestore();
     expect(json()).toMatchObject({ status: 500, body: { error: 'journal_read_failed', message: 'An internal error occurred while reading the tool result.' } });
   });
 

@@ -77,6 +77,8 @@ export async function handleGetToolResult(res: ServerResponse, sessionId: string
   try {
     found = await findToolResultAsync(sessionId, toolUseId);
   } catch (error) {
+    // Never reflect internal error details to the browser: log server-side only.
+    console.error('[web] tool result read failed:', error);
     sendJson(res, 500, { error: 'journal_read_failed', message: 'An internal error occurred while reading the tool result.' });
     return;
   }

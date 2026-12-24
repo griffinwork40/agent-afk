@@ -4,6 +4,22 @@ Wire-format additions and semantic changes to the web server HTTP API.
 Breaking changes are called out explicitly; additive changes are backwards-compatible
 (new fields, new response shapes) and existing clients can ignore them.
 
+## 2026-12-24 — web error envelope follow-ups (PR #6032)
+
+No error codes or statuses are renamed. Only `message` texts change; clients
+should match on `error`, not `message`.
+
+- `GET /api/sessions/:id/tool-results/:toolUseId` (`500 journal_read_failed`)
+  and `POST /api/sessions/:id/rewind` (`500 rewind_failed`) no longer send the
+  internal error text. Both send a fixed generic message and log the error
+  server-side.
+- The choices route's `404 unknown_choice` and `409 wrong_session` messages are
+  now fixed strings that no longer repeat the ids from the URL.
+- `Retry-After` on `429 rate_limited` is now at least 1 second, never 0.
+- An upload that runs past the drain limit (8 MB beyond the 1 MB body limit)
+  still has its connection closed without a response, and the request is now
+  abandoned: no route handler acts on it.
+
 ## 2026-12-18 — `afk/web-resume-stream` (stacked on PR #5907)
 
 ### `GET /api/sessions/:id/stream` — a `closed` record ends the stream only when it is the last record
