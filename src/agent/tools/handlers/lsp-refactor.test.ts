@@ -17,7 +17,10 @@ let log: string;
 const range = { start: { line: 0, character: 6 }, end: { line: 0, character: 9 } };
 beforeEach(async () => {
   vi.stubEnv('AFK_LSP_DIAGNOSTICS', '1');
-  vi.stubEnv('AFK_LSP_SYMBOLS_TIMEOUT_MS', '3000');
+  // Per-operation budget, not a timeout under test: slow Windows runners
+  // exhausted 3000 ms mid-command and surfaced 'Aborted' instead of the
+  // asserted refusal. The timeout test below stubs its own 50 ms budget.
+  vi.stubEnv('AFK_LSP_SYMBOLS_TIMEOUT_MS', '10000');
   dir = await mkdtemp(path.join(os.tmpdir(), 'afk-refactor-'));
   source = path.join(dir, 'main.ts');
   uri = pathToFileURL(source).href;

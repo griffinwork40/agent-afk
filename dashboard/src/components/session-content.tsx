@@ -262,7 +262,11 @@ function useSelectionMissing(selectedSessionId: string | null, selectedSession: 
   const selectedAtSeq = useMemo(() => getStartedSessionsSeq(), [selectedSessionId]);
   if (!selectedSessionId || selectedSession) return null;
   if (stream.sessionId === selectedSessionId &&
-      (stream.reason?.kind === 'bad-request' || stream.reason?.kind === 'not-found')) return 'invalid';
+      stream.reason?.kind === 'bad-request') return 'invalid';
+  // A stream 404 means the session is gone from the server — treat as absent
+  // ("Session not found") rather than invalid ("bad link").
+  if (stream.sessionId === selectedSessionId &&
+      stream.reason?.kind === 'not-found') return 'absent';
   if (list.loaded && list.shownSeq > selectedAtSeq) return 'absent';
   return null;
 }

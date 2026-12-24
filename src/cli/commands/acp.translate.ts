@@ -1,7 +1,7 @@
 import type { OutputEvent } from '../../agent/types/session-types.js';
 import type { ToolUseDetailChunk, ToolResultChunk, ToolDiffChunk } from '../../agent/types/message-types.js';
 import type {
-  FinishedTurn, SessionInfoUpdate, SessionUpdate, TranslatorContext, TranslatorState, TurnMetadata,
+  CurrentModeUpdate, FinishedTurn, SessionInfoUpdate, SessionUpdate, TranslatorContext, TranslatorState, TurnMetadata,
   TranslatorToolState, ToolCallStart, StopReason,
 } from './acp.wire.js';
 import { toolKind, toolTitle, toolLocations } from './acp.tool-kind.js';
@@ -151,6 +151,12 @@ export function translateOutputEvent(ev: OutputEvent, st: TranslatorState, ctx: 
   if (ev.type === 'done') {
     if (ev.metadata !== undefined) (st as LocalState)[doneMetadata] = ev.metadata;
     return [];
+  }
+  // A4: plan-mode transitions → current_mode_update so inferay can render the
+  // plan-mode indicator without parsing assistant text.
+  if (ev.type === 'plan_mode') {
+    const modeUpdate: CurrentModeUpdate = { sessionUpdate: 'current_mode_update', currentModeId: ev.mode };
+    return [modeUpdate];
   }
   // Final message events duplicate streamed text. Summary/progress/lifecycle
   // markers are not provider reasoning and have no advertised ACP equivalent.

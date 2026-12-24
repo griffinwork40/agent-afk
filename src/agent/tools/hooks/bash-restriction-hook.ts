@@ -1,7 +1,5 @@
 /**
- * PreToolUse hook that blocks bash invocations referencing restricted paths,
- * plus interpreter `-c`/`-e` one-liners that reference those same sensitive
- * paths.
+ * PreToolUse hook that blocks bash invocations referencing restricted paths.
  *
  * # Invariant — threat model (load-bearing)
  *
@@ -13,7 +11,7 @@
  *   - Brace expansion:          `cat /etc/{passwd,shadow}`
  *   - Process substitution:     `cat <(echo /etc/passwd)`
  *   - File descriptor tricks:   `exec 3</etc/passwd; cat <&3`
- *   - String-split obfuscation: `python -c "open('~/.s'+'sh/id_rsa')"`
+ *   - Runtime path assembly:    `python -c "open(expanduser('~/.ssh/id_rsa'))"`
  *
  * These are accepted as residual risk for the accidental-prevention threat
  * model. For adversarial containment, run agent-afk inside an OS-level sandbox:
@@ -24,24 +22,7 @@
  * # What this hook does
  *
  * 1. Reads the bash `command` string from the tool input.
- * 2. INTERPRETER-EVAL GUARD (check 1): if the command is an interpreter
- *    one-liner (`python -c`, `node -e`, `ruby -e`, `sh -c`, ...) AND the
- *    payload references a sensitive path — a grant-filtered restricted root, or
- *    a credential fragment like `.ssh` / `id_rsa` / `.aws` / `/etc/shadow` that
- *    an interpreter can assemble at runtime (see `SENSITIVE_PATH_SIGNAL`) — AND
- *    a grant manager is wired (every production provider wires itself, so in
- *    practice this is every dispatcher-originated call), block with redirect
- *    guidance. This is deliberately NARROW:
- *    pure-computation one-liners (`python -c 'print(2**64)'`, `node -e
- *    'console.log(1)'`) are NOT blocked — they touch no sensitive path, so the
- *    block was pure friction with no safety value. The guard exists to close
- *    the one thing check 2's literal-substring scan cannot see: an interpreter
- *    building a credential path at runtime (`open(expanduser('~/.ssh/id_rsa'))`).
- *    Contexts with no grant manager at all (non-dispatcher callers, tests)
- *    fail OPEN by default; opt back in with AFK_FORCE_BASH_INTERPRETER_GUARD=1,
- *    or lift it entirely with AFK_DISABLE_BASH_INTERPRETER_GUARD=1. The
- *    `nonInteractive` signal (below) deliberately does NOT gate this check.
- * 3. RESTRICTED-ROOT SUBSTRING GUARD (check 2): if the command contains a
+ * 2. RESTRICTED-ROOT SUBSTRING GUARD: if the command contains a
  *    literal substring referencing a restricted root, block. On interactive
  *    surfaces the root set is grant-filtered (so `/allow-dir` can reopen a
  *    path); on headless surfaces the full builtin floor is used with NO grant
@@ -66,16 +47,14 @@
  * {@link deriveRestrictedSubstrings} for the interactive (grant-filtered) path,
  * and {@link headlessRestrictedSubstrings} for the headless (unfiltered) floor.
  *
- * # History (why check 1 is scoped, not blanket)
+ * # History (why interpreter one-liners get no check of their own)
  *
- * Check 1 previously hard-blocked EVERY interpreter `-c`/`-e` one-liner
- * regardless of payload. That over-broad default was the single highest-
- * frequency source of self-inflicted agent friction (harmless computation
- * one-liners blocked constantly), which predictably drove operators to disable
- * the guard wholesale via AFK_DISABLE_BASH_INTERPRETER_GUARD=1 — silencing its
- * genuine, narrow value. Scoping check 1 to credential-adjacent payloads keeps
- * the protection live by no longer crying wolf. The pinned expectations live in
- * `bash-restriction-hook.test.ts`.
+ * A separate check used to block `python -c` / `node -e` / `sh -c` commands
+ * that contained a credential fragment (`.ssh`, `.npmrc`, ...) without naming a
+ * full restricted path. #6052 removed it: most of its blocks duplicated the
+ * substring guard, the rest were mostly false positives, and `node -p`,
+ * `node --eval` and heredocs were never covered. A one-liner that spells out a
+ * restricted path is still blocked, like any other command.
  *
  * The block reason is **structured** — the model sees "use read_file /
  * write_file / edit_file, they support per-call approval" — so it routes
@@ -100,7 +79,6 @@ import { tokenizeSegments } from '../readonly-bash.tokenizer.js';
 import {
   configuredAfkHome,
   afkAllowlistFileForms,
-  relocatedAfkSensitiveRoots,
 } from './afk-home-refs.js';
 import { getAfkConfigDir } from '../../../paths.js';
 import { escapeRegExp } from '../../../utils/regexp.js';
@@ -109,70 +87,7 @@ import { isProvablyReadOnly } from './bash-restriction-hook.readonly-gate.js';
 import { EXACT_REF_TAIL, scrubSshPubKeyRefs } from './bash-restriction-hook.pubkey-scrub.js';
 import { safeRealpath } from '../handlers/write-denylist.js';
 import { decidePathAccess } from '../handlers/path-policy.js';
-import { buildSensitiveRootCandidates } from './bash-restriction-hook.policy.js';
-
-/**
- * Interpreter denylist regex. Matches `<interpreter> -<flag>` where flag is
- * the eval-from-string variant (`-c`/`-C`/`-e`/`-E`) common across shells
- * and scripting languages. Anchored with `\b` so a path containing the
- * literal `python3` (e.g. `/usr/local/bin/python3-config`) does not match.
- *
- * This regex only identifies that a command IS an interpreter one-liner; it is
- * necessary but NOT sufficient to block. Check 1 blocks only when this matches
- * AND `referencesSensitivePath()` is also true (see the factory below and the
- * module header) — so `python -c 'print(2**64)'` passes while
- * `python -c "open(expanduser('~/.ssh/id_rsa'))"` is caught.
- */
-const INTERPRETER_DENYLIST =
-  /\b(python|python3|node|ruby|perl|osascript|sh|bash|zsh|fish|lua)\s+-[cCeE](\s|$)/;
-
-/**
- * Credential-path fragments that survive runtime home-dir assembly. Kept in
- * sync with the sensitive roots in `deriveRestrictedSubstrings`, but expressed
- * as trailing fragments (plus private-key filenames and the browser-profile root) so they
- * match even when an interpreter assembles the home prefix at runtime
- * (`os.environ['HOME']+'/.ssh'`, `expanduser('~/.ssh')`) — the exact case
- * check 2's literal `~`/`$HOME` normalization cannot see. Word-boundary
- * anchored to curb false positives (`.awstats`, `foo.sshconfig` do not match).
- *
- * `/etc/passwd` is deliberately ABSENT — it is world-readable and carries no
- * secret; the secret companion `/etc/shadow` IS covered. This is the calibration
- * that lets benign one-liners through while still catching credential access.
- *
- * The `.afk/config` fragment covers AFK's own credential tree (`afk.env` API
- * keys, an `afk.config.json` that may carry a literal `apiKey`) and is anchored
- * to `config` so the sibling `~/.afk/state` — which sub-agents legitimately read
- * (skill-preflight inputs, todos, transcripts) — stays untouched. The registry
- * carve-out `~/.afk/config/mcp.json` is handled upstream of this regex, by
- * {@link scrubAllowlistedRefs}, so it needs no exception here.
- */
-export const SENSITIVE_PATH_SIGNAL =
-  /\.ssh\b|\bid_rsa\b|\bid_ed25519\b|\.gnupg\b|\.aws\b|\.config[/\\]gh\b|\.config[/\\]gcloud\b|\.netrc\b|\.password-store\b|\.afk[/\\]config\b|\.npmrc\b|\.docker[/\\]config\.json\b|\.git-credentials\b|\.kube[/\\]config\b|Library[/\\]Application Support\b|[/\\]etc[/\\]shadow\b|[/\\]etc[/\\]sudoers\b|master\.passwd\b|Library[/\\]LaunchAgents\b|Library[/\\]LaunchDaemons\b|\.config[/\\]systemd\b|AppData[/\\]Roaming[/\\]Mozilla\b|AppData[/\\]Roaming[/\\]gcloud\b|AppData[/\\]Roaming[/\\]Docker\b|AppData[/\\]Local[/\\]Google[/\\]Chrome\b|AppData[/\\]Local[/\\]Chromium\b|AppData[/\\]Local[/\\]BraveSoftware\b|AppData[/\\]Local[/\\]Microsoft[/\\]Edge\b/i;
-
-export interface BashRestrictionHookOptions {
-
-  /**
-   * When true, skip the interpreter-eval denylist (check 1 below). The
-   * restricted-root substring check (check 2) is unaffected. Wired from
-   * `AFK_DISABLE_BASH_INTERPRETER_GUARD=1` so an operator whose headless
-   * automation legitimately runs `python -c` / `sh -c` one-liners can lift
-   * just the interpreter block without disabling all of path-approval
-   * (`AFK_DISABLE_PATH_APPROVAL=1`). Default false (guard active on
-   * interactive surfaces). When both this and `forceInterpreterGuard` are set,
-   * this wins (explicit OFF beats opt-in ON).
-   */
-  disableInterpreterGuard?: boolean;
-  /**
-   * When true, apply the interpreter-eval denylist even on contexts where no
-   * grant manager is wired. By default the denylist fires ONLY when a grant
-   * manager is wired (every production provider wires itself, so this covers
-   * dispatcher-originated calls on every surface); contexts without one fail
-   * open. The per-session `nonInteractive` signal does NOT affect this gate.
-   * Wired from `AFK_FORCE_BASH_INTERPRETER_GUARD=1`. Overridden by
-   * `disableInterpreterGuard`. Default false.
-   */
-  forceInterpreterGuard?: boolean;
-}
+import { buildSensitiveRootCandidates, selectRestrictedSubstrings } from './bash-restriction-hook.policy.js';
 
 /**
  * Factory. Returns a synchronous `HookHandler`. Bash restriction is mostly
@@ -182,7 +97,7 @@ export interface BashRestrictionHookOptions {
  * handful of stat-like syscalls, not worth an async escape), so we still do
  * not need the longRunning flag.
  */
-export function createBashRestrictionHook(opts: BashRestrictionHookOptions) {
+export function createBashRestrictionHook() {
   return (context: HookContext): HookDecision => {
     if (context.event !== 'PreToolUse') return {};
     if (context.toolName !== 'bash') return {};
@@ -191,19 +106,13 @@ export function createBashRestrictionHook(opts: BashRestrictionHookOptions) {
     const command = typeof input?.['command'] === 'string' ? input['command'] : '';
     if (!command) return {};
 
-    // Invariant: two DIFFERENT signals, never conflated.
-    //   - `grantManagerWired` gates check 1 (interpreter guard) exactly as it
-    //     did before #2302. Every production provider injects itself as the
-    //     session grant manager (anthropic-direct provider-runtime.ts
-    //     `sessionGrantManager: this`; openai-compatible index.ts), so this is
-    //     true on daemon / chat / fork dispatches too. Do not swap it for
-    //     `!headless`: that would turn the interpreter guard OFF on exactly the
-    //     unattended surfaces #2302 hardens.
-    //   - `headless` gates check 2's root set and its block message. It is the
-    //     explicit per-session `nonInteractive` signal, falling back to grant-
-    //     manager absence only for contexts with no grant manager at all.
-    //     Grant-manager presence must NOT be read as "interactive": that made
-    //     the headless floor unreachable in production (PR #2312 review).
+    // Invariant: `headless` gates the root set and the block message. It is the
+    // explicit per-session `nonInteractive` signal, falling back to grant-
+    // manager absence only for contexts with no grant manager at all.
+    // Grant-manager presence must NOT be read as "interactive": every production
+    // provider injects itself as the session grant manager, so that reading made
+    // the headless floor unreachable in production (PR #2312 review).
+    //
     // Design decision: forks default `isNonInteractive` to true
     // (fork-child-config.ts), so a forked child gets the UNFILTERED floor in
     // bash even when its parent passed it `readRoots` covering a bash-only
@@ -216,17 +125,14 @@ export function createBashRestrictionHook(opts: BashRestrictionHookOptions) {
     // own grants, not the top-level session's (#435/#514; global ref retired
     // in #528).
     const grantManager = context.grantManager;
-    const grantManagerWired = grantManager !== undefined;
     const headless = context.nonInteractive === true || grantManager === undefined;
 
-    // Precompute the sensitive-path view ONCE — both checks below consume it.
     // `scanned` resolves the obvious `~` / `$HOME` shell idioms to the real home
     // dir (NOT a parser — variable-assembled paths are out of scope; see module
     // header), then, on interactive surfaces only, blanks out the read
     // denylist's exact-file carve-outs so a legitimate
     // `cat ~/.afk/config/mcp.json` does not trip the enclosing `~/.afk/config`
-    // root. Both checks scan this same string, so the carve-out cannot apply to
-    // one and not the other.
+    // root.
     //
     // `restrictedSubstrings` is:
     //   - On interactive surfaces (not headless): the grant-filtered set, so
@@ -262,53 +168,14 @@ export function createBashRestrictionHook(opts: BashRestrictionHookOptions) {
     const scanned = scrub
       ? scrubSshPubKeyRefs(scrubAllowlistedRefs(normalized, home, afkHome), home)
       : normalized;
-    const restrictedSubstrings =
-      grantManager !== undefined && !headless
-        ? deriveRestrictedSubstrings(grantManager.getGrants())
-        : headlessRestrictedSubstrings();
+    const restrictedSubstrings = selectRestrictedSubstrings(
+      grantManager,
+      headless,
+      deriveRestrictedSubstrings,
+      headlessRestrictedSubstrings,
+    );
 
-    // 1. Interpreter-eval guard — hard block, SCOPED to credential-adjacent
-    // one-liners.
-    //
-    // Invariant: the interpreter guard fires ONLY where (a) a grant manager is
-    // wired and (b) the eval payload actually references a sensitive path.
-    // (a) is `grantManagerWired`, NOT `!headless` — see the signal invariant
-    // above; activation is unchanged by #2302 and by the `nonInteractive`
-    // signal. (Check 2, by contrast, blocks on headless too since #2302.)
-    // (b) `referencesSensitivePath` scopes the block so pure-computation
-    // one-liners pass — that scoping is the calibration; see the module header
-    // History note. Overrides:
-    //   - AFK_DISABLE_BASH_INTERPRETER_GUARD=1 (`disableInterpreterGuard`)
-    //     forces it OFF even on interactive surfaces — and wins over force;
-    //   - AFK_FORCE_BASH_INTERPRETER_GUARD=1 (`forceInterpreterGuard`) forces
-    //     it ON even with no grant manager wired.
-    // On headless contexts `restrictedSubstrings` is the unfiltered floor
-    // (#2302), so the guard scans the stricter set there.
-    const interpreterGuardActive =
-      !opts.disableInterpreterGuard &&
-      (grantManagerWired || opts.forceInterpreterGuard === true);
-    if (
-      interpreterGuardActive &&
-      INTERPRETER_DENYLIST.test(command) &&
-      referencesSensitivePath(scanned, restrictedSubstrings, home)
-    ) {
-      return {
-        decision: 'block',
-        ruleId: 'bash-restriction.sensitive-interpreter',
-        reason:
-          'Interpreter one-liner (python -c, node -e, sh -c, ...) referencing a sensitive path ' +
-          '(SSH keys, cloud credentials, GPG, /etc/shadow, ...) is blocked by the path-approval ' +
-          'policy — an interpreter can assemble a path the shell-substring check cannot see. Use ' +
-          'the typed file tools (read_file, write_file, edit_file), which support per-call user ' +
-          'approval. Only if those tools cannot do the job, ask the user to run the script ' +
-          'themselves. To lift this block — e.g. ' +
-          'headless automation that legitimately reads such paths — set ' +
-          'AFK_DISABLE_BASH_INTERPRETER_GUARD=1, or disable all of path-approval with ' +
-          'AFK_DISABLE_PATH_APPROVAL=1.',
-      };
-    }
-
-    // 2. Restricted-root substring check.
+    // Restricted-root substring check.
     // The check is intentionally crude: literal `scanned.includes` against
     // every sensitive directory we can derive. False positives (echo "see
     // ~/.ssh/config") block the bash call, which is acceptable for the
@@ -714,7 +581,7 @@ function isSimpleHeaderText(text: string): boolean {
  * Normalize the obvious `~` and `$HOME` shell idioms to the real home dir so
  * the substring checks catch the non-adversarial accident case. NOT a parser —
  * variable-assembled paths (`H=$HOME; …$H/…`) are intentionally out of scope
- * (see module-header threat model). Shared by both checks.
+ * (see module-header threat model).
  *
  * Invariant: every path-like span is lexically normalized LAST, after all
  * substitutions, because the substitutions themselves create the mismatches —
@@ -809,7 +676,7 @@ function allowlistedFileForms(home: string, afkHome: string | undefined): string
 
 /**
  * Blank out references to the read denylist's exact-file carve-outs before
- * either check scans the command. Called ONLY for a provably read-only command
+ * the command is scanned. Called ONLY for a provably read-only command
  * (see the factory and `bash-restriction-hook.readonly-gate.ts`); a write that
  * names a carve-out must still hit the enclosing root.
  *
@@ -847,45 +714,6 @@ function scrubAllowlistedRefs(text: string, home: string, afkHome: string | unde
     out = out.replace(exactRef, ALLOWLISTED_PLACEHOLDER);
   }
   return out;
-}
-
-/**
- * True when a command references a sensitive location the path-approval policy
- * protects — via either the grant-filtered restricted substrings (literal /
- * `~` / `$HOME` forms, same as check 2) or the lexical credential-fragment
- * signal (which catches interpreter-assembled paths the literal scan misses).
- * Used to scope the interpreter-eval guard (check 1) so it fires only on
- * credential-adjacent one-liners, not on every `-c`/`-e` invocation.
- *
- * `scanned` is the normalized + carve-out-scrubbed command (see the factory).
- * The lexical signal reads that same string rather than the raw command so the
- * exact-file carve-outs apply to both checks; normalization only ever expands
- * `~`/`$HOME` into the home path, which no signal fragment spans.
- *
- * Relocated-AFK_HOME gap: `SENSITIVE_PATH_SIGNAL` has a hardcoded `.afk/config`
- * fragment that covers the default home install (`~/.afk/config`). When
- * `AFK_HOME` is relocated (e.g. `/opt/my-afk`), the config tree becomes
- * `/opt/my-afk/config` — a path that does NOT match `.afk/config`, so the
- * signal returns false. Before #2302, contexts with no grant manager and
- * `forceInterpreterGuard=1` had `restrictedSubstrings === []`, making the
- * lexical signal the SOLE protection; the headless floor now includes the
- * relocated roots too, and the third check below stays as defense in depth. It
- * closes this gap by testing `scanned` against the runtime
- * `relocatedAfkSensitiveRoots()` value whenever AFK_HOME is configured outside
- * the default home directory.
- */
-function referencesSensitivePath(
-  scanned: string,
-  restrictedSubstrings: readonly string[],
-  home: string,
-): boolean {
-  if (restrictedSubstrings.some((sub) => mentionsRestrictedRoot(scanned, sub, home))) return true;
-  if (SENSITIVE_PATH_SIGNAL.test(scanned)) return true;
-  // Relocated-AFK_HOME gap: when restrictedSubstrings omits the relocated roots
-  // (e.g. a grant-filtered interactive set) and the lexical signal misses a
-  // relocated config tree, fall back to a direct check against the runtime
-  // sensitive roots.
-  return relocatedAfkSensitiveRoots().some((root) => mentionsRestrictedRoot(scanned, root, home));
 }
 
 /**
@@ -1020,7 +848,7 @@ export function deriveRestrictedSubstrings(grants: {
  * On headless surfaces no human is present to approve, so there is no grant
  * filter — the full builtin set is used unconditionally.
  *
- * This closes the bypass described in #2302: before this change, check 2 was
+ * This closes the bypass described in #2302: before this change, the scan was
  * either fail-open (no grant manager) or grant-filtered, and the grant filter
  * seeds from `resolveBase` — so a session anchored at `$HOME` dropped every
  * home-dir credential root and `~/.afk/config`, allowing

@@ -419,3 +419,29 @@ describe('A3: session title from first assistant message', () => {
     });
   });
 });
+
+describe('A4: plan-mode current_mode_update emission', () => {
+  it('emits current_mode_update when entering plan mode', () => {
+    const st = createTranslatorState();
+    const updates = checked(translateOutputEvent({ type: 'plan_mode', mode: 'plan' }, st, { cwd }));
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).toEqual({ sessionUpdate: 'current_mode_update', currentModeId: 'plan' });
+  });
+  it('emits current_mode_update when exiting plan mode (restoring default)', () => {
+    const st = createTranslatorState();
+    const updates = checked(translateOutputEvent({ type: 'plan_mode', mode: 'default' }, st, { cwd }));
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).toEqual({ sessionUpdate: 'current_mode_update', currentModeId: 'default' });
+  });
+  it('emits current_mode_update for every plan_mode transition', () => {
+    const st = createTranslatorState();
+    checked(translateOutputEvent({ type: 'plan_mode', mode: 'plan' }, st, { cwd }));
+    const exit = checked(translateOutputEvent({ type: 'plan_mode', mode: 'bypassPermissions' }, st, { cwd }));
+    expect(exit[0]).toEqual({ sessionUpdate: 'current_mode_update', currentModeId: 'bypassPermissions' });
+  });
+  it('does not emit current_mode_update for non-plan_mode events', () => {
+    const st = createTranslatorState();
+    expect(checked(translateOutputEvent({ type: 'subagent_lifecycle', subagentId: 'x', status: 'started' }, st, { cwd }))).toEqual([]);
+    expect(checked(translateOutputEvent({ type: 'done' }, st, { cwd }))).toEqual([]);
+  });
+});
