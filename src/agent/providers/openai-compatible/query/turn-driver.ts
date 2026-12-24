@@ -60,6 +60,7 @@ import { emitTurnTerminal } from './turn-driver.emit-terminal.js';
 import { windDownFinalText } from './wind-down-final.js';
 import { applyAndSyncSteering } from './turn-driver.steering.js';
 import { recoverTruncatedToolCall, truncatedToolNames } from './turn-driver.truncation-recovery.js';
+import { isTruncationStopReason } from '../../shared/truncation.js';
 
 /**
  * Marker text emitted as the final assistant message when context pressure
@@ -374,6 +375,9 @@ export async function* runTurnInner(
   const maxIterations = resolveMaxToolIterations(ctx.opts.config.maxToolUseIterations);
   const softDeadlineMs = ctx.opts.config.softDeadlineMs ?? 0;
 
+  // #5933: per-turn (above the segment loop), matching anthropic-direct loop.ts.
+  const recovery = { consecutive: 0 };
+
   // Outer loop: each iteration is one "mini-turn" (initial + any continuations
   // triggered by a blocking Stop hook). The vast majority of runs execute
   // exactly once; only blocking Stop hooks cause a second iteration.
@@ -393,15 +397,9 @@ export async function* runTurnInner(
     let windDownReason: typeof TOOL_USE_LOOP_CAPPED | typeof SOFT_DEADLINE_WIND_DOWN | typeof CONTEXT_PRESSURE_WIND_DOWN | null = null;
     let round = 0;
     let toolCallCount = 0;
-    // Invariant: tool calls that were being streamed when the output cap cut the
-    // round off. `isToolCallStop` returns false for any truncation finish reason,
-    // so a call truncated mid-arguments sets needsToolDispatch=false and is
-    // discarded in-memory — it never reaches `dispatchAndAppend`, which is the
-    // ONLY site that builds an assistant `tool_calls` message. That silent drop
-    // is correct (a half-built call would poison history with an incomplete id).
-    // The names are captured here for `emitTurnTerminal`'s truncation notice.
+    // Names of tool calls cut by the output cap; kept for `emitTurnTerminal`.
+    // A truncated call is discarded in-memory (never reaches dispatchAndAppend).
     let droppedToolNames: string[] = [];
-    const recovery = { consecutive: 0 };
 
     // Recheck before every request, including after a slow tool or a nudge.
     for (;;) {
@@ -434,6 +432,9 @@ export async function* runTurnInner(
       if (result.text.length > 0) finalAssistantText = result.text;
       finalReasoningText = result.state.reasoningText;
       finalReasoningField = result.state.reasoningField;
+      // Any non-truncated reply (tool call OR plain answer) resets the bound, so
+      // the counter cannot leak across Stop-hook segments (anthropic-direct/loop.ts).
+      if (!isTruncationStopReason(result.state.finishReason)) recovery.consecutive = 0;
 
       if (windDownReason !== null) {
         // Tools stay advertised on wind-down; NEVER dispatch. See wind-down-final.ts.
@@ -451,7 +452,6 @@ export async function* runTurnInner(
         if (!recoverTruncatedToolCall(ctx, result.state, droppedToolNames, recovery)) break;
         finalAssistantText = ''; round += 1; continue;
       }
-      recovery.consecutive = 0; // a completed (non-truncated) reply resets the bound
 
       // Never append an assistant tool_calls message without matching results.
       if (await ctx.beforeTurnEnd?.shouldStopRound?.(turnCostUsd, controller.signal)) {

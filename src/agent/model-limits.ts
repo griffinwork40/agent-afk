@@ -39,6 +39,8 @@ export const MODEL_MAX_OUTPUT_TOKENS: Record<string, number> = {
   'claude-opus-5': 128_000,
   // Claude Opus 5.5 (released 2026-09-22): same 128k max output as Opus 5.
   'claude-opus-5-5': 128_000,
+  // Claude Opus 5.6 (released 2026-12-21): 128k max output, same as Opus 5.5.
+  'claude-opus-5-6': 128_000,
   // Claude Sonnet 5.5 (released 2026-09-28): 128k max output, per the models
   // overview table (verified 2026-09-28).
   'claude-sonnet-5-5': 128_000,
@@ -234,6 +236,8 @@ export const MODEL_CONTEXT_LIMITS: Record<string, number> = {
   'claude-opus-5': 1_000_000,
   // Claude Opus 5.5 (released 2026-09-22): native 1M window, same as Opus 5.
   'claude-opus-5-5': 1_000_000,
+  // Claude Opus 5.6 (released 2026-12-21): native 1M window, no beta header.
+  'claude-opus-5-6': 1_000_000,
   // Claude Sonnet 5.5 (released 2026-09-28): native 1M window, same as Sonnet 5.
   'claude-sonnet-5-5': 1_000_000,
   // Opus 4.8 / 4.7 / 4.6: native 1M windows, no beta header — the same
@@ -451,6 +455,8 @@ const MODEL_AUTOCOMPACT_BUDGET: Record<string, number> = {
   // `_1m` short-circuit in autoCompactLimitFor; raw wire id keeps the
   // bounded working budget.
   'claude-opus-5-5': 200_000,
+  // Opus 5.6 (released 2026-12-21): same cost/latency policy as Opus 5.5.
+  'claude-opus-5-6': 200_000,
   // Sonnet 5.5 (released 2026-09-28): same cost/latency policy as Sonnet 5.
   'claude-sonnet-5-5': 200_000,
   // Haiku 5.5 (released 2026-10-07): native 1M window, but keep the 200k

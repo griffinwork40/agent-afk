@@ -106,8 +106,10 @@ vi.mock('../../input/input-surface.js', () => {
 });
 
 import { runReplLoop, type TurnState } from './repl-loop.js';
+import { patchPresenceFile, readPresenceFiles, writePresenceFile } from '../../../agent/awareness/presence.js';
 import type { InteractiveCtx } from './shared.js';
 import { BackgroundAgentRegistry } from '../../../agent/background-registry.js';
+import { waitFor } from '../../../__test-utils__/wait-for.js';
 import { readWithAutocomplete } from '../../input-box.js';
 import { stripAnsi } from '../../display.js';
 import { computeLineDiff } from '../../../utils/diff.js';
@@ -221,6 +223,36 @@ describe('runReplLoop — skill-dispatch handles wired onto slashCtx', () => {
     expect(captured.hasStage).toBe(true);
     expect(captured.hasProgress).toBe(true);
     expect(captured.transcriptIsHandle).toBe(true);
+  });
+
+  it('slashCtx.startPresenceTurn reports the current session and stats', async () => {
+    const ctx = makeMinimalCtx(new BackgroundAgentRegistry({}));
+    await writePresenceFile({
+      sessionId: 'mock', surface: 'cli', cwd: process.cwd(), startedAt: new Date().toISOString(),
+      model: { provider: 'test', name: 'test' }, pid: process.pid,
+      workspace: { branch: null, headSha: null, dirty: null, dirtyCount: null, remoteUrl: null },
+    });
+    const read = async () => {
+      await patchPresenceFile('mock', () => {}); // drain queued writes
+      return (await readPresenceFiles()).find((rec) => rec.sessionId === 'mock');
+    };
+    let during: unknown;
+    let after: unknown;
+    const slashMod = await import('../../slash/registry.js');
+    vi.mocked(slashMod.dispatch).mockImplementationOnce(async () => {
+      const end = ctx.slashCtx.startPresenceTurn?.('/mint typed');
+      await waitFor(async () => { during = await read(); expect(during).toHaveProperty('turnState', 'busy'); });
+      ctx.stats.totalTurns = 4;
+      end?.();
+      after = await read();
+      return { handled: true, result: 'exit' as const };
+    });
+    const turnState = { turnInFlight: false, lastSigintAt: 0, activeCompositor: null } as TurnState;
+
+    await runReplLoop(ctx, makeTranscript() as never, turnState, vi.fn());
+
+    expect(during).toMatchObject({ turnState: 'busy', activity: { promptHead: '/mint typed' } });
+    expect(after).toMatchObject({ turnState: 'idle', activity: { promptHead: '/mint typed', turns: 4 } });
   });
 
   it('setSoftStopHandler publishes the soft-stop closure to turnState.requestSoftStop (and clears it)', async () => {

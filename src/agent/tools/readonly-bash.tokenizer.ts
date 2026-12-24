@@ -23,7 +23,7 @@
  * @module agent/tools/readonly-bash.tokenizer
  */
 
-import { consumeEnvOptions } from './readonly-bash.tokenizer.env.js';
+import { SUBSTITUTION, assignedValue, consumeEnvOptions } from './readonly-bash.tokenizer.env.js';
 
 /** A resolved command segment: the effective command token + its remaining argv. */
 export interface CmdSegment {
@@ -31,7 +31,7 @@ export interface CmdSegment {
   readonly argv: readonly string[];
   /** Directories a wrapper switches to before running the command (`env -C dir`, `sudo -D dir`). */
   readonly chdirs?: readonly string[];
-  /** `env -S` re-split a quoted payload; its quoting is only approximated. */
+  /** `env -S` payload used quotes, escapes or `$`/backtick, which the whitespace split only approximates. */
   readonly splitString?: true;
 }
 
@@ -42,7 +42,7 @@ export interface CmdSegment {
 // judged in command position (its quoted-payload form `eval "git push"` remains
 // out of scope per the module's threat model, like `sh -c`).
 const NOOP_WRAPPERS = new Set([
-  'env', 'xargs', 'command', 'builtin', 'sudo', 'nice', 'time', 'timeout', 'nohup', 'stdbuf', 'busybox', 'eval',
+  'env', 'xargs', 'command', 'builtin', 'exec', 'sudo', 'nice', 'time', 'timeout', 'nohup', 'stdbuf', 'busybox', 'eval',
 ]);
 
 /** Command base name: drop a leading path (`/usr/bin/git`) and an escaping backslash (`\git`). */
@@ -60,7 +60,8 @@ const XARGS_OPERAND_OPTS = new Set([
   '-n', '--max-args', '-P', '--max-procs', '-s', '--max-chars', '-d', '--delimiter', '--process-slot-var',
 ]);
 
-type ShellSegment = string[] | '(' | ')';
+// `&&`/`||` (subshells mode only) mark the next command as conditional.
+type ShellSegment = string[] | '(' | ')' | '&&' | '||';
 type TokenizeOptions = { literalPaths?: boolean; subshells?: boolean };
 
 /**
@@ -102,9 +103,19 @@ export function tokenizeSegments(command: string, options?: TokenizeOptions): Sh
   const substitution = (inner: string): void => {
     // The checkout guard needs the cwd at expansion time, not at script end.
     if (!options?.subshells) { subs.push(inner); return; }
+    const marker = segments.at(-1);
     segments.push('(');
     for (const part of tokenizeSegments(inner, options)) segments.push(part);
     segments.push(')');
+    // The enclosing command is still the one after `&&`/`||`.
+    if (marker === '&&' || marker === '||') segments.push(marker);
+  };
+  // An unquoted substitution is part of its word: `git -C $(…)` has an (unknown)
+  // operand, and `FOO=$(…) cd ..` still runs `cd`. Other callers keep the split.
+  const unquotedSubstitution = (): void => {
+    if (!options?.subshells) { endTok(); return; }
+    tok += SUBSTITUTION;
+    hasTok = true;
   };
   const readSubstitution = (start: number): number => {
     // start points just past the opening `(`; return index just past the `)`.
@@ -133,7 +144,10 @@ export function tokenizeSegments(command: string, options?: TokenizeOptions): Sh
     const ch = command[i]!;
     // Only the checkout guard needs path spelling. Preserve the original
     // classifier semantics for every other caller.
-    if (options?.literalPaths && ch === '\\' && /[ \t\n]/.test(command[i + 1] ?? '')) {
+    // An unquoted backslash quotes the next character (POSIX: `.\.` is `..`).
+    // Windows shells may read it as a separator, so there only whitespace escapes.
+    if (options?.literalPaths && ch === '\\' && i + 1 < n
+      && (process.platform !== 'win32' || /[ \t\n]/.test(command[i + 1]!))) {
       if (command[i + 1] !== '\n') { tok += command[i + 1]; hasTok = true; }
       i += 2;
       continue;
@@ -159,8 +173,11 @@ export function tokenizeSegments(command: string, options?: TokenizeOptions): Sh
       i++;
       while (i < n && command[i] !== '"') {
         if (command[i] === '$' && command[i + 1] === '(') {
+          // Keep a marker so the guard sees an unresolvable word, not an empty one.
+          if (options?.literalPaths) tok += '$';
           i = readSubstitution(i + 2);
         } else if (command[i] === '`') {
+          if (options?.literalPaths) tok += '`';
           i++;
           let inner = '';
           while (i < n && command[i] !== '`') {
@@ -178,7 +195,7 @@ export function tokenizeSegments(command: string, options?: TokenizeOptions): Sh
       continue;
     }
     if (ch === '`') {
-      endTok();
+      unquotedSubstitution();
       i++;
       let inner = '';
       while (i < n && command[i] !== '`') {
@@ -190,11 +207,18 @@ export function tokenizeSegments(command: string, options?: TokenizeOptions): Sh
       continue;
     }
     if (ch === '$' && command[i + 1] === '(') {
-      endTok();
+      unquotedSubstitution();
       i = readSubstitution(i + 2);
       continue;
     }
     if (ch === ';' || ch === '\n' || ch === '&' || ch === '|' || ch === '(' || ch === ')') {
+      const andOr = options?.subshells && (ch === '&' || ch === '|') && command[i + 1] === ch;
+      if (andOr) {
+        endSeg();
+        segments.push(ch === '&' ? '&&' : '||');
+        i += 2;
+        continue;
+      }
       const pipe = options?.subshells && ch === '|' && command[i + 1] !== '|' && command[i - 1] !== '|';
       // A lone `&` (not `&&`, `>&`, `&>` or `|&`) runs the job in a subshell.
       const background = options?.subshells && ch === '&'
@@ -243,11 +267,13 @@ export function resolveSegment(rawTokens: readonly string[], vars: Map<string, s
   while (idx < tokens.length) {
     const m = /^([A-Za-z_]\w*)=(.*)$/.exec(tokens[idx]!);
     if (m === null) break;
-    vars.set(m[1]!, m[2]!);
+    vars.set(m[1]!, assignedValue(m[2]!));
     idx++;
   }
   for (let guard = 0; idx < tokens.length && guard < 12; guard++) {
     const cur = tokens[idx]!;
+    // `$(…) cd ..` / `timeout $(…) cd ..`: it may expand to nothing, so judge the next word.
+    if (cur === SUBSTITUTION) { idx++; continue; }
     const vm = /^\$\{?([A-Za-z_]\w*)\}?$/.exec(cur);
     if (vm !== null) {
       const val = vars.get(vm[1]!);
@@ -289,12 +315,14 @@ export function resolveSegment(rawTokens: readonly string[], vars: Map<string, s
         if (f === '-n' && idx < tokens.length) idx++;
       }
     } else {
-      // command / sudo / nohup / time / stdbuf: skip their own leading flags.
+      // command / sudo / nohup / time / stdbuf / exec: skip their own leading flags.
       while (idx < tokens.length && tokens[idx]!.startsWith('-')) {
         const f = tokens[idx]!;
         idx++;
         if (base === 'sudo') chdirOperand(f, '-D');
-        const operand = f === '-u' || f === '--user' || (base === 'sudo' && (f === '-D' || f === '--chdir'));
+        // `exec -a name cmd` — `-a` takes its argv[0]-replacement operand before the command.
+        const operand = f === '-u' || f === '--user' || (base === 'sudo' && (f === '-D' || f === '--chdir'))
+          || (base === 'exec' && (f === '-a' || f === '--argv0'));
         if (operand && idx < tokens.length) idx++;
       }
     }

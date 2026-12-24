@@ -310,6 +310,18 @@ export async function runSubagentDAG(options: SubagentDAGOptions): Promise<DAGRu
       // text-output branch already takes via annotateIfIncomplete's banner.
       // (#5542)
       if (result.output !== undefined) {
+        // A schema-output node that reported Blocked should not be silently
+        // returned as a valid result — throw before the incomplete check so
+        // blocked.reason is never dropped when both conditions hold. (#5934)
+        if (result.blocked !== undefined) {
+          throw attachSubagentContext(
+            new Error(
+              `Subagent ${originalSpec.id} returned a blocked schema-output result ` +
+                `(blocked: ${result.blocked.reason})`,
+            ),
+            { subagentId: result.id },
+          );
+        }
         if (isIncompleteStopReason(result.stopReason)) {
           throw attachSubagentContext(
             new Error(

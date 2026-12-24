@@ -11,13 +11,14 @@
  * @module agent/memory/memory-tools.test
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdirSync, rmSync, existsSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import Database from 'better-sqlite3';
 import { MemoryStore } from './memory-store.js';
 import { createMemoryHandlers } from './memory-tools.js';
+import { GOAL_FIELD_CAP_BYTES } from '../tools/handlers/_output-cap.js';
 import type { ToolHandler } from '../tools/types.js';
 
 let tmpDir: string;
@@ -82,6 +83,78 @@ describe('memory_update — hot memory budget signal', () => {
       signal,
     );
     expect(res.isError).toBe(true);
+  });
+});
+
+// ── memory_search — goal-field cap (#6020) ─────────────────────────
+
+describe('memory_search — goal-field cap', () => {
+  let capStore: MemoryStore;
+  let capDir: string;
+  let search: ToolHandler;
+  const sig = new AbortController().signal;
+
+  beforeEach(() => {
+    capDir = join(tmpdir(), `afk-search-cap-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    mkdirSync(capDir, { recursive: true });
+    capStore = new MemoryStore(capDir);
+    search = createMemoryHandlers(capStore, 'sess-cap', 'test').get('memory_search')!;
+  });
+
+  afterEach(() => {
+    capStore.close();
+    if (existsSync(capDir)) rmSync(capDir, { recursive: true, force: true });
+    vi.restoreAllMocks();
+  });
+
+  it('caps content of a type:session result to GOAL_FIELD_CAP_BYTES (gate off)', async () => {
+    const bigContent = 'S'.repeat(GOAL_FIELD_CAP_BYTES + 500);
+    vi.spyOn(capStore, 'search').mockReturnValue([
+      { type: 'session', content: bigContent, created_at: '2026-01-01T00:00:00.000Z', confidence: 1 },
+    ]);
+    const res = await search({ query: 'anything' }, sig);
+    const results = JSON.parse(res.content) as Array<{ content: string }>;
+    expect(Buffer.byteLength(results[0]!.content, 'utf8')).toBeLessThanOrEqual(GOAL_FIELD_CAP_BYTES);
+    expect(results[0]!.content).toContain('bytes truncated');
+  });
+
+  it('caps content of a category:episode fact to GOAL_FIELD_CAP_BYTES (gate off)', async () => {
+    const bigContent = `[episode:x]\ngoal: ${'E'.repeat(GOAL_FIELD_CAP_BYTES + 500)}`;
+    vi.spyOn(capStore, 'search').mockReturnValue([
+      { type: 'fact', category: 'episode', content: bigContent, created_at: '2026-01-01T00:00:00.000Z', confidence: 1 },
+    ]);
+    const res = await search({ query: 'anything' }, sig);
+    const results = JSON.parse(res.content) as Array<{ content: string }>;
+    expect(Buffer.byteLength(results[0]!.content, 'utf8')).toBeLessThanOrEqual(GOAL_FIELD_CAP_BYTES);
+  });
+
+  it('leaves a non-episode fact content untouched regardless of size (gate off)', async () => {
+    const content = 'P'.repeat(GOAL_FIELD_CAP_BYTES + 500);
+    vi.spyOn(capStore, 'search').mockReturnValue([
+      { type: 'fact', category: 'preference', content, created_at: '2026-01-01T00:00:00.000Z', confidence: 1 },
+    ]);
+    const res = await search({ query: 'anything' }, sig);
+    const results = JSON.parse(res.content) as Array<{ content: string }>;
+    // preference content is NOT capped
+    expect(results[0]!.content).toBe(content);
+  });
+
+  it('caps session rows and episode facts when the evidence gate is on', async () => {
+    const evidence = await import('./memory-evidence.js');
+    vi.spyOn(evidence, 'evidenceGateEnabled').mockReturnValue(true);
+    const content = 'G'.repeat(GOAL_FIELD_CAP_BYTES + 200);
+    const row = { content, created_at: '2026-01-01T00:00:00.000Z', confidence: 1 };
+    vi.spyOn(capStore, 'search').mockReturnValue([
+      { type: 'session', ...row },
+      { type: 'fact', category: 'episode', ...row },
+    ]);
+    const res = await search({ query: 'anything' }, sig);
+    const results = JSON.parse(res.content) as Array<{ content: string; verification?: string }>;
+    expect(results).toHaveLength(2);
+    for (const r of results) {
+      expect(r.verification).toBeDefined(); // present only when the gate is on
+      expect(Buffer.byteLength(r.content, 'utf8')).toBeLessThanOrEqual(GOAL_FIELD_CAP_BYTES);
+    }
   });
 });
 

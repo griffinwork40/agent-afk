@@ -206,16 +206,20 @@ export class SessionWatchManager {
    * the watch continues (a transient Telegram error must not kill the tail).
    * `route` is resolved for each elicitation so long-lived auto-watches follow
    * the operator when their most recently active topic changes.
+   * `onCaughtUp` is called once the initial EOF offset has been recorded and
+   * the tail is ready to deliver records written after that point — useful in
+   * tests to synchronise writers without a fixed sleep.
    */
   start(
     chatId: number,
     sessionId: string,
     send: SendFn,
     route: () => TelegramRoute = () => ({ chatId }),
+    onCaughtUp?: () => void,
   ): void {
     this.stop(chatId);
     const abort = new AbortController();
-    const finished = this._run(chatId, sessionId, send, route, abort.signal).catch((err) => {
+    const finished = this._run(chatId, sessionId, send, route, abort.signal, onCaughtUp).catch((err) => {
       this.log('watch loop error:', err);
     });
     this.watches.set(chatId, { sessionId, abort, finished });
@@ -244,6 +248,7 @@ export class SessionWatchManager {
     send: SendFn,
     route: () => TelegramRoute,
     signal: AbortSignal,
+    onCaughtUp?: () => void,
   ): Promise<void> {
     let batch: string[] = [];
     let flushTimer: NodeJS.Timeout | null = null;
@@ -291,7 +296,7 @@ export class SessionWatchManager {
     };
 
     try {
-      for await (const rec of tailLedger(sessionId, { signal })) {
+      for await (const rec of tailLedger(sessionId, { signal, onCaughtUp })) {
         // Invariant: elicitation records are handled interactively — the phone
         // renders the question and the signed response is written back to the
         // ledger. They are NOT forwarded as push lines; the normal render path
@@ -353,10 +358,10 @@ export class SessionWatchManager {
         const line = renderLedgerRecord(rec);
         if (!line) continue;
         batch.push(line);
-        if (rec.kind === 'closed') {
-          flush();
-          break;
-        }
+        // Do NOT break on 'closed': a resumed session appends a 'reopened'
+        // record right after 'closed' in the same tail, so stopping here would
+        // skip all subsequent turns. Let tailLedger end the iterator naturally
+        // (it stops only when the file is sealed and no more bytes arrive).
         if (!flushTimer) {
           flushTimer = setTimeout(flush, FLUSH_INTERVAL_MS);
           // Don't hold the process open for a pending flush.

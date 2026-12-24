@@ -33,6 +33,15 @@ import { isTruncationStopReason } from './truncation.js';
 export const MAX_CONSECUTIVE_TRUNCATION_RECOVERIES = 2;
 
 /**
+ * Prefix that every synthetic truncation-recovery user message starts with.
+ * Shared so `isFreshUserTurn` (compact.ts) and `isUserAuthoredTurn`
+ * (content/user-authored.ts) can exclude these messages without importing
+ * any provider SDK.  No model SDK may be imported outside
+ * `src/agent/providers/`.
+ */
+export const TRUNCATION_RECOVERY_PREFIX = 'Your previous reply was cut off at ';
+
+/**
  * True when the loop should recover instead of ending the turn: the reply was
  * truncated, at least one tool call was cut off with it, and the consecutive
  * recovery budget is not spent.
@@ -49,18 +58,34 @@ export function shouldRecoverTruncatedToolCall(
 }
 
 /**
+ * Clamp a model-produced tool name to the safe identifier character set so it
+ * cannot inject unexpected punctuation into the synthetic recovery message.
+ * The same model that produced the name will read it back — there is no
+ * authority boundary — but keeping names clean makes logs and test snapshots
+ * predictable and defends against accidental markdown-breaking characters.
+ */
+function sanitizeToolName(name: string): string {
+  return name.replace(/[^A-Za-z0-9_.-]/g, '_');
+}
+
+/**
  * The synthetic user message appended to history for one recovery. `limit` is
  * the configured output cap when known, else the output tokens the cut reply
  * actually used; when neither is known the number is omitted.
+ *
+ * Every message produced by this function starts with
+ * {@link TRUNCATION_RECOVERY_PREFIX} so callers can identify and exclude
+ * synthetic recovery messages in predicates like `isFreshUserTurn` and
+ * `isUserAuthoredTurn`.
  */
 export function truncationRecoveryMessage(droppedToolNames: readonly string[], limit?: number): string {
-  const names = [...new Set(droppedToolNames)].join(', ');
+  const names = [...new Set(droppedToolNames)].map(sanitizeToolName).join(', ');
   const cap = limit !== undefined && limit > 0 ? `the output limit of ${limit} tokens` : 'the output limit';
   // No names: the server buffered the call and never reported it (see
   // hiddenToolCallWasCut in the openai-compatible wiring).
   const what = names.length > 0 ? `The unfinished ${names} tool call` : 'The tool call you were writing';
   return (
-    `Your previous reply was cut off at ${cap}. ${what} was not executed. ` +
+    `${TRUNCATION_RECOVERY_PREFIX}${cap}. ${what} was not executed. ` +
     'Continue from here with smaller steps: write large files in several parts (write_file for the first ' +
     'part, then edit_file or shell appends), and keep each tool call well under the limit.'
   );

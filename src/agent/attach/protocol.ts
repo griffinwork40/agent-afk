@@ -46,7 +46,19 @@ export const ATTACH_HELLO_TIMEOUT_MS = 5000;
 /** Bytes an unauthenticated connection may send before it is dropped. */
 export const ATTACH_PREAUTH_MAX_BYTES = 64 * 1024;
 
-/** Hard cap on one NDJSON line, in bytes. Longer lines close the connection. */
+/**
+ * Hard cap on one NDJSON line, in bytes. Longer lines close the connection.
+ *
+ * Note: this limit applies to ALL connections, pre- and post-login. The
+ * pre-login cap ({@link ATTACH_PREAUTH_MAX_BYTES}, 64 KiB) is enforced by
+ * the server as a cumulative byte count on the socket before authentication,
+ * independently of this per-line limit. After login the per-line limit (8 MiB)
+ * takes over as the sole size gate — a single oversized line from an
+ * authenticated client will close the connection. If the post-login budget
+ * needs tightening, lower this constant; the per-line check lives in
+ * {@link AttachLineDecoder.push} and applies to both server (`server.ts`
+ * `onData`) and client (`client.ts`) sides.
+ */
 export const ATTACH_MAX_LINE_BYTES = 8 * 1024 * 1024;
 
 export type AttachTurnState = 'idle' | 'busy' | 'blocked';

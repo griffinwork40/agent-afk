@@ -28,7 +28,9 @@ export interface FoldedFailures {
 
 const isTurnFailed = (i: TranscriptItem): boolean => i.kind === 'notice' && i.noticeKind === 'turn-failed';
 const isRateLimit = (i: TranscriptItem): boolean => i.kind === 'notice' && i.noticeKind === 'rate-limit';
-const isFailure = (i: TranscriptItem): boolean => i.kind === 'error' || isTurnFailed(i);
+// A `stopped` item ends the turn without a retry succeeding, so a rate-limit
+// notice before it is failed, not resolved.
+const isFailure = (i: TranscriptItem): boolean => i.kind === 'error' || i.kind === 'stopped' || isTurnFailed(i);
 
 export function foldFailures(items: readonly TranscriptItem[]): FoldedFailures {
   const drop = new Set<string>();

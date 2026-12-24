@@ -34,4 +34,26 @@ describe('markLedgerReopened', () => {
     expect(fs.existsSync(getSessionLedgerPath('no-ledger'))).toBe(false);
     expect(markLedgerReopened('../escape', 'opus')).toBe(false);
   });
+
+  it('returns false and does not create the file when the ledger is deleted after open (ENOENT race)', () => {
+    // The old appendFileSync code used O_CREAT which would have silently created
+    // a new file holding only the reopened record. The new openSync without
+    // O_CREAT must return false and leave no file behind.
+    const file = getSessionLedgerPath('sess-deleted');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify({ v: 1, ts: 1, kind: 'closed' })}\n`);
+    fs.unlinkSync(file); // simulate deletion between existsSync and append
+    expect(markLedgerReopened('sess-deleted', 'opus')).toBe(false);
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it('appends without model field when model is undefined', () => {
+    const file = getSessionLedgerPath('sess-nomodel');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify({ v: 1, ts: 1, kind: 'closed' })}\n`);
+    expect(markLedgerReopened('sess-nomodel', undefined)).toBe(true);
+    const lines = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { kind: string; model?: string });
+    expect(lines.map((l) => l.kind)).toEqual(['closed', 'reopened']);
+    expect('model' in (lines[1] ?? {})).toBe(false);
+  });
 });

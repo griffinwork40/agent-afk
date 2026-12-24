@@ -7,6 +7,7 @@ import { writeFileHandler } from './write-file.js';
 import { editFileHandler } from './edit-file.js';
 import { patchApplyHandler } from './patch-apply.js';
 import { bashHandler } from './bash.js';
+import { bashCheckoutDenial } from './bash.worktree-drift.js';
 
 const signal = new AbortController().signal;
 let primary: string, own: string, sibling: string, gitDir: string;
@@ -128,6 +129,30 @@ describe('pre-spawn checkout drift', () => {
       'git -C other/../child-other status', 'git -C main/src/.. status',
       'if cd other; then pwd; fi', 'git -C../child-other status',
       `git -C ${sibling.replace(/\\/g, '\\\\').replace(/ /g, '\\ ')} status`,
+      // item 1 (#5939): in-script $VAR used as git -C target
+      `x=${sibling}; git -C $x status`,
+      `x=other; git -C $x status`,
+      // item 3 (#5939): exec unwrap
+      `exec git -C other status`,
+      `exec git --work-tree='${sibling}' status`,
+      // item 4 (#5939): GIT_DIR / GIT_WORK_TREE env selectors before git (relative paths)
+      `GIT_DIR=../../.git git status`,
+      `GIT_WORK_TREE=.. git status`,
+      `GIT_DIR=../child-other/.git GIT_WORK_TREE=../child-other git status`,
+      // remaining items (#5939 follow-up):
+      // item 1b: unquoted $() / backtick in git -C / --git-dir stripped by tokenizer
+      'git -C $(echo ..) status',
+      'git -C `echo ..` status',
+      'git --git-dir=`echo ..`/.git status',
+      'git --git-dir $(echo ..) status',
+      // item 2: git -C ~ / git -C ~/x
+      'git -C ~ status',
+      'git -C ~/other status',
+      // item 3b: exec -a foo git -C ..
+      'exec -a foo git -C other status',
+      'exec --argv0 foo git -C other status',
+      // item 4b: GIT_COMMON_DIR env selector
+      'GIT_COMMON_DIR=../../.git git status',
     ]) {
       const result = await bashHandler({ command, run_in_background: true }, signal, context);
       expect(result.content, command).toContain('isolated worktree');
@@ -160,6 +185,20 @@ describe('pre-spawn checkout drift', () => {
     'sudo -D .. git status',
     'builtin cd ..',
     'env -S "git -C .. status"',
+    // env strips the inner quotes, so this is `git -C .. status`.
+    `env -S 'git -C ".." status'`,
+    `env -S "git -C '..' status"`,
+    String.raw`env -S 'git -C \.\. status'`,
+    `env -S 'git -C $HOME status'`,
+    // $VAR inside a larger word, or unknown to the script, cannot be resolved.
+    'x=..; git -C $x/other status',
+    'git -C $HOME status',
+    'git -C "$HOME" status',
+    'git -C${HOME} status',
+    'x=..; git --git-dir=$x/.git status',
+    'git --work-tree $HOME status',
+    'GIT_DIR=$HOME/.git git status',
+    'GIT_WORK_TREE=$x git status',
     'env -iC .. git status',
     'env -i -C.. git status',
     'true | # c\ncd src\ngit -C .. status',
@@ -203,10 +242,67 @@ describe('pre-spawn checkout drift', () => {
       'mkdir -p build && cd build && cd .. && ls', 'mkdir -p a/b && cd a/b && cd ../.. && git status',
       'echo "# not a comment" && cd src', 'cd src # cd ../..',
       `git -C ${own.replace(/\\/g, '\\\\').replace(/ /g, '\\ ')} status`, `cat <<'EOF'\ncd '${primary}'\nEOF`,
+      // item 6 (#5939): env -S with no path traversal must not be a false deny
+      "env -S 'ls -la'", "env -S 'git status'", "env -S 'git log --oneline'",
     ]) {
       start.mockClear();
       await bashHandler({ command, run_in_background: true }, signal, context);
       expect(start, command).toHaveBeenCalledOnce();
     }
+  });
+});
+
+// #5941: directory states the guard must not assume were reached.
+describe('bashCheckoutDenial directory-state uncertainty', () => {
+  it.each([
+    'git -C .. status',
+    'false && mkdir -p a/b; cd a/b; git -C ../.. status',
+    '(false && mkdir -p a/b); cd a/b; git -C ../.. status',
+    'cd "$(dirname "$PWD")"; git status',
+    // Windows treats backslashes as directory separators, POSIX as escapes.
+    process.platform === 'win32' ? 'cd .\\..; git status' : 'cd .\\.; git status',
+    process.platform === 'win32' ? 'cd src\\..\\..' : 'c\\d ..',
+    'false && cd src; git -C .. status',
+    'false || cd src; git -C .. status',
+    // #5967 item 1: and-or list cd bypass — the conditional cd must not be assumed
+    // to have moved the shell when a later command in the same list runs.
+    'false && cd src || git -C .. status',
+    'true || cd src && git -C .. status',
+    'false && cd src || cd ..; git status',
+    // #6006: an unquoted substitution is an unknown part of its word, not a literal
+    // directory name, and must not hide the command or option that follows it.
+    'cd $(echo ..); git status', 'cd `echo ..`; git status', 'cd -- $(echo ..)',
+    'pushd $(echo ..); git status', 'pushd `echo ..`; git status',
+    'cd src/$(echo ../..)', 'git -C src/$(echo ../..) status', 'git -C$(echo ..) status',
+    'env -C $(echo ..) git status', 'sudo -D $(echo ..) git status',
+    'FOO=$(date) cd ..', 'FOO=$(date) git -C .. status', 'env FOO=$(date) git -C .. status',
+    'git -c user.name=$(whoami) -C .. status', 'git $(echo --no-pager) -C .. status',
+    'timeout $(echo 5) git -C .. status', '$(true) cd ..', '$(brew --prefix)/bin/git -C .. status',
+    // the same inside and-or lists, whose `||` history must survive a subshell or substitution
+    'true && cd $(echo ..)', 'false && cd src || cd $(echo ..)', 'false && cd src || git -C $(echo ..) status',
+    'false && cd src || echo $(date) && git -C .. status', 'true || cd src && echo $(date) && git -C .. status',
+    'true || cd src && echo $(git -C .. status)', 'true || cd src && (git -C .. status)',
+    'true || cd src && (pwd) && git -C .. status', 'true || cd src && ls | cat && git -C .. status',
+    // the shell expands a separate `~` operand
+    'git --git-dir ~ status', 'git --work-tree ~ status', 'git --git-dir ~/x status', 'git --work-tree ~/x status',
+  ])('denies %s', command => {
+    expect(bashCheckoutDenial(command, ctx)).toContain('isolated worktree');
+  });
+
+  it.each([
+    'mkdir -p a/b && cd a/b && cd ../.. && git status', 'mkdir -p a/b; cd a/b; git -C ../.. status',
+    'cd src || exit; cd .. | cat; cd ..', 'cd src && git -C .. status', 'cd src && cd .. && git -C . diff',
+    'cd src && echo "$(git -C .. status)" && cd ..', 'echo "a\\b" && cd src', 'cd src; cd -; git -C . status',
+    'cd src && pushd .. && popd && git -C .. status',
+    // #6006: substitutions in ordinary commands stay allowed
+    'git -C "" status', 'FOO=$(date) git status', 'git -c user.name=$(whoami) -C src status',
+    'git checkout $(git rev-parse HEAD)', 'git diff $(git merge-base origin/main HEAD)..HEAD',
+    'timeout $(echo 5) git status', '$(which git) status', 'kill $(lsof -ti :3000)',
+    'ROOT=$(git rev-parse --show-toplevel); git -C $ROOT status', 'GIT_DIR=$(git rev-parse --git-dir) git status',
+    'mkdir -p build/$(date +%s) && cd build && cd .. && git status', 'cd src && echo $(date) && git -C .. status',
+    'cd src || exit 1; echo $(date); git -C .. status', 'cd src || echo no && ls $(pwd)',
+    'true || cd src && git -C . log $(date)',
+  ])('allows %s', command => {
+    expect(bashCheckoutDenial(command, ctx)).toBeUndefined();
   });
 });

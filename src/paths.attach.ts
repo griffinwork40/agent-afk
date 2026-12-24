@@ -33,7 +33,19 @@ function ownerTag(): string {
   }
 }
 
-/** Owner-only (0o700) directory holding every attach socket of this OS user. */
+/**
+ * Owner-only (0o700) directory holding every attach socket of this OS user.
+ *
+ * On macOS the socket dir is rooted at the fixed `/tmp` path rather than
+ * `os.tmpdir()` (which resolves to a lengthy `/var/folders/…` path that would
+ * exceed the 104-byte `sun_path` limit for unix domain sockets).
+ *
+ * On Linux `os.tmpdir()` honours the `TMPDIR` environment variable. If a REPL
+ * and `afk web` are launched with different `TMPDIR` values they will compute
+ * different socket dirs and the web process will not discover the REPL's
+ * socket. Keep `TMPDIR` consistent across processes — or leave it unset so
+ * both resolve to `/tmp` — to ensure attach works as expected.
+ */
 export function getAttachSocketDir(): string {
   const base = process.platform === 'darwin' ? '/tmp' : os.tmpdir();
   return path.join(base, `afk-attach-${ownerTag()}`);
@@ -59,6 +71,10 @@ export function isAttachSocketPath(socketPath: string): boolean {
     const rest = socketPath.startsWith(prefix) ? socketPath.slice(prefix.length) : '';
     return /^[0-9A-Za-z_-]+$/.test(rest);
   }
+  // Reject trailing slashes explicitly: path.normalize preserves them on Node,
+  // so `dirname`/`basename` would still return the expected values and the check
+  // below would incorrectly accept a path like `/tmp/afk-attach-N/abc.sock/`.
+  if (socketPath.endsWith('/')) return false;
   if (!path.isAbsolute(socketPath) || path.normalize(socketPath) !== socketPath) return false;
   return path.dirname(socketPath) === getAttachSocketDir() && path.basename(socketPath).endsWith('.sock');
 }

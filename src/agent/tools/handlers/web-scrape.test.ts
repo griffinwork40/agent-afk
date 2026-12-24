@@ -365,6 +365,10 @@ describe('web_scrape handler — markdown mode (fetch-first)', () => {
     expect(occurrences).toBe(2);
     // The result must still name the install action.
     expect(r.content).toMatch(/install chromium/);
+    // The binary-missing path uses "chromium binary" wording (not just "browser").
+    expect(r.content).toMatch(/chromium binary/);
+    // The latched error includes the browser_close reset note.
+    expect(r.content).toMatch(/browser_close/);
   });
 
   it('includes browser_close reset note when Playwright package is missing', async () => {
