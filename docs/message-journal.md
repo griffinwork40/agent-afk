@@ -38,7 +38,7 @@ JSONL, one record per line, `v: 1`. Types: `src/agent/journal/types.ts`.
 
 | kind | fields | effect on the folded array |
 |---|---|---|
-| `meta` | `sessionId`, `writerId`, `subagentId?`, `provider?`, `model?`, `cwd?`, `forkedFrom?` | none (written once per writer open) |
+| `meta` | `sessionId`, `writerId`, `subagentId?`, `provider?`, `model?`, `cwd?`, `parentToolUseId?` (subagents: the dispatching call), `forkedFrom?` | none (written once per writer open) |
 | `append` | `index`, `message` | `array[index] = message` (`index === length`) |
 | `truncate` | `length`, `reason?` | `array.length = length` |
 | `mark` | `label`, `detail?` | none (annotation: compact, rewind, clear, resume, fork, model_switch, suggestion) |

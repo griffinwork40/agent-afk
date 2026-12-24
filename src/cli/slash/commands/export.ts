@@ -84,7 +84,7 @@ export const exportCmd: SlashCommand = {
 
     let content: string;
     try {
-      const tree = loadSubagentTree(stats.sessionId);
+      const tree = loadSubagentTree(stats.sessionId, stats.turns);
       content = renderSessionExport(stats, format, tree);
     } catch (err) {
       out.error(`Export render failed: ${err instanceof Error ? err.message : String(err)}`);

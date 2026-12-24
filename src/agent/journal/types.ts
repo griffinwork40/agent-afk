@@ -215,9 +215,10 @@ export interface MessageJournal {
   /**
    * Journal for a forked child: `sessions/<sessionId>/subagents/<subagentId>.jsonl`.
    * Pass `childMeta` with the child's resolved `model` and `provider` so the
-   * subagent's `meta` record reflects what the child actually ran. (#3808)
+   * subagent's `meta` record reflects what the child actually ran (#3808), and
+   * `parentToolUseId`, the dispatch call that export nests it under (#4909).
    */
-  forSubagent(subagentId: string, childMeta?: { model?: string; provider?: string }): MessageJournal;
+  forSubagent(subagentId: string, childMeta?: { model?: string; provider?: string; parentToolUseId?: string }): MessageJournal;
   /** Resolve once every queued write has hit disk. For tests and shutdown. */
   flush(): Promise<void>;
   /** Flush and stop accepting writes. Idempotent. */

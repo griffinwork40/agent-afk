@@ -42,7 +42,7 @@ export async function exportSavedSession(
     sessionStartTime: stored.startedAt,
     unpricedTurns: stored.unpricedTurns ?? 0,
   };
-  const tree = loadSubagentTree(stats.sessionId);
+  const tree = loadSubagentTree(stats.sessionId, stats.turns);
   const content = renderSessionExport(stats, options.format, tree);
   // Use the validated sidecar filename, not an untrusted display name or id
   // embedded in its JSON, as the default output stem.

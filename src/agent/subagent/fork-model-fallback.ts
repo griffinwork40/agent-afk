@@ -85,7 +85,7 @@ export function buildForkModelFallback<T>(args: BuildForkModelFallbackArgs<T>): 
       }),
       baseUrl: toOpenAI ? undefined : args.parentBaseUrl,
       provider: rebuilt,
-      messageJournal: options.parent.messageJournal?.forSubagent(id, { model: toModel, provider: rebuilt?.name ?? providerForModel(toModel) }),
+      messageJournal: options.parent.messageJournal?.forSubagent(id, { model: toModel, provider: rebuilt?.name ?? providerForModel(toModel), ...(options.parentId !== undefined ? { parentToolUseId: options.parentId } : {}) }),
     };
     if (rebuilt === undefined) delete config.provider;
     lastConfig = config;

@@ -89,9 +89,6 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:.8rem;
 .subagent-unlinked{margin-top:1.5rem;padding:.6rem 1rem;background:#161b22;border:1px solid #21262d;border-radius:6px}
 `;
 
-/** Maximum render depth for nested child sessions (guards against malformed data). */
-const HTML_MAX_CHILD_DEPTH = 6;
-
 const HTML_RESULT_LIMIT = 8000;
 
 function renderToolHtml(toolName: string, input: string, result: string | undefined, isError: boolean): string {
@@ -119,12 +116,16 @@ function renderToolHtml(toolName: string, input: string, result: string | undefi
   ].join('\n');
 }
 
+/** Render every subagent dispatched by one tool call (compose starts several). */
+function renderDispatchedHtml(toolUseId: string, tree: SubagentTree): string {
+  return (tree.byToolUseId.get(toolUseId) ?? []).map((c) => renderChildSessionHtml(c, tree)).join('\n');
+}
+
 /**
- * Render a nested subagent transcript as HTML.
- * `depth` guards against infinite recursion on malformed data.
+ * Render a subagent transcript as HTML, with its own subagents nested inside.
+ * Recursion terminates because the loader links each child once and breaks cycles.
  */
-function renderChildSessionHtml(child: ExportChildSession, depth: number): string {
-  if (depth > HTML_MAX_CHILD_DEPTH) return '';
+function renderChildSessionHtml(child: ExportChildSession, tree: SubagentTree): string {
   const modelNote = child.model ? ` &nbsp;·&nbsp; <code>${escapeHtml(child.model)}</code>` : '';
   const turnBlocks = child.turns.map((turn, i) => {
     const userHtml = turn.user
@@ -133,10 +134,7 @@ function renderChildSessionHtml(child: ExportChildSession, depth: number): strin
     const toolsHtml = (turn.toolEvents ?? []).length > 0
       ? (turn.toolEvents ?? []).map((ev) => {
           const toolBlock = renderToolHtml(ev.toolName, ev.input, ev.result, ev.isError ?? false);
-          // Nest grandchildren when present.
-          const grandchild = ev.childSession;
-          const grandchildHtml = grandchild ? renderChildSessionHtml(grandchild, depth + 1) : '';
-          return toolBlock + grandchildHtml;
+          return toolBlock + renderDispatchedHtml(ev.toolUseId, tree);
         }).join('\n')
       : '';
     const assistantHtml = turn.assistant
@@ -145,14 +143,10 @@ function renderChildSessionHtml(child: ExportChildSession, depth: number): strin
     return `<div class="child-turn"><span style="font-size:.72rem;color:#484f58">Turn ${i + 1}</span>${userHtml}${toolsHtml}${assistantHtml}</div>`;
   }).join('\n');
 
-  // Render any unlinked grandchildren (pre-#4909 journals).
-  const unlinkedHtml = (child.children ?? []).map((gc) => renderChildSessionHtml(gc, depth + 1)).join('\n');
-
   return [
     `<div class="child-session">`,
     `<div class="child-header">Subagent <code>${escapeHtml(child.subagentId)}</code>${modelNote}</div>`,
-    turnBlocks,
-    unlinkedHtml,
+    turnBlocks || '<div class="child-prose">No readable messages in this journal.</div>',
     `</div>`,
   ].join('\n');
 }
@@ -168,12 +162,7 @@ function renderTurnHtml(turn: TurnRecord, index: number, tree: SubagentTree): st
         `<div class="role-label role-tools">Tool calls</div>`,
         ...(turn.toolEvents ?? []).map((ev) => {
           const toolBlock = renderToolHtml(ev.toolName, ev.input, ev.result, ev.isError ?? false);
-          // Nest child subagent transcript when available. Look up by dispatch
-          // toolUseId first (journals written since #4909), then fall back to any
-          // child attached directly on the ToolEvent (pre-loaded by caller).
-          const child = ev.childSession ?? tree.byToolUseId.get(ev.toolUseId);
-          const childHtml = child ? renderChildSessionHtml(child, 1) : '';
-          return toolBlock + childHtml;
+          return toolBlock + renderDispatchedHtml(ev.toolUseId, tree);
         }),
       ].join('\n')
     : '';
@@ -235,11 +224,11 @@ export function renderSessionHtml(stats: SessionStats, tree?: SubagentTree): str
   const turnsHtml = turns.map((t, i) => renderTurnHtml(t, i, subagentTree)).join('\n');
   const toolSummaryHtml = buildToolSummaryHtml(turns);
 
-  // Unlinked subagents: journals without a parentToolUseId (pre-#4909 sessions).
+  // Children with no single dispatch call are listed here, never dropped.
   const unlinkedHtml = subagentTree.unlinked.length > 0
     ? `<div class="subagent-unlinked"><h2>Subagent Sessions (unlinked)</h2>` +
-      `<p style="font-size:.82rem;color:#8b949e;margin-bottom:.75rem">These subagent transcripts have no dispatch tool-call link (session predates #4909).</p>` +
-      subagentTree.unlinked.map((c) => renderChildSessionHtml(c, 0)).join('\n') +
+      `<p style="font-size:.82rem;color:#8b949e;margin-bottom:.75rem">These subagent transcripts could not be matched to exactly one dispatch call in this export.</p>` +
+      subagentTree.unlinked.map((c) => renderChildSessionHtml(c, subagentTree)).join('\n') +
       `</div>`
     : '';
 

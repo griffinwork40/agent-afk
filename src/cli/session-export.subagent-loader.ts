@@ -1,78 +1,66 @@
 /**
  * Subagent-tree loader for session export (#4909).
  *
- * Reads every `sessions/<rootSessionId>/subagents/<subagentId>.jsonl` file,
- * folds the journal messages into TurnRecords (same shape as sidecar turns),
- * and returns a Map from `toolUseId → ExportChildSession` so the renderers
- * can nest each child transcript under the tool call that dispatched it.
+ * Reads every `sessions/<rootSessionId>/subagents/<subagentId>.jsonl` file once
+ * and links each child to the tool call that dispatched it, at any depth, by
+ * matching the `parentToolUseId` in the child's `meta` record against the
+ * tool-use ids recorded in the root turns and in the other children's turns.
  *
- * The link is the `parentToolUseId` written to the subagent journal's `meta`
- * record since #4909. Older journals (written before this change) carry no
- * `parentToolUseId` and are collected under the `unlinked` key so callers can
- * still surface them if desired, rather than silently discarding them.
- *
- * Design constraints:
- *   - Pure I/O helper — no rendering, no side effects beyond disk reads.
- *   - Non-throwing: any journal that cannot be read is silently skipped.
- *   - Depth-bounded: children are loaded recursively up to MAX_NEST_DEPTH.
- *   - Compatible with legacy sessions (no subagents dir → empty map).
- *   - toolUseId collision (two subagents with the same parentToolUseId) is
- *     handled by keeping ALL children under that id in a last-write-wins map;
- *     in practice this cannot happen (each dispatch produces a unique id).
+ * Invariant: every listed journal appears in the result exactly once, either
+ * under one dispatch id or in `unlinked`. A child is unlinked when:
+ *   - its journal has no `parentToolUseId` (written before #4909, or unreadable);
+ *   - no exported turn contains the dispatch call (e.g. the turn was rewound);
+ *   - more than one call carries that id. Some OpenAI-compatible servers reuse
+ *     ids, and a continued subagent's journal repeats its predecessor's calls,
+ *     so picking one would be a guess;
+ *   - it is part of a parent cycle (malformed state).
  *
  * @module cli/session-export.subagent-loader
  */
 
-import { listSubagentJournals, loadJournalFold, hydrateMessages } from '../agent/journal/reader.js';
+import { listSubagentJournals, readJournalRecords, hydrateMessages } from '../agent/journal/reader.js';
+import { foldForDisplay } from '../agent/journal/display-fold.js';
 import { journalMessagesToTurns } from '../agent/outcomes/journal-turns.js';
+import type { JournalRecord } from '../agent/journal/types.js';
 import type { ExportChildSession, TurnRecord } from './slash/types.js';
 
-/** Maximum nesting depth for child transcript recursion (guards against cycles). */
-const MAX_NEST_DEPTH = 8;
-
-/**
- * Result returned by {@link loadSubagentTree}.
- *
- * `byToolUseId` maps the parent-dispatch `toolUseId` → child session for
- * the renderer to look up at each `ToolEvent`. An entry is present only for
- * subagents whose journal carries a `parentToolUseId` meta field (written
- * since #4909). Older subagent journals without that field land in `unlinked`.
- */
+/** Result returned by {@link loadSubagentTree}. */
 export interface SubagentTree {
-  /** toolUseId → ExportChildSession, for direct renderer lookup. */
-  byToolUseId: Map<string, ExportChildSession>;
-  /** Subagents whose journals predate #4909 and carry no parentToolUseId. */
+  /**
+   * Dispatch `toolUseId` → the children that call started, for renderer lookup
+   * at every nesting level. A `compose` call has one child per node.
+   */
+  byToolUseId: Map<string, ExportChildSession[]>;
+  /** Children that could not be matched to exactly one dispatch call. */
   unlinked: ExportChildSession[];
 }
 
-/** Empty tree — returned for sessions with no subagents dir or no children. */
+/** Empty tree: a session with no subagent journals. */
 export const EMPTY_SUBAGENT_TREE: SubagentTree = {
   byToolUseId: new Map(),
   unlinked: [],
 };
 
+interface LoadedChild {
+  session: ExportChildSession;
+  parentToolUseId?: string;
+}
+
 /**
- * Convert a folded journal message array to `TurnRecord[]`.
- *
- * Uses `journalMessagesToTurns` (same converter the outcome-labeling path
- * uses) and projects to the `TurnRecord` shape. The sidecar-derived fields
- * (`timestamp`, `costUsd`, `durationMs`, token counts) are absent in journal
- * turns and are left undefined — renderers must tolerate undefined there.
+ * Convert journal records to `TurnRecord[]`. Uses the display fold, so calls
+ * made before a compaction are still shown and can still be linked. Journals
+ * carry no per-turn cost or duration; those fields stay undefined.
  */
-function turnsFromJournalFold(sessionId: string, subagentId: string): TurnRecord[] {
-  const fold = loadJournalFold(sessionId, { subagentId });
-  if (!fold || fold.messages.length === 0) return [];
-  const hydrated = hydrateMessages(fold.messages);
-  const rawTurns = journalMessagesToTurns(hydrated);
-  return rawTurns
-    .filter((t) => t.user !== undefined || t.assistant !== undefined)
+function turnsFromRecords(records: readonly JournalRecord[]): TurnRecord[] {
+  return journalMessagesToTurns(hydrateMessages(foldForDisplay([records])))
+    .filter((t) => t.user !== undefined || t.assistant !== undefined || (t.toolEvents?.length ?? 0) > 0)
     .map((t): TurnRecord => ({
       user: t.user ?? '',
       assistant: t.assistant ?? '',
       timestamp: 0,
       toolEvents: (t.toolEvents ?? []).map((ev) => ({
-        toolName: ev.toolName ?? '',
-        toolUseId: '', // journal-turns does not carry the toolUseId on the ToolEvent
+        toolName: ev.toolName,
+        toolUseId: ev.toolUseId ?? '',
         input: ev.input ?? '',
         result: ev.result,
         isError: ev.isError,
@@ -80,130 +68,79 @@ function turnsFromJournalFold(sessionId: string, subagentId: string): TurnRecord
     }));
 }
 
-/**
- * Read the first `meta` record from a subagent journal and return its
- * `parentToolUseId` and `model` fields. Returns `{}` on any error or absence.
- */
-function readSubagentMeta(sessionId: string, subagentId: string): { parentToolUseId?: string; model?: string } {
+/** Read one child journal (one file read). An unusable journal yields no turns. */
+function loadChild(rootSessionId: string, subagentId: string): LoadedChild {
+  const child: LoadedChild = { session: { subagentId, turns: [] } };
   try {
-    const fold = loadJournalFold(sessionId, { subagentId });
-    if (!fold) return {};
-    return {
-      parentToolUseId: fold.meta?.parentToolUseId,
-      model: fold.meta?.model,
-    };
+    const records = readJournalRecords(rootSessionId, { subagentId });
+    const meta = records.find((r) => r.kind === 'meta');
+    if (meta?.model !== undefined) child.session.model = meta.model;
+    if (meta?.parentToolUseId) child.parentToolUseId = meta.parentToolUseId;
+    child.session.turns = turnsFromRecords(records);
   } catch {
-    return {};
+    // Malformed content: keep the entry so the child is still listed.
   }
+  return child;
 }
 
-/**
- * Load grandchildren for `childSessionId` up to `remainingDepth`.
- *
- * Grandchildren live under the SAME root session's subagents directory (the
- * journal hierarchy is flat: `sessions/<root>/subagents/<grandchildId>.jsonl`),
- * but only the grandchild's own `parentToolUseId` meta field links it to its
- * direct parent's dispatch tool call.
- *
- * `knownIds` is the set of subagent ids already loading on the current path —
- * used to detect cycles in malformed state dirs (a cycle cannot occur in
- * production, but we guard anyway).
- */
-function loadGrandchildren(
-  rootSessionId: string,
-  grandchildIds: string[],
-  remainingDepth: number,
-  knownIds: Set<string>,
-): ExportChildSession[] {
-  if (remainingDepth <= 0) return [];
-  const result: ExportChildSession[] = [];
-  for (const id of grandchildIds) {
-    if (knownIds.has(id)) continue; // cycle guard
-    const meta = readSubagentMeta(rootSessionId, id);
-    const turns = turnsFromJournalFold(rootSessionId, id);
-    const child: ExportChildSession = {
-      subagentId: id,
-      ...(meta.model !== undefined ? { model: meta.model } : {}),
-      turns,
-    };
-    // Recursively load this grandchild's own children.
-    // We pass a copy of knownIds extended with the current id.
-    const deeper = loadAllSubagentEntries(rootSessionId, remainingDepth - 1, new Set([...knownIds, id]));
-    // Keep only entries that link to THIS child's dispatch tool calls, by
-    // scanning deeper's byToolUseId entries whose key appeared in this child's
-    // toolEvents. Since we don't have the grandchild's toolUseIds yet (turns
-    // carry empty toolUseIds from journal-turns), we attach ALL resolved
-    // grandchildren as `children` and let the renderer sort by order.
-    if (deeper.byToolUseId.size > 0 || deeper.unlinked.length > 0) {
-      child.children = [...deeper.byToolUseId.values(), ...deeper.unlinked];
-    }
-    result.push(child);
-  }
-  return result;
+function toolUseIds(turns: readonly TurnRecord[]): string[] {
+  return turns.flatMap((t) => (t.toolEvents ?? []).map((ev) => ev.toolUseId)).filter((id) => id !== '');
 }
 
-/**
- * Load all subagent entries for `rootSessionId` into a raw map.
- * Internal helper; public callers use {@link loadSubagentTree}.
- */
-function loadAllSubagentEntries(
-  rootSessionId: string,
-  remainingDepth: number,
-  knownIds: Set<string>,
-): SubagentTree {
-  if (remainingDepth <= 0) return EMPTY_SUBAGENT_TREE;
-  const ids = listSubagentJournals(rootSessionId);
-  if (ids.length === 0) return EMPTY_SUBAGENT_TREE;
+/** Link loaded children to their dispatch calls (see the module invariant). */
+function linkChildren(children: readonly LoadedChild[], rootTurns: readonly TurnRecord[]): SubagentTree {
+  const calls = new Map<string, number>();
+  for (const turns of [rootTurns, ...children.map((c) => c.session.turns)]) {
+    for (const id of toolUseIds(turns)) calls.set(id, (calls.get(id) ?? 0) + 1);
+  }
 
-  const byToolUseId = new Map<string, ExportChildSession>();
+  const byToolUseId = new Map<string, ExportChildSession[]>();
   const unlinked: ExportChildSession[] = [];
-
-  for (const subagentId of ids) {
-    if (knownIds.has(subagentId)) continue; // cycle guard
-    const meta = readSubagentMeta(rootSessionId, subagentId);
-    const turns = turnsFromJournalFold(rootSessionId, subagentId);
-
-    const child: ExportChildSession = {
-      subagentId,
-      ...(meta.model !== undefined ? { model: meta.model } : {}),
-      turns,
-    };
-
-    // Recursively load grandchildren. Pass all currently-loading ids + this
-    // one to prevent cycles.
-    const nextKnown = new Set([...knownIds, subagentId]);
-    const grandchildIds = ids.filter((id) => id !== subagentId && !knownIds.has(id));
-    const grandchildren = loadGrandchildren(rootSessionId, grandchildIds, remainingDepth - 1, nextKnown);
-    if (grandchildren.length > 0) {
-      child.children = grandchildren;
+  for (const { session, parentToolUseId } of children) {
+    if (parentToolUseId === undefined || calls.get(parentToolUseId) !== 1) {
+      unlinked.push(session);
+      continue;
     }
-
-    if (meta.parentToolUseId !== undefined && meta.parentToolUseId !== '') {
-      byToolUseId.set(meta.parentToolUseId, child);
-    } else {
-      unlinked.push(child);
-    }
+    const group = byToolUseId.get(parentToolUseId);
+    if (group) group.push(session);
+    else byToolUseId.set(parentToolUseId, [session]);
   }
 
+  // A parent cycle is linked but unreachable from anything rendered. Break it
+  // by unlinking the first unreached member; the rest then nest beneath it.
+  const reached = new Set<ExportChildSession>();
+  const visit = (turns: readonly TurnRecord[]): void => {
+    for (const id of toolUseIds(turns)) {
+      for (const child of byToolUseId.get(id) ?? []) {
+        if (reached.has(child)) continue;
+        reached.add(child);
+        visit(child.turns);
+      }
+    }
+  };
+  visit(rootTurns);
+  for (const child of unlinked) {
+    reached.add(child);
+    visit(child.turns);
+  }
+  for (const { session, parentToolUseId } of children) {
+    if (reached.has(session) || parentToolUseId === undefined) continue;
+    byToolUseId.set(parentToolUseId, (byToolUseId.get(parentToolUseId) ?? []).filter((c) => c !== session));
+    unlinked.push(session);
+    reached.add(session);
+    visit(session.turns);
+  }
   return { byToolUseId, unlinked };
 }
 
 /**
- * Load the subagent transcript tree for `rootSessionId`.
- *
- * Returns an {@link EMPTY_SUBAGENT_TREE} when the session has no subagents dir,
- * when journaling is disabled, or when all individual child reads fail.
- *
- * The result is built in one synchronous pass (journal reads are synchronous
- * via the existing `loadJournalFold` / `listSubagentJournals` APIs). Callers
- * should invoke this once before rendering and pass the resulting map to both
- * renderers rather than re-reading per turn.
+ * Load the subagent transcript tree for `rootSessionId`. `rootTurns` are the
+ * top-level turns being exported; children they dispatched link to them.
+ * Each child journal is read once, so cost is linear in the number of children.
  */
-export function loadSubagentTree(rootSessionId: string | undefined): SubagentTree {
+export function loadSubagentTree(rootSessionId: string | undefined, rootTurns: readonly TurnRecord[]): SubagentTree {
   if (rootSessionId === undefined || rootSessionId === '') return EMPTY_SUBAGENT_TREE;
-  try {
-    return loadAllSubagentEntries(rootSessionId, MAX_NEST_DEPTH, new Set());
-  } catch {
-    return EMPTY_SUBAGENT_TREE;
-  }
+  const ids = listSubagentJournals(rootSessionId);
+  if (ids.length === 0) return EMPTY_SUBAGENT_TREE;
+  return linkChildren(ids.map((id) => loadChild(rootSessionId, id)), rootTurns);
 }

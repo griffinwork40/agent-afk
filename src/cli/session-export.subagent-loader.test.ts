@@ -1,27 +1,13 @@
 /**
- * Tests for the subagent-tree loader and subagent nesting in both renderers.
- *
- * Covers:
- *   - loadSubagentTree: empty tree on no session id / no subagents dir
- *   - loadSubagentTree: tree built from child with parentToolUseId
- *   - loadSubagentTree: unlinked child (no parentToolUseId)
- *   - loadSubagentTree: missing / unreadable journal is skipped
- *   - Markdown renderer: child transcript nested under dispatch tool call
- *   - Markdown renderer: grandchild nesting
- *   - Markdown renderer: unlinked children in separate section
- *   - Markdown renderer: legacy session (no child journals) unchanged
- *   - HTML renderer: child session block appears after dispatch tool
- *   - HTML renderer: HTML escaping in child content
- *   - HTML renderer: unlinked section rendered
- *   - ToolEvent.childSession: pre-loaded child respected by both renderers
- *   - renderSessionExport: tree not passed → no child sections (compat)
+ * Subagent nesting in both export renderers, from a prebuilt tree. Loading and
+ * linking are covered in session-export.subagent-tree.test.ts.
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { renderSessionMarkdown } from './slash/commands/export.render-md.js';
 import { renderSessionHtml } from './slash/commands/export.render-html.js';
 import { renderSessionExport } from './session-export.js';
-import { loadSubagentTree, EMPTY_SUBAGENT_TREE, type SubagentTree } from './session-export.subagent-loader.js';
+import { EMPTY_SUBAGENT_TREE, type SubagentTree } from './session-export.subagent-loader.js';
 import type { SessionStats, TurnRecord, ExportChildSession } from './slash/types.js';
 
 // ---------------------------------------------------------------------------
@@ -72,112 +58,6 @@ function makeChild(overrides: Partial<ExportChildSession> = {}): ExportChildSess
 }
 
 // ---------------------------------------------------------------------------
-// loadSubagentTree — unit tests via module mocking
-// ---------------------------------------------------------------------------
-
-// We mock the reader and journal-turns modules to avoid real disk I/O.
-vi.mock('../agent/journal/reader.js', () => ({
-  listSubagentJournals: vi.fn(() => []),
-  loadJournalFold: vi.fn(() => null),
-  hydrateMessages: vi.fn((msgs: unknown[]) => msgs),
-}));
-vi.mock('../agent/outcomes/journal-turns.js', () => ({
-  journalMessagesToTurns: vi.fn(() => []),
-}));
-
-import * as reader from '../agent/journal/reader.js';
-import * as journalTurns from '../agent/outcomes/journal-turns.js';
-
-beforeEach(() => {
-  vi.clearAllMocks();
-});
-
-afterEach(() => {
-  vi.clearAllMocks();
-});
-
-describe('loadSubagentTree', () => {
-  it('returns empty tree when sessionId is undefined', () => {
-    const tree = loadSubagentTree(undefined);
-    expect(tree.byToolUseId.size).toBe(0);
-    expect(tree.unlinked).toHaveLength(0);
-  });
-
-  it('returns empty tree when sessionId is empty string', () => {
-    const tree = loadSubagentTree('');
-    expect(tree.byToolUseId.size).toBe(0);
-    expect(tree.unlinked).toHaveLength(0);
-  });
-
-  it('returns empty tree when no subagent journals exist', () => {
-    vi.mocked(reader.listSubagentJournals).mockReturnValue([]);
-    const tree = loadSubagentTree('root-session-id');
-    expect(tree.byToolUseId.size).toBe(0);
-    expect(tree.unlinked).toHaveLength(0);
-  });
-
-  it('places child with parentToolUseId into byToolUseId map', () => {
-    vi.mocked(reader.listSubagentJournals).mockReturnValue(['child-1']);
-    vi.mocked(reader.loadJournalFold).mockReturnValue({
-      messages: [],
-      meta: { kind: 'meta', v: 1, ts: 0, sessionId: 'root', writerId: 'w', subagentId: 'child-1', parentToolUseId: 'toolu_abc123' },
-      anomalies: [],
-    });
-    vi.mocked(journalTurns.journalMessagesToTurns).mockReturnValue([]);
-
-    const tree = loadSubagentTree('root-session-id');
-    expect(tree.byToolUseId.has('toolu_abc123')).toBe(true);
-    expect(tree.byToolUseId.get('toolu_abc123')?.subagentId).toBe('child-1');
-    expect(tree.unlinked).toHaveLength(0);
-  });
-
-  it('places child without parentToolUseId into unlinked array', () => {
-    vi.mocked(reader.listSubagentJournals).mockReturnValue(['child-legacy']);
-    vi.mocked(reader.loadJournalFold).mockReturnValue({
-      messages: [],
-      meta: { kind: 'meta', v: 1, ts: 0, sessionId: 'root', writerId: 'w', subagentId: 'child-legacy' },
-      anomalies: [],
-    });
-    vi.mocked(journalTurns.journalMessagesToTurns).mockReturnValue([]);
-
-    const tree = loadSubagentTree('root-session-id');
-    expect(tree.byToolUseId.size).toBe(0);
-    expect(tree.unlinked).toHaveLength(1);
-    expect(tree.unlinked[0]?.subagentId).toBe('child-legacy');
-  });
-
-  it('skips child when loadJournalFold returns null', () => {
-    vi.mocked(reader.listSubagentJournals).mockReturnValue(['bad-child']);
-    vi.mocked(reader.loadJournalFold).mockReturnValue(null);
-
-    // A child with a null fold still gets an empty-turns entry; it has no meta
-    // so parentToolUseId is undefined → goes to unlinked (or byToolUseId if
-    // parentToolUseId is somehow set). With null fold, meta is undefined →
-    // parentToolUseId is undefined → unlinked.
-    // The important thing: no crash.
-    expect(() => loadSubagentTree('root-session-id')).not.toThrow();
-  });
-
-  it('propagates model from journal meta to ExportChildSession', () => {
-    vi.mocked(reader.listSubagentJournals).mockReturnValue(['child-with-model']);
-    vi.mocked(reader.loadJournalFold).mockReturnValue({
-      messages: [],
-      meta: { kind: 'meta', v: 1, ts: 0, sessionId: 'root', writerId: 'w', subagentId: 'child-with-model', parentToolUseId: 'toolu_xyz', model: 'claude-haiku' },
-      anomalies: [],
-    });
-    vi.mocked(journalTurns.journalMessagesToTurns).mockReturnValue([]);
-
-    const tree = loadSubagentTree('root-session-id');
-    expect(tree.byToolUseId.get('toolu_xyz')?.model).toBe('claude-haiku');
-  });
-
-  it('EMPTY_SUBAGENT_TREE is a stable constant with empty map and array', () => {
-    expect(EMPTY_SUBAGENT_TREE.byToolUseId.size).toBe(0);
-    expect(EMPTY_SUBAGENT_TREE.unlinked).toHaveLength(0);
-  });
-});
-
-// ---------------------------------------------------------------------------
 // Markdown renderer — subagent nesting
 // ---------------------------------------------------------------------------
 
@@ -192,7 +72,7 @@ describe('renderSessionMarkdown subagent nesting', () => {
   it('nested child appears below dispatch tool call in transcript', () => {
     const child = makeChild();
     const tree: SubagentTree = {
-      byToolUseId: new Map([['toolu_dispatch1', child]]),
+      byToolUseId: new Map([['toolu_dispatch1', [child]]]),
       unlinked: [],
     };
     const stats = makeStats({
@@ -253,12 +133,11 @@ describe('renderSessionMarkdown subagent nesting', () => {
           input: '{}',
           result: 'inner done',
           isError: false,
-          childSession: grandchild,
         }],
       })],
     });
     const tree: SubagentTree = {
-      byToolUseId: new Map([['toolu_outer', child]]),
+      byToolUseId: new Map([['toolu_outer', [child]], ['toolu_inner', [grandchild]]]),
       unlinked: [],
     };
     const stats = makeStats({
@@ -274,33 +153,7 @@ describe('renderSessionMarkdown subagent nesting', () => {
     });
     const md = renderSessionMarkdown(stats, tree);
     expect(md).toContain('parent-child-111');
-    expect(md).toContain('grand-child-999');
-  });
-
-  it('pre-loaded ToolEvent.childSession takes precedence over tree lookup', () => {
-    const inlineChild = makeChild({ subagentId: 'inline-child', turns: [makeTurn({ user: 'inline user msg' })] });
-    const treeChild = makeChild({ subagentId: 'tree-child', turns: [makeTurn({ user: 'tree user msg' })] });
-    const tree: SubagentTree = {
-      byToolUseId: new Map([['toolu_same', treeChild]]),
-      unlinked: [],
-    };
-    const stats = makeStats({
-      turns: [makeTurn({
-        toolEvents: [{
-          toolName: 'agent',
-          toolUseId: 'toolu_same',
-          input: '{}',
-          result: 'done',
-          isError: false,
-          childSession: inlineChild,
-        }],
-      })],
-    });
-    const md = renderSessionMarkdown(stats, tree);
-    expect(md).toContain('inline-child');
-    expect(md).toContain('inline user msg');
-    // The tree child should NOT appear (inline wins)
-    expect(md).not.toContain('tree-child');
+    expect(md).toContain('> > **Subagent** `grand-child-999`');
   });
 
   it('child session content is secret-redacted', () => {
@@ -308,7 +161,7 @@ describe('renderSessionMarkdown subagent nesting', () => {
       turns: [makeTurn({ user: 'token: sk-ant-api03-topsecret1234' })],
     });
     const tree: SubagentTree = {
-      byToolUseId: new Map([['toolu_secret', child]]),
+      byToolUseId: new Map([['toolu_secret', [child]]]),
       unlinked: [],
     };
     const stats = makeStats({
@@ -345,7 +198,7 @@ describe('renderSessionHtml subagent nesting', () => {
   it('child session block appears after dispatch tool call', () => {
     const child = makeChild();
     const tree: SubagentTree = {
-      byToolUseId: new Map([['toolu_html1', child]]),
+      byToolUseId: new Map([['toolu_html1', [child]]]),
       unlinked: [],
     };
     const stats = makeStats({
@@ -369,7 +222,7 @@ describe('renderSessionHtml subagent nesting', () => {
   it('HTML-escapes subagentId in child header to prevent XSS', () => {
     const child = makeChild({ subagentId: '<script>alert(1)</script>' });
     const tree: SubagentTree = {
-      byToolUseId: new Map([['toolu_xss', child]]),
+      byToolUseId: new Map([['toolu_xss', [child]]]),
       unlinked: [],
     };
     const stats = makeStats({
@@ -393,7 +246,7 @@ describe('renderSessionHtml subagent nesting', () => {
       turns: [makeTurn({ user: '<img src=x onerror=alert(1)>', assistant: 'safe' })],
     });
     const tree: SubagentTree = {
-      byToolUseId: new Map([['toolu_xss2', child]]),
+      byToolUseId: new Map([['toolu_xss2', [child]]]),
       unlinked: [],
     };
     const stats = makeStats({
@@ -430,7 +283,7 @@ describe('renderSessionHtml subagent nesting', () => {
     const child1 = makeChild({ subagentId: 'child-a', turns: [makeTurn({ user: 'child-a-user' })] });
     const child2 = makeChild({ subagentId: 'child-b', turns: [makeTurn({ user: 'child-b-user' })] });
     const tree: SubagentTree = {
-      byToolUseId: new Map([['toolu_1', child1], ['toolu_2', child2]]),
+      byToolUseId: new Map([['toolu_1', [child1]], ['toolu_2', [child2]]]),
       unlinked: [],
     };
     const stats = makeStats({
