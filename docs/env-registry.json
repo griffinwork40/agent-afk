@@ -1428,10 +1428,10 @@
     },
     {
       "name": "AFK_SESSION_MAX_COUNT",
-      "description": "Count-based safety valve: evict oldest session sidecars first once the total exceeds this number. Default 1000.",
+      "description": "Count-based safety valve: evict oldest session sidecars first once the total exceeds this number. Default 3000.",
       "type": "number",
       "required": false,
-      "default": "1000",
+      "default": "3000",
       "category": "debug"
     },
     {
