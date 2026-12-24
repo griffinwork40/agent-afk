@@ -139,6 +139,18 @@ describe('resolveConfigStatus', () => {
       expect(s.apiKey.present).toBe(false);
     });
 
+    it('xai-oauth slot with per-slot apiKey → present false (forced OAuth ignores slot key)', () => {
+      writeUserConfig({ models: { local: { id: 'grok-3', provider: 'xai-oauth', apiKey: 'sk-xai-secret' } } });
+      vi.stubEnv('AFK_MODEL', 'local');
+      expect(resolveConfigStatus().apiKey.present).toBe(false);
+    });
+
+    it('chatgpt-oauth slot with per-slot apiKey → present false (forced OAuth ignores slot key)', () => {
+      writeUserConfig({ models: { local: { id: 'gpt-4o', provider: 'chatgpt-oauth', apiKey: 'sk-cgo-secret' } } });
+      vi.stubEnv('AFK_MODEL', 'local');
+      expect(resolveConfigStatus().apiKey.present).toBe(false);
+    });
+
     it('global key takes precedence over slot overlay', () => {
       vi.stubEnv('AFK_MODEL', 'local');
       vi.stubEnv('AFK_MODEL_LOCAL', 'llama3.2:3b');

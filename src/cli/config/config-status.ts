@@ -133,6 +133,8 @@ function overlaySlotApiKey(
   const bindings = computeSlotBindings(modelsPartial);
   const slotName = slotForInput(modelInput, bindings);
   if (!slotName) return base;
+  // Forced-OAuth providers never read a per-slot key; overlay would be misleading.
+  if (bindings[slotName]?.provider === 'xai-oauth' || bindings[slotName]?.provider === 'chatgpt-oauth') return base;
   const slotRow = slots.find((s) => s.slot === slotName);
   if (!slotRow?.apiKeySet) return base;
   // Per-slot key is set. Report it as present; source is the slot env var or
