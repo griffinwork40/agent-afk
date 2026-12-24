@@ -29,7 +29,7 @@ In an interactive session, **Shift+Tab** cycles between `plan` and `bypassPermis
 
 `read_file`, `write_file`, `edit_file`, `list_directory`, `glob`, and `grep` check granted roots in `plan` mode. The initial working directory is granted. For an outside path, you can allow once, allow for the session, persist a grant for later sessions, or deny. Use `/allow-dir` to grant a directory in advance; forked subagents cannot answer an interactive path prompt, so authorize access in the parent first. Noninteractive requests cannot answer a prompt.
 
-A separate protected credential-path floor still refuses typed read tools even in unrestricted mode. On interactive surfaces a bash restriction hook also detects certain credential-path references and interpreter one-liners; it is not an OS security boundary, and headless bash has different restrictions. Do not treat `plan` mode as a shell sandbox. See [Safety](/concepts/safety) and [Tool access](/guides/tool-access).
+A separate protected credential-path floor still refuses typed read tools even in unrestricted mode. A bash restriction hook also blocks commands that name certain credential paths. It does not catch a path that a script builds at runtime, it is not an OS security boundary, and headless bash has different restrictions. Do not treat `plan` mode as a shell sandbox. See [Safety](/concepts/safety) and [Tool access](/guides/tool-access).
 
 ### Read-only exceptions to the credential floor
 

@@ -20,29 +20,16 @@ import { registerSkill, type SkillExecutionContext, type SkillMetadata } from '.
 import { resolveChildModel, defaultTierModelFallback } from '../../agent/subagent/resolve-child-model.js';
 import { setMintModelFallback } from './_phases/model-fallback.js';
 import { setMintChildGate } from './_phases/child-gate.js';
-import type { AgentModelInput, IAgentSession } from '../../agent/types.js';
-import type { TraceSink } from '../../agent/trace/index.js';
-import type { WorkspaceStore } from '../../agent/workspace/index.js';
-import type { DelegationBudget } from '../../agent/tools/delegation-budget.js';
-import {
-  resolveChildManagerReadRoots,
-  type ReadScopeInputs,
-} from '../../agent/subagent-read-scope.js';
+import type { IAgentSession } from '../../agent/types.js';
 import { runSpecPhase } from './_phases/spec.js';
-import { runResearchPhase } from './_phases/research.js';
-import { runPlanPhase } from './_phases/plan.js';
-import {
-  runParallelizeDispatch,
-  type ParallelizeDispatchResult,
-} from './_phases/parallelize-dispatch.js';
-import { appendRoutingDecision } from '../../agent/routing-telemetry.js';
-import { runBuildPhase, type BuildResult } from './_phases/build.js';
-import { runVerifyPhase, type VerifyResult } from './_phases/verify.js';
-import { runHealPhase } from './_phases/heal.js';
-import { runShipPhase } from './_phases/ship.js';
 import { clearMintState, loadMintState, saveMintState } from './state-store.js';
-
-const HEAL_ITERATION_CAP = 2;
+import {
+  runPhasesAfterSpec,
+  appendHistory,
+  assertMintResultShape,
+} from './index.pipeline.js';
+import type { BuildResult } from './_phases/build.js';
+import type { VerifyResult } from './_phases/verify.js';
 
 type MintPhase =
   | 'spec'
@@ -94,37 +81,6 @@ const CONTINUE_RE = /^\s*(?:--continue(?:\s+(?:approved|yes|y))?|approved?|yes|y
 const RESUME_HINT =
   'To approve and run the rest of the pipeline, say "approve", "yes", "sure", or "lgtm" — or invoke /mint --continue approved. The handler will reload the spec state from disk.';
 
-function appendHistory(state: MintState, phase: MintPhase, output: string): void {
-  state.history.push({ phase, output, timestamp: Date.now() });
-}
-
-/**
- * Defense-in-depth: assert that a MintResult does not simultaneously carry
- * both `completed` and `paused` keys, which would indicate a broken return site.
- * The MintResult union type prevents this at compile time, but a runtime check
- * catches any future type-cast or `as` escape.
- */
-function assertMintResultShape(result: MintResult): void {
-  if ('completed' in result && 'paused' in result) {
-    throw new Error(
-      'mint: invariant violation — MintResult carries both completed and paused keys simultaneously',
-    );
-  }
-}
-
-/**
- * Truncate a free-form error string before it crosses into persisted state
- * or the routing-decisions telemetry stream. The 240-char cap matches the
- * pattern used in `subagent-executor.ts` for the same field; the privacy
- * contract is documented in `routing-telemetry.ts` §G.4.
- */
-const MAX_ERROR_MESSAGE_CHARS = 240;
-function truncateErrorMessage(s: string): string {
-  return s.length <= MAX_ERROR_MESSAGE_CHARS
-    ? s
-    : s.slice(0, MAX_ERROR_MESSAGE_CHARS) + '…';
-}
-
 function parseMintInput(input: unknown): MintInput {
   if (typeof input === 'string') {
     if (CONTINUE_RE.test(input)) {
@@ -164,208 +120,6 @@ function parseMintInput(input: unknown): MintInput {
   throw new Error(
     'mint handler requires input.idea (string), input as string, or {userApproved: true} to resume',
   );
-}
-
-/**
- * Run phases 2–8 on an initialized state that already has a spec.
- * Shared by the initial autoApprove path and the resumeFrom path.
- */
-async function runPhasesAfterSpec(
-  state: MintState,
-  parentSession: IAgentSession,
-  // Tool-use ID of the `skill` ToolCall that invoked the mint handler. When
-  // present, each phase forwards it as `parentId` to its `forkSubagent` so
-  // every forked subagent's synthesized `Agent(<label>)` row nests under the
-  // mint skill's tool-lane entry in the live overlay AND in the committed
-  // scrollback block. Without it, regular subagents orphan to root the
-  // moment their Done block commits (raw session UUID can't be resolved to
-  // a lane entry by the renderer's parentId resolver — see
-  // stream-renderer.ts:262-280, and skills/index.ts SkillExecutionContext.callId).
-  skillCallId?: string,
-  defaultSubagentModel: AgentModelInput = 'sonnet',
-  // Forwarded to the heal phase, which dispatches the agent-driven `/diagnose`
-  // skill (bundled-plugin SKILL.md, context: fork). Threaded from the mint
-  // handler's SkillExecutionContext (`ctx.dispatchSkill`). Optional so the
-  // resume/autoApprove paths and tests without a dispatch context degrade
-  // gracefully — heal then self-diagnoses from the verification issues.
-  dispatchSkill?: (name: string, args?: string) => Promise<string>,
-  // Read-scope inheritance (#547): the parent session's read scope, from
-  // ctx.getReadScopeInputs() at the handler. Resolved once here (with the mint
-  // worktree as the child cwd) and threaded to every phase so their forked
-  // subagents inherit reads ⊇ the parent session's — the same child ⊇ parent
-  // invariant the `agent` tool enforces (#544). Optional so resume/test paths
-  // without a ctx degrade to cwd-derivation, unchanged.
-  parentReadScope?: ReadScopeInputs,
-  // Witness layer: the parent session's trace writer (from ctx.traceWriter),
-  // threaded to every phase so their forked subagents emit subagent_lifecycle
-  // events. Without it, mint phase forks were invisible in the witness trace
-  // (their fork managers had no writer). Optional so resume/test paths degrade.
-  traceWriter?: TraceSink,
-  // Shared workspace store (from ctx.workspaceStore), threaded to every phase so
-  // their forked subagents get the workspace READ channel — the sibling-findings
-  // preamble that injectWorkspacePreamble builds off the store the phase fork
-  // manager carries. Mint is the densest consumer in the system: 8 phases and 3
-  // concurrent verify modes all publishing into one root session, so without
-  // this each phase re-derived what the previous one had already found.
-  // Optional so resume/test paths degrade to no preamble, as before.
-  workspaceStore?: WorkspaceStore,
-  // Tree-wide delegation budget (ctx.delegationBudget). Threaded to every
-  // phase so all inline forks count against the same budget. See issue #1899.
-  delegationBudget?: DelegationBudget,
-): Promise<MintResult> {
-  if (!parentSession.sessionId) {
-    throw new Error('runPhasesAfterSpec requires parentSession.sessionId');
-  }
-  const parentSessionId: string = parentSession.sessionId;
-  // Threaded into every phase so forked subagents inherit the parent's
-  // worktree (e.g. `afk interactive -w`). Without this, child bash/grep
-  // falls back to the Node host's process.cwd() — which is shared across
-  // concurrent sessions and defeats worktree isolation.
-  const parentCwd = parentSession.cwd;
-  // Read-scope inheritance (#547): resolve the phase forks' parentReadRoots
-  // once (child cwd = the mint worktree = parentCwd). Undefined in the common
-  // case (session read scope == [parentCwd, mainRoot]); non-undefined only when
-  // the parent session is read-open or `/allow-dir`-widened beyond its cwd.
-  const parentReadRoots = resolveChildManagerReadRoots(parentReadScope, parentCwd);
-  try {
-    state.currentPhase = 'research';
-    state.research = await runResearchPhase(state.spec!, parentSessionId, parentCwd, skillCallId, defaultSubagentModel, parentReadRoots, traceWriter, workspaceStore);
-    appendHistory(state, 'research', state.research);
-
-    state.currentPhase = 'plan';
-    state.plan = await runPlanPhase(state.spec!, state.research, parentSessionId, parentCwd, skillCallId, defaultSubagentModel, parentReadRoots, traceWriter, workspaceStore);
-    appendHistory(state, 'plan', state.plan);
-
-    state.currentPhase = 'parallelize';
-    const parallelizeResult: ParallelizeDispatchResult = await runParallelizeDispatch(
-      state.plan,
-      parentSession,
-      skillCallId,
-      defaultSubagentModel,
-      parentReadRoots,
-      traceWriter,
-      workspaceStore,
-      delegationBudget,
-    );
-    if (parallelizeResult.kind === 'plan') {
-      state.waveOrchestrationPlan = parallelizeResult.plan;
-      appendHistory(state, 'parallelize', JSON.stringify(parallelizeResult.plan));
-    } else if (parallelizeResult.kind === 'skipped') {
-      state.waveOrchestrationPlan = undefined;
-      appendHistory(state, 'parallelize', `skipped: ${parallelizeResult.reason}`);
-    } else if (parallelizeResult.kind === 'failed') {
-      // failed — surface the degradation. The build phase will still proceed
-      // single-lane (preserving prior non-fatal behavior), but the failure is
-      // now visible in (1) the persisted history entry the user can inspect,
-      // (2) the existing routing-decisions telemetry stream, and (3) a
-      // console.warn so an interactive operator sees the degradation inline.
-      // See docs/audits/orchestration-pressure-audit.md §D / §G.
-      state.waveOrchestrationPlan = undefined;
-      // Truncate the error string before persistence/telemetry to honor the
-      // routing-telemetry privacy contract (§G.4: "Short error message — no
-      // stack traces, no user content"). The underlying `err.message` may
-      // interpolate plan content from a user-installed handler.
-      const truncatedError = truncateErrorMessage(parallelizeResult.error);
-      appendHistory(state, 'parallelize', `failed: ${truncatedError}`);
-      void appendRoutingDecision({
-        event: 'fallback.inline',
-        parent_session_id: parentSessionId,
-        reason: 'parallelize-dispatch-failed',
-        error_message: truncatedError,
-      });
-      // Interactive-visibility surface — silent telemetry alone leaves an
-      // operator with no signal that parallelism was attempted and failed.
-      console.warn(
-        `[mint] parallelize dispatch failed (single-lane fallback): ${truncatedError}`,
-      );
-    } else {
-      // Exhaustiveness guard — adding a new arm to ParallelizeDispatchResult
-      // without updating this branch is a compile-time error.
-      const _exhaustive: never = parallelizeResult;
-      void _exhaustive;
-    }
-
-    state.currentPhase = 'build';
-    state.buildResults = await runBuildPhase(
-      state.plan,
-      state.waveOrchestrationPlan,
-      parentSessionId,
-      parentCwd,
-      skillCallId,
-      defaultSubagentModel,
-      parentReadRoots,
-      traceWriter,
-      workspaceStore,
-      delegationBudget,
-    );
-    appendHistory(state, 'build', JSON.stringify(state.buildResults));
-
-    state.currentPhase = 'verify';
-    state.verifyResults = await runVerifyPhase(
-      state.plan,
-      state.buildResults,
-      parentSessionId,
-      parentCwd,
-      skillCallId,
-      defaultSubagentModel,
-      parentReadRoots,
-      traceWriter,
-      workspaceStore,
-      delegationBudget,
-    );
-    appendHistory(state, 'verify', JSON.stringify(state.verifyResults));
-
-    // Heal loop — retry up to HEAL_ITERATION_CAP times while verify is red.
-    state.currentPhase = 'heal';
-    let healed =
-      state.verifyResults.testsPassed &&
-      state.verifyResults.lintPassed &&
-      state.verifyResults.designReviewPassed;
-
-    while (!healed && state.healIterations < HEAL_ITERATION_CAP) {
-      const healResult = await runHealPhase(
-        state.plan,
-        state.buildResults,
-        state.verifyResults,
-        state.healIterations,
-        parentSession,
-        skillCallId,
-        defaultSubagentModel,
-        dispatchSkill,
-        parentReadRoots,
-        traceWriter,
-        workspaceStore,
-        delegationBudget,
-      );
-      state.healIterations = healResult.newHealIterations;
-      state.verifyResults = healResult.newVerifyResults;
-      healed = healResult.healed;
-      appendHistory(
-        state,
-        'heal',
-        `Iterations: ${state.healIterations}, Success: ${healed}`,
-      );
-    }
-
-    if (!healed) {
-      return {
-        paused: true,
-        phase: 'heal-failed',
-        reason: `Heal capped at ${state.healIterations} iterations; still have failures`,
-        state,
-        nextStep:
-          'Heal loop exhausted. Inspect verifyResults, fix manually, then re-invoke /mint with a fresh idea — resume is not supported from heal-failed.',
-      };
-    }
-
-    state.currentPhase = 'ship';
-    const artifact = await runShipPhase(state, parentSessionId, parentCwd, skillCallId, defaultSubagentModel, parentReadRoots, traceWriter, workspaceStore);
-    appendHistory(state, 'ship', artifact);
-
-    return { completed: true, artifact, state };
-  } catch (err) {
-    throw new Error(`mint failed at ${state.currentPhase}: ${err}`);
-  }
 }
 
 /**

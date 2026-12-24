@@ -29,7 +29,7 @@ import {
   _resetReadDenylistCacheForTests,
   isReadDenied,
 } from '../agent/tools/handlers/read-denylist.js';
-import { SENSITIVE_PATH_SIGNAL } from '../agent/tools/hooks/bash-restriction-hook.js';
+import { createBashRestrictionHook } from '../agent/tools/hooks/bash-restriction-hook.js';
 
 const signal = (): AbortSignal => new AbortController().signal;
 const NEEDLE = 'floor-needle-identity';
@@ -122,9 +122,12 @@ describe('global-chat identity file is outside agent reach', () => {
     expect(READ_ALLOWLIST_REL.some((rel) => rel.includes('global-chat'))).toBe(false);
   });
 
-  it('is caught by the shell guard sensitive-path signal', () => {
+  it('is blocked by the bash restriction hook', () => {
     vi.stubEnv('AFK_HOME', '');
-    expect(SENSITIVE_PATH_SIGNAL.test(`cat ${getGlobalChatIdentityPath()}`)).toBe(true);
-    expect(SENSITIVE_PATH_SIGNAL.test('cat ~/.afk/config/global-chat/identity.json')).toBe(true);
+    const hook = createBashRestrictionHook();
+    const decide = (command: string) =>
+      hook({ event: 'PreToolUse', toolName: 'bash', input: { command } }).decision;
+    expect(decide(`cat ${getGlobalChatIdentityPath()}`)).toBe('block');
+    expect(decide('cat ~/.afk/config/global-chat/identity.json')).toBe('block');
   });
 });

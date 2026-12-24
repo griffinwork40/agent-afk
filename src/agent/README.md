@@ -46,8 +46,8 @@ ModelProvider
 ```
 
 `providers/index.ts` exports `providerForModel(model)` which routes by model
-family. The provider name `'anthropic'` is a silent alias for
-`'anthropic-direct'`. Providers emit a normalized `ProviderEvent` stream
+family. The provider name `'anthropic'` is the canonical id; `'anthropic-direct'` is
+the accepted legacy alias. Providers emit a normalized `ProviderEvent` stream
 consumed by `session/stream-consumer.ts`. Nothing outside `providers/` imports a
 model SDK directly.
 
