@@ -40,10 +40,16 @@ afterEach(async () => {
 });
 
 /** One turn per model in a single session. `/global` stands in for the default endpoint. */
-async function runTurns(large: Partial<ModelSlotBinding>, models: [string, ...string[]]): Promise<void> {
+async function runTurns(
+  large: Partial<ModelSlotBinding>,
+  models: [string, ...string[]],
+  apiKey: string | undefined = GLOBAL_KEY,
+): Promise<void> {
   const base = computeSlotBindings();
   setSlotBindings({ ...base, large: { ...base.large, ...large } });
-  const config: AgentConfig = { model: models[0], apiKey: GLOBAL_KEY, baseUrl: `${url}/global` };
+  const config: AgentConfig = {
+    model: models[0], baseUrl: `${url}/global`, ...(apiKey !== undefined ? { apiKey } : {}),
+  };
   const session = new AgentSession(config);
   for (const [i, model] of models.entries()) {
     if (i > 0) await session.setModel(model);
@@ -65,5 +71,19 @@ describe('startup slot credentials across a model switch', () => {
     expect(seen.map((s) => s.path)).toEqual(['/slot/v1/messages', '/global/v1/messages', '/slot/v1/messages']);
     expect(seen.map((s) => s.auth.includes(SLOT_KEY))).toEqual([true, false, true]);
     expect(seen[1]?.auth).toContain(GLOBAL_KEY);
+  }, 30_000);
+
+  it('goes back to the key the caller passed, not the ambient one', async () => {
+    await runTurns({ baseUrl: `${url}/slot`, apiKey: SLOT_KEY }, ['large', 'sonnet'], 'FAKE-CALLER-KEY');
+    expect(seen[1]?.path).toBe('/global/v1/messages');
+    expect(seen[1]?.auth).toContain('FAKE-CALLER-KEY');
+  }, 30_000);
+
+  it('keeps a key-only slot working after a switch when no other key exists', async () => {
+    vi.stubEnv('ANTHROPIC_API_KEY', '');
+    vi.stubEnv('CLAUDE_CODE_OAUTH_TOKEN', '');
+    await runTurns({ apiKey: SLOT_KEY }, ['large', 'sonnet'], undefined);
+    expect(seen.map((s) => s.path)).toEqual(['/global/v1/messages', '/global/v1/messages']);
+    expect(seen.every((s) => s.auth.includes(SLOT_KEY))).toBe(true);
   }, 30_000);
 });

@@ -55,47 +55,73 @@ export interface SlotCredentialTarget {
   endpointConcurrency?: number;
 }
 
-/** Endpoint and key a session had before its startup slot was applied. */
-interface PreSlotCredentials {
+/** The endpoint and key fields a startup slot can overwrite. */
+interface EndpointCredentials {
   readonly baseUrl: string | undefined;
   readonly openaiBaseUrl: string | undefined;
-  /** `undefined` when the slot replaced or cleared the key. */
   readonly apiKey: string | undefined;
 }
 
+/** What a startup slot changed: the values to go back to, and the values it left. */
+interface StartupSlotRecord {
+  readonly before: EndpointCredentials;
+  readonly applied: EndpointCredentials;
+}
+
 /** Symbol own-property, so it survives the `{ ...config }` copies sessions make. */
-const PRE_SLOT = Symbol('preSlotCredentials');
-type ConfigWithPreSlot = SlotCredentialTarget & { [PRE_SLOT]?: PreSlotCredentials };
+const STARTUP_SLOT = Symbol('startupSlot');
+type ConfigWithRecord = SlotCredentialTarget & { [STARTUP_SLOT]?: StartupSlotRecord };
+
+function endpointCredentials(config: SlotCredentialTarget): EndpointCredentials {
+  return { baseUrl: config.baseUrl, openaiBaseUrl: config.openaiBaseUrl, apiKey: config.apiKey };
+}
 
 /**
  * Apply the STARTUP model's slot credentials onto the long-lived session
  * config, recording what they overwrite.
  *
- * Contract: the session config outlives its startup model. Without the record, a
- * later `/model` switch would start from the slot's endpoint and send the global
- * credential there. Safe to call again on the same config or a copy of it.
+ * Contract: a key only ever goes to the endpoint it was configured for. The
+ * session config outlives its startup model, so without the record a later
+ * `/model` switch would send the global credential to the slot's endpoint. When
+ * the slot leaves the endpoint alone there is nothing to undo, and its key stays
+ * the session's key. Safe to call again on the same config or a copy of it.
  */
 export function applyStartupSlotCredentials(config: SlotCredentialTarget): void {
-  const target = config as ConfigWithPreSlot;
+  const target = config as ConfigWithRecord;
   const before = preSlotCredentials(config);
-  target.baseUrl = before.baseUrl;
-  target.openaiBaseUrl = before.openaiBaseUrl;
+  Object.assign(target, before);
   applySlotCredentials(target);
-  target[PRE_SLOT] = {
-    baseUrl: before.baseUrl,
-    openaiBaseUrl: before.openaiBaseUrl,
-    // A replaced key is not restored: it may belong to another provider family
-    // (see the #548 invariant above). The next model resolves its own.
-    apiKey: target.apiKey === before.apiKey ? before.apiKey : undefined,
+  const applied = endpointCredentials(target);
+  const movedEndpoint =
+    applied.baseUrl !== before.baseUrl ||
+    applied.openaiBaseUrl !== before.openaiBaseUrl ||
+    target.xaiBaseUrl !== undefined;
+  // `before.apiKey` is only known to belong to an Anthropic model (#548): for any
+  // other family it can be the global Anthropic key, so the next model resolves
+  // its own instead.
+  const movedKey = providerForModel(target.model) === 'anthropic' ? before.apiKey : undefined;
+  target[STARTUP_SLOT] = {
+    before: { ...before, apiKey: movedEndpoint ? movedKey : applied.apiKey },
+    applied,
   };
 }
 
-/** The endpoint and key a `/model` switch must start from, not the slot's. */
-export function preSlotCredentials(config: SlotCredentialTarget): PreSlotCredentials {
-  return (config as ConfigWithPreSlot)[PRE_SLOT] ?? {
-    baseUrl: config.baseUrl,
-    openaiBaseUrl: config.openaiBaseUrl,
-    apiKey: config.apiKey,
+/**
+ * The endpoint and key a `/model` switch must start from, not the slot's.
+ *
+ * Invariant: only a value the slot wrote is undone. A config copied from a
+ * session and given new credentials (the subagent model fallback does this)
+ * still carries the record, and its new values win.
+ */
+export function preSlotCredentials(config: SlotCredentialTarget): EndpointCredentials {
+  const now = endpointCredentials(config);
+  const record = (config as ConfigWithRecord)[STARTUP_SLOT];
+  if (record === undefined) return now;
+  const { before, applied } = record;
+  return {
+    baseUrl: now.baseUrl === applied.baseUrl ? before.baseUrl : now.baseUrl,
+    openaiBaseUrl: now.openaiBaseUrl === applied.openaiBaseUrl ? before.openaiBaseUrl : now.openaiBaseUrl,
+    apiKey: now.apiKey === applied.apiKey ? before.apiKey : now.apiKey,
   };
 }
 

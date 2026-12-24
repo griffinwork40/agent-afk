@@ -230,6 +230,36 @@ describe('applyStartupSlotCredentials', () => {
     });
   });
 
+  it('lets credentials set on a copied config win over the record', () => {
+    // The subagent model fallback spreads a used child config and sets the parent's.
+    setSlotBindings(slots({ small: { id: 'gpt-4o-mini', apiKey: 'sk-slot', baseUrl: 'http://localhost:8080/v1' } }));
+    const child: SlotCredentialTarget = { model: 'small' };
+    applyStartupSlotCredentials(child);
+    const retry: SlotCredentialTarget = { ...child, model: 'sonnet', apiKey: 'sk-ant-parent', baseUrl: 'http://gateway' };
+    applyStartupSlotCredentials(retry);
+    expect(retry).toMatchObject({ apiKey: 'sk-ant-parent', baseUrl: 'http://gateway' });
+    expect(retry.openaiBaseUrl).toBeUndefined();
+    expect(preSlotCredentials(retry)).toMatchObject({ apiKey: 'sk-ant-parent', baseUrl: 'http://gateway' });
+  });
+
+  it('drops an xAI slot key together with its endpoint', () => {
+    setSlotBindings(slots({ small: { id: 'grok-4.5', provider: 'xai', apiKey: 'xai-slot', baseUrl: 'http://xai-proxy' } }));
+    const config: SlotCredentialTarget = { model: 'small' };
+    applyStartupSlotCredentials(config);
+    expect(config.apiKey).toBe('xai-slot');
+    expect(preSlotCredentials(config).apiKey).toBeUndefined();
+  });
+
+  it('drops the slot key when the slot is rebound before a re-run', () => {
+    setSlotBindings(slots({ large: { id: 'claude-opus-4-8', apiKey: 'sk-slot', baseUrl: 'http://slot' } }));
+    const config: SlotCredentialTarget = { model: 'large', apiKey: 'sk-ant-global' };
+    applyStartupSlotCredentials(config);
+    setSlotBindings(slots({}));
+    applyStartupSlotCredentials(config);
+    expect(config.apiKey).toBe('sk-ant-global');
+    expect(config.baseUrl).toBeUndefined();
+  });
+
   it('keeps the session key when the slot left it alone', () => {
     setSlotBindings(slots({}));
     const config: SlotCredentialTarget = { model: 'large', apiKey: 'sk-ant-global' };
