@@ -13,7 +13,7 @@ import { join } from 'path';
 import { tmpdir } from 'os';
 import { extractPluginCommands } from './command-files.js';
 import { _resetPluginScanCache } from '../plugins-scanner.js';
-import { normalizeSkillSource, MAX_SKILL_SOURCE_CHARS } from './source-guard.js';
+import { normalizeSkillSource } from './source-guard.js';
 
 let pluginDir: string;
 
@@ -238,14 +238,14 @@ describe('normalizeSkillSource', () => {
     expect(normalizeSkillSource('a\x01\x02b\tc\nd\x1F')).toBe('ab\tc\nd');
   });
 
-  it('truncates over-cap input to exactly MAX_SKILL_SOURCE_CHARS', () => {
-    const oversized = 'x'.repeat(MAX_SKILL_SOURCE_CHARS + 100);
-    const result = normalizeSkillSource(oversized);
-    expect(result.length).toBe(MAX_SKILL_SOURCE_CHARS);
-    expect(result).toBe('x'.repeat(MAX_SKILL_SOURCE_CHARS));
+  it('does not truncate long input (a ~92K-char skill such as pr-triage arrives whole)', () => {
+    const long = 'x'.repeat(92_000) + '\nTAIL-SENTINEL\n';
+    const result = normalizeSkillSource(long);
+    expect(result).toBe(long);
+    expect(result.endsWith('TAIL-SENTINEL\n')).toBe(true);
   });
 
-  it('still handles BOM+CRLF when combined with control stripping and truncation', () => {
+  it('still handles BOM+CRLF when combined with control stripping', () => {
     const result = normalizeSkillSource('\uFEFF---\r\ndescription: d\r\n---\r\n\r\nBody.\r\n');
     expect(result).toBe('---\ndescription: d\n---\n\nBody.\n');
   });
@@ -289,9 +289,9 @@ describe('normalizeSkillSource', () => {
     expect(normalizeSkillSource('a\rb')).toBe('a\nb');
   });
 
-  it('never throws, and truncation alone never discards non-control content', () => {
+  it('never throws and never discards non-control content', () => {
     expect(() => normalizeSkillSource('\x00\x00\x00')).not.toThrow();
-    expect(() => normalizeSkillSource('x'.repeat(MAX_SKILL_SOURCE_CHARS * 2))).not.toThrow();
+    expect(normalizeSkillSource('x'.repeat(200_000)).length).toBe(200_000);
     expect(normalizeSkillSource('a\x00')).toBe('a');
   });
 });

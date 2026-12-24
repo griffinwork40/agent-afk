@@ -69,7 +69,7 @@ export class FileCheckpointState {
     this.journal?.mark('checkpoint', { checkpointTurnId: turnId, messageIndex });
   }
 
-  /** Clear the per-turn registry (called on completion and from the turn's finally block). */
+  /** Clear the per-turn registry (called before any terminal event — completion or error — and from the turn's finally block as a backstop). */
   end(dispatcher: object | undefined): void {
     if (!this.enabled) return;
     wiringOf(dispatcher)?.set(undefined);
@@ -78,7 +78,7 @@ export class FileCheckpointState {
     this.currentTurnId = undefined;
   }
 
-  /** Publish completion only after clearing mutation wiring. */
+  /** Publish terminal events only after clearing mutation wiring (runs before both `turn.completed` and `error`). */
   async *events(
     events: AsyncIterable<ProviderEvent>, dispatcher: object | undefined, checkpointId: string | undefined,
   ): AsyncGenerator<ProviderEvent> {

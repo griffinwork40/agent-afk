@@ -151,6 +151,22 @@ describe('config status renderers', () => {
     expect(out).toMatch(/subagent\s+\(unset → gpt-4o\)/);
   });
 
+  it('per-slot apiKey renders ✓ set (not ⚠ not set) on both surfaces', async () => {
+    vi.stubEnv('AFK_MODEL', 'local');
+    vi.stubEnv('AFK_MODEL_LOCAL', 'llama3.2:3b');
+    vi.stubEnv('AFK_MODEL_LOCAL_API_KEY', 'sk-local-secret');
+    _resetConfigCache();
+    for (const text of [await cliOutput(), await slashOutput()]) {
+      // The API Key line must show ✓ set, not ⚠ not set.
+      const apiKeyLine = text.split('\n').find((l) => /api key/i.test(l));
+      expect(apiKeyLine).toBeDefined();
+      expect(apiKeyLine).toContain('✓ set');
+      expect(apiKeyLine).not.toContain('⚠ not set');
+      // Secret value must never appear in output.
+      expect(text).not.toContain('sk-local-secret');
+    }
+  });
+
   it('/config view subagent slot shows a live /subagent-model override', async () => {
     vi.stubEnv('AFK_MODEL', 'gpt-4o');
     const out = await slashOutput({ model: 'gpt-4o', defaultSubagentModel: 'large' });

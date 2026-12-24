@@ -274,7 +274,7 @@ export class TerminalCompositor {
    */
   clipboardFailureMsg: string | null = null;
   /**
-   * Transient Shift+Tab permission-mode notice, rendered in the live frame
+   * Transient notice (Shift+Tab mode, copy count), rendered in the live frame
    * instead of scrollback; see terminal-compositor.mode-notice.ts.
    * @internal Relaxed from `private` for the frame/input-dispatch/reset modules.
    */

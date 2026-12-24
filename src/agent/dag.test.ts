@@ -859,6 +859,47 @@ describe('runDAG — checkpoint resume', () => {
     expect(aFailed!.error.message).toBe('original error msg');
   });
 
+  it('re-runs a node whose checkpointed output was truncated (20 KB output)', async () => {
+    // A node that produces a 20 KB string — well above the 10 KB checkpoint limit.
+    const bigOutput = 'x'.repeat(20_000);
+    const aNode: DAGNode = { id: 'a', run: vi.fn(async () => bigOutput) };
+
+    const bInputs: Record<string, unknown>[] = [];
+    const bNode: DAGNode = {
+      id: 'b',
+      run: vi.fn(async (inputs) => { bInputs.push(inputs); return 'b-out'; }),
+    };
+
+    const graph = { nodes: [aNode, bNode], edges: [{ from: 'a', to: 'b' }] };
+    const dagId = `resume-trunc-test-${randomBytes(4).toString('hex')}`;
+    const hash = computeDAGHash(graph);
+
+    // Simulate a checkpoint written after 'a' completed but with truncated output.
+    // truncatedNodes marks 'a' so the resume path re-runs it.
+    await saveCheckpoint(dagId, {
+      dagHash: hash,
+      completedNodes: ['a'],
+      nodeOutputs: { a: 'x'.repeat(10_240) }, // truncated copy
+      truncatedNodes: ['a'],
+      failedNodes: [],
+      skippedNodes: [],
+      timestamp: Date.now(),
+    });
+
+    // Resume: 'a' must be re-run (not skipped) so 'b' gets the full 20 KB string.
+    const resumeA: DAGNode = { id: 'a', run: vi.fn(async () => bigOutput) };
+    const resumeGraph = { nodes: [resumeA, bNode], edges: [{ from: 'a', to: 'b' }] };
+    const result = await runDAG(resumeGraph, new AbortController().signal, { dagId });
+
+    expect(result.failed).toHaveLength(0);
+    // 'a' must have been re-run because its prior output was truncated.
+    expect(resumeA.run).toHaveBeenCalledTimes(1);
+    // 'b' must have received the full 20 KB output, not the 10 KB truncated copy.
+    expect(bInputs).toHaveLength(1);
+    expect(bInputs[0]!['a']).toBe(bigOutput);
+    expect((bInputs[0]!['a'] as string).length).toBe(20_000);
+  });
+
   it('falls back to generic sentinel when nodeErrors is absent (old checkpoint format)', async () => {
     const aNode: DAGNode = { id: 'a', run: vi.fn(async () => { throw new Error('some error'); }) };
     const graph = { nodes: [aNode], edges: [] };

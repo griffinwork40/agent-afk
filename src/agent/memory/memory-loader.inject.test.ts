@@ -18,6 +18,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdirSync, rmSync, existsSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
+import { execFileSync } from 'child_process';
 import { MemoryStore } from './memory-store.js';
 import { injectEpisodeRecall } from './memory-loader.js';
 import type { AgentConfig } from '../types/config-types.js';
@@ -327,6 +328,64 @@ describe('injectEpisodeRecall', () => {
     // Rough char estimate: 3 × 10 000 = 30 000 chars >> 24 000 char cap.
     // So at most 2 episodes can survive.
     expect(separatorCount).toBeLessThanOrEqual(1);
+  });
+
+  // ── 7b. Skips an episode that exceeds the cap by itself (#6020) ───────────
+  //
+  // These two tests require a git repository on a named branch so that
+  // scoreEpisode can produce score > 0 (branch match). They create a
+  // temporary git repo in a subdirectory of tmpDir and clean it up
+  // afterwards. No global git identity is configured — commit uses
+  // -c user.email and -c user.name to stay self-contained.
+  // Works on Windows (no shell metacharacters; uses execFileSync with arrays).
+
+  /**
+   * Create a minimal git repo in `dir` on branch `branchName` with one commit.
+   * Returns the absolute path to the repo root.
+   */
+  function makeTmpGitRepo(dir: string, branchName: string): string {
+    const repoDir = join(dir, 'tmp-git-repo');
+    mkdirSync(repoDir, { recursive: true });
+    const git = (args: string[]): void => {
+      execFileSync('git', args, {
+        cwd: repoDir,
+        stdio: ['ignore', 'ignore', 'ignore'],
+        timeout: 10_000,
+      });
+    };
+    git(['init', '-b', branchName]);
+    // Provide identity so commit never fails due to missing config.
+    git(['-c', 'user.email=test@test.com', '-c', 'user.name=Test',
+         'commit', '--allow-empty', '-m', 'init']);
+    return repoDir;
+  }
+
+  it('skips oversized episodes and injects the next-best one instead', () => {
+    const branchName = 'test-oversized-skip';
+    const repoDir = makeTmpGitRepo(tmpDir, branchName);
+
+    mockEnv['AFK_EPISODE_RECALL'] = '1';
+    // All score equally and ties go to the newest, so three oversized episodes
+    // would fill every recall slot ahead of the small one.
+    storeEpisode(store, ['src/a.ts'], branchName, 'small episode');
+    for (let i = 0; i < 3; i++) {
+      storeEpisode(store, ['src/b.ts'], branchName, `HUGE ${'x'.repeat(30_000)}`);
+    }
+
+    const recall = injectEpisodeRecall(makeConfig(), tmpDir, repoDir, store).episodeRecall;
+    expect(recall).toContain('small episode');
+    expect(recall).not.toContain('HUGE');
+  });
+
+  it('injects nothing when the only matching episode is oversized', () => {
+    const branchName = 'test-only-oversized';
+    const repoDir = makeTmpGitRepo(tmpDir, branchName);
+
+    mockEnv['AFK_EPISODE_RECALL'] = '1';
+    storeEpisode(store, ['src/b.ts'], branchName, `HUGE ${'x'.repeat(30_000)}`);
+
+    const config = makeConfig();
+    expect(injectEpisodeRecall(config, tmpDir, repoDir, store)).toBe(config);
   });
 
   // ── 8. Does not mutate original config ────────────────────────────────────

@@ -94,6 +94,14 @@ export type TranscriptItem =
       stopReason?: string;
       /** The toolUseId of the agent/compose call that spawned this subagent. */
       parentToolUseId?: string;
+      /**
+       * True when the subagent technically succeeded but reported it could not
+       * complete the task (scope_check refusal, Blocked terminal state). The
+       * web GUI should render these as blocked, not success.
+       */
+      blocked?: true;
+      /** `<source>: <short reason>`; present only alongside `blocked: true`. */
+      blockedReason?: string;
     }
   | { kind: 'bg_job'; id: string; jobId: string; status: string; label: string };
 
@@ -462,6 +470,9 @@ export function ledgerRecordToItem(
           if (turns !== undefined) existing.turnCount = turns;
           const stop = str(record['stopReason']);
           if (stop !== undefined) existing.stopReason = stop;
+          if (record['blocked'] === true) existing.blocked = true;
+          const blockedReason = str(record['blockedReason']);
+          if (blockedReason !== undefined) existing.blockedReason = blockedReason;
           return undefined; // patched in place — no new item
         }
       }
@@ -481,6 +492,8 @@ export function ledgerRecordToItem(
         turnCount: num(record['turnCount']),
         stopReason: str(record['stopReason']),
         parentToolUseId: str(record['parentToolUseId']),
+        ...(record['blocked'] === true ? { blocked: true as const } : {}),
+        blockedReason: str(record['blockedReason']),
       };
 
       subagentIndex?.set(subId, item);

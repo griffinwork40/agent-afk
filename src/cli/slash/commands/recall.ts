@@ -14,12 +14,14 @@ import { basename } from 'node:path';
 import { getMemoryDir } from '../../../paths.js';
 import { divider } from '../../render/divider.js';
 import { palette } from '../../palette.js';
+import { truncateDisplayWidth } from '../../display.js';
 import {
   scoredEpisodes,
+  selectEpisodesForInjection,
   formatEpisodeForRecall,
+  fitsEpisodeBudget,
   getCurrentBranch,
   getRecentlyModifiedFiles,
-  EPISODE_RECALL_CAP,
 } from '../../../agent/memory/memory-loader.js';
 import type { SlashCommand } from '../types.js';
 
@@ -77,38 +79,44 @@ export const recallCmd: SlashCommand = {
       return 'continue';
     }
 
-    // Cap marker: first EPISODE_RECALL_CAP would be injected by AFK_EPISODE_RECALL=1.
+    // Use the shared selection function so the displayed inject count matches
+    // what injectEpisodeRecall would actually inject (including the token-cap
+    // trim from the end that the old inline logic was missing).
+    const { episodes: injectedEps } = selectEpisodesForInjection(candidates);
+    const injectable = new Set(injectedEps.map(({ id }) => id));
     for (let i = 0; i < visible.length; i++) {
       const { ep, score } = visible[i]!;
-      const wouldInject = score > 0 && i < EPISODE_RECALL_CAP;
+      const wouldInject = injectable.has(ep.id);
       const scoreLabel = score > 0
         ? palette.warning(`score=${score}`)
         : palette.dim(`score=${score}`);
       const injectLabel = wouldInject
         ? palette.brand('  ✓ would inject')
         : score > 0
-          ? palette.dim('  (above cap)')
+          ? palette.dim(fitsEpisodeBudget(ep) ? '  (above cap)' : '  (too large, skipped)')
           : palette.dim('  (score=0, skipped)');
 
       ctx.out.line(`  ${palette.bold(`[${i + 1}]`)} ${scoreLabel}${injectLabel}`);
       ctx.out.line(palette.dim(`      id=${ep.id}  created=${ep.created_at}`));
 
-      // Show first few lines of the formatted episode.
+      // Show first few lines of the formatted episode, truncated for display.
+      // The 6-char indent plus 120-char content cap keeps single lines readable
+      // even on narrow terminals without wrapping.
       const formatted = formatEpisodeForRecall(ep);
       const lines = formatted.split('\n').filter((l) => l.trim().length > 0).slice(0, 4);
       for (const line of lines) {
-        ctx.out.line(palette.dim(`      ${line}`));
+        ctx.out.line(palette.dim(`      ${truncateDisplayWidth(line, 120)}`));
       }
       if (i < visible.length - 1) ctx.out.line();
     }
 
     ctx.out.line(divider(undefined, 60));
 
-    const injectCount = Math.min(visible.filter(({ score }) => score > 0).length, EPISODE_RECALL_CAP);
+    const injectCount = injectable.size;
     if (injectCount > 0) {
       ctx.out.info(`${injectCount} episode(s) would be injected by AFK_EPISODE_RECALL=1`);
     } else {
-      ctx.out.warn('0 episodes would be injected (no candidates score > 0)');
+      ctx.out.warn('0 episodes would be injected (no matching candidate fits)');
     }
     if (hiddenCount > 0) {
       ctx.out.line(palette.dim(`  ${hiddenCount} zero-score episode(s) hidden — run /recall --all to show them`));

@@ -12,6 +12,8 @@
  *   - the next non-Shift+Tab keystroke clears it, so it never reaches
  *     scrollback and never outlives the moment it explains.
  *
+ * /copy and /fork also show their "✂ N chars" notice here (slash/copy-count-notice.ts).
+ *
  * Contract: `setModeNotice` returns `false` (and changes nothing) when the
  * compositor is not armed, so callers fall back to the scrollback writer on
  * surfaces where no live frame exists (readLine fallback, non-TTY, tests).

@@ -21,6 +21,7 @@ import { buildChildEnv } from './bash-env-scrub.js';
 import { ProcessJobCapError } from '../../shell-jobs/process-jobs.js';
 import { errorMessage } from '../../../utils/errors.js';
 import { emitSessionPhase } from '../../trace/emit.js';
+import { e2bigActionableError, MAX_ARG_STRLEN_BYTES } from './bash.spawn.e2big.js';
 
 export const BACKGROUND_UNAVAILABLE_MESSAGE =
   'run_in_background is not available in this session. Background processes are supported only in the ' +
@@ -33,8 +34,25 @@ export function startBackgroundBash(
   context: ToolHandlerContext | undefined,
   factoryCwd: string | undefined,
 ): ToolResult {
+  // E2BIG guard: on POSIX, spawn() throws synchronously with { code: 'E2BIG' }
+  // when the command string exceeds the OS per-argument limit. The background
+  // path routes through process-launcher which catches spawn errors and stores
+  // them as `spawnError` in the settled job — meaning the model would see
+  // `status: 'running'` on start and only discover the failure later via
+  // get_background_job_health. Guard upfront so the model gets an actionable
+  // error immediately, before the job is registered. Checked before the
+  // registry availability check so callers without a registry still get the
+  // actionable message rather than the generic unavailable message.
+  if (process.platform !== 'win32' && Buffer.byteLength(command, 'utf-8') > MAX_ARG_STRLEN_BYTES) {
+    return {
+      content: e2bigActionableError(Buffer.byteLength(command, 'utf-8'), 'background'),
+      isError: true,
+    };
+  }
+
   const registry = context?.processJobs;
   if (registry === undefined) return { content: BACKGROUND_UNAVAILABLE_MESSAGE, isError: true };
+
   let job;
   try {
     job = registry.start({

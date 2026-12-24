@@ -68,6 +68,8 @@ export interface RunSkillDispatchTurnParams {
   skillMeta: SkillMetadata;
   /** Raw argument string passed to the slash command. */
   args: string;
+  /** Original slash input before alias resolution or argument rewriting. */
+  rawInput?: string | undefined;
   /**
    * Optional preflight callback. Runs AFTER `renderer.arm()` so the
    * renderer's spinner is visible during any I/O the preflight performs
@@ -103,6 +105,20 @@ export async function runSkillDispatchTurn(
   ctx: SlashContext,
   params: RunSkillDispatchTurnParams,
 ): Promise<string> {
+  const userInput = `/${params.skillName}${params.args ? ' ' + params.args : ''}`;
+  const endPresenceTurn = ctx.startPresenceTurn?.(params.rawInput ?? userInput);
+  try {
+    return await streamSkillDispatchTurn(ctx, params, userInput);
+  } finally {
+    endPresenceTurn?.();
+  }
+}
+
+async function streamSkillDispatchTurn(
+  ctx: SlashContext,
+  params: RunSkillDispatchTurnParams,
+  userInput: string,
+): Promise<string> {
   const renderer = createSkillRenderer(ctx, {
     skillName: params.skillName,
     // Effective args: plugin /review has already stripped --post here.
@@ -117,7 +133,6 @@ export async function runSkillDispatchTurn(
   // (appendUser, when the surface provides it) so an interrupted skill
   // turn still leaves the invocation on disk; the completed-turn
   // appendTurn below then closes the open turn via its matching path.
-  const userInput = `/${params.skillName}${params.args ? ' ' + params.args : ''}`;
   await ctx.transcript?.appendUser?.(userInput).catch(() => { /* best-effort */ });
   // Captured for post-dispatch consumers (e.g. `/review --post`). The last
   // assistant message on the stream is the skill's terminal output — for

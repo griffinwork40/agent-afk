@@ -274,6 +274,16 @@ describe('plugin-skill slash dispatch — image attachment forwarding', () => {
     expect(cmd!.acceptsAttachments).toBe(true);
   });
 
+  it('handler forwards the typed line to presence', async () => {
+    const { cmd, sendMessageStream } = await registerAndLookup('plugin-raw-input');
+    const ctx = makeSlashCtx({ sendMessageStream, interrupt: vi.fn().mockResolvedValue(undefined) });
+    ctx.startPresenceTurn = vi.fn(() => () => {});
+
+    await cmd!.handler(ctx, 'effective args', undefined, '/alias   typed line');
+
+    expect(ctx.startPresenceTurn).toHaveBeenCalledExactlyOnceWith('/alias   typed line');
+  });
+
   it('handler appends one image block to the payload when 1 attachment is passed', async () => {
     const { cmd, sendMessageStream } = await registerAndLookup('plugin-img-one');
     expect(cmd).toBeDefined();
