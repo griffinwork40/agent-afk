@@ -9,7 +9,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync, readdirSync, existsSync } from 'node:fs';
-import { writeFile, readFile } from 'node:fs/promises';
+import { writeFile, readFile, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { buildHandoffResumeCommand, processAnsweredHandoffs } from './handoff-consume.js';
@@ -442,7 +442,6 @@ describe('processAnsweredHandoffs', () => {
     // Instead: write the file so old stat passes by patching stat is complex —
     // so we rely on the actual stale check.  The simplest approach is to use
     // a workaround: write the file then utime it to be old.
-    const { utimes } = await import('node:fs/promises');
     const twoMinutesAgo = (Date.now() - 120_000) / 1000;
     await utimes(claimFile, twoMinutesAgo, twoMinutesAgo);
 
@@ -478,7 +477,6 @@ describe('processAnsweredHandoffs', () => {
 
     const claimFile = join(handoffsDir, '.claiming-q-unsafe-qqq.json');
     await writeFile(claimFile, JSON.stringify(unsafeRecord), 'utf-8');
-    const { utimes } = await import('node:fs/promises');
     const twoMinutesAgo = (Date.now() - 120_000) / 1000;
     await utimes(claimFile, twoMinutesAgo, twoMinutesAgo);
 
@@ -502,7 +500,7 @@ describe('processAnsweredHandoffs', () => {
     // Simulate: processAnsweredHandoffs ran, enqueued the task, then crashed
     // before it could unlink the .claiming-* file.
     // On the next sweep, recoverOrphanedClaims sees the stale claim and must
-    // NOT enqueue a second entry because originalTaskId is already in the queue.
+    // NOT enqueue a second entry because this answer is already in the queue.
 
     const taskId = 'q-5980-regression-rrr';
     const record = makeAnsweredRecord({ taskId });
@@ -515,7 +513,6 @@ describe('processAnsweredHandoffs', () => {
 
     // Step 2: simulate crash-survivor — restore the .claiming-* file with
     // the original content and back-date it so the stale check fires.
-    const { utimes } = await import('node:fs/promises');
     const claimFile = join(handoffsDir, `.claiming-${taskId}.json`);
     await writeFile(claimFile, JSON.stringify(record), 'utf-8');
     const twoMinutesAgo = (Date.now() - 120_000) / 1000;
@@ -542,7 +539,6 @@ describe('processAnsweredHandoffs', () => {
     const record = makeAnsweredRecord({ taskId });
 
     // Write a stale .claiming-* file with no prior queue entry.
-    const { utimes } = await import('node:fs/promises');
     const claimFile = join(handoffsDir, `.claiming-${taskId}.json`);
     await writeFile(claimFile, JSON.stringify(record), 'utf-8');
     const twoMinutesAgo = (Date.now() - 120_000) / 1000;
@@ -553,5 +549,53 @@ describe('processAnsweredHandoffs', () => {
     // Must be enqueued exactly once.
     expect(listPending(queueDir)).toHaveLength(1);
     expect(listPending(queueDir)[0]!.originalTaskId).toBe(taskId);
+  });
+
+  /** Leave a stale `.claiming-*` file behind, as a crash before unlink would. */
+  async function writeStaleClaim(record: HandoffRecord): Promise<string> {
+    const claimFile = join(handoffsDir, `.claiming-${record.taskId}.json`);
+    await writeFile(claimFile, JSON.stringify(record), 'utf-8');
+    const twoMinutesAgo = (Date.now() - 120_000) / 1000;
+    await utimes(claimFile, twoMinutesAgo, twoMinutesAgo);
+    return claimFile;
+  }
+
+  it('does not double-enqueue when a resumed task asked a second question', async () => {
+    // A resume runs under a fresh q-* id but keeps the cron id as originalTaskId.
+    const record = await writeHandoff(
+      makeAnsweredRecord({ taskId: 'q-5980-second-question', originalTaskId: 'nightly-cron' }),
+      handoffsDir,
+    );
+    await processAnsweredHandoffs(queueDir, handoffsDir);
+    expect(listPending(queueDir)).toHaveLength(1);
+
+    const claimFile = await writeStaleClaim(record);
+    await processAnsweredHandoffs(queueDir, handoffsDir);
+
+    expect(listPending(queueDir)).toHaveLength(1);
+    expect(existsSync(claimFile)).toBe(false);
+  });
+
+  it.each([
+    ['a different answer', 'red'],
+    ['the same answer to a repeated question', 'blue'],
+  ])('recovers %s while an earlier resume of the recurring task is pending', async (_label, value) => {
+    const taskId = 'nightly-cron';
+    await writeHandoff(makeAnsweredRecord({ taskId, originalTaskId: taskId }), handoffsDir);
+    await processAnsweredHandoffs(queueDir, handoffsDir);
+    expect(listPending(queueDir)).toHaveLength(1);
+
+    const later = makeAnsweredRecord({
+      taskId,
+      originalTaskId: taskId,
+      questionId: 'later-question',
+      answer: { action: 'accept', content: { value } },
+    });
+    await writeStaleClaim(later);
+    await processAnsweredHandoffs(queueDir, handoffsDir);
+
+    const pending = listPending(queueDir);
+    expect(pending).toHaveLength(2);
+    expect(pending[1]!.command).toBe(buildHandoffResumeCommand(later));
   });
 });

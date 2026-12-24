@@ -23,7 +23,7 @@ import { join } from 'node:path';
 import { mkdirSync } from 'node:fs';
 import { assertSafeJobId, getHandoffsDir } from '../../paths.js';
 import type { HandoffRecord } from './handoff-store.js';
-import { enqueue, listPending } from './queue-store.js';
+import { enqueue, listPending, type QueuedTask } from './queue-store.js';
 import { pickResumeFields } from './handoff-resume-context.js';
 import { errorMessage, isErrnoCode} from '../../utils/errors.js';
 import { redactInlineSecrets } from '../session/prompt-dump.js';
@@ -99,6 +99,23 @@ export function buildHandoffResumeCommand(record: HandoffRecord): string {
  */
 function resumeEnqueueOpts(record: HandoffRecord): ReturnType<typeof pickResumeFields> {
   return { originalTaskId: record.taskId, ...pickResumeFields(record) };
+}
+
+/**
+ * Whether a queue entry is the resume of this exact answered handoff.
+ * `originalTaskId` alone is not enough: every run of a recurring task shares
+ * it. Without a questionId on both sides (files written before the field was
+ * queued), fall back to the command, which the queue stores verbatim.
+ */
+function isResumeOf(
+  queued: QueuedTask,
+  command: string,
+  opts: ReturnType<typeof resumeEnqueueOpts>,
+): boolean {
+  if (queued.questionId !== undefined && opts.questionId !== undefined) {
+    return queued.questionId === opts.questionId;
+  }
+  return queued.command === command && queued.originalTaskId === opts.originalTaskId;
 }
 
 // ---------------------------------------------------------------------------
@@ -258,15 +275,11 @@ async function recoverOrphanedClaims(
       }
       if (record.status === 'answered') {
         const command = buildHandoffResumeCommand(record);
-        // Guard: skip if this task is already pending in the queue.
-        // A crash between enqueue and unlink leaves a stale .claiming-* file
-        // whose originalTaskId is already represented in the queue. Enqueuing
-        // again would produce a duplicate entry for the same answered handoff.
-        const alreadyQueued = listPending(queueDir).some(
-          (t) => t.originalTaskId === record.taskId,
-        );
-        if (!alreadyQueued) {
-          enqueue(command, resumeEnqueueOpts(record), queueDir);
+        const opts = resumeEnqueueOpts(record);
+        // Guard: a crash between enqueue and unlink leaves a stale .claiming-*
+        // file whose answer is already queued; enqueuing again would run it twice.
+        if (!listPending(queueDir).some((t) => isResumeOf(t, command, opts))) {
+          enqueue(command, opts, queueDir);
         }
       }
       await unlink(fullPath);
