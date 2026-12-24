@@ -30,6 +30,7 @@
 import { providerForModel } from '../providers/index.js';
 import { getSlotBindings, resolveBinding, SLOT_NAMES, type ModelSlots } from './model-slots.js';
 import { explicitSlotRoute } from './slot-route.js';
+import type { AgentConfig } from '../types.js';
 
 /** The session-config fields {@link applySlotCredentials} may mutate. */
 export interface SlotCredentialTarget {
@@ -52,6 +53,56 @@ export interface SlotCredentialTarget {
    * unconfigured slots. Part of #3886.
    */
   endpointConcurrency?: number;
+}
+
+/** Endpoint and key a session had before its startup slot was applied. */
+interface PreSlotCredentials {
+  readonly baseUrl: string | undefined;
+  readonly openaiBaseUrl: string | undefined;
+  /** `undefined` when the slot replaced or cleared the key. */
+  readonly apiKey: string | undefined;
+}
+
+/** Symbol own-property, so it survives the `{ ...config }` copies sessions make. */
+const PRE_SLOT = Symbol('preSlotCredentials');
+type ConfigWithPreSlot = SlotCredentialTarget & { [PRE_SLOT]?: PreSlotCredentials };
+
+/**
+ * Apply the STARTUP model's slot credentials onto the long-lived session
+ * config, recording what they overwrite.
+ *
+ * Contract: the session config outlives its startup model. Without the record, a
+ * later `/model` switch would start from the slot's endpoint and send the global
+ * credential there. Safe to call again on the same config or a copy of it.
+ */
+export function applyStartupSlotCredentials(config: SlotCredentialTarget): void {
+  const target = config as ConfigWithPreSlot;
+  const before = preSlotCredentials(config);
+  target.baseUrl = before.baseUrl;
+  target.openaiBaseUrl = before.openaiBaseUrl;
+  applySlotCredentials(target);
+  target[PRE_SLOT] = {
+    baseUrl: before.baseUrl,
+    openaiBaseUrl: before.openaiBaseUrl,
+    // A replaced key is not restored: it may belong to another provider family
+    // (see the #548 invariant above). The next model resolves its own.
+    apiKey: target.apiKey === before.apiKey ? before.apiKey : undefined,
+  };
+}
+
+/** The endpoint and key a `/model` switch must start from, not the slot's. */
+export function preSlotCredentials(config: SlotCredentialTarget): PreSlotCredentials {
+  return (config as ConfigWithPreSlot)[PRE_SLOT] ?? {
+    baseUrl: config.baseUrl,
+    openaiBaseUrl: config.openaiBaseUrl,
+    apiKey: config.apiKey,
+  };
+}
+
+/** A copy of the session config with its startup slot's endpoint and key undone. */
+export function withoutStartupSlot(config: AgentConfig): AgentConfig {
+  const { baseUrl, openaiBaseUrl, apiKey } = preSlotCredentials(config);
+  return { ...config, baseUrl, openaiBaseUrl, apiKey };
 }
 
 /**

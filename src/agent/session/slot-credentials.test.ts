@@ -3,9 +3,14 @@
  * @module agent/session/slot-credentials.test
  */
 
-import { describe, expect, it } from 'vitest';
-import { applySlotCredentials, type SlotCredentialTarget } from './slot-credentials.js';
-import { DEFAULT_SLOT_BINDINGS, type ModelSlots } from './model-slots.js';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  applySlotCredentials,
+  applyStartupSlotCredentials,
+  preSlotCredentials,
+  type SlotCredentialTarget,
+} from './slot-credentials.js';
+import { DEFAULT_SLOT_BINDINGS, resetSlotBindings, setSlotBindings, type ModelSlots } from './model-slots.js';
 
 function slots(over: Partial<ModelSlots>): ModelSlots {
   return {
@@ -205,5 +210,30 @@ describe('applySlotCredentials', () => {
       slots({ medium: { id: 'gpt-5.6', provider: 'chatgpt-oauth' } }),
     );
     expect(config.forceChatgptOAuth).toBe(false);
+  });
+});
+
+describe('applyStartupSlotCredentials', () => {
+  afterEach(() => resetSlotBindings());
+
+  it('remembers the OpenAI-compatible endpoint the slot overwrote, through copies and re-runs', () => {
+    setSlotBindings(slots({ small: { id: 'gpt-4o-mini', baseUrl: 'http://localhost:8080/v1' } }));
+    const config: SlotCredentialTarget = { model: 'small', apiKey: 'sk-ant-global', openaiBaseUrl: 'http://global/v1' };
+    applyStartupSlotCredentials(config);
+    const copy = { ...config };
+    applyStartupSlotCredentials(copy);
+    expect(copy.openaiBaseUrl).toBe('http://localhost:8080/v1');
+    expect(preSlotCredentials(copy)).toEqual({
+      baseUrl: undefined,
+      openaiBaseUrl: 'http://global/v1',
+      apiKey: undefined, // an Anthropic key must not come back for an OpenAI-family switch
+    });
+  });
+
+  it('keeps the session key when the slot left it alone', () => {
+    setSlotBindings(slots({}));
+    const config: SlotCredentialTarget = { model: 'large', apiKey: 'sk-ant-global' };
+    applyStartupSlotCredentials(config);
+    expect(preSlotCredentials(config).apiKey).toBe('sk-ant-global');
   });
 });
