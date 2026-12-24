@@ -2,7 +2,7 @@
  * Ghost-text suggestion engine for the interactive REPL — composition root.
  *
  * Three producers, each in its own module; this file wires them to one
- * session-scoped engine and to the shared provider pool:
+ * session-scoped engine and to the shared small-model completer:
  *
  *   Tier 1 — `./suggest-tier1`. Deterministic, synchronous, always active.
  *     Returns the full completion candidate when `buffer` is a strict non-empty
@@ -26,7 +26,7 @@
  */
 
 import { getDeterministicGhost } from './suggest-tier1.js';
-import { pickModel } from './suggest-provider.js';
+import { pickModel } from './suggest-target.js';
 import { createSmallModelCompleter } from './suggest-completer.js';
 import { createPromptSuggestionState } from './suggest-prompt-state.js';
 import { stripGhostControlChars } from './suggest-sanitize.js';
@@ -49,7 +49,7 @@ export type {
   SuggestionRecorder,
 } from './suggest-types.js';
 export { stripGhostControlChars } from './suggest-sanitize.js';
-export { pickModel } from './suggest-provider.js';
+export { pickModel } from './suggest-target.js';
 export { getDeterministicGhost } from './suggest-tier1.js';
 
 /**
@@ -57,11 +57,7 @@ export { getDeterministicGhost } from './suggest-tier1.js';
  */
 export function createSuggestEngine(opts: SuggestEngineOptions = {}): SuggestEngine {
   const timeoutMs = opts.timeoutMs ?? TIMEOUT_MS;
-  const completer = createSmallModelCompleter({
-    ...(opts.completeFn ? { completeFn: opts.completeFn } : {}),
-    ...(opts.resolveProviderFn ? { resolveProviderFn: opts.resolveProviderFn } : {}),
-    ...(opts.resolveCredentialFn ? { resolveCredentialFn: opts.resolveCredentialFn } : {}),
-  });
+  const completer = createSmallModelCompleter(opts.completeFn);
 
   /**
    * The one call site for the injected record sink. Invariant: recording is
@@ -78,8 +74,7 @@ export function createSuggestEngine(opts: SuggestEngineOptions = {}): SuggestEng
 
   /**
    * Resolve the completion function both producers share: the injected
-   * completer in tests, otherwise a memoized real provider (null when that
-   * provider cannot complete at all). See ./suggest-completer.
+   * completer in tests, otherwise a routed call. See ./suggest-completer.
    */
   function resolveComplete(model: string, ctx: SuggestContext): CompleteFn | null {
     return completer.resolveComplete(model, ctx);
@@ -119,9 +114,6 @@ export function createSuggestEngine(opts: SuggestEngineOptions = {}): SuggestEng
   function dispose(): void {
     promptState.dispose();
     tier2.cancel();
-    // Close memoized providers — each holds an open SQLite handle that would
-    // otherwise leak for the process lifetime.
-    completer.closeAll();
   }
 
   return {

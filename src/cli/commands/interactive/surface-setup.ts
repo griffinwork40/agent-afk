@@ -84,8 +84,8 @@ export async function setupSurface(
   // Tier-2 (LLM fallback) is gated by `AFK_SUGGEST_ENABLED`. When disabled,
   // `llmEnabled()` returns false and the engine runs Tier-1 only (synchronous
   // history/dropdown prefix match) — zero extra latency, zero API traffic.
-  // The engine resolves its own credential per suggestion model; the session
-  // credential is deliberately never handed to it (see suggest-credential.ts).
+  // The engine routes each call itself; the session credential is deliberately
+  // never handed to it (see src/cli/input/suggest-target.ts).
   const suggestEngine = createSuggestEngine({
     // Surface Tier-2 failures (auth, network, 404 model, unreachable shim)
     // under AFK_DEBUG=1; a no-op otherwise so normal sessions stay silent and

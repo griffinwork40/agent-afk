@@ -1627,7 +1627,7 @@
     },
     {
       "name": "AFK_SUGGEST_MODEL",
-      "description": "Override the model used for REPL ghost-text suggestions and live narration. When unset: Claude sessions on api.anthropic.com use AFK_COMPACT_MODEL or a haiku-class model; other providers, and sessions on a custom Anthropic-compatible endpoint (AFK_LOCAL_BASE_URL or a slot base URL), use the session model on the session endpoint. Naming a Claude model here sends session excerpts to Anthropic even from a local session.",
+      "description": "Override the model used for REPL ghost-text suggestions and live narration. When unset: Claude sessions on api.anthropic.com use AFK_COMPACT_MODEL or a haiku-class model; other providers, and sessions on a custom Anthropic-compatible endpoint (AFK_LOCAL_BASE_URL or a slot base URL), use the session model on the session endpoint. Naming a model here sends session excerpts to that model's provider, so a Claude model sends them to Anthropic even from a local session. A local-* model needs AFK_LOCAL_BASE_URL.",
       "type": "string",
       "required": false,
       "category": "model"

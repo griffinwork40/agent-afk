@@ -24,8 +24,7 @@
 import type { OutputEvent } from '../../agent/types.js';
 import { createSmallModelCompleter, type SmallModelCompleter } from '../input/suggest-completer.js';
 import { normalizeReply } from '../input/suggest-reply.js';
-import { pickModel } from '../input/suggest-provider.js';
-import type { SideCallSession } from '../input/suggest-target.js';
+import { pickModel, type SideCallSession } from '../input/suggest-target.js';
 import type { CompleteFn } from '../input/suggest-types.js';
 import {
   appendAssistant, buildNarrationUser, emptyEvidence, markToolResult, pushTool,
@@ -231,7 +230,6 @@ export function createLiveNarrator(opts: LiveNarratorOptions): LiveNarrator {
     },
     dispose() {
       stopTurn();
-      completer?.closeAll();
       completer = null;
     },
   };
