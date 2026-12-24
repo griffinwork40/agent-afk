@@ -55,9 +55,8 @@ const MAX_MAX_TOKENS = 32_000;
 /** Largest `input_path` file accepted (1 MB). */
 export const MAX_INPUT_BYTES = 1024 * 1024;
 /**
- * Unused export kept for back-compat with any external consumers that import
- * this symbol.  The actual cap is applied by {@link capForModel} using
- * {@link MODEL_CAP_BYTES} (100 000 bytes, not characters).
+ * Used only by tests. Changing it does not change the reply limit, which
+ * {@link capForModel} applies as MODEL_CAP_BYTES (100,000 bytes, not characters).
  * @deprecated Use MODEL_CAP_BYTES from _output-cap.ts.
  */
 export const MAX_REPLY_CHARS = 100_000;
