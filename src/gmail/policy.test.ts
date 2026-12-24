@@ -150,15 +150,64 @@ describe('Gmail account selection', () => {
     expect(resolveGmailAccount(undefined, true).email).toBe(work.email);
   });
 
-  it.each([true, false])('requires exact opt-in and honors kill switch (legacy: %s)', async legacy => {
+  it.each([true, false])('requires explicit opt-in and honors kill switch (legacy: %s)', async legacy => {
     if (legacy) vi.stubEnv('AFK_GOG_BIN', 'gog');
     else await saveGmailPolicy(policy);
-    for (const value of [undefined, '0', 'true', '1 ', '1']) {
+    // Values that must NOT enable sending: unset and explicit-disable spellings
+    for (const value of [undefined, '0', 'false', 'no', 'off']) {
       vi.stubEnv('AFK_GMAIL_ALLOW_SEND', value);
-      if (value === '1') vi.stubEnv('AFK_GMAIL_NO_SEND', '1');
+      vi.stubEnv('AFK_GMAIL_NO_SEND', undefined);
       expect(gmailSendEnabled()).toBe(false);
       expect(() => resolveGmailAccount(work.email, true)).toThrow(/AFK_GMAIL/);
       expect(resolveGmailAccount(work.email, false).readOnly).toBe(true);
     }
+    // With a valid opt-in, the kill switch must still block sending
+    vi.stubEnv('AFK_GMAIL_ALLOW_SEND', '1');
+    vi.stubEnv('AFK_GMAIL_NO_SEND', '1');
+    expect(gmailSendEnabled()).toBe(false);
+    expect(() => resolveGmailAccount(work.email, true)).toThrow(/AFK_GMAIL/);
+    expect(resolveGmailAccount(work.email, false).readOnly).toBe(true);
+  });
+
+  it.each(['1', 'true', 'yes', 'on', 'TRUE', 'YES', 'ON'])(
+    'AFK_GMAIL_NO_SEND=%s blocks sending regardless of AFK_GMAIL_ALLOW_SEND',
+    async noSendValue => {
+      await saveGmailPolicy(policy);
+      vi.stubEnv('AFK_GMAIL_ALLOW_SEND', '1');
+      vi.stubEnv('AFK_GMAIL_NO_SEND', noSendValue);
+      expect(gmailSendEnabled()).toBe(false);
+      expect(() => resolveGmailAccount(work.email, true)).toThrow(/AFK_GMAIL_NO_SEND/);
+      // read-only access is still permitted
+      expect(resolveGmailAccount(work.email, false).readOnly).toBe(true);
+    },
+  );
+
+  it.each(['0', 'false', 'no', 'off', '', undefined])(
+    'AFK_GMAIL_NO_SEND=%s does not block sending when AFK_GMAIL_ALLOW_SEND=1',
+    async noSendValue => {
+      await saveGmailPolicy(policy);
+      vi.stubEnv('AFK_GMAIL_ALLOW_SEND', '1');
+      vi.stubEnv('AFK_GMAIL_NO_SEND', noSendValue);
+      expect(gmailSendEnabled()).toBe(true);
+      expect(resolveGmailAccount(work.email, true)).toMatchObject({ email: work.email, readOnly: false });
+    },
+  );
+
+  it.each(['true', 'yes', 'on', '1 ', 'TRUE', 'YES', 'ON'])(
+    'AFK_GMAIL_ALLOW_SEND=%s does NOT enable sending (requires exact "1")',
+    async allowValue => {
+      await saveGmailPolicy(policy);
+      vi.stubEnv('AFK_GMAIL_ALLOW_SEND', allowValue);
+      expect(gmailSendEnabled()).toBe(false);
+      expect(() => resolveGmailAccount(work.email, true)).toThrow(/AFK_GMAIL_ALLOW_SEND=1/);
+      expect(resolveGmailAccount(work.email, false).readOnly).toBe(true);
+    },
+  );
+
+  it('AFK_GMAIL_ALLOW_SEND=1 enables sending', async () => {
+    await saveGmailPolicy(policy);
+    vi.stubEnv('AFK_GMAIL_ALLOW_SEND', '1');
+    expect(gmailSendEnabled()).toBe(true);
+    expect(resolveGmailAccount(work.email, true)).toMatchObject({ email: work.email, readOnly: false });
   });
 });

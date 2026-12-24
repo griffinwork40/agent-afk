@@ -221,7 +221,7 @@ describe('truncation order', () => {
     // closing tag must be present
     expect(res.content).toContain('</remote-output>');
     // truncation marker must be present
-    expect(res.content).toContain('[truncated at');
+    expect(res.content).toContain('bytes truncated:');
   });
 });
 
