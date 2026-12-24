@@ -2,18 +2,23 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createReplNarrator, resolveLiveNarration } from './repl-narration.js';
 
 describe('resolveLiveNarration', () => {
-  it('defaults off', () => {
-    expect(resolveLiveNarration(undefined, undefined)).toBe(false);
-    expect(resolveLiveNarration('', undefined)).toBe(false);
+  it('defaults on', () => {
+    expect(resolveLiveNarration(undefined, undefined)).toBe(true);
+    expect(resolveLiveNarration('', undefined)).toBe(true);
   });
   it('env wins over config', () => {
     expect(resolveLiveNarration('1', false)).toBe(true);
     expect(resolveLiveNarration('on', undefined)).toBe(true);
     expect(resolveLiveNarration('0', true)).toBe(false);
-    expect(resolveLiveNarration('banana', true)).toBe(false);
+    expect(resolveLiveNarration('off', undefined)).toBe(false);
   });
-  it('config enables when env is unset', () => {
+  it('config decides when env is unset', () => {
     expect(resolveLiveNarration(undefined, true)).toBe(true);
+    expect(resolveLiveNarration(undefined, false)).toBe(false);
+  });
+  it('ignores an unrecognized env value instead of overriding config', () => {
+    expect(resolveLiveNarration('banana', false)).toBe(false);
+    expect(resolveLiveNarration('banana', undefined)).toBe(true);
   });
 });
 

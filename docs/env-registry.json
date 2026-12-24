@@ -1117,11 +1117,11 @@
     },
     {
       "name": "AFK_NARRATE_ENABLED",
-      "description": "Enable the live narration line in the interactive REPL: during a long turn the suggestion model periodically writes a one-line summary of what the agent is doing, shown on the spinner row, in the terminal tab title, and in the peer presence file. Off by default. Set to 1/true/yes/on to enable. Overrides interactive.liveNarration. Uses the same small model as ghost text (AFK_SUGGEST_MODEL).",
+      "description": "Override for the live narration line in the interactive REPL: during a long turn the suggestion model periodically writes a one-line summary of what the agent is doing, shown on the spinner row, in the terminal tab title, and in the peer presence file. On by default. Set to 0/false/no/off to disable. Overrides interactive.liveNarration. Uses the same small model as ghost text (AFK_SUGGEST_MODEL).",
       "type": "boolean",
       "required": false,
-      "default": "0",
-      "example": "1",
+      "default": "1",
+      "example": "0",
       "category": "model"
     },
     {

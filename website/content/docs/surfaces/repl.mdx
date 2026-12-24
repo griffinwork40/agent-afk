@@ -194,7 +194,7 @@ If the engine was disabled at startup, `/ghost on` cannot create it mid-session.
 
 During a long turn, AFK can ask the same small model that writes ghost text for a one-line summary of what the agent is doing, such as "Tracing why the retry layer double-counts usage". The line replaces the tool verb on the spinner row, is appended to the terminal tab title, and is published as `activity.narration` in the session's presence record so `list_sessions` can show it to peer sessions.
 
-It is off by default. Turn it on with `AFK_NARRATE_ENABLED=1` or set `interactive.liveNarration` to `true` in `afk.config.json`; the environment variable wins when both are set. The model is the ghost text model, so `AFK_SUGGEST_MODEL` changes it too. Narration works even when ghost text is disabled.
+It is on by default. Turn it off by setting `interactive.liveNarration` to `false` in `afk.config.json`. `AFK_NARRATE_ENABLED=0` also turns it off, and the environment variable wins when both are set. The model is the ghost text model: a small Claude model in Claude sessions, and the session's own model with other providers. Set `AFK_SUGGEST_MODEL` to use a different one for both. Narration works even when ghost text is disabled.
 
 Narration follows tool activity. A call can be triggered when the turn reaches 15 seconds, when a tool starts, and when a tool finishes. Calls are spaced at least 20 seconds apart, one at a time, with a short timeout and a cap of 500 per session. A trigger that arrives too early is held for the earliest allowed moment, so a single long tool call such as a test run or a subagent dispatch is described within about 20 seconds of starting. No call is made unless a tool has started or finished since the last one.
 

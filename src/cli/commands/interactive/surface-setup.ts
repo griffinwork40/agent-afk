@@ -96,7 +96,7 @@ export async function setupSurface(
     onRecord: buildSuggestionJournalRecorder(ctx.session),
   });
 
-  // Live narration line (default off; see repl-narration.ts). Built for every
+  // Live narration line (default on; see repl-narration.ts). Built for every
   // TTY REPL so the toggle is read per turn; it makes no model calls while off.
   const narrator = createReplNarrator(ctx);
   ctx.narrator = narrator;

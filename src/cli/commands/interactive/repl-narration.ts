@@ -13,10 +13,15 @@ import { setReplTitleNarration } from '../../_lib/repl-terminal-title.js';
 import { createLiveNarrator, type LiveNarrator } from '../../narration/live-narrator.js';
 import type { InteractiveCtx } from './shared.js';
 
-/** Precedence: `AFK_NARRATE_ENABLED` env > `interactive.liveNarration` > default OFF. */
+/**
+ * Precedence: `AFK_NARRATE_ENABLED` env > `interactive.liveNarration` > default ON.
+ * An unrecognized env value is ignored, so a typo never overrides a config opt-out.
+ */
 export function resolveLiveNarration(envRaw: string | undefined, jsonVal: boolean | undefined): boolean {
-  if (envRaw !== undefined && envRaw.trim() !== '') return /^(1|true|yes|on)$/i.test(envRaw.trim());
-  return jsonVal === true;
+  const raw = envRaw?.trim() ?? '';
+  if (/^(0|false|no|off)$/i.test(raw)) return false;
+  if (/^(1|true|yes|on)$/i.test(raw)) return true;
+  return jsonVal !== false;
 }
 
 /** The ctx fields for the JSON-tier REPL toggles (ghost text, live narration); unset keys are omitted. */
