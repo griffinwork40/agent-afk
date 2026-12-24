@@ -34,6 +34,7 @@ import {
   type OneShotLabel,
   type OneShotStopReason,
 } from '../../providers/shared/one-shot-router.js';
+import { capForModel } from './_output-cap.js';
 
 /** Tier used when no default model is configured (matches `getModel()`'s own default). */
 const FALLBACK_MODEL = DEFAULT_MODEL_FALLBACK;
@@ -191,11 +192,9 @@ async function modelCompleteImpl(
   if (reply.trim() === '') {
     return { content: `(empty reply; try a larger max_tokens if this is a reasoning model)${truncNote}${footer}` };
   }
-  if (reply.length > MAX_REPLY_CHARS) {
-    return {
-      content: `${reply.slice(0, MAX_REPLY_CHARS)}\n… [truncated at ${MAX_REPLY_CHARS} chars]${truncNote}${footer}`,
-      truncated: true,
-    };
+  const { content: cappedReply, truncated } = capForModel(reply);
+  if (truncated) {
+    return { content: `${cappedReply}${truncNote}${footer}`, truncated: true };
   }
   return { content: `${reply}${truncNote}${footer}` };
 }

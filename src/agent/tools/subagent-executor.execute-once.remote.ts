@@ -26,8 +26,8 @@ import type { ToolResult } from './types.js';
 import {
   isRemoteRun,
   neutraliseRemoteOutput,
-  MAX_REPLY_CHARS,
 } from './handlers/remote-agent.js';
+import { capForModel } from './handlers/_output-cap.js';
 import { annotateIfIncomplete, incompleteToolResultFields } from '../subagent/result.js';
 import { loadHosts, resolveHost } from '../../remote/hosts.js';
 import { readUnlockPassword } from '../../remote/keychain-unlock.js';
@@ -82,10 +82,7 @@ export function formatRemoteOutcome(
     outcome.message.trim() === ''
       ? '(remote agent finished with an empty reply)'
       : outcome.message;
-  const truncated = rawReply.length > MAX_REPLY_CHARS;
-  const clipped = truncated
-    ? `${rawReply.slice(0, MAX_REPLY_CHARS)}\n… [truncated at ${MAX_REPLY_CHARS} chars]`
-    : rawReply;
+  const { content: clipped, truncated } = capForModel(rawReply);
   // Annotate the reply if the remote child ended with an incomplete stop reason
   // (soft deadline, content-safety refusal, etc.) so the parent model does not
   // treat the partial text as a final answer (#5548 L3-03).
