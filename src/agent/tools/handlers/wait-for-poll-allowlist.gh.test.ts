@@ -107,3 +107,81 @@ describe('wait_for gh watch/web and workflow run refusals', () => {
     expect(execSync).toHaveBeenCalled();
   });
 });
+
+// Issue #5974 item 1: X-HTTP-Method-Override header smuggling
+describe('wait_for gh api method-override header refusal', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(execSync).mockReturnValue(Buffer.from(''));
+  });
+
+  it.each([
+    'gh api repos/o/r -H "X-HTTP-Method-Override: POST"',
+    'gh api repos/o/r --header "X-HTTP-Method-Override: DELETE"',
+    'gh api repos/o/r -H "x-http-method-override: PATCH"',
+  ])('refuses method-override header: %s', (command) => {
+    const result = evaluateCommand({ type: 'command', command });
+    expect(result.met).toBe(false);
+    expect(result.data?.['blocked']).toBe(true);
+    expect(execSync).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'gh api repos/o/r -H "Accept: application/vnd.github+json"',
+    'gh api repos/o/r --header "Authorization: bearer token"',
+  ])('still allows safe headers: %s', (command) => {
+    const result = evaluateCommand({ type: 'command', command });
+    expect(result.data?.['blocked']).toBeUndefined();
+    expect(execSync).toHaveBeenCalled();
+  });
+});
+
+// Issue #5974 item 2: graphql endpoint with URL fragment
+describe('wait_for gh api graphql fragment bypass', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(execSync).mockReturnValue(Buffer.from(''));
+  });
+
+  it.each([
+    'gh api https://api.github.com/graphql#',
+    'gh api https://api.github.com/graphql#fragment',
+    'gh api /graphql#',
+    'gh api graphql#fragment',
+  ])('refuses graphql endpoint with fragment: %s', (command) => {
+    const result = evaluateCommand({ type: 'command', command });
+    expect(result.met).toBe(false);
+    expect(result.data?.['blocked']).toBe(true);
+    expect(execSync).not.toHaveBeenCalled();
+  });
+});
+
+// Issue #5974 item 4: global -R/--repo flag before subcommand
+describe('wait_for gh global -R/--repo flag', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(execSync).mockReturnValue(Buffer.from(''));
+  });
+
+  it.each([
+    'gh -R o/r pr view 1',
+    'gh --repo o/r pr view 1',
+    'gh --repo=o/r run view 123 --json status',
+    'gh -R o/r issue list --json number',
+  ])('allows global repo flag: %s', (command) => {
+    const result = evaluateCommand({ type: 'command', command });
+    expect(result.data?.['blocked']).toBeUndefined();
+    expect(execSync).toHaveBeenCalled();
+  });
+
+  it.each([
+    'gh -R o/r run watch 123',
+    'gh --repo o/r workflow run deploy.yml',
+    'gh -R o/r pr checks 1 --watch',
+  ])('still refuses disallowed commands with global repo flag: %s', (command) => {
+    const result = evaluateCommand({ type: 'command', command });
+    expect(result.met).toBe(false);
+    expect(result.data?.['blocked']).toBe(true);
+    expect(execSync).not.toHaveBeenCalled();
+  });
+});

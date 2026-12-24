@@ -32,7 +32,7 @@ export function buildEpisodeFromFacet(sessionId: string): EpisodeRecord | null {
     const facet = getOrDeriveFacet(sessionId);
     if (!facet) return null;
 
-    const goal = facet.underlying_goal || facet.first_prompt.slice(0, 200) || 'Unknown goal';
+    const goal = facet.underlying_goal || facet.first_prompt || 'Unknown goal';
     const outcome = facet.primary_success || facet.outcome || 'Unknown outcome';
 
     // Build approach from skills, commands, and top tools
@@ -57,13 +57,6 @@ export function buildEpisodeFromFacet(sessionId: string): EpisodeRecord | null {
     // Tags from goal_categories keys
     const tags = Object.keys(facet.goal_categories).slice(0, 5);
 
-    // Narrative: deterministic combination of goal + approach + outcome
-    const narrative = [
-      goal.slice(0, 100),
-      approach.slice(0, 100),
-      outcome.slice(0, 100),
-    ].join('. ') + '.';
-
     return {
       sessionId,
       // source: read from the facet's first-class surface field (#4645).
@@ -86,7 +79,6 @@ export function buildEpisodeFromFacet(sessionId: string): EpisodeRecord | null {
       openQuestions: [],
       filesKey: facet.evidence_pointers.slice(0, 5),
       tags,
-      narrative,
       synthesizedAt: new Date().toISOString(),
     };
   } catch {

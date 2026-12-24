@@ -3,6 +3,13 @@
 Full per-version change log for `FACET_VERSION` in `src/agent/facets/schema.ts`.
 Consumers should filter on `facet_version >= N` to guard against older cached facets.
 
+## v17 (#6020)
+
+Derivation only; no field added or removed. `underlying_goal` and `first_prompt`
+now hold the whole first user prompt instead of the first 1,000 characters.
+Earlier cached facets may still carry the truncated form; re-derive to get the
+full text.
+
 ## v16 (#4912)
 
 Derivation only; no field added or removed.
