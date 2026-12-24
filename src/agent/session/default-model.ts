@@ -36,7 +36,9 @@ import type { AgentModelInput } from '../types.js';
  * which is Claude Opus on an unconfigured install. It is the rebindable TIER,
  * not the fixed `'opus'` alias, so rebinding `models.large` moves the default
  * session model with it. Default subagents stay on `medium` (see
- * `getDefaultSubagentModel`), so forks do not inherit the pricier default.
+ * `getDefaultSubagentModel`), so forks do not inherit the pricier default. The
+ * exception is a `large` rebound to a non-Claude model: such parents pass their
+ * own model to forks unless `models.subagent` is set.
  */
 export const DEFAULT_MODEL_FALLBACK = 'large';
 

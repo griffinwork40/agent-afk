@@ -16,7 +16,8 @@ interface ModelRow {
   id: string;
   name: string;
   aliases: string[];
-  has1m: boolean;
+  /** Selectable id of the 1M variant; not always `${id}_1m`. */
+  oneMId?: string;
 }
 
 interface ModelGroup {
@@ -135,29 +136,29 @@ function GenericChoiceDialog({ sessionId, request, onAnswered }: ChoiceDialogPro
   );
 }
 
-// ── Model alias chip strip (max 2 visible + overflow count) ──────────────
+// ── Model alias chip strip (max 2 aliases + 1M + overflow count) ──────────────
 
 const MAX_VISIBLE_CHIPS = 2;
 
 function ModelAliasChips({
   aliases,
-  has1m,
+  oneMId,
   selectedAlias,
-  rowId,
   onSelect,
 }: {
   aliases: string[];
-  has1m: boolean;
+  oneMId: string | undefined;
   selectedAlias: string;
-  rowId: string;
   onSelect: (alias: string) => void;
 }) {
-  const allChips: Array<{ key: string; label: string; alias: string }> = [
-    ...aliases.map((a) => ({ key: a, label: a, alias: a })),
-    ...(has1m ? [{ key: `${rowId}_1m`, label: '1M', alias: `${rowId}_1m` }] : []),
+  // The overflow count is not clickable, so the 1M variant gets its own chip
+  // instead of competing with the aliases for a visible place.
+  const names = aliases.filter((a) => !a.endsWith('_1m'));
+  const visible: Array<{ key: string; label: string; alias: string }> = [
+    ...names.slice(0, MAX_VISIBLE_CHIPS).map((a) => ({ key: a, label: a, alias: a })),
+    ...(oneMId !== undefined ? [{ key: oneMId, label: '1M', alias: oneMId }] : []),
   ];
-  const visible = allChips.slice(0, MAX_VISIBLE_CHIPS);
-  const overflow = allChips.length - MAX_VISIBLE_CHIPS;
+  const overflow = names.length - MAX_VISIBLE_CHIPS;
   return (
     <span className="ml-2 flex shrink-0 items-center gap-1">
       {visible.map(({ key, label, alias }) => (
@@ -308,13 +309,12 @@ function ModelPickerDialog({ sessionId, request, onAnswered, groups, currentMode
                           </span>
                         )}
                       </span>
-                      {/* Alias chips — capped at 2 visible + "+N" overflow chip so the
+                      {/* Alias chips — capped at 2 aliases + 1M + "+N" overflow chip so the
                           model name is never pushed off-screen on narrow viewports. */}
                       <ModelAliasChips
                         aliases={row.aliases}
-                        has1m={row.has1m}
+                        oneMId={row.oneMId}
                         selectedAlias={selectedAlias}
-                        rowId={row.id}
                         onSelect={(a) => { setSelectedAlias(a); }}
                       />
                     </button>
@@ -377,7 +377,6 @@ export function ChoiceDialog({ sessionId, request, onAnswered }: ChoiceDialogPro
         id: o.value,
         name: modelLabels[o.value] ?? o.label,
         aliases: [o.value],
-        has1m: false,
       })),
     }];
     return (

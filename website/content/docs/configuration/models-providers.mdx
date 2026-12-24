@@ -317,6 +317,10 @@ export AFK_EFFORT=medium          # low | medium | high | xhigh | max
 as an effort hint (model-gated; ignored where unsupported). Both can also be
 set per-call with `--thinking` and `--effort` flags.
 
+Claude Opus 5.5 and later always think, so `AFK_THINKING=disabled` (or
+`--thinking disabled`) is an error on the default model. To run with thinking
+off, also choose a model that allows it, for example `AFK_MODEL=sonnet`.
+
 **OpenAI o-series reasoning effort.** For o-series models (`o1`, `o3`, `o3-mini`,
 `o4`, and `provider/o*` IDs), `AFK_EFFORT` maps to the OpenAI `reasoning_effort`
 parameter: `low` → `low`, `medium` → `medium`, and `high`/`xhigh`/`max` → `high`.

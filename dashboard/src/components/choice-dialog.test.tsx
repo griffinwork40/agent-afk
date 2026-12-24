@@ -12,6 +12,28 @@ it('shows resolved catalogue labels in the model choice dialog', async () => {
   expect(await screen.findByRole('radio', { name: 'haiku · Claude Haiku 5.5' })).toBeTruthy();
 });
 
+it.each([
+  { pick: 'the row', click: () => screen.getByRole('radio', { name: 'Claude Opus 5.6' }), value: 'large' },
+  { pick: 'the 1M chip', click: () => screen.getByText('1M'), value: 'opus_1m' },
+])('model picker: clicking $pick submits $value', async ({ click, value }) => {
+  vi.mocked(apiFetch).mockResolvedValue({
+    default: 'large',
+    groups: [{ label: 'Anthropic', rows: [
+      { id: 'large', name: 'Claude Opus 5.6', aliases: ['large', 'opus', 'opus_1m'], oneMId: 'opus_1m' },
+      { id: 'sonnet', name: 'Claude Sonnet 4.6', aliases: ['sonnet', 'medium'] },
+    ] }],
+  });
+  const done = vi.fn();
+  render(<ChoiceDialog sessionId="one" onAnswered={done} request={{ corrId: 'model', title: 'Select model', default: 'sonnet', options: [{ value: 'sonnet', label: 'sonnet' }] }} />);
+  await screen.findByRole('radio', { name: 'Claude Opus 5.6' });
+  fireEvent.click(click());
+  fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+  await waitFor(() => expect(done).toHaveBeenCalledOnce());
+  expect(apiFetch).toHaveBeenLastCalledWith('/api/sessions/one/choices/model', {
+    method: 'POST', body: JSON.stringify({ value }),
+  });
+});
+
 const request = {
   corrId: 'corr / 1', title: 'Pick a revision', cancellable: true,
   default: 'two',

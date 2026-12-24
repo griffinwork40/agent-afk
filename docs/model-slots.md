@@ -174,7 +174,8 @@ tier names (`local`/`small`/`medium`/`large`) and your custom names follow the
 bindings. (Before this split, `sonnet` was a mere alias for the `medium` tier,
 so rebinding `medium` silently hijacked the `sonnet` handle.) The default session
 model is the `large` tier, so rebinding `large` changes it; the default subagent
-model is the `medium` tier.
+model is the `medium` tier, unless the session runs a non-Claude model: then
+subagents use the session's model unless `models.subagent` is set.
 
 ## Selecting a model
 

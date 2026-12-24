@@ -55,7 +55,7 @@ describe('routes.models', () => {
         handleListModels(res, launch);
         const { models, groups } = json().body as {
           models: Array<{ id: string; label: string }>;
-          groups: Array<{ rows: Array<{ id: string; aliases: string[]; has1m: boolean }> }>;
+          groups: Array<{ rows: Array<{ id: string; aliases: string[]; oneMId?: string }> }>;
         };
         const ids = models.map((m) => m.id);
         expect(ids).toContain(launch);
@@ -65,12 +65,21 @@ describe('routes.models', () => {
         }
         const rows = groups.flatMap((g) => g.rows);
         expect(rows.some((r) => r.aliases.includes(launch))).toBe(true);
-        // The dialog builds its 1M chip as `${row.id}_1m`.
-        for (const r of rows.filter((x) => x.has1m)) {
-          expect(resolveModelInput(`${r.id}_1m`), r.id).not.toBe(`${r.id}_1m`);
-        }
+        const opusRow = rows.find((r) => r.aliases.includes('opus'));
+        expect(opusRow?.oneMId).toBe('opus_1m');
       },
     );
+
+    it('a launch tier owns its row, so picking the row keeps the slot overrides', () => {
+      const { res, json } = makeRes();
+      handleListModels(res, 'large');
+      const { groups } = json().body as {
+        groups: Array<{ rows: Array<{ id: string; aliases: string[] }> }>;
+      };
+      const row = groups.flatMap((g) => g.rows).find((r) => r.aliases.includes('large'));
+      expect(row?.id).toBe('large');
+      expect(row?.aliases.slice(0, 2)).toEqual(['large', 'opus']);
+    });
 
     it('returns 200', () => {
       const { res, json } = makeRes();

@@ -290,7 +290,7 @@ export const MODEL_TIERS_ENV_REGISTRY = [
   },
   {
     name: 'AFK_THINKING',
-    description: 'Extended-thinking mode. Accepts adaptive | disabled | max | enabled:<N> | enabled:max. Defaults to the model-appropriate mode when unset (adaptive on current models).',
+    description: 'Extended-thinking mode. Accepts adaptive | disabled | max | enabled:<N> | enabled:max. Defaults to the model-appropriate mode when unset (adaptive on current models). `disabled` is an error on always-adaptive models, including the default Claude Opus; pair it with AFK_MODEL=sonnet.',
     type: 'string',
     required: false,
     default: 'adaptive',
