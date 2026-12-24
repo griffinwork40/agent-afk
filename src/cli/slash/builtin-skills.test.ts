@@ -97,6 +97,14 @@ beforeEach(() => {
   vi.mocked(runPreflight).mockResolvedValue(null);
 });
 
+it('makeImmediateHandler forwards the typed line to presence', async () => {
+  const { ctx } = makeCtx(fakeSession());
+  ctx.startPresenceTurn = vi.fn(() => () => {});
+  const cmd = makeImmediateHandler({ name: 'mint', description: 'Mint', handler: async () => undefined });
+  await cmd.handler(ctx, 'effective args', undefined, '/alias   typed line');
+  expect(ctx.startPresenceTurn).toHaveBeenCalledExactlyOnceWith('/alias   typed line');
+});
+
 describe('makeImmediateHandler metadata', () => {
   it('populates usage from argumentHint so /help and tab-completion match plugin parity', () => {
     const skill: SkillMetadata = {

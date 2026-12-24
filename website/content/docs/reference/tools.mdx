@@ -254,7 +254,7 @@ List the contents of a directory. Returns filenames annotated with type (directo
 
 ### `extract_document`
 
-Extract text from binary document formats that `read_file` rejects. Supports `.docx`, `.xlsx`, `.pptx`, `.pdf` (requires `pdftotext`), and `.zip`. Office formats need no external converter. PDF extraction requires `pdftotext` from poppler-utils. Extraction has a 4 MB decompression cap, ZIP path containment, and no shell execution. Output is capped at 512 KB.
+Extract text from binary document formats that `read_file` rejects. Supports `.docx`, `.xlsx`, `.pptx`, `.pdf` (requires `pdftotext`), and `.zip`. Office formats need no external converter. PDF extraction requires `pdftotext` from poppler-utils. Extraction has a 4 MB decompression cap, ZIP path containment, and no shell execution. Output is capped at 512 KB; larger documents are truncated with a head+tail marker showing how many bytes were elided.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

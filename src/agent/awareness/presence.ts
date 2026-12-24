@@ -183,7 +183,8 @@ export interface PresenceFileInfo {
   /**
    * What this session is (or was last) working on. Written at REPL turn
    * boundaries by `src/agent/awareness/presence.activity.ts`. Optional/additive:
-   * absent for sessions on non-REPL surfaces, or before the first turn ends.
+   * absent for sessions on non-REPL surfaces, or before the first turn is recorded
+   * (normally at turn start, once the session has initialized).
    *
    * `promptHead` is sourced from the RAW user-typed text BEFORE peer-message or
    * background-subagent-result injections are prepended — injected text never
@@ -192,10 +193,11 @@ export interface PresenceFileInfo {
    * ended before a session id was minted and no raw text was supplied to
    * setPresenceActivityTurnEnd.
    *
-   * `turns` is seeded from `ctx.stats.totalTurns` after each turn completes,
+   * `turns` is seeded from `ctx.stats.totalTurns` when each turn ends,
    * so it survives resume (stats.totalTurns is restored from the stored session
    * while a plain increment would reset to 1). `lastTurnEndedAt` is when the
-   * most recent turn finished. Both update at turn end; `promptHead` updates at
+   * most recent turn ended, even if it was interrupted or failed; `turns` counts
+   * completed turns only. Both update at turn end; `promptHead` updates at
    * turn start so a busy session shows what it is working on RIGHT NOW.
    */
   activity?: PresenceActivity;
@@ -442,6 +444,9 @@ export async function touchPresenceHeartbeat(
  * sibling modules (`presence.peer.ts`) that add fields: routing through here
  * keeps every writer in ONE queue, so their read-modify-write cycles can never
  * drop each other's mutations. No-op when the file is absent. Never throws.
+ *
+ * Match the heartbeat's guarded atomic write so an unlink outside the queue
+ * (such as process exit cleanup) prevents a pending patch from committing.
  */
 export async function patchPresenceFile(
   sessionId: string,
@@ -452,16 +457,11 @@ export async function patchPresenceFile(
       const filePath = presenceFilePath(sessionId);
       const parsed = JSON.parse(await readFile(filePath, 'utf8')) as PresenceFileInfo;
       patch(parsed);
-      // Non-atomic writeFile is deliberate here. The PR that introduced this
-      // function (#2869) intentionally limited atomic writes to updatePresenceCwd,
-      // where the worktree-sweep guard requires crash-safety. All patchPresenceFile
-      // callers — setPresenceBlocked (presence.ts), setPresenceName,
-      // setPresenceNameIfUnset, setPresenceTurnState, setPresencePeerInbox
-      // (presence.peer.ts), setPresenceActivityPromptHead,
-      // setPresenceActivityTurnEnd (presence.activity.ts) — are best-effort
-      // markers where a partial write is equally harmless — if the process dies
-      // mid-write the presence file is removed at cleanup anyway.
-      await writeFile(filePath, JSON.stringify(parsed, null, 2), { encoding: 'utf8', mode: 0o600 });
+      await atomicWriteFileAsync(filePath, JSON.stringify(parsed, null, 2), {
+        mode: 0o600,
+        mkdirp: false,
+        commitGuard: () => existsSync(filePath),
+      });
     } catch {
       // Best-effort — presence is non-critical.
     }

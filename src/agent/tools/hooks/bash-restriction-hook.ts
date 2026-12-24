@@ -87,7 +87,7 @@ import { isProvablyReadOnly } from './bash-restriction-hook.readonly-gate.js';
 import { EXACT_REF_TAIL, scrubSshPubKeyRefs } from './bash-restriction-hook.pubkey-scrub.js';
 import { safeRealpath } from '../handlers/write-denylist.js';
 import { decidePathAccess } from '../handlers/path-policy.js';
-import { buildSensitiveRootCandidates } from './bash-restriction-hook.policy.js';
+import { buildSensitiveRootCandidates, selectRestrictedSubstrings } from './bash-restriction-hook.policy.js';
 
 /**
  * Factory. Returns a synchronous `HookHandler`. Bash restriction is mostly
@@ -168,10 +168,12 @@ export function createBashRestrictionHook() {
     const scanned = scrub
       ? scrubSshPubKeyRefs(scrubAllowlistedRefs(normalized, home, afkHome), home)
       : normalized;
-    const restrictedSubstrings =
-      grantManager !== undefined && !headless
-        ? deriveRestrictedSubstrings(grantManager.getGrants())
-        : headlessRestrictedSubstrings();
+    const restrictedSubstrings = selectRestrictedSubstrings(
+      grantManager,
+      headless,
+      deriveRestrictedSubstrings,
+      headlessRestrictedSubstrings,
+    );
 
     // Restricted-root substring check.
     // The check is intentionally crude: literal `scanned.includes` against
