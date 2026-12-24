@@ -46,16 +46,27 @@ describe('failed-auth rate limiter on /api/*', () => {
     expect(statuses.slice(5)).toEqual([429, 429, 429]);
   });
 
-  it('does not rate-limit authenticated /api/* traffic', async () => {
+  it('does not count authenticated /api/* traffic against the budget', async () => {
     handle = await startWebServer({ port: 0, failedAuthWindow: 60_000, failedAuthMax: 5 });
     const h = handle;
-    // Exhaust failed-auth budget first.
-    await hitWithBadToken(h, 6);
-    // Authenticated request must still succeed.
+    for (let i = 0; i < 10; i++) {
+      const ok = await fetch(url(h, '/api/sessions'), { headers: { authorization: `Bearer ${h.token}` } });
+      await ok.arrayBuffer();
+      expect(ok.status).toBe(200);
+    }
+    // Budget is untouched: the next 5 failures are still plain 401s.
+    expect(await hitWithBadToken(h, 5)).toEqual([401, 401, 401, 401, 401]);
+  });
+
+  it('rejects a correct token with 429 once the budget is spent (no 429-vs-200 oracle)', async () => {
+    handle = await startWebServer({ port: 0, failedAuthWindow: 60_000, failedAuthMax: 5 });
+    const h = handle;
+    await hitWithBadToken(h, 5); // exactly exhaust
     const res = await fetch(url(h, '/api/sessions'), {
       headers: { authorization: `Bearer ${h.token}` },
     });
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).not.toBeNull();
   });
 
   it('429 response includes Retry-After header', async () => {

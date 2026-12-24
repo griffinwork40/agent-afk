@@ -74,9 +74,9 @@ export class RateLimiter {
  * transports to stay under each individual threshold.
  *
  * Usage:
- *   if (!failedAuthLimiter.recordFailure(ip)) {
- *     // respond 429, include Retry-After
- *   }
+ *   if (failedAuthLimiter.isBlocked(ip)) // respond 429 before checking credentials
+ *   ...on auth failure:
+ *   if (!failedAuthLimiter.recordFailure(ip)) // respond 429, include Retry-After
  */
 const FAILED_AUTH_WINDOW_MS = 60_000;
 const FAILED_AUTH_MAX_FAILURES = 20;
@@ -108,6 +108,17 @@ export class FailedAuthLimiter {
     }
     entry.count++;
     return entry.count <= this.maxFailures;
+  }
+
+  /**
+   * True when `ip` has already spent its failed-auth budget in the current
+   * window. Callers check this BEFORE evaluating credentials so a locked-out
+   * client gets 429 even with a correct token (no 429-vs-200 oracle).
+   */
+  isBlocked(ip: string): boolean {
+    const entry = this.store.get(ip);
+    if (!entry || Date.now() - entry.windowStart > this.windowMs) return false;
+    return entry.count >= this.maxFailures;
   }
 
   /** Milliseconds until the window resets for `ip`. 0 when not rate-limited. */

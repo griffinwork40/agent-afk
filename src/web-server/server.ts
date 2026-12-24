@@ -13,7 +13,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources';
 import { checkBind, mintToken, originAllowed } from './auth.js';
 import { UserStore, defaultUserStorePath } from './user-store.js';
-import { isJwtAuthEnabled, authenticateRequest } from './auth-jwt.js';
+import { isJwtAuthEnabled } from './auth-jwt.js';
 import { env } from '../config/env.js';
 import { dispatchAuthRoutes } from './server.auth-routes.js';
 import { serveStatic, type StaticAuth } from './static-assets.js';
@@ -50,7 +50,7 @@ import { handleRewind } from './routes.rewind.js';
 import { resumeStoredSessionById } from './session-owner.lifecycle.js';
 import { wireWsTransport } from './ws-transport.js';
 import { RateLimiter, FailedAuthLimiter } from './rate-limit.js';
-import { rejectFailedAuth, type FailedAuthOptions } from './server.auth-failure.js';
+import { authenticateWithBudget, type FailedAuthOptions } from './server.auth-failure.js';
 
 import { readBody } from './server.body.js';
 import { HttpError } from './http-error.js';
@@ -369,11 +369,9 @@ async function dispatch(
   if (authLimiter && await dispatchAuthRoutes(req, res, path, method, userStore, jwtSecret, auth, authLimiter)) return;
 
   // ---- auth: bearer or JWT required on every API route -------------------
-  const authResult = authenticateRequest(header(req, 'authorization'), auth.token, jwtSecret);
-  if (!authResult.authenticated) {
-    rejectFailedAuth(res, req.socket?.remoteAddress ?? 'unknown', failedAuthLimiter);
-    return;
-  }
+  // Budget is checked before the credential is evaluated (no 429-vs-200 oracle).
+  const authResult = authenticateWithBudget(req, res, auth.token, jwtSecret, failedAuthLimiter);
+  if (!authResult) return;
   // Thread userId from JWT through to downstream handlers for audit (fix #6).
   // Stored on authResult.userId; available to route handlers that need it for
   // session metadata (e.g. handleCreateSession for new-session audit trail).
