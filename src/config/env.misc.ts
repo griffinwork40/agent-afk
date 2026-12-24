@@ -326,7 +326,6 @@ export const MISC_ENV_REGISTRY = [
     category: 'misc',
   },
 
-
   // ── Skill manifest ────────────────────────────────────────────────────────
   {
     name: 'AFK_SKILLS_MANIFEST_ALWAYS',

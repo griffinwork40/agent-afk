@@ -59,7 +59,6 @@ export interface ResetStateHost {
   pasteStartCursor: number;
   readonly pasteRegistry: Map<string, string>;
   clipboardFailureMsg: string | null;
-  clipboardCopyMsg: string | null;
   modeNotice: string | null;
   pendingChordKey: string | undefined;
   readonly autocompleteState?: AutocompleteState;
@@ -155,7 +154,6 @@ export function resetState(self: ResetStateHost): void {
   self.pasteStartCursor = 0;
   self.pasteRegistry.clear();
   self.clipboardFailureMsg = null;
-  self.clipboardCopyMsg = null;
   self.modeNotice = null;
   // Clear any pending chord leader — a stale Ctrl+X arm must not survive
   // a disarm/rearm cycle (new turn, test reset, session swap).

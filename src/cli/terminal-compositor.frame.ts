@@ -85,8 +85,6 @@ export interface FrameHost {
   readonly spinnerController: SpinnerController;
   attachments: ImageAttachment[];
   clipboardFailureMsg: string | null;
-  /** Transient "✂ N chars" copy-count notice (AFK_COPY_COUNT_INDICATOR). */
-  clipboardCopyMsg: string | null;
   /** Transient Shift+Tab mode notice (terminal-compositor.mode-notice.ts). */
   modeNotice: string | null;
   // ── committed-band tracking (mutated by preserveRowsBeforeFrameRender) ──
@@ -187,7 +185,6 @@ export function repaint(self: FrameHost): void {
   }
   const inputLine = self.renderInputLine();
   const clipboardRef = { value: self.clipboardFailureMsg };
-  const clipboardCopyRef = { value: self.clipboardCopyMsg };
   const chrome = gatherChromeRows(
     self.overlay,
     self.spinnerController,
@@ -195,10 +192,8 @@ export function repaint(self: FrameHost): void {
     clipboardRef,
     self.stdout.columns ?? 80,
     self.modeNotice,
-    clipboardCopyRef,
   );
   self.clipboardFailureMsg = clipboardRef.value;
-  self.clipboardCopyMsg = clipboardCopyRef.value;
   const dropdownRows = self.renderDropdownRows();
   const hintRow = self.renderHintRow();
   const layout = computeViewportLayout(
@@ -290,7 +285,6 @@ function repaintPickerFrame(self: FrameHost): void {
   if (!self.logUpdate || !self.pickerController) return;
   const pickerRows = [...self.pickerController.renderRows()];
   const clipboardRef = { value: self.clipboardFailureMsg };
-  const clipboardCopyRef = { value: self.clipboardCopyMsg };
   const chrome = gatherChromeRows(
     self.overlay,
     self.spinnerController,
@@ -298,10 +292,8 @@ function repaintPickerFrame(self: FrameHost): void {
     clipboardRef,
     self.stdout.columns ?? 80,
     self.modeNotice,
-    clipboardCopyRef,
   );
   self.clipboardFailureMsg = clipboardRef.value;
-  self.clipboardCopyMsg = clipboardCopyRef.value;
   const layout = computePickerViewportLayout(
     chrome,
     pickerRows.length,

@@ -25,6 +25,7 @@ import { forkJournal } from '../../../agent/journal/index.js';
 import { formatResumeCommand } from '../../resume-command.js';
 import { copyToClipboard } from '../../clipboard.js';
 import { trySpawnTab, type SpawnOutcome, type TerminalKind } from '../../terminal-spawn/index.js';
+import { showCopyCountNotice } from '../copy-count-notice.js';
 import type { SlashCommand, SlashContext } from '../types.js';
 import { errorMessage } from '../../../utils/errors.js';
 
@@ -123,18 +124,12 @@ export const forkCmd: SlashCommand = {
     const interactive = typeof ctx.requestResume === 'function' && process.stdout.isTTY === true;
     const spawn = trySpawnTab({ forkId: id, model: ctx.stats.model, cwd, interactive });
     const copied = !spawn.spawned && interactive && copyToClipboard(command);
-    if (copied) {
-      const compositor = ctx.getCompositor?.();
-      if (compositor) {
-        compositor.clipboardCopyMsg = `✂ ${command.length.toLocaleString()} chars`;
-        compositor.repaint();
-      }
-    }
 
     ctx.out.success(palette.success('Forked') + palette.dim(`  ${path}`));
     ctx.out.line();
     for (const line of forkSpawnLines(spawn, command, copied)) ctx.out.line(line);
     ctx.out.line();
+    if (copied) showCopyCountNotice(ctx, command);
     return 'continue';
   },
 };

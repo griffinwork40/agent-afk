@@ -19,15 +19,8 @@ import { palette } from '../../palette.js';
 import { copyToClipboard } from '../../clipboard.js';
 import { getCodeBlock, getCodeBlocks } from '../../code-block-register.js';
 import { stripMarkdown } from './copy.strip-markdown.js';
-import type { SlashCommand, SlashContext } from '../types.js';
-
-/** Set the transient copy-count notice on the compositor. */
-function notifyCopyCount(ctx: SlashContext, charCount: number): void {
-  const compositor = ctx.getCompositor?.();
-  if (!compositor) return;
-  compositor.clipboardCopyMsg = `✂ ${charCount.toLocaleString()} chars`;
-  compositor.repaint();
-}
+import { showCopyCountNotice } from '../copy-count-notice.js';
+import type { SlashCommand } from '../types.js';
 
 export const copyCmd: SlashCommand = {
   name: '/copy',
@@ -91,7 +84,7 @@ export const copyCmd: SlashCommand = {
           palette.dim(`(${label}, ${lines} line${lines === 1 ? '' : 's'})`) +
           palette.dim(' to clipboard'),
         );
-        notifyCopyCount(ctx, block.text.length);
+        showCopyCountNotice(ctx, block.text);
       } else {
         out.warn('Clipboard write failed — the block content is in /transcript.');
       }
@@ -110,7 +103,7 @@ export const copyCmd: SlashCommand = {
           palette.dim(`(${chars} chars, ${lines} line${lines === 1 ? '' : 's'})`) +
           palette.dim(' to clipboard'),
         );
-        notifyCopyCount(ctx, chars);
+        showCopyCountNotice(ctx, plain);
       } else {
         out.warn('Clipboard write failed — the full response is in /transcript.');
       }
@@ -133,7 +126,7 @@ export const copyCmd: SlashCommand = {
         palette.dim(`(${chars} chars, ${lines} line${lines === 1 ? '' : 's'})`) +
         palette.dim(' to clipboard'),
       );
-      notifyCopyCount(ctx, chars);
+      showCopyCountNotice(ctx, assistantText);
     } else {
       out.warn('Clipboard write failed — the full response is in /transcript.');
     }
