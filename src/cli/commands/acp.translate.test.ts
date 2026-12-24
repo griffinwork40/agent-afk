@@ -382,26 +382,24 @@ describe('A3: session title from first assistant message', () => {
     });
     it('emits session_info_update on the first content chunk that has a sentence, even if earlier chunks lacked one', () => {
       const st = createTranslatorState();
-      // Chunks are raw streamed tokens — no implicit space between them.
-      // The accumulated text is 'Still goingNow done. Rest follows.' and the
-      // title is extracted from the full accumulation (item 5 fix).
+      // Each chunk is scanned independently. 'Still going' has no sentence
+      // boundary, so no title fires. The next chunk 'Now done. Rest follows.'
+      // contains a sentence boundary and produces the title from that chunk alone.
       checked(emit(st, { type: 'content', content: 'Still going' }));
       const updates = checked(emit(st, { type: 'content', content: 'Now done. Rest follows.' }));
       expect(updates).toHaveLength(2);
-      expect(updates[1]).toEqual({ sessionUpdate: 'session_info_update', title: 'Still goingNow done.' });
+      expect(updates[1]).toEqual({ sessionUpdate: 'session_info_update', title: 'Now done.' });
     });
-    it('emits session_info_update when a sentence is split across two chunks', () => {
-      // Item 5: a sentence boundary that falls mid-stream (e.g. "Hello, world" in
-      // chunk 1 and ". More text." in chunk 2) previously gave no title. The
-      // accumulator now detects it.
+    it('does not emit session_info_update when neither chunk contains a complete sentence', () => {
+      // Each chunk is scanned independently. Neither 'Hello, world' nor 'and more'
+      // contains a sentence terminator, so no title fires from either chunk.
       const st = createTranslatorState();
       expect(checked(emit(st, { type: 'content', content: 'Hello, world' }))).toHaveLength(1);
       expect(st.titleEmitted).toBeUndefined();
-      const updates = checked(emit(st, { type: 'content', content: '. More text.' }));
-      expect(updates).toHaveLength(2);
-      expect(updates[1]).toEqual({ sessionUpdate: 'session_info_update', title: 'Hello, world.' });
-      expect(st.titleEmitted).toBe(true);
-      expect(st.titleAccum).toBeUndefined();
+      const updates = checked(emit(st, { type: 'content', content: ' and more' }));
+      expect(updates).toHaveLength(1);
+      expect(updates[0]).toMatchObject({ sessionUpdate: 'agent_message_chunk' });
+      expect(st.titleEmitted).toBeUndefined();
     });
     it('titleEmitted is sticky across turns — session_info_update is never re-emitted on a subsequent turn', () => {
       // A3 invariant: one title per session lifetime. Even after finishTurn resets

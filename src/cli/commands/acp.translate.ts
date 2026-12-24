@@ -165,19 +165,13 @@ export function translateOutputEvent(ev: OutputEvent, st: TranslatorState, ctx: 
       // A3: emit session_info_update with the session title on the first
       // assistant message chunk that completes a sentence. Thinking chunks
       // are skipped — only visible content shapes the conversation title.
-      // Accumulate across chunks so a sentence split at a chunk boundary
-      // (e.g. "Hello, world" + ". More.") still produces a title.
       if (chunk.type === 'content' && !st.titleEmitted) {
-        const prev = st.titleAccum ?? '';
-        const accum = prev.length < 2000 ? prev + chunk.content : prev;
-        const title = extractSessionTitle(accum);
+        const title = extractSessionTitle(chunk.content);
         if (title !== undefined) {
           st.titleEmitted = true;
-          st.titleAccum = undefined;
           const titleUpdate: SessionInfoUpdate = { sessionUpdate: 'session_info_update', title };
           return [update, titleUpdate];
         }
-        st.titleAccum = accum.length > 2000 ? accum.slice(0, 2000) : accum;
       }
       return [update];
     }
@@ -208,6 +202,9 @@ export function finishTurn(st: TranslatorState, meta?: TurnMetadata): FinishedTu
   if (typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 && Number.isFinite(cumulative + cost) && cumulative >= 0) {
     st.cumulativeCostUsd = cumulative + cost;
   } else st.costIncomplete = true;
+  // A3: clear any pending title accumulation so a partial sentence from one
+  // turn cannot bleed into the next turn's title scan.
+  st.titleAccum = undefined;
   const used = metadata?.usage?.['context_window_tokens'];
   const size = st.contextWindowSize;
   const updates: SessionUpdate[] = [];
