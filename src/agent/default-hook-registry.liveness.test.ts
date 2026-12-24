@@ -53,8 +53,6 @@ beforeEach(() => {
   vi.stubEnv('AFK_WHATIF_EPISODE', '0');
   vi.stubEnv('AFK_WHATIF_TOOL_LOG', '');
   vi.stubEnv('AFK_DISABLE_PATH_APPROVAL', '0');
-  vi.stubEnv('AFK_DISABLE_BASH_INTERPRETER_GUARD', '0');
-  vi.stubEnv('AFK_FORCE_BASH_INTERPRETER_GUARD', '0');
   elicitationRouter.uninstall();
   resetWhatifEpisodeGateForTests();
   _resetWarningForTests();
@@ -86,11 +84,11 @@ describe('default registry safety gate liveness through dispatcher initializatio
     expect(handler).not.toHaveBeenCalled();
   });
 
-  it('bash restriction receives dispatcher grants and blocks credential interpreter payloads', async () => {
+  it('bash restriction receives dispatcher grants and blocks a command naming a credential path', async () => {
     const { execute, handler } = setup('bash', confinedGrants());
     const result = await execute({ command: `python3 -c 'print("${path.join(homedir(), '.ssh', 'id_rsa')}")'` });
     expect(result.isError).toBe(true);
-    expect(result.content).toMatch(/interpreter/i);
+    expect(result.content).toMatch(/restricted path/);
     expect(handler).not.toHaveBeenCalled();
   });
 

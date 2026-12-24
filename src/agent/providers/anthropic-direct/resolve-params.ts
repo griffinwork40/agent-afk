@@ -40,6 +40,15 @@ export const isFable52 = (model: string): boolean => /(claude-)?fable-5[-.]2(?:[
  */
 export const isHaiku55 = (model: string): boolean => /(claude-)?haiku-5[-.]5(?:[-.@]|$)/.test(model);
 
+/**
+ * Claude Opus 5.6 (released 2026-12-21): adaptive thinking always on,
+ * `disabled` / `between_tools` / `enabled`+`budget_tokens` are all a 400, the
+ * server default effort is `medium`, and `temperature`/`top_p`/`top_k` must
+ * be omitted. Source: platform.claude.com models/opus-5-6/migration-guide
+ * (verified 2026-12-22).
+ */
+export const isOpus56 = (model: string): boolean => /(claude-)?opus-5[-.]6(?:[-.@]|$)/.test(model);
+
 const requiresAdaptiveThinking = (model: string): boolean =>
   isOpus47Plus(model) || /(claude-)?(opus|sonnet)-5/.test(model) || isFable51(model) || isFable52(model) || isHaiku55(model);
 
@@ -83,7 +92,7 @@ export function _resetWarnedTemperatureClampsForTest(): void {
  * (server default). Negative or non-finite values are treated as unset.
  */
 export function isNonDefaultSamplingForbiddenModel(model: string | undefined): boolean {
-  return typeof model === 'string' && (isFable51(model) || isFable52(model) || isHaiku55(model));
+  return typeof model === 'string' && (isFable51(model) || isFable52(model) || isHaiku55(model) || isOpus56(model));
 }
 
 export function resolveAnthropicTemperature(
@@ -344,13 +353,14 @@ const OPUS5_DISABLED_FORBIDDEN_EFFORTS = new Set<string>(['xhigh', 'max']);
 
 /**
  * Models where `{type:'disabled'}` thinking is unconditionally forbidden: the
- * API returns HTTP 400 at every effort level. Only Claude Opus 5.5 is documented
- * this way. This is deliberately NOT `requiresAdaptiveThinking`: that predicate
+ * API returns HTTP 400 at every effort level: Claude Opus 5.5 and 5.6 (plus
+ * Fable 5.1/5.2). This is deliberately NOT `requiresAdaptiveThinking`: that predicate
  * means "rejects `enabled`", which does not imply "rejects `disabled`" (Opus
  * 4.7/4.8 and Sonnet 5 accept `disabled`). Claude Opus 5 rejects `disabled` only
  * at xhigh/max and is handled separately via OPUS5_DISABLED_FORBIDDEN_EFFORTS.
  */
-const isAlwaysAdaptiveModel = (model: string): boolean => /(claude-)?opus-5[-.]5/.test(model) || isFable51(model) || isFable52(model);
+const isAlwaysAdaptiveModel = (model: string): boolean =>
+  /(claude-)?opus-5[-.]5/.test(model) || isOpus56(model) || isFable51(model) || isFable52(model);
 
 /**
  * Claude Sonnet 5.5 rejects `{type:'disabled'}` with HTTP 400 and replaces it
@@ -408,7 +418,7 @@ export function resolveThinkingParam(
 
     case 'disabled': {
       const m = typeof model === 'string' ? model : '';
-      // Unconditionally adaptive-only models (opus-5-5, sonnet-5, opus-4-7+):
+      // Unconditionally adaptive-only models (opus-5-5, opus-5-6, fable-5-1+):
       // the API rejects {type:'disabled'} at every effort level.
       if (m.length > 0 && isAlwaysAdaptiveModel(m)) {
         throw new Error(
@@ -433,10 +443,11 @@ export function resolveThinkingParam(
         return { type: 'between_tools' } as unknown as ThinkingConfigParam;
       }
       // Claude Opus 5 and Claude Haiku 5.5: reject {type:'disabled'} at
-      // xhigh/max effort only.
+      // xhigh/max effort only. The lookahead excludes Opus 5.5/5.6, which are
+      // handled above (always-adaptive, disabled rejected at every effort).
       if (
         m.length > 0 &&
-        (/(claude-)?opus-5(?![-.]5)/.test(m) || isHaiku55(m)) &&
+        (/(claude-)?opus-5(?![-.][56])/.test(m) || isHaiku55(m)) &&
         effort !== undefined &&
         OPUS5_DISABLED_FORBIDDEN_EFFORTS.has(effort)
       ) {
@@ -552,8 +563,10 @@ export function resolveEffort(
   // coding depth without the excessive thinking-token accumulation that `max`
   // causes on this model. Must be checked BEFORE the general opus/sonnet-5
   // regex below, which would otherwise match `opus-5` as a substring of
-  // `opus-5-5` and return `max`.
-  if (/(claude-)?opus-5-5/.test(m)) return 'high';
+  // `opus-5-5` and return `max`. Opus 5.6 (released 2026-12-21) has the same
+  // `medium` server default and Anthropic's migration guide says to set `high`
+  // to keep the 5.5 level, so it shares this pin.
+  if (/(claude-)?opus-5-[56]/.test(m)) return 'high';
   // Sonnet 5.5 (released 2026-09-28): server default is `high`, and levels are
   // recalibrated vs Sonnet 5 (Anthropic recommends medium→high for agentic
   // coding). Pin `high` rather than letting the substring regex below return

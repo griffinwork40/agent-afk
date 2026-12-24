@@ -40,7 +40,15 @@ export function resolveLimits(partial: Partial<ProbeLimits> | undefined): ProbeL
   return out;
 }
 
-/** Minimal, fixed child environment. Nothing is inherited from the parent. */
+/**
+ * Minimal, fixed child environment. Nothing is inherited from the parent.
+ *
+ * Windows caveat: libuv re-injects a set of required variables
+ * (`PATH`, `USERPROFILE`, `USERNAME`, `SYSTEMROOT`, `TEMP`, etc.) into the
+ * child environment even when they are absent from the supplied env block
+ * (`uv_spawn` required_vars).  The minimal-env contract is therefore weaker
+ * on Windows — those extra keys will appear in the child's `process.env`.
+ */
 export const PROBE_ENV: Readonly<Record<string, string>> = Object.freeze({
   LC_ALL: 'C',
   NO_COLOR: '1',
@@ -69,8 +77,13 @@ const ANSI_RE = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-_]/g;
 // eslint-disable-next-line no-control-regex
 const CONTROL_RE = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
 
-/** Strip ANSI escapes and control characters, normalise newlines, cap length. */
+/** Strip ANSI escapes and control characters, normalise newlines, cap length.
+ *  When the text is truncated a `… (N more chars)` marker is appended so
+ *  callers (and any consent prompt) know the output was cut.
+ */
 export function sanitizeText(text: string, maxChars: number): string {
   const clean = text.replace(/\r\n?/g, '\n').replace(ANSI_RE, '').replace(CONTROL_RE, '');
-  return clean.length > maxChars ? clean.slice(0, maxChars) : clean;
+  if (clean.length <= maxChars) return clean;
+  const remaining = clean.length - maxChars;
+  return `${clean.slice(0, maxChars)}\n… (${remaining} more chars)`;
 }

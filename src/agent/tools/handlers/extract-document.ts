@@ -21,12 +21,28 @@ import { resolveAndContain } from './_cwd-utils.js';
 import { filePathArgWithPathAlias } from './_file-path-arg.js';
 import { fsErrorToToolResult } from './_fs-error.js';
 import { errorMessage } from '../../../utils/errors.js';
+import { headAndTail } from './_output-cap.js';
 
 /** Max decompressed bytes before we stop reading (4 MB). */
 const MAX_DECOMPRESSED_BYTES = 4 * 1024 * 1024;
 
-/** Max output text length returned to the model (512 KB of text). */
-const MAX_OUTPUT_CHARS = 512 * 1024;
+/**
+ * Maximum UTF-8 bytes returned to the model from a single extract_document
+ * call (512 KB).  Larger documents are reduced to head+tail via
+ * {@link headAndTail} and the structured `truncated` flag is set.
+ *
+ * This is intentionally higher than the generic {@link MODEL_CAP_BYTES}
+ * (100 KB) used by bash/grep/etc.: documents are often submitted specifically
+ * because they are large, and cutting them to 100 KB defeats the purpose.
+ * The cap was 512 KB before PR #6027 inadvertently lowered it; this restores
+ * the promise in the tool schema and docs (fix for #6079).
+ *
+ * Note: in forked child sessions the dispatcher may apply an additional
+ * `subagentToolOutputCapBytes` (also 100 KB) on top — that is a session-level
+ * budget guard, not specific to this tool.
+ */
+export const EXTRACT_DOC_CAP_BYTES = 512 * 1024;
+
 
 // ── ZIP Central-Directory parser (minimal, no npm deps) ──────────────
 
@@ -302,7 +318,9 @@ const extractDocumentImpl = async (
     // PDF uses subprocess — no buffer read needed
     if (ext === '.pdf') {
       const text = await extractPdf(filePath, signal);
-      return { content: text.length > MAX_OUTPUT_CHARS ? text.slice(0, MAX_OUTPUT_CHARS) + '\n\n[… truncated]' : text };
+      const capped = headAndTail(text, EXTRACT_DOC_CAP_BYTES);
+      const truncated = Buffer.byteLength(text, 'utf8') > EXTRACT_DOC_CAP_BYTES;
+      return truncated ? { content: capped, truncated } : { content: capped };
     }
 
     // All other formats are ZIP-based — read into buffer
@@ -320,7 +338,9 @@ const extractDocumentImpl = async (
       case '.zip':  text = await extractZip(buf);  break;
       default:      text = '[Unsupported format]';  break;
     }
-    return { content: text.length > MAX_OUTPUT_CHARS ? text.slice(0, MAX_OUTPUT_CHARS) + '\n\n[… truncated]' : text };
+    const capped = headAndTail(text, EXTRACT_DOC_CAP_BYTES);
+    const wasTruncated = Buffer.byteLength(text, 'utf8') > EXTRACT_DOC_CAP_BYTES;
+    return wasTruncated ? { content: capped, truncated: true } : { content: capped };
   } catch (err) {
     const known = fsErrorToToolResult(err, filePath, 'File');
     if (known) return known;

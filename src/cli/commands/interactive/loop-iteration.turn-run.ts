@@ -16,9 +16,9 @@ import { contextRatio, formatStatusFields } from './shared.js';
 import { buildPrompt } from './repl-loop-shared.js';
 import { saveSession } from '../../session-store.js';
 import { runTurn } from './turn-handler.js';
-import { markPresenceTurn } from './loop-iteration.injections.js';
+import { startPresenceTurn } from './turn-presence.js';
 import type { ImageAttachment } from '../../input/attachments.js';
-import type { InteractiveCtx } from './shared.js';
+import type { InteractiveCtx, TurnHandles } from './shared.js';
 import type { TurnState } from './repl-loop-shared.js';
 import type { TranscriptHandle } from './transcript.js';
 import type { InputSurface } from '../../input/input-surface.js';
@@ -111,18 +111,7 @@ export async function runOneTurn(
   // Signal to the health rail that a turn is starting so it shows T(n+1)
   // immediately rather than waiting for the completed-turn update().
   healthRail?.markTurnStart();
-  // Contract: pass rawUserText (pre-injection) so activity.promptHead records
-  // what the operator typed, never peer message bodies or bg-result content.
-  markPresenceTurn(ctx.stats.sessionId, 'busy', rawUserText);
-  // Same contract: the narrator's model input starts from the RAW user text,
-  // never the composited runText carrying peer or bg-result bodies.
-  ctx.narrator?.beginTurn(rawUserText);
-
-  await runTurn(
-    { text: runText, attachments: attachments as ImageAttachment[] },
-    ctx.session.current,
-    ctx.stats,
-    {
+  const handles: TurnHandles = {
       setInFlight(v: boolean) { turnState.turnInFlight = v; },
       ...(ctx.narrator ? { narrator: ctx.narrator } : {}),
       onModelFallback(to: string) {
@@ -180,10 +169,6 @@ export async function runOneTurn(
         ctx.statusLine.rearm();
         loopStageBar?.repaint('observing');
         healthRail?.update(ctx.stats, contextRatio(ctx.stats, ctx.contextSampler));
-        // Pass totalTurns (post-increment) so resumed sessions seed the correct
-        // historical count. Pass rawUserText for first-turn promptHead fallback
-        // when sessionId was undefined at turn start.
-        markPresenceTurn(ctx.stats.sessionId, 'idle', rawUserText, ctx.stats.totalTurns);
       },
       rearmStatus: () => ctx.statusLine.rearm(),
       countLiveBackgroundJobs: () =>
@@ -232,16 +217,29 @@ export async function runOneTurn(
       bashTailSetter: ctx.bashTailSetter,
       capturePathRef: ctx.capturePathRef,
       onTextDelta: (charCount) => momentumTicker.update(charCount),
-    },
-    ctx.stats.thinkingUi ?? ctx.options.thinkingUi,
-    ctx.completionWriter,
-    surface.toRunTurnRefs(buildPrompt(ctx.stats.permissionMode)),
-    ctx.contextSampler,
-  );
+  };
+
+  // Presence and narration receive only the text before context injections.
+  const session = ctx.session.current;
+  const endPresenceTurn = startPresenceTurn(session, rawUserText, ctx.stats);
+  try {
+    ctx.narrator?.beginTurn(rawUserText);
+    await runTurn(
+      { text: runText, attachments: attachments as ImageAttachment[] },
+      session,
+      ctx.stats,
+      handles,
+      ctx.stats.thinkingUi ?? ctx.options.thinkingUi,
+      ctx.completionWriter,
+      surface.toRunTurnRefs(buildPrompt(ctx.stats.permissionMode)),
+      ctx.contextSampler,
+    );
+  } finally {
+    endPresenceTurn();
+  }
 
   // Release the mascot band's opacity-toggle reservation between turns so
   // blank rows do not waste screen space while the user reads or types.
   footer.mascotBar.releaseBand();
-
   return capture;
 }

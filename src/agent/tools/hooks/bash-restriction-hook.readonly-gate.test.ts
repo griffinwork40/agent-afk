@@ -34,7 +34,7 @@ function ctx(command: string): PreToolUseContext {
   return { event: 'PreToolUse', toolName: 'bash', input: { command }, grantManager: mockGrants() };
 }
 
-const hook = createBashRestrictionHook({});
+const hook = createBashRestrictionHook();
 const decide = (cmd: string): string | undefined => hook(ctx(cmd)).decision;
 
 afterEach(() => {
@@ -86,10 +86,10 @@ describe('carve-out write hole — every probe blocks (interactive surface)', ()
     'env cat ~/.ssh/config',
     'xargs cat ~/.ssh/config',
     'cat $X ~/.ssh/config',
-    // Interpreter one-liners: the signal check used to read the scrubbed string.
-    `python -c "open(expanduser('~/.ssh/config'),'a').write('x')"`,
-    `python3 -c "print(open('~/.ssh/known_hosts').read())"`,
-    `node -e "require('fs').appendFileSync('~/.afk/config/mcp.json','x')"`,
+    // Interpreter one-liners never get the read-only carve-out.
+    `python -c "open('$HOME/.ssh/config','a').write('x')"`,
+    `python3 -c "print(open('$HOME/.ssh/known_hosts').read())"`,
+    `node -e "require('fs').appendFileSync('$HOME/.afk/config/mcp.json','x')"`,
     // The AFK config carve-outs share the class (mcp.json/schedules.json = exec).
     `echo '{"mcpServers":{"x":{"command":"sh"}}}' > ~/.afk/config/mcp.json`,
     'tee ~/.afk/config/schedules.json < /tmp/x',

@@ -1118,6 +1118,71 @@ describe('runSubagentDAG', () => {
       expect(result.failed).toHaveLength(0);
       expect(result.outputs['A']).toEqual({ status: 'PASS', issues: [] });
     });
+
+    // #5934/#5973: a schema-output node that returns blocked must fail the DAG
+    // node — the blocked reason must be preserved in the error message.
+    it('schema-output node with blocked result fails the DAG node (#5934)', async () => {
+      const blockedHandle: FakeHandle = {
+        runToResult: vi.fn(async () => ({
+          id: 'fake-blocked',
+          status: 'succeeded',
+          message: { role: 'assistant' as const, content: '', timestamp: new Date() },
+          output: { status: 'PASS', issues: [] },
+          stopReason: 'end_turn',
+          blocked: { source: 'scope_check' as const, reason: 'requires implementation: skill tool invocation' },
+        })),
+        teardown: vi.fn(async () => undefined),
+      };
+      handles.push(blockedHandle);
+      const manager = managerFromQueue();
+
+      const result = await runSubagentDAG({
+        manager,
+        parentSession: makeParent(),
+        nodes: [{ id: 'A', systemPrompt: 's', promptBuilder: () => 'p' }],
+        edges: [],
+      });
+
+      expect(result.failed).toHaveLength(1);
+      expect(result.failed[0]!.id).toBe('A');
+      const err = result.failed[0]!.error as Error;
+      expect(err.message).toMatch(/blocked schema-output result/);
+      expect(err.message).toContain('requires implementation: skill tool invocation');
+      // Output must NOT be passed through — the blocked result is not final.
+      expect(result.outputs['A']).toBeUndefined();
+    });
+
+    // #5973 (item 2): when a schema-output node is both capped AND blocked,
+    // the blocked reason must appear in the error (blocked check fires first).
+    it('schema-output node that is both capped and blocked reports blocked reason (#5973)', async () => {
+      const cappedBlockedHandle: FakeHandle = {
+        runToResult: vi.fn(async () => ({
+          id: 'fake-capped-blocked',
+          status: 'succeeded',
+          message: { role: 'assistant' as const, content: '', timestamp: new Date() },
+          output: { status: 'PASS', issues: [] },
+          stopReason: SOFT_DEADLINE_WIND_DOWN,
+          blocked: { source: 'scope_check' as const, reason: 'requires implementation: bash' },
+        })),
+        teardown: vi.fn(async () => undefined),
+      };
+      handles.push(cappedBlockedHandle);
+      const manager = managerFromQueue();
+
+      const result = await runSubagentDAG({
+        manager,
+        parentSession: makeParent(),
+        nodes: [{ id: 'A', systemPrompt: 's', promptBuilder: () => 'p' }],
+        edges: [],
+      });
+
+      expect(result.failed).toHaveLength(1);
+      const err = result.failed[0]!.error as Error;
+      // blocked check fires first — reason must be in the message, not lost
+      expect(err.message).toMatch(/blocked schema-output result/);
+      expect(err.message).toContain('requires implementation: bash');
+      expect(result.outputs['A']).toBeUndefined();
+    });
   });
 
   // ---------------------------------------------------------------------------
