@@ -254,7 +254,7 @@ List the contents of a directory. Returns filenames annotated with type (directo
 
 ### `extract_document`
 
-Extract text from binary document formats that `read_file` rejects. Supports `.docx`, `.xlsx`, `.pptx`, `.pdf` (requires `pdftotext`), and `.zip`. Office formats need no external converter. PDF extraction requires `pdftotext` from poppler-utils. Extraction has a 4 MB decompression cap, ZIP path containment, and no shell execution. Output is capped at 512 KB.
+Extract text from binary document formats that `read_file` rejects. Supports `.docx`, `.xlsx`, `.pptx`, `.pdf` (requires `pdftotext`), and `.zip`. Office formats need no external converter. PDF extraction requires `pdftotext` from poppler-utils. Extraction has a 4 MB decompression cap, ZIP path containment, and no shell execution. Output is capped at 512 KB; larger documents are truncated with a head+tail marker showing how many bytes were elided.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -468,9 +468,9 @@ The attached screenshot is in image pixels, and is downscaled to a 1092 px long 
 
 Input tools require **Accessibility permission** (System Settings → Privacy & Security → Accessibility) in addition to the Screen Recording permission needed for screenshots. They use a compiled Swift CLI helper (`afk-desktop-input`) that posts CGEvents; the helper is compiled from source on first use and cached at `~/.afk/bin/`.
 
-Input tools are `concurrencySafe: false` and must not run in parallel. All input tools are classified as `medium` risk except `desktop_cursor_position` which is `safe` (read-only). Like `desktop_screenshot`, input tools are excluded from forked child agents.
+Input tools are `concurrencySafe: false` and must not run in parallel, except `desktop_cursor_position` which is `concurrencySafe: true` (read-only). All input tools are classified as `medium` risk except `desktop_cursor_position` which is `safe`. Like `desktop_screenshot`, input tools are excluded from forked child agents.
 
-**macOS only.** Windows and Linux input backends are not yet implemented; the tools throw `INPUT_FAILED` on those platforms.
+**macOS only.** Windows and Linux input backends are not yet implemented; the tools throw `UNSUPPORTED_PLATFORM` on those platforms.
 
 ### `desktop_mouse_move`
 

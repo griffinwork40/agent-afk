@@ -329,6 +329,51 @@ describe('ledgerRecordToItem — Wave 1 new kinds', () => {
     expect(second?.kind).toBe('subagent');
   });
 
+  it('subagent_lifecycle with blocked:true surfaces blocked and blockedReason on the item', () => {
+    const item = ledgerRecordToItem({
+      kind: 'subagent_lifecycle',
+      subagentId: 'sa-blocked-1',
+      status: 'succeeded',
+      blocked: true,
+      blockedReason: 'scope_check: requires implementation: skill tool invocation',
+    });
+    expect(item?.kind).toBe('subagent');
+    if (item?.kind === 'subagent') {
+      expect(item.blocked).toBe(true);
+      expect(item.blockedReason).toBe('scope_check: requires implementation: skill tool invocation');
+    }
+  });
+
+  it('SubagentIndex dedup: blocked and blockedReason are patched onto the existing card', () => {
+    const subagentIndex = new Map();
+    const first = ledgerRecordToItem(
+      { kind: 'subagent_lifecycle', subagentId: 'sa-blocked-dedup', status: 'started' },
+      undefined,
+      subagentIndex,
+    );
+    expect(first?.kind).toBe('subagent');
+    if (first?.kind === 'subagent') {
+      expect(first.blocked).toBeUndefined();
+    }
+
+    const second = ledgerRecordToItem(
+      {
+        kind: 'subagent_lifecycle',
+        subagentId: 'sa-blocked-dedup',
+        status: 'succeeded',
+        blocked: true,
+        blockedReason: 'scope_check: requires implementation',
+      },
+      undefined,
+      subagentIndex,
+    );
+    expect(second).toBeUndefined(); // patched in place
+    if (first?.kind === 'subagent') {
+      expect(first.blocked).toBe(true);
+      expect(first.blockedReason).toBe('scope_check: requires implementation');
+    }
+  });
+
   it('renders background_job as a structured card', () => {
     const item = ledgerRecordToItem({ kind: 'background_job', jobId: 'bg-1', status: 'completed', label: 'my task' });
     expect(item?.kind).toBe('bg_job');

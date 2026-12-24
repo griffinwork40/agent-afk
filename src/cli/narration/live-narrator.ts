@@ -136,9 +136,6 @@ export function createLiveNarrator(opts: LiveNarratorOptions): LiveNarrator {
   async function fire(): Promise<void> {
     const id = ++currentId;
     const builtFrom = version;
-    calls++;
-    lastCallAt = now();
-    lastCallVersion = builtFrom;
     const ctl = new AbortController();
     controller = ctl;
     const timer = setTimeout(() => ctl.abort(), NARRATE_TIMEOUT_MS);
@@ -151,10 +148,13 @@ export function createLiveNarrator(opts: LiveNarratorOptions): LiveNarrator {
       ctl.signal.addEventListener('abort', () => res({ ok: false }), { once: true });
     });
     try {
+      lastCallVersion = builtFrom;
       const { model: sessionModel, baseUrl } = opts.getModel();
       const model = pickModel({ model: sessionModel });
       const complete = resolve(model, baseUrl);
       if (complete === null) return;
+      calls++;
+      lastCallAt = now();
       const raced = await Promise.race([
         complete({
           system: NARRATE_SYSTEM_PROMPT,

@@ -141,16 +141,16 @@ describe('slash/registry', () => {
       expect(out.handled).toBe(true);
       expect(out.result).toBe('exit');
       // Third arg is undefined when no attachments provided (command does not acceptsAttachments).
-      expect(handler).toHaveBeenCalledWith(ctx, '', undefined);
+      expect(handler).toHaveBeenCalledWith(ctx, '', undefined, '/exit');
     });
 
-    it('passes trimmed args to the handler', async () => {
+    it('passes both trimmed args and the original input to the handler', async () => {
       const handler = vi.fn().mockResolvedValue('continue');
       register(makeCmd('/model', handler));
       const ctx = fakeCtx();
-      await dispatch('/model sonnet', ctx);
-      // Third arg is undefined when no attachments provided.
-      expect(handler).toHaveBeenCalledWith(ctx, 'sonnet', undefined);
+      const input = '/model   sonnet  ';
+      await dispatch(input, ctx);
+      expect(handler).toHaveBeenCalledWith(ctx, 'sonnet', undefined, input);
     });
 
     it('emits named warning when attachments passed to a non-accepting command', async () => {
@@ -191,7 +191,7 @@ describe('slash/registry', () => {
       // No warning emitted for acceptsAttachments: true
       expect(warnSpy).not.toHaveBeenCalled();
       // Attachments forwarded as third arg
-      expect(handler).toHaveBeenCalledWith(ctx, '', [mockImg]);
+      expect(handler).toHaveBeenCalledWith(ctx, '', [mockImg], '/forge');
     });
 
     it('does not warn when no attachments passed to a non-accepting command', async () => {

@@ -147,7 +147,6 @@ describe('createEpisodeSessionEndHook — gating logic', () => {
       openQuestions: [],
       filesKey: [],
       tags: [],
-      narrative: 'Test narrative',
       synthesizedAt: '2026-01-01T00:00:00.000Z',
     });
     const mockYield = vi.fn().mockResolvedValue(undefined);
@@ -175,7 +174,6 @@ describe('createEpisodeSessionEndHook — gating logic', () => {
       openQuestions: [],
       filesKey: [],
       tags: [],
-      narrative: 'Test narrative',
       synthesizedAt: '2026-01-01T00:00:00.000Z',
     });
     vi.doMock('./index.js', () => ({ synthesizeAndWriteEpisode: mockSynthesize }));
