@@ -12,6 +12,8 @@
  * @module agent/providers/openai-compatible
  */
 
+import { filterPersistentTools } from '../../persistent/tools.js';
+import { addPersistentHandlers, persistentSchemasFor } from '../../persistent/wiring.js';
 import type {
   ModelProvider,
   ProviderQuery,
@@ -229,7 +231,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
       ...(config.phaseRole !== undefined ? { phaseRole: config.phaseRole } : {}),
       getEnabledToolNames: () =>
         dispatcher instanceof SessionToolDispatcher
-          ? dispatcher.toolDefs.map((t) => t.name)
+          ? filterPersistentTools(dispatcher.toolDefs.map((t) => t.name), (name) => name, config.persistentMode)
           : [],
       getMcpTools: () => this.providerOpts.mcpManager?.getMcpTools() ?? [],
       getMcpServerStates: () => this.providerOpts.mcpManager?.getServerStates() ?? [],
@@ -395,6 +397,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
     if (planExitControls) {
       handlers.set(EXIT_PLAN_MODE_TOOL_NAME, createExitPlanModeHandler(planExitControls));
     }
+    addPersistentHandlers(handlers, opts.persistentMode);
     // MCP handlers + schemas — fetched fresh each query so that
     // `notifications/tools/list_changed` refreshes are picked up without
     // restarting the session (mirrors AnthropicDirectProvider.buildDispatcher).
@@ -412,6 +415,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
 
     const dispatcherOpts: ConstructorParameters<typeof SessionToolDispatcher>[0] = {
       handlers,
+      isolatedWorktreePath: opts.isolatedWorktreePath,
       // Constraint (semantic invariant): MCP schemas appended AFTER builtins
       // so builtin tool names always take precedence in any overlap. Plan-exit
       // schema appended last, RESIDENT whenever planExitControls is present
@@ -419,7 +423,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
       // turns so the model sees it only when it is actionable.
       // MCP segment sorted by name (#4198): deterministic across connection
       // orders so prefix-cache hits are not broken by MCP registration order.
-      schemas: [...baseSchemas, ...sortMcpSchemas(mcpSchemas), ...(planExitControls ? [exitPlanModeTool] : [])],
+      schemas: [...baseSchemas, ...sortMcpSchemas(mcpSchemas), ...(planExitControls ? [exitPlanModeTool] : []), ...persistentSchemasFor(opts.persistentMode)],
       // Session hook registry via the one canonical resolver (query-scoped
       // config registry wins over any constructor-provided one). Mirrors
       // AnthropicDirectProvider; the required key on the dispatcher options

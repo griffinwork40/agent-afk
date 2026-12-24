@@ -7,6 +7,7 @@ import type { SubagentResult } from '../../subagent/result.js';
 import type { ContinuationResultFields } from './continuation-dispatch.js';
 import type { QueuedNoteClaim } from './queued-note.js';
 import { annotateIfIncomplete, incompleteToolResultFields } from '../../subagent/result.js';
+import { annotateIfBlocked } from '../../subagent/result.blocked.js';
 import { emitTelemetry, truncate, boundedStopReason, measurePartial, buildFailurePayload, type WorktreeContext } from './failure-payload.js';
 import { capSubagentResult } from './foreground-promotion.result-cap.js';
 import { withProvenanceHeader } from './foreground-promotion.provenance.js';
@@ -29,13 +30,26 @@ export function collectWorktreeContext(cwd: string): WorktreeContext {
   const ctx: WorktreeContext = { cwd };
   const GIT_TIMEOUT_MS = 750;
   const gitOpts = { cwd, encoding: 'utf8' as const, timeout: GIT_TIMEOUT_MS };
+  // Single call: `git status --porcelain=v1 -b` yields the branch header on
+  // line 0 and dirty-file lines after, collapsing two of the original three
+  // sequential execFileSync calls (branch + dirty) into one and cutting the
+  // worst-case synchronous event-loop block from ~2.25 s to ~1.5 s.
   try {
-    const branch = execFileSync(
+    const statusOut = execFileSync(
       'git',
-      ['--no-optional-locks', 'rev-parse', '--abbrev-ref', 'HEAD'],
+      ['--no-optional-locks', 'status', '--porcelain=v1', '-b'],
       { ...gitOpts, stdio: ['ignore', 'pipe', 'ignore'] },
-    ).trim();
-    if (branch) ctx.branch = branch;
+    );
+    const lines = statusOut.split('\n');
+    // First line: "## <branch>..." or "## HEAD (no branch)" when detached.
+    const header = lines[0] ?? '';
+    const branchMatch = /^## ([^ ]+?)(?:\.{3}|$)/.exec(header);
+    const branch = branchMatch?.[1];
+    // Guard: detached HEAD surfaces as "HEAD" — omit rather than mislead consumers.
+    if (branch && branch !== 'HEAD') ctx.branch = branch;
+    // Remaining non-empty lines are dirty-file entries.
+    const dirtyLines = lines.slice(1).filter((l) => l.trim() !== '');
+    ctx.dirtyCount = dirtyLines.length;
   } catch { /* best-effort */ }
   try {
     const sha = execFileSync(
@@ -44,14 +58,6 @@ export function collectWorktreeContext(cwd: string): WorktreeContext {
       { ...gitOpts, stdio: ['ignore', 'pipe', 'ignore'] },
     ).trim();
     if (sha) ctx.headSha = sha;
-  } catch { /* best-effort */ }
-  try {
-    const status = execFileSync(
-      'git',
-      ['--no-optional-locks', 'status', '--porcelain'],
-      { ...gitOpts, stdio: ['ignore', 'pipe', 'ignore'] },
-    );
-    ctx.dirtyCount = status.trim() === '' ? 0 : status.trim().split('\n').length;
   } catch { /* best-effort */ }
   return ctx;
 }
@@ -211,8 +217,10 @@ export function foregroundCompletionResult(
         ? `\n\n[⚠ tool-failure notice: ${failedToolCount} of ${totalToolCount} tool call(s) returned errors. ` +
           `The child's conclusion above may not reflect work that actually landed.]`
         : '';
+    // annotateIfBlocked: the child reported it could NOT do the task (Blocked
+    // terminal state / scope_check refusal) while the run settled succeeded.
     const assembled = withProvenanceHeader(
-      annotateIfIncomplete(content, result.stopReason) + toolFailureSuffix,
+      annotateIfBlocked(annotateIfIncomplete(content, result.stopReason), result.blocked) + toolFailureSuffix,
       model,
       parentModel,
     );

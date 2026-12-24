@@ -17,11 +17,14 @@ import type { FastModeController } from '../agent/fast-mode.js';
  * locally so the wrapper can forward the calls without depending on a specific
  * provider class.
  *
- * Coupling note: `seedPersistedGrants` (permissions-store.ts) expects the
+ * Coupling note: `seedPersistedGrants` (permissions-store.ts) uses the
  * narrower two-argument form `(absPath, source)` — it never passes `sessionId`.
  * The optional `sessionId?: string` here is the full provider-method signature,
- * not what the seeder needs.  If `seedPersistedGrants` ever grows a `sessionId`
- * parameter this interface will need a matching update, and vice-versa.
+ * not what the seeder uses.  The `GrantSeeding` types in session-lifecycle.ts
+ * and session-builder.ts intentionally omit `sessionId?` to reflect that
+ * narrower shape; this interface intentionally retains it to stay compatible
+ * with the full provider contract.  If either side changes, the other will
+ * need a matching update.
  */
 interface GrantableProvider extends ModelProvider {
   addReadRoot(absPath: string, source: 'slash' | 'tool', sessionId?: string): void;
@@ -93,10 +96,10 @@ export function webProviderWiring(opts: WebProviderOptions) {
     familyOf: providerForModel,
     build: (model): ModelProvider => {
       const family = providerForModel(model);
-      // primary.name is 'anthropic-direct'; providerForModel returns that same
-      // string for every Anthropic model, so Anthropic requests reuse the shared
-      // primary instance rather than constructing a second provider.
-      if (family === primary.name) return primary;
+      // providerForModel returns 'anthropic' for every Anthropic model, so
+      // Anthropic requests reuse the shared primary instance rather than
+      // constructing a second provider.
+      if (family === 'anthropic') return primary;
       const authMode = family === 'xai' || family === 'xai-oauth'
         ? resolveXaiConstructionAuthMode(family, family === 'xai-oauth') : undefined;
       const provider = family === 'xai' || family === 'xai-oauth'

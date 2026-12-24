@@ -18,11 +18,12 @@
  * @module agent/episodes/q-ingest
  */
 
-import Database from 'better-sqlite3';
+import { openDatabase } from '../storage/open-database.js';
 import { existsSync, mkdirSync } from 'fs';
 import { join } from 'path';
 import { getMemoryDir } from '../../paths.js';
 import { QEpisodesStore } from './q-store.js';
+import { EPISODE_FIELD_KEYS } from './field-keys.js';
 
 /** A raw fact row from the AFK memory archive. */
 interface RawFact {
@@ -64,7 +65,7 @@ export interface IngestResult {
  *   open: <text>              (optional)
  *   files: <csv>              (optional)
  *   tags: <csv>               (optional)
- *   narrative: <text>         (optional)
+ *   narrative: <text>         (legacy; no longer written, see #6020)
  *   synthesized: <iso-ts>
  *
  * Multi-line values: continuation lines (lines that do NOT start with a
@@ -80,12 +81,13 @@ export interface ParsedEpisodeContent {
   synthesizedAt: string;
 }
 
-/** Pattern that identifies the start of a new key: value line.
+/**
+ * Pattern that identifies the start of a new key: value line.
  *
- * Restricted to known keys so narrative continuation lines like
- * "goal: to understand X" are not mistaken for a new field boundary.
+ * The writer prefixes one space to continuation lines that would match (see
+ * escapeFieldValue); the parser's .trim() removes it again.
  */
-const KEY_PREFIX_RE = /^(goal|approach|outcome|pivots|decisions|open|files|tags|narrative|synthesized): /;
+const KEY_PREFIX_RE = new RegExp(`^(${EPISODE_FIELD_KEYS.join('|')}): `);
 
 export function parseEpisodeContent(
   content: string,
@@ -118,7 +120,12 @@ export function parseEpisodeContent(
   }
 
   const goal = fields['goal'] ?? '';
-  const narrative = fields['narrative'] ?? '';
+  // Episodes written since #6020 have no `narrative:` line because it only
+  // repeated goal/approach/outcome. Goal has its own column, so keep the other
+  // two searchable through the narrative column.
+  const narrative =
+    fields['narrative'] ??
+    [fields['approach'], fields['outcome']].filter(Boolean).join('. ');
   const synthesizedAt = fields['synthesized'] ?? '';
   const tags = fields['tags']
     ? fields['tags'].split(',').map((t) => t.trim()).filter(Boolean)
@@ -160,7 +167,7 @@ export function ingestEpisodes(
   mkdirSync(resolvedStoreDir, { recursive: true });
 
   let store: QEpisodesStore | null = null;
-  let memDb: InstanceType<typeof Database> | null = null;
+  let memDb: ReturnType<typeof openDatabase> | null = null;
 
   let found = 0;
   let upserted = 0;
@@ -173,7 +180,7 @@ export function ingestEpisodes(
     newWatermark = watermark;
 
     // Open AFK memory.db read-only — the adapter must never write to it.
-    memDb = new Database(memoryDbPath, { readonly: true });
+    memDb = openDatabase(memoryDbPath, { readonly: true });
     // Query only episode facts, optionally filtered by watermark for efficiency.
     // Use `created_at >= ?` (not strict `>`) so same-millisecond rows are not
     // silently skipped. Deduplication is handled by upsertEpisode's

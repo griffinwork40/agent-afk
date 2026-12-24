@@ -43,7 +43,7 @@ describe('deriveSessionFacet', () => {
   it('produces a schema-valid facet', () => {
     const facet = deriveSessionFacet(richSession());
     expect(SessionFacetSchema.safeParse(facet).success).toBe(true);
-    expect(facet.facet_version).toBe(16); // v16: crash and late-child cost split (#4912)
+    expect(facet.facet_version).toBe(17); // v17: whole first prompt, no 1,000-char cut (#6020)
     expect(facet.derived_from).toBe('afk-session');
   });
 
@@ -1290,6 +1290,13 @@ describe('deriveSessionFacet', () => {
     expect(facet.outcome_source).toBe('terminal_state');
   });
 
+  it('terminal-state: **Waiting** -> partially_achieved (not aborted, not failed)', () => {
+    const msg = 'Started the loop.\n\n**Waiting**\n- Waiting on: proc-1 merge loop\n- On wake: report results';
+    const facet = deriveSessionFacet(oneAssistant(msg));
+    expect(facet.outcome).toBe('partially_achieved');
+    expect(facet.outcome_source).toBe('terminal_state');
+  });
+
   it('terminal-state: heading-style ### Blocked -> not_achieved', () => {
     const facet = deriveSessionFacet(oneAssistant('Analysis done.\n\n### Blocked\n\nMissing API key.'));
     expect(facet.outcome).toBe('not_achieved');
@@ -1518,6 +1525,7 @@ describe('deriveSessionFacet', () => {
         ['**Blocked**\n- What blocks: API key missing.', 'not_achieved'],
         ['**Asking**\n- Question: which approach?', 'partially_achieved'],
         ['**Interrupted**', 'aborted'],
+        ['**Waiting**\n- Waiting on: proc-1 build', 'partially_achieved'],
       ] as const) {
         const facet = deriveSessionFacet(doneSession({ doneText: heading }));
         expect(facet.outcome).toBe(expected);
@@ -2132,5 +2140,19 @@ describe('deriveSessionFacet — preamble stripping in firstPrompt (#4586)', () 
     ]));
     expect(facet.underlying_goal).toBe('Deploy the auth service');
     expect(facet.first_prompt).toBe('Deploy the auth service');
+  });
+
+  // --- round-trip: 3000-char first prompt stored whole (#6020) ---
+
+  it('stores a 3000-char first_prompt without truncation (#6020)', () => {
+    // Previously underlying_goal and first_prompt were silently sliced to
+    // 1000 chars (GOAL_CAP). The full text must now round-trip unchanged.
+    const longPrompt = 'x'.repeat(3000);
+    const facet = deriveSessionFacet(makeSession([
+      { user: longPrompt, assistant: 'Done.', timestamp: 1, toolEvents: [] },
+    ]));
+    expect(facet.underlying_goal).toBe(longPrompt);
+    expect(facet.first_prompt).toBe(longPrompt);
+    expect(facet.underlying_goal).toHaveLength(3000);
   });
 });

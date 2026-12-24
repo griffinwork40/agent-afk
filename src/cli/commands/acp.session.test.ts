@@ -71,6 +71,8 @@ vi.mock('../../agent/state/state-store.js', () => {
 vi.mock('../../paths.js', () => ({
   getStateDatabasePath: vi.fn(() => ':memory:'),
 }));
+// paths.js is partially mocked, so the real config-tier read would throw; stub the resolver.
+vi.mock('../config/auto-compact.js', () => ({ resolveTopLevelAutoCompact: () => ({ threshold: 0.45 }) }));
 
 vi.mock('../shared-helpers.js', () => ({
   getApiKeyForModel: vi.fn(() => 'test-key'),
@@ -103,6 +105,7 @@ vi.mock('../../agent/memory/index.js', () => {
     injectHotMemory: (config: unknown) => mockInjectHotMemory(config),
     injectEpisodeRecall: (config: unknown, memoryDir?: unknown, cwd?: unknown, store?: unknown, opts?: unknown) =>
       mockInjectEpisodeRecall(config, memoryDir, cwd, store, opts),
+    injectProjectRecall: (config: unknown) => config,
   };
 });
 

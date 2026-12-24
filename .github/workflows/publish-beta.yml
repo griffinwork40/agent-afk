@@ -33,6 +33,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      - name: Verify triggered from a tag
+        # workflow_dispatch from a branch ref would pass the prerelease check
+        # (package.json may already contain a prerelease version) but fail here
+        # with a confusing "tag does not match" error.  Catch it early.
+        run: |
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            echo "::error::publish-beta.yml must be triggered from a tag ref (got ref_type=$GITHUB_REF_TYPE, ref=$GITHUB_REF_NAME). Re-run from the correct tag in the GitHub UI."
+            exit 1
+          fi
+
       - name: Verify version is a prerelease
         run: |
           PKG_VERSION=$(jq -r .version package.json)
@@ -59,16 +69,6 @@ jobs:
       - name: Install dashboard dependencies
         run: cd dashboard && pnpm install --frozen-lockfile
 
-      - name: Verify triggered from a tag
-        # workflow_dispatch from a branch ref would pass the prerelease check
-        # (package.json may already contain a prerelease version) but fail here
-        # with a confusing "tag does not match" error.  Catch it early.
-        run: |
-          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
-            echo "::error::publish-beta.yml must be triggered from a tag ref (got ref_type=$GITHUB_REF_TYPE, ref=$GITHUB_REF_NAME). Re-run from the correct tag in the GitHub UI."
-            exit 1
-          fi
-
       - name: Verify tag matches package.json version
         run: |
           TAG_VERSION="${GITHUB_REF_NAME#v}"
@@ -93,7 +93,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Create GitHub Release (prerelease)
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           prerelease: true
           generate_release_notes: true

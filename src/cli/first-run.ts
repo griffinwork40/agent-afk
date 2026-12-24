@@ -23,8 +23,9 @@ export function needsCredentialGate(command: Command): boolean {
 /** Runs after Commander parsing but before any command action side effects. */
 export async function runFirstRunDetector(command: Command): Promise<void> {
   if (!needsCredentialGate(command)) return;
-  // Install JSON + env slot bindings BEFORE routing. getModel() intentionally
-  // remains the command default (AFK_MODEL > CLAUDE_MODEL > medium), not config.model.
+  // Install JSON + env slot bindings BEFORE routing. getModel() is the command
+  // default (AFK_MODEL > CLAUDE_MODEL > project/user afk.config.json model >
+  // medium), so the gate checks the same model the command will construct.
   const config = loadConfig();
   const options = command.opts<{
     model?: string; provider?: string; resume?: string; continue?: boolean;
@@ -65,7 +66,7 @@ export async function runFirstRunDetector(command: Command): Promise<void> {
   // No gate-owned refresh, Anthropic credential lookup, or wizard for a
   // non-Anthropic route. loadConfig() retains its own default-model behavior;
   // missing credentials for the selected route remain provider-specific.
-  if (provider !== 'anthropic-direct') return;
+  if (provider !== 'anthropic') return;
   // Keep the full refresh result, not just `.token`: its status is the only
   // record of WHY no token came back, and the gate below needs it to tell a
   // damaged stored login apart from a genuine first run.

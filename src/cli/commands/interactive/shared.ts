@@ -1,4 +1,5 @@
 import * as readline from 'node:readline';
+import type { LiveNarrator } from '../../narration/live-narrator.js';
 import type { TraceSink } from '../../../agent/trace/index.js';
 import { statSync } from 'node:fs';
 import { getQuotaSnapshot } from '../../../agent/quota-cache.js';
@@ -20,7 +21,7 @@ import type { StoredSession } from '../../session-store.js';
 import type { StatusLine } from '../../status-line.js';
 import type { ReplRenderer } from './repl-renderer.js';
 import type { ResolvedResumeTarget } from '../../resume-session.js';
-import { contextLimitFor } from '../../model-limits.js';
+import { readContext } from '../../context-reading.js';
 import { ContextSampler } from '../../context-sampler.js';
 import type { GitStatusSampler } from '../../git-status-sampler.js';
 import { formatTurnSparkline } from '../../render/context-sparkline.js';
@@ -500,6 +501,10 @@ export interface InteractiveCtx {
    * the ghost toggle.
    */
   suggestGhostConfig?: boolean;
+  /** Resolved `interactive.liveNarration` from `afk.config.json` (undefined = default off). */
+  liveNarrationConfig?: boolean;
+  /** Per-REPL live narrator (src/cli/narration/); set by setupSurface on the TTY REPL. */
+  narrator?: LiveNarrator;
   /**
    * When set, the REPL is in task-view mode and this field holds the ID of
    * the subagent being viewed. `/tasks:view <id>` sets this field; pressing
@@ -529,6 +534,8 @@ export interface InteractiveCtx {
    * runs (non-TTY surfaces never set it).
    */
   hasPendingUserMessage?: () => boolean;
+  /** Mirrors pending prompts to `afk web` (repl-attach); set by surface-setup. */
+  promptRelay?: import('./prompt-relay.js').PromptRelay;
   /**
    * Setter that wires the live transcript-path getter into the hook registry.
    *
@@ -601,6 +608,8 @@ export interface CompletionWriter {
 
 export interface TurnHandles {
   setInFlight(v: boolean): void;
+  /** Live narrator: fed stream events by processStreamEvent, ended in runTurn's finally. */
+  narrator?: Pick<LiveNarrator, 'observe' | 'endTurn'>;
   /**
    * Fired once at turn start, immediately after the user's submission is
    * normalized (describeForHistory) and before the model stream begins.
@@ -649,7 +658,7 @@ export interface TurnHandles {
   rearmStatus?(): void;
   /**
    * Fired exactly once per turn when the assistant's final text matched
-   * AFK's terminal-state contract (Done / Blocked / Asking / Interrupted).
+   * AFK's terminal-state contract (Done / Blocked / Asking / Waiting / Interrupted).
    * The REPL uses this to push the parsed state onto the verdict ledger
    * so the trajectory rail above the next prompt updates immediately.
    *
@@ -663,6 +672,13 @@ export interface TurnHandles {
    * onto the post-turn `Stop` hook's {@link StopContext} so the terminal-state
    * gate can flag a self-certified `Done` with nothing behind it.
    */
+  /**
+   * Count of background jobs (bash `run_in_background` processes plus
+   * background subagents) still running. Read once at turn completion so a
+   * Waiting verdict card can corroborate the model's "a job will wake me"
+   * claim. Absent on surfaces that do not track background jobs.
+   */
+  countLiveBackgroundJobs?(): number;
   onTerminalState?(
     state: import('./terminal-state.js').TerminalState,
     meta?: {
@@ -858,18 +874,9 @@ export const REPL_SPINNER_OPTIONS = {
   discardStdin: false,
 } as const;
 
-export function contextRatio(stats: SessionStats, sampler?: ContextSampler): number {
-  // If sampler has a cached ratio, prefer that (it's from the SDK)
-  if (sampler?.getRatio() !== undefined) {
-    return sampler.getRatio()!;
-  }
-  // Fall back to computing from local stats. Prefer the provider-computed
-  // context-window footprint; input+output+cache mixes cumulative input with
-  // last-round cache and overcounts on tool-heavy turns.
-  const last = stats.turnTokens[stats.turnTokens.length - 1];
-  if (!last) return 0;
-  const used = last.footprint ?? last.input + last.output + last.cache;
-  return used / contextLimitFor(stats.model);
+/** Status-line / health-rail context ratio: the shared REPL reading (#5798). */
+export function contextRatio(stats: SessionStats, sampler?: ContextSampler): number | undefined {
+  return readContext(stats, sampler).ratio;
 }
 
 export function formatStatusFields(
@@ -880,20 +887,7 @@ export function formatStatusFields(
   backgroundRegistry?: BackgroundAgentRegistry,
   maxBudgetUsd?: number,
 ) {
-  const pct = contextRatio(stats, sampler);
-  const contextLimit = contextLimitFor(stats.model);
-
-  // Get used tokens from sampler detail if available, else compute from stats
-  let contextUsedTokens: number | undefined;
-  const detail = sampler?.getDetail();
-  if (detail !== undefined) {
-    contextUsedTokens = detail.used;
-  } else {
-    const last = stats.turnTokens[stats.turnTokens.length - 1];
-    if (last) {
-      contextUsedTokens = last.footprint ?? last.input + last.output + last.cache;
-    }
-  }
+  const { ratio: pct, used: contextUsedTokens, limit: contextLimit } = readContext(stats, sampler);
 
   // Compute sparkline from recent turns (last 5)
   let contextSparkline: string | undefined;
@@ -943,6 +937,7 @@ export function formatStatusFields(
     cost: stats.totalCostUsd,
     tokens: stats.totalTokens,
     contextPct: pct,
+    ...(pct === undefined ? { contextUnknown: true } : {}),
     contextLimit,
     contextUsedTokens,
     contextSparkline,
@@ -959,5 +954,6 @@ export function formatStatusFields(
       : {}),
     ...(activeAgentCount !== undefined && activeAgentCount > 0 ? { activeAgentCount } : {}),
     ...(stats.usageAwareness === false ? { usageAwarenessOff: true } : {}),
+    ...(stats.persistentOn === true ? { persistentOn: true } : {}),
   };
 }

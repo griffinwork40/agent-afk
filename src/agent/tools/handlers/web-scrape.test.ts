@@ -328,22 +328,26 @@ describe('web_scrape handler — markdown mode (fetch-first)', () => {
     expect(r.isError).toBe(true);
     // Since #721 the command is resolved from the BUNDLED playwright CLI
     // rather than hardcoded as `pnpm exec …`, which was wrong for a global
-    // install. web_scrape now shares that single implementation instead of
-    // carrying its own drifted copy of the detector and the hint text.
+    // install. Since #5892 the hint is delegated to playwrightMissingHint so
+    // the full text (install command + browser_close reset note) is included.
     expect(r.content).toMatch(/install chromium/);
-    expect(r.content).toMatch(/render fallback needs the optional Playwright browser/);
+    expect(r.content).toMatch(/`playwright` peer dependency/);
+    expect(r.content).toMatch(/browser_close/);
   });
 
   it('does not double-append the hint when the launcher already decorated the error', async () => {
     // BrowserLauncher decorates a chromium-missing LAUNCH failure at its
-    // source, so the message reaching web_scrape already carries the install
-    // command. Appending a second copy would print the remediation twice.
+    // source; scrape.ts (issue #5878) now trims the render error to its first
+    // line so the multi-line decorated message never reaches the tool result.
+    // The handler therefore appends exactly ONE install hint of its own.
+    // "install chromium" must appear exactly once in the final tool result.
     const fetchFn = makeFetch(() => {
       throw new Error('ENOTFOUND');
     });
     const decorated = decoratePlaywrightLaunchError(
       new Error("browserType.launch: Executable doesn't exist at /ms-playwright/chromium-1234/chrome"),
-      true,
+      true,   // headless
+      true,   // latched — matches production: launcher latches the error
     );
     const renderFn = vi.fn<RenderFn>(async () => {
       throw decorated;
@@ -353,11 +357,47 @@ describe('web_scrape handler — markdown mode (fetch-first)', () => {
     const r = await handler({ url: 'https://example.com/x' }, signal());
     expect(r.isError).toBe(true);
     const occurrences = (String(r.content).match(/install chromium/g) ?? []).length;
-    // The decorated error already contains two occurrences of "install chromium":
-    // one from the actual install command and one from the "Do NOT use npx" warning.
-    // web_scrape must NOT append a third copy — hasPlaywrightInstallHint guards that.
+    // scrape.ts compacts the render error to one line (no banner, no embedded
+    // hint), so the handler appends its own hint once. With latched:true the
+    // reset note says "browser_close", not "install chromium", so the count
+    // stays at 2: once from the install command, once from the "Do NOT use npx"
+    // warning.
     expect(occurrences).toBe(2);
-    expect(r.content).not.toMatch(/render fallback needs the optional Playwright browser/);
+    // The result must still name the install action.
+    expect(r.content).toMatch(/install chromium/);
+    // The binary-missing path uses "chromium binary" wording (not just "browser").
+    expect(r.content).toMatch(/chromium binary/);
+    // The latched error includes the browser_close reset note.
+    expect(r.content).toMatch(/browser_close/);
+  });
+
+  it('includes browser_close reset note when Playwright package is missing', async () => {
+    // The session latches the Playwright-missing error, so the handler must
+    // append the reset note (via playwrightMissingHint({latched:true})) so the
+    // model knows to call browser_close after installing.
+    const fetchFn = makeFetch(() => { throw new Error('ENOTFOUND'); });
+    const renderFn = vi.fn<RenderFn>(async () => {
+      throw new Error('Cannot find package playwright');
+    });
+    const handler = createWebScrapeHandler({ fetchFn, env: {}, renderFn, lookupFn: publicLookup });
+
+    const r = await handler({ url: 'https://example.com/x' }, signal());
+    expect(r.isError).toBe(true);
+    expect(r.content).toMatch(/browser_close/);
+  });
+
+  it('does not add a Playwright hint for a non-Playwright multi-line render error', async () => {
+    const fetchFn = makeFetch(() => { throw new Error('ENOTFOUND'); });
+    const renderFn = vi.fn<RenderFn>(async () => {
+      throw new Error('Connection refused\nFailed to connect to remote host\nRetry limit exceeded');
+    });
+    const handler = createWebScrapeHandler({ fetchFn, env: {}, renderFn, lookupFn: publicLookup });
+
+    const r = await handler({ url: 'https://example.com/x' }, signal());
+    expect(r.isError).toBe(true);
+    expect(r.content).not.toMatch(/playwright/i);
+    expect(r.content).not.toMatch(/browser_close/);
+    expect(r.content).toMatch(/Connection refused/);
   });
 });
 

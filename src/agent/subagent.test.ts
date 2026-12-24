@@ -809,6 +809,33 @@ describe('SubagentManager', () => {
       expect((shared.lastConfig as Record<string, unknown>)['model']).toBe('gpt-5.5');
     });
 
+    // `afk chat --model <id>` path: the credential is paired with the configured
+    // DEFAULT model (`getModel()` → bare `medium` tier, Claude when unbound), but
+    // the session actually runs <id>. The substitute must be the session model,
+    // not the credential's source model.
+    it('substitutes the session model, not the credential source model', async () => {
+      shared.lastConfig = null;
+      process.env['AFK_PROVIDER'] = 'openai-compatible';
+      const warn = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+      try {
+        const mgr = new SubagentManager({
+          parentCredential: { key: 'k', sourceModel: 'medium' },
+          sessionModel: 'gpt-5.5',
+        });
+        await mgr.forkSubagent({ parent: { sessionId: 'p' }, config: { model: 'medium' }, idPrefix: 'session-sub', agentType: 'session-sub' });
+      } finally {
+        warn.mockRestore();
+      }
+      expect((shared.lastConfig as unknown as Record<string, unknown>)['model']).toBe('gpt-5.5');
+    });
+
+    it('still leaves a Claude child alone in a normal Anthropic session when sessionModel is set', async () => {
+      shared.lastConfig = null;
+      const mgr = new SubagentManager({ parentCredential: { key: 'k', sourceModel: 'medium' }, sessionModel: 'gpt-5.5' });
+      await mgr.forkSubagent({ parent: { sessionId: 'p' }, config: { model: 'sonnet' }, idPrefix: 'session-no-force', agentType: 'session-no-force' });
+      expect((shared.lastConfig as unknown as Record<string, unknown>)['model']).toBe('sonnet');
+    });
+
     it('does not coerce when the manager has no parentModel (no substitute)', async () => {
       shared.lastConfig = null;
       process.env['AFK_PROVIDER'] = 'openai-compatible';

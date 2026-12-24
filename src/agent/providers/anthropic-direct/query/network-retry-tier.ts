@@ -142,6 +142,8 @@ export async function* turnWithNetworkRetry(
 
     // Re-check after the sleep.
     if (isClosed()) { yield pendingError; return; }
+    // abort = caller already knows the error; swallow it so the session doesn't
+    // double-surface. close = session needs the error to seal cleanly (above).
     if (runInput.signal.aborted) return;
 
     // Rotate headers before replaying (fresh request-id, same client).

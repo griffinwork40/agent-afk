@@ -22,6 +22,8 @@ import type { InputSurface } from '../../input/input-surface.js';
 import { TerminalCompositor } from '../../terminal-compositor.js';
 import type { TranscriptHandle } from './transcript.js';
 import type { SurfaceSetupDeps } from './surface-setup.js';
+import { PromptRelay } from './prompt-relay.js';
+import { startPresenceTurn } from './turn-presence.js';
 
 /**
  * Builds and installs the stdin elicitation handler.
@@ -51,7 +53,7 @@ export function installElicitationHandler(
     ctx.session.current?.setPlanExitQueueCheck(ctx.hasPendingUserMessage);
   }
 
-  const handler = makeReplElicitationHandler({
+  const base = makeReplElicitationHandler({
     // Elicitation / form / MCP-question sub-prompts deliberately omit
     // `primePromptSuggestion` (defaults false): the user is answering a
     // specific question, so a "what should I do next" ghost over the answer
@@ -80,6 +82,12 @@ export function installElicitationHandler(
       readTextOverlay: (opts) => runTextInput(armedCompositor, opts),
     } : {}),
   });
+  // Prompt relay (afk web second keyboard): when the browser answers first the
+  // relay aborts the terminal handler's signal (pickers / overlays close) and
+  // wakes a compositor readLine fallback, so the REPL resumes normal input.
+  const relay = new PromptRelay({ wakeReadLine: () => surface.abortPendingRead() });
+  ctx.promptRelay = relay;
+  const handler: ReturnType<typeof makeReplElicitationHandler> = relay.wrap(base);
   elicitationRouter.install(handler);
   return handler;
 }
@@ -166,6 +174,7 @@ export function wireSlashCtxCallbacks(
   // The router captures its handler at enqueue time, so swapping mid-session is safe.
   ctx.slashCtx.stdinElicitationHandler = stdinHandler;
   ctx.slashCtx.startTitleTurn = startReplTitleTurn;
+  ctx.slashCtx.startPresenceTurn = (text) => startPresenceTurn(ctx.session.current, text, ctx.stats);
   ctx.slashCtx.swapElicitationHandler = (handler) =>
     elicitationRouter.install(handler ?? stdinHandler);
   // Wire the armed surface into the elicitation handler's compositor ref so

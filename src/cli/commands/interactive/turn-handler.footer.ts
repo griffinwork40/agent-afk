@@ -14,17 +14,31 @@ import type { SessionStats } from '../../slash/types.js';
 import { palette } from '../../palette.js';
 import { formatDuration, formatTokens } from '../../format-utils.js';
 import { costTokenParts } from '../../render/session-summary.js';
-import { contextLimitFor } from '../../model-limits.js';
+import { readContext } from '../../context-reading.js';
 import { getQuotaSnapshot } from '../../../agent/quota-cache.js';
 import { quotaWindowsFromRecord, quotaWindowsFromSnapshot } from '../../quota-indicator.js';
 import { readUsageRecord, ANTHROPIC_OAUTH } from '../../../agent/usage/usage-snapshot.js';
 import { formatQuotaUsage } from '../../quota-footer.js';
-import { contextRatio } from './shared.js';
+import type { ContextSampler } from '../../context-sampler.js';
 import { resolveAutoResumeOnUsageLimit } from '../../config.js';
 import { divider } from '../../render/divider.js';
 import { detectTurnSeparator } from '../../_lib/capture-mode.js';
 
 export type ContextTier = 'quiet' | 'normal' | 'caution' | 'near' | 'over';
+
+/**
+ * Context ratio and limit for the per-turn footer. Delegates to the shared
+ * REPL reading (cli/context-reading.ts) so the footer, status line and health
+ * rail always agree; `ratio` is unclamped so the OVER line reports the real
+ * overage.
+ */
+export function footerContextRatio(
+  stats: SessionStats,
+  sampler?: ContextSampler,
+): { ratio: number | undefined; limit: number } {
+  const { ratio, limit } = readContext(stats, sampler);
+  return { ratio, limit };
+}
 
 // Contract: maps a context-window usage ratio to an escalating footer line +
 // tier so the REPL warns *proactively* as a session approaches the model's
@@ -73,6 +87,10 @@ export function printTurnFooter(
   // above the live overlay. Defaults to console.log for direct callers
   // that don't have a compositor lifecycle (tests, standalone).
   write: (line: string) => void = console.log,
+  // Optional sampler: supplies the provider's auth-aware window (see
+  // contextLimitForRepl) so ChatGPT-OAuth sessions with a >272K window never
+  // trigger a spurious 'over' tier from dividing by the API-key limit.
+  sampler?: ContextSampler,
 ): void {
   if (!meta) return;
   const parts: string[] = [];
@@ -87,9 +105,8 @@ export function printTurnFooter(
   if (parts.length > 0) {
     write(palette.dim('   ◦ ' + parts.join('  ·  ')));
   }
-  const contextPct = contextRatio(stats);
-  const contextLimit = contextLimitFor(stats.model);
-  const usage = formatContextUsage(contextPct, contextLimit);
+  const { ratio: contextPct, limit: contextLimit } = footerContextRatio(stats, sampler);
+  const usage = formatContextUsage(contextPct ?? 0, contextLimit);
   if (usage.text !== null) {
     // Escalation is by severity/color, not by suppression: the footer already
     // renders once per turn, so a single tier-colored line per turn is the

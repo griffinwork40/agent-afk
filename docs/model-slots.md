@@ -148,7 +148,7 @@ A per-slot `BASE_URL` routes the tier to the OpenAI-compatible path even for a
 bare id that matches no provider prefix (Ollama / LM Studio tags like
 `llama3.2:3b`). `provider` itself is config-only — set it in afk.config.json to
 force an **Anthropic**-compatible shim on a bare id, or use a `local-*` id, which
-routes to anthropic-direct. (Note: `AFK_MODEL_LOCAL_BASE_URL` is the per-slot
+routes to the anthropic provider. (Note: `AFK_MODEL_LOCAL_BASE_URL` is the per-slot
 endpoint for the `local` **tier**; the separate `AFK_LOCAL_BASE_URL` is the
 global endpoint for `local-*` **ids** on the Anthropic-shim path — different
 knobs.)
@@ -162,7 +162,7 @@ An unconfigured install behaves exactly as before this feature:
 | `local`  | `` (empty — user-configured)    | —                         |
 | `small`  | `claude-haiku-5-5`              | `haiku`                   |
 | `medium` | `claude-sonnet-4-6`          | `sonnet`, `sonnet_1m`     |
-| `large`  | `claude-opus-5-5`               | `opus`, `opus_1m`         |
+| `large`  | `claude-opus-5-6`               | `opus`, `opus_1m`         |
 
 ## Identity aliases vs. capability tiers
 

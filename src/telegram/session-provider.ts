@@ -23,7 +23,7 @@ export function buildTelegramProvider(
     const authMode = resolveXaiConstructionAuthMode(family, family === 'xai-oauth');
     return new XaiProvider({ ...shared, permissions, ...(authMode !== undefined ? { authMode } : {}) });
   }
-  if (family !== 'anthropic-direct') {
+  if (family !== 'anthropic') {
     return new OpenAICompatibleProvider({ ...shared, workspaceStore: ctx.workspaceStore, permissions });
   }
   return new AnthropicDirectProvider({

@@ -34,7 +34,6 @@ import { formatHealthRail, type HealthRailFields } from './health-rail.format.js
 import { contentMargin } from './render/measure.js';
 import { ResizeBus } from './terminal-size.js';
 import { isPlainOutputRequested } from '../config/env.js';
-import { contextLimitFor } from './model-limits.js';
 import { CURSOR_SAVE, CURSOR_RESTORE } from './cup-frame-renderer.escapes.js';
 
 export interface HealthRailOptions {
@@ -52,6 +51,8 @@ export interface HealthRailOptions {
    * Typically `() => ctx.statusLine.getExtraRows()`.
    */
   getExtraRows: () => number;
+  /** Live footer context; undefined means unknown, never reuse an outgoing snapshot. */
+  getContextRatio?: () => number | undefined;
   /**
    * Live accessor for foreground subagent counts.
    *
@@ -97,6 +98,7 @@ export class HealthRail {
   private readonly registry: BackgroundAgentRegistry | undefined;
   private readonly processJobs: ProcessJobRegistry | undefined;
   private readonly getExtraRows: () => number;
+  private readonly getContextRatio: HealthRailOptions['getContextRatio'];
   private readonly getForegroundAgentCounts: (() => { active: number; total: number }) | undefined;
 
   private started = false;
@@ -153,6 +155,7 @@ export class HealthRail {
     this.registry = opts.backgroundRegistry;
     this.processJobs = opts.processJobs;
     this.getExtraRows = opts.getExtraRows;
+    this.getContextRatio = opts.getContextRatio;
     this.getForegroundAgentCounts = opts.getForegroundAgentCounts;
   }
 
@@ -230,15 +233,37 @@ export class HealthRail {
   }
 
   /**
+   * Whether a microtask-coalesced repaint is already queued for the current
+   * event-loop turn. Set to true when the first markToolProgress() call in a
+   * microtask batch schedules queueMicrotask(repaint); cleared when that
+   * microtask fires. Prevents N full repaints in a single microtask batch
+   * during high-parallelism fan-outs (finding #2, issue #5654).
+   */
+  private repaintQueued = false;
+
+  /**
    * Forward the live mid-turn tool count directly, without rebuilding the full
    * snapshot. Called from onToolEvent on every tool start so the displayed
    * count advances immediately — not just on the next onContextProgress tick.
    *
+   * Repaints are coalesced: at most one repaint fires per microtask batch even
+   * when many tool STARTs arrive simultaneously (finding #2, issue #5654).
+   *
    * @param count Current value of midTurnToolCount in loop-iteration.turn-run.ts.
+   *   Must be a non-negative integer; negative values are clamped to 0
+   *   (finding #4, issue #5654).
    */
   markToolProgress(count: number): void {
-    this.midTurnToolCalls = count;
-    if (this.started) this.repaint();
+    // Clamp to non-negative: a negative count is never meaningful and would
+    // underflow the displayed total (finding #4, issue #5654).
+    this.midTurnToolCalls = Math.max(0, count);
+    if (this.started && !this.repaintQueued) {
+      this.repaintQueued = true;
+      queueMicrotask(() => {
+        this.repaintQueued = false;
+        this.repaint();
+      });
+    }
   }
 
   stop(): void {
@@ -269,20 +294,10 @@ export class HealthRail {
    *
    * @param contextRatioOverride When provided, use this value as the context
    *   fill ratio instead of deriving it from `stats.turnTokens`. Pass
-   *   `contextSampler.getRatio()` in `onContextProgress` callbacks so the
-   *   rail reflects live mid-turn context usage rather than the stale
-   *   end-of-previous-turn snapshot.
-   */
-  /**
-   * Push a new snapshot. Called after every turn completion and mid-turn on
-   * tool-call boundaries. If the rail has not started yet, fields are buffered
-   * for the first repaint; otherwise the row is repainted immediately.
-   *
-   * @param contextRatioOverride When provided, use this value as the context
-   *   fill ratio instead of deriving it from `stats.turnTokens`. Pass
-   *   `contextSampler.getRatio()` in `onContextProgress` callbacks so the
-   *   rail reflects live mid-turn context usage rather than the stale
-   *   end-of-previous-turn snapshot.
+   *   `contextRatio(stats, sampler)` from the shared helper so the rail
+   *   reflects live mid-turn context usage rather than the stale
+   *   end-of-previous-turn snapshot. Required — callers must always supply
+   *   this; the sampler-less fallback branch was removed in #5808.
    * @param midTurnToolCalls When provided, add this count on top of the
    *   completed-turn tool calls so in-progress tools are visible before
    *   recordTurn() populates stats.turns. Pass `toolEvents.length` from
@@ -332,18 +347,11 @@ export class HealthRail {
       0,
     );
 
-    // Derive context ratio: prefer the live override (from contextSampler)
-    // when available; fall back to deriving from the most recent turn's token
-    // footprint (which is only populated by recordTurn at end-of-turn).
-    let contextRatio: number;
-    if (contextRatioOverride !== undefined) {
-      contextRatio = contextRatioOverride;
-    } else {
-      const last = stats.turnTokens[stats.turnTokens.length - 1];
-      contextRatio = last !== undefined
-        ? (last.footprint ?? last.input + last.output + last.cache) / contextLimitFor(stats.model)
-        : 0;
-    }
+    // Derive context ratio from the caller-supplied override. Production callers
+    // (loop-iteration.turn-run.ts) always pass contextRatio(stats, sampler);
+    // the sampler-less fallback was removed in #5808 because it ignored the
+    // OAuth window and was only reachable from tests.
+    const contextRatio: number = contextRatioOverride ?? 0;
 
     this.snapshot = {
       totalTurns: stats.totalTurns,
@@ -355,6 +363,9 @@ export class HealthRail {
       totalSubs,
       activeProcs,
       totalProcs: this.totalProcsEver,
+      // Clamp to [0,1] for the rail's filled-bar display. readContext() is
+      // deliberately unclamped so OVER conditions (ratio > 1) are surfaced in
+      // the footer; the rail only shows a fill level and must not overflow.
       contextRatio: Math.max(0, Math.min(1, contextRatio)),
     };
 
@@ -398,7 +409,7 @@ export class HealthRail {
           totalSubs: snap.totalSubs,
           activeProcs: liveActiveProcs,
           totalProcs: snap.totalProcs,
-          contextRatio: snap.contextRatio,
+          contextRatio: this.getContextRatio ? this.getContextRatio() : snap.contextRatio,
         }
       : {
           totalTurns: 0,

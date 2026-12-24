@@ -56,8 +56,9 @@ export const SLOT_NAMES: readonly SlotName[] = ['local', 'small', 'medium', 'lar
  * Per-slot provider family. Optional override for the id-inferred provider —
  * needed when a tier targets an OpenAI-compatible shim that serves a bare id
  * with no `gpt-`/`o*`/`org/model` signal, or an Anthropic-compatible shim. The
- * concrete bundled providers are `anthropic-direct` / `openai-compatible`;
- * `anthropic`/`openai` are accepted shorthands.
+ * routing ids are `anthropic` / `openai-compatible` (see `ProviderId`);
+ * `openai` is the slot spelling, and `anthropic-direct` / `openai-compatible`
+ * are accepted aliases.
  *
  * `chatgpt-oauth` routes to `openai-compatible` but additionally forces the
  * ChatGPT-subscription OAuth credential (`~/.codex/auth.json`) + backend for
@@ -154,13 +155,13 @@ export const CLAUDE_HAIKU_ID = 'claude-haiku-5-5';
 // STARTER_MODELS entry against it. So going back to Sonnet 5 is this one line
 // (plus the starter list's display copy, which is prose, not a wire id).
 export const CLAUDE_SONNET_ID = 'claude-sonnet-4-6';
-// Claude Opus 5.5 (released 2026-09-22) — dateless wire id, itself a pinned
-// snapshot (post-4.6 naming convention). Bumped from claude-opus-5 (which was
-// bumped from claude-opus-4-8); the `opus`/`opus_1m` aliases and the `large` tier
-// default follow this constant. To roll back to Opus 5, revert this one line:
-// model-limits.ts / resolve-params.ts / pricing keep entries for both wire ids,
-// and `claude-opus-5` stays reachable by its raw id either way.
-export const CLAUDE_OPUS_ID = 'claude-opus-5-5';
+// Claude Opus 5.6 (released 2026-12-21) — dateless wire id, itself a pinned
+// snapshot (post-4.6 naming convention). Bumped from claude-opus-5-5 (which was
+// bumped from claude-opus-5); the `opus`/`opus_1m` aliases and the `large` tier
+// default follow this constant. To roll back to Opus 5.5, revert this one line:
+// model-limits.ts / resolve-params.ts / pricing keep entries for every wire id,
+// and `claude-opus-5-5` stays reachable by its raw id and the `opus-5.5` alias.
+export const CLAUDE_OPUS_ID = 'claude-opus-5-6';
 /**
  * Claude Opus 5.5 wire id (released 2026-09-22) — kept as an independent
  * literal so the `opus-5.5` / `opus-5.5_1m` aliases remain pinned to this
@@ -186,7 +187,7 @@ export const GROK_FLAGSHIP_ID = 'grok-4.5';
 // picker, and provider routing all follow from these definitions.
 export const GPT_SOL_ID = 'gpt-6.2-sol';
 export const GPT_LUNA_ID = 'gpt-6-luna';
-export const GPT_ASTRA_ID = 'gpt-6.2-astra';
+export const GPT_ASTRA_ID = 'gpt-6.3-astra';
 export const GPT_TERRA_ID = 'gpt-6.1-terra';
 
 /**

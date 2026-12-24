@@ -18,6 +18,7 @@ import type { TraceActor } from '../../agent/session/session-identity.js';
 import type { PermissionMode } from '../../agent/types/sdk-types.js';
 import type { TrustedSkillLedger } from '../trusted-skill-ledger.js';
 import type { ImageAttachment } from '../input/attachments.js';
+import type { LiveNarrator } from '../narration/live-narrator.js';
 import type { ResolvedResumeTarget } from '../resume-session.js';
 import type { FastModeContext, FastModeController } from '../../agent/fast-mode.js';
 
@@ -160,6 +161,8 @@ export interface SessionStats {
    * `true` (on); `false` suppresses all three surfaces.
    */
   usageAwareness?: boolean;
+  /** True while `/persistent` is on for the active session (status-line chip). */
+  persistentOn?: boolean;
   /** SDK session ID once initialized. Populated from ResponseMetadata. */
   sessionId?: string;
   /**
@@ -367,6 +370,13 @@ export interface SlashContext {
   stdinElicitationHandler?: ElicitationHandler;
   /** REPL-only title lifecycle for slash commands that run a model turn. */
   startTitleTurn?: () => () => void;
+  /**
+   * REPL-only presence lifecycle for slash commands that run a model turn.
+   * Pass the typed input at turn start and call the returned callback in `finally`.
+   */
+  startPresenceTurn?: (userInput: string) => () => void;
+  /** REPL-only live narrator; slash commands that run a model turn begin, feed, and end it. */
+  narrator?: Pick<LiveNarrator, 'beginTurn' | 'observe' | 'endTurn'>;
   suspendFooter?: () => void; // pause periodic footer writers for pager/editor handoff
   resumeFooter?: () => void;  // resume after child exit
 }
@@ -425,7 +435,8 @@ export interface SlashCommand {
    * Optional third param `_attachments` carries the user's image attachments
    * when `acceptsAttachments: true` is set on the command. Implementations
    * that do not consume images may omit this parameter — TypeScript's optional
-   * trailing parameter rule makes existing 1- and 2-param handlers compatible.
+   * trailing parameter rule makes existing handlers compatible. `rawInput`
+   * carries the original invocation when dispatched from a typed line.
    */
-  handler(ctx: SlashContext, args: string, _attachments?: readonly ImageAttachment[]): Promise<SlashResult>;
+  handler(ctx: SlashContext, args: string, _attachments?: readonly ImageAttachment[], rawInput?: string): Promise<SlashResult>;
 }

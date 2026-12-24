@@ -85,7 +85,7 @@ export interface FrameHost {
   readonly spinnerController: SpinnerController;
   attachments: ImageAttachment[];
   clipboardFailureMsg: string | null;
-  /** Transient Shift+Tab mode notice (terminal-compositor.mode-notice.ts). */
+  /** Transient mode or copy-count notice (terminal-compositor.mode-notice.ts). */
   modeNotice: string | null;
   // ── committed-band tracking (mutated by preserveRowsBeforeFrameRender) ──
   committedBand: string[];

@@ -15,7 +15,7 @@ The capability is **one hop away**. Both ends of the pipe are built; only the mi
 | Surface | Path | Result |
 |---|---|---|
 | Telegram photo | `bot.on('photo')` (`src/telegram/bot.ts:294`) → `handlePhoto` (`src/telegram/handlers/message.ts:281`) → download + base64 (`message.ts:416-417`) + MIME sniff (`message.ts:37-64`) → inline `image` block (`message.ts:468-478`) → `processOne` → `streamResponse` (`src/telegram/handlers/streaming.ts:407-410,659-661`) | `ContentBlockParam[]` → `sendMessageStream` |
-| CLI REPL clipboard (Ctrl+V, macOS) | `readClipboardImage()` (`src/cli/input/clipboard-image.ts:56`) → `ImageAttachment` (`src/cli/input/attachments.ts:6`) → `TerminalCompositor.attachments` (`terminal-compositor.ts:193`) → `runTurn` (`turn-handler.ts:49-50,352-356`) → `buildUserPayload` (`src/cli/slash/_lib/user-payload.ts:41`) → `appendImageBlocks` (`src/cli/slash/_lib/image-blocks.ts:22`) | `ContentBlockParam[]` → `sendMessageStream` |
+| CLI REPL clipboard (Ctrl+V, macOS) | `readClipboardImageProbe()` (`src/cli/input/clipboard-image.ts`) → `ImageAttachment` (`src/cli/input/attachments.ts:6`) → `TerminalCompositor.attachments` (`terminal-compositor.ts:193`) → `runTurn` (`turn-handler.ts:49-50,352-356`) → `buildUserPayload` (`src/cli/slash/_lib/user-payload.ts:41`) → `appendImageBlocks` (`src/cli/slash/_lib/image-blocks.ts:22`) | `ContentBlockParam[]` → `sendMessageStream` |
 
 Not wired: `afk chat` (`src/cli/commands/chat.ts` — `message: string`, sends bare strings at `:669,695`), no `--image` flag, no drag-and-drop path detection.
 

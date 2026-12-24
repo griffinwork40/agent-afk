@@ -9,6 +9,7 @@ import { describe, it, expect } from 'vitest';
 import { Readable } from 'node:stream';
 import type { IncomingMessage } from 'node:http';
 import { readBody } from './server.body.js';
+import { HttpError } from './http-error.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -45,12 +46,14 @@ describe('readBody', () => {
     expect(result).toMatchObject({ _parseError: true, message: 'invalid JSON' });
   });
 
-  it('throws when the body exceeds MAX_BODY_BYTES (1 MB)', async () => {
+  it('throws an HttpError(413) when the body exceeds MAX_BODY_BYTES (1 MB)', async () => {
     // Stream 1 MB + 1 byte in a single chunk.
     const oversized = Buffer.alloc(1_000_001, 0x61); // 'a' × 1_000_001
-    await expect(readBody(makeReq([oversized]))).rejects.toThrow(
-      /request body too large/i,
-    );
+    const err = await readBody(makeReq([oversized])).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HttpError);
+    expect((err as HttpError).status).toBe(413);
+    expect((err as HttpError).envelope.error).toBe('payload_too_large');
+    expect((err as HttpError).envelope.message).toMatch(/1,000,000/);
   });
 
   it('accumulates multiple chunks before parsing', async () => {

@@ -17,7 +17,7 @@ import type { AgentSession } from '../session/agent-session.js';
 
 vi.mock('../providers/index.js', () => ({
   resolveProvider: () => { throw new Error('resolveProvider is not used by scheduler-excerpt tests'); },
-  providerForModel: () => 'anthropic-direct',
+  providerForModel: () => 'anthropic',
 }));
 
 vi.mock('../default-hook-registry.js', () => ({

@@ -47,7 +47,7 @@ describe('modelAvailability', () => {
     loadOpenAICredential.mockReset();
     resolveOpenAIAuth.mockReset();
     providerForModel.mockReset();
-    providerForModel.mockReturnValue('anthropic-direct');
+    providerForModel.mockReturnValue('anthropic');
   });
 
   it('treats undefined model as available/unknown', () => {
@@ -265,7 +265,7 @@ describe('isModelAvailable', () => {
     loadOpenAICredential.mockReset();
     resolveOpenAIAuth.mockReset();
     providerForModel.mockReset();
-    providerForModel.mockReturnValue('anthropic-direct');
+    providerForModel.mockReturnValue('anthropic');
   });
 
   it('returns just the boolean verdict', () => {

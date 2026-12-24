@@ -9,6 +9,7 @@
 
 import type { OutputEvent } from './types/session-types.js';
 import type { ElicitationRequest, ElicitationResult } from './types/sdk-types.js';
+import { extractLedgerErrorFacts, type LedgerErrorFacts } from './session-ledger-error-facts.js';
 
 // ---------------------------------------------------------------------------
 // Record schema
@@ -54,8 +55,11 @@ export type LedgerPayload =
   | { kind: 'tool_result'; toolUseId: string; content: string; durationMs?: number; toolName?: string }
   /** Turn completed. Cost/duration/token breakdown when the provider reported them. */
   | { kind: 'done'; costUsd?: number; durationMs?: number; inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; stopReason?: string }
-  /** Stream-level error. Message only — Error objects don't survive JSON. */
-  | { kind: 'error'; message: string }
+  /** Stream-level error. Error objects don't survive JSON, so the message is
+   *  kept plus the machine-readable facts the error carried (HTTP status,
+   *  provider error type/code, retry delay); see session-ledger-error-facts.ts.
+   *  The facts are additive and absent on ledgers written before they existed. */
+  | ({ kind: 'error'; message: string } & LedgerErrorFacts)
   /** Provider paused on a usage limit. */
   | { kind: 'paused'; resetsAt?: string }
   /** Provider resumed after a usage-limit pause. */
@@ -89,6 +93,14 @@ export type LedgerPayload =
        * events only.
        */
       parentToolUseId?: string;
+      /**
+       * True when the subagent technically succeeded (no thrown error) but its
+       * own output indicated it could not complete the task (scope_check refusal,
+       * Blocked terminal state). Present on 'succeeded' events only.
+       */
+      blocked?: true;
+      /** `<source>: <short reason>`; present only alongside `blocked: true`. */
+      blockedReason?: string;
     }
   /** Background-job state transition (Wave 0-C / Wave 1). */
   | { kind: 'background_job'; jobId: string; status: string; label?: string }
@@ -195,7 +207,7 @@ export function projectOutputEvent(event: OutputEvent): LedgerPayload | null {
       };
     }
     case 'error':
-      return { kind: 'error', message: event.error.message };
+      return { kind: 'error', message: event.error.message, ...extractLedgerErrorFacts(event.error) };
     case 'paused':
       return {
         kind: 'paused',
@@ -241,6 +253,8 @@ export function projectOutputEvent(event: OutputEvent): LedgerPayload | null {
         ...(event.turnCount != null ? { turnCount: event.turnCount } : {}),
         ...(event.stopReason ? { stopReason: event.stopReason } : {}),
         ...(event.parentToolUseId ? { parentToolUseId: event.parentToolUseId } : {}),
+        ...(event.blocked ? { blocked: true as const } : {}),
+        ...(event.blockedReason !== undefined ? { blockedReason: event.blockedReason } : {}),
       };
     case 'background_job':
       return {

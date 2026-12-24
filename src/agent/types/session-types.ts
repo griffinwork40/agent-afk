@@ -247,6 +247,14 @@ export type OutputEvent =
        * enabling topology rendering. Present on 'started' events only.
        */
       parentToolUseId?: string;
+      /**
+       * True when the subagent technically succeeded but its output indicated
+       * it could not complete the task (scope_check refusal, Blocked terminal
+       * state). Present on 'succeeded' events only.
+       */
+      blocked?: true;
+      /** `<source>: <short reason>`; present only alongside `blocked: true`. */
+      blockedReason?: string;
     }
   // Background-job state marker (Wave 0-C). Surfaces job transitions
   // (started / completed / failed / cancelled / delivered) to live UIs
@@ -310,6 +318,9 @@ export interface SubagentProgressMeta {
   subagentId: string;
   parentId?: string;
   agentType?: string;
+  /** Resolved model string for the subagent (e.g. `'claude-sonnet-4-6'`). Used
+   * by the REPL renderer to color the `◉` turn-root glyph by model tier. */
+  model?: string;
 }
 
 /** Ambient sink function for subagent progress streaming. */

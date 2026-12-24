@@ -12,13 +12,13 @@ import { enableCodeBlockRegister, resetCodeBlockRegister } from '../../code-bloc
 import { MomentumTicker } from './momentum-ticker.js';
 import { palette } from '../../palette.js';
 import { errorMessage } from '../../../utils/errors.js';
-import { formatStatusFields } from './shared.js';
+import { contextRatio, formatStatusFields } from './shared.js';
 import { buildPrompt } from './repl-loop-shared.js';
 import { saveSession } from '../../session-store.js';
 import { runTurn } from './turn-handler.js';
-import { markPresenceTurn } from './loop-iteration.injections.js';
+import { startPresenceTurn } from './turn-presence.js';
 import type { ImageAttachment } from '../../input/attachments.js';
-import type { InteractiveCtx } from './shared.js';
+import type { InteractiveCtx, TurnHandles } from './shared.js';
 import type { TurnState } from './repl-loop-shared.js';
 import type { TranscriptHandle } from './transcript.js';
 import type { InputSurface } from '../../input/input-surface.js';
@@ -32,7 +32,7 @@ import { PauseController, formatPauseNote } from '../../../agent/session/pause-c
  * the post-turn Stop dispatch.
  */
 export interface TerminalCapture {
-  kind: 'done' | 'blocked' | 'asking' | 'interrupted' | undefined;
+  kind: 'done' | 'blocked' | 'asking' | 'interrupted' | 'waiting' | undefined;
   doneHasEvidence: boolean | undefined;
   doneClassification: 'no-code-changes' | 'verified' | 'unverified' | undefined;
 }
@@ -111,17 +111,9 @@ export async function runOneTurn(
   // Signal to the health rail that a turn is starting so it shows T(n+1)
   // immediately rather than waiting for the completed-turn update().
   healthRail?.markTurnStart();
-  midTurnToolCount = 0;
-  // Contract: pass rawUserText (pre-injection) so activity.promptHead records
-  // what the operator typed, never peer message bodies or bg-result content.
-  markPresenceTurn(ctx.stats.sessionId, 'busy', rawUserText);
-
-  await runTurn(
-    { text: runText, attachments: attachments as ImageAttachment[] },
-    ctx.session.current,
-    ctx.stats,
-    {
+  const handles: TurnHandles = {
       setInFlight(v: boolean) { turnState.turnInFlight = v; },
+      ...(ctx.narrator ? { narrator: ctx.narrator } : {}),
       onModelFallback(to: string) {
         ctx.stats.model = to as typeof ctx.stats.model;
         ctx.statusLine.repaint(formatStatusFields(ctx.stats, ctx.contextSampler, ctx.gitStatusSampler, maxTurnsNum));
@@ -169,18 +161,19 @@ export async function runOneTurn(
       async onAfterTurn() {
         momentumTicker.stop();
         midTurnToolCount = 0;
-        await ctx.contextSampler.onTurn(ctx.stats.totalTurns);
+        // Replace the pre-resume sample even when historical turns skip the cadence.
+        if (ctx.stats.totalTurns > 1 && ctx.stats.turnTokens.length === 1) await ctx.contextSampler.refresh();
+        else await ctx.contextSampler.onTurn(ctx.stats.totalTurns);
         await ctx.gitStatusSampler.refresh();
         ctx.statusLine.repaint(formatStatusFields(ctx.stats, ctx.contextSampler, ctx.gitStatusSampler, maxTurnsNum));
         ctx.statusLine.rearm();
         loopStageBar?.repaint('observing');
-        healthRail?.update(ctx.stats);
-        // Pass totalTurns (post-increment) so resumed sessions seed the correct
-        // historical count. Pass rawUserText for first-turn promptHead fallback
-        // when sessionId was undefined at turn start.
-        markPresenceTurn(ctx.stats.sessionId, 'idle', rawUserText, ctx.stats.totalTurns);
+        healthRail?.update(ctx.stats, contextRatio(ctx.stats, ctx.contextSampler));
       },
       rearmStatus: () => ctx.statusLine.rearm(),
+      countLiveBackgroundJobs: () =>
+        (ctx.processJobs?.runningCount() ?? 0) +
+        ctx.backgroundRegistry.list().filter((j) => j.status === 'running').length,
       onTerminalState: (state, _meta) => {
         verdictLedger?.push(state);
         // Note: Stop dispatch is handled by the session layer (turn-stream-runner.ts)
@@ -204,9 +197,13 @@ export async function runOneTurn(
       setPausedState: (paused) => surface.setPausedState(paused),
       setPauseInterruptHandler: (handler) => surface.setPauseInterruptHandler(handler),
       async onContextProgress() {
+        // Capture midTurnToolCount before the await so a concurrent tool START
+        // that fires between refresh() and update() cannot overwrite
+        // this.midTurnToolCalls with a stale value (finding #1, issue #5654).
+        const midTurnToolCountSnapshot = midTurnToolCount;
         await ctx.contextSampler.refresh();
         ctx.statusLine.repaint(formatStatusFields(ctx.stats, ctx.contextSampler, ctx.gitStatusSampler, maxTurnsNum));
-        healthRail?.update(ctx.stats, ctx.contextSampler.getRatio(), midTurnToolCount);
+        healthRail?.update(ctx.stats, contextRatio(ctx.stats, ctx.contextSampler), midTurnToolCountSnapshot);
       },
       ...(loopStageBar
         ? {
@@ -220,15 +217,29 @@ export async function runOneTurn(
       bashTailSetter: ctx.bashTailSetter,
       capturePathRef: ctx.capturePathRef,
       onTextDelta: (charCount) => momentumTicker.update(charCount),
-    },
-    ctx.stats.thinkingUi ?? ctx.options.thinkingUi,
-    ctx.completionWriter,
-    surface.toRunTurnRefs(buildPrompt(ctx.stats.permissionMode)),
-  );
+  };
+
+  // Presence and narration receive only the text before context injections.
+  const session = ctx.session.current;
+  const endPresenceTurn = startPresenceTurn(session, rawUserText, ctx.stats);
+  try {
+    ctx.narrator?.beginTurn(rawUserText);
+    await runTurn(
+      { text: runText, attachments: attachments as ImageAttachment[] },
+      session,
+      ctx.stats,
+      handles,
+      ctx.stats.thinkingUi ?? ctx.options.thinkingUi,
+      ctx.completionWriter,
+      surface.toRunTurnRefs(buildPrompt(ctx.stats.permissionMode)),
+      ctx.contextSampler,
+    );
+  } finally {
+    endPresenceTurn();
+  }
 
   // Release the mascot band's opacity-toggle reservation between turns so
   // blank rows do not waste screen space while the user reads or types.
   footer.mascotBar.releaseBand();
-
   return capture;
 }

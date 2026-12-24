@@ -332,6 +332,20 @@ export interface AgentConfig {
   episodeRecall?: string;
 
   /**
+   * Project-recall block (`<project-recall>` block) populated by
+   * {@link injectProjectRecall} at top-level surfaces when
+   * `AFK_FACT_RECALL=1`. Carries facts from the memory archive that match
+   * the current project name (basename of cwd). Placed in the volatile tail
+   * of the system prompt, before `episodeRecall`, so it never thrashes the
+   * stable-prefix cache.
+   *
+   * Unset when `AFK_FACT_RECALL` is not `'1'` or no relevant facts exist.
+   * Empty / whitespace is treated as absent by the provider assembler.
+   * Never set for child sessions (subagents / skills).
+   */
+  projectRecall?: string;
+
+  /**
    * Active goal prompt fragment — injected into the system prompt between
    * hot memory and the `# Environment` block. Built by
    * `buildGoalPromptFragment()` at session construction; empty string or
@@ -407,6 +421,9 @@ export interface AgentConfig {
    * omitted the dispatcher defaults to `[cwd]`.
    */
   writeRoots?: string[];
+
+  /** Runtime-assigned checkout for an isolated fork or descendant. Not a revocable grant or inferred from cwd. */
+  isolatedWorktreePath?: string;
 
   /**
    * Additive extra READ roots from the `agent`-tool `readRoots` param (#662).
@@ -561,6 +578,13 @@ export interface AgentConfig {
    * never offered. See {@link PlanExitControls}.
    */
   planExitControls?: PlanExitControls;
+
+  /**
+   * Session-scoped `/persistent` state. Attached by `AgentSession` to
+   * top-level sessions only (see `agent/persistent/wiring.ts`); forks never
+   * receive it because child configs are built field-by-field.
+   */
+  persistentMode?: import('../persistent/state.js').PersistentModeState;
 
   /**
    * Witness-layer trace writer. When provided, {@link IAgentSession}
@@ -873,6 +897,8 @@ export interface AgentConfig {
    * `subagent_lifecycle.started` event for cross-correlation.
    */
   subagentId?: string;
+  /** Witness-only local turn UUID captured at tool-driven fork time. */
+  parentTurnId?: string | undefined;
 
   /**
    * Central per-result tool-output byte cap for THIS session's dispatcher, in

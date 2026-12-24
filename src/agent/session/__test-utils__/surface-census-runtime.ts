@@ -150,13 +150,15 @@ export class SurfaceRuntime {
       topLevelSurfaceAllowedTools: () => [], getStateDatabasePath: () => 'unused-db',
       getMaxOutputTokens: () => 100, isOpenAiRoutedProvider: (s: string) => s === 'openai-compatible',
       isXaiRoutedProvider: (s: string) => s === 'xai',
-      providerForModel: fn('providerForModel', (s: string) => s.startsWith('gpt') ? 'openai-compatible' : 'anthropic-direct'),
-      cliProviderFamily: (_p: unknown, o: Bag) => o['model'].startsWith('gpt') ? 'openai-compatible' : 'anthropic-direct',
-      parseProvider: fn('parseProvider', (_p: unknown, o: Bag) => self.provider(o['model'].startsWith('gpt') ? 'openai-compatible' : 'anthropic-direct', o)),
+      providerForModel: fn('providerForModel', (s: string) => s.startsWith('gpt') ? 'openai-compatible' : 'anthropic'),
+      cliProviderFamily: (_p: unknown, o: Bag) => o['model'].startsWith('gpt') ? 'openai-compatible' : 'anthropic',
+      parseProvider: fn('parseProvider', (_p: unknown, o: Bag) => self.provider(o['model'].startsWith('gpt') ? 'openai-compatible' : 'anthropic', o)),
       injectedProviderWiring: (o: Bag) => ({ provider: o['build'](o['model']), providerFactory: o['build'] }),
       createMemoizedProviderFactory: (build: unknown) => build,
       registerSurfaceSession: () => ({ dispose() {} }),
       replCanAutoWake: () => true, isAutoDeliverEnabled: () => true,
+      resolveTopLevelAutoCompact: () => ({ threshold: 0.45 }),
+      topLevelAutoCompactFor: (v: unknown) => v ?? { threshold: 0.45 },
     };
     for (const name of ['AnthropicDirectProvider', 'OpenAICompatibleProvider', 'XaiProvider']) {
       values[name] = function(options: Bag) { return self.provider(name, options); };
@@ -168,7 +170,7 @@ export class SurfaceRuntime {
     for (const name of ['TelegramBgResultNotifier', 'WebSessionControl']) {
       values[name] = function() { return { dispose() {}, autosaver: () => ({}) }; };
     }
-    for (const name of ['injectHotMemory', 'injectEpisodeRecall', 'injectCompanionPrimer', 'injectGoalPrompt']) {
+    for (const name of ['injectHotMemory', 'injectEpisodeRecall', 'injectCompanionPrimer', 'injectGoalPrompt', 'injectProjectRecall']) {
       values[name] = (config: unknown) => config;
     }
     for (const name of ['ensurePluginEntrypointsLoaded', 'emitSessionPhase', 'setBgsubRegistry',

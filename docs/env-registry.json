@@ -44,6 +44,24 @@
       "category": "misc"
     },
     {
+      "name": "AFK_AUTO_COMPACT",
+      "description": "Automatic context compaction for top-level sessions (REPL, afk chat, Telegram, daemon, web, ACP). On by default. Set to 0/false/no/off to disable, or 1/true/yes/on to force it on over a config-file `autoCompact.enabled: false`. Overrides afk.config.json `autoCompact.enabled`. Unrecognized values are ignored. Subagent forks are unaffected (they never auto-compact unless resumed as a continuation).",
+      "type": "boolean",
+      "required": false,
+      "default": "1",
+      "example": "0",
+      "category": "model"
+    },
+    {
+      "name": "AFK_AUTO_COMPACT_THRESHOLD",
+      "description": "Fraction (exclusive 0-1) of the model's compaction budget left after the session's fixed footprint (system prompt, tools) at which top-level sessions auto-compact. Default 0.45. Overrides afk.config.json `autoCompact.threshold`. Out-of-range or non-numeric values are ignored (the config value, then the default, applies). The provider still caps the threshold at the model's safe output-headroom limit.",
+      "type": "number",
+      "required": false,
+      "default": "0.45",
+      "example": "0.6",
+      "category": "model"
+    },
+    {
       "name": "AFK_AUTO_ROUTING",
       "description": "Auto-route bare slash inputs to matching skills. Applies to interactive, chat, and telegram surfaces. The afk web surface also inherits the interactive value (autoRouting.interactive), so this setting covers web sessions too.",
       "type": "boolean",
@@ -100,6 +118,15 @@
       "type": "string",
       "required": false,
       "example": "github.com,*.atlassian.net",
+      "category": "browser"
+    },
+    {
+      "name": "AFK_BROWSER_AUTO_INSTALL",
+      "description": "Automatic download of the Playwright Chromium build that the bundled `playwright` version needs. On by default: a global `npm install -g agent-afk` (and `afk update`) installs it during postinstall, and a browser launch that fails because the binary is missing installs it once and retries, on every surface including the daemon and subagents. `0`/`false` disables both; install by hand with the command the launch error prints. `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD` also skips the postinstall step.",
+      "type": "boolean",
+      "required": false,
+      "default": "true",
+      "example": "0",
       "category": "browser"
     },
     {
@@ -352,17 +379,8 @@
       "category": "misc"
     },
     {
-      "name": "AFK_DISABLE_BASH_INTERPRETER_GUARD",
-      "description": "Skip ONLY the bash interpreter-eval denylist (python -c, node -e, sh -c, ...) when set to 1, leaving the rest of path-approval intact. Applies on interactive surfaces (REPL/Telegram), where the denylist is active but your workflow legitimately runs interpreter one-liners. The restricted-root substring check is unaffected. Default: denylist active on interactive surfaces; contexts with no grant manager already fail open (opt in with AFK_FORCE_BASH_INTERPRETER_GUARD=1). To disable all of path-approval + bash restriction instead, use AFK_DISABLE_PATH_APPROVAL=1.",
-      "type": "boolean",
-      "required": false,
-      "default": "0",
-      "example": "1",
-      "category": "process"
-    },
-    {
       "name": "AFK_DISABLE_PATH_APPROVAL",
-      "description": "Skip the path-approval + bash-restriction hooks entirely when set to 1. Use for headless flows that need wide-open file access (CI scripts, batch jobs). Default: hooks enabled. Note: the interpreter denylist (python -c, node -e, sh -c, ...) fires wherever the session provider is wired as the grant manager (every production surface) and fails OPEN only for contexts with none; opt those into it with AFK_FORCE_BASH_INTERPRETER_GUARD=1, or set this var to 1 to disable all of path-approval.",
+      "description": "Skip the path-approval + bash-restriction hooks entirely when set to 1. Use for headless flows that need wide-open file access (CI scripts, batch jobs). Default: hooks enabled.",
       "type": "boolean",
       "required": false,
       "default": "0",
@@ -466,6 +484,15 @@
       "category": "daemon"
     },
     {
+      "name": "AFK_FACT_RECALL",
+      "description": "Enable automatic project-fact recall at session start. When set to 1, stored facts whose content matches the current project name (basename of cwd) are surfaced as a <project-recall> block in the system prompt (up to 10 facts, capped at ~800 tokens). Episode-category facts are excluded — those are handled by AFK_EPISODE_RECALL. Off by default — opt in once the fact archive has accumulated project-specific facts worth surfacing at session start.",
+      "type": "boolean",
+      "required": false,
+      "default": "0",
+      "example": "1",
+      "category": "misc"
+    },
+    {
       "name": "AFK_FILE_CHECKPOINT_BASH_DISABLE",
       "description": "Disable best-effort git-backed capture of foreground bash file changes for /rewind.",
       "type": "boolean",
@@ -512,15 +539,6 @@
       "required": false,
       "example": "1",
       "category": "debug"
-    },
-    {
-      "name": "AFK_FORCE_BASH_INTERPRETER_GUARD",
-      "description": "Apply the bash interpreter-eval denylist (python -c, node -e, sh -c, ...) even to tool calls whose context carries no grant manager. Every production provider wires itself as the grant manager on every surface (REPL, Telegram, afk chat, daemon, subagents), so there the denylist is already active; without one it fails open. Set to 1 to force it on for those contexts too. Overridden by AFK_DISABLE_BASH_INTERPRETER_GUARD=1. Default: off.",
-      "type": "boolean",
-      "required": false,
-      "default": "0",
-      "example": "1",
-      "category": "process"
     },
     {
       "name": "AFK_FRAMEWORK_DIR",
@@ -924,7 +942,7 @@
       "type": "string",
       "required": false,
       "default": "medium",
-      "example": "claude-opus-5-5",
+      "example": "claude-opus-5-6",
       "category": "model"
     },
     {
@@ -932,7 +950,7 @@
       "description": "Bind the \"large\" capability tier (most capable) to a model id/alias. Overrides afk.config.json models.large.",
       "type": "string",
       "required": false,
-      "example": "claude-opus-5-5",
+      "example": "claude-opus-5-6",
       "category": "model"
     },
     {
@@ -1098,6 +1116,22 @@
       "category": "model"
     },
     {
+      "name": "AFK_NARRATE_ENABLED",
+      "description": "Enable the live narration line in the interactive REPL: during a long turn the suggestion model periodically writes a one-line summary of what the agent is doing, shown on the spinner row, in the terminal tab title, and in the peer presence file. Off by default. Set to 1/true/yes/on to enable. Overrides interactive.liveNarration. Uses the same small model as ghost text (AFK_SUGGEST_MODEL).",
+      "type": "boolean",
+      "required": false,
+      "default": "0",
+      "example": "1",
+      "category": "model"
+    },
+    {
+      "name": "AFK_NATIVE_CACHE_DIR",
+      "description": "Override the directory holding cached copies of native addons (better-sqlite3) and the per-process binding markers used by `afk update` on native Windows. Must be an absolute path (not /). Default: $AFK_HOME/native/. Every AFK process that should be recognised by the update guard must see the same value.",
+      "type": "string",
+      "required": false,
+      "category": "paths"
+    },
+    {
       "name": "AFK_NO_ADVISORIES",
       "description": "Set to 1 to suppress interactive-REPL advisories — the cooldown-gated sky-blue ℹ notices shown in the startup banner and between turns (e.g. \"Plugin updates may be available — run afk plugin update\", \"N stale worktrees — run afk worktree list to review\"). Default: advisories on.",
       "type": "boolean",
@@ -1182,6 +1216,42 @@
       "category": "misc"
     },
     {
+      "name": "AFK_PERSISTENT_DEFAULT_HOURS",
+      "description": "Default per-turn duration (hours) for `/persistent on` when no duration is given. Clamped to AFK_PERSISTENT_MAX_HOURS.",
+      "type": "number",
+      "required": false,
+      "default": "4",
+      "example": "2",
+      "category": "model"
+    },
+    {
+      "name": "AFK_PERSISTENT_MAX_CONTINUATIONS",
+      "description": "Maximum persistent-mode continuation nudges per user turn. Counted separately from the Stop-hook continuation cap.",
+      "type": "number",
+      "required": false,
+      "default": "50",
+      "example": "20",
+      "category": "model"
+    },
+    {
+      "name": "AFK_PERSISTENT_MAX_HOURS",
+      "description": "Upper bound (hours) on the per-turn duration accepted by `/persistent on`.",
+      "type": "number",
+      "required": false,
+      "default": "24",
+      "example": "12",
+      "category": "model"
+    },
+    {
+      "name": "AFK_PERSISTENT_MAX_USD",
+      "description": "Per-turn spend cap (USD) after which persistent mode stops asking the model to continue.",
+      "type": "number",
+      "required": false,
+      "default": "25",
+      "example": "10",
+      "category": "model"
+    },
+    {
       "name": "AFK_PLAIN_OUTPUT",
       "description": "Force the interactive REPL to fully behave like a non-TTY surface for rendering purposes, even when stdout/stdin ARE a TTY: append-only plain-stdout output instead of the TerminalCompositor live overlay (both the persistent between-turn compositor AND the per-turn StreamRenderer overlay), AND the input surface downgrades to the simple non-TTY line reader instead of the fancy compositor-backed input box. Same code path already used for non-TTY surfaces (pipes, CI). Full opt-out escape hatch for tmux/SSH/multiplexer sessions where cursor-up redraws and DECSTBM scroll regions misbehave — trades the live overlay and fancy input UX for reliability. Opt-in — default TTY behavior (live overlay + fancy input) is unchanged unless this var is set. Truthy values: 1, true (case-insensitive).",
       "type": "boolean",
@@ -1233,7 +1303,7 @@
     },
     {
       "name": "AFK_PROVIDER",
-      "description": "Force provider selection (anthropic | anthropic-direct | openai | openai-compatible | openai-codex | xai | xai-oauth). Overrides the model-name heuristic. Same surface as the --provider CLI flag; CLI flag wins when both are set.",
+      "description": "Force provider selection (anthropic | openai-compatible | openai | xai | xai-oauth; deprecated aliases: anthropic-direct, openai-codex). Overrides the model-name heuristic. Same surface as the --provider CLI flag; CLI flag wins when both are set.",
       "type": "string",
       "required": false,
       "example": "openai-compatible",
@@ -1281,6 +1351,14 @@
       "required": false,
       "example": "1",
       "category": "misc"
+    },
+    {
+      "name": "AFK_REPL_ATTACH",
+      "description": "Set to 0 to stop the interactive REPL from listening on its per-session local attach socket. By default every REPL accepts same-user clients such as `afk web`, which can watch the live session and send, queue, or interrupt messages as if typed at the prompt.",
+      "type": "boolean",
+      "required": false,
+      "example": "0",
+      "category": "process"
     },
     {
       "name": "AFK_RUN_RECEIPT_DISABLED",
@@ -1350,10 +1428,10 @@
     },
     {
       "name": "AFK_SESSION_MAX_COUNT",
-      "description": "Count-based safety valve: evict oldest session sidecars first once the total exceeds this number. Default 1000.",
+      "description": "Count-based safety valve: evict oldest session sidecars first once the total exceeds this number. Default 3000.",
       "type": "number",
       "required": false,
-      "default": "1000",
+      "default": "3000",
       "category": "debug"
     },
     {
@@ -2021,10 +2099,10 @@
     },
     {
       "name": "AFK_WRITE_DENYLIST",
-      "description": "Comma-separated list of additional path globs that the write_file tool refuses to write to.",
+      "description": "Colon-separated list of additional absolute paths the file-writing tools (write_file, edit_file, patch_apply, image_generate, image_edit) and the bash sandbox refuse to write to (semicolon-separated on Windows, matching PATH convention). Each entry matches the path itself and everything beneath it against the symlink-resolved target path. A leading ~/ or ~\\ (Windows) is expanded to the home directory (~user/ is not). Built-in credential entries (~/.ssh, ~/.aws, /etc, …) always apply on top and cannot be removed.",
       "type": "string",
       "required": false,
-      "example": "**/.env,**/secrets/**",
+      "example": "/home/user/project/.env:/home/user/secrets",
       "category": "misc"
     },
     {

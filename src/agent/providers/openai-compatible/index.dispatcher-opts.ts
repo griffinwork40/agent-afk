@@ -21,6 +21,7 @@ export interface BuildDispatcherOpts {
   slotModel?: string;
   readRoots?: string[];
   writeRoots?: string[];
+  isolatedWorktreePath?: string;
   sessionId?: string;
   /** Per-session elicitation-handler key — parity with anthropic-direct. */
   elicitationKey?: string;
@@ -101,6 +102,8 @@ export interface BuildDispatcherOpts {
    * 'plan'`, the handler + schema are registered. Mirrors AnthropicDirectProvider.
    */
   planExitControls?: PlanExitControls;
+  /** Session `/persistent` state (top-level only). Parity with anthropic-direct. */
+  persistentMode?: import('../../persistent/state.js').PersistentModeState;
   /**
    * Forwarded from `AgentConfig.lspInstallAllowed` — parity with
    * `anthropic-direct/build-dispatcher.ts`. The dispatcher additionally denies

@@ -50,6 +50,11 @@ const STARTER_MODELS: ReadonlyArray<{ value: string; displayName: string; descri
     description: 'Faster, cheaper Opus — extended thinking, adaptive by default',
   },
   {
+    value: 'claude-opus-5-6',
+    displayName: 'Claude Opus 5.6',
+    description: 'Latest Opus — adaptive thinking always on, 1M context',
+  },
+  {
     value: 'claude-fable-5-1',
     displayName: 'Claude Fable 5.1',
     description: 'Max-capability Claude — long-horizon agentic coding and research, 1M context',
@@ -181,6 +186,7 @@ export interface AnthropicDirectQueryOptions {
    * Absent for a top-level session. See issue #612.
    */
   subagentId?: string;
+  parentTurnId?: string;
   /**
    * Set to `true` by `assembleChildConfig` when `injectWorkspacePreamble`
    * appended a workspace preamble block to the child's system prompt (#3924).
@@ -191,6 +197,8 @@ export interface AnthropicDirectQueryOptions {
    * header string. Absent/false = root session, no split attempted.
    */
   hasWorkspacePreamble?: boolean;
+  /** Session `/persistent` state (top-level only). Drives tools + system block per turn. */
+  persistentMode?: import('../../persistent/state.js').PersistentModeState;
   /**
    * When true (default), the query automatically waits for the OAuth
    * subscription reset and replays the in-flight turn on 429 usage-limit

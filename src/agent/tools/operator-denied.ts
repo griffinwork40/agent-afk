@@ -1,8 +1,8 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { jsonConfigTierPaths } from '../../cli/config/json-tier-paths.js';
+import { readJsonTiers } from '../../config/json-tier-read.js';
 import { ALL_TOOL_SCHEMAS } from './schemas.js';
 import { memoryToolSchemas } from '../memory/memory-tools.js';
 import { stateToolSchemas } from '../state/state-schemas.js';
+import { persistentToolSchemas } from '../persistent/tools.js';
 import type { ToolPermissionConfig } from './permissions.js';
 import { isMcpDenyEntry } from './operator-denied.match.js';
 
@@ -37,7 +37,7 @@ export function toolGroups(): Readonly<Record<string, readonly string[]>> {
 
 function builtinNames(): ReadonlySet<string> {
   builtinCache ??= new Set([
-    ...ALL_TOOL_SCHEMAS, ...memoryToolSchemas, ...stateToolSchemas,
+    ...ALL_TOOL_SCHEMAS, ...memoryToolSchemas, ...stateToolSchemas, ...persistentToolSchemas,
   ].map((s) => s.name).concat([...LOCKED_TOOLS], ['workspace_publish', 'workspace_query', 'workspace_subscribe']));
   return builtinCache;
 }
@@ -87,16 +87,17 @@ export function resolveOperatorDeniedTools(customNames: readonly string[] = []):
   // Reset warning dedup so daemon processes warn once per session, not once ever.
   resetWarnings();
   const denied = new Set<string>();
-  for (const { path } of jsonConfigTierPaths()) {
-    if (!existsSync(path)) continue;
-    try {
-      const json: unknown = JSON.parse(readFileSync(path, 'utf8'));
-      const tools = json && typeof json === 'object' && 'tools' in json ? json.tools : undefined;
-      const value = tools && typeof tools === 'object' && 'disabled' in tools ? tools.disabled : undefined;
-      for (const name of parseDisabledTools(value, path, customNames)) denied.add(name);
-    } catch {
-      warn(`${path}: unable to parse config; other tiers still apply.`);
+  for (const read of readJsonTiers()) {
+    // A parseable non-object file (e.g. `[]`) carries no tools.disabled and was
+    // always skipped silently; only an unparseable file warns.
+    if (read.status === 'absent' || read.status === 'not-object') continue;
+    if (read.status === 'malformed') {
+      warn(`${read.path}: unable to parse config; other tiers still apply.`);
+      continue;
     }
+    const tools = 'tools' in read.value ? read.value['tools'] : undefined;
+    const value = tools && typeof tools === 'object' && 'disabled' in tools ? (tools as Record<string, unknown>)['disabled'] : undefined;
+    for (const name of parseDisabledTools(value, read.path, customNames)) denied.add(name);
   }
   return [...denied];
 }

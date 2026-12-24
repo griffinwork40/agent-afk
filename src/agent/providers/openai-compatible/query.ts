@@ -24,8 +24,8 @@
  * which reuses this session's client to summarize the older transcript through
  * the provider-neutral core in `shared/compaction.ts` — see `./compact.ts`.
  * Auto-compaction is wired too: when `config.autoCompact` resolves a threshold,
- * the turn-boundary check in {@link run} fires `compactHistory('token_threshold')`
- * once the context-window footprint crosses it (mirrors anthropic-direct/query.ts).
+ * the turn boundary runs one pass when the context footprint crosses it.
+ * Already-overflowing sessions get that opportunity before the turn instead.
  *
  * File checkpointing and rewindFiles track file-writing tool mutations.
  *
@@ -37,7 +37,6 @@ import { randomUUID } from 'node:crypto';
 
 import { pathContainmentBypassed } from '../../permission-policy.js';
 import type { TraceSink } from '../../trace/index.js';
-import type { CompactionTrigger } from '../../trace/types.compaction.js';
 import type {
   ProviderQuery,
   ProviderEvent,
@@ -53,11 +52,12 @@ import type {
   ProviderUsage,
   ProviderCompactResult,
 } from '../../provider.js';
-import { contextLimitFor, autoCompactLimitFor } from '../../model-limits.js';
+import { contextLimitFor } from '../../model-limits.js';
 import { resolveModelId } from '../../session/model-resolution.js';
 import { slotDenyKey } from '../../tools/operator-denied.slots.js';
 import { collectSupportedCommands } from '../shared/supported-commands.js';
 import { TurnTrace } from '../shared/turn-trace.js';
+import { RequestTurn } from '../shared/request-trace.js';
 import { debugLog } from '../../../utils/debug.js';
 import {
   formatAuthDiagnostic,
@@ -73,15 +73,14 @@ import type { ToolDispatcher } from '../anthropic-direct/tool-dispatcher.js';
 import {
   contextWindowTokensUsed,
   buildContextUsageFields,
-  shouldAutoCompact,
   resolveAutoCompactThreshold,
 } from '../shared/auto-compact.js';
 import { AbortCoordinator, CLOSED_SENTINEL } from '../shared/abort-coordinator.js';
 import { FileCheckpointState } from './query.file-checkpoint.js';
 import { withCheckpointTurnIds } from '../../file-checkpoint/turn-lifecycle.js';
 import { currentWritePolicy } from '../../file-checkpoint/write-policy.js';
-import { HookBlockedError, ensureError } from '../../../utils/errors.js';
-import { EXIT_PLAN_MODE_TOOL_NAME } from '../../tools/handlers/exit-plan-mode.js';
+import { ensureError } from '../../../utils/errors.js';
+import { filterTurnTools } from '../../persistent/wiring.js';
 import { OpenAIJournalWiring } from './query/journal-wiring.js';
 
 import {
@@ -92,12 +91,14 @@ import {
 import { FastTierSession } from './query/fast-tier-session.js';
 import {
   runTurnInner,
+  turnContextOverflow,
   type TurnDriverContext,
 } from './query/turn-driver.js';
 import {
   runCompactHistory,
   type CompactHandlerContext,
 } from './query/compact-handler.js';
+import { autoCompactIfNeeded } from './query/auto-compact.js';
 import { OPENAI_COMPATIBLE_MODELS } from './query/capabilities.js';
 import type { OpenAICompatibleQueryOptions } from './query/query-options.js';
 export type { OpenAICompatibleQueryOptions } from './query/query-options.js';
@@ -155,8 +156,8 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
   private _beforeNextRound: BeforeNextRoundCallback = undefined;
   get beforeNextRound(): BeforeNextRoundCallback { return this._beforeNextRound; }
   /** Provider-side stop-hook seam (issue #2714); set via setBeforeTurnEnd(). */
-  private _beforeTurnEnd: ((continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined>) | undefined = undefined;
-  get beforeTurnEnd(): ((continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined>) | undefined { return this._beforeTurnEnd; }
+  private _beforeTurnEnd: (import('../../provider.js').BeforeTurnEndFn) | undefined = undefined;
+  get beforeTurnEnd(): (import('../../provider.js').BeforeTurnEndFn) | undefined { return this._beforeTurnEnd; }
   /** Catalog and deny identity are refreshed together on a slot-policy change. */
   private openAITools: OpenAIFunctionTool[] | undefined;
   private currentSlotDenyKey: string;
@@ -231,6 +232,7 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
    * so `applyAndSyncSteering` can call `addPaused` on it.
    */
   private _turnTrace: TurnTrace | undefined;
+  private inboundTurn = 0;
 
   /** Live getter — always reflects the current turn's bracket (or undefined). */
   get turnTrace(): TurnTrace | undefined { return this._turnTrace; }
@@ -241,12 +243,6 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
    * @internal Package-visible for FinishTurnContext satisfaction.
    */
   lastUsage: ProviderUsage | null = null;
-
-  /**
-   * Auto-compaction threshold as a fraction of the context window (0–1), or
-   * `undefined` when disabled.
-   */
-  private readonly autoCompactThreshold: number | undefined;
 
   /** @internal File-checkpoint state (begin/end/link/rewind); read by `pushUserTurn` via IterationContext. */
   readonly checkpoint: FileCheckpointState;
@@ -263,7 +259,6 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
     this.systemPromptRebuildFactory = opts.systemPromptRebuildFactory;
     this.traceWriter = opts.traceWriter;
     this.fastTier = new FastTierSession(opts.fastTier);
-    this.autoCompactThreshold = resolveAutoCompactThreshold(opts.config.autoCompact, opts.model);
     this.checkpoint = new FileCheckpointState(opts.config.enableFileCheckpointing ?? false, opts.synthesizedSessionId, opts.config.messageJournal);
 
     this.openAITools = dispatcherCatalog(this.toolDispatcher);
@@ -300,12 +295,12 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
    * @internal Package-visible for TurnDriverContext.
    */
   activeOpenAITools(): OpenAIFunctionTool[] | undefined {
-    if (!this.openAITools) return undefined;
-    if (this.currentPermissionMode === 'plan') return this.openAITools;
-    const filtered = this.openAITools.filter(
-      (t) => t.function.name !== EXIT_PLAN_MODE_TOOL_NAME,
-    );
+    const filtered = filterTurnTools(this.openAITools ?? [], (t) => t.function.name, this.currentPermissionMode, this.opts.config.persistentMode);
     return filtered.length > 0 ? filtered : undefined;
+  }
+
+  advertisedToolNames(): string[] {
+    return this.activeOpenAITools()?.map(t => t.function.name) ?? [];
   }
 
   async *[Symbol.asyncIterator](): AsyncIterator<ProviderEvent> {
@@ -314,7 +309,7 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
       model: this.currentModel,
       permissionMode: this.currentPermissionMode,
       cwd: this.opts.config.cwd || process.cwd(),
-      tools: this.openAITools ? this.openAITools.map((t) => t.function.name) : [],
+      tools: this.advertisedToolNames(),
       slashCommands: [],
       skills: [],
       plugins: [],
@@ -340,29 +335,21 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
         const turnResult = nextOrClose as IteratorResult<ProviderUserTurn>;
         if (turnResult.done) break;
 
-        yield* this.runTurn(turnResult.value.content, turnResult.value.userMessageId);
-
-        // Auto-compaction fires at the natural turn boundary.
-        if (this.autoCompactThreshold !== undefined && !this.closed) {
-          const usage = this.lastUsage;
-          const compactionLimit = autoCompactLimitFor(this.currentModel, this.opts.auth.source === 'chatgpt-oauth');
-          if (usage !== null && compactionLimit > 0) {
-            const usedTokens = contextWindowTokensUsed(usage);
-            if (shouldAutoCompact(usedTokens, compactionLimit, this.autoCompactThreshold)) {
-              try {
-                await this.opts.config.hookRegistry?.dispatch({
-                  event: 'PreCompact',
-                  sessionId: this.initSessionId,
-                  trigger: 'auto',
-                });
-                const compactResult = await this.compactHistory('token_threshold');
-                if (compactResult.compacted) this.lastUsage = null;
-              } catch (compactErr) {
-                if (!(compactErr instanceof HookBlockedError)) throw compactErr;
-              }
-            }
+        // Recover while idle, before opening the turn or appending the new input.
+        // The driver still enforces the same guard on disabled, blocked or failed passes.
+        const overflow = this.lastUsage && turnContextOverflow(this);
+        if (overflow) {
+          const outcome = await autoCompactIfNeeded(this);
+          if (this.closed) break;
+          if (outcome === 'aborted') {
+            // Unblock the pending turn without overwriting the overflow seed.
+            yield { type: 'turn.completed', sessionId: this.initSessionId,
+              usage: { stopReason: null, resultSubtype: 'success', isError: false } };
+            continue;
           }
         }
+        yield* this.runTurn(turnResult.value.content, turnResult.value.userMessageId);
+        if (!overflow) await autoCompactIfNeeded(this);
       }
     } catch (iterErr) {
       const e = ensureError(iterErr);
@@ -408,7 +395,10 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
    */
   private async *runTurn(content: ProviderUserTurn['content'], userMessageId?: string): AsyncGenerator<ProviderEvent> {
     const controller = this.abort.begin();
-    if (controller.signal.aborted) return;
+    if (controller.signal.aborted) {
+      this.abort.clear(controller);
+      return;
+    }
 
     const turnStartTime = Date.now();
     const taskId = randomUUID();
@@ -417,7 +407,10 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
     // tool handlers snapshot files before mutation.
     const checkpointId = this.checkpoint.begin(this.toolDispatcher, userMessageId);
 
-    const trace = new TurnTrace(controller.signal, this.traceWriter, 'openai-compatible');
+    const requests = new RequestTurn(taskId);
+    requests.turn = ++this.inboundTurn;
+    requests.parentTurnId = this.opts.config.parentTurnId;
+    const trace = new TurnTrace(controller.signal, this.traceWriter, 'openai-compatible', requests);
     this._turnTrace = trace;
     this.toolDispatcher?.setTurnTrace?.(trace);
     this.fastTier.beginTurn(this.currentModel);
@@ -425,13 +418,16 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
       // Pass `this` — which implements TurnDriverContext — so every mutable
       // field read inside runTurnInner is always live (no stale snapshot).
       // wrapTurnWithOAuthRefresh is a no-op for non-chatgpt-oauth sessions.
-      yield* this.checkpoint.events(wrapTurnWithOAuthRefresh(
-        this,
-        runTurnInner(this, content, controller, turnStartTime, taskId),
-        () => runTurnInner(this, content, controller, turnStartTime, taskId),
-        this._authDeps,
-      ), this.toolDispatcher, checkpointId);
+      const run = () => runTurnInner(this, content, controller, turnStartTime, taskId);
+      const stream = wrapTurnWithOAuthRefresh(this, run(), run, this._authDeps);
+      const events = this.checkpoint.events(stream, this.toolDispatcher, checkpointId);
+      // Hold the slot through nudges and retries, but not past a terminal yield.
+      for await (const event of events) {
+        if (event.type === 'turn.completed' || event.type === 'error') this.abort.clear(controller);
+        yield event;
+      }
     } finally {
+      this.abort.clear(controller);
       this.toolDispatcher?.setTurnTrace?.(undefined);
       this._turnTrace = undefined;
       trace.finish(Date.now() - turnStartTime);
@@ -455,10 +451,6 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
     const result = await runCompactHistory(this, 'manual');
     if (result.compacted) this.lastUsage = null;
     return result;
-  }
-
-  private async compactHistory(trigger: CompactionTrigger): Promise<ProviderCompactResult> {
-    return runCompactHistory(this, trigger);
   }
 
   async setModel(model?: string): Promise<void> {
@@ -495,7 +487,7 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
     this._beforeNextRound = cb;
   }
 
-  setBeforeTurnEnd(cb: ((continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined>) | undefined): void {
+  setBeforeTurnEnd(cb: (import('../../provider.js').BeforeTurnEndFn) | undefined): void {
     this._beforeTurnEnd = cb;
   }
 
@@ -541,7 +533,7 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
     return {
       tools: [],
       agents: [],
-      isAutoCompactEnabled: this.autoCompactThreshold !== undefined,
+      isAutoCompactEnabled: resolveAutoCompactThreshold(this.opts.config.autoCompact) !== undefined,
       apiUsage,
       totalTokens,
       ...(percentage !== undefined ? { percentage } : {}),

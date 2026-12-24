@@ -45,6 +45,7 @@ function makeFakePngBuf(width = FAKE_PNG_WIDTH, height = FAKE_PNG_HEIGHT): Buffe
 }
 
 function makeBackend(overrides: Partial<DesktopBackend> = {}): DesktopBackend {
+  const noop = vi.fn().mockResolvedValue({ aborted: true, reason: 'not implemented' });
   return {
     screenshot: vi.fn().mockImplementation(
       async (_input: DesktopScreenshotInput, sidecarPath: string) => {
@@ -63,6 +64,13 @@ function makeBackend(overrides: Partial<DesktopBackend> = {}): DesktopBackend {
         };
       },
     ),
+    mouseMove: noop,
+    mouseClick: noop,
+    mouseDrag: noop,
+    scroll: noop,
+    key: noop,
+    type: noop,
+    cursorPosition: noop,
     ...overrides,
   };
 }
@@ -306,7 +314,7 @@ describe('desktop-surface conditional schema registration', () => {
   it('desktopSchemas() returns [desktopScreenshotTool] when AFK_DESKTOP_ENABLED=1', () => {
     vi.stubEnv('AFK_DESKTOP_ENABLED', '1');
     const schemas = desktopSchemas();
-    expect(schemas).toHaveLength(1);
+    expect(schemas).toHaveLength(8);
     expect(schemas[0]!.name).toBe('desktop_screenshot');
     vi.unstubAllEnvs();
   });

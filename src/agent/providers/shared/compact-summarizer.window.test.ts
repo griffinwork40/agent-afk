@@ -32,7 +32,7 @@ const SESSION_OAUTH = { model: 'gpt-5.5', subscriptionPath: true };
 const SESSION_KEY = { model: 'gpt-6-luna', subscriptionPath: false };
 const SESSION_ANTHROPIC = { model: 'claude-haiku-4-5-20251001', subscriptionPath: false };
 
-function routesToSession(family: 'openai-compatible' | 'anthropic-direct', raw: string | undefined): boolean {
+function routesToSession(family: 'openai-compatible' | 'anthropic', raw: string | undefined): boolean {
   const own = async (): Promise<string> => 'own';
   return resolveCrossProviderSummarize(family, own, raw, {}) === own;
 }
@@ -72,23 +72,23 @@ describe('resolveSummarizerWindow', () => {
   });
 
   it('foreign OpenAI target on an API key: the target model on the API-tier table', () => {
-    expect(resolveSummarizerWindow('anthropic-direct', 'gpt-6-luna', SESSION_ANTHROPIC)).toEqual({
+    expect(resolveSummarizerWindow('anthropic', 'gpt-6-luna', SESSION_ANTHROPIC)).toEqual({
       model: 'gpt-6-luna',
       subscriptionPath: false,
     });
-    expect(routesToSession('anthropic-direct', 'gpt-6-luna')).toBe(false);
+    expect(routesToSession('anthropic', 'gpt-6-luna')).toBe(false);
   });
 
   it('foreign OpenAI target resolving to ambient chatgpt-oauth: the subscription catalog', () => {
     authMode.ambient = 'chatgpt-oauth';
-    expect(resolveSummarizerWindow('anthropic-direct', 'gpt-6-luna', SESSION_ANTHROPIC)).toEqual({
+    expect(resolveSummarizerWindow('anthropic', 'gpt-6-luna', SESSION_ANTHROPIC)).toEqual({
       model: 'gpt-6-luna',
       subscriptionPath: true,
     });
   });
 
   it('foreign slot bound to chatgpt-oauth: the bound model on the subscription catalog', () => {
-    expect(resolveSummarizerWindow('anthropic-direct', 'sub-slot', SESSION_ANTHROPIC)).toEqual({
+    expect(resolveSummarizerWindow('anthropic', 'sub-slot', SESSION_ANTHROPIC)).toEqual({
       model: 'gpt-6-luna',
       subscriptionPath: true,
     });
@@ -96,7 +96,7 @@ describe('resolveSummarizerWindow', () => {
 
   it('foreign chatgpt-oauth credential on a custom endpoint: not the ChatGPT backend, so the API-tier table', () => {
     authMode.ambient = 'chatgpt-oauth';
-    expect(resolveSummarizerWindow('anthropic-direct', 'proxy-slot', SESSION_ANTHROPIC)).toEqual({
+    expect(resolveSummarizerWindow('anthropic', 'proxy-slot', SESSION_ANTHROPIC)).toEqual({
       model: 'gpt-6-luna',
       subscriptionPath: false,
     });

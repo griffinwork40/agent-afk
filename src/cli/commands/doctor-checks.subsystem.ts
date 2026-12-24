@@ -13,7 +13,7 @@
 
 import { access, constants, readFile, writeFile, unlink } from 'fs/promises';
 import nodePath from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath } from 'node:url';
 import { getStateDatabasePath, getSettingsPath, getWitnessRoot } from '../../paths.js';
 import { getDaemonLockPath } from '../../agent/daemon-instance.lock.js';
 import { isErrnoCode } from '../../utils/errors.js';
@@ -72,8 +72,8 @@ export async function checkMemoryStore(deps: MemoryStoreDeps = {}): Promise<Chec
     deps.openAndCount ??
     (async (p: string) => {
       // Dynamic import keeps better-sqlite3 out of the module graph when unused.
-      const Database = (await import('better-sqlite3')).default;
-      const db = new Database(p, { readonly: true, fileMustExist: true });
+      const { openDatabase } = await import('../../agent/storage/open-database.js');
+      const db = openDatabase(p, { readonly: true, fileMustExist: true });
       try {
         const row = db.prepare('SELECT COUNT(*) as n FROM sqlite_master').get() as
           | { n: number }

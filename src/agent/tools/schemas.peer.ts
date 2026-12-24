@@ -18,10 +18,10 @@ export const listSessionsTool: AnthropicToolDef = {
     'List live afk peer sessions on this machine (excluding yourself). ' +
     'Returns an array of session objects: { sessionId, name, surface, cwd, branch, turnState, turnStateSince, heartbeatAgeMs, pendingMessages, blocked, acceptsMessages, activity? }. ' +
     'Call it before send_to_session to see who is live and what the target is doing right now. ' +
-    'turnState reflects whether the session is idle (ready to be woken), busy (running a turn), or blocked (waiting on a human prompt). ' +
+    'turnState reflects whether the session is idle (ready to be woken), busy (a model turn or skill is running), or blocked (waiting on a human prompt). ' +
     'pendingMessages is the count of unread messages already queued in that session\'s inbox. ' +
     'acceptsMessages is true when the session has a peer-inbox receiver (REPL sessions only in v1). ' +
-    'activity (optional, absent until the first REPL turn ends) contains: promptHead (≤120 chars of the raw user-typed text for the current or most recent turn, redacted of secrets; set at turn START when the user sends a message, so a busy session shows what it is working on now; also absent until the first user message is received), turns (total completed turns; set at turn end), lastTurnEndedAt (ISO timestamp of last turn end; set at turn end). ' +
+    'activity (optional) contains: promptHead (≤120 chars of the raw user-typed text for the current or most recent turn, whitespace collapsed and not redacted; updated at turn start once the session ID is known), turns (total completed turns; set at turn end), lastTurnEndedAt (ISO timestamp of last turn end; set at turn end), narration (optional, ≤120 chars: a live model-written one-line summary of what the in-flight turn is doing, present only while a long turn runs with live narration enabled; cleared at turn end). ' +
     'For deeper per-turn detail — tool calls, subagents, session phases — call read_witness with the peer\'s sessionId. ' +
     'Note: read_witness may return empty results for a very new session that has not yet written its witness trace.',
   input_schema: {

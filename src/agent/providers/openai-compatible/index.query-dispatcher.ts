@@ -27,6 +27,7 @@ export function buildQueryDispatcher(args: {
   });
   return args.buildDispatcher(args.permissionMode, {
     ...(config.cwd !== undefined ? { cwd: config.cwd } : {}),
+    ...(config.isolatedWorktreePath !== undefined ? { isolatedWorktreePath: config.isolatedWorktreePath } : {}),
     ...(slotModel !== undefined ? { slotModel } : {}),
     ...(args.readRoots !== undefined ? { readRoots: args.readRoots } : {}),
     ...(args.writeRoots !== undefined ? { writeRoots: args.writeRoots } : {}),
@@ -46,5 +47,6 @@ export function buildQueryDispatcher(args: {
     // lspInstallAllowed forwarded via interactivityOpts (it reads config.lspInstallAllowed).
     ...(config.hookRegistry !== undefined ? { hookRegistry: config.hookRegistry } : {}),
     ...(config.planExitControls !== undefined ? { planExitControls: config.planExitControls } : {}),
+    ...(config.persistentMode !== undefined ? { persistentMode: config.persistentMode } : {}),
   });
 }

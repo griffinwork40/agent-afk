@@ -131,6 +131,62 @@ describe('readFileHandler', () => {
     expect(result.content).toContain('file_path must be a string');
   });
 
+  // path → file_path alias: tolerance for models that confuse grep/glob `path`
+  // with read_file `file_path`. See src/agent/tools/handlers/read-file.ts.
+  it('accepts path as alias for file_path when file_path is absent', async () => {
+    const testFile = join(tmpDir, 'alias.txt');
+    await fs.writeFile(testFile, 'alias content\n');
+
+    const result = await readFileHandler(
+      { path: testFile } as unknown as Record<string, unknown>,
+      new AbortController().signal,
+    );
+
+    expect(result.isError).not.toBe(true);
+    expect(result.content).toContain('alias content');
+  });
+
+  it('file_path wins over path when both are present', async () => {
+    const correctFile = join(tmpDir, 'correct.txt');
+    const wrongFile = join(tmpDir, 'wrong.txt');
+    await fs.writeFile(correctFile, 'correct content\n');
+    await fs.writeFile(wrongFile, 'wrong content\n');
+
+    const result = await readFileHandler(
+      { file_path: correctFile, path: wrongFile } as unknown as Record<string, unknown>,
+      new AbortController().signal,
+    );
+
+    expect(result.isError).not.toBe(true);
+    expect(result.content).toContain('correct content');
+    expect(result.content).not.toContain('wrong content');
+  });
+
+  it('non-string path value still errors with received-keys hint', async () => {
+    const result = await readFileHandler(
+      { path: 42, limit: 10 } as unknown as Record<string, unknown>,
+      new AbortController().signal,
+    );
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('file_path must be a string');
+    expect(result.content).toContain('received keys:');
+    expect(result.content).toContain('limit');
+  });
+
+  it('error message lists received keys when file_path is missing', async () => {
+    const result = await readFileHandler(
+      { offset: 115, limit: 20 } as unknown as Record<string, unknown>,
+      new AbortController().signal,
+    );
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('file_path must be a string');
+    expect(result.content).toContain('received keys:');
+    expect(result.content).toContain('offset');
+    expect(result.content).toContain('limit');
+  });
+
   it('returns error for invalid offset', async () => {
     const result = await readFileHandler(
       { file_path: '/some/path', offset: 0 },

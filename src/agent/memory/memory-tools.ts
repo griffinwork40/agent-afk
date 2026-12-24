@@ -11,6 +11,7 @@
 
 import type { AnthropicToolDef, ToolHandler } from '../tools/types.js';
 import { MemoryStore, HOT_SOFT_WARN_RATIO } from './memory-store.js';
+import { headAndTail, GOAL_FIELD_CAP_BYTES } from '../tools/handlers/_output-cap.js';
 import {
   evidenceGateEnabled,
   requiresEvidence,
@@ -178,6 +179,26 @@ const INHERITED_CITATION_SUPERSEDE_WARNING =
   'changed (or pass an empty string to clear it and recall as [unverified]).';
 
 /**
+ * True when a search result row holds a first-user-prompt that may be large.
+ * Only `type === 'session'` rows and `category === 'episode'` facts store
+ * whole first-prompts; all other categories hold short curator-written facts.
+ */
+function isGoalSizedResult(r: MemorySearchResult): boolean {
+  return r.type === 'session' || (r.type === 'fact' && r.category === 'episode');
+}
+
+/**
+ * Cap the `content` of a result that may hold a full first-prompt, applying
+ * headAndTail so the model receives at most GOAL_FIELD_CAP_BYTES bytes.
+ * Returns the result unchanged when it already fits.
+ */
+function capGoalContent(r: MemorySearchResult): MemorySearchResult {
+  if (!isGoalSizedResult(r)) return r;
+  const capped = headAndTail(r.content, GOAL_FIELD_CAP_BYTES);
+  return capped === r.content ? r : { ...r, content: capped };
+}
+
+/**
  * Project raw search results onto the wire shape returned to the agent.
  *
  *   - gate OFF → provenance fields (`evidence`, `verification`) are dropped, so
@@ -187,6 +208,10 @@ const INHERITED_CITATION_SUPERSEDE_WARNING =
  *     reflections, and procedures are passed through verdict 'not-applicable'
  *     (no tag) so a reflection is never lent false factual authority.
  *
+ * Both branches apply GOAL_FIELD_CAP_BYTES to `session` rows and `episode`
+ * facts at read time (goals are stored whole per #6020; the cap is on the
+ * model-facing output only).
+ *
  * Pure: no I/O, no env read (the gate flag is resolved by the caller).
  */
 function projectSearchResults(
@@ -195,7 +220,7 @@ function projectSearchResults(
 ): MemorySearchResult[] {
   if (!gateOn) {
     return results.map((r) => {
-      const legacy = { ...r };
+      const legacy = capGoalContent({ ...r });
       delete legacy.evidence;
       delete legacy.verification;
       return legacy;
@@ -203,7 +228,7 @@ function projectSearchResults(
   }
   return results.map((r) => {
     if (r.type !== 'fact' || !r.category) {
-      return { ...r, verification: 'not-applicable' as const };
+      return capGoalContent({ ...r, verification: 'not-applicable' as const });
     }
     const verification = verificationStatus(r.category, r.evidence);
     // applyUnverifiedTag is a no-op for 'learning' facts, so stacking order
@@ -214,7 +239,7 @@ function projectSearchResults(
       applyUnverifiedTag(r.content, verification),
       r.category,
     );
-    return { ...r, verification, content };
+    return capGoalContent({ ...r, verification, content });
   });
 }
 

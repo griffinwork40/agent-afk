@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Check, Copy, Pencil, RotateCcw, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useOptionalToast } from './toast';
 
 // ---------------------------------------------------------------------------
 // MessageActions
@@ -40,6 +41,7 @@ export function MessageActions({
   isBusy?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
+  const toast = useOptionalToast()?.toast;
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(text);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -68,7 +70,9 @@ export function MessageActions({
       setCopied(true);
       if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current);
       copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
-    }).catch(() => {});
+    }).catch(() => {
+      toast?.('Could not copy: the browser refused clipboard access.', 'error');
+    });
   }
 
   function handleEditCommit() {
@@ -199,6 +203,9 @@ function IconButton({
       type="button"
       onClick={onClick}
       title={title}
+      // D8: aria-label mirrors title so screen readers announce the action even
+      // when the button contains only an icon (no visible text node).
+      aria-label={title}
       disabled={disabled}
       className={cn(
         'h-6 w-6 rounded flex items-center justify-center',

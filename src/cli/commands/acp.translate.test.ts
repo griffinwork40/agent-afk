@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createTranslatorState, finishTurn, translateOutputEvent } from './acp.translate.js';
+import { createTranslatorState, extractSessionTitle, finishTurn, translateOutputEvent } from './acp.translate.js';
 import { checked } from './__test-utils__/acp-schema.js';
 import type { OutputEvent } from '../../agent/types/session-types.js';
 import type { MessageChunk } from '../../agent/types/message-types.js';
@@ -211,5 +211,182 @@ describe('turn-end closing of announced tool calls', () => {
     expect(emit(st, { type: 'tool_result', toolUseId: 'open', content: 'late' } as MessageChunk)).toEqual([]);
     expect(emit(st, { type: 'tool_diff', toolUseId: 'open', diff } as MessageChunk)).toEqual([]);
     expect(st.tools.get('open')?.status).toBe('failed');
+  });
+});
+
+describe('A3: session title from first assistant message', () => {
+  describe('extractSessionTitle', () => {
+    it('returns the first sentence when it ends with a period', () => {
+      expect(extractSessionTitle('Hello, world. More text here.')).toBe('Hello, world.');
+    });
+    it('returns the first sentence when it ends with ? or !', () => {
+      expect(extractSessionTitle('What is this? More text.')).toBe('What is this?');
+      expect(extractSessionTitle('Great! Well done.')).toBe('Great!');
+    });
+    it('returns undefined when no sentence boundary is found', () => {
+      expect(extractSessionTitle('No sentence boundary here')).toBeUndefined();
+      expect(extractSessionTitle('')).toBeUndefined();
+    });
+    it('returns undefined for a bare punctuation with no leading text', () => {
+      expect(extractSessionTitle('.')).toBeUndefined();
+      expect(extractSessionTitle(' . ')).toBeUndefined();
+    });
+    it('returns a title for valid short replies', () => {
+      expect(extractSessionTitle('Hi!')).toBe('Hi!');
+      expect(extractSessionTitle('OK.')).toBe('OK.');
+      expect(extractSessionTitle('No.')).toBe('No.');
+      expect(extractSessionTitle('Done!')).toBe('Done!');
+      expect(extractSessionTitle('Sure.')).toBe('Sure.');
+      expect(extractSessionTitle('Really?')).toBe('Really?');
+    });
+    it('extracts only the first sentence and does not merge across boundaries', () => {
+      expect(extractSessionTitle('No. Here is the answer.')).toBe('No.');
+      expect(extractSessionTitle('Yes. I can help with that.')).toBe('Yes.');
+      expect(extractSessionTitle('Hi! This is done.')).toBe('Hi!');
+    });
+    it('skips abbreviation periods and finds the real sentence end', () => {
+      expect(extractSessionTitle('Dr. Smith is here.')).toBe('Dr. Smith is here.');
+      expect(extractSessionTitle('e.g. something here.')).toBe('e.g. something here.');
+      expect(extractSessionTitle('i.e. the first option.')).toBe('i.e. the first option.');
+      expect(extractSessionTitle('Mr. Jones left.')).toBe('Mr. Jones left.');
+    });
+    it('skips decimal and list-marker periods', () => {
+      expect(extractSessionTitle('Version 1.0 is out.')).toBe('Version 1.0 is out.');
+      expect(extractSessionTitle('1. First item.')).toBe('1. First item.');
+      expect(extractSessionTitle('23. Another item.')).toBe('23. Another item.');
+    });
+    it('handles sentences that end in a number correctly', () => {
+      // A period after a mid-sentence number is not a list marker — only a
+      // leading bare digit token (before.trim() === token) is skipped.
+      expect(extractSessionTitle('The answer is 42.')).toBe('The answer is 42.');
+      expect(extractSessionTitle('I found 3 bugs in 2026. Here they are.')).toBe('I found 3 bugs in 2026.');
+      expect(extractSessionTitle('There are 0 items.')).toBe('There are 0 items.');
+    });
+    it('truncates sentences longer than 120 characters with an ellipsis', () => {
+      const long = 'x'.repeat(130) + '.';
+      const result = extractSessionTitle(long);
+      expect(result).toBeDefined();
+      expect(result).toBe('x'.repeat(117) + '\u2026');
+      expect(result!.length).toBe(118);
+    });
+    it('preserves sentences exactly at the 120-character limit', () => {
+      const exact = 'x'.repeat(119) + '.';
+      expect(extractSessionTitle(exact)).toBe(exact);
+    });
+    it('truncates long titles at 117 code points, not bytes (emoji)', () => {
+      // 10 ASCII + 112 emoji + '.' = 123 code points, 235 UTF-16 units — must truncate at 117 cp
+      const long = 'x'.repeat(10) + '\u{1F600}'.repeat(112) + '.';
+      const result = extractSessionTitle(long);
+      expect(result).toBeDefined();
+      expect([...(result ?? '')].length).toBe(118); // 117 cp + ellipsis
+      expect(result).toMatch(/\u2026$/);
+      expect(result).toBe('x'.repeat(10) + '\u{1F600}'.repeat(107) + '\u2026');
+    });
+    it('regression: emoji sentence <=120 code points but >120 UTF-16 units must NOT get ellipsis', () => {
+      // 100 ASCII + 15 emoji + '.' = 116 code points, 131 UTF-16 units.
+      // The old bug: candidate.length (131) > 120 triggered spurious truncation.
+      const input = 'x'.repeat(100) + '\u{1F600}'.repeat(15) + '.';
+      const result = extractSessionTitle(input);
+      expect(result).toBeDefined();
+      expect(result).toBe(input); // returned whole, no ellipsis
+      expect(result).not.toMatch(/\u2026$/);
+    });
+    it('returns a title for non-ASCII scripts (Unicode letter check)', () => {
+      expect(extractSessionTitle('H\u00e9llo! World.')).toBe('H\u00e9llo!');
+      expect(extractSessionTitle('\u00d1o\u00f1o. Rest.')).toBe('\u00d1o\u00f1o.');
+      expect(extractSessionTitle('caf\u00e9. Rest.')).toBe('caf\u00e9.');
+    });
+    it('treats CJK full-width terminators \u3002\uff01\uff1f as sentence ends', () => {
+      expect(extractSessionTitle('\u65e5\u672c\u8a9e\u306e\u6587\u3067\u3059\u3002\u6b21\u3002')).toBe('\u65e5\u672c\u8a9e\u306e\u6587\u3067\u3059\u3002');
+      expect(extractSessionTitle('\u3053\u3093\u306b\u3061\u306f\uff01\u6b21\u3002')).toBe('\u3053\u3093\u306b\u3061\u306f\uff01');
+      expect(extractSessionTitle('\u672c\u5f53\u306b\uff1f\u6b21\u3002')).toBe('\u672c\u5f53\u306b\uff1f');
+    });
+    it('treats terminator followed by closing quote/bracket as sentence end', () => {
+      expect(extractSessionTitle('He said "hi." Then left.')).toBe('He said "hi."');
+      expect(extractSessionTitle("She said 'bye.' Then left.")).toBe("She said 'bye.'");
+      expect(extractSessionTitle('Done.] More text.')).toBe('Done.]');
+    });
+  });
+
+  describe('translateOutputEvent session_info_update emission', () => {
+    it('emits session_info_update alongside the first agent_message_chunk that completes a sentence', () => {
+      const st = createTranslatorState();
+      const updates = checked(emit(st, { type: 'content', content: 'Hello, world. More to follow.' }));
+      expect(updates).toHaveLength(2);
+      expect(updates[0]).toEqual({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Hello, world. More to follow.' } });
+      expect(updates[1]).toEqual({ sessionUpdate: 'session_info_update', title: 'Hello, world.' });
+      expect(st.titleEmitted).toBe(true);
+    });
+    it('does not emit session_info_update when no sentence boundary is present in the first chunk', () => {
+      const st = createTranslatorState();
+      const first = checked(emit(st, { type: 'content', content: 'No boundary yet' }));
+      expect(first).toHaveLength(1);
+      expect(first[0]).toMatchObject({ sessionUpdate: 'agent_message_chunk' });
+      expect(st.titleEmitted).toBeUndefined();
+    });
+    it('does not emit session_info_update a second time after it was already emitted', () => {
+      const st = createTranslatorState();
+      checked(emit(st, { type: 'content', content: 'First sentence. Done.' }));
+      expect(st.titleEmitted).toBe(true);
+      const second = checked(emit(st, { type: 'content', content: 'Another sentence. More.' }));
+      expect(second).toHaveLength(1);
+      expect(second[0]).toMatchObject({ sessionUpdate: 'agent_message_chunk' });
+    });
+    it('does not emit session_info_update for thinking chunks', () => {
+      const st = createTranslatorState();
+      const updates = checked(emit(st, { type: 'thinking', content: 'Thinking. About things.' }));
+      expect(updates).toHaveLength(1);
+      expect(updates[0]).toMatchObject({ sessionUpdate: 'agent_thought_chunk' });
+      expect(st.titleEmitted).toBeUndefined();
+    });
+    it('emits session_info_update on the first content chunk that has a sentence, even if earlier chunks lacked one', () => {
+      const st = createTranslatorState();
+      checked(emit(st, { type: 'content', content: 'Still going' }));
+      const updates = checked(emit(st, { type: 'content', content: 'Now done. Rest follows.' }));
+      expect(updates).toHaveLength(2);
+      expect(updates[1]).toEqual({ sessionUpdate: 'session_info_update', title: 'Now done.' });
+    });
+    it('titleEmitted is sticky across turns — session_info_update is never re-emitted on a subsequent turn', () => {
+      // A3 invariant: one title per session lifetime. Even after finishTurn resets
+      // other per-turn state, titleEmitted must survive and suppress re-emission.
+      const st = createTranslatorState();
+      // Turn 1: title emitted
+      checked(emit(st, { type: 'content', content: 'First sentence. Done.' }));
+      expect(st.titleEmitted).toBe(true);
+      finish(st);
+      // titleEmitted must still be true after turn boundary
+      expect(st.titleEmitted).toBe(true);
+      // Turn 2: no second session_info_update
+      const turn2 = checked(emit(st, { type: 'content', content: 'Second sentence. Follows.' }));
+      expect(turn2).toHaveLength(1);
+      expect(turn2[0]).toMatchObject({ sessionUpdate: 'agent_message_chunk' });
+      expect(turn2.some(u => u.sessionUpdate === 'session_info_update')).toBe(false);
+    });
+  });
+});
+
+describe('A4: plan-mode current_mode_update emission', () => {
+  it('emits current_mode_update when entering plan mode', () => {
+    const st = createTranslatorState();
+    const updates = checked(translateOutputEvent({ type: 'plan_mode', mode: 'plan' }, st, { cwd }));
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).toEqual({ sessionUpdate: 'current_mode_update', currentModeId: 'plan' });
+  });
+  it('emits current_mode_update when exiting plan mode (restoring default)', () => {
+    const st = createTranslatorState();
+    const updates = checked(translateOutputEvent({ type: 'plan_mode', mode: 'default' }, st, { cwd }));
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).toEqual({ sessionUpdate: 'current_mode_update', currentModeId: 'default' });
+  });
+  it('emits current_mode_update for every plan_mode transition', () => {
+    const st = createTranslatorState();
+    checked(translateOutputEvent({ type: 'plan_mode', mode: 'plan' }, st, { cwd }));
+    const exit = checked(translateOutputEvent({ type: 'plan_mode', mode: 'bypassPermissions' }, st, { cwd }));
+    expect(exit[0]).toEqual({ sessionUpdate: 'current_mode_update', currentModeId: 'bypassPermissions' });
+  });
+  it('does not emit current_mode_update for non-plan_mode events', () => {
+    const st = createTranslatorState();
+    expect(checked(translateOutputEvent({ type: 'subagent_lifecycle', subagentId: 'x', status: 'started' }, st, { cwd }))).toEqual([]);
+    expect(checked(translateOutputEvent({ type: 'done' }, st, { cwd }))).toEqual([]);
   });
 });

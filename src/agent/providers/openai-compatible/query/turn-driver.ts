@@ -14,9 +14,9 @@
  */
 
 import type { ProviderEvent, ProviderUsage, ProviderUserTurn } from '../../../provider.js';
+import { addPersistentCost } from '../../../persistent/continuation.js';
 import { sumProviderUsage } from '../../../usage.js';
 import { DenialCircuitBreakerError } from '../../../../utils/errors.js';
-import { isTruncationStopReason } from '../../shared/truncation.js';
 import {
   TOOL_USE_LOOP_CAPPED,
   resolveMaxToolIterations,
@@ -59,6 +59,8 @@ import type { TurnTrace } from '../../shared/turn-trace.js';
 import { emitTurnTerminal } from './turn-driver.emit-terminal.js';
 import { windDownFinalText } from './wind-down-final.js';
 import { applyAndSyncSteering } from './turn-driver.steering.js';
+import { recoverTruncatedToolCall, truncatedToolNames } from './turn-driver.truncation-recovery.js';
+import { isTruncationStopReason } from '../../shared/truncation.js';
 
 /**
  * Marker text emitted as the final assistant message when context pressure
@@ -102,7 +104,7 @@ export interface TurnDriverContext extends IterationContext, FinishTurnContext {
    * Finding 3: optional second arg threads the just-finished assistant text
    * directly so buildStopContext doesn't need to scan stale history.
    */
-  readonly beforeTurnEnd: ((continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined>) | undefined;
+  readonly beforeTurnEnd: (import('../../../provider.js').BeforeTurnEndFn) | undefined;
 }
 
 // Extracted to turn-driver.steering.ts (350-code-line ceiling).
@@ -122,10 +124,11 @@ function makeCompositeIteration(
   windDownReason: typeof TOOL_USE_LOOP_CAPPED | typeof SOFT_DEADLINE_WIND_DOWN | typeof CONTEXT_PRESSURE_WIND_DOWN | null,
   firstRequestOfTurn: boolean,
   synthesisTurns?: OpenAIMessage[],
+  shouldStop?: () => Promise<boolean>,
 ): ReturnType<typeof runIterationWithQuotaLimitPause> {
   return runIterationWithQuotaLimitPause(
     () => runIterationWithOverloadPause(
-      () => runIteration(ctx, controller, vision, windDownReason, synthesisTurns),
+      () => runIteration(ctx, controller, vision, windDownReason, synthesisTurns, shouldStop),
       {
         surface: ctx.opts.config.surface,
         traceWriter: ctx.traceWriter,
@@ -218,10 +221,11 @@ async function pushAssistantAndCheckStopHook(
   finalAssistantText: string,
   finalReasoningText: string,
   finalReasoningField: 'reasoning_content' | 'reasoning',
-  accumulatedUsage: ProviderUsage,
+  finishReason: StreamState['finishReason'],
   windDownReason: typeof TOOL_USE_LOOP_CAPPED | typeof SOFT_DEADLINE_WIND_DOWN | typeof CONTEXT_PRESSURE_WIND_DOWN | null,
   controller: AbortController,
   stopHookContinuation: number,
+  turnCostUsd: number | undefined,
 ): Promise<string | undefined> {
   // Push the final assistant turn to history. Echo reasoning under the same
   // wire field it arrived in (Cerebras uses `reasoning`; DeepSeek uses
@@ -240,16 +244,16 @@ async function pushAssistantAndCheckStopHook(
   // stop-hook-continuation rule: call beforeTurnEnd ONLY on natural ends.
   // Guards (same as anthropic-direct/loop.ts):
   //   - abort: signal already fired → skip (hook must not fight the budget)
-  //   - truncation (max_tokens etc.): runtime output-ceiling → skip
+  //   - only an explicit successful stop qualifies, never failed/filtered/incomplete
   //   - wind-down round: iteration cap / soft-deadline → skip
   const isNaturalEnd = !controller.signal.aborted
-    && !isTruncationStopReason(accumulatedUsage.stopReason)
+    && finishReason === 'stop'
     && windDownReason === null;
 
   if (isNaturalEnd && ctx.beforeTurnEnd !== undefined) {
     // Finding 3: pass finalAssistantText so buildStopContext gets fresh data
     // directly from the provider rather than scanning stale history.
-    const seamResult = await ctx.beforeTurnEnd(stopHookContinuation, finalAssistantText);
+    const seamResult = await ctx.beforeTurnEnd(stopHookContinuation, finalAssistantText, { turnCostUsd });
     if (seamResult?.continueWith) {
       return seamResult.continueWith;
     }
@@ -259,7 +263,7 @@ async function pushAssistantAndCheckStopHook(
 
 
 /** Run the preflight with the live model/auth settings, keeping the driver bounded. */
-function turnContextOverflow(ctx: TurnDriverContext): Error | null {
+export function turnContextOverflow(ctx: TurnDriverContext): Error | null {
   return checkContextOverflow(
     ctx.lastUsage,
     ctx.currentModel,
@@ -276,6 +280,31 @@ function pressureSynthesisTurns(ctx: TurnDriverContext, appendedAt: number): Ope
 }
 
 /**
+ * Build a persistent-deadline gate callback for the connection-phase backoff.
+ *
+ * Returns a function that calls `shouldStopRound` with the LIVE `turnCostUsd`
+ * (read at call time via `getTurnCostUsd`) and signals via `stoppedRef` when
+ * it fires, so the caller can emit `finishTurn` on the null-result path.
+ * Returns `undefined` when no deadline gate is configured (persistent mode off).
+ *
+ * Extracted from `runTurnInner` to keep it under the 200-line ceiling.
+ * All parameters are explicit — no implicit closure over outer locals.
+ */
+function buildConnectionShouldStop(
+  ctx: TurnDriverContext,
+  signal: AbortSignal,
+  getTurnCostUsd: () => number | undefined,
+  stoppedRef: { value: boolean },
+): (() => Promise<boolean>) | undefined {
+  if (!ctx.beforeTurnEnd?.shouldStopRound) return undefined;
+  return async () => {
+    const stop = !!(await ctx.beforeTurnEnd!.shouldStopRound!(getTurnCostUsd(), signal));
+    if (stop) stoppedRef.value = true;
+    return stop;
+  };
+}
+
+/**
  * Fold one round's provider usage into the running accumulator and update
  * the context's last-usage snapshot. Extracted from `runTurnInner` to keep
  * it under the 200-line function ceiling.
@@ -284,7 +313,7 @@ function accumulateRoundUsage(
   ctx: TurnDriverContext,
   state: StreamState,
   prior: ProviderUsage,
-): ProviderUsage {
+): { accumulated: ProviderUsage; roundUsage: ProviderUsage } {
   const pricedModel = ctx.useOpenAIPricing ? ctx.currentModel : undefined;
   const roundUsage = usageFromState(state, pricedModel, ctx.fastTier.confirmedFast());
   const accumulated = sumProviderUsage(prior, roundUsage);
@@ -292,7 +321,7 @@ function accumulateRoundUsage(
   // forward (never 0) when the round had no usage. See the helper's Contract.
   accumulated.contextWindowTokens = roundContextWindowTokens(roundUsage, ctx.lastUsage);
   ctx.lastUsage = accumulated;
-  return accumulated;
+  return { accumulated, roundUsage };
 }
 
 /**
@@ -303,7 +332,7 @@ function accumulateRoundUsage(
  * one-line delegate) stays under the 200-line function ceiling.
  *
  * Loop shape:
- *   1. Push user message onto priorTurns.
+ *   1. Admit the segment before pushing its user message onto priorTurns.
  *   2. runIteration: one model call → stream → translate.
  *   3. If tools: dispatchAndAppend → GOTO 2.
  *   4. Else: emit assistant.message + turn.completed, exit.
@@ -319,20 +348,16 @@ export async function* runTurnInner(
   const vision = supportsVision(ctx.currentModel);
 
   // Context-overflow guard (#962): fail fast before the provider rejects
-  // with 400. Yields an error event (not throw) so the abort slot is cleared.
+  // with 400. The outer query owns the abort slot across every segment.
   const overflowErr = turnContextOverflow(ctx);
   if (overflowErr) {
-    ctx.abort.clear(controller);
     yield { type: 'error', error: overflowErr };
     return;
   }
 
-  // Finding 1: stop-hook-continuation counter lives OUTSIDE the outer loop so
-  // it persists across same-turn re-entries (continuation rounds). Previously
-  // this was inside a recursive call which reset it to 0 each time, making the
-  // cap unreachable. The loop approach (matching anthropic-direct/loop.ts)
-  // shares a single counter for the lifetime of the whole turn.
+  // Count every same-turn re-entry and keep the budget across all segments.
   let stopHookContinuation = 0;
+  let turnCostUsd: number | undefined = 0;
   // Mutable content cursor — updated to the continuation message on each
   // blocking Stop hook re-entry instead of recursing.
   let currentContent = content;
@@ -350,12 +375,13 @@ export async function* runTurnInner(
   const maxIterations = resolveMaxToolIterations(ctx.opts.config.maxToolUseIterations);
   const softDeadlineMs = ctx.opts.config.softDeadlineMs ?? 0;
 
+  // #5933: per-turn (above the segment loop), matching anthropic-direct loop.ts.
+  const recovery = { consecutive: 0 };
+
   // Outer loop: each iteration is one "mini-turn" (initial + any continuations
   // triggered by a blocking Stop hook). The vast majority of runs execute
   // exactly once; only blocking Stop hooks cause a second iteration.
   for (;;) {
-    pushUserTurn(ctx, currentContent, stopHookContinuation === 0);
-
     // Per-segment accumulators — reset each iteration so each segment starts
     // fresh. Segment usage is summed into `turnUsage` (turn scope) at round end.
     let accumulatedUsage: ProviderUsage = {
@@ -364,45 +390,51 @@ export async function* runTurnInner(
       isError: false,
     };
     let synthesisTurns: OpenAIMessage[] | undefined;
+    let finishReason: StreamState['finishReason'] = null;
     let finalAssistantText = '';
     let finalReasoningText = '';
     let finalReasoningField: 'reasoning_content' | 'reasoning' = 'reasoning_content';
     let windDownReason: typeof TOOL_USE_LOOP_CAPPED | typeof SOFT_DEADLINE_WIND_DOWN | typeof CONTEXT_PRESSURE_WIND_DOWN | null = null;
     let round = 0;
     let toolCallCount = 0;
-    // Invariant: tool calls that were being streamed when the output cap cut the
-    // round off. `isToolCallStop` returns false for any truncation finish reason,
-    // so a call truncated mid-arguments sets needsToolDispatch=false and is
-    // discarded in-memory — it never reaches `dispatchAndAppend`, which is the
-    // ONLY site that builds an assistant `tool_calls` message. That silent drop
-    // is correct (a half-built call would poison history with an incomplete id).
-    // The names are captured here for `emitTurnTerminal`'s truncation notice.
+    // Names of tool calls cut by the output cap; kept for `emitTurnTerminal`.
+    // A truncated call is discarded in-memory (never reaches dispatchAndAppend).
     let droppedToolNames: string[] = [];
 
-    // Inner tool-use loop: keep driving the model as long as it emits tool calls.
+    // Recheck before every request, including after a slow tool or a nudge.
     for (;;) {
-      if (controller.signal.aborted) {
-        ctx.abort.clear(controller);
+      const stop = controller.signal.aborted || await ctx.beforeTurnEnd?.shouldStopRound?.(turnCostUsd, controller.signal);
+      if (stop || controller.signal.aborted || ctx.closed) {
         yield* finishTurn(ctx, sumProviderUsage(turnUsage, accumulatedUsage), turnStartTime);
         return;
       }
+      // Only admitted prompts may enter history, checkpoint links or the journal.
+      if (round === 0) pushUserTurn(ctx, currentContent, stopHookContinuation === 0);
 
       // Only the turn's first request may ask for a model fallback: a later
       // round or Stop-hook segment already yielded output the replay would repeat.
       const firstRequest = round === 0 && stopHookContinuation === 0;
-      const result = yield* makeCompositeIteration(ctx, controller, vision, windDownReason, firstRequest, synthesisTurns);
+      // Persistent deadline gate inside connection-phase backoff (issue #5769).
+      const stoppedRef = { value: false };
+      const shouldStop = buildConnectionShouldStop(ctx, controller.signal, () => turnCostUsd, stoppedRef);
+      const result = yield* makeCompositeIteration(ctx, controller, vision, windDownReason, firstRequest, synthesisTurns, shouldStop);
       if (result === null) {
-        ctx.abort.clear(controller);
-        if (controller.signal.aborted || ctx.closed) {
+        if (controller.signal.aborted || ctx.closed || stoppedRef.value) {
           yield* finishTurn(ctx, sumProviderUsage(turnUsage, accumulatedUsage), turnStartTime);
         }
         return;
       }
 
-      accumulatedUsage = accumulateRoundUsage(ctx, result.state, accumulatedUsage);
+      const usage = accumulateRoundUsage(ctx, result.state, accumulatedUsage);
+      accumulatedUsage = usage.accumulated;
+      turnCostUsd = addPersistentCost(turnCostUsd, usage.roundUsage.totalCostUsd);
+      finishReason = result.state.finishReason;
       if (result.text.length > 0) finalAssistantText = result.text;
       finalReasoningText = result.state.reasoningText;
       finalReasoningField = result.state.reasoningField;
+      // Any non-truncated reply (tool call OR plain answer) resets the bound, so
+      // the counter cannot leak across Stop-hook segments (anthropic-direct/loop.ts).
+      if (!isTruncationStopReason(result.state.finishReason)) recovery.consecutive = 0;
 
       if (windDownReason !== null) {
         // Tools stay advertised on wind-down; NEVER dispatch. See wind-down-final.ts.
@@ -410,24 +442,26 @@ export async function* runTurnInner(
         // because wind-down is the terminal round — any earlier planning text
         // ("Let me write the file…") is not the answer; only this round's text is.
         finalAssistantText = windDownFinalText(result.text);
-        if (isTruncationStopReason(result.state.finishReason)) {
-          droppedToolNames = finalizedToolCalls(result.state).map((c) => c.name);
-        }
+        droppedToolNames = truncatedToolNames(result.state);
         break;
       }
 
       if (!result.needsToolDispatch) {
-        if (isTruncationStopReason(result.state.finishReason)) {
-          droppedToolNames = finalizedToolCalls(result.state).map((c) => c.name);
-        }
-        break;
+        droppedToolNames = truncatedToolNames(result.state);
+        // #5905 bounded re-prompt; never re-push the user turn or the cut lead-in (already in history).
+        if (!recoverTruncatedToolCall(ctx, result.state, droppedToolNames, recovery)) break;
+        finalAssistantText = ''; round += 1; continue;
       }
 
+      // Never append an assistant tool_calls message without matching results.
+      if (await ctx.beforeTurnEnd?.shouldStopRound?.(turnCostUsd, controller.signal)) {
+        yield* finishTurn(ctx, sumProviderUsage(turnUsage, accumulatedUsage), turnStartTime);
+        return;
+      }
       const appendedAt = ctx.priorTurns.length;
       const vitals = { turnStartedAt: turnStartTime, softDeadlineMs, contextTokens: accumulatedUsage.contextWindowTokens };
       const denialTrip = yield* dispatchAndAppend(ctx, result.state, controller.signal, vision, vitals);
       if (denialTrip) {
-        ctx.abort.clear(controller);
         yield { type: 'error', error: new DenialCircuitBreakerError(denialTrip.content) };
         return;
       }
@@ -441,7 +475,6 @@ export async function* runTurnInner(
       );
 
       if (controller.signal.aborted) {
-        ctx.abort.clear(controller);
         yield* finishTurn(ctx, sumProviderUsage(turnUsage, accumulatedUsage), turnStartTime);
         return;
       }
@@ -471,15 +504,13 @@ export async function* runTurnInner(
     }
     // — end inner tool-use loop —
 
-    ctx.abort.clear(controller);
-
     // Push assistant turn to history and invoke the stop-hook seam.
     // Returns continueWith string when a blocking Stop hook wants another round.
     const continueWith = await pushAssistantAndCheckStopHook(
       ctx, finalAssistantText, finalReasoningText, finalReasoningField,
-      accumulatedUsage, windDownReason, controller, stopHookContinuation,
+      finishReason, windDownReason, controller, stopHookContinuation, turnCostUsd,
     );
-    if (continueWith) {
+    if (continueWith && !controller.signal.aborted) {
       // A blocking Stop hook wants a same-turn continuation. Increment the
       // shared counter (Finding 1: counter is outside this loop so the cap
       // IS reachable), update the content cursor, and loop rather than recurse.

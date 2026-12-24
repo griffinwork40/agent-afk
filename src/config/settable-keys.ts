@@ -125,6 +125,9 @@ export const PROTECTED_ENV_KEYS: ReadonlySet<string> = new Set([
   // attacker-controlled relay (same rationale as the *_BASE_URL suffix rule:
   // an endpoint redirect carries the full conversation to wherever it points).
   'AFK_GLOBAL_CHAT_URL',
+  // Env twins of human-tier `autoCompact.*`: the agent must not disable its own compaction.
+  'AFK_AUTO_COMPACT',
+  'AFK_AUTO_COMPACT_THRESHOLD',
 ]);
 
 export type EnvKeyClass = 'settable' | 'secret' | 'protected' | 'non-config' | 'unknown';
@@ -295,10 +298,13 @@ export const CONFIG_KEY_SPECS: readonly ConfigKeySpec[] = [
   { path: 'fileCheckpoints', tier: 'human', type: 'boolean', description: 'Per-turn file checkpoints behind /rewind → files/both in the interactive REPL (#4271); default on, false opts out. Human-tier: it disables the operator\'s undo of agent file edits, which the agent must not be able to switch off on its own config.' },
   { path: 'interactive.worktreeAutoname', tier: 'agent', type: 'boolean', description: 'Auto-name worktrees.' },
   { path: 'interactive.suggestGhost', tier: 'agent', type: 'boolean', description: 'Ghost-text suggestions in the REPL.' },
+  { path: 'interactive.liveNarration', tier: 'agent', type: 'boolean', description: 'Live one-line narration of long REPL turns (default off).' },
   { path: 'interactive.thinkingUi', tier: 'agent', type: 'enum', enumValues: ['summary', 'live', 'digest', 'off'], description: 'Default REPL thinking-display mode.' },
   { path: 'theme', tier: 'agent', type: 'enum', enumValues: ['dark', 'light', 'umber', 'auto'], description: 'TUI color palette (dark | light | umber | auto). Display-only; auto detects a light/dark background from the terminal and falls back to dark. umber matches the Umber terminal and is dark-only, so auto never selects it.' },
   { path: 'updatePolicy', tier: 'human', type: 'enum', enumValues: ['notify', 'auto', 'off'], description: 'Self-update policy (human-tier: auto self-update is scope-widening).' },
   { path: 'tools.usageAwareness', tier: 'agent', type: 'boolean', description: 'Whether the model sees subscription usage info (vitals, fan-out notice, get_runtime_state). Default: true.' },
+  { path: 'autoCompact.enabled', tier: 'human', type: 'boolean', description: 'Automatic context compaction for top-level sessions (REPL, chat, Telegram, daemon, web, ACP). Default true; false disables. Env override: AFK_AUTO_COMPACT.' },
+  { path: 'autoCompact.threshold', tier: 'human', type: 'number', clamp: { min: 0.01, max: 0.99 }, description: 'Fraction (exclusive 0-1) of the model compaction budget left after the session fixed footprint (system prompt, tools) at which top-level sessions auto-compact. Default 0.45; still capped at the model safe output-headroom limit. Env override: AFK_AUTO_COMPACT_THRESHOLD.' },
   { path: 'autoResumeOnUsageLimit', tier: 'agent', type: 'boolean', description: 'Auto-resume after a usage-limit pause.' },
   { path: 'bgSummaries', tier: 'agent', type: 'boolean', description: 'Background summarisation.' },
   { path: 'maxSummaryCallsPerSession', tier: 'agent', type: 'number', clamp: { min: 1, max: 500, integer: true }, description: 'Cap on summary calls per session.' },

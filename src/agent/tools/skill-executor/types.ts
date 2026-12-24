@@ -148,6 +148,7 @@ export interface SkillExecutorContext {
     // nested SkillExecutor so its `ctx.allowedTools` is set and
     // `buildForkedChildConfig` intersects skill tool lists with it.
     callerAllowedTools?: string[],
+    isolatedWorktreePath?: string,
   ) => SkillExecutor;
   /**
    * Witness-layer trace writer. When provided, the per-call
@@ -199,6 +200,7 @@ export interface SkillExecutorContext {
    * Optional: surfaces without a worktree (telegram) leave this unset.
    */
   cwd?: string;
+  isolatedWorktreePath?: string;
   /**
    * Reads the parent session's read scope ({@link ReadScopeInputs}) at
    * dispatch time. Wired at each surface to the root

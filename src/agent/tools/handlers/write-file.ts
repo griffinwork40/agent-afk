@@ -43,7 +43,9 @@ function parseWriteFileInput(input: unknown): {
   const writeInput = input as WriteFileInput;
 
   if (typeof writeInput.file_path !== 'string') {
-    throw new Error('Input must have a "file_path" field of type string');
+    const receivedKeys = Object.keys(input as object);
+    const keyHint = receivedKeys.length > 0 ? ` (received keys: ${receivedKeys.join(', ')})` : '';
+    throw new Error(`Input must have a "file_path" field of type string${keyHint}`);
   }
 
   if (typeof writeInput.content !== 'string') {
@@ -215,7 +217,7 @@ const writeFileImpl = async (
     if (err instanceof WriteAbortedUntouchedError) {
       return { content: `Aborted; ${file_path} was not modified`, isError: true };
     }
-    const known = fsErrorToToolResult(err, file_path);
+    const known = fsErrorToToolResult(err, file_path, 'Path', 'write');
     if (known) return known;
     if (err instanceof Error) {
       return {

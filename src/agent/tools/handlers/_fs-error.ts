@@ -19,6 +19,9 @@ import type { ToolFailureClass } from '../../trace/types.js';
  *   - `path` is the resolved filesystem path the operation targeted.
  *   - `entityType` qualifies the noun used in ENOENT messages
  *     ('File', 'Directory', 'Path', …). Defaults to `'Path'`.
+ *   - `operation` is `'read'` (default) or `'write'`. Write callers receive
+ *     a tailored EISDIR hint because "use glob to find files" is irrelevant
+ *     when the target was intended as a write destination.
  *   - Returns `undefined` for unrecognised errors — the caller is
  *     responsible for rethrowing or producing a generic error result.
  *   - `EISDIR` results carry `failureClass: 'no-such-target'`. Callers must
@@ -28,6 +31,7 @@ export function fsErrorToToolResult(
   err: unknown,
   path: string,
   entityType: string = 'Path',
+  operation: 'read' | 'write' = 'read',
 ): { content: string; isError: true; failureClass?: ToolFailureClass } | undefined {
   if (!(err instanceof Error)) return undefined;
 
@@ -49,10 +53,15 @@ export function fsErrorToToolResult(
     // The hint names only `glob`: several read-only agent surfaces (research-agent
     // and the forks built from its base tool list) have `glob` but not
     // `list_directory`, and a hint naming a tool the caller lacks sends it nowhere.
+    // Write callers receive a different hint because "use glob to find files" is
+    // misleading when the path was intended as a write destination.
     // Classified benign because the caller supplied a bad reference, not because a
     // tool broke: nothing was read or written.
+    const hint = operation === 'write'
+      ? `${path} is a directory; supply a file path as the write target`
+      : `${path} is a directory, not a file; use glob to find files within it`;
     return {
-      content: `${path} is a directory, not a file; use glob to find files within it`,
+      content: hint,
       isError: true,
       failureClass: 'no-such-target',
     };

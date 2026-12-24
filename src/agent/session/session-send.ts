@@ -206,9 +206,9 @@ export function sendMessageStreamInternal(
   // for the `exit_plan_mode` gate (see plan-text-tracker.ts). Reset when the
   // turn actually starts, not now: an earlier ESC'd turn may still be settling,
   // and its tail text must not count toward this turn's plan.
-  return deps.runner.runStream(content, deps.getInputStream(), () =>
-    deps.planExit.planText.beginTurn(),
-  );
+  return deps.runner.runStream(content, deps.getInputStream(), () => {
+    deps.planExit.planText.beginTurn();
+  });
 }
 
 /**

@@ -31,6 +31,22 @@ import type { StreamState } from './translate.js';
 import { isOpenAIOverloadError } from './query/retry.js';
 
 /**
+ * Per-stream refusal flag for the Responses API.
+ *
+ * When `response.refusal.delta` or `response.refusal.done` events arrive, the
+ * model is emitting a content-safety refusal rather than a natural completion.
+ * We track this with a WeakSet<StreamState> (no change to the shared
+ * StreamState interface) so `response.completed` can set `finishReason =
+ * 'refusal'` instead of `'stop'`, preventing persistent-mode from nudging the
+ * model after a refusal the same way Chat Completions `content_filter` is
+ * already excluded.
+ *
+ * The WeakSet is module-scoped but each key is a per-call StreamState object
+ * that is created fresh per turn, so there is no cross-turn leakage.
+ */
+const refusalSeen = new WeakSet<StreamState>();
+
+/**
  * Structural subset of the OpenAI Responses streaming event union we consume.
  * Kept SDK-free (mirroring `OpenAIChunk` in `translate.ts`) so tests feed
  * synthetic events without importing the OpenAI SDK. Fields are optional
@@ -65,6 +81,7 @@ export interface ResponsesStreamEvent {
       output_tokens?: number;
       total_tokens?: number;
       input_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number };
+      output_tokens_details?: { reasoning_tokens?: number };
     };
     incomplete_details?: { reason?: string };
     /** Carried by `response.failed`; contains the server's error code + message. */
@@ -219,13 +236,30 @@ export function* translateResponsesEvent(
       return;
     }
 
+    // Refusal events: the model is declining to respond for content-safety
+    // reasons. Mark the stream so `response.completed` can set finishReason =
+    // 'refusal' instead of 'stop', preventing persistent-mode from nudging
+    // after a refusal (mirrors Chat Completions `content_filter` exclusion).
+    case 'response.refusal.delta':
+    case 'response.refusal.done': {
+      refusalSeen.add(state);
+      return;
+    }
+
     case 'response.completed': {
       applyResponsesUsage(state, event);
       settleFromCompletedOutput(state, event.response?.output);
       // A turn that produced any function_call items is a tool-call stop;
+      // a refusal turn maps to 'refusal' (not a natural end — no nudge);
       // otherwise a normal completion. `isToolCallStop` is also defensive on
       // toolCallsByIndex.size, so this is belt-and-suspenders.
-      state.finishReason = state.toolCallsByIndex.size > 0 ? 'tool_calls' : 'stop';
+      if (state.toolCallsByIndex.size > 0) {
+        state.finishReason = 'tool_calls';
+      } else if (refusalSeen.has(state)) {
+        state.finishReason = 'refusal';
+      } else {
+        state.finishReason = 'stop';
+      }
       return;
     }
 
@@ -322,12 +356,11 @@ function settleFromCompletedOutput(state: StreamState, output: readonly Response
 function applyResponsesUsage(state: StreamState, event: ResponsesStreamEvent): void {
   const u = event.response?.usage;
   if (!u) return;
-  const inputTokens = u.input_tokens ?? 0;
-  const outputTokens = u.output_tokens ?? 0;
+  // Preserve absence until usageFromState validates both counts for pricing.
   state.usage = {
-    prompt_tokens: inputTokens,
-    completion_tokens: outputTokens,
-    total_tokens: u.total_tokens ?? inputTokens + outputTokens,
+    prompt_tokens: u.input_tokens,
+    completion_tokens: u.output_tokens,
+    total_tokens: u.total_tokens,
     prompt_tokens_details: {
       cached_tokens: u.input_tokens_details?.cached_tokens ?? 0,
       // cache_write_tokens: tokens written to the cache this turn (OpenAI Responses
@@ -337,5 +370,10 @@ function applyResponsesUsage(state: StreamState, event: ResponsesStreamEvent): v
         ? { cache_write_tokens: u.input_tokens_details.cache_write_tokens }
         : {}),
     },
+    // Hidden reasoning is part of output_tokens but never streamed as text;
+    // the truncation-recovery heuristic must subtract it (#5905).
+    ...(u.output_tokens_details?.reasoning_tokens !== undefined
+      ? { completion_tokens_details: { reasoning_tokens: u.output_tokens_details.reasoning_tokens } }
+      : {}),
   };
 }

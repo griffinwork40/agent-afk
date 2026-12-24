@@ -30,6 +30,7 @@ import { WaveManifestTracker } from './subagent-executor.wave-manifest.js';
 import type { SubagentExecutorContext } from './subagent-executor/types.js';
 import { SubagentExecutor } from './subagent-executor.js';
 import { prependSetupNotice } from '../worktree/worktree-setup.js';
+import { checkoutDenial } from './handlers/worktree-drift.js';
 import { prependNeedsInputHeader } from './subagent/foreground-handoff.js';
 import { parseDispatchInput, wireDispatchChain, annotateChainResult, markChainPromoted, isContinuableChain } from './subagent/continuation-dispatch.js';
 import { runContinuation, type ContinuationPlan } from './subagent/continuation-run.js';
@@ -198,6 +199,14 @@ export async function executeOnce(
     return { content: buildAgentMaxDepthRefusal(depth, maxDepth), isError: true };
   }
 
+  // A retained checkout belongs to this chain; an ordinary nested fork
+  // inherits its caller's binding, even when it supplies its own cwd.
+  const inheritedCheckout = plan?.chain.isolatedWorktreePath ?? ctx.isolatedWorktreePath;
+  if (inheritedCheckout !== undefined && parsed.cwd !== undefined) {
+    const denial = checkoutDenial(inheritedCheckout, parsed.cwd);
+    if (denial) return { content: denial, isError: true };
+  }
+
   // Delegation budget.
   let budgetReceipt: SpawnReceipt | undefined;
   if (ctx.delegationBudget) {
@@ -260,7 +269,9 @@ export async function executeOnce(
   // isolated dispatches this is the worktree path (set by setupIsolationWorktree
   // above); for explicit-cwd dispatches it is parsed.cwd; otherwise the
   // executor's own cwd. (#4374)
-  const nestingCwd = isolationTeardown !== undefined ? (childConfig.cwd ?? currentCwd) : (parsed.cwd ?? currentCwd);
+  const checkout = isolationTeardown?.worktreePath ?? inheritedCheckout;
+  if (checkout !== undefined) childConfig.isolatedWorktreePath = checkout;
+  const nestingCwd = childConfig.cwd ?? currentCwd;
   const { childParentSession, childManager, nestedAgentAllowlist, modelFallback } = completeChildConfigNesting(
     childConfigArgs, preNesting, nestingCwd,
   );

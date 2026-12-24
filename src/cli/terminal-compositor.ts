@@ -274,7 +274,7 @@ export class TerminalCompositor {
    */
   clipboardFailureMsg: string | null = null;
   /**
-   * Transient Shift+Tab permission-mode notice, rendered in the live frame
+   * Transient notice (Shift+Tab mode, copy count), rendered in the live frame
    * instead of scrollback; see terminal-compositor.mode-notice.ts.
    * @internal Relaxed from `private` for the frame/input-dispatch/reset modules.
    */
@@ -740,6 +740,7 @@ export class TerminalCompositor {
       // per-frame tool-name lookup is needed here.
       workVerb: () => this.activeToolName,
       contextTip: () => waitHintText({ waiting: this.rootWaitActive, queued: this.hasPendingSubmission() }),
+      ...(opts.narration ? { narration: opts.narration } : {}),
     });
     // Caret blink defaults OFF: enablement (incl. reduced-motion) is resolved
     // by the interactive caller and passed as `caretBlink`, mirroring how the

@@ -1,6 +1,6 @@
 import { AgentSession } from '../../../agent/session.js';
 import type { PermissionMode } from '../../../agent/types/sdk-types.js';
-import { injectHotMemory, injectGoalPrompt, injectEpisodeRecall } from '../../../agent/memory/index.js';
+import { injectHotMemory, injectGoalPrompt, injectEpisodeRecall, injectProjectRecall } from '../../../agent/memory/index.js';
 import { injectCompanionPrimer } from '../../../agent/companion/index.js';
 import type { ThinkingConfig, EffortLevel } from '../../../agent/types.js';
 import type { AgentConfig } from '../../../agent/types.js';
@@ -10,6 +10,7 @@ import type { TraceWriter } from '../../../agent/trace/index.js';
 import { explicitProviderHints, getApiKeyForModel } from '../../shared-helpers.js';
 import { tryCredentialSourceForModel } from '../../../agent/auth/credential-source.js';
 import type { CliConfig } from '../../config.js';
+import { resolveTopLevelAutoCompact } from '../../config/auto-compact.js';
 import { MemoryStore } from '../../../agent/memory/index.js';
 import { StateStore } from '../../../agent/state/state-store.js';
 import { WorkspaceStore } from '../../../agent/workspace/workspace-store.js';
@@ -68,6 +69,8 @@ export interface BuildAgentSessionDeps {
   cwd: string | undefined;
   maxTurns: number;
   autoResumeOnUsageLimit: boolean | undefined;
+  /** Top-level auto-compaction (resolveTopLevelAutoCompact); omit to leave it off. */
+  autoCompact?: AgentConfig['autoCompact'];
   /** Initial session permission mode (e.g. 'bypassPermissions'). Omit for 'default'. */
   permissionMode?: PermissionMode;
   /** Per-turn file checkpoints for /rewind (#4271). REPL default on; `fileCheckpoints: false` opts out. */
@@ -95,7 +98,7 @@ export interface BuildAgentSessionDeps {
  * without duplicating the constructor argument list.
  */
 export function buildAgentSession(deps: BuildAgentSessionDeps, sharedMemoryStore?: import('../../../agent/memory/memory-store.js').MemoryStore): AgentSession {
-  return new AgentSession(injectGoalPrompt(injectCompanionPrimer(injectEpisodeRecall(injectHotMemory({
+  return new AgentSession(injectGoalPrompt(injectCompanionPrimer(injectProjectRecall(injectEpisodeRecall(injectHotMemory({
     model: deps.model,
     // User-facing surface for trace `origin` attribution. The REPL is a CLI
     // entrypoint → 'cli'. (Mid-session swap reuses this helper, also 'cli'.)
@@ -146,10 +149,11 @@ export function buildAgentSession(deps: BuildAgentSessionDeps, sharedMemoryStore
     ...(deps.autoResumeOnUsageLimit !== undefined
       ? { autoResumeOnUsageLimit: deps.autoResumeOnUsageLimit }
       : {}),
+    ...(deps.autoCompact !== undefined ? { autoCompact: deps.autoCompact } : {}),
     ...(deps.baseUrl !== undefined ? { baseUrl: deps.baseUrl } : {}),
     ...(deps.enableFileCheckpointing !== undefined ? { enableFileCheckpointing: deps.enableFileCheckpointing } : {}),
     providerFactory: deps.providerFactory,
-  }), undefined, undefined, sharedMemoryStore, deps.noRecall ? { noRecall: true } : undefined))), deps.traceWriter);
+  }), undefined, undefined, sharedMemoryStore, deps.noRecall ? { noRecall: true } : undefined), undefined, undefined, sharedMemoryStore, deps.noRecall ? { noRecall: true } : undefined))), deps.traceWriter);
 }
 
 /**
@@ -213,6 +217,7 @@ export function buildSharedDeps(a: {
     cwd: a.effectiveCwd,
     maxTurns: parseInt(a.maxTurns, 10),
     autoResumeOnUsageLimit: a.cliConfig.autoResumeOnUsageLimit,
+    autoCompact: resolveTopLevelAutoCompact(),
     // REPL default-on with an opt-out (#4271); other surfaces never set it.
     enableFileCheckpointing: a.cliConfig.fileCheckpoints !== false,
     ...(a.initialPermissionMode !== undefined ? { permissionMode: a.initialPermissionMode } : {}),

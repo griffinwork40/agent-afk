@@ -14,6 +14,7 @@ import type { AgentSession } from '../agent/session/agent-session.js';
 import type { SlashCommand } from '../cli/slash/types.js';
 import { coreCommands } from '../cli/slash/commands/core.js';
 import { infoCommands } from '../cli/slash/commands/info.js';
+import { subagentModelCmd } from '../cli/slash/commands/subagent-model.js';
 
 vi.mock('../cli/session-store.js', () => ({ saveSession: vi.fn() }));
 import { saveSession } from '../cli/session-store.js';
@@ -185,7 +186,7 @@ describe('WebSessionControl', () => {
     }), s.ctx, 'on');
     expect(s.controller.getPreference()).toBe('on');
     expect(s.stats.thinkingUi).toBe('off');
-    expect(s.ctx.getFastModeContext?.()).toMatchObject({ executionPath: 'top-level', providerFamily: 'anthropic-direct' });
+    expect(s.ctx.getFastModeContext?.()).toMatchObject({ executionPath: 'top-level', providerFamily: 'anthropic' });
   });
 
   it('shared bare model handler reports names without opening a picker', async () => {
@@ -249,5 +250,34 @@ describe('WebSessionControl', () => {
     expect(result.result).toBe('continue');
     expect(result.control).toBeUndefined();
     expect(writer.getChunks().join('')).toContain('exit not available');
+  });
+});
+
+describe('WebSessionControl /subagent-model wiring', () => {
+  // Regression: the web slash context never carried setDefaultSubagentModel,
+  // so /subagent-model <model> passed the web gate, warned "not available on
+  // this surface" and changed nothing.
+  function setupWithBroadcast() {
+    const stats = createSessionStats('sonnet');
+    const session = { waitForInitialization: vi.fn(async () => ({})) } as unknown as AgentSession;
+    const broadcast = vi.fn();
+    const control = new WebSessionControl('stable-web', session, stats, vi.fn(), new FastModeController(), false, undefined, broadcast);
+    const writer = new BufferingWriter();
+    const ctx = createWebSlashContext({ current: session }, stats, writer, '/tmp');
+    return { stats, broadcast, control, ctx };
+  }
+
+  it('applies the new default through the wired setter', async () => {
+    const s = setupWithBroadcast();
+    await s.control.execute(subagentModelCmd, s.ctx, 'haiku');
+    expect(s.broadcast).toHaveBeenCalledTimes(1);
+    expect(s.stats.defaultSubagentModel).toBeDefined();
+  });
+
+  it('still reports the surface as unsupported when no setter is wired', async () => {
+    const s = setup();
+    await s.control.execute(subagentModelCmd, s.ctx, 'haiku');
+    expect(s.stats.defaultSubagentModel).toBeUndefined();
+    expect(s.writer.getChunks().join('')).toContain('not available on this surface');
   });
 });

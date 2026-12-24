@@ -144,6 +144,7 @@ export async function dispatchDagNode(
         systemPrompt: spec.systemPrompt,
         ...(spec.canUseTool !== undefined ? { canUseTool: spec.canUseTool } : {}),
         ...(spec.cwd !== undefined ? { cwd: spec.cwd } : {}),
+        ...(isolationTeardown ? { isolatedWorktreePath: isolationTeardown.worktreePath } : {}),
         ...(spec.pinnedReadRoots !== undefined ? { readRoots: spec.pinnedReadRoots } : {}),
         ...(spec.extraReadRoots !== undefined ? { extraReadRoots: spec.extraReadRoots } : {}),
         ...(spec.writeRoots !== undefined ? { writeRoots: spec.writeRoots } : {}),

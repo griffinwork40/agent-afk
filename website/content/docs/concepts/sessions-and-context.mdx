@@ -88,7 +88,18 @@ Use `/compact` to reclaim context while keeping the current task, or `/clear` to
 
 Compaction summarizes older conversation and keeps recent turns. The default keep window is two fresh user turns. At sufficiently high context usage, it can shrink toward one turn so a short conversation containing large tool exchanges can still be summarized. Tool calls and their results stay paired. Empty or failed summaries do not replace the history.
 
-Automatic compaction uses the same machinery when enabled. Its trigger also accounts for the selected model's output headroom, so it is not universally a fixed percentage of the advertised context window.
+Automatic compaction uses the same machinery and is on by default for top-level sessions (the REPL, `afk chat`, Telegram, the daemon, the web UI, and ACP). It fires once the conversation fills 45% of the compaction budget that is left after the session's fixed footprint (the system prompt, tool definitions, and injected context, measured on the first turn). For example, a session that starts at 129k tokens against a 200k budget compacts at about 161k, not 90k. The trigger also accounts for the selected model's output headroom, so it is not universally a fixed percentage of the advertised context window. `/tokens` shows the current trigger as `compact at`. Subagents do not auto-compact, except when a resumed continuation carries a large history.
+
+Change the threshold with `autoCompact.threshold` (or `AFK_AUTO_COMPACT_THRESHOLD`) and turn it off with `autoCompact.enabled` (or `AFK_AUTO_COMPACT`). The environment wins over `afk.config.json`:
+
+```bash
+afk config set autoCompact.threshold 0.6   # compact later
+afk config set autoCompact.enabled false   # turn automatic compaction off
+AFK_AUTO_COMPACT=0 afk                      # off for one run
+AFK_AUTO_COMPACT_THRESHOLD=0.3 afk          # earlier, for one run
+```
+
+`"autoCompact": false` in `afk.config.json` is shorthand for `{ "enabled": false }`. A threshold outside the exclusive 0–1 range is ignored and the default applies.
 
 ### Microcompaction and delegated findings
 
@@ -138,7 +149,7 @@ Saved state is not kept indefinitely:
 
 | Data | Default retention | Controls |
 |---|---|---|
-| Session JSON sidecars | 30 days, then a 1,000-file count cap | `AFK_SESSION_MAX_AGE_DAYS`, `AFK_SESSION_MAX_COUNT` |
+| Session JSON sidecars | 30 days, then a 3,000-file count cap | `AFK_SESSION_MAX_AGE_DAYS`, `AFK_SESSION_MAX_COUNT` |
 | Session directories with journals and blobs | Age-based, using the same 30-day setting | `AFK_SESSION_MAX_AGE_DAYS` |
 | Witness directories | 30 days and a total 2 GiB cap | `AFK_WITNESS_MAX_AGE_DAYS`, `AFK_WITNESS_MAX_BYTES` |
 

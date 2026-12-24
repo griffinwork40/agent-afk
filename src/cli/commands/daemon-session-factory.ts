@@ -6,7 +6,7 @@ import type { AgentConfig, AgentModelInput } from '../../agent/types.js';
 import { AgentSession } from '../../agent/session.js';
 import { managerShutdownConfig } from '../../agent/session/manager-shutdown-config.js';
 import { withContinuationDispose } from '../../agent/subagent/continuation-dispose.js';
-import { MemoryStore, injectHotMemory, injectGoalPrompt, injectEpisodeRecall } from '../../agent/memory/index.js';
+import { MemoryStore, injectHotMemory, injectGoalPrompt, injectEpisodeRecall, injectProjectRecall } from '../../agent/memory/index.js';
 import { StateStore } from '../../agent/state/state-store.js';
 import { getStateDatabasePath } from '../../paths.js';
 import { injectCompanionPrimer } from '../../agent/companion/index.js';
@@ -18,6 +18,7 @@ import { createStubParentSession } from '../../agent/tools/nesting.js';
 import { AnthropicDirectProvider } from '../../agent/providers/anthropic-direct/index.js';
 import { topLevelSurfaceAllowedTools } from '../../agent/tools/top-level-allowlist.js';
 import { WorkspaceStore } from '../../agent/workspace/workspace-store.js';
+import { topLevelAutoCompactFor } from '../config/auto-compact.js';
 
 /**
  * Options for {@link buildDaemonSessionFactory}.
@@ -186,7 +187,7 @@ export function buildDaemonSessionFactory(
     const unattendedLimits = resolveUnattendedLimits(
       env.AFK_MAX_TOOL_USE_ITERATIONS, env.AFK_MAX_BUDGET_USD, config,
     );
-    const session = new AgentSession(injectGoalPrompt(injectCompanionPrimer(injectEpisodeRecall(injectHotMemory({
+    const session = new AgentSession(injectGoalPrompt(injectCompanionPrimer(injectProjectRecall(injectEpisodeRecall(injectHotMemory({
       ...config,
       ...providerWiring,
       // Daemon sessions are headless by default: no human watches to answer
@@ -206,8 +207,11 @@ export function buildDaemonSessionFactory(
       // scheduler/cron session routes through here → 'daemon'.
       surface: 'daemon',
       credentialSource: tryCredentialSourceForModel(String(config.model ?? opts.model)),
+      // Top-level daemon session: default-on auto-compaction unless the
+      // caller's sessionConfig set autoCompact explicitly (explicit wins).
+      autoCompact: topLevelAutoCompactFor(config.autoCompact),
       ...unattendedLimits,
-    }), undefined, undefined, memoryStore))), ownedTraceWriter);
+    }), undefined, undefined, memoryStore), undefined, undefined, memoryStore))), ownedTraceWriter);
     bound = session;
     const close = session.close.bind(session);
     let closing: Promise<void> | undefined;

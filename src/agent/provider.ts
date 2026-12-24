@@ -119,7 +119,8 @@ export interface ProviderUsage {
  * calls; hit rate = `cacheRead / (uncachedInput + cacheRead + cacheWrite)`.
  *
  * `provider` is one of:
- *   - `'anthropic-direct'` — Anthropic Messages API adapter.
+ *   - `'anthropic'` — Anthropic Messages API adapter (sessions recorded
+ *     before the canonical-id change used `'anthropic-direct'`).
  *   - `'openai-compatible'` — OpenAI-compatible adapter.
  *   - `'mixed'` — sentinel emitted by `sumBillingUsage` when two records from
  *     different providers are summed (e.g. a multi-provider child session).
@@ -552,6 +553,8 @@ export interface ProviderQuery extends AsyncIterable<ProviderEvent> {
   interrupt(reason?: import('./abort-reason.js').ProviderAbortReason): Promise<void>;
   setModel(model?: string): Promise<void>;
   setPermissionMode(mode: string): Promise<void>;
+  /** Names advertised under live tool policy and mode; undefined if only init metadata is available. */
+  advertisedToolNames?(): string[] | undefined;
   supportedCommands(): Promise<ProviderCommandInfo[]>;
   supportedModels(): Promise<ProviderModelInfo[]>;
   supportedAgents(): Promise<ProviderAgentInfo[]>;
@@ -649,8 +652,21 @@ export interface ProviderQuery extends AsyncIterable<ProviderEvent> {
    * Wired by `AgentSession.wireStopHook()` via the session layer, so the same
    * mechanism that delivers Stop on every surface also enables continuation.
    */
-  setBeforeTurnEnd?(cb: ((continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined>) | undefined): void;
+  setBeforeTurnEnd?(cb: BeforeTurnEndFn | undefined): void;
   close(): void | Promise<void>;
+}
+
+/** Live per-turn facts the provider hands the turn-end seam (persistent-mode caps). */
+export interface TurnEndInfo {
+  /** Cost of every model call in this user turn so far, including continuation segments. */
+  turnCostUsd?: number | undefined;
+}
+
+/** Provider-side turn-end seam callback; see {@link ProviderQuery.setBeforeTurnEnd}. */
+export interface BeforeTurnEndFn {
+  (continuation: number, assistantText?: string, info?: TurnEndInfo): Promise<{ continueWith?: string } | undefined>;
+  /** Check persistent limits without dispatching Stop hooks or issuing a nudge. */
+  shouldStopRound?: (turnCostUsd: number | undefined, signal: AbortSignal) => Promise<boolean>;
 }
 
 /** Loose structural shape for slash-command discovery across providers. */

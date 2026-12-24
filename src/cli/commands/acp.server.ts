@@ -129,19 +129,34 @@ async function runConnection(options: AcpServerOptions): Promise<void> {
   let queueDepth = 0;
   // Resolvers waiting for the queue to drain below queueMax.
   const drainWaiters: Array<() => void> = [];
+  /** True while the queue is at capacity — used to log the stall only once. */
+  let backpressureActive = false;
   /** Flush all pending drain waiters so a stalled queue cannot block shutdown. */
   const wakeDrainWaiters = (): void => {
+    if (backpressureActive && drainWaiters.length > 0) {
+      backpressureActive = false;
+      log(`[acp] write queue resumed (depth=${queueDepth}/${queueMax})`);
+    }
     while (drainWaiters.length > 0) drainWaiters.shift()!();
   };
   const onWriteSettled = (): void => {
     queueDepth--;
     if (drainWaiters.length > 0 && (queueMax === 0 || queueDepth < queueMax)) {
       drainWaiters.shift()!();
+    } else if (backpressureActive && drainWaiters.length === 0 && (queueMax === 0 || queueDepth < queueMax)) {
+      // Queue drained below capacity with no waiters left: episode is over.
+      backpressureActive = false;
+      log(`[acp] write queue resumed (depth=${queueDepth}/${queueMax})`);
     }
   };
   /** Wait until the write queue has capacity (no-op when queueMax is 0). */
   const waitForQueueCapacity = (): Promise<void> | undefined => {
     if (queueMax === 0 || queueDepth < queueMax) return undefined;
+    // Log once per stall episode.
+    if (!backpressureActive) {
+      backpressureActive = true;
+      log(`[acp] write queue full (depth=${queueDepth}/${queueMax}); applying backpressure`);
+    }
     return new Promise<void>((resolve) => { drainWaiters.push(resolve); });
   };
   const track = (p: Promise<void>): void => {

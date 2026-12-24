@@ -204,7 +204,7 @@ describe('session_phase payload schema — acceptance', () => {
       SessionPhasePayloadSchema.parse({
         phase: 'interrupt_halt',
         durationMs: 0,
-        metadata: { provider: 'anthropic-direct' },
+        metadata: { provider: 'anthropic' },
       }),
     ).not.toThrow();
     // Bare name-schema acceptance so readers of older/newer JSONL don't reject it.
@@ -359,6 +359,8 @@ describe('SessionPhaseName union ↔ SessionPhaseNameSchema parity', () => {
     loop_start: true,
     loop_end: true,
     model_ttfb: true,
+    model_request_start: true,
+    model_request_done: true,
     interrupt_halt: true,
     rate_limit: true,
     ttfb_timeout: true,
@@ -407,11 +409,14 @@ describe('SessionPhaseName union ↔ SessionPhaseNameSchema parity', () => {
     subagent_model_fallback: true,
     model_fallback: true,
     round_cap_notice_dropped: true,
+    truncation_recovery: true,
     continuation_settle_degraded: true,
     continuation_worktree: true,
     prompt_fragment_sizes: true,
     ratelimit_unified_state: true,
     auth_retry_outcome: true,
+    auth_retry_cache_bypass: true,
+    auth_retry_closed: true,
     closed_router_rotate: true,
     drain_timeout: true,
     settle_error: true,

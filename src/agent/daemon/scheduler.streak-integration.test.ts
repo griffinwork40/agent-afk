@@ -12,10 +12,11 @@ import { enqueue } from './queue-store.js';
 import { getSchedulesPath } from '../../paths.js';
 
 vi.mock('node-cron', () => ({ schedule: vi.fn(() => ({ stop() {}, destroy() {} })) }));
-vi.mock('../providers/index.js', () => ({ providerForModel: () => 'anthropic-direct' }));
+vi.mock('../providers/index.js', () => ({ providerForModel: () => 'anthropic' }));
 vi.mock('../default-hook-registry.js', () => ({ createDefaultHookRegistry: () => ({ registry: undefined, memoryStore: { close() {} } }) }));
 import { CronScheduler } from './scheduler.js';
 import { _resetDaemonDefaultCwdCache } from './session-spawn.js';
+import { waitFor } from '../../__test-utils__/wait-for.js';
 
 let dir: string;
 let path: string;
@@ -136,7 +137,7 @@ describe('durable scheduler streak integration', () => {
     expect(rows()).toHaveLength(1);
     expect(rows()[0]?.['notificationDecision']).toEqual({ state: 'due', kind: 'failure' });
     reject(new Error('offline'));
-    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    await waitFor(() => expect(rows()).toHaveLength(2));
     expect(rows()[1]).toMatchObject({ recordType: 'notification-delivery', outcome: 'failed', target: null });
     expect(rows()[1]?.['runId']).toBe(rows()[0]?.['runId']);
     expect(await readTelemetryHistory(path, { taskId: 't', limit: 1 })).toHaveLength(1);
@@ -144,7 +145,7 @@ describe('durable scheduler streak integration', () => {
   it.each(['delivered', 'failed', 'unconfigured', 'unknown'] as const)('persists a structured %s outcome with its destination', async (outcome) => {
     const s = scheduler(async () => ({ target: [123], outcome }));
     await s.tick('t');
-    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    await waitFor(() => expect(rows()).toHaveLength(2));
     expect(rows()[1]).toMatchObject({ recordType: 'notification-delivery', outcome, target: [123] });
     const runs = await readTelemetryHistory(path, { taskId: 't', limit: 10 }) as TelemetryRecord[];
     expect(runs).toHaveLength(1);

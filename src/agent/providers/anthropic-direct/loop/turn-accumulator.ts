@@ -12,9 +12,11 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { RequestTurn } from '../../shared/request-trace.js';
 import type { ProviderUsage } from '../../../provider.js';
 import type { SOFT_DEADLINE_WIND_DOWN } from '../../shared/soft-deadline.js';
 import type { TOOL_USE_LOOP_CAPPED } from '../../shared/tool-loop-cap.js';
+import { addPersistentCost } from '../../../persistent/continuation.js';
 import { sumProviderUsage } from '../types.js';
 
 /**
@@ -38,6 +40,14 @@ export type WindDownReason =
 export class TurnAccumulator {
   /** Usage summed across every round of this turn. */
   usage: ProviderUsage = { stopReason: null };
+  /** Unknown if ANY round was unpriced, even across retry-tier replays. */
+  turnCostUsd: number | undefined = 0;
+  /**
+   * One-shot: the driver already admitted this turn's first request against
+   * persistent limits. Consumed by the first admission so retry-tier replays
+   * still recheck limits after their backoff.
+   */
+  preAdmitted = false;
 
   /** Completed tool-use ROUNDS. Compared against the iteration cap. */
   iterations = 0;
@@ -71,6 +81,20 @@ export class TurnAccumulator {
 
   /** Correlation id for this turn's trace events. */
   readonly taskId: string = randomUUID();
+  readonly requests = new RequestTurn(this.taskId);
+
+  /**
+   * Wall-clock time (ms) the previous model request of this turn was SENT —
+   * the `requestStartedAt` of the last round whose create was handed off, or
+   * `undefined` before the first one. The prompt cache is written (and its TTL
+   * clock starts) when that request is processed, so `now - this` is the age of
+   * the previous cache write. `openRound` reads it BEFORE stamping the next
+   * messages breakpoint (`getEffectiveMessagesTtl`, #5415) and overwrites it
+   * once the new request is handed off. Measuring from tool completion instead
+   * would always see a ~0 ms gap, because the next request is built right after
+   * the tools return.
+   */
+  lastRequestStartedAt: number | undefined = undefined;
 
   /** Wall-clock origin for `durationMs` on every terminal event. */
   readonly startedAt: number = Date.now();
@@ -117,6 +141,7 @@ export class TurnAccumulator {
    * re-stamped every round and reflects only the last one.
    */
   addRoundUsage(roundUsage: ProviderUsage): void {
+    this.turnCostUsd = addPersistentCost(this.turnCostUsd, roundUsage.totalCostUsd);
     this.usage = sumProviderUsage(this.usage, roundUsage);
     this.usage.contextWindowTokens =
       (roundUsage.inputTokens ?? 0) +

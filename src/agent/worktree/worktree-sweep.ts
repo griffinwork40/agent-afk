@@ -7,7 +7,6 @@
  * @module agent/worktree-sweep
  */
 
-import { existsSync } from 'node:fs';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { getWorktreeSweepLockPath, getTelemetryPath } from '../../paths.js';
@@ -24,6 +23,7 @@ import {
   LockContestedError,
 } from './worktree-sweep.lock.js';
 import {
+  type ParsedWorktree,
   type WorktreeMeta,
   type WorktreeCandidate,
   type WorktreeVerdict,
@@ -35,6 +35,12 @@ import {
 export { MIN_EMPTY_AGE_MS } from './worktree-sweep.classify.js';
 import { applySchedulePin, loadSchedulePinsForSweep } from './worktree-sweep.schedule-pins.js';
 import { readLiveSessionCwds } from './worktree-sweep.liveness.js';
+import {
+  orphanRegistrationCandidate,
+  probeRegistrationPath,
+  quoteForWarning,
+  sweepOrphanRegistrations,
+} from './worktree-sweep.orphans.js';
 import {
   sweepOrphanDirs,
   collectOrphanDirs,
@@ -93,7 +99,7 @@ export interface SweepOptions {
    * Skip the soft-launch valve that forces dry-run for the first 3
    * successful sweeps. Callers that have their own narrower verdict
    * allowlist (e.g. the REPL boot-time pass, which only reaps `empty`,
-   * `orphaned-dir`, `orphaned-registration`, and `dead-owner`) don't
+   * `orphaned-dir`, and `dead-owner`) don't
    * need the valve's daemon-cron-specific safety net and would otherwise
    * be stuck in dry-run until the daemon ran 3 times — defeating the
    * point of running on boot at all.
@@ -115,7 +121,7 @@ export interface SweepOptions {
   schedulesPath?: string;
 }
 
-interface SweepCandidateSummary {
+export interface SweepCandidateSummary {
   path: string;
   verdict: WorktreeVerdict;
   /** Resolved owner from `.afk-worktree-meta.json`, or 'unknown' when meta is absent. */
@@ -245,7 +251,7 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
 
   try {
     // List all registered worktrees
-    const listResult = await execFile('git', ['-C', repoRoot, 'worktree', 'list', '--porcelain']);
+    const listResult = await execFile('git', ['-C', repoRoot, 'worktree', 'list', '--porcelain', '-z']);
     const parsed = parseWorktreeList(listResult.stdout);
 
     // Identify .afk-worktrees/ directory
@@ -268,16 +274,36 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
     const liveSessionCwds = await readLiveSessionCwds(options.readPresence);
     const schedulePins = await loadSchedulePinsForSweep(parsed, result.warnings, options.schedulesPath);
 
-    // Process registered worktrees (skip main/bare)
-    let hasOrphanedRegistrations = false;
     const mainPath = parsed[0]?.path;
-    // The main worktree's HEAD is the fallback base for the commits-ahead
-    // count when a candidate's meta has no recorded `baseSha` (see below).
+    // Fallback for commits-ahead when a candidate lacks a recorded baseSha.
     const mainHead = parsed[0]?.head;
+    const orphanRegistrations: ParsedWorktree[] = [];
+    const uncertainRegistrations = new Set<string>();
 
     for (const entry of parsed) {
       // Skip main worktree and bare repos
       if (entry.path === mainPath || entry.isBare) continue;
+
+      // Missing registrations have no owner metadata. Only an all-scope
+      // pass may report them, including those outside .afk-worktrees/. The
+      // synchronous lstat stays inside this branch so a scoped caller (the
+      // 3 s interactive boot prune) never stats a foreign, possibly slow, path.
+      if (scope === 'all') {
+        const presence = probeRegistrationPath(entry.path);
+        if (presence === 'missing') {
+          orphanRegistrations.push(entry);
+          result.candidates.push(orphanRegistrationCandidate(entry));
+          continue;
+        }
+        if (presence === 'unknown') {
+          // EACCES/EIO is not evidence either way: keep its retry budget intact.
+          uncertainRegistrations.add(entry.path);
+          result.warnings.push(
+            `[WARN] Could not determine whether worktree checkout ${quoteForWarning(entry.path)} exists; not treating it as orphaned`,
+          );
+        }
+      }
+
       // Skip worktrees not under .afk-worktrees/. Path-boundary test, not a
       // string prefix: `startsWith` also accepted siblings whose name merely
       // begins with the root (`.afk-worktrees-scratch`), letting a tree the
@@ -298,23 +324,6 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
       // Resolve owner for the summary row: prefer meta, fall back to 'unknown'.
       const resolvedOwner: SweepCandidateSummary['owner'] =
         meta?.owner === 'interactive' || meta?.owner === 'diagnose' ? meta.owner : 'unknown';
-
-      // Check if directory exists on disk
-      if (!existsSync(entry.path)) {
-        result.candidates.push({
-          path: entry.path,
-          verdict: 'orphaned-registration',
-          owner: resolvedOwner,
-          ageMs: 0,
-          branch: shortBranchName(entry.branch),
-          blocker: '',
-        });
-        if (!effectiveDryRun) {
-          hasOrphanedRegistrations = true;
-        }
-        continue;
-      }
-
       const ageMs = await resolveWorktreeAgeMs(entry.path, meta);
 
       const probe = await probeCandidate(
@@ -364,14 +373,8 @@ export async function runSweep(options: SweepOptions): Promise<SweepResult> {
       }
     }
 
-    if (hasOrphanedRegistrations && !effectiveDryRun) {
-      try {
-        await execFile('git', ['-C', repoRoot, 'worktree', 'prune']);
-      } catch (err) {
-        result.warnings.push(
-          `[ERROR] git worktree prune failed: ${errorMessage(err)}`,
-        );
-      }
+    if (scope === 'all' && !effectiveDryRun) {
+      await sweepOrphanRegistrations(repoRoot, execFile, orphanRegistrations, result, uncertainRegistrations);
     }
   } finally {
     if (releaseLock) await releaseLock();

@@ -113,14 +113,24 @@ export function isPlaywrightMissing(err: unknown): boolean {
   return PLAYWRIGHT_MISSING_HINTS.some((hint) => text.includes(hint));
 }
 
+/**
+ * True only when the `playwright` package loaded but its chromium BINARY is
+ * absent — the one failure a `playwright install chromium` can cure. A missing
+ * package, missing Linux system libraries, OOM, etc. all return false.
+ */
+export function isChromiumBinaryMissing(err: unknown): boolean {
+  return flattenErrorText(err).includes("Executable doesn't exist");
+}
+
 // Resolution touches the filesystem, so memoize it — the hint can be built on
 // any number of failed launches. One cache slot per platform so injected-platform
 // tests remain isolated from the real-platform cache.
 const cachedInstallCommands = new Map<NodeJS.Platform, string>();
 
 /**
- * Resolve the absolute path of the *bundled* Playwright CLI and return a
- * runnable install command for it.
+ * Resolve the absolute path of the *bundled* Playwright CLI (`cli.js`).
+ * Returned as a bare path so the auto-installer can spawn it with an argv
+ * array (`process.execPath`, no shell); the hint wraps it into a command.
  *
  * Invariant: resolution goes through `playwright/package.json`, never
  * `playwright/cli.js`. Playwright's `exports` map is a closed allowlist that
@@ -141,7 +151,7 @@ const cachedInstallCommands = new Map<NodeJS.Platform, string>();
  * static string rather than throwing. This code runs *inside an error path*,
  * where a secondary throw would replace an actionable message with a crash.
  */
-function resolveBundledInstallCommand(platform: NodeJS.Platform): string | undefined {
+export function resolveBundledPlaywrightCli(): string | undefined {
   try {
     const req = createRequire(import.meta.url);
     const pkgJsonPath = req.resolve('playwright/package.json');
@@ -159,16 +169,21 @@ function resolveBundledInstallCommand(platform: NodeJS.Platform): string | undef
     if (typeof relative !== 'string' || relative.length === 0) return undefined;
 
     const cli = join(dirname(pkgJsonPath), relative);
-    if (!existsSync(cli)) return undefined;
-
-    // Quote defensively: a global install can sit under a path with spaces.
-    const arg = /\s/.test(cli) ? `"${cli}"` : cli;
-    // Prepend the connection-timeout override so slow-network installs do not
-    // time out at Playwright's default 30 s limit (issue #1998).
-    return `${playwrightEnvPrefix(platform)} node ${arg} install chromium`;
+    return existsSync(cli) ? cli : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** Display form of {@link resolveBundledPlaywrightCli}: a copy-pasteable shell command. */
+function resolveBundledInstallCommand(platform: NodeJS.Platform): string | undefined {
+  const cli = resolveBundledPlaywrightCli();
+  if (cli === undefined) return undefined;
+  // Quote defensively: a global install can sit under a path with spaces.
+  const arg = /\s/.test(cli) ? `"${cli}"` : cli;
+  // Prepend the connection-timeout override so slow-network installs do not
+  // time out at Playwright's default 30 s limit (issue #1998).
+  return `${playwrightEnvPrefix(platform)} node ${arg} install chromium`;
 }
 
 /**

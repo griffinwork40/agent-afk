@@ -17,10 +17,10 @@
  * @module cli/config/tools-disabled
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { readJsonTiers } from '../../config/json-tier-read.js';
 import { getJsonConfigPath } from '../../paths.js';
 import { readConfigObject, writeConfigObject } from '../../config/mutate.js';
-import { jsonConfigTierPaths, TIER_LABELS, type JsonConfigTier } from './json-tier-paths.js';
+import type { JsonConfigTier } from './json-tier-paths.js';
 
 export interface TierDisabledTools {
   tier: JsonConfigTier;
@@ -45,14 +45,13 @@ function stringEntries(json: unknown): string[] {
 /** Raw `tools.disabled` entries from every config tier that exists. */
 export function readDisabledToolsByTier(): TierDisabledTools[] {
   const out: TierDisabledTools[] = [];
-  for (const { tier, path } of jsonConfigTierPaths()) {
-    if (!existsSync(path)) continue;
-    const label = TIER_LABELS[tier];
-    try {
-      out.push({ tier, label, path, entries: stringEntries(JSON.parse(readFileSync(path, 'utf8'))) });
-    } catch {
-      out.push({ tier, label, path, entries: [], unreadable: true });
+  for (const read of readJsonTiers()) {
+    if (read.status === 'absent') continue;
+    if (read.status === 'malformed') {
+      out.push({ tier: read.tier, label: read.label, path: read.path, entries: [], unreadable: true });
+      continue;
     }
+    out.push({ tier: read.tier, label: read.label, path: read.path, entries: stringEntries(read.value) });
   }
   return out;
 }

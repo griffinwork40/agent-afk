@@ -27,9 +27,12 @@ vi.mock('../../agent/hooks/config-loader.js', () => ({ loadHooksConfig: f.hooks 
 vi.mock('../../agent/memory/index.js', () => ({
   MemoryStore: class { close = f.memoryClose; },
   injectHotMemory: (c: unknown) => c, injectEpisodeRecall: (c: unknown) => c,
+  injectProjectRecall: (c: unknown) => c,
 }));
 vi.mock('../../agent/state/state-store.js', () => ({ StateStore: class { close = f.stateClose; } }));
 vi.mock('../../paths.js', () => ({ getStateDatabasePath: () => ':memory:' }));
+// paths.js is partially mocked, so the real config-tier read would throw; stub the resolver.
+vi.mock('../config/auto-compact.js', () => ({ resolveTopLevelAutoCompact: () => ({ threshold: 0.45 }) }));
 vi.mock('../../agent/trace/factory.js', () => ({
   createDefaultTraceWriter: () => ({ writer: f.trace, sessionLabel: 'trace-id', tracePath: 'trace' }),
 }));

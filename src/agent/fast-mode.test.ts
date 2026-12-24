@@ -7,7 +7,7 @@ import {
 } from './fast-mode.js';
 
 const eligible: FastModeContext = {
-  resolvedModelId: 'claude-opus-5', providerFamily: 'anthropic-direct',
+  resolvedModelId: 'claude-opus-5', providerFamily: 'anthropic',
   hasCustomEndpoint: false, executionPath: 'top-level',
 };
 
@@ -33,6 +33,7 @@ describe('FastModeController — Anthropic', () => {
   it.each([
     ['claude-sonnet-5', 'unsupported-model'], ['x-claude-opus-5', 'unsupported-model'],
     ['claude-opus-50', 'unsupported-model'], ['claude-opus-4-7', 'unsupported-model'],
+    ['claude-opus-5-6', 'unsupported-model'], ['claude-opus-5-6-20261221', 'unsupported-model'],
   ] as const)('rejects Anthropic model %s', (model, reason) => {
     expect(resolveFastModeStatus('on', { ...eligible, resolvedModelId: model })).toMatchObject({ effective: false, reason });
   });
@@ -67,7 +68,7 @@ describe('FastModeController — OpenAI', () => {
   it.each([
     'gpt-5.5', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna',
     'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-sol',
-    'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-reserve',
+    'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.3-astra', 'gpt-6.1-terra', 'gpt-reserve',
     'gpt-5.5-20260901', 'gpt-6-sol-2026-09-01',
   ])('accepts OpenAI fast-eligible model %s', (model) => {
     expect(resolveFastModeStatus('on', { ...eligibleOpenAI, resolvedModelId: model }).effective).toBe(true);
@@ -117,7 +118,7 @@ describe('OPENAI_FAST_MODEL_FALLBACK regex', () => {
   it.each([
     'gpt-5.5', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna',
     'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-sol',
-    'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-reserve',
+    'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.3-astra', 'gpt-6.1-terra', 'gpt-reserve',
     'gpt-5.5-20260901', 'gpt-6-sol-2026-09-01',
   ])('matches %s', (m) => expect(OPENAI_FAST_MODEL_FALLBACK.test(m)).toBe(true));
 

@@ -7,14 +7,59 @@
  * manually implementing Last-Event-ID resume and exponential backoff here.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getToken } from '@/lib/api';
 import { isLivePayload, type LiveClientEvent } from '@/types/live-wire';
+import {
+  IDLE_STREAM_HEALTH, capMessage, isPermanentFailure, parseRetryAfterMs, publishStreamHealth, streamFaultMessage,
+  type StreamFailure, type StreamFailureKind,
+} from './stream-health';
+import { refreshSessionsNow } from './sessions-health';
 
 export type StreamStatus = 'connecting' | 'open' | 'reconnecting' | 'closed' | 'ended';
 
 const MAX_BACKOFF_MS = 15_000;
 const BASE_BACKOFF_MS = 500;
+/** Upper bound on a server-requested Retry-After so a bad header cannot park the page. */
+const MAX_RETRY_AFTER_MS = 5 * 60_000;
+
+function failureKindFor(status: number): StreamFailureKind {
+  switch (status) {
+    case 400: return 'bad-request';
+    case 401: return 'unauthorized';
+    case 403: return 'forbidden';
+    case 404: return 'not-found';
+    case 429: return 'rate-limited';
+    default: return status >= 500 ? 'unavailable' : status >= 400 ? 'unavailable' : 'network';
+  }
+}
+
+async function readErrorBody(res: Response): Promise<unknown> {
+  try {
+    if (typeof res.text !== 'function') return undefined;
+    const text = await res.text();
+    try { return JSON.parse(text) as unknown; } catch { return text ? { message: text } : undefined; }
+  } catch {
+    return undefined;
+  }
+}
+
+function bodyMessage(body: unknown): string | undefined {
+  if (typeof body !== 'object' || body === null) return undefined;
+  const { message, hint } = body as { message?: unknown; hint?: unknown };
+  const parts = [message, hint].filter((v): v is string => typeof v === 'string' && v.length > 0);
+  const joined = parts.length ? parts.join(' ') : undefined;
+  return joined !== undefined ? capMessage(joined) : undefined;
+}
+
+interface Health {
+  attempt: number;
+  nextRetryAt: number | null;
+  downSince: number | null;
+  reason: StreamFailure | null;
+  fault: string | null;
+}
+const HEALTHY: Health = { attempt: 0, nextRetryAt: null, downSince: null, reason: null, fault: null };
 
 // Inline SSE parsing — avoids importing from the server-side sse-protocol module.
 
@@ -72,6 +117,16 @@ export interface UseSseStreamResult {
   status: StreamStatus;
   error: string | null;
   generation: number;
+  /** Consecutive failed connection attempts since the last successful open. */
+  attempt: number;
+  /** Epoch ms when the next reconnect fires, or null when none is scheduled. */
+  nextRetryAt: number | null;
+  /** Why the stream is not open (null while healthy). */
+  reason: StreamFailure | null;
+  /** Message from an in-band server stream fault frame, or null. */
+  fault: string | null;
+  /** Skip the backoff wait and reconnect immediately (no-op when not waiting). */
+  retryNow: () => void;
 }
 
 /**
@@ -96,6 +151,10 @@ export function useSseStream(
   onLiveRef.current = onLive;
   const [status, setStatus] = useState<StreamStatus>('connecting');
   const [error, setError] = useState<string | null>(null);
+  const [health, setHealth] = useState<Health>(HEALTHY);
+  const retryNowRef = useRef<() => void>(() => undefined);
+  const retryNow = useCallback(() => retryNowRef.current(), []);
+  const dismissFault = useCallback(() => setHealth((h) => (h.fault === null ? h : { ...h, fault: null })), []);
 
   // Stable refs so the async loop always reads current values without
   // appearing as effect dependencies.
@@ -113,6 +172,7 @@ export function useSseStream(
       setSnapshot({ key: streamKey, events: [], generation: 0 });
       setStatus('connecting');
       setError(null);
+      setHealth(HEALTHY);
       return;
     }
 
@@ -122,11 +182,23 @@ export function useSseStream(
     // Reset state for the new session.
     setSnapshot({ key: streamKey, events: [], generation: 0 });
     setError(null);
+    setHealth(HEALTHY);
     lastEventIdRef.current = undefined;
     attemptRef.current = 0;
+    retryNowRef.current = () => {
+      // Only meaningful while a backoff timer is pending.
+      if (stopped || retryTimer === undefined) return;
+      clearTimeout(retryTimer);
+      retryTimer = undefined;
+      void connect();
+    };
 
     async function connect(): Promise<void> {
       if (stopped) return;
+      retryTimer = undefined;
+      setHealth((h) => (h.nextRetryAt === null ? h : { ...h, nextRetryAt: null }));
+      let failure: StreamFailure = { kind: 'network' };
+      let retryAfterMs: number | undefined;
 
       setStatus(attemptRef.current === 0 ? 'connecting' : 'reconnecting');
       // Ephemeral choices/progress cannot use the ledger cursor. A reconnect
@@ -155,19 +227,21 @@ export function useSseStream(
         );
 
         if (stopped) return;
-        // Permanent errors — stop and surface, do not retry.
         if (!res.ok) {
-          if (res.status === 401 || res.status === 403 || res.status === 404) {
+          const body = await readErrorBody(res);
+          if (stopped) return;
+          const kind = failureKindFor(res.status);
+          failure = { kind, status: res.status, message: bodyMessage(body) };
+          // Permanent errors (400/401/403/404) — stop and surface, do not retry.
+          if (isPermanentFailure(kind)) {
             stopped = true;
-            const reason =
-              res.status === 401
-                ? 'unauthorized'
-                : res.status === 403
-                  ? 'forbidden'
-                  : 'not-found';
-            setError(reason);
+            setError(kind);
             setStatus('closed');
+            setHealth((h) => ({ ...h, nextRetryAt: null, downSince: h.downSince ?? Date.now(), reason: failure }));
             return;
+          }
+          if (res.status === 429 || res.status === 503) {
+            retryAfterMs = parseRetryAfterMs(res.headers?.get?.('retry-after'), body);
           }
           throw new Error(`stream ${res.status}`);
         }
@@ -175,6 +249,7 @@ export function useSseStream(
 
         attemptRef.current = 0;
         setStatus('open');
+        setHealth((h) => ({ ...HEALTHY, fault: h.fault }));
 
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
@@ -232,6 +307,14 @@ export function useSseStream(
               onLiveRef.current?.(payload);
               continue;
             }
+            // In-band server fault (old `{error}` or new `{type:'stream_error'}`):
+            // surface it instead of dropping it; the server closes the stream
+            // after writing one, and the normal reconnect path follows.
+            const fault = streamFaultMessage(payload);
+            if (fault !== undefined) {
+              setHealth((h) => ({ ...h, fault }));
+              continue;
+            }
             appended.push(payload);
           }
           flushAppended();
@@ -247,15 +330,28 @@ export function useSseStream(
       // Contract: stopped is set by explicit stop (cleanup) OR by the
       // terminal frame above. Both paths skip the reconnect.
       if (stopped) {
-        if (ended) setStatus('ended');
+        if (ended) {
+          setStatus('ended');
+          // A graceful server shutdown closes each session cleanly, so the
+          // stream sees an ordinary end frame and never reconnects. Without
+          // this the outage is only noticed by the next 10 s list poll.
+          refreshSessionsNow();
+        }
         return;
       }
 
       attemptRef.current += 1;
       // ±25% jitter prevents thundering-herd when multiple components reconnect.
       const jitter = 0.75 + Math.random() * 0.5;
-      const delay =
-        Math.min(BASE_BACKOFF_MS * 2 ** (attemptRef.current - 1), MAX_BACKOFF_MS) * jitter;
+      // Contract: a server-requested wait (429/503 Retry-After or body
+      // retryAfterMs) replaces the exponential backoff for this attempt.
+      const delay = retryAfterMs !== undefined
+        ? Math.min(retryAfterMs, MAX_RETRY_AFTER_MS)
+        : Math.min(BASE_BACKOFF_MS * 2 ** (attemptRef.current - 1), MAX_BACKOFF_MS) * jitter;
+      const now = Date.now();
+      const attempt = attemptRef.current;
+      setStatus('reconnecting');
+      setHealth((h) => ({ ...h, attempt, nextRetryAt: now + delay, downSince: h.downSince ?? now, reason: failure }));
       retryTimer = setTimeout(() => void connect(), delay);
     }
 
@@ -264,10 +360,17 @@ export function useSseStream(
     return () => {
       stopped = true;
       clearTimeout(retryTimer);
+      retryNowRef.current = () => undefined;
       abortRef.current?.abort();
     };
   }, [sessionId, revision, streamKey]);
 
+  // Publish for UI outside the transcript path (connection banner, session pane).
+  useEffect(() => {
+    publishStreamHealth({ sessionId, status, ...health, retryNow, dismissFault });
+  }, [sessionId, status, health, retryNow, dismissFault]);
+  useEffect(() => () => publishStreamHealth(IDLE_STREAM_HEALTH), []);
+
   return { events: snapshot.key === streamKey ? snapshot.events : [], status, error,
-    generation: snapshot.key === streamKey ? snapshot.generation : 0 };
+    generation: snapshot.key === streamKey ? snapshot.generation : 0, ...health, retryNow };
 }

@@ -32,8 +32,20 @@ For the fastest availability check, ask the agent to call `get_runtime_state` wi
 | `bash` | Execute a shell command. | R, S, D; background processes only in root REPL |
 | `wait_for` | Wait for a URL, file, PID, or command. | R, S, D |
 | `test_run` | Run a detected test suite. | R, S, D |
+| **Persistent mode** (only while `/persistent` is on) | | |
+| `clock_curr_time` | Report the current time, turn deadline, and time left. | R |
+| `clock_sleep` | Wait up to 55 minutes without ending the turn. | R |
+| `send_user_message` | Show the user a progress update mid-turn. | R |
+| `persistent_done` | Record that the work is complete or blocked. | R |
 | **Desktop computer-use** | | |
 | `desktop_screenshot` | Capture the host desktop display or a region. Absent from tool list until operator sets `AFK_DESKTOP_ENABLED`. | R, S, D; macOS supported; native Windows not yet verified (Step 0W pending) |
+| `desktop_mouse_move` | Move cursor to (x, y) in display points on a display. | R, S, D; macOS only; requires Accessibility permission |
+| `desktop_mouse_click` | Click at (x, y) in display points. Supports left/right/middle, single/double/triple. | R, S, D; macOS only |
+| `desktop_mouse_drag` | Press-move-release from one point to another. | R, S, D; macOS only |
+| `desktop_scroll` | Scroll at (x, y) in display points with deltaX/deltaY. | R, S, D; macOS only |
+| `desktop_key` | Press a key chord (e.g. `cmd+c`, `shift+tab`). | R, S, D; macOS only |
+| `desktop_type` | Type a string of Unicode text. | R, S, D; macOS only |
+| `desktop_cursor_position` | Read the current cursor location and display. | R, S, D; macOS only |
 | **Browser and web** | | |
 | `browser_open` | Open a managed browser tab. | R, S, D |
 | `browser_observe` | Read the current page state. | R, S, D |
@@ -242,7 +254,7 @@ List the contents of a directory. Returns filenames annotated with type (directo
 
 ### `extract_document`
 
-Extract text from binary document formats that `read_file` rejects. Supports `.docx`, `.xlsx`, `.pptx`, `.pdf` (requires `pdftotext`), and `.zip`. Office formats need no external converter. PDF extraction requires `pdftotext` from poppler-utils. Extraction has a 4 MB decompression cap, ZIP path containment, and no shell execution. Output is capped at 512 KB.
+Extract text from binary document formats that `read_file` rejects. Supports `.docx`, `.xlsx`, `.pptx`, `.pdf` (requires `pdftotext`), and `.zip`. Office formats need no external converter. PDF extraction requires `pdftotext` from poppler-utils. Extraction has a 4 MB decompression cap, ZIP path containment, and no shell execution. Output is capped at 512 KB; larger documents are truncated with a head+tail marker showing how many bytes were elided.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -342,6 +354,17 @@ A process wait accepts only a PID spawned by this session's `bash` tool, includi
 | `poll_interval_ms` | number | | Delay between polls in ms (default 5000, min 1000). |
 | `backoff` | string | | `none` (default, fixed interval), `linear`, or `exponential`. |
 
+### Persistent-mode tools
+
+Offered only in the interactive REPL while [`/persistent`](/guides/persistent-mode) is on. They are appended after every other tool and hidden again when the mode is turned off.
+
+| Tool | Parameters | Behaviour |
+|------|------------|-----------|
+| `clock_curr_time` | none | Returns `{ now, deadline, remaining_ms }`. |
+| `clock_sleep` | `duration_ms` (integer, ≥ 1) | Waits up to 55 minutes and never past the deadline. Polls about every 500 ms and returns early when you type a message or the turn is interrupted. Reports the time slept and why it stopped. |
+| `send_user_message` | `text` (string) | Prints `∞ <text>` above the input line without ending the turn. Returns an error on surfaces with no display. |
+| `persistent_done` | `status` (`complete` or `blocked`), `summary` (string) | Records that the model is finished or needs you, so persistent mode stops asking it to continue. |
+
 ### `test_run`
 
 Discover and run the project test suite. Auto-detects the test runner from project config files. Returns structured results with pass/fail counts, per-failure details, duration, and raw output.
@@ -411,11 +434,11 @@ No parameters.
 
 ## Desktop computer-use
 
-Desktop tools capture and control the host machine's graphical desktop. They are **off by default** and absent from the model's tool list until the operator sets `AFK_DESKTOP_ENABLED`. When disabled, `desktop_screenshot` is not offered to the model at all (not just refused at call time).
+Desktop tools capture and control the host machine's graphical desktop. They are **off by default** and absent from the model's tool list until the operator sets `AFK_DESKTOP_ENABLED`. When disabled, desktop tools are not offered to the model at all (not just refused at call time).
 
-**Supported platforms (Tranche 1):**
-- **macOS** — uses the system `screencapture` binary. The process responsible for the terminal session must hold Screen Recording permission (System Settings → Privacy & Security → Screen Recording). Grant it once; no permission is automated.
-- **Windows (native only, NOT YET VERIFIED — Step 0W pending)** — uses a PowerShell/.NET child process. WSL2 is not supported. Whether Windows daemon/service contexts can reach the interactive desktop is unknown until Step 0W produces a written verdict.
+**Supported platforms:**
+- **macOS** — screenshots use the system `screencapture` binary (Screen Recording permission required). Input tools use a compiled Swift CLI helper that posts CGEvents (Accessibility permission required). Both permissions are granted once in System Settings → Privacy & Security.
+- **Windows (native only, NOT YET VERIFIED — Step 0W pending)** — screenshot uses a PowerShell/.NET child process. Input tools are not yet implemented. WSL2 is not supported.
 - **Linux** — not supported in v1.
 
 Desktop tools are **excluded from forked child agents** (integration-risk I1). Any delegation of desktop capability must be explicit and single-owner.
@@ -424,7 +447,7 @@ Desktop tools are **excluded from forked child agents** (integration-risk I1). A
 
 Capture a PNG screenshot of the host desktop and return it as a viewable image. The PNG is also written as a sidecar under `~/.afk/state/witness/<sessionId>/desktop/screenshots/`. On POSIX systems the directory is owner-only (`0700`) and the PNG uses mode `0600`; on Windows the directory has a protected, current-user-only ACL inherited by new screenshots (existing explicit grants to other users are removed). Capture is refused if directory privacy cannot be established. These permissions do not protect against administrators or other processes running as the same user.
 
-The result text is `{ path, bytes, width, height, scaleFactor, displayIndex, logicalWidth, logicalHeight }` — the scale factor (or `null` when it cannot be determined) and logical dimensions are reported for coordinate-space transparency so later tranches can map logical→physical pixels.
+The result text is `{ path, bytes, width, height, scaleFactor, displayIndex, logicalWidth, logicalHeight }`. `width` and `height` are the captured image in pixels; `logicalWidth` and `logicalHeight` are the display (or region) size in **display points**, the coordinate space the input tools accept. `scaleFactor` is pixels per point, or `null` when it cannot be determined (then `logicalWidth`/`logicalHeight` fall back to pixels; calibrate with `desktop_cursor_position`).
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -436,6 +459,99 @@ The result text is `{ path, bytes, width, height, scaleFactor, displayIndex, log
 | `region.height` | integer | (when region set) | Height in logical pixels (positive, max 32768). |
 
 On macOS, a capture exceeding 8000 px per side or 2 MiB base64 is downscaled with `sips` before it is attached. The full-resolution PNG is always kept as the sidecar. The result reports both the captured dimensions and the attached dimensions when downscaling occurred, plus the ratio between them (for coordinate mapping). On Windows there is no downscaling yet: an oversized capture returns a text-only result that names the sidecar path. The same text-only result is returned on macOS if downscaling fails.
+
+### Desktop input tools
+
+The following seven tools complete the see-then-act loop: take a `desktop_screenshot`, identify coordinates, then click, type, drag, or scroll at those coordinates. All coordinate parameters are **display points** relative to the top-left of the selected display, the same space as `desktop_screenshot`'s `logicalWidth` and `logicalHeight`: valid `x` is `0` to `logicalWidth - 1` and valid `y` is `0` to `logicalHeight - 1`, and a point outside the display is rejected. No scale factor is applied, so on a 2× Retina display a 1728×1117-point screen is addressed in points, not in its 3456×2234 pixels.
+
+The attached screenshot is in image pixels, and is downscaled to a 1092 px long side when the capture is large. To convert a position read off the attached image: `x = imageX * logicalWidth / (attachedWidth ?? width)` and `y = imageY * logicalHeight / (attachedHeight ?? height)`. For a `region` capture, add `region.x` and `region.y`. The optional `display` parameter (0-based, default 0) matches `desktop_screenshot`'s `display` parameter exactly, so screenshot display 1 and click display 1 target the same monitor.
+
+Input tools require **Accessibility permission** (System Settings → Privacy & Security → Accessibility) in addition to the Screen Recording permission needed for screenshots. They use a compiled Swift CLI helper (`afk-desktop-input`) that posts CGEvents; the helper is compiled from source on first use and cached at `~/.afk/bin/`.
+
+Input tools are `concurrencySafe: false` and must not run in parallel, except `desktop_cursor_position` which is `concurrencySafe: true` (read-only). All input tools are classified as `medium` risk except `desktop_cursor_position` which is `safe`. Like `desktop_screenshot`, input tools are excluded from forked child agents.
+
+**macOS only.** Windows and Linux input backends are not yet implemented; the tools throw `UNSUPPORTED_PLATFORM` on those platforms.
+
+### `desktop_mouse_move`
+
+Move the cursor to (x, y) on the specified display without clicking.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `x` | number | ✓ | X coordinate in display points (0–32768). |
+| `y` | number | ✓ | Y coordinate in display points (0–32768). |
+| `display` | number | | Zero-based display index. Default: 0. |
+
+Returns `{ x, y, display }`.
+
+### `desktop_mouse_click`
+
+Click at (x, y) on the specified display.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `x` | number | ✓ | X coordinate in display points (0–32768). |
+| `y` | number | ✓ | Y coordinate in display points (0–32768). |
+| `display` | number | | Zero-based display index. Default: 0. |
+| `button` | string | | `"left"`, `"right"`, or `"middle"`. Default: `"left"`. |
+| `clickCount` | number | | 1, 2, or 3 (single, double, triple click). Default: 1. |
+
+Returns `{ x, y, display, button, clickCount }`.
+
+### `desktop_mouse_drag`
+
+Press-move-release from one point to another on the specified display. Intermediate mouse-drag events are interpolated for smooth drag recognition.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `startX` | number | ✓ | Start X in display points (0–32768). |
+| `startY` | number | ✓ | Start Y in display points (0–32768). |
+| `endX` | number | ✓ | End X in display points (0–32768). |
+| `endY` | number | ✓ | End Y in display points (0–32768). |
+| `display` | number | | Zero-based display index. Default: 0. |
+| `durationMs` | number | | Drag duration in milliseconds (1–5000). Default: 300. If the helper is killed mid-drag (timeout or abort), it releases the mouse button before exiting. |
+
+Returns `{ startX, startY, endX, endY, display, durationMs }`.
+
+### `desktop_scroll`
+
+Scroll at (x, y) on the specified display. macOS routes scroll events to the window under the cursor.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `x` | number | ✓ | X coordinate in display points (0–32768). |
+| `y` | number | ✓ | Y coordinate in display points (0–32768). |
+| `display` | number | | Zero-based display index. Default: 0. |
+| `deltaX` | number | | Horizontal scroll amount. Positive = right. |
+| `deltaY` | number | | Vertical scroll amount. Positive = down. Default: 3 when both deltas omitted. |
+
+Returns `{ x, y, display, deltaX, deltaY }`.
+
+### `desktop_key`
+
+Press a key chord. Keyboard focus is global (display-independent).
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `keys` | string | ✓ | Key chord string, e.g. `"cmd+c"`, `"shift+cmd+4"`, `"enter"`, `"alt+tab"`. Modifiers: `cmd`/`command`, `ctrl`/`control`, `alt`/`opt`/`option`, `shift`, `fn`. Supports a-z, 0-9, F1-F20, arrows, punctuation, and navigation keys. |
+
+Returns `{ keys }`.
+
+### `desktop_type`
+
+Type a string of Unicode text at the current keyboard focus. Characters are synthesized as Unicode key events, bypassing the input method editor. Maximum 10,000 characters.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `text` | string | ✓ | The text to type. |
+
+Returns `{ text, charCount }`.
+
+### `desktop_cursor_position`
+
+Read the current cursor position in display points and which display the cursor is on. No parameters.
+
+Returns `{ x, y, display }` where `x` and `y` are relative to the display's origin, and `display` is the 0-based display index matching `desktop_screenshot`'s indexing.
 
 ---
 

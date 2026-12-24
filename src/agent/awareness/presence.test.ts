@@ -49,7 +49,7 @@ function mkInfo(overrides: Partial<import('./presence.js').PresenceFileInfo> = {
     surface: 'cli',
     cwd: '/tmp/test-project',
     startedAt: new Date().toISOString(),
-    model: { provider: 'anthropic-direct', name: 'test-model' },
+    model: { provider: 'anthropic', name: 'test-model' },
     workspace: NULL_WS,
     pid: process.pid,
     ...overrides,
@@ -648,6 +648,21 @@ describe('presence write serialization', () => {
     // A session exiting while a blocked-clear is still in flight: an unordered
     // unlink lets the mutator's writeFile recreate the file for a dead session.
     await Promise.all([setPresenceBlocked('race-4', true), removePresenceFile('race-4')]);
+
+    expect(await readPresenceFiles()).toHaveLength(0);
+  });
+
+  it('patchPresenceFile does not recreate a file deleted between its read and write (no-resurrection)', async () => {
+    const { writePresenceFile, patchPresenceFile, readPresenceFiles } =
+      await getPresenceMod();
+    const sessionId = 'race-patch-no-resurrect';
+    await writePresenceFile(mkInfo({ sessionId }));
+
+    // Delete after the read but before the patch can commit.
+    const { getPresenceDir } = await import('../../paths.js');
+    await patchPresenceFile(sessionId, () => {
+      fs.unlinkSync(path.join(getPresenceDir(), `${sessionId}.json`));
+    });
 
     expect(await readPresenceFiles()).toHaveLength(0);
   });

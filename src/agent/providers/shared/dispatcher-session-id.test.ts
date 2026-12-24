@@ -83,7 +83,7 @@ interface Branch {
 
 const branches: Branch[] = [
   {
-    name: 'anthropic-direct',
+    name: 'anthropic',
     make: () => new AnthropicDirectProvider({}),
     makeOnSurface: (surface: string) => new AnthropicDirectProvider({ surface }),
     freshConfig: () => ({ model: 'claude-sonnet-5', apiKey: 'sk-ant-oat01-test' }),

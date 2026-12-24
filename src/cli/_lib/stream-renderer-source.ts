@@ -15,6 +15,10 @@ const ORCHESTRATOR_SOURCE_KEY = '__main__';
 
 interface SourceState {
   agentType?: string;
+  /** Resolved model string for this subagent source, forwarded from
+   * `SubagentProgressMeta.model`. Used by the renderer to color the `◉`
+   * glyph by model tier. Absent for the orchestrator source. */
+  model?: string;
   /** Synthetic Agent entry's toolUseId, present only for subagent sources. */
   syntheticAgentToolUseId?: string;
   startedAt: number;
@@ -73,6 +77,12 @@ interface SourceState {
    */
   currentTextEntryId?: string;
   done: boolean;
+  /**
+   * Subagent only — set from the child's final message when it reported it
+   * could NOT do the task (see `agent/subagent/result.blocked.ts`). Swaps the
+   * `✓ Done` row for `⚠ Blocked`.
+   */
+  blocked?: boolean;
   responseMetadata?: ResponseMetadata;
   errored: boolean;
   /** Timestamp (ms) of the last processed event. Used for pause-annotation staleness detection. */
@@ -113,7 +123,7 @@ interface SourceState {
   thinkingPhaseStartedAt?: number;
 }
 
-function freshSourceState(agentType: string | undefined): SourceState {
+function freshSourceState(agentType: string | undefined, model?: string): SourceState {
   const state: SourceState = {
     startedAt: Date.now(),
     lastEventAt: Date.now(),
@@ -124,6 +134,7 @@ function freshSourceState(agentType: string | undefined): SourceState {
     stalledTicks: 0,
   };
   if (agentType !== undefined) state.agentType = agentType;
+  if (model !== undefined) state.model = model;
   return state;
 }
 
@@ -167,6 +178,10 @@ function formatDoneSummary(source: SourceState): string {
   const thinkingNote = source.thinkingLane?.inlineSummary();
   if (thinkingNote) stats.push(thinkingNote);
   const statsStr = stats.join(' · ');
+  // A child that reported Blocked settled `succeeded` but did not do the task.
+  if (source.blocked === true) {
+    return palette.warning('⚠') + palette.dim(statsStr ? ` Blocked  ${statsStr}` : ' Blocked');
+  }
   // C-6: ✓ Done  stats (no parentheses, ✓ prefix in success tone)
   return palette.success('✓') + palette.dim(statsStr ? ` Done  ${statsStr}` : ' Done');
 }

@@ -52,7 +52,7 @@ describe('grantsWorkspacePrompt', () => {
 });
 
 describe.each([
-  ['anthropic-direct', (opts: object): ModelProvider => new AnthropicDirectProvider(opts)],
+  ['anthropic', (opts: object): ModelProvider => new AnthropicDirectProvider(opts)],
   ['openai-compatible', (opts: object): ModelProvider => new OpenAICompatibleProvider(opts)],
   ['xai', (opts: object): ModelProvider => new XaiProvider(opts)],
 ])('%s grantsTool', (_name, make) => {

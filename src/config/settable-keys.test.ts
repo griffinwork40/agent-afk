@@ -102,6 +102,10 @@ describe('classifyConfigKey / specs', () => {
     expect(classifyConfigKey('telegram.notify.targets')).toBe('human');
     expect(classifyConfigKey('telegram.tagOnlyChats')).toBe('human'); // who-can-drive-the-bot / message-routing control
     expect(classifyConfigKey('enforceDoneEvidence')).toBe('human'); // self-honesty gate — agent must not disable its own enforcement
+    expect(classifyConfigKey('autoCompact.enabled')).toBe('human'); // agent must not disable its own context compaction
+    expect(classifyConfigKey('autoCompact.threshold')).toBe('human');
+    expect(classifyEnvKey('AFK_AUTO_COMPACT')).toBe('protected'); // env twins of the autoCompact.* keys
+    expect(classifyEnvKey('AFK_AUTO_COMPACT_THRESHOLD')).toBe('protected');
     expect(classifyConfigKey('daemon.verifyDone')).toBe('human'); // daemon self-honesty gate — agent must not disable its own push verification
     expect(classifyConfigKey('updatePolicy')).toBe('human'); // auto self-update is scope-widening
     expect(classifyConfigKey('systemPrompt')).toBe('human');
@@ -463,6 +467,7 @@ const LOADER_KEYS: readonly string[] = [
   'model', 'maxTokens', 'temperature', 'systemPrompt', 'permissionMode',
   'autoRouting.interactive', 'autoRouting.chat', 'autoRouting.telegram',
   'updatePolicy', 'theme', 'autoResumeOnUsageLimit',
+  'autoCompact.enabled', 'autoCompact.threshold',
   'enforceDoneEvidence', 'fileCheckpoints',
   'bgSummaries', 'maxSummaryCallsPerSession',
   'hooks', 'enableShellHooks', 'enablePluginHooks',
@@ -482,7 +487,7 @@ const LOADER_KEYS: readonly string[] = [
   // json-tier-parse.interactive.ts
   'interactive.worktreeAutoname', 'interactive.worktreeBranchPrefix',
   'interactive.worktreeBase', 'interactive.worktreeOnExit',
-  'interactive.suggestGhost', 'interactive.thinkingUi',
+  'interactive.suggestGhost', 'interactive.liveNarration', 'interactive.thinkingUi',
   // config-menu-tools.ts (operator tool deny)
   'tools.usageAwareness', 'tools.disabled', 'tools.disabledBySlot',
   // Human-tier object keys

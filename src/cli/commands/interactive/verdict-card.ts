@@ -3,7 +3,7 @@
  *
  * Where the markdown stream renders the assistant's prose, the verdict card
  * renders the *commitment*: the named end-state (Done / Blocked / Asking /
- * Interrupted), the structured fields the prompt requires, and a one-line
+ * Waiting / Interrupted), the structured fields the prompt requires, and a one-line
  * affordance telling the user what the state implies for them.
  *
  * The card is emitted *after* the assistant text has already streamed. It is
@@ -40,7 +40,7 @@ interface KindStyle {
 // is padded to the full card width; `string-width` counts an ambiguous glyph
 // as 1 column, but terminals/fonts that render it as 2 push the row 1 column
 // past the right border, wrapping the trailing `│` and breaking the box. Use
-// ASCII `-` for dashes. (Chip glyphs ✓/⊘/?/⏸ are NOT ambiguous — verified.)
+// ASCII `-` for dashes. (Chip glyphs ✓/⊘/?/◷/⏸ are NOT ambiguous — verified.)
 //
 // Invariant: each `color` MUST be a thunk that reads `palette.<role>` when
 // called, never the chalk instance itself. `palette` is a live view swapped
@@ -70,6 +70,14 @@ const STYLES: Record<TerminalKind, KindStyle> = {
     chip: '? Asking',
     affordance: 'Waiting on you - answer above to continue.',
   },
+  waiting: {
+    // The turn ended on purpose while a background job the agent owns keeps
+    // running; its settle wakes the session. Info-sky, not meta-grey: this is
+    // live work in flight, not a halt. Must never read as "interrupted".
+    color: (s) => palette.info(s),
+    chip: '◷ Waiting',
+    affordance: 'Background job running - this session wakes when it settles.',
+  },
   interrupted: {
     // Neutral terminal state — see verdict-ledger.ts for rationale. Meta
     // grey conveys "this happened, low salience," not "informational event."
@@ -87,6 +95,13 @@ export interface VerdictMeta {
   durationMs?: number;
   totalCostUsd?: number;
   toolCount?: number;
+  /**
+   * Background jobs (bash `run_in_background` processes + background
+   * subagents) still running when the card renders. Only consulted for a
+   * Waiting card: `0` means nothing will wake the session, and the card says
+   * so instead of echoing the model's claim. Omit when the surface cannot count.
+   */
+  liveBackgroundJobs?: number;
 }
 
 /**
@@ -114,7 +129,7 @@ function buildStatsLine(meta: VerdictMeta): string | null {
  * Invariant: returned strings must be ASCII-only (same rule as STYLES
  * affordances — see note at line 37). Use `...` for truncation, NOT `…`.
  */
-function deriveAffordance(state: TerminalState, innerW: number): string | null {
+function deriveAffordance(state: TerminalState, innerW: number, meta?: VerdictMeta): string | null {
   let prefix: string;
   let body: string | undefined;
 
@@ -133,6 +148,17 @@ function deriveAffordance(state: TerminalState, innerW: number): string | null {
       if (!state.question) return null;
       prefix = 'Answer: ';
       body = state.question;
+      break;
+    case 'waiting':
+      // Runtime corroboration beats the model's claim: a Waiting turn with no
+      // live job will never be woken, which is exactly the "why didn't it
+      // wake" stall this state exists to make legible.
+      if (meta?.liveBackgroundJobs === 0) {
+        return 'No background job is running - nothing will wake this session.';
+      }
+      if (!state.progressAt) return null;
+      prefix = 'Progress: ';
+      body = state.progressAt;
       break;
     case 'interrupted':
       return null;
@@ -225,17 +251,26 @@ export function renderVerdictCard(state: TerminalState, meta?: VerdictMeta): str
     const secondaryRows = rows.filter(r => r.tier === 'secondary');
 
     // Render a single row (label + wrapped value) into the card lines.
-    const renderRow = (row: Row) => {
+    // When `preRendered` is supplied the render+wrap pass is skipped and the
+    // cached wrapped lines are used directly — the secondary section pre-renders
+    // each row once to measure total height, then passes the result here so
+    // renderMarkdownToTerminal is never called twice for the same value.
+    const renderRow = (row: Row, preRendered?: string[]) => {
       const label = palette.dim(padDisplayRight(row.label, labelW));
       const valueStyled = (s: string) =>
         row.tier === 'secondary' ? palette.dim(s) : s;
-      const rendered = renderMarkdownToTerminal(row.value, { maxWidth: valueW });
-      const wrapped = wrapToWidth(rendered, valueW, { breakLongWords: true }).split('\n');
-      // Filter trailing empty lines from block-level markdown terminators
-      // (e.g. tables, paragraphs emit a trailing '\n' that produces an empty
-      // entry after split). Without this the card would show a blank row at
-      // the bottom of every value that contained block-level markup.
-      while (wrapped.length > 0 && wrapped[wrapped.length - 1] === '') wrapped.pop();
+      let wrapped: string[];
+      if (preRendered) {
+        wrapped = preRendered;
+      } else {
+        const rendered = renderMarkdownToTerminal(row.value, { maxWidth: valueW });
+        wrapped = wrapToWidth(rendered, valueW, { breakLongWords: true }).split('\n');
+        // Filter trailing empty lines from block-level markdown terminators
+        // (e.g. tables, paragraphs emit a trailing '\n' that produces an empty
+        // entry after split). Without this the card would show a blank row at
+        // the bottom of every value that contained block-level markup.
+        while (wrapped.length > 0 && wrapped[wrapped.length - 1] === '') wrapped.pop();
+      }
       const first = wrapped[0] ?? '';
       lines.push(
         pipe + '  ' + label + '  ' + padDisplayRight(valueStyled(first), valueW) + '  ' + pipe,
@@ -277,19 +312,11 @@ export function renderVerdictCard(state: TerminalState, meta?: VerdictMeta): str
           pipe + '  ' + padDisplayRight(truncatedHint, innerW) + '  ' + pipe,
         );
       } else {
-        // Emit cached wrapped lines directly — no re-render needed.
+        // Delegate to renderRow with the pre-rendered wrapped lines so the
+        // tier-aware valueStyled logic lives in one place and
+        // renderMarkdownToTerminal is not called a second time per row.
         for (const { row, wrapped } of secondaryCache) {
-          const label = palette.dim(padDisplayRight(row.label, labelW));
-          const valueStyled = (s: string) => palette.dim(s);
-          const first = wrapped[0] ?? '';
-          lines.push(
-            pipe + '  ' + label + '  ' + padDisplayRight(valueStyled(first), valueW) + '  ' + pipe,
-          );
-          for (const cont of wrapped.slice(1)) {
-            lines.push(
-              pipe + '  ' + ' '.repeat(labelW) + '  ' + padDisplayRight(valueStyled(cont), valueW) + '  ' + pipe,
-            );
-          }
+          renderRow(row, wrapped);
         }
       }
     }
@@ -309,7 +336,7 @@ export function renderVerdictCard(state: TerminalState, meta?: VerdictMeta): str
 
   // Affordance row — dim, underneath the structured rows, before the bottom
   // border. This is the one line a user scanning the transcript needs.
-  const affordanceText = deriveAffordance(state, innerW) ?? style.affordance;
+  const affordanceText = deriveAffordance(state, innerW, meta) ?? style.affordance;
   const affordance = palette.dim(truncateDisplayWidth(affordanceText, innerW));
   lines.push(pipe + '  ' + padDisplayRight(affordance, innerW) + '  ' + pipe);
   lines.push(bot);
@@ -374,6 +401,11 @@ function collectRows(state: TerminalState): Row[] {
       push('resolves', state.assumption);
       push('after', state.followup);
       break;
+    case 'waiting':
+      push('waiting on', state.waitingOn);
+      push('on wake', state.onWake);
+      push('progress', state.progressAt);
+      break;
     case 'interrupted':
       push('was doing', state.whatWasInProgress);
       push('saved at', state.stateLocation);
@@ -390,6 +422,7 @@ function collectRows(state: TerminalState): Row[] {
  *     ✓ done           — short summary
  *     ⊘ blocked        — short summary
  *     ? asking         — short summary
+ *     ◷ waiting        — short summary
  *     ⏸ interrupted    — short summary
  *
  * The summary is the first labelled field if present, else the first line of
@@ -415,6 +448,9 @@ function pickSummary(state: TerminalState): string {
       break;
     case 'asking':
       candidates.push(state.question, state.assumption);
+      break;
+    case 'waiting':
+      candidates.push(state.waitingOn, state.onWake);
       break;
     case 'interrupted':
       candidates.push(state.whatWasInProgress, state.resumeRequires);

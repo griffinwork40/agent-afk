@@ -11,6 +11,7 @@
 import type { Context } from 'telegraf';
 import { errorMessage } from '../../utils/errors.js';
 import { downloadTelegramFile } from '../media-download.js';
+import { IMAGE_MAX_BYTES } from '../../agent/tools/handlers/_image-limits.js';
 // Re-export so existing callers that import from this module keep working.
 export type { LimitedReadResult } from '../response-body-reader.js';
 export { readResponseBytesWithLimit } from '../response-body-reader.js';
@@ -84,7 +85,7 @@ export async function fetchAndClassifyPhoto(
   chatId: number,
   log: LogFn,
 ): Promise<FetchPhotoResult> {
-  const MAX_PHOTO_BYTES = 5 * 1024 * 1024; // 5 MB
+  const MAX_PHOTO_BYTES = IMAGE_MAX_BYTES; // 5 MiB — sourced from _image-limits.ts
 
   let fileUrlRaw: URL | string;
   try {

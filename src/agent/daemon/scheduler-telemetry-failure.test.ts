@@ -38,7 +38,7 @@ vi.mock('node:fs', async (importOriginal) => {
 
 vi.mock('../providers/index.js', () => ({
   resolveProvider: () => { throw new Error('not used'); },
-  providerForModel: () => 'anthropic-direct',
+  providerForModel: () => 'anthropic',
 }));
 
 vi.mock('../default-hook-registry.js', () => ({

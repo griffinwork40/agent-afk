@@ -29,7 +29,8 @@
  */
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources';
 import { randomUUID } from 'node:crypto';
-import { isFable51, isFable52, resolveThinkingParam, resolveEffort } from './resolve-params.js';
+import { resolveThinkingParam, resolveEffort } from './resolve-params.js';
+import { thinkingBlockBindingFor } from './thinking-binding.js';
 import type {
   ProviderAccountInfo,
   ProviderAgentInfo,
@@ -55,7 +56,7 @@ import type { HookRegistry } from '../../hooks.js';
 import type { CompactionTrigger } from '../../trace/types.compaction.js';
 import type { AnthropicDirectQueryOptions } from './query-options.js';
 import { starterModels } from './query-options.js';
-import { driveTurns, type TurnDriverContext } from './query-turn-driver.js';
+import { activeTools, driveTurns, type TurnDriverContext } from './query-turn-driver.js';
 import {
   accountInfoFor,
   computeContextUsage,
@@ -127,6 +128,7 @@ export class AnthropicDirectQuery implements ProviderQuery {
   private readonly traceWriter?: import('../../trace/index.js').TraceSink;
   /** Owning subagent id (fork only); stamped onto tool_call trace events. */
   private readonly subagentId?: string;
+  private readonly parentTurnId?: string;
   /**
    * True when `assembleChildConfig` injected a workspace preamble into this
    * fork's system prompt. Gates `splitAtWorkspacePreamble` in `composeSystem`
@@ -134,6 +136,7 @@ export class AnthropicDirectQuery implements ProviderQuery {
    * are not incorrectly split. See #3924.
    */
   private readonly hasWorkspacePreamble: boolean;
+  private readonly persistentMode: import('../../persistent/state.js').PersistentModeState | undefined;
   /**
    * The session's configured working directory — `opts.cwd ?? process.cwd()`.
    * Surfaced via `TurnDriverContext.cwd` so `session.init` reports the
@@ -184,7 +187,7 @@ export class AnthropicDirectQuery implements ProviderQuery {
   /** Inter-round steering callback; set via setBeforeNextRound() from the subagent layer. */
   private beforeNextRound?: () => string | undefined;
   /** Provider-side stop-hook seam; set via setBeforeTurnEnd() from AgentSession. */
-  private beforeTurnEnd?: (continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined>;
+  private beforeTurnEnd?: import('../../provider.js').BeforeTurnEndFn;
 
   constructor(opts: AnthropicDirectQueryOptions) {
     this.initSessionId = opts.sessionId ?? randomUUID();
@@ -203,12 +206,13 @@ export class AnthropicDirectQuery implements ProviderQuery {
     if (opts.temperature !== undefined) this.temperature = opts.temperature;
     if (opts.baseUrl !== undefined) this.baseUrl = opts.baseUrl;
     if (opts.endpointConcurrency !== undefined) this.endpointConcurrency = opts.endpointConcurrency;
-    if (opts.maxToolUseIterations !== undefined)
-      this.maxToolUseIterations = opts.maxToolUseIterations;
+    if (opts.maxToolUseIterations !== undefined) this.maxToolUseIterations = opts.maxToolUseIterations;
     if (opts.softDeadlineMs !== undefined) this.softDeadlineMs = opts.softDeadlineMs;
     this.traceWriter = opts.traceWriter;
+    this.parentTurnId = opts.parentTurnId;
     if (opts.subagentId !== undefined) this.subagentId = opts.subagentId;
     this.hasWorkspacePreamble = opts.hasWorkspacePreamble ?? false;
+    this.persistentMode = opts.persistentMode;
     this._cwd = opts.cwd ?? process.cwd();
     this.cwdDependentsFactory = opts.cwdDependentsFactory;
     this.systemPromptRebuildFactory = opts.systemPromptRebuildFactory;
@@ -264,6 +268,7 @@ export class AnthropicDirectQuery implements ProviderQuery {
       get retry() { return query.retry; },
       get maxTokens() { return query.maxTokens; },
       get tools() { return query.tools; },
+      get persistentMode() { return query.persistentMode; },
       get thinking() {
         // Re-resolve per-turn when we have the original config AND the current
         // model has changed from the launch model — prevents a Sonnet-resolved
@@ -299,9 +304,7 @@ export class AnthropicDirectQuery implements ProviderQuery {
       },
       get temperature() { return query.temperature; },
       get thinkingBlockBinding() {
-        return (isFable51(query.state.currentModel) || isFable52(query.state.currentModel)) && query.baseUrl === undefined
-          ? ({ prefix_mismatch_behavior: 'drop_block' as const })
-          : undefined;
+        return thinkingBlockBindingFor(query.state.currentModel, query.baseUrl);
       },
       get baseUrl() { return query.baseUrl; },
       get endpointConcurrency() { return query.endpointConcurrency; },
@@ -309,6 +312,7 @@ export class AnthropicDirectQuery implements ProviderQuery {
       get softDeadlineMs() { return query.softDeadlineMs; },
       get traceWriter() { return query.traceWriter; },
       get subagentId() { return query.subagentId; },
+      parentTurnId: query.parentTurnId,
       get mcpManager() { return query.mcpManager; },
       get hookRegistry() { return query.hookRegistry; },
       get throttleQueue() { return query.throttleQueue; },
@@ -330,7 +334,7 @@ export class AnthropicDirectQuery implements ProviderQuery {
   }
 
   /** Wire the provider-side stop-hook seam (issue #2714). Called from AgentSession.wireStopHook(). */
-  setBeforeTurnEnd(cb: ((continuation: number, assistantText?: string) => Promise<{ continueWith?: string } | undefined>) | undefined): void {
+  setBeforeTurnEnd(cb: (import('../../provider.js').BeforeTurnEndFn) | undefined): void {
     this.beforeTurnEnd = cb;
   }
 
@@ -344,6 +348,7 @@ export class AnthropicDirectQuery implements ProviderQuery {
       systemPrefix: this.systemPrefix,
       ...(this.baseUrl !== undefined ? { baseUrl: this.baseUrl } : {}),
       hasWorkspacePreamble: this.hasWorkspacePreamble,
+      persistentMode: this.persistentMode,
     });
   }
 
@@ -414,6 +419,10 @@ export class AnthropicDirectQuery implements ProviderQuery {
         ? { systemPromptRebuildFactory: this.systemPromptRebuildFactory }
         : {}),
     });
+  }
+
+  advertisedToolNames(): string[] {
+    return activeTools(this.turnDriverContext())?.map(t => t.name) ?? [];
   }
 
   async supportedCommands(): Promise<ProviderCommandInfo[]> {

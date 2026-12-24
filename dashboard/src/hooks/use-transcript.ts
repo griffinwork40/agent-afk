@@ -17,12 +17,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSseStream } from '@/hooks/use-sse-stream';
 import { useLiveDrafts } from '@/hooks/use-live-drafts';
 import { useChoiceProgress } from '@/hooks/use-choice-progress';
+import { useAttachState } from '@/hooks/use-attach-state';
+import type { AttachStatePayload } from '@/types/attach-wire';
 import type { ChoiceRequest, CommandProgress } from '@/hooks/use-choice-progress';
 import type { StreamStatus } from '@/hooks/use-sse-stream';
 import {
   accumulateTotals,
+  interruptedTurnItem,
   ledgerRecordToItem,
   resetIdCounter,
+  turnOpenAfter,
 } from '@/lib/ledger-adapter';
 import type { LedgerRecordLike, SessionTotals, SubagentIndex, ToolIndex, TranscriptItem } from '@/lib/ledger-adapter';
 
@@ -53,6 +57,8 @@ export interface UseTranscriptResult {
    */
   liveTurns: number;
   choices: ChoiceRequest[];
+  /** Terminal (attached) sessions only: the REPL's busy state and queue. */
+  attach: AttachStatePayload | undefined;
   progress: CommandProgress[];
   /** Drop the old generation and refetch from the server's clear boundary. */
   clear: () => void;
@@ -63,8 +69,15 @@ export function useTranscript(sessionId: string | null, onReset?: () => void): U
   const revision = sessionId ? revisions[sessionId] ?? 0 : 0;
   // Live drafts (id-less live_* frames) never enter `events`; see use-live-drafts.
   const live = useLiveDrafts();
-  const { events, status, error, generation } = useSseStream(sessionId, revision, onReset, live.onLive);
+  // Contract: `live` itself is a NEW object on every render (it carries the
+  // `drafts` state). Only its callbacks are referentially stable, so effects
+  // must depend on these, never on `live`. Depending on `live` re-runs the
+  // reset effect after every render, which sets state, which re-renders:
+  // an endless loop that wipes the transcript and pegs the tab.
+  const { onLive, claim: claimDraft, settle: settleDrafts, clearAll: clearDrafts } = live;
+  const { events, status, error, generation } = useSseStream(sessionId, revision, onReset, onLive);
   const { choices, progress } = useChoiceProgress(events);
+  const attach = useAttachState(events);
 
   const [items, setItems] = useState<TranscriptItem[]>([]);
   const [totals, setTotals] = useState<SessionTotals>(EMPTY_TOTALS);
@@ -78,6 +91,7 @@ export function useTranscript(sessionId: string | null, onReset?: () => void): U
   const subagentIndexRef = useRef<SubagentIndex>(new Map());
 
   const processedCountRef = useRef(0);
+  const turnOpenRef = useRef(false);
   const clear = useCallback(() => {
     if (!sessionId) return;
     // Server replaces the web transcript projection before returning clear.
@@ -95,14 +109,15 @@ export function useTranscript(sessionId: string | null, onReset?: () => void): U
   useEffect(() => {
     resetIdCounter();
     processedCountRef.current = 0;
+    turnOpenRef.current = false;
     toolIndexRef.current = new Map();
     subagentIndexRef.current = new Map();
     setItems([]);
     setTotals(EMPTY_TOTALS);
     setTurnActive(false);
     setLiveTurns(0);
-    if (generation === 0) live.clearAll();
-  }, [sessionId, revision, generation, live]); // live is stable; clearAll is stable
+    if (generation === 0) clearDrafts();
+  }, [sessionId, revision, generation, clearDrafts]);
 
   // Feed new SSE events into the transcript incrementally. We track how many
   // events we have processed via a ref to avoid depending on items/totals as
@@ -126,17 +141,23 @@ export function useTranscript(sessionId: string | null, onReset?: () => void): U
       const frame = raw as { record?: unknown; replay?: boolean; type?: string };
       // Sideband choice/progress frames are not ledger records.
       if (frame.type === 'choice_request' || frame.type === 'choice_settled' ||
-          frame.type === 'choice_stream_boundary' || frame.type === 'progress' ||
+          frame.type === 'choice_stream_boundary' || frame.type === 'progress' || frame.type === 'attach_state' ||
           frame.type?.startsWith('live_')) continue;
       const record = (frame.record ?? raw) as LedgerRecordLike;
       const isReplay = frame.replay === true;
+      const cut = interruptedTurnItem(record, turnOpenRef.current);
+      if (cut) {
+        newItems.push(cut);
+        nextTurnActive = false;
+      }
+      turnOpenRef.current = turnOpenAfter(record, turnOpenRef.current);
 
       // Track turn activity: user records start a turn; done/error records end it.
       if (record.kind === 'user') {
         nextTurnActive = true;
       } else if (record.kind === 'done' || record.kind === 'error' || record.kind === 'stopped') {
         nextTurnActive = false;
-        live.settle();
+        settleDrafts();
       }
 
       // Count live (non-replay) done/stopped records for the flush trigger.
@@ -156,7 +177,7 @@ export function useTranscript(sessionId: string | null, onReset?: () => void): U
         // so React keeps the same DOM node (no remount/flicker).
         const seg = (record as { seg?: unknown }).seg;
         if (typeof seg === 'number' && (item.kind === 'assistant' || item.kind === 'thinking')) {
-          const draftId = live.claim(item.kind === 'assistant' ? 'text' : 'thinking', seg);
+          const draftId = claimDraft(item.kind === 'assistant' ? 'text' : 'thinking', seg);
           if (draftId !== undefined) item.id = draftId;
         }
         newItems.push(item);
@@ -195,10 +216,10 @@ export function useTranscript(sessionId: string | null, onReset?: () => void): U
     if (liveTurnsDelta > 0) {
       setLiveTurns((prev) => prev + liveTurnsDelta);
     }
-  }, [events, generation]);
+  }, [events, generation, claimDraft, settleDrafts]);
 
   // Drafts always render after every durable item.
   const merged = useMemo(() => live.drafts.length === 0 ? items : [...items, ...live.drafts], [items, live.drafts]);
 
-  return { items: merged, totals, status, error, turnActive, liveTurns, clear, choices, progress };
+  return { items: merged, totals, status, error, turnActive, liveTurns, clear, choices, progress, attach };
 }

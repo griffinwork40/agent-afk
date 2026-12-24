@@ -1,7 +1,7 @@
 import type { OutputEvent } from '../../agent/types/session-types.js';
 import type { ToolUseDetailChunk, ToolResultChunk, ToolDiffChunk } from '../../agent/types/message-types.js';
 import type {
-  FinishedTurn, SessionUpdate, TranslatorContext, TranslatorState, TurnMetadata,
+  CurrentModeUpdate, FinishedTurn, SessionInfoUpdate, SessionUpdate, TranslatorContext, TranslatorState, TurnMetadata,
   TranslatorToolState, ToolCallStart, StopReason,
 } from './acp.wire.js';
 import { toolKind, toolTitle, toolLocations } from './acp.tool-kind.js';
@@ -90,10 +90,59 @@ function translateToolDiff(chunk: ToolDiffChunk, st: TranslatorState, ctx: Trans
   return [{ sessionUpdate: 'tool_call_update', toolCallId: chunk.toolUseId, content: [...tool.content] }];
 }
 
+// Invariant: ABBREV_TOKENS is checked only when the candidate terminator is '.'
+// — '!' and '?' have no common abbreviation false-positives.
+const ABBREV_TOKENS = /^(Dr|Mr|Mrs|Ms|Prof|Rev|Gen|Gov|Sgt|Sr|Jr|St|vs|etc|Vol|Ch|Dept|Inc|Corp|Ltd|Co|Ave|Blvd|approx|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$/i;
+
+/**
+ * A3: Extract a session title from the first sentence of the first assistant
+ * message. Returns the title string if a sentence boundary is found in `text`,
+ * otherwise undefined. A sentence ends at `.`, `!`, or `?` followed by
+ * whitespace or end-of-string. Periods after abbreviations (Dr., e.g.) and
+ * decimals (1.0) are skipped; a leading list marker (e.g. `1. item`) is also
+ * skipped. Only a leading bare digit token is treated as a list marker.
+ * The result is trimmed to 118 visible units: 117 Unicode code points + `…`.
+ */
+export function extractSessionTitle(text: string): string | undefined {
+  // Walk each potential sentence terminator and accept the first real one.
+  const re = /[.!?\u3002\uff01\uff1f]/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(text)) !== null) {
+    const idx = match.index;
+    const after = text[idx + 1];
+    const isCjk = /^[\u3002\uff01\uff1f]$/.test(match[0]);
+    // CJK terminators are self-delimiting (no after-char requirement).
+    // ASCII terminators must be followed by whitespace, a closing quote/bracket, or end-of-string.
+    if (!isCjk && after !== undefined && !/[\s'"\u2018\u2019\u201c\u201d\)\]\}]/.test(after)) continue;
+    // If the char after the terminator is a closing quote/bracket, include it in the candidate.
+    const closeChar = !isCjk && after !== undefined && /['"\u2018\u2019\u201c\u201d\)\]\}]/.test(after) ? after : '';
+    const candidate = (text.slice(0, idx + 1) + closeChar).trim();
+    if (candidate.length === 0 || !/[\p{L}\p{N}]/u.test(candidate)) continue;
+    // For '.', reject abbreviation / decimal / list-marker patterns.
+    if (match[0] === '.') {
+      const before = text.slice(0, idx);
+      const tokenMatch = /(\S+)$/.exec(before);
+      const token = tokenMatch?.[1] ?? '';
+      if (/^\d+$/.test(token) && before.trim() === token) continue; // leading list marker: "1. item"
+      if (/\.\w$/.test(token)) continue;           // dotted abbrev: e.g  i.e  a.m
+      if (ABBREV_TOKENS.test(token)) continue;     // known abbreviations
+    }
+    const cps = [...candidate];
+    return cps.length <= 120 ? candidate : cps.slice(0, 117).join('') + '\u2026';
+  }
+  return undefined;
+}
+
 export function translateOutputEvent(ev: OutputEvent, st: TranslatorState, ctx: TranslatorContext): SessionUpdate[] {
   if (ev.type === 'done') {
     if (ev.metadata !== undefined) (st as LocalState)[doneMetadata] = ev.metadata;
     return [];
+  }
+  // A4: plan-mode transitions → current_mode_update so inferay can render the
+  // plan-mode indicator without parsing assistant text.
+  if (ev.type === 'plan_mode') {
+    const modeUpdate: CurrentModeUpdate = { sessionUpdate: 'current_mode_update', currentModeId: ev.mode };
+    return [modeUpdate];
   }
   // Final message events duplicate streamed text. Summary/progress/lifecycle
   // markers are not provider reasoning and have no advertised ACP equivalent.
@@ -101,10 +150,23 @@ export function translateOutputEvent(ev: OutputEvent, st: TranslatorState, ctx: 
   const chunk = ev.chunk;
   switch (chunk.type) {
     case 'content':
-    case 'thinking':
+    case 'thinking': {
       // An empty chunk carries nothing and some clients render it as a blank bubble.
       if (chunk.content.length === 0) return [];
-      return [{ sessionUpdate: chunk.type === 'content' ? 'agent_message_chunk' : 'agent_thought_chunk', content: { type: 'text', text: chunk.content } }];
+      const update: SessionUpdate = { sessionUpdate: chunk.type === 'content' ? 'agent_message_chunk' : 'agent_thought_chunk', content: { type: 'text', text: chunk.content } };
+      // A3: emit session_info_update with the session title on the first
+      // assistant message chunk that completes a sentence. Thinking chunks
+      // are skipped — only visible content shapes the conversation title.
+      if (chunk.type === 'content' && !st.titleEmitted) {
+        const title = extractSessionTitle(chunk.content);
+        if (title !== undefined) {
+          st.titleEmitted = true;
+          const titleUpdate: SessionInfoUpdate = { sessionUpdate: 'session_info_update', title };
+          return [update, titleUpdate];
+        }
+      }
+      return [update];
+    }
     case 'tool_use_detail': return translateDetail(chunk, st, ctx);
     case 'tool_result': return translateResult(chunk, st, ctx);
     case 'tool_diff': return translateToolDiff(chunk, st, ctx);

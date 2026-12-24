@@ -113,7 +113,7 @@ function trackedWith<A extends unknown[], T extends ModelProvider>(factory: (...
 
 const branches: Branch[] = [
   {
-    name: 'anthropic-direct',
+    name: 'anthropic',
     makeProvider: tracked(() => new AnthropicDirectProvider({})),
     makeProviderOnSurface: trackedWith((surface: string) => new AnthropicDirectProvider({ surface })),
     freshConfig: () => ({ model: 'claude-sonnet-5', apiKey: 'sk-ant-oat01-test' }),

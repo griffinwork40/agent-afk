@@ -39,7 +39,7 @@ import { isAccessTokenExpired } from '../xai/query-helpers.js';
 import { loadAnthropicCredential } from '../../auth/credential-resolver.js';
 import { providerForModel } from '../index.js';
 import { resolveBinding } from '../../session/model-slots.js';
-import type { BundledProviderName } from '../index.js';
+import type { ProviderId } from '../index.js';
 
 /** Per-slot credential fields a one-shot call honours. */
 export interface OneShotBinding {
@@ -61,7 +61,7 @@ export interface OneShotLabel {
 /** A model input resolved to a concrete id, provider family, and binding. */
 export interface OneShotTarget {
   model: string;
-  provider: BundledProviderName;
+  provider: ProviderId;
   binding: OneShotBinding;
 }
 
@@ -106,10 +106,10 @@ export async function routedOneShotWithStop(
   input: RoutedOneShotInput,
 ): Promise<{ text: string; stopReason: OneShotStopReason }> {
   const { provider } = input;
-  if (provider === 'anthropic-direct' || provider === 'anthropic') {
+  if (provider === 'anthropic') {
     return viaAnthropic(input);
   }
-  if (provider === 'openai-compatible' || provider === 'openai-codex') {
+  if (provider === 'openai-compatible') {
     return viaOpenAI(input);
   }
   if (provider === 'xai' || provider === 'xai-oauth') {

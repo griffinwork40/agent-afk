@@ -34,6 +34,7 @@ import { resolveSessionByName } from '../../trace/session-name-resolver.js';
 import { FACET_INTERNAL_FIELDS } from '../schemas.facet.js';
 import { readRecord } from '../../outcomes/store.js';
 import { debugLog } from '../../../utils/debug.js';
+import { headAndTail, GOAL_FIELD_CAP_BYTES } from './_output-cap.js';
 import type { ToolHandler } from '../types.js';
 
 // ---------------------------------------------------------------------------
@@ -313,6 +314,15 @@ export const getFacetHandler: ToolHandler = async (input, _signal, context) => {
   result['session_cwd'] = sessionCwd ?? null;
   result['is_current_session'] = isCurrentSession;
   result['cwd_mismatch'] = cwdMismatch;
+
+  // Cap goal-sized fields at read time only — the cached facet is never mutated.
+  // Goals are stored whole (#6020); GOAL_FIELD_CAP_BYTES bounds model context spend.
+  for (const goalField of ['underlying_goal', 'first_prompt'] as const) {
+    const v = result[goalField];
+    if (typeof v === 'string') {
+      result[goalField] = headAndTail(v, GOAL_FIELD_CAP_BYTES);
+    }
+  }
 
   return { content: JSON.stringify(result, null, 2) };
 };

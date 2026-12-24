@@ -46,14 +46,15 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { mkdtemp, readFile, rm } from 'fs/promises';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import type { IAgentSession, Message, OutputEvent } from '../types.js';
 import { SubagentHandleImpl } from '../subagent/handle.js';
 import { AbortGraph } from '../abort-graph.js';
 import { NdjsonTraceWriter } from './writer.js';
 import type { TraceWriter } from './writer.js';
+import { emitSubagentLifecycle } from './emit.js';
 import type { SessionSealedPayload, TraceEventInput } from './types.js';
 
 // ---------------------------------------------------------------------------
@@ -82,8 +83,8 @@ class DeferringTraceWriter implements TraceWriter {
     return this.inner.getTracePath();
   }
 
-  async seal(payload: SessionSealedPayload): Promise<void> {
-    return this.inner.seal(payload);
+  async seal(payload: SessionSealedPayload, pendingWrites?: readonly Promise<void>[]): Promise<void> {
+    return this.inner.seal(payload, pendingWrites);
   }
 
   async close(): Promise<void> {
@@ -270,6 +271,168 @@ describe('Scenario 1 (#3714) — cancellation terminal row survives an immediate
       // The trace file must now contain the cancelled row.
       const content = await readFile(join(dir, 'trace.jsonl'), 'utf8');
       expect(content).toContain('"cancelled"');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Scenario 2 (#5826): DeferringTraceWriter.seal() forwards pendingWrites
+// ---------------------------------------------------------------------------
+
+/**
+ * Scenario 2 (#5826): `DeferringTraceWriter.seal(payload, pendingWrites)`
+ * must forward the `pendingWrites` array to the inner writer so that in-flight
+ * child terminal emits land ahead of `session_sealed` even when `seal()` is
+ * called through the deferring proxy.
+ *
+ * The fix in #5788 added the `pendingWrites` parameter to
+ * `DeferringTraceWriter.seal()` and forwarded it to `inner.seal()`. Without
+ * the forwarding, a non-empty `pendingWrites` array passed to the proxy is
+ * silently dropped — `inner.seal()` receives no pending array, closes the
+ * write gate immediately, and any late-arriving child write is rejected and
+ * lost.
+ *
+ * Test strategy
+ * -------------
+ * Reuse `DeferringTraceWriter` from Scenario 1. Create a child-sink that
+ * gates its `write()` on a manually-controlled promise, emit a cancelled
+ * lifecycle row through it (producing a `pending` promise), pass that promise
+ * to `DeferringTraceWriter.seal()`, then open the gate and await the seal.
+ * Assert:
+ *   1. The `cancelled` row is present in the trace.
+ *   2. The `cancelled` row precedes `session_sealed`.
+ *   3. Exactly one `session_sealed` row was written.
+ *
+ * The gate also verifies the forwarding contract: if `pendingWrites` were
+ * NOT forwarded, `inner.seal()` would close the write gate before the
+ * pending write fires — the deferred `writer.write()` would then throw
+ * `'trace is sealed'` and the `cancelled` row would be absent.
+ */
+describe('Scenario 2 (#5826) — DeferringTraceWriter.seal() forwards pendingWrites', () => {
+  /**
+   * Core invariant: a `pendingWrites` array passed to `DeferringTraceWriter.
+   * seal()` is forwarded to `NdjsonTraceWriter.seal()` so the inner writer
+   * keeps its write gate open while the pending child emit is in-flight.
+   */
+  it('forwards pendingWrites so a late child cancelled row lands before session_sealed', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'afk-pending-writes-fwd-'));
+    try {
+      const inner = new NdjsonTraceWriter({ traceDir: dir });
+      const writer = new DeferringTraceWriter(inner);
+
+      // Write a started row so the trace has at least one event before seal.
+      await writer.write({
+        kind: 'subagent_lifecycle',
+        payload: { transition: 'started', subagentId: 'sa-fwd', parentId: 'parent', model: 'test' },
+      });
+
+      // A gate-controlled child sink: the cancelled write reaches the inner
+      // writer only after `gate` resolves — i.e. after seal() is already in
+      // flight. This reproduces the async-sink timing the forwarding fixes.
+      let gateResolve!: () => void;
+      const gate = new Promise<void>((res) => { gateResolve = res; });
+      const gatedSink = {
+        getTracePath: () => writer.getTracePath(),
+        async write(event: TraceEventInput): Promise<void> {
+          await gate;
+          await writer.write(event);
+        },
+      };
+
+      // Fire the cancelled emit through the gated sink — produces the promise
+      // the drain would collect into pendingWrites.
+      const pending = emitSubagentLifecycle(gatedSink, {
+        transition: 'cancelled',
+        subagentId: 'sa-fwd',
+        source: 'explicit',
+      });
+
+      // Start the seal with pendingWrites forwarded — keep the write gate open
+      // until `pending` settles. If forwarding is broken (pendingWrites
+      // silently dropped), inner.seal() seals immediately and the late
+      // writer.write() inside gatedSink throws 'trace is sealed'.
+      const sealing = writer.seal(
+        {
+          status: 'cancelled',
+          finalCostUsd: 0,
+          finalTurnCount: 0,
+          closedAt: new Date().toISOString(),
+        },
+        [pending],
+      );
+
+      // Open the gate: the pending write now reaches writer.write() which
+      // delegates to inner.write(). With correct forwarding the write gate is
+      // still open and the row lands before session_sealed.
+      gateResolve();
+      await sealing;
+
+      const content = await readFile(join(dir, 'trace.jsonl'), 'utf8');
+      const lines = content
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(l) as { kind: string; payload: Record<string, unknown> });
+
+      // 1. The cancelled row must be present.
+      const cancelledIdx = lines.findIndex(
+        (l) =>
+          l.kind === 'subagent_lifecycle' &&
+          l.payload['transition'] === 'cancelled',
+      );
+      expect(
+        cancelledIdx,
+        'subagent_lifecycle.cancelled must be present — pendingWrites forwarding dropped it (#5826)',
+      ).toBeGreaterThanOrEqual(0);
+
+      // 2. The cancelled row must precede session_sealed.
+      const sealedIdx = lines.findIndex((l) => l.kind === 'session_sealed');
+      expect(sealedIdx).toBeGreaterThan(cancelledIdx);
+
+      // 3. Exactly one session_sealed.
+      expect(lines.filter((l) => l.kind === 'session_sealed')).toHaveLength(1);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  /**
+   * Regression guard: `DeferringTraceWriter.seal()` with an EMPTY
+   * `pendingWrites` array must still seal cleanly (no hang, no extra rows).
+   * Ensures the forwarding path does not break the zero-pending-writes case.
+   */
+  it('seals cleanly when pendingWrites is an empty array', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'afk-pending-writes-empty-'));
+    try {
+      const inner = new NdjsonTraceWriter({ traceDir: dir });
+      const writer = new DeferringTraceWriter(inner);
+
+      await writer.write({
+        kind: 'subagent_lifecycle',
+        payload: { transition: 'started', subagentId: 'sa-empty', parentId: 'parent', model: 'test' },
+      });
+
+      await writer.seal(
+        {
+          status: 'cancelled',
+          finalCostUsd: 0,
+          finalTurnCount: 0,
+          closedAt: new Date().toISOString(),
+        },
+        [], // empty — must not hang or throw
+      );
+
+      const content = await readFile(join(dir, 'trace.jsonl'), 'utf8');
+      const lines = content
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(l) as { kind: string });
+
+      expect(lines[lines.length - 1]?.kind).toBe('session_sealed');
+      expect(lines.filter((l) => l.kind === 'session_sealed')).toHaveLength(1);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

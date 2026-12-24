@@ -1,5 +1,5 @@
 /** Separate SQLite FTS index for the session result lane of memory_search. */
-import Database from 'better-sqlite3';
+import { openDatabase } from '../storage/open-database.js';
 import type BetterSqlite3 from 'better-sqlite3';
 import { mkdirSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -118,7 +118,7 @@ export class FacetFtsStore {
     let db: BetterSqlite3.Database | undefined;
     try {
       mkdirSync(memoryDir, { recursive: true });
-      db = new Database(join(memoryDir, FACET_FTS_DB_FILE));
+      db = openDatabase(join(memoryDir, FACET_FTS_DB_FILE));
       const { busyTimeoutMs } = options;
       configureSqliteConnection(db, busyTimeoutMs === undefined ? {}
         : { busyTimeoutMs, ...(busyTimeoutMs === 0 ? { walMaxAttempts: 1 } : {}) });

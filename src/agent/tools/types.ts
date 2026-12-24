@@ -43,7 +43,7 @@ export interface ToolHandlerContext {
   /**
    * @deprecated Use `resolveBase` instead. Populated at runtime as a direct
    * alias of `resolveBase` for back-compatibility with custom tools that read
-   * `context.cwd`. Will be removed in the next semver-major release.
+   * `context.cwd`. Will be removed in 8.0.0.
    *
    * `context.cwd` was removed in #2748 as an internal clean-up. It reaches the
    * public npm surface via the exported `tool()` API (`custom-tool.ts`), making
@@ -52,6 +52,7 @@ export interface ToolHandlerContext {
    * `context.resolveBase` before the next major version.
    */
   cwd?: string;
+
   /**
    * Allowed roots for read-class tools (read_file, glob, grep,
    * list_directory). Defaults to `[resolveBase]` when unset.
@@ -62,6 +63,8 @@ export interface ToolHandlerContext {
    * spawn cwd. Defaults to `[resolveBase]` when unset.
    */
   writeRoots?: string[];
+  /** Independent checkout boundary; bypass and write grants cannot widen it. */
+  isolatedWorktreePath?: string;
   /**
    * Extra environment variables to inject into Bash-tool subprocess
    * spawns. Merged into the child's env on top of `process.env`, with
@@ -78,8 +81,8 @@ export interface ToolHandlerContext {
    */
   env?: Record<string, string>;
   /**
-   * When true, ALL path containment is bypassed: `resolveAndContain` and
-   * `wouldBeRestricted` admit any path. Set by the dispatcher when the session
+   * When true, grant-based containment is bypassed (not credential or
+   * isolated checkout checks). Set by the dispatcher when the session
    * runs in `bypassPermissions` mode. This is the single switch that makes
    * "bypass" actually skip the path-approval prompt AND the handler containment
    * throw. Default (unset) enforces containment against the granted roots.
@@ -116,6 +119,17 @@ export interface ToolHandlerContext {
    * without a session id, in which case the blocked marker is simply not written.
    */
   sessionId?: string;
+  /**
+   * Fork identity, forwarded from the dispatcher (all undefined on a
+   * top-level session). `rootSessionId` is the depth-0 SDK id whose journal
+   * dir holds every descendant's `subagents/<subagentId>.jsonl`;
+   * `subagentId` is this fork's own handle; `parentSessionId` is the
+   * dispatching session (the root id at depth 1, a sibling handle deeper).
+   * Consumed by read_journal's `current`/`self`/`parent` aliases.
+   */
+  rootSessionId?: string;
+  subagentId?: string;
+  parentSessionId?: string;
   /** {@link AgentConfig.elicitationKey}; ask_question routes by it before `sessionId`. */
   elicitationKey?: string;
   /** Trusted top-level interactive install eligibility; still requires live human consent. */

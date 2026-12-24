@@ -168,6 +168,20 @@ describe('writeFileHandler', () => {
     expect(result.content).toBe('Aborted');
   });
 
+  it('returns EISDIR hint when file_path names an existing directory', async () => {
+    // The tmpDir itself is a directory — writing to it should surface the
+    // write-side EISDIR hint rather than a generic error.
+    const result = await writeFileHandler(
+      { file_path: tmpDir, content: 'oops' },
+      AbortSignal.timeout(5000),
+    );
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('is a directory');
+    expect(result.content).toContain('supply a file path');
+    // Must NOT contain the read-side glob hint.
+    expect(result.content).not.toContain('use glob');
+  });
+
   // Windows: genuinely POSIX-only — NTFS has no POSIX permission bits; chmod read-only directory behavior differs
   it.skipIf(isWin32)('returns permission error for read-only parent directory', async () => {
     const parentDir = join(tmpDir, 'readonly');

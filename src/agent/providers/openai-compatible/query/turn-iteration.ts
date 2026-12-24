@@ -28,6 +28,7 @@ import {
 import { translateResponsesEvent, type ResponsesStreamEvent } from '../responses-translate.js';
 import { isClaudeFamilyModel, type WireMode } from '../responses-config.js';
 import { PLAN_MODE_ADDENDUM_TEXT } from '../../shared/plan-mode-addendum.js';
+import { buildPersistentPromptBlock } from '../../../persistent/prompt.js';
 import {
   TOOL_USE_LOOP_CAPPED,
   WIND_DOWN_NOTE,
@@ -52,10 +53,13 @@ import {
   getEndpointSemaphore,
   type EndpointSemaphore,
 } from '../../../../config/endpoint-semaphore.js';
+import { recordRequestWait } from '../../shared/request-trace.js';
+import { resolveReasoningEffort } from './model-params.js';
 import { emitSessionPhase } from '../../../trace/emit.js';
 
 /** Live accessors the iteration driver needs from the owning query instance. */
 export interface IterationContext {
+  readonly turnTrace?: import('../../shared/turn-trace.js').TurnTrace | undefined;
   /** File-checkpoint linker for the pushed user turn; absent in tests and when unwired. */
   readonly checkpoint?: { linkUserTurn(message: object, messageIndex: number): void };
   /** Current model id — mutable between turns via setModel. */
@@ -85,7 +89,7 @@ export interface FinishTurnContext {
   readonly initSessionId: string;
   readonly journal: OpenAIJournalWiring;
   readonly priorTurns: OpenAIMessage[];
-  /** Set to the final usage on each turn.completed emission. */
+  /** Last known context occupancy, unchanged when no round ran. */
   lastUsage: ProviderUsage | null;
 }
 
@@ -105,7 +109,9 @@ export function* finishTurn(
   accumulatedUsage: ProviderUsage,
   turnStartTime: number,
 ): Generator<ProviderEvent> {
-  ctx.lastUsage = accumulatedUsage;
+  // accumulateRoundUsage sets a footprint even for streams without usage.
+  // A preflight-only terminal has none: neither erase nor rebill the last turn.
+  if (accumulatedUsage.contextWindowTokens !== undefined) ctx.lastUsage = accumulatedUsage;
   ctx.journal.sync(ctx.priorTurns); // commit point: turn end (final assistant message)
   yield {
     type: 'turn.completed',
@@ -158,7 +164,8 @@ function wrapCreateStreamWithSemaphore<TEvent>(
   if (sem === null) return createStream;
   return async (streamSignal: AbortSignal) => {
     const waitStart = Date.now();
-    await sem.acquire(signal);
+    try { await sem.acquire(signal); }
+    finally { recordRequestWait('semaphoreMs', waitStart); }
     const waitMs = Date.now() - waitStart;
     if (waitMs > 0) {
       void emitSessionPhase(traceWriter, {
@@ -207,6 +214,7 @@ export async function* runIteration(
   vision: boolean,
   windDown: typeof TOOL_USE_LOOP_CAPPED | typeof SOFT_DEADLINE_WIND_DOWN | typeof CONTEXT_PRESSURE_WIND_DOWN | null,
   synthesisTurns?: OpenAIMessage[],
+  shouldStop?: () => Promise<boolean>,
 ): AsyncGenerator<ProviderEvent, IterationResult | null> {
   ctx.journal.sync(ctx.priorTurns); // commit point: what is about to be sent
   const messages = buildMessages({
@@ -216,7 +224,12 @@ export async function* runIteration(
     vision,
   });
 
-  // Inject plan-mode posture addendum onto the system message.
+  // Persistent-mode block (fixed per-turn deadline; changes only on toggle or
+  // a new user turn), then the plan-mode posture addendum.
+  const persistentText = buildPersistentPromptBlock(ctx.opts.config.persistentMode);
+  if (messages[0]?.role === 'system' && persistentText !== null) {
+    messages[0] = { ...messages[0], content: (messages[0].content as string) + '\n\n' + persistentText };
+  }
   if (messages[0]?.role === 'system' && ctx.currentPermissionMode === 'plan') {
     messages[0] = {
       ...messages[0],
@@ -246,7 +259,11 @@ export async function* runIteration(
     initSessionId: ctx.initSessionId,
     currentModel: ctx.currentModel,
     endpoint: ctx.client.baseURL,
+    requests: ctx.turnTrace?.requests,
+    subagentId: ctx.opts.config.subagentId,
+    effort: resolveReasoningEffort(ctx.opts.config.effort, ctx.currentModel),
     isClosed: () => ctx.closed,
+    shouldStop,
   };
 
   // Per-endpoint concurrency semaphore (#3886). The key is `openaiBaseUrl`
@@ -288,7 +305,9 @@ export async function* runIteration(
         ctx.currentModel,
         semBaseUrl,
       ),
-      translate: (event, state) => {
+      translate: (event, state, request) => {
+        const u = event.response?.usage;
+        if (u) request?.usage(u.input_tokens, u.output_tokens, u.input_tokens_details?.cached_tokens, u.input_tokens_details?.cache_write_tokens);
         ctx.fastTier.observeResponsesEvent(event);
         return translateResponsesEvent(event, state, ctx.initSessionId);
       },
@@ -316,7 +335,9 @@ export async function* runIteration(
         ctx.currentModel,
         semBaseUrl,
       ),
-      translate: (event, state) => {
+      translate: (event, state, request) => {
+        const u = event.usage;
+        if (u) request?.usage(u.prompt_tokens, u.completion_tokens, u.prompt_tokens_details?.cached_tokens, u.prompt_tokens_details?.cache_write_tokens);
         ctx.fastTier.observeChatChunk(event);
         return translateChunk(event, state, ctx.initSessionId);
       },

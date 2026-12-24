@@ -103,7 +103,16 @@ export interface UsageUpdate {
   sessionUpdate: 'usage_update'; used: number; size: number;
   cost?: { amount: number; currency: 'USD' };
 }
-export type SessionUpdate = ToolCallStart | ToolCallProgress | UsageUpdate | {
+export interface SessionInfoUpdate {
+  sessionUpdate: 'session_info_update';
+  title?: string;
+}
+/** A4: emitted when the session enters or exits plan mode. */
+export interface CurrentModeUpdate {
+  sessionUpdate: 'current_mode_update';
+  currentModeId: string;
+}
+export type SessionUpdate = ToolCallStart | ToolCallProgress | UsageUpdate | SessionInfoUpdate | CurrentModeUpdate | {
   sessionUpdate: 'agent_message_chunk' | 'agent_thought_chunk' | 'user_message_chunk';
   content: TextContent;
   messageId?: string;
@@ -132,6 +141,11 @@ export interface TranslatorState {
    * Absent means only read/search kinds start in_progress. Never consulted for a missing name.
    */
   requiresConsent?: (toolName: string, input: Record<string, unknown>) => boolean;
+  /**
+   * A3: set to true once a session_info_update with the session title has been
+   * emitted. Prevents re-emission on subsequent assistant message chunks.
+   */
+  titleEmitted?: boolean;
 }
 export interface TranslatorContext { cwd: string }
 export type TurnMetadata = ResponseMetadata;

@@ -24,7 +24,6 @@
  *
  * @module agent/providers/openai-compatible/compact
  */
-import { env } from '../../../config/env.js';
 import type { ProviderCompactResult } from '../../provider.js';
 import { emitCompaction } from '../../trace/emit.js';
 import { traceTransientRetry, traceExhaustedRetry } from '../shared/transient-retry.trace.js';
@@ -42,7 +41,6 @@ import {
   microcompactToolResults as sharedMicrocompactToolResults,
   readKeepLastN,
   readShrinkFraction,
-  resolveMicrocompactOptions,
   runCompactionCore,
   type CompactionOps,
   type MicrocompactOps,
@@ -50,20 +48,33 @@ import {
   type MicrocompactResult,
   type ToolResultRef,
 } from '../shared/compaction.js';
+import type { EmitCompactionFn } from '../shared/compaction.provider-helpers.js';
+import {
+  readMicrocompactOptionsFromEnv,
+  buildOnCompactionSuccess,
+  applyMicrocompactionFallback,
+} from '../shared/compaction.provider-helpers.js';
 
 // Re-export for callers (e.g. query.ts) that still import from this module.
 export { readShrinkFraction };
 import type { OpenAIMessage } from './messages.js';
+import { TRUNCATION_RECOVERY_PREFIX } from '../shared/truncation-recovery.js';
 
 /** Read the `tool_calls` array off an assistant message, or return `undefined`. */
 function toolCallsOf(msg: OpenAIMessage): OpenAIMessage['tool_calls'] {
   return Array.isArray(msg.tool_calls) ? msg.tool_calls : undefined;
 }
 
-
-/** True for real user input. Tool results are `role:'tool'`, not `'user'`. */
+/**
+ * True for real user input. Tool results are `role:'tool'`, not `'user'`.
+ * Synthetic truncation-recovery nudges carry `role:'user'` but are excluded
+ * so they are not treated as compaction boundaries (see dispatch-append.ts
+ * for the same reasoning applied to vitals notes).
+ */
 export function isFreshUserTurn(msg: OpenAIMessage): boolean {
-  return msg.role === 'user';
+  if (msg.role !== 'user') return false;
+  if (typeof msg.content === 'string' && msg.content.startsWith(TRUNCATION_RECOVERY_PREFIX)) return false;
+  return true;
 }
 
 /** Render one OpenAI message as a transcript block (speaker + flattened content). */
@@ -303,23 +314,15 @@ export async function compactOpenAIHistory(
       usedFraction: deps.usedFraction,
       shrinkAtFraction: deps.shrinkAtFraction,
       ...(deps.summarizerInputMaxChars !== undefined ? { summarizerInputMaxChars: deps.summarizerInputMaxChars } : {}),
-      summarize: (transcript) => deps.summarize(transcript, controller.signal),
+      summarize: async (transcript) => {
+        const summary = await deps.summarize(transcript, controller.signal);
+        // An SDK can resolve despite interruption. Never splice a cancelled summary.
+        controller.signal.throwIfAborted();
+        return summary;
+      },
       isAborted: () => controller.signal.aborted,
       abortInFlight: () => controller.abort(),
-      onSuccess: (info) => {
-        // Fire-and-forget; emitCompaction swallows writer errors internally.
-        void emitCompaction(deps.traceWriter, {
-          trigger: deps.trigger ?? 'manual',
-          preCompactionMessages: info.olderSlice,
-          summary: info.summary,
-          keptTailCount: info.keptTailCount,
-          keepLastNConfig: info.keepLastN,
-          messagesBefore: info.messagesBefore,
-          messagesAfter: info.messagesAfter,
-          tokensSavedEstimate: info.tokensSavedEstimate,
-          summarizerInputCharsDropped: info.summarizerInputCharsDropped,
-        });
-      },
+      onSuccess: buildOnCompactionSuccess(emitCompaction as EmitCompactionFn, deps.traceWriter, deps.trigger ?? 'manual'),
       onRetry: traceTransientRetry(deps.traceWriter, 'compaction', DEFAULT_TRANSIENT_MAX_RETRIES),
       onExhausted: traceExhaustedRetry(deps.traceWriter, 'compaction', DEFAULT_TRANSIENT_MAX_RETRIES),
       signal: controller.signal,
@@ -328,26 +331,20 @@ export async function compactOpenAIHistory(
     deps.clearAbort(controller);
   }
 
-  // Deterministic microcompaction: after any compaction attempt, clear large/old
+  // Cancellation must not mutate history or be masked by a microcompaction result.
+  if (result.reason === 'aborted') return result;
+
+  // Deterministic microcompaction: after any non-cancelled attempt, clear large/old
   // tool_result CONTENT in place. The sentinel guard inside microcompactToolResults
   // (`isMicrocompactPlaceholder`) prevents double-clearing blocks that were already
   // replaced in a prior pass. This runs unconditionally so a single large tool result
   // in the kept tail is never immune — even when turn-granular compaction succeeded.
-  const opts = resolveMicrocompactOptions(
-    env.AFK_MICROCOMPACT_TOOL_RESULT_BYTES,
-    env.AFK_MICROCOMPACT_KEEP_LAST,
-    env.AFK_MICROCOMPACT_DELEGATION_BYTES,
-  );
-  const { blocksCleared, bytesReclaimed, firstClearedIndex } = microcompactToolResults(deps.priorTurns, opts);
-  if (blocksCleared === 0) return result;
-  const microcompaction = { blocksCleared, bytesReclaimed, ...(firstClearedIndex !== undefined ? { firstClearedIndex } : {}) };
-  // A successful summary keeps its own result; the cleared counts ride along.
-  if (result.compacted) return { ...result, microcompaction };
-  return {
-    compacted: false,
-    reason: 'microcompacted',
+  const opts = readMicrocompactOptionsFromEnv();
+  return applyMicrocompactionFallback(
+    deps.priorTurns,
+    result,
     messagesBefore,
-    messagesAfter: deps.priorTurns.length,
-    microcompaction,
-  };
+    microcompactToolResults,
+    opts,
+  );
 }

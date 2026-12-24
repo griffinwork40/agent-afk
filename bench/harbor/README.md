@@ -217,6 +217,8 @@ Pass via `--ak key=value` (repeatable):
 | `max_budget_usd` | (none) | Hard cost ceiling per trial, e.g. `"5.00"` |
 | `afk_version` | (latest) | npm version pin, e.g. `"5.278.2"` |
 | `context_window` | (unset) | Context-window override in tokens, e.g. `128000`. Writes `$AFK_HOME/config/afk.config.json` before `afk chat` runs. Requires **agent-afk ≥ 5.284.0** (the `contextWindow` slot binding, PR #2793). When unset, no config file is written and afk uses its built-in table (64 000 for `qwen-3.8-27b`). |
+| `bind_all_slots` | `false` | Needs `context_window`. Writes the same binding to every model slot (`local`, `small`, `medium`, `large`, `subagent`), so a subagent dispatched by tier name stays on the model under test. Use it for runs on a single OpenAI-compatible endpoint that serves one model (a local server). Without it, a child asked for `medium` or `small` resolves to a Claude id, which that endpoint rejects with a 404. |
+| `max_output_tokens` | (unset) | Needs `context_window`. Per-reply output cap in tokens, written as `maxOutputTokens` on each binding. Without it afk asks an unknown model for up to 64 000 tokens per reply; on a local server that handles one request at a time, a single runaway reply then blocks every other trial and subagent for minutes. |
 
 > **`afk_version` and `context_window` interaction**: if you pin `afk_version` to a release
 > older than 5.284.0, the written config file is ignored (that version doesn't read

@@ -155,7 +155,7 @@ describe('resolveMaxConcurrentSubagentCallsForProvider', () => {
   it('returns the global default when anthropic-direct key is unset', async () => {
     vi.stubEnv('AFK_MAX_CONCURRENT_SUBAGENT_CALLS_ANTHROPIC', undefined);
     const { resolveMaxConcurrentSubagentCallsForProvider } = await freshConcurrency();
-    expect(resolveMaxConcurrentSubagentCallsForProvider('anthropic-direct')).toBe(
+    expect(resolveMaxConcurrentSubagentCallsForProvider('anthropic')).toBe(
       DEFAULT_MAX_CONCURRENT_SUBAGENT_CALLS,
     );
   });
@@ -163,7 +163,7 @@ describe('resolveMaxConcurrentSubagentCallsForProvider', () => {
   it('uses AFK_MAX_CONCURRENT_SUBAGENT_CALLS_ANTHROPIC when set and provider matches', async () => {
     vi.stubEnv('AFK_MAX_CONCURRENT_SUBAGENT_CALLS_ANTHROPIC', '3');
     const { resolveMaxConcurrentSubagentCallsForProvider } = await freshConcurrency();
-    expect(resolveMaxConcurrentSubagentCallsForProvider('anthropic-direct')).toBe(3);
+    expect(resolveMaxConcurrentSubagentCallsForProvider('anthropic')).toBe(3);
   });
 
   it('uses AFK_MAX_CONCURRENT_SUBAGENT_CALLS_OPENAI when set and provider matches', async () => {
@@ -183,7 +183,7 @@ describe('resolveMaxConcurrentSubagentCallsForProvider', () => {
   it('OPENAI key does not affect anthropic-direct resolution', async () => {
     vi.stubEnv('AFK_MAX_CONCURRENT_SUBAGENT_CALLS_OPENAI', '2');
     const { resolveMaxConcurrentSubagentCallsForProvider } = await freshConcurrency();
-    expect(resolveMaxConcurrentSubagentCallsForProvider('anthropic-direct')).toBe(
+    expect(resolveMaxConcurrentSubagentCallsForProvider('anthropic')).toBe(
       DEFAULT_MAX_CONCURRENT_SUBAGENT_CALLS,
     );
   });
@@ -195,7 +195,7 @@ describe('resolveMaxConcurrentSubagentCallsForProvider', () => {
     // than accidentally matching the hardcoded default (8).
     vi.stubEnv('AFK_MAX_CONCURRENT_SUBAGENT_CALLS', '3');
     const { resolveMaxConcurrentSubagentCallsForProvider } = await freshConcurrency();
-    expect(resolveMaxConcurrentSubagentCallsForProvider('anthropic-direct')).toBe(3);
+    expect(resolveMaxConcurrentSubagentCallsForProvider('anthropic')).toBe(3);
   });
 
   it('falls back to global when per-provider value is above the ceiling', async () => {
@@ -204,7 +204,7 @@ describe('resolveMaxConcurrentSubagentCallsForProvider', () => {
     // Distinct global cap to verify fallback targets it.
     vi.stubEnv('AFK_MAX_CONCURRENT_SUBAGENT_CALLS', '4');
     const { resolveMaxConcurrentSubagentCallsForProvider } = await freshConcurrency();
-    expect(resolveMaxConcurrentSubagentCallsForProvider('anthropic-direct')).toBe(4);
+    expect(resolveMaxConcurrentSubagentCallsForProvider('anthropic')).toBe(4);
   });
 
   it('per-provider overrides global when both are set', async () => {
@@ -212,7 +212,7 @@ describe('resolveMaxConcurrentSubagentCallsForProvider', () => {
     vi.stubEnv('AFK_MAX_CONCURRENT_SUBAGENT_CALLS_ANTHROPIC', '2');
     const { resolveMaxConcurrentSubagentCallsForProvider } = await freshConcurrency();
     // anthropic-direct uses the provider-specific cap
-    expect(resolveMaxConcurrentSubagentCallsForProvider('anthropic-direct')).toBe(2);
+    expect(resolveMaxConcurrentSubagentCallsForProvider('anthropic')).toBe(2);
     // unknown provider falls back to the global override
     expect(resolveMaxConcurrentSubagentCallsForProvider('xai')).toBe(6);
   });

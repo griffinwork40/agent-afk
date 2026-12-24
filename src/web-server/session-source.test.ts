@@ -160,7 +160,7 @@ describe('listWebSessions', () => {
       surface: 'cli',
       cwd: '/tmp/alive',
       startedAt: new Date().toISOString(),
-      model: { provider: 'anthropic-direct', name: 'test-model' },
+      model: { provider: 'anthropic', name: 'test-model' },
       workspace: NULL_WS,
       pid: process.pid,
     });
@@ -605,3 +605,21 @@ describe('listWebSessions', () => {
   });
 });
 
+describe('listWebSessions attached mode', () => {
+  it("marks an alive foreign session with attachSocket 'attached'; others stay readonly/live", async () => {
+    writeLedger('term', [metaLine('term')]);
+    writeLedger('plain', [metaLine('plain')]);
+    writeLedger('mine', [metaLine('mine')]);
+    const base = { surface: 'cli', cwd: '/tmp/x', startedAt: new Date().toISOString(), model: { provider: 'anthropic-direct', name: 'm' }, workspace: NULL_WS, pid: process.pid };
+    writeLedger('notoken', [metaLine('notoken')]);
+    writePresenceFileSync({ ...base, sessionId: 'term', attachSocket: path.join(os.tmpdir(), 'afk-attach-x.sock'), attachToken: 'a'.repeat(64) });
+    writePresenceFileSync({ ...base, sessionId: 'plain' });
+    writePresenceFileSync({ ...base, sessionId: 'notoken', attachSocket: path.join(os.tmpdir(), 'afk-attach-z.sock') });
+    writePresenceFileSync({ ...base, sessionId: 'mine', attachSocket: path.join(os.tmpdir(), 'afk-attach-y.sock'), attachToken: 'b'.repeat(64) });
+    const results = await listWebSessions(new Set(['mine']));
+    expect(results.find((r) => r.id === 'term')).toMatchObject({ mode: 'attached', alive: true });
+    expect(results.find((r) => r.id === 'plain')).toMatchObject({ mode: 'readonly', alive: true });
+    expect(results.find((r) => r.id === 'notoken')).toMatchObject({ mode: 'readonly', alive: true });
+    expect(results.find((r) => r.id === 'mine')?.mode).toBe('live');
+  });
+});

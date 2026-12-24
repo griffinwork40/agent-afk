@@ -10,7 +10,7 @@ import { promises as fs } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { deflateRawSync } from 'zlib';
-import { extractDocumentHandler, createExtractDocumentHandler } from './extract-document.js';
+import { extractDocumentHandler, createExtractDocumentHandler, EXTRACT_DOC_CAP_BYTES } from './extract-document.js';
 import type { ToolHandlerContext } from '../types.js';
 
 const signal = new AbortController().signal;
@@ -174,6 +174,15 @@ describe('extractDocumentHandler', () => {
       const result = await extractDocumentHandler({ file_path: filePath }, signal);
       expect(result.content).toContain('word/document.xml not found');
     });
+
+    it('accepts path alias when file_path is absent', async () => {
+      const docx = buildDocx('<w:p><w:r><w:t>Alias Works</w:t></w:r></w:p>');
+      const filePath = join(tmpDir, 'alias.docx');
+      await fs.writeFile(filePath, docx);
+      const result = await extractDocumentHandler({ path: filePath }, signal);
+      expect(result.isError).not.toBe(true);
+      expect(result.content).toContain('Alias Works');
+    });
   });
 
   describe('.zip extraction', () => {
@@ -297,6 +306,63 @@ describe('extractDocumentHandler', () => {
         { file_path: '/tmp/outside.docx' }, signal,
       );
       expect(result.isError).toBe(true);
+    });
+  });
+
+  describe('output cap (fix for #6079)', () => {
+    /**
+     * Build a docx whose extracted text will be exactly `targetBytes` UTF-8
+     * bytes.  Each <w:t> run contributes its text content verbatim after XML
+     * stripping; we fill with 'A' characters split across two paragraphs so
+     * the ZIP builder never hits compression edge cases.
+     */
+    function buildDocxWithSize(targetBytes: number): Buffer {
+      // Each character is 1 ASCII byte.  Leave room for the paragraph
+      // separator newline the extractor inserts between <w:p> elements.
+      const half = Math.floor((targetBytes - 1) / 2);
+      const body =
+        `<w:p><w:r><w:t>${'A'.repeat(half)}</w:t></w:r></w:p>` +
+        `<w:p><w:r><w:t>${'B'.repeat(targetBytes - half - 1)}</w:t></w:r></w:p>`;
+      return buildDocx(body);
+    }
+
+    it('EXTRACT_DOC_CAP_BYTES is 512 KB', () => {
+      expect(EXTRACT_DOC_CAP_BYTES).toBe(512 * 1024);
+    });
+
+    it('returns full content and truncated:undefined for a document under 512 KB', async () => {
+      // 200 KB — well above MODEL_CAP_BYTES (100 KB) but below EXTRACT_DOC_CAP_BYTES
+      const targetBytes = 200 * 1024;
+      const docx = buildDocxWithSize(targetBytes);
+      const filePath = join(tmpDir, 'medium.docx');
+      await fs.writeFile(filePath, docx);
+
+      const result = await extractDocumentHandler({ file_path: filePath }, signal);
+      expect(result.isError).not.toBe(true);
+      // Must NOT be truncated
+      expect(result.truncated).not.toBe(true);
+      // Content must be close to targetBytes (XML stripping + newlines may vary slightly)
+      expect(Buffer.byteLength(result.content, 'utf8')).toBeGreaterThan(100 * 1024);
+    });
+
+    it('truncates a document over 512 KB and sets truncated:true with a visible marker', async () => {
+      // 600 KB — over the 512 KB cap
+      const targetBytes = 600 * 1024;
+      const docx = buildDocxWithSize(targetBytes);
+      const filePath = join(tmpDir, 'large.docx');
+      await fs.writeFile(filePath, docx);
+
+      const result = await extractDocumentHandler({ file_path: filePath }, signal);
+      expect(result.isError).not.toBe(true);
+      // Must be flagged as truncated
+      expect(result.truncated).toBe(true);
+      // Content must fit within the cap (with some slack for the marker itself)
+      expect(Buffer.byteLength(result.content, 'utf8')).toBeLessThanOrEqual(EXTRACT_DOC_CAP_BYTES + 512);
+      // Visible head+tail marker must be present
+      expect(result.content).toMatch(/bytes truncated.*showing/);
+      // Both ends of the document must survive: 'A' at the start, 'B' at the tail
+      expect(result.content).toMatch(/^A/);
+      expect(result.content).toMatch(/B+$/);
     });
   });
 });

@@ -150,6 +150,11 @@ export function allowedOrigins(host: string, port: number): string[] {
   return hosts.map((h) => `http://${h}:${port}`);
 }
 
+/** True for a loopback-only bind address. */
+export function isLoopbackHost(host: string): boolean {
+  return isLoopback(host);
+}
+
 function isLoopback(host: string): boolean {
   return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]';
 }

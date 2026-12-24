@@ -7,11 +7,12 @@ import { stateToolSchemas } from '../src/agent/state/state-schemas.js';
 import { workspaceToolSchemas } from '../src/agent/workspace/workspace-tools.js';
 import { getRuntimeStateTool } from '../src/agent/awareness/tool.js';
 import { exitPlanModeTool } from '../src/agent/tools/handlers/exit-plan-mode.js';
+import { persistentToolSchemas } from '../src/agent/persistent/tools.js';
 
 describe('tool and hook documentation coverage', () => {
   it('derives the complete registry universe independently of runtime handlers', () => {
     const expected = [...new Set([...ALL_TOOL_SCHEMAS, ...memoryToolSchemas, ...stateToolSchemas,
-      ...workspaceToolSchemas, getRuntimeStateTool, exitPlanModeTool].map((tool) => tool.name))].sort();
+      ...workspaceToolSchemas, getRuntimeStateTool, exitPlanModeTool, ...persistentToolSchemas].map((tool) => tool.name))].sort();
     const actual = collectCoverageNames(repoRoot);
     expect(actual.tools).toEqual(expected);
     expect(actual.tools).toContain('git_read');

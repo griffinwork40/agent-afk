@@ -53,6 +53,7 @@ describe('interactive bootstrap status line hooks', () => {
       injectHotMemory: vi.fn((config: unknown) => config),
       injectEpisodeRecall: vi.fn((config: unknown) => config),
       injectGoalPrompt: vi.fn((config: unknown) => config),
+      injectProjectRecall: vi.fn((config: unknown) => config),
       memoryToolSchemas: [],
       MEMORY_TOOL_NAMES: [],
       createMemoryHandlers: vi.fn(() => new Map()),
@@ -205,6 +206,7 @@ function applyCommonMocks(): void {
     injectHotMemory: vi.fn((config: unknown) => config),
     injectEpisodeRecall: vi.fn((config: unknown) => config),
     injectGoalPrompt: vi.fn((config: unknown) => config),
+    injectProjectRecall: vi.fn((config: unknown) => config),
     memoryToolSchemas: [],
     MEMORY_TOOL_NAMES: [],
     createMemoryHandlers: vi.fn(() => new Map()),
@@ -1212,6 +1214,7 @@ describe('interactive bootstrap — path-approval grant wiring for OpenAI-compat
       injectHotMemory: vi.fn((config: unknown) => config),
       injectEpisodeRecall: vi.fn((config: unknown) => config),
       injectGoalPrompt: vi.fn((config: unknown) => config),
+      injectProjectRecall: vi.fn((config: unknown) => config),
       memoryToolSchemas: [],
       MEMORY_TOOL_NAMES: [],
       createMemoryHandlers: vi.fn(() => new Map()),
@@ -1317,6 +1320,27 @@ describe('interactive bootstrap — path-approval grant wiring for OpenAI-compat
  * straight through; this is the only transformation step between
  * `getMaxBudgetUsd()` and the `AgentConfig` the session receives.
  */
+describe('interactive bootstrap — top-level auto-compaction default', () => {
+  it('buildSharedDeps carries the 0.45 auto-compact default into the session deps', async () => {
+    const prev = { a: process.env['AFK_AUTO_COMPACT'], t: process.env['AFK_AUTO_COMPACT_THRESHOLD'] };
+    delete process.env['AFK_AUTO_COMPACT'];
+    delete process.env['AFK_AUTO_COMPACT_THRESHOLD'];
+    try {
+      const { buildSharedDeps } = await import('./commands/interactive/bootstrap-session-builder.js');
+      const deps = buildSharedDeps({
+        sessionModel: 'sonnet', resumeConfig: {}, systemPrompt: undefined, systemPromptSource: undefined,
+        thinking: undefined, effort: undefined, maxOutputTokens: undefined, maxToolUseIterations: undefined,
+        maxBudgetUsd: undefined, cliConfig: {} as never, providerFactory: vi.fn(), hookRegistry: {} as never,
+        traceWriter: undefined, effectiveCwd: undefined, maxTurns: '10', initialPermissionMode: undefined,
+      });
+      expect(deps.autoCompact).toEqual({ threshold: 0.45 });
+    } finally {
+      if (prev.a !== undefined) process.env['AFK_AUTO_COMPACT'] = prev.a;
+      if (prev.t !== undefined) process.env['AFK_AUTO_COMPACT_THRESHOLD'] = prev.t;
+    }
+  });
+});
+
 describe('interactive bootstrap — maxBudgetUsd reaches buildAgentSession (#3707)', () => {
   it('buildSharedDeps includes maxBudgetUsd: 3 in the returned deps object', async () => {
     const { buildSharedDeps } = await import('./commands/interactive/bootstrap-session-builder.js');

@@ -37,6 +37,10 @@ import { defaultConcurrencyClassifier } from './dispatch-batching.js';
 import type { SuspectedLoopWindow } from './suspected-loop-detector.js';
 import { RepeatFailureGuard } from './repeat-failure-guard.js';
 import { ToolCallLedgerWiring, type ToolCallLedgerReader, noteSettledOutcome } from './dispatcher.ledger.js';
+import {
+  DEFAULT_PREFLIGHT_REGISTRY,
+  type PreflightResourceRegistry,
+} from './dispatcher.preflight-resource-gate.js';
 import { ToolHealthMonitor, applyToolHealth } from './tool-health-monitor.js';
 import { StrategyNudger, applyStrategyNudge } from './strategy-nudge.js';
 import { executeBatchImpl } from './dispatcher.execute-batch.js';
@@ -56,6 +60,7 @@ import {
   isRegisteredTool as _isRegisteredTool,
   denialReason as _denialReason,
 } from './dispatcher.core-exec.js';
+import { forkTurn } from '../trace/fork-turn.js';
 import type { CoreExecDeps } from './dispatcher.core-exec.js';
 import { resolveMcpServerStates, resolveMaxOutputBytes, type GetMcpServerStates } from './dispatcher.mcp-states.js';
 import type { UserAttention } from './user-yield.js';
@@ -136,12 +141,13 @@ export class SessionToolDispatcher implements ToolDispatcher {
   // anchor). After a `setResolveBase` call the anchor migrates with the cwd
   // so the NEW worktree root is protected, matching provider semantics.
   private resolveBase: string | undefined;
+  private readonly isolatedWorktreePath: string | undefined;
   /** Mutable read-root list. Mutated in place by `addReadRoot`/`revokeRoot`/`setResolveBase`. */
   private readonly _readRoots: string[];
   /** Mutable write-root list. Mutated in place by `addWriteRoot`/`revokeRoot`/`setResolveBase`. */
   private readonly _writeRoots: string[];
   /**
-   * When true, all path containment is bypassed (bypassPermissions mode).
+   * When true, grant-based containment is bypassed (bypassPermissions mode).
    * Mutable so a live `/bypass` toggle can flip it mid-session via
    * `setAllowAll()` — read fresh per call by the `handlerContext` getter.
    */
@@ -241,6 +247,8 @@ export class SessionToolDispatcher implements ToolDispatcher {
    * {@link toolCallLedger} (the narrowed read accessor) instead.
    */
   private readonly _toolCallLedger: ToolCallLedgerWiring;
+  /** Pre-flight resource gate registry (#4476 item 2). */
+  private readonly _preflightRegistry: PreflightResourceRegistry;
 
   /**
    * Narrowed read accessor for the session-scoped tool-call ledger.
@@ -280,7 +288,9 @@ export class SessionToolDispatcher implements ToolDispatcher {
         ? Math.floor(opts.maxConcurrentSafeCalls)
         : resolveMaxConcurrentSafeToolCalls();
     this._toolCallLedger = opts.toolCallLedger ?? new ToolCallLedgerWiring();
+    this._preflightRegistry = opts.preflightRegistry ?? DEFAULT_PREFLIGHT_REGISTRY;
     this.resolveBase = opts.cwd;
+    this.isolatedWorktreePath = opts.isolatedWorktreePath;
     this._env = opts.env;
     this.sessionId = opts.sessionId;
     this.elicitationKey = opts.elicitationKey;
@@ -341,7 +351,7 @@ export class SessionToolDispatcher implements ToolDispatcher {
       resolveBase: this.resolveBase,
       // @deprecated alias — kept for back-compat with custom tools that read
       // context.cwd (#2935). Internal code must NOT start reading this field;
-      // use resolveBase directly. Will be removed in the next semver-major.
+      // use resolveBase directly. Will be removed in 8.0.0.
       // `cwd` is conditionally spread (only when resolveBase is defined) so
       // that tool implementations doing `'cwd' in context` still get the
       // correct "absent" signal when no base path is set; `resolveBase` is
@@ -349,11 +359,16 @@ export class SessionToolDispatcher implements ToolDispatcher {
       ...(this.resolveBase !== undefined ? { cwd: this.resolveBase } : {}),
       readRoots: this._readRoots.slice(),
       writeRoots: this._writeRoots.slice(),
+      ...(this.isolatedWorktreePath !== undefined ? { isolatedWorktreePath: this.isolatedWorktreePath } : {}),
       ...(this._allowAll ? { allowAll: true } : {}),
       ...(this._env !== undefined ? { env: this._env } : {}),
       // Lets human-blocking handlers tell the elicitation router WHICH session's
       // presence file to mark as waiting-on-a-human.
       ...(this.sessionId !== undefined ? { sessionId: this.sessionId } : {}),
+      // Fork identity for read_journal's "current"/"self"/"parent" aliases.
+      ...(this.rootSessionId !== undefined ? { rootSessionId: this.rootSessionId } : {}),
+      ...(this.subagentId !== undefined ? { subagentId: this.subagentId } : {}),
+      ...(this.parentSessionId !== undefined ? { parentSessionId: this.parentSessionId } : {}),
       ...(this.elicitationKey !== undefined ? { elicitationKey: this.elicitationKey } : {}),
       // #1430: PID registry gates wait_for process condition to session-owned PIDs.
       ...(this.spawnedPidRegistry !== undefined ? { spawnedPidRegistry: this.spawnedPidRegistry } : {}),
@@ -582,10 +597,11 @@ export class SessionToolDispatcher implements ToolDispatcher {
       traceWriter: this.traceWriter,
       isRegisteredTool: (name) => _isRegisteredTool(name, cDeps),
       denialReason: (name, reason) => _denialReason(name, reason, cDeps),
-      // Cross-turn repeat-failure suppression (#4476 item 3): thread the
-      // session-scoped ledger reader so runPreDispatchGates can consult prior
-      // error observations spanning multiple turns.
+      // Cross-turn repeat-failure suppression (#4476 item 3) and pre-flight
+      // resource gate (#4476 item 2): thread the session-scoped ledger reader
+      // and the registry so runPreDispatchGates can consult prior observations.
       toolCallLedger: this._toolCallLedger,
+      preflightRegistry: this._preflightRegistry,
     };
   }
 
@@ -666,7 +682,7 @@ export class SessionToolDispatcher implements ToolDispatcher {
     // runPreDispatchGates). executeBatch() is unaffected — it uses its own
     // gateDeps()/executeCore() sequence per tool, which is correct for batches.
     const cDeps = this.coreExecDeps();
-    const coreResult = await _executeCore(call, cDeps);
+    const coreResult = await forkTurn.run(this._turnTrace?.requests?.turnId, () => _executeCore(call, cDeps));
     noteSettledOutcome(this.repeatFailureGuard, this._toolCallLedger, call, coreResult);
     // Reset-on-success: a completed (non-error) tool call is progress, so the
     // denial breaker's consecutive-denial count restarts. See recordForkReadDenial.
@@ -716,7 +732,7 @@ export class SessionToolDispatcher implements ToolDispatcher {
    * long comment in `dispatcher.core-exec.ts` on {@link executeCore}.
    */
   private async executeCore(call: ToolCall): Promise<ToolResult> {
-    return _executeCore(call, this.coreExecDeps());
+    return forkTurn.run(this._turnTrace?.requests?.turnId, () => _executeCore(call, this.coreExecDeps()));
   }
 
 }

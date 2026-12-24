@@ -18,7 +18,7 @@
  * @module agent/memory/memory-store
  */
 
-import Database from 'better-sqlite3';
+import { openDatabase } from '../storage/open-database.js';
 import type BetterSqlite3 from 'better-sqlite3';
 import {
   existsSync,
@@ -136,7 +136,7 @@ export class MemoryStore {
       this.facetFts.backfill(facetCacheDir ?? getFacetCacheDir());
     }
 
-    const rawDb = new Database(join(this.dir, DB_FILE));
+    const rawDb = openDatabase(join(this.dir, DB_FILE));
     // configureSqliteConnection sets busy_timeout (5 000 ms) BEFORE the WAL
     // switch so it covers all the schema work below, and bounds the WAL
     // switch's cold-open SQLITE_BUSY retry loop (agent/storage/sqlite.ts).

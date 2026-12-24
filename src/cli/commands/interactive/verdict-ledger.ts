@@ -50,6 +50,9 @@ const KIND_PILL: Record<TerminalKind, { glyph: string; color: (s: string) => str
   // Interrupted is a neutral terminal state — the user stopped the agent.
   // Use meta-grey, not info-sky: it's not an informational event, it's a
   // low-salience "the user halted me" marker.
+  // Waiting: the agent's own background job is still running and will wake
+  // the session. Info-sky marks live work in flight, distinct from a halt.
+  waiting: { glyph: '◷', color: (s) => palette.info(s), label: 'waiting' },
   interrupted: { glyph: '⏸', color: (s) => palette.meta(s), label: 'interrupted' },
 };
 

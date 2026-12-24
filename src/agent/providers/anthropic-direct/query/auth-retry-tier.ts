@@ -29,6 +29,7 @@
  * @module agent/providers/anthropic-direct/query/auth-retry-tier
  */
 
+import { setTimeout as setTimeoutPromise } from 'node:timers/promises';
 import type { ProviderEvent } from '../../../provider.js';
 import { runTurn } from '../loop.js';
 import type { RunTurnInput } from '../types.js';
@@ -96,7 +97,13 @@ export async function* turnWithAuthRetry(
   let authError: ProviderEvent | null = null;
 
   for await (const event of runTurn(runInput)) {
-    if (isClosed()) return;
+    if (isClosed()) {
+      void emitSessionPhase(runInput.traceWriter, {
+        phase: 'auth_retry_closed',
+        metadata: { authMode: ctx.authMode },
+      });
+      return;
+    }
     if (
       event.type === 'error' &&
       (isRetryableAuth(ctx, event.error) || isRefreshablePermissionDenied(ctx, event.error))
@@ -119,7 +126,9 @@ export async function* turnWithAuthRetry(
   // Delegate to the shared refresh helper. Same dedup field
   // (`refreshPromise`) coalesces this call with any concurrent
   // `forceClientRefresh()` from the turn-start catch-up or a hot-swap branch above.
+  const authStart = Date.now();
   const refreshed = await adoptFreshClient(ctx, runInput);
+  runInput.turnState?.requests.authWait(authStart);
   if (!refreshed) {
     // Refresher was wired but returned null (token read failed / keychain locked).
     void emitSessionPhase(runInput.traceWriter, {
@@ -154,10 +163,10 @@ export async function* turnWithAuthRetry(
   if (replayAuth401 && !isClosed()) {
     // Brief delay: give a concurrent keychain write-back time to complete.
     void emitSessionPhase(runInput.traceWriter, {
-      phase: 'auth_retry_outcome',
-      metadata: { outcome: 'cache-bypass-delay', status: triggerStatus, authMode: ctx.authMode, cacheBypass: true },
+      phase: 'auth_retry_cache_bypass',
+      metadata: { status: triggerStatus, authMode: ctx.authMode },
     });
-    await new Promise<void>((resolve) => setTimeout(resolve, CACHE_BYPASS_DELAY_MS));
+    await setTimeoutPromise(CACHE_BYPASS_DELAY_MS);
 
     if (isClosed()) {
       void emitSessionPhase(runInput.traceWriter, {
@@ -176,7 +185,9 @@ export async function* turnWithAuthRetry(
     // inside a retry loop where a prior timeout may already have armed it.
     clearTokenCache();
 
+    const retryStart = Date.now();
     const refreshed2 = await adoptFreshClient(ctx, runInput);
+    runInput.turnState?.requests.authWait(retryStart);
     if (refreshed2) {
       // Prepend the first replay's non-error events before the second replay's
       // events. Those tool/content rounds already executed and their results are

@@ -63,6 +63,7 @@ class FakeQuery implements ProviderQuery {
     if (model) this.rec.setModelCalls.push(model);
   }
   async setPermissionMode(): Promise<void> {}
+  advertisedToolNames() { return [`tool-${this.sessionId}`]; }
   async supportedCommands() {
     return [{ name: `cmd-${this.sessionId}` }];
   }
@@ -134,9 +135,9 @@ class FakeProvider implements ModelProvider {
   }
 }
 
-// model → family: gpt* → openai-compatible, else anthropic-direct
+// model → family: gpt* → openai-compatible, else anthropic
 function fakeFamily(model: string | undefined): string {
-  return typeof model === 'string' && model.startsWith('gpt') ? 'openai-compatible' : 'anthropic-direct';
+  return typeof model === 'string' && model.startsWith('gpt') ? 'openai-compatible' : 'anthropic';
 }
 
 function makeRouter(
@@ -148,7 +149,7 @@ function makeRouter(
   openai: FakeProvider;
   resolveApiKeyCalls: Array<string | undefined>;
 } {
-  const anthropic = new FakeProvider('anthropic-direct');
+  const anthropic = new FakeProvider('anthropic');
   const openai = new FakeProvider('openai-compatible', /* supportsCompact */ false);
   const resolveApiKeyCalls: Array<string | undefined> = [];
   const deps: ProviderRouterDeps = {
@@ -202,7 +203,7 @@ function makeSlotRouter(model: string): {
   openai: FakeProvider;
   anthropic: FakeProvider;
 } {
-  const anthropic = new FakeProvider('anthropic-direct');
+  const anthropic = new FakeProvider('anthropic');
   const openai = new FakeProvider('openai-compatible', /* supportsCompact */ false);
   const deps: ProviderRouterDeps = {
     resolveProvider: (m) =>
@@ -355,7 +356,7 @@ describe('ProviderRouter', () => {
     // The pre-switch turn is carried as a text {user, assistant} pair.
     expect(seeded.length).toBeGreaterThanOrEqual(1);
     expect(seeded[0]!.user).toBe('remember this');
-    expect(seeded[0]!.assistant).toContain('reply-from-anthropic-direct#0');
+    expect(seeded[0]!.assistant).toContain('reply-from-anthropic#0');
     await router.close();
   });
 
@@ -409,7 +410,7 @@ describe('ProviderRouter', () => {
     const text = delta && delta.type === 'delta.text' ? delta.text : '';
     expect(text).toContain('Your model was switched');
     expect(text).toContain('sonnet → gpt-5.5');
-    expect(text).toContain('anthropic-direct → openai-compatible');
+    expect(text).toContain('anthropic → openai-compatible');
     // The user's real message still rides the same turn, after the notice.
     expect(text).toContain('second');
     await router.close();
@@ -485,12 +486,14 @@ describe('ProviderRouter', () => {
     await pullInit(iter);
 
     const usage = await router.getContextUsage();
-    expect(usage['marker']).toBe('anthropic-direct#0');
+    expect(usage['marker']).toBe('anthropic#0');
+    expect(router.advertisedToolNames()).toEqual(['tool-anthropic#0']);
 
     await router.setModel('gpt-5.5');
     await driveTurn(iter, outer, 'switch');
     const usage2 = await router.getContextUsage();
     expect(usage2['marker']).toBe('openai-compatible#0'); // now reflects the active (openai) inner
+    expect(router.advertisedToolNames()).toEqual(['tool-openai-compatible#0']);
     const acct = await router.accountInfo();
     expect(acct.subscriptionType).toBe('openai-compatible#0');
     await router.close();
@@ -517,7 +520,7 @@ describe('ProviderRouter', () => {
 
     const targets = router.listRewindTargets();
     expect(targets).toHaveLength(1);
-    expect(targets[0]!.preview).toContain('anthropic-direct#0');
+    expect(targets[0]!.preview).toContain('anthropic#0');
 
     const result = await router.rewindConversation(2);
     expect(result.rewound).toBe(true);
@@ -536,7 +539,7 @@ describe('ProviderRouter', () => {
   });
 
   it('drops the credential entirely when the family has no resolvable key', async () => {
-    const anthropic = new FakeProvider('anthropic-direct');
+    const anthropic = new FakeProvider('anthropic');
     const openai = new FakeProvider('openai-compatible', false);
     const deps: ProviderRouterDeps = {
       resolveProvider: (m) => (fakeFamily(m) === 'openai-compatible' ? openai : anthropic),

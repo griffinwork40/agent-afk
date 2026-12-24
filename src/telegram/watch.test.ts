@@ -406,6 +406,62 @@ describe('SessionWatchManager — keep-alive heartbeat for a pending elicitation
 });
 
 // ---------------------------------------------------------------------------
+// Item 1 (#5932): watch continues through a closed+reopened sequence
+// A resumed session appends `reopened` immediately after `closed` in the same
+// ledger file. The old code broke on `closed`, dropping all subsequent turns.
+// ---------------------------------------------------------------------------
+
+describe('SessionWatchManager — resumed session streams turns after closed+reopened', () => {
+  it('continues watching and delivers turns written after a closed+reopened sequence', async () => {
+    const id = freshId();
+    // Write a ledger directly so we control the exact byte sequence without
+    // relying on SessionLedgerWriter's async stream flush timing.
+    const ledgerPath = path.join(getSessionsDir(), id, 'events.jsonl');
+    fs.mkdirSync(path.dirname(ledgerPath), { recursive: true });
+
+    // Phase 1: initial content visible before the watch starts.
+    const line = (r: Record<string, unknown>): string => `${JSON.stringify({ v: 1, ts: Date.now(), ...r })}\n`;
+    fs.writeFileSync(ledgerPath, line({ kind: 'user', text: 'pre-resume' }));
+
+    const sent: string[] = [];
+    const manager = new SessionWatchManager();
+    // start() with onCaughtUp: the callback fires inside tailLedger once the
+    // initial fsp.stat has completed and fileOffset is set to the current EOF.
+    // Appending phase 2 only after that point guarantees the new bytes land
+    // *after* the recorded offset, so the tail will not skip them.
+    let caughtUp!: () => void;
+    const attached = new Promise<void>((resolve) => { caughtUp = resolve; });
+    manager.start(55, id, async (text) => { sent.push(text); }, undefined, caughtUp);
+    await attached;
+
+    // Phase 2: write closed+reopened+new turn atomically in one appendFileSync
+    // so tailLedger sees them all in a single read (closed is NOT the last
+    // record, so sawClosed stays false and the tail continues).
+    fs.appendFileSync(
+      ledgerPath,
+      line({ kind: 'closed', reason: 'close' }) +
+      line({ kind: 'reopened', model: 'haiku' }) +
+      line({ kind: 'user', text: 'after-resume' }) +
+      line({ kind: 'done', costUsd: 0, durationMs: 1 }) +
+      line({ kind: 'closed', reason: 'close' }),
+    );
+
+    // renderLedgerRecord prefixes user records with '👤 '; check for the text.
+    await vi.waitFor(() => {
+      expect(sent.join('\n')).toContain('after-resume');
+    }, { timeout: 4_000 });
+
+    const all = sent.join('\n');
+    // The watch started at EOF so pre-resume is not replayed; after-resume
+    // was written after attachment and must be delivered.
+    expect(all).toContain('after-resume');
+    // The final closed record should produce a watch-ended message.
+    expect(all).toContain('watch ended');
+    manager.stop(55);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Criterion 4: getWatched() getter
 // ---------------------------------------------------------------------------
 

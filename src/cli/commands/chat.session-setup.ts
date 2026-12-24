@@ -20,7 +20,7 @@ import { XaiProvider } from '../../agent/providers/xai/index.js';
 import { createDefaultHookRegistry } from '../../agent/default-hook-registry.js';
 import { loadHooksConfig } from '../../agent/hooks/config-loader.js';
 import { resolveModelId } from '../../agent/session/model-resolution.js';
-import { MemoryStore, injectHotMemory, injectEpisodeRecall, injectGoalPrompt } from '../../agent/memory/index.js';
+import { MemoryStore, injectHotMemory, injectEpisodeRecall, injectGoalPrompt, injectProjectRecall } from '../../agent/memory/index.js';
 import { StateStore } from '../../agent/state/state-store.js';
 import { getStateDatabasePath } from '../../paths.js';
 import { WorkspaceStore } from '../../agent/workspace/workspace-store.js';
@@ -38,6 +38,7 @@ import { formatSubagentCompletion } from './interactive/progress-banner.js';
 import type { McpManager } from '../../agent/mcp/index.js';
 import type { PermissionMode } from '../../agent/types/sdk-types.js';
 import type { ProviderRouteHints } from '../../agent/providers/index.js';
+import { resolveTopLevelAutoCompact } from '../config/auto-compact.js';
 
 // ---------------------------------------------------------------------------
 // Parameter / result shapes
@@ -222,7 +223,7 @@ export async function buildChatSession(
 
   const getChatPermissionMode = (): PermissionMode => permissionMode ?? 'bypassPermissions';
 
-  const session = new AgentSession(injectGoalPrompt(injectCompanionPrimer(injectEpisodeRecall(injectHotMemory({
+  const session = new AgentSession(injectGoalPrompt(injectCompanionPrimer(injectProjectRecall(injectEpisodeRecall(injectHotMemory({
     model: sessionModel,
     surface: 'cli',
     credentialSource: tryCredentialSourceForModel(String(sessionModel), providerHints),
@@ -255,10 +256,12 @@ export async function buildChatSession(
     ...(baseUrl !== undefined ? { baseUrl } : {}),
     ...(traceWriter !== undefined ? { traceWriter } : {}),
     ...(autoResumeOnUsageLimit !== undefined ? { autoResumeOnUsageLimit } : {}),
+    // Top-level session: default-on auto-compaction (env > config > 0.45).
+    autoCompact: resolveTopLevelAutoCompact(),
     ...(worktreeCwd !== undefined ? { cwd: worktreeCwd } : {}),
     ...resumeConfig,
     ...providerWiring,
-  }), undefined, worktreeCwd, sharedMemoryStore))), traceWriter);
+  }), undefined, worktreeCwd, sharedMemoryStore), undefined, worktreeCwd, sharedMemoryStore))), traceWriter);
 
   boundSession = session;
 

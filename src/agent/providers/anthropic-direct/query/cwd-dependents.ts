@@ -46,6 +46,7 @@ export interface CwdDependentsFactoryArgs {
     env?: Record<string, string>;
     readRoots?: string[];
     writeRoots?: string[];
+    isolatedWorktreePath?: string;
     sessionId?: string;
     parentSessionId?: string;
     rootSessionId?: string;
@@ -53,6 +54,7 @@ export interface CwdDependentsFactoryArgs {
     runtimeStateSource?: RuntimeStateSource;
     hookRegistry?: AgentConfig['hookRegistry'];
     planExitControls?: AgentConfig['planExitControls'];
+    persistentMode?: AgentConfig['persistentMode'];
     isNonInteractive?: boolean;
   }) => ToolDispatcher;
 }
@@ -131,6 +133,7 @@ export function createCwdDependentsFactory(args: CwdDependentsFactoryArgs): CwdD
       ...(typeof args.config.model === 'string' ? { slotModel: args.config.model } : {}),
       readRoots: args.sharedReadRoots,
       writeRoots: args.sharedWriteRoots,
+      isolatedWorktreePath: args.config.isolatedWorktreePath,
       ...(args.config.env !== undefined ? { env: args.config.env } : {}),
       sessionId: args.resolvedSessionId,
       ...(args.config.elicitationKey !== undefined ? { elicitationKey: args.config.elicitationKey } : {}),
@@ -144,6 +147,7 @@ export function createCwdDependentsFactory(args: CwdDependentsFactoryArgs): CwdD
       // Carry the resident plan-exit handler across a cwd rebuild — omitting
       // this previously dropped `exit_plan_mode` after a cwd re-anchor while planning.
       planExitControls: args.config.planExitControls,
+      ...(args.config.persistentMode !== undefined ? { persistentMode: args.config.persistentMode } : {}),
       // #2302: a cwd re-anchor must not drop the headless bash floor.
       ...(isHeadlessSession(args.config) ? { isNonInteractive: true } : {}),
     });

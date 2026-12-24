@@ -224,7 +224,7 @@ describe('applyManagerApiKeyFallback — provider-identity gate (parentProvider)
         childModel: OPENAI_CHILD,
         configApiKey: undefined,
         parentApiKey: ANTHROPIC_OAUTH,
-        parentProvider: 'anthropic-direct',
+        parentProvider: 'anthropic',
       }),
     ).toBeUndefined();
   });
@@ -243,7 +243,7 @@ describe('applyManagerApiKeyFallback — provider-identity gate (parentProvider)
         childModel: ANTHROPIC_CHILD,
         configApiKey: undefined,
         parentApiKey: ANTHROPIC_OAUTH,
-        parentProvider: 'anthropic-direct',
+        parentProvider: 'anthropic',
       }),
     ).toBe(ANTHROPIC_OAUTH);
   });
@@ -257,7 +257,7 @@ describe('applyManagerApiKeyFallback — provider-identity gate (parentProvider)
         childModel: ANTHROPIC_CHILD,
         configApiKey: undefined,
         parentApiKey: LOCAL_SHIM_KEY,
-        parentProvider: 'anthropic-direct',
+        parentProvider: 'anthropic',
       }),
     ).toBe(LOCAL_SHIM_KEY);
   });
@@ -313,7 +313,7 @@ describe('applyManagerApiKeyFallback — credential-backstop (compose bug)', () 
     // because parentProvider is explicit. sameCredentialFamily(openai-compatible,
     // openai-compatible) returns true — the manager's parentModel is wrong.
     // After the credentialModel fix in wire-executors.ts and compose-executor.ts,
-    // parentProvider will be 'anthropic-direct' for this credential, so this
+    // parentProvider will be 'anthropic' for this credential, so this
     // test documents the INCORRECT wiring that the fix prevents.
     expect(
       applyManagerApiKeyFallback({
@@ -335,7 +335,7 @@ describe('applyManagerApiKeyFallback — credential-backstop (compose bug)', () 
         childModel: ANTHROPIC_CHILD,
         configApiKey: undefined,
         parentApiKey: ANTHROPIC_OAUTH,
-        parentProvider: 'anthropic-direct',
+        parentProvider: 'anthropic',
       }),
     ).toBe(ANTHROPIC_OAUTH);
   });
@@ -423,7 +423,7 @@ describe('applyManagerApiKeyFallback — fail-closed on unknown provider (#438)'
         childModel: ANTHROPIC_CHILD,
         configApiKey: undefined,
         parentApiKey: LOCAL_SHIM_KEY,
-        parentProvider: 'anthropic-direct',
+        parentProvider: 'anthropic',
       }),
     ).toBe(LOCAL_SHIM_KEY);
   });
