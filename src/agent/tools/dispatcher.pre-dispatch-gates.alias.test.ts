@@ -105,4 +105,60 @@ describe('path→file_path alias normalization before PreToolUse hooks', () => {
     expect(captured[0]).toHaveProperty('file_path', '/tmp/doc.docx');
     expect(captured[0]).not.toHaveProperty('path');
   });
+
+  it('read_file: normalization does not mutate the original input object (#5902)', async () => {
+    const { dispatcher } = makeCapturingDispatcher('read_file');
+
+    const originalInput = { path: '/tmp/original.txt' };
+    const call = makeCall('read_file', originalInput);
+    await dispatcher.execute(call);
+
+    // The original object passed as input must be unchanged.
+    expect(originalInput).toHaveProperty('path', '/tmp/original.txt');
+    expect(originalInput).not.toHaveProperty('file_path');
+  });
+});
+
+describe('path→file_path alias normalization — executeBatch', () => {
+  it('both calls in a batch receive file_path after alias normalization', async () => {
+    const capturedRead: Array<Record<string, unknown>> = [];
+    const capturedExtract: Array<Record<string, unknown>> = [];
+
+    const registry = createHookRegistry();
+    registry.register('PreToolUse', async (ctx: HookContext) => {
+      if (ctx.event !== 'PreToolUse') return {};
+      if (ctx.toolName === 'read_file') {
+        capturedRead.push({ ...(ctx.input as Record<string, unknown>) });
+      }
+      if (ctx.toolName === 'extract_document') {
+        capturedExtract.push({ ...(ctx.input as Record<string, unknown>) });
+      }
+      return {};
+    });
+
+    const dispatcher = new SessionToolDispatcher({
+      handlers: new Map<string, ToolHandler>([
+        ['read_file', stubHandler()],
+        ['extract_document', stubHandler()],
+      ]),
+      schemas: [...builtinToolSchemas],
+      permissions: { allowedTools: ['read_file', 'extract_document'] },
+      hookRegistry: registry,
+    });
+
+    const calls = [
+      { id: 'read-batch-1', name: 'read_file', input: { path: '/tmp/batch-read.txt' }, signal: new AbortController().signal },
+      { id: 'extract-batch-1', name: 'extract_document', input: { path: '/tmp/batch-doc.docx' }, signal: new AbortController().signal },
+    ];
+
+    await dispatcher.executeBatch!(calls, () => {});
+
+    expect(capturedRead).toHaveLength(1);
+    expect(capturedRead[0]).toHaveProperty('file_path', '/tmp/batch-read.txt');
+    expect(capturedRead[0]).not.toHaveProperty('path');
+
+    expect(capturedExtract).toHaveLength(1);
+    expect(capturedExtract[0]).toHaveProperty('file_path', '/tmp/batch-doc.docx');
+    expect(capturedExtract[0]).not.toHaveProperty('path');
+  });
 });

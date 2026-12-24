@@ -24,7 +24,7 @@ export type ProviderId = 'anthropic' | 'openai-compatible' | 'xai' | 'xai-oauth'
  *   - `'openai-codex'` — deprecated alias for `'openai-compatible'` (the
  *     `@openai/codex-sdk` provider was removed in the 2026-05-18 refactor).
  */
-export type ProviderInput = ProviderId | 'anthropic-direct' | 'openai-codex';
+export type ProviderInput = ProviderId | 'anthropic-direct' | 'openai-codex' | 'openai' | 'xai_oauth';
 
 /**
  * @deprecated Use {@link ProviderId} for routed/compared values and

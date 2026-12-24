@@ -154,6 +154,17 @@ describe('parseEpisodeContent', () => {
     );
   });
 
+  it('falls back to approach and outcome when there is no narrative line (#6020)', () => {
+    const content = [
+      '[episode:session-new]',
+      'goal: Goal text.',
+      'approach: Tools: bash',
+      'outcome: Shipped it',
+      'synthesized: 2026-05-01T00:00:00.000Z',
+    ].join('\n');
+    expect(parseEpisodeContent(content)!.narrative).toBe('Tools: bash. Shipped it');
+  });
+
   it('treats a line starting with a new key as a field boundary, not continuation', () => {
     const content = [
       '[episode:session-boundary]',

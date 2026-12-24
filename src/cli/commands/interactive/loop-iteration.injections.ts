@@ -1,6 +1,6 @@
 /**
- * Next-turn context injections drained at the top of every REPL turn, plus
- * the presence turn-state marker. Extracted from `runInputLoop` so adding a
+ * Context injections drained at the top of every REPL turn.
+ * Extracted from `runInputLoop` so adding a
  * new injection source never grows that grandfathered function.
  *
  * Invariant: drain order fixes prompt order. Each drain PREPENDS, so the last
@@ -11,12 +11,6 @@
  *
  * @module cli/commands/interactive/loop-iteration.injections
  */
-
-import { setPresenceTurnState } from '../../../agent/awareness/presence.peer.js';
-import {
-  setPresenceActivityPromptHead,
-  setPresenceActivityTurnEnd,
-} from '../../../agent/awareness/presence.activity.js';
 
 /**
  * User-message text seeded when a pending injection auto-resumes an idle REPL.
@@ -63,47 +57,4 @@ export function prependTurnInjections(runText: string, sources: readonly Injecti
     if (injection.length > 0) out = injection + out;
   }
   return out;
-}
-
-/**
- * Best-effort, fire-and-forget presence `turnState` update so peers'
- * `list_sessions` can see whether this session is idle or mid-turn. No-op
- * before the first turn mints a session id.
- *
- * When state is `'busy'`, `rawUserText` is the RAW user-typed text (before
- * peer-message or bg-subagent injections are prepended) — it is stored as
- * `activity.promptHead` so peers can see what this session is working on.
- * This parameter MUST be the pre-injection text; passing the composited
- * `runText` would leak peer message bodies into the presence file.
- * Auto-resume directives (text starting with `[auto-resume]`) are skipped:
- * they are synthetic wakeup text, not operator-typed content, so they must
- * never appear in `activity.promptHead`.
- *
- * When state is `'idle'`, `totalTurns` is `ctx.stats.totalTurns` after the
- * turn is counted — stored directly so resumed sessions start from the
- * correct historical total rather than resetting to 1. `rawUserText` is
- * forwarded for first-turn fallback (see setPresenceActivityTurnEnd JSDoc),
- * but `setPresenceActivityTurnEnd` will silently discard it when it is a
- * synthetic auto-resume directive — those must never appear as promptHead.
- */
-export function markPresenceTurn(sessionId: string | undefined, state: 'busy', rawUserText?: string): void;
-export function markPresenceTurn(sessionId: string | undefined, state: 'idle', rawUserText: string | undefined, totalTurns: number): void;
-export function markPresenceTurn(
-  sessionId: string | undefined,
-  state: 'idle' | 'busy',
-  rawUserText?: string,
-  totalTurns?: number,
-): void {
-  if (!sessionId) return;
-  void setPresenceTurnState(sessionId, state);
-  if (state === 'busy' && rawUserText !== undefined) {
-    // Skip auto-resume directives: they are synthetic wakeup text seeded into
-    // seedBuffer by tryAutoResume, not operator-typed content. Storing them
-    // in activity.promptHead would give peers a misleading "[auto-resume] …"
-    // presence snippet rather than the actual work the session was doing.
-    if (rawUserText.startsWith(AUTO_RESUME_PREFIX)) return;
-    void setPresenceActivityPromptHead(sessionId, rawUserText);
-  } else if (state === 'idle') {
-    void setPresenceActivityTurnEnd(sessionId, totalTurns!, rawUserText);
-  }
 }
