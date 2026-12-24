@@ -581,7 +581,14 @@ describe('atomicWriteFileAsync commitGuard', () => {
           renameSync(from, to);
         },
       };
-      const written = await atomicWriteFileAsync(dest, 'new', { commitGuard: () => existsSync(dest) }, internals);
+      const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+      let written: boolean;
+      let logged: number;
+      try {
+        written = await atomicWriteFileAsync(dest, 'new', { commitGuard: () => existsSync(dest) }, internals);
+        logged = stderr.mock.calls.length;
+      } finally { stderr.mockRestore(); }
+      expect(logged).toBe(0); // the REPL owns the terminal during guarded writes
       expect(written).toBe(!removed);
       expect(attempts).toBe(removed ? 1 : 2);
       expect(readdirSync(dir)).toEqual(removed ? [] : ['f.json']);

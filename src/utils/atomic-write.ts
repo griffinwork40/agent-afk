@@ -213,6 +213,7 @@ export async function renameWithRetry(
   /** @internal */ _platform: string = process.platform,
   /** @internal */ _renameFn: (from: string, to: string) => Promise<void> = rename,
   /** @internal */ _sleepFn: (ms: number) => Promise<void> = sleep,
+  /** @internal */ _logRetry = true,
 ): Promise<void> {
   let lastErr: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -227,7 +228,7 @@ export async function renameWithRetry(
       lastErr = err;
       // Emit on entry to the retry path so Windows transient rename races are
       // visible to operators rather than silently absorbed (finding #2870-3).
-      if (attempt === 0) {
+      if (attempt === 0 && _logRetry) {
         process.stderr.write(`[atomic-write] rename retry: ${code} on attempt 0 of ${maxRetries} (${dest})\n`);
       }
       // Skip the sleep on the final attempt — we are about to throw anyway.
@@ -349,7 +350,8 @@ export async function atomicWriteFileAsync(
         if (!guard()) return;
         commit(from, to);
         committed = true;
-      });
+        // No retry log: guarded writes run while the REPL owns the terminal.
+      }, undefined, false);
       if (!committed) await rm(tmp, { force: true });
       return committed;
     }

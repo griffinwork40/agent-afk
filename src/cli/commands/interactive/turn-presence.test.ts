@@ -49,10 +49,11 @@ beforeEach(() => {
 // ---------------------------------------------------------------------------
 
 describe('eager path (sessionId known at construction)', () => {
-  it('writes promptHead + busy synchronously; end() writes turnEnd + idle', () => {
+  it('writes promptHead + busy after init; end() writes turnEnd + idle', async () => {
     const s = makeEagerSession('eager');
     const stats = { totalTurns: 0 };
     const end = startPresenceTurn(s, 'do work', stats);
+    await flush();
 
     expect(mockSetPresenceActivityPromptHead).toHaveBeenCalledWith('eager', 'do work');
     expect(mockSetPresenceTurnState).toHaveBeenCalledWith('eager', 'busy');
@@ -139,12 +140,13 @@ describe('waitForInitialization rejection', () => {
 // ---------------------------------------------------------------------------
 
 describe('/clear handling', () => {
-  it('eager: uses id captured at construction, ignores later mutation', () => {
+  it('eager: uses id captured at construction, ignores later mutation', async () => {
     const s = makeEagerSession('orig');
     const stats = { totalTurns: 0 };
     const end = startPresenceTurn(s, 'task', stats);
 
     (s as { sessionId: string }).sessionId = 'cleared';
+    await flush();
     stats.totalTurns = 2;
     end();
 
@@ -172,11 +174,12 @@ describe('/clear handling', () => {
 // ---------------------------------------------------------------------------
 
 describe('auto-resume prefix', () => {
-  it('strips prompt: busy fires but promptHead is withheld; turnEnd gets undefined', () => {
+  it('strips prompt: busy fires but promptHead is withheld; turnEnd gets undefined', async () => {
     const directive = `${AUTO_RESUME_PREFIX} background task finished`;
     const s = makeEagerSession('ar');
     const stats = { totalTurns: 5 };
     const end = startPresenceTurn(s, directive, stats);
+    await flush();
 
     expect(mockSetPresenceTurnState).toHaveBeenCalledWith('ar', 'busy');
     expect(mockSetPresenceActivityPromptHead).not.toHaveBeenCalled();
@@ -194,12 +197,14 @@ describe('auto-resume prefix', () => {
 // ---------------------------------------------------------------------------
 
 describe('end() idempotence', () => {
-  it('second call is a no-op', () => {
+  it('second call is a no-op', async () => {
     const s = makeEagerSession('idem');
     const stats = { totalTurns: 2 };
     const end = startPresenceTurn(s, 'work', stats);
     stats.totalTurns = 3;
     end();
+    end();
+    await flush();
     end();
     expect(mockSetPresenceActivityTurnEnd).toHaveBeenCalledTimes(1);
   });

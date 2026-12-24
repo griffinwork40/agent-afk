@@ -53,13 +53,14 @@ export interface PresenceActivity {
    */
   promptHead?: string;
   /**
-   * Total completed turns for this session. Incremented at turn end.
+   * Total completed turns for this session, written at turn end. Interrupted
+   * and failed turns are not counted.
    * Zero until the first turn completes.
    */
   turns: number;
   /**
-   * ISO 8601 timestamp of when the most recent turn completed. Set at turn end.
-   * Absent until the first turn completes.
+   * ISO 8601 timestamp of when the most recent turn ended, whether it completed,
+   * was interrupted, or failed. Absent until the first turn ends.
    */
   lastTurnEndedAt?: string;
   /**

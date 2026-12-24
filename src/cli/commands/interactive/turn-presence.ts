@@ -10,7 +10,9 @@ export function startPresenceTurn(
   stats: { totalTurns: number },
 ): () => void {
   const prompt = rawUserText.startsWith(AUTO_RESUME_PREFIX) ? undefined : rawUserText;
-  let sessionId = session.sessionId;
+  // Pin the target now: reading the live getter later could follow /clear or /resume.
+  const knownId = session.sessionId;
+  let startedId: string | undefined;
   let endedAtTurn: number | undefined;
 
   function writeEnd(id: string, totalTurns: number): void {
@@ -18,7 +20,9 @@ export function startPresenceTurn(
     void setPresenceTurnState(id, 'idle').catch(() => {});
   }
 
-  function writeStart(id: string): void {
+  function writeStart(id: string | undefined): void {
+    if (!id) return;
+    startedId = id;
     // These calls enqueue immediately on the same per-session presence queue.
     // Publish the prompt before busy so readers cannot see busy with old text.
     if (prompt !== undefined) void setPresenceActivityPromptHead(id, prompt).catch(() => {});
@@ -26,20 +30,19 @@ export function startPresenceTurn(
     else writeEnd(id, endedAtTurn);
   }
 
-  if (sessionId) {
-    writeStart(sessionId);
-  } else {
-    // Capture this lifecycle's initialization promise now. Its metadata is a
-    // snapshot; reading the live getter later could follow /clear or /resume.
-    void session.waitForInitialization().then((metadata) => {
-      sessionId = metadata.sessionId;
-      if (sessionId) writeStart(sessionId);
-    }).catch(() => {});
-  }
+  // A resumed session knows its ID before the provider creates the presence
+  // file, and patches to a missing file are dropped, so always wait. A turn that
+  // ends while waiting is written whole by this one callback. Callbacks on a
+  // shared promise run in registration order, so consecutive turns stay ordered.
+  // If initialization fails, the file may already exist, so still try a known ID.
+  void session.waitForInitialization().then(
+    (metadata) => writeStart(knownId || metadata.sessionId),
+    () => writeStart(knownId),
+  ).catch(() => {});
 
   return () => {
     if (endedAtTurn !== undefined) return;
     endedAtTurn = stats.totalTurns;
-    if (sessionId) writeEnd(sessionId, endedAtTurn);
+    if (startedId) writeEnd(startedId, endedAtTurn);
   };
 }

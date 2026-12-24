@@ -77,8 +77,8 @@ Returns an array of live peer sessions excluding self. Each entry:
 | `acceptsMessages` | `boolean` | `true` when the session has a peer-inbox receiver (REPL sessions only in v1); `false` means `send_to_session` will refuse with `no-receiver` |
 | `activity` | `object?` | What the session is working on. Available once the REPL records activity for its first turn. |
 | `activity.promptHead` | `string?` | Up to 120 characters of typed input after collapsing whitespace. Updated for model turns, skill commands, and `/init` once the session ID is known. Secrets are not redacted. Automatic wakeups and injected messages do not replace the preview. |
-| `activity.turns` | `number` | Total completed turns for this session (seeded from `stats.totalTurns`, so it survives resume and reflects the true historical count) |
-| `activity.lastTurnEndedAt` | `string?` | ISO timestamp of when the most recent turn completed |
+| `activity.turns` | `number` | Total completed turns for this session (seeded from `stats.totalTurns`, so it survives resume and reflects the true historical count). Interrupted or failed turns are not counted |
+| `activity.lastTurnEndedAt` | `string?` | ISO timestamp of when the most recent turn ended, including turns that were interrupted or failed |
 
 For deeper per-turn detail — tool calls, subagents, session phases — call `read_witness` with the peer's `sessionId`. Note: `read_witness` may return empty results for a very new session that has not yet written its witness trace.
 
