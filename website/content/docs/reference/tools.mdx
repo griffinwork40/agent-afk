@@ -727,7 +727,7 @@ It has two uses. The first is challenging a consequential conclusion before it d
 |-----------|------|----------|-------------|
 | `prompt` | string | | Instruction sent to the model. Required in practice unless `input_path` supplies the input. |
 | `system` | string | | Optional system prompt. |
-| `model` | string | | Slot (`local`, `small`, `medium`, `large`), custom slot, alias, or raw ID. Default: `AFK_MODEL`, else `medium`. Explicit `auto` is refused; a configured default of `auto` maps to `medium`. |
+| `model` | string | | Slot (`local`, `small`, `medium`, `large`), custom slot, alias, or raw ID. Default: `AFK_MODEL`, else `large`. Explicit `auto` is refused; a configured default of `auto` maps to `large`. |
 | `max_tokens` | number | | Output token cap (default 4096, max 32000). Ignored on ChatGPT-subscription models (chatgpt-oauth) because that backend rejects the output-cap parameter. |
 | `input_path` | string | | Text file (≤ 1 MB, read_file policy) appended to the prompt; its contents never enter your context, but are sent to the model's provider. |
 

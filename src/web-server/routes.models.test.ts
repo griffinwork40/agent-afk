@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { ServerResponse } from 'node:http';
 import { handleListModels } from './routes.models.js';
+import { resolveModelInput } from '../agent/session/model-slots.js';
 
 // ---- helpers ---------------------------------------------------------------
 
@@ -46,6 +47,30 @@ describe('routes.models', () => {
       expect(body.models.find((model) => model.id === 'opus_1m')?.label).toMatch(/Claude Opus .*1M context/);
       expect(body.models.find((model) => model.id === 'grok')?.label).toContain('grok-');
     });
+
+    it.each(['large', 'medium', 'claude-opus-5-6', 'opus_1m'])(
+      'launch model %s is listed and never yields an unresolvable _1m id',
+      (launch) => {
+        const { res, json } = makeRes();
+        handleListModels(res, launch);
+        const { models, groups } = json().body as {
+          models: Array<{ id: string; label: string }>;
+          groups: Array<{ rows: Array<{ id: string; aliases: string[]; has1m: boolean }> }>;
+        };
+        const ids = models.map((m) => m.id);
+        expect(ids).toContain(launch);
+        expect(ids).toContain('opus');
+        for (const id of ids.filter((i) => i.endsWith('_1m'))) {
+          expect(resolveModelInput(id), id).not.toBe(id);
+        }
+        const rows = groups.flatMap((g) => g.rows);
+        expect(rows.some((r) => r.aliases.includes(launch))).toBe(true);
+        // The dialog builds its 1M chip as `${row.id}_1m`.
+        for (const r of rows.filter((x) => x.has1m)) {
+          expect(resolveModelInput(`${r.id}_1m`), r.id).not.toBe(`${r.id}_1m`);
+        }
+      },
+    );
 
     it('returns 200', () => {
       const { res, json } = makeRes();

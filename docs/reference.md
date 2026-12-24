@@ -146,8 +146,8 @@ Implementation: `src/cli/slash/index.ts` (`registerAll()`), individual command m
   - `{type: 'disabled'}` thinking throws a 400 — use `adaptive` instead.
   - Non-default `temperature` / `top_p` / `top_k` are rejected.
   - `effort` defaults to `high`.
-- **opus** — most capable Opus-tier, for complex tasks
-- **sonnet** — balanced performance and speed (default)
+- **opus** — most capable Opus-tier, for complex tasks (session default, via the `large` slot)
+- **sonnet** — balanced performance and speed (subagent default, via the `medium` slot)
 - **haiku** — fastest, best for simple tasks
 
 **Thinking config** — `{type: 'enabled'}` is rejected by fable and newer models; `resolve-params.ts` auto-rewrites it to `{type: 'adaptive'}` so callers that pass `enabled` explicitly are silently promoted. Use `adaptive` in new code. `{type: 'disabled'}` is also rejected on fable; use `adaptive` instead.

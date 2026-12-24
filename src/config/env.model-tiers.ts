@@ -20,8 +20,8 @@ export const MODEL_TIERS_ENV_REGISTRY = [
     description: 'Default model for agent turns. Accepts slot names (local, small, medium, large), fixed-identity aliases (opus, sonnet, haiku, fable), or full model IDs. Migration: AFK_MODEL=sonnet now pins the fixed Sonnet identity rather than following a rebound medium tier.',
     type: 'string',
     required: false,
-    default: 'medium',
-    example: 'claude-opus-5-6',
+    default: 'large',
+    example: 'claude-sonnet-4-6',
     category: 'model',
   },
   {

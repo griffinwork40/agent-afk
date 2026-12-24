@@ -256,9 +256,9 @@ router pick automatically per model.
 | Alias | Capability | Provider |
 |-------|-----------|----------|
 | `fable` | Most capable — Claude Fable 5 (Mythos-class), 1M context | anthropic |
-| `opus` / `opus_1m` | Claude Opus 5.6: complex reasoning, multi-step planning, long contexts; adaptive thinking always on | anthropic |
-| `opus-5.5` / `opus-5.5_1m` | Pinned to Opus 5.5, e.g. for orgs on zero data retention (Opus 5.6 requires 30-day retention) | anthropic |
-| `sonnet` / `sonnet_1m` | Balanced — the `medium` tier's default model | anthropic |
+| `opus` / `opus_1m` | Claude Opus 5.6, the `large` tier's model and the session default: complex reasoning, multi-step planning, long contexts; adaptive thinking always on | anthropic |
+| `opus-5.5` / `opus-5.5_1m` | Pinned to Opus 5.5, e.g. for orgs on zero data retention (Opus 5.6 requires 30-day retention; since it is the default, set `AFK_MODEL=opus-5.5`) | anthropic |
+| `sonnet` / `sonnet_1m` | Balanced — the `medium` tier's model and the subagent default | anthropic |
 | `haiku` | Fast and cheap, best for simple tasks | anthropic |
 | `grok` | Current Grok flagship — resolves to `grok-4.5` | xai |
 

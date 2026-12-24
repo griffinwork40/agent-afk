@@ -107,11 +107,13 @@ export function buildModelGroups(defaultModel?: string): ModelGroup[] {
   const selected = defaultModel ?? String(loadConfig().model);
   const bindings = getSlotBindings();
 
-  // Collect all candidate alias ids in display order.
+  // Collect all candidate alias ids in display order. Identity aliases come
+  // before `selected` so they own the row: `<row.id>_1m` is offered as a model,
+  // and only identity aliases have one (`opus_1m` resolves, `large_1m` does not).
   const candidateIds = new Set<string>([
-    selected,
     'sonnet', 'haiku', 'opus',
     ...MODEL_ALIASES_HINT.filter((id) => !SLOT_NAMES.includes(id as typeof SLOT_NAMES[number])),
+    selected,
     ...SLOT_NAMES.filter((slot) => bindings[slot].id.length > 0),
     ...Object.values(bindings).flatMap((b) => (b.name ? [b.name] : [])),
   ]);
@@ -181,7 +183,8 @@ export function buildModelGroups(defaultModel?: string): ModelGroup[] {
  * `id` is the primary alias; `label` is "alias · Human Name".
  */
 export function buildFlatModelList(defaultModel?: string): Array<{ id: string; label: string }> {
-  const groups = buildModelGroups(defaultModel);
+  const selected = defaultModel ?? String(loadConfig().model);
+  const groups = buildModelGroups(selected);
   const out: Array<{ id: string; label: string }> = [];
   for (const group of groups) {
     for (const row of group.rows) {
@@ -193,6 +196,12 @@ export function buildFlatModelList(defaultModel?: string): Array<{ id: string; l
         out.push({ id: `${row.id}_1m`, label: `${row.id}_1m · ${row.name} (1M context)` });
       }
     }
+  }
+  // A launch model merged into another row as an alias (`large` under `opus`)
+  // still needs its own entry, or the <select> has no label for its value.
+  if (!out.some((m) => m.id === selected)) {
+    const resolved = resolveModelInput(selected) ?? selected;
+    out.unshift({ id: selected, label: `${selected} · ${modelDisplayName(resolved)}` });
   }
   return out;
 }

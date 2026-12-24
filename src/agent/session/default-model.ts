@@ -3,7 +3,7 @@
  *
  * Contract: precedence is `AFK_MODEL` > `CLAUDE_MODEL` > project
  * `afk.config.json` > user `afk.config.json` (> legacy `~/.afk.config.json`) >
- * `'medium'`. It mirrors `loadConfig()`'s `model` resolution
+ * `'large'`. It mirrors `loadConfig()`'s `model` resolution
  * (cli/config/env-tier.ts + json-tier.ts) so every surface agrees: before this
  * module, REPL/`afk chat`/status read env only (`getModel()`) while Telegram,
  * the daemon and whatif honoured the JSON `model` key: one key, two meanings.
@@ -31,8 +31,14 @@ import { firstLoadedTier, readJsonTiers } from '../../config/json-tier-read.js';
 import { isValidModel } from './model-resolution.js';
 import type { AgentModelInput } from '../types.js';
 
-/** The model used when no env var or config file names one. */
-export const DEFAULT_MODEL_FALLBACK = 'medium';
+/**
+ * The model used when no env var or config file names one: the `large` tier,
+ * which is Claude Opus on an unconfigured install. It is the rebindable TIER,
+ * not the fixed `'opus'` alias, so rebinding `models.large` moves the default
+ * session model with it. Default subagents stay on `medium` (see
+ * `getDefaultSubagentModel`), so forks do not inherit the pricier default.
+ */
+export const DEFAULT_MODEL_FALLBACK = 'large';
 
 /** Where the effective default model came from. */
 export type DefaultModelSource =

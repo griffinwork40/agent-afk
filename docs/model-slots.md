@@ -172,8 +172,9 @@ model **regardless of how the tiers are bound**. Rebinding `medium` to (say) an
 OpenAI model therefore does NOT change what `sonnet` means — only the neutral
 tier names (`local`/`small`/`medium`/`large`) and your custom names follow the
 bindings. (Before this split, `sonnet` was a mere alias for the `medium` tier,
-so rebinding `medium` silently hijacked the `sonnet` handle — and flipped the
-default session model with it, since the default is the `medium` tier.)
+so rebinding `medium` silently hijacked the `sonnet` handle.) The default session
+model is the `large` tier, so rebinding `large` changes it; the default subagent
+model is the `medium` tier.
 
 ## Selecting a model
 
