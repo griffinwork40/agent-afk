@@ -21,6 +21,8 @@ export const NARRATE_USER_MAX = 200;
 export const NARRATE_TOOL_WINDOW = 4;
 /** Max chars of one tool's JSON input. */
 export const NARRATE_TOOL_INPUT_MAX = 80;
+/** Max chars of a tool name. */
+export const NARRATE_TOOL_NAME_MAX = 40;
 /** Trailing assistant text retained for the prompt. */
 export const NARRATE_ASSISTANT_TAIL = 240;
 /** Max display length of an accepted narration line. */
@@ -69,7 +71,7 @@ export function appendAssistant(ev: NarrationEvidence, delta: string): void {
 export function pushTool(ev: NarrationEvidence, call: Omit<NarrationToolCall, 'isError'>): void {
   ev.tools.push({
     id: call.id,
-    name: headOf(call.name, NARRATE_TOOL_INPUT_MAX),
+    name: headOf(call.name, NARRATE_TOOL_NAME_MAX),
     input: headOf(call.input, NARRATE_TOOL_INPUT_MAX),
     isError: false,
   });

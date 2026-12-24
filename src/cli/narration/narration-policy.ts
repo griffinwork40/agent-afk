@@ -60,8 +60,8 @@ export function decideNarration(input: NarrationTriggerInput): NarrationDecision
     input.turnStartedAt + NARRATE_MIN_TURN_MS,
     input.lastCallAt === undefined ? -Infinity : input.lastCallAt + NARRATE_MIN_INTERVAL_MS,
   );
-  if (input.now < earliest) return { kind: 'wait', until: earliest };
   if (input.inFlight) return { kind: 'skip' };
+  if (input.now < earliest) return { kind: 'wait', until: earliest };
   return { kind: 'fire' };
 }
 

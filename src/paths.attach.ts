@@ -74,7 +74,7 @@ export function isAttachSocketPath(socketPath: string): boolean {
   // Reject trailing slashes explicitly: path.normalize preserves them on Node,
   // so `dirname`/`basename` would still return the expected values and the check
   // below would incorrectly accept a path like `/tmp/afk-attach-N/abc.sock/`.
-  if (socketPath.endsWith('/') || socketPath.endsWith(path.sep)) return false;
+  if (socketPath.endsWith('/')) return false;
   if (!path.isAbsolute(socketPath) || path.normalize(socketPath) !== socketPath) return false;
   return path.dirname(socketPath) === getAttachSocketDir() && path.basename(socketPath).endsWith('.sock');
 }

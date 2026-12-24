@@ -647,14 +647,24 @@ class TestBindAllSlots:
             }
 
     def test_slot_names_match_afk_source(self):
-        """ALL_SLOTS must track SLOT_NAMES in src/agent/session/model-slots.ts."""
+        """ALL_SLOTS must track SLOT_NAMES in src/agent/session/model-slots.ts.
+
+        Parses the array by extracting quoted names rather than regex-matching
+        the surrounding declaration, so reformatting SLOT_NAMES (e.g. one-per-
+        line) reports the actual drift instead of failing on `assert match`.
+        """
         import re
         from bench.harbor.afk_config import ALL_SLOTS
         src = (Path(__file__).resolve().parents[2]
                / "src/agent/session/model-slots.ts").read_text()
-        match = re.search(r"SLOT_NAMES: readonly SlotName\[\] = \[([^\]]+)\]", src)
-        assert match
-        assert tuple(re.findall(r"'([a-z]+)'", match.group(1))) == ALL_SLOTS
+        # Locate the SLOT_NAMES array regardless of whitespace/line breaks.
+        m = re.search(r"SLOT_NAMES[^=]*=[^\[]*\[([^\]]+)\]", src)
+        assert m, "SLOT_NAMES array not found in model-slots.ts"
+        ts_slots = tuple(re.findall(r"'([a-z]+)'", m.group(1)))
+        assert ts_slots == ALL_SLOTS, (
+            f"ALL_SLOTS drift: bench has {ALL_SLOTS!r}, "
+            f"model-slots.ts has {ts_slots!r}"
+        )
 
     @pytest.mark.parametrize("value,expected", [
         (None, False), (False, False), (True, True),
@@ -668,6 +678,12 @@ class TestBindAllSlots:
         from bench.harbor.afk_config import validate_bind_all_slots
         with pytest.raises(ValueError, match="true or false"):
             validate_bind_all_slots("maybe", 262144)
+
+    def test_validate_rejects_blank_string(self):
+        """A blank --ak bind_all_slots= must raise, not silently disable the flag."""
+        from bench.harbor.afk_config import validate_bind_all_slots
+        with pytest.raises(ValueError, match="true or false"):
+            validate_bind_all_slots("", 262144)
 
     def test_validate_requires_context_window(self):
         from bench.harbor.afk_config import validate_bind_all_slots
@@ -699,10 +715,18 @@ class TestMaxOutputTokens:
         assert len(models) == 5
 
     def test_key_name_matches_afk_source(self):
-        """afk reads `maxOutputTokens` from the slot binding; keep the spelling in sync."""
+        """afk reads `maxOutputTokens` from the slot binding; keep the spelling in sync.
+
+        Checks for the identifier rather than a specific surrounding expression,
+        so minor reformatting of model-slots.ts reports the actual drift instead
+        of failing on a brittle substring match.
+        """
         src = (Path(__file__).resolve().parents[2]
                / "src/agent/session/model-slots.ts").read_text()
-        assert "obj['maxOutputTokens']" in src
+        import re
+        assert re.search(r"maxOutputTokens", src), (
+            "'maxOutputTokens' not found in model-slots.ts — sync the key name"
+        )
 
     @pytest.mark.parametrize("value,expected", [(None, None), (16000, 16000), ("16000", 16000)])
     def test_validate_accepts(self, value, expected):
@@ -724,6 +748,83 @@ class TestMaxOutputTokens:
     def test_agent_kwarg_is_stored(self):
         agent = _make_agent(context_window=262144, max_output_tokens="16000")
         assert agent._max_output_tokens == 16000
+
+
+# ---------------------------------------------------------------------------
+# Tests: run() forwards bind_all_slots and max_output_tokens to build_config
+# ---------------------------------------------------------------------------
+
+class TestRunForwardsBenchParams:
+    """run() must pass bind_all_slots and max_output_tokens to
+    build_config_write_command when context_window is set."""
+
+    def _run_agent(self, **agent_kwargs):
+        """Create an agent with the given kwargs, mock exec_as_agent, call run()."""
+        fixture = _make_agent(**agent_kwargs)
+        agent = fixture._agent
+        agent._prompt_template_path = None
+        agent._parse_done_metadata = MagicMock(return_value=None)
+        agent.exec_as_agent = AsyncMock()
+        asyncio.run(agent.run("task", MagicMock(), MagicMock()))
+        return agent
+
+    def _config_calls(self, agent):
+        """Return exec_as_agent calls whose command writes afk.config.json."""
+        return [
+            c for c in agent.exec_as_agent.call_args_list
+            if "afk.config.json" in (c.kwargs.get("command") or "")
+        ]
+
+    def test_bind_all_slots_reaches_config_command(self):
+        """run() with bind_all_slots=True must write every slot to the config."""
+        agent = self._run_agent(
+            context_window=262144, bind_all_slots=True, model_name="local-model"
+        )
+        cfg_calls = self._config_calls(agent)
+        assert cfg_calls, "no afk.config.json write command found in exec_as_agent calls"
+        cmd = cfg_calls[0].kwargs["command"]
+        cfg = _config_from(cmd)
+        assert sorted(cfg["models"]) == ["large", "local", "medium", "small", "subagent"], (
+            f"bind_all_slots=True must write all slots; got {sorted(cfg['models'])}"
+        )
+
+    def test_max_output_tokens_reaches_config_command(self):
+        """run() with max_output_tokens set must write maxOutputTokens to the config."""
+        agent = self._run_agent(
+            context_window=262144, max_output_tokens=8192, model_name="local-model"
+        )
+        cfg_calls = self._config_calls(agent)
+        assert cfg_calls, "no afk.config.json write command found in exec_as_agent calls"
+        cmd = cfg_calls[0].kwargs["command"]
+        cfg = _config_from(cmd)
+        assert cfg["models"]["local"].get("maxOutputTokens") == 8192, (
+            f"max_output_tokens not written to config: {cfg['models']['local']}"
+        )
+
+    def test_bind_all_slots_and_max_output_tokens_together(self):
+        """run() with both params must write maxOutputTokens on every slot."""
+        agent = self._run_agent(
+            context_window=262144, bind_all_slots=True,
+            max_output_tokens=8192, model_name="local-model"
+        )
+        cfg_calls = self._config_calls(agent)
+        assert cfg_calls, "no afk.config.json write command found in exec_as_agent calls"
+        cmd = cfg_calls[0].kwargs["command"]
+        cfg = _config_from(cmd)
+        models = cfg["models"]
+        assert sorted(models) == ["large", "local", "medium", "small", "subagent"]
+        for slot, binding in models.items():
+            assert binding.get("maxOutputTokens") == 8192, (
+                f"slot {slot!r} missing maxOutputTokens: {binding}"
+            )
+
+    def test_no_config_written_when_context_window_absent(self):
+        """run() must NOT write a config file when context_window is unset."""
+        agent = self._run_agent(context_window=None)
+        cfg_calls = self._config_calls(agent)
+        assert not cfg_calls, (
+            f"unexpected config write when context_window=None: {cfg_calls}"
+        )
 
 
 # ---------------------------------------------------------------------------

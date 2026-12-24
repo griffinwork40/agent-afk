@@ -247,6 +247,14 @@ export type OutputEvent =
        * enabling topology rendering. Present on 'started' events only.
        */
       parentToolUseId?: string;
+      /**
+       * True when the subagent technically succeeded but its output indicated
+       * it could not complete the task (scope_check refusal, Blocked terminal
+       * state). Present on 'succeeded' events only.
+       */
+      blocked?: true;
+      /** `<source>: <short reason>`; present only alongside `blocked: true`. */
+      blockedReason?: string;
     }
   // Background-job state marker (Wave 0-C). Surfaces job transitions
   // (started / completed / failed / cancelled / delivered) to live UIs

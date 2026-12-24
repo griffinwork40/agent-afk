@@ -108,6 +108,10 @@ export const MODEL_PRICING: ReadonlyMap<string, ModelPricing> = new Map<string, 
   // Opus 5. Cache reads are 0.05× base (not 0.1×), per footnote 2 on
   // https://platform.claude.com/docs/en/about-claude/pricing (verified 2026-09-23).
   ['claude-opus-5-5', { inputPerMTok: 4.0, outputPerMTok: 20.0, cacheWrite5mPerMTok: 5.0, cacheWrite1hPerMTok: 8.0, cacheReadPerMTok: 0.20 }],
+  // Claude Opus 5.6 (released 2026-12-21): "the same prices as Claude Opus 5.5"
+  // per models/opus-5-6/migration-guide (verified 2026-12-22). Not Fast-eligible
+  // on the Claude API (Fast is Google Cloud only), so FAST_ELIGIBLE_MODEL omits it.
+  ['claude-opus-5-6', { inputPerMTok: 4.0, outputPerMTok: 20.0, cacheWrite5mPerMTok: 5.0, cacheWrite1hPerMTok: 8.0, cacheReadPerMTok: 0.20 }],
   // Claude Fable 5 / 5.1: $10 input / $50 output. Fable 5.1 keeps the same
   // base and write rates as Fable 5 but drops cache reads to 0.025x ($0.25/MTok).
   ['claude-fable-5', { inputPerMTok: 10.0, outputPerMTok: 50.0, cacheWrite5mPerMTok: 12.50, cacheWrite1hPerMTok: 20.0, cacheReadPerMTok: 1.0 }],
@@ -196,11 +200,12 @@ const FAST_TIER_MULTIPLIER = 2;
  * models Anthropic actually serves on the Fast tier. Matches both the dateless
  * key (`claude-opus-5`, `claude-opus-5-5`) and dated wire ids via the
  * `(?:-|$)` boundary, which also stops `claude-opus-4-8` from matching a
- * hypothetical `claude-opus-4-80`. Any other model asked to price as `fast`
+ * hypothetical `claude-opus-4-80`. The `(?!-\d(?:-|$))` guard keeps a later
+ * minor version (`claude-opus-5-6`) from matching bare `5`. Any other model asked to price as `fast`
  * falls through to its standard rates rather than being billed 2× for a tier
  * it was never served on.
  */
-const FAST_ELIGIBLE_MODEL = /^claude-opus-(?:5(?:-5)?|4-8)(?:-|$)/;
+const FAST_ELIGIBLE_MODEL = /^claude-opus-(?:5-5|5(?!-\d(?:-|$))|4-8)(?:-|$)/;
 
 /**
  * Swap in a row's long-prompt rates when the call's total prompt exceeds the

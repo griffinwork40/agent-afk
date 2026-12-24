@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { CronScheduler } from './scheduler.js';
 import { enqueue } from './queue-store.js';
+import { resetUsageLedgerForTests } from '../usage/usage-ledger.js';
 import type { AgentConfig } from '../types.js';
 import type { AgentSession } from '../session/agent-session.js';
 
@@ -73,6 +74,15 @@ beforeEach(() => {
 // OS reaps anyway.
 afterEach(async () => {
   vi.useRealTimers();
+  // Close the usage-ledger kv.db handle opened during a pull tick.
+  // This fixture does NOT stub budget-gate.js, so evaluateBudgetGate runs for
+  // real on every agent-executor tick (including the cron tick in the
+  // elicitation tests). evaluateBudgetGate → collectUsage → readLedgerRecords
+  // → ledgerStore() opens state/kv/kv.db via StateStore. On Windows the SQLite
+  // handle must be released before rmSync can delete the temp dir (EBUSY).
+  // Same pattern as budget-gate.scheduler.test.ts and
+  // create-wired-executors.test.ts.
+  resetUsageLedgerForTests();
   rmSync(queueDir, { recursive: true, force: true });
   rmSync(telemetryDir, { recursive: true, force: true });
   if (savedAfkHome === undefined) delete process.env['AFK_HOME'];

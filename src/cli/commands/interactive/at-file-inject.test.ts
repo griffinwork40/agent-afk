@@ -139,11 +139,16 @@ describe('expandAtFileTokens — guards', () => {
     expect(r.warnings.some((w) => w.includes('directory'))).toBe(true);
   });
 
-  it('oversized file (> per-file cap) → warning, no block', () => {
+  it('oversized file (> per-file cap) → warning + model-visible note with path and size', () => {
     writeFileSync(join(tmpRoot, 'big.txt'), 'x'.repeat(AT_FILE_MAX_SIZE_BYTES + 1));
     const r = expandAtFileTokens('@big.txt', { rootDir: tmpRoot, ...ON });
-    expect(r.fileBlocks).toEqual([]);
     expect(r.warnings.some((w) => w.includes('too large'))).toBe(true);
+    // Model-visible note must be present (acceptance criterion #1).
+    expect(r.fileBlocks).toHaveLength(1);
+    const note = r.fileBlocks[0]!.text;
+    expect(note).toContain('@big.txt');
+    expect(note).toContain('100 KB');
+    expect(note).toContain('read_file');
   });
 
   it('cumulative budget: stops injecting once the 400 KB total is exceeded', () => {
@@ -155,8 +160,14 @@ describe('expandAtFileTokens — guards', () => {
       names.push(`@${name}`);
     }
     const r = expandAtFileTokens(names.join(' '), { rootDir: tmpRoot, ...ON });
-    expect(r.fileBlocks).toHaveLength(4);
+    // 4 real content blocks + 1 budget-exceeded note = 5 total.
+    expect(r.fileBlocks).toHaveLength(5);
     expect(r.warnings.some((w) => w.includes('budget'))).toBe(true);
+    // The 5th block must be a model-visible note (acceptance criterion #1).
+    const note = r.fileBlocks[4]!.text;
+    expect(note).toContain('@chunk4.txt');
+    expect(note).toContain('400 KB');
+    expect(note).toContain('read_file');
   });
 
   it('binary file (NUL byte) → warning, no block', () => {
@@ -166,12 +177,13 @@ describe('expandAtFileTokens — guards', () => {
     expect(r.warnings.some((w) => w.includes('binary'))).toBe(true);
   });
 
-  it('sensitive path (.ssh / private key) → warning, no block (not read)', () => {
+  it('sensitive path (.ssh / private key) → warning, NO model-visible note (acceptance criterion #2)', () => {
     const r = expandAtFileTokens('@~/.ssh/id_rsa', {
       rootDir: '/nonexistent-cwd',
       homeDir: tmpRoot,
       ...ON,
     });
+    // Sensitive skips must NEVER produce a model-visible block — the path must not be leaked.
     expect(r.fileBlocks).toEqual([]);
     expect(r.warnings.some((w) => w.includes('sensitive'))).toBe(true);
   });

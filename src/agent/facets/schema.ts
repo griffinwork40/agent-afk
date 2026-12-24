@@ -94,8 +94,12 @@ import { z } from 'zod';
  * as subagent spend when the process crashed (backstop seal), and
  * `total_cost_usd` no longer counts the last root cycle twice when a child
  * closure lands after the root's final closure.
+ *
+ * v17 (#6020): derivation only, no field added or removed. `underlying_goal`
+ * and `first_prompt` hold the whole first prompt; earlier versions silently
+ * cut both at 1,000 characters.
  */
-export const FACET_VERSION = 16;
+export const FACET_VERSION = 17;
 
 // ---------------------------------------------------------------------------
 // Input: the subset of StoredSession the deriver reads (local, layering-safe)

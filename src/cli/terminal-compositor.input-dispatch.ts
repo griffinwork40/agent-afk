@@ -115,7 +115,7 @@ export interface KeyDispatchHost {
   clipboardInFlight: boolean;
   /** Paint-clear notice surfaced when a clipboard probe found no image. */
   clipboardFailureMsg: string | null;
-  /** Transient Shift+Tab mode notice; cleared by the next other keystroke. */
+  /** Transient mode or copy-count notice; cleared by the next keystroke except Shift+Tab. */
   modeNotice: string | null;
   /** Image attachments accumulated this compose window (reassigned on submit). */
   attachments: ImageAttachment[];
