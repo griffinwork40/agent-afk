@@ -43,7 +43,7 @@ describe('deriveSessionFacet', () => {
   it('produces a schema-valid facet', () => {
     const facet = deriveSessionFacet(richSession());
     expect(SessionFacetSchema.safeParse(facet).success).toBe(true);
-    expect(facet.facet_version).toBe(16); // v16: crash and late-child cost split (#4912)
+    expect(facet.facet_version).toBe(17); // v17: whole first prompt, no 1,000-char cut (#6020)
     expect(facet.derived_from).toBe('afk-session');
   });
 

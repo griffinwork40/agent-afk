@@ -17,6 +17,7 @@ import { palette } from '../../palette.js';
 import {
   scoredEpisodes,
   formatEpisodeForRecall,
+  fitsEpisodeBudget,
   getCurrentBranch,
   getRecentlyModifiedFiles,
   EPISODE_RECALL_CAP,
@@ -77,17 +78,24 @@ export const recallCmd: SlashCommand = {
       return 'continue';
     }
 
-    // Cap marker: first EPISODE_RECALL_CAP would be injected by AFK_EPISODE_RECALL=1.
+    // Mirror injectEpisodeRecall: the first EPISODE_RECALL_CAP matching episodes
+    // that fit the token budget on their own would be injected.
+    const injectable = new Set(
+      visible
+        .filter(({ ep, score }) => score > 0 && fitsEpisodeBudget(ep))
+        .slice(0, EPISODE_RECALL_CAP)
+        .map(({ ep }) => ep.id),
+    );
     for (let i = 0; i < visible.length; i++) {
       const { ep, score } = visible[i]!;
-      const wouldInject = score > 0 && i < EPISODE_RECALL_CAP;
+      const wouldInject = injectable.has(ep.id);
       const scoreLabel = score > 0
         ? palette.warning(`score=${score}`)
         : palette.dim(`score=${score}`);
       const injectLabel = wouldInject
         ? palette.brand('  ✓ would inject')
         : score > 0
-          ? palette.dim('  (above cap)')
+          ? palette.dim(fitsEpisodeBudget(ep) ? '  (above cap)' : '  (too large, skipped)')
           : palette.dim('  (score=0, skipped)');
 
       ctx.out.line(`  ${palette.bold(`[${i + 1}]`)} ${scoreLabel}${injectLabel}`);
@@ -104,11 +112,11 @@ export const recallCmd: SlashCommand = {
 
     ctx.out.line(divider(undefined, 60));
 
-    const injectCount = Math.min(visible.filter(({ score }) => score > 0).length, EPISODE_RECALL_CAP);
+    const injectCount = injectable.size;
     if (injectCount > 0) {
       ctx.out.info(`${injectCount} episode(s) would be injected by AFK_EPISODE_RECALL=1`);
     } else {
-      ctx.out.warn('0 episodes would be injected (no candidates score > 0)');
+      ctx.out.warn('0 episodes would be injected (no matching candidate fits)');
     }
     if (hiddenCount > 0) {
       ctx.out.line(palette.dim(`  ${hiddenCount} zero-score episode(s) hidden — run /recall --all to show them`));

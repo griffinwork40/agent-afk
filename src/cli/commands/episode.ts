@@ -283,7 +283,7 @@ export function registerEpisodeCommand(program: Command): void {
         // for `afk chat` sessions — those produce empty episodes.
         if (episode.goal === 'Unknown goal') {
           process.stderr.write(
-            `Warning: episode for ${resolvedId} has no goal or narrative.\n` +
+            `Warning: episode for ${resolvedId} has no goal.\n` +
             `The session ID may be a witness label that differs from the runtime ID.\n` +
             `Try passing the runtime session ID directly.\n`,
           );
@@ -297,9 +297,6 @@ export function registerEpisodeCommand(program: Command): void {
           `${palette.dim('outcome:')}  ${episode.outcome}`,
           ...(episode.tags.length > 0
             ? [`${palette.dim('tags:')}     ${episode.tags.join(', ')}`]
-            : []),
-          ...(episode.narrative
-            ? [`\n${palette.dim('narrative:')} ${episode.narrative}`]
             : []),
           '',
         ].join('\n'));

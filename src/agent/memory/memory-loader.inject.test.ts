@@ -329,6 +329,36 @@ describe('injectEpisodeRecall', () => {
     expect(separatorCount).toBeLessThanOrEqual(1);
   });
 
+  // ── 7b. Skips an episode that exceeds the cap by itself (#6020) ───────────
+
+  it('skips oversized episodes and injects the next-best one instead', () => {
+    const branch = getCurrentBranchSync();
+    if (!branch) return;
+
+    mockEnv['AFK_EPISODE_RECALL'] = '1';
+    // All score equally and ties go to the newest, so three oversized episodes
+    // would fill every recall slot ahead of the small one.
+    storeEpisode(store, ['src/a.ts'], branch, 'small episode');
+    for (let i = 0; i < 3; i++) {
+      storeEpisode(store, ['src/b.ts'], branch, `HUGE ${'x'.repeat(30_000)}`);
+    }
+
+    const recall = injectEpisodeRecall(makeConfig(), tmpDir, process.cwd(), store).episodeRecall;
+    expect(recall).toContain('small episode');
+    expect(recall).not.toContain('HUGE');
+  });
+
+  it('injects nothing when the only matching episode is oversized', () => {
+    const branch = getCurrentBranchSync();
+    if (!branch) return;
+
+    mockEnv['AFK_EPISODE_RECALL'] = '1';
+    storeEpisode(store, ['src/b.ts'], branch, `HUGE ${'x'.repeat(30_000)}`);
+
+    const config = makeConfig();
+    expect(injectEpisodeRecall(config, tmpDir, process.cwd(), store)).toBe(config);
+  });
+
   // ── 8. Does not mutate original config ────────────────────────────────────
 
   it('does not mutate the original config object', () => {

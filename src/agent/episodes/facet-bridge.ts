@@ -57,12 +57,6 @@ export function buildEpisodeFromFacet(sessionId: string): EpisodeRecord | null {
     // Tags from goal_categories keys
     const tags = Object.keys(facet.goal_categories).slice(0, 5);
 
-    // Narrative: deterministic combination of goal + approach + outcome.
-    // No write-time truncation — length limits live in the reader (writer.ts
-    // sanitizeNarrative caps with a visible headAndTail marker, not a silent
-    // slice). See #6020.
-    const narrative = [goal, approach, outcome].join('. ') + '.';
-
     return {
       sessionId,
       // source: read from the facet's first-class surface field (#4645).
@@ -85,7 +79,6 @@ export function buildEpisodeFromFacet(sessionId: string): EpisodeRecord | null {
       openQuestions: [],
       filesKey: facet.evidence_pointers.slice(0, 5),
       tags,
-      narrative,
       synthesizedAt: new Date().toISOString(),
     };
   } catch {

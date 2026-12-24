@@ -64,7 +64,7 @@ export interface IngestResult {
  *   open: <text>              (optional)
  *   files: <csv>              (optional)
  *   tags: <csv>               (optional)
- *   narrative: <text>         (optional)
+ *   narrative: <text>         (legacy; no longer written, see #6020)
  *   synthesized: <iso-ts>
  *
  * Multi-line values: continuation lines (lines that do NOT start with a
@@ -118,7 +118,12 @@ export function parseEpisodeContent(
   }
 
   const goal = fields['goal'] ?? '';
-  const narrative = fields['narrative'] ?? '';
+  // Episodes written since #6020 have no `narrative:` line because it only
+  // repeated goal/approach/outcome. Goal has its own column, so keep the other
+  // two searchable through the narrative column.
+  const narrative =
+    fields['narrative'] ??
+    [fields['approach'], fields['outcome']].filter(Boolean).join('. ');
   const synthesizedAt = fields['synthesized'] ?? '';
   const tags = fields['tags']
     ? fields['tags'].split(',').map((t) => t.trim()).filter(Boolean)

@@ -142,16 +142,6 @@ describe('buildEpisodeFromFacet', () => {
     expect(ep!.tags).toContain('security');
   });
 
-  it('produces a narrative combining goal, approach, and outcome', async () => {
-    vi.doMock('../facets/store.js', () => ({
-      getOrDeriveFacet: () => makeFacet(),
-    }));
-    const { buildEpisodeFromFacet } = await import('./facet-bridge.js');
-    const ep = buildEpisodeFromFacet('test-session-abc');
-    expect(ep!.narrative).toContain('Refactor the auth module');
-    expect(ep!.narrative).toContain('Auth module refactored');
-  });
-
   it('returns null when facet is null', async () => {
     vi.doMock('../facets/store.js', () => ({
       getOrDeriveFacet: () => null,
@@ -241,30 +231,17 @@ describe('buildEpisodeFromFacet', () => {
     expect(ep?.source).toBe('cli');
   });
 
-  // --- narrative fields not cut at 100 chars at write time (#6020) ---
+  // --- fields are stored whole (#6020) ---
 
-  it('narrative fields are not truncated at 100 chars (#6020)', async () => {
-    // Previously each of goal/approach/outcome was sliced to 100 chars before
-    // being joined into the narrative. The full text must now appear in the
-    // narrative so readers receive complete information.
-    const longGoal = 'G'.repeat(300);
-    const longOutcome = 'O'.repeat(300);
+  it('keeps a 3000-char goal whole through episode formatting (#6020)', async () => {
+    const longGoal = 'G'.repeat(3000);
     vi.doMock('../facets/store.js', () => ({
-      getOrDeriveFacet: () => makeFacet({
-        underlying_goal: longGoal,
-        primary_success: longOutcome,
-        skills: [],
-        commands: [],
-        tool_counts: {},
-      }),
+      getOrDeriveFacet: () => makeFacet({ underlying_goal: longGoal }),
     }));
     const { buildEpisodeFromFacet } = await import('./facet-bridge.js');
+    const { formatEpisodeContent } = await import('./writer.js');
     const ep = buildEpisodeFromFacet('test-session-abc');
-    expect(ep).not.toBeNull();
-    // goal field must be the full 300-char string
-    expect(ep!.goal).toHaveLength(300);
-    // narrative must contain the full goal (not truncated to 100)
-    expect(ep!.narrative).toContain(longGoal);
-    expect(ep!.narrative).toContain(longOutcome);
+    expect(ep!.goal).toBe(longGoal);
+    expect(formatEpisodeContent(ep!).split('\n')).toContain(`goal: ${longGoal}`);
   });
 });

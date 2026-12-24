@@ -8,7 +8,7 @@
  * Derivation tiers:
  *   - MECHANICAL (exact): tool_counts, tool_errors/categories, world_changes,
  *     durations, message counts, subagent invocations, evidence pointers.
- *   - SEMANTIC (heuristic, v1): underlying_goal (= first prompt, capped),
+ *   - SEMANTIC (heuristic, v1): underlying_goal (= first prompt),
  *     goal_categories, session_type, brief_summary, outcome, primary_success.
  *     `decisions` is intentionally empty in v1 — it needs an LLM digest pass.
  */
