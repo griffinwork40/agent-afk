@@ -63,6 +63,7 @@ export function makeForwardHandler(skill: DiscoveredSkill, flags?: readonly stri
       ctx: SlashContext,
       args: string,
       attachments?: readonly ImageAttachment[],
+      rawInput?: string,
     ): Promise<SlashResult> {
       // `/review --post <github|telegram>` — parsed here at the dispatch layer
       // and stripped from the args BEFORE they reach the (read-only) review
@@ -121,6 +122,7 @@ export function makeForwardHandler(skill: DiscoveredSkill, flags?: readonly stri
           skillName: skill.name,
           skillMeta,
           args: dispatchArgs,
+          rawInput,
           attachments,
           // SkillPreflight — runtime-owned context gathering, runs inside
           // the armed renderer. Symmetric with makeImmediateHandler

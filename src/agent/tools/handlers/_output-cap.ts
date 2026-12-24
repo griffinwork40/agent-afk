@@ -105,6 +105,14 @@ export function headAndTail(text: string, maxBytes: number): string {
 }
 
 /**
+ * Maximum bytes returned to the model for a single session goal / first-prompt
+ * field (memory_search results of type `session` or category `episode`, and
+ * get_facet `underlying_goal` / `first_prompt`). Goals are stored whole; this
+ * limit applies only at read time so the model context stays bounded.
+ */
+export const GOAL_FIELD_CAP_BYTES = 8_000;
+
+/**
  * Cap arbitrary tool output for model consumption. Returns the capped
  * `content` (head+tail when over budget) and a `truncated` flag callers plumb
  * into `ToolResult.truncated` — the structured signal non-model consumers

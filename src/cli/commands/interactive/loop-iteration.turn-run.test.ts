@@ -48,8 +48,12 @@ vi.mock('../../code-block-register.js', () => ({
   resetCodeBlockRegister: vi.fn(),
 }));
 
-vi.mock('./loop-iteration.injections.js', () => ({
-  markPresenceTurn: vi.fn(),
+const setPresenceTurnState = vi.hoisted(() => vi.fn(async () => {}));
+const setPresenceActivityPromptHead = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('../../../agent/awareness/presence.peer.js', () => ({ setPresenceTurnState }));
+vi.mock('../../../agent/awareness/presence.activity.js', () => ({
+  setPresenceActivityPromptHead,
+  setPresenceActivityTurnEnd: vi.fn(async () => {}),
 }));
 
 vi.mock('../../session-store.js', () => ({
@@ -444,4 +448,30 @@ describe('runOneTurn — resumed-session first-turn context refresh (#5800)', ()
     expect(refreshSpy).toHaveBeenCalled();
     expect(onTurnSpy).not.toHaveBeenCalled();
   });
+});
+
+it.each(['interrupt', 'throw'] as const)('clears normal turn presence after %s without onAfterTurn', async (exit) => {
+  pauseCheckSpy.mockResolvedValue(undefined);
+  setPresenceTurnState.mockClear();
+  setPresenceActivityPromptHead.mockClear();
+  const ctx = makeCtx(makeAbortSignal());
+  delete ctx.stats.sessionId;
+  let resolveInit!: (metadata: { sessionId: string }) => void;
+  const initialized = new Promise<{ sessionId: string }>((resolve) => { resolveInit = resolve; });
+  Object.assign(ctx.session.current, { sessionId: undefined, waitForInitialization: () => initialized });
+  vi.mocked(runTurn).mockImplementationOnce(async () => {
+    resolveInit({ sessionId: 'first' });
+    await initialized;
+    expect(setPresenceActivityPromptHead).toHaveBeenCalledWith('first', 'typed text');
+    expect(setPresenceTurnState.mock.calls).toEqual([['first', 'busy']]);
+    if (exit === 'throw') throw new Error('stream failed');
+  });
+  const turn = runOneTurn(
+    'injected context plus typed text', [], ctx, makeTurnState(), asFooter(makeFooter()),
+    makeTranscript() as unknown as TranscriptHandle, makeSurface() as unknown as InputSurface,
+    vi.fn(), undefined, [false], 'typed text',
+  );
+  if (exit === 'throw') await expect(turn).rejects.toThrow('stream failed');
+  else await turn;
+  expect(setPresenceTurnState.mock.calls).toEqual([['first', 'busy'], ['first', 'idle']]);
 });

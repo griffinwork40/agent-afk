@@ -12,6 +12,7 @@ import { mkdirSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getFacetHandler } from './get-facet.js';
+import { GOAL_FIELD_CAP_BYTES } from './_output-cap.js';
 import { writeRecord } from '../../outcomes/store.js';
 import type { VerifiedOutcome } from '../../outcomes/schema.js';
 import type { ToolHandlerContext } from '../types.js';
@@ -456,6 +457,40 @@ describe('getFacetHandler – "current" / "self" resolution', () => {
     const parsed = JSON.parse(result.content as string) as Record<string, unknown>;
     // Must resolve to the existing session via latest fallback
     expect(parsed['session_id']).toBe('sess-latest-fallback');
+  });
+
+  // --- goal-field cap (#6020) ---
+
+  it('caps underlying_goal and first_prompt to GOAL_FIELD_CAP_BYTES in returned output', async () => {
+    // The facet is derived from the sidecar. We write a sidecar whose turns
+    // contain a very long first user message so the derived facet's
+    // underlying_goal / first_prompt fields exceed the cap. The handler must
+    // cap them without mutating the cached facet.
+    const longPrompt = 'G'.repeat(GOAL_FIELD_CAP_BYTES + 1000);
+    const sidecar = {
+      sessionId: 'sess-long-goal',
+      model: 'claude-3-5-sonnet',
+      startedAt: Date.now() - 5000,
+      savedAt: Date.now(),
+      totalTurns: 1,
+      turns: [{ user: longPrompt, assistant: 'ok', toolEvents: [] }],
+    };
+    writeFileSync(
+      join(tmpRoot, 'state', 'sessions', 'sess-long-goal.json'),
+      JSON.stringify(sidecar),
+      'utf-8',
+    );
+
+    const result = await getFacetHandler({ session: 'sess-long-goal' }, ABORT);
+    expect(result.isError).toBeFalsy();
+    const parsed = JSON.parse(result.content as string) as Record<string, unknown>;
+
+    // Both goal fields must be capped in the returned JSON.
+    for (const field of ['underlying_goal', 'first_prompt'] as const) {
+      const v = String(parsed[field]);
+      expect(v).toContain('bytes truncated');
+      expect(Buffer.byteLength(v, 'utf8')).toBeLessThanOrEqual(GOAL_FIELD_CAP_BYTES);
+    }
   });
 
   it('"current" resolves correctly when SDK id differs from sidecar filename stem', async () => {

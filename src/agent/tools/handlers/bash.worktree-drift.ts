@@ -151,8 +151,22 @@ function destination(state: ShellState, cmd: string, dir: string | undefined): C
     return unresolved(`${cmd} ${dir}`);
   }
   const targets = state.cwds.map(cwd => physicalPath(cwd, dir));
+  // On win32 the tokenizer treats `\` as a path separator (Windows shells), but
+  // Git Bash reads it as a POSIX escape character, so `.\\.` means `..` there.
+  // Resolve the word both ways and deny if EITHER interpretation leaves the
+  // checkout — checking only the separator form allows `cd .\.` to bypass the
+  // guard on a Git Bash host. (#5967 item 2)
+  const extraTargets: string[] = [];
+  if (process.platform === 'win32' && dir.includes('\\')) {
+    // POSIX interpretation: `\X` → `X` (drop the backslash, keep the next char).
+    const posixDir = dir.replace(/\\(.)/g, '$1');
+    if (posixDir !== dir) {
+      for (const cwd of state.cwds) extraTargets.push(physicalPath(cwd, posixDir));
+    }
+  }
+  const allTargets = extraTargets.length > 0 ? [...targets, ...extraTargets] : targets;
   // `cd missing` fails and stays put; a target created by an unparsed command may succeed.
-  return targets.every(exists) ? targets : [...state.cwds, ...targets];
+  return allTargets.every(exists) ? allTargets : [...state.cwds, ...allTargets];
 }
 
 function changeDir(checkout: string, state: ShellState, cmd: string, dir: string | undefined): string | undefined {
@@ -244,9 +258,22 @@ function checkScript(command: string, checkout: string, cwd: string): string | u
   };
   const parents: ShellState[] = [];
   let afterAndOr = false;
+  // Parallel to state.skipped: true when that snapshot was pushed by `||`
+  // (the or-branch fires on failure of the preceding command, so the following
+  // command may run from the pre-operator state). False for `&&` (the following
+  // command only runs when the preceding one succeeded — state is deterministic).
+  let skippedFromOr: boolean[] = [];
   for (const words of tokenizeSegments(command, { literalPaths: true, subshells: true })) {
     if (words === '&&' || words === '||') {
-      state.skipped.push({ cwds: state.cwds, oldpwd: state.oldpwd, dirs: [...state.dirs] });
+      // Push a snapshot that captures the full union of everything reachable up
+      // to this operator, so that a later `||` successor command's check can
+      // widen to it. (#5967 item 1)
+      const mergedCwds = union([state.cwds, ...state.skipped.map(s => s.cwds)]);
+      const mergedOldpwds = [state.oldpwd, ...state.skipped.map(s => s.oldpwd)];
+      const mergedOldpwd = mergedOldpwds.some(o => o === undefined)
+        ? undefined : union(mergedOldpwds as Cwds[]);
+      state.skipped.push({ cwds: mergedCwds, oldpwd: mergedOldpwd, dirs: [...state.dirs] });
+      skippedFromOr.push(words === '||');
       state.cond = true;
       afterAndOr = true;
       continue;
@@ -257,6 +284,7 @@ function checkScript(command: string, checkout: string, cwd: string): string | u
         ...state, dirs: [...state.dirs], vars: new Map(state.vars),
         skipped: [], tentative: [], baseCond: state.cond,
       };
+      skippedFromOr = [];
       afterAndOr = false;
       continue;
     }
@@ -264,12 +292,38 @@ function checkScript(command: string, checkout: string, cwd: string): string | u
       const child = state;
       state = parents.pop() ?? state;
       if (state !== child) state.tentative.push(...child.tentative);
+      skippedFromOr = [];
       afterAndOr = false;
       continue;
     }
     if (!afterAndOr) {
+      skippedFromOr = [];
       const denial = endList(state);
       if (denial) return denial;
+    } else {
+      // A command following `||` can run from the pre-operator state (when the
+      // preceding command failed). The last snapshot holds the full union of
+      // states reachable before that `||`, so we widen state.cwds for this
+      // check. We do NOT widen after a plain `&&`: the predecessor definitely
+      // ran and succeeded, so the current state is deterministic. (#5967 item 1)
+      //
+      // We also widen after `&&` when ANY earlier snapshot in the same list
+      // came from `||`: `true || cd src && git` — git follows `&&`, but `||`
+      // earlier in the list may have caused cd src to be skipped, so the shell
+      // could still be at the pre-`||` position when git runs.
+      const needsWiden = skippedFromOr.some(Boolean) && state.skipped.length > 0;
+      if (needsWiden) {
+        const savedCwds = state.cwds;
+        const lastSkip = state.skipped[state.skipped.length - 1]!;
+        const widened = union([state.cwds, lastSkip.cwds]);
+        state.cwds = widened;
+        afterAndOr = false;
+        const denial = checkSegment(checkout, state, words);
+        // Restore if checkSegment did not move the shell (git, mkdir, etc.).
+        if (state.cwds === widened) state.cwds = savedCwds;
+        if (denial) return denial;
+        continue;
+      }
     }
     afterAndOr = false;
     const denial = checkSegment(checkout, state, words);
