@@ -11,10 +11,16 @@
  * piped/non-TTY output stays full-width.
  */
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { emitMarkdown } from './stream-renderer-orchestrator-emit.js';
 import { displayWidth } from '../display.js';
 import { DEFAULT_TEXT_MEASURE } from '../render/measure.js';
+import {
+  enableCodeBlockRegister,
+  disableCodeBlockRegister,
+  resetCodeBlockRegister,
+  getCodeBlocks,
+} from '../code-block-register.js';
 import type { Writer } from '../slash/types.js';
 
 function captureWriter(): { lines: string[]; out: Writer } {
@@ -41,7 +47,14 @@ describe('emitMarkdown width capping', () => {
   const origColumns = Object.getOwnPropertyDescriptor(process.stdout, 'columns');
   const origIsTTY = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
 
+  beforeEach(() => {
+    disableCodeBlockRegister();
+    resetCodeBlockRegister();
+  });
+
   afterEach(() => {
+    disableCodeBlockRegister();
+    resetCodeBlockRegister();
     if (origColumns) Object.defineProperty(process.stdout, 'columns', origColumns);
     if (origIsTTY) Object.defineProperty(process.stdout, 'isTTY', origIsTTY);
   });
@@ -93,5 +106,22 @@ describe('emitMarkdown width capping', () => {
     // Non-TTY preserves the historical behavior: the table renders at its
     // natural width, so at least one row exceeds the 38-col TTY budget.
     expect(lines.some((line) => displayWidth(line) > 38)).toBe(true);
+  });
+
+  it('passes isCommit: true — emitMarkdown registers code blocks and emits /cp 1 hint', () => {
+    // emitMarkdown is the non-streamed fallback path. It must call
+    // renderMarkdownToTerminal with isCommit: true so that fenced code blocks
+    // are registered and /cp N hints appear — same as the streaming commit path.
+    enableCodeBlockRegister();
+    const { lines, out } = captureWriter();
+    emitMarkdown('```bash\necho hello\n```', out);
+
+    // The register must contain exactly one code block.
+    expect(getCodeBlocks()).toHaveLength(1);
+    expect(getCodeBlocks()[0]?.text).toBe('echo hello');
+
+    // The rendered output must include the /cp 1 hint somewhere.
+    const joined = lines.join('\n');
+    expect(joined).toContain('/cp 1');
   });
 });

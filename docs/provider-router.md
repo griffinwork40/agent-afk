@@ -10,7 +10,7 @@ In an interactive session you can switch across provider families mid-conversati
 ```
 afk                      # starts on the default (e.g. a Claude model → anthropic)
 > /model gpt-5.5         # next turn routes to openai-compatible
-> /model sonnet          # next turn routes back to anthropic-direct
+> /model sonnet          # next turn routes back to anthropic
 ```
 
 Subagents already routed per-model at dispatch; this brings the same behavior to

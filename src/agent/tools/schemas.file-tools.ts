@@ -80,7 +80,7 @@ export const extractDocumentTool: AnthropicToolDef = {
     'Use this when read_file reports "File appears to be binary" on a document you need to read. ' +
     'Returns plain text extracted from the document. ' +
     'Security: 4 MB decompression cap, zip-slip path containment, no shell execution. ' +
-    'Output is capped at 512 KB of text; larger documents are truncated with a marker.',
+    'Output is capped at 512 KB of text; larger documents are truncated with a marker showing how many bytes were elided.',
   input_schema: {
     type: 'object',
     properties: {

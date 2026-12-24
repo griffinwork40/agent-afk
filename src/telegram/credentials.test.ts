@@ -33,9 +33,9 @@ afterEach(() => {
 });
 
 describe('isOpenAiRoutedProvider', () => {
-  it('covers both the current and the legacy provider name', () => {
+  it('returns true for the canonical name and accepted legacy aliases', () => {
     expect(isOpenAiRoutedProvider('openai-compatible')).toBe(true);
-    expect(isOpenAiRoutedProvider('openai-codex')).toBe(true);
+    expect(isOpenAiRoutedProvider('openai')).toBe(true); // alias via normalizeProviderId
     expect(isOpenAiRoutedProvider('anthropic')).toBe(false);
   });
 });
@@ -106,7 +106,7 @@ describe('planTelegramCredential — OpenAI-routed models', () => {
   });
 
   it('falls back to CODEX_API_KEY', () => {
-    const plan = planTelegramCredential('openai-codex', { codexApiKey: 'sk-codex' });
+    const plan = planTelegramCredential('openai-compatible', { codexApiKey: 'sk-codex' });
     expect(plan.kind === 'openai' && plan.notices[0]).toContain('OPENAI_API_KEY / CODEX_API_KEY');
   });
 

@@ -250,6 +250,11 @@ describe('bashCheckoutDenial directory-state uncertainty', () => {
     process.platform === 'win32' ? 'cd src\\..\\..' : 'c\\d ..',
     'false && cd src; git -C .. status',
     'false || cd src; git -C .. status',
+    // #5967 item 1: and-or list cd bypass — the conditional cd must not be assumed
+    // to have moved the shell when a later command in the same list runs.
+    'false && cd src || git -C .. status',
+    'true || cd src && git -C .. status',
+    'false && cd src || cd ..; git status',
   ])('denies %s', command => {
     expect(bashCheckoutDenial(command, ctx)).toContain('isolated worktree');
   });

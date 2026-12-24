@@ -24,7 +24,6 @@ function makeEpisode(overrides: Partial<EpisodeRecord> = {}): EpisodeRecord {
     openQuestions: [],
     filesKey: [],
     tags: ['refactor'],
-    narrative: 'Refactored auth.',
     synthesizedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
   };
@@ -49,7 +48,7 @@ describe('synthesizeAndWriteEpisode — happy path', () => {
     const mockWrite = vi.fn().mockResolvedValue(undefined);
 
     vi.doMock('./facet-bridge.js', () => ({ buildEpisodeFromFacet: mockBuild }));
-    vi.doMock('./writer.js', () => ({ writeEpisode: mockWrite, formatEpisodeContent: vi.fn(), sanitizeNarrative: vi.fn() }));
+    vi.doMock('./writer.js', () => ({ writeEpisode: mockWrite, formatEpisodeContent: vi.fn() }));
 
     const { synthesizeAndWriteEpisode } = await import('./index.js');
     const result = await synthesizeAndWriteEpisode('test-session-123');
@@ -70,7 +69,7 @@ describe('synthesizeAndWriteEpisode — null gate', () => {
     const mockWrite = vi.fn();
 
     vi.doMock('./facet-bridge.js', () => ({ buildEpisodeFromFacet: mockBuild }));
-    vi.doMock('./writer.js', () => ({ writeEpisode: mockWrite, formatEpisodeContent: vi.fn(), sanitizeNarrative: vi.fn() }));
+    vi.doMock('./writer.js', () => ({ writeEpisode: mockWrite, formatEpisodeContent: vi.fn() }));
 
     const { synthesizeAndWriteEpisode } = await import('./index.js');
     const result = await synthesizeAndWriteEpisode('empty-sess');
@@ -85,7 +84,7 @@ describe('synthesizeAndWriteEpisode — null gate', () => {
     const mockWrite = vi.fn();
 
     vi.doMock('./facet-bridge.js', () => ({ buildEpisodeFromFacet: mockBuild }));
-    vi.doMock('./writer.js', () => ({ writeEpisode: mockWrite, formatEpisodeContent: vi.fn(), sanitizeNarrative: vi.fn() }));
+    vi.doMock('./writer.js', () => ({ writeEpisode: mockWrite, formatEpisodeContent: vi.fn() }));
 
     const { synthesizeAndWriteEpisode } = await import('./index.js');
     const result = await synthesizeAndWriteEpisode('thin-sess');

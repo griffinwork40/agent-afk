@@ -12,6 +12,7 @@ import { ProcessJobNotifier } from './process-job-notifier.js';
 import { buildAndWirePeerNotifier } from './footer-subsystems.peer.js';
 import { setShellPassthrough } from '../../slash/commands/sh.js';
 import { setShProcessJobs } from '../../slash/commands/sh.process-jobs.js';
+import { setPendingWorkProvider } from '../../slash/commands/global-wiring.js';
 import type { TurnState } from './repl-loop-shared.js';
 import { startFooterPainters } from './footer-painters.js';
 import { createAdvisoryNotices } from './advisories.js';
@@ -140,6 +141,16 @@ export function setupFooterSubsystems(
   const bgResultNotifier = new BgResultNotifier(ctx.backgroundRegistry, ctx.detachRegistry, () => ctx.stats.sessionId);
   // Expose buffer reset so the /resume swap path can drop outgoing-session jobs.
   ctx.clearBgResultBuffer = () => bgResultNotifier.reset();
+  const peerNotifier = buildAndWirePeerNotifier(ctx);
+  const processJobNotifier = ctx.processJobs !== undefined ? new ProcessJobNotifier(ctx.processJobs) : undefined;
+  // Wire the pending-work banner for the global chat view. Teardown (detach) is
+  // written before setup (the notifiers above) per TUI code rule; this call is
+  // setup of the cross-module binding, placed after all three notifiers exist.
+  setPendingWorkProvider(() =>
+    bgResultNotifier.hasPendingInjections() ||
+    processJobNotifier?.hasPendingInjections() === true ||
+    peerNotifier.hasPendingInjections(),
+  );
   return {
     contextPane,
     bgStatusBar,
@@ -148,8 +159,8 @@ export function setupFooterSubsystems(
     healthRail,
     verdictLedger,
     shellPassthrough,
-    bgResultNotifier, peerNotifier: buildAndWirePeerNotifier(ctx),
-    processJobNotifier: ctx.processJobs !== undefined ? new ProcessJobNotifier(ctx.processJobs) : undefined,
+    bgResultNotifier, peerNotifier,
+    processJobNotifier,
     advisoryNotices: createAdvisoryNotices(() => ctx.stats.cwd ?? process.cwd()),
   };
 }

@@ -295,13 +295,20 @@ export function expandAtFileTokens(
       continue;
     }
     if (stat.size > AT_FILE_MAX_SIZE_BYTES) {
-      warnings.push(
-        `@${rawPath}: too large (${Math.round(stat.size / 1024)} KB > 100 KB), skipped`,
-      );
+      const kb = Math.round(stat.size / 1024);
+      warnings.push(`@${rawPath}: too large (${kb} KB > 100 KB), skipped`);
+      fileBlocks.push({
+        type: 'text',
+        text: `[@${rawPath} not attached: ${kb} KB exceeds the 100 KB inline limit; use read_file to read it]`,
+      });
       continue;
     }
     if (totalBytes + stat.size > AT_FILE_TOTAL_MAX_BYTES) {
       warnings.push(`@${rawPath}: 400 KB total injection budget exceeded, skipped`);
+      fileBlocks.push({
+        type: 'text',
+        text: `[@${rawPath} not attached: 400 KB per-turn injection budget exceeded; use read_file to read it]`,
+      });
       continue;
     }
 

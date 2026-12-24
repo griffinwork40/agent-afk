@@ -652,6 +652,21 @@ describe('presence write serialization', () => {
     expect(await readPresenceFiles()).toHaveLength(0);
   });
 
+  it('patchPresenceFile does not recreate a file deleted between its read and write (no-resurrection)', async () => {
+    const { writePresenceFile, patchPresenceFile, readPresenceFiles } =
+      await getPresenceMod();
+    const sessionId = 'race-patch-no-resurrect';
+    await writePresenceFile(mkInfo({ sessionId }));
+
+    // Delete after the read but before the patch can commit.
+    const { getPresenceDir } = await import('../../paths.js');
+    await patchPresenceFile(sessionId, () => {
+      fs.unlinkSync(path.join(getPresenceDir(), `${sessionId}.json`));
+    });
+
+    expect(await readPresenceFiles()).toHaveLength(0);
+  });
+
   it('serializes per session, so one session does not swallow another\'s write', async () => {
     const { writePresenceFile, setPresenceBlocked, readPresenceFiles } = await getPresenceMod();
     await writePresenceFile(mkInfo({ sessionId: 'race-5a' }));

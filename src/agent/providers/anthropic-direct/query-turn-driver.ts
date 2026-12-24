@@ -209,9 +209,10 @@ function beginTurnWriter(
 }
 
 /**
- * Tear down the per-turn checkpoint registry (called on completion and in the
- * turn finally block). Records post-turn hashes once (endCheckpointTurn is
- * idempotent per registry).
+ * Tear down the per-turn checkpoint registry (called before any terminal event
+ * — `turn.completed` or `error` — and again in the turn's `finally` as a
+ * backstop). Records post-turn hashes once (endCheckpointTurn is idempotent
+ * per registry).
  */
 function endTurnCheckpoint(ctx: TurnDriverContext, checkpoint: FileCheckpointRegistry | undefined): void {
   if (!ctx.state.enableFileCheckpointing) return;
