@@ -1193,11 +1193,6 @@
     },
     {
       "kind": "env",
-      "name": "AFK_DISABLE_BASH_INTERPRETER_GUARD",
-      "source": "src/config/env.model.ts"
-    },
-    {
-      "kind": "env",
       "name": "AFK_DISABLE_PATH_APPROVAL",
       "source": "src/config/env.model.ts"
     },
@@ -1290,11 +1285,6 @@
       "kind": "env",
       "name": "AFK_FILE_CHECKPOINT_RETENTION_DISABLE",
       "source": "src/config/env.file-checkpoint.ts"
-    },
-    {
-      "kind": "env",
-      "name": "AFK_FORCE_BASH_INTERPRETER_GUARD",
-      "source": "src/config/env.model.ts"
     },
     {
       "kind": "env",

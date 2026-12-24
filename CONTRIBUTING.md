@@ -4,7 +4,7 @@ Thanks for your interest in contributing! Here's everything you need to get star
 
 ## Prerequisites
 
-- **Node.js ≥ 20** (check: `node --version`)
+- **Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`** (check with `node --version`). See [development prerequisites](docs/development.md) for details.
 - **pnpm only** — the lockfile is pnpm-specific; npm/yarn are not supported
 
 ## Dev loop

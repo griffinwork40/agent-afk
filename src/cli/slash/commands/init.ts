@@ -50,7 +50,7 @@ export const initCmd: SlashCommand = {
   name: '/init',
   summary: 'Scan project and generate AFK.md',
   hint: 'When you\'re in a fresh repo and want the model to bootstrap an AFK.md system prompt that captures conventions, commands, and architecture.',
-  async handler(ctx, args) {
+  async handler(ctx, args, _attachments, rawInput) {
     const afkMdPath = resolve(process.cwd(), 'AFK.md');
     const claudeMdPath = resolve(process.cwd(), 'CLAUDE.md');
 
@@ -115,6 +115,7 @@ These existing agent-instruction sources were found: ${list}. Read each and inco
     });
 
     const endTitleTurn = ctx.startTitleTurn?.();
+    const endPresenceTurn = ctx.startPresenceTurn?.(rawInput ?? ('/init' + (args ? ' ' + args : '')));
     try {
       await renderer.arm();
       await runWithSink(renderer.sink, async () => {
@@ -126,8 +127,12 @@ These existing agent-instruction sources were found: ${list}. Read each and inco
       ctx.out.line();
       ctx.out.error(`init failed: ${errorMessage(err)}`);
     } finally {
-      endTitleTurn?.();
-      await renderer.dispose();
+      try {
+        endTitleTurn?.();
+        await renderer.dispose();
+      } finally {
+        endPresenceTurn?.();
+      }
     }
 
     return 'continue';

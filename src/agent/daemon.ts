@@ -157,6 +157,12 @@ export interface DaemonHandle {
    * explicitly (CLI triggers it at startup) or manually (tests).
    */
   fireOnStart(): Promise<TelemetryRecord[]>;
+  /**
+   * #4831: write `missed` telemetry rows for cron slots that fell during the
+   * outage. The CLI calls it at startup BEFORE `fireOnStart()` so a `both`
+   * task's fresh sessionstart row cannot advance the high-water mark first.
+   */
+  backfillOnStart(): Promise<Map<string, number>>;
   stop(): Promise<void>;
 }
 
@@ -273,6 +279,9 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<DaemonHa
     },
     fireOnStart() {
       return scheduler.fireOnStart();
+    },
+    backfillOnStart() {
+      return scheduler.backfillOnStart();
     },
     async stop() {
       if (oauthRefreshTimer !== undefined) {
