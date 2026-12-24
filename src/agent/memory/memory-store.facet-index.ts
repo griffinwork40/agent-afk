@@ -27,13 +27,18 @@ export interface FacetIndexFields {
   decisions: string;
   start_time?: string;
   cwd?: string;
+  /** Git branch and evidence paths. */
   extra_text?: string;
+  /** Excerpts of user turns; deleted together with the session file they came from. */
+  user_text?: string;
+  /** Name (without `.json`) of the session file `user_text` came from. */
+  sidecar_id?: string;
   /** PR links, commit subjects and changed files; kept apart so they can be updated alone. */
   outcome_text?: string;
   /**
    * Bit set of the enrichment sources the projection saw: 2 = session turns,
-   * 1 = the outcome record. A projection with a lower value never replaces a
-   * row; if it saw the outcome record, it updates only `outcome_text`.
+   * 1 = the outcome record. A projection that did not see the turns never
+   * replaces a row with a higher value; if it saw the outcome record, it updates only `outcome_text`.
    */
   sources?: number;
 }
@@ -142,7 +147,9 @@ export function projectFacet(raw: unknown, source?: FacetIndexSource): FacetInde
     decisions: scrub(Array.isArray(decisions) ? strings(decisions).join(' ') : text(decisions), 384),
     start_time: sessionStart(facet['start_time'], sidecar?.['startedAt'] ?? meta?.startedAt),
     cwd,
-    extra_text: [metadataText, userText(sidecar)].filter(Boolean).join('\n'),
+    extra_text: metadataText,
+    user_text: userText(sidecar),
+    ...(source ? { sidecar_id: source.sidecarId } : {}),
     outcome_text: outcomeText,
     sources: (sidecar ? 2 : 0) + (outcomes ? 1 : 0),
   };

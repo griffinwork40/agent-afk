@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getFacetCacheDir, getMemoryDir, getSessionsDir } from '../../paths.js';
 import { writeSessionMeta } from '../session/session-meta.js';
 import { writeRecord } from '../outcomes/store.js';
@@ -13,6 +13,10 @@ function writeFixture(dir: string, id: string, data: unknown): void {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, `${id}.json`), JSON.stringify(data));
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('facet FTS upgrade', () => {
   it('builds the v3 file from retained sidecars, leaving the v2 file untouched, and falls back to cached facets', async () => {
@@ -72,6 +76,7 @@ describe('facet FTS upgrade', () => {
     writeFixture(cacheDir, 'thin', { session_id: 'thin', brief_summary: 'Archived sequoia', start_time: startTime });
     expect(readdirSync(sessionsDir)).not.toContain('thin.json');
 
+    vi.spyOn(performance, 'now').mockReturnValue(0); // One batch must hold both facets on a slow machine.
     const store = new MemoryStore(memoryDir, cacheDir);
     try {
       for (const query of ['monotonic', 'bayberry', 'canary-braid', 'queue-sieve.ts', 'orchard/pull/123', 'idempotent']) {

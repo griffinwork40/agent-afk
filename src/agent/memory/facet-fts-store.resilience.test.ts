@@ -7,7 +7,7 @@ import Database from 'better-sqlite3';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getSessionsDir } from '../../paths.js';
 import { writeRecord } from '../outcomes/store.js';
 import { FacetFtsStore } from './facet-fts-store.js';
@@ -63,9 +63,12 @@ beforeEach(() => {
   memoryDir = join(root, 'memory');
   cacheDir = join(root, 'facets');
   mkdirSync(memoryDir, { recursive: true });
+  // Freeze the backfill's clock: its time budget must not depend on machine speed.
+  vi.spyOn(performance, 'now').mockReturnValue(0);
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -135,6 +138,17 @@ describe('facet FTS rebuild is bounded and converges', () => {
     new MemoryStore(memoryDir, cacheDir).close();
     expect(indexedCount()).toBe(250);
   });
+
+  it('stops a batch when the time budget is spent, still making progress on every open', () => {
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => (now += 60));
+    for (let i = 0; i < 5; i++) writeFacet(`s-slow-${i}`, `slow facet ${i}`);
+    // 60 ms pass per clock reading, so the 100 ms budget admits two files.
+    for (const expected of [2, 4, 5]) {
+      new MemoryStore(memoryDir, cacheDir).close();
+      expect(indexedCount()).toBe(expected);
+    }
+  });
 });
 
 describe('late enrichment reaches the index', () => {
@@ -179,7 +193,7 @@ describe('late enrichment reaches the index', () => {
     }
   });
 
-  it.each([false, true])('adds outcomes after the session file is swept, keeping user turns (already enriched: %s)', (enriched) => {
+  it.each([false, true])('adds outcomes after the session file and its excerpts are deleted (already enriched: %s)', (enriched) => {
     const id = `s-swept-${enriched}`;
     const sidecar = join(getSessionsDir(), `${id}.json`);
     writeFacet(id, 'swept sidecar');
@@ -188,6 +202,13 @@ describe('late enrichment reaches the index', () => {
     if (enriched) writeOutcome(id);
     reindexSessionFacet(id, { memoryDir, cacheDir });
     rmSync(sidecar);
+    const index = new FacetFtsStore(memoryDir);
+    try {
+      expect(index.search('pulsarturn')).toHaveLength(1);
+      expect(index.clearOrphanedUserText()).toBe(1);
+    } finally {
+      index.close();
+    }
     writeOutcome(id);
     // A PR link the yield probe records late also arrives without the session file.
     writeFileSync(join(cacheDir, `${id}.json`), JSON.stringify({
@@ -197,9 +218,10 @@ describe('late enrichment reaches the index', () => {
     reindexSessionFacet(id, { memoryDir, cacheDir });
     const store = new FacetFtsStore(memoryDir);
     try {
-      for (const query of ['quasarsubject', 'nebula-file', 'latelink', 'pulsarturn']) {
+      for (const query of ['quasarsubject', 'nebula-file', 'latelink']) {
         expect(store.search(query).map((r) => r.source_session), query).toEqual([id]);
       }
+      expect(store.search('pulsarturn')).toEqual([]);
     } finally {
       store.close();
     }

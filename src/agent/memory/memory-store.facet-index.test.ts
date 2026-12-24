@@ -17,7 +17,7 @@ function projectTurns(...turns: string[]): string {
   mkdirSync(getSessionsDir(), { recursive: true });
   writeFileSync(join(getSessionsDir(), 's-redact.json'),
     JSON.stringify({ turns: turns.map((user) => ({ user })) }));
-  return projectFacet({ session_id: 's-redact' }, { sidecarId: 's-redact' })?.extra_text ?? '';
+  return projectFacet({ session_id: 's-redact' }, { sidecarId: 's-redact' })?.user_text ?? '';
 }
 
 describe('AWS secret key redaction', () => {

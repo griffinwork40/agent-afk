@@ -7,6 +7,7 @@ import { configureSqliteConnection } from '../storage/sqlite.js';
 import { readJsonFileLoose } from '../../utils/json-file.js';
 import { debugLog } from '../../utils/debug.js';
 import { projectFacet, type FacetIndexFields } from './memory-store.facet-index.js';
+import { clearOrphanedUserText } from './facet-fts-store.retention.js';
 import { sanitizeFtsQuery } from './memory-store.fts.js';
 import type { MemorySearchResult } from './types.js';
 
@@ -40,11 +41,17 @@ CREATE TABLE IF NOT EXISTS facets_index (
   extra_text TEXT NOT NULL,
   outcome_text TEXT NOT NULL DEFAULT '',
   sources INTEGER NOT NULL DEFAULT 0,
+  user_text TEXT NOT NULL DEFAULT '',
+  sidecar_id TEXT, -- the session file user_text came from; NULL when there is no user_text
   text_blob TEXT GENERATED ALWAYS AS (
     brief_summary || ' ' || underlying_goal || ' ' || primary_success || ' ' ||
-    decisions || ' ' || cwd || ' ' || extra_text || ' ' || outcome_text
+    decisions || ' ' || cwd || ' ' || extra_text || ' ' || outcome_text || ' ' ||
+    user_text
   ) VIRTUAL
 );
+
+CREATE INDEX IF NOT EXISTS facets_index_sidecar ON facets_index(sidecar_id)
+  WHERE sidecar_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS facets_backfilled (file TEXT PRIMARY KEY);
 
@@ -70,21 +77,23 @@ END;
 `;
 
 // A replacement must have seen at least as many enrichment sources as the row
-// it replaces, so a late thin projection never erases a rich one. Outcome text
+// it replaces, so a late thin projection never erases a rich one. One that saw
+// the session file always wins, so a resumed session is indexed again. Outcome text
 // from a stored outcome record survives a projection that did not see one.
 const UPSERT_SQL = `
   INSERT INTO facets_index
     (session_id, start_time, brief_summary, underlying_goal, primary_success, decisions, cwd,
-     extra_text, outcome_text, sources)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     extra_text, outcome_text, sources, user_text, sidecar_id)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(session_id) DO UPDATE SET
     start_time=excluded.start_time, brief_summary=excluded.brief_summary,
     underlying_goal=excluded.underlying_goal, primary_success=excluded.primary_success,
     decisions=excluded.decisions, cwd=excluded.cwd, extra_text=excluded.extra_text,
+    user_text=excluded.user_text, sidecar_id=excluded.sidecar_id,
     outcome_text=CASE WHEN (facets_index.sources & 1) > (excluded.sources & 1)
       THEN facets_index.outcome_text ELSE excluded.outcome_text END,
     sources=excluded.sources | facets_index.sources
-  WHERE excluded.sources >= facets_index.sources
+  WHERE excluded.sources >= facets_index.sources OR excluded.sources & 2
 `;
 
 // The session file can be swept before the outcome record is indexed. The full
@@ -97,7 +106,7 @@ function writeRow(db: BetterSqlite3.Database, f: FacetIndexFields): void {
   const sources = f.sources ?? 0;
   const { changes } = db.prepare(UPSERT_SQL).run(f.session_id, f.start_time ?? null, f.brief_summary,
     f.underlying_goal, f.primary_success, f.decisions, f.cwd ?? '', f.extra_text ?? '',
-    f.outcome_text ?? '', sources);
+    f.outcome_text ?? '', sources, f.user_text ?? '', f.user_text ? f.sidecar_id ?? null : null);
   if (!changes && sources & 1) db.prepare(UPDATE_OUTCOME_SQL).run(f.outcome_text ?? '', f.session_id);
 }
 
@@ -136,6 +145,7 @@ export class FacetFtsStore {
       const { busyTimeoutMs } = options;
       configureSqliteConnection(db, busyTimeoutMs === undefined ? {}
         : { busyTimeoutMs, ...(busyTimeoutMs === 0 ? { walMaxAttempts: 1 } : {}) });
+      db.pragma('secure_delete = ON'); // Zero freed pages, which can hold deleted excerpts.
       initializeSchema(db);
       this.db = db;
     } catch (err) {
@@ -158,6 +168,20 @@ export class FacetFtsStore {
       return this.db?.prepare('SELECT 1 FROM facets_index WHERE session_id = ?').get(sessionId) != null;
     } catch {
       return false;
+    }
+  }
+
+  /**
+   * Delete the user-turn excerpts of one batch of sessions whose session file is
+   * gone. Never throws; whatever is left is retried by the next call. Returns
+   * the number cleared.
+   */
+  clearOrphanedUserText(): number {
+    try {
+      return this.db ? clearOrphanedUserText(this.db) : 0;
+    } catch (err) {
+      debugLog('facet-fts-store: clearing excerpts failed (non-fatal, retried on next open):', String(err));
+      return 0;
     }
   }
 
@@ -198,10 +222,13 @@ export class FacetFtsStore {
    * newest first, enriching them from retained session files. Projection
    * (file reads, redaction) runs outside the write lock; the batch commits in
    * one short transaction together with the processed-file markers, so a
-   * failure leaves the batch to the next open. Never throws. Returns the
-   * number of facets indexed.
+   * failure leaves the batch to the next open. Also clears one batch of
+   * excerpts whose session file was deleted without the index being updated
+   * (another process, an older binary, a crash, a locked index). Never throws.
+   * Returns the number of facets indexed.
    */
   backfill(cacheDir: string): number {
+    this.clearOrphanedUserText();
     const db = this.db;
     const files = this.pendingFiles(cacheDir);
     if (!db || !files.length) return 0;
