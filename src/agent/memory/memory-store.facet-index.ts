@@ -8,10 +8,12 @@ import { extractUserContent, isPreamble } from '../session/preamble-strip.js';
 import { redactInlineSecrets } from '../session/prompt-dump.js';
 import { readSessionMeta } from '../session/session-meta.js';
 import type { FacetFtsStore } from './facet-fts-store.js';
+import { redactAwsSecretKeys } from './memory-store.facet-index.redact.js';
 
-// 16 Ki UTF-16 units per session: 12 Ki for user turns, 1.5 Ki for metadata,
-// with the remainder covering the pre-existing summary fields. Share the
-// turn budget evenly so a large opening prompt cannot crowd out follow-ups.
+// Per session, in UTF-16 units: 12 Ki for user turns and 1.5 Ki each for
+// session metadata and outcomes. The goal is stored whole (#6020) and limited
+// where search results are read. Share the turn budget evenly so a large
+// opening prompt cannot crowd out follow-ups.
 const USER_TEXT_CAP = 12 * 1024;
 const METADATA_CAP = 1536;
 const TURN_CAP = 2048;
@@ -26,10 +28,12 @@ export interface FacetIndexFields {
   start_time?: string;
   cwd?: string;
   extra_text?: string;
+  /** PR links, commit subjects and changed files; kept apart so they can be updated alone. */
+  outcome_text?: string;
   /**
-   * Which enrichment sources the projection saw: 2 = session turns, 1 = the
-   * outcome record. A row is only replaced by a projection with at least as
-   * many sources, so a late thin projection never erases a rich one.
+   * Bit set of the enrichment sources the projection saw: 2 = session turns,
+   * 1 = the outcome record. A projection with a lower value never replaces a
+   * row; if it saw the outcome record, it updates only `outcome_text`.
    */
   sources?: number;
 }
@@ -55,8 +59,8 @@ function strings(value: unknown): string[] {
 // Scrub before truncating so a credential straddling a cap is still detected.
 // Omit a field/turn entirely if a known credential remains after inline
 // redaction (including a PEM header, whose key body is not a detected span).
-function scrub(value: string, cap: number): string {
-  const redacted = redactInlineSecrets(value);
+function scrub(value: string, cap = Infinity, before = '', after = ''): string {
+  const redacted = redactInlineSecrets(redactAwsSecretKeys(value, before, after));
   return detectSecrets(redacted).length ? '' : redacted.trim().slice(0, cap);
 }
 
@@ -72,7 +76,9 @@ function userText(sidecar: Record<string, unknown> | undefined): string {
   }).filter(Boolean).slice(-256);
   if (!messages.length) return '';
   const allowance = Math.min(TURN_CAP, Math.floor(USER_TEXT_CAP / messages.length) - 1);
-  return messages.map((message) => scrub(message ?? '', allowance)).filter(Boolean).join('\n');
+  return messages
+    .map((message, i) => scrub(message ?? '', allowance, messages[i - 1] ?? '', messages[i + 1] ?? ''))
+    .filter(Boolean).join('\n');
 }
 
 function readSidecar(sidecarId: string): Record<string, unknown> | undefined {
@@ -100,6 +106,11 @@ function sessionStart(value: unknown, fallback: unknown): string | undefined {
   return Number.isFinite(date.valueOf()) ? date.toISOString() : undefined;
 }
 
+function joinMetadata(values: string[]): string {
+  return [...new Set(values.map((value) => scrub(value, METADATA_CAP)).filter(Boolean))]
+    .join('\n').slice(0, METADATA_CAP);
+}
+
 /**
  * Shared projection for live writes, late re-indexes and rebuilds; only these
  * fields can enter search. Pure apart from reading the retained session files.
@@ -110,28 +121,29 @@ export function projectFacet(raw: unknown, source?: FacetIndexSource): FacetInde
   if (!facet || !sessionId) return undefined;
   const sidecar = source && readSidecar(source.sidecarId);
   const meta = source && readSessionMeta(sessionId);
-  const outcomes = source && sidecar && storedOutcomes(sessionId);
+  const outcomes = source && storedOutcomes(sessionId);
   const cwd = scrub(source?.cwd || text(sidecar?.['cwd']) || text(meta?.cwd), CWD_CAP);
-  const metadata = [
+  const metadataText = joinMetadata([
     text(meta?.gitHead?.branch),
+    ...strings(facet['evidence_pointers']).filter((path) => path !== facet['source_session_path']),
+  ]);
+  const outcomeText = joinMetadata([
     text(object(facet['yield_tracking'])?.['pr_url']),
     ...(outcomes?.prs.map((pr) => pr.url) ?? []),
     ...(outcomes?.commits.map((commit) => commit.subject) ?? []),
-    ...strings(facet['evidence_pointers']).filter((path) => path !== facet['source_session_path']),
     ...(outcomes?.filesChanged ?? []),
-  ];
-  const metadataText = [...new Set(metadata.map((value) => scrub(value, METADATA_CAP)).filter(Boolean))]
-    .join('\n').slice(0, METADATA_CAP);
+  ]);
   const decisions = facet['decisions'];
   return {
     session_id: sessionId,
     brief_summary: scrub(text(facet['brief_summary']), 400),
-    underlying_goal: scrub(text(facet['underlying_goal']), 1000),
+    underlying_goal: scrub(text(facet['underlying_goal'])),
     primary_success: scrub(text(facet['primary_success']), 160),
     decisions: scrub(Array.isArray(decisions) ? strings(decisions).join(' ') : text(decisions), 384),
     start_time: sessionStart(facet['start_time'], sidecar?.['startedAt'] ?? meta?.startedAt),
     cwd,
     extra_text: [metadataText, userText(sidecar)].filter(Boolean).join('\n'),
+    outcome_text: outcomeText,
     sources: (sidecar ? 2 : 0) + (outcomes ? 1 : 0),
   };
 }

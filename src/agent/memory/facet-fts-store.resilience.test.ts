@@ -33,6 +33,20 @@ function indexedCount(): number {
   }
 }
 
+function writeOutcome(id: string): void {
+  writeRecord({
+    schema_version: 1, session_id: id, label: 'unknown', confidence: 0,
+    state: 'provisional', settles_after: null, session_kind: 'mutating', self_report: 'none',
+    artifacts: { commits: [], prs: [], repo: null }, votes: [], history: [],
+    outcomes: {
+      schemaVersion: 1, cwd: 'workspace', startHead: null, endHead: null,
+      commits: [{ source: 'git_log', repo: 'workspace', sha: 'abcdef1', subject: 'Add quasarsubject' }],
+      prs: [], filesChanged: ['src/nebula-file.ts'], filesChangedTruncated: false,
+      schedules: [], services: [], terminalState: null,
+    },
+  });
+}
+
 /** Hold the index's write lock from a second connection. */
 function lockIndex(): () => void {
   new FacetFtsStore(memoryDir).close(); // Create the schema first.
@@ -133,17 +147,7 @@ describe('late enrichment reaches the index', () => {
     const store = new FacetFtsStore(memoryDir);
     try {
       expect(store.search('quasarsubject')).toEqual([]);
-      writeRecord({
-        schema_version: 1, session_id: id, label: 'unknown', confidence: 0,
-        state: 'provisional', settles_after: null, session_kind: 'mutating', self_report: 'none',
-        artifacts: { commits: [], prs: [], repo: null }, votes: [], history: [],
-        outcomes: {
-          schemaVersion: 1, cwd: 'workspace', startHead: null, endHead: null,
-          commits: [{ source: 'git_log', repo: 'workspace', sha: 'abcdef1', subject: 'Add quasarsubject' }],
-          prs: [], filesChanged: ['src/nebula-file.ts'], filesChangedTruncated: false,
-          schedules: [], services: [], terminalState: null,
-        },
-      });
+      writeOutcome(id);
       reindexSessionFacet(id, { memoryDir, cacheDir });
       expect(store.search('quasarsubject').map((r) => r.source_session)).toEqual([id]);
       expect(store.search('nebula-file').map((r) => r.source_session)).toEqual([id]);
@@ -156,6 +160,46 @@ describe('late enrichment reaches the index', () => {
         memory.close();
       }
       expect(store.search('quasarsubject').map((r) => r.source_session)).toEqual([id]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('indexes the outcome record of a session that never had a session file', () => {
+    const id = 's-no-sidecar';
+    writeFacet(id, 'no sidecar');
+    reindexSessionFacet(id, { memoryDir, cacheDir });
+    writeOutcome(id);
+    reindexSessionFacet(id, { memoryDir, cacheDir });
+    const store = new FacetFtsStore(memoryDir);
+    try {
+      expect(store.search('quasarsubject').map((r) => r.source_session)).toEqual([id]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it.each([false, true])('adds outcomes after the session file is swept, keeping user turns (already enriched: %s)', (enriched) => {
+    const id = `s-swept-${enriched}`;
+    const sidecar = join(getSessionsDir(), `${id}.json`);
+    writeFacet(id, 'swept sidecar');
+    mkdirSync(getSessionsDir(), { recursive: true });
+    writeFileSync(sidecar, JSON.stringify({ turns: [{ user: 'explain pulsarturn' }] }));
+    if (enriched) writeOutcome(id);
+    reindexSessionFacet(id, { memoryDir, cacheDir });
+    rmSync(sidecar);
+    writeOutcome(id);
+    // A PR link the yield probe records late also arrives without the session file.
+    writeFileSync(join(cacheDir, `${id}.json`), JSON.stringify({
+      session_id: id, brief_summary: 'swept sidecar',
+      yield_tracking: { pr_url: 'https://github.com/test/latelink/pull/7' },
+    }));
+    reindexSessionFacet(id, { memoryDir, cacheDir });
+    const store = new FacetFtsStore(memoryDir);
+    try {
+      for (const query of ['quasarsubject', 'nebula-file', 'latelink', 'pulsarturn']) {
+        expect(store.search(query).map((r) => r.source_session), query).toEqual([id]);
+      }
     } finally {
       store.close();
     }

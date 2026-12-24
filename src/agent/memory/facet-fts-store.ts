@@ -38,10 +38,11 @@ CREATE TABLE IF NOT EXISTS facets_index (
   decisions TEXT NOT NULL,
   cwd TEXT NOT NULL,
   extra_text TEXT NOT NULL,
+  outcome_text TEXT NOT NULL DEFAULT '',
   sources INTEGER NOT NULL DEFAULT 0,
   text_blob TEXT GENERATED ALWAYS AS (
     brief_summary || ' ' || underlying_goal || ' ' || primary_success || ' ' ||
-    decisions || ' ' || cwd || ' ' || extra_text
+    decisions || ' ' || cwd || ' ' || extra_text || ' ' || outcome_text
   ) VIRTUAL
 );
 
@@ -69,18 +70,36 @@ END;
 `;
 
 // A replacement must have seen at least as many enrichment sources as the row
-// it replaces, so a late thin projection never erases a rich one.
+// it replaces, so a late thin projection never erases a rich one. Outcome text
+// from a stored outcome record survives a projection that did not see one.
 const UPSERT_SQL = `
   INSERT INTO facets_index
-    (session_id, start_time, brief_summary, underlying_goal, primary_success, decisions, cwd, extra_text, sources)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    (session_id, start_time, brief_summary, underlying_goal, primary_success, decisions, cwd,
+     extra_text, outcome_text, sources)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(session_id) DO UPDATE SET
     start_time=excluded.start_time, brief_summary=excluded.brief_summary,
     underlying_goal=excluded.underlying_goal, primary_success=excluded.primary_success,
     decisions=excluded.decisions, cwd=excluded.cwd, extra_text=excluded.extra_text,
-    sources=excluded.sources
+    outcome_text=CASE WHEN (facets_index.sources & 1) > (excluded.sources & 1)
+      THEN facets_index.outcome_text ELSE excluded.outcome_text END,
+    sources=excluded.sources | facets_index.sources
   WHERE excluded.sources >= facets_index.sources
 `;
+
+// The session file can be swept before the outcome record is indexed. The full
+// replacement is then refused, so add the outcomes and leave the rest alone.
+const UPDATE_OUTCOME_SQL = `
+  UPDATE facets_index SET outcome_text = ?, sources = sources | 1 WHERE session_id = ?
+`;
+
+function writeRow(db: BetterSqlite3.Database, f: FacetIndexFields): void {
+  const sources = f.sources ?? 0;
+  const { changes } = db.prepare(UPSERT_SQL).run(f.session_id, f.start_time ?? null, f.brief_summary,
+    f.underlying_goal, f.primary_success, f.decisions, f.cwd ?? '', f.extra_text ?? '',
+    f.outcome_text ?? '', sources);
+  if (!changes && sources & 1) db.prepare(UPDATE_OUTCOME_SQL).run(f.outcome_text ?? '', f.session_id);
+}
 
 function initializeSchema(db: BetterSqlite3.Database): void {
   if ((db.pragma('user_version', { simple: true }) as number) === FACET_FTS_SCHEMA_VERSION) return;
@@ -94,11 +113,6 @@ function initializeSchema(db: BetterSqlite3.Database): void {
 export interface FacetFtsStoreOptions {
   /** Lock wait for this connection. SessionEnd passes 0 to skip rather than wait. */
   busyTimeoutMs?: number;
-}
-
-function upsertParams(f: FacetIndexFields): (string | number | null)[] {
-  return [f.session_id, f.start_time ?? null, f.brief_summary, f.underlying_goal,
-    f.primary_success, f.decisions, f.cwd ?? '', f.extra_text ?? '', f.sources ?? 0];
 }
 
 function mtimeMs(path: string): number {
@@ -133,7 +147,7 @@ export class FacetFtsStore {
   /** Upsert one projected facet, subject to the enrichment-source rule above. */
   indexFacet(fields: FacetIndexFields): void {
     try {
-      this.db?.prepare(UPSERT_SQL).run(...upsertParams(fields));
+      if (this.db) writeRow(this.db, fields);
     } catch (err) {
       debugLog('facet-fts-store: indexFacet failed (non-fatal):', String(err));
     }
@@ -205,10 +219,9 @@ export class FacetFtsStore {
       }
     }
     try {
-      const upsert = db.prepare(UPSERT_SQL);
       const mark = db.prepare('INSERT OR IGNORE INTO facets_backfilled (file) VALUES (?)');
       db.transaction(() => {
-        for (const fields of rows) upsert.run(...upsertParams(fields));
+        for (const fields of rows) writeRow(db, fields);
         for (const file of done) mark.run(file);
       }).immediate();
     } catch (err) {
