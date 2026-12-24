@@ -59,6 +59,7 @@ export interface SlotCredentialTarget {
 interface PreSlotCredentials {
   readonly baseUrl: string | undefined;
   readonly openaiBaseUrl: string | undefined;
+  readonly xaiBaseUrl: string | undefined;
   readonly apiKey: string | undefined;
 }
 
@@ -95,6 +96,7 @@ export function preSlotCredentials(config: SlotCredentialTarget): PreSlotCredent
   return (config as ConfigWithRecord)[PRE_SLOT] ?? {
     baseUrl: config.baseUrl,
     openaiBaseUrl: config.openaiBaseUrl,
+    xaiBaseUrl: config.xaiBaseUrl,
     apiKey: config.apiKey,
   };
 }
@@ -105,8 +107,7 @@ export function preSlotCredentials(config: SlotCredentialTarget): PreSlotCredent
  * from this copy: a leftover record would override what it sets.
  */
 export function withoutStartupSlot(config: AgentConfig): AgentConfig {
-  const { baseUrl, openaiBaseUrl, apiKey } = preSlotCredentials(config);
-  const copy: AgentConfig = { ...config, baseUrl, openaiBaseUrl, apiKey };
+  const copy: AgentConfig = { ...config, ...preSlotCredentials(config) };
   delete (copy as ConfigWithRecord)[PRE_SLOT];
   return copy;
 }

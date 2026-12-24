@@ -262,8 +262,8 @@ describe('applyStartupSlotCredentials', () => {
     setSlotBindings(slots({ small: { id: 'grok-4.5', provider: 'xai', apiKey: 'xai-slot', baseUrl: 'http://xai-proxy' } }));
     const config: SlotCredentialTarget = { model: 'small' };
     applyStartupSlotCredentials(config);
-    expect(config.apiKey).toBe('xai-slot');
-    expect(preSlotCredentials(config).apiKey).toBeUndefined();
+    expect(config).toMatchObject({ apiKey: 'xai-slot', xaiBaseUrl: 'http://xai-proxy' });
+    expect(preSlotCredentials(config)).toMatchObject({ apiKey: undefined, xaiBaseUrl: undefined });
   });
 
   it('drops the slot key when the slot is rebound before a re-run', () => {
