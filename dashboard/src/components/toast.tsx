@@ -74,6 +74,12 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     // The same message again replaces the old one instead of stacking, so a
     // repeating failure cannot fill the corner with copies.
     setToasts((prev) => {
+      const replaced = prev.find((t) => t.message === message && t.type === type);
+      if (replaced !== undefined) {
+        const oldTimer = timers.current.get(replaced.id);
+        if (oldTimer !== undefined) clearTimeout(oldTimer);
+        timers.current.delete(replaced.id);
+      }
       const others = prev.filter((t) => !(t.message === message && t.type === type));
       return [...others.slice(-(MAX_TOASTS - 1)), { id, message, type, action: options.action }];
     });

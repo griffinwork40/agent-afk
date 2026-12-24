@@ -25,6 +25,7 @@ import { forkJournal } from '../../../agent/journal/index.js';
 import { formatResumeCommand } from '../../resume-command.js';
 import { copyToClipboard } from '../../clipboard.js';
 import { trySpawnTab, type SpawnOutcome, type TerminalKind } from '../../terminal-spawn/index.js';
+import { showCopyCountNotice } from '../copy-count-notice.js';
 import type { SlashCommand, SlashContext } from '../types.js';
 import { errorMessage } from '../../../utils/errors.js';
 
@@ -128,6 +129,7 @@ export const forkCmd: SlashCommand = {
     ctx.out.line();
     for (const line of forkSpawnLines(spawn, command, copied)) ctx.out.line(line);
     ctx.out.line();
+    if (copied) showCopyCountNotice(ctx, command);
     return 'continue';
   },
 };

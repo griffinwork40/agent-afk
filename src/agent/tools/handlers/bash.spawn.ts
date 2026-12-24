@@ -38,9 +38,10 @@ import {
  *
  * When `spawn()` fails synchronously with `E2BIG` (command string exceeds the
  * OS per-argument limit), the unsandboxed POSIX path falls back to writing the
- * command to a private temp script file and invoking the shell on that file.
- * Sandbox and Windows paths return an actionable error instead (see
- * {@link e2bigActionableError}).
+ * command to a private temp script file (via {@link spawnViaScriptFile}) and
+ * invoking the shell on that file. The file is deleted on the child's `'close'`
+ * event. Sandbox, background, and Windows paths return an actionable error
+ * instead (see {@link e2bigActionableError}).
  *
  * @param command   Raw shell command string from the model.
  * @param context   Optional per-call handler context (resolveBase, env, …).
@@ -157,8 +158,9 @@ export function spawnBashProcess(
     // E2BIG fallback: write the command to a temp script and run the same
     // shell on it. `shell: true` means /bin/sh on POSIX (Node's own choice),
     // so name it explicitly: a bare `sh` would be looked up on the child's
-    // PATH and could be a different shell. The script file is removed when
-    // the child closes.
+    // PATH and could be a different shell. The script file is deleted on the
+    // child's 'close' event (safe on both Linux and macOS — see
+    // spawnViaScriptFile for the rationale).
     debugLog(`[bash] E2BIG fallback: command ${Buffer.byteLength(command, 'utf-8')} bytes → script file`);
     proc = spawnViaScriptFile(command, spawnBaseOpts, '/bin/sh');
   }

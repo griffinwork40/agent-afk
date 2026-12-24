@@ -4,7 +4,6 @@ import {
   registerArtifact,
   getCodeBlocks,
   getCodeBlock,
-  getInlineArtifacts,
   resetCodeBlockRegister,
   enableCodeBlockRegister,
   disableCodeBlockRegister,
@@ -102,44 +101,33 @@ describe('code-block-register', () => {
     expect(getCodeBlocks()).toHaveLength(1);
   });
 
-  // --- registerArtifact tests (issue #1287) ---
+  // --- registerArtifact tests (issue #1287, updated for #5922) ---
 
-  it('registerArtifact records a command in the inline list, not the /cp list', () => {
+  it('registerArtifact with command type is a no-op — inline artifacts removed', () => {
     enableCodeBlockRegister();
     const idx = registerArtifact('command', '', 'pnpm install --prefer-offline');
-    expect(idx).toBe(1);
+    expect(idx).toBe(0);
+    expect(getCodeBlocks()).toHaveLength(0);
     expect(getCodeBlock(1)).toBeUndefined();
-    expect(getInlineArtifacts()).toEqual([{
-      index: 1,
-      type: 'command',
-      lang: '',
-      text: 'pnpm install --prefer-offline',
-    }]);
   });
 
-  it('registerArtifact records a url in the inline list', () => {
+  it('registerArtifact with url type is a no-op — inline artifacts removed', () => {
     enableCodeBlockRegister();
     const idx = registerArtifact('url', '', 'https://example.com/docs');
-    expect(idx).toBe(1);
+    expect(idx).toBe(0);
     expect(getCodeBlocks()).toHaveLength(0);
-    expect(getInlineArtifacts()).toEqual([{
-      index: 1,
-      type: 'url',
-      lang: '',
-      text: 'https://example.com/docs',
-    }]);
   });
 
   it('registerArtifact is a no-op when disabled', () => {
     const idx = registerArtifact('command', '', 'git status');
     expect(idx).toBe(0);
     expect(getCodeBlocks()).toHaveLength(0);
-    expect(getInlineArtifacts()).toHaveLength(0);
   });
 
-  it('code blocks keep a dense index sequence when inline artifacts are interleaved', () => {
+  it('code blocks keep a dense index sequence when non-code registerArtifact calls are ignored', () => {
     enableCodeBlockRegister();
     expect(registerCodeBlock('bash', 'echo hello')).toBe(1);
+    // command/url calls are now no-ops and must not shift the code-block sequence
     registerArtifact('command', '', 'pnpm test');
     registerArtifact('url', '', 'https://example.com');
     expect(registerCodeBlock('python', 'print("hi")')).toBe(2);
@@ -148,18 +136,14 @@ describe('code-block-register', () => {
       { idx: 2, type: 'code_block' },
     ]);
     expect(getCodeBlock(2)?.text).toBe('print("hi")');
-    expect(getInlineArtifacts().map((a) => ({ idx: a.index, type: a.type }))).toEqual([
-      { idx: 1, type: 'command' },
-      { idx: 2, type: 'url' },
-    ]);
   });
 
-  it('resetCodeBlockRegister clears inline artifacts too', () => {
+  it('resetCodeBlockRegister clears the code-block list', () => {
     enableCodeBlockRegister();
-    registerArtifact('command', '', 'pnpm test');
+    registerCodeBlock('bash', 'echo hello');
     resetCodeBlockRegister();
-    expect(getInlineArtifacts()).toHaveLength(0);
-    expect(registerArtifact('url', '', 'https://example.com')).toBe(1);
+    expect(getCodeBlocks()).toHaveLength(0);
+    expect(registerCodeBlock('bash', 'echo world')).toBe(1);
   });
 
   it('CodeBlockEntry alias is compatible — registerCodeBlock returns entries with type field', () => {

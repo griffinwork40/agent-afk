@@ -18,6 +18,7 @@ import type { AbortGraph } from '../abort-graph.js';
 import type { OutputEvent } from '../types/session-types.js';
 import type { SubagentHandle, SubagentHandleImpl } from './handle.js';
 import type { SubagentTrace, SubagentStatus } from './result.js';
+import { blockedLifecycleFields } from './result.blocked.js';
 
 export interface ForkTerminalDeps {
   id: string;
@@ -72,6 +73,10 @@ export function makeForkTerminalHook<T>(
       ...(handle._lastDurationMs !== undefined ? { durationMs: handle._lastDurationMs } : {}),
       ...(handle._currentTrace.turnCount > 0 ? { turnCount: handle._currentTrace.turnCount } : {}),
       ...(handle._lastStopReason !== undefined ? { stopReason: handle._lastStopReason } : {}),
+      // A child that reported Blocked / a scope_check refusal still settles
+      // `succeeded`; stamp it so live surfaces (web adapter) can tell (#5934).
+      // Mirrors the witness-trace row written by emitSuccessfulHandoff.
+      ...(rawStatus === 'succeeded' ? blockedLifecycleFields(handle._lastMessage) : {}),
     });
     deps.activeMap.delete(deps.id);
     deps.abortGraph.dispose(deps.id);
