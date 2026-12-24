@@ -24,7 +24,7 @@
  * the REPL loop enables registration (via `enableCodeBlockRegister()`)
  * alongside `resetCodeBlockRegister()`.  All other render paths — daemon,
  * subagent, one-shot, Telegram — leave the flag off, so registration
- * functions are no-ops and the `artifacts` array never accumulates entries
+ * functions are no-ops and the `codeBlocks` array never accumulates entries
  * on non-REPL surfaces.
  */
 
@@ -56,7 +56,6 @@ export interface ArtifactEntry {
 export type CodeBlockEntry = ArtifactEntry;
 
 const codeBlocks: ArtifactEntry[] = [];
-const inlineArtifacts: ArtifactEntry[] = [];
 let enabled = false;
 
 /**
@@ -82,9 +81,9 @@ export function disableCodeBlockRegister(): void {
  */
 export function registerArtifact(type: ArtifactType, lang: string, text: string): number {
   if (!enabled) return 0;
-  const list = type === 'code_block' ? codeBlocks : inlineArtifacts;
-  const index = list.length + 1;
-  list.push({ index, type, lang, text });
+  if (type !== 'code_block') return 0;
+  const index = codeBlocks.length + 1;
+  codeBlocks.push({ index, type, lang, text });
   return index;
 }
 
@@ -107,13 +106,7 @@ export function getCodeBlock(n: number): ArtifactEntry | undefined {
   return codeBlocks[n - 1];
 }
 
-/** Inline commands and URLs registered in the current turn (never numbered on screen). */
-export function getInlineArtifacts(): readonly ArtifactEntry[] {
-  return inlineArtifacts;
-}
-
-/** Clear both lists. Call at each turn boundary. */
+/** Clear the code-block list. Call at each turn boundary. */
 export function resetCodeBlockRegister(): void {
   codeBlocks.length = 0;
-  inlineArtifacts.length = 0;
 }

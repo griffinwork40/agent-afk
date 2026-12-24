@@ -11,6 +11,15 @@ const ENV_SHORT_OPERAND = new Set(['u', 'C', 'S', 'a', 'P']);
 const ENV_LONG_OPERAND = new Set(['--unset', '--chdir', '--split-string', '--argv0']);
 
 /**
+ * Stands for an unquoted `$(…)`/backtick inside a word (`subshells` mode only, so
+ * only the checkout guard sees it). Bash arguments cannot contain NUL.
+ */
+export const SUBSTITUTION = '\x00';
+
+/** An assigned value, up to any substitution: `x=$(…)` is recorded as empty, i.e. unknown. */
+export const assignedValue = (value: string): string => value.split(SUBSTITUTION, 1)[0]!;
+
+/**
  * Consume `env`'s own assignments and options starting at `start`, mutating
  * `tokens` in place: a `-S`/`--split-string` payload is split on whitespace and
  * spliced back in, as env itself does. Combined short flags (`-iC dir`) are
@@ -32,7 +41,7 @@ export function consumeEnvOptions(
     if (flag === 'S' || flag === '--split-string') {
       // env strips quotes, honours backslash escapes and expands ${VAR} in the
       // payload; a plain whitespace split only matches env when none appear.
-      if (/['"\\$`]/.test(value)) splitString = true;
+      if (/['"\\$`]/.test(value) || value.includes(SUBSTITUTION)) splitString = true;
       tokens.splice(idx, 0, ...value.split(/\s+/).filter(Boolean));
     }
   };
@@ -40,7 +49,7 @@ export function consumeEnvOptions(
     const t = tokens[idx]!;
     const am = /^([A-Za-z_]\w*)=(.*)$/.exec(t);
     if (am !== null) {
-      vars.set(am[1]!, am[2]!);
+      vars.set(am[1]!, assignedValue(am[2]!));
       idx++;
       continue;
     }

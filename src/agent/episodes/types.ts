@@ -7,7 +7,7 @@
  * @module agent/episodes/types
  */
 
-/** Compressed narrative record of one agent session. */
+/** Compressed record of one agent session. */
 export interface EpisodeRecord {
   sessionId: string;
   /**
@@ -25,6 +25,5 @@ export interface EpisodeRecord {
   openQuestions: string[];
   filesKey: string[];
   tags: string[];
-  narrative: string;
   synthesizedAt: string;
 }

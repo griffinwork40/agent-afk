@@ -9,6 +9,7 @@ import {
   loadCheckpoint,
   clearCheckpoint,
   serializeOutput,
+  isOutputTruncated,
   type DAGCheckpoint,
 } from './dag-checkpoint.js';
 import type { DAGGraph } from './dag.js';
@@ -209,5 +210,32 @@ describe('serializeOutput', () => {
     expect(Buffer.byteLength(resultOverLimit, 'utf8')).toBeLessThanOrEqual(10_240);
     // Must not end mid-codepoint (Buffer.toString('utf8') handles this gracefully).
     expect(resultOverLimit).toBe(euro.repeat(3413));
+  });
+});
+
+describe('isOutputTruncated', () => {
+  it('returns false for values under the 10 KB limit', () => {
+    expect(isOutputTruncated('short string')).toBe(false);
+    expect(isOutputTruncated({ x: 1 })).toBe(false);
+    expect(isOutputTruncated(undefined)).toBe(false);
+  });
+
+  it('returns false for a string exactly at the 10 KB limit', () => {
+    const atLimit = 'x'.repeat(10_240);
+    expect(isOutputTruncated(atLimit)).toBe(false);
+  });
+
+  it('returns true for a string one byte over the 10 KB limit', () => {
+    const overLimit = 'x'.repeat(10_241);
+    expect(isOutputTruncated(overLimit)).toBe(true);
+  });
+
+  it('returns true for a 20 KB string', () => {
+    expect(isOutputTruncated('x'.repeat(20_000))).toBe(true);
+  });
+
+  it('returns true for a large object whose JSON exceeds 10 KB', () => {
+    const bigObj = { data: 'y'.repeat(20_000) };
+    expect(isOutputTruncated(bigObj)).toBe(true);
   });
 });

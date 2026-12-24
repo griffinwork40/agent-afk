@@ -94,6 +94,11 @@ export function parseRetryAfterMs(header: string | null | undefined, body: unkno
   return undefined;
 }
 
+/** Cap a user-facing string to avoid displaying multi-kilobyte proxy HTML. */
+export function capMessage(s: string, max = 200): string {
+  return s.length <= max ? s : `${s.slice(0, max)}…`;
+}
+
 /**
  * Recognise an in-band stream fault frame. Old servers write `{ error: msg }`
  * (no id, no type, no record); newer ones `{ type: 'stream_error', message }`.
@@ -102,8 +107,9 @@ export function streamFaultMessage(payload: unknown): string | undefined {
   if (typeof payload !== 'object' || payload === null) return undefined;
   const p = payload as { type?: unknown; message?: unknown; error?: unknown; record?: unknown };
   if (p.type === 'stream_error') {
-    return typeof p.message === 'string' && p.message ? p.message : 'The server reported a stream error';
+    const msg = typeof p.message === 'string' && p.message ? p.message : 'The server reported a stream error';
+    return capMessage(msg);
   }
-  if (p.type === undefined && p.record === undefined && typeof p.error === 'string') return p.error;
+  if (p.type === undefined && p.record === undefined && typeof p.error === 'string') return capMessage(p.error);
   return undefined;
 }
