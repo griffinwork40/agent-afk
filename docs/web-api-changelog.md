@@ -117,7 +117,7 @@ Breaking changes are called out explicitly; additive changes are backwards-compa
 ### `GET /api/models` — structured catalogue (additive)
 
 - **New field**: `groups: ModelGroup[]` — models organised into labelled groups
-  (e.g. `"Claude"`, `"OpenAI"`, `"Local"`) for picker UI rendering. Each group
+  (e.g. `"Anthropic"`, `"OpenAI"`, `"Local"`) for picker UI rendering. Each group
   carries `{ label, rows: ModelRow[] }`.
 - **New field**: `default?: string` — the model id the server launched with.
   Clients can pre-select this in the model picker without a separate config

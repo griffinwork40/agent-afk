@@ -38,7 +38,7 @@ import type { AgentModelInput } from '../types.js';
  * session model with it. Default subagents stay on `medium` (see
  * `getDefaultSubagentModel`), so forks do not inherit the pricier default. The
  * exception is a `large` rebound to a non-Claude model: such parents pass their
- * own model to forks unless `models.subagent` is set.
+ * own model to forks unless `models.subagent` or `AFK_DEFAULT_SUBAGENT_MODEL` is set.
  */
 export const DEFAULT_MODEL_FALLBACK = 'large';
 
