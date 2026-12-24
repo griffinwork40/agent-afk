@@ -54,7 +54,12 @@ const DEFAULT_MAX_TOKENS = 4096;
 const MAX_MAX_TOKENS = 32_000;
 /** Largest `input_path` file accepted (1 MB). */
 export const MAX_INPUT_BYTES = 1024 * 1024;
-/** Reply characters returned before truncation. */
+/**
+ * Unused export kept for back-compat with any external consumers that import
+ * this symbol.  The actual cap is applied by {@link capForModel} using
+ * {@link MODEL_CAP_BYTES} (100 000 bytes, not characters).
+ * @deprecated Use MODEL_CAP_BYTES from _output-cap.ts.
+ */
 export const MAX_REPLY_CHARS = 100_000;
 /** Wall-clock bound on one completion, independent of the turn's signal. */
 const TIMEOUT_MS = 300_000;
