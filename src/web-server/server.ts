@@ -52,7 +52,7 @@ import { wireWsTransport } from './ws-transport.js';
 import { RateLimiter } from './rate-limit.js';
 
 import { readBody } from './server.body.js';
-import { HttpError } from './http-error.js';
+import { HttpError, RequestAbortedError } from './http-error.js';
 
 export const DEFAULT_WEB_PORT = 4141;
 export const DEFAULT_WEB_HOST = '127.0.0.1';
@@ -210,6 +210,12 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
   const server = createServer((req, res) => {
     const auth: StaticAuth = { token, docKey, nonces };
     void dispatch(req, res, ctx, auth, host, actualPort(server), streams, options.owner, userStore, jwtSecret, authLimiter).catch((err: unknown) => {
+      if (err instanceof RequestAbortedError) {
+        // Socket was destroyed during drain — the client already got ECONNRESET.
+        // End the response object so Node can reclaim it, but do not write anything.
+        if (!res.writableEnded) res.end();
+        return;
+      }
       if (res.headersSent) {
         res.end();
         return;

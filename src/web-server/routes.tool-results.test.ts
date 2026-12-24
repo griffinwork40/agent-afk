@@ -111,7 +111,7 @@ describe('handleGetToolResult', () => {
     mockFind.mockRejectedValue(new Error('disk gone'));
     const { res, json } = makeRes();
     await handleGetToolResult(res, 'sess-1', 'toolu_1');
-    expect(json()).toMatchObject({ status: 500, body: { error: 'journal_read_failed', message: 'disk gone' } });
+    expect(json()).toMatchObject({ status: 500, body: { error: 'journal_read_failed', message: 'An internal error occurred while reading the tool result.' } });
   });
 
   it.each(['../etc', 'a/b', '', 'x'.repeat(129)])('rejects unsafe session id %j before reading', async (id) => {

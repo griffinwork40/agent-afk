@@ -6,7 +6,7 @@
  */
 
 import type { IncomingMessage } from 'node:http';
-import { HttpError } from './http-error.js';
+import { HttpError, RequestAbortedError } from './http-error.js';
 
 /** Cap on a request body; prompts are text, so this is generous. */
 const MAX_BODY_BYTES = 1_000_000;
@@ -43,9 +43,10 @@ export async function readBody(req: IncomingMessage): Promise<unknown> {
         }
       }
       // 413 is only meaningful when the socket is still open — if the socket
-      // was destroyed above the client will see ECONNRESET, not the status
-      // code, so skip throwing to avoid a misleading unhandled-rejection log.
-      if (socketDestroyed) return undefined;
+      // was destroyed above the client will see ECONNRESET instead. Throw
+      // RequestAbortedError so the dispatcher can silently close without
+      // creating any server-side resources or logging a misleading 500.
+      if (socketDestroyed) throw new RequestAbortedError();
       throw new HttpError(413, {
         error: 'payload_too_large',
         message: `Request body exceeds the ${MAX_BODY_BYTES.toLocaleString('en-US')} byte limit.`,
