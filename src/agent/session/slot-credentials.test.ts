@@ -8,6 +8,7 @@ import {
   applySlotCredentials,
   applyStartupSlotCredentials,
   preSlotCredentials,
+  withoutStartupSlot,
   type SlotCredentialTarget,
 } from './slot-credentials.js';
 import { DEFAULT_SLOT_BINDINGS, resetSlotBindings, setSlotBindings, type ModelSlots } from './model-slots.js';
@@ -230,16 +231,31 @@ describe('applyStartupSlotCredentials', () => {
     });
   });
 
-  it('lets credentials set on a copied config win over the record', () => {
-    // The subagent model fallback spreads a used child config and sets the parent's.
-    setSlotBindings(slots({ small: { id: 'gpt-4o-mini', apiKey: 'sk-slot', baseUrl: 'http://localhost:8080/v1' } }));
-    const child: SlotCredentialTarget = { model: 'small' };
+  it('withoutStartupSlot lets the next credentials win, including a deliberately absent key', () => {
+    // The subagent model fallback: an Anthropic child re-run on an OpenAI parent.
+    setSlotBindings(slots({ medium: { id: 'claude-sonnet-4-6', baseUrl: 'http://child' } }));
+    const child = { model: 'medium', apiKey: 'sk-ant-global' };
     applyStartupSlotCredentials(child);
-    const retry: SlotCredentialTarget = { ...child, model: 'sonnet', apiKey: 'sk-ant-parent', baseUrl: 'http://gateway' };
+    const retry: SlotCredentialTarget = { ...withoutStartupSlot(child), model: 'gpt-5.5' };
+    delete retry.apiKey;
     applyStartupSlotCredentials(retry);
-    expect(retry).toMatchObject({ apiKey: 'sk-ant-parent', baseUrl: 'http://gateway' });
-    expect(retry.openaiBaseUrl).toBeUndefined();
-    expect(preSlotCredentials(retry)).toMatchObject({ apiKey: 'sk-ant-parent', baseUrl: 'http://gateway' });
+    expect(retry.apiKey).toBeUndefined();
+    expect(retry.baseUrl).toBeUndefined();
+    expect(preSlotCredentials(retry).apiKey).toBeUndefined();
+  });
+
+  it('goes back to the session key when the slot names the URL the session already had', () => {
+    setSlotBindings(slots({ large: { id: 'claude-opus-4-8', baseUrl: 'http://local' } }));
+    const config: SlotCredentialTarget = { model: 'large', baseUrl: 'http://local', apiKey: 'local' };
+    applyStartupSlotCredentials(config);
+    expect(preSlotCredentials(config)).toMatchObject({ baseUrl: 'http://local', apiKey: 'local' });
+  });
+
+  it('keeps a key-only slot key when the session has an unrelated xAI endpoint', () => {
+    setSlotBindings(slots({ large: { id: 'claude-opus-4-8', apiKey: 'sk-slot' } }));
+    const config: SlotCredentialTarget = { model: 'large', xaiBaseUrl: 'http://xai' };
+    applyStartupSlotCredentials(config);
+    expect(preSlotCredentials(config).apiKey).toBe('sk-slot');
   });
 
   it('drops an xAI slot key together with its endpoint', () => {

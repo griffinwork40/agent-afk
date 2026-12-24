@@ -25,6 +25,7 @@ import type { ModelProvider } from '../provider.js';
 import type { ProviderId } from '../providers/index.js';
 import { providerForModel } from '../providers/index.js';
 import { resolveCredentialForModel } from '../auth/credential-resolver.js';
+import { withoutStartupSlot } from '../session/slot-credentials.js';
 import { applyManagerApiKeyFallback, applyParentCredentialFallback } from '../tools/child-credential.js';
 import { buildPhaseRestrictedProvider } from '../tools/nesting.js';
 import type { ForkSubagentOptions } from './fork-types.js';
@@ -75,7 +76,8 @@ export function buildForkModelFallback<T>(args: BuildForkModelFallbackArgs<T>): 
     const rebuilt = rebuildProvider();
     const toOpenAI = providerForModel(toModel) === 'openai-compatible';
     const config: AgentConfig = {
-      ...childConfig,
+      // The first attempt's session applied the child's slot to this config.
+      ...withoutStartupSlot(childConfig),
       model: toModel,
       apiKey: applyManagerApiKeyFallback({
         childModel: toModel,
