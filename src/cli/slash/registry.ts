@@ -227,7 +227,7 @@ export async function dispatch(
     );
   }
 
-  const result = await cmd.handler(ctx, parsed.args, cmd.acceptsAttachments === true ? atts : undefined);
+  const result = await cmd.handler(ctx, parsed.args, cmd.acceptsAttachments === true ? atts : undefined, input);
   // `forward` is the escape hatch for plugin-skill passthrough: the REPL
   // should pipe the original input straight to the SDK turn loop.
   if (result === 'forward') return { handled: false };

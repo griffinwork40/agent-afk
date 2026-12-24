@@ -17,8 +17,11 @@ import {
   clampBreakpoints,
   countBreakpoints,
   getCacheTtl,
+  getEffectiveMessagesTtl,
   getMessagesTtl,
   isCacheEnabled,
+  isExtendedCacheTtlActive,
+  LONG_INTER_ROUND_THRESHOLD_MS,
   MAX_CACHE_BREAKPOINTS,
   withMessagesBreakpoint,
   withSystemBreakpoint,
@@ -122,6 +125,78 @@ describe('cache-policy', () => {
         process.env[ENV_TTL] = v;
         expect(getMessagesTtl(true)).toBe('5m');
         expect(getMessagesTtl(false)).toBe('1h');
+      }
+    });
+  });
+
+  // --- (b) long inter-round gap: getEffectiveMessagesTtl ---
+  // Verifies issue #5415 requirement (b): a forked child with a long inter-round
+  // gap (tool call that outlived the 5m cache window) upgrades to '1h' so the
+  // prefix is preserved rather than rewritten at full cost.
+  describe('getEffectiveMessagesTtl', () => {
+    it('behaves identically to getMessagesTtl when lastRequestStartedAt is undefined', () => {
+      expect(getEffectiveMessagesTtl(false, undefined)).toBe('1h');
+      expect(getEffectiveMessagesTtl(true, undefined)).toBe('5m');
+    });
+
+    it('returns 5m for a forked child when the gap is below the threshold', () => {
+      // The previous request was sent just now — gap is 0 ms, well below the threshold.
+      const recentRound = Date.now();
+      expect(getEffectiveMessagesTtl(true, recentRound)).toBe('5m');
+    });
+
+    it('upgrades to 1h for a forked child when the gap meets or exceeds the threshold', () => {
+      // Simulate a previous request sent LONG_INTER_ROUND_THRESHOLD_MS ago.
+      const longAgo = Date.now() - LONG_INTER_ROUND_THRESHOLD_MS;
+      expect(getEffectiveMessagesTtl(true, longAgo)).toBe('1h');
+    });
+
+    it('upgrades to 1h for a forked child when the gap exceeds the threshold', () => {
+      // 6 minutes ago — well past the 4m50s threshold.
+      const sixMinutesAgo = Date.now() - 6 * 60 * 1000;
+      expect(getEffectiveMessagesTtl(true, sixMinutesAgo)).toBe('1h');
+    });
+
+    it('does NOT upgrade top-level sessions (isForkedChild=false) on a long gap', () => {
+      // Top-level sessions already use '1h' by default; the upgrade path is a no-op.
+      const longAgo = Date.now() - LONG_INTER_ROUND_THRESHOLD_MS;
+      expect(getEffectiveMessagesTtl(false, longAgo)).toBe('1h');
+    });
+
+    it('(c) operator override AFK_PROMPT_CACHE_TTL=5m wins even on a long gap', () => {
+      process.env[ENV_TTL] = '5m';
+      const longAgo = Date.now() - LONG_INTER_ROUND_THRESHOLD_MS;
+      // Explicit '5m' override → no upgrade.
+      expect(getEffectiveMessagesTtl(true, longAgo)).toBe('5m');
+    });
+
+    it('(c) operator override AFK_PROMPT_CACHE_TTL=1h wins for top-level', () => {
+      process.env[ENV_TTL] = '1h';
+      expect(getEffectiveMessagesTtl(false, undefined)).toBe('1h');
+    });
+
+    it('just below the threshold does not upgrade', () => {
+      const justUnder = Date.now() - (LONG_INTER_ROUND_THRESHOLD_MS - 5_000);
+      expect(getEffectiveMessagesTtl(true, justUnder)).toBe('5m');
+    });
+
+    // Single-authority invariant (PR #6018 review): the beta-header predicate
+    // `isExtendedCacheTtlActive` keys only on `getCacheTtl()`, so it stays the
+    // sole authority iff no messages TTL ever exceeds `getCacheTtl()`.
+    it('never returns a TTL longer than getCacheTtl(), so a 1h result implies the beta is active', () => {
+      const gaps = [undefined, Date.now(), Date.now() - LONG_INTER_ROUND_THRESHOLD_MS, Date.now() - 60 * 60 * 1000];
+      for (const override of [undefined, '5m', '1h', 'bogus']) {
+        clearEnv();
+        if (override !== undefined) process.env[ENV_TTL] = override;
+        for (const forked of [true, false]) {
+          for (const gap of gaps) {
+            const ttl = getEffectiveMessagesTtl(forked, gap);
+            if (ttl === '1h') {
+              expect(getCacheTtl()).toBe('1h');
+              expect(isExtendedCacheTtlActive()).toBe(true);
+            }
+          }
+        }
       }
     });
   });

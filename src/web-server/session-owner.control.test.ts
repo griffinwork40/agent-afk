@@ -278,5 +278,6 @@ describe('WebSessionControl /subagent-model wiring', () => {
     const s = setup();
     await s.control.execute(subagentModelCmd, s.ctx, 'haiku');
     expect(s.stats.defaultSubagentModel).toBeUndefined();
+    expect(s.writer.getChunks().join('')).toContain('not available on this surface');
   });
 });

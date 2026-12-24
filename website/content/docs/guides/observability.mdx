@@ -76,7 +76,7 @@ For a compact, validated summary instead, ask the agent to call `get_facet` with
 
 ## Retention and limits
 
-A best-effort sweep at root session startup keeps witness data bounded to 30 days and 2 GiB by default, evicting **whole** old session directories. It protects the active session and directories with content updated within the last hour; a stamp limits sweeps to once every six hours. Tune `AFK_WITNESS_MAX_AGE_DAYS` or `AFK_WITNESS_MAX_BYTES`, or disable eviction with `AFK_WITNESS_RETENTION_DISABLE=1`. A separate sweep retains flat session sidecars for 30 days or up to 1,000 files by default, and also ages out per-session data directories. Its controls are `AFK_SESSION_MAX_AGE_DAYS`, `AFK_SESSION_MAX_COUNT`, and `AFK_SESSION_RETENTION_DISABLE`. Retention means old traces and journals may no longer be available when you investigate them.
+A best-effort sweep at root session startup keeps witness data bounded to 30 days and 2 GiB by default, evicting **whole** old session directories. It protects the active session and directories with content updated within the last hour; a stamp limits sweeps to once every six hours. Tune `AFK_WITNESS_MAX_AGE_DAYS` or `AFK_WITNESS_MAX_BYTES`, or disable eviction with `AFK_WITNESS_RETENTION_DISABLE=1`. A separate sweep retains flat session sidecars for 30 days or up to 3,000 files by default, and also ages out per-session data directories. Its controls are `AFK_SESSION_MAX_AGE_DAYS`, `AFK_SESSION_MAX_COUNT`, and `AFK_SESSION_RETENTION_DISABLE`. Retention means old traces and journals may no longer be available when you investigate them.
 
 ## Related
 

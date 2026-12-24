@@ -61,7 +61,8 @@ export function readableText(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const text = value.trim();
   if (!text) return undefined;
-  if (/^[[{<]/.test(text)) return undefined;
+  if (/^[[{]/.test(text)) return undefined;
+  if (/<\/?[a-z][^>]*>/i.test(text)) return undefined;
   if (/\n\s+at\s/.test(text)) return undefined;
   const firstLine = text.split('\n')[0]!.trim();
   return firstLine.length > MAX_MESSAGE ? `${firstLine.slice(0, MAX_MESSAGE - 1)}…` : firstLine;

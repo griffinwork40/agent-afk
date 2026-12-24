@@ -49,8 +49,15 @@ describe('OpenAICompatibleQuery — a failed turn releases its in-flight state',
 
     const files = await q.rewindFiles('no-such-turn', { dryRun: true });
     expect(files.error).not.toBe('Cannot rewind files while a turn is in flight.');
+    // Positive: the in-flight guard was cleared, so rewindFiles reached the
+    // checkpoint lookup stage — the error is now a data-layer "not found"
+    // rather than the in-flight guard message.
+    expect(files.error).toMatch(/No file checkpoint found/);
     const conversation = await q.rewindConversation(0);
     expect(conversation.reason).not.toBe('turn-in-flight');
+    // Positive: the in-flight guard was cleared and the user prompt was
+    // already enqueued in priorTurns, so rewindConversation(0) succeeds.
+    expect(conversation.rewound).toBe(true);
     const compacted = await q.compact();
     expect(compacted.reason).not.toBe('turn-in-flight');
 

@@ -321,6 +321,33 @@ export function buildContinuationRegistry(traceWriter: TraceSink | undefined, li
 }
 
 /**
+ * Step 1 of {@link wireExecutors}: construct the single root SubagentManager.
+ * Extracted to stay within the 200-line ceiling; takes all params explicitly
+ * so it closes over nothing from the outer function.
+ */
+function buildRootManager(
+  credentialOpt: object,
+  model: AgentModelInput,
+  baseUrlOpt: object,
+  cwdOpt: object,
+  traceOpt: object,
+  surface: Surface,
+  opts: Pick<WireExecutorsOptions, 'workspaceStore' | 'sessionLabel' | 'hookRegistry'>,
+): SubagentManager {
+  return new SubagentManager({
+    ...credentialOpt,
+    sessionModel: model, // #652 coercion substitute: the session's real model, not the key's source model
+    ...baseUrlOpt,
+    ...cwdOpt,
+    ...traceOpt,
+    surface,
+    ...(opts.workspaceStore !== undefined ? { workspaceStore: opts.workspaceStore } : {}),
+    ...(opts.sessionLabel !== undefined ? { sessionLabel: opts.sessionLabel } : {}),
+    ...hookRegistryOpt(opts),
+  });
+}
+
+/**
  * Construct the `agent` / `skill` / `compose` executor trio plus the single
  * root {@link SubagentManager} they share.
  *
@@ -392,16 +419,7 @@ export function wireExecutors(opts: WireExecutorsOptions): WiredExecutors {
   //    injects them into the child's system prompt (READ). Omitting it here left
   //    every depth-1 `agent`/`skill` fork on every surface able to publish but
   //    blind to what its siblings had already published.
-  const rootManager = new SubagentManager({
-    ...credentialOpt, sessionModel: model, // #652 coercion substitute: the session's real model, not the key's source model
-    ...baseUrlOpt,
-    ...cwdOpt,
-    ...traceOpt,
-    surface,
-    ...(opts.workspaceStore !== undefined ? { workspaceStore: opts.workspaceStore } : {}),
-    ...(opts.sessionLabel !== undefined ? { sessionLabel: opts.sessionLabel } : {}),
-    ...hookRegistryOpt(opts),
-  });
+  const rootManager = buildRootManager(credentialOpt, model, baseUrlOpt, cwdOpt, traceOpt, surface, opts);
 
   // 2. Routes each child model to AnthropicDirect / OpenAICompatible, pointing
   //    OpenAI-routed children at the configured local shim when set.

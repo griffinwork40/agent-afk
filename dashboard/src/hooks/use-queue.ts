@@ -221,6 +221,7 @@ export function useQueue({ submit, isLive }: UseQueueOpts): UseQueueResult {
   flushRef.current = flush;
 
   const retry = useCallback(() => {
+    if (flushingRef.current) return;
     const head = queueRef.current[0];
     if (!head) return;
     attemptsRef.current = 0;

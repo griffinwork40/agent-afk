@@ -30,7 +30,9 @@ const POINT_SPACE_NOTE =
   'of the selected display: valid x is 0..logicalWidth-1 and y is ' +
   '0..logicalHeight-1 from desktop_screenshot. To convert a position read off ' +
   'the attached screenshot: x = imageX * logicalWidth / (attachedWidth ?? width), ' +
-  'y = imageY * logicalHeight / (attachedHeight ?? height). ';
+  'y = imageY * logicalHeight / (attachedHeight ?? height). ' +
+  'For a region capture, also add region.x and region.y to the mapped point ' +
+  'because the image origin is the region top-left, not the display top-left. ';
 
 export const desktopScreenshotTool: AnthropicToolDef = {
   name: 'desktop_screenshot',

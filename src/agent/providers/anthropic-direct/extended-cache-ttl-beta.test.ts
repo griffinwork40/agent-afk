@@ -326,3 +326,111 @@ describe('forked child — 5m messages breakpoint, 1h system breakpoint', () => 
     expect(msgTtls).toContain('1h');
   });
 });
+
+// --- (b) wire-level: a long inter-round gap upgrades the messages TTL to 1h ---
+// PR #6018 review: drive the gap path end to end — provider.query → runTurn →
+// openRound → messages.create — and assert round 2's messages breakpoint asks
+// for ttl:'1h' AND the request negotiates the extended-cache-ttl beta. The gap
+// is measured from when round 1's request was SENT, so a slow stream + tool
+// round that outlives the 5m window (simulated by advancing Date.now while
+// round 1 is in flight) must trigger the upgrade.
+
+function makeToolUseStream(toolId: string, toolName: string): RawMessageStreamEvent[] {
+  return [
+    {
+      type: 'message_start',
+      message: {
+        id: 'msg_tool', type: 'message', role: 'assistant', content: [],
+        model: 'claude-sonnet-4-5', stop_reason: null, stop_sequence: null,
+        usage: { input_tokens: 3, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, server_tool_use: null, service_tier: null },
+      },
+    } as unknown as RawMessageStreamEvent,
+    { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: toolId, name: toolName, input: {} } } as unknown as RawMessageStreamEvent,
+    { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{}' } } as unknown as RawMessageStreamEvent,
+    { type: 'content_block_stop', index: 0 } as unknown as RawMessageStreamEvent,
+    { type: 'message_delta', delta: { stop_reason: 'tool_use', stop_sequence: null }, usage: { output_tokens: 5 } } as unknown as RawMessageStreamEvent,
+    { type: 'message_stop' } as unknown as RawMessageStreamEvent,
+  ];
+}
+
+function messagesTtlsOf(params: Record<string, unknown>): string[] {
+  const messages = params['messages'] as
+    | { content?: { cache_control?: { ttl?: string } }[] | string }[]
+    | undefined;
+  const ttls: string[] = [];
+  for (const msg of messages ?? []) {
+    if (!Array.isArray(msg.content)) continue;
+    for (const blk of msg.content) if (blk.cache_control?.ttl) ttls.push(blk.cache_control.ttl);
+  }
+  return ttls;
+}
+
+describe('forked child — long inter-round gap upgrades messages breakpoint to 1h on the wire', () => {
+  let clockOffsetMs = 0;
+
+  beforeEach(() => {
+    messagesCreateMock.mockReset();
+    clockOffsetMs = 0;
+    const realNow = Date.now.bind(Date);
+    vi.spyOn(Date, 'now').mockImplementation(() => realNow() + clockOffsetMs);
+    __setAnthropicClientFactory(
+      (opts) => new MockAnthropic(opts) as unknown as Anthropic,
+    );
+  });
+
+  afterEach(() => {
+    __setAnthropicClientFactory(null);
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  async function runTwoRounds(gapMs: number): Promise<
+    { headers: Record<string, string> | undefined; params: Record<string, unknown> }[]
+  > {
+    const captured: { headers: Record<string, string> | undefined; params: Record<string, unknown> }[] = [];
+    messagesCreateMock.mockImplementation(
+      (params: Record<string, unknown>, opts: { headers?: Record<string, string> } | undefined) => {
+        captured.push({ headers: opts?.headers, params: structuredClone(params) });
+        if (captured.length === 1) {
+          // Round 1 is in flight: everything from here until round 2 is built
+          // (stream + tool execution) counts toward the gap.
+          clockOffsetMs += gapMs;
+          return fromArray(makeToolUseStream('tu_gap', 'definitely_not_a_real_tool'));
+        }
+        return fromArray(makeTextStream('done'));
+      },
+    );
+    const provider = new AnthropicDirectProvider();
+    await collect(
+      provider.query({
+        prompt: singleInput('hello'),
+        config: { model: 'claude-sonnet-4-5', apiKey: 'sk-ant-api03-FAKE', subagentId: 'sub-gap' } as never,
+      }),
+    );
+    return captured;
+  }
+
+  it('round 2 after a 6-minute gap stamps ttl:1h on messages and sends the beta', async () => {
+    const captured = await runTwoRounds(6 * 60 * 1000);
+    expect(captured).toHaveLength(2);
+    // Round 1 is the normal cheap child tier.
+    expect(messagesTtlsOf(captured[0]!.params)).toEqual(['5m']);
+    // Round 2: the 5m entry has expired, so the gap path upgrades to 1h...
+    expect(messagesTtlsOf(captured[1]!.params)).toEqual(['1h']);
+    // ...and the request carrying that 1h breakpoint negotiates the beta.
+    expect(captured[1]!.headers?.['anthropic-beta']).toContain(EXTENDED_CACHE_TTL_BETA);
+  });
+
+  it('round 2 after a short gap stays at ttl:5m', async () => {
+    const captured = await runTwoRounds(1_000);
+    expect(captured).toHaveLength(2);
+    expect(messagesTtlsOf(captured[1]!.params)).toEqual(['5m']);
+  });
+
+  it('AFK_PROMPT_CACHE_TTL=5m suppresses the upgrade even after a long gap', async () => {
+    vi.stubEnv('AFK_PROMPT_CACHE_TTL', '5m');
+    const captured = await runTwoRounds(6 * 60 * 1000);
+    expect(captured).toHaveLength(2);
+    expect(messagesTtlsOf(captured[1]!.params)).toEqual(['5m']);
+  });
+});

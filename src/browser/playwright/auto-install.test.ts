@@ -148,6 +148,17 @@ describe('launchWithAutoInstall', () => {
     expect(calls).toHaveLength(0);
   });
 
+  it('omitting enabled + AFK_BROWSER_AUTO_INSTALL=false rethrows original error with no install', async () => {
+    vi.stubEnv('AFK_BROWSER_AUTO_INSTALL', 'false');
+    const { spawnFn, calls } = fakeSpawn(0);
+    const original = new Error(MISSING);
+    // No `enabled` option: falls back to autoInstallEnabled(), which reads the env var.
+    await expect(
+      launchWithAutoInstall(vi.fn().mockRejectedValue(original), { spawnFn, resolveCli: () => '/pw/cli.js', logDir }),
+    ).rejects.toBe(original);
+    expect(calls).toHaveLength(0);
+  });
+
   it('reports an unresolvable bundled CLI as the failure reason', async () => {
     const err = (await launchWithAutoInstall(vi.fn().mockRejectedValue(new Error(MISSING)), { resolveCli: () => undefined, enabled: () => true }).catch((e: unknown) => e)) as Error;
     expect(err.message).toContain('bundled Playwright CLI could not be resolved');
