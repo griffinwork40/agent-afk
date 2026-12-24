@@ -353,7 +353,7 @@ export class AnthropicDirectProvider implements ModelProvider {
    * Local-shim baseURL is intentionally NOT plumbed here: side-channel
    * completions target the real Anthropic endpoint via `oneShotCompletion`,
    * which is OAuth-aware and resolves short aliases (`haiku`) through MODEL_MAP.
-   * Local-model suggestions go through the openai-compatible provider instead.
+   * REPL side calls bound to a custom endpoint use shared/one-shot-router.ts.
    */
   async complete(args: ProviderCompleteArgs): Promise<string> {
     return (await this.completeWithStop(args)).text;

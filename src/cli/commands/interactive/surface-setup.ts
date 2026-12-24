@@ -96,8 +96,8 @@ export async function setupSurface(
     onRecord: buildSuggestionJournalRecorder(ctx.session),
   });
 
-  // Live narration line (default on; see repl-narration.ts). Built for every
-  // TTY REPL so the toggle is read per turn; it makes no model calls while off.
+  // Live narration line (default on; see repl-narration.ts). Always
+  // built, so the toggle is read per turn; no model calls while off or piped.
   const narrator = createReplNarrator(ctx);
   ctx.narrator = narrator;
   // Slash-skill turns run their own stream loop (run-skill-dispatch-turn.ts).
@@ -163,6 +163,7 @@ export async function setupSurface(
       surface,
       stats: ctx.stats,
       baseUrl: ctx.suggestBaseUrl,
+      provider: ctx.options.provider,
       historyTracker,
     }),
     narration: () => narrator.current(),

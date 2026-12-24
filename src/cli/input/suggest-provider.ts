@@ -21,21 +21,27 @@ import {
 import type { ModelProvider } from '../../agent/provider.js';
 import { env } from '../../config/env.js';
 import type { SuggestContext } from './suggest.js';
+import { customAnthropicEndpoint } from './suggest-target.js';
 
 /**
  * Pick the model for suggestions.
  *
  * Priority:
  *   1. `AFK_SUGGEST_MODEL` env override
- *   2. For anthropic-routed sessions: `AFK_COMPACT_MODEL ?? 'haiku'`
- *   3. For other providers: the session model (`ctx.model`)
+ *   2. For anthropic-routed sessions on api.anthropic.com:
+ *      `AFK_COMPACT_MODEL ?? 'haiku'`
+ *   3. Otherwise (other providers, or an Anthropic route on a custom endpoint):
+ *      the session model (`ctx.model`), served by the session's own endpoint
+ *
+ * `AFK_COMPACT_MODEL` is ignored on a custom endpoint: it opts compaction, not
+ * every turn's side calls, into another model. `AFK_SUGGEST_MODEL` does that.
  */
-export function pickModel(ctx: Pick<SuggestContext, 'model'>): string {
+export function pickModel(ctx: Pick<SuggestContext, 'model' | 'provider'>): string {
   const suggestModel = env.AFK_SUGGEST_MODEL;
   if (suggestModel) return suggestModel;
 
-  const providerName = providerForModel(ctx.model);
-  if (providerName === 'anthropic') {
+  const providerName = providerForModel(ctx.model, ctx.provider ? { explicit: ctx.provider } : undefined);
+  if (providerName === 'anthropic' && customAnthropicEndpoint(ctx.model) === undefined) {
     return env.AFK_COMPACT_MODEL ?? 'haiku';
   }
 

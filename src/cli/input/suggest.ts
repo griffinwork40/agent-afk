@@ -82,7 +82,7 @@ export function createSuggestEngine(opts: SuggestEngineOptions = {}): SuggestEng
    * provider cannot complete at all). See ./suggest-completer.
    */
   function resolveComplete(model: string, ctx: SuggestContext): CompleteFn | null {
-    return completer.resolveComplete(model, ctx.baseUrl);
+    return completer.resolveComplete(model, ctx);
   }
 
   const tier2 = createTier2Runner({

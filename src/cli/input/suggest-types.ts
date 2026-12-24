@@ -25,6 +25,8 @@ export interface SuggestContext {
   model: string;
   /** Endpoint override (local shim / Anthropic-shim baseURL), if set. */
   baseUrl?: string;
+  /** The session's `--provider` override, if any (`AFK_PROVIDER` is read from env). */
+  provider?: string | undefined;
   /** Absolute working directory for the session (basename used in prompt). */
   cwd: string;
   /**
