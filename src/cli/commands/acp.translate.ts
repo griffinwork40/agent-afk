@@ -94,6 +94,9 @@ function translateToolDiff(chunk: ToolDiffChunk, st: TranslatorState, ctx: Trans
 // — '!' and '?' have no common abbreviation false-positives.
 const ABBREV_TOKENS = /^(Dr|Mr|Mrs|Ms|Prof|Rev|Gen|Gov|Sgt|Sr|Jr|St|vs|etc|Vol|Ch|Dept|Inc|Corp|Ltd|Co|Ave|Blvd|approx|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$/i;
 
+/** Most text scanned for a title; keeps the scan linear in practice. */
+const TITLE_SCAN_CAP = 2000;
+
 /**
  * A3: Extract a session title from the first sentence of the first assistant
  * message. Returns the title string if a sentence boundary is found in `text`,
@@ -107,23 +110,28 @@ const ABBREV_TOKENS = /^(Dr|Mr|Mrs|Ms|Prof|Rev|Gen|Gov|Sgt|Sr|Jr|St|vs|etc|Vol|C
  * Note: `etc` is in ABBREV_TOKENS, so a real sentence ending in "etc." merges
  * with the next one. This is a deliberate trade-off (false negatives preferred
  * over false positives for common abbreviations).
+ *
+ * Pass `complete = false` while more text may still arrive: an ASCII terminator
+ * at the very end is then not a boundary yet, because it may be the middle of
+ * `3.5` or `foo.ts`.
  */
-export function extractSessionTitle(text: string): string | undefined {
-  // Cap the scan to the first 2000 characters. The input is one streamed chunk
-  // and a real sentence always starts within the opening prose; without a cap
+export function extractSessionTitle(text: string, complete = true): string | undefined {
+  // Cap the scan to the first 2000 characters. A real sentence always
+  // ends within the opening prose; without a cap
   // the rejected-period loop over text.slice(0, idx) is O(n²) in the worst
   // case (e.g. 'Dr. ' repeated): 100 k chars → ~3 s, 400 k chars → ~53 s.
-  const scanText = text.length > 2000 ? text.slice(0, 2000) : text;
+  const scanText = text.length > TITLE_SCAN_CAP ? text.slice(0, TITLE_SCAN_CAP) : text;
   // Walk each potential sentence terminator and accept the first real one.
   const re = /[.!?\u3002\uff01\uff1f]/g;
   let match: RegExpExecArray | null;
   while ((match = re.exec(scanText)) !== null) {
     const idx = match.index;
-    const after = scanText[idx + 1];
+    const after = text[idx + 1];
     const isCjk = /^[\u3002\uff01\uff1f]$/.test(match[0]);
     // CJK terminators are self-delimiting (no after-char requirement).
     // ASCII terminators must be followed by whitespace, a closing quote/bracket, or end-of-string.
     if (!isCjk && after !== undefined && !/[\s'"\u2018\u2019\u201c\u201d\)\]\}]/.test(after)) continue;
+    if (!isCjk && after === undefined && !complete) return undefined;
     // If the char after the terminator is a closing quote/bracket, include it in the candidate.
     const closeChar = !isCjk && after !== undefined && /['"\u2018\u2019\u201c\u201d\)\]\}]/.test(after) ? after : '';
     const candidate = (scanText.slice(0, idx + 1) + closeChar).trim();
@@ -147,6 +155,26 @@ export function extractSessionTitle(text: string): string | undefined {
   return undefined;
 }
 
+/**
+ * A3: add streamed text to the title buffer and return the title update once a
+ * sentence completes. Pass `complete` when the current run of text is over (tool
+ * call, thinking, end of turn): the buffer is scanned to its end, then dropped,
+ * so text from two separate runs is never joined into one title.
+ */
+function scanForTitle(st: TranslatorState, added: string, complete: boolean): SessionInfoUpdate[] {
+  if (st.titleEmitted) return [];
+  const prev = st.titleAccum ?? '';
+  const text = (prev + added).slice(0, TITLE_SCAN_CAP);
+  st.titleAccum = complete ? undefined : text;
+  // Already scanned to the cap without a sentence: rescanning cannot help.
+  if (text.length === 0 || prev.length >= TITLE_SCAN_CAP) return [];
+  const title = extractSessionTitle(text, complete);
+  if (title === undefined) return [];
+  st.titleEmitted = true;
+  st.titleAccum = undefined;
+  return [{ sessionUpdate: 'session_info_update', title }];
+}
+
 export function translateOutputEvent(ev: OutputEvent, st: TranslatorState, ctx: TranslatorContext): SessionUpdate[] {
   if (ev.type === 'done') {
     if (ev.metadata !== undefined) (st as LocalState)[doneMetadata] = ev.metadata;
@@ -158,6 +186,8 @@ export function translateOutputEvent(ev: OutputEvent, st: TranslatorState, ctx: 
     const modeUpdate: CurrentModeUpdate = { sessionUpdate: 'current_mode_update', currentModeId: ev.mode };
     return [modeUpdate];
   }
+  // A retry streams the reply again from the start; drop the partial text.
+  if (ev.type === 'stream_retry') st.titleAccum = undefined;
   // Final message events duplicate streamed text. Summary/progress/lifecycle
   // markers are not provider reasoning and have no advertised ACP equivalent.
   if (ev.type !== 'chunk') return [];
@@ -168,21 +198,14 @@ export function translateOutputEvent(ev: OutputEvent, st: TranslatorState, ctx: 
       // An empty chunk carries nothing and some clients render it as a blank bubble.
       if (chunk.content.length === 0) return [];
       const update: SessionUpdate = { sessionUpdate: chunk.type === 'content' ? 'agent_message_chunk' : 'agent_thought_chunk', content: { type: 'text', text: chunk.content } };
-      // A3: emit session_info_update with the session title on the first
-      // assistant message chunk that completes a sentence. Thinking chunks
-      // are skipped — only visible content shapes the conversation title.
-      if (chunk.type === 'content' && !st.titleEmitted) {
-        const title = extractSessionTitle(chunk.content);
-        if (title !== undefined) {
-          st.titleEmitted = true;
-          const titleUpdate: SessionInfoUpdate = { sessionUpdate: 'session_info_update', title };
-          return [update, titleUpdate];
-        }
-      }
-      return [update];
+      // A3: the title is the first complete sentence of visible text. Thinking
+      // never shapes it, and ends the current run of text.
+      return chunk.type === 'content'
+        ? [update, ...scanForTitle(st, chunk.content, false)]
+        : [...scanForTitle(st, '', true), update];
     }
-    case 'tool_use_detail': return translateDetail(chunk, st, ctx);
-    case 'tool_result': return translateResult(chunk, st, ctx);
+    case 'tool_use_detail': return [...scanForTitle(st, '', true), ...translateDetail(chunk, st, ctx)];
+    case 'tool_result': return [...scanForTitle(st, '', true), ...translateResult(chunk, st, ctx)];
     case 'tool_diff': return translateToolDiff(chunk, st, ctx);
     default: return [];
   }
@@ -208,12 +231,10 @@ export function finishTurn(st: TranslatorState, meta?: TurnMetadata): FinishedTu
   if (typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 && Number.isFinite(cumulative + cost) && cumulative >= 0) {
     st.cumulativeCostUsd = cumulative + cost;
   } else st.costIncomplete = true;
-  // A3: clear any pending title accumulation so a partial sentence from one
-  // turn cannot bleed into the next turn's title scan.
-  st.titleAccum = undefined;
   const used = metadata?.usage?.['context_window_tokens'];
   const size = st.contextWindowSize;
-  const updates: SessionUpdate[] = [];
+  // A3: a one-sentence reply ends here, and nothing may carry into the next turn.
+  const updates: SessionUpdate[] = scanForTitle(st, '', true);
   if (safeCount(used) && safeCount(size)) {
     updates.push({ sessionUpdate: 'usage_update', used, size,
       ...(!st.costIncomplete && st.cumulativeCostUsd !== undefined
