@@ -326,7 +326,7 @@ describe('model_complete handler', () => {
     routedOneShotWithStop.mockResolvedValueOnce({ text: 'z'.repeat(MAX_REPLY_CHARS + 10), stopReason: 'end' });
     const res = await handler({ prompt: 'x' }, signal());
     expect(res.truncated).toBe(true);
-    expect(res.content).toContain(`[truncated at ${MAX_REPLY_CHARS} chars]`);
+    expect(res.content).toContain('bytes truncated:');
   });
 
   it('preserves the max_tokens note for an empty reply', async () => {
