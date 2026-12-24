@@ -14,13 +14,14 @@ import { basename } from 'node:path';
 import { getMemoryDir } from '../../../paths.js';
 import { divider } from '../../render/divider.js';
 import { palette } from '../../palette.js';
+import { truncateDisplayWidth } from '../../display.js';
 import {
   scoredEpisodes,
+  selectEpisodesForInjection,
   formatEpisodeForRecall,
   fitsEpisodeBudget,
   getCurrentBranch,
   getRecentlyModifiedFiles,
-  EPISODE_RECALL_CAP,
 } from '../../../agent/memory/memory-loader.js';
 import type { SlashCommand } from '../types.js';
 
@@ -78,14 +79,11 @@ export const recallCmd: SlashCommand = {
       return 'continue';
     }
 
-    // Mirror injectEpisodeRecall: the first EPISODE_RECALL_CAP matching episodes
-    // that fit the token budget on their own would be injected.
-    const injectable = new Set(
-      visible
-        .filter(({ ep, score }) => score > 0 && fitsEpisodeBudget(ep))
-        .slice(0, EPISODE_RECALL_CAP)
-        .map(({ ep }) => ep.id),
-    );
+    // Use the shared selection function so the displayed inject count matches
+    // what injectEpisodeRecall would actually inject (including the token-cap
+    // trim from the end that the old inline logic was missing).
+    const { episodes: injectedEps } = selectEpisodesForInjection(candidates);
+    const injectable = new Set(injectedEps.map(({ id }) => id));
     for (let i = 0; i < visible.length; i++) {
       const { ep, score } = visible[i]!;
       const wouldInject = injectable.has(ep.id);
@@ -101,11 +99,13 @@ export const recallCmd: SlashCommand = {
       ctx.out.line(`  ${palette.bold(`[${i + 1}]`)} ${scoreLabel}${injectLabel}`);
       ctx.out.line(palette.dim(`      id=${ep.id}  created=${ep.created_at}`));
 
-      // Show first few lines of the formatted episode.
+      // Show first few lines of the formatted episode, truncated for display.
+      // The 6-char indent plus 120-char content cap keeps single lines readable
+      // even on narrow terminals without wrapping.
       const formatted = formatEpisodeForRecall(ep);
       const lines = formatted.split('\n').filter((l) => l.trim().length > 0).slice(0, 4);
       for (const line of lines) {
-        ctx.out.line(palette.dim(`      ${line}`));
+        ctx.out.line(palette.dim(`      ${truncateDisplayWidth(line, 120)}`));
       }
       if (i < visible.length - 1) ctx.out.line();
     }

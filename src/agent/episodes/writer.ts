@@ -10,6 +10,7 @@
  */
 
 import { MemoryStore } from '../memory/memory-store.js';
+import { escapeFieldValue } from './field-keys.js';
 import type { EpisodeRecord } from './types.js';
 
 /**
@@ -19,19 +20,19 @@ import type { EpisodeRecord } from './types.js';
 export function formatEpisodeContent(episode: EpisodeRecord): string {
   const lines: string[] = [
     `[episode:${episode.sessionId}]`,
-    `goal: ${episode.goal}`,
-    `approach: ${episode.approach}`,
-    `outcome: ${episode.outcome}`,
+    `goal: ${escapeFieldValue(episode.goal)}`,
+    `approach: ${escapeFieldValue(episode.approach)}`,
+    `outcome: ${escapeFieldValue(episode.outcome)}`,
   ];
 
   if (episode.pivots.length > 0) {
-    lines.push(`pivots: ${episode.pivots.join('; ')}`);
+    lines.push(`pivots: ${escapeFieldValue(episode.pivots.join('; '))}`);
   }
   if (episode.decisions.length > 0) {
-    lines.push(`decisions: ${episode.decisions.join('; ')}`);
+    lines.push(`decisions: ${escapeFieldValue(episode.decisions.join('; '))}`);
   }
   if (episode.openQuestions.length > 0) {
-    lines.push(`open: ${episode.openQuestions.join('; ')}`);
+    lines.push(`open: ${escapeFieldValue(episode.openQuestions.join('; '))}`);
   }
   if (episode.filesKey.length > 0) {
     lines.push(`files: ${episode.filesKey.join(', ')}`);

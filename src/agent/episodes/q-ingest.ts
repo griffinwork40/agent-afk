@@ -23,6 +23,7 @@ import { existsSync, mkdirSync } from 'fs';
 import { join } from 'path';
 import { getMemoryDir } from '../../paths.js';
 import { QEpisodesStore } from './q-store.js';
+import { EPISODE_FIELD_KEYS } from './field-keys.js';
 
 /** A raw fact row from the AFK memory archive. */
 interface RawFact {
@@ -80,12 +81,13 @@ export interface ParsedEpisodeContent {
   synthesizedAt: string;
 }
 
-/** Pattern that identifies the start of a new key: value line.
+/**
+ * Pattern that identifies the start of a new key: value line.
  *
- * Restricted to known keys so narrative continuation lines like
- * "goal: to understand X" are not mistaken for a new field boundary.
+ * The writer prefixes one space to continuation lines that would match (see
+ * escapeFieldValue); the parser's .trim() removes it again.
  */
-const KEY_PREFIX_RE = /^(goal|approach|outcome|pivots|decisions|open|files|tags|narrative|synthesized): /;
+const KEY_PREFIX_RE = new RegExp(`^(${EPISODE_FIELD_KEYS.join('|')}): `);
 
 export function parseEpisodeContent(
   content: string,

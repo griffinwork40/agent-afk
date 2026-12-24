@@ -479,6 +479,41 @@ export interface InjectEpisodeRecallOptions {
   noRecall?: boolean;
 }
 
+/**
+ * Select the episodes that would actually be injected, applying the same
+ * pipeline used by {@link injectEpisodeRecall}:
+ *   1. Keep only episodes with score > 0.
+ *   2. Drop any that exceed EPISODE_TOKEN_CAP on their own (too large, skipped).
+ *   3. Take at most EPISODE_RECALL_CAP candidates (top-scored).
+ *   4. Trim from the end until the combined block fits EPISODE_TOKEN_CAP.
+ *
+ * Returns the final list and the number of skipped-oversized episodes so
+ * callers (injectEpisodeRecall, /recall) can share both the selection result
+ * and debug metadata.
+ *
+ * Exported so /recall can display an injected count that matches reality
+ * rather than the pre-trim candidate count.
+ */
+export function selectEpisodesForInjection(
+  allScored: ScoredEpisode[],
+): { episodes: Fact[]; oversized: number } {
+  const positiveScored = allScored.filter(({ score }) => score > 0);
+  const fitting = positiveScored.filter(({ ep }) => fitsEpisodeBudget(ep));
+  const oversized = positiveScored.length - fitting.length;
+  const candidates = fitting.slice(0, EPISODE_RECALL_CAP).map(({ ep }) => ep);
+  if (candidates.length === 0) return { episodes: [], oversized };
+
+  // Trim from the end until the combined block fits EPISODE_TOKEN_CAP.
+  let trimmed = candidates.slice();
+  let block = buildEpisodeBlock(trimmed);
+  while (trimmed.length > 1 && estimateTokens(block) > EPISODE_TOKEN_CAP) {
+    trimmed = trimmed.slice(0, -1);
+    block = buildEpisodeBlock(trimmed);
+  }
+
+  return { episodes: trimmed, oversized };
+}
+
 export function injectEpisodeRecall(
   config: AgentConfig,
   memoryDir?: string,
@@ -500,27 +535,19 @@ export function injectEpisodeRecall(
   const effectiveCwd = cwd ?? config.cwd;
 
   const allScored = scoredEpisodes(memoryDir, effectiveCwd, store);
-  const positiveScored = allScored.filter(({ score }) => score > 0);
-  const fitting = positiveScored.filter(({ ep }) => fitsEpisodeBudget(ep));
-  const oversized = positiveScored.length - fitting.length;
+  const { episodes, oversized } = selectEpisodesForInjection(allScored);
   if (oversized > 0) debugLog('episode-recall', `skipped ${oversized} episode(s) larger than the recall budget`);
-  const episodes = fitting.slice(0, EPISODE_RECALL_CAP).map(({ ep }) => ep);
   if (episodes.length === 0) return config;
 
   debugLog('episode-recall', `injected ${episodes.length} episode(s), cwd=${effectiveCwd ?? 'process.cwd'}`);
 
-  // Item 6: trim episodes from the end until the block fits EPISODE_TOKEN_CAP.
-  let capped = episodes.slice();
-  let block = buildEpisodeBlock(capped);
-  while (capped.length > 1 && estimateTokens(block) > EPISODE_TOKEN_CAP) {
-    capped = capped.slice(0, -1);
-    block = buildEpisodeBlock(capped);
-  }
+  const block = buildEpisodeBlock(episodes);
 
   // dry-run mode: report the post-token-cap list to stderr, then return unchanged.
   if (isDryRun) {
-    process.stderr.write(`[episode-recall dry-run] would inject ${capped.length} episode(s) (token-capped from ${positiveScored.length}), cwd=${(effectiveCwd ?? 'process.cwd()').replace(/</g, '&lt;').replace(/>/g, '&gt;')}\n`);
-    for (const ep of capped) {
+    const positiveCount = allScored.filter(({ score }) => score > 0).length;
+    process.stderr.write(`[episode-recall dry-run] would inject ${episodes.length} episode(s) (token-capped from ${positiveCount}), cwd=${(effectiveCwd ?? 'process.cwd()').replace(/</g, '&lt;').replace(/>/g, '&gt;')}\n`);
+    for (const ep of episodes) {
       const rawPreview = formatEpisodeForRecall(ep).split('\n').slice(0, 3).join(' | ');
       const preview = rawPreview.replace(/</g, '&lt;').replace(/>/g, '&gt;');
       process.stderr.write(`  • id=${ep.id} created=${ep.created_at.replace(/</g, '&lt;').replace(/>/g, '&gt;')} — ${preview}\n`);

@@ -6,6 +6,8 @@
 
 import { describe, it, expect } from 'vitest';
 import { formatEpisodeContent } from './writer.js';
+import { parseEpisodeContent } from './q-ingest.js';
+import { parseEpisodeFiles } from '../memory/memory-loader.js';
 import type { EpisodeRecord } from './types.js';
 
 function makeEpisode(overrides: Partial<EpisodeRecord> = {}): EpisodeRecord {
@@ -86,5 +88,27 @@ describe('formatEpisodeContent', () => {
     const content = formatEpisodeContent(makeEpisode({ goal }));
     expect(content.split('\n')).toContain(`goal: ${goal}`);
     expect(content).not.toContain('truncated');
+  });
+});
+
+describe('formatEpisodeContent round-trip (#6020)', () => {
+  it('does not let key-like prompt lines replace real fields', () => {
+    const goal = ['Fix auth.', 'files:fake.ts', 'files: fake.ts', 'narrative: x', 'goal: y'].join('\n');
+    const content = formatEpisodeContent(
+      makeEpisode({ goal, approach: 'Tools: bash', outcome: 'Shipped it', filesKey: ['src/real.ts'] }),
+    );
+
+    const parsed = parseEpisodeContent(content);
+    expect(parsed!.goal).toBe(goal);
+    expect(parsed!.narrative).toBe('Tools: bash. Shipped it');
+    expect(parsed!.files).toEqual(['src/real.ts']);
+    expect(parseEpisodeFiles(content)).toEqual(['src/real.ts']);
+  });
+
+  it('escapes key-like lines inside decisions too', () => {
+    const content = formatEpisodeContent(
+      makeEpisode({ decisions: ['Keep it\nfiles: fake.ts'], filesKey: ['src/real.ts'] }),
+    );
+    expect(parseEpisodeFiles(content)).toEqual(['src/real.ts']);
   });
 });

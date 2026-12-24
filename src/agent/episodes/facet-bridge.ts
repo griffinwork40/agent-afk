@@ -32,7 +32,7 @@ export function buildEpisodeFromFacet(sessionId: string): EpisodeRecord | null {
     const facet = getOrDeriveFacet(sessionId);
     if (!facet) return null;
 
-    const goal = facet.underlying_goal || facet.first_prompt.slice(0, 200) || 'Unknown goal';
+    const goal = facet.underlying_goal || facet.first_prompt || 'Unknown goal';
     const outcome = facet.primary_success || facet.outcome || 'Unknown outcome';
 
     // Build approach from skills, commands, and top tools
