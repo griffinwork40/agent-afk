@@ -16,7 +16,7 @@ Good workflows do not eliminate failure. They make failure earlier, smaller, lou
 | Default failure | Preferred failure | Mechanism | File |
 |---|---|---|---|
 | Trust all sub-agent output | Re-verify when uncertain | confidence gate (threshold, gaps, boundary) | `src/skills/_lib/confidence-gate.ts:9-13` |
-| Fail silently at iteration cap | Pause in named state with next-step | `heal-failed` exit with resumption path | `src/skills/mint/index.ts:173-180` |
+| Fail silently at iteration cap | Pause in named state with next-step | `heal-failed` exit with resumption path | `src/skills/mint/index.pipeline.ts:246-255` |
 | Opaque epistemic limits | Named boundary categories | `boundary_flag` field in contract output | `src/skills/_agents/prompts/contract.md:25` |
 | Child abort kills parent | Child notifies parent without auto-abort | `AbortGraph` cascade rule | `src/agent/abort-graph.ts` |
 | Tilde resolves to wrong home in subagent | Pre-resolved absolute path | Inline path expansion before dispatch | `src/skills/audit-fit/index.ts:205-210` |
