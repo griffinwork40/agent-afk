@@ -61,7 +61,7 @@ describe('grammar', () => {
 
   it('sanitizes ANSI and controls and caps length', () => {
     expect(sanitizeText('\x1b[31mred\x1b[0m\r\nok\x07', 100)).toBe('red\nok');
-    expect(sanitizeText('abcdef', 3)).toBe('abc');
+    expect(sanitizeText('abcdef', 3)).toBe('abc\n… (3 more chars)');
   });
 
   it('ignores invalid limit overrides', () => {

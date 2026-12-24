@@ -19,6 +19,7 @@ import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Command } from 'commander';
 import { palette } from '../palette.js';
+import { truncateDisplayWidth } from '../display.js';
 import { handleCommandError } from '../errors/index.js';
 import { synthesizeAndWriteEpisode, ingestEpisodes } from '../../agent/episodes/index.js';
 import { resolveLatestSession } from '../../agent/trace/listing.js';
@@ -283,7 +284,7 @@ export function registerEpisodeCommand(program: Command): void {
         // for `afk chat` sessions — those produce empty episodes.
         if (episode.goal === 'Unknown goal') {
           process.stderr.write(
-            `Warning: episode for ${resolvedId} has no goal or narrative.\n` +
+            `Warning: episode for ${resolvedId} has no goal.\n` +
             `The session ID may be a witness label that differs from the runtime ID.\n` +
             `Try passing the runtime session ID directly.\n`,
           );
@@ -292,14 +293,11 @@ export function registerEpisodeCommand(program: Command): void {
         process.stdout.write([
           '',
           `${palette.bold('Episode stored')} ${palette.dim(`[${episode.sessionId}]`)}`,
-          `${palette.dim('goal:')}      ${episode.goal}`,
-          `${palette.dim('approach:')} ${episode.approach}`,
-          `${palette.dim('outcome:')}  ${episode.outcome}`,
+          `${palette.dim('goal:')}      ${truncateDisplayWidth(episode.goal, 120)}`,
+          `${palette.dim('approach:')} ${truncateDisplayWidth(episode.approach, 120)}`,
+          `${palette.dim('outcome:')}  ${truncateDisplayWidth(episode.outcome, 120)}`,
           ...(episode.tags.length > 0
             ? [`${palette.dim('tags:')}     ${episode.tags.join(', ')}`]
-            : []),
-          ...(episode.narrative
-            ? [`\n${palette.dim('narrative:')} ${episode.narrative}`]
             : []),
           '',
         ].join('\n'));

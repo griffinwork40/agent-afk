@@ -142,16 +142,6 @@ describe('buildEpisodeFromFacet', () => {
     expect(ep!.tags).toContain('security');
   });
 
-  it('produces a narrative combining goal, approach, and outcome', async () => {
-    vi.doMock('../facets/store.js', () => ({
-      getOrDeriveFacet: () => makeFacet(),
-    }));
-    const { buildEpisodeFromFacet } = await import('./facet-bridge.js');
-    const ep = buildEpisodeFromFacet('test-session-abc');
-    expect(ep!.narrative).toContain('Refactor the auth module');
-    expect(ep!.narrative).toContain('Auth module refactored');
-  });
-
   it('returns null when facet is null', async () => {
     vi.doMock('../facets/store.js', () => ({
       getOrDeriveFacet: () => null,
@@ -239,5 +229,19 @@ describe('buildEpisodeFromFacet', () => {
     // Positive assertion: the guard must map 'unknown' to the facet's real
     // source field ('cli' in this fixture), not to undefined (#4864).
     expect(ep?.source).toBe('cli');
+  });
+
+  // --- fields are stored whole (#6020) ---
+
+  it('keeps a 3000-char goal whole through episode formatting (#6020)', async () => {
+    const longGoal = 'G'.repeat(3000);
+    vi.doMock('../facets/store.js', () => ({
+      getOrDeriveFacet: () => makeFacet({ underlying_goal: longGoal }),
+    }));
+    const { buildEpisodeFromFacet } = await import('./facet-bridge.js');
+    const { formatEpisodeContent } = await import('./writer.js');
+    const ep = buildEpisodeFromFacet('test-session-abc');
+    expect(ep!.goal).toBe(longGoal);
+    expect(formatEpisodeContent(ep!).split('\n')).toContain(`goal: ${longGoal}`);
   });
 });

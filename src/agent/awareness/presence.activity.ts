@@ -35,9 +35,7 @@ export const ACTIVITY_NARRATION_MAX = 120;
 
 /**
  * What a session is (or was last) working on. Written at turn start (promptHead)
- * and turn end (turns / lastTurnEndedAt). Optional on PresenceFileInfo — absent
- * for sessions that have never completed a turn, or sessions on non-REPL
- * surfaces.
+ * and turn end (turns / lastTurnEndedAt). Optional on PresenceFileInfo.
  *
  * lastToolName is intentionally omitted: sourcing it cheaply requires new
  * cross-cutting plumbing (the turn-run loop has no cheap access to last-tool
@@ -48,22 +46,21 @@ export interface PresenceActivity {
   /**
    * First ≤120 chars of the raw user-typed text for this turn, after whitespace
    * collapsing and newline normalization.
-   * Set at TURN START so a busy session shows what it is doing now. Absent when
-   * the first turn ended before a session id was minted (extremely rare) and no
-   * raw text was passed to setPresenceActivityTurnEnd.
+   * Updated at turn start once the session ID is known.
    *
    * "Raw user-typed" means the text BEFORE peer-message / bg-subagent-result
    * injections are prepended — those injections must never appear here.
    */
   promptHead?: string;
   /**
-   * Total completed turns for this session. Incremented at turn end.
+   * Total completed turns for this session, written at turn end. Interrupted
+   * and failed turns are not counted.
    * Zero until the first turn completes.
    */
   turns: number;
   /**
-   * ISO 8601 timestamp of when the most recent turn completed. Set at turn end.
-   * Absent until the first turn completes.
+   * ISO 8601 timestamp of when the most recent turn ended, whether it completed,
+   * was interrupted, or failed. Absent until the first turn ends.
    */
   lastTurnEndedAt?: string;
   /**
@@ -79,23 +76,22 @@ export interface PresenceActivity {
 // ---------------------------------------------------------------------------
 
 /**
- * Normalize raw user text for safe storage in the presence file:
+ * Normalize raw user text for display in the presence file:
  *   1. Collapse all whitespace runs (newlines, tabs, etc.) to a single space.
  *   2. Trim leading/trailing whitespace.
- *   3. Sliced to ACTIVITY_PROMPT_HEAD_MAX on the FULL collapsed string BEFORE
- *      truncating — truncating first can split a recognisable token pattern
- *      and leave a near-complete credential in the stored head.
- *   4. Truncate to {@link ACTIVITY_PROMPT_HEAD_MAX} characters.
+ *   3. Truncate to {@link ACTIVITY_PROMPT_HEAD_MAX} characters.
+ *
+ * No secrets are redacted. Pass only what the operator typed, not runText that could include
+ * injected peer-message bodies (see module-level invariant and
+ * {@link setPresenceActivityPromptHead} JSDoc).
  *
  * Returns `undefined` when the input is empty/whitespace-only after
  * normalization — the presence patch will leave any existing promptHead intact
- * in that case (see {@link setPresenceActivity}).
+ * in that case (see {@link setPresenceActivityPromptHead}).
  */
 export function normalizePromptHead(raw: string): string | undefined {
   const collapsed = raw.replace(/\s+/g, ' ').trim();
   if (collapsed.length === 0) return undefined;
-  // Invariant: redact before truncating so a secret straddling the boundary
-  // is never split below the pattern's minimum match length.
   return collapsed.slice(0, ACTIVITY_PROMPT_HEAD_MAX);
 }
 
@@ -154,17 +150,8 @@ const AUTO_RESUME_PREFIX = '[auto-resume]';
  *   resetting to 1 (presence-lifecycle.ts rewrites the record without activity
  *   on resume while stats.totalTurns is restored from the stored session).
  * @param rawUserText Optional RAW user-typed text for this turn. When provided
- *   and no promptHead has been recorded yet (e.g. first turn of a new session
- *   where ctx.stats.sessionId was undefined at turn start), it is stored as
- *   the promptHead so the first prompt is never silently lost. Never pass the
- *   composited runText — that would leak peer/bg-injection bodies.
- *   Auto-resume directives (text starting with `AUTO_RESUME_PREFIX`, i.e.
- *   `[auto-resume]`) are silently skipped even when no promptHead exists yet:
- *   they are synthetic wakeup text, not operator-typed content, and must never
- *   appear in `activity.promptHead`. This guard mirrors the one in
- *   `markPresenceTurn` (loop-iteration.injections.ts) for the busy path;
- *   having it here ensures the idle path is also protected without requiring
- *   the caller to filter first.
+ *   and no promptHead exists, use it to seed the prompt preview. Never pass
+ *   text with injected context. Synthetic auto-resume directives are ignored.
  *
  * Best-effort and never throws.
  */

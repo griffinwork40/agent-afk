@@ -264,6 +264,27 @@ describe('bashCheckoutDenial directory-state uncertainty', () => {
     process.platform === 'win32' ? 'cd src\\..\\..' : 'c\\d ..',
     'false && cd src; git -C .. status',
     'false || cd src; git -C .. status',
+    // #5967 item 1: and-or list cd bypass — the conditional cd must not be assumed
+    // to have moved the shell when a later command in the same list runs.
+    'false && cd src || git -C .. status',
+    'true || cd src && git -C .. status',
+    'false && cd src || cd ..; git status',
+    // #6006: an unquoted substitution is an unknown part of its word, not a literal
+    // directory name, and must not hide the command or option that follows it.
+    'cd $(echo ..); git status', 'cd `echo ..`; git status', 'cd -- $(echo ..)',
+    'pushd $(echo ..); git status', 'pushd `echo ..`; git status',
+    'cd src/$(echo ../..)', 'git -C src/$(echo ../..) status', 'git -C$(echo ..) status',
+    'env -C $(echo ..) git status', 'sudo -D $(echo ..) git status',
+    'FOO=$(date) cd ..', 'FOO=$(date) git -C .. status', 'env FOO=$(date) git -C .. status',
+    'git -c user.name=$(whoami) -C .. status', 'git $(echo --no-pager) -C .. status',
+    'timeout $(echo 5) git -C .. status', '$(true) cd ..', '$(brew --prefix)/bin/git -C .. status',
+    // the same inside and-or lists, whose `||` history must survive a subshell or substitution
+    'true && cd $(echo ..)', 'false && cd src || cd $(echo ..)', 'false && cd src || git -C $(echo ..) status',
+    'false && cd src || echo $(date) && git -C .. status', 'true || cd src && echo $(date) && git -C .. status',
+    'true || cd src && echo $(git -C .. status)', 'true || cd src && (git -C .. status)',
+    'true || cd src && (pwd) && git -C .. status', 'true || cd src && ls | cat && git -C .. status',
+    // the shell expands a separate `~` operand
+    'git --git-dir ~ status', 'git --work-tree ~ status', 'git --git-dir ~/x status', 'git --work-tree ~/x status',
   ])('denies %s', command => {
     expect(bashCheckoutDenial(command, ctx)).toContain('isolated worktree');
   });
@@ -273,6 +294,14 @@ describe('bashCheckoutDenial directory-state uncertainty', () => {
     'cd src || exit; cd .. | cat; cd ..', 'cd src && git -C .. status', 'cd src && cd .. && git -C . diff',
     'cd src && echo "$(git -C .. status)" && cd ..', 'echo "a\\b" && cd src', 'cd src; cd -; git -C . status',
     'cd src && pushd .. && popd && git -C .. status',
+    // #6006: substitutions in ordinary commands stay allowed
+    'git -C "" status', 'FOO=$(date) git status', 'git -c user.name=$(whoami) -C src status',
+    'git checkout $(git rev-parse HEAD)', 'git diff $(git merge-base origin/main HEAD)..HEAD',
+    'timeout $(echo 5) git status', '$(which git) status', 'kill $(lsof -ti :3000)',
+    'ROOT=$(git rev-parse --show-toplevel); git -C $ROOT status', 'GIT_DIR=$(git rev-parse --git-dir) git status',
+    'mkdir -p build/$(date +%s) && cd build && cd .. && git status', 'cd src && echo $(date) && git -C .. status',
+    'cd src || exit 1; echo $(date); git -C .. status', 'cd src || echo no && ls $(pwd)',
+    'true || cd src && git -C . log $(date)',
   ])('allows %s', command => {
     expect(bashCheckoutDenial(command, ctx)).toBeUndefined();
   });

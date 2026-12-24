@@ -11,7 +11,7 @@
  *   1. Age pass — remove any sidecar whose `savedAt` timestamp (or mtime
  *      fallback) is older than `AFK_SESSION_MAX_AGE_DAYS` (default 30).
  *   2. Count pass — evict oldest-first until at most `AFK_SESSION_MAX_COUNT`
- *      (default 1000) files remain.
+ *      (default 3000) files remain.
  *
  * A 1-hour grace window protects files touched recently enough to belong to an
  * active or just-finished session. A stamp file throttles the sweep to at most
@@ -37,7 +37,7 @@ const GRACE_MS = 60 * 60 * 1000; // 1 hour
 const STAMP_FILE = '.last-sweep-sidecars';
 
 const DEFAULT_MAX_AGE_DAYS = 30;
-const DEFAULT_MAX_COUNT = 1_000;
+const DEFAULT_MAX_COUNT = 3_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**

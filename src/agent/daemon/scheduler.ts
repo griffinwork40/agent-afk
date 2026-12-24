@@ -52,6 +52,7 @@ import { FailureStreakTracker } from './scheduler.failure-streak.js';
 import { evaluateRunAtGate, applyAutoDisable, warnMalformedDate } from './scheduler.runat-gate.js';
 import { overlapKeyOf } from './handoff-resume-context.js';
 import { buildSpawnOptions } from './scheduler.spawn-options.js';
+import { backfillRegisteredTasks } from './scheduler.missed-slots.js';
 
 export interface SchedulerOptions {
   /** Per-tick session config; merged with defaults at spawn time. */
@@ -393,6 +394,16 @@ export class CronScheduler {
     return records;
   }
 
+  /** Backfill missed cron slots on daemon startup. See {@link backfillRegisteredTasks}. */
+  async backfillOnStart(): Promise<Map<string, number>> {
+    return backfillRegisteredTasks({
+      entries: this.registry.values(),
+      nowMs: this.now(),
+      telemetryPath: this.telemetryPath(),
+      writeTelemetry: (record, task) => this.writeTelemetry(record, task),
+    });
+  }
+
   async stop(): Promise<void> {
     // In-flight runs captured the old signal; a fresh controller keeps a
     // scheduler reused after stop() (tests) retry-capable.
@@ -498,9 +509,12 @@ export class CronScheduler {
       );
       return record;
     }
-    // Disabled mid-window guard — see handleDisabledMidWindowGuard (#4831 item 1).
+    // Disabled mid-window guard: write skipped/disabled telemetry when a cron
+    // callback fires after the task was unregistered (#4831 item 1).
     if (trigger === 'cron' && !this.registry.has(task.taskId)) {
-      return this.handleDisabledMidWindowGuard(task, trigger);
+      const disabledRecord = makeDisabledSkipRecord(task, trigger, this.now());
+      this.writeTelemetry(disabledRecord, task);
+      return disabledRecord;
     }
     this.inFlightTasks.set(overlapKey, this.now());
     // Hoisted so the finally block can guard on kind:'pass' without a
@@ -598,7 +612,7 @@ export class CronScheduler {
         queueDir: leaseQueueDir,
         idleDetector: this.idleDetector,
         now: this.now,
-        spawnSession: (t, tr) => this.spawnSession(t, tr),
+        spawnSession: (t, tr) => spawnDaemonSession(t.taskId, buildSpawnOptions(this.options, t, tr)),
         writeTelemetry: (r, t, d) => this.writeTelemetry(r, t, d),
         shutdownSignal: this.shutdownController.signal,
         // Unregistered/replaced mid-run → no further retry attempts. Pull
@@ -620,21 +634,6 @@ export class CronScheduler {
         applyAutoDisable(task.taskId, (id) => this.unregister(id));
       }
     }
-  }
-
-  private async spawnSession(
-    task: ScheduledTask,
-    trigger: TelemetryTrigger = 'cron',
-  ): ReturnType<typeof spawnDaemonSession> {
-    return spawnDaemonSession(task.taskId, buildSpawnOptions(this.options, task, trigger));
-  }
-
-  /** Disabled mid-window guard: write skipped/disabled telemetry when a cron
-   * callback fires after the task was unregistered. See #4831 item 1. */
-  private handleDisabledMidWindowGuard(task: ScheduledTask, trigger: TelemetryTrigger): TelemetryRecord {
-    const record = makeDisabledSkipRecord(task, trigger, this.now());
-    this.writeTelemetry(record, task);
-    return record;
   }
 
   private telemetryPath(): string {

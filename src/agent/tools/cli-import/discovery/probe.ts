@@ -4,6 +4,14 @@
  * process group (detached spawn) and enforces a hard settle deadline so
  * descendant-held pipes cannot stall the traversal budget.
  *
+ * Known limits:
+ *   - Windows: `taskkill /F /T` is asynchronous — a descendant that exits the
+ *     process tree between the kill call and tree enumeration can outlive the
+ *     probe.  The 250 ms hard-settle deadline still bounds the traversal budget.
+ *   - POSIX: a descendant that calls `setsid()` escapes the process group and
+ *     is not reached by the `kill(-pgid, SIGKILL)` group kill.  It too is
+ *     bounded only by the hard-settle deadline, not by the signal.
+ *
  * @module agent/tools/cli-import/discovery/probe
  */
 
@@ -12,6 +20,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { killProcessGroup } from '../../../../utils/kill-process-group.js';
+import { debugLog } from '../../../../utils/debug.js';
 import { PROBE_ENV, sanitizeText } from './grammar.js';
 import type { ProbeRecord } from './types.js';
 
@@ -34,7 +43,9 @@ export async function runProbe(req: ProbeRequest): Promise<ProbeRecord> {
   } finally {
     // Best-effort: on Windows a surviving descendant (taskkill /T is async) can hold the cwd (EBUSY).
     // A leaked empty temp dir must not turn a settled probe into a rejected one.
-    await rm(cwd, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => undefined);
+    await rm(cwd, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch((err: unknown) => {
+      debugLog('[probe] temp-dir cleanup failed for', cwd, '—', err);
+    });
   }
 }
 

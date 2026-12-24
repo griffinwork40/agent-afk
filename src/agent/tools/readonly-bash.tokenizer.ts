@@ -23,7 +23,7 @@
  * @module agent/tools/readonly-bash.tokenizer
  */
 
-import { consumeEnvOptions } from './readonly-bash.tokenizer.env.js';
+import { SUBSTITUTION, assignedValue, consumeEnvOptions } from './readonly-bash.tokenizer.env.js';
 
 /** A resolved command segment: the effective command token + its remaining argv. */
 export interface CmdSegment {
@@ -100,7 +100,7 @@ export function tokenizeSegments(command: string, options?: TokenizeOptions): Sh
     }
     afterPipe = beforePipe;
   };
-  const substitution = (inner: string, interWord = false): void => {
+  const substitution = (inner: string): void => {
     // The checkout guard needs the cwd at expansion time, not at script end.
     if (!options?.subshells) { subs.push(inner); return; }
     const marker = segments.at(-1);
@@ -109,13 +109,15 @@ export function tokenizeSegments(command: string, options?: TokenizeOptions): Sh
     segments.push(')');
     // The enclosing command is still the one after `&&`/`||`.
     if (marker === '&&' || marker === '||') segments.push(marker);
-    // For a substitution that stands alone between words (not embedded inside a
-    // quoted or attached token), inject a sentinel so flag-value readers (e.g.
-    // `git -C $(…)`) see a placeholder rather than silently treating the NEXT
-    // real word as the flag value.
-    if (interWord) seg.push('\x00');
   };
-  const readSubstitution = (start: number, interWord = false): number => {
+  // An unquoted substitution is part of its word: `git -C $(…)` has an (unknown)
+  // operand, and `FOO=$(…) cd ..` still runs `cd`. Other callers keep the split.
+  const unquotedSubstitution = (): void => {
+    if (!options?.subshells) { endTok(); return; }
+    tok += SUBSTITUTION;
+    hasTok = true;
+  };
+  const readSubstitution = (start: number): number => {
     // start points just past the opening `(`; return index just past the `)`.
     let j = start;
     let depth = 1;
@@ -133,7 +135,7 @@ export function tokenizeSegments(command: string, options?: TokenizeOptions): Sh
       inner += c;
       j++;
     }
-    substitution(inner, interWord);
+    substitution(inner);
     return j;
   };
   let i = 0;
@@ -193,7 +195,7 @@ export function tokenizeSegments(command: string, options?: TokenizeOptions): Sh
       continue;
     }
     if (ch === '`') {
-      endTok();
+      unquotedSubstitution();
       i++;
       let inner = '';
       while (i < n && command[i] !== '`') {
@@ -201,12 +203,12 @@ export function tokenizeSegments(command: string, options?: TokenizeOptions): Sh
         i++;
       }
       i++;
-      substitution(inner, true);
+      substitution(inner);
       continue;
     }
     if (ch === '$' && command[i + 1] === '(') {
-      endTok();
-      i = readSubstitution(i + 2, true);
+      unquotedSubstitution();
+      i = readSubstitution(i + 2);
       continue;
     }
     if (ch === ';' || ch === '\n' || ch === '&' || ch === '|' || ch === '(' || ch === ')') {
@@ -265,11 +267,13 @@ export function resolveSegment(rawTokens: readonly string[], vars: Map<string, s
   while (idx < tokens.length) {
     const m = /^([A-Za-z_]\w*)=(.*)$/.exec(tokens[idx]!);
     if (m === null) break;
-    vars.set(m[1]!, m[2]!);
+    vars.set(m[1]!, assignedValue(m[2]!));
     idx++;
   }
   for (let guard = 0; idx < tokens.length && guard < 12; guard++) {
     const cur = tokens[idx]!;
+    // `$(…) cd ..` / `timeout $(…) cd ..`: it may expand to nothing, so judge the next word.
+    if (cur === SUBSTITUTION) { idx++; continue; }
     const vm = /^\$\{?([A-Za-z_]\w*)\}?$/.exec(cur);
     if (vm !== null) {
       const val = vars.get(vm[1]!);

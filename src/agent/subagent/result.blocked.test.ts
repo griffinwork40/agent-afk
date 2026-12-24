@@ -113,7 +113,7 @@ describe('detectBlocked', () => {
     expect(b?.reason).toContain('requires implementation: skill tool invocation');
   });
 
-  it('ignores a scope_check field inside a fence that has non-blank prose after it', () => {
+  it('ignores a scope_check field inside a fence that has non-blank prose after it (JSON-key form with trailing prose)', () => {
     const quoted = [
       'The research-agent returns this when blocked:',
       '',

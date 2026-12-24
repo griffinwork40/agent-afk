@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import type { ToolHandlerContext } from '../types.js';
 import { baseName, resolveSegment, tokenizeSegments } from '../readonly-bash.tokenizer.js';
+import { SUBSTITUTION } from '../readonly-bash.tokenizer.env.js';
 import { destructiveGitHeredocView } from '../readonly-bash.destructive-git.heredoc.js';
 import { realpathSafe } from './path-policy.roots.js';
 import { checkoutDenial } from './worktree-drift.js';
@@ -38,21 +39,23 @@ function expandVar(value: string, vars: ReadonlyMap<string, string>): string {
   return m !== null ? (vars.get(m[1]!) ?? value) : value;
 }
 
+/** Contains a `$VAR`, `$(…)` or backtick whose expansion the guard cannot know. */
+const hasExpansion = (word: string): boolean => /[$`]/.test(word) || word.includes(SUBSTITUTION);
+
 /** Only global options: e.g. `git commit -C HEAD` is NOT a directory switch. */
 function gitDenial(checkout: string, cwd: string, argv: readonly string[], vars: ReadonlyMap<string, string>): string | undefined {
   let base = cwd;
   const selectors: { flag: string; value: string }[] = [];
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i]!;
+    if (token === SUBSTITUTION) continue; // may expand to nothing or to an option
     if (!token.startsWith('-') || token === '--') break;
     if (token === '-c' || token === '--config-env' || token === '--namespace') { i++; continue; }
     if (token.startsWith('-C')) {
       const raw = token === '-C' ? argv[++i] : token.slice(2).replace(/^=/, '');
-      // A missing or sentinel value means the next token was a command substitution
-      // that the tokenizer could not resolve — treat as unresolvable.
-      if (!raw || raw === '\x00') return unresolved('git -C <substitution>');
+      if (!raw) continue;
       const value = expandVar(raw, vars);
-      if (value.startsWith('~') || value.includes('$') || value.includes('`')) return unresolved(`git -C ${raw}`);
+      if (value.startsWith('~') || hasExpansion(value)) return unresolved(`git -C ${raw}`);
       base = physicalPath(base, value);
       const denial = checkoutDenial(checkout, base);
       if (denial) return denial;
@@ -61,13 +64,14 @@ function gitDenial(checkout: string, cwd: string, argv: readonly string[], vars:
     const option = /^(--git-dir|--work-tree)(?:=(.*))?$/.exec(token);
     if (!option) continue;
     const raw = option[2] ?? argv[++i];
-    // A missing or sentinel value means a substitution was not resolvable — refuse.
-    if (!raw || raw === '\x00') return unresolved(`git ${option[1]!} <substitution>`);
+    if (!raw) continue;
+    // The shell expands `~` only at the start of a word, so `--git-dir=~` stays literal.
+    if (option[2] === undefined && raw.startsWith('~')) return unresolved(`git ${option[1]!} ${raw}`);
     selectors.push({ flag: option[1]!, value: expandVar(raw, vars) });
   }
   // Git interprets relative --git-dir/--work-tree against the final -C.
   for (const { flag, value } of selectors) {
-    if (value.includes('$') || value.includes('`')) return unresolved(`git ${flag} ${value}`);
+    if (hasExpansion(value)) return unresolved(`git ${flag} ${value}`);
     const target = physicalPath(base, value);
     const denial = checkoutDenial(checkout, target);
     if (denial && !(flag === '--git-dir' && ownGitDir(checkout, target))) return denial;
@@ -83,7 +87,7 @@ function gitEnvDenial(checkout: string, base: string, vars: ReadonlyMap<string, 
   for (const key of GIT_ENV_SELECTORS) {
     const value = vars.get(key);
     if (!value) continue;
-    if (value.includes('$') || value.includes('`')) return unresolved(`${key}=${value}`);
+    if (hasExpansion(value)) return unresolved(`${key}=${value}`);
     const target = physicalPath(base, value);
     const denial = checkoutDenial(checkout, target);
     if (denial && !(key === 'GIT_DIR' && ownGitDir(checkout, target))) return denial;
@@ -120,7 +124,7 @@ const CD_VARS = /\b(?:CDPATH|OLDPWD)\b/;
 const firstDenial = (checkout: string, cwds: Cwds): string | undefined =>
   cwds.map(cwd => checkoutDenial(checkout, cwd)).find(Boolean);
 const unresolved = (what: string): string =>
-  `Refusing \`${what}\`: its destination cannot be resolved inside your isolated worktree. Use relative paths in the assigned checkout.`;
+  `Refusing \`${what.replaceAll(SUBSTITUTION, '$(…)')}\`: its destination cannot be resolved inside your isolated worktree. Use relative paths in the assigned checkout.`;
 const isDir = (target: string): boolean => {
   try { return statSync(target).isDirectory(); } catch { return false; }
 };
@@ -130,9 +134,12 @@ function recordMkdir(state: ShellState, cwds: Cwds, argv: readonly string[]): vo
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === '-m' || arg === '--mode') { i++; continue; }
-    if (arg.startsWith('-') || arg.includes('$') || arg.includes('`')) continue;
+    // `mkdir -p build/$(…)` still creates `build`.
+    const known = arg.includes(SUBSTITUTION)
+      ? arg.slice(0, Math.max(0, arg.lastIndexOf('/', arg.indexOf(SUBSTITUTION)))) : arg;
+    if (!known || known.startsWith('-') || hasExpansion(known)) continue;
     for (const cwd of cwds) {
-      for (let dir = physicalPath(cwd, arg); !isDir(dir) && !state.created.has(dir); dir = path.dirname(dir)) {
+      for (let dir = physicalPath(cwd, known); !isDir(dir) && !state.created.has(dir); dir = path.dirname(dir)) {
         state.created.add(dir);
         if (state.cond) state.tentative.push(dir);
       }
@@ -151,12 +158,26 @@ function destination(state: ShellState, cmd: string, dir: string | undefined): C
     const home = physicalPath(homedir(), dir && dir.length > 1 ? dir.slice(2) : '.');
     return exists(home) ? [home] : [...state.cwds, home];
   }
-  if (dir.startsWith('~') || dir.includes('$') || dir.includes('`') || (cmd === 'pushd' && /^[+-]\d+$/.test(dir))) {
+  if (dir.startsWith('~') || hasExpansion(dir) || (cmd === 'pushd' && /^[+-]\d+$/.test(dir))) {
     return unresolved(`${cmd} ${dir}`);
   }
   const targets = state.cwds.map(cwd => physicalPath(cwd, dir));
+  // On win32 the tokenizer treats `\` as a path separator (Windows shells), but
+  // Git Bash reads it as a POSIX escape character, so `.\\.` means `..` there.
+  // Resolve the word both ways and deny if EITHER interpretation leaves the
+  // checkout — checking only the separator form allows `cd .\.` to bypass the
+  // guard on a Git Bash host. (#5967 item 2)
+  const extraTargets: string[] = [];
+  if (process.platform === 'win32' && dir.includes('\\')) {
+    // POSIX interpretation: `\X` → `X` (drop the backslash, keep the next char).
+    const posixDir = dir.replace(/\\(.)/g, '$1');
+    if (posixDir !== dir) {
+      for (const cwd of state.cwds) extraTargets.push(physicalPath(cwd, posixDir));
+    }
+  }
+  const allTargets = extraTargets.length > 0 ? [...targets, ...extraTargets] : targets;
   // `cd missing` fails and stays put; a target created by an unparsed command may succeed.
-  return targets.every(exists) ? targets : [...state.cwds, ...targets];
+  return allTargets.every(exists) ? allTargets : [...state.cwds, ...allTargets];
 }
 
 function changeDir(checkout: string, state: ShellState, cmd: string, dir: string | undefined): string | undefined {
@@ -188,7 +209,7 @@ function checkSegment(checkout: string, state: ShellState, words: readonly strin
   if (segment.splitString) return unresolved('env -S');
   let cwds = state.cwds;
   for (const dir of segment.chdirs ?? []) {
-    if (dir.startsWith('~') || dir.includes('$') || dir.includes('`')) return unresolved(`-C ${dir}`);
+    if (dir.startsWith('~') || hasExpansion(dir)) return unresolved(`-C ${dir}`);
     cwds = cwds.map(cwd => physicalPath(cwd, dir));
     const denial = firstDenial(checkout, cwds);
     if (denial) return denial;
@@ -246,34 +267,78 @@ function checkScript(command: string, checkout: string, cwd: string): string | u
     cwds: [cwd], oldpwd: undefined, dirs: [], vars: new Map(), created: new Set(), cdVarsTouched: false,
     skipped: [], tentative: [], cond: false, baseCond: false, dirsUnknown: false,
   };
-  const parents: ShellState[] = [];
+  const parents: { state: ShellState; skippedFromOr: boolean[] }[] = [];
   let afterAndOr = false;
+  // Parallel to state.skipped: true when that snapshot was pushed by `||`
+  // (the or-branch fires on failure of the preceding command, so the following
+  // command may run from the pre-operator state). False for `&&` (the following
+  // command only runs when the preceding one succeeded — state is deterministic).
+  let skippedFromOr: boolean[] = [];
   for (const words of tokenizeSegments(command, { literalPaths: true, subshells: true })) {
     if (words === '&&' || words === '||') {
-      state.skipped.push({ cwds: state.cwds, oldpwd: state.oldpwd, dirs: [...state.dirs] });
+      // Push a snapshot that captures the full union of everything reachable up
+      // to this operator, so that a later `||` successor command's check can
+      // widen to it. (#5967 item 1)
+      const mergedCwds = union([state.cwds, ...state.skipped.map(s => s.cwds)]);
+      const mergedOldpwds = [state.oldpwd, ...state.skipped.map(s => s.oldpwd)];
+      const mergedOldpwd = mergedOldpwds.some(o => o === undefined)
+        ? undefined : union(mergedOldpwds as Cwds[]);
+      state.skipped.push({ cwds: mergedCwds, oldpwd: mergedOldpwd, dirs: [...state.dirs] });
+      skippedFromOr.push(words === '||');
       state.cond = true;
       afterAndOr = true;
       continue;
     }
     if (words === '(') {
-      parents.push(state);
+      // A subshell or substitution after `||` starts from any state its list may be in,
+      // and the list goes on after it: keep the `||` history for the closing `)`.
+      const last = skippedFromOr.some(Boolean) ? state.skipped.at(-1) : undefined;
+      parents.push({ state, skippedFromOr });
       state = {
-        ...state, dirs: [...state.dirs], vars: new Map(state.vars),
+        ...state, cwds: last ? union([state.cwds, last.cwds]) : state.cwds, dirs: [...state.dirs], vars: new Map(state.vars),
         skipped: [], tentative: [], baseCond: state.cond,
       };
+      skippedFromOr = [];
       afterAndOr = false;
       continue;
     }
     if (words === ')') {
       const child = state;
-      state = parents.pop() ?? state;
+      const parent = parents.pop();
+      state = parent?.state ?? state;
       if (state !== child) state.tentative.push(...child.tentative);
+      skippedFromOr = parent?.skippedFromOr ?? [];
       afterAndOr = false;
       continue;
     }
     if (!afterAndOr) {
+      skippedFromOr = [];
       const denial = endList(state);
       if (denial) return denial;
+    } else {
+      // A command following `||` can run from the pre-operator state (when the
+      // preceding command failed). The last snapshot holds the full union of
+      // states reachable before that `||`, so we widen state.cwds for this
+      // check. We do NOT widen after a plain `&&`: the predecessor definitely
+      // ran and succeeded, so the current state is deterministic. (#5967 item 1)
+      //
+      // We also widen after `&&` when ANY earlier snapshot in the same list
+      // came from `||`: `true || cd src && git` — git follows `&&`, but `||`
+      // earlier in the list may have caused cd src to be skipped, so the shell
+      // could still be at the pre-`||` position when git runs.
+      const needsWiden = skippedFromOr.some(Boolean) && state.skipped.length > 0;
+      if (needsWiden) {
+        const savedCwds = state.cwds;
+        const lastSkip = state.skipped[state.skipped.length - 1]!;
+        const widened = union([state.cwds, lastSkip.cwds]);
+        state.cwds = widened;
+        afterAndOr = false;
+        const denial = checkSegment(checkout, state, words);
+        // Restore if checkSegment did not move the shell (git, mkdir, etc.).
+        if (state.cwds === widened) state.cwds = savedCwds;
+        if (denial) return denial;
+        continue;
+      }
     }
     afterAndOr = false;
     const denial = checkSegment(checkout, state, words);
