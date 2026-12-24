@@ -8,7 +8,7 @@
 // skill fork's runtime unsafe.
 
 import { describe, it, expect } from 'vitest';
-import type { Message } from '@anthropic-ai/sdk/resources';
+import type { Message } from '../../types/message-types.js';
 import {
   renderForkOutcome,
   renderGroundStateForkOutcome,
