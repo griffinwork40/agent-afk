@@ -14,34 +14,53 @@ const DEFAULT_MAX_REQUESTS = 10;
 
 interface Entry { count: number; windowStart: number; }
 
-export class RateLimiter {
-  private readonly store = new Map<string, Entry>();
-  private readonly windowMs: number;
-  private readonly maxRequests: number;
+// ---------------------------------------------------------------------------
+// Shared fixed-window store
+// ---------------------------------------------------------------------------
+
+/**
+ * Core fixed-window state: store, timer, prune, increment, retryAfterMs.
+ * Extracted so RateLimiter and FailedAuthLimiter share one implementation
+ * instead of duplicating it (clone-gate requirement).
+ */
+class FixedWindowStore {
+  readonly store = new Map<string, Entry>();
+  readonly windowMs: number;
+  readonly max: number;
   private readonly cleanupTimer: ReturnType<typeof setInterval>;
 
-  constructor(windowMs = DEFAULT_WINDOW_MS, maxRequests = DEFAULT_MAX_REQUESTS) {
+  constructor(windowMs: number, max: number) {
     this.windowMs = windowMs;
-    this.maxRequests = maxRequests;
+    this.max = max;
     this.cleanupTimer = setInterval(() => this.prune(), this.windowMs);
     if (this.cleanupTimer.unref) this.cleanupTimer.unref();
   }
 
-  check(ip: string): boolean {
+  /**
+   * Increment the counter for `ip`, resetting the window when it has expired.
+   * Returns the new count after the increment.
+   */
+  increment(ip: string): number {
     const now = Date.now();
     const entry = this.store.get(ip);
     if (!entry || now - entry.windowStart > this.windowMs) {
       this.store.set(ip, { count: 1, windowStart: now });
-      return true; // allowed
+      return 1;
     }
     entry.count++;
-    return entry.count <= this.maxRequests;
+    return entry.count;
+  }
+
+  /** Current count for `ip`, or 0 if no active window entry. */
+  count(ip: string): number {
+    const entry = this.store.get(ip);
+    if (!entry || Date.now() - entry.windowStart > this.windowMs) return 0;
+    return entry.count;
   }
 
   /**
    * Milliseconds until the current fixed window resets for `ip`.
-   * Returns 0 when no entry exists (not rate-limited) or when the window
-   * has already expired. Safe to call after a failed `check()`.
+   * Returns 0 when no entry exists or when the window has already expired.
    */
   retryAfterMs(ip: string): number {
     const now = Date.now();
@@ -59,6 +78,32 @@ export class RateLimiter {
   }
 
   stop(): void { clearInterval(this.cleanupTimer); }
+}
+
+// ---------------------------------------------------------------------------
+// Public limiters
+// ---------------------------------------------------------------------------
+
+export class RateLimiter {
+  private readonly fw: FixedWindowStore;
+
+  constructor(windowMs = DEFAULT_WINDOW_MS, maxRequests = DEFAULT_MAX_REQUESTS) {
+    this.fw = new FixedWindowStore(windowMs, maxRequests);
+  }
+
+  check(ip: string): boolean {
+    const count = this.fw.increment(ip);
+    return count <= this.fw.max;
+  }
+
+  /**
+   * Milliseconds until the current fixed window resets for `ip`.
+   * Returns 0 when no entry exists (not rate-limited) or when the window
+   * has already expired. Safe to call after a failed `check()`.
+   */
+  retryAfterMs(ip: string): number { return this.fw.retryAfterMs(ip); }
+
+  stop(): void { this.fw.stop(); }
 }
 
 /**
@@ -82,16 +127,10 @@ const FAILED_AUTH_WINDOW_MS = 60_000;
 const FAILED_AUTH_MAX_FAILURES = 20;
 
 export class FailedAuthLimiter {
-  private readonly store = new Map<string, Entry>();
-  private readonly windowMs: number;
-  private readonly maxFailures: number;
-  private readonly cleanupTimer: ReturnType<typeof setInterval>;
+  private readonly fw: FixedWindowStore;
 
   constructor(windowMs = FAILED_AUTH_WINDOW_MS, maxFailures = FAILED_AUTH_MAX_FAILURES) {
-    this.windowMs = windowMs;
-    this.maxFailures = maxFailures;
-    this.cleanupTimer = setInterval(() => this.prune(), this.windowMs);
-    if (this.cleanupTimer.unref) this.cleanupTimer.unref();
+    this.fw = new FixedWindowStore(windowMs, maxFailures);
   }
 
   /**
@@ -100,14 +139,8 @@ export class FailedAuthLimiter {
    * Returns false when the threshold is exceeded (caller should return 429).
    */
   recordFailure(ip: string): boolean {
-    const now = Date.now();
-    const entry = this.store.get(ip);
-    if (!entry || now - entry.windowStart > this.windowMs) {
-      this.store.set(ip, { count: 1, windowStart: now });
-      return true;
-    }
-    entry.count++;
-    return entry.count <= this.maxFailures;
+    const count = this.fw.increment(ip);
+    return count <= this.fw.max;
   }
 
   /**
@@ -116,26 +149,11 @@ export class FailedAuthLimiter {
    * client gets 429 even with a correct token (no 429-vs-200 oracle).
    */
   isBlocked(ip: string): boolean {
-    const entry = this.store.get(ip);
-    if (!entry || Date.now() - entry.windowStart > this.windowMs) return false;
-    return entry.count >= this.maxFailures;
+    return this.fw.count(ip) >= this.fw.max;
   }
 
   /** Milliseconds until the window resets for `ip`. 0 when not rate-limited. */
-  retryAfterMs(ip: string): number {
-    const now = Date.now();
-    const entry = this.store.get(ip);
-    if (!entry) return 0;
-    const remaining = this.windowMs - (now - entry.windowStart);
-    return remaining > 0 ? remaining : 0;
-  }
+  retryAfterMs(ip: string): number { return this.fw.retryAfterMs(ip); }
 
-  private prune(): void {
-    const now = Date.now();
-    for (const [ip, entry] of this.store) {
-      if (now - entry.windowStart > this.windowMs) this.store.delete(ip);
-    }
-  }
-
-  stop(): void { clearInterval(this.cleanupTimer); }
+  stop(): void { this.fw.stop(); }
 }
