@@ -36,5 +36,5 @@ export async function liveAgentsCommand(session: AgentSession, fallback: SlashCo
   } catch {
     return fallback;
   }
-  return makeLiveAgentsCmd(agents) ?? fallback;
+  return makeLiveAgentsCmd(agents);
 }

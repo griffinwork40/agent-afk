@@ -1,7 +1,8 @@
 /**
  * Papercut tests for the new-session flow:
- *   D1 – clicking New chat when already on an empty live session reuses it.
- *   D9 – new-session failure toast uses useReportFailure (no raw JSON).
+ *   D1  – clicking New chat when already on an empty live session reuses it.
+ *   D1b – same guard fires when status flips to 'open' after the first render.
+ *   D9  – new-session failure toast uses useReportFailure (no raw JSON).
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -68,6 +69,54 @@ import { apiFetch, ApiError } from '@/lib/api';
 import { App } from './app';
 
 describe('New chat (D1 + D9)', () => {
+  it('D1b: guard fires when status changes to "open" after the first render (stale-closure regression)', async () => {
+    // Regression guard for the missing `status` dep in handleNewSession's
+    // useCallback (dep array: [..., status, ...]). The bug scenario:
+    //   1. Component mounts with status='closed' (stream not yet connected).
+    //   2. Stream connects → status becomes 'open'.
+    //   3. User clicks "New chat" — the guard (status === 'open') must fire
+    //      and suppress the POST, reusing the existing empty live session.
+    // Without `status` in the dep array the callback keeps the stale 'closed'
+    // value and the POST fires, creating a duplicate session.
+    const sessionId = 's-live-empty-late';
+    // Stable setter so setSelectedSessionId stays identity-equal across renders,
+    // ensuring the dep array only invalidates on the status change.
+    const stableSetSessionId = vi.fn();
+    mockUseSessionUrl.mockImplementation(() => [sessionId, stableSetSessionId]);
+
+    mockUseSessions.mockReturnValue({
+      sessions: [{ id: sessionId, mode: 'live', title: undefined, model: undefined }],
+      loading: false,
+      error: null,
+      refresh: vi.fn(),
+    });
+
+    // Mount with status='closed' (stream not yet open).
+    mockUseTranscript.mockReturnValue({
+      items: [], totals: { costUsd: 0, durationMs: 0, turns: 0 }, status: 'closed',
+      error: null, turnActive: false, liveTurns: 0, choices: [], progress: [],
+      attach: undefined, clear: vi.fn(),
+    });
+
+    vi.mocked(apiFetch).mockResolvedValue({ session: { id: sessionId } });
+
+    const { rerender } = render(<App />);
+
+    // Stream connects — status flips to 'open'.
+    mockUseTranscript.mockReturnValue({
+      items: [], totals: { costUsd: 0, durationMs: 0, turns: 0 }, status: 'open',
+      error: null, turnActive: false, liveTurns: 0, choices: [], progress: [],
+      attach: undefined, clear: vi.fn(),
+    });
+    await act(async () => { rerender(<App />); });
+
+    // Click "New chat" — guard must see the current 'open' status and suppress POST.
+    const btns = screen.getAllByRole('button', { name: 'New chat' });
+    await act(async () => { fireEvent.click(btns[0]!); });
+
+    expect(vi.mocked(apiFetch)).not.toHaveBeenCalledWith('/api/sessions', expect.anything());
+  });
+
   it('D1: clicking New chat on an empty open live session reuses it instead of creating a new one', async () => {
     // Set up a live session with no title and an open SSE connection.
     const sessionId = 's-live-empty';

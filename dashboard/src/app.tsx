@@ -231,7 +231,7 @@ function Dashboard() {
       startingRef.current = false;
       setStarting(false);
     }
-  }, [selectedModel, selectedSession, items, setSelectedSessionId, refreshSessions, reportFailure]);
+  }, [selectedModel, selectedSession, items, status, setSelectedSessionId, refreshSessions, reportFailure]);
 
   // Abort controller ref: abort in-flight POSTs when the session changes.
   const abortRef = useRef<AbortController | null>(null);
