@@ -128,8 +128,11 @@ describe('PromptRelay', () => {
   });
 
   it('browser and terminal answer in the same tick: browser wins, terminal result ignored', async () => {
-    // Both answers land synchronously before any microtask drains.  Promise.race
-    // must still resolve to the browser answer, and by must be "remote".
+    // Both answers land synchronously before any microtask drains.  The browser
+    // answer wins because relay.answer() resolves the promise immediately via a
+    // stored resolve callback, whereas the terminal path goes through extra
+    // promise hops (the wrapped handler's own async plumbing) before it can
+    // settle the same promise — so the browser resolve always arrives first.
     const relay = new PromptRelay();
     const t = track(relay);
     const term = terminalHandler();

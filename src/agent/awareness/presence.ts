@@ -584,9 +584,12 @@ export function patchPresenceFileSync(sessionId: string, patch: (record: Presenc
     const filePath = presenceFilePath(sessionId);
     const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as PresenceFileInfo;
     patch(parsed);
-    // Use temp-file + rename so a reaper delete between the read and the write
-    // cannot resurrect a stale record (the rename is atomic; a missing dest is
-    // fine — the record lands or it does not). See advisory #5940 item 3.
+    // Use temp-file + rename to prevent torn reads (a concurrent reader always
+    // sees either the old file or the complete new file, never a partial write).
+    // Unlike touchPresenceHeartbeat this sync path has no commitGuard, so if a
+    // reaper deletes the file between our read and write the rename recreates it;
+    // guard against that by bailing out when the file is already gone.
+    if (!existsSync(filePath)) return;
     atomicWriteFile(filePath, JSON.stringify(parsed, null, 2), { mode: 0o600, mkdirp: false });
   } catch {
     // Swallow — best-effort.
