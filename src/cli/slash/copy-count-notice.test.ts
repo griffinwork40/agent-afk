@@ -30,6 +30,7 @@ import {
   resetCodeBlockRegister,
 } from '../code-block-register.js';
 import { InputSurface } from '../input/input-surface.js';
+import { cycleCopy } from '../permission-mode-cycle.js';
 import { __resetStdinClaimForTests } from '../input/stdin-claim.js';
 import type { TerminalCompositor } from '../terminal-compositor.js';
 import { makeMockStdin, makeMockStdout } from '../terminal-compositor.test-helpers.js';
@@ -166,6 +167,23 @@ describe('copy-count notice', () => {
     expect(await rig.screen()).not.toContain('✂');
     rig.prompt();
     expect(await rig.screen()).not.toContain('✂');
+  });
+
+  it('never replaces a live mode notice, which a queued /copy reaches with no keypress', async () => {
+    rig.compositor.setModeNotice(cycleCopy('bypassPermissions'));
+    await rig.run(copyCmd, '');
+    rig.prompt();
+    const screen = await rig.screen();
+    expect(screen).toContain('⚡ unrestricted');
+    expect(screen).not.toContain('✂');
+  });
+
+  it('a newer copy replaces the previous count', async () => {
+    await rig.run(copyCmd, '');
+    await rig.run(copyCmd, '1');
+    const screen = await rig.screen();
+    expect(screen).toContain(`✂ ${BLOCK.length} chars`);
+    expect(screen).not.toContain(`✂ ${RESPONSE.length.toLocaleString()} chars`);
   });
 
   it('a keypress clears the notice while an attachment hides it, so it never resurfaces', async () => {
