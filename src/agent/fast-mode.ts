@@ -50,8 +50,11 @@ const FAST_CAPABLE_PROVIDERS = new Set<string>([
 /**
  * Anthropic: supported Opus models for the Fast tier.
  * Matches dateless keys AND dated wire ids via the `(?:-[a-z0-9]…)?` suffix.
+ * The `(?!-\d(?:-|$))` guard stops a later minor version (`claude-opus-5-6`)
+ * from matching bare `5` plus that suffix: Opus 5.6 has no Fast tier on the
+ * Claude API (Google Cloud only), so `speed: "fast"` would be a 400.
  */
-const SUPPORTED_OPUS = /^claude-opus-(?:5(?:-5)?|4-8)(?:-[a-z0-9][a-z0-9-]*)?$/;
+const SUPPORTED_OPUS = /^claude-opus-(?:5-5|5(?!-\d(?:-|$))|4-8)(?:-[a-z0-9][a-z0-9-]*)?$/;
 
 /**
  * OpenAI fallback allowlist (used when the Codex models catalog is absent or

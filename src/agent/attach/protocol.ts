@@ -55,8 +55,9 @@ export const ATTACH_PREAUTH_MAX_BYTES = 64 * 1024;
  * independently of this per-line limit. After login the per-line limit (8 MiB)
  * takes over as the sole size gate — a single oversized line from an
  * authenticated client will close the connection. If the post-login budget
- * needs tightening, lower this constant; both limits are checked in
- * `server.ts` `onData` handler.
+ * needs tightening, lower this constant; the per-line check lives in
+ * {@link AttachLineDecoder.push} and applies to both server (`server.ts`
+ * `onData`) and client (`client.ts`) sides.
  */
 export const ATTACH_MAX_LINE_BYTES = 8 * 1024 * 1024;
 

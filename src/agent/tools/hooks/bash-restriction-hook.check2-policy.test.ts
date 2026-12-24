@@ -1,6 +1,6 @@
 /**
- * Equivalence (golden / characterization) tests for check 2 of
- * `createBashRestrictionHook` — the restricted-root substring guard.
+ * Equivalence (golden / characterization) tests for the restricted-root
+ * substring guard in `createBashRestrictionHook`.
  *
  * Purpose (#3847, step B):
  *   These tests pin the **current allow/deny outcomes** for a representative
@@ -9,10 +9,8 @@
  *   migration; any divergence indicates a behaviour change that must be
  *   investigated before merging.
  *
- * Scope: check 2 only. Check 1 (interpreter-eval guard) is covered by the
- * main bash-restriction-hook.test.ts suite. This file focuses on the
- * substring scan and its interaction with the credential floor, grant
- * filtering, headless floor, and carve-outs.
+ * Scope: the substring scan and its interaction with the credential floor,
+ * grant filtering, headless floor, and carve-outs.
  *
  * Threat-model invariant (load-bearing — do not weaken):
  *   - Paths that are DENIED today must remain denied after the migration.
@@ -89,7 +87,7 @@ function prodHeadless(command: string): PreToolUseContext {
   };
 }
 
-const hook = createBashRestrictionHook({ disableInterpreterGuard: true });
+const hook = createBashRestrictionHook();
 
 // ---------------------------------------------------------------------------
 // DENIED — BUILTIN_READ_DENYLIST credential roots (interactive, narrow grants)

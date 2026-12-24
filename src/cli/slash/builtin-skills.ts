@@ -54,12 +54,13 @@ export function makeImmediateHandler(skill: SkillMetadata): SlashCommand {
     ...(usage !== undefined ? { usage } : {}),
     ...(skill.whenToUse ? { hint: skill.whenToUse } : {}),
     ...(skill.flags && skill.flags.length > 0 ? { flags: skill.flags } : {}),
-    async handler(ctx: SlashContext, args: string, attachments?: readonly ImageAttachment[]): Promise<SlashResult> {
+    async handler(ctx: SlashContext, args: string, attachments?: readonly ImageAttachment[], rawInput?: string): Promise<SlashResult> {
       try {
         await runSkillDispatchTurn(ctx, {
           skillName: skill.name,
           skillMeta: skill,
           args,
+          rawInput,
           attachments,
           // SkillPreflight — runtime-owned context gathering, runs inside
           // the armed renderer (helper invokes the callback after arm()

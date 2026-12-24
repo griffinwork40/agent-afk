@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getToken } from '@/lib/api';
 import { isLivePayload, type LiveClientEvent } from '@/types/live-wire';
 import {
-  IDLE_STREAM_HEALTH, isPermanentFailure, parseRetryAfterMs, publishStreamHealth, streamFaultMessage,
+  IDLE_STREAM_HEALTH, capMessage, isPermanentFailure, parseRetryAfterMs, publishStreamHealth, streamFaultMessage,
   type StreamFailure, type StreamFailureKind,
 } from './stream-health';
 import { refreshSessionsNow } from './sessions-health';
@@ -30,7 +30,7 @@ function failureKindFor(status: number): StreamFailureKind {
     case 403: return 'forbidden';
     case 404: return 'not-found';
     case 429: return 'rate-limited';
-    default: return status >= 500 ? 'unavailable' : 'network';
+    default: return status >= 500 ? 'unavailable' : status >= 400 ? 'unavailable' : 'network';
   }
 }
 
@@ -48,7 +48,8 @@ function bodyMessage(body: unknown): string | undefined {
   if (typeof body !== 'object' || body === null) return undefined;
   const { message, hint } = body as { message?: unknown; hint?: unknown };
   const parts = [message, hint].filter((v): v is string => typeof v === 'string' && v.length > 0);
-  return parts.length ? parts.join(' ') : undefined;
+  const joined = parts.length ? parts.join(' ') : undefined;
+  return joined !== undefined ? capMessage(joined) : undefined;
 }
 
 interface Health {
