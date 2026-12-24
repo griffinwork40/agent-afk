@@ -1,5 +1,14 @@
 # Web API Changelog
 
+## 2026-12-24 — PR #6086
+
+### `GET /api/models` — `groups[].rows[].has1m` replaced by `oneMId` (**breaking**)
+
+- **Before**: `has1m: boolean`; clients built the 1M id as `<row.id>_1m`. That id
+  did not resolve when a tier owned the row (`large_1m`).
+- **After**: `oneMId?: string` is the selectable 1M id (for example `opus_1m`),
+  absent when the row has no 1M variant.
+
 ## 2026-12-18 — `afk/web-resume-stream` (stacked on PR #5907)
 
 ### `GET /api/sessions/:id/stream` — a `closed` record ends the stream only when it is the last record
@@ -109,7 +118,7 @@ Breaking changes are called out explicitly; additive changes are backwards-compa
 
 - **New field**: `groups: ModelGroup[]` — models organised into labelled groups
   (e.g. `"Claude"`, `"OpenAI"`, `"Local"`) for picker UI rendering. Each group
-  carries `{ label, models: Model[] }`.
+  carries `{ label, rows: ModelRow[] }`.
 - **New field**: `default?: string` — the model id the server launched with.
   Clients can pre-select this in the model picker without a separate config
   endpoint.

@@ -175,7 +175,8 @@ bindings. (Before this split, `sonnet` was a mere alias for the `medium` tier,
 so rebinding `medium` silently hijacked the `sonnet` handle.) The default session
 model is the `large` tier, so rebinding `large` changes it; the default subagent
 model is the `medium` tier, unless the session runs a non-Claude model: then
-subagents use the session's model unless `models.subagent` is set.
+subagents use the session's model unless `models.subagent` or
+`AFK_DEFAULT_SUBAGENT_MODEL` is set.
 
 ## Selecting a model
 

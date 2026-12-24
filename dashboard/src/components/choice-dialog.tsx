@@ -152,11 +152,12 @@ function ModelAliasChips({
   onSelect: (alias: string) => void;
 }) {
   // The overflow count is not clickable, so the 1M variant gets its own chip
-  // instead of competing with the aliases for a visible place.
+  // instead of competing with the aliases for a visible place. It is labelled
+  // with its id: on a tier-owned row, `opus_1m` does not use the tier's settings.
   const names = aliases.filter((a) => !a.endsWith('_1m'));
   const visible: Array<{ key: string; label: string; alias: string }> = [
     ...names.slice(0, MAX_VISIBLE_CHIPS).map((a) => ({ key: a, label: a, alias: a })),
-    ...(oneMId !== undefined ? [{ key: oneMId, label: '1M', alias: oneMId }] : []),
+    ...(oneMId !== undefined ? [{ key: oneMId, label: oneMId, alias: oneMId }] : []),
   ];
   const overflow = names.length - MAX_VISIBLE_CHIPS;
   return (
@@ -164,6 +165,8 @@ function ModelAliasChips({
       {visible.map(({ key, label, alias }) => (
         <span key={key}
           onClick={(e) => { e.stopPropagation(); onSelect(alias); }}
+          // The row submits its own id on double-click, which would override the chip.
+          onDoubleClick={(e) => e.stopPropagation()}
           className={[
             'cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-mono transition-colors',
             selectedAlias === alias

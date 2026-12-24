@@ -1,7 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
 import type { ServerResponse } from 'node:http';
 import { handleListModels } from './routes.models.js';
-import { resolveModelInput } from '../agent/session/model-slots.js';
+import { buildFlatModelList, buildModelGroups } from './model-catalog-groups.js';
+import { computeSlotBindings, resetSlotBindings, resolveModelInput, setSlotBindings } from '../agent/session/model-slots.js';
 
 // ---- helpers ---------------------------------------------------------------
 
@@ -69,6 +70,36 @@ describe('routes.models', () => {
         expect(opusRow?.oneMId).toBe('opus_1m');
       },
     );
+
+    describe('with rebound tiers', () => {
+      afterEach(() => resetSlotBindings());
+
+      it('a non-Claude `large` gets its own row and leaves opus alone', () => {
+        setSlotBindings({ ...computeSlotBindings(), large: { id: 'gpt-5.5' } });
+        const rows = buildModelGroups('large').flatMap((g) => g.rows);
+        const large = rows.find((r) => r.id === 'large');
+        expect(large).toMatchObject({ resolvedId: 'gpt-5.5', provider: 'openai' });
+        expect(large?.oneMId).toBeUndefined();
+        expect(rows.find((r) => r.id === 'opus')?.oneMId).toBe('opus_1m');
+      });
+
+      it('a custom slot name owns its row', () => {
+        const base = computeSlotBindings();
+        setSlotBindings({ ...base, large: { ...base.large, name: 'work' } });
+        const row = buildModelGroups('work').flatMap((g) => g.rows).find((r) => r.id === 'work');
+        expect(row?.aliases).toEqual(expect.arrayContaining(['large', 'opus']));
+        expect(row?.oneMId).toBe('opus_1m');
+      });
+
+      it.each(['large', 'opus', 'opus_1m', 'claude-opus-5-6', 'unknown_1m'])(
+        'flat list for %s has unique ids and includes it',
+        (launch) => {
+          const ids = buildFlatModelList(launch).map((m) => m.id);
+          expect(new Set(ids).size).toBe(ids.length);
+          expect(ids).toContain(launch);
+        },
+      );
+    });
 
     it('a launch tier owns its row, so picking the row keeps the slot overrides', () => {
       const { res, json } = makeRes();
