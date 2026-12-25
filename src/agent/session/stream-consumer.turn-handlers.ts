@@ -105,6 +105,7 @@ export function handleTurnCompleted(
       deps._runningCostUsd >= deps.maxBudgetUsd * 0.8
     ) {
       deps._warnedBudget = true;
+      deps.onBudgetWarned?.();
       deps.warnBudget(deps._runningCostUsd, deps.maxBudgetUsd);
     }
 

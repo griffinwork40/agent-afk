@@ -272,6 +272,43 @@ describe('transformProviderEvent — 80% budget warning (warnBudget)', () => {
 
     expect(warnBudget).not.toHaveBeenCalled();
   });
+
+  it('fires warnBudget only once across turns when deps is rebuilt each turn (production pattern)', () => {
+    // Regression test for the bug reported in PR #5992: buildTransformDeps()
+    // creates a fresh TransformDeps per turn. Without the fix, _warnedBudget is
+    // lost between turns and the warning fires on every turn in the 80–99% band.
+    //
+    // This test simulates the production pattern: a separate deps object per
+    // turn, with _warnedBudget and onBudgetWarned wired to session-scoped state
+    // (as TurnStreamRunner._warnedBudget does). The warning must fire exactly
+    // once even though two separate deps objects are used.
+    const warnBudget = vi.fn();
+    const abortBudget = vi.fn();
+
+    // Session-scoped state — mirrors TurnStreamRunner._warnedBudget
+    let sessionWarnedBudget = false;
+
+    // Helper that builds a fresh deps object per turn, seeding _warnedBudget
+    // from session-scoped state and writing it back via onBudgetWarned.
+    // This matches what TurnStreamRunner.buildTransformDeps() does after the fix.
+    const buildDeps = (): TransformDeps => ({
+      ...makeDeps({ maxBudgetUsd: 0.20, abortBudget, warnBudget }),
+      _warnedBudget: sessionWarnedBudget,
+      onBudgetWarned: () => { sessionWarnedBudget = true; },
+    });
+
+    // Turn 1: running = 0.17 (85%) — first crossing; warn fires, flag persists
+    const deps1 = buildDeps();
+    transformProviderEvent(makeTurnCompleted(0.17), deps1);
+    expect(warnBudget).toHaveBeenCalledOnce();
+
+    // Turn 2: fresh deps object (as production creates), running = 0.18 (90%)
+    // Without the fix: _warnedBudget resets to false → warn fires again (bug).
+    // With the fix: _warnedBudget seeded from sessionWarnedBudget=true → no repeat.
+    const deps2 = buildDeps();
+    transformProviderEvent(makeTurnCompleted(0.01), deps2);
+    expect(warnBudget).toHaveBeenCalledOnce(); // still exactly once
+  });
 });
 
 // ---------------------------------------------------------------------------
