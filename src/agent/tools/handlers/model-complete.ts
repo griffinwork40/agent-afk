@@ -5,7 +5,7 @@
  * Contract:
  *   - `model` defaults to the operator's configured default model
  *     (`AFK_MODEL` → legacy `CLAUDE_MODEL` → afk.config.json `model` →
- *     `medium`; see
+ *     `large`; see
  *     {@link defaultModelCompleteModel}).
  *   - `model` resolves through the slot table (`resolveOneShotTarget`), so a
  *     slot / custom name / identity alias / raw id gets the same provider,
@@ -42,7 +42,7 @@ const FALLBACK_MODEL = DEFAULT_MODEL_FALLBACK;
 /**
  * Model used when the caller names none: the operator's configured default
  * via the shared resolver (`AFK_MODEL` → legacy `CLAUDE_MODEL` → project/user
- * afk.config.json `model`), else the `medium` tier. The `auto` routing
+ * afk.config.json `model`), else the `large` tier. The `auto` routing
  * sentinel is not a model, so it maps to the fallback tier too. Read per call
  * so a changed env or config file is honoured without a restart.
  */
