@@ -311,10 +311,6 @@ export interface SearchWitnessResult {
    * and stopping early once MAX_SEARCH_MATCHES is reached).
    */
   sessionsSearched: number;
-  /**
-   * @deprecated Use sessionsSearched. Alias kept for backward compatibility.
-   */
-  sessionsScanned: number;
   matches: SearchMatch[];
   /**
    * Session IDs whose trace files exceeded the 2 MB per-session read cap.
@@ -427,7 +423,6 @@ export async function searchAcrossSessions(
     query: params.query,
     sessionsAvailable,
     sessionsSearched: sessionsActuallySearched,
-    sessionsScanned: sessionsActuallySearched,
     matches,
     ...(truncatedSessions.length > 0 ? { truncatedSessions } : {}),
     ...(matchLimitReached ? { matchLimitReached: true as const, hint: MATCH_LIMIT_HINT } : {}),
