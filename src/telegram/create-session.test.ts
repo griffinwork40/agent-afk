@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentSession } from '../agent/session.js';
 import type { MemoryStore } from '../agent/memory/index.js';
 import type { StateStore } from '../agent/state/state-store.js';
-import type { TelegramSessionBuildContext } from './session-context.js';
+import type { TelegramBotConfig, TelegramSessionBuildContext } from './session-context.js';
 
 const mocks = vi.hoisted(() => ({
   build: vi.fn(),
@@ -141,5 +141,33 @@ describe('Telegram store ownership', () => {
     });
     await expect(factoryWithLog()({ model: 'sonnet' })).rejects.toThrow('build failed');
     expect(logged.some(m => m.includes('close boom'))).toBe(true);
+  });
+});
+
+describe('Telegram fileCheckpoints opt-out (#4271)', () => {
+  it('enables file checkpointing by default (no fileCheckpoints key)', async () => {
+    mocks.build.mockResolvedValue({ close: async () => {} });
+    await factory()({ model: 'sonnet' });
+    expect(mocks.build.mock.calls[0]?.[0]).toMatchObject({ enableFileCheckpointing: true });
+  });
+
+  it('enables file checkpointing when fileCheckpoints is true', async () => {
+    mocks.build.mockResolvedValue({ close: async () => {} });
+    const f = createTelegramSessionFactory({
+      config: { fileCheckpoints: true } as TelegramBotConfig, frameworkBase: undefined, telegramCwd: undefined,
+      memoryStore, stateStore, log: () => {},
+    });
+    await f({ model: 'sonnet' });
+    expect(mocks.build.mock.calls[0]?.[0]).toMatchObject({ enableFileCheckpointing: true });
+  });
+
+  it('disables file checkpointing when fileCheckpoints is false (opt-out)', async () => {
+    mocks.build.mockResolvedValue({ close: async () => {} });
+    const f = createTelegramSessionFactory({
+      config: { fileCheckpoints: false } as TelegramBotConfig, frameworkBase: undefined, telegramCwd: undefined,
+      memoryStore, stateStore, log: () => {},
+    });
+    await f({ model: 'sonnet' });
+    expect(mocks.build.mock.calls[0]?.[0]).toMatchObject({ enableFileCheckpointing: false });
   });
 });

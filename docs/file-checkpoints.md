@@ -1,9 +1,9 @@
 # File checkpoints
 
 `AgentConfig.enableFileCheckpointing` defaults to `false` for embedders. The
-interactive REPL and `afk web` both turn it on unless `afk.config.json` sets
-`fileCheckpoints: false` (#4271); chat, Telegram, the daemon, and subagent
-forks never set it.
+interactive REPL, `afk web`, and Telegram all turn it on unless `afk.config.json`
+sets `fileCheckpoints: false` (#4271); chat, the daemon, and subagent forks
+never set it.
 
 ### Web surface
 
