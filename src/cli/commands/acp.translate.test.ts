@@ -306,6 +306,47 @@ describe('A3: session title from first assistant message', () => {
       expect(extractSessionTitle("She said 'bye.' Then left.")).toBe("She said 'bye.'");
       expect(extractSessionTitle('Done.] More text.')).toBe('Done.]');
     });
+    it('item1: scan cap — input longer than 2000 chars is not scanned past the cap', () => {
+      // A real sentence beyond the 2000-char cap must NOT be returned.
+      const beyond = 'x'.repeat(2010) + '. Found this.';
+      expect(extractSessionTitle(beyond)).toBeUndefined();
+      // A sentence within the cap is still found.
+      const within = 'Hello world. ' + 'x'.repeat(2010);
+      expect(extractSessionTitle(within)).toBe('Hello world.');
+    });
+    it('item1: scan cap — worst-case quadratic input completes in linear time', () => {
+      // 'Dr. ' repeated 25 000 times = 100 000 chars. Without the 2000-char cap
+      // this takes ~3 s. With the cap it must finish well under 100 ms.
+      const text = 'Dr. '.repeat(25000);
+      const start = Date.now();
+      extractSessionTitle(text);
+      expect(Date.now() - start).toBeLessThan(100);
+    });
+    it('item2: truncation uses grapheme clusters — ZWJ emoji is never split', () => {
+      // family ZWJ emoji = U+1F468 U+200D U+1F469 U+200D U+1F466 (5 code points, 1 grapheme)
+      // 116 ASCII + ZWJ-family (5 cp, 1 grapheme) + 10 'y' + '.' = 128 graphemes total.
+      // Slice at 117 graphemes lands on the ZWJ cluster (grapheme 116, 0-based).
+      // Old code-point-based cut would split it; new grapheme-based cut keeps it whole.
+      const zwj = '\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F466}';
+      const input = 'x'.repeat(116) + zwj + 'y'.repeat(10) + '.';
+      const result = extractSessionTitle(input);
+      expect(result).toBeDefined();
+      expect(result).toMatch(/\u2026$/);
+      // The grapheme immediately before '…' must be the intact ZWJ cluster.
+      const seg = new Intl.Segmenter('en', { granularity: 'grapheme' });
+      const graphemes = [...seg.segment(result ?? '')].map(s => s.segment);
+      const beforeEllipsis = graphemes[graphemes.length - 2] ?? '';
+      expect(beforeEllipsis).toBe(zwj);
+    });
+    it('item2: truncation trims trailing space before ellipsis', () => {
+      // 116 'x' + ' ' + 'y'.repeat(10) + '.' = 128 graphemes; slice at 117 graphemes
+      // lands on the space, so without trimEnd() the result would be 'xxx… ' before '…'.
+      const input2 = 'x'.repeat(116) + ' ' + 'y'.repeat(10) + '.';
+      const result2 = extractSessionTitle(input2);
+      expect(result2).toBeDefined();
+      expect(result2).toMatch(/\u2026$/);
+      expect(result2).not.toMatch(/ \u2026$/); // no space immediately before ellipsis
+    });
   });
 
   describe('translateOutputEvent session_info_update emission', () => {
@@ -341,10 +382,64 @@ describe('A3: session title from first assistant message', () => {
     });
     it('emits session_info_update on the first content chunk that has a sentence, even if earlier chunks lacked one', () => {
       const st = createTranslatorState();
+      // A tool call separates the two texts, so they are never joined.
       checked(emit(st, { type: 'content', content: 'Still going' }));
+      checked(emit(st, detail()));
       const updates = checked(emit(st, { type: 'content', content: 'Now done. Rest follows.' }));
       expect(updates).toHaveLength(2);
       expect(updates[1]).toEqual({ sessionUpdate: 'session_info_update', title: 'Now done.' });
+    });
+    it('does not emit session_info_update when neither chunk contains a complete sentence', () => {
+      // 'Hello, world and more' has no sentence terminator.
+      const st = createTranslatorState();
+      expect(checked(emit(st, { type: 'content', content: 'Hello, world' }))).toHaveLength(1);
+      expect(st.titleEmitted).toBeUndefined();
+      const updates = checked(emit(st, { type: 'content', content: ' and more' }));
+      expect(updates).toHaveLength(1);
+      expect(updates[0]).toMatchObject({ sessionUpdate: 'agent_message_chunk' });
+      expect(st.titleEmitted).toBeUndefined();
+    });
+    const text = (content: string): MessageChunk => ({ type: 'content', content });
+    const titles = (updates: ReturnType<typeof emit>) =>
+      updates.flatMap(u => (u.sessionUpdate === 'session_info_update' ? [u.title] : []));
+    it('item5: joins a sentence split across small streamed chunks', () => {
+      const st = createTranslatorState();
+      const seen = ['The', ' bug', ' is', ' fixed.', ' More', ' text.'].flatMap(c => titles(emit(st, text(c))));
+      expect(seen).toEqual(['The bug is fixed.']);
+    });
+    it('item5: a period at the end of a chunk is not a boundary until more text arrives', () => {
+      const st = createTranslatorState();
+      const seen = ['Version 3.', '5 reads foo.', 'ts now. Next.'].flatMap(c => titles(emit(st, text(c))));
+      expect(seen).toEqual(['Version 3.5 reads foo.ts now.']);
+    });
+    it('item5: a one-sentence reply gets its title when the turn ends', () => {
+      const st = createTranslatorState();
+      expect(titles(emit(st, text('All tests pass.')))).toEqual([]);
+      expect(titles(finish(st).updates)).toEqual(['All tests pass.']);
+      expect(titles(finish(st).updates)).toEqual([]);
+    });
+    it.each<[string, MessageChunk]>([
+      ['a tool call', detail()],
+      ['a tool result', { type: 'tool_result', toolUseId: 't', content: 'ok' }],
+      ['thinking', { type: 'thinking', content: 'Hmm.' }],
+    ])('item5: never joins text from before and after %s', (_name, between) => {
+      const st = createTranslatorState();
+      expect(titles(emit(st, text('Let me check the file:')))).toEqual([]);
+      expect(titles(emit(st, between))).toEqual([]);
+      expect(titles(emit(st, text('Found it. Done.')))).toEqual(['Found it.']);
+    });
+    it('item5: a sentence completed by a following tool call becomes the title', () => {
+      const st = createTranslatorState();
+      emit(st, text('Let me look.'));
+      expect(emit(st, detail())[0]).toEqual({ sessionUpdate: 'session_info_update', title: 'Let me look.' });
+    });
+    it('item5: text from an unfinished turn or a retried stream does not reach the title', () => {
+      const st = createTranslatorState();
+      emit(st, text('Hello'));
+      finish(st);
+      emit(st, text('The bug'));
+      expect(checked(translateOutputEvent({ type: 'stream_retry' }, st, { cwd }))).toEqual([]);
+      expect(titles(emit(st, text('The bug is fixed. Bye.')))).toEqual(['The bug is fixed.']);
     });
     it('titleEmitted is sticky across turns — session_info_update is never re-emitted on a subsequent turn', () => {
       // A3 invariant: one title per session lifetime. Even after finishTurn resets

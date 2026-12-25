@@ -501,7 +501,7 @@ export interface InteractiveCtx {
    * the ghost toggle.
    */
   suggestGhostConfig?: boolean;
-  /** Resolved `interactive.liveNarration` from `afk.config.json` (undefined = default off). */
+  /** Resolved `interactive.liveNarration` from `afk.config.json` (undefined = default on). */
   liveNarrationConfig?: boolean;
   /** Per-REPL live narrator (src/cli/narration/); set by setupSurface on the TTY REPL. */
   narrator?: LiveNarrator;

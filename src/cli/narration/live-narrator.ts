@@ -24,7 +24,7 @@
 import type { OutputEvent } from '../../agent/types.js';
 import { createSmallModelCompleter, type SmallModelCompleter } from '../input/suggest-completer.js';
 import { normalizeReply } from '../input/suggest-reply.js';
-import { pickModel } from '../input/suggest-provider.js';
+import { pickModel, type SideCallSession } from '../input/suggest-target.js';
 import type { CompleteFn } from '../input/suggest-types.js';
 import {
   appendAssistant, buildNarrationUser, emptyEvidence, markToolResult, pushTool,
@@ -38,7 +38,7 @@ export interface LiveNarratorOptions {
   /** Live toggle; read on every turn start. */
   enabled: () => boolean;
   /** Session model + endpoint, read at call time so /model swaps apply. */
-  getModel: () => { model: string; baseUrl?: string | undefined };
+  getModel: () => SideCallSession;
   /** Injected completer (tests). Defaults to a lazily built small-model completer. */
   completeFn?: CompleteFn;
   /** Injected completer factory (tests). */
@@ -127,10 +127,10 @@ export function createLiveNarrator(opts: LiveNarratorOptions): LiveNarrator {
     consider();
   }
 
-  function resolve(model: string, baseUrl: string | undefined): CompleteFn | null {
+  function resolve(model: string, session: SideCallSession): CompleteFn | null {
     if (opts.completeFn) return opts.completeFn;
     completer ??= opts.createCompleter ? opts.createCompleter() : createSmallModelCompleter();
-    return completer.resolveComplete(model, baseUrl);
+    return completer.resolveComplete(model, session);
   }
 
   async function fire(): Promise<void> {
@@ -149,9 +149,9 @@ export function createLiveNarrator(opts: LiveNarratorOptions): LiveNarrator {
     });
     try {
       lastCallVersion = builtFrom;
-      const { model: sessionModel, baseUrl } = opts.getModel();
-      const model = pickModel({ model: sessionModel });
-      const complete = resolve(model, baseUrl);
+      const session = opts.getModel();
+      const model = pickModel(session);
+      const complete = resolve(model, session);
       if (complete === null) return;
       calls++;
       lastCallAt = now();
@@ -162,7 +162,7 @@ export function createLiveNarrator(opts: LiveNarratorOptions): LiveNarrator {
           model,
           maxTokens: NARRATE_MAX_TOKENS,
           signal: ctl.signal,
-          ...(baseUrl ? { baseUrl } : {}),
+          ...(session.baseUrl ? { baseUrl: session.baseUrl } : {}),
         }).then((raw) => ({ ok: true as const, raw })),
         aborted,
       ]);
@@ -230,7 +230,6 @@ export function createLiveNarrator(opts: LiveNarratorOptions): LiveNarrator {
     },
     dispose() {
       stopTurn();
-      completer?.closeAll();
       completer = null;
     },
   };

@@ -560,6 +560,24 @@ describe('ProviderRouter', () => {
     await router.close();
   });
 
+  it.each([
+    { slot: 'its own key', binding: { apiKey: 'slot-key' }, lookups: 0 },
+    { slot: 'its own endpoint', binding: { baseUrl: 'http://localhost:8081' }, lookups: 0 },
+    { slot: 'neither', binding: {}, lookups: 1 },
+  ])('looks up the global credential $lookups times for a slot with $slot', async ({ binding, lookups }) => {
+    // The lookup can open a macOS keychain prompt.
+    setSlotBindings({
+      local: { id: '' }, small: { id: '' }, medium: { id: '' }, subagent: { id: '' },
+      large: { id: 'claude-opus-4-8', ...binding },
+    });
+    const { router, outer, resolveApiKeyCalls } = makeRouter({ model: 'large' });
+    const iter = router[Symbol.asyncIterator]();
+    await pullInit(iter);
+    await driveTurn(iter, outer, 'hi');
+    expect(resolveApiKeyCalls).toHaveLength(lookups);
+    await router.close();
+  });
+
   it('closes the active inner on router close()', async () => {
     const { router, outer, anthropic } = makeRouter({ model: 'sonnet', apiKey: 'key-anthropic' });
     const iter = router[Symbol.asyncIterator]();

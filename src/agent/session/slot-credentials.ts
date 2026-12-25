@@ -30,6 +30,7 @@
 import { providerForModel } from '../providers/index.js';
 import { getSlotBindings, resolveBinding, SLOT_NAMES, type ModelSlots } from './model-slots.js';
 import { explicitSlotRoute } from './slot-route.js';
+import type { AgentConfig } from '../types.js';
 
 /** The session-config fields {@link applySlotCredentials} may mutate. */
 export interface SlotCredentialTarget {
@@ -52,6 +53,72 @@ export interface SlotCredentialTarget {
    * unconfigured slots. Part of #3886.
    */
   endpointConcurrency?: number;
+}
+
+/** The endpoint and key a session had before its startup slot was applied. */
+interface PreSlotCredentials {
+  readonly baseUrl: string | undefined;
+  readonly openaiBaseUrl: string | undefined;
+  readonly xaiBaseUrl: string | undefined;
+  readonly apiKey: string | undefined;
+}
+
+/** Symbol own-property, so it survives the `{ ...config }` copies sessions make. */
+const PRE_SLOT = Symbol('preSlotCredentials');
+type ConfigWithRecord = SlotCredentialTarget & { [PRE_SLOT]?: PreSlotCredentials };
+
+/**
+ * Apply the STARTUP model's slot credentials onto the long-lived session
+ * config, recording what a later `/model` switch must go back to.
+ *
+ * Contract: a key only ever goes to the endpoint it was configured for. The
+ * session config outlives its startup model, so without the record a switch
+ * would send the global credential to the slot's endpoint. A slot with no
+ * endpoint of its own has nothing to undo, and its key stays the session's key.
+ * Safe to call again on the same config or a copy of it.
+ */
+export function applyStartupSlotCredentials(config: SlotCredentialTarget): void {
+  const target = config as ConfigWithRecord;
+  const before = preSlotCredentials(config);
+  Object.assign(target, before);
+  applySlotCredentials(target);
+  // Read from the binding, not by comparing URLs: a slot can name the same URL
+  // the session already had and still clear the key.
+  const slotHasEndpoint = resolveBinding(target.model).baseUrl !== undefined;
+  // Fail closed for non-Anthropic slots: `before.apiKey` can be the global
+  // Anthropic key (#548), so the next model must resolve its own.
+  const ownKey = providerForModel(target.model) === 'anthropic' ? before.apiKey : undefined;
+  target[PRE_SLOT] = { ...before, apiKey: slotHasEndpoint ? ownKey : target.apiKey };
+}
+
+/** The endpoint and key a `/model` switch must start from, not the slot's. */
+export function preSlotCredentials(config: SlotCredentialTarget): PreSlotCredentials {
+  return (config as ConfigWithRecord)[PRE_SLOT] ?? {
+    baseUrl: config.baseUrl,
+    openaiBaseUrl: config.openaiBaseUrl,
+    xaiBaseUrl: config.xaiBaseUrl,
+    apiKey: config.apiKey,
+  };
+}
+
+/**
+ * A copy of a used session config with its startup slot undone and the record
+ * dropped. Any code that reuses such a config with other credentials must start
+ * from this copy: a leftover record would override what it sets.
+ */
+export function withoutStartupSlot(config: AgentConfig): AgentConfig {
+  const copy: AgentConfig = { ...config, ...preSlotCredentials(config) };
+  delete (copy as ConfigWithRecord)[PRE_SLOT];
+  return copy;
+}
+
+/**
+ * True when {@link applySlotCredentials} sets or clears the key for `model`
+ * whatever it was before, so resolving a global credential first is wasted.
+ */
+export function slotDecidesKey(model: string | undefined): boolean {
+  const { apiKey, baseUrl } = resolveBinding(model);
+  return apiKey !== undefined || baseUrl !== undefined;
 }
 
 /**
