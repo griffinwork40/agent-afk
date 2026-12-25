@@ -15,6 +15,7 @@ import { createSessionStats, recordTurn } from '../cli/slash/session-stats.js';
 import { saveSession } from '../cli/session-store.js';
 import type { SessionStats } from '../cli/slash/types.js';
 import { type TelegramRoute, routeKey } from './route.js';
+import { DEFAULT_MODEL_FALLBACK } from '../agent/session/default-model.js';
 import { sessionRegistry, type SessionRegistry } from '../agent/session/session-registry.js';
 import { ensureRegistryHandle, archiveRegistryHandle } from './session-manager.registry.js';
 import { hydrateStatsFromStore, getRouteSessionId, getRouteSessionName, persistSessionName } from './session-manager.hydrate-stats.js';
@@ -255,9 +256,8 @@ export class SessionManager {
     this._ownsMemoryStore = options.memoryStore === undefined;
     this.options = {
       dataDir: options.dataDir || './data/telegram-sessions',
-      // Default to the `medium` capability TIER (not the fixed `'sonnet'` identity
-      // alias) so a rebound `medium` changes the default; matches CLI getModel().
-      defaultModel: options.defaultModel || 'medium',
+      // Same tier default as CLI getModel(), so a rebound tier changes both.
+      defaultModel: options.defaultModel || DEFAULT_MODEL_FALLBACK,
       apiKey: options.apiKey,
       settingSources: options.settingSources,
       thinking: options.thinking,
