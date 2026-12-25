@@ -144,17 +144,17 @@ describe('normalizePromptHead', () => {
   // Finding #4 from #2850 review: auto-resume directive text must not be
   // silently stored in promptHead. normalizePromptHead itself does not filter
   // directives (it is a pure text normaliser); the guard lives in
-  // markPresenceTurn (loop-iteration.injections.ts). These tests verify that
+  // startPresenceTurn (turn-presence.ts). These tests verify that
   // if auto-resume text were passed to normalizePromptHead it would survive
   // (no accidental filtering), while the wiring guard test in
-  // loop-iteration.injections.test.ts verifies markPresenceTurn never reaches
+  // turn-presence.test.ts verifies startPresenceTurn never reaches
   // this code path for directive text.
   it('does not strip the [auto-resume] prefix (normalisation is prefix-agnostic)', async () => {
     const { normalizePromptHead } = await getActivityMod();
     const directive =
       '[auto-resume] The background task above has finished. Continue the work it was dispatched for.';
     const result = normalizePromptHead(directive);
-    // normalizePromptHead does NOT filter directives — the caller (markPresenceTurn)
+    // normalizePromptHead does NOT filter directives — the caller (startPresenceTurn)
     // must skip calling it for auto-resume text. Verify it is non-empty and
     // starts with the expected prefix after normalisation.
     expect(result).toBeDefined();
@@ -456,13 +456,13 @@ describe('injection isolation', () => {
     expect(rec?.activity?.promptHead).not.toContain('background-subagent-result');
   });
 
-  it('markPresenceTurn wiring: presence file promptHead contains raw text and NOT injected peer content', async () => {
+  it('startPresenceTurn wiring: presence file promptHead contains raw text and NOT injected peer content', async () => {
     // Wiring-level test: drives setPresenceActivityPromptHead (the security
-    // boundary invoked by markPresenceTurn) and asserts the presence file
+    // boundary invoked by startPresenceTurn) and asserts the presence file
     // reflects only what the operator typed, never an injected peer message body.
     //
     // The composition contract is: loop-iteration.ts passes rawUserText (the
-    // pre-injection operator text) to markPresenceTurn, which forwards it to
+    // pre-injection operator text) to startPresenceTurn, which forwards it to
     // setPresenceActivityPromptHead. The composited runText (which includes
     // injected peer content) is never forwarded. This test verifies that contract
     // by simulating the correct call with rawUserText and the incorrect call with
@@ -477,7 +477,7 @@ describe('injection isolation', () => {
     const runText = peerInjection + rawUserText;
 
     // The correct call: pass rawUserText (not runText) — this is what
-    // markPresenceTurn does in loop-iteration.turn-run.ts.
+    // startPresenceTurn does in turn-presence.ts.
     await setPresenceActivityPromptHead(SESSION_ID, rawUserText);
 
     const rec = await readPresenceRecord();
