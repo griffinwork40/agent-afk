@@ -14,7 +14,15 @@ import {
 describe('isPlaywrightMissing', () => {
   it('matches the package-not-installed signatures', () => {
     expect(isPlaywrightMissing('Cannot find package playwright')).toBe(true);
-    expect(isPlaywrightMissing('Error [ERR_MODULE_NOT_FOUND]: ...')).toBe(true);
+    // ERR_MODULE_NOT_FOUND must also contain "playwright" to avoid matching
+    // unrelated missing-module errors (issue #5970 item 4).
+    expect(
+      isPlaywrightMissing(
+        "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'playwright' imported from …",
+      ),
+    ).toBe(true);
+    // A bare ERR_MODULE_NOT_FOUND without "playwright" must NOT match.
+    expect(isPlaywrightMissing('Error [ERR_MODULE_NOT_FOUND]: ...')).toBe(false);
   });
 
   it("matches the chromium-binary-missing signature", () => {
