@@ -647,6 +647,7 @@ describe('getDefaultSubagentModel — parent-aware fallback', () => {
   });
 
   it.each([
+    'large',
     'sonnet',
     'opus',
     'opus_1m',

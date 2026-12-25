@@ -89,7 +89,7 @@ Guide: [chat](/surfaces/chat)
 
 | Flags | Description | Default |
 | --- | --- | --- |
-| `-m, --model <model>` | Model to use. Short aliases: opus\|opus_1m\|opus-5.5\|opus-5.5_1m\|sonnet\|sonnet_1m\|haiku. Any other value (e.g. `auto` for cursor-api-proxy, or a full `claude-*` ID) passes through to the SDK/proxy untouched. | `"medium"` |
+| `-m, --model <model>` | Model to use. Short aliases: opus\|opus_1m\|opus-5.5\|opus-5.5_1m\|sonnet\|sonnet_1m\|haiku. Any other value (e.g. `auto` for cursor-api-proxy, or a full `claude-*` ID) passes through to the SDK/proxy untouched. | `"large"` |
 | `--max-turns <number>` | Maximum conversation turns | `"10"` |
 | `--thinking <mode>` | Thinking mode: 'adaptive' \| 'disabled' \| 'max' \| 'enabled:&lt;N&gt;' | `"enabled:max"` |
 | `--effort <level>` | Effort level: low\|medium\|high\|xhigh\|max |  |
@@ -516,7 +516,7 @@ Guide: [repl](/surfaces/repl)
 
 | Flags | Description | Default |
 | --- | --- | --- |
-| `-m, --model <model>` | Model to use. Short aliases: opus\|opus_1m\|opus-5.5\|opus-5.5_1m\|sonnet\|sonnet_1m\|haiku. Any other value (e.g. `auto` for cursor-api-proxy, or a full `claude-*` ID) passes through to the SDK/proxy untouched. | `"medium"` |
+| `-m, --model <model>` | Model to use. Short aliases: opus\|opus_1m\|opus-5.5\|opus-5.5_1m\|sonnet\|sonnet_1m\|haiku. Any other value (e.g. `auto` for cursor-api-proxy, or a full `claude-*` ID) passes through to the SDK/proxy untouched. | `"large"` |
 | `--max-turns <number>` | Maximum conversation turns | `"100"` |
 | `--thinking <mode>` | Thinking mode: 'adaptive' \| 'disabled' \| 'max' \| 'enabled:&lt;N&gt;' | `"enabled:max"` |
 | `--effort <level>` | Effort level: low\|medium\|high\|xhigh\|max |  |
@@ -1436,7 +1436,7 @@ Guide: [farm](/guides/farm)
 | --- | --- | --- |
 | `-n, --branches <number>` | Number of branches to spawn (1-16) | `"3"` |
 | `--labels <labels>` | Comma-separated branch labels (count must equal --branches) |  |
-| `-m, --model <model>` | Model to use | `"medium"` |
+| `-m, --model <model>` | Model to use | `"large"` |
 | `--base-ref <ref>` | Base git ref (default: HEAD) |  |
 | `--cwd <path>` | Source repo root (default: process.cwd()) |  |
 | `--fail-fast` | Abort remaining branches on first failure | `false` |
