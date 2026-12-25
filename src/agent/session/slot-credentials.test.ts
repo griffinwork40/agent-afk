@@ -3,9 +3,15 @@
  * @module agent/session/slot-credentials.test
  */
 
-import { describe, expect, it } from 'vitest';
-import { applySlotCredentials, type SlotCredentialTarget } from './slot-credentials.js';
-import { DEFAULT_SLOT_BINDINGS, type ModelSlots } from './model-slots.js';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  applySlotCredentials,
+  applyStartupSlotCredentials,
+  preSlotCredentials,
+  withoutStartupSlot,
+  type SlotCredentialTarget,
+} from './slot-credentials.js';
+import { DEFAULT_SLOT_BINDINGS, resetSlotBindings, setSlotBindings, type ModelSlots } from './model-slots.js';
 
 function slots(over: Partial<ModelSlots>): ModelSlots {
   return {
@@ -205,5 +211,75 @@ describe('applySlotCredentials', () => {
       slots({ medium: { id: 'gpt-5.6', provider: 'chatgpt-oauth' } }),
     );
     expect(config.forceChatgptOAuth).toBe(false);
+  });
+});
+
+describe('applyStartupSlotCredentials', () => {
+  afterEach(() => resetSlotBindings());
+
+  it('remembers the OpenAI-compatible endpoint the slot overwrote, through copies and re-runs', () => {
+    setSlotBindings(slots({ small: { id: 'gpt-4o-mini', baseUrl: 'http://localhost:8080/v1' } }));
+    const config: SlotCredentialTarget = { model: 'small', apiKey: 'sk-ant-global', openaiBaseUrl: 'http://global/v1' };
+    applyStartupSlotCredentials(config);
+    const copy = { ...config };
+    applyStartupSlotCredentials(copy);
+    expect(copy.openaiBaseUrl).toBe('http://localhost:8080/v1');
+    expect(preSlotCredentials(copy)).toEqual({
+      baseUrl: undefined,
+      openaiBaseUrl: 'http://global/v1',
+      apiKey: undefined, // an Anthropic key must not come back for an OpenAI-family switch
+    });
+  });
+
+  it('withoutStartupSlot lets the next credentials win, including a deliberately absent key', () => {
+    // The subagent model fallback: an Anthropic child re-run on an OpenAI parent.
+    setSlotBindings(slots({ medium: { id: 'claude-sonnet-4-6', baseUrl: 'http://child' } }));
+    const child = { model: 'medium', apiKey: 'sk-ant-global' };
+    applyStartupSlotCredentials(child);
+    const retry: SlotCredentialTarget = { ...withoutStartupSlot(child), model: 'gpt-5.5' };
+    delete retry.apiKey;
+    applyStartupSlotCredentials(retry);
+    expect(retry.apiKey).toBeUndefined();
+    expect(retry.baseUrl).toBeUndefined();
+    expect(preSlotCredentials(retry).apiKey).toBeUndefined();
+  });
+
+  it('goes back to the session key when the slot names the URL the session already had', () => {
+    setSlotBindings(slots({ large: { id: 'claude-opus-4-8', baseUrl: 'http://local' } }));
+    const config: SlotCredentialTarget = { model: 'large', baseUrl: 'http://local', apiKey: 'local' };
+    applyStartupSlotCredentials(config);
+    expect(preSlotCredentials(config)).toMatchObject({ baseUrl: 'http://local', apiKey: 'local' });
+  });
+
+  it('keeps a key-only slot key when the session has an unrelated xAI endpoint', () => {
+    setSlotBindings(slots({ large: { id: 'claude-opus-4-8', apiKey: 'sk-slot' } }));
+    const config: SlotCredentialTarget = { model: 'large', xaiBaseUrl: 'http://xai' };
+    applyStartupSlotCredentials(config);
+    expect(preSlotCredentials(config).apiKey).toBe('sk-slot');
+  });
+
+  it('drops an xAI slot key together with its endpoint', () => {
+    setSlotBindings(slots({ small: { id: 'grok-4.5', provider: 'xai', apiKey: 'xai-slot', baseUrl: 'http://xai-proxy' } }));
+    const config: SlotCredentialTarget = { model: 'small' };
+    applyStartupSlotCredentials(config);
+    expect(config).toMatchObject({ apiKey: 'xai-slot', xaiBaseUrl: 'http://xai-proxy' });
+    expect(preSlotCredentials(config)).toMatchObject({ apiKey: undefined, xaiBaseUrl: undefined });
+  });
+
+  it('drops the slot key when the slot is rebound before a re-run', () => {
+    setSlotBindings(slots({ large: { id: 'claude-opus-4-8', apiKey: 'sk-slot', baseUrl: 'http://slot' } }));
+    const config: SlotCredentialTarget = { model: 'large', apiKey: 'sk-ant-global' };
+    applyStartupSlotCredentials(config);
+    setSlotBindings(slots({}));
+    applyStartupSlotCredentials(config);
+    expect(config.apiKey).toBe('sk-ant-global');
+    expect(config.baseUrl).toBeUndefined();
+  });
+
+  it('keeps the session key when the slot left it alone', () => {
+    setSlotBindings(slots({}));
+    const config: SlotCredentialTarget = { model: 'large', apiKey: 'sk-ant-global' };
+    applyStartupSlotCredentials(config);
+    expect(preSlotCredentials(config).apiKey).toBe('sk-ant-global');
   });
 });

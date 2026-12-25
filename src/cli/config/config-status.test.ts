@@ -45,9 +45,9 @@ describe('resolveConfigStatus', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it('defaults: medium model, no key, SDK-default thinking/effort, no disabled tools', () => {
+  it('defaults: large model, no key, SDK-default thinking/effort, no disabled tools', () => {
     const s = resolveConfigStatus();
-    expect(s.model.model).toBe('medium');
+    expect(s.model.model).toBe('large');
     expect(s.provider).toBe('anthropic');
     expect(s.apiKey).toMatchObject({ present: false, source: null });
     expect(s.thinking).toBeNull();
