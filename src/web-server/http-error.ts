@@ -2,7 +2,7 @@
  * Typed HTTP error for the `afk web` server.
  *
  * Contract: any route helper may throw an `HttpError`; the top-level dispatch
- * catch in `server.ts` maps it directly to its status and envelope. Any OTHER
+ * catch (`server.dispatch-error.ts`) maps it directly to its status and envelope. Any OTHER
  * thrown value becomes a generic 500 — the internal message is logged but never
  * reflected to the browser.
  *

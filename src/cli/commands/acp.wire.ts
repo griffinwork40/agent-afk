@@ -146,6 +146,12 @@ export interface TranslatorState {
    * emitted. Prevents re-emission on subsequent assistant message chunks.
    */
   titleEmitted?: boolean;
+  /**
+   * A3: visible text of the current unbroken run (no tool call or thinking in
+   * between), kept until its first sentence completes. Dropped when the run
+   * or the turn ends, and once titleEmitted is set.
+   */
+  titleAccum?: string;
 }
 export interface TranslatorContext { cwd: string }
 export type TurnMetadata = ResponseMetadata;

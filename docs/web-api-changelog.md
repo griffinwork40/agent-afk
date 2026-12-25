@@ -15,10 +15,20 @@ should match on `error`, not `message`.
   server-side.
 - The choices route's `404 unknown_choice` and `409 wrong_session` messages are
   now fixed strings that no longer repeat the ids from the URL.
-- `Retry-After` on `429 rate_limited` is now at least 1 second, never 0.
+- `Retry-After` on every `429` is now at least 1 second, never 0. This covers
+  the `/auth/*` limiter and the failed-auth limiter on `/api/*` and `/ws`.
 - An upload that runs past the drain limit (8 MB beyond the 1 MB body limit)
   still has its connection closed without a response, and the request is now
   abandoned: no route handler acts on it.
+
+## 2026-12-24 — PR #6086
+
+### `GET /api/models` — `groups[].rows[].has1m` replaced by `oneMId` (**breaking**)
+
+- **Before**: `has1m: boolean`; clients built the 1M id as `<row.id>_1m`. That id
+  did not resolve when a tier owned the row (`large_1m`).
+- **After**: `oneMId?: string` is the selectable 1M id (for example `opus_1m`),
+  absent when the row has no 1M variant.
 
 ## 2026-12-18 — `afk/web-resume-stream` (stacked on PR #5907)
 
@@ -124,8 +134,8 @@ optional fields: `hint`, `retryAfterMs`. Existing extra fields (`suggestion`,
 ### `GET /api/models` — structured catalogue (additive)
 
 - **New field**: `groups: ModelGroup[]` — models organised into labelled groups
-  (e.g. `"Claude"`, `"OpenAI"`, `"Local"`) for picker UI rendering. Each group
-  carries `{ label, models: Model[] }`.
+  (e.g. `"Anthropic"`, `"OpenAI"`, `"Local"`) for picker UI rendering. Each group
+  carries `{ label, rows: ModelRow[] }`.
 - **New field**: `default?: string` — the model id the server launched with.
   Clients can pre-select this in the model picker without a separate config
   endpoint.

@@ -121,19 +121,19 @@ describe('defaultModelCompleteModel', () => {
     expect(defaultModelCompleteModel()).toBe('opus');
   });
 
-  it('falls back to legacy CLAUDE_MODEL, then the medium tier', () => {
+  it('falls back to legacy CLAUDE_MODEL, then the large tier', () => {
     vi.stubEnv('AFK_MODEL', undefined);
     vi.stubEnv('CLAUDE_MODEL', 'haiku');
     expect(defaultModelCompleteModel()).toBe('haiku');
     vi.stubEnv('CLAUDE_MODEL', undefined);
-    expect(defaultModelCompleteModel()).toBe('medium');
+    expect(defaultModelCompleteModel()).toBe('large');
   });
 
-  it('maps the auto routing sentinel and a blank value to medium', () => {
+  it('maps the auto routing sentinel and a blank value to large', () => {
     vi.stubEnv('AFK_MODEL', 'auto');
-    expect(defaultModelCompleteModel()).toBe('medium');
+    expect(defaultModelCompleteModel()).toBe('large');
     vi.stubEnv('AFK_MODEL', '   ');
-    expect(defaultModelCompleteModel()).toBe('medium');
+    expect(defaultModelCompleteModel()).toBe('large');
   });
 
   it('falls back to the afk.config.json model when env is unset', () => {
@@ -144,7 +144,7 @@ describe('defaultModelCompleteModel', () => {
     writeFileSync(path.join(tmp, 'config', 'afk.config.json'), JSON.stringify({ model: 'opus' }));
     expect(defaultModelCompleteModel()).toBe('opus');
     writeFileSync(path.join(tmp, 'config', 'afk.config.json'), JSON.stringify({ model: 'auto' }));
-    expect(defaultModelCompleteModel()).toBe('medium');
+    expect(defaultModelCompleteModel()).toBe('large');
   });
 
   it('routes an omitted model to the AFK_MODEL target', async () => {

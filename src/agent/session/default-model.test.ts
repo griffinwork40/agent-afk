@@ -42,9 +42,9 @@ afterEach(() => {
 });
 
 describe('resolveDefaultModel — precedence', () => {
-  it('defaults to medium when nothing is configured', () => {
+  it('defaults to large when nothing is configured', () => {
     const r = resolveDefaultModel();
-    expect(r.value).toBe('medium');
+    expect(r.value).toBe('large');
     expect(describeDefaultModelSource(r.source)).toBe('default');
   });
 
@@ -73,7 +73,7 @@ describe('resolveDefaultModel — precedence', () => {
   it('file-level selection: a project file without model yields the default, not the user value', () => {
     writeUser(JSON.stringify({ model: 'opus' }));
     writeProject(JSON.stringify({ theme: 'dark' }));
-    expect(resolveDefaultModel().value).toBe('medium');
+    expect(resolveDefaultModel().value).toBe('large');
   });
 
   it('a malformed project file falls through to the user file', () => {
@@ -106,6 +106,6 @@ describe('resolveDefaultModel — precedence', () => {
     process.env['CLAUDE_MODEL'] = 'haiku';
     expect(resolveDefaultModel().value).toBe('opus');
     rmSync(join(tmpRoot, 'home', 'config', 'afk.config.json'));
-    expect(resolveDefaultModel().value).toBe('medium');
+    expect(resolveDefaultModel().value).toBe('large');
   });
 });

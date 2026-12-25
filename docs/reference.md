@@ -146,11 +146,11 @@ Implementation: `src/cli/slash/index.ts` (`registerAll()`), individual command m
   - `{type: 'disabled'}` thinking throws a 400 — use `adaptive` instead.
   - Non-default `temperature` / `top_p` / `top_k` are rejected.
   - `effort` defaults to `high`.
-- **opus** — most capable Opus-tier, for complex tasks
-- **sonnet** — balanced performance and speed (default)
+- **opus** — most capable Opus-tier, for complex tasks (session default, via the `large` slot)
+- **sonnet** — balanced performance and speed (subagent default, via the `medium` slot)
 - **haiku** — fastest, best for simple tasks
 
-**Thinking config** — `{type: 'enabled'}` is rejected by fable and newer models; `resolve-params.ts` auto-rewrites it to `{type: 'adaptive'}` so callers that pass `enabled` explicitly are silently promoted. Use `adaptive` in new code. `{type: 'disabled'}` is also rejected on fable; use `adaptive` instead.
+**Thinking config** — `{type: 'enabled'}` is rejected by fable and newer models; `resolve-params.ts` auto-rewrites it to `{type: 'adaptive'}` so callers that pass `enabled` explicitly are silently promoted. Use `adaptive` in new code. `{type: 'disabled'}` is also rejected on fable and on Opus 5.5 and later, including the default model; use `adaptive`, or a model that allows it such as `sonnet`.
 
 **Model slots** — four rebindable capability tiers (cheapest → most capable): `local`, `small`, `medium`, `large`. Use `AFK_MODEL_LOCAL` + `AFK_MODEL_LOCAL_BASE_URL` to point the `local` slot at Ollama, LM Studio, or any OpenAI-compatible shim. See [`docs/model-slots.md`](model-slots.md) for full configuration.
 
