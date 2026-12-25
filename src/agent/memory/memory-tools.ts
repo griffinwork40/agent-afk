@@ -192,7 +192,7 @@ function isGoalSizedResult(r: MemorySearchResult): boolean {
  * headAndTail so the model receives at most GOAL_FIELD_CAP_BYTES bytes.
  * Returns the result unchanged when it already fits.
  */
-function capGoalContent(r: MemorySearchResult): MemorySearchResult {
+export function capGoalContent(r: MemorySearchResult): MemorySearchResult {
   if (!isGoalSizedResult(r)) return r;
   const capped = headAndTail(r.content, GOAL_FIELD_CAP_BYTES);
   return capped === r.content ? r : { ...r, content: capped };
