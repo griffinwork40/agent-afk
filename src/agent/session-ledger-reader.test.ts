@@ -60,6 +60,99 @@ describe('tailLedger generation resets', () => {
   });
 });
 
+describe('tailLedger heldClosed cleared on generation change', () => {
+  it('non-empty replacement: stale heldClosed from old generation is not emitted under new generation', async () => {
+    // History: heldClosed was local to readNewRecords() so it was never stale.
+    // After moving it to outer scope it must be cleared on generation change.
+    //
+    // Timing: start the tailer with fromStart:false (file not yet created) so
+    // onCaughtUp fires immediately and we know the tailer is in poll mode.
+    // Then write 'first' + closed atomically — one poll reads both, yields
+    // 'first', and holds closed in heldClosed. Then immediately replace with
+    // a new generation before the next poll can flush heldClosed as terminal.
+    // The generation-reset branch must clear heldClosed.
+    const abort = new AbortController();
+    const seen: LedgerRecord[] = [];
+    const generations: string[] = [];
+    let caughtUp = false;
+    const reading = (async () => {
+      for await (const rec of tailLedger(id, {
+        fromStart: false,
+        signal: abort.signal,
+        onGeneration: (g) => generations.push(g),
+        onCaughtUp: () => { caughtUp = true; },
+      })) seen.push(rec);
+    })();
+    try {
+      await waitFor(() => expect(caughtUp).toBe(true));
+      // Write 'first' + closed in one file so both are read in one poll.
+      const closedLine = JSON.stringify({ v: 1, ts: Date.now(), kind: 'closed', reason: 'done' }) + '\n';
+      writeFileSync(getSessionLedgerPath(id), line('first') + closedLine);
+      // Wait until 'first' is yielded — heldClosed is now set, not yet flushed.
+      await waitFor(() => expect(seen).toHaveLength(1));
+      // Replace immediately — before the next poll flushes heldClosed.
+      replace(line('second'));
+      await waitFor(() => expect(seen).toHaveLength(2));
+      // Only two assistant records — the old generation's closed must not appear.
+      expect(seen.map((r) => r.kind)).toEqual(['assistant', 'assistant']);
+      expect(generations).toHaveLength(2);
+      expect(new Set(generations).size).toBe(2);
+    } finally {
+      abort.abort();
+      await reading;
+    }
+  });
+
+  it('empty replacement: stale heldClosed from old generation does not terminate the tail', async () => {
+    // Without the fix: generation-reset clears offset/lineReader but NOT
+    // heldClosed. On the next poll the "no new bytes" branch (size 0 <=
+    // fileOffset 0 after reset) finds heldClosed still set, flushes it as
+    // terminal, sets sawClosed=true, and ends the tail.
+    // With the fix: heldClosed is cleared in the generation-reset branch, the
+    // tail stays alive, and the next appended record is yielded normally.
+    //
+    // Timing contract: write 'first' + closed, wait ONE poll interval so the
+    // tailer reads both and holds closed in heldClosed, then replace with an
+    // empty file BEFORE the second poll fires. The second poll sees a new
+    // generation (size 0) and must clear heldClosed rather than flush it.
+    const abort = new AbortController();
+    const seen: LedgerRecord[] = [];
+    let caughtUp = false;
+    const reading = (async () => {
+      for await (const rec of tailLedger(id, {
+        fromStart: false,
+        signal: abort.signal,
+        onCaughtUp: () => { caughtUp = true; },
+      })) seen.push(rec);
+    })();
+    try {
+      // Wait until the tailer is live-polling (file doesn't exist yet).
+      await waitFor(() => expect(caughtUp).toBe(true));
+      // Write first + closed atomically so both are read in one poll.
+      const closedLine = JSON.stringify({ v: 1, ts: Date.now(), kind: 'closed', reason: 'done' }) + '\n';
+      writeFileSync(getSessionLedgerPath(id), line('first') + closedLine);
+      // Wait one poll cycle (250ms + margin) so heldClosed is set.
+      await waitFor(() => expect(seen).toHaveLength(1));
+      // Replace immediately with empty file (new generation) before the next
+      // poll fires. heldClosed must be cleared by the generation-reset branch.
+      replace('');
+      // Append a record to the now-empty file. If the tail terminated
+      // spuriously (bug: stale heldClosed flushed as terminal on empty
+      // replacement), this record is never yielded and the waitFor below
+      // times out — the test fails. If the fix is correct, the tail is still
+      // alive and yields the record.
+      appendFileSync(getSessionLedgerPath(id), line('after-empty'));
+      await waitFor(() => expect(seen).toHaveLength(2));
+      expect(seen).toHaveLength(2); // no spurious closed between first and after-empty
+      expect(seen.map((r) => r.kind)).toEqual(['assistant', 'assistant']);
+      expect(seen[1]).toMatchObject({ kind: 'assistant' });
+    } finally {
+      abort.abort();
+      await reading;
+    }
+  });
+});
+
 describe('ledgerGeneration', () => {
   it('separates replacements that reuse a freed inode (Linux) by birth time', () => {
     const first = ledgerGeneration({ dev: 1, ino: 42, birthtimeMs: 1_000.4 });

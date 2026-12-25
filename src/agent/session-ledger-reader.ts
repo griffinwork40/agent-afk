@@ -143,6 +143,7 @@ export async function* tailLedger(
       if (generation !== currentGeneration || size < fileOffset) {
         fileOffset = 0;
         lineReader = new IncrementalLineReader();
+        heldClosed = null;
         generation = currentGeneration;
         opts?.onGeneration?.(generation);
       }
