@@ -3,7 +3,7 @@
  * linking are covered in session-export.subagent-tree.test.ts.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderSessionMarkdown } from './slash/commands/export.render-md.js';
 import { renderSessionHtml } from './slash/commands/export.render-html.js';
 import { renderSessionExport } from './session-export.js';
@@ -62,6 +62,9 @@ function makeChild(overrides: Partial<ExportChildSession> = {}): ExportChildSess
 // ---------------------------------------------------------------------------
 
 describe('renderSessionMarkdown subagent nesting', () => {
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2024-01-15T10:00:00.000Z')); });
+  afterEach(() => { vi.useRealTimers(); });
+
   it('no child sessions → output identical to legacy render (no child sections)', () => {
     const stats = makeStats();
     const withTree = renderSessionMarkdown(stats, EMPTY_SUBAGENT_TREE);
@@ -188,6 +191,9 @@ describe('renderSessionMarkdown subagent nesting', () => {
 // ---------------------------------------------------------------------------
 
 describe('renderSessionHtml subagent nesting', () => {
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2024-01-15T10:00:00.000Z')); });
+  afterEach(() => { vi.useRealTimers(); });
+
   it('no child sessions → output identical to legacy render', () => {
     const stats = makeStats();
     const withTree = renderSessionHtml(stats, EMPTY_SUBAGENT_TREE);
@@ -307,6 +313,9 @@ describe('renderSessionHtml subagent nesting', () => {
 // ---------------------------------------------------------------------------
 
 describe('renderSessionExport backward compat', () => {
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2024-01-15T10:00:00.000Z')); });
+  afterEach(() => { vi.useRealTimers(); });
+
   it('no tree arg → md output equals legacy renderSessionMarkdown output', () => {
     const stats = makeStats();
     expect(renderSessionExport(stats, 'md')).toBe(renderSessionMarkdown(stats));
