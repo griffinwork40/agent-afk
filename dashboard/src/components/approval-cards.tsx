@@ -241,7 +241,7 @@ export function ApprovalCards({ approvals, onDismiss }: ApprovalCardsProps) {
 
   return (
     <div className="flex flex-col gap-2">
-      <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">{visible.length ? `Approval required: ${visible.map(a => a.request.title || a.request.message || 'Please respond').join('; ')}` : ''}</p>
+      <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">{visible.length ? `${visible.every(a => { const t = a.request.mode === 'form' || a.request.mode === 'url' ? a.request.mode : (a.request.type ?? 'confirm'); return t === 'choice' || t === 'multi_choice' || t === 'text' || t === 'number'; }) ? 'Question' : 'Approval required'}: ${visible.map(a => a.request.title || a.request.message || 'Please respond').join('; ')}` : ''}</p>
       {visible.map((approval) => (
         <ApprovalCard
           key={approval.id}

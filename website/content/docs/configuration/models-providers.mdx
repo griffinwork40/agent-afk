@@ -256,9 +256,9 @@ router pick automatically per model.
 | Alias | Capability | Provider |
 |-------|-----------|----------|
 | `fable` | Most capable — Claude Fable 5 (Mythos-class), 1M context | anthropic |
-| `opus` / `opus_1m` | Claude Opus 5.6: complex reasoning, multi-step planning, long contexts; adaptive thinking always on | anthropic |
-| `opus-5.5` / `opus-5.5_1m` | Pinned to Opus 5.5, e.g. for orgs on zero data retention (Opus 5.6 requires 30-day retention) | anthropic |
-| `sonnet` / `sonnet_1m` | Balanced — the `medium` tier's default model | anthropic |
+| `opus` / `opus_1m` | Claude Opus 5.6, the `large` tier's model and the session default: complex reasoning, multi-step planning, long contexts; adaptive thinking always on | anthropic |
+| `opus-5.5` / `opus-5.5_1m` | Pinned to Opus 5.5, e.g. for orgs on zero data retention (Opus 5.6 requires 30-day retention; since it is the default, set `AFK_MODEL=opus-5.5`) | anthropic |
+| `sonnet` / `sonnet_1m` | Balanced — the `medium` tier's model and the subagent default | anthropic |
 | `haiku` | Fast and cheap, best for simple tasks | anthropic |
 | `grok` | Current Grok flagship — resolves to `grok-4.5` | xai |
 
@@ -316,6 +316,10 @@ export AFK_EFFORT=medium          # low | medium | high | xhigh | max
 `AFK_THINKING` controls Anthropic extended thinking. `AFK_EFFORT` is forwarded
 as an effort hint (model-gated; ignored where unsupported). Both can also be
 set per-call with `--thinking` and `--effort` flags.
+
+Claude Opus 5.5 and later always think, so `AFK_THINKING=disabled` (or
+`--thinking disabled`) is an error on the default model. To run with thinking
+off, also choose a model that allows it, for example `AFK_MODEL=sonnet`.
 
 **OpenAI o-series reasoning effort.** For o-series models (`o1`, `o3`, `o3-mini`,
 `o4`, and `provider/o*` IDs), `AFK_EFFORT` maps to the OpenAI `reasoning_effort`
