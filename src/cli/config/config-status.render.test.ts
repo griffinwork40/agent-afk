@@ -103,7 +103,7 @@ describe('config status renderers', () => {
     vi.stubEnv('AFK_EFFORT', 'high');
     const parsed = JSON.parse(await cliOutput('--format', 'json')) as Record<string, unknown>;
     expect(parsed).toMatchObject({
-      model: 'medium',
+      model: 'large',
       model_source: 'default',
       provider: 'anthropic',
       apiKey: { present: true, source: 'ANTHROPIC_API_KEY' },

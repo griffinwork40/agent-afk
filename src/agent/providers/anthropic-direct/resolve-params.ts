@@ -424,7 +424,7 @@ export function resolveThinkingParam(
         throw new Error(
           `[afk] ${m} uses adaptive thinking that cannot be disabled. ` +
             `Remove --thinking disabled / AFK_THINKING=disabled, or use a model ` +
-            `that supports extended thinking control.`,
+            `that supports extended thinking control (for example AFK_MODEL=sonnet).`,
         );
       }
       // Claude Sonnet 5.5: `disabled` → 400. Translate to the documented

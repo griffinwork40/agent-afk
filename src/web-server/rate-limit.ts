@@ -1,5 +1,5 @@
 /**
- * Simple in-memory rate limiter for auth endpoints.
+ * Simple in-memory rate limiter for auth endpoints and failed-auth attempts.
  * Fixed-window, keyed by IP. No external dependency.
  *
  * Contract: fixed-window boundary burst — up to 2× maxRequests may be served
@@ -14,34 +14,53 @@ const DEFAULT_MAX_REQUESTS = 10;
 
 interface Entry { count: number; windowStart: number; }
 
-export class RateLimiter {
-  private readonly store = new Map<string, Entry>();
-  private readonly windowMs: number;
-  private readonly maxRequests: number;
+// ---------------------------------------------------------------------------
+// Shared fixed-window store
+// ---------------------------------------------------------------------------
+
+/**
+ * Core fixed-window state: store, timer, prune, increment, retryAfterMs.
+ * Extracted so RateLimiter and FailedAuthLimiter share one implementation
+ * instead of duplicating it (clone-gate requirement).
+ */
+class FixedWindowStore {
+  readonly store = new Map<string, Entry>();
+  readonly windowMs: number;
+  readonly max: number;
   private readonly cleanupTimer: ReturnType<typeof setInterval>;
 
-  constructor(windowMs = DEFAULT_WINDOW_MS, maxRequests = DEFAULT_MAX_REQUESTS) {
+  constructor(windowMs: number, max: number) {
     this.windowMs = windowMs;
-    this.maxRequests = maxRequests;
+    this.max = max;
     this.cleanupTimer = setInterval(() => this.prune(), this.windowMs);
     if (this.cleanupTimer.unref) this.cleanupTimer.unref();
   }
 
-  check(ip: string): boolean {
+  /**
+   * Increment the counter for `ip`, resetting the window when it has expired.
+   * Returns the new count after the increment.
+   */
+  increment(ip: string): number {
     const now = Date.now();
     const entry = this.store.get(ip);
     if (!entry || now - entry.windowStart > this.windowMs) {
       this.store.set(ip, { count: 1, windowStart: now });
-      return true; // allowed
+      return 1;
     }
     entry.count++;
-    return entry.count <= this.maxRequests;
+    return entry.count;
+  }
+
+  /** Current count for `ip`, or 0 if no active window entry. */
+  count(ip: string): number {
+    const entry = this.store.get(ip);
+    if (!entry || Date.now() - entry.windowStart > this.windowMs) return 0;
+    return entry.count;
   }
 
   /**
    * Milliseconds until the current fixed window resets for `ip`.
-   * Returns 0 when no entry exists (not rate-limited) or when the window
-   * has already expired. Safe to call after a failed `check()`.
+   * Returns 0 when no entry exists or when the window has already expired.
    */
   retryAfterMs(ip: string): number {
     const now = Date.now();
@@ -59,4 +78,82 @@ export class RateLimiter {
   }
 
   stop(): void { clearInterval(this.cleanupTimer); }
+}
+
+// ---------------------------------------------------------------------------
+// Public limiters
+// ---------------------------------------------------------------------------
+
+export class RateLimiter {
+  private readonly fw: FixedWindowStore;
+
+  constructor(windowMs = DEFAULT_WINDOW_MS, maxRequests = DEFAULT_MAX_REQUESTS) {
+    this.fw = new FixedWindowStore(windowMs, maxRequests);
+  }
+
+  check(ip: string): boolean {
+    const count = this.fw.increment(ip);
+    return count <= this.fw.max;
+  }
+
+  /**
+   * Milliseconds until the current fixed window resets for `ip`.
+   * Returns 0 when no entry exists (not rate-limited) or when the window
+   * has already expired. Safe to call after a failed `check()`.
+   */
+  retryAfterMs(ip: string): number { return this.fw.retryAfterMs(ip); }
+
+  stop(): void { this.fw.stop(); }
+}
+
+/**
+ * Per-IP limiter for FAILED bearer/JWT authentication attempts on /api/* and /ws.
+ *
+ * Counts only failures (never successful auth), so legitimate high-volume API
+ * traffic is unaffected. Threshold is intentionally higher than the login
+ * limiter (20 vs 10) to avoid tripping on quick token rotation, while still
+ * bounding brute-force attempts against a weak --token or AFK_WEB_TOKEN.
+ *
+ * Shared between the HTTP dispatch path (server.ts) and the WebSocket upgrade
+ * path (ws-transport.ts) so a single attacker cannot split attempts across
+ * transports to stay under each individual threshold.
+ *
+ * Usage:
+ *   if (failedAuthLimiter.isBlocked(ip)) // respond 429 before checking credentials
+ *   ...on auth failure:
+ *   if (!failedAuthLimiter.recordFailure(ip)) // respond 429, include Retry-After
+ */
+const FAILED_AUTH_WINDOW_MS = 60_000;
+const FAILED_AUTH_MAX_FAILURES = 20;
+
+export class FailedAuthLimiter {
+  private readonly fw: FixedWindowStore;
+
+  constructor(windowMs = FAILED_AUTH_WINDOW_MS, maxFailures = FAILED_AUTH_MAX_FAILURES) {
+    this.fw = new FixedWindowStore(windowMs, maxFailures);
+  }
+
+  /**
+   * Record one failed auth attempt for `ip`.
+   * Returns true when the attempt is within the threshold (allow the 401 through).
+   * Returns false when the threshold is exceeded (caller should return 429).
+   */
+  recordFailure(ip: string): boolean {
+    const count = this.fw.increment(ip);
+    return count <= this.fw.max;
+  }
+
+  /**
+   * True when `ip` has already spent its failed-auth budget in the current
+   * window. Callers check this BEFORE evaluating credentials so a locked-out
+   * client gets 429 even with a correct token (no 429-vs-200 oracle).
+   */
+  isBlocked(ip: string): boolean {
+    return this.fw.count(ip) >= this.fw.max;
+  }
+
+  /** Milliseconds until the window resets for `ip`. 0 when not rate-limited. */
+  retryAfterMs(ip: string): number { return this.fw.retryAfterMs(ip); }
+
+  stop(): void { this.fw.stop(); }
 }

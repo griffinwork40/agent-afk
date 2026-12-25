@@ -276,7 +276,7 @@ describe('searchAcrossSessions — invalid since date', () => {
     // No sessions in temp home, so result is empty — but must not throw.
     await expect(
       searchAcrossSessions({ query: 'x', since: '2024-01-01' }),
-    ).resolves.toMatchObject({ query: 'x', sessionsAvailable: 0, sessionsSearched: 0, sessionsScanned: 0 });
+    ).resolves.toMatchObject({ query: 'x', sessionsAvailable: 0, sessionsSearched: 0 });
   });
 });
 
@@ -305,7 +305,7 @@ describe('searchAcrossSessions — sessions/since ordering', () => {
     // the post-filter count — both must be ≤ the sessions=1 ceiling.
     expect(result.sessionsAvailable).toBeLessThanOrEqual(1);
     expect(result.sessionsSearched).toBeLessThanOrEqual(result.sessionsAvailable);
-    expect(result.sessionsScanned).toBeLessThanOrEqual(1);
+    expect(result.sessionsSearched).toBeLessThanOrEqual(1);
   });
 });
 
@@ -344,8 +344,7 @@ describe('searchAcrossSessions — sessionsAvailable vs sessionsSearched pre/pos
     expect(result.sessionsAvailable).toBe(3);
     // Post-filter: only 1 session survived the since gate.
     expect(result.sessionsSearched).toBe(1);
-    // Deprecated alias always mirrors sessionsSearched.
-    expect(result.sessionsScanned).toBe(result.sessionsSearched);
+    expect(result.sessionsSearched).toBe(1);
     // At least one match from the surviving session.
     expect(result.matches.length).toBeGreaterThanOrEqual(1);
     expect(result.matches.every((m) => m.sessionId === 'prefilter-session-c')).toBe(true);
