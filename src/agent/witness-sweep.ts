@@ -135,15 +135,19 @@ function positiveNumber(raw: string | undefined, fallback: number): number {
  * Resolve the witness retention age in milliseconds.
  *
  * Reads `AFK_WITNESS_MAX_AGE_DAYS` at call time (not module load) so the
- * env override is always current, then floors to a positive integer so the
- * value is safe to embed in a `ttl:<ms>` artifact retention string.
+ * env override is always current. The result is a whole number of at least
+ * 1 ms, so it is safe to embed in a `ttl:<ms>` artifact retention string.
+ * `maxAgeDays` takes precedence over the env override.
  *
  * Shared by both the witness sweep and the screenshot artifact TTL so the
  * two can never drift apart (#5991).
  */
-export function resolveWitnessRetentionMs(): number {
-  const days = positiveNumber(env.AFK_WITNESS_MAX_AGE_DAYS, WITNESS_MAX_AGE_DAYS_DEFAULT);
-  return Math.floor(days * 24 * 60 * 60 * 1000);
+export function resolveWitnessRetentionMs(maxAgeDays?: number): number {
+  const days = positiveNumber(
+    maxAgeDays?.toString() ?? env.AFK_WITNESS_MAX_AGE_DAYS,
+    WITNESS_MAX_AGE_DAYS_DEFAULT,
+  );
+  return Math.max(1, Math.floor(days * 24 * 60 * 60 * 1000));
 }
 
 /** True when the stamp says a sweep ran recently enough to skip this one. */
@@ -175,11 +179,7 @@ export async function sweepWitnessTree(
   try {
     if (options.force !== true && (await sweptRecently(root, now))) return noop();
 
-    const maxAgeMs =
-      positiveNumber(
-        options.maxAgeDays?.toString() ?? env.AFK_WITNESS_MAX_AGE_DAYS,
-        WITNESS_MAX_AGE_DAYS_DEFAULT,
-      ) * 24 * 60 * 60 * 1000;
+    const maxAgeMs = resolveWitnessRetentionMs(options.maxAgeDays);
     const maxBytes = positiveNumber(
       options.maxBytes?.toString() ?? env.AFK_WITNESS_MAX_BYTES,
       WITNESS_MAX_BYTES_DEFAULT,

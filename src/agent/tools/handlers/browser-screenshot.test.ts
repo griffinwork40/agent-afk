@@ -319,7 +319,8 @@ describe('browser_screenshot handler — artifact auto-registration (#1415)', ()
 
     const result = makeScreenshotResult({
       path: '/home/user/.afk/state/witness/sid/browser/screenshots/snap.png',
-      mediaType: 'image/webp',
+      // Not a type the provider returns today; proves the value is passed through.
+      mediaType: 'image/webp' as 'image/png',
     });
     const provider = makeProvider({ screenshot: vi.fn().mockResolvedValue(result) });
     const handler = createBrowserScreenshotHandler({ getBrowserProvider: vi.fn().mockResolvedValue(provider) });
@@ -428,6 +429,13 @@ describe('browser_screenshot handler — artifact auto-registration (#1415)', ()
       if (original === undefined) delete process.env[key];
       else process.env[key] = original;
     }
+  });
+
+  it('resolves fractional overrides to a whole number of at least 1 ms', () => {
+    process.env['AFK_WITNESS_MAX_AGE_DAYS'] = '0.1234567891';
+    expect(resolveWitnessRetentionMs()).toBe(10_666_666);
+    process.env['AFK_WITNESS_MAX_AGE_DAYS'] = '0.000000001';
+    expect(resolveWitnessRetentionMs()).toBe(1);
   });
 
   it('falls back to the 30-day default when AFK_WITNESS_MAX_AGE_DAYS is invalid', async () => {
