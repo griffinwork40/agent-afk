@@ -24,6 +24,13 @@ import { acquireBrowserProvider } from './browser-provider.js';
 import { abortReason, errorMessage } from '../../../utils/errors.js';
 import { IMAGE_MAX_DIMENSION } from './_image-limits.js';
 import { artifactPut } from '../../artifact-registry/store.js';
+import { WITNESS_MAX_AGE_DAYS_DEFAULT } from '../../witness-sweep.js';
+
+// History: screenshots were registered with retention:'session', which caused
+// artifact blobs to accumulate forever — sweepExpiredArtifactBlobs skips
+// session records. Use a TTL matching the witness retention period so artifact
+// copies expire together with the originals. (#5991)
+const SCREENSHOT_ARTIFACT_TTL_MS = WITNESS_MAX_AGE_DAYS_DEFAULT * 24 * 60 * 60 * 1000;
 
 const VALID_TARGET_KINDS = ['semantic', 'element_id', 'selector'] as const;
 
@@ -141,13 +148,13 @@ export function createBrowserScreenshotHandler(opts: BrowserHandlerOptions = {})
       try {
         const record = await artifactPut({
           path: meta.path,
-          media_type: 'image/png',
+          media_type: mediaType,
           producer: {
             session_id: context?.sessionId,
             subagent_id: context?.subagentId,
             tool_name: 'browser_screenshot',
           },
-          retention: 'session',
+          retention: `ttl:${SCREENSHOT_ARTIFACT_TTL_MS}`,
         });
         screenshotArtifactId = record.id;
       } catch {

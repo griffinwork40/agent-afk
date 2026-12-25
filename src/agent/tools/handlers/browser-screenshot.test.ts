@@ -4,9 +4,12 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createBrowserScreenshotHandler } from './browser-screenshot.js';
+import { WITNESS_MAX_AGE_DAYS_DEFAULT } from '../../witness-sweep.js';
 import type { BrowserProvider } from '../../../browser/provider.js';
 import type { ScreenshotResult } from '../../../browser/types.js';
 import * as artifactStore from '../../artifact-registry/store.js';
+
+const EXPECTED_SCREENSHOT_TTL = `ttl:${WITNESS_MAX_AGE_DAYS_DEFAULT * 24 * 60 * 60 * 1000}`;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -300,7 +303,7 @@ describe('browser_screenshot handler — abort signal', () => {
 // ---------------------------------------------------------------------------
 
 describe('browser_screenshot handler — artifact auto-registration (#1415)', () => {
-  it('calls artifactPut with the screenshot path and image/png media type', async () => {
+  it('registers with a ttl matching the witness retention period, not session', async () => {
     const putSpy = vi.spyOn(artifactStore, 'artifactPut').mockResolvedValue({
       id: 'art_aabbccdd11223344556677889900aabb',
       uri: '/some/store/aabb.png',
@@ -311,11 +314,12 @@ describe('browser_screenshot handler — artifact auto-registration (#1415)', ()
       inputs: [],
       tags: {},
       created_at: Date.now(),
-      retention: 'session',
+      retention: EXPECTED_SCREENSHOT_TTL,
     });
 
     const result = makeScreenshotResult({
       path: '/home/user/.afk/state/witness/sid/browser/screenshots/snap.png',
+      mediaType: 'image/webp',
     });
     const provider = makeProvider({ screenshot: vi.fn().mockResolvedValue(result) });
     const handler = createBrowserScreenshotHandler({ getBrowserProvider: vi.fn().mockResolvedValue(provider) });
@@ -324,11 +328,15 @@ describe('browser_screenshot handler — artifact auto-registration (#1415)', ()
 
     expect(r.isError).toBeUndefined();
     expect(putSpy).toHaveBeenCalledOnce();
+    // retention must be a ttl:<ms> derived from WITNESS_MAX_AGE_DAYS_DEFAULT,
+    // never 'session' (which sweepExpiredArtifactBlobs skips forever).
     expect(putSpy).toHaveBeenCalledWith(expect.objectContaining({
       path: '/home/user/.afk/state/witness/sid/browser/screenshots/snap.png',
-      media_type: 'image/png',
-      retention: 'session',
+      media_type: 'image/webp',
+      retention: EXPECTED_SCREENSHOT_TTL,
     }));
+    // Confirm the TTL is exactly 30 days in ms.
+    expect(EXPECTED_SCREENSHOT_TTL).toBe('ttl:2592000000');
 
     putSpy.mockRestore();
   });
@@ -359,7 +367,7 @@ describe('browser_screenshot handler — artifact auto-registration (#1415)', ()
       inputs: [],
       tags: {},
       created_at: Date.now(),
-      retention: 'session',
+      retention: EXPECTED_SCREENSHOT_TTL,
     });
 
     const provider = makeProvider();
