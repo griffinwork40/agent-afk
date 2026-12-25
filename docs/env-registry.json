@@ -206,7 +206,7 @@
     },
     {
       "name": "AFK_COMPACT_MODEL",
-      "description": "Model id or slot alias used by the /compact summarizer and auto-compaction. Accepts any model on any supported provider (anthropic, openai, xai). Cross-provider compaction is supported: set to a gpt-* id on a Claude session (or a claude-* id on an OpenAI session) and AFK will route the summarize call to that provider using its own credentials. The transcript is sent to the target provider — a one-time privacy warning is emitted on first cross-provider use. Requires that provider's credentials to be available (ANTHROPIC_API_KEY / OPENAI_API_KEY / XAI_API_KEY, or ChatGPT-subscription OAuth from `codex login`). When unset: Anthropic sessions fall back to claude-haiku-class; OpenAI API-key sessions (api.openai.com) fall back to gpt-6-luna; ChatGPT-subscription (chatgpt-oauth) and custom-baseURL sessions (local runners, proxies) fall back to the session model. Also drives ghost-text suggestions on Claude sessions (see AFK_SUGGEST_MODEL to override that independently).",
+      "description": "Model id or slot alias used by the /compact summarizer and auto-compaction. Accepts any model on any supported provider (anthropic, openai, xai). Cross-provider compaction is supported: set to a gpt-* id on a Claude session (or a claude-* id on an OpenAI session) and AFK will route the summarize call to that provider using its own credentials. The transcript is sent to the target provider — a one-time privacy warning is emitted on first cross-provider use. Requires that provider's credentials to be available (ANTHROPIC_API_KEY / OPENAI_API_KEY / XAI_API_KEY, or ChatGPT-subscription OAuth from `codex login`). When unset: Anthropic sessions fall back to claude-haiku-class; OpenAI API-key sessions (api.openai.com) fall back to gpt-6-luna; ChatGPT-subscription (chatgpt-oauth) and custom-baseURL sessions (local runners, proxies) fall back to the session model. Also drives ghost-text suggestions and live narration on Claude sessions that use api.anthropic.com (see AFK_SUGGEST_MODEL to override that independently).",
       "type": "string",
       "required": false,
       "example": "gpt-6-luna",
@@ -1117,11 +1117,11 @@
     },
     {
       "name": "AFK_NARRATE_ENABLED",
-      "description": "Enable the live narration line in the interactive REPL: during a long turn the suggestion model periodically writes a one-line summary of what the agent is doing, shown on the spinner row, in the terminal tab title, and in the peer presence file. Off by default. Set to 1/true/yes/on to enable. Overrides interactive.liveNarration. Uses the same small model as ghost text (AFK_SUGGEST_MODEL).",
+      "description": "Override for the live narration line in the interactive REPL: during a long turn the suggestion model periodically writes a one-line summary of what the agent is doing, shown on the spinner row, in the terminal tab title, and in the peer presence file. On by default. Set to 0/false/no/off to disable. Overrides interactive.liveNarration. Does not run when stdin or stdout is not a terminal. Uses the same model and endpoint as ghost text (see AFK_SUGGEST_MODEL).",
       "type": "boolean",
       "required": false,
-      "default": "0",
-      "example": "1",
+      "default": "1",
+      "example": "0",
       "category": "model"
     },
     {
@@ -1627,7 +1627,7 @@
     },
     {
       "name": "AFK_SUGGEST_MODEL",
-      "description": "Override the small model used for REPL ghost-text suggestions. Falls back to AFK_COMPACT_MODEL or haiku-class for anthropic, or the session model for other providers.",
+      "description": "Override the model used for REPL ghost-text suggestions and live narration. When unset: Claude sessions on api.anthropic.com use AFK_COMPACT_MODEL or a haiku-class model; other providers, and sessions on a custom Anthropic-compatible endpoint (AFK_LOCAL_BASE_URL or a slot base URL), use the session model on the session endpoint. Naming a model here sends session excerpts to that model's provider, so a Claude model sends them to Anthropic even from a local session. A local-* model needs AFK_LOCAL_BASE_URL.",
       "type": "string",
       "required": false,
       "category": "model"

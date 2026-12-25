@@ -31,6 +31,8 @@ export function buildSuggestConfig(opts: {
   surface: InputSurface;
   stats: SuggestCtxStats;
   baseUrl: string | undefined;
+  /** The session's `--provider` override. */
+  provider: string | undefined;
   historyTracker: HistorySubmissionTracker;
 }): { suggest: { engine: SuggestEngine; getContext: () => SuggestContext } } | Record<string, never> {
   if (!opts.enabled) return {};
@@ -43,6 +45,7 @@ export function buildSuggestConfig(opts: {
       getContext: () => ({
         model: stats.model as string,
         baseUrl: opts.baseUrl,
+        provider: opts.provider,
         cwd: stats.cwd ?? process.cwd(),
         getHistory: () => {
           // `surface.history` is always a `ReplHistory` at runtime — the

@@ -271,7 +271,7 @@ export async function bootstrapSession(
     // The session credential (`apiKey`) is deliberately NOT threaded to the
     // ghost-text suggest engine: its model may belong to another provider, so
     // it resolves its own credential per suggestion model
-    // (src/cli/input/suggest-credential.ts).
+    // (src/cli/input/suggest-target.ts).
     // Mirror the main session's OpenAI-compatible endpoint: the suggest engine
     // forwards `suggestBaseUrl` as an `openaiBaseUrl` provider hint
     // (suggest.ts:355), and parseProvider above (line 352) wires the live

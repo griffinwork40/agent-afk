@@ -29,11 +29,11 @@ export const SUGGEST_ENV_REGISTRY = [
   },
   {
     name: 'AFK_NARRATE_ENABLED',
-    description: 'Enable the live narration line in the interactive REPL: during a long turn the suggestion model periodically writes a one-line summary of what the agent is doing, shown on the spinner row, in the terminal tab title, and in the peer presence file. Off by default. Set to 1/true/yes/on to enable. Overrides interactive.liveNarration. Uses the same small model as ghost text (AFK_SUGGEST_MODEL).',
+    description: 'Override for the live narration line in the interactive REPL: during a long turn the suggestion model periodically writes a one-line summary of what the agent is doing, shown on the spinner row, in the terminal tab title, and in the peer presence file. On by default. Set to 0/false/no/off to disable. Overrides interactive.liveNarration. Does not run when stdin or stdout is not a terminal. Uses the same model and endpoint as ghost text (see AFK_SUGGEST_MODEL).',
     type: 'boolean',
     required: false,
-    default: '0',
-    example: '1',
+    default: '1',
+    example: '0',
     category: 'model',
   },
   {
@@ -47,7 +47,7 @@ export const SUGGEST_ENV_REGISTRY = [
   },
   {
     name: 'AFK_SUGGEST_MODEL',
-    description: 'Override the small model used for REPL ghost-text suggestions. Falls back to AFK_COMPACT_MODEL or haiku-class for anthropic, or the session model for other providers.',
+    description: 'Override the model used for REPL ghost-text suggestions and live narration. When unset: Claude sessions on api.anthropic.com use AFK_COMPACT_MODEL or a haiku-class model; other providers, and sessions on a custom Anthropic-compatible endpoint (AFK_LOCAL_BASE_URL or a slot base URL), use the session model on the session endpoint. Naming a model here sends session excerpts to that model\'s provider, so a Claude model sends them to Anthropic even from a local session. A local-* model needs AFK_LOCAL_BASE_URL.',
     type: 'string',
     required: false,
     category: 'model',

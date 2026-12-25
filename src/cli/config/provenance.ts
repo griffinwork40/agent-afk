@@ -78,6 +78,9 @@ export const CONFIG_ENV_SHADOWS: Readonly<Record<string, readonly string[]>> = {
   'models.large': ['AFK_MODEL_LARGE'],
 };
 
+/** On/off spellings; the loaders ignore any other value of these vars. */
+const isOnOff = (raw: string): boolean => /^(0|false|no|off|1|true|yes|on)$/i.test(raw.trim());
+
 /**
  * Env vars whose presence overrides config only when the value parses. An
  * unparseable `AFK_MAX_TOKENS=abc` is skipped by the loader
@@ -86,7 +89,8 @@ export const CONFIG_ENV_SHADOWS: Readonly<Record<string, readonly string[]>> = {
 const PARSE_GATED: Readonly<Record<string, (raw: string) => boolean>> = {
   AFK_MAX_TOKENS: (raw) => Number.isInteger(Number(raw)),
   AFK_TEMPERATURE: (raw) => Number.isFinite(Number(raw)),
-  AFK_AUTO_COMPACT: (raw) => /^(0|false|no|off|1|true|yes|on)$/i.test(raw.trim()),
+  AFK_AUTO_COMPACT: isOnOff,
+  AFK_NARRATE_ENABLED: isOnOff,
   AFK_AUTO_COMPACT_THRESHOLD: (raw) => {
     const n = Number(raw);
     return Number.isFinite(n) && n > 0 && n < 1;
