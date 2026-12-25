@@ -113,6 +113,15 @@ export function withoutStartupSlot(config: AgentConfig): AgentConfig {
 }
 
 /**
+ * True when {@link applySlotCredentials} sets or clears the key for `model`
+ * whatever it was before, so resolving a global credential first is wasted.
+ */
+export function slotDecidesKey(model: string | undefined): boolean {
+  const { apiKey, baseUrl } = resolveBinding(model);
+  return apiKey !== undefined || baseUrl !== undefined;
+}
+
+/**
  * Apply the resolved model's per-slot credentials onto `config` in place.
  *
  * Near-no-op when `config.model` is not a configured slot (a raw id or `auto`

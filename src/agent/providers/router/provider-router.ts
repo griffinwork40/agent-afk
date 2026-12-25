@@ -66,7 +66,7 @@ import type {
 import type { AgentConfig, ResumeHistoryTurn } from '../../types/config-types.js';
 import type { JournalMessage } from '../../journal/index.js';
 import { QueryInputStream } from '../../session/input-iterable.js';
-import { applySlotCredentials, withoutStartupSlot } from '../../session/slot-credentials.js';
+import { applySlotCredentials, slotDecidesKey, withoutStartupSlot } from '../../session/slot-credentials.js';
 import { slotDenyKey } from '../../tools/operator-denied.slots.js';
 import { debugLog } from '../../../utils/debug.js';
 
@@ -209,12 +209,10 @@ export class ProviderRouter implements ProviderQuery {
     // Anti-leak credential rule: honor an explicit/startup-resolved key only
     // for the family it was resolved for; otherwise resolve the key for THIS
     // model's family (never inherit another family's credential).
-    const apiKey =
-      provider.name === this.startupFamily && innerConfig.apiKey !== undefined
-        ? innerConfig.apiKey
-        : this.deps.resolveApiKey(model);
-    if (apiKey !== undefined) innerConfig.apiKey = apiKey;
-    else delete (innerConfig as { apiKey?: string }).apiKey;
+    if (provider.name !== this.startupFamily) innerConfig.apiKey = undefined;
+    // The lookup can open a macOS keychain prompt, so skip it when unused.
+    if (!slotDecidesKey(model)) innerConfig.apiKey ??= this.deps.resolveApiKey(model);
+    if (innerConfig.apiKey === undefined) delete (innerConfig as { apiKey?: string }).apiKey;
 
     // Per-tier slot credentials (model-slots Stage 2) override when a slot
     // carries explicit provider/baseUrl/apiKey for the (possibly aliased) model.
