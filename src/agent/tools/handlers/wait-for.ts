@@ -191,6 +191,18 @@ function parseInput(
 // Handler
 // ---------------------------------------------------------------------------
 
+/** Longest a single `command` evaluation may run before its child is killed. */
+const COMMAND_TIMEOUT_MS = 30_000;
+
+/**
+ * Signal for one `command` evaluation: fires on session cancellation, after
+ * {@link COMMAND_TIMEOUT_MS}, or at the overall deadline, whichever is first.
+ */
+function commandSignal(session: AbortSignal, deadlineMs: number): AbortSignal {
+  const limit = Math.max(1, Math.min(COMMAND_TIMEOUT_MS, deadlineMs - Date.now()));
+  return AbortSignal.any([session, AbortSignal.timeout(limit)]);
+}
+
 export const waitForHandler: ToolHandler = async (
   input: unknown,
   signal: AbortSignal,
@@ -220,9 +232,11 @@ export const waitForHandler: ToolHandler = async (
   }
 
   // Build evaluator closure for this condition.
-  // The poller passes a per-poll AbortSignal (races session signal vs. deadline)
-  // so each evaluator can abort a stalled I/O call rather than blocking past
-  // the overall timeout.
+  // url/file forward the poller's per-poll AbortSignal so a stalled I/O call is
+  // aborted rather than blocking past the overall timeout. A command must not:
+  // that signal fires after poll_interval_ms, so any slower command would be
+  // killed on every attempt and the wait could never succeed.
+  const deadlineMs = Date.now() + timeoutMs;
   const evaluate = (pollSignal: AbortSignal) => {
     switch (condition.type) {
       case 'url':    return evaluateUrl(condition, pollSignal);
@@ -231,7 +245,7 @@ export const waitForHandler: ToolHandler = async (
       // timeout.
       case 'file':   return evaluateFile(condition, pollSignal);
       case 'process': return Promise.resolve(evaluateProcess(condition, context?.spawnedPidRegistry));
-      case 'command': return evaluateCommand(condition, pollSignal);
+      case 'command': return evaluateCommand(condition, commandSignal(signal, deadlineMs));
     }
   };
 

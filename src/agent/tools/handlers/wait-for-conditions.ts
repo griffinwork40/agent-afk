@@ -270,8 +270,10 @@ export async function evaluateCommand(
   // Spawn the command via resolveShell() so Windows (Git Bash / PowerShell)
   // and POSIX use the same shell as the bash tool. stdout is captured into a
   // buffer; stderr is ignored (matching the previous execSync behaviour).
-  // The per-poll AbortSignal is forwarded so the child is killed when the
-  // poll deadline fires or the session is cancelled — no event-loop blocking.
+  // The signal here is NOT the per-poll signal from the poller: the handler
+  // builds a dedicated per-command signal (session signal OR 30 s timeout,
+  // whichever fires first) so the child is not killed after a single
+  // poll_interval_ms when the command legitimately takes longer.
   let stdout: Buffer;
   let exitCode: number | null;
   try {

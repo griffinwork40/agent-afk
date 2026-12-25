@@ -242,6 +242,47 @@ describe('waitForHandler — cancelled outcome', () => {
     expect(result.isError).toBeFalsy();
     expect(result.content).toContain('cancelled');
   });
+
+  // The command signal combines the SESSION signal with its own limit. When the session controller is aborted while the command is
+  // pending, the signal passed to evaluateCommand must already be aborted
+  // synchronously, so the child is killed immediately.
+  it('command signal is aborted synchronously when session signal fires', async () => {
+    const { evaluateCommand } = await import('./wait-for-conditions.js');
+    const mockEvalCmd = vi.mocked(evaluateCommand);
+
+    let capturedSignal: AbortSignal | undefined;
+    // Hold the mock pending until we manually settle it, so we can inspect
+    // the signal while the handler is mid-flight.
+    let resolveMock!: (v: { met: boolean; detail: string }) => void;
+    mockEvalCmd.mockImplementationOnce((_, sig) => {
+      capturedSignal = sig;
+      return new Promise<{ met: boolean; detail: string }>((res) => { resolveMock = res; });
+    });
+
+    const sessionAc = new AbortController();
+    const handlerPromise = waitForHandler(
+      { type: 'command', command: 'gh run list --limit 1 --json status' },
+      sessionAc.signal,
+    );
+
+    // Yield to let the handler enter evaluateCommand and capture the signal.
+    await new Promise<void>((r) => setTimeout(r, 0));
+
+    expect(capturedSignal).toBeDefined();
+    expect(capturedSignal!.aborted).toBe(false);
+
+    // Abort the session — the command signal must reflect that synchronously.
+    sessionAc.abort();
+    expect(capturedSignal!.aborted).toBe(true);
+
+    // Let the mock settle so the handler can finish.
+    resolveMock({ met: false, detail: 'command exited 1' });
+    const result = await handlerPromise;
+
+    // The poller sees the session abort and surfaces 'cancelled'.
+    expect(result.isError).toBeFalsy();
+    expect(result.content).toContain('cancelled');
+  });
 });
 
 // ---------------------------------------------------------------------------
