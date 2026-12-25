@@ -19,6 +19,14 @@
  * consumers get the structured `incomplete`/`incompleteReason` counterpart to
  * whatever banner the model sees (no-op for a clean stopReason).
  *
+ * ### ground-state runtime label (#5013)
+ *
+ * `renderGroundStateForkOutcome` wraps the model-written portion of a
+ * ground-state result with a runtime-inserted header so the unverified label
+ * does not depend on the model following instructions. The label is added for
+ * ALL terminal statuses (succeeded, cancelled, failed) so partial and error
+ * results are equally covered.
+ *
  * @module agent/tools/skill-executor/fork-result
  */
 
@@ -50,6 +58,31 @@ function renderPartial(marker: string, partial: string): Pick<ToolResult, 'conte
     content: capped.content,
     ...(capped.truncated ? { truncated: true } : {}),
   };
+}
+
+/**
+ * Runtime-inserted header that precedes all model-written content in a
+ * ground-state fork result (#5013). The label is added by the runtime, not by
+ * the model, so it cannot be omitted or misplaced regardless of model behaviour.
+ * Consumers reading the result downstream see it on every terminal status.
+ */
+export const GROUND_STATE_UNVERIFIED_HEADER =
+  '[ground-state: model-written content below — verify before relying on it]';
+
+/**
+ * Wrap the model-written portion of a ground-state result with a
+ * runtime-inserted unverified header (#5013).
+ *
+ * Contract: the header is prepended once to the full content string. When the
+ * content already starts with the header (idempotency guard), it is not
+ * doubled. This covers all terminal states: succeeded (full output), cancelled
+ * (partial behind CANCELLED_PARTIAL_MARKER), and failed (partial behind
+ * failedPartialMarker). Error-only results (no model text at all) are left
+ * unchanged — there is nothing model-written to label.
+ */
+export function labelGroundStateModelOutput(content: string): string {
+  if (content.startsWith(GROUND_STATE_UNVERIFIED_HEADER)) return content;
+  return `${GROUND_STATE_UNVERIFIED_HEADER}\n\n${content}`;
 }
 
 /**
@@ -123,4 +156,32 @@ export function renderForkOutcome(result: SubagentResult, noOutputError: string)
     isError: true,
     ...incompleteToolResultFields(result.stopReason),
   };
+}
+
+/**
+ * Render a ground-state fork result, adding the runtime unverified label
+ * (#5013) to the model-written content on every non-error terminal status.
+ *
+ * Contract: wraps {@link renderForkOutcome} and applies
+ * {@link labelGroundStateModelOutput} to the `content` field whenever the
+ * result carries model-written text (succeeded, cancelled-with-partial, or
+ * failed-with-partial). Pure error strings (no model text) are left unlabelled
+ * — the error message is runtime-generated, not model-written, so the
+ * unverified marker would be misleading there.
+ */
+export function renderGroundStateForkOutcome(
+  result: SubagentResult,
+  noOutputError: string,
+): ToolResult {
+  const base = renderForkOutcome(result, noOutputError);
+  // Label only when there is model-written content to label. The three
+  // non-error terminal paths (succeeded, cancelled-with-partial,
+  // failed-with-partial) all produce content that the model wrote;
+  // the pure-error path (isError=true, no partial) is runtime-only text.
+  const hasModelContent =
+    !base.isError ||
+    (result.status === 'failed' && usablePartial(result) !== undefined) ||
+    (result.status === 'cancelled' && usablePartial(result) !== undefined);
+  if (!hasModelContent) return base;
+  return { ...base, content: labelGroundStateModelOutput(base.content) };
 }

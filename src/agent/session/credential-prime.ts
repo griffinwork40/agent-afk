@@ -24,7 +24,7 @@
 
 import { providerForModel } from '../providers/index.js';
 import { preloadClaudeKeychainOAuth } from '../auth/credential-resolver.js';
-import { applySlotCredentials, type SlotCredentialTarget } from './slot-credentials.js';
+import { applySlotCredentials, preSlotCredentials, type SlotCredentialTarget } from './slot-credentials.js';
 import type { AgentConfig } from '../types/config-types.js';
 import type { ClaudeLoginRefreshResult } from '../auth/claude-login-status.js';
 
@@ -55,15 +55,17 @@ export function getSessionPrimeLoginResult(
 /** Whether a session inner built for `model` would read the stored login. */
 export function sessionNeedsStoredLogin(config: AgentConfig, model: string | undefined): boolean {
   if (config.isSubagentFork === true) return false;
-  if (config.baseUrl !== undefined && config.baseUrl.length > 0) return false;
+  // Mirrors ProviderRouter.resolveInner: a switch starts from the pre-slot values.
+  const base = preSlotCredentials(config);
+  if (base.baseUrl !== undefined && base.baseUrl.length > 0) return false;
   const startupModel = typeof config.model === 'string' ? config.model : undefined;
   const effective = model ?? startupModel;
   if (effective === undefined) return false;
   if (providerForModel(effective) !== 'anthropic') return false;
-  // Mirrors ProviderRouter.resolveInner: config.apiKey is used only for the
+  // As in ProviderRouter.resolveInner, the session's key is used only for the
   // family it was resolved for, so it rules the stored login out only when
   // the session started on the Anthropic family.
-  const hasKey = config.apiKey !== undefined && config.apiKey.length > 0;
+  const hasKey = base.apiKey !== undefined && base.apiKey.length > 0;
   if (hasKey && providerForModel(startupModel) === 'anthropic') return false;
   // A model slot may carry its own key or endpoint; then the stored login is
   // not the credential in play. Scratch target: never mutate the session config.
