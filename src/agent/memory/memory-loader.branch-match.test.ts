@@ -149,6 +149,23 @@ describe('branch match', () => {
   });
 });
 
+describe('writeEpisode', () => {
+  it('closes the store it opens, so no database handle leaks', async () => {
+    const close = vi.spyOn(MemoryStore.prototype, 'close');
+    await synthesize();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the store when the write throws', async () => {
+    const close = vi.spyOn(MemoryStore.prototype, 'close');
+    vi.spyOn(MemoryStore.prototype, 'storeEpisodeFact').mockImplementation(() => {
+      throw new Error('write failed');
+    });
+    await expect(synthesize()).rejects.toThrow('write failed');
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('late synthesis (backfill)', () => {
   it('stores the branch from session start, not the one checked out now', async () => {
     const repo = makeTmpGitRepo(tmpDir, 'feat/then');

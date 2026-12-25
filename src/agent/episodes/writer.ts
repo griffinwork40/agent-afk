@@ -69,11 +69,15 @@ export async function writeEpisode(
   memoryDir?: string,
 ): Promise<void> {
   const store = new MemoryStore(memoryDir);
-  store.storeEpisodeFact({
-    session_id: episode.sessionId,
-    category: 'episode',
-    content: formatEpisodeContent(episode),
-    source_surface: 'episode-synthesis',
-    evidence: episode.sessionId,
-  });
+  try {
+    store.storeEpisodeFact({
+      session_id: episode.sessionId,
+      category: 'episode',
+      content: formatEpisodeContent(episode),
+      source_surface: 'episode-synthesis',
+      evidence: episode.sessionId,
+    });
+  } finally {
+    store.close();
+  }
 }
