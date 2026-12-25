@@ -2,9 +2,9 @@
  * Tests for the `browser_screenshot` tool handler.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createBrowserScreenshotHandler } from './browser-screenshot.js';
-import { WITNESS_MAX_AGE_DAYS_DEFAULT } from '../../witness-sweep.js';
+import { WITNESS_MAX_AGE_DAYS_DEFAULT, resolveWitnessRetentionMs } from '../../witness-sweep.js';
 import type { BrowserProvider } from '../../../browser/provider.js';
 import type { ScreenshotResult } from '../../../browser/types.js';
 import * as artifactStore from '../../artifact-registry/store.js';
@@ -390,5 +390,62 @@ describe('browser_screenshot handler — artifact auto-registration (#1415)', ()
     }));
 
     putSpy.mockRestore();
+  });
+
+  it('uses AFK_WITNESS_MAX_AGE_DAYS override when set to a valid number', async () => {
+    // This test fails without the fix because SCREENSHOT_ARTIFACT_TTL_MS was
+    // computed at module load from WITNESS_MAX_AGE_DAYS_DEFAULT (30 days),
+    // so a 7-day override was silently ignored.
+    const key = 'AFK_WITNESS_MAX_AGE_DAYS';
+    const original = process.env[key];
+    process.env[key] = '7';
+    try {
+      const ttlMs = resolveWitnessRetentionMs();
+      expect(ttlMs).toBe(7 * 24 * 60 * 60 * 1000); // 604800000
+
+      const putSpy = vi.spyOn(artifactStore, 'artifactPut').mockResolvedValue({
+        id: 'art_aabbccdd11223344556677889900aabb',
+        uri: '/some/store/aabb.png',
+        media_type: 'image/png',
+        hash: 'aabbccdd11223344556677889900aabb11223344556677889900aabbccdd1122',
+        size: 42000,
+        producer: { tool_name: 'browser_screenshot' },
+        inputs: [],
+        tags: {},
+        created_at: Date.now(),
+        retention: `ttl:${ttlMs}`,
+      });
+
+      const provider = makeProvider();
+      const handler = createBrowserScreenshotHandler({ getBrowserProvider: vi.fn().mockResolvedValue(provider) });
+      await handler({}, makeSignal());
+
+      expect(putSpy).toHaveBeenCalledWith(expect.objectContaining({
+        retention: 'ttl:604800000',
+      }));
+      putSpy.mockRestore();
+    } finally {
+      if (original === undefined) delete process.env[key];
+      else process.env[key] = original;
+    }
+  });
+
+  it('falls back to the 30-day default when AFK_WITNESS_MAX_AGE_DAYS is invalid', async () => {
+    const key = 'AFK_WITNESS_MAX_AGE_DAYS';
+    const original = process.env[key];
+    try {
+      for (const bad of ['0', '-5', 'NaN', 'abc', '']) {
+        process.env[key] = bad;
+        const ttlMs = resolveWitnessRetentionMs();
+        expect(ttlMs).toBe(WITNESS_MAX_AGE_DAYS_DEFAULT * 24 * 60 * 60 * 1000);
+      }
+    } finally {
+      if (original === undefined) delete process.env[key];
+      else process.env[key] = original;
+    }
+  });
+
+  afterEach(() => {
+    delete process.env['AFK_WITNESS_MAX_AGE_DAYS'];
   });
 });

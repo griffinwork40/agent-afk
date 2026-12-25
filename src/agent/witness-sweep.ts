@@ -131,6 +131,21 @@ function positiveNumber(raw: string | undefined, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
+/**
+ * Resolve the witness retention age in milliseconds.
+ *
+ * Reads `AFK_WITNESS_MAX_AGE_DAYS` at call time (not module load) so the
+ * env override is always current, then floors to a positive integer so the
+ * value is safe to embed in a `ttl:<ms>` artifact retention string.
+ *
+ * Shared by both the witness sweep and the screenshot artifact TTL so the
+ * two can never drift apart (#5991).
+ */
+export function resolveWitnessRetentionMs(): number {
+  const days = positiveNumber(env.AFK_WITNESS_MAX_AGE_DAYS, WITNESS_MAX_AGE_DAYS_DEFAULT);
+  return Math.floor(days * 24 * 60 * 60 * 1000);
+}
+
 /** True when the stamp says a sweep ran recently enough to skip this one. */
 async function sweptRecently(root: string, now: number): Promise<boolean> {
   try {
