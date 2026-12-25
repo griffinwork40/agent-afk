@@ -12,6 +12,8 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [7.15.0] - 2026-12-25
+
 ### Upgrade notes
 - These notes apply to installs with no `AFK_MODEL` and no `model` key.
 - Sessions now start on Claude Opus instead of Claude Sonnet, which costs more. Set `AFK_MODEL=sonnet` to keep the old default. Subagents still default to `medium`.
