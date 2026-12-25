@@ -41,6 +41,10 @@ export function formatEpisodeContent(episode: EpisodeRecord): string {
     lines.push(`tags: ${episode.tags.join(', ')}`);
   }
 
+  if (episode.branch !== undefined) {
+    lines.push(`branch: ${episode.branch}`);
+  }
+
   lines.push(`synthesized: ${episode.synthesizedAt}`);
 
   return lines.join('\n');

@@ -135,43 +135,64 @@ export function getCurrentBranch(cwd?: string): string | null {
 }
 
 /**
- * Retrieve recently-modified file basenames relative to the upstream default
+ * Resolve the upstream default branch as a remote-tracking ref, e.g.
+ * `origin/main`. Detected via `git rev-parse --abbrev-ref origin/HEAD`; falls
+ * back to origin/master when that ref exists, then to origin/main.
+ */
+function getUpstreamDefaultRef(safeCwd: string): string {
+  try {
+    const head = execFileSync('git', ['--no-optional-locks', 'rev-parse', '--abbrev-ref', 'origin/HEAD'], {
+      cwd: safeCwd,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 3_000,
+    })
+      .toString()
+      .trim();
+    // `origin/HEAD` resolves to itself when origin/HEAD is not set: skip it.
+    if (head.length > 0 && head !== 'origin/HEAD') return head;
+  } catch {
+    // origin/HEAD not configured: try origin/master as secondary fallback.
+    try {
+      execFileSync('git', ['--no-optional-locks', 'rev-parse', '--verify', 'origin/master'], {
+        cwd: safeCwd,
+        stdio: ['ignore', 'pipe', 'ignore'],
+        timeout: 2_000,
+      });
+      return 'origin/master';
+    } catch {
+      // Keep origin/main as the ultimate fallback.
+    }
+  }
+  return 'origin/main';
+}
+
+/**
+ * The branch to score episodes against, or null when the current branch says
+ * nothing about the task: detached HEAD, or the repo's default branch, which
+ * unrelated sessions share (#6049).
+ *
+ * `main` and `master` always count as default, on top of the detected one,
+ * because origin/HEAD is often missing (no remote) or stale (default branch
+ * renamed after the clone).
+ */
+function getBranchForScoring(cwd?: string): string | null {
+  const branch = getCurrentBranch(cwd);
+  if (branch === null || branch === 'main' || branch === 'master') return null;
+  return getUpstreamDefaultRef(validateCwd(cwd)) === `origin/${branch}` ? null : branch;
+}
+
+/**
+ * Retrieve recently-modified file paths relative to the upstream default
  * branch. Returns an empty array if git is unavailable or no modified files
  * exist.
  *
  * Item 1: uses execFileSync (no implicit shell).
- * Item 3: detects the default branch dynamically via `git rev-parse
- *   --abbrev-ref origin/HEAD`; falls back to origin/master then origin/main.
+ * Item 3: detects the default branch dynamically (see getUpstreamDefaultRef).
  */
 export function getRecentlyModifiedFiles(cwd?: string): string[] {
   try {
     const effectiveCwd = validateCwd(cwd);
-
-    // Detect the upstream default branch dynamically.
-    let base = 'origin/main'; // final fallback
-    try {
-      const head = execFileSync('git', ['--no-optional-locks', 'rev-parse', '--abbrev-ref', 'origin/HEAD'], {
-        cwd: effectiveCwd,
-        stdio: ['ignore', 'pipe', 'ignore'],
-        timeout: 3_000,
-      })
-        .toString()
-        .trim();
-      // `origin/HEAD` resolves to itself when origin/HEAD is not set — skip it.
-      if (head.length > 0 && head !== 'origin/HEAD') base = head;
-    } catch {
-      // origin/HEAD not configured — try origin/master as secondary fallback.
-      try {
-        execFileSync('git', ['--no-optional-locks', 'rev-parse', '--verify', 'origin/master'], {
-          cwd: effectiveCwd,
-          stdio: ['ignore', 'pipe', 'ignore'],
-          timeout: 2_000,
-        });
-        base = 'origin/master';
-      } catch {
-        // Keep origin/main as the ultimate fallback.
-      }
-    }
+    const base = getUpstreamDefaultRef(effectiveCwd);
 
     const result = execFileSync('git', ['--no-optional-locks', 'diff', '--name-only', base], {
       cwd: effectiveCwd,
@@ -202,6 +223,35 @@ export function parseEpisodeFiles(content: string): string[] {
 }
 
 /**
+ * Parse the `branch:` line from stored episode content. Returns null when the
+ * session's branch was unknown or the episode predates the field (#6049).
+ */
+function parseEpisodeBranch(content: string): string | null {
+  const line = content.split('\n').find((l) => l.startsWith('branch: '));
+  return line?.slice('branch: '.length).trim() ?? null;
+}
+
+/**
+ * Lowercased basenames that exist in most projects. The archive spans many
+ * projects and stores no project name, so a match on one of these, even on the
+ * whole path of a root README.md, does not show that two sessions are related.
+ * They never score, like the files caught by buildHighFreqFiles.
+ */
+const GENERIC_FILES: ReadonlySet<string> = new Set([
+  // Docs and agent instructions
+  'readme.md', 'changelog.md', 'contributing.md', 'license', 'license.md',
+  'skill.md', 'afk.md', 'agents.md', 'claude.md',
+  // Manifests, lockfiles and tool config
+  'package.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock',
+  'tsconfig.json', 'pyproject.toml', 'requirements.txt', 'cargo.toml',
+  'cargo.lock', 'go.mod', 'go.sum', 'makefile', 'dockerfile', '.gitignore',
+  'config.json', 'ci.yml',
+  // Conventional source names
+  'index.ts', 'index.tsx', 'index.js', 'types.ts', 'page.tsx', 'layout.tsx',
+  '__init__.py',
+]);
+
+/**
  * Recency decay window in days. Episodes older than this floor out at
  * RECENCY_DECAY_FLOOR rather than reaching zero, so very old but highly
  * relevant episodes can still surface.
@@ -216,14 +266,16 @@ const RECENCY_DECAY_FLOOR = 0.1;
 
 /**
  * Score an episode fact against a set of candidate file paths, an optional
- * branch name, and the episode's age. Higher = more relevant.
+ * branch name, and the episode's age. Higher = more relevant. Callers pass a
+ * null branch on the default branch (see getBranchForScoring).
  *
  * Scoring (before recency decay):
- *   - +3 per matching full relative path (after high-frequency filter)
+ *   - +3 per matching full relative path (generic and high-frequency files
+ *     never count)
  *   - +1 per matching file basename that did NOT already match by full path
- *     (after high-frequency filter); handles episodes that stored abbreviated
+ *     (same exclusions); handles episodes that stored abbreviated
  *     paths that don't align with the caller's working-tree paths
- *   - +3 for branch name match (branch episodes are highly contextual)
+ *   - +3 when the stored `branch:` field equals the branch exactly
  *
  * Full-path matches (+3) outweigh basename-only matches (+1) so that
  * `src/utils.ts` and `lib/utils.ts` are disambiguated rather than treated
@@ -233,9 +285,6 @@ const RECENCY_DECAY_FLOOR = 0.1;
  * The raw score is then multiplied by a linear recency decay over
  * RECENCY_DECAY_DAYS days, floored at RECENCY_DECAY_FLOOR, so stale episodes
  * are deprioritised relative to recent ones without being fully suppressed.
- *
- * Item 4: branch match uses a word-boundary regex so short names like `fix`,
- * `dev`, or `add` do not spuriously match arbitrary episode text.
  */
 export function scoreEpisode(
   fact: Fact,
@@ -260,7 +309,7 @@ export function scoreEpisode(
 
   for (const f of episodeFiles) {
     const base = basename(f);
-    if (highFreqFiles.has(base)) continue;
+    if (GENERIC_FILES.has(base.toLowerCase()) || highFreqFiles.has(base)) continue;
 
     if (filePaths.has(f)) {
       // Full relative-path match — strong signal.
@@ -271,16 +320,7 @@ export function scoreEpisode(
     }
   }
 
-  if (branch) {
-    // Require whole-word match: branch name must not be preceded or followed
-    // by word characters or path separators ([\w/-]). This prevents short
-    // names like `fix`, `dev`, or `add` from matching arbitrary substrings.
-    const branchRe = new RegExp(
-      `(?<![\\w/-])${branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w/-])`,
-      'i',
-    );
-    if (branchRe.test(fact.content)) score += 3;
-  }
+  if (branch !== null && parseEpisodeBranch(fact.content) === branch) score += 3;
 
   // Apply linear recency decay so older episodes are deprioritised.
   if (score > 0) {
@@ -381,7 +421,7 @@ export function scoredEpisodes(memoryDir?: string, cwd?: string, store?: MemoryS
     const allEpisodes = s.getEpisodes();
     if (allEpisodes.length === 0) return [];
 
-    const branch = getCurrentBranch(cwd);
+    const branch = getBranchForScoring(cwd);
     const modifiedFiles = getRecentlyModifiedFiles(cwd);
     const filePaths = new Set(modifiedFiles);
     const highFreqFiles = buildHighFreqFiles(allEpisodes);

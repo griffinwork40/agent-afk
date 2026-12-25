@@ -18,10 +18,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdirSync, rmSync, existsSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { execFileSync } from 'child_process';
 import { MemoryStore } from './memory-store.js';
 import { injectEpisodeRecall } from './memory-loader.js';
 import type { AgentConfig } from '../types/config-types.js';
+import { makeTmpGitRepo } from '../../__test-utils__/tmp-git-repo.js';
 
 // ---------------------------------------------------------------------------
 // Mock env so we can flip AFK_EPISODE_RECALL per-test without touching
@@ -166,41 +166,19 @@ describe('injectEpisodeRecall', () => {
     expect(result).toBe(config);
   });
 
-  // ── Helper: store a scoreable episode by using the REAL repo branch ────────
-  //
-  // To guarantee score > 0 without brittle git coupling we store an episode
-  // whose branch line matches the current git branch of the repo.  If git is
-  // unavailable the branch is null and the score remains 0, so we skip tests
-  // that require a scored episode in that case.
-
-  function getCurrentBranchSync(): string | null {
-    try {
-      const { execFileSync } = require('child_process') as typeof import('child_process');
-      const out = execFileSync('git', ['--no-optional-locks', 'rev-parse', '--abbrev-ref', 'HEAD'], {
-        cwd: process.cwd(),
-        stdio: ['ignore', 'pipe', 'ignore'],
-        timeout: 3_000,
-      })
-        .toString()
-        .trim();
-      return out.length > 0 && out !== 'HEAD' ? out : null;
-    } catch {
-      return null;
-    }
-  }
+  // Scoring > 0 needs a current branch that matches the stored `branch:` line,
+  // so these tests run against a temporary repo on this branch.
+  const branch = 'feat/inject-test';
 
   // ── 4. Sets episodeRecall field (not hotMemory) ───────────────────────────
 
   it('sets episodeRecall with <recent-episodes> block and does not touch hotMemory', () => {
-    const branch = getCurrentBranchSync();
-    if (!branch) return; // skip — cannot guarantee a scored episode
-
     mockEnv['AFK_EPISODE_RECALL'] = '1';
     storeEpisode(store, ['src/memory-loader.ts'], branch);
 
     const existingHot = '<cross-session-memory>\nsome existing memory\n</cross-session-memory>';
     const config = makeConfig({ hotMemory: existingHot });
-    const result = injectEpisodeRecall(config, tmpDir, process.cwd(), store);
+    const result = injectEpisodeRecall(config, tmpDir, makeTmpGitRepo(tmpDir, branch), store);
 
     // Result must be a new object.
     expect(result).not.toBe(config);
@@ -212,14 +190,11 @@ describe('injectEpisodeRecall', () => {
   });
 
   it('sets episodeRecall when config.hotMemory was undefined', () => {
-    const branch = getCurrentBranchSync();
-    if (!branch) return;
-
     mockEnv['AFK_EPISODE_RECALL'] = '1';
     storeEpisode(store, ['src/memory-loader.ts'], branch);
 
     const config = makeConfig(); // no hotMemory
-    const result = injectEpisodeRecall(config, tmpDir, process.cwd(), store);
+    const result = injectEpisodeRecall(config, tmpDir, makeTmpGitRepo(tmpDir, branch), store);
 
     expect(result).not.toBe(config);
     // hotMemory must remain unset.
@@ -232,9 +207,6 @@ describe('injectEpisodeRecall', () => {
   // ── 5. Entity-encodes < and > in episode content ──────────────────────────
 
   it('entity-encodes < and > characters in episode content', () => {
-    const branch = getCurrentBranchSync();
-    if (!branch) return;
-
     mockEnv['AFK_EPISODE_RECALL'] = '1';
 
     // The episode summary contains raw XML-like angle brackets.
@@ -247,10 +219,7 @@ describe('injectEpisodeRecall', () => {
     });
 
     const config = makeConfig();
-    const result = injectEpisodeRecall(config, tmpDir, process.cwd(), store);
-
-    // If no episode scored (edge case in CI with detached HEAD), skip assertion.
-    if (result === config) return;
+    const result = injectEpisodeRecall(config, tmpDir, makeTmpGitRepo(tmpDir, branch), store);
 
     const recall = result.episodeRecall ?? '';
     // Raw < and > must NOT appear inside the episode payload section.
@@ -270,9 +239,6 @@ describe('injectEpisodeRecall', () => {
   // ── 6. Caps at EPISODE_RECALL_CAP (3) episodes ────────────────────────────
 
   it('surfaces at most 3 episodes regardless of how many score > 0', () => {
-    const branch = getCurrentBranchSync();
-    if (!branch) return;
-
     mockEnv['AFK_EPISODE_RECALL'] = '1';
 
     // Store 6 episodes all matching the current branch.
@@ -281,23 +247,18 @@ describe('injectEpisodeRecall', () => {
     }
 
     const config = makeConfig();
-    const result = injectEpisodeRecall(config, tmpDir, process.cwd(), store);
-
-    if (result === config) return; // no episodes scored
+    const result = injectEpisodeRecall(config, tmpDir, makeTmpGitRepo(tmpDir, branch), store);
 
     // Count separator lines to infer episode count: N episodes → N-1 separators.
     const recall = result.episodeRecall ?? '';
     const separatorCount = (recall.match(/\n\n---\n\n/g) ?? []).length;
-    // separators = episodes - 1, so episodes = separators + 1 ≤ 3
-    expect(separatorCount + 1).toBeLessThanOrEqual(3);
+    // separators = episodes - 1, so episodes = separators + 1
+    expect(separatorCount + 1).toBe(3);
   });
 
   // ── 7. Trims episodes when block exceeds EPISODE_TOKEN_CAP ────────────────
 
   it('trims episodes from the tail when the assembled block exceeds the token cap', () => {
-    const branch = getCurrentBranchSync();
-    if (!branch) return;
-
     mockEnv['AFK_EPISODE_RECALL'] = '1';
 
     // EPISODE_TOKEN_CAP ≈ 6 000 tokens (~24 000 chars at 4 chars/token).
@@ -313,9 +274,7 @@ describe('injectEpisodeRecall', () => {
     }
 
     const config = makeConfig();
-    const result = injectEpisodeRecall(config, tmpDir, process.cwd(), store);
-
-    if (result === config) return; // no episodes scored
+    const result = injectEpisodeRecall(config, tmpDir, makeTmpGitRepo(tmpDir, branch), store);
 
     const recall = result.episodeRecall ?? '';
     // With 3 × 10 000 chars of content, the block must have been trimmed to
@@ -327,38 +286,11 @@ describe('injectEpisodeRecall', () => {
     // the block is small enough (content < cap) — verify the block isn't all 3.
     // Rough char estimate: 3 × 10 000 = 30 000 chars >> 24 000 char cap.
     // So at most 2 episodes can survive.
+    expect(recall).toContain('<recent-episodes>');
     expect(separatorCount).toBeLessThanOrEqual(1);
   });
 
   // ── 7b. Skips an episode that exceeds the cap by itself (#6020) ───────────
-  //
-  // These two tests require a git repository on a named branch so that
-  // scoreEpisode can produce score > 0 (branch match). They create a
-  // temporary git repo in a subdirectory of tmpDir and clean it up
-  // afterwards. No global git identity is configured — commit uses
-  // -c user.email and -c user.name to stay self-contained.
-  // Works on Windows (no shell metacharacters; uses execFileSync with arrays).
-
-  /**
-   * Create a minimal git repo in `dir` on branch `branchName` with one commit.
-   * Returns the absolute path to the repo root.
-   */
-  function makeTmpGitRepo(dir: string, branchName: string): string {
-    const repoDir = join(dir, 'tmp-git-repo');
-    mkdirSync(repoDir, { recursive: true });
-    const git = (args: string[]): void => {
-      execFileSync('git', args, {
-        cwd: repoDir,
-        stdio: ['ignore', 'ignore', 'ignore'],
-        timeout: 10_000,
-      });
-    };
-    git(['init', '-b', branchName]);
-    // Provide identity so commit never fails due to missing config.
-    git(['-c', 'user.email=test@test.com', '-c', 'user.name=Test',
-         'commit', '--allow-empty', '-m', 'init']);
-    return repoDir;
-  }
 
   it('skips oversized episodes and injects the next-best one instead', () => {
     const branchName = 'test-oversized-skip';
@@ -391,23 +323,19 @@ describe('injectEpisodeRecall', () => {
   // ── 8. Does not mutate original config ────────────────────────────────────
 
   it('does not mutate the original config object', () => {
-    const branch = getCurrentBranchSync();
-    if (!branch) return;
-
     mockEnv['AFK_EPISODE_RECALL'] = '1';
     storeEpisode(store, ['src/memory-loader.ts'], branch);
 
     const original = makeConfig({ hotMemory: 'original-hot' });
     const originalHotMemory = original.hotMemory;
 
-    const result = injectEpisodeRecall(original, tmpDir, process.cwd(), store);
+    const result = injectEpisodeRecall(original, tmpDir, makeTmpGitRepo(tmpDir, branch), store);
 
-    // Whether or not an episode scored, the original must be untouched.
     expect(original.hotMemory).toBe(originalHotMemory);
-    if (result !== original) {
-      // A new object was returned — hotMemory unchanged, episodeRecall set.
-      expect(result.hotMemory).toBe(originalHotMemory);
-      expect(result.episodeRecall).toBeDefined();
-    }
+    expect(original.episodeRecall).toBeUndefined();
+    // A new object was returned: hotMemory unchanged, episodeRecall set.
+    expect(result).not.toBe(original);
+    expect(result.hotMemory).toBe(originalHotMemory);
+    expect(result.episodeRecall).toBeDefined();
   });
 });
