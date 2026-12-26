@@ -81,6 +81,20 @@ describe('POST /api/sessions/:id/rewind', () => {
     expect(ctx.releaseTurn).toHaveBeenCalledWith('s1');
   });
 
+  it('an unexpected failure is logged server-side and not leaked to the client', async () => {
+    const { ctx, executeSessionControl } = ctxWith('continue');
+    const failure = new Error('secret path /home/user');
+    executeSessionControl.mockRejectedValue(failure);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const r = fakeRes();
+    await handleRewind(ctx, r.res, 's1', { mode: 'retry' });
+    expect(log).toHaveBeenCalledWith(expect.any(String), failure);
+    log.mockRestore();
+    expect(r.status()).toBe(500);
+    expect(r.body()['error']).toBe('rewind_failed');
+    expect(JSON.stringify(r.body())).not.toContain('secret path');
+  });
+
   it('409 while a turn is in flight', async () => {
     const { ctx, submitPrompt } = ctxWith({ kind: 'prefill', message: 'x' });
     (ctx as { isBusy: (id: string) => boolean }).isBusy = () => true;

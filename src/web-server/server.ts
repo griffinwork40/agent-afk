@@ -53,7 +53,7 @@ import { RateLimiter, FailedAuthLimiter } from './rate-limit.js';
 import { authenticateWithBudget, type FailedAuthOptions } from './server.auth-failure.js';
 
 import { readBody } from './server.body.js';
-import { HttpError } from './http-error.js';
+import { sendDispatchError } from './server.dispatch-error.js';
 
 export const DEFAULT_WEB_PORT = 4141;
 export const DEFAULT_WEB_HOST = '127.0.0.1';
@@ -215,22 +215,8 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
 
   const server = createServer((req, res) => {
     const auth: StaticAuth = { token, docKey, nonces };
-    void dispatch(req, res, ctx, auth, host, actualPort(server), streams, options.owner, userStore, jwtSecret, authLimiter, failedAuthLimiter).catch((err: unknown) => {
-      if (res.headersSent) {
-        res.end();
-        return;
-      }
-      if (err instanceof HttpError) {
-        sendJson(res, err.status, err.envelope);
-        return;
-      }
-      // Never reflect internal error details to the browser — log server-side only.
-      console.error('[web] unhandled dispatch error:', err);
-      sendJson(res, 500, {
-        error: 'internal',
-        message: 'An unexpected error occurred. Check the server log for details.',
-      });
-    });
+    void dispatch(req, res, ctx, auth, host, actualPort(server), streams, options.owner, userStore, jwtSecret, authLimiter, failedAuthLimiter)
+      .catch((err: unknown) => sendDispatchError(res, err));
   });
 
   // Contract: wire the WebSocket upgrade handler BEFORE listen() so it is

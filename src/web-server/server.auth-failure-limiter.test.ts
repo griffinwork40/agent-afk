@@ -11,8 +11,9 @@
  * exercised end-to-end.
  */
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { startWebServer, type WebServerHandle } from './server.js';
+import { FailedAuthLimiter } from './rate-limit.js';
 
 let handle: WebServerHandle | undefined;
 
@@ -79,6 +80,22 @@ describe('failed-auth rate limiter on /api/*', () => {
     const retryAfter = res.headers.get('retry-after');
     expect(retryAfter).not.toBeNull();
     expect(Number(retryAfter)).toBeGreaterThan(0);
+  });
+
+  it('429 carries the error envelope, and Retry-After is 1 (not 0) at the window boundary', async () => {
+    const spy = vi.spyOn(FailedAuthLimiter.prototype, 'retryAfterMs').mockReturnValue(0);
+    try {
+      handle = await startWebServer({ port: 0, failedAuthWindow: 60_000, failedAuthMax: 1 });
+      await hitWithBadToken(handle, 1); // exhaust
+      const res = await fetch(url(handle, '/api/sessions'), {
+        headers: { authorization: 'Bearer wrong-token' },
+      });
+      expect(res.status).toBe(429);
+      expect(res.headers.get('retry-after')).toBe('1');
+      expect(await res.json()).toEqual({ error: 'rate_limited', message: expect.any(String), retryAfterMs: 0 });
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('does not affect /auth/* traffic (separate login limiter)', async () => {
