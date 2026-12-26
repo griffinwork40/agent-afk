@@ -7,7 +7,7 @@
  */
 
 import type { OutputEvent } from '../../agent/types/session-types.js';
-import { finishTurn, translateOutputEvent } from './acp.translate.js';
+import { clearTurnTitle, finishTurn, translateOutputEvent } from './acp.translate.js';
 import type { AcpSessionHandle } from './acp.session.js';
 import type {
   AcpClientPeer, SessionUpdate, StopReason, ToolCallStart, TranslatorState, TurnMetadata,
@@ -202,8 +202,9 @@ export async function runPromptTurn(
     done: new Promise<void>((r) => { settle = r; }),
   };
   live.translator.cancelled = false;
-  // A turn that failed never reached finishTurn, so its partial text may remain.
-  live.translator.titleAccum = undefined;
+  // A turn that failed never reached finishTurn; clearTurnTitle covers that path.
+  // Normal turn exit is covered by the clearTurnTitle call inside finishTurn.
+  clearTurnTitle(live.translator);
   live.active = turn;
   try {
     let meta: TurnMetadata | undefined;
