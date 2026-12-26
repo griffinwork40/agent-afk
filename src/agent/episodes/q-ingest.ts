@@ -65,6 +65,7 @@ export interface IngestResult {
  *   open: <text>              (optional)
  *   files: <csv>              (optional)
  *   tags: <csv>               (optional)
+ *   branch: <name>            (optional; recall only, not copied to the Q store)
  *   narrative: <text>         (legacy; no longer written, see #6020)
  *   synthesized: <iso-ts>
  *

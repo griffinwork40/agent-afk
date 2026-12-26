@@ -74,6 +74,7 @@ vi.mock('./auth.js', () => ({
 
 import { signAccessToken } from './auth-jwt.js';
 import { wireWsTransport } from './ws-transport.js';
+import { FailedAuthLimiter } from './rate-limit.js';
 import type { WsTransportOptions } from './ws-transport.js';
 import { runAcpServer } from '../cli/commands/acp.server.js';
 
@@ -253,6 +254,39 @@ describe('wireWsTransport — upgrade auth rejection', () => {
     wireWsTransport(opts);
     const { socket } = emitUpgrade(opts.server, '/ws', `Bearer ${badJwt}`);
     expect(socket.destroy).toHaveBeenCalled();
+  });
+});
+
+describe('wireWsTransport — failed-auth budget', () => {
+  it('does not throw when the upgrade request has no socket', () => {
+    const opts = defaultOpts({ failedAuthLimiter: new FailedAuthLimiter(60_000, 5) });
+    wireWsTransport(opts);
+    expect(() => emitUpgrade(opts.server, '/ws', 'Bearer wrong-token')).not.toThrow();
+  });
+
+  it('returns 429 after the budget is spent, even for the correct token', () => {
+    const limiter = new FailedAuthLimiter(60_000, 2);
+    const opts = defaultOpts({ failedAuthLimiter: limiter });
+    wireWsTransport(opts);
+    const wss = captureWss();
+    emitUpgrade(opts.server, '/ws', 'Bearer wrong-token');
+    emitUpgrade(opts.server, '/ws', 'Bearer wrong-token');
+    const { socket } = emitUpgrade(opts.server, '/ws', `Bearer ${STATIC_TOKEN}`);
+    expect(socket.written[0]).toMatch(/^HTTP\/1\.1 429 Too Many Requests\r\nRetry-After: \d+/);
+    expect(socket.destroy).toHaveBeenCalled();
+    expect(wss.handleUpgrade).not.toHaveBeenCalled();
+    limiter.stop();
+  });
+
+  it('never sends Retry-After: 0 when the window is about to reset', () => {
+    const limiter = new FailedAuthLimiter(60_000, 1);
+    vi.spyOn(limiter, 'retryAfterMs').mockReturnValue(0);
+    const opts = defaultOpts({ failedAuthLimiter: limiter });
+    wireWsTransport(opts);
+    emitUpgrade(opts.server, '/ws', 'Bearer wrong-token');
+    const { socket } = emitUpgrade(opts.server, '/ws', 'Bearer wrong-token');
+    expect(socket.written[0]).toBe('HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\n\r\n');
+    limiter.stop();
   });
 });
 

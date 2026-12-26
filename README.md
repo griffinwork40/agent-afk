@@ -86,7 +86,7 @@ Optional, in order of usefulness:
 
 ```bash
 # Pick a model — opus | sonnet | haiku | fable (Anthropic) or astra (OpenAI)
-AFK_MODEL=sonnet
+AFK_MODEL=opus
 
 # Enable the Telegram bot + send_telegram tool
 TELEGRAM_BOT_TOKEN=1234567890:ABC...
@@ -127,7 +127,7 @@ All four surfaces (REPL, chat, daemon, Telegram) share the same store — memory
 
 ## Models
 
-Default is `sonnet`. Override per-call with `--model`:
+Default is `opus` (the `large` slot below); subagents default to `sonnet` (the `medium` slot). Override per-call with `--model`:
 
 ```bash
 afk chat "explain this stack trace" --model opus_1m
@@ -138,8 +138,8 @@ afk chat "refactor this" --model gpt-5.5
 | Model | Best for |
 |---|---|
 | `fable` | Most capable — Claude Fable 5 (Mythos-class), hardest reasoning + long-horizon agentic work (1M context) |
-| `opus` | Complex reasoning, multi-step planning, long contexts |
-| `sonnet` | Day-to-day default — balanced speed and capability |
+| `opus` | Default: complex reasoning, multi-step planning, long contexts |
+| `sonnet` | Balanced speed and capability; default for subagents |
 | `haiku` | Fast, cheap, meh... |
 
 **Model slots** — rebind any capability tier to any model:
@@ -148,8 +148,8 @@ afk chat "refactor this" --model gpt-5.5
 |---|---|---|
 | `local` | *(empty — you configure)* | Point at Ollama, LM Studio, or any OpenAI-compatible shim via `AFK_MODEL_LOCAL` + `AFK_MODEL_LOCAL_BASE_URL` |
 | `small` | `claude-haiku-5-5` | Cheapest/fastest Anthropic tier |
-| `medium` | `claude-sonnet-4-6` | General-use default |
-| `large` | `claude-opus-5` | Most capable |
+| `medium` | `claude-sonnet-4-6` | General use; default for subagents |
+| `large` | `claude-opus-5-6` | Most capable; default for sessions |
 
 The `haiku`/`sonnet`/`opus`/`fable` handles are **fixed identities**, not tier
 aliases: they always resolve to their Claude model even after you rebind a tier
