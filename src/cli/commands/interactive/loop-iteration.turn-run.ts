@@ -57,10 +57,13 @@ export interface TerminalCapture {
  * @param autosaveState     Single-element array holding `autosaveFailureLogged`.
  * @param rawUserText       RAW user-typed text before injections — used for
  *                          `activity.promptHead` in the presence file so peer
- *                          message bodies never leak into presence. Required;
- *                          omitting it would fall back to the composited runText
- *                          and leak peer/bg-injection content into the presence
- *                          file (finding #4 in PR #2850 review).
+ *                          message bodies never leak into presence. Pass
+ *                          `undefined` for turns not initiated by a typed user
+ *                          message (e.g. model-initiated plan exits) so no
+ *                          harness text leaks into the presence file. Omitting
+ *                          it would fall back to the composited runText and leak
+ *                          peer/bg-injection content into the presence file
+ *                          (finding #4 in PR #2850 review).
  */
 export async function runOneTurn(
   runText: string,
@@ -73,7 +76,7 @@ export async function runOneTurn(
   installSoftStop: (handler: (() => void) | null) => void,
   maxTurnsNum: number | undefined,
   autosaveState: [autosaveFailureLogged: boolean],
-  rawUserText: string,
+  rawUserText: string | undefined,
 ): Promise<TerminalCapture> {
   await PauseController.instance().check(ctx.session.current.abortSignal);
 
@@ -223,7 +226,7 @@ export async function runOneTurn(
   const session = ctx.session.current;
   const endPresenceTurn = startPresenceTurn(session, rawUserText, ctx.stats);
   try {
-    ctx.narrator?.beginTurn(rawUserText);
+    ctx.narrator?.beginTurn(rawUserText ?? '');
     await runTurn(
       { text: runText, attachments: attachments as ImageAttachment[] },
       session,

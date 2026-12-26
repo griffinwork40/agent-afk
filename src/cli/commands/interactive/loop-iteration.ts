@@ -110,6 +110,103 @@ function renderSeedEcho(
   replRenderer.writeLine(echo);
 }
 
+/** Shape of a seed-buffer entry, used by both the loop state and readTurnInput. */
+type SeedBuffer = {
+  text: string;
+  attachments: readonly ImageAttachment[];
+  echo?: 'normal' | 'silent';
+  queuedSubmission?: boolean;
+  /**
+   * Text to publish as `activity.promptHead` in the presence file — separate
+   * from `text` so the generated body of a slash-submit (e.g. /retry, /plan
+   * off) or a model-initiated plan exit never leaks into presence. When
+   * undefined the turn publishes no promptHead (model-initiated plan exit).
+   */
+  presenceLabel?: string;
+};
+
+/**
+ * Result returned by {@link readTurnInput}.
+ *
+ * @property text           Trimmed input text (may be generated for seeds).
+ * @property attachments    Image attachments from this turn.
+ * @property silentSeed     True when the seed requested no echo.
+ * @property presenceRawText Text to publish to `activity.promptHead`; undefined
+ *                          suppresses promptHead (model-initiated plan exit).
+ * @property queuedHumanTurn True when the input was a queued human turn.
+ */
+interface TurnInputResult {
+  text: string;
+  attachments: ReadWithAutocompleteResult['attachments'];
+  silentSeed: boolean;
+  presenceRawText: string | undefined;
+  queuedHumanTurn: boolean;
+}
+
+/**
+ * Consume the seed buffer if set (including a pending plan-exit seed from the
+ * session), or fall through to a blocking `surface.readLine`.
+ *
+ * Returns the trimmed text, attachments, presence label, and whether the entry
+ * was silent or came from a queued human turn. All loop-state mutations
+ * (`ctx.stats.permissionMode`, `seedBuffer` clear) are applied before returning;
+ * the caller receives a fully resolved {@link TurnInputResult}.
+ *
+ * Extracted from `runInputLoop` to stay within the 200-line function ceiling.
+ */
+async function readTurnInput(
+  ctx: InteractiveCtx,
+  surface: InputSurface,
+  sigintHandler: () => void,
+  prefillBuffer: string | undefined,
+  seedBufferRef: { current: SeedBuffer | undefined },
+): Promise<TurnInputResult> {
+  // Plan-exit seed: promote a queued exit_plan_mode seed to seedBuffer.
+  // No presenceLabel: a model-initiated exit should publish no promptHead.
+  if (seedBufferRef.current === undefined) {
+    const planExit = await ctx.session.current.takePendingPlanExitSeed();
+    if (planExit !== undefined) {
+      ctx.stats.permissionMode = planExit.mode;
+      seedBufferRef.current = { text: planExit.message, attachments: [], presenceLabel: undefined };
+    }
+  }
+
+  if (seedBufferRef.current !== undefined) {
+    const queued = seedBufferRef.current;
+    seedBufferRef.current = undefined;
+    const silentSeed = queued.echo === 'silent';
+    if (!silentSeed) renderSeedEcho(ctx.replRenderer, ctx.stats.permissionMode, queued);
+    return {
+      text: queued.text.trim(),
+      attachments: queued.attachments as ReadWithAutocompleteResult['attachments'],
+      silentSeed,
+      // Use the seed's presence label when set; otherwise no promptHead for
+      // this turn (e.g. model-initiated plan exit where presenceLabel is undefined).
+      presenceRawText: queued.presenceLabel,
+      queuedHumanTurn: queued.queuedSubmission === true,
+    };
+  }
+
+  const result = await surface.readLine({
+    promptFn: (buffer) => buildPrompt(ctx.stats.permissionMode, buffer),
+    ...(prefillBuffer !== undefined ? { initialBuffer: prefillBuffer } : {}),
+    primePromptSuggestion: true,
+    onSigint: sigintHandler,
+    onShiftTab: () => {
+      cyclePermissionMode(ctx.slashCtx).catch(() => {});
+      ctx.statusLine.rearm();
+    },
+  });
+  const text = result.text.trim();
+  return {
+    text,
+    attachments: result.attachments,
+    silentSeed: false,
+    presenceRawText: text, // typed directly by the user
+    queuedHumanTurn: result.queuedSubmission === true,
+  };
+}
+
 /**
  * Phase 3 of the REPL loop — the main input loop.
  *
@@ -143,8 +240,8 @@ export async function runInputLoop(
 
   // Slash-command submit queue: pre-seeded from ctx.initialInput when the
   // session was launched with a first-message argument. See original docs.
-  let seedBuffer: { text: string; attachments: readonly ImageAttachment[]; echo?: 'normal' | 'silent'; queuedSubmission?: boolean } | undefined =
-    ctx.initialInput !== undefined ? { text: ctx.initialInput, attachments: [] } : undefined;
+  const seedBufferRef: { current: SeedBuffer | undefined } =
+    { current: ctx.initialInput !== undefined ? { text: ctx.initialInput, attachments: [] } : undefined };
 
   // Rewind reload-for-edit: `/rewind` returns a prefill payload; unlike
   // seedBuffer (auto-submit) this pre-fills the next readLine for editing.
@@ -179,7 +276,7 @@ export async function runInputLoop(
     if (!bgPending && !peerNotifier.hasPendingInjections()) return;
     autoResumeCount++;
     ringBellIfEnabled(process.stdout);
-    seedBuffer = { text: autoResumeDirective(bgPending), attachments: [], echo: 'silent' };
+    seedBufferRef.current = { text: autoResumeDirective(bgPending), attachments: [], echo: 'silent' };
     surface.abortPendingRead();
   };
   for (const n of [bgResultNotifier, peerNotifier, processJobNotifier]) if (n) n.onInjectable = tryAutoResume;
@@ -201,46 +298,12 @@ export async function runInputLoop(
     }
     drainLoopNotifications(ctx, footer);
 
-    let text: string;
-    let attachments: ReadWithAutocompleteResult['attachments'];
-    let silentSeed = false;
-
-    // Plan-exit seed: promote a queued exit_plan_mode seed to seedBuffer.
-    if (seedBuffer === undefined) {
-      const planExit = await ctx.session.current.takePendingPlanExitSeed();
-      if (planExit !== undefined) {
-        ctx.stats.permissionMode = planExit.mode;
-        seedBuffer = { text: planExit.message, attachments: [] };
-      }
-    }
-
-    if (seedBuffer !== undefined) {
-      const queued = seedBuffer;
-      seedBuffer = undefined;
-      silentSeed = queued.echo === 'silent';
-      if (queued.echo !== 'silent') {
-        renderSeedEcho(ctx.replRenderer, ctx.stats.permissionMode, queued);
-      }
-      queuedHumanTurn = queued.queuedSubmission === true;
-      text = queued.text.trim();
-      attachments = queued.attachments as ReadWithAutocompleteResult['attachments'];
-    } else {
-      const initialBuffer = prefillBuffer;
-      prefillBuffer = undefined;
-      const result = await surface.readLine({
-        promptFn: (buffer) => buildPrompt(ctx.stats.permissionMode, buffer),
-        ...(initialBuffer !== undefined ? { initialBuffer } : {}),
-        primePromptSuggestion: true,
-        onSigint: sigintHandler,
-        onShiftTab: () => {
-          cyclePermissionMode(ctx.slashCtx).catch(() => {});
-          ctx.statusLine.rearm();
-        },
-      });
-      queuedHumanTurn = result.queuedSubmission === true;
-      text = result.text.trim();
-      attachments = result.attachments;
-    }
+    // Consume seedBuffer or block on readLine — see readTurnInput for contract.
+    const currentPrefill = prefillBuffer;
+    prefillBuffer = undefined;
+    const { text, attachments, silentSeed, presenceRawText, queuedHumanTurn: qht } =
+      await readTurnInput(ctx, surface, sigintHandler, currentPrefill, seedBufferRef);
+    queuedHumanTurn = qht;
     // Invariant: await readLine first so idle upgrades are checked before
     // dispatch. writeLine commits above the persistent compositor, never raw
     // stdout while the input overlay owns the cursor. No timer can interrupt it.
@@ -266,7 +329,11 @@ export async function runInputLoop(
       if (slashResult.action === 'exit') return;
       if (slashResult.action === 'continue') continue;
       if (slashResult.action === 'submit') {
-        seedBuffer = { text: slashResult.message, attachments: attachments ?? [], queuedSubmission: queuedHumanTurn };
+        // Preserve the slash command the user typed as the presence label so
+        // the generated/resubmitted message body never reaches the presence
+        // file. E.g. /retry resubmits the last user message (which may include
+        // injected peer content); presence should show "/retry", not that body.
+        seedBufferRef.current = { text: slashResult.message, attachments: attachments ?? [], queuedSubmission: queuedHumanTurn, presenceLabel: text };
         ctx.statusLine.rearm(); continue;
       }
       if (slashResult.action === 'prefill') {
@@ -301,12 +368,13 @@ export async function runInputLoop(
     queueTurnHookContext(ctx.session.current, stopContext, ups.injectContext);
 
     // Execute the model turn.
-    // Contract: pass `text` (raw, pre-injection) as rawUserText so the presence
-    // activity.promptHead records what the operator typed, never peer message
-    // bodies or bg-subagent-result content that are prepended into `runText`.
+    // Contract: pass presenceRawText (the operator-typed text, or the slash
+    // command label for seedBuffer turns, or undefined for model-initiated plan
+    // exits) so activity.promptHead never receives generated harness text or
+    // composited peer/bg-injection content.
     await trackSpan(footer.replAttach, text, () => runOneTurn(
       runText, attachments ?? [], ctx, turnState, footer,
-      transcript, surface, installSoftStop, maxTurnsNum, autosaveState, text,
+      transcript, surface, installSoftStop, maxTurnsNum, autosaveState, presenceRawText,
     ));
 
     // Stop is dispatched by the session layer (turn-stream-runner.ts) via
