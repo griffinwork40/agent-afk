@@ -39,6 +39,9 @@ export function authenticateWithBudget(
   jwtSecret: string | undefined,
   failedAuthLimiter: FailedAuthLimiter | undefined,
 ): AuthResult | undefined {
+  // Real connections always have a remoteAddress; 'unknown' is a fallback for
+  // synthetic/test requests. All address-less requests share one bucket and can
+  // lock each other out, but that is acceptable: real clients are unaffected.
   const ip = req.socket?.remoteAddress ?? 'unknown';
   if (failedAuthLimiter?.isBlocked(ip)) {
     sendLockedOut(res, failedAuthLimiter.retryAfterMs(ip));
