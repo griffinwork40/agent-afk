@@ -33,8 +33,10 @@ export function isAnthropicCredential(key: string | undefined): key is string {
  * #640 fixed:
  *
  *   - non-empty `resolved`  → returned unchanged (no fallback needed).
- *   - OpenAI-routed child   → returns `resolved` unchanged (never inherits an
- *     Anthropic parent credential; the OpenAI auth resolver handles it).
+ *   - non-Anthropic child   → returns `resolved` unchanged (never inherits an
+ *     Anthropic parent credential; covers openai-compatible, xai, xai-oauth).
+ *     #6097: grok-* routes to 'xai', not 'openai-compatible', so a guard
+ *     limited to openai-compatible was insufficient.
  *   - Anthropic parent cred → forwarded only when Anthropic-shaped, else the
  *     child is left credential-less (correct: no Anthropic credential exists).
  */
@@ -45,7 +47,14 @@ export function applyParentCredentialFallback(args: {
 }): string | undefined {
   const { childModel, resolved, parentApiKey } = args;
   if (resolved !== undefined && resolved.length > 0) return resolved;
-  if (providerForModel(childModel) === 'openai-compatible') return resolved;
+  // Fallback is ONLY for Anthropic children: forward the parent's sk-ant-…
+  // token so an expired-keychain child can still bootstrap its own 401
+  // refresher. All other providers (openai-compatible, xai, xai-oauth) must
+  // resolve their own credentials — an Anthropic key sent to those endpoints
+  // causes a 401 at best and a credential leak at worst (#6097: grok-4.5
+  // routes to 'xai', not 'openai-compatible', so the former openai-compatible
+  // guard was insufficient).
+  if (providerForModel(childModel) !== 'anthropic') return resolved;
   return isAnthropicCredential(parentApiKey) ? parentApiKey : resolved;
 }
 
