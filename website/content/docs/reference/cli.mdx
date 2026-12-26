@@ -39,6 +39,7 @@ Usage: `afk [options] [command]`
 | `status` | Check agent connection status |
 | `usage` | Show API usage per provider/account: per-minute headroom, 429 freezes, 5h/7d windows, data age |
 | `doctor` | Check system health and configuration |
+| `setup` | Configure your environment for AFK (see subcommands; credentials: `afk login`) |
 | `migrate` | Import plugins, skills, and MCP servers from Claude Code / Codex / Hermes into AFK |
 | `provider` | Provider diagnostics and configuration |
 | `completion` | Emit shell completion script (zsh\|bash\|fish) |
@@ -545,8 +546,6 @@ Save an Anthropic API key or OAuth token for afk to use
 
 Usage: `afk login [options] [token]`
 
-Aliases: `setup`
-
 Guide: [api-keys](/configuration/api-keys)
 
 ### Arguments
@@ -925,6 +924,37 @@ Guide: [troubleshooting](/troubleshooting)
 | Flags | Description | Default |
 | --- | --- | --- |
 | `-f, --format <format>` | Output format (text\|json) | `"text"` |
+| `-h, --help` | display help for command |  |
+
+## `afk setup`
+
+Configure your environment for AFK (see subcommands; credentials: `afk login`)
+
+Usage: `afk setup [options] [command]`
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `-h, --help` | display help for command |  |
+
+### Subcommands
+
+| Command | Description |
+| --- | --- |
+| `terminal` | Configure tmux mouse scrollback and the Hyper copy-count indicator |
+
+## `afk setup terminal`
+
+Configure tmux mouse scrollback and the Hyper copy-count indicator
+
+Usage: `afk setup terminal [options]`
+
+### Options
+
+| Flags | Description | Default |
+| --- | --- | --- |
+| `-y, --yes` | Apply all changes without prompting |  |
 | `-h, --help` | display help for command |  |
 
 ## `afk migrate`

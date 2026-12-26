@@ -18,6 +18,7 @@ import { registerLoginCommand } from '../src/cli/commands/login-command.js';
 import { registerPluginCommand } from '../src/cli/commands/plugin.js';
 import { registerMarketplaceCommand } from '../src/cli/commands/marketplace.js';
 import { registerDoctorCommand } from '../src/cli/commands/doctor.js';
+import { registerSetupCommand } from '../src/cli/commands/setup.js';
 import { registerMigrateCommand } from '../src/cli/commands/migrate.js';
 import { registerProviderCommand } from '../src/cli/commands/provider.js';
 import { registerCompletionCommand } from '../src/cli/commands/completion.js';
@@ -115,6 +116,7 @@ export function buildCli(): Command {
   registerStatusCommand(program);
   registerUsageCommand(program);
   registerDoctorCommand(program);
+  registerSetupCommand(program);
   registerMigrateCommand(program);
   registerProviderCommand(program);
   registerCompletionCommand(program);

@@ -573,6 +573,16 @@
     },
     {
       "kind": "command",
+      "name": "afk setup",
+      "source": "src/cli/commands/setup.ts"
+    },
+    {
+      "kind": "command",
+      "name": "afk setup terminal",
+      "source": "src/cli/commands/setup.ts"
+    },
+    {
+      "kind": "command",
       "name": "afk shell-init",
       "source": "src/cli/commands/shell-init.ts"
     },
@@ -4130,6 +4140,21 @@
       "kind": "flag",
       "name": "afk service upgrade --no-watch",
       "source": "src/cli/commands/service.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk setup --help",
+      "source": "src/cli/commands/setup.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk setup terminal --help",
+      "source": "src/cli/commands/setup.ts"
+    },
+    {
+      "kind": "flag",
+      "name": "afk setup terminal --yes",
+      "source": "src/cli/commands/setup.ts"
     },
     {
       "kind": "flag",

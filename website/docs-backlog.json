@@ -75,6 +75,18 @@
     },
     {
       "kind": "command",
+      "name": "afk setup",
+      "reason": "New command group for guided AFK configuration. Currently exposes `afk setup terminal` for tmux and Hyper integration. No hand-written guide yet.",
+      "added": "2026-12-21"
+    },
+    {
+      "kind": "command",
+      "name": "afk setup terminal",
+      "reason": "Interactive wizard that enables tmux mouse scrollback and guides hyper-copy-count plugin installation. Covered briefly in get-started skill; no dedicated docs page yet.",
+      "added": "2026-12-21"
+    },
+    {
+      "kind": "command",
       "name": "afk trace export-otlp",
       "reason": "Listed only in the generated CLI reference; no hand-written guide covers converting a sealed witness trace to OTLP/JSON yet.",
       "added": "2026-11-12"

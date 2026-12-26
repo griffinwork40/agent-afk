@@ -46,6 +46,8 @@ Then give a 4–6 line intro, e.g.:
 
 Don't push them all — suggest based on what they said they want. Re-check the relevant signal after each so you can confirm ✓.
 
+**3c. Terminal ergonomics.** If the user is on a terminal with Hyper or tmux (the doctor preflight shows `tmux terminal` / `Hyper copy-count` rows when either is present), offer to run `afk setup terminal --yes` with the bash tool to enable tmux mouse scrollback and show the Hyper copy-count indicator steps. Relay its summary; skip silently if neither row appeared.
+
 ## Step 4 — Project context (/init)
 
 If no `AFK.md` exists (or it's stale), recommend it:

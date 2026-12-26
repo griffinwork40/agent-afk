@@ -37,6 +37,16 @@ import {
   checkHookConfig,
   checkWitnessDir,
 } from './doctor-checks.subsystem.js';
+import { checkTmuxTerminal, checkHyperCopyCount } from './doctor-checks.terminal.js';
+
+export {
+  checkTmuxTerminal,
+  checkHyperCopyCount,
+  parseTmuxConf,
+  isTmuxInstalled,
+  TMUX_MIN_HISTORY_LIMIT,
+  type TmuxConfState,
+} from './doctor-checks.terminal.js';
 
 export interface Check {
   name: string;
@@ -363,6 +373,11 @@ export async function runDoctorChecks(): Promise<Check[]> {
   results.push(await checkNodeVersion());
   results.push(await checkHookConfig());
   results.push(await checkWitnessDir());
+
+  const tmuxCheck = await checkTmuxTerminal();
+  if (tmuxCheck !== null) results.push(tmuxCheck);
+  const hyperCheck = await checkHyperCopyCount();
+  if (hyperCheck !== null) results.push(hyperCheck);
 
   return results;
 }
