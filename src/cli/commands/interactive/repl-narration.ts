@@ -9,6 +9,7 @@
 import { setPresenceActivityNarration } from '../../../agent/awareness/presence.activity.js';
 import { env } from '../../../config/env.js';
 import { debugLog } from '../../../utils/debug.js';
+import { palette } from '../../palette.js';
 import { setReplTitleNarration } from '../../_lib/repl-terminal-title.js';
 import { createLiveNarrator, type LiveNarrator } from '../../narration/live-narrator.js';
 import type { InteractiveCtx } from './shared.js';
@@ -42,6 +43,7 @@ export function replToggleConfig(
 export function createReplNarrator(
   ctx: Pick<InteractiveCtx, 'stats' | 'suggestBaseUrl' | 'liveNarrationConfig'> & Partial<Pick<InteractiveCtx, 'options'>>,
 ): LiveNarrator {
+  let codexWarned = false;
   return createLiveNarrator({
     enabled: () => Boolean(process.stdin.isTTY && process.stdout.isTTY)
       && resolveLiveNarration(env.AFK_NARRATE_ENABLED, ctx.liveNarrationConfig),
@@ -55,6 +57,13 @@ export function createReplNarrator(
       const sessionId = ctx.stats.sessionId;
       if (sessionId) void setPresenceActivityNarration(sessionId, text);
     },
-    onError: (err) => debugLog('[afk narrate] narration call failed:', err),
+    onError: (err) => {
+      if (!codexWarned && err instanceof Error && err.message.includes('openai-codex')) {
+        codexWarned = true;
+        console.warn(palette.warning('[afk] live narration disabled: --provider openai-codex is deprecated and does not support side calls'));
+        return;
+      }
+      debugLog('[afk narrate] narration call failed:', err);
+    },
   });
 }
