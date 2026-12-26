@@ -16,6 +16,7 @@ vi.mock('./acp.translate.js', () => ({
   createTranslatorState: vi.fn(() => ({ tools: new Map(), cancelled: false })),
   translateOutputEvent: vi.fn((ev: { __acp?: SessionUpdate[] }) => ev.__acp ?? []),
   finishTurn: vi.fn(() => ({ updates: [], stopReason: 'end_turn' })),
+  clearTurnTitle: vi.fn(),
 }));
 vi.mock('./acp.session-load.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('./acp.session-load.js')>(), loadAcpSession: vi.fn(), replayHistory: vi.fn(),
