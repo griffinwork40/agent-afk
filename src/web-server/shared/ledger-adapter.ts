@@ -24,7 +24,7 @@
  */
 
 import { errorItemFields, type ErrorItemFields } from './ledger-adapter.failure.js';
-import { nextId, resetIdCounter as _resetIdCounter } from './ledger-adapter.counter.js';
+import { nextId, resetIdCounter as _resetIdCounter, str } from './ledger-adapter.counter.js';
 import { interruptedTurnItem, turnOpenAfter } from './ledger-adapter.interrupted.js';
 export { interruptedTurnItem, turnOpenAfter } from './ledger-adapter.interrupted.js';
 
@@ -165,10 +165,6 @@ export function resetIdCounter(): void {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function str(v: unknown): string | undefined {
-  return typeof v === 'string' ? v : undefined;
-}
 
 function num(v: unknown): number | undefined {
   return typeof v === 'number' ? v : undefined;
