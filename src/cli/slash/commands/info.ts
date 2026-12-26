@@ -18,7 +18,7 @@ import { formatCost, formatTokens } from '../../format-utils.js';
 import { MODEL_CONTEXT_LIMITS } from '../../model-limits.js';
 import { renderDebugBanner } from '../../debug-banner.js';
 import { isModelAvailable } from '../../../agent/auth/model-availability.js';
-import { MODEL_ALIASES_HINT } from '../../../agent/session/model-slots.js';
+import { MODEL_ALIASES_HINT, getSlotBindings, SLOT_NAMES } from '../../../agent/session/model-slots.js';
 import { filterPersistentTools } from '../../../agent/persistent/tools.js';
 import { setSessionModel } from '../../../agent/session-control/index.js';
 import { runPicker } from '../../render/picker.js';
@@ -88,13 +88,36 @@ const modelCmd: SlashCommand = {
     }
 
     if (ctx.choose) {
-      const options = MODEL_ALIASES_HINT.map((alias) => ({
+      // Build the base list from the standard alias/tier hint, then widen it
+      // with any values that may not be present but are valid for this session:
+      //   1. The current model — may be a raw wire id or an org/model id if the
+      //      session was launched with one (e.g. `afk -m claude-opus-5-6`).
+      //      Without it the broker rejects the row's submitted value (#6093).
+      //   2. User-configured custom slot names — not part of MODEL_ALIASES_HINT
+      //      because they are per-install, not built-in (#6093).
+      // Deduplication is by value so the broker's unique-values invariant holds.
+      const seen = new Set<string>(MODEL_ALIASES_HINT);
+      const extra: string[] = [];
+      const currentModel = String(ctx.stats.model);
+      if (currentModel && !seen.has(currentModel)) {
+        seen.add(currentModel);
+        extra.push(currentModel);
+      }
+      const bindings = getSlotBindings();
+      for (const slot of SLOT_NAMES) {
+        const name = bindings[slot]?.name;
+        if (name && !seen.has(name)) {
+          seen.add(name);
+          extra.push(name);
+        }
+      }
+      const options = [...MODEL_ALIASES_HINT, ...extra].map((alias) => ({
         value: alias,
         label: isModelAvailable(alias) ? alias : `${alias} (needs sign-in)`,
       }));
       const choice = await ctx.choose({
         corrId: randomUUID(), title: 'Switch model', options,
-        default: String(ctx.stats.model), cancellable: true,
+        default: currentModel, cancellable: true,
       });
       // Surface adapters should validate too; never trust an unrecognized reply.
       if (choice !== null && options.some((option) => option.value === choice)) {

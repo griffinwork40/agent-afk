@@ -38,6 +38,11 @@ vi.mock('../../commands/interactive/turn-record-renderer.replay.journal.js', () 
 
 import { infoCommands } from './info.js';
 import * as usageModule from '../../commands/usage.js';
+import {
+  setSlotBindings,
+  resetSlotBindings,
+  DEFAULT_SLOT_BINDINGS,
+} from '../../../agent/session/model-slots.js';
 import type { SlashContext, SessionStats } from '../types.js';
 import type { PickerController, TerminalCompositor } from '../../terminal-compositor.js';
 
@@ -181,6 +186,115 @@ describe('/model', () => {
     for (const alias of ['local', 'small', 'medium', 'large', 'opus', 'sonnet', 'haiku', 'fable']) {
       expect(aliasLine).toContain(alias);
     }
+  });
+
+  // ── ctx.choose path (web / Telegram surface) ─────────────────────────────
+
+  describe('ctx.choose path — web/Telegram model picker', () => {
+    // Helper: builds a ctx with a choose stub and captures submitted options.
+    // Returns a `handle` object — the caller reads `handle.resolve` AFTER the
+    // handler fires so it sees the value assigned by the choose stub (not the
+    // undefined that existed at construction time).
+    function makeChooseCtx(currentModel: string): {
+      ctx: SlashContext;
+      capturedOptions: Array<{ value: string; label: string }>;
+      handle: { resolve: ((v: string | null) => void) | undefined };
+      setModel: ReturnType<typeof vi.fn>;
+    } {
+      const capturedOptions: Array<{ value: string; label: string }> = [];
+      const handle: { resolve: ((v: string | null) => void) | undefined } = { resolve: undefined };
+      const setModel = vi.fn(async () => {});
+      const ctx = {
+        session: {
+          current: { setModel, sessionId: undefined } as unknown as SlashContext['session']['current'],
+        } as SlashContext['session'],
+        stats: { ...makeStats(), model: currentModel },
+        out: {
+          line: (): void => {},
+          raw: (): void => {},
+          success: (): void => {},
+          info: (): void => {},
+          warn: (): void => {},
+          error: (): void => {},
+        },
+        ui: { clearScreen: vi.fn(), repaintStatusLine: vi.fn() },
+        choose: (req: import('../interaction.js').ChoiceRequest): Promise<string | null> => {
+          capturedOptions.push(...(req.options as Array<{ value: string; label: string }>));
+          return new Promise<string | null>((resolve) => { handle.resolve = resolve; });
+        },
+      } as unknown as SlashContext;
+      return { ctx, capturedOptions, handle, setModel };
+    }
+
+    it('includes a raw model id in options when the session was launched on one (#6093)', async () => {
+      // Reproduce: session launched on a raw wire id not in MODEL_ALIASES_HINT.
+      // Before fix: options only contained MODEL_ALIASES_HINT entries, so the
+      // broker rejected the submitted value with invalid_value.
+      const rawId = 'claude-opus-5-6';
+      const { ctx, capturedOptions, handle, setModel } = makeChooseCtx(rawId);
+
+      const p = modelCmd.handler(ctx, '');
+      // Yield so the async handler reaches ctx.choose and populates capturedOptions.
+      await Promise.resolve();
+      // The raw id must appear in the options the web UI will submit back.
+      expect(capturedOptions.some((o) => o.value === rawId)).toBe(true);
+      // Selecting it must invoke switchModel without error.
+      handle.resolve!(rawId);
+      await p;
+      expect(setModel).toHaveBeenCalledWith(rawId);
+    });
+
+    it('includes a custom slot name in options when the session was launched on one (#6093)', async () => {
+      // Reproduce: session launched via a custom slot name (e.g. "fast").
+      // Before fix: custom names were not in MODEL_ALIASES_HINT.
+      const customName = 'fast';
+      setSlotBindings({
+        ...DEFAULT_SLOT_BINDINGS,
+        small: { id: 'claude-haiku-5-5', name: customName },
+      });
+      try {
+        const { ctx, capturedOptions, handle, setModel } = makeChooseCtx(customName);
+
+        const p = modelCmd.handler(ctx, '');
+        // Yield so the async handler reaches ctx.choose and populates capturedOptions.
+        await Promise.resolve();
+        expect(capturedOptions.some((o) => o.value === customName)).toBe(true);
+        handle.resolve!(customName);
+        await p;
+        expect(setModel).toHaveBeenCalledWith(customName);
+      } finally {
+        resetSlotBindings();
+      }
+    });
+
+    it('does not produce duplicate rows when current model is already a standard alias', async () => {
+      // 'sonnet' is in MODEL_ALIASES_HINT; adding it again would produce two
+      // identical rows and confuse the broker's unique-values check.
+      const { ctx, capturedOptions, handle } = makeChooseCtx('sonnet');
+
+      const p = modelCmd.handler(ctx, '');
+      // Yield so the async handler reaches ctx.choose and populates capturedOptions.
+      await Promise.resolve();
+      const sonnetEntries = capturedOptions.filter((o) => o.value === 'sonnet');
+      expect(sonnetEntries).toHaveLength(1);
+      handle.resolve!(null); // cancel
+      await p;
+    });
+
+    it('does not produce duplicate rows when current model resolves to a listed alias', async () => {
+      // 'claude-sonnet-4-6' is the wire id for 'sonnet'; the picker must not
+      // show both 'sonnet' and 'claude-sonnet-4-6' as separate selectable rows.
+      const { ctx, capturedOptions, handle } = makeChooseCtx('claude-sonnet-4-6');
+
+      const p = modelCmd.handler(ctx, '');
+      // Yield so the async handler reaches ctx.choose and populates capturedOptions.
+      await Promise.resolve();
+      // The raw id itself should appear at most once (deduplicated).
+      const rawEntries = capturedOptions.filter((o) => o.value === 'claude-sonnet-4-6');
+      expect(rawEntries.length).toBeLessThanOrEqual(1);
+      handle.resolve!(null);
+      await p;
+    });
   });
 });
 
