@@ -38,8 +38,13 @@ export const MAX_CONSECUTIVE_TRUNCATION_RECOVERIES = 2;
  * (content/user-authored.ts) can exclude these messages without importing
  * any provider SDK.  No model SDK may be imported outside
  * `src/agent/providers/`.
+ *
+ * The leading U+0002 STX control character is a structural sentinel: it cannot
+ * be typed by a human at a keyboard, so a real user message starting with the
+ * same text is impossible and there is no false-positive risk.  The
+ * `[truncation-recovery]` tag that follows is human-readable in logs.
  */
-export const TRUNCATION_RECOVERY_PREFIX = 'Your previous reply was cut off at ';
+export const TRUNCATION_RECOVERY_PREFIX = '\x02[truncation-recovery] Your previous reply was cut off at ';
 
 /**
  * True when the loop should recover instead of ending the turn: the reply was
