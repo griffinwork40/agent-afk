@@ -52,7 +52,7 @@ The CLI accepts a saved session name or ID, or a witness label or `latest` as wi
 
 Both commands use the same Markdown and self-contained HTML renderers. The default is Markdown under `$AFK_HOME/exports/<session>.md` (`~/.afk/exports/` when `AFK_HOME` is unset). The extension is not appended automatically; include it in `--out` when specifying a custom path. Explicit destination directories must already exist. Export files replace existing destinations atomically with owner-only permissions on POSIX systems.
 
-Exports contain the saved top-level turns, recorded tool arguments and results, and cost and tool summaries. They are not full-fidelity journal backups: recorded tool results may be truncated, and child subagent conversations are not nested yet. Known secret patterns are redacted, but code, paths, command output, and other sensitive content can remain. Review the file before sharing.
+Exports contain the saved top-level turns, recorded tool arguments and results, and cost and tool summaries. Subagent conversations are nested under the `agent`, `skill`, or `compose` call that started them, at any depth. A subagent that cannot be matched to exactly one call is listed under **Subagent Sessions (unlinked)** instead; this happens for sessions recorded before nesting was supported, for calls in rewound turns, and when several calls share an id (including calls repeated in a continued subagent). Cost and tool summaries count top-level turns only. Exports are not full-fidelity journal backups: tool arguments are summarized and tool results may be truncated. Known secret patterns are redacted, but code, paths, command output, and other sensitive content can remain. Review the file before sharing.
 
 ## What the journal preserves
 

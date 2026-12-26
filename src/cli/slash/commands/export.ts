@@ -21,7 +21,7 @@
  * @module cli/slash/commands/export
  */
 
-import { renderSessionExport, resolveExportOutputPath as _resolveExportOutputPath, type ExportFormat } from '../../session-export.js';
+import { renderSessionExport, resolveExportOutputPath as _resolveExportOutputPath, loadSubagentTree, type ExportFormat } from '../../session-export.js';
 import { atomicWriteFileAsync } from '../../../utils/atomic-write.js';
 import type { SlashCommand } from '../types.js';
 
@@ -84,7 +84,8 @@ export const exportCmd: SlashCommand = {
 
     let content: string;
     try {
-      content = renderSessionExport(stats, format);
+      const tree = loadSubagentTree(stats.sessionId, stats.turns);
+      content = renderSessionExport(stats, format, tree);
     } catch (err) {
       out.error(`Export render failed: ${err instanceof Error ? err.message : String(err)}`);
       return 'continue';

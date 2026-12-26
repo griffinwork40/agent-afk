@@ -123,6 +123,7 @@ function assistantTurn(msg: JournalMessage, pending: Map<string, ToolEvent>): Tu
     const inputSummary = summarizeToolInput(block.name, block.input);
     const ev: ToolEvent = {
       toolName: block.name,
+      toolUseId: block.id,
       ...(inputSummary ? { input: inputSummary } : {}),
     };
     pending.set(block.id, ev);
