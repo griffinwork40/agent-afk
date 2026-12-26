@@ -17,13 +17,22 @@ export interface ReindexOptions {
   cacheDir?: string;
 }
 
-/** Re-project the cached facet and upsert it. Never throws; a busy index is skipped. */
+/**
+ * Re-project the cached facet and upsert it. Never throws; if the index is
+ * still locked after a short wait the update is skipped — late outcome text
+ * (commit subjects, changed files, PR links) for that session may be missing
+ * from search results until the next write. Callers that need a stronger
+ * guarantee should retry at the application level.
+ */
 export function reindexSessionFacet(sessionId: string, options: ReindexOptions = {}): void {
   try {
     validateSessionId(sessionId);
     const raw = readJsonFileLoose<unknown>(join(options.cacheDir ?? getFacetCacheDir(), `${sessionId}.json`));
     if (raw === undefined) return;
-    const store = new FacetFtsStore(options.memoryDir ?? getMemoryDir(), { busyTimeoutMs: 0 });
+    // 500 ms is long enough to ride out a brief write from a concurrent session
+    // end, but short enough that this never meaningfully delays the calling
+    // process (which is typically wrapping up and about to exit).
+    const store = new FacetFtsStore(options.memoryDir ?? getMemoryDir(), { busyTimeoutMs: 500 });
     try {
       indexFacetIntoStore(store, raw, { sidecarId: sessionId, ...(options.cwd ? { cwd: options.cwd } : {}) });
     } finally {

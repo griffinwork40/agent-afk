@@ -484,9 +484,14 @@ export class MemoryStore {
       // and return [] so a facet-index problem never breaks fact recall.
       // FacetFtsStore.search() applies sanitizeFtsQuery internally.
       //
-      // Reserve roughly a third for sessions under competition. When facts
-      // and procedures leave slots empty, let more sessions fill them, but
-      // never every slot while a fact or procedure matched (limit 1 included).
+      // Reserve roughly a third of the budget for sessions under competition.
+      // When facts/procedures leave slots empty, sessions can fill them
+      // (Math.max expands their share up to `limit - results.length`).
+      // The upper cap `results.length ? limit - 1 : limit` ensures that at
+      // least one non-session result is always returned when facts or
+      // procedures matched — even at limit: 1, a fact beats a session.
+      // If nothing else matched the cap is `limit`, so sessions may fill
+      // the whole result set.
       const sessionSlots = Math.min(
         Math.max(Math.ceil(limit / 3), limit - results.length),
         results.length ? limit - 1 : limit,
