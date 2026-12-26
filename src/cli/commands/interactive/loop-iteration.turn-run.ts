@@ -55,12 +55,15 @@ export interface TerminalCapture {
  * @param installSoftStop   Setter for the per-turn ESC soft-stop handler.
  * @param maxTurnsNum       Parsed numeric maxTurns (for status-line display).
  * @param autosaveState     Single-element array holding `autosaveFailureLogged`.
- * @param rawUserText       RAW user-typed text before injections — used for
- *                          `activity.promptHead` in the presence file so peer
- *                          message bodies never leak into presence. Required;
- *                          omitting it would fall back to the composited runText
- *                          and leak peer/bg-injection content into the presence
- *                          file (finding #4 in PR #2850 review).
+ * @param rawUserText       The turn's text before context injections. The live
+ *                          narrator reads it; peer message bodies and background
+ *                          results in `runText` must never reach it.
+ * @param presenceText      Text the user typed, published as
+ *                          `activity.promptHead`. Pass `undefined` when nobody
+ *                          typed the turn (e.g. a model-initiated plan exit), so
+ *                          generated text never reaches the presence file. It
+ *                          has no default: falling back to another text would
+ *                          publish generated or injected content.
  */
 export async function runOneTurn(
   runText: string,
@@ -74,6 +77,7 @@ export async function runOneTurn(
   maxTurnsNum: number | undefined,
   autosaveState: [autosaveFailureLogged: boolean],
   rawUserText: string,
+  presenceText: string | undefined,
 ): Promise<TerminalCapture> {
   await PauseController.instance().check(ctx.session.current.abortSignal);
 
@@ -221,7 +225,7 @@ export async function runOneTurn(
 
   // Presence and narration receive only the text before context injections.
   const session = ctx.session.current;
-  const endPresenceTurn = startPresenceTurn(session, rawUserText, ctx.stats);
+  const endPresenceTurn = startPresenceTurn(session, presenceText, ctx.stats);
   try {
     ctx.narrator?.beginTurn(rawUserText);
     await runTurn(
