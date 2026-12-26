@@ -153,6 +153,9 @@ describe('pre-spawn checkout drift', () => {
       'exec --argv0 foo git -C other status',
       // item 4b: GIT_COMMON_DIR env selector
       'GIT_COMMON_DIR=../../.git git status',
+      // #6098 item 2: tilde-prefixed GIT_DIR env selector and $VAR expanded to `~`
+      'GIT_DIR=~/x git status',
+      `x=~; git --git-dir $x status`,
     ]) {
       const result = await bashHandler({ command, run_in_background: true }, signal, context);
       expect(result.content, command).toContain('isolated worktree');
@@ -285,6 +288,14 @@ describe('bashCheckoutDenial directory-state uncertainty', () => {
     'true || cd src && (pwd) && git -C .. status', 'true || cd src && ls | cat && git -C .. status',
     // the shell expands a separate `~` operand
     'git --git-dir ~ status', 'git --work-tree ~ status', 'git --git-dir ~/x status', 'git --work-tree ~/x status',
+    // #6098 item 1: unquoted substitution in a directory argument — guard cannot evaluate
+    // whether the expansion stays in the checkout, so refuses. Intentional trade-off:
+    // `git -C $(pwd) status` and `cd src/$(basename foo)` are false blocks, accepted because
+    // the guard cannot distinguish in-checkout from out-of-checkout substitutions without
+    // executing the shell.
+    'git -C $(pwd) status', 'cd src/$(basename foo)',
+    // #6098 item 2: tilde-prefixed GIT_DIR/GIT_WORK_TREE env selectors and $VAR expanded to `~`
+    'GIT_DIR=~/x git status', 'x=~; git --git-dir $x status',
   ])('denies %s', command => {
     expect(bashCheckoutDenial(command, ctx)).toContain('isolated worktree');
   });
