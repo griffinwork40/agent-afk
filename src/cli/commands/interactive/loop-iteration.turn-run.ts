@@ -226,7 +226,7 @@ export async function runOneTurn(
   const session = ctx.session.current;
   const endPresenceTurn = startPresenceTurn(session, rawUserText, ctx.stats);
   try {
-    ctx.narrator?.beginTurn(rawUserText ?? '');
+    ctx.narrator?.beginTurn(runText);
     await runTurn(
       { text: runText, attachments: attachments as ImageAttachment[] },
       session,

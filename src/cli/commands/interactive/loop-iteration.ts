@@ -110,8 +110,8 @@ function renderSeedEcho(
   replRenderer.writeLine(echo);
 }
 
-/** Shape of a seed-buffer entry, used by both the loop state and readTurnInput. */
-type SeedBuffer = {
+/** Shape of a seed-buffer entry, used by both the loop state and readTurnInput. @internal */
+export type SeedBuffer = {
   text: string;
   attachments: readonly ImageAttachment[];
   echo?: 'normal' | 'silent';
@@ -135,7 +135,8 @@ type SeedBuffer = {
  *                          suppresses promptHead (model-initiated plan exit).
  * @property queuedHumanTurn True when the input was a queued human turn.
  */
-interface TurnInputResult {
+/** Result returned by {@link readTurnInput}. @internal */
+export interface TurnInputResult {
   text: string;
   attachments: ReadWithAutocompleteResult['attachments'];
   silentSeed: boolean;
@@ -154,7 +155,7 @@ interface TurnInputResult {
  *
  * Extracted from `runInputLoop` to stay within the 200-line function ceiling.
  */
-async function readTurnInput(
+/** @internal */export async function readTurnInput(
   ctx: InteractiveCtx,
   surface: InputSurface,
   sigintHandler: () => void,
@@ -241,7 +242,7 @@ export async function runInputLoop(
   // Slash-command submit queue: pre-seeded from ctx.initialInput when the
   // session was launched with a first-message argument. See original docs.
   const seedBufferRef: { current: SeedBuffer | undefined } =
-    { current: ctx.initialInput !== undefined ? { text: ctx.initialInput, attachments: [] } : undefined };
+    { current: ctx.initialInput !== undefined ? { text: ctx.initialInput, attachments: [], presenceLabel: ctx.initialInput } : undefined };
 
   // Rewind reload-for-edit: `/rewind` returns a prefill payload; unlike
   // seedBuffer (auto-submit) this pre-fills the next readLine for editing.
