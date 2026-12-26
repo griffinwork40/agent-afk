@@ -87,10 +87,9 @@ export function buildPromptSuggestionSystem(): string {
  *
  * Contract: this is a DATA-EGRESS boundary. The returned string is the only
  * session content sent to the suggestion model, which may be a cheaper model at
- * a DIFFERENT endpoint (`baseUrl` override) than the session itself. Everything
- * — cwd, user arc, outcome — before it
- * leaves the process, mirroring the same chokepoint in `suggest.ts`'s
- * `buildUser`.
+ * a DIFFERENT endpoint (`baseUrl` override) than the session itself. The payload
+ * is NOT scrubbed for secrets — the generic redactor was removed in #5172,
+ * matching the project-wide policy in `narration-context.ts`.
  *
  * The payload is structured in three layers:
  * 1. **User arc** — all user messages this session, condensed. Shows the
@@ -308,7 +307,6 @@ export async function generatePromptSuggestion(
         model: deps.model,
         maxTokens: 48,
         signal: controller.signal,
-        baseUrl: ctx.baseUrl,
       }).then((raw) => ({ ok: true as const, raw })),
       abortPromise.then(() => ({ ok: false as const })),
     ]);

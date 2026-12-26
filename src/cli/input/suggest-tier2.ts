@@ -70,16 +70,12 @@ export function buildUser(buffer: string, ctx: SuggestContext): string {
   const word = trailingWord(buffer);
   parts.push(word.length > 0 ? `final word: ${word}` : 'final word: (none, input ends with a space)');
   parts.push(`input: ${buffer}`);
-  // DATA-EGRESS CONTRACT: this assembled prompt is the only content sent to the
+  // DATA-EGRESS BOUNDARY: this assembled prompt is the only content sent to the
   // Tier-2 suggestion model, which may be a cheaper model at a DIFFERENT endpoint
-  // (baseUrl override) than the session. Scrub secrets from the whole prompt —
-  // cwd + recent commands + transcript + input — before it leaves the process,
-  // the single chokepoint covering BOTH the completeFn (test) and real-provider
-  // dispatch paths, since both build their `user` field here.
-  // Invariant: redact the RETURNED prompt only — never the raw `buffer`, which is
-  // the result-cache key and the joinContinuation(buffer, reply) guard input.
-  // Redacting `buffer` would collapse distinct prefixes onto one poisoned cache
-  // key and make every real completion fail the prefix guard (silent no-ghost).
+  // (baseUrl override) than the session. The prompt is NOT scrubbed for secrets —
+  // the generic redactor was removed in #5172. That matches the project-wide
+  // policy stated in narration-context.ts: the main model already receives the
+  // raw transcript, and suggestion side calls follow the same convention.
   return parts.join('\n');
 }
 
@@ -195,7 +191,6 @@ export function createTier2Runner(deps: Tier2Deps): Tier2Runner {
           model,
           maxTokens: LLM_MAX_TOKENS,
           signal: controller.signal,
-          baseUrl: ctx.baseUrl,
         }).then((raw) => ({ ok: true as const, raw })),
         abortPromise.then(() => ({ ok: false as const })),
       ]);
