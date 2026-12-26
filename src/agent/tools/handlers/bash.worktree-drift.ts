@@ -334,8 +334,16 @@ function checkScript(command: string, checkout: string, cwd: string): string | u
         state.cwds = widened;
         afterAndOr = false;
         const denial = checkSegment(checkout, state, words);
-        // Restore if checkSegment did not move the shell (git, mkdir, etc.).
-        if (state.cwds === widened) state.cwds = savedCwds;
+        if (state.cwds === widened) {
+          // checkSegment did not move the shell (git, mkdir, etc.) — restore.
+          state.cwds = savedCwds;
+        } else if (skippedFromOr[skippedFromOr.length - 1] === false) {
+          // A later `&&` command runs only if this `cd` succeeded, so it needs no
+          // widening back to the pre-`||` states. (#6096 item 1)
+          // Keep `state.skipped`: this `cd` may have failed or never run, and a
+          // later `||` or list end must still consider the states before it.
+          skippedFromOr = skippedFromOr.map(() => false);
+        }
         if (denial) return denial;
         continue;
       }
