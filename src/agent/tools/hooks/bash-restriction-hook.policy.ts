@@ -151,11 +151,12 @@ function readDenylistExtrasAsSpelled(): string[] {
  *   Injected to avoid a circular module dependency.
  * @param headlessFloor - `headlessRestrictedSubstrings` from bash-restriction-hook.ts.
  *   Injected to avoid a circular module dependency.
+ * @internal
  */
 export function selectRestrictedSubstrings(
   grantManager: GrantManager | undefined,
   headless: boolean,
-  deriveInteractive: (grants: ReturnType<GrantManager['getGrants']>) => string[],
+  deriveInteractive: (grants: { resolveBase: string | undefined; readRoots: string[]; writeRoots: string[] }) => string[],
   headlessFloor: () => readonly string[],
 ): readonly string[] {
   if (grantManager !== undefined && !headless) {
