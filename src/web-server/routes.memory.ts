@@ -9,6 +9,7 @@
 
 import type { ServerResponse } from 'node:http';
 import { MemoryStore } from '../agent/memory/memory-store.js';
+import { capGoalContent } from '../agent/memory/memory-tools.js';
 import { sendJson } from './routes.js';
 
 const VALID_CATEGORIES = new Set(['preference', 'convention', 'decision', 'learning', 'episode']);
@@ -61,7 +62,7 @@ export async function handleSearchMemory(
       ...(rawCategory ? { category: rawCategory as 'preference' | 'convention' | 'decision' | 'learning' | 'episode' } : {}),
       limit,
     });
-    sendJson(res, 200, { results });
+    sendJson(res, 200, { results: results.map(capGoalContent) });
   } finally {
     store.close();
   }

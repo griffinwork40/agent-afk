@@ -7,7 +7,7 @@
 /** Keys that open a `key: value` line in stored episode content. */
 export const EPISODE_FIELD_KEYS = [
   'goal', 'approach', 'outcome', 'pivots', 'decisions',
-  'open', 'files', 'tags', 'narrative', 'synthesized',
+  'open', 'files', 'tags', 'branch', 'narrative', 'synthesized',
 ] as const;
 
 const KEY_LINE_RE = new RegExp(`^(?:${EPISODE_FIELD_KEYS.join('|')}):`);

@@ -12,6 +12,70 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [7.15.0] - 2026-12-25
+
+### Upgrade notes
+- These notes apply to installs with no `AFK_MODEL` and no `model` key.
+- Sessions now start on Claude Opus instead of Claude Sonnet, which costs more. Set `AFK_MODEL=sonnet` to keep the old default. Subagents still default to `medium`.
+- `AFK_THINKING=disabled` and `--thinking disabled` are now errors on the default model, because Opus 5.5 and later cannot turn thinking off. Set `AFK_MODEL=sonnet` as well.
+- If you rebound only `medium` to change your session model, set `model` or rebind `large`. If you customised `large`, default sessions now use its endpoint, key and tool denies.
+- Zero data retention: set `AFK_MODEL=opus-5.5`.
+
+### Added
+- models: default sessions to the large tier (Claude Opus) (#6086) (ddaf2b133)
+- sessions: raise AFK_SESSION_MAX_COUNT default to 3000 (#6087) (6a67aba61)
+- ground-state: add script-based sibling-worktree survey with tiered verdict (#6063) (662748b4a)
+- cli: show a transient ✂ N chars notice after /copy and /fork (#5977) (ba6cebda0)
+
+### Fixed
+- models: do not carry the startup slot's endpoint or key across /model; a model outside the slot now needs its own credential (#6092) (0e4445a3f)
+- web: address advisory findings from #5913 review, including per-session /agents and new-session reuse (#6015) (e82f11962)
+- ground-state: add runtime unverified label to fork results (#6005) (8c402a75c)
+- bash: guard substitutions/tilde/exec-a/GIT_COMMON_DIR in worktree drift (#6006) (89b088f46)
+- bash: block and-or list cd bypass and Git Bash \.\ drift escape (#6007) (4aef29f9c)
+- repl: report presence for first and skill turns (#6066) (e2e92ac85)
+- memory: store goals and episodes whole; skip oversized episodes at recall (#6028) (8b53be0fa)
+- tools: gh allowlist — method-override header, graphql fragment, global -R flag (#5996) (6cd410ca8)
+- tests: close kv.db handle in scheduler-pull.test.ts afterEach (#5987) (9bfb6bc39)
+- tools: restore extract_document 512 KB output cap lowered in #6027 (#6085) (1b5c08629)
+- bash: extract selectRestrictedSubstrings routing into policy module (#6002) (c19002df5)
+- bash: address advisory findings from #5880 review, including an actionable error for oversized background commands (#6043) (33f1d4259)
+- auth: xai-oauth key display, slot-alias apiKey overlay, docs wording (#6037) (09fd870e4)
+- ci: enforce bwrap sandbox tests on Node 24 and Node 26 CI legs (#5998) (dfcf7aaed)
+- docs: update CONTRIBUTING.md Node.js prerequisite to match engines.node (#5985) (3af8da0ab)
+- web: address advisory findings from #5957 attach review (#5993) (01022ad93)
+- compose: re-run truncated-output nodes on DAG checkpoint resume (#6029) (418270d6f)
+- cli: remove dead inline-artifact registration; add emitMarkdown /cp test; fix module doc (#6038) (b406d510a)
+- gmail: AFK_GMAIL_NO_SEND now blocks sending for true/yes/on/1 (#6053) (24e454986)
+- repl: count only real narration calls, check in-flight first, own tool-name cap (#5832) (87253147a)
+- tools: shallow-copy alias normalization input; fix comment; add batch+no-mutation tests (#6036) (24e926dde)
+- agent: add parity tests for resolveNamedAgentToolPolicy shared tool-policy base (#6001) (08d0df3fc)
+- tools: use headAndTail cap for model_complete, remote_agent, extract_document (#6027) (97c0e8131)
+- daemon: backfill missed cron slots on startup (part 2) (#6009) (6e0697b48)
+- cli: add model-visible note when @file is skipped for size or budget (#6026) (63529ec2f)
+- cli: add truncation markers for farm diff reply and cli-import help (#6025) (fd7d85aff)
+- bench: add run() forwarding test, reject blank bind_all_slots, fix drift-test fragility, expand docstring (#6041) (8821e6955)
+- web: surface blocked children in web adapter output (#6012) (5fad0e45b)
+- browser: test launchWithAutoInstall fallback to autoInstallEnabled via env (#6003) (6b0a2ad38)
+- docs: improve AFK_WRITE_DENYLIST registry description accuracy (#6035) (91608ca80)
+- refactor: remove redundant String() cast, split spread line, extract helper (#6039) (2b619adc8)
+- agent: upgrade message-cache TTL to 1h on long inter-round gaps (#6018) (6114dd61b)
+- tests: assert warning in unsupported-surface test; comment controls wiring path (#6030) (167949528)
+- tests: strengthen failed-turn-release test assertions and fix doc comments (#6033) (919bf17f6)
+- tests: add budget_ceiling and stalled spine-slot test cases (#6031) (5c758939f)
+- web: address advisory findings from #5909 connection-health review (#6013) (d2a2be9ba)
+- cli: address advisory findings from CLI discovery consent review (#6040) (667b2f35a)
+- global-chat: wire pending-work banner to REPL notifiers (#6016) (4714e685d)
+- acp: emit current_mode_update on plan-mode transitions (#6017) (d1ae0c5f8)
+- web: address advisory findings from #5910 error-display review (#6011) (90a8b5168)
+- providers: address advisory findings from #5895 provider-id refactor (#6010) (c9d1dadc2)
+
+### Changed
+- mint: extract post-spec pipeline into a sibling file and split it into named steps (#6083) (779135b93)
+- website: bump fumadocs to 17.0.2 and update the page import (#5943) (95770905c)
+- dev-deps: bump the dev-minor-patch group across 1 directory with 3 updates (#5965) (cd76e4bf5)
+- security: remove the bash interpreter guard; AFK_DISABLE_BASH_INTERPRETER_GUARD and AFK_FORCE_BASH_INTERPRETER_GUARD now have no effect (#6052) (#6054) (d9e4230a9)
+
 ## [7.14.0] - 2026-12-23
 
 ### Added

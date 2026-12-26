@@ -37,6 +37,22 @@ export const PLAYWRIGHT_MISSING_HINTS = [
 ] as const;
 
 /**
+ * Substrings used by {@link isPlaywrightMissing} that must be accompanied by
+ * "playwright" in the error text to narrow the match to actual Playwright
+ * failures. `ERR_MODULE_NOT_FOUND` in particular fires for ANY missing ESM
+ * package, so without this guard a non-Playwright module resolution failure on
+ * the render path would be misclassified as "Playwright package not installed".
+ *
+ * Note: `PLAYWRIGHT_MISSING_HINTS` is kept as the public export for callers
+ * that need the full list; the refinement is applied only inside
+ * {@link isPlaywrightMissing}.
+ */
+const PLAYWRIGHT_QUALIFIED_HINTS = new Set<string>([
+  'ERR_MODULE_NOT_FOUND',
+  'Cannot find package',
+]);
+
+/**
  * Playwright's default download timeout is 30 s, which is too short for the
  * ~200 MB chromium binary on typical connections. Setting this env var to 120 s
  * matches the failure pattern in issue #1998 (download timeout on first install).
@@ -107,10 +123,30 @@ function flattenErrorText(err: unknown): string {
 /**
  * True when `err` indicates Playwright (the package or its chromium binary) is
  * missing. Accepts a thrown value or a pre-stringified message.
+ *
+ * **Ordering invariant**: {@link isChromiumBinaryMissing} MUST be checked
+ * before this function when the caller wants to distinguish the two failure
+ * modes. `"Executable doesn't exist"` satisfies both predicates — it is listed
+ * in {@link PLAYWRIGHT_MISSING_HINTS} so this function returns `true` for it,
+ * and `isChromiumBinaryMissing` also returns `true` for it. Callers that check
+ * `isChromiumBinaryMissing` first correctly route the binary-missing path
+ * before falling through to the package-missing branch here. See
+ * `src/http-client/scrape.ts` for the canonical usage pattern.
+ *
+ * **ERR_MODULE_NOT_FOUND refinement**: `ERR_MODULE_NOT_FOUND` and
+ * `Cannot find package` are narrowed to messages that also contain "playwright"
+ * to avoid misclassifying unrelated ESM module failures as Playwright issues.
+ * `"Executable doesn't exist"` is not narrowed — it is Playwright-specific.
  */
 export function isPlaywrightMissing(err: unknown): boolean {
   const text = flattenErrorText(err);
-  return PLAYWRIGHT_MISSING_HINTS.some((hint) => text.includes(hint));
+  return PLAYWRIGHT_MISSING_HINTS.some((hint) => {
+    if (!text.includes(hint)) return false;
+    // Hints that match common Node.js module errors must also mention
+    // "playwright" to avoid false positives from unrelated missing packages.
+    if (PLAYWRIGHT_QUALIFIED_HINTS.has(hint)) return text.includes('playwright');
+    return true;
+  });
 }
 
 /**

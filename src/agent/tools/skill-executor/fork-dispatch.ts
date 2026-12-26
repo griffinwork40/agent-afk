@@ -28,7 +28,7 @@ import { getCurrentSink } from '../../_lib/skill-sink-channel.js';
 import { loadSkillPrompts } from '../../../skills/_lib/prompt-loader.js';
 import { debugLog } from '../../../utils/debug.js';
 import { buildForkedChildConfig, type JournalParentHolder } from './fork-child-config.js';
-import { renderForkOutcome } from './fork-result.js';
+import { renderForkOutcome, renderGroundStateForkOutcome } from './fork-result.js';
 import { observeShipFork } from './ship-preflight-shadow.js';
 import { substituteSkillArgs } from './load-mode.js';
 import type { SkillExecutorInternals } from './types.js';
@@ -468,8 +468,11 @@ export async function runForkedSkillToResult(
     // Assign (don't return) so the finally can append the in-turn
     // SubagentStop injectContext after teardown. Outcome triage — including
     // preserving partial output off a non-clean terminal status — lives in
-    // `fork-result.ts` as a pure function.
-    toolResult = renderForkOutcome(result, noOutputError);
+    // `fork-result.ts` as a pure function. ground-state results receive a
+    // runtime-inserted unverified label on the model-written content (#5013).
+    toolResult = label === 'ground-state'
+      ? renderGroundStateForkOutcome(result, noOutputError)
+      : renderForkOutcome(result, noOutputError);
     return toolResult;
   } catch (err) {
     finishObservation?.();
