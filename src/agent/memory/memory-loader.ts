@@ -182,9 +182,48 @@ function getBranchForScoring(cwd?: string): string | null {
 }
 
 /**
- * Retrieve recently-modified file paths relative to the upstream default
- * branch. Returns an empty array if git is unavailable or no modified files
- * exist.
+ * Resolve the merge base between HEAD and the upstream default ref. Returns
+ * the upstream ref string itself when merge-base fails (missing upstream,
+ * shallow clone, detached HEAD with no common ancestor) so callers always get
+ * a usable diff target.
+ *
+ * Using the merge base rather than the upstream tip means files changed only
+ * on the upstream branch since the fork point are NOT reported as modified on
+ * the current branch. This was the known limit called out in #6101 / #6106.
+ */
+function getMergeBase(safeCwd: string, upstreamRef: string): string {
+  try {
+    const sha = execFileSync(
+      'git',
+      ['--no-optional-locks', 'merge-base', 'HEAD', upstreamRef],
+      {
+        cwd: safeCwd,
+        stdio: ['ignore', 'pipe', 'ignore'],
+        timeout: 5_000,
+      },
+    )
+      .toString()
+      .trim();
+    // A valid SHA is 40 hex characters; guard against empty/garbage output.
+    return sha.length === 40 && /^[0-9a-f]+$/.test(sha) ? sha : upstreamRef;
+  } catch {
+    // merge-base fails when: no common ancestor (shallow clone or unrelated
+    // histories), upstream ref doesn't exist, or git is unavailable.
+    // Fall back to the upstream tip so scoring still works.
+    return upstreamRef;
+  }
+}
+
+/**
+ * Retrieve recently-modified file paths relative to the merge base of HEAD
+ * and the upstream default branch. Returns an empty array if git is
+ * unavailable or no modified files exist.
+ *
+ * Uses the merge base (not the upstream tip) so files changed only on the
+ * upstream branch since the fork point are not reported as modified on the
+ * current branch — fixing the known limit from #6101 / #6106 item 2.
+ * Falls back to the upstream tip when merge-base is unavailable (missing
+ * upstream, shallow clone, detached HEAD with no common ancestor).
  *
  * Item 1: uses execFileSync (no implicit shell).
  * Item 3: detects the default branch dynamically (see getUpstreamDefaultRef).
@@ -192,9 +231,10 @@ function getBranchForScoring(cwd?: string): string | null {
 export function getRecentlyModifiedFiles(cwd?: string): string[] {
   try {
     const effectiveCwd = validateCwd(cwd);
-    const base = getUpstreamDefaultRef(effectiveCwd);
+    const upstreamRef = getUpstreamDefaultRef(effectiveCwd);
+    const diffBase = getMergeBase(effectiveCwd, upstreamRef);
 
-    const result = execFileSync('git', ['--no-optional-locks', 'diff', '--name-only', base], {
+    const result = execFileSync('git', ['--no-optional-locks', 'diff', '--name-only', diffBase], {
       cwd: effectiveCwd,
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: 5_000,
@@ -243,9 +283,12 @@ const GENERIC_FILES: ReadonlySet<string> = new Set([
   'skill.md', 'afk.md', 'agents.md', 'claude.md',
   // Manifests, lockfiles and tool config
   'package.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock',
-  'tsconfig.json', 'pyproject.toml', 'requirements.txt', 'cargo.toml',
-  'cargo.lock', 'go.mod', 'go.sum', 'makefile', 'dockerfile', '.gitignore',
-  'config.json', 'ci.yml',
+  'tsconfig.json', 'pyproject.toml', 'requirements.txt', 'setup.py',
+  'setup.cfg', 'cargo.toml', 'cargo.lock', 'go.mod', 'go.sum',
+  'makefile', 'dockerfile', '.gitignore', 'config.json', 'ci.yml',
+  // Ruby / JVM / other ecosystems (#6106 item 1)
+  'gemfile', 'gemfile.lock', 'build.gradle', 'build.gradle.kts',
+  'settings.gradle', 'settings.gradle.kts', 'pom.xml', 'build.xml',
   // Conventional source names
   'index.ts', 'index.tsx', 'index.js', 'types.ts', 'page.tsx', 'layout.tsx',
   '__init__.py',
