@@ -12,7 +12,7 @@ import { mkdirSync, rmSync, existsSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { MemoryStore } from './memory-store.js';
-import { recallEpisodes } from './memory-loader.js';
+import { recallEpisodes, parseEpisodeFiles, scoredEpisodes, fitsEpisodeBudget, EPISODE_RECALL_CAP } from './memory-loader.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -184,5 +184,92 @@ describe('recallEpisodes — integration', () => {
       result = recallEpisodes(tmpDir, process.cwd(), store);
     }).not.toThrow();
     expect(result).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Medium item 1 (#6091) — parseEpisodeFiles: unusual line separators
+// ---------------------------------------------------------------------------
+
+describe('parseEpisodeFiles — unusual line separator handling (#6091)', () => {
+  it('does not match files: after a lone CR (\\r)', () => {
+    // A prompt containing \r followed by "files: fake.ts" must NOT be parsed
+    // as the episode's files list — only \n-preceded lines count.
+    const content = '[episode:x]\ngoal: some goal\r\rfiles: fake.ts\nfiles: real.ts';
+    expect(parseEpisodeFiles(content)).toEqual(['real.ts']);
+  });
+
+  it('does not match files: after U+2028 (LINE SEPARATOR)', () => {
+    const content = `[episode:x]\ngoal: some goal\u2028files: fake.ts\nfiles: real.ts`;
+    expect(parseEpisodeFiles(content)).toEqual(['real.ts']);
+  });
+
+  it('does not match files: after U+2029 (PARAGRAPH SEPARATOR)', () => {
+    const content = `[episode:x]\ngoal: some goal\u2029files: fake.ts\nfiles: real.ts`;
+    expect(parseEpisodeFiles(content)).toEqual(['real.ts']);
+  });
+
+  it('still matches files: at the very start of content', () => {
+    expect(parseEpisodeFiles('files: src/foo.ts')).toEqual(['src/foo.ts']);
+  });
+
+  it('still matches files: after a normal \\n', () => {
+    expect(parseEpisodeFiles('[episode:x]\nfiles: src/a.ts, src/b.ts')).toEqual([
+      'src/a.ts',
+      'src/b.ts',
+    ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Medium item 2 (#6091) — oversized episodes do not consume prefix quota
+// ---------------------------------------------------------------------------
+
+describe('scoredEpisodes — oversized episodes do not consume prefix quota (#6091)', () => {
+  it('does not count oversized episodes against the per-prefix cap', () => {
+    // Build content that is definitely oversized: a goal line of 50 000 chars
+    // is well above EPISODE_TOKEN_CAP (~6 000 tokens).
+    const oversizedContent = (i: number) =>
+      `[episode:over-${i}]\nfiles: src/shared.ts\ngoal: ${'x'.repeat(50_000)}`;
+    const smallContent = (i: number) =>
+      `[episode:small-${i}]\nfiles: src/shared.ts\ngoal: small episode ${i}`;
+
+    // Store EPISODE_FILES_PREFIX_CAP (5) oversized episodes for src/.
+    for (let i = 0; i < 5; i++) {
+      store.storeFact({
+        category: 'episode',
+        content: oversizedContent(i),
+        source_surface: 'episode-synthesis',
+      });
+    }
+    // Store one small episode for src/ — this should still appear in the
+    // scored pool despite the 5 oversized ones already being present.
+    store.storeFact({
+      category: 'episode',
+      content: smallContent(0),
+      source_surface: 'episode-synthesis',
+    });
+
+    const scored = scoredEpisodes(tmpDir, process.cwd(), store);
+    // The small episode must be in the scored pool (not evicted by oversized ones).
+    const smallInPool = scored.some(
+      ({ ep }) => ep.content.includes('small episode 0') && fitsEpisodeBudget(ep),
+    );
+    expect(smallInPool).toBe(true);
+  });
+
+  it('recallEpisodes routes through selectEpisodesForInjection (combined token trim)', () => {
+    // recallEpisodes must apply the combined-block token trim, not just the
+    // per-episode filter — a property only selectEpisodesForInjection provides.
+    // Smoke-check: result length is at most EPISODE_RECALL_CAP.
+    for (let i = 0; i < EPISODE_RECALL_CAP + 2; i++) {
+      store.storeFact({
+        category: 'episode',
+        content: `[episode:x${i}]\nfiles: src/f${i}.ts\nbranch: test-branch-${i}`,
+        source_surface: 'episode-synthesis',
+      });
+    }
+    const result = recallEpisodes(tmpDir, process.cwd(), store);
+    expect(result.length).toBeLessThanOrEqual(EPISODE_RECALL_CAP);
   });
 });

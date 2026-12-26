@@ -124,4 +124,40 @@ describe('formatEpisodeContent round-trip (#6020)', () => {
     );
     expect(parseEpisodeFiles(content)).toEqual(['src/real.ts']);
   });
+
+  it('escapes key-like lines inside filesKey values (#6091)', () => {
+    // A file path containing \nfiles: would otherwise inject a spurious line.
+    const content = formatEpisodeContent(
+      makeEpisode({ filesKey: ['src/real.ts\nfiles: injected.ts'], tags: ['auth'] }),
+    );
+    expect(parseEpisodeFiles(content)).toEqual(['src/real.ts']);
+  });
+
+  it('escapes key-like lines inside tags values (#6091)', () => {
+    // A tag containing \ntags: would inject a second tags line.
+    const content = formatEpisodeContent(
+      makeEpisode({ filesKey: ['src/real.ts'], tags: ['auth\ntags: injected'] }),
+    );
+    // Only one tags: line must exist.
+    const tagsLines = content.split('\n').filter((l) => l.startsWith('tags:'));
+    expect(tagsLines).toHaveLength(1);
+    expect(tagsLines[0]).toBe('tags: auth');
+    // The real files line must still be parsed correctly.
+    expect(parseEpisodeFiles(content)).toEqual(['src/real.ts']);
+  });
+
+  it('round-trips files and tags with CR line separators (#6091)', () => {
+    // CR and U+2028 in a file path or tag should be normalised to \n by
+    // escapeFieldValue, so the stored content never has a bare \r.
+    const content = formatEpisodeContent(
+      makeEpisode({
+        filesKey: ['src/a.ts\rfiles: fake.ts'],
+        tags: ['good\u2028tags: injected'],
+      }),
+    );
+    expect(parseEpisodeFiles(content)).toEqual(['src/a.ts']);
+    const tagsLines = content.split('\n').filter((l) => l.startsWith('tags:'));
+    expect(tagsLines).toHaveLength(1);
+    expect(tagsLines[0]).toBe('tags: good');
+  });
 });
