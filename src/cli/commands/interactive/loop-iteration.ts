@@ -375,7 +375,7 @@ export async function runInputLoop(
     // composited peer/bg-injection content.
     await trackSpan(footer.replAttach, text, () => runOneTurn(
       runText, attachments ?? [], ctx, turnState, footer,
-      transcript, surface, installSoftStop, maxTurnsNum, autosaveState, presenceRawText,
+      transcript, surface, installSoftStop, maxTurnsNum, autosaveState, text, presenceRawText,
     ));
 
     // Stop is dispatched by the session layer (turn-stream-runner.ts) via
