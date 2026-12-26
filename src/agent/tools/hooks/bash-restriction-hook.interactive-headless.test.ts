@@ -27,11 +27,12 @@ import { homedir } from 'os';
 import { resolve } from 'path';
 
 import { selectRestrictedSubstrings } from './bash-restriction-hook.policy.js';
-import { deriveRestrictedSubstrings } from './bash-restriction-hook.js';
+import { createBashRestrictionHook, deriveRestrictedSubstrings } from './bash-restriction-hook.js';
 import { buildSensitiveRootCandidates } from './bash-restriction-hook.policy.js';
 import { _resetReadDenylistCacheForTests } from '../handlers/read-denylist.js';
 import { resetAfkHomeWarnLatchForTests } from '../afk-home-warn.js';
 import type { GrantManager } from '../grant-manager.js';
+import type { PreToolUseContext } from '../../hooks.js';
 
 const HOME = homedir();
 
@@ -96,14 +97,6 @@ describe('selectRestrictedSubstrings: interactive path (GM defined, headless=fal
     expect(result.length).toBeLessThan(floor.length);
   });
 
-  it('does NOT return the full unfiltered floor when interactive', () => {
-    const gm = homeAnchoredGM();
-    const result = selectRestrictedSubstrings(gm, false, deriveRestrictedSubstrings, headlessFloor);
-    const floor = buildSensitiveRootCandidates();
-    // The interactive path may drop home-dir roots; must differ from the floor.
-    expect(result.length).not.toBe(floor.length);
-  });
-
   it('contains ~/.ssh when narrow grants do not cover it', () => {
     const gm = narrowGM();
     const result = selectRestrictedSubstrings(gm, false, deriveRestrictedSubstrings, headlessFloor);
@@ -164,7 +157,51 @@ describe('selectRestrictedSubstrings: no grant manager (undefined)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 4. Routing invariant: output matches the pre-extraction inline exactly
+// 4. Factory callback wiring: createBashRestrictionHook passes
+//    deriveRestrictedSubstrings and headlessRestrictedSubstrings in the correct
+//    order to selectRestrictedSubstrings.
+// ---------------------------------------------------------------------------
+
+describe('createBashRestrictionHook: callback wiring (deriveRestrictedSubstrings vs headlessRestrictedSubstrings)', () => {
+  /**
+   * With home-anchored grants on an interactive surface, deriveRestrictedSubstrings
+   * drops all home-relative credential roots (e.g. ~/.ssh). If the factory
+   * accidentally passes headlessRestrictedSubstrings as the deriveInteractive
+   * callback, the full unfiltered floor is used instead — ~/.ssh is in the set —
+   * and the command is blocked. This test therefore fails when the two callbacks
+   * are swapped in the factory.
+   */
+  it('allows a home-dir command on interactive surface with home-anchored grants (deriveRestrictedSubstrings grant-filters)', () => {
+    const hook = createBashRestrictionHook();
+    const gm = homeAnchoredGM();
+    const sshRoot = resolve(HOME, '.ssh');
+
+    // Pre-condition: ~/.ssh must be in the unfiltered floor so the test is meaningful.
+    const floor = buildSensitiveRootCandidates();
+    expect(floor.some((r) => r === sshRoot || sshRoot.startsWith(r))).toBe(true);
+
+    // Pre-condition: home-anchored grants must drop ~/.ssh from the interactive set.
+    const interactive = deriveRestrictedSubstrings(gm.getGrants());
+    expect(interactive.some((r) => r === sshRoot || sshRoot.startsWith(r))).toBe(false);
+
+    // Factory contract: interactive surface (grantManager set, nonInteractive not set)
+    // with home-anchored grants → grant-filtered set → ~/.ssh dropped → not blocked.
+    const hookCtx: PreToolUseContext = {
+      event: 'PreToolUse',
+      toolName: 'bash',
+      input: { command: `ls ${sshRoot}` },
+      grantManager: gm,
+    };
+    const result = hook(hookCtx);
+    // If deriveRestrictedSubstrings and headlessRestrictedSubstrings were swapped,
+    // the headless floor (which includes ~/.ssh) would be used here and the decision
+    // would be 'block', failing this assertion.
+    expect(result.decision).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 5. Routing invariant: output matches the pre-extraction inline exactly
 // ---------------------------------------------------------------------------
 
 describe('selectRestrictedSubstrings: matches pre-extraction inline (routing equivalence)', () => {
