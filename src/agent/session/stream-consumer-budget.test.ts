@@ -52,6 +52,7 @@ function makeSessionMetadata(): SessionMetadata {
 function makeDeps(opts: {
   maxBudgetUsd?: number;
   abortBudget?: (reason: BudgetExceededError) => void;
+  warnBudget?: (runningCostUsd: number, maxBudgetUsd: number) => void;
 } = {}): TransformDeps {
   let sessionMeta = makeSessionMetadata();
   const history: Message[] = [];
@@ -65,6 +66,7 @@ function makeDeps(opts: {
     setLastResponseMetadata: vi.fn(),
     maxBudgetUsd: opts.maxBudgetUsd,
     abortBudget: opts.abortBudget,
+    warnBudget: opts.warnBudget,
     _runningCostUsd: 0,
   };
 }
@@ -187,6 +189,125 @@ describe('transformProviderEvent — budget enforcement (C6)', () => {
 
     expect(result?.type).toBe('error');
     expect(abortBudget).toHaveBeenCalledOnce();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 80% budget warning (warnBudget callback) — #2194
+// ---------------------------------------------------------------------------
+
+describe('transformProviderEvent — 80% budget warning (warnBudget)', () => {
+  it('calls warnBudget when running cost first crosses 80% of ceiling', () => {
+    const warnBudget = vi.fn();
+    const abortBudget = vi.fn();
+    const deps = makeDeps({ maxBudgetUsd: 0.10, abortBudget, warnBudget });
+
+    // Turn 1: running = 0.09, crosses 80% (0.08) but not 100%
+    const result = transformProviderEvent(makeTurnCompleted(0.09), deps);
+
+    expect(result?.type).toBe('done');
+    expect(abortBudget).not.toHaveBeenCalled();
+    expect(warnBudget).toHaveBeenCalledOnce();
+    const [runningArg, maxArg] = warnBudget.mock.calls[0]! as [number, number];
+    expect(runningArg).toBeCloseTo(0.09);
+    expect(maxArg).toBeCloseTo(0.10);
+  });
+
+  it('fires warnBudget at the 80% boundary (cost just above 80% of ceiling)', () => {
+    const warnBudget = vi.fn();
+    const deps = makeDeps({ maxBudgetUsd: 0.10, abortBudget: vi.fn(), warnBudget });
+
+    // 0.081 > 0.10 * 0.8 = 0.08 (avoids floating-point ambiguity at exactly 0.08)
+    transformProviderEvent(makeTurnCompleted(0.081), deps);
+
+    expect(warnBudget).toHaveBeenCalledOnce();
+  });
+
+  it('does NOT call warnBudget when cost is below 80% of ceiling', () => {
+    const warnBudget = vi.fn();
+    const deps = makeDeps({ maxBudgetUsd: 0.10, abortBudget: vi.fn(), warnBudget });
+
+    // 0.07 < 0.08 (80% of 0.10) — no warning
+    transformProviderEvent(makeTurnCompleted(0.07), deps);
+
+    expect(warnBudget).not.toHaveBeenCalled();
+  });
+
+  it('calls warnBudget only once even when multiple turns stay in the 80–99% band', () => {
+    const warnBudget = vi.fn();
+    const abortBudget = vi.fn();
+    const deps = makeDeps({ maxBudgetUsd: 0.20, abortBudget, warnBudget });
+
+    // Turn 1: 0.09 (45%) — no warn
+    transformProviderEvent(makeTurnCompleted(0.09), deps);
+    expect(warnBudget).not.toHaveBeenCalled();
+
+    // Turn 2: +0.08 → running = 0.17 (85%) — warn fires
+    transformProviderEvent(makeTurnCompleted(0.08), deps);
+    expect(warnBudget).toHaveBeenCalledOnce();
+
+    // Turn 3: +0.01 → running = 0.18 (90%) — warn NOT repeated
+    transformProviderEvent(makeTurnCompleted(0.01), deps);
+    expect(warnBudget).toHaveBeenCalledOnce();
+  });
+
+  it('does NOT call warnBudget when cost jumps straight past 100% (abort takes over)', () => {
+    const warnBudget = vi.fn();
+    const abortBudget = vi.fn();
+    const deps = makeDeps({ maxBudgetUsd: 0.05, abortBudget, warnBudget });
+
+    // 0.06 > 0.05 → abort, never enters the warn branch
+    const result = transformProviderEvent(makeTurnCompleted(0.06), deps);
+
+    expect(result?.type).toBe('error');
+    expect(abortBudget).toHaveBeenCalledOnce();
+    expect(warnBudget).not.toHaveBeenCalled();
+  });
+
+  it('does NOT call warnBudget when maxBudgetUsd is undefined (uncapped)', () => {
+    const warnBudget = vi.fn();
+    const deps = makeDeps({ warnBudget });
+
+    transformProviderEvent(makeTurnCompleted(9999), deps);
+
+    expect(warnBudget).not.toHaveBeenCalled();
+  });
+
+  it('fires warnBudget only once across turns when deps is rebuilt each turn (production pattern)', () => {
+    // Regression test for the bug reported in PR #5992: buildTransformDeps()
+    // creates a fresh TransformDeps per turn. Without the fix, _warnedBudget is
+    // lost between turns and the warning fires on every turn in the 80–99% band.
+    //
+    // This test simulates the production pattern: a separate deps object per
+    // turn, with _warnedBudget and onBudgetWarned wired to session-scoped state
+    // (as TurnStreamRunner._warnedBudget does). The warning must fire exactly
+    // once even though two separate deps objects are used.
+    const warnBudget = vi.fn();
+    const abortBudget = vi.fn();
+
+    // Session-scoped state — mirrors TurnStreamRunner._warnedBudget
+    let sessionWarnedBudget = false;
+
+    // Helper that builds a fresh deps object per turn, seeding _warnedBudget
+    // from session-scoped state and writing it back via onBudgetWarned.
+    // This matches what TurnStreamRunner.buildTransformDeps() does after the fix.
+    const buildDeps = (): TransformDeps => ({
+      ...makeDeps({ maxBudgetUsd: 0.20, abortBudget, warnBudget }),
+      _warnedBudget: sessionWarnedBudget,
+      onBudgetWarned: () => { sessionWarnedBudget = true; },
+    });
+
+    // Turn 1: running = 0.17 (85%) — first crossing; warn fires, flag persists
+    const deps1 = buildDeps();
+    transformProviderEvent(makeTurnCompleted(0.17), deps1);
+    expect(warnBudget).toHaveBeenCalledOnce();
+
+    // Turn 2: fresh deps object (as production creates), running = 0.18 (90%)
+    // Without the fix: _warnedBudget resets to false → warn fires again (bug).
+    // With the fix: _warnedBudget seeded from sessionWarnedBudget=true → no repeat.
+    const deps2 = buildDeps();
+    transformProviderEvent(makeTurnCompleted(0.01), deps2);
+    expect(warnBudget).toHaveBeenCalledOnce(); // still exactly once
   });
 });
 

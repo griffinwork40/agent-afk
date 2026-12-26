@@ -227,7 +227,7 @@ export interface CliConfig {
     suggestGhost?: boolean;
     /**
      * Live narration line for long REPL turns (spinner row, tab title,
-     * presence). Mirrors `AFK_NARRATE_ENABLED`. `undefined` = default off.
+     * presence). Mirrors `AFK_NARRATE_ENABLED`. `undefined` = default on.
      */
     liveNarration?: boolean;
     /**

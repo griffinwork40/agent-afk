@@ -105,6 +105,19 @@ describe('formatEpisodeContent round-trip (#6020)', () => {
     expect(parseEpisodeFiles(content)).toEqual(['src/real.ts']);
   });
 
+  it('stores the branch as its own field, which pasted text cannot fake (#6049)', () => {
+    const content = formatEpisodeContent(
+      makeEpisode({ goal: 'Fix auth.\nbranch: fake', branch: 'feat/auth' }),
+    );
+    expect(content.split('\n').filter((l) => l.startsWith('branch:'))).toEqual(['branch: feat/auth']);
+    // The line above it must not absorb the branch line as a continuation.
+    expect(parseEpisodeContent(content)!.tags).toEqual(['refactor', 'auth']);
+  });
+
+  it('writes no branch line when the branch is unknown (#6049)', () => {
+    expect(formatEpisodeContent(makeEpisode())).not.toContain('branch:');
+  });
+
   it('escapes key-like lines inside decisions too', () => {
     const content = formatEpisodeContent(
       makeEpisode({ decisions: ['Keep it\nfiles: fake.ts'], filesKey: ['src/real.ts'] }),
