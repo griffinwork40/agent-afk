@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 describe('facet FTS upgrade', () => {
-  it('builds the v3 file from retained sidecars, leaving the v2 file untouched, and falls back to cached facets', async () => {
+  it('builds the v4 file from retained sidecars, leaving the v2 file untouched, and falls back to cached facets', async () => {
     const memoryDir = getMemoryDir();
     const cacheDir = getFacetCacheDir();
     const sessionsDir = getSessionsDir();
@@ -100,9 +100,9 @@ describe('facet FTS upgrade', () => {
     } finally {
       legacy.close();
     }
-    const current = new Database(join(memoryDir, 'facets-fts.v3.db'), { readonly: true });
+    const current = new Database(join(memoryDir, 'facets-fts.v4.db'), { readonly: true });
     try {
-      expect(current.pragma('user_version', { simple: true })).toBe(3);
+      expect(current.pragma('user_version', { simple: true })).toBe(4);
     } finally {
       current.close();
     }

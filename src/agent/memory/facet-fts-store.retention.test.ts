@@ -12,7 +12,7 @@ import { CLEAR_BATCH_ROWS } from './facet-fts-store.retention.js';
 import { MemoryStore } from './memory-store.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const V3 = 'facets-fts.v3.db';
+const V3 = 'facets-fts.v4.db';
 const sidecar = (id: string): string => join(getSessionsDir(), `${id}.json`);
 
 function writeSidecar(id: string, turn: string, ageDays = 0): void {

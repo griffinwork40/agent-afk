@@ -14,7 +14,7 @@ import { FacetFtsStore } from './facet-fts-store.js';
 import { reindexSessionFacet } from './facet-fts-store.reindex.js';
 import { MemoryStore } from './memory-store.js';
 
-const V3 = 'facets-fts.v3.db';
+const V3 = 'facets-fts.v4.db';
 let root: string;
 let memoryDir: string;
 let cacheDir: string;
