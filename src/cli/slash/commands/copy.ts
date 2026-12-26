@@ -19,7 +19,7 @@ import { palette } from '../../palette.js';
 import { copyToClipboard } from '../../clipboard.js';
 import { getCodeBlock, getCodeBlocks } from '../../code-block-register.js';
 import { stripMarkdown } from './copy.strip-markdown.js';
-import { showCopyCountNotice } from '../copy-count-notice.js';
+import { countGraphemes, formatCopyCount, showCopyCountNotice } from '../copy-count-notice.js';
 import type { SlashCommand } from '../types.js';
 
 export const copyCmd: SlashCommand = {
@@ -96,7 +96,7 @@ export const copyCmd: SlashCommand = {
       const plain = stripMarkdown(assistantText);
       const copied = copyToClipboard(plain);
       if (copied) {
-        const chars = plain.length;
+        const chars = formatCopyCount(countGraphemes(plain));
         const lines = plain.split('\n').length;
         out.success(
           `Copied last response (plain) ` +
@@ -119,7 +119,7 @@ export const copyCmd: SlashCommand = {
     // `/copy` (no args) — copy the whole last assistant response.
     const copied = copyToClipboard(assistantText);
     if (copied) {
-      const chars = assistantText.length;
+      const chars = formatCopyCount(countGraphemes(assistantText));
       const lines = assistantText.split('\n').length;
       out.success(
         `Copied last response ` +
