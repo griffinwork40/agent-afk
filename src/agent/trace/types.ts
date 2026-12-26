@@ -818,6 +818,12 @@ export interface BrowserEventPayload {
    *  caller passed `screenshot: true`. */
   screenshotPath?: string;
 
+  /** Stable artifact ID (`art_<32hex>`) of the screenshot registered in the
+   *  content-addressed artifact registry (#1415).  Present alongside
+   *  `screenshotPath` when auto-registration succeeded; absent when the
+   *  registry write fails (best-effort, never blocks the tool result). */
+  screenshotArtifactId?: string;
+
   /** Compressed observation summary — ≤500 chars. The full observation
    *  is NOT persisted in witness; only the tool's stringified result
    *  (in the surrounding `tool_call.completed` payload) carries it. */

@@ -53,6 +53,9 @@ export const BrowserEventPayloadSchema = z.object({
   urlAfter: z.string().nullable(),
   status: z.enum(['ok', 'error', 'ambiguous_target', 'blocked_by_policy']),
   screenshotPath: z.string().optional(),
+  /** Stable artifact ID registered in the content-addressed store (#1415).
+   *  Present when auto-registration succeeded; absent on best-effort failure. */
+  screenshotArtifactId: z.string().regex(/^art_[0-9a-f]{32}$/).optional(),
   observationSummary: z.string().max(500).optional(),
   error: z
     .object({

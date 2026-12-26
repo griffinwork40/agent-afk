@@ -2,10 +2,14 @@
  * Tests for the `browser_screenshot` tool handler.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createBrowserScreenshotHandler } from './browser-screenshot.js';
+import { WITNESS_MAX_AGE_DAYS_DEFAULT, resolveWitnessRetentionMs } from '../../witness-sweep.js';
 import type { BrowserProvider } from '../../../browser/provider.js';
 import type { ScreenshotResult } from '../../../browser/types.js';
+import * as artifactStore from '../../artifact-registry/store.js';
+
+const EXPECTED_SCREENSHOT_TTL = `ttl:${WITNESS_MAX_AGE_DAYS_DEFAULT * 24 * 60 * 60 * 1000}`;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -291,5 +295,165 @@ describe('browser_screenshot handler — abort signal', () => {
     expect(r.isError).toBe(true);
     expect(r.content).toMatch(/aborted/);
     expect(getBrowserProvider).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Artifact auto-registration (#1415)
+// ---------------------------------------------------------------------------
+
+describe('browser_screenshot handler — artifact auto-registration (#1415)', () => {
+  it('registers with a ttl matching the witness retention period, not session', async () => {
+    const putSpy = vi.spyOn(artifactStore, 'artifactPut').mockResolvedValue({
+      id: 'art_aabbccdd11223344556677889900aabb',
+      uri: '/some/store/aabb.png',
+      media_type: 'image/png',
+      hash: 'aabbccdd11223344556677889900aabb11223344556677889900aabbccdd1122',
+      size: 42000,
+      producer: { tool_name: 'browser_screenshot' },
+      inputs: [],
+      tags: {},
+      created_at: Date.now(),
+      retention: EXPECTED_SCREENSHOT_TTL,
+    });
+
+    const result = makeScreenshotResult({
+      path: '/home/user/.afk/state/witness/sid/browser/screenshots/snap.png',
+      // Not a type the provider returns today; proves the value is passed through.
+      mediaType: 'image/webp' as 'image/png',
+    });
+    const provider = makeProvider({ screenshot: vi.fn().mockResolvedValue(result) });
+    const handler = createBrowserScreenshotHandler({ getBrowserProvider: vi.fn().mockResolvedValue(provider) });
+
+    const r = await handler({}, makeSignal());
+
+    expect(r.isError).toBeUndefined();
+    expect(putSpy).toHaveBeenCalledOnce();
+    // retention must be a ttl:<ms> derived from WITNESS_MAX_AGE_DAYS_DEFAULT,
+    // never 'session' (which sweepExpiredArtifactBlobs skips forever).
+    expect(putSpy).toHaveBeenCalledWith(expect.objectContaining({
+      path: '/home/user/.afk/state/witness/sid/browser/screenshots/snap.png',
+      media_type: 'image/webp',
+      retention: EXPECTED_SCREENSHOT_TTL,
+    }));
+    // Confirm the TTL is exactly 30 days in ms.
+    expect(EXPECTED_SCREENSHOT_TTL).toBe('ttl:2592000000');
+
+    putSpy.mockRestore();
+  });
+
+  it('does not error when artifactPut throws (best-effort)', async () => {
+    const putSpy = vi.spyOn(artifactStore, 'artifactPut').mockRejectedValue(new Error('disk full'));
+
+    const provider = makeProvider();
+    const handler = createBrowserScreenshotHandler({ getBrowserProvider: vi.fn().mockResolvedValue(provider) });
+
+    const r = await handler({}, makeSignal());
+
+    // The screenshot result must still succeed even though registration failed.
+    expect(r.isError).toBeUndefined();
+    expect(r.content).toBeTruthy();
+
+    putSpy.mockRestore();
+  });
+
+  it('passes producer session_id and subagent_id from context', async () => {
+    const putSpy = vi.spyOn(artifactStore, 'artifactPut').mockResolvedValue({
+      id: 'art_aabbccdd11223344556677889900aabb',
+      uri: '/some/store/aabb.png',
+      media_type: 'image/png',
+      hash: 'aabbccdd11223344556677889900aabb11223344556677889900aabbccdd1122',
+      size: 42000,
+      producer: { tool_name: 'browser_screenshot' },
+      inputs: [],
+      tags: {},
+      created_at: Date.now(),
+      retention: EXPECTED_SCREENSHOT_TTL,
+    });
+
+    const provider = makeProvider();
+    const handler = createBrowserScreenshotHandler({ getBrowserProvider: vi.fn().mockResolvedValue(provider) });
+    const context = {
+      sessionId: 'sess-abc',
+      subagentId: 'sub-xyz',
+      toolUseId: 'tu-001',
+      traceWriter: undefined,
+    } as Parameters<typeof handler>[2];
+
+    await handler({}, makeSignal(), context);
+
+    expect(putSpy).toHaveBeenCalledWith(expect.objectContaining({
+      producer: expect.objectContaining({
+        session_id: 'sess-abc',
+        subagent_id: 'sub-xyz',
+        tool_name: 'browser_screenshot',
+      }),
+    }));
+
+    putSpy.mockRestore();
+  });
+
+  it('uses AFK_WITNESS_MAX_AGE_DAYS override when set to a valid number', async () => {
+    // This test fails without the fix because SCREENSHOT_ARTIFACT_TTL_MS was
+    // computed at module load from WITNESS_MAX_AGE_DAYS_DEFAULT (30 days),
+    // so a 7-day override was silently ignored.
+    const key = 'AFK_WITNESS_MAX_AGE_DAYS';
+    const original = process.env[key];
+    process.env[key] = '7';
+    try {
+      const ttlMs = resolveWitnessRetentionMs();
+      expect(ttlMs).toBe(7 * 24 * 60 * 60 * 1000); // 604800000
+
+      const putSpy = vi.spyOn(artifactStore, 'artifactPut').mockResolvedValue({
+        id: 'art_aabbccdd11223344556677889900aabb',
+        uri: '/some/store/aabb.png',
+        media_type: 'image/png',
+        hash: 'aabbccdd11223344556677889900aabb11223344556677889900aabbccdd1122',
+        size: 42000,
+        producer: { tool_name: 'browser_screenshot' },
+        inputs: [],
+        tags: {},
+        created_at: Date.now(),
+        retention: `ttl:${ttlMs}`,
+      });
+
+      const provider = makeProvider();
+      const handler = createBrowserScreenshotHandler({ getBrowserProvider: vi.fn().mockResolvedValue(provider) });
+      await handler({}, makeSignal());
+
+      expect(putSpy).toHaveBeenCalledWith(expect.objectContaining({
+        retention: 'ttl:604800000',
+      }));
+      putSpy.mockRestore();
+    } finally {
+      if (original === undefined) delete process.env[key];
+      else process.env[key] = original;
+    }
+  });
+
+  it('resolves fractional overrides to a whole number of at least 1 ms', () => {
+    process.env['AFK_WITNESS_MAX_AGE_DAYS'] = '0.1234567891';
+    expect(resolveWitnessRetentionMs()).toBe(10_666_666);
+    process.env['AFK_WITNESS_MAX_AGE_DAYS'] = '0.000000001';
+    expect(resolveWitnessRetentionMs()).toBe(1);
+  });
+
+  it('falls back to the 30-day default when AFK_WITNESS_MAX_AGE_DAYS is invalid', async () => {
+    const key = 'AFK_WITNESS_MAX_AGE_DAYS';
+    const original = process.env[key];
+    try {
+      for (const bad of ['0', '-5', 'NaN', 'abc', '']) {
+        process.env[key] = bad;
+        const ttlMs = resolveWitnessRetentionMs();
+        expect(ttlMs).toBe(WITNESS_MAX_AGE_DAYS_DEFAULT * 24 * 60 * 60 * 1000);
+      }
+    } finally {
+      if (original === undefined) delete process.env[key];
+      else process.env[key] = original;
+    }
+  });
+
+  afterEach(() => {
+    delete process.env['AFK_WITNESS_MAX_AGE_DAYS'];
   });
 });
