@@ -52,6 +52,29 @@ describe('isPlaywrightMissing', () => {
     expect(isPlaywrightMissing(new Error('Cannot find package playwright'))).toBe(true);
   });
 
+  it('matches a wrapper error that capitalises "Playwright" (issue #6103)', () => {
+    // Node prints package names in lowercase, but a wrapper layer may capitalise:
+    // e.g. "Cannot find package 'Playwright' imported from …"
+    // The check must be case-insensitive so the hint is not silently missed.
+    expect(isPlaywrightMissing("Cannot find package 'Playwright' imported from somewhere")).toBe(true);
+    expect(
+      isPlaywrightMissing(
+        "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'Playwright' imported from …",
+      ),
+    ).toBe(true);
+  });
+
+  it('does NOT match a missing unrelated package (issue #6103)', () => {
+    // A missing `sharp` (or any non-Playwright package) on the render path must
+    // not be misclassified as a Playwright installation failure.
+    expect(isPlaywrightMissing("Cannot find package 'sharp' imported from …")).toBe(false);
+    expect(
+      isPlaywrightMissing(
+        "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'sharp' imported from …",
+      ),
+    ).toBe(false);
+  });
+
   it('exposes all three hint substrings', () => {
     expect(PLAYWRIGHT_MISSING_HINTS).toContain('Cannot find package');
     expect(PLAYWRIGHT_MISSING_HINTS).toContain('ERR_MODULE_NOT_FOUND');
