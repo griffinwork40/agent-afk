@@ -4,7 +4,7 @@ import { detectSecrets } from '../../global-chat/secret-detect.js';
 import { debugLog } from '../../utils/debug.js';
 import { readJsonFileLoose } from '../../utils/json-file.js';
 import { readRecord } from '../outcomes/store.js';
-import { extractUserContent, isPreamble } from '../session/preamble-strip.js';
+import { extractFirstPrompt, extractUserContent, isPreamble } from '../session/preamble-strip.js';
 import { redactInlineSecrets } from '../session/prompt-dump.js';
 import { readSessionMeta } from '../session/session-meta.js';
 import type { FacetFtsStore } from './facet-fts-store.js';
@@ -18,6 +18,11 @@ const USER_TEXT_CAP = 12 * 1024;
 const METADATA_CAP = 1536;
 const TURN_CAP = 2048;
 const CWD_CAP = 512;
+
+// Facets older than this version hold a goal cut at CUT_GOAL_LENGTH UTF-16
+// units, in the cached file itself (see FACET_VERSION v17 in facets/schema.ts).
+const FULL_GOAL_FACET_VERSION = 17;
+const CUT_GOAL_LENGTH = 1000;
 
 export interface FacetIndexFields {
   session_id: string;
@@ -95,6 +100,35 @@ function readSidecar(sidecarId: string): Record<string, unknown> | undefined {
   }
 }
 
+function hasCutGoal(facet: Record<string, unknown>): boolean {
+  const version = facet['facet_version'];
+  if (typeof version === 'number' && version >= FULL_GOAL_FACET_VERSION) return false;
+  return text(facet['underlying_goal']).length >= CUT_GOAL_LENGTH;
+}
+
+/** The whole goal from the session file, or '' when it is gone or cannot be indexed safely. */
+function goalFromSidecar(sidecar: Record<string, unknown> | undefined): string {
+  const turns = sidecar?.['turns'];
+  if (!Array.isArray(turns)) return '';
+  return scrub(extractFirstPrompt(turns.map((turn) => ({ user: text(object(turn)?.['user']) }))));
+}
+
+export interface GoalRepair {
+  session_id: string;
+  /** The indexed form of the cut goal; a row holding anything else is left alone. */
+  cut: string;
+  full: string;
+}
+
+/** The goal correction for one cached facet, or undefined when none is needed or possible. */
+export function projectGoalRepair(raw: unknown, sidecarId: string): GoalRepair | undefined {
+  const facet = object(raw);
+  const sessionId = text(facet?.['session_id']).trim();
+  if (!facet || !sessionId || !hasCutGoal(facet)) return undefined;
+  const full = goalFromSidecar(readSidecar(sidecarId));
+  return full ? { session_id: sessionId, cut: scrub(text(facet['underlying_goal'])), full } : undefined;
+}
+
 function storedOutcomes(sessionId: string) {
   try {
     // Use the structured result if the existing asynchronous outcome pass
@@ -142,7 +176,7 @@ export function projectFacet(raw: unknown, source?: FacetIndexSource): FacetInde
   return {
     session_id: sessionId,
     brief_summary: scrub(text(facet['brief_summary']), 400),
-    underlying_goal: scrub(text(facet['underlying_goal'])),
+    underlying_goal: (hasCutGoal(facet) && goalFromSidecar(sidecar)) || scrub(text(facet['underlying_goal'])),
     primary_success: scrub(text(facet['primary_success']), 160),
     decisions: scrub(Array.isArray(decisions) ? strings(decisions).join(' ') : text(decisions), 384),
     start_time: sessionStart(facet['start_time'], sidecar?.['startedAt'] ?? meta?.startedAt),

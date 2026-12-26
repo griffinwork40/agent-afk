@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { configureSqliteConnection } from '../storage/sqlite.js';
 import { readJsonFileLoose } from '../../utils/json-file.js';
 import { debugLog } from '../../utils/debug.js';
-import { projectFacet, type FacetIndexFields } from './memory-store.facet-index.js';
+import { projectFacet, projectGoalRepair, type FacetIndexFields, type GoalRepair } from './memory-store.facet-index.js';
+import { commitGoalChecks, goalCheckedFiles } from './facet-fts-store.goal-repair.js';
 import { clearOrphanedUserText } from './facet-fts-store.retention.js';
 import { sanitizeFtsQuery } from './memory-store.fts.js';
 import type { MemorySearchResult } from './types.js';
@@ -219,7 +220,9 @@ export class FacetFtsStore {
 
   /**
    * Index a bounded batch of cached facets this file has not yet processed,
-   * newest first, enriching them from retained session files. Projection
+   * newest first, enriching them from retained session files. Files indexed
+   * earlier are then checked once each for a goal cut before facet v17, within
+   * the same file and time budget. Projection
    * (file reads, redaction) runs outside the write lock; the batch commits in
    * one short transaction together with the processed-file markers, so a
    * failure leaves the batch to the next open. Also clears one batch of
@@ -230,17 +233,25 @@ export class FacetFtsStore {
   backfill(cacheDir: string): number {
     this.clearOrphanedUserText();
     const db = this.db;
-    const files = this.pendingFiles(cacheDir);
+    const { files, unindexed } = this.pendingFiles(cacheDir);
     if (!db || !files.length) return 0;
     const started = performance.now();
     const rows: FacetIndexFields[] = [];
+    const repairs: GoalRepair[] = [];
     const done: string[] = [];
     for (const file of files.slice(0, BACKFILL_MAX_FILES)) {
       if (done.length && performance.now() - started > BACKFILL_BUDGET_MS) break;
       done.push(file); // A file that cannot be projected is not retried forever.
       try {
-        const fields = projectFacet(readJsonFileLoose<unknown>(join(cacheDir, file)), { sidecarId: file.slice(0, -5) });
-        if (fields) rows.push(fields);
+        const raw = readJsonFileLoose<unknown>(join(cacheDir, file));
+        const sidecarId = file.slice(0, -5);
+        if (done.length <= unindexed) {
+          const fields = projectFacet(raw, { sidecarId });
+          if (fields) rows.push(fields);
+        } else {
+          const repair = projectGoalRepair(raw, sidecarId);
+          if (repair) repairs.push(repair);
+        }
       } catch (err) {
         debugLog(`facet-fts-store: backfill failed for ${file} (non-fatal):`, String(err));
       }
@@ -250,30 +261,38 @@ export class FacetFtsStore {
       db.transaction(() => {
         for (const fields of rows) writeRow(db, fields);
         for (const file of done) mark.run(file);
+        commitGoalChecks(db, repairs, done);
       }).immediate();
     } catch (err) {
       debugLog('facet-fts-store: backfill batch failed (non-fatal, retried on next open):', String(err));
       return 0;
     }
-    debugLog(`facet-fts-store: backfill indexed ${rows.length} of ${done.length} facets ` +
+    debugLog(`facet-fts-store: backfill indexed ${rows.length} and repaired ${repairs.length} of ${done.length} facets ` +
       `in ${Math.round(performance.now() - started)}ms; ${files.length - done.length} pending`);
     return rows.length;
   }
 
-  private pendingFiles(cacheDir: string): string[] {
-    if (!this.db) return [];
+  /**
+   * Work for backfill: the first `unindexed` files have never been indexed; the
+   * rest are indexed but not yet checked for a cut goal. Reads no file contents.
+   */
+  private pendingFiles(cacheDir: string): { files: string[]; unindexed: number } {
+    if (!this.db) return { files: [], unindexed: 0 };
     try {
       const files = readdirSync(cacheDir).filter((f) => f.endsWith('.json'));
-      if (!files.length) return [];
+      if (!files.length) return { files: [], unindexed: 0 };
       // Skip files already processed and sessions already indexed live at SessionEnd.
       const rows = this.db.prepare(`SELECT file FROM facets_backfilled
         UNION SELECT session_id || '.json' FROM facets_index`).all() as { file: string }[];
       const processed = new Set(rows.map((r) => r.file));
-      const pending = files.filter((f) => !processed.has(f));
-      return pending.map((file) => ({ file, mtime: mtimeMs(join(cacheDir, file)) }))
+      const checked = goalCheckedFiles(this.db);
+      const fresh = files.filter((f) => !processed.has(f))
+        .map((file) => ({ file, mtime: mtimeMs(join(cacheDir, file)) }))
         .sort((a, b) => b.mtime - a.mtime).map((p) => p.file);
+      const unchecked = files.filter((f) => processed.has(f) && !checked.has(f));
+      return { files: [...fresh, ...unchecked], unindexed: fresh.length };
     } catch {
-      return [];
+      return { files: [], unindexed: 0 };
     }
   }
 
