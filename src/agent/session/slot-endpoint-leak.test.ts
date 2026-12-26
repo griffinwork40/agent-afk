@@ -32,6 +32,8 @@ beforeEach(async () => {
   await new Promise<void>((r) => { server.listen(0, '127.0.0.1', r); });
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   vi.stubEnv('ANTHROPIC_API_KEY', GLOBAL_KEY);
+  vi.stubEnv('OPENAI_API_KEY', 'FAKE-OPENAI-KEY');
+  vi.stubEnv('AFK_OPENAI_BASE_URL', `${url}/openai`);
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
@@ -85,5 +87,24 @@ describe('startup slot credentials across a model switch', () => {
     await runTurns({ apiKey: SLOT_KEY }, ['large', 'sonnet'], undefined);
     expect(seen.map((s) => s.path)).toEqual(['/global/v1/messages', '/global/v1/messages']);
     expect(seen.every((s) => s.auth.includes(SLOT_KEY))).toBe(true);
+  }, 30_000);
+
+  it('keeps a slot key when switching to it from another provider family', async () => {
+    await runTurns({ baseUrl: `${url}/slot`, apiKey: SLOT_KEY }, ['gpt-4o', 'large']);
+    const slotTurn = seen.find((s) => s.path.startsWith('/slot'));
+    expect(slotTurn?.auth).toContain(SLOT_KEY);
+  }, 30_000);
+
+  it('keeps a key-only slot key on the session endpoint after a provider switch', async () => {
+    await runTurns({ apiKey: SLOT_KEY }, ['gpt-4o', 'large']);
+    const turn = seen.find((s) => s.path.startsWith('/global'));
+    expect(turn?.auth).toContain(SLOT_KEY);
+  }, 30_000);
+
+  it('never sends the ambient key to the session endpoint after a provider switch', async () => {
+    await runTurns({}, ['gpt-4o', 'sonnet']);
+    const turn = seen.find((s) => s.path.startsWith('/global'));
+    expect(turn).toBeDefined();
+    expect(turn?.auth).not.toContain(GLOBAL_KEY);
   }, 30_000);
 });

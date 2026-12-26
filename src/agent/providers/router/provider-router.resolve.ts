@@ -52,33 +52,16 @@ export function resolveInner(
   // model's family (never inherit another family's credential).
   if (provider.name !== startupFamily) innerConfig.apiKey = undefined;
   // The lookup can open a macOS keychain prompt, so skip it when unused.
-  // Track whether the key was already present (caller-provided) before the
-  // ambient lookup, so the local-endpoint guard below can distinguish them.
-  const hadKeyBeforeLookup = innerConfig.apiKey !== undefined;
-  if (!slotDecidesKey(model)) innerConfig.apiKey ??= deps.resolveApiKey(model);
+  // Skip it too for an Anthropic model on the session's own endpoint: the ambient
+  // key belongs to api.anthropic.com, and token-resolution.ts then uses
+  // AFK_LOCAL_API_KEY / 'local' (#6100). A caller or slot key is still honored.
+  const customAnthropicEndpoint = provider.name === 'anthropic' && Boolean(innerConfig.baseUrl);
+  if (!slotDecidesKey(model) && !customAnthropicEndpoint) innerConfig.apiKey ??= deps.resolveApiKey(model);
   if (innerConfig.apiKey === undefined) delete (innerConfig as { apiKey?: string }).apiKey;
 
   // Per-tier slot credentials (model-slots Stage 2) override when a slot
   // carries explicit provider/baseUrl/apiKey for the (possibly aliased) model.
   applySlotCredentials(innerConfig);
-
-  // Local-endpoint guard (#6100 case 1): when the Anthropic inner has a baseUrl
-  // (the session's own custom endpoint, e.g. AFK_LOCAL_BASE_URL — preserved by
-  // withoutStartupSlot because it is the session credential, not a startup-slot
-  // override) AND the key was injected solely by the ambient resolveApiKey lookup
-  // (i.e. the caller did not explicitly provide one), do NOT forward the global
-  // ANTHROPIC_API_KEY to that endpoint. token-resolution.ts documents that local
-  // mode uses config.apiKey → AFK_LOCAL_API_KEY → 'local'; a globally-resolved
-  // key placed here bypasses that rule and leaks a real credential to a
-  // self-hosted shim. A caller-provided key (hadKeyBeforeLookup) is intentional
-  // and kept: the user configured both baseUrl and apiKey deliberately.
-  if (
-    provider.name === 'anthropic' &&
-    typeof innerConfig.baseUrl === 'string' && innerConfig.baseUrl.length > 0 &&
-    !hadKeyBeforeLookup
-  ) {
-    delete (innerConfig as { apiKey?: string }).apiKey;
-  }
 
   // Identity = family + resolved endpoint(s) + resolved key. NUL-joined so no
   // value can collide across fields. In-memory only — never logged/persisted.
