@@ -277,6 +277,13 @@ describe('bashCheckoutDenial directory-state uncertainty', () => {
     '(false && cd src) || git -C .. status',
     // Real shell: `false` → cd skipped → `||` fires → git runs in subshell from own.
     'false && cd src || (git -C .. status)',
+    // The `cd` itself may not have run or may have failed, so a later `||` or `;`
+    // still has to consider the directory before it.
+    'true || echo x && false && cd src; git -C .. status',
+    'true || echo x && cd missing; git -C .. status',
+    'true || echo x && cd missing || git -C .. status',
+    'true || echo x && false && cd src || git -C .. status',
+    'true || cd src && cd sub && git -C ../.. status',
     // #6006: an unquoted substitution is an unknown part of its word, not a literal
     // directory name, and must not hide the command or option that follows it.
     'cd $(echo ..); git status', 'cd `echo ..`; git status', 'cd -- $(echo ..)',
