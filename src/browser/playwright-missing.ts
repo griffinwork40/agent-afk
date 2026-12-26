@@ -133,9 +133,14 @@ function flattenErrorText(err: unknown): string {
  * before falling through to the package-missing branch here. See
  * `src/http-client/scrape.ts` for the canonical usage pattern.
  *
- * **ERR_MODULE_NOT_FOUND refinement**: `ERR_MODULE_NOT_FOUND` and
- * `Cannot find package` are narrowed to messages that also contain "playwright"
- * to avoid misclassifying unrelated ESM module failures as Playwright issues.
+ * **ERR_MODULE_NOT_FOUND / Cannot find package refinement**: both hints are
+ * narrowed to messages that also contain "playwright" (case-insensitive) to
+ * avoid misclassifying unrelated ESM module failures as Playwright issues.
+ * `ERR_MODULE_NOT_FOUND` fires for ANY missing ESM package; `Cannot find
+ * package` is similarly generic and fires when Node resolves a package specifier
+ * that is absent from `node_modules`. Without the qualifier, a missing `sharp`
+ * or any other optional dependency on the render path would be misclassified as
+ * "Playwright package not installed".
  * `"Executable doesn't exist"` is not narrowed — it is Playwright-specific.
  */
 export function isPlaywrightMissing(err: unknown): boolean {
@@ -144,7 +149,7 @@ export function isPlaywrightMissing(err: unknown): boolean {
     if (!text.includes(hint)) return false;
     // Hints that match common Node.js module errors must also mention
     // "playwright" to avoid false positives from unrelated missing packages.
-    if (PLAYWRIGHT_QUALIFIED_HINTS.has(hint)) return text.includes('playwright');
+    if (PLAYWRIGHT_QUALIFIED_HINTS.has(hint)) return text.toLowerCase().includes('playwright');
     return true;
   });
 }
