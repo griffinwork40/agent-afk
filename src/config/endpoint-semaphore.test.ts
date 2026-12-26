@@ -75,6 +75,20 @@ describe('CountingSemaphore.acquire — pre-aborted signal (fast path)', () => {
   });
 });
 
+describe('CountingSemaphore.tryAcquire', () => {
+  it('claims a free slot, and refuses without queueing when full', async () => {
+    const sem = getEndpointSemaphore('http://localhost:11434/v1', 1)!;
+    expect(sem.tryAcquire()).toBe(true);
+    expect(sem.tryAcquire()).toBe(false);
+    const queued = sem.acquire();
+    sem.release(); // promotes the queued acquire(), not the refused try
+    await queued;
+    expect(sem.activeCount).toBe(1);
+    sem.release();
+    expect(sem.activeCount).toBe(0);
+  });
+});
+
 describe('withEndpointSemaphore', () => {
   it('runs fn directly when sem is null (no-op when unconfigured)', async () => {
     let called = false;

@@ -57,9 +57,9 @@ export const modelCompleteTool: AnthropicToolDef = {
         type: 'string',
         description:
           'Model to call: slot name, custom slot name, identity alias, or raw model id. ' +
-          'Default: the configured default model (AFK_MODEL, else `medium`). ' +
+          'Default: the configured default model (AFK_MODEL, else `large`). ' +
           'Passing "auto" explicitly is an error; only a configured default of "auto" ' +
-          '(e.g. AFK_MODEL=auto) is mapped to the medium slot.',
+          '(e.g. AFK_MODEL=auto) is mapped to the large slot.',
       },
       max_tokens: {
         type: 'number',

@@ -11,6 +11,7 @@ import { workspacePreflight, type WorkspacePreflight } from '../../workspace-pre
 import { createChildSkillExecutorFactory, createStubParentSession, type ChildProviderFactoryArgs } from '../nesting.js';
 import type { SkillExecutor } from '../skill-executor.js';
 import { executePluginSkill } from './fork-dispatch.js';
+import { GROUND_STATE_UNVERIFIED_HEADER } from './fork-result.js';
 import { observeShipFork } from './ship-preflight-shadow.js';
 import { waitFor } from '../../../__test-utils__/wait-for.js';
 
@@ -86,7 +87,7 @@ it('joins a real nested skill factory and lazy journal backfill without waiting 
     // Use the real executor's internals so the child sees the live journal parent.
     const internals = child!['internals']();
     const brief = await executePluginSkill(internals, 'ground-state', 'private-body', dir, 'private-args', call, true);
-    expect(brief).toEqual({ content: 'private-brief' });
+    expect(brief).toEqual({ content: `${GROUND_STATE_UNVERIFIED_HEADER}\n\nprivate-brief` });
     return { status: 'succeeded', message: { content: 'private-blocker' }, trace: { usage: { outputTokens: 8 } } };
   });
   const fork = vi.spyOn(SubagentManager.prototype, 'forkSubagent').mockResolvedValueOnce(ship).mockResolvedValueOnce(nested);
@@ -155,7 +156,7 @@ it('creates agent-framework dir with mode 0o700', async () => {
   const mkdirSpy = vi.mocked(fsp.mkdir);
   const h = fakeHandle(groundingId, async () => ({ status: 'succeeded', message: { content: 'ok' } }));
   vi.spyOn(SubagentManager.prototype, 'forkSubagent').mockResolvedValue(h);
-  expect(await ground()).toEqual({ content: 'ok' });
+  expect(await ground()).toEqual({ content: `${GROUND_STATE_UNVERIFIED_HEADER}\n\nok` });
   await waitFor(() => expect(mkdirSpy).toHaveBeenCalled());
   expect(mkdirSpy).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ recursive: true, mode: 0o700 }));
 });
@@ -164,7 +165,7 @@ it('contains telemetry path failures without touching the skill response', async
   const sink = vi.mocked(paths.getAgentFrameworkDir).mockImplementation(() => { throw new Error('no storage'); });
   const h = fakeHandle(groundingId, async () => ({ status: 'succeeded', message: { content: 'ok' } }));
   vi.spyOn(SubagentManager.prototype, 'forkSubagent').mockResolvedValue(h);
-  expect(await ground()).toEqual({ content: 'ok' });
+  expect(await ground()).toEqual({ content: `${GROUND_STATE_UNVERIFIED_HEADER}\n\nok` });
   await waitFor(() => expect(sink.mock.calls.length).toBeGreaterThanOrEqual(2));
   expect(h.teardown).toHaveBeenCalledOnce();
 });

@@ -20,6 +20,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { runAcpServer } from '../cli/commands/acp.server.js';
 import { bearerFromHeader, tokensMatch } from './auth.js';
 import { verifyAccessToken, isJwtShaped } from './auth-jwt.js';
+import { retryAfterSeconds, type FailedAuthLimiter } from './rate-limit.js';
 
 /** How often to send WebSocket ping frames (ms). */
 const PING_INTERVAL_MS = 30_000;
@@ -45,6 +46,28 @@ export interface WsTransportOptions {
    * Defaults to process.cwd() so WS sessions cannot escape the operator workspace.
    */
   allowedCwd?: string;
+  /**
+   * Shared per-IP limiter for failed bearer/JWT attempts. When supplied, a 429
+   * is returned (instead of 401) once the threshold is exceeded. The same
+   * instance is checked on the HTTP /api/* path so split-transport brute-force
+   * is counted against a single budget.
+   */
+  failedAuthLimiter?: FailedAuthLimiter;
+}
+
+function writeTooManyRequests(socket: Duplex, retryAfterMs: number): void {
+  socket.write(`HTTP/1.1 429 Too Many Requests\r\nRetry-After: ${retryAfterSeconds(retryAfterMs)}\r\n\r\n`);
+  socket.destroy();
+}
+
+/** Record a failed upgrade auth and reply 401, or 429 once the budget is spent. */
+function rejectUpgradeAuth(socket: Duplex, ip: string, limiter: FailedAuthLimiter | undefined): void {
+  if (limiter && !limiter.recordFailure(ip)) {
+    writeTooManyRequests(socket, limiter.retryAfterMs(ip));
+    return;
+  }
+  socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+  socket.destroy();
 }
 
 /**
@@ -54,7 +77,7 @@ export interface WsTransportOptions {
  * closes the WebSocket server. Call it from the HTTP server's `stop()` path.
  */
 export function wireWsTransport(options: WsTransportOptions): () => Promise<void> {
-  const { server, token, model, maxTurns = 0, jwtSecret } = options;
+  const { server, token, model, maxTurns = 0, jwtSecret, failedAuthLimiter } = options;
   const allowedCwd = options.allowedCwd ?? process.cwd();
   const log = options.log ?? ((line: string) => {
     process.stderr.write(line.endsWith('\n') ? line : `${line}\n`);
@@ -72,6 +95,16 @@ export function wireWsTransport(options: WsTransportOptions): () => Promise<void
   server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     const pathname = extractPathname(req.url);
     if (pathname !== '/ws') return;
+
+    // Budget is checked BEFORE the credential is evaluated: a locked-out IP gets
+    // 429 even with a correct token, so the response is not a guessing oracle.
+    // req.socket may be absent on synthetic requests; fall back like server.ts.
+    const ip = req.socket?.remoteAddress ?? 'unknown';
+    if (failedAuthLimiter?.isBlocked(ip)) {
+      log('[ws] upgrade rejected: failed-auth budget exhausted');
+      writeTooManyRequests(socket, failedAuthLimiter.retryAfterMs(ip));
+      return;
+    }
 
     const provided = bearerFromHeader(req.headers.authorization);
 
@@ -91,15 +124,13 @@ export function wireWsTransport(options: WsTransportOptions): () => Promise<void
     // as authenticateRequest (R1.9), now applied on the WS upgrade path too.
     if (!jwtAccepted && jwtSecret && provided && isJwtShaped(provided)) {
       log('[ws] upgrade rejected: JWT-shaped token failed verification');
-      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-      socket.destroy();
+      rejectUpgradeAuth(socket, ip, failedAuthLimiter);
       return;
     }
 
     if (!jwtAccepted && !tokensMatch(token, provided)) {
       log('[ws] upgrade rejected: invalid or missing bearer token');
-      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-      socket.destroy();
+      rejectUpgradeAuth(socket, ip, failedAuthLimiter);
       return;
     }
 

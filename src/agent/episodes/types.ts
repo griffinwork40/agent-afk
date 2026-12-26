@@ -25,5 +25,10 @@ export interface EpisodeRecord {
   openQuestions: string[];
   filesKey: string[];
   tags: string[];
+  /**
+   * Git branch checked out when the session started. Absent when unknown
+   * (detached HEAD, no repo, or a session with no recorded git head).
+   */
+  branch?: string;
   synthesizedAt: string;
 }

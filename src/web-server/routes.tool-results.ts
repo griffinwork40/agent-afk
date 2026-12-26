@@ -32,7 +32,6 @@ import type { ServerResponse } from 'node:http';
 import { findToolResultAsync, journalExistsAsync } from '../agent/journal/index.js';
 import { requireValidSessionId, sendJson } from './routes.js';
 import { toolResultToText } from './tool-result-text.js';
-import { errorMessage } from '../utils/errors.js';
 
 /**
  * Provider tool-call ids: Anthropic `toolu_…`, OpenAI `call_…`, plus the
@@ -78,7 +77,9 @@ export async function handleGetToolResult(res: ServerResponse, sessionId: string
   try {
     found = await findToolResultAsync(sessionId, toolUseId);
   } catch (error) {
-    sendJson(res, 500, { error: 'journal_read_failed', message: errorMessage(error) });
+    // Never reflect internal error details to the browser: log server-side only.
+    console.error('[web] tool result read failed:', error);
+    sendJson(res, 500, { error: 'journal_read_failed', message: 'An internal error occurred while reading the tool result.' });
     return;
   }
 

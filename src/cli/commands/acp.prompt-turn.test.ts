@@ -203,6 +203,29 @@ describe('runPromptTurn closes announced tool calls on every exit path', () => {
   });
 });
 
+describe('runPromptTurn session title', () => {
+  it('text from a failed turn does not leak into the title of the next one', async () => {
+    const real = await vi.importActual<typeof translate>('./acp.translate.js');
+    mTranslate.mockImplementation(real.translateOutputEvent);
+    mFinish.mockImplementation(real.finishTurn);
+    const content = (text: string) => ({ type: 'chunk', chunk: { type: 'content', content: text } }) as OutputEvent;
+    let calls = 0;
+    const { live } = makeLive(async function* () {
+      if (++calls === 1) {
+        yield content('Hello');
+        yield { type: 'error', error: new Error('boom') } as OutputEvent;
+        return;
+      }
+      yield content('The bug is fixed. Bye.');
+      yield { type: 'done', metadata: {} } as OutputEvent;
+    });
+    const { peer, sent } = makePeer();
+    await expect(runPromptTurn(live, 'x', { peer, log: () => {} })).rejects.toBeInstanceOf(AcpTurnFailed);
+    expect(await runPromptTurn(live, 'x', { peer, log: () => {} })).toBe('end_turn');
+    expect(JSON.stringify(sent)).toContain('"title":"The bug is fixed."');
+  });
+});
+
 describe('runPromptTurn turn cap', () => {
   it('answers max_turn_requests without starting a stream once the cap is reached', async () => {
     const { live } = makeLive(async function* () { yield { type: 'done' } as OutputEvent; });

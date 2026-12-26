@@ -13,6 +13,9 @@
  *   2. Count pass — evict oldest-first until at most `AFK_SESSION_MAX_COUNT`
  *      (default 3000) files remain.
  *
+ * Afterwards the session search index drops the user-turn excerpts of sessions
+ * whose sidecar is gone.
+ *
  * A 1-hour grace window protects files touched recently enough to belong to an
  * active or just-finished session. A stamp file throttles the sweep to at most
  * once every 6 hours.
@@ -23,8 +26,11 @@
 import { readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { pathExists } from '../utils/fs.js';
 import { join } from 'node:path';
-import { getSessionsDir } from '../paths.js';
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
+import { getMemoryDir, getSessionsDir } from '../paths.js';
 import { env } from '../config/env.js';
+import { FacetFtsStore } from './memory/facet-fts-store.js';
+import { CLEAR_BATCH_ROWS } from './memory/facet-fts-store.retention.js';
 import { sweepSessionDirs } from './session-sidecar-sweep.dirs.js';
 
 /** Minimum wall-clock gap between two sweeps. */
@@ -111,6 +117,21 @@ async function sweptRecently(root: string, now: number): Promise<boolean> {
 }
 
 // pathExists imported from utils/fs.js — shared async existence check.
+
+/**
+ * Delete the indexed user-turn excerpts of every session whose sidecar is gone.
+ * Never throws: FacetFtsStore swallows its failures, and whatever is missed here
+ * (for example, a locked index) is cleared by a later MemoryStore open.
+ */
+async function clearSweptExcerpts(): Promise<void> {
+  const index = new FacetFtsStore(getMemoryDir(), { busyTimeoutMs: 250 });
+  try {
+    // SQLite calls are synchronous, so let the running session in between batches.
+    while (index.clearOrphanedUserText() === CLEAR_BATCH_ROWS) await yieldToEventLoop();
+  } finally {
+    index.close();
+  }
+}
 
 /**
  * Sweep session sidecar files, evicting files that exceed the age bound,
@@ -276,6 +297,12 @@ export async function sweepSessionSidecars(opts?: SessionSweepOptions): Promise<
     }
 
     const remaining = sidecars.length - actuallyEvicted;
+
+    try {
+      await clearSweptExcerpts();
+    } catch {
+      // The index is additive; the sweep result stands.
+    }
 
     // Write the stamp so the next session start is a no-op.
     try {

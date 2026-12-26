@@ -47,6 +47,8 @@ import { env } from './env.js';
 export interface EndpointSemaphore {
   /** Block until a slot is available, then claim it. */
   acquire(signal?: AbortSignal): Promise<void>;
+  /** Claim a slot only if one is free right now; never queues. */
+  tryAcquire(): boolean;
   /** Release one slot. Must be called exactly once per successful `acquire()`. */
   release(): void;
   /** Current number of active holders (for observability / tests). */
@@ -63,6 +65,12 @@ class CountingSemaphore implements EndpointSemaphore {
 
   get activeCount(): number {
     return this._activeCount;
+  }
+
+  tryAcquire(): boolean {
+    if (this._activeCount >= this.limit) return false;
+    this._activeCount += 1;
+    return true;
   }
 
   acquire(signal?: AbortSignal): Promise<void> {

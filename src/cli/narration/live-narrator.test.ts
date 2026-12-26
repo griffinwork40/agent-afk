@@ -244,7 +244,7 @@ describe('fire() null-completer and throw accounting', () => {
     const narrator = createLiveNarrator({
       enabled: () => true,
       getModel: () => ({ model: 'claude-3-haiku-20240307' }),
-      createCompleter: () => ({ resolveComplete: () => null, closeAll: () => {} }),
+      createCompleter: () => ({ resolveComplete: () => null }),
       now: () => turnStartedAt + NARRATE_MIN_TURN_MS + 1,
       onError,
     });
@@ -261,7 +261,6 @@ describe('fire() null-completer and throw accounting', () => {
       getModel: () => ({ model: 'claude-3-haiku-20240307' }),
       createCompleter: () => ({
         resolveComplete: () => { throw new Error('no provider'); },
-        closeAll: () => {},
       }),
       now: () => turnStartedAt + NARRATE_MIN_TURN_MS + 1,
       onError,

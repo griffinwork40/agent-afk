@@ -99,16 +99,16 @@ export function explicitProviderHints(
  *
  * Precedence: `AFK_MODEL` (canonical) → `CLAUDE_MODEL` (legacy alias) →
  * project `afk.config.json` `model` → user `afk.config.json` `model` →
- * `'medium'` (default). Delegates to {@link resolveDefaultModel}, the single
+ * `'large'` (default). Delegates to {@link resolveDefaultModel}, the single
  * side-effect-free resolver shared with `afk config`, `/config`, the web
  * config route and `model_complete`, so every surface agrees on what the JSON
- * `model` key means. Defaulting to the `medium` capability TIER (not the fixed
- * `'sonnet'` identity alias) is deliberate: a user who rebinds
- * `AFK_MODEL_MEDIUM` / `models.medium` changes the default session model, while
- * an unconfigured install still resolves `medium` → Claude Sonnet. The return
+ * `model` key means. Defaulting to the `large` capability TIER (not the fixed
+ * `'opus'` identity alias) is deliberate: a user who rebinds
+ * `AFK_MODEL_LARGE` / `models.large` changes the default session model, while
+ * an unconfigured install still resolves `large` → Claude Opus. The return
  * value is a bare `AgentModelInput` — tier aliases, Claude identity handles, and
  * any provider-native id all pass through untouched to the downstream resolver.
- * An empty env var falls through to the JSON tiers (as before, to `'medium'`).
+ * An empty env var falls through to the JSON tiers (then to `'large'`).
  */
 export function getModel(): AgentModelInput {
   return resolveDefaultModel().value;
