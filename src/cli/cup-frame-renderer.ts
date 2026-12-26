@@ -222,9 +222,9 @@ export class CupFrameRenderer {
     // erasing its tail, so split-write prefixes never blank surviving rows.
     // hardWrapToWidth bounds physical rows by display cells. At full width the
     // cursor has pending wrap; EL0 there can erase the last (possibly wide) glyph.
-    // Do not reset SGR: unclosed/cross-row styles must continue onto later text.
-    // Their erased tails intentionally use the ENDING background, not the old
-    // erase-first STARTING background. Printable graphemes with closed SGR
+    // Do not reset SGR here: wrap-ansi 11 closes open styles before each newline
+    // and reopens them on the next row, so a styled row's erased tail uses the
+    // default background. Only styles still open at the end of the text carry on. Printable graphemes with closed SGR
     // styles remain cell-identical; row controls/non-SGR escapes are stripped.
     // Blank rows (including shrink pads) still get EL0 from column 1, clearing
     // any external committed-band paint in the footprint without a row cache.

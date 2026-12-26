@@ -222,14 +222,14 @@ describe('paint-over hazards and old-order equivalence', () => {
     } finally { term.dispose(); }
   });
 
-  it('records unclosed background policy: erase with ending attributes, preserve continuation', async () => {
+  it('closes a background at each newline: erased tail is default, next row reopens it', async () => {
     const { render } = setup(16, 8);
     const term = terminal(16, 8);
     try {
       await write(term, render('\x1b[41mred\nnext\x1b[49m', 6));
       expect(textRows(term).slice(4, 6)).toEqual(['red', 'next']);
       expect(term.buffer.active.getLine(4)?.getCell(0)?.getBgColor()).toBe(1);
-      expect(term.buffer.active.getLine(4)?.getCell(12)?.getBgColor()).toBe(1);
+      expect(term.buffer.active.getLine(4)?.getCell(12)?.isBgDefault()).toBe(true);
       expect(term.buffer.active.getLine(5)?.getCell(0)?.getBgColor()).toBe(1);
       expect(term.buffer.active.getLine(5)?.getCell(12)?.isBgDefault()).toBe(true);
     } finally { term.dispose(); }
