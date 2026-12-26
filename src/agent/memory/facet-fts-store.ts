@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { configureSqliteConnection } from '../storage/sqlite.js';
 import { readJsonFileLoose } from '../../utils/json-file.js';
 import { debugLog } from '../../utils/debug.js';
-import { projectFacet, type FacetIndexFields } from './memory-store.facet-index.js';
+import { projectFacet, projectGoalRepair, type FacetIndexFields, type GoalRepair } from './memory-store.facet-index.js';
+import { commitGoalChecks, goalCheckedFiles } from './facet-fts-store.goal-repair.js';
 import { clearOrphanedUserText } from './facet-fts-store.retention.js';
 import { sanitizeFtsQuery } from './memory-store.fts.js';
 import type { MemorySearchResult } from './types.js';
@@ -20,16 +21,7 @@ import type { MemorySearchResult } from './types.js';
 // destroyed. Abandoned files (including the unversioned v1/v2
 // `facets-fts.db`) are left in place: they are user data that an older
 // binary may still be using, and deleting them is not this store's call.
-// v4: re-indexes every cached facet whose facet_version < 17, so goals that
-// were silently cut at 1,000 characters (#6020/#6089) are replaced with the
-// full text. Because this is a new file, all sessions are re-backfilled from
-// scratch and the stale-goal check runs on every pending file.
-const FACET_FTS_SCHEMA_VERSION = 4;
-
-// Cached facets produced before this facet version stored goals truncated to
-// 1,000 characters. Re-derive (re-project) any cached facet below this floor
-// even when its session_id is already in the index.
-const MIN_FACET_VERSION_FOR_FULL_GOAL = 17;
+const FACET_FTS_SCHEMA_VERSION = 3;
 const FACET_FTS_DB_FILE = `facets-fts.v${FACET_FTS_SCHEMA_VERSION}.db`;
 
 // Upper bounds on the rebuild work done by any single open. The constructor of
@@ -111,24 +103,12 @@ const UPDATE_OUTCOME_SQL = `
   UPDATE facets_index SET outcome_text = ?, sources = sources | 1 WHERE session_id = ?
 `;
 
-// A re-projection of a pre-v17 cached facet may be blocked by the sources guard
-// (the existing row was indexed live with sources=2 while the re-projection has
-// sources=0 because the sidecar is gone). In that case, update only the goal
-// field — that is the only column that was truncated before v17.
-const UPDATE_GOAL_SQL = `
-  UPDATE facets_index SET underlying_goal = ? WHERE session_id = ?
-`;
-
-function writeRow(db: BetterSqlite3.Database, f: FacetIndexFields, upgradeGoal = false): void {
+function writeRow(db: BetterSqlite3.Database, f: FacetIndexFields): void {
   const sources = f.sources ?? 0;
   const { changes } = db.prepare(UPSERT_SQL).run(f.session_id, f.start_time ?? null, f.brief_summary,
     f.underlying_goal, f.primary_success, f.decisions, f.cwd ?? '', f.extra_text ?? '',
     f.outcome_text ?? '', sources, f.user_text ?? '', f.user_text ? f.sidecar_id ?? null : null);
   if (!changes && sources & 1) db.prepare(UPDATE_OUTCOME_SQL).run(f.outcome_text ?? '', f.session_id);
-  // When the full upsert was blocked by the sources guard (the existing row was
-  // indexed live and is richer), still patch the goal — the only field truncated
-  // before facet_version 17. This is a no-op for sessions already on v17.
-  if (!changes && upgradeGoal) db.prepare(UPDATE_GOAL_SQL).run(f.underlying_goal, f.session_id);
 }
 
 function initializeSchema(db: BetterSqlite3.Database): void {
@@ -240,7 +220,9 @@ export class FacetFtsStore {
 
   /**
    * Index a bounded batch of cached facets this file has not yet processed,
-   * newest first, enriching them from retained session files. Projection
+   * newest first, enriching them from retained session files. Files indexed
+   * earlier are then checked once each for a goal cut before facet v17, within
+   * the same file and time budget. Projection
    * (file reads, redaction) runs outside the write lock; the batch commits in
    * one short transaction together with the processed-file markers, so a
    * failure leaves the batch to the next open. Also clears one batch of
@@ -251,24 +233,24 @@ export class FacetFtsStore {
   backfill(cacheDir: string): number {
     this.clearOrphanedUserText();
     const db = this.db;
-    const files = this.pendingFiles(cacheDir);
+    const { files, unindexed } = this.pendingFiles(cacheDir);
     if (!db || !files.length) return 0;
     const started = performance.now();
     const rows: FacetIndexFields[] = [];
-    const upgradeGoalSet = new Set<string>(); // session_ids that need goal-only patch if full upsert is blocked
+    const repairs: GoalRepair[] = [];
     const done: string[] = [];
     for (const file of files.slice(0, BACKFILL_MAX_FILES)) {
       if (done.length && performance.now() - started > BACKFILL_BUDGET_MS) break;
       done.push(file); // A file that cannot be projected is not retried forever.
       try {
         const raw = readJsonFileLoose<unknown>(join(cacheDir, file));
-        const ver = typeof raw === 'object' && raw !== null
-          ? (raw as Record<string, unknown>)['facet_version'] : undefined;
-        const isStaleGoal = typeof ver === 'number' && ver < MIN_FACET_VERSION_FOR_FULL_GOAL;
-        const fields = projectFacet(raw, { sidecarId: file.slice(0, -5) });
-        if (fields) {
-          rows.push(fields);
-          if (isStaleGoal) upgradeGoalSet.add(fields.session_id);
+        const sidecarId = file.slice(0, -5);
+        if (done.length <= unindexed) {
+          const fields = projectFacet(raw, { sidecarId });
+          if (fields) rows.push(fields);
+        } else {
+          const repair = projectGoalRepair(raw, sidecarId);
+          if (repair) repairs.push(repair);
         }
       } catch (err) {
         debugLog(`facet-fts-store: backfill failed for ${file} (non-fatal):`, String(err));
@@ -277,43 +259,40 @@ export class FacetFtsStore {
     try {
       const mark = db.prepare('INSERT OR IGNORE INTO facets_backfilled (file) VALUES (?)');
       db.transaction(() => {
-        for (const fields of rows) writeRow(db, fields, upgradeGoalSet.has(fields.session_id));
+        for (const fields of rows) writeRow(db, fields);
         for (const file of done) mark.run(file);
+        commitGoalChecks(db, repairs, done);
       }).immediate();
     } catch (err) {
       debugLog('facet-fts-store: backfill batch failed (non-fatal, retried on next open):', String(err));
       return 0;
     }
-    debugLog(`facet-fts-store: backfill indexed ${rows.length} of ${done.length} facets ` +
+    debugLog(`facet-fts-store: backfill indexed ${rows.length} and repaired ${repairs.length} of ${done.length} facets ` +
       `in ${Math.round(performance.now() - started)}ms; ${files.length - done.length} pending`);
     return rows.length;
   }
 
-  private pendingFiles(cacheDir: string): string[] {
-    if (!this.db) return [];
+  /**
+   * Work for backfill: the first `unindexed` files have never been indexed; the
+   * rest are indexed but not yet checked for a cut goal. Reads no file contents.
+   */
+  private pendingFiles(cacheDir: string): { files: string[]; unindexed: number } {
+    if (!this.db) return { files: [], unindexed: 0 };
     try {
       const files = readdirSync(cacheDir).filter((f) => f.endsWith('.json'));
-      if (!files.length) return [];
-      // Skip files already processed and sessions already indexed live at SessionEnd,
-      // UNLESS the cached facet predates the full-goal fix (facet_version < 17). In
-      // that case re-project the file so the index gets the untruncated goal text.
-      // If the file no longer exists (swept after indexing), the old row is kept as-is
-      // — this check only re-processes files that are still on disk.
+      if (!files.length) return { files: [], unindexed: 0 };
+      // Skip files already processed and sessions already indexed live at SessionEnd.
       const rows = this.db.prepare(`SELECT file FROM facets_backfilled
         UNION SELECT session_id || '.json' FROM facets_index`).all() as { file: string }[];
       const processed = new Set(rows.map((r) => r.file));
-      const pending = files.filter((f) => {
-        if (!processed.has(f)) return true;
-        // Re-include already-processed files whose cached facet has a stale goal.
-        const raw = readJsonFileLoose<unknown>(join(cacheDir, f));
-        const ver = typeof raw === 'object' && raw !== null
-          ? (raw as Record<string, unknown>)['facet_version'] : undefined;
-        return typeof ver === 'number' && ver < MIN_FACET_VERSION_FOR_FULL_GOAL;
-      });
-      return pending.map((file) => ({ file, mtime: mtimeMs(join(cacheDir, file)) }))
+      const checked = goalCheckedFiles(this.db);
+      const fresh = files.filter((f) => !processed.has(f))
+        .map((file) => ({ file, mtime: mtimeMs(join(cacheDir, file)) }))
         .sort((a, b) => b.mtime - a.mtime).map((p) => p.file);
+      const unchecked = files.filter((f) => processed.has(f) && !checked.has(f));
+      return { files: [...fresh, ...unchecked], unindexed: fresh.length };
     } catch {
-      return [];
+      return { files: [], unindexed: 0 };
     }
   }
 

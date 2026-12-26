@@ -153,7 +153,7 @@ describe('createFacetSessionEndHook', () => {
     mockDerive.mockReset();
     mockDerive.mockReturnValue({ session_id: 'locked-end', brief_summary: 'locked' } as ReturnType<typeof getOrDeriveFacet>);
     new MemoryStore().close(); // Create the index schema.
-    const lock = new Database(join(getMemoryDir(), 'facets-fts.v4.db'));
+    const lock = new Database(join(getMemoryDir(), 'facets-fts.v3.db'));
     lock.exec('BEGIN IMMEDIATE');
     try {
       const started = Date.now();
@@ -170,12 +170,12 @@ describe('createFacetSessionEndHook', () => {
     mockDerive.mockReturnValue({ session_id: 'no-index', brief_summary: 'x' } as ReturnType<typeof getOrDeriveFacet>);
     const memoryDir = getMemoryDir();
     mkdirSync(memoryDir, { recursive: true });
-    rmSync(join(memoryDir, 'facets-fts.v4.db'), { force: true });
-    mkdirSync(join(memoryDir, 'facets-fts.v4.db'), { recursive: true });
+    rmSync(join(memoryDir, 'facets-fts.v3.db'), { force: true });
+    mkdirSync(join(memoryDir, 'facets-fts.v3.db'), { recursive: true });
     try {
       expect(() => createFacetSessionEndHook()(endCtx({ sessionId: 'no-index' }))).not.toThrow();
     } finally {
-      rmSync(join(memoryDir, 'facets-fts.v4.db'), { recursive: true, force: true });
+      rmSync(join(memoryDir, 'facets-fts.v3.db'), { recursive: true, force: true });
     }
   });
 

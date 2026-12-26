@@ -227,3 +227,20 @@ export function stripPreamble(text: string): string {
 export function stripPreDrainPreamble(text: string): string {
   return isPreDrainPreamble(text) ? (extractPreDrainUserContent(text) ?? text) : text;
 }
+
+/**
+ * The first real user message of a session sidecar, skipping pure-boilerplate
+ * records (e.g. `[placeholder-prevent]` harness directives) rather than falling
+ * back to raw harness text (#4586). Sidecar turns hold the caller's own text,
+ * recorded before the drain. Shared by facet derivation and the session index,
+ * so both name the same goal.
+ */
+export function extractFirstPrompt(turns: ReadonlyArray<{ user?: string }> | undefined): string {
+  for (const turn of turns ?? []) {
+    const raw = turn.user ?? '';
+    if (!raw) continue;
+    const stripped = isPreDrainPreamble(raw) ? extractPreDrainUserContent(raw) : raw;
+    if (stripped) return stripped;
+  }
+  return '';
+}
