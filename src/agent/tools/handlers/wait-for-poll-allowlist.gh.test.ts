@@ -1,9 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { evaluateCommand } from './wait-for-conditions.js';
 import { ghApiReason } from './wait-for-poll-allowlist.gh.js';
 
-vi.mock('node:child_process', () => ({ execSync: vi.fn() }));
+vi.mock('node:child_process', async () => {
+  const { fakeSpawnChild } = await import('./__test-utils__/fake-spawn-child.js');
+  return { spawn: vi.fn(() => fakeSpawnChild()) };
+});
+// Pin the POSIX call shape so spawn's first argument is the command on every OS.
+vi.mock('../../../utils/resolve-shell.js', () => ({ resolveShell: () => ({ shell: true }) }));
 
 // PR #5956 review: `['api', null]` admitted every `gh api` call, and gh switches
 // to POST as soon as any request parameter is present. These run the REAL
@@ -11,7 +16,6 @@ vi.mock('node:child_process', () => ({ execSync: vi.fn() }));
 describe('wait_for gh api flag allowlist', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(execSync).mockReturnValue(Buffer.from(''));
   });
 
   it.each([
@@ -25,11 +29,11 @@ describe('wait_for gh api flag allowlist', () => {
     'gh api repos/o/r -X GET',
     'gh api repos/o/r --method=GET',
     'gh api repos/o/r --method get',
-  ])('executes read-only gh api poll: %s', (command) => {
-    const result = evaluateCommand({ type: 'command', command });
+  ])('executes read-only gh api poll: %s', async (command) => {
+    const result = await evaluateCommand({ type: 'command', command });
     expect(result.data?.['blocked']).toBeUndefined();
     expect(result.met).toBe(true);
-    expect(execSync).toHaveBeenCalled();
+    expect(spawn).toHaveBeenCalled();
   });
 
   it.each([
@@ -60,11 +64,11 @@ describe('wait_for gh api flag allowlist', () => {
     'gh api https://api.github.com/graphql',
     // unknown flag fails closed
     'gh api repos/o/r --allow-escape-sequences',
-  ])('refuses mutating or unknown gh api form: %s', (command) => {
-    const result = evaluateCommand({ type: 'command', command });
+  ])('refuses mutating or unknown gh api form: %s', async (command) => {
+    const result = await evaluateCommand({ type: 'command', command });
     expect(result.met).toBe(false);
     expect(result.data?.['blocked']).toBe(true);
-    expect(execSync).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
   });
 
   it('names the method in the refusal reason', () => {
@@ -79,7 +83,6 @@ describe('wait_for gh api flag allowlist', () => {
 describe('wait_for gh watch/web and workflow run refusals', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(execSync).mockReturnValue(Buffer.from(''));
   });
 
   it.each([
@@ -91,20 +94,20 @@ describe('wait_for gh watch/web and workflow run refusals', () => {
     'gh pr view 123 -w',
     'gh run view 123 --web',
     'gh repo view o/r -w',
-  ])('refuses: %s', (command) => {
-    const result = evaluateCommand({ type: 'command', command });
+  ])('refuses: %s', async (command) => {
+    const result = await evaluateCommand({ type: 'command', command });
     expect(result.met).toBe(false);
     expect(result.data?.['blocked']).toBe(true);
-    expect(execSync).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
   });
 
   it.each([
     'gh run list -w ci.yml --limit 1 --json status',
     'gh workflow view ci.yml',
-  ])('still allows: %s', (command) => {
-    const result = evaluateCommand({ type: 'command', command });
+  ])('still allows: %s', async (command) => {
+    const result = await evaluateCommand({ type: 'command', command });
     expect(result.data?.['blocked']).toBeUndefined();
-    expect(execSync).toHaveBeenCalled();
+    expect(spawn).toHaveBeenCalled();
   });
 });
 
@@ -112,27 +115,26 @@ describe('wait_for gh watch/web and workflow run refusals', () => {
 describe('wait_for gh api method-override header refusal', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(execSync).mockReturnValue(Buffer.from(''));
   });
 
   it.each([
     'gh api repos/o/r -H "X-HTTP-Method-Override: POST"',
     'gh api repos/o/r --header "X-HTTP-Method-Override: DELETE"',
     'gh api repos/o/r -H "x-http-method-override: PATCH"',
-  ])('refuses method-override header: %s', (command) => {
-    const result = evaluateCommand({ type: 'command', command });
+  ])('refuses method-override header: %s', async (command) => {
+    const result = await evaluateCommand({ type: 'command', command });
     expect(result.met).toBe(false);
     expect(result.data?.['blocked']).toBe(true);
-    expect(execSync).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
   });
 
   it.each([
     'gh api repos/o/r -H "Accept: application/vnd.github+json"',
     'gh api repos/o/r --header "Authorization: bearer token"',
-  ])('still allows safe headers: %s', (command) => {
-    const result = evaluateCommand({ type: 'command', command });
+  ])('still allows safe headers: %s', async (command) => {
+    const result = await evaluateCommand({ type: 'command', command });
     expect(result.data?.['blocked']).toBeUndefined();
-    expect(execSync).toHaveBeenCalled();
+    expect(spawn).toHaveBeenCalled();
   });
 });
 
@@ -140,7 +142,6 @@ describe('wait_for gh api method-override header refusal', () => {
 describe('wait_for gh api graphql fragment bypass', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(execSync).mockReturnValue(Buffer.from(''));
   });
 
   it.each([
@@ -148,11 +149,11 @@ describe('wait_for gh api graphql fragment bypass', () => {
     'gh api https://api.github.com/graphql#fragment',
     'gh api /graphql#',
     'gh api graphql#fragment',
-  ])('refuses graphql endpoint with fragment: %s', (command) => {
-    const result = evaluateCommand({ type: 'command', command });
+  ])('refuses graphql endpoint with fragment: %s', async (command) => {
+    const result = await evaluateCommand({ type: 'command', command });
     expect(result.met).toBe(false);
     expect(result.data?.['blocked']).toBe(true);
-    expect(execSync).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
   });
 });
 
@@ -160,7 +161,6 @@ describe('wait_for gh api graphql fragment bypass', () => {
 describe('wait_for gh global -R/--repo flag', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(execSync).mockReturnValue(Buffer.from(''));
   });
 
   it.each([
@@ -168,20 +168,20 @@ describe('wait_for gh global -R/--repo flag', () => {
     'gh --repo o/r pr view 1',
     'gh --repo=o/r run view 123 --json status',
     'gh -R o/r issue list --json number',
-  ])('allows global repo flag: %s', (command) => {
-    const result = evaluateCommand({ type: 'command', command });
+  ])('allows global repo flag: %s', async (command) => {
+    const result = await evaluateCommand({ type: 'command', command });
     expect(result.data?.['blocked']).toBeUndefined();
-    expect(execSync).toHaveBeenCalled();
+    expect(spawn).toHaveBeenCalled();
   });
 
   it.each([
     'gh -R o/r run watch 123',
     'gh --repo o/r workflow run deploy.yml',
     'gh -R o/r pr checks 1 --watch',
-  ])('still refuses disallowed commands with global repo flag: %s', (command) => {
-    const result = evaluateCommand({ type: 'command', command });
+  ])('still refuses disallowed commands with global repo flag: %s', async (command) => {
+    const result = await evaluateCommand({ type: 'command', command });
     expect(result.met).toBe(false);
     expect(result.data?.['blocked']).toBe(true);
-    expect(execSync).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
   });
 });
