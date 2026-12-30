@@ -15,8 +15,8 @@
  * pierce" and "a different root that must still win" is EQUALITY, never prefix.
  * The carve-out exists to reach `<afkHome>/config/mcp.json` through the denied
  * `<afkHome>/config` root, so that root is excluded from the gate by exact
- * match. A root that merely CONTAINS the relocated home — `~/.ssh` when
- * `AFK_HOME=~/.ssh/afk` — is a prefix, not an equal, so it stays in the gate and
+ * match. A root that merely CONTAINS the relocated home — `~/.aws` when
+ * `AFK_HOME=~/.aws/afk` — is a prefix, not an equal, so it stays in the gate and
  * still denies. Using prefix matching for the exclusion would re-open the hole;
  * using equality for the gate itself would miss it.
  *
@@ -32,9 +32,8 @@
  * Platform-aware prefix-or-equal containment. `relative` avoids hard-coding
  * `/`, which would silently disable nested-root checks on Windows.
  */
-import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
-import { isCaseInsensitiveFs } from '../fs-case.js';
 import { safeRealpath } from './write-denylist.js';
 
 function isUnderRoot(candidate: string, root: string): boolean {
@@ -70,19 +69,18 @@ export function gateDerivedCarveOuts(
  * `piercedSource`.
  *
  * This is what makes the gate per-entry rather than one shared set for every
- * carve-out. `~/.ssh` and `~/.afk/config` are different sources, so excluding
+ * carve-out. `~/.aws` and `~/.afk/config` are different sources, so excluding
  * one for a given entry never exempts the other — a carve-out that pierces
- * `~/.afk/config` still gets caught by the `~/.ssh` root (and vice versa) if
- * it happens to resolve underneath it (#815 review: a single shared exclusion
- * set silently dropped the `.ssh/config` / `.ssh/known_hosts` carve-outs
- * because it only ever excluded `~/.afk/config`).
+ * `~/.afk/config` still gets caught by the `~/.aws` root if it happens to
+ * resolve underneath it (#815 review: a single shared exclusion set silently
+ * drops every carve-out that pierces a different root).
  *
  * `piercedSource` of `undefined` (no mapping for this carve-out) excludes
  * nothing, so an unmapped entry is gated by every root — fails CLOSED rather
  * than silently going ungated.
  *
- * Invariant: on win32, BUILTIN_READ_DENYLIST contains BOTH a forward-slash
- * `${HOME}/.ssh` entry and a backslash `${USERPROFILE}\\.ssh` entry. Their
+ * Invariant: on win32, BUILTIN_READ_DENYLIST can hold BOTH a forward-slash
+ * `${HOME}/.aws` entry and a backslash `${USERPROFILE}\\.aws` entry. Their
  * source strings differ but they resolve to the SAME root. A source-only
  * filter would retain the USERPROFILE duplicate as a gate root and silently
  * drop the carve-out it is meant to pierce. Deduplicating by resolved root
@@ -111,12 +109,9 @@ function gateRootsExcludingSource(
 
 /**
  * Maps each static `READ_ALLOWLIST_REL` entry (read-denylist.ts) to the exact
- * builtin denylist source string it is carved out of. `.ssh/config` and
- * `.ssh/known_hosts` pierce a DIFFERENT root than `.afk/config/mcp.json`, so
- * each needs its own exclusion via {@link gateRootsExcludingSource} — a
- * single shared exclusion set is what regressed the ssh carve-outs (#815
- * review). An entry with no mapping here is gated by every builtin root
- * (fails closed): the "every READ_ALLOWLIST_REL entry stays allowed" test in
+ * builtin denylist source string it is carved out of, so each entry gets its
+ * own exclusion via {@link gateRootsExcludingSource} (#815 review). An entry
+ * with no mapping here is gated by every builtin root (fails closed): the "every READ_ALLOWLIST_REL entry stays allowed" test in
  * the sibling test file would catch the omission before it could ship.
  *
  * Spelled here (not read-denylist.ts) so this module owns the full gate
@@ -125,7 +120,7 @@ function gateRootsExcludingSource(
  */
 // Invariant: these values must be byte-equal to the corresponding SOURCE
 // strings in BUILTIN_READ_DENYLIST (read-denylist.ts). That list builds
-// sources as `${HOME}/.ssh` where HOME = safeRealpath(homedir()). Using raw
+// sources as `${HOME}/.afk/config` where HOME = safeRealpath(homedir()). Using raw
 // homedir() here silently breaks the source-identity match on Windows when
 // safeRealpath changes drive-letter casing (e.g. d:\ → D:\), causing
 // gateRootsExcludingSource to retain the very root the carve-out is meant
@@ -134,8 +129,6 @@ const HOME = safeRealpath(homedir());
 const CARVEOUT_PIERCED_SOURCE: Readonly<Record<string, string>> = {
   '.afk/config/mcp.json': `${HOME}/.afk/config`,
   '.afk/config/schedules.json': `${HOME}/.afk/config`,
-  '.ssh/config': `${HOME}/.ssh`,
-  '.ssh/known_hosts': `${HOME}/.ssh`,
 };
 
 /**
@@ -145,7 +138,7 @@ const CARVEOUT_PIERCED_SOURCE: Readonly<Record<string, string>> = {
  *
  * @param entries Paired (not two parallel arrays) so read-denylist.ts can
  *   hand over both derivations together: `rel` is the
- *   {@link CARVEOUT_PIERCED_SOURCE} lookup key (e.g. `.ssh/config`); `resolved`
+ *   {@link CARVEOUT_PIERCED_SOURCE} lookup key (e.g. `.afk/config/mcp.json`); `resolved`
  *   is that same entry already resolved the way `isReadDenied` compares it.
  *   This module never needs its own resolver.
  */
@@ -159,64 +152,4 @@ export function gateStaticCarveOuts(
       gateRootsExcludingSource(resolvedBuiltinEntries, CARVEOUT_PIERCED_SOURCE[rel]),
     ),
   );
-}
-
-/**
- * Gate the SSH public-key PATTERN carve-out (read-denylist.ts) and return the
- * resolved directory whose direct `*.pub` children it opens, or `undefined`
- * when the carve-out must not apply.
- *
- * `piercedSource` is the exact BUILTIN_READ_DENYLIST source string for
- * `~/.ssh` (provenance, never a resolved path — see the module contract).
- * Invariant: same per-entry provenance rule as {@link gateStaticCarveOuts} —
- * every builtin root except that source itself (plus every derived
- * AFK_HOME config root) gates the pattern. If the resolved ssh dir sits at or
- * under any of those (a `~/.ssh` symlinked into `~/.gnupg`, an AFK config dir
- * that canonicalizes to `~/.ssh`), the pattern is dropped entirely: it fails
- * CLOSED rather than opening `.pub` names inside some other floor. A missing
- * `~/.ssh` source (unmapped) excludes nothing, so it also fails closed.
- */
-export function gateSshPubKeyDir(
-  resolvedBuiltinEntries: readonly { source: string; root: string }[],
-  derivedRoots: readonly string[],
-  piercedSource: string,
-): string | undefined {
-  const ssh = resolvedBuiltinEntries.find(({ source }) => source === piercedSource);
-  if (ssh === undefined) return undefined;
-  const gateRoots = [
-    ...gateRootsExcludingSource(resolvedBuiltinEntries, piercedSource),
-    ...derivedRoots,
-  ];
-  return gateDerivedCarveOuts([ssh.root], gateRoots).length === 1 ? ssh.root : undefined;
-}
-
-/**
- * Whether `real` (ALREADY symlink-resolved) is an SSH public key the pattern
- * carve-out opens: a DIRECT child of `sshDir` whose basename ends in `.pub`
- * and is not the bare `.pub`.
- *
- * Contract: callers MUST pass the fully dereferenced path. That is what makes
- * the pattern symlink-safe — `~/.ssh/foo.pub -> id_rsa` resolves to
- * `~/.ssh/id_rsa`, which fails the suffix test and stays denied.
- *
- * Win32 portability: NTFS is case-insensitive, so `safeRealpath` on a
- * non-existent leaf (the file exists as `foo.pub` but the resolved dirname may
- * carry OS-canonical casing) can differ from the `sshDir` the caller built
- * with `path.join`. The strict `===` then silently returns false on Windows CI
- * even when the paths name the same directory. We fall back to a
- * case-insensitive comparison when the filesystem under `sshDir` is
- * case-insensitive (`isCaseInsensitiveFs`), which is the common NTFS case.
- * Over-blocking (false) is safe; under-blocking (false positive allow) is not
- * — so indeterminate probes fold to case-insensitive (the deny-more direction).
- */
-export function isSshPubKeyChild(real: string, sshDir: string): boolean {
-  const name = basename(real);
-  if (name.length <= '.pub'.length || !name.endsWith('.pub')) return false;
-  const parent = dirname(real);
-  if (parent === sshDir) return true;
-  // Case-insensitive fallback for win32 / NTFS: equality via lowercasing only
-  // when the filesystem is confirmed case-insensitive. We need EQUALITY (not
-  // containment), so we check both directions explicitly rather than calling
-  // pathIsWithin (which is an ancestor-or-equal check, not pure equality).
-  return isCaseInsensitiveFs(sshDir) && parent.toLowerCase() === sshDir.toLowerCase();
 }

@@ -111,7 +111,7 @@ export const PATHS_ENV_REGISTRY = [
   },
   {
     name: 'USERPROFILE',
-    description: 'Windows %USERPROFILE%. Used for credential denylist paths (.ssh, .aws, .gnupg) on win32.',
+    description: 'Windows %USERPROFILE%. Used for credential denylist paths (.aws, .gnupg) on win32.',
     type: 'string',
     required: false,
     category: 'process',

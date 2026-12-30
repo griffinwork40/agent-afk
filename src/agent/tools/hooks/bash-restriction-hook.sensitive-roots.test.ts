@@ -59,10 +59,10 @@ describe('buildSensitiveRootCandidates: mirrors pre-refactor inlined candidate a
     }
   });
 
-  it('contains ~/.ssh (via BUILTIN_READ_DENYLIST / getReadDenylist)', () => {
+  it('contains ~/.gnupg (via BUILTIN_READ_DENYLIST / getReadDenylist)', () => {
     const candidates = buildSensitiveRootCandidates();
-    const sshRoot = join(HOME, '.ssh');
-    expect(candidates.some((c) => c === sshRoot || c.startsWith(sshRoot))).toBe(true);
+    const gpgRoot = join(HOME, '.gnupg');
+    expect(candidates.some((c) => c === gpgRoot || c.startsWith(gpgRoot))).toBe(true);
   });
 
   it('contains ~/.aws', () => {
@@ -130,11 +130,11 @@ describe('deriveRestrictedSubstrings grant-filter semantics preserved', () => {
     writeRoots: [HOME],
   };
 
-  it('drops ~/.ssh when resolveBase=HOME (home covers the root)', () => {
+  it('drops ~/.gnupg when resolveBase=HOME (home covers the root)', () => {
     const filtered = deriveRestrictedSubstrings(homeGrants);
-    const sshRoot = join(HOME, '.ssh');
-    // No element should BE or start with sshRoot
-    expect(filtered.some((c) => c === sshRoot || c.startsWith(sshRoot + '/'))).toBe(false);
+    const gpgRoot = join(HOME, '.gnupg');
+    // No element should BE or start with gpgRoot
+    expect(filtered.some((c) => c === gpgRoot || c.startsWith(gpgRoot + '/'))).toBe(false);
   });
 
   it('drops ~/.afk/config when resolveBase=HOME', () => {

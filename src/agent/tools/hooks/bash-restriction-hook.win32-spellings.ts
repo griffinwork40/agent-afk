@@ -6,14 +6,14 @@
  * form, because the final match is a literal (optionally case-folded)
  * `includes()`. `normalizeHomeRefs` rewrites every `\` in the scanned command
  * to `/`, but the needles come from `path.join` / `safeRealpath`, which emit
- * win32 backslash paths (`C:\Users\alice\.ssh`). A backslash needle can
+ * win32 backslash paths (`C:\Users\alice\.aws`). A backslash needle can
  * therefore NEVER match, and before this module the whole bash credential
- * floor failed OPEN on Windows (`cat ~/.ssh/id_rsa`, `cat $HOME/.aws/...`,
- * and the literal `cat C:\Users\alice\.ssh\id_rsa` all passed; #703).
+ * floor failed OPEN on Windows (`cat ~/.aws/config`, `cat $HOME/.aws/...`,
+ * and the literal `cat C:\Users\alice\.aws\config` all passed; #703).
  *
  * For a drive-qualified root this returns, all forward-slash:
- *   - the root itself (`C:/Users/alice/.ssh`);
- *   - the Git Bash / MSYS spelling (`/c/Users/alice/.ssh`), which is what
+ *   - the root itself (`C:/Users/alice/.aws`);
+ *   - the Git Bash / MSYS spelling (`/c/Users/alice/.aws`), which is what
  *     `$HOME` and `~` expand to inside Git Bash and what a model working in
  *     that shell naturally types;
  *   - both home-prefix spellings when the root sits under the home dir: the

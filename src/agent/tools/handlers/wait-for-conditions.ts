@@ -131,7 +131,7 @@ export async function evaluateUrl(
 
 export async function evaluateFile(cond: FileCondition, signal?: AbortSignal): Promise<WaitResult> {
   // H-2: Apply the same read-denylist and workspace-containment checks used by
-  // read_file so the model cannot read /etc/passwd, ~/.ssh/id_rsa, etc. via
+  // read_file so the model cannot read /etc/passwd, ~/.aws/credentials, etc. via
   // wait_for. resolveAndContain throws on a denylist hit or a path outside the
   // workspace root, which we surface as a met:false result rather than a thrown
   // error so the poll loop can report it cleanly.
