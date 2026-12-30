@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { prefillChunks } from './slash.interaction.js';
+import { describe, expect, it, vi } from 'vitest';
+import { TelegramWriter } from '../writer.telegram.js';
+import { createSlashInteraction, prefillChunks } from './slash.interaction.js';
 
 describe('prefillChunks', () => {
   const prefill = (message: string) => ({ kind: 'prefill', message });
@@ -16,5 +17,22 @@ describe('prefillChunks', () => {
 
   it.each(['continue', undefined, null, { kind: 'submit', message: 'x' }, prefill('  ')])('sends nothing for %j', (result) => {
     expect(prefillChunks(result)).toEqual([]);
+  });
+});
+
+describe('createSlashInteraction', () => {
+  it('does not open a menu when the session ended while earlier output was being sent', async () => {
+    let current = true;
+    const choose = vi.fn();
+    const writer = new TelegramWriter();
+    writer.fn('Files to restore (1):');
+    const interaction = createSlashInteraction({
+      ctx: {} as never, route: { chatId: 5 }, writer, menus: { choose } as never,
+      sendHtml: async () => { current = false; },
+      isSessionCurrent: () => current, isSuperseded: () => false,
+    });
+    expect(await interaction.choose({ corrId: 'c', title: 'Restore files?', options: [{ value: '0', label: 'Yes' }] })).toBeNull();
+    expect(choose).not.toHaveBeenCalled();
+    expect(writer.toHtmlChunks().join('')).toContain('switched conversations');
   });
 });

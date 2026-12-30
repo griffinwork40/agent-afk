@@ -110,8 +110,8 @@ Drift guard: a path whose current bytes differ from its latest `post` or
 live restore leaves it alone (reporting it as a failure) unless
 `overwriteConflicts: true`.
 
-Confirmation guard: a dry run also returns `observed`, the current hash of each
-path it would change. Passing it back as `expectObserved` makes the live restore
+Confirmation guard: a dry run also returns `observed`, a fingerprint of the
+content and resolved location of each path it would change. Passing it back as `expectObserved` makes the live restore
 leave alone any path that is missing from it or has changed since, even with
 `overwriteConflicts`. `/rewind` always does this, so a confirmation covers only
 what its preview showed.

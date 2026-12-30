@@ -35,6 +35,11 @@ export interface SlashInteraction {
   hasAsked: () => boolean;
 }
 
+function switched(writer: TelegramWriter): null {
+  writer.asWriterInterface().warn('This chat switched conversations, so nothing was selected.');
+  return null;
+}
+
 export function createSlashInteraction(deps: SlashInteractionDeps): SlashInteraction {
   let waiting = false;
   let asked = false;
@@ -49,6 +54,7 @@ export function createSlashInteraction(deps: SlashInteractionDeps): SlashInterac
         deps.writer.asWriterInterface().info('Nothing was selected: you sent a new message instead.');
         return null;
       }
+      if (!deps.isSessionCurrent()) return switched(deps.writer);
       waiting = true;
       asked = true;
       try {
@@ -59,11 +65,7 @@ export function createSlashInteraction(deps: SlashInteractionDeps): SlashInterac
         );
         // Telegram-only commands do not wait for the turn slot, so the session
         // this command captured may be gone by the time the user taps.
-        if (value !== null && !deps.isSessionCurrent()) {
-          deps.writer.asWriterInterface().warn('This chat switched conversations while the menu was open, so your choice was ignored.');
-          return null;
-        }
-        return value;
+        return value !== null && !deps.isSessionCurrent() ? switched(deps.writer) : value;
       } finally {
         waiting = false;
       }

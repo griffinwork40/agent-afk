@@ -3,7 +3,7 @@
  * drift guard, restore log entries, and the rewind lock.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { rmSyncRetry } from '../../__test-utils__/rm-sync-retry.js';
 import os from 'node:os';
 import path from 'node:path';
@@ -257,6 +257,23 @@ describe('confirmation guard (expectObserved)', () => {
     expect(read('a')).toBe('v0');
     expect(read('b')).toBe('edited after preview');
     expect(read('c')).toBe('appeared after preview');
+  });
+});
+
+describe('confirmation guard: destination', () => {
+  it('does not delete through a directory swapped for a link to identical files', async () => {
+    mkdirSync(file('dir'));
+    await turn('t1', { [path.join('dir', 'made')]: 'same' });
+    const preview = await rewindFiles(deps(), 't1', { dryRun: true });
+    expect(preview.filesChanged).toHaveLength(1);
+    rmSyncRetry(file('dir'));
+    mkdirSync(file('other'));
+    writeFileSync(path.join(file('other'), 'made'), 'same');
+    symlinkSync(file('other'), file('dir'), 'junction'); // needs no privilege on Windows
+    const result = await rewindFiles(deps(), 't1', { expectObserved: preview.observed! });
+    expect(result.canRewind).toBe(false);
+    expect(result.failures?.[0]?.error).toContain('changed after the preview');
+    expect(readFileSync(path.join(file('other'), 'made'), 'utf8')).toBe('same');
   });
 });
 

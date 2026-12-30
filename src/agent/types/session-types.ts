@@ -346,7 +346,7 @@ export interface RewindFilesResult {
    */
   uncaptured?: string[];
   /** Dry-run only. See {@link import('../provider.js').ProviderRewindResult.observed}. */
-  observed?: Record<string, string | null>;
+  observed?: Record<string, string>;
 }
 
 /** Agent SDK wrapper instance interface */
