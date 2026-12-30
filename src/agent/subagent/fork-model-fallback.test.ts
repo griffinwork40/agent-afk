@@ -31,6 +31,7 @@ vi.mock('../session.js', () => ({
 }));
 
 import { SubagentManager } from '../subagent.js';
+import { NOOP_JOURNAL } from '../journal/noop.js';
 import { InMemoryTraceWriter } from '../trace/index.js';
 import { defaultTierModelFallback } from './resolve-child-model.js';
 
@@ -86,6 +87,25 @@ describe('forkSubagent — default-tier model fallback (single choke point)', ()
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it('#4909: the re-run journal keeps the dispatching tool-use id', async () => {
+    scripts.push(reject('q36-hf'), answer('ok'));
+    const forSubagent = vi.fn(() => NOOP_JOURNAL);
+    const manager = new SubagentManager({ traceWriter: new InMemoryTraceWriter(), apiKey: 'sk-ant-parent' });
+    const handle = await manager.forkSubagent({
+      parent: { sessionId: 'p', messageJournal: { ...NOOP_JOURNAL, forSubagent } },
+      config: { model: 'q36-hf', systemPrompt: 'x' },
+      agentType: 'agent',
+      parentId: 'toolu_dispatch',
+      modelFallback: { model: 'claude-opus-4-1' },
+    });
+    await handle.runToResult('task');
+    expect(forSubagent).toHaveBeenCalledTimes(2);
+    expect(forSubagent).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({ model: 'claude-opus-4-1', parentToolUseId: 'toolu_dispatch' }),
+    );
   });
 
   it('explicit-model child (no modelFallback) fails loudly', async () => {

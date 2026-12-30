@@ -1,17 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { execSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { classifyRisk } from '../../risk-classifier.js';
+import { fakeSpawnChild } from './__test-utils__/fake-spawn-child.js';
 import { evaluateCommand } from './wait-for-conditions.js';
 import { hasUnquotedBackgroundOp } from './wait-for-poll-allowlist.js';
 
-vi.mock('node:child_process', () => ({ execSync: vi.fn() }));
+vi.mock('node:child_process', async () => {
+  const { fakeSpawnChild } = await import('./__test-utils__/fake-spawn-child.js');
+  return { spawn: vi.fn(() => fakeSpawnChild()) };
+});
+// Pin the POSIX call shape so spawn's first argument is the command on every OS.
+vi.mock('../../../utils/resolve-shell.js', () => ({ resolveShell: () => ({ shell: true }) }));
 
 // Exercise the REAL classifier: the older evaluator tests mock it to 'safe',
 // which concealed the production refusals of test/[ and true/false.
 describe('wait_for read-only command policy', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(execSync).mockReturnValue(Buffer.from(''));
   });
 
   it.each([
@@ -29,30 +34,30 @@ describe('wait_for read-only command policy', () => {
     'curl -I https://example.com', 'git status --short',
     // #2750 regression pin: classifier-safe polls keep quoted jq syntax.
     `gh pr checks 1 --json state --jq '.[] | select(.state=="FAILURE")'`,
-  ])('executes read-only poll: %s', (command) => {
-    const result = evaluateCommand({ type: 'command', command });
+  ])('executes read-only poll: %s', async (command) => {
+    const result = await evaluateCommand({ type: 'command', command });
     expect(result.data?.['blocked']).toBeUndefined();
     expect(result.met).toBe(true);
-    expect(execSync).toHaveBeenCalledWith(command, expect.any(Object));
+    expect(spawn).toHaveBeenCalledWith(command, expect.any(Object));
   });
 
   it.each([
     'gh run watch 50365803693 --exit-status',
     'gh run watch 50365803693 --repo griffinwork40/agent-afk --exit-status',
     'gh run watch 50365803693 --repo owner/repo --exit-status --interval 10',
-  ])('refuses gh run watch with non-blocking alternative message: %s', (command) => {
-    const result = evaluateCommand({ type: 'command', command });
+  ])('refuses gh run watch with non-blocking alternative message: %s', async (command) => {
+    const result = await evaluateCommand({ type: 'command', command });
     expect(result.met).toBe(false);
     expect(result.data?.['blocked']).toBe(true);
     expect(result.detail).toContain('gh run view');
-    expect(execSync).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
   });
 
-  it('allows gh run view with --json conclusion', () => {
-    const result = evaluateCommand({ type: 'command', command: "gh run view 123 --json conclusion --jq '.conclusion'" });
+  it('allows gh run view with --json conclusion', async () => {
+    const result = await evaluateCommand({ type: 'command', command: "gh run view 123 --json conclusion --jq '.conclusion'" });
     expect(result.data?.['blocked']).toBeUndefined();
     expect(result.met).toBe(true);
-    expect(execSync).toHaveBeenCalled();
+    expect(spawn).toHaveBeenCalled();
   });
 
   it.each([
@@ -71,12 +76,12 @@ describe('wait_for read-only command policy', () => {
     'PATH=. test -f result.txt', 'ssh host cat result.txt | grep ready',
     'true; g=git; $g push', 'true\\nrm result.txt',
     'true\nrm result.txt', 'test -f x # comment', '',
-  ])('refuses before execution: %s', (command) => {
-    const result = evaluateCommand({ type: 'command', command });
+  ])('refuses before execution: %s', async (command) => {
+    const result = await evaluateCommand({ type: 'command', command });
     expect(result.met).toBe(false);
     expect(result.data?.['blocked']).toBe(true);
     expect(result.detail).toContain('Use wait_for type=file');
-    expect(execSync).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
   });
 
   it.each(['test -s result.txt', '[ -f result.txt ]', 'true', 'false', 'stat result.txt'])(
@@ -85,11 +90,9 @@ describe('wait_for read-only command policy', () => {
     },
   );
 
-  it('treats false as an ordinary condition miss, not a policy refusal', () => {
-    vi.mocked(execSync).mockImplementation(() => {
-      throw Object.assign(new Error('exit 1'), { status: 1 });
-    });
-    const result = evaluateCommand({ type: 'command', command: 'false' });
+  it('treats false as an ordinary condition miss, not a policy refusal', async () => {
+    vi.mocked(spawn).mockImplementationOnce(() => fakeSpawnChild({ exitCode: 1 }));
+    const result = await evaluateCommand({ type: 'command', command: 'false' });
     expect(result.met).toBe(false);
     expect(result.data?.['blocked']).toBeUndefined();
     expect(result.data?.['exitCode']).toBe(1);
@@ -99,11 +102,10 @@ describe('wait_for read-only command policy', () => {
 // Invariant: the bash risk classifier matches leading words only, so it rates
 // `git diff --output=f`, `find . -fprint f` and `curl -I u -c jar` safe even
 // though each writes a file. These cases run the REAL classifier and pin that
-// wait_for refuses them before execSync, for safe and medium commands alike.
+// wait_for refuses them before spawn, for safe and medium commands alike.
 describe('wait_for refuses write/exec flags and background jobs', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(execSync).mockReturnValue(Buffer.from(''));
   });
 
   it.each([
@@ -130,15 +132,15 @@ describe('wait_for refuses write/exec flags and background jobs', () => {
     // unquoted background `&`: async list exits 0 → false success
     'false &', 'true &', 'false & true', 'git status &', 'ls &',
     'test -f x & cat x', 'git log --oneline -n 1 &', 'ls |& grep x',
-  ])('refuses before execution: %s', (command) => {
-    const result = evaluateCommand({ type: 'command', command });
+  ])('refuses before execution: %s', async (command) => {
+    const result = await evaluateCommand({ type: 'command', command });
     expect(result.met).toBe(false);
     expect(result.data?.['blocked']).toBe(true);
-    expect(execSync).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
   });
 
-  it('names the background operator in the refusal', () => {
-    expect(evaluateCommand({ type: 'command', command: 'false &' }).detail)
+  it('names the background operator in the refusal', async () => {
+    expect((await evaluateCommand({ type: 'command', command: 'false &' })).detail)
       .toContain('background operator');
   });
 
@@ -153,11 +155,11 @@ describe('wait_for refuses write/exec flags and background jobs', () => {
     'curl -sI https://example.com/health', 'curl --head --max-time 5 https://example.com',
     'wget --spider https://example.com', `grep 'a&b' result.txt`, 'grep "a & b" result.txt',
     'gh pr checks 123', 'gh pr view 456 --json state', 'gh issue list --state open',
-  ])('still executes read-only poll: %s', (command) => {
-    const result = evaluateCommand({ type: 'command', command });
+  ])('still executes read-only poll: %s', async (command) => {
+    const result = await evaluateCommand({ type: 'command', command });
     expect(result.data?.['blocked']).toBeUndefined();
     expect(result.met).toBe(true);
-    expect(execSync).toHaveBeenCalledWith(command, expect.any(Object));
+    expect(spawn).toHaveBeenCalledWith(command, expect.any(Object));
   });
 });
 
@@ -165,7 +167,6 @@ describe('wait_for refuses write/exec flags and background jobs', () => {
 describe('wait_for npm view allowlist', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(execSync).mockReturnValue(Buffer.from(''));
   });
 
   it.each([
@@ -174,11 +175,11 @@ describe('wait_for npm view allowlist', () => {
     'npm info my-pkg',
     'npm show my-pkg dist-tags',
     'npm view @scope/my-pkg@1.0.0 version',
-  ])('executes allowed npm read-only poll: %s', (command) => {
-    const result = evaluateCommand({ type: 'command', command });
+  ])('executes allowed npm read-only poll: %s', async (command) => {
+    const result = await evaluateCommand({ type: 'command', command });
     expect(result.data?.['blocked']).toBeUndefined();
     expect(result.met).toBe(true);
-    expect(execSync).toHaveBeenCalledWith(command, expect.any(Object));
+    expect(spawn).toHaveBeenCalledWith(command, expect.any(Object));
   });
 
   it.each([
@@ -188,11 +189,11 @@ describe('wait_for npm view allowlist', () => {
     'npm ci',
     'npm update',
     'npm uninstall my-pkg',
-  ])('refuses non-read-only npm subcommand: %s', (command) => {
-    const result = evaluateCommand({ type: 'command', command });
+  ])('refuses non-read-only npm subcommand: %s', async (command) => {
+    const result = await evaluateCommand({ type: 'command', command });
     expect(result.met).toBe(false);
     expect(result.data?.['blocked']).toBe(true);
-    expect(execSync).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
   });
 });
 
@@ -200,7 +201,6 @@ describe('wait_for npm view allowlist', () => {
 describe('wait_for gh subcommand allowlist', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(execSync).mockReturnValue(Buffer.from(''));
   });
 
   it.each([
@@ -232,11 +232,11 @@ describe('wait_for gh subcommand allowlist', () => {
     // misc read-only families
     'gh secret list',
     'gh variable list',
-  ])('executes allowed gh read-only poll: %s', (command) => {
-    const result = evaluateCommand({ type: 'command', command });
+  ])('executes allowed gh read-only poll: %s', async (command) => {
+    const result = await evaluateCommand({ type: 'command', command });
     expect(result.data?.['blocked']).toBeUndefined();
     expect(result.met).toBe(true);
-    expect(execSync).toHaveBeenCalled();
+    expect(spawn).toHaveBeenCalled();
   });
 
   it.each([
@@ -256,11 +256,11 @@ describe('wait_for gh subcommand allowlist', () => {
     // unknown families
     'gh ssh-key list',
     'gh gpg-key list',
-  ])('refuses disallowed gh subcommand: %s', (command) => {
-    const result = evaluateCommand({ type: 'command', command });
+  ])('refuses disallowed gh subcommand: %s', async (command) => {
+    const result = await evaluateCommand({ type: 'command', command });
     expect(result.met).toBe(false);
     expect(result.data?.['blocked']).toBe(true);
-    expect(execSync).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
   });
 });
 
