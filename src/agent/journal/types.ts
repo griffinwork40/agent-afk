@@ -174,6 +174,12 @@ export type JournalRecord =
       cwd?: string;
       /** Running afk package version at the time the journal was written. Absent in older journals. */
       afkVersion?: string;
+      /**
+       * The `tool_use_id` of the dispatch call in the parent session that spawned
+       * this subagent. Set only on subagent journals; absent on older journals.
+       * Written since #4909 via `JournalMeta.parentToolUseId`.
+       */
+      parentToolUseId?: string;
       /** Set when this journal was created by /fork. */
       forkedFrom?: { sessionId: string; length: number };
     })
@@ -209,9 +215,10 @@ export interface MessageJournal {
   /**
    * Journal for a forked child: `sessions/<sessionId>/subagents/<subagentId>.jsonl`.
    * Pass `childMeta` with the child's resolved `model` and `provider` so the
-   * subagent's `meta` record reflects what the child actually ran. (#3808)
+   * subagent's `meta` record reflects what the child actually ran (#3808), and
+   * `parentToolUseId`, the dispatch call that export nests it under (#4909).
    */
-  forSubagent(subagentId: string, childMeta?: { model?: string; provider?: string }): MessageJournal;
+  forSubagent(subagentId: string, childMeta?: { model?: string; provider?: string; parentToolUseId?: string }): MessageJournal;
   /** Resolve once every queued write has hit disk. For tests and shutdown. */
   flush(): Promise<void>;
   /** Flush and stop accepting writes. Idempotent. */

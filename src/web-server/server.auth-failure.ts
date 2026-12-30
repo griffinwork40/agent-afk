@@ -4,7 +4,7 @@
  * Extracted from server.ts to keep dispatch() under the 200-line ceiling.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { FailedAuthLimiter } from './rate-limit.js';
+import { retryAfterSeconds, type FailedAuthLimiter } from './rate-limit.js';
 import { authenticateRequest, type AuthResult } from './auth-jwt.js';
 import { header, sendJson } from './routes.js';
 
@@ -20,7 +20,7 @@ export interface FailedAuthOptions {
 }
 
 function sendLockedOut(res: ServerResponse, retryAfterMs: number): void {
-  res.setHeader('Retry-After', String(Math.ceil(retryAfterMs / 1000)));
+  res.setHeader('Retry-After', String(retryAfterSeconds(retryAfterMs)));
   sendJson(res, 429, { error: 'rate_limited', message: 'Too many failed auth attempts. Try again later.', retryAfterMs });
 }
 

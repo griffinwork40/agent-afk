@@ -11,7 +11,7 @@ vi.mock('../providers/shared/soft-deadline.js', () => ({
 }));
 
 import { assembleChildConfig, type AssembleChildConfigArgs } from './fork-child-config.js';
-import { createMessageJournal, loadJournalMessages, type MessageJournal } from '../journal/index.js';
+import { createMessageJournal, loadJournalFold, loadJournalMessages, type MessageJournal } from '../journal/index.js';
 import { useTmpAfkHome, user } from '../journal/__test-utils__/helpers.js';
 import { getSessionJournalPath, getSubagentJournalPath } from '../../paths.js';
 
@@ -72,5 +72,14 @@ describe('assembleChildConfig message journal', () => {
     const leaked = createMessageJournal({ getSessionId: () => 'parent-sess' });
     const config = assembleChildConfig(makeArgs(undefined, { messageJournal: leaked }));
     expect(config.messageJournal).toBeUndefined();
+  });
+
+  it('stamps the dispatching tool-use id on the child meta record', async () => {
+    const parent = createMessageJournal({ getSessionId: () => 'parent-sess' });
+    const args = makeArgs(parent);
+    const config = assembleChildConfig({ ...args, options: { ...args.options, parentId: 'toolu_dispatch' } });
+    config.messageJournal!.append(0, user('child task'));
+    await config.messageJournal!.close();
+    expect(loadJournalFold('parent-sess', { subagentId: 'child-7' })?.meta?.parentToolUseId).toBe('toolu_dispatch');
   });
 });
