@@ -448,7 +448,10 @@ export class MessageHandler {
    */
   async runSlash(ctx: Context, route: TelegramRoute, text: string, fromQueue = false): Promise<boolean> {
     const { dispatchTelegramSlash } = await import('./slash.js');
-    return dispatchTelegramSlash(this.slashDeps(), ctx, route, text, fromQueue);
+    const handled = await dispatchTelegramSlash(this.slashDeps(), ctx, route, text, fromQueue);
+    // A background result that settled while the command held the slot was deferred.
+    if (handled) postTurnWake(route, this as unknown as WakeIdleDeps);
+    return handled;
   }
 
   /** Dependencies for the shared slash runner (handlers/slash.ts). */
@@ -463,6 +466,7 @@ export class MessageHandler {
       releaseClaim: (key) => this.releaseClaim(key),
       enqueueSlash: (route, ctx, text) => this.enqueueSlash(route, ctx, text),
       drainQueue: (route) => this.drainQueue(route),
+      hasQueued: (key) => (this.messageQueues.get(key)?.length ?? 0) > 0,
     };
   }
 

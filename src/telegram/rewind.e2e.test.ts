@@ -13,6 +13,7 @@ import { rmSyncRetry } from '../__test-utils__/rm-sync-retry.js';
 import { beginCheckpointTurn, endCheckpointTurn } from '../agent/file-checkpoint/turn-lifecycle.js';
 import { rewindFiles } from '../agent/file-checkpoint/rewind-files.js';
 import type { IAgentSession } from '../agent/types.js';
+import type { RewindFilesOptions } from '../agent/provider.js';
 import { ensureTelegramSlashRegistry } from './slash-dispatch.telegram.js';
 import { TelegramBot } from './bot.js';
 
@@ -74,7 +75,7 @@ beforeEach(async () => {
       { turnIndex: 2, preview: 'second prompt', checkpointTurnId: 't2' },
       { turnIndex: 0, preview: 'first prompt', checkpointTurnId: 't1' },
     ],
-    rewindFiles: (id: string, options?: { dryRun?: boolean; overwriteConflicts?: boolean }) =>
+    rewindFiles: (id: string, options?: RewindFilesOptions) =>
       rewindFiles({ sessionId: SID, enableFileCheckpointing: true, _stateDir: stateDir }, id, options),
     rewindConversation: vi.fn(async () => ({ rewound: true, reloadText: 'first <prompt>' })),
   } as unknown as typeof session;
@@ -141,6 +142,44 @@ describe('/rewind on Telegram', () => {
     await tap(confirm('Restore these files'));
     await vi.waitUntil(() => sent().some((m) => m.text.includes('switched conversations')), { timeout: 5000 });
     expect(readFileSync(file('a.txt'), 'utf8')).toBe('edited again');
+  });
+
+  it('does not overwrite a file that changed while the confirmation was open', async () => {
+    await send('/rewind files');
+    await tap((await menu('Rewind to a message'))('first prompt'));
+    const confirm = await menu('Restore files?');
+    writeFileSync(file('new.txt'), 'my own work');
+    await tap(confirm('Restore these files'));
+    await vi.waitUntil(() => sent().some((m) => m.text.includes('changed after the preview')), { timeout: 5000 });
+    expect(readFileSync(file('new.txt'), 'utf8')).toBe('my own work');
+    expect(readFileSync(file('a.txt'), 'utf8')).toBe('original');
+  });
+
+  it('/new closes the menu before it touches the session', async () => {
+    await send('/rewind files');
+    await tap((await menu('Rewind to a message'))('first prompt'));
+    const confirm = await menu('Restore files?');
+    let closedBeforeTeardown = false;
+    session.close = vi.fn(async () => {
+      closedBeforeTeardown = calls.some((c) => c.method === 'editMessageText' && String(c.payload['text']).includes('Closed: you sent a new message'));
+    });
+    await send('/new');
+    expect(session.close).toHaveBeenCalled();
+    expect(closedBeforeTeardown).toBe(true);
+    await tap(confirm('Restore these files'));
+    expect(readFileSync(file('a.txt'), 'utf8')).toBe('edited again');
+  });
+
+  it('does not open a menu when a newer message is already waiting', async () => {
+    const handler = (bot as unknown as { messageHandler: { enqueueSlash: (...a: unknown[]) => unknown; drainQueue: (r: unknown) => Promise<void> } }).messageHandler;
+    const processOne = vi.spyOn(handler as never, 'processOne' as never).mockResolvedValue(undefined as never);
+    const ctx = { reply: async (text: string) => { calls.push({ method: 'sendMessage', payload: { text } }); }, sendChatAction: async () => true, telegram: inner.telegram, from, chat };
+    handler.enqueueSlash({ chatId: CHAT }, ctx, '/rewind');
+    (handler as unknown as { enqueueMessage: (...a: unknown[]) => unknown }).enqueueMessage({ chatId: CHAT }, ctx, 'never mind');
+    await handler.drainQueue({ chatId: CHAT });
+    await vi.waitUntil(() => processOne.mock.calls.length > 0, { timeout: 5000 });
+    expect(sent().some((m) => m.text.includes('Rewind to a message'))).toBe(false);
+    expect(sent().some((m) => m.text.includes('Nothing was selected'))).toBe(true);
   });
 
   it('a new message closes the menu, changes nothing, and is then processed', async () => {

@@ -23,6 +23,7 @@ import { classifyTelegramSlash, needsIdleSession, type TelegramSlashClass } from
 import { escapeTelegramHtml } from '../writer.telegram.js';
 import { formatQueued, formatError } from '../formatter.js';
 import { withTypingIndicator } from '../typing-indicator.js';
+import { senderPrefix } from '../sender-attribution.js';
 import type { SlashCommand } from '../../cli/slash/types.js';
 import { modelPickerMarkup } from './slash.model-picker.js';
 import { createSlashInteraction, prefillChunks } from './slash.interaction.js';
@@ -43,6 +44,8 @@ export interface SlashRunnerDeps {
   enqueueSlash(route: TelegramRoute, ctx: Context, text: string): number | false;
   /** Process the next queued item once a mutating command releases the route. */
   drainQueue(route: TelegramRoute): Promise<void>;
+  /** True when messages are waiting for the route's turn slot. */
+  hasQueued(key: string): boolean;
 }
 
 async function replyHtml(ctx: Context, chunks: string[], markup?: InlineKeyboardMarkup): Promise<void> {
@@ -123,7 +126,8 @@ async function runNative(
     const interaction = createSlashInteraction({
       ctx, route, writer, menus: deps.choiceMenus,
       sendHtml: (chunks) => replyHtml(ctx, chunks),
-      isSessionCurrent: () => sm.getSessionIfExists(route) === session,
+      isSessionCurrent: () => sm.getSessionIfExists(route) === session && session.state !== 'closed',
+      isSuperseded: () => deps.hasQueued(key),
     });
     // /model keeps its own keyboard (slash.model-picker.ts): it does not hold
     // the chat's turn slot and shows the current model with it.
@@ -145,7 +149,7 @@ async function runNative(
       deps.registeredCommandChats.delete(route.chatId);
     }
     if (stats.model !== modelBefore) sm.noteModel(route, stats.model);
-    const chunks = [...writer.toHtmlChunks(), ...prefillChunks(result)];
+    const chunks = [...writer.toHtmlChunks(), ...prefillChunks(result, senderPrefix(ctx.from, ctx.chat?.type))];
     // Telegram-native choice UI: bare /model keeps its tap-to-switch keyboard.
     const markup = cmd.name === '/model' && args.trim() === '' ? modelPickerMarkup() : undefined;
     // A settled menu already shows its outcome, e.g. "Cancelled."

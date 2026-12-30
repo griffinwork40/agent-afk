@@ -11,7 +11,6 @@
  */
 import type { Context } from 'telegraf';
 import type { Choose } from '../../cli/slash/interaction.js';
-import { stripPreDrainPreamble } from '../../agent/session/preamble-strip.js';
 import type { TelegramChoiceMenus } from '../choice-menu.js';
 import type { TelegramRoute } from '../route.js';
 import { renderPreformatted, type TelegramWriter } from '../writer.telegram.js';
@@ -24,6 +23,8 @@ export interface SlashInteractionDeps {
   sendHtml: (chunks: string[]) => Promise<void>;
   /** False once the chat has moved to another session (/new, /cd, /sessions). */
   isSessionCurrent: () => boolean;
+  /** True when newer messages are already waiting behind this command. */
+  isSuperseded: () => boolean;
 }
 
 export interface SlashInteraction {
@@ -42,6 +43,12 @@ export function createSlashInteraction(deps: SlashInteractionDeps): SlashInterac
     hasAsked: () => asked,
     choose: async (request) => {
       await deps.sendHtml(deps.writer.takeHtmlChunks());
+      // A message that arrived before the menu opened closes it just as one that
+      // arrives afterwards does (TelegramChoiceMenus.dismiss).
+      if (deps.isSuperseded()) {
+        deps.writer.asWriterInterface().info('Nothing was selected: you sent a new message instead.');
+        return null;
+      }
       waiting = true;
       asked = true;
       try {
@@ -67,12 +74,15 @@ export function createSlashInteraction(deps: SlashInteractionDeps): SlashInterac
 /**
  * Telegram bots cannot fill the user's input box, so a `prefill` result is sent
  * back as a preformatted message the user can copy, edit and send.
+ *
+ * The text is not filtered: providers already removed framework context, and a
+ * second heuristic pass would eat instructions like `[task: …]`. Only the exact
+ * group attribution the bot itself added for this sender is dropped.
  */
-export function prefillChunks(result: unknown): string[] {
+export function prefillChunks(result: unknown, ownPrefix = ''): string[] {
   if (typeof result !== 'object' || result === null) return [];
   const { kind, message } = result as { kind?: unknown; message?: unknown };
   if (kind !== 'prefill' || typeof message !== 'string') return [];
-  // Provider history can lead with framework preamble the user never typed.
-  const typed = (stripPreDrainPreamble(message) || message).trim();
-  return typed === '' ? [] : renderPreformatted(typed);
+  const typed = message.startsWith(ownPrefix) ? message.slice(ownPrefix.length) : message;
+  return typed.trim() === '' ? [] : renderPreformatted(typed);
 }

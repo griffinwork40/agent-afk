@@ -13,6 +13,7 @@
  * @module agent/session/session-shutdown
  */
 
+import { releaseCheckpointOwner } from '../file-checkpoint/retention.js';
 import type { TraceWriter } from '../trace/writer.js';
 import { awaitPendingWritesBounded, SEAL_PENDING_WRITES_TIMEOUT_MS } from '../trace/pending-writes.js';
 import { dispatchSessionEnd } from './hooks-dispatch.js';
@@ -106,6 +107,10 @@ export class SessionShutdown {
       config.executors?.drain(reason).catch(() => {}),
       config.drainSubagents?.(reason).catch(() => {}),
     ]);
+
+    // Turns have stopped, so the sweep may reclaim this session's checkpoints.
+    const checkpointSessionId = config.enableFileCheckpointing ? getSessionId() : undefined;
+    if (checkpointSessionId !== undefined && reason !== 'rewind') releaseCheckpointOwner(checkpointSessionId);
 
     // Cancellation/drain can abandon a provider iterator. Wait for its final
     // billing callback BEFORE freezing accounting, not inside writer.seal().

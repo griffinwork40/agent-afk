@@ -147,6 +147,7 @@ export class TelegramBot {
     // never reaches session creation or the agent.
     this.bot.use(createAllowlistMiddleware(this.options.allowedChatIds, this.log.bind(this)));
 
+    this.bot.use(this.messageHandler.choiceMenus.closeOnCommand);
     this.bot.command('start', (ctx) => handleStart(ctx));
     // Shared-registry commands (/help, /clear, /compact, /model, /name, /cost,
     // /usage, ...) reach MessageHandler via the 'text' listener and run through

@@ -133,6 +133,19 @@ describe('TelegramChoiceMenus', () => {
     expect(await stopped).toBeNull();
   });
 
+  it('settles without waiting for a stalled send, then tidies the message up', async () => {
+    const h = harness();
+    let deliver!: (m: { message_id: number }) => void;
+    h.sendMessage.mockReturnValueOnce(new Promise((resolve) => { deliver = resolve; }));
+    const answer = h.menus.choose({ telegram: h.telegram, route: { chatId: 5 } }, request(1));
+    h.menus.dismiss('5');
+    expect(await answer).toBeNull();
+    expect(h.editMessageText).not.toHaveBeenCalled();
+    deliver({ message_id: 77 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.editMessageText).toHaveBeenCalledOnce();
+  });
+
   it('dismisses only the menus of the chat that sent something else', async () => {
     const h = harness();
     const settled = vi.fn();

@@ -345,6 +345,8 @@ export interface RewindFilesResult {
    * fully captured. See {@link import('../provider.js').ProviderRewindResult.uncaptured}.
    */
   uncaptured?: string[];
+  /** Dry-run only. See {@link import('../provider.js').ProviderRewindResult.observed}. */
+  observed?: Record<string, string | null>;
 }
 
 /** Agent SDK wrapper instance interface */
@@ -502,7 +504,7 @@ export interface IAgentSession {
   /** Rewind files to a prior user message (when file checkpointing is enabled). */
   rewindFiles?(
     userMessageId: string,
-    options?: { dryRun?: boolean; overwriteConflicts?: boolean }
+    options?: import('../provider.js').RewindFilesOptions
   ): Promise<RewindFilesResult>;
 
   /**

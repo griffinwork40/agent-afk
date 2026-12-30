@@ -19,7 +19,7 @@ import { randomBytes } from 'node:crypto';
 import type { Context, Telegraf, Telegram } from 'telegraf';
 import type { ChoiceRequest } from '../cli/slash/interaction.js';
 import { escapeRegExp } from '../utils/regexp.js';
-import { routeKey, sendOptions, type TelegramRoute } from './route.js';
+import { routeFromCtx, routeKey, sendOptions, type TelegramRoute } from './route.js';
 import {
   CHOICE_CALLBACK_PREFIX, pageCount, parseChoiceCallback, renderChoicePage, renderSettled,
 } from './choice-menu.render.js';
@@ -44,6 +44,8 @@ interface OpenMenu {
   page: number;
   telegram: MenuTelegram;
   messageId?: number;
+  /** Final text, kept for a menu that settled before its message id was known. */
+  settledHtml?: string;
   settle: (value: string | null, outcome: string) => void;
 }
 
@@ -58,45 +60,63 @@ export class TelegramChoiceMenus {
   }
 
   /**
+   * Middleware, installed after the allowlist: Telegram-only commands (/new,
+   * /cd, …) and session switches do not wait for the chat's turn slot, so close
+   * the menu before they start tearing down the session it belongs to.
+   */
+  readonly closeOnCommand = (ctx: Context, next: () => Promise<void>): Promise<void> => {
+    const text = ctx.message && 'text' in ctx.message ? ctx.message.text : undefined;
+    const data = ctx.callbackQuery && 'data' in ctx.callbackQuery ? ctx.callbackQuery.data : undefined;
+    if (text?.startsWith('/') || data?.startsWith('afk:sw:')) {
+      const route = routeFromCtx(ctx);
+      if (route) this.dismiss(routeKey(route));
+    }
+    return next();
+  };
+
+  /**
    * Show `request` and wait for an answer. Resolves to an option value, or null
-   * when cancelled, expired, or shut down. Rejects when the menu cannot be sent.
+   * when cancelled, closed, expired, or shut down. Rejects when the menu cannot
+   * be sent. The send is not awaited: a stalled Telegram call must not outlast
+   * the timeout or hold back an answer that already arrived.
    */
   async choose(target: ChoiceTarget, request: ChoiceRequest): Promise<string | null> {
     if (request.options.length === 0) return null;
     const token = randomBytes(8).toString('hex');
-    let resolveAnswer!: (value: string | null) => void;
-    const answer = new Promise<string | null>((resolve) => { resolveAnswer = resolve; });
-    const timer = setTimeout(() => menu.settle(null, 'Timed out. Nothing was selected.'), this.timeoutMs);
-    timer.unref();
-    const menu: OpenMenu = {
-      key: routeKey(target.route),
-      chatId: target.route.chatId,
-      ...(target.userId !== undefined ? { userId: target.userId } : {}),
-      request,
-      page: 0,
-      telegram: target.telegram,
-      settle: (value, outcome) => {
-        // The map entry is the settle-once guard.
+    const { html, markup } = renderChoicePage(request, token, 0);
+    return new Promise<string | null>((resolve, reject) => {
+      const timer = setTimeout(() => menu.settle(null, 'Timed out. Nothing was selected.'), this.timeoutMs);
+      timer.unref();
+      const menu: OpenMenu = {
+        key: routeKey(target.route),
+        chatId: target.route.chatId,
+        ...(target.userId !== undefined ? { userId: target.userId } : {}),
+        request,
+        page: 0,
+        telegram: target.telegram,
+        settle: (value, outcome) => {
+          // The map entry is the settle-once guard.
+          if (!this.open.delete(token)) return;
+          clearTimeout(timer);
+          menu.settledHtml = renderSettled(request, outcome);
+          this.edit(menu, menu.settledHtml);
+          resolve(value);
+        },
+      };
+      // Registered before sending: a fast tap can arrive before the send resolves.
+      this.open.set(token, menu);
+      target.telegram.sendMessage(menu.chatId, html, {
+        parse_mode: 'HTML', reply_markup: markup, ...sendOptions(target.route),
+      }).then((sent) => {
+        const settledBlind = menu.messageId === undefined && menu.settledHtml !== undefined;
+        menu.messageId = sent.message_id;
+        if (settledBlind) this.edit(menu, menu.settledHtml!);
+      }, (err: unknown) => {
         if (!this.open.delete(token)) return;
         clearTimeout(timer);
-        this.edit(menu, renderSettled(request, outcome));
-        resolveAnswer(value);
-      },
-    };
-    // Registered before sending: a fast tap can arrive before sendMessage resolves.
-    this.open.set(token, menu);
-    const { html, markup } = renderChoicePage(request, token, 0);
-    try {
-      const sent = await target.telegram.sendMessage(menu.chatId, html, {
-        parse_mode: 'HTML', reply_markup: markup, ...sendOptions(target.route),
+        reject(err);
       });
-      menu.messageId = sent.message_id;
-    } catch (err) {
-      this.open.delete(token);
-      clearTimeout(timer);
-      throw err;
-    }
-    return answer;
+    });
   }
 
   /** Close a chat's open menu because the user sent something else instead of answering. */
@@ -125,7 +145,8 @@ export class TelegramChoiceMenus {
       await ctx.answerCbQuery('Only the person who ran the command can answer.').catch(() => {});
       return;
     }
-    await ctx.answerCbQuery().catch(() => {});
+    // Not awaited: the answer must not lose a race to this acknowledgement.
+    void ctx.answerCbQuery().catch(() => {});
     menu.messageId ??= query?.message?.message_id;
 
     const { action, token } = parsed;

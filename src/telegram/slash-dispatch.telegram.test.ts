@@ -103,7 +103,7 @@ describe('native slash dispatch with the chat SessionManager', () => {
   function deps(): SlashRunnerDeps {
     return {
       sessionManager: sm, registeredCommandChats: new Set([5]), log: vi.fn(),
-      choiceMenus: new TelegramChoiceMenus(),
+      choiceMenus: new TelegramChoiceMenus(), hasQueued: () => false,
       isClaimed: () => false, reserveClaim: vi.fn(), releaseClaim: vi.fn(),
       enqueueSlash: vi.fn(() => 1), drainQueue: vi.fn(async () => {}),
     };
