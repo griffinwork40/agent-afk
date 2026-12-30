@@ -20,6 +20,7 @@ import { dirname, resolve, join } from 'path';
 import { homedir } from 'os';
 import { getAfkHome, getAfkStateDir } from '../../../paths.js';
 import { warnAfkHomeRejectedOnce } from '../afk-home-warn.js';
+import { sharedCredentialRoots } from './credential-roots.js';
 import { pathIsWithin } from '../fs-case.js';
 
 /**
@@ -35,20 +36,13 @@ import { pathIsWithin } from '../fs-case.js';
  * of any custom list; there is intentionally no way to remove them via env.
  */
 export const BUILTIN_WRITE_DENYLIST: readonly string[] = [
-  `${homedir()}/.aws`,
-  `${homedir()}/.gnupg`,
-  `${homedir()}/.config/gcloud`,
+  ...sharedCredentialRoots(homedir()),
   '/etc',
   '/System',
   '/private/etc',
   '/usr/local/etc',
-  // S4: AFK own credential/config tree — prevents model from overwriting its
-  // own API key (afk.env), MCP registry (mcp.json), or session state.
-  `${homedir()}/.afk/config`,
+  // S4: AFK session state.
   `${homedir()}/.afk/state`,
-  // S4: npm publish tokens and Docker registry credentials.
-  `${homedir()}/.npmrc`,
-  `${homedir()}/.docker/config.json`,
   // S4: LaunchAgent/LaunchDaemon plist dirs — service registration without approval.
   `${homedir()}/Library/LaunchAgents`,
   `${homedir()}/Library/LaunchDaemons`,
@@ -56,19 +50,6 @@ export const BUILTIN_WRITE_DENYLIST: readonly string[] = [
   '/Library/LaunchDaemons',
   // S4: systemd unit dirs — service registration without approval.
   `${homedir()}/.config/systemd`,
-  // S4-win32: Windows credential/config trees. Gated on both process.platform
-  // and the env var: on POSIX, USERPROFILE/APPDATA may be set in CI/Docker
-  // but the backslash paths would resolve incorrectly — the platform guard
-  // prevents those entries from being added on non-Windows systems.
-  ...(process.platform === 'win32' && env.APPDATA
-    ? [`${env.APPDATA}\\gcloud`, `${env.APPDATA}\\Docker`]
-    : []),
-  ...(process.platform === 'win32' && env.USERPROFILE
-    ? [
-        `${env.USERPROFILE}\\.aws`,
-        `${env.USERPROFILE}\\.gnupg`,
-      ]
-    : []),
 ];
 
 /**

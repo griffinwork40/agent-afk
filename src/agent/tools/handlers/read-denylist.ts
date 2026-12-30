@@ -50,7 +50,8 @@ import { homedir } from 'os';
 import { safeRealpath } from './write-denylist.js';
 import { getAfkHome } from '../../../paths.js';
 import { warnAfkHomeRejectedOnce } from '../afk-home-warn.js';
-import { gateDerivedCarveOuts, gateStaticCarveOuts } from './read-denylist-carveout.js';
+import { sharedCredentialRoots } from './credential-roots.js';
+import { gateCarveOuts } from './read-denylist-carveout.js';
 import { pathIsWithin } from '../fs-case.js';
 import { expandHome } from '../../plugins/source.js';
 
@@ -75,22 +76,7 @@ const HOME = safeRealpath(homedir());
  * is intentionally no way to remove a built-in via env.
  */
 export const BUILTIN_READ_DENYLIST: readonly string[] = [
-  `${HOME}/.aws`,
-  `${HOME}/.gnupg`,
-  `${HOME}/.config/gcloud`,
-  // AFK's own credential/config tree (afk.env API keys, afk.config.json —
-  // which may carry a literal `apiKey`, see cli/config/types.ts). Floored as a
-  // WHOLE DIR on purpose: the dir also accumulates operator backups
-  // (`afk.env.bak-*`), so a file-level deny list here would be fail-OPEN —
-  // every new or renamed sibling would default to readable. Non-secret members
-  // are opted OUT one at a time via `READ_ALLOWLIST_REL` instead.
-  // Invariant: only `.../config` — NEVER `.../state`, which forked sub-agents
-  // must be able to read (skill-preflight inputs, todos, transcripts). Adding
-  // `.../state` here would re-break #544/#547/#554.
-  `${HOME}/.afk/config`,
-  // npm publish tokens and Docker registry credentials.
-  `${HOME}/.npmrc`,
-  `${HOME}/.docker/config.json`,
+  ...sharedCredentialRoots(HOME),
   // Git/HTTP credential stores and CLI OAuth tokens. This agent does heavy
   // git/gh work, so a leaked token here would let an exfiltrator push to the
   // operator's repos — highest-value reads to floor. File-level (not whole-dir)
@@ -158,21 +144,13 @@ export const BUILTIN_READ_DENYLIST: readonly string[] = [
   `${HOME}/Library/Application Support/Microsoft Edge`,
   `${HOME}/Library/Application Support/Arc`,
   `${HOME}/Library/Application Support/Firefox`,
-  // S4-win32: Windows credential/config trees. Gated on both process.platform
-  // and the env var: on POSIX, USERPROFILE/APPDATA/LOCALAPPDATA may be set in
+  // S4-win32: Windows browser profiles. Gated on both process.platform
+  // and the env var: on POSIX, APPDATA/LOCALAPPDATA may be set in
   // CI/Docker but the backslash paths would resolve incorrectly — the platform
   // guard prevents those entries from being added on non-Windows systems.
   // Firefox profiles live under %APPDATA%\Mozilla\Firefox, NOT %LOCALAPPDATA%.
-  ...(process.platform === 'win32' && env.USERPROFILE
-    ? [
-        `${env.USERPROFILE}\\.aws`,
-        `${env.USERPROFILE}\\.gnupg`,
-      ]
-    : []),
   ...(process.platform === 'win32' && env.APPDATA
     ? [
-        `${env.APPDATA}\\gcloud`,
-        `${env.APPDATA}\\Docker`,
         `${env.APPDATA}\\Mozilla\\Firefox`,
       ]
     : []),
@@ -404,10 +382,14 @@ function resolveLists(): {
   // the builtin loop in isReadDenied. Ungated, a home relocated UNDER another
   // denied root (AFK_HOME=~/.aws/afk) punched an exact-file hole straight
   // through that root's floor (#779). The gate is applied here rather than via
-  // isReadDenied because that function reads the list being built. The static
-  // entries are gated PER-ENTRY (see gateStaticCarveOuts) — never through one
-  // shared root set — because different entries may pierce different roots and
-  // a single shared exclusion silently drops the others (#815 review).
+  // isReadDenied because that function reads the list being built. Every
+  // static entry pierces `~/.afk/config`, so that is the one root excluded; an
+  // entry added under any other root stays denied until it gets its own
+  // exclusion (#815 review).
+  const defaultConfigRoot = safeRealpath(resolve(DEFAULT_AFK_CONFIG));
+  const staticGateRoots = resolvedBuiltinEntries
+    .map(({ root }) => root)
+    .filter((root) => root !== defaultConfigRoot);
   const derivedGateRoots = resolvedBuiltinEntries
     .filter(
       ({ source, root }) =>
@@ -420,14 +402,8 @@ function resolveLists(): {
     extras,
     allow: [
       ...new Set([
-        ...gateStaticCarveOuts(
-          READ_ALLOWLIST_REL.map((rel) => ({
-            rel,
-            resolved: resolveExceptionEntry(`${HOME}/${rel}`),
-          })),
-          resolvedBuiltinEntries,
-        ),
-        ...gateDerivedCarveOuts(derivedAfkHomeAllowEntries(), derivedGateRoots),
+        ...gateCarveOuts(BUILTIN_READ_ALLOWLIST.map(resolveExceptionEntry), staticGateRoots),
+        ...gateCarveOuts(derivedAfkHomeAllowEntries(), derivedGateRoots),
       ]),
     ],
   };
