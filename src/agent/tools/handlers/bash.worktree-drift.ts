@@ -39,6 +39,10 @@ function expandVar(value: string, vars: ReadonlyMap<string, string>): string {
   return m !== null ? (vars.get(m[1]!) ?? value) : value;
 }
 
+// History: #6098 — unquoted substitutions in directory arguments (e.g. `git -C $(pwd) status`,
+// `cd src/$(basename foo)`) are refused because the guard cannot evaluate them at parse time.
+// This is an intentional trade-off: a substitution that stays within the checkout is
+// indistinguishable from one that escapes it without shell execution. (#6098 item 1)
 /** Contains a `$VAR`, `$(…)` or backtick whose expansion the guard cannot know. */
 const hasExpansion = (word: string): boolean => /[$`]/.test(word) || word.includes(SUBSTITUTION);
 
@@ -72,6 +76,9 @@ function gitDenial(checkout: string, cwd: string, argv: readonly string[], vars:
   // Git interprets relative --git-dir/--work-tree against the final -C.
   for (const { flag, value } of selectors) {
     if (hasExpansion(value)) return unresolved(`git ${flag} ${value}`);
+    // A $VAR expanded to `~` by expandVar yields a home-relative path the guard
+    // cannot resolve (physicalPath would treat it as a literal `~` directory name).
+    if (value.startsWith('~')) return unresolved(`git ${flag} ${value}`);
     const target = physicalPath(base, value);
     const denial = checkoutDenial(checkout, target);
     if (denial && !(flag === '--git-dir' && ownGitDir(checkout, target))) return denial;
@@ -88,6 +95,10 @@ function gitEnvDenial(checkout: string, base: string, vars: ReadonlyMap<string, 
     const value = vars.get(key);
     if (!value) continue;
     if (hasExpansion(value)) return unresolved(`${key}=${value}`);
+    // The shell expands a leading `~` in a bare assignment value (GIT_DIR=~/x), and
+    // expandVar resolves a $VAR that itself holds `~` — both yield a home-relative path
+    // the guard cannot safely resolve without knowing the real home directory at runtime.
+    if (value.startsWith('~')) return unresolved(`${key}=${value}`);
     const target = physicalPath(base, value);
     const denial = checkoutDenial(checkout, target);
     if (denial && !(key === 'GIT_DIR' && ownGitDir(checkout, target))) return denial;
