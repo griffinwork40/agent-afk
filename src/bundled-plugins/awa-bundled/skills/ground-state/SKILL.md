@@ -61,7 +61,7 @@ Run verbatim in the surveyed checkout only when read-only bash permits it. Requi
 
 ```sh
 python3 -I -B - <<'PY'
-import json, os, subprocess as sp
+import json, os, re, subprocess as sp
 from concurrent.futures import ThreadPoolExecutor
 
 def git(path, *args):
@@ -70,13 +70,6 @@ def git(path, *args):
 
 def root(path):
     return os.path.realpath(os.fsdecode(git(path,'rev-parse','--show-toplevel')[:-1]))
-
-def git_version_ge(major, minor):
-    try:
-        out=sp.check_output(['git','--version'],timeout=5,stderr=sp.PIPE).decode()
-        parts=out.split()[-1].split('.')
-        return (int(parts[0]),int(parts[1]))>=(major,minor)
-    except Exception: return False
 
 def inspect(item):
     i, record = item
@@ -114,39 +107,35 @@ def inspect(item):
     except (OSError,sp.SubprocessError,KeyError,ValueError):
         return row('HOLD','state unknown')
 
-def parse_paths(raw_bytes):
-    recs=raw_bytes[:-2].split(b'\0\0')
-    return set(os.fsdecode(dict(f.partition(b' ')[::2] for f in r.split(b'\0')).get(b'worktree',b'')) for r in recs)
+def inventory():
+    raw=git('.','worktree','list','--porcelain','-z')
+    if not raw.endswith(b'\0\0'): raise ValueError()
+    return {os.fsdecode(r.split(b'\0')[0].partition(b' ')[2]):r for r in raw[:-2].split(b'\0\0')}
 
 try:
-    if not git_version_ge(2,36):
-        ver=sp.check_output(['git','--version'],timeout=5,stderr=sp.PIPE).decode().strip()
-        print(f'WORKTREE_SURVEY: unknown (git >=2.36 required for --porcelain -z; found: {ver})')
+    ver=sp.check_output(['git','--version'],timeout=5,stderr=sp.PIPE).decode().strip()
+    num=re.match(r'git version (\d+)\.(\d+)',ver)
+    if not num or tuple(map(int,num.groups()))<(2,36):
+        why='git >=2.36 required for --porcelain -z' if num else 'git version unreadable'
+        print(f'WORKTREE_SURVEY: unknown ({why}; found: {ver})')
         raise SystemExit(0)
     top=root('.')
     common=git('.','rev-parse','--path-format=absolute','--git-common-dir')
-    def inventory(): return git('.','worktree','list','--porcelain','-z')
-    raw=inventory()
-    if not raw.endswith(b'\0\0'): raise ValueError()
-    records=raw[:-2].split(b'\0\0')
-    with ThreadPoolExecutor(4) as pool: rows=list(pool.map(inspect,enumerate(records,1)))
+    before=inventory()
+    with ThreadPoolExecutor(4) as pool: rows=list(pool.map(inspect,enumerate(before.values(),1)))
     if sum(r[1] for r in rows)!=1: raise ValueError()
-    raw2=inventory()
-    if raw2!=raw:
-        paths1=parse_paths(raw); paths2=parse_paths(raw2)
-        added=sorted(paths2-paths1); removed=sorted(paths1-paths2)
-        stable=sorted(paths1&paths2)
-        changed_desc='; '.join(filter(None,[('added: '+', '.join(added)) if added else '',('removed: '+', '.join(removed)) if removed else '']))
-        stable_rows=[r for r in rows if r[2][2].strip('"') in stable]
-        totals={k:sum(r[0]==k for r in stable_rows) for k in ('HOLD','CAUTION','CLEAR')}
-        verdict=next((k for k in totals if totals[k]),'HOLD')
-        flagged=sorted((r for r in stable_rows if r[0]!='CLEAR'),key=lambda r:(not r[1],r[0]!='HOLD'))
-        print(f'WORKTREE_SURVEY: {verdict} {len(stable_rows)} stable worktrees {totals} local refs only; omitted: {max(0,len(flagged)-40)}; CHANGED BETWEEN READS ({changed_desc}) — results incomplete, stable worktrees only')
-    else:
-        totals={k:sum(r[0]==k for r in rows) for k in ('HOLD','CAUTION','CLEAR')}
-        verdict=next(k for k in totals if totals[k])
-        flagged=sorted((r for r in rows if r[0]!='CLEAR'),key=lambda r:(not r[1],r[0]!='HOLD'))
-        print('WORKTREE_SURVEY:',verdict,len(rows),'worktrees',totals,'local refs only; omitted:',max(0,len(flagged)-40))
+    after=inventory()
+    rows=[r for r,p in zip(rows,before) if after.get(p)==before[p]]
+    totals={k:sum(r[0]==k for r in rows) for k in ('HOLD','CAUTION','CLEAR')}
+    flagged=sorted((r for r in rows if r[0]!='CLEAR'),key=lambda r:(not r[1],r[0]!='HOLD'))
+    verdict=next((k for k in totals if totals[k]),'unknown'); kind='worktrees'; note=''
+    if after!=before:
+        # A changed worktree could be HOLD, so CLEAR or CAUTION would claim too much.
+        if verdict!='HOLD': verdict='unknown'
+        changes={'added':after.keys()-before.keys(),'removed':before.keys()-after.keys(),'modified':{p for p in before.keys()&after.keys() if before[p]!=after[p]}}
+        named='; '.join(k+': '+', '.join(map(json.dumps,sorted(v))) for k,v in changes.items() if v)
+        kind='stable worktrees'; note=f'; CHANGED BETWEEN READS ({named}); results incomplete, stable worktrees only'
+    print(f'WORKTREE_SURVEY: {verdict} {len(rows)} {kind} {totals} local refs only; omitted: {max(0,len(flagged)-40)}{note}')
     if flagged: print('id current path branch flags staged unstaged untracked ahead/behind local-only tier reason')
     for _,_,fields in flagged[:40]: print(*fields,sep='\t')
 except SystemExit: pass
@@ -155,7 +144,7 @@ except (OSError,sp.SubprocessError,KeyError,ValueError):
 PY
 ```
 
-If unavailable, blocked, truncated or unsuccessful, report `WORKTREE_SURVEY: unknown` with the reason. If the inventory changed between the two reads, name the changed paths and report only the stable worktrees (never claim CLEAR or completeness for the full set). With `git_read`, use `worktree` with no arguments (forced list) for context only. Never infer tiers or totals manually. If available, use `worktree` action `list` once for this repository; separately quote relevant AFK lifecycle warnings by path in notes, never change Git tiers.
+If unavailable, blocked, truncated or unsuccessful, report `WORKTREE_SURVEY: unknown` with the reason. If the line says `CHANGED BETWEEN READS`, some worktrees were added, removed or modified (HEAD, branch or lock) during the survey. Copy the output as printed: it names those worktrees and leaves them out of the rows and totals. Its verdict is HOLD when a stable worktree is HOLD, otherwise `unknown`. Never claim CLEAR or completeness for the full set; recommend a fresh survey. With `git_read`, use `worktree` with no arguments (forced list) for context only. Never infer tiers or totals manually. If available, use `worktree` action `list` once for this repository; separately quote relevant AFK lifecycle warnings by path in notes, never change Git tiers.
 
 ### Infrastructure survey *(bash/glob/read_file)*
 
@@ -216,7 +205,7 @@ Copy each value from the output of a command you ran in this pass. Do not retype
 - Branch: `<current>`. Working tree: `clean` only when successful `git status --short --untracked-files=normal` printed nothing. Otherwise write `changes present`, followed by up to its first 10 lines as printed.
 - Upstream: `<N ahead / M behind>` relative to the locally stored upstream ref. This skill cannot fetch, so do not describe the remote as fresh or current.
 - Recent work: the last 3 commits (short SHA and subject as printed by `git log`) or stash items.
-- Worktrees: copy the survey output verbatim in a fenced block, including any omitted count. Use the fallback above if incomplete.
+- Worktrees: copy the survey output verbatim in a fenced block, including any omitted count and changed worktrees. If the script printed no result, use the fallback above.
 
 ### Unverified notes
 
