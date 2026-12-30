@@ -53,6 +53,30 @@ export type TransformDeps = ToolEventAccumulator & {
    */
   _runningCostUsd?: number;
   /**
+   * Called once when the running cost first crosses the 80% warning threshold
+   * of `maxBudgetUsd`. Fired before the turn's `done` event is returned.
+   * Not called if the 100% ceiling is crossed on the same turn (the abort
+   * takes precedence). Implementors should push a Telegram/operator notice.
+   *
+   * @param runningCostUsd  Cumulative cost at the moment of the crossing.
+   * @param maxBudgetUsd    The configured ceiling in USD.
+   */
+  warnBudget?: (runningCostUsd: number, maxBudgetUsd: number) => void;
+  /**
+   * Internal dedup flag: set to `true` after `warnBudget` has fired so the
+   * callback is not repeated on subsequent turns within the same session loop.
+   * Seeded each turn from session-scoped state via `buildTransformDeps` so the
+   * flag survives across the fresh deps objects produced each turn.
+   */
+  _warnedBudget?: boolean;
+  /**
+   * Called once when `_warnedBudget` is set to `true` so the runner can persist
+   * the flag into session-scoped state across turn boundaries. Without this
+   * write-back, a fresh `TransformDeps` created by `buildTransformDeps()` on
+   * the next turn would not see the flag and the warning would repeat.
+   */
+  onBudgetWarned?: () => void;
+  /**
    * Witness-layer trace writer. When provided, a `budget` event fires on
    * the same turn that crosses `maxBudgetUsd`, before `abortBudget` runs.
    * The event is the threshold-breach record; the subsequent abort + the
