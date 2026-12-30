@@ -212,9 +212,13 @@ export function getRecentlyModifiedFiles(cwd?: string): string[] {
 /**
  * Parse the `files:` line from stored episode content and return the file
  * list. Returns an empty array when no `files:` line is present.
+ *
+ * Uses an explicit \n anchor instead of the `m` flag so that CR (U+000D),
+ * U+2028, and U+2029 — which the `m` flag also treats as line boundaries —
+ * cannot introduce a spurious `files:` match (#6091).
  */
 export function parseEpisodeFiles(content: string): string[] {
-  const match = content.match(/^files:\s*(.+)$/m);
+  const match = content.match(/(?:^|\n)files:\s*(.+)/);
   if (!match || !match[1]) return [];
   return match[1]
     .split(',')
@@ -431,6 +435,11 @@ export function scoredEpisodes(memoryDir?: string, cwd?: string, store?: MemoryS
     // getEpisodes() returns rows newest-first, so the first
     // EPISODE_FILES_PREFIX_CAP rows for each prefix are the most recent ones —
     // exactly what we want to retain.
+    //
+    // Oversized episodes are excluded from the prefix quota (#6091): they will
+    // be skipped by selectEpisodesForInjection anyway, so counting them against
+    // the per-prefix cap would crowd out smaller, injectable episodes from the
+    // same directory. They are still returned so /recall can label them.
     const prefixCount = new Map<string, number>();
     const cappedEpisodes = allEpisodes.filter((ep) => {
       const files = parseEpisodeFiles(ep.content);
@@ -440,6 +449,8 @@ export function scoredEpisodes(memoryDir?: string, cwd?: string, store?: MemoryS
       const prefix = firstFile !== undefined
         ? (firstFile.includes('/') ? firstFile.split('/').slice(0, -1).join('/') : `basename:${firstFile}`)
         : '';
+      // Oversized episodes don't consume a quota slot but are still returned.
+      if (!fitsEpisodeBudget(ep)) return true;
       const count = (prefixCount.get(prefix) ?? 0) + 1;
       prefixCount.set(prefix, count);
       return count <= EPISODE_FILES_PREFIX_CAP;
@@ -466,8 +477,9 @@ export function scoredEpisodes(memoryDir?: string, cwd?: string, store?: MemoryS
  * (recently-modified files + branch name). Returns up to `EPISODE_RECALL_CAP`
  * scored episodes, or an empty array when none are relevant.
  *
- * Only called when `AFK_EPISODE_RECALL=1`. Errors are swallowed — episode
- * recall is additive and must never block session start.
+ * Routes through {@link selectEpisodesForInjection} so the selection pipeline
+ * (size filter, per-directory quota, combined token trim) is exercised by
+ * callers such as the `/recall` command (#6091).
  *
  * Item 5b: searchFacts is scoped to `source_surface = 'episode-synthesis'`
  *   so access_count is only bumped on episode rows, not on the 200-candidate
@@ -477,10 +489,7 @@ export function scoredEpisodes(memoryDir?: string, cwd?: string, store?: MemoryS
  */
 export function recallEpisodes(memoryDir?: string, cwd?: string, store?: MemoryStore): Fact[] {
   const all = scoredEpisodes(memoryDir, cwd, store);
-  return all
-    .filter(({ ep, score }) => score > 0 && fitsEpisodeBudget(ep))
-    .slice(0, EPISODE_RECALL_CAP)
-    .map(({ ep }) => ep);
+  return selectEpisodesForInjection(all).episodes;
 }
 
 /**
