@@ -76,37 +76,59 @@ describe('New chat (D1 + D9)', () => {
     //   2. Stream connects → status becomes 'open'.
     //   3. User clicks "New chat" — the guard (status === 'open') must fire
     //      and suppress the POST, reusing the existing empty live session.
-    // Without `status` in the dep array the callback keeps the stale 'closed'
-    // value and the POST fires, creating a duplicate session.
+    // Without `status` in the dep array the callback captures the initial
+    // 'closed' value and the POST fires, creating a duplicate session.
+    //
+    // History: the original test passed even without `status` in deps because
+    // every mockUseTranscript call produced new `items` and `clear` references,
+    // causing useCallback to rebuild on every rerender (picking up status as a
+    // side-effect). The fix: share identity-stable values across both mock
+    // calls so useCallback only rebuilds when `status` itself changes.
     const sessionId = 's-live-empty-late';
-    // Stable setter so setSelectedSessionId stays identity-equal across renders,
-    // ensuring the dep array only invalidates on the status change.
+
+    // Stable setter: setSelectedSessionId must not invalidate the dep array.
     const stableSetSessionId = vi.fn();
     mockUseSessionUrl.mockImplementation(() => [sessionId, stableSetSessionId]);
 
-    mockUseSessions.mockReturnValue({
-      sessions: [{ id: sessionId, mode: 'live', title: undefined, model: undefined }],
-      loading: false,
-      error: null,
-      refresh: vi.fn(),
-    });
+    // Stable sessions array: useMemo in Dashboard keyed on serverSessions
+    // identity only invalidates selectedSession when this reference changes.
+    // Using mockImplementation with a single constant return object ensures
+    // useSessions returns the same array reference on every render, so
+    // selectedSession's useMemo does not rebuild between the two rerenders —
+    // only the status change triggers a useCallback rebuild.
+    const stableRefresh = vi.fn();
+    const stableSession = { id: sessionId, mode: 'live' as const, title: undefined, model: undefined };
+    const stableSessions = [stableSession];
+    const stableSessionsResult = { sessions: stableSessions, loading: false, error: null, refresh: stableRefresh };
+    mockUseSessions.mockImplementation(() => stableSessionsResult);
 
-    // Mount with status='closed' (stream not yet open).
+    // Stable transcript values: items, totals, choices, progress must be the
+    // same references across both mock calls so useCallback does NOT rebuild
+    // from those deps — only the status change should trigger a rebuild.
+    const stableItems: never[] = [];
+    const stableTotals = { costUsd: 0, durationMs: 0, turns: 0 };
+    const stableChoices: never[] = [];
+    const stableProgress: never[] = [];
+    const stableClear = vi.fn();
+
+    // Mount with status='closed' (stream not yet connected).
     mockUseTranscript.mockReturnValue({
-      items: [], totals: { costUsd: 0, durationMs: 0, turns: 0 }, status: 'closed',
-      error: null, turnActive: false, liveTurns: 0, choices: [], progress: [],
-      attach: undefined, clear: vi.fn(),
+      items: stableItems, totals: stableTotals, status: 'closed',
+      error: null, turnActive: false, liveTurns: 0,
+      choices: stableChoices, progress: stableProgress,
+      attach: undefined, clear: stableClear,
     });
 
     vi.mocked(apiFetch).mockResolvedValue({ session: { id: sessionId } });
 
     const { rerender } = render(<App />);
 
-    // Stream connects — status flips to 'open'.
+    // Stream connects — only status changes; all other deps remain stable.
     mockUseTranscript.mockReturnValue({
-      items: [], totals: { costUsd: 0, durationMs: 0, turns: 0 }, status: 'open',
-      error: null, turnActive: false, liveTurns: 0, choices: [], progress: [],
-      attach: undefined, clear: vi.fn(),
+      items: stableItems, totals: stableTotals, status: 'open',
+      error: null, turnActive: false, liveTurns: 0,
+      choices: stableChoices, progress: stableProgress,
+      attach: undefined, clear: stableClear,
     });
     await act(async () => { rerender(<App />); });
 

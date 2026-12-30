@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { ArrowDown, SquarePen } from 'lucide-react';
 import { Sidebar } from './components/sidebar';
 import { getNavItem } from './lib/nav-registry';
@@ -59,7 +59,13 @@ function Dashboard() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
-  const selectedSession = sessions.find((s) => s.id === selectedSessionId);
+  // Memoize so handleNewSession's dep array only invalidates when the
+  // selected session's data actually changes, not on every render cycle.
+  const selectedSession = useMemo(
+    () => sessions.find((s) => s.id === selectedSessionId),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selectedSessionId, serverSessions, sessionUpdates],
+  );
   const resetEpochs = useRef<Record<string, number>>({});
   const clearStartedAt = useRef<Record<string, number>>({});
   const pendingClearReset = useRef<Record<string, boolean>>({});
