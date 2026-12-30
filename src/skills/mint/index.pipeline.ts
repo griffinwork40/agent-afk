@@ -203,8 +203,8 @@ async function runBuildAndVerifySteps(ctx: PipelineCtx): Promise<void> {
 }
 
 /**
- * Run the heal loop (phase 7). Returns the final `healed` boolean and
- * mutates `state.healIterations` and `state.verifyResults` in place.
+ * Run the heal loop (phase 7), mutating `state.healIterations` and
+ * `state.verifyResults` in place.
  * Returns a `heal-failed` MintResult when the cap is reached without success,
  * or `null` when healing succeeded (caller proceeds to ship).
  */
