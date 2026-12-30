@@ -71,6 +71,8 @@ export interface RoutedOneShotInput extends OneShotTarget {
   user: string;
   maxTokens: number;
   label: OneShotLabel;
+  /** Never write to the console (see `OneShotInput.quiet`). */
+  quiet?: boolean;
   signal?: AbortSignal;
 }
 
@@ -185,6 +187,7 @@ async function viaAnthropic(
     // API key is sent to the default api.anthropic.com instead of the intended
     // server.
     ...(binding.baseUrl ? { baseUrl: binding.baseUrl } : {}),
+    ...(input.quiet === true ? { quiet: true } : {}),
     signal: input.signal,
   });
 }

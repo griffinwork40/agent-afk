@@ -284,7 +284,7 @@ export interface SubagentManagerOptions {
    * The model the dispatching session ACTUALLY runs, used only as the #652
    * cross-provider coercion substitute (see ./child-model-fallback.ts). Distinct
    * from `parentCredential.sourceModel`, which is the model the key was resolved
-   * FROM and may be the configured default (e.g. the bare `medium` tier) when the
+   * FROM and may be the configured default (e.g. the bare `large` tier) when the
    * session was launched with `--model <id>`. Never used to derive the
    * credential-gating provider. Falls back to the credential's source model.
    */

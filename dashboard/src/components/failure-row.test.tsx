@@ -20,6 +20,8 @@ const failures: Array<[string, Record<string, unknown>, keyof typeof FAILURE_COP
   ['usage limit', { status: 429, errorName: 'UsageLimitError' }, 'usage_limit'],
   ['budget', { errorName: 'BudgetExceededError' }, 'budget'],
   ['network', { errorName: 'Error', errorCode: 'ECONNREFUSED' }, 'network'],
+  ['timeout', { errorName: 'TimeoutError' }, 'timeout'],
+  ['stalled', { errorName: 'IdleWatchdogError' }, 'stalled'],
   ['unknown', { errorName: 'Error' }, 'unknown'],
 ];
 
@@ -105,6 +107,11 @@ describe('rate limit in progress', () => {
 
   it('marks the wait failed when the turn then fails', () => {
     const items = ledgerToItems([user, { kind: 'rate_limit' }, { kind: 'error', message: '429', status: 429, errorName: 'RateLimitError' }, fatalDone]);
+    expect(foldFailures(items).rateLimits.get(items[1]!.id)).toBe('failed');
+  });
+
+  it('marks the wait failed when the turn ends with a stopped item (no retry succeeded)', () => {
+    const items = ledgerToItems([user, { kind: 'rate_limit', retryAfterMs: 3000 }, { kind: 'done', stopReason: 'interrupted' }]);
     expect(foldFailures(items).rateLimits.get(items[1]!.id)).toBe('failed');
   });
 });

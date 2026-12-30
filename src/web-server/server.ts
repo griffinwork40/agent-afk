@@ -13,7 +13,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources';
 import { checkBind, mintToken, originAllowed } from './auth.js';
 import { UserStore, defaultUserStorePath } from './user-store.js';
-import { isJwtAuthEnabled, authenticateRequest } from './auth-jwt.js';
+import { isJwtAuthEnabled } from './auth-jwt.js';
 import { env } from '../config/env.js';
 import { dispatchAuthRoutes } from './server.auth-routes.js';
 import { serveStatic, type StaticAuth } from './static-assets.js';
@@ -49,15 +49,16 @@ import { handleResumeSession } from './routes.resume.js';
 import { handleRewind } from './routes.rewind.js';
 import { resumeStoredSessionById } from './session-owner.lifecycle.js';
 import { wireWsTransport } from './ws-transport.js';
-import { RateLimiter } from './rate-limit.js';
+import { RateLimiter, FailedAuthLimiter } from './rate-limit.js';
+import { authenticateWithBudget, type FailedAuthOptions } from './server.auth-failure.js';
 
 import { readBody } from './server.body.js';
-import { HttpError } from './http-error.js';
+import { sendDispatchError } from './server.dispatch-error.js';
 
 export const DEFAULT_WEB_PORT = 4141;
 export const DEFAULT_WEB_HOST = '127.0.0.1';
 
-export interface WebServerOptions {
+export interface WebServerOptions extends FailedAuthOptions {
   port?: number;
   host?: string;
   /** Explicit token (flag/env). When absent one is minted. */
@@ -97,6 +98,8 @@ export interface WebServerOptions {
    */
   attach?: boolean;
 }
+// Failed-auth limiter tuning (test-only). Defined in server.auth-failure.ts.
+export type { FailedAuthOptions };
 
 export interface WebServerHandle {
   port: number;
@@ -154,6 +157,9 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
   // port that captures the cookie gains the static bundle and nothing more.
   const docKey = mintToken();
   const authLimiter = new RateLimiter();
+  // Counts only FAILED bearer/JWT attempts across both /api/* (HTTP) and /ws
+  // (WebSocket upgrade). Shared so an attacker cannot split across transports.
+  const failedAuthLimiter = new FailedAuthLimiter(options.failedAuthWindow, options.failedAuthMax);
   const nonces = new HandoffNonces();
   const owned = options.owned ?? options.owner?.owned ?? new Set<string>();
   const bridge = new WebElicitationBridge();
@@ -209,22 +215,8 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
 
   const server = createServer((req, res) => {
     const auth: StaticAuth = { token, docKey, nonces };
-    void dispatch(req, res, ctx, auth, host, actualPort(server), streams, options.owner, userStore, jwtSecret, authLimiter).catch((err: unknown) => {
-      if (res.headersSent) {
-        res.end();
-        return;
-      }
-      if (err instanceof HttpError) {
-        sendJson(res, err.status, err.envelope);
-        return;
-      }
-      // Never reflect internal error details to the browser — log server-side only.
-      console.error('[web] unhandled dispatch error:', err);
-      sendJson(res, 500, {
-        error: 'internal',
-        message: 'An unexpected error occurred. Check the server log for details.',
-      });
-    });
+    void dispatch(req, res, ctx, auth, host, actualPort(server), streams, options.owner, userStore, jwtSecret, authLimiter, failedAuthLimiter)
+      .catch((err: unknown) => sendDispatchError(res, err));
   });
 
   // Contract: wire the WebSocket upgrade handler BEFORE listen() so it is
@@ -236,6 +228,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
     model: options.owner?.defaultModel ?? 'sonnet',
     jwtSecret,
     allowedCwd: process.cwd(),
+    failedAuthLimiter,
   });
 
   const port = await listen(server, options.port ?? DEFAULT_WEB_PORT, host);
@@ -251,6 +244,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
     choiceBroker,
     stop: async () => {
       authLimiter.stop();
+      failedAuthLimiter.stop();
       bridge.uninstall();
       choiceBroker.cancelAll();
       options.owner?.setChoiceCancellation?.(undefined);
@@ -336,6 +330,7 @@ async function dispatch(
   userStore?: UserStore,
   jwtSecret?: string,
   authLimiter?: RateLimiter,
+  failedAuthLimiter?: FailedAuthLimiter,
 ): Promise<void> {
   const rawUrl = req.url ?? '/';
   const path = rawUrl.split('?')[0] ?? '/';
@@ -360,11 +355,9 @@ async function dispatch(
   if (authLimiter && await dispatchAuthRoutes(req, res, path, method, userStore, jwtSecret, auth, authLimiter)) return;
 
   // ---- auth: bearer or JWT required on every API route -------------------
-  const authResult = authenticateRequest(header(req, 'authorization'), auth.token, jwtSecret);
-  if (!authResult.authenticated) {
-    sendJson(res, 401, { error: 'unauthorized', message: 'missing or invalid bearer token' });
-    return;
-  }
+  // Budget is checked before the credential is evaluated (no 429-vs-200 oracle).
+  const authResult = authenticateWithBudget(req, res, auth.token, jwtSecret, failedAuthLimiter);
+  if (!authResult) return;
   // Thread userId from JWT through to downstream handlers for audit (fix #6).
   // Stored on authResult.userId; available to route handlers that need it for
   // session metadata (e.g. handleCreateSession for new-session audit trail).

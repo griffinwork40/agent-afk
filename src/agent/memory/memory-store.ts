@@ -125,18 +125,15 @@ export class MemoryStore {
     mkdirSync(this.dir, { recursive: true });
     mkdirSync(join(this.dir, PROCEDURES_DIR), { recursive: true });
 
-    // Open the facet FTS sidecar DB. This is a separate SQLite database that
-    // indexes session facet fields for type:'session' search results.
-    this.facetFts = new FacetFtsStore(this.dir);
-    // Backfill existing facet cache files on first open (or when the cache dir
-    // is newer than the sidecar DB) so prior sessions are searchable immediately.
+    // Open the facet FTS sidecar DB for type:'session' search results. Startup
+    // must stay cheap: a short lock wait, and backfill indexes at most one
+    // bounded batch per open (the index converges over ordinary opens).
+    this.facetFts = new FacetFtsStore(this.dir, { busyTimeoutMs: 250 });
+    // Backfill existing facet cache files so prior sessions are searchable.
     // Skip when opts.skipFacetBackfill is true (e.g. session-end-hook only
     // needs to index one fresh facet, not scan all existing cache files).
     if (!opts?.skipFacetBackfill) {
-      const resolvedCacheDir = facetCacheDir ?? getFacetCacheDir();
-      if (this.facetFts.needsBackfill(this.dir, resolvedCacheDir)) {
-        this.facetFts.backfill(resolvedCacheDir);
-      }
+      this.facetFts.backfill(facetCacheDir ?? getFacetCacheDir());
     }
 
     const rawDb = openDatabase(join(this.dir, DB_FILE));
@@ -437,16 +434,7 @@ export class MemoryStore {
 
   // ── Facet FTS (session recall) ───────────────────────────────
 
-  /**
-   * Index a session facet for `type: 'session'` search results.
-   *
-   * Contract: idempotent — re-indexing an already-indexed session_id is a
-   * no-op (INSERT OR IGNORE). Callers invoke this at facet-write time so the
-   * index stays current without a backfill pass.
-   *
-   * The `raw` argument is the facet object as written to the cache dir.
-   * Extraction logic lives in memory-store.facet-index.ts (line-ceiling split).
-   */
+  /** Index or replace a cached facet for `type: 'session'` search results. */
   indexFacet(raw: unknown): void {
     indexFacetIntoStore(this.facetFts, raw);
   }
@@ -496,17 +484,22 @@ export class MemoryStore {
       // and return [] so a facet-index problem never breaks fact recall.
       // FacetFtsStore.search() applies sanitizeFtsQuery internally.
       //
-      // Session results are fetched with a reserved sub-limit so they cannot
-      // be starved when facts alone fill the budget. We reserve up to
-      // Math.ceil(limit / 3) slots (capped at 3) for session results, then
-      // fill the rest with facts+procs. This guarantees that when session
-      // results exist and match the query, at least some appear in the output.
-      const sessionSlots = Math.min(3, Math.ceil(limit / 3));
+      // Reserve roughly a third of the budget for sessions under competition.
+      // When facts/procedures leave slots empty, sessions can fill them
+      // (Math.max expands their share up to `limit - results.length`).
+      // The upper cap `results.length ? limit - 1 : limit` ensures that at
+      // least one non-session result is always returned when facts or
+      // procedures matched — even at limit: 1, a fact beats a session.
+      // If nothing else matched the cap is `limit`, so sessions may fill
+      // the whole result set.
+      const sessionSlots = Math.min(
+        Math.max(Math.ceil(limit / 3), limit - results.length),
+        results.length ? limit - 1 : limit,
+      );
       const sessionResults = this.facetFts.search(query, sessionSlots);
 
       if (sessionResults.length > 0) {
-        // Interleave: take up to (limit - sessionSlots) from facts+procs,
-        // then append session results, then slice to limit.
+        // Leave all unused session slots available to facts and procedures.
         const nonSessionBudget = limit - sessionResults.length;
         const trimmed = results.slice(0, nonSessionBudget);
         return [...trimmed, ...sessionResults].slice(0, limit);

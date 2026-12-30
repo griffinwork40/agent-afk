@@ -35,10 +35,14 @@ export function formatEpisodeContent(episode: EpisodeRecord): string {
     lines.push(`open: ${escapeFieldValue(episode.openQuestions.join('; '))}`);
   }
   if (episode.filesKey.length > 0) {
-    lines.push(`files: ${episode.filesKey.join(', ')}`);
+    lines.push(`files: ${escapeFieldValue(episode.filesKey.join(', '))}`);
   }
   if (episode.tags.length > 0) {
-    lines.push(`tags: ${episode.tags.join(', ')}`);
+    lines.push(`tags: ${escapeFieldValue(episode.tags.join(', '))}`);
+  }
+
+  if (episode.branch !== undefined) {
+    lines.push(`branch: ${episode.branch}`);
   }
 
   lines.push(`synthesized: ${episode.synthesizedAt}`);
@@ -65,11 +69,15 @@ export async function writeEpisode(
   memoryDir?: string,
 ): Promise<void> {
   const store = new MemoryStore(memoryDir);
-  store.storeEpisodeFact({
-    session_id: episode.sessionId,
-    category: 'episode',
-    content: formatEpisodeContent(episode),
-    source_surface: 'episode-synthesis',
-    evidence: episode.sessionId,
-  });
+  try {
+    store.storeEpisodeFact({
+      session_id: episode.sessionId,
+      category: 'episode',
+      content: formatEpisodeContent(episode),
+      source_surface: 'episode-synthesis',
+      evidence: episode.sessionId,
+    });
+  } finally {
+    store.close();
+  }
 }

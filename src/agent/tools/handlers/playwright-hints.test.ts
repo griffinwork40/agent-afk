@@ -14,7 +14,15 @@ import {
 describe('isPlaywrightMissing', () => {
   it('matches the package-not-installed signatures', () => {
     expect(isPlaywrightMissing('Cannot find package playwright')).toBe(true);
-    expect(isPlaywrightMissing('Error [ERR_MODULE_NOT_FOUND]: ...')).toBe(true);
+    // ERR_MODULE_NOT_FOUND must also contain "playwright" to avoid matching
+    // unrelated missing-module errors (issue #5970 item 4).
+    expect(
+      isPlaywrightMissing(
+        "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'playwright' imported from …",
+      ),
+    ).toBe(true);
+    // A bare ERR_MODULE_NOT_FOUND without "playwright" must NOT match.
+    expect(isPlaywrightMissing('Error [ERR_MODULE_NOT_FOUND]: ...')).toBe(false);
   });
 
   it("matches the chromium-binary-missing signature", () => {
@@ -42,6 +50,29 @@ describe('isPlaywrightMissing', () => {
 
   it('accepts an Error as well as a bare string', () => {
     expect(isPlaywrightMissing(new Error('Cannot find package playwright'))).toBe(true);
+  });
+
+  it('matches a wrapper error that capitalises "Playwright" (issue #6103)', () => {
+    // Node prints package names in lowercase, but a wrapper layer may capitalise:
+    // e.g. "Cannot find package 'Playwright' imported from …"
+    // The check must be case-insensitive so the hint is not silently missed.
+    expect(isPlaywrightMissing("Cannot find package 'Playwright' imported from somewhere")).toBe(true);
+    expect(
+      isPlaywrightMissing(
+        "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'Playwright' imported from …",
+      ),
+    ).toBe(true);
+  });
+
+  it('does NOT match a missing unrelated package (issue #6103)', () => {
+    // A missing `sharp` (or any non-Playwright package) on the render path must
+    // not be misclassified as a Playwright installation failure.
+    expect(isPlaywrightMissing("Cannot find package 'sharp' imported from …")).toBe(false);
+    expect(
+      isPlaywrightMissing(
+        "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'sharp' imported from …",
+      ),
+    ).toBe(false);
   });
 
   it('exposes all three hint substrings', () => {

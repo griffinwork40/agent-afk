@@ -1,5 +1,35 @@
 # Web API Changelog
 
+Wire-format additions and semantic changes to the web server HTTP API.
+Breaking changes are called out explicitly; additive changes are backwards-compatible
+(new fields, new response shapes) and existing clients can ignore them.
+
+## 2026-12-24 — web error envelope follow-ups (PR #6032)
+
+No error codes or statuses are renamed. Only `message` texts change; clients
+should match on `error`, not `message`.
+
+- `GET /api/sessions/:id/tool-results/:toolUseId` (`500 journal_read_failed`)
+  and `POST /api/sessions/:id/rewind` (`500 rewind_failed`) no longer send the
+  internal error text. Both send a fixed generic message and log the error
+  server-side.
+- The choices route's `404 unknown_choice` and `409 wrong_session` messages are
+  now fixed strings that no longer repeat the ids from the URL.
+- `Retry-After` on every `429` is now at least 1 second, never 0. This covers
+  the `/auth/*` limiter and the failed-auth limiter on `/api/*` and `/ws`.
+- An upload that runs past the drain limit (8 MB beyond the 1 MB body limit)
+  still has its connection closed without a response, and the request is now
+  abandoned: no route handler acts on it.
+
+## 2026-12-24 — PR #6086
+
+### `GET /api/models` — `groups[].rows[].has1m` replaced by `oneMId` (**breaking**)
+
+- **Before**: `has1m: boolean`; clients built the 1M id as `<row.id>_1m`. That id
+  did not resolve when a tier owned the row (`large_1m`).
+- **After**: `oneMId?: string` is the selectable 1M id (for example `opus_1m`),
+  absent when the row has no 1M variant.
+
 ## 2026-12-18 — `afk/web-resume-stream` (stacked on PR #5907)
 
 ### `GET /api/sessions/:id/stream` — a `closed` record ends the stream only when it is the last record
@@ -83,10 +113,6 @@ optional fields: `hint`, `retryAfterMs`. Existing extra fields (`suggestion`,
 - **After**: `{ type: "stream_error", message: "<safe text>" }`. Internal error
   details are logged server-side only.
 
-Wire-format additions and semantic changes to the web server HTTP API.
-Breaking changes are called out explicitly; additive changes are backwards-compatible
-(new fields, new response shapes) and existing clients can ignore them.
-
 ## 2026-10-23 — `afk/web-chat-fanin` (PR #4334)
 
 ### `GET /api/sessions` — title semantics change (additive)
@@ -108,8 +134,8 @@ Breaking changes are called out explicitly; additive changes are backwards-compa
 ### `GET /api/models` — structured catalogue (additive)
 
 - **New field**: `groups: ModelGroup[]` — models organised into labelled groups
-  (e.g. `"Claude"`, `"OpenAI"`, `"Local"`) for picker UI rendering. Each group
-  carries `{ label, models: Model[] }`.
+  (e.g. `"Anthropic"`, `"OpenAI"`, `"Local"`) for picker UI rendering. Each group
+  carries `{ label, rows: ModelRow[] }`.
 - **New field**: `default?: string` — the model id the server launched with.
   Clients can pre-select this in the model picker without a separate config
   endpoint.

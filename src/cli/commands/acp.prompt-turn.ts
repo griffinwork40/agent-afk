@@ -202,6 +202,8 @@ export async function runPromptTurn(
     done: new Promise<void>((r) => { settle = r; }),
   };
   live.translator.cancelled = false;
+  // A turn that failed never reached finishTurn, so its partial text may remain.
+  live.translator.titleAccum = undefined;
   live.active = turn;
   try {
     let meta: TurnMetadata | undefined;
