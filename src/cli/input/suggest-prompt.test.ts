@@ -31,9 +31,11 @@ function makeCtx(overrides: Partial<SuggestContext> = {}): SuggestContext {
 }
 
 describe('buildPromptSuggestionSystem', () => {
-  it('asks for a single imperative line and allows an empty answer', () => {
+  it('allows a question, a request or silence without assuming approval', () => {
     const sys = buildPromptSuggestionSystem();
-    expect(sys).toMatch(/ONE short imperative/);
+    expect(sys).toMatch(/one short question or request/i);
+    expect(sys).not.toMatch(/imperative|no trailing punctuation/i);
+    expect(sys).toMatch(/do not treat an agent recommendation as user approval/i);
     expect(sys).toMatch(/empty string/);
   });
 
@@ -277,6 +279,15 @@ describe('generatePromptSuggestion — echo guard', () => {
       ...overrides,
     });
   }
+
+  it('preserves a conversational question including its punctuation', async () => {
+    const question = 'which inputs still fail?';
+    const engine = createSuggestEngine({ completeFn: async () => question });
+    await engine.primePromptSuggestion(enabledCtx({
+      getTranscriptTail: () => 'user: check the parser\nassistant: some inputs still fail',
+    }));
+    expect(engine.peekPromptSuggestion()).toBe(question);
+  });
 
   it('returns null when the model echoes the last user input', async () => {
     // The model returns the exact last user message — the echo guard must discard it.

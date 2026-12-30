@@ -70,15 +70,14 @@ const REFUSAL_PREFIXES = [
 
 export function buildPromptSuggestionSystem(): string {
   return (
-    'You suggest the single next thing a developer would type at their terminal ' +
-    'agent prompt. You are given the session arc (what the user has been doing), ' +
-    'their last request, and the outcome (what the agent did). ' +
-    'Infer the most natural next step from the outcome — what would a developer ' +
-    'typically say or tell the agent to do in this situation? ' +
-    'Reply with ONE short imperative instruction and nothing else. ' +
-    'No quotes, no markdown, no preamble, no trailing punctuation. ' +
-    `Keep it under ${MAX_SUGGESTION_CHARS} characters. ` +
-    'If nothing useful follows from the context, reply with an empty string.'
+    'Suggest the next message from the user to the agent, not an answer from the agent. ' +
+    'Use the session arc, last request and outcome to identify what still matters to the user. ' +
+    'Continue an established direction when the next step is clear. If a decision turns on ' +
+    'an assumption, ask what would settle it before committing to an approach. ' +
+    'Do not treat an agent recommendation as user approval or invent extra work. ' +
+    'If the goal is met or no useful followup is clear, return an empty string. ' +
+    'Otherwise write one short question or request in the user’s own style. ' +
+    `Return only that line, under ${MAX_SUGGESTION_CHARS} characters, without quotes or markdown.`
   );
 }
 
