@@ -192,7 +192,7 @@ describe('WorkspaceEdit safe application', () => {
 
   it('rejects denylisted targets even in bypass mode, with no valid sibling writes', async () => {
     const good = await file('a.ts');
-    const denied = join(homedir(), '.ssh', 'workspace-edit-test-key');
+    const denied = join(homedir(), '.gnupg', 'workspace-edit-test-key');
     const result = await applyWorkspaceEdit({ changes: { ...changes(good).changes, ...changes(denied).changes } }, { ...options, context: { ...options.context, allowAll: true } });
     expect(result.isError).toBe(true);
     expect(await readFile(good, 'utf8')).toBe('old');

@@ -177,8 +177,8 @@ describe('expandAtFileTokens — guards', () => {
     expect(r.warnings.some((w) => w.includes('binary'))).toBe(true);
   });
 
-  it('sensitive path (.ssh / private key) → warning, NO model-visible note (acceptance criterion #2)', () => {
-    const r = expandAtFileTokens('@~/.ssh/id_rsa', {
+  it('sensitive path (.gnupg) → warning, NO model-visible note (acceptance criterion #2)', () => {
+    const r = expandAtFileTokens('@~/.gnupg/secring.gpg', {
       rootDir: '/nonexistent-cwd',
       homeDir: tmpRoot,
       ...ON,
@@ -198,9 +198,9 @@ describe('expandAtFileTokens — guards', () => {
 
 describe('expandAtFileTokens — hardened guards (review #688)', () => {
   it('blocks a symlink whose real target is a secret (no benign-name bypass)', () => {
-    mkdirSync(join(tmpRoot, '.ssh'));
-    writeFileSync(join(tmpRoot, '.ssh', 'id_rsa'), 'PRIVATE KEY MATERIAL');
-    symlinkSync(join(tmpRoot, '.ssh', 'id_rsa'), join(tmpRoot, 'notes.txt'));
+    mkdirSync(join(tmpRoot, '.gnupg'));
+    writeFileSync(join(tmpRoot, '.gnupg', 'secring.gpg'), 'PRIVATE KEY MATERIAL');
+    symlinkSync(join(tmpRoot, '.gnupg', 'secring.gpg'), join(tmpRoot, 'notes.txt'));
     const r = expandAtFileTokens('@notes.txt', { rootDir: tmpRoot, ...ON });
     expect(r.fileBlocks).toEqual([]);
     expect(r.warnings.some((w) => w.includes('sensitive'))).toBe(true);
@@ -289,69 +289,6 @@ describe('expandAtFileTokens — hardened guards (review #688)', () => {
     expect(r.warnings.some((w) => w.includes('sensitive'))).toBe(true);
   });
 
-  // PR #805 — ssh config / known_hosts carve-out parity on the @-inject surface.
-  // READ_ALLOWLIST_REL is shared, so the carve-out propagates structurally;
-  // these pin that propagation so a future refactor cannot silently drop it.
-  it('injects ~/.ssh/config (shared exact-file carve-out)', () => {
-    mkdirSync(join(tmpRoot, '.ssh'), { recursive: true });
-    writeFileSync(join(tmpRoot, '.ssh', 'config'), 'Host github\n  IdentityFile ~/.ssh/github_key\n');
-    const r = expandAtFileTokens('@~/.ssh/config', {
-      rootDir: '/nonexistent-cwd',
-      homeDir: tmpRoot,
-      ...ON,
-    });
-    expect(r.warnings).toEqual([]);
-    expect(r.fileBlocks).toHaveLength(1);
-    expect(r.fileBlocks[0]!.text).toContain('IdentityFile');
-  });
-
-  it('injects ~/.ssh/known_hosts (shared exact-file carve-out)', () => {
-    mkdirSync(join(tmpRoot, '.ssh'), { recursive: true });
-    writeFileSync(join(tmpRoot, '.ssh', 'known_hosts'), 'github.com ssh-ed25519 AAAA...\n');
-    const r = expandAtFileTokens('@~/.ssh/known_hosts', {
-      rootDir: '/nonexistent-cwd',
-      homeDir: tmpRoot,
-      ...ON,
-    });
-    expect(r.warnings).toEqual([]);
-    expect(r.fileBlocks).toHaveLength(1);
-    expect(r.fileBlocks[0]!.text).toContain('github.com');
-  });
-
-  it('blocks ~/.ssh/config BACKUP sibling (exact-file, not prefix)', () => {
-    mkdirSync(join(tmpRoot, '.ssh'), { recursive: true });
-    writeFileSync(join(tmpRoot, '.ssh', 'config.bak'), 'Host old\n');
-    const r = expandAtFileTokens('@~/.ssh/config.bak', {
-      rootDir: '/nonexistent-cwd',
-      homeDir: tmpRoot,
-      ...ON,
-    });
-    expect(r.fileBlocks).toEqual([]);
-    expect(r.warnings.some((w) => w.includes('sensitive'))).toBe(true);
-  });
-
-  it('honors an AFK_READ_DENYLIST re-deny of the ssh carve-out', () => {
-    mkdirSync(join(tmpRoot, '.ssh'), { recursive: true });
-    const sshConf = join(tmpRoot, '.ssh', 'config');
-    writeFileSync(sshConf, 'Host github\n  IdentityFile ~/.ssh/github_key\n');
-    const prior = process.env['AFK_READ_DENYLIST'];
-    process.env['AFK_READ_DENYLIST'] = sshConf;
-    _resetReadDenylistCacheForTests();
-    try {
-      const r = expandAtFileTokens('@~/.ssh/config', {
-        rootDir: '/nonexistent-cwd',
-        homeDir: tmpRoot,
-        ...ON,
-      });
-      expect(r.fileBlocks).toEqual([]);
-      expect(r.warnings.some((w) => w.includes('sensitive'))).toBe(true);
-    } finally {
-      if (prior === undefined) delete process.env['AFK_READ_DENYLIST'];
-      else process.env['AFK_READ_DENYLIST'] = prior;
-      _resetReadDenylistCacheForTests();
-    }
-  });
-
   it('still injects an innocuous absolute path like a temp file (not over-blocked)', () => {
     const r = expandAtFileTokens(`@${tmpRoot}/code.ts`, { rootDir: '/nonexistent-cwd', ...ON });
     expect(r.fileBlocks).toHaveLength(1);
@@ -401,16 +338,16 @@ describe('expandAtFileTokens — Windows path support (#703)', () => {
     expect(r.warnings.some((w) => w.includes('C:\\Users\\file.ts'))).toBe(true);
   });
 
-  it('SENSITIVE_RE catches backslash-separated .ssh paths', () => {
+  it('SENSITIVE_RE catches backslash-separated secret paths', () => {
     // Directly test the regex by creating a file at a path that, when resolved,
     // would contain backslashes on Windows. On macOS/Linux we test the regex
     // against a synthetic Windows-style string via the isSensitiveRead logic.
     // The regex itself is what we're hardening, so test it in isolation.
     const re =
-      /(^|[/\\])\.(ssh|aws|gnupg|kube|docker)([/\\]|$)|(^|[/\\])[^/\\]*\.env(\.[^/\\]+)?$|(^|[/\\])\.(netrc|npmrc|pypirc)$|(^|[/\\])id_(rsa|ed25519|ecdsa|dsa)(\.pub)?$|\.(pem|key|p12|pfx)$|(^|[/\\])credentials$|(^|[/\\])\.git[/\\]config$|(^|[/\\])\.git-credentials$|(^|[/\\])\.(bash|zsh|fish|sh)_history$/i;
+      /(^|[/\\])\.(aws|gnupg|kube|docker)([/\\]|$)|(^|[/\\])[^/\\]*\.env(\.[^/\\]+)?$|(^|[/\\])\.(netrc|npmrc|pypirc)$|(^|[/\\])id_(rsa|ed25519|ecdsa|dsa)(\.pub)?$|\.(pem|key|p12|pfx)$|(^|[/\\])credentials$|(^|[/\\])\.git[/\\]config$|(^|[/\\])\.git-credentials$|(^|[/\\])\.(bash|zsh|fish|sh)_history$/i;
 
     // Backslash paths that MUST be caught:
-    expect(re.test('C:\\Users\\alice\\.ssh\\id_rsa')).toBe(true);
+    expect(re.test('C:\\Users\\alice\\.kube\\config')).toBe(true);
     expect(re.test('C:\\Users\\alice\\.aws\\credentials')).toBe(true);
     expect(re.test('D:\\home\\.gnupg\\pubring.kbx')).toBe(true);
     expect(re.test('C:\\repo\\.git\\config')).toBe(true);
@@ -423,7 +360,7 @@ describe('expandAtFileTokens — Windows path support (#703)', () => {
     expect(re.test('C:\\Users\\alice\\credentials')).toBe(true);
 
     // Forward-slash paths still work:
-    expect(re.test('/home/alice/.ssh/id_rsa')).toBe(true);
+    expect(re.test('/home/alice/.kube/config')).toBe(true);
     expect(re.test('/home/alice/.env')).toBe(true);
 
     // Benign paths NOT caught (no false positives):
@@ -494,19 +431,17 @@ describe('expandAtFileTokens — SEC-1 secret-store denylist (PR #688 review)', 
   });
 });
 
-// SSH public-key pattern carve-out — same rule as the typed read surface
-// (direct `*.pub` child of the resolved ~/.ssh, symlink-resolved first).
-describe('expandAtFileTokens — SSH public keys', () => {
+// ~/.ssh is open by default, private keys included, matching the typed tools and
+// bash. The filename patterns (`id_rsa`, `*.pem`) still apply everywhere else.
+describe('expandAtFileTokens — ~/.ssh is open by default', () => {
   const inject = (tok: string) =>
     expandAtFileTokens(tok, { rootDir: '/nonexistent-cwd', homeDir: tmpRoot, ...ON });
 
   beforeEach(() => {
     mkdirSync(join(tmpRoot, '.ssh', 'keys'), { recursive: true });
-    writeFileSync(join(tmpRoot, '.ssh', 'id_ed25519.pub'), 'ssh-ed25519 AAAAPUB me@host\n');
-    writeFileSync(join(tmpRoot, '.ssh', 'id_ed25519'), 'PRIVATE KEY\n');
-    writeFileSync(join(tmpRoot, '.ssh', '.pub'), 'bare\n');
-    writeFileSync(join(tmpRoot, '.ssh', 'keys', 'x.pub'), 'nested\n');
-    symlinkSync(join(tmpRoot, '.ssh', 'id_ed25519'), join(tmpRoot, '.ssh', 'foo.pub'));
+    for (const name of ['config', 'known_hosts', 'id_ed25519', 'id_ed25519.pub', 'aws.pem', 'keys/work']) {
+      writeFileSync(join(tmpRoot, '.ssh', name), `BODY ${name}\n`);
+    }
   });
 
   afterEach(() => {
@@ -514,20 +449,21 @@ describe('expandAtFileTokens — SSH public keys', () => {
     _resetReadDenylistCacheForTests();
   });
 
-  it('injects a direct *.pub child', () => {
-    const r = inject('@~/.ssh/id_ed25519.pub');
-    expect(r.warnings).toEqual([]);
-    expect(r.fileBlocks[0]!.text).toContain('AAAAPUB');
-  });
-
-  it.each(['@~/.ssh/id_ed25519', '@~/.ssh/.pub', '@~/.ssh/keys/x.pub', '@~/.ssh/foo.pub'])(
-    'blocks %s',
-    (tok) => {
-      const r = inject(tok);
-      expect(r.fileBlocks).toEqual([]);
-      expect(r.warnings.some((w) => w.includes('sensitive'))).toBe(true);
+  it.each(['config', 'known_hosts', 'id_ed25519', 'id_ed25519.pub', 'aws.pem', 'keys/work'])(
+    'injects ~/.ssh/%s',
+    (name) => {
+      const r = inject(`@~/.ssh/${name}`);
+      expect(r.warnings).toEqual([]);
+      expect(r.fileBlocks[0]!.text).toContain(`BODY ${name}`);
     },
   );
+
+  it('still blocks a private key by name outside ~/.ssh', () => {
+    writeFileSync(join(tmpRoot, 'id_ed25519'), 'KEY\n');
+    const r = inject('@~/id_ed25519');
+    expect(r.fileBlocks).toEqual([]);
+    expect(r.warnings.some((w) => w.includes('sensitive'))).toBe(true);
+  });
 
   it('blocks when ~/.ssh is a symlink into another secret store', () => {
     rmSync(join(tmpRoot, '.ssh'), { recursive: true, force: true });
@@ -537,77 +473,19 @@ describe('expandAtFileTokens — SSH public keys', () => {
     expect(inject('@~/.ssh/k.pub').fileBlocks).toEqual([]);
   });
 
-  it('honors an AFK_READ_DENYLIST re-deny of the key', () => {
-    vi.stubEnv('AFK_READ_DENYLIST', join(tmpRoot, '.ssh', 'id_ed25519.pub'));
+  it('AFK_READ_DENYLIST closes it again', () => {
+    vi.stubEnv('AFK_READ_DENYLIST', join(tmpRoot, '.ssh'));
     _resetReadDenylistCacheForTests();
-    expect(inject('@~/.ssh/id_ed25519.pub').fileBlocks).toEqual([]);
+    expect(inject('@~/.ssh/id_ed25519').fileBlocks).toEqual([]);
+    expect(inject('@~/.ssh/config').fileBlocks).toEqual([]);
   });
-});
 
-// Advisory: when AFK_HOME is relocated UNDER ~/.ssh, the @-file injector
-// correctly handles pubkeys and nested paths:
-//   - A direct *.pub child of ~/.ssh is still INJECTABLE — the derived AFK
-//     config root (~/.ssh/afk/config) is a CHILD of ~/.ssh, not an ancestor,
-//     so gateSshPubKeyDir returns ~/.ssh unchanged and the pattern remains active.
-//   - A *.pub nested DEEPER (e.g. ~/.ssh/afk/id_ed25519.pub) is BLOCKED —
-//     it is not a direct child of ~/.ssh, so isSshPubKeyChild returns false
-//     and SENSITIVE_RE catches the .ssh path fragment.
-//   - The mcp.json carve-out inside ~/.ssh/afk/config is BLOCKED — it resolves
-//     under ~/.ssh which SENSITIVE_RE flags, and the allowedFiles check is
-//     against the DEFAULT home's mcp.json path, not the relocated one.
-describe('advisory — @-file inject: AFK_HOME relocated under ~/.ssh', () => {
-  beforeEach(() => {
+  it('an AFK_HOME relocated under ~/.ssh keeps its own config tree blocked', () => {
     mkdirSync(join(tmpRoot, '.ssh', 'afk', 'config'), { recursive: true });
-    writeFileSync(join(tmpRoot, '.ssh', 'id_ed25519.pub'), 'ssh-ed25519 AAAAPUB me@host\n');
-    writeFileSync(join(tmpRoot, '.ssh', 'afk', 'id_ed25519.pub'), 'ssh-ed25519 AAAANESTED nested@host\n');
-    writeFileSync(join(tmpRoot, '.ssh', 'afk', 'config', 'mcp.json'), '{"mcpServers":{}}');
+    writeFileSync(join(tmpRoot, '.ssh', 'afk', 'config', 'afk.config.json'), '{}');
     vi.stubEnv('AFK_HOME', join(tmpRoot, '.ssh', 'afk'));
     _resetReadDenylistCacheForTests();
-  });
-
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    _resetReadDenylistCacheForTests();
-  });
-
-  it('still allows @~/.ssh/id_ed25519.pub (direct .ssh child; pattern not dropped)', () => {
-    // AFK_HOME=<home>/.ssh/afk → derived root is ~/.ssh/afk/config, which is
-    // a CHILD of ~/.ssh, not an ancestor — gateSshPubKeyDir returns ~/.ssh
-    // unchanged, so a direct *.pub child remains injectable.
-    const r = expandAtFileTokens('@~/.ssh/id_ed25519.pub', {
-      rootDir: '/nonexistent-cwd',
-      homeDir: tmpRoot,
-      ...ON,
-    });
-    expect(r.warnings).toEqual([]);
-    expect(r.fileBlocks).toHaveLength(1);
-    expect(r.fileBlocks[0]!.text).toContain('AAAAPUB');
-  });
-
-  it('blocks @~/.ssh/afk/id_ed25519.pub (nested, not a direct .ssh child)', () => {
-    // The nested pubkey is NOT a direct child of ~/.ssh — isSshPubKeyChild
-    // returns false (dirname is ~/.ssh/afk, not ~/.ssh), and SENSITIVE_RE
-    // catches the .ssh path fragment, so injection is blocked.
-    const r = expandAtFileTokens('@~/.ssh/afk/id_ed25519.pub', {
-      rootDir: '/nonexistent-cwd',
-      homeDir: tmpRoot,
-      ...ON,
-    });
-    expect(r.fileBlocks).toEqual([]);
-    expect(r.warnings.some((w) => w.includes('sensitive'))).toBe(true);
-  });
-
-  it('blocks @~/.ssh/afk/config/mcp.json (relocated mcp.json sits under .ssh)', () => {
-    // Even though mcp.json is normally a READ_ALLOWLIST_REL carve-out, the
-    // allowedFiles list in expandAtFileTokens is resolved against the DEFAULT
-    // home (not the relocated AFK_HOME), so ~/.ssh/afk/config/mcp.json is
-    // NOT in allowedFiles. SENSITIVE_RE then catches the .ssh prefix.
-    const r = expandAtFileTokens('@~/.ssh/afk/config/mcp.json', {
-      rootDir: '/nonexistent-cwd',
-      homeDir: tmpRoot,
-      ...ON,
-    });
-    expect(r.fileBlocks).toEqual([]);
-    expect(r.warnings.some((w) => w.includes('sensitive'))).toBe(true);
+    expect(inject('@~/.ssh/afk/config/afk.config.json').fileBlocks).toEqual([]);
+    expect(inject('@~/.ssh/config').fileBlocks).toHaveLength(1);
   });
 });

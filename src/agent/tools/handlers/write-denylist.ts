@@ -6,8 +6,8 @@
  * is the single source of truth so every consumer stays in sync automatically.
  *
  * Symlink safety: `path.resolve` normalises `.`/`..` segments but does NOT
- * dereference symlinks — a symlink `~/link → ~/.ssh` would bypass a denylist
- * entry for `~/.ssh`. We dereference via `fs.realpathSync` walking up the
+ * dereference symlinks — a symlink `~/link → ~/.aws` would bypass a denylist
+ * entry for `~/.aws`. We dereference via `fs.realpathSync` walking up the
  * parent chain until we find an existing ancestor, then resolve the remaining
  * tail against that real ancestor.
  *
@@ -27,12 +27,14 @@ import { pathIsWithin } from '../fs-case.js';
  * system config, and platform secret directories. Each entry is matched
  * against the real (symlink-resolved) target path as a prefix.
  *
- * Override by setting AFK_WRITE_DENYLIST (colon-separated absolute paths)
+ * `~/.ssh` is deliberately absent: it is open by default (see the matching
+ * note in read-denylist.ts). Protect it with `AFK_WRITE_DENYLIST=~/.ssh`.
+ *
+ * Extend by setting AFK_WRITE_DENYLIST (colon-separated absolute paths)
  * in the environment — note that the built-in entries always apply on top
  * of any custom list; there is intentionally no way to remove them via env.
  */
 export const BUILTIN_WRITE_DENYLIST: readonly string[] = [
-  `${homedir()}/.ssh`,
   `${homedir()}/.aws`,
   `${homedir()}/.gnupg`,
   `${homedir()}/.config/gcloud`,
@@ -63,7 +65,6 @@ export const BUILTIN_WRITE_DENYLIST: readonly string[] = [
     : []),
   ...(process.platform === 'win32' && env.USERPROFILE
     ? [
-        `${env.USERPROFILE}\\.ssh`,
         `${env.USERPROFILE}\\.aws`,
         `${env.USERPROFILE}\\.gnupg`,
       ]
@@ -205,7 +206,7 @@ export function _resetWriteDenylistCacheForTests(): void {
  * For non-existent paths (e.g. a file about to be created), walk up the
  * parent chain until we find an existing ancestor, call `realpathSync` on it,
  * then rejoin the remaining tail segments. This means a symlink
- * `~/link → ~/.ssh` is correctly resolved even when the target file doesn't
+ * `~/link → ~/.aws` is correctly resolved even when the target file doesn't
  * yet exist.
  *
  * Never throws — falls back to `path.resolve` if the walk exhausts without

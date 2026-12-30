@@ -187,7 +187,7 @@ describe('classifyRmRisk -- shell expansion (HIGH)', () => {
   });
 
   it('tilde home dir with -f flag is HIGH', () => {
-    expect(classifyRmRisk('rm -f ~/.ssh/id_ed25519')).toBe('high');
+    expect(classifyRmRisk('rm -f ~/.gnupg/pubring.kbx')).toBe('high');
   });
 
   it('backtick expansion is HIGH', () => {
@@ -262,8 +262,8 @@ describe('classifyRmRisk -- relative traversal escaping ephemeral namespace (HIG
     expect(classifyRmRisk('rm .cache/../etc/passwd')).toBe('high');
   });
 
-  it('.scratch/../../root/.ssh/id_rsa deep traversal -> HIGH', () => {
-    expect(classifyRmRisk('rm .scratch/../../root/.ssh/id_rsa')).toBe('high');
+  it('.scratch/../../root/.gnupg/secring.gpg deep traversal -> HIGH', () => {
+    expect(classifyRmRisk('rm .scratch/../../root/.gnupg/secring.gpg')).toBe('high');
   });
 
   it('.forecast-queue/../secrets.txt traverses out of .forecast namespace -> HIGH', () => {

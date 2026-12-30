@@ -86,7 +86,7 @@ describe('default registry safety gate liveness through dispatcher initializatio
 
   it('bash restriction receives dispatcher grants and blocks a command naming a credential path', async () => {
     const { execute, handler } = setup('bash', confinedGrants());
-    const result = await execute({ command: `python3 -c 'print("${path.join(homedir(), '.ssh', 'id_rsa')}")'` });
+    const result = await execute({ command: `python3 -c 'print("${path.join(homedir(), '.gnupg', 'secring.gpg')}")'` });
     expect(result.isError).toBe(true);
     expect(result.content).toMatch(/restricted path/);
     expect(handler).not.toHaveBeenCalled();
@@ -134,7 +134,7 @@ describe('default registry safety gate liveness through dispatcher initializatio
     expect(enabled.registry.count('PreToolUse') - disabled.registry.count('PreToolUse')).toBe(2);
     expect(enabled.registry.count('PostToolUse') - disabled.registry.count('PostToolUse')).toBe(1);
     expect(enabled.registry.count('SessionEnd') - disabled.registry.count('SessionEnd')).toBe(1);
-    const result = await disabled.execute({ command: `python3 -c 'print("${path.join(homedir(), '.ssh', 'id_rsa')}")'` });
+    const result = await disabled.execute({ command: `python3 -c 'print("${path.join(homedir(), '.gnupg', 'secring.gpg')}")'` });
     expect(result.isError).not.toBe(true);
     expect(disabled.handler).toHaveBeenCalledOnce();
     setup('bash');

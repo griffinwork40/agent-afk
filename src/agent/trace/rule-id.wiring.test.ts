@@ -138,7 +138,7 @@ describe('real bash restriction hook → trace', () => {
     registry.register('PreToolUse', createBashRestrictionHook());
     const writer = new InMemoryTraceWriter();
     await expect(dispatchPreToolUse(registry, {
-      event: 'PreToolUse', toolName: 'bash', input: { command: 'cat ~/.ssh/id_rsa' },
+      event: 'PreToolUse', toolName: 'bash', input: { command: 'cat ~/.gnupg/secring.gpg' },
     }, { traceWriter: writer })).rejects.toMatchObject({ ruleId: 'bash-restriction.restricted-path' });
     expect(payloads(writer)[0]).toMatchObject({ decision: 'block', blockedTool: 'bash', ruleId: 'bash-restriction.restricted-path' });
     await expect(dispatchPreToolUse(registry, {
