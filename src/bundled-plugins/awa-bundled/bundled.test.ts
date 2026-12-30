@@ -1,8 +1,12 @@
-import { describe, it, expect } from 'vitest';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { afterEach, beforeEach, describe, it, expect } from 'vitest';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join, dirname } from 'node:path';
+import { tmpdir } from 'node:os';
+import { basename, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { rmSyncRetry } from '../../__test-utils__/rm-sync-retry.js';
+import { makeTmpGitRepo, runGit } from '../../__test-utils__/tmp-git-repo.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -104,7 +108,7 @@ const PINNED_HASHES = {
   // wave keeps dispatching). The upstream ground-state has neither layer, so
   // both lines are permanent bundled-only divergence.
   'ground-state':
-    '5da215894c3315c357528849312bc01dbd5dfc69fd0f387182756604c839cc35',
+    'fa6879db44155b96752d4594fbc1f8c29dc05e5688450956d9ac2acf8b6b5332',
 
   polish:
     '03c7d8d1f593d4aca3327247d5c226e957bae84982b8a438c5834ba74ee4184c',
@@ -441,5 +445,131 @@ describe('bundled skills', () => {
       );
       expect(directives).not.toMatch(dispatchDirective);
     });
+  });
+});
+
+describe('ground-state worktree survey script (#6094)', () => {
+  // Wraps subprocess.check_output so a test can fake `git --version` and change
+  // real worktrees right before the script's second inventory read. This works
+  // on every platform; a fake `git` on PATH would not on Windows.
+  const PRELUDE = `
+import json, os, subprocess
+_real, _plan, _reads = subprocess.check_output, json.loads(os.environ['SURVEY_TEST_PLAN']), 0
+def _check_output(cmd, **kw):
+    global _reads
+    if cmd == ['git', '--version'] and _plan['version']: return (_plan['version'] + '\\n').encode()
+    if cmd[-4:-2] == ['worktree', 'list']:
+        _reads += 1
+        if _reads == 2:
+            for change in _plan['changes']: _real(['git', *change], stderr=subprocess.STDOUT)
+    return _real(cmd, **kw)
+subprocess.check_output = _check_output
+`;
+  let dir: string;
+  let repo: string;
+  const wt = (name: string): string => join(dir, name);
+
+  beforeEach(() => {
+    // Canonical path: Windows CI temp dirs use 8.3 short names.
+    dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'afk-ground-state-')));
+    repo = wt('repo');
+    // A clone tracks origin/main, so an untouched checkout is tiered CLEAR.
+    runGit(dir, 'clone', makeTmpGitRepo(dir, 'main'), repo);
+  });
+  afterEach(() => rmSyncRetry(dir));
+
+  /** Detached, so its row is CAUTION and gets printed. */
+  function addWorktree(name: string): void {
+    runGit(repo, 'worktree', 'add', '--detach', wt(name));
+  }
+
+  function survey(plan: { version?: string; changes?: string[][] }) {
+    const script = readBundled('ground-state').match(/python3 -I -B - <<'PY'\r?\n([\s\S]*?\n)PY\r?\n/)?.[1];
+    expect(script).toBeDefined();
+    const python = ['python3', 'python'].find(
+      (cmd) => spawnSync(cmd, ['-c', 'import sys; assert sys.version_info[0] == 3']).status === 0,
+    );
+    if (!python) throw new Error('Python 3 is required to test the ground-state survey script');
+    const out = execFileSync(python, ['-I', '-B', '-'], {
+      cwd: repo,
+      encoding: 'utf8',
+      input: PRELUDE + script,
+      env: { ...process.env, SURVEY_TEST_PLAN: JSON.stringify({ version: '', changes: [], ...plan }) },
+    });
+    const [line = '', , ...rows] = out.trim().split(/\r?\n/);
+    const names = (json: string): string[] =>
+      (json.match(/"(?:[^"\\]|\\.)*"/g) ?? []).map((p) => basename(JSON.parse(p) as string));
+    return {
+      line,
+      rowNames: rows.map((row) => names(row.split('\t')[2] ?? '')[0]),
+      reported: (kind: string) =>
+        names(line.match(new RegExp(`${kind}: ((?:"(?:[^"\\\\]|\\\\.)*"(?:, )?)+)`))?.[1] ?? ''),
+    };
+  }
+
+  it('accepts supported git versions with or without a vendor suffix', { timeout: 60_000 }, () => {
+    for (const version of [
+      'git version 2.54.0 (Apple Git-157)',
+      'git version 2.53.0',
+      'git version 2.45.1.windows.1',
+      'git version 2.36.0',
+    ]) {
+      expect(survey({ version }).line, version).toMatch(/^WORKTREE_SURVEY: CLEAR 1 worktrees /);
+    }
+  });
+
+  it('rejects git 2.35 and does not call an unreadable version old', { timeout: 60_000 }, () => {
+    for (const version of ['git version 2.35.8', 'git version 2.35.1 (Apple Git-999)']) {
+      expect(survey({ version }).line).toBe(
+        `WORKTREE_SURVEY: unknown (git >=2.36 required for --porcelain -z; found: ${version})`,
+      );
+    }
+    expect(survey({ version: 'git version next' }).line).toBe(
+      'WORKTREE_SURVEY: unknown (git version unreadable; found: git version next)',
+    );
+  });
+
+  it.each([
+    ['HEAD', ['-c', 'user.email=t@t.com', '-c', 'user.name=T', '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-m', 'x']],
+    ['branch', ['switch', '-c', 'other']],
+    ['lock', ['worktree', 'lock', '.']],
+  ])('names a worktree whose %s changed between reads and drops its stale row', { timeout: 60_000 }, (_what, args) => {
+    addWorktree('steady');
+    addWorktree('moving');
+    const { line, rowNames, reported } = survey({ changes: [['-C', wt('moving'), ...args]] });
+    expect(line).toMatch(/^WORKTREE_SURVEY: unknown 2 stable worktrees .*CHANGED BETWEEN READS/);
+    expect(reported('modified')).toEqual(['moving']);
+    expect(rowNames).toEqual(['steady']);
+  });
+
+  it('never gives an all-clear verdict when worktrees were added or removed', { timeout: 60_000 }, () => {
+    addWorktree('leaving');
+    const { line, reported } = survey({
+      changes: [
+        ['worktree', 'remove', wt('leaving')],
+        ['worktree', 'add', '--detach', wt('arriving')],
+      ],
+    });
+    // The one stable worktree is CLEAR, but the new one was never inspected.
+    expect(line).toMatch(/^WORKTREE_SURVEY: unknown 1 stable worktrees .*'CLEAR': 1/);
+    expect(reported('added')).toEqual(['arriving']);
+    expect(reported('removed')).toEqual(['leaving']);
+  });
+
+  it('keeps a stable HOLD whose path needs JSON escaping', { timeout: 60_000 }, () => {
+    // Windows forbids quotes and backslashes in file names.
+    const suffix = process.platform === 'win32' ? '' : ' "q" \\b';
+    const steady = `stéady${suffix}`;
+    const arriving = `arrivé${suffix}`;
+    addWorktree(steady);
+    // An upstream that diverged makes the stable worktree HOLD.
+    runGit(wt(steady), 'switch', '-c', 'topic', '--track', 'origin/main');
+    runGit(wt(steady), 'commit', '--allow-empty', '-m', 'ours');
+    runGit(wt('tmp-git-repo'), 'commit', '--allow-empty', '-m', 'theirs');
+    runGit(repo, 'pull', '--ff-only');
+    const { line, rowNames, reported } = survey({ changes: [['worktree', 'add', '--detach', wt(arriving)]] });
+    expect(line).toMatch(/^WORKTREE_SURVEY: HOLD 2 stable worktrees /);
+    expect(rowNames).toEqual([steady]);
+    expect(reported('added')).toEqual([arriving]);
   });
 });

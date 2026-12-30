@@ -9,7 +9,7 @@ import { describe, it, expect } from 'vitest';
 import { Readable } from 'node:stream';
 import type { IncomingMessage } from 'node:http';
 import { readBody } from './server.body.js';
-import { HttpError } from './http-error.js';
+import { HttpError, RequestAbortedError } from './http-error.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -54,6 +54,22 @@ describe('readBody', () => {
     expect((err as HttpError).status).toBe(413);
     expect((err as HttpError).envelope.error).toBe('payload_too_large');
     expect((err as HttpError).envelope.message).toMatch(/1,000,000/);
+  });
+
+  it('throws RequestAbortedError when the drain exceeds MAX_DRAIN_BYTES (8 MB)', async () => {
+    // MAX_DRAIN_BYTES = 8 × MAX_BODY_BYTES = 8 MB. The makeReq helper uses
+    // Readable.from, which does not support req.destroy(); simulate by yielding
+    // more than MAX_DRAIN_BYTES bytes in total across the second for-await loop.
+    // We trigger the branch by streaming 1 MB (over body limit) + 8 MB + 1 byte
+    // (over drain limit) so the socketDestroyed branch is reached.
+    // Build a req that first yields 1 MB + 1 byte (triggers drain loop entry),
+    // then yields 8 MB + 1 byte more (triggers req.destroy() branch).
+    // Because makeReq wraps a plain Readable, req.destroy() is a no-op but the
+    // socketDestroyed flag is set and the throw is reached.
+    const bodyChunk = Buffer.alloc(1_000_001, 0x61);  // 1 MB + 1 → enters drain
+    const drainChunk = Buffer.alloc(8_000_001, 0x62); // 8 MB + 1 → exceeds drain cap
+    const err = await readBody(makeReq([bodyChunk, drainChunk])).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(RequestAbortedError);
   });
 
   it('accumulates multiple chunks before parsing', async () => {
