@@ -34,7 +34,9 @@ const chat = { id: CHAT, type: 'private', first_name: 'T' };
 let updateId = 1;
 
 async function send(text: string): Promise<void> {
-  await inner.handleUpdate({ update_id: updateId++, message: { message_id: updateId, text, date: 0, chat, from } } as never);
+  // Telegraf routes `bot.command` handlers (/new) by this entity, not by the text.
+  const entities = text.startsWith('/') ? [{ type: 'bot_command', offset: 0, length: text.split(' ')[0]!.length }] : [];
+  await inner.handleUpdate({ update_id: updateId++, message: { message_id: updateId, text, date: 0, chat, from, entities } } as never);
 }
 /** Wait for the newest menu whose title matches, then return its button data. */
 async function menu(title: string): Promise<(label: string) => string> {
