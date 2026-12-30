@@ -25,6 +25,8 @@ import { formatQueued, formatError } from '../formatter.js';
 import { withTypingIndicator } from '../typing-indicator.js';
 import type { SlashCommand } from '../../cli/slash/types.js';
 import { modelPickerMarkup } from './slash.model-picker.js';
+import { createSlashInteraction, prefillChunks } from './slash.interaction.js';
+import type { TelegramChoiceMenus } from '../choice-menu.js';
 
 type LogFn = (...args: unknown[]) => void;
 
@@ -32,6 +34,8 @@ export interface SlashRunnerDeps {
   sessionManager: SessionManager;
   registeredCommandChats: Set<number>;
   log: LogFn;
+  /** Open choice menus, shared with the bot's callback handler. */
+  choiceMenus: TelegramChoiceMenus;
   isClaimed(key: string): boolean;
   reserveClaim(key: string): void;
   releaseClaim(key: string): void;
@@ -116,11 +120,20 @@ async function runNative(
     const stats = sm.getStats(route);
     const modelBefore = stats.model;
     const writer = new TelegramWriter();
-    const slashCtx = createTelegramSlashContext(session, stats, writer, ctx.from);
+    const interaction = createSlashInteraction({
+      ctx, route, writer, menus: deps.choiceMenus,
+      sendHtml: (chunks) => replyHtml(ctx, chunks),
+      isSessionCurrent: () => sm.getSessionIfExists(route) === session,
+    });
+    // /model keeps its own keyboard (slash.model-picker.ts): it does not hold
+    // the chat's turn slot and shows the current model with it.
+    const choose = cmd.name === '/model' ? undefined : interaction.choose;
+    const slashCtx = createTelegramSlashContext(session, stats, writer, choose, ctx.from);
     const isClear = cmd.name === '/clear';
     if (isClear) sm.beginConversationReset(route);
+    let result: unknown;
     try {
-    await withTypingIndicator(ctx, () => cmd.handler(slashCtx, args));
+      result = await withTypingIndicator(ctx, () => cmd.handler(slashCtx, args), interaction.isWaiting);
     } catch (handlerError) {
       if (isClear) sm.finishConversationReset(route);
       throw handlerError;
@@ -132,9 +145,11 @@ async function runNative(
       deps.registeredCommandChats.delete(route.chatId);
     }
     if (stats.model !== modelBefore) sm.noteModel(route, stats.model);
-    const chunks = writer.toHtmlChunks();
+    const chunks = [...writer.toHtmlChunks(), ...prefillChunks(result)];
     // Telegram-native choice UI: bare /model keeps its tap-to-switch keyboard.
     const markup = cmd.name === '/model' && args.trim() === '' ? modelPickerMarkup() : undefined;
+    // A settled menu already shows its outcome, e.g. "Cancelled."
+    if (chunks.length === 0 && interaction.hasAsked()) return;
     await replyHtml(ctx, chunks.length > 0 ? chunks : [escapeTelegramHtml(`${cmd.name} done.`)], markup);
   } catch (error) {
     log(`Slash ${cmd.name} error:`, error);

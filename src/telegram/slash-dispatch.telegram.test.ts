@@ -14,6 +14,7 @@ import { botCommandDescriptors, TELEGRAM_ONLY_COMMAND_DESCRIPTORS } from './bot.
 import { dispatchTelegramSlash, type SlashRunnerDeps } from './handlers/slash.js';
 import { readHandoff, writeHandoff } from '../agent/daemon/handoff-store.js';
 import { SessionManager } from './session-manager.js';
+import { TelegramChoiceMenus } from './choice-menu.js';
 import { getElicitationRoute } from './elicitation-route-registry.js';
 import type { IAgentSession } from '../agent/types.js';
 
@@ -58,8 +59,8 @@ describe('classifyTelegramSlash', () => {
 describe('menu registration derived from the registry', () => {
   it('includes Telegram-runnable shared commands and excludes refused ones', async () => {
     const names = (await registryMenuDescriptors()).map((d) => d.command);
-    for (const n of ['help', 'clear', 'compact', 'model', 'name', 'cost', 'usage', 'tokens']) expect(names).toContain(n);
-    for (const n of ['editor', 'exit', 'resume', 'rewind', 'sh', 'theme']) expect(names).not.toContain(n);
+    for (const n of ['help', 'clear', 'compact', 'model', 'name', 'cost', 'usage', 'tokens', 'rewind']) expect(names).toContain(n);
+    for (const n of ['editor', 'exit', 'resume', 'sh', 'theme']) expect(names).not.toContain(n);
     expect(names.every((n) => /^[a-z0-9_]{1,32}$/.test(n))).toBe(true);
     expect(telegramGateReason({ name: '/cost' })).toBeUndefined();
   });
@@ -102,6 +103,7 @@ describe('native slash dispatch with the chat SessionManager', () => {
   function deps(): SlashRunnerDeps {
     return {
       sessionManager: sm, registeredCommandChats: new Set([5]), log: vi.fn(),
+      choiceMenus: new TelegramChoiceMenus(),
       isClaimed: () => false, reserveClaim: vi.fn(), releaseClaim: vi.fn(),
       enqueueSlash: vi.fn(() => 1), drainQueue: vi.fn(async () => {}),
     };

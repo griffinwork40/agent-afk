@@ -1,9 +1,9 @@
 # File checkpoints
 
 `AgentConfig.enableFileCheckpointing` defaults to `false` for embedders. The
-interactive REPL and `afk web` both turn it on unless `afk.config.json` sets
-`fileCheckpoints: false` (#4271); chat, Telegram, the daemon, and subagent
-forks never set it.
+interactive REPL, `afk web`, and Telegram all turn it on unless `afk.config.json`
+sets `fileCheckpoints: false` (#4271); chat, the daemon, and subagent forks
+never set it.
 
 ### Web surface
 
@@ -110,7 +110,10 @@ Drift guard: a path whose current bytes differ from its latest `post` or
 live restore leaves it alone (reporting it as a failure) unless
 `overwriteConflicts: true`.
 
-`/rewind [conversation|files|both]` is the REPL surface. It previews every file
+`/rewind [conversation|files|both]` runs on the REPL and Telegram from one
+handler (`core.rewind.ts`). It asks questions only through `ctx.choose`; Telegram
+implements that with inline buttons (`src/telegram/choice-menu.ts`), so other
+commands that declare the `choose` capability work there too. It previews every file
 before restoring and, in `both`, truncates the conversation only when every
 file restored. Esc-Esc runs `/rewind conversation`.
 
