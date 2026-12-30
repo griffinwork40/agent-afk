@@ -1,5 +1,26 @@
 # Web API Changelog
 
+Wire-format additions and semantic changes to the web server HTTP API.
+Breaking changes are called out explicitly; additive changes are backwards-compatible
+(new fields, new response shapes) and existing clients can ignore them.
+
+## 2026-12-24 — web error envelope follow-ups (PR #6032)
+
+No error codes or statuses are renamed. Only `message` texts change; clients
+should match on `error`, not `message`.
+
+- `GET /api/sessions/:id/tool-results/:toolUseId` (`500 journal_read_failed`)
+  and `POST /api/sessions/:id/rewind` (`500 rewind_failed`) no longer send the
+  internal error text. Both send a fixed generic message and log the error
+  server-side.
+- The choices route's `404 unknown_choice` and `409 wrong_session` messages are
+  now fixed strings that no longer repeat the ids from the URL.
+- `Retry-After` on every `429` is now at least 1 second, never 0. This covers
+  the `/auth/*` limiter and the failed-auth limiter on `/api/*` and `/ws`.
+- An upload that runs past the drain limit (8 MB beyond the 1 MB body limit)
+  still has its connection closed without a response, and the request is now
+  abandoned: no route handler acts on it.
+
 ## 2026-12-24 — PR #6086
 
 ### `GET /api/models` — `groups[].rows[].has1m` replaced by `oneMId` (**breaking**)
@@ -91,10 +112,6 @@ optional fields: `hint`, `retryAfterMs`. Existing extra fields (`suggestion`,
 - **Before**: `{ error: "<message>" }` with no `type` field (dropped by client).
 - **After**: `{ type: "stream_error", message: "<safe text>" }`. Internal error
   details are logged server-side only.
-
-Wire-format additions and semantic changes to the web server HTTP API.
-Breaking changes are called out explicitly; additive changes are backwards-compatible
-(new fields, new response shapes) and existing clients can ignore them.
 
 ## 2026-10-23 — `afk/web-chat-fanin` (PR #4334)
 

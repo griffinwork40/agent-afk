@@ -6,12 +6,13 @@
  * No real compositor and no network — setModel is a spy.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 
 // Deterministic availability stub: "large"/"opus" are reported unavailable so
 // the non-TTY alias-list annotation test doesn't depend on real credentials.
+const { unavailable } = vi.hoisted(() => ({ unavailable: new Set(['large', 'opus']) }));
 vi.mock('../../../agent/auth/model-availability.js', () => ({
-  isModelAvailable: (model: string | undefined) => model !== 'large' && model !== 'opus',
+  isModelAvailable: (model: string | undefined) => !unavailable.has(model ?? ''),
 }));
 
 // /usage delegates entirely to collectUsageSummary() — mocked so tests
@@ -38,6 +39,14 @@ vi.mock('../../commands/interactive/turn-record-renderer.replay.journal.js', () 
 
 import { infoCommands } from './info.js';
 import * as usageModule from '../../commands/usage.js';
+import {
+  CLAUDE_OPUS_ID,
+  DEFAULT_SLOT_BINDINGS,
+  MODEL_ALIASES_HINT,
+  resetSlotBindings,
+  setSlotBindings,
+} from '../../../agent/session/model-slots.js';
+import type { ChoiceRequest } from '../interaction.js';
 import type { SlashContext, SessionStats } from '../types.js';
 import type { PickerController, TerminalCompositor } from '../../terminal-compositor.js';
 
@@ -180,6 +189,69 @@ describe('/model', () => {
     // Every alias remains listed — additive-only guarantee.
     for (const alias of ['local', 'small', 'medium', 'large', 'opus', 'sonnet', 'haiku', 'fable']) {
       expect(aliasLine).toContain(alias);
+    }
+  });
+});
+
+describe('/model menu — opus row shows its version', () => {
+  beforeEach(() => {
+    setSlotBindings(DEFAULT_SLOT_BINDINGS);
+    unavailable.delete('opus');
+  });
+  afterEach(() => {
+    resetSlotBindings();
+    unavailable.add('opus');
+  });
+
+  /** Open the menu, answer with `reply`, and return the rows it offered. */
+  async function openMenu(reply: string | null = null) {
+    const { ctx, setModel } = makeCtx(false);
+    const choose = vi.fn(async (_request: ChoiceRequest) => reply);
+    ctx.choose = choose;
+    await modelCmd.handler(ctx, '');
+    const rows = choose.mock.calls[0]![0].options;
+    return { rows, setModel, opusLabel: rows.find((row) => row.value === 'opus')?.label };
+  }
+
+  /** Point the `opus` handle at another id (a custom tier name wins over the alias). */
+  function resolveOpusTo(id: string): void {
+    setSlotBindings({ ...DEFAULT_SLOT_BINDINGS, large: { id, name: 'opus' } });
+  }
+
+  it('adds the version of the model opus resolves to by default', async () => {
+    const version = CLAUDE_OPUS_ID.replace('claude-opus-', '').replace('-', '.');
+    expect((await openMenu()).opusLabel).toBe(`opus ${version}`);
+  });
+
+  it.each([
+    ['claude-opus-7-1', 'opus 7.1'],
+    ['claude-opus-8', 'opus 8'],
+    ['claude-opus-4-20250514', 'opus 4'],
+    ['claude-opus-4-1-20250805', 'opus 4.1'],
+    ['gpt-5.5', 'opus'],
+    ['claude-opus-next', 'opus'],
+  ])('when opus resolves to %s the row reads "%s"', async (id, label) => {
+    resolveOpusTo(id);
+    expect((await openMenu()).opusLabel).toBe(label);
+  });
+
+  it('keeps the sign-in suffix after the version', async () => {
+    resolveOpusTo('claude-opus-5-6');
+    unavailable.add('opus');
+    expect((await openMenu()).opusLabel).toBe('opus 5.6 (needs sign-in)');
+  });
+
+  it('selecting the row switches to the alias, not the label', async () => {
+    const { setModel } = await openMenu('opus');
+    expect(setModel).toHaveBeenCalledTimes(1);
+    expect(setModel).toHaveBeenCalledWith('opus');
+  });
+
+  it('leaves every other row and the order unchanged', async () => {
+    const { rows } = await openMenu();
+    expect(rows.map((row) => row.value)).toEqual(MODEL_ALIASES_HINT);
+    for (const { value, label } of rows.filter((row) => row.value !== 'opus')) {
+      expect(label).toBe(value === 'large' ? 'large (needs sign-in)' : value);
     }
   });
 });

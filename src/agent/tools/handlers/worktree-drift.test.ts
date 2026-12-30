@@ -153,6 +153,9 @@ describe('pre-spawn checkout drift', () => {
       'exec --argv0 foo git -C other status',
       // item 4b: GIT_COMMON_DIR env selector
       'GIT_COMMON_DIR=../../.git git status',
+      // #6098 item 2: tilde-prefixed GIT_DIR env selector and $VAR expanded to `~`
+      'GIT_DIR=~/x git status',
+      `x=~; git --git-dir $x status`,
     ]) {
       const result = await bashHandler({ command, run_in_background: true }, signal, context);
       expect(result.content, command).toContain('isolated worktree');
@@ -269,6 +272,21 @@ describe('bashCheckoutDenial directory-state uncertainty', () => {
     'false && cd src || git -C .. status',
     'true || cd src && git -C .. status',
     'false && cd src || cd ..; git status',
+    // #6096 item 1: cd may be skipped (&&-predecessor failed) or may have failed (||)
+    // — guard must not assume the cd moved the shell when a later git runs.
+    // Real shell: `cd missing` fails, `|| true` succeeds, `&& git` runs from original cwd.
+    'cd missing || true && git -C .. status',
+    // Real shell: subshell `(false && cd src)` exits non-zero; `||` fires; git runs from own.
+    '(false && cd src) || git -C .. status',
+    // Real shell: `false` → cd skipped → `||` fires → git runs in subshell from own.
+    'false && cd src || (git -C .. status)',
+    // The `cd` itself may not have run or may have failed, so a later `||` or `;`
+    // still has to consider the directory before it.
+    'true || echo x && false && cd src; git -C .. status',
+    'true || echo x && cd missing; git -C .. status',
+    'true || echo x && cd missing || git -C .. status',
+    'true || echo x && false && cd src || git -C .. status',
+    'true || cd src && cd sub && git -C ../.. status',
     // #6006: an unquoted substitution is an unknown part of its word, not a literal
     // directory name, and must not hide the command or option that follows it.
     'cd $(echo ..); git status', 'cd `echo ..`; git status', 'cd -- $(echo ..)',
@@ -285,6 +303,14 @@ describe('bashCheckoutDenial directory-state uncertainty', () => {
     'true || cd src && (pwd) && git -C .. status', 'true || cd src && ls | cat && git -C .. status',
     // the shell expands a separate `~` operand
     'git --git-dir ~ status', 'git --work-tree ~ status', 'git --git-dir ~/x status', 'git --work-tree ~/x status',
+    // #6098 item 1: unquoted substitution in a directory argument — guard cannot evaluate
+    // whether the expansion stays in the checkout, so refuses. Intentional trade-off:
+    // `git -C $(pwd) status` and `cd src/$(basename foo)` are false blocks, accepted because
+    // the guard cannot distinguish in-checkout from out-of-checkout substitutions without
+    // executing the shell.
+    'git -C $(pwd) status', 'cd src/$(basename foo)',
+    // #6098 item 2: tilde-prefixed GIT_DIR/GIT_WORK_TREE env selectors and $VAR expanded to `~`
+    'GIT_DIR=~/x git status', 'x=~; git --git-dir $x status',
   ])('denies %s', command => {
     expect(bashCheckoutDenial(command, ctx)).toContain('isolated worktree');
   });
@@ -302,6 +328,17 @@ describe('bashCheckoutDenial directory-state uncertainty', () => {
     'mkdir -p build/$(date +%s) && cd build && cd .. && git status', 'cd src && echo $(date) && git -C .. status',
     'cd src || exit 1; echo $(date); git -C .. status', 'cd src || echo no && ls $(pwd)',
     'true || cd src && git -C . log $(date)',
+    // #6096 item 1 (fix): once a `cd` succeeds under `&&` after a `||`, the
+    // `||`-divergent history is resolved — later `&&` commands check only the
+    // post-cd cwd and must not be widened against the stale pre-`||` states.
+    // Real shell: `true` short-circuits `||` (echo skipped never runs), `cd src` succeeds
+    // under `&&`, git checks from src/..=own.
+    'true || echo skipped && cd src && git -C .. status',
+    // Real shell: `false` fires `|| true`, `cd src` succeeds under `&&`, git from src/..=own.
+    'false || true && cd src && git -C .. status',
+    // #6096 item 2: `!afterAndOr` branch (endList on semicolon) is exercised here.
+    // Real shell: `false` → cd src skipped; semicolon resets list; git -C . = own (safe).
+    'false && cd src; git -C . status',
   ])('allows %s', command => {
     expect(bashCheckoutDenial(command, ctx)).toBeUndefined();
   });

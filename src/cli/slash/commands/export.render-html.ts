@@ -12,7 +12,9 @@
 
 import { redactInlineSecrets } from '../../../agent/session/prompt-dump.js';
 import { formatCost, formatDuration } from '../../format-utils.js';
-import type { TurnRecord, SessionStats } from '../types.js';
+import type { TurnRecord, SessionStats, ExportChildSession } from '../types.js';
+import type { SubagentTree } from '../../session-export.subagent-loader.js';
+import { EMPTY_SUBAGENT_TREE } from '../../session-export.subagent-loader.js';
 
 // ---------------------------------------------------------------------------
 // XSS guard — escape ALL user/tool content before embedding in HTML
@@ -79,6 +81,12 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:.8rem;
 .summary-table th,.summary-table td{padding:.3rem .8rem;border:1px solid #21262d;text-align:left}
 .summary-table th{background:#1c2128;color:#8b949e;font-weight:600}
 .footer{margin-top:2rem;font-size:.78rem;color:#484f58;text-align:center}
+.child-session{margin:.6rem 0 .6rem 1.2rem;border-left:3px solid #388bfd33;padding-left:.8rem}
+.child-header{font-size:.78rem;font-weight:600;color:#388bfd;margin-bottom:.4rem}
+.child-turn{margin:.4rem 0}
+.child-role-label{font-size:.72rem;font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:#8b949e;margin:.3rem 0 .15rem}
+.child-prose{white-space:pre-wrap;font-size:.82rem;color:#c9d1d9;background:#0d1117;padding:.5rem;border-radius:3px;overflow-x:auto}
+.subagent-unlinked{margin-top:1.5rem;padding:.6rem 1rem;background:#161b22;border:1px solid #21262d;border-radius:6px}
 `;
 
 const HTML_RESULT_LIMIT = 8000;
@@ -108,7 +116,42 @@ function renderToolHtml(toolName: string, input: string, result: string | undefi
   ].join('\n');
 }
 
-function renderTurnHtml(turn: TurnRecord, index: number): string {
+/** Render every subagent dispatched by one tool call (compose starts several). */
+function renderDispatchedHtml(toolUseId: string, tree: SubagentTree): string {
+  return (tree.byToolUseId.get(toolUseId) ?? []).map((c) => renderChildSessionHtml(c, tree)).join('\n');
+}
+
+/**
+ * Render a subagent transcript as HTML, with its own subagents nested inside.
+ * Recursion terminates because the loader links each child once and breaks cycles.
+ */
+function renderChildSessionHtml(child: ExportChildSession, tree: SubagentTree): string {
+  const modelNote = child.model ? ` &nbsp;·&nbsp; <code>${escapeHtml(child.model)}</code>` : '';
+  const turnBlocks = child.turns.map((turn, i) => {
+    const userHtml = turn.user
+      ? `<div class="child-role-label">User</div><div class="child-prose">${escapeHtml(redactInlineSecrets(turn.user))}</div>`
+      : '';
+    const toolsHtml = (turn.toolEvents ?? []).length > 0
+      ? (turn.toolEvents ?? []).map((ev) => {
+          const toolBlock = renderToolHtml(ev.toolName, ev.input, ev.result, ev.isError ?? false);
+          return toolBlock + renderDispatchedHtml(ev.toolUseId, tree);
+        }).join('\n')
+      : '';
+    const assistantHtml = turn.assistant
+      ? `<div class="child-role-label" style="margin-top:.4rem">Assistant</div><div class="child-prose">${escapeHtml(redactInlineSecrets(turn.assistant))}</div>`
+      : '';
+    return `<div class="child-turn"><span style="font-size:.72rem;color:#484f58">Turn ${i + 1}</span>${userHtml}${toolsHtml}${assistantHtml}</div>`;
+  }).join('\n');
+
+  return [
+    `<div class="child-session">`,
+    `<div class="child-header">Subagent <code>${escapeHtml(child.subagentId)}</code>${modelNote}</div>`,
+    turnBlocks || '<div class="child-prose">No readable messages in this journal.</div>',
+    `</div>`,
+  ].join('\n');
+}
+
+function renderTurnHtml(turn: TurnRecord, index: number, tree: SubagentTree): string {
   const meta: string[] = [];
   if (turn.durationMs) meta.push(formatDuration(turn.durationMs));
   if (turn.costUsd) meta.push(formatCost(turn.costUsd));
@@ -117,9 +160,10 @@ function renderTurnHtml(turn: TurnRecord, index: number): string {
   const toolsHtml = (turn.toolEvents ?? []).length > 0
     ? [
         `<div class="role-label role-tools">Tool calls</div>`,
-        ...(turn.toolEvents ?? []).map(ev =>
-          renderToolHtml(ev.toolName, ev.input, ev.result, ev.isError ?? false),
-        ),
+        ...(turn.toolEvents ?? []).map((ev) => {
+          const toolBlock = renderToolHtml(ev.toolName, ev.input, ev.result, ev.isError ?? false);
+          return toolBlock + renderDispatchedHtml(ev.toolUseId, tree);
+        }),
       ].join('\n')
     : '';
 
@@ -173,11 +217,20 @@ function buildToolSummaryHtml(turns: readonly TurnRecord[]): string {
 // main export
 // ---------------------------------------------------------------------------
 
-export function renderSessionHtml(stats: SessionStats): string {
+export function renderSessionHtml(stats: SessionStats, tree?: SubagentTree): string {
+  const subagentTree = tree ?? EMPTY_SUBAGENT_TREE;
   const { turns, model, sessionStartTime, totalCostUsd, totalDurationMs, unpricedTurns } = stats;
   const sessionLabel = stats.name ? escapeHtml(stats.name) : 'Session Export';
-  const turnsHtml = turns.map((t, i) => renderTurnHtml(t, i)).join('\n');
+  const turnsHtml = turns.map((t, i) => renderTurnHtml(t, i, subagentTree)).join('\n');
   const toolSummaryHtml = buildToolSummaryHtml(turns);
+
+  // Children with no single dispatch call are listed here, never dropped.
+  const unlinkedHtml = subagentTree.unlinked.length > 0
+    ? `<div class="subagent-unlinked"><h2>Subagent Sessions (unlinked)</h2>` +
+      `<p style="font-size:.82rem;color:#8b949e;margin-bottom:.75rem">These subagent transcripts could not be matched to exactly one dispatch call in this export.</p>` +
+      subagentTree.unlinked.map((c) => renderChildSessionHtml(c, subagentTree)).join('\n') +
+      `</div>`
+    : '';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -200,7 +253,7 @@ ${stats.name ? `<tr><td>Session</td><td>${escapeHtml(stats.name)}</td></tr>` : '
 </table>
 <div class="warning">⚠ This file may contain code, file paths, and command output. Review before sharing.</div>
 <h2>Transcript</h2>
-${turnsHtml}
+${turnsHtml}${unlinkedHtml ? `\n${unlinkedHtml}` : ''}
 <h2>Tool Summary</h2>
 ${toolSummaryHtml}
 <div class="footer">Exported by AFK &middot; ${escapeHtml(new Date().toISOString())}</div>
