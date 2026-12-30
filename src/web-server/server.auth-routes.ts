@@ -14,7 +14,7 @@ import { authenticateRequest } from './auth-jwt.js';
 import { handleSignup, handleLogin, handleRefresh } from './routes.auth.js';
 import { sendJson } from './routes.js';
 import { readBody } from './server.body.js';
-import { RateLimiter } from './rate-limit.js';
+import { retryAfterSeconds, type RateLimiter } from './rate-limit.js';
 import type { StaticAuth } from './static-assets.js';
 import type { UserStore } from './user-store.js';
 
@@ -37,8 +37,7 @@ export async function dispatchAuthRoutes(
   const ip = req.socket.remoteAddress ?? 'unknown';
   if (!authLimiter.check(ip)) {
     const retryAfterMs = authLimiter.retryAfterMs(ip);
-    const retryAfterSecs = Math.ceil(retryAfterMs / 1000);
-    res.setHeader('Retry-After', String(retryAfterSecs));
+    res.setHeader('Retry-After', String(retryAfterSeconds(retryAfterMs)));
     sendJson(res, 429, { error: 'rate_limited', message: 'Too many requests. Try again later.', retryAfterMs });
     return true;
   }

@@ -11,7 +11,7 @@ vi.mock('./wait-for-conditions.js', () => ({
   evaluateUrl: vi.fn(),
   evaluateFile: vi.fn(),
   evaluateProcess: vi.fn(),
-  evaluateCommand: vi.fn().mockReturnValue({ met: false, detail: 'command exited 1' }),
+  evaluateCommand: vi.fn().mockResolvedValue({ met: false, detail: 'command exited 1' }),
 }));
 
 import { pollUntil, YIELD_CHECK_SLICE_MS } from './wait-for-poller.js';
@@ -84,7 +84,7 @@ describe('waitForHandler yield', () => {
   });
 
   it('ignores the probe when no userAttention is attached (subagents, bash-like callers)', async () => {
-    vi.mocked(evaluateCommand).mockReturnValueOnce({ met: true, detail: 'command exited 0' });
+    vi.mocked(evaluateCommand).mockResolvedValueOnce({ met: true, detail: 'command exited 0' });
     const res = await waitForHandler({ type: 'command', command: 'true' }, new AbortController().signal, {});
     expect(res.content).toContain('Wait succeeded');
   });
