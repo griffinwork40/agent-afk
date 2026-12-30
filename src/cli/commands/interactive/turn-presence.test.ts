@@ -209,3 +209,93 @@ describe('end() idempotence', () => {
     expect(mockSetPresenceActivityTurnEnd).toHaveBeenCalledTimes(1);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Issue #6090 — presence label paths
+// ---------------------------------------------------------------------------
+
+describe('issue #6090: plan exit started by the model (presenceLabel undefined)', () => {
+  it('suppresses promptHead; busy and idle still fire', async () => {
+    // Model-initiated exit_plan_mode: seedBuffer carries presenceLabel: undefined,
+    // so rawUserText passed to startPresenceTurn is undefined. The generated
+    // save-and-implement message must NOT appear as promptHead.
+    const s = makeEagerSession('model-plan-exit');
+    const stats = { totalTurns: 0 };
+    const end = startPresenceTurn(s, undefined, stats);
+    await flush();
+
+    expect(mockSetPresenceActivityPromptHead).not.toHaveBeenCalled();
+    expect(mockSetPresenceTurnState).toHaveBeenCalledWith('model-plan-exit', 'busy');
+
+    stats.totalTurns = 1;
+    end();
+
+    expect(mockSetPresenceActivityTurnEnd).toHaveBeenCalledWith('model-plan-exit', 1, undefined);
+    expect(mockSetPresenceTurnState).toHaveBeenCalledWith('model-plan-exit', 'idle');
+  });
+});
+
+describe('issue #6090: plan exit started by the user (/plan off)', () => {
+  it('publishes "/plan off" as promptHead, not the generated implement message', async () => {
+    // User-initiated: slash command returns { kind: 'submit', message: <generated> }.
+    // seedBuffer.presenceLabel = '/plan off'; rawUserText = '/plan off'.
+    const s = makeEagerSession('user-plan-exit');
+    const stats = { totalTurns: 0 };
+    const end = startPresenceTurn(s, '/plan off', stats);
+    await flush();
+
+    expect(mockSetPresenceActivityPromptHead).toHaveBeenCalledWith('user-plan-exit', '/plan off');
+    expect(mockSetPresenceTurnState).toHaveBeenCalledWith('user-plan-exit', 'busy');
+
+    stats.totalTurns = 2;
+    end();
+
+    expect(mockSetPresenceActivityTurnEnd).toHaveBeenCalledWith('user-plan-exit', 2, '/plan off');
+  });
+});
+
+describe('issue #6090: /retry after a turn containing an injected peer message', () => {
+  it('publishes "/retry" as promptHead, not the composited last-user-message body', async () => {
+    // /retry resubmits the last history entry which may include injected peer
+    // content prepended by applyDeferPeers. seedBuffer.presenceLabel = '/retry',
+    // so rawUserText = '/retry' rather than the full composited string.
+    const compositedMessage =
+      '[peer:other-session] Please switch to dark mode.\n\nImplement the feature.';
+    const s = makeEagerSession('retry-session');
+    const stats = { totalTurns: 3 };
+    // Simulate: startPresenceTurn receives '/retry' (the presenceLabel), not
+    // the composited body that would have leaked before the fix.
+    const end = startPresenceTurn(s, '/retry', stats);
+    await flush();
+
+    expect(mockSetPresenceActivityPromptHead).toHaveBeenCalledWith('retry-session', '/retry');
+    expect(mockSetPresenceActivityPromptHead).not.toHaveBeenCalledWith(
+      'retry-session', compositedMessage,
+    );
+
+    stats.totalTurns = 4;
+    end();
+
+    expect(mockSetPresenceActivityTurnEnd).toHaveBeenCalledWith('retry-session', 4, '/retry');
+  });
+});
+
+describe('issue #6090: ordinary typed turn (unchanged behaviour)', () => {
+  it('publishes the typed text as promptHead', async () => {
+    // A regular typed turn has presenceRawText = text; behaviour must be
+    // unchanged — this guards against regressions.
+    const s = makeEagerSession('ordinary');
+    const stats = { totalTurns: 1 };
+    const end = startPresenceTurn(s, 'do the thing', stats);
+    await flush();
+
+    expect(mockSetPresenceActivityPromptHead).toHaveBeenCalledWith('ordinary', 'do the thing');
+    expect(mockSetPresenceTurnState).toHaveBeenCalledWith('ordinary', 'busy');
+
+    stats.totalTurns = 2;
+    end();
+
+    expect(mockSetPresenceActivityTurnEnd).toHaveBeenCalledWith('ordinary', 2, 'do the thing');
+    expect(mockSetPresenceTurnState).toHaveBeenCalledWith('ordinary', 'idle');
+  });
+});
