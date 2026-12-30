@@ -15,7 +15,9 @@
 import { redactInlineSecrets } from '../../../agent/session/prompt-dump.js';
 import { formatCost, formatDuration } from '../../format-utils.js';
 import { escapeHtml } from './export.render-html.js';
-import type { TurnRecord, SessionStats } from '../types.js';
+import type { TurnRecord, SessionStats, ExportChildSession } from '../types.js';
+import type { SubagentTree } from '../../session-export.subagent-loader.js';
+import { EMPTY_SUBAGENT_TREE } from '../../session-export.subagent-loader.js';
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -89,10 +91,61 @@ function renderToolBlock(toolName: string, input: string, result: string | undef
 }
 
 // ---------------------------------------------------------------------------
+// child-session nesting
+// ---------------------------------------------------------------------------
+
+/**
+ * Render a subagent transcript as a blockquote, one quote level per `depth`
+ * (from 1). Indenting instead would turn depth 2 into a code block. Recursion
+ * terminates because the loader links each child once and breaks cycles.
+ */
+function renderChildSession(child: ExportChildSession, tree: SubagentTree, depth: number): string {
+  const indent = '> '.repeat(depth - 1);
+  const lines: string[] = [];
+  const modelNote = child.model ? ` · \`${child.model}\`` : '';
+  lines.push(`${indent}> **Subagent** \`${escapeHtml(child.subagentId)}\`${modelNote}`);
+  lines.push('');
+  if (child.turns.length === 0) lines.push(`${indent}> *No readable messages in this journal.*`, '');
+
+  for (let i = 0; i < child.turns.length; i++) {
+    const turn = child.turns[i]!;
+    lines.push(`${indent}> **Turn ${i + 1}**`);
+    lines.push('');
+    if (turn.user) {
+      lines.push(`${indent}> *User*`);
+      lines.push('');
+      lines.push(`${indent}> ${redactInlineSecrets(turn.user).replace(/\n/g, `\n${indent}> `)}`);
+      lines.push('');
+    }
+    if (turn.toolEvents && turn.toolEvents.length > 0) {
+      lines.push(`${indent}> *Tool calls*`);
+      lines.push('');
+      for (const ev of turn.toolEvents) {
+        lines.push(renderToolBlock(ev.toolName, ev.input, ev.result, ev.isError ?? false)
+          .split('\n').map((l) => `${indent}> ${l}`).join('\n'));
+        lines.push('');
+        for (const grandchild of tree.byToolUseId.get(ev.toolUseId) ?? []) {
+          lines.push(renderChildSession(grandchild, tree, depth + 1));
+        }
+      }
+    }
+    if (turn.assistant) {
+      lines.push(`${indent}> *Assistant*`);
+      lines.push('');
+      lines.push(`${indent}> ${redactInlineSecrets(turn.assistant).replace(/\n/g, `\n${indent}> `)}`);
+      lines.push('');
+    }
+  }
+
+  return lines.join('\n');
+}
+
+// ---------------------------------------------------------------------------
 // main export
 // ---------------------------------------------------------------------------
 
-export function renderSessionMarkdown(stats: SessionStats): string {
+export function renderSessionMarkdown(stats: SessionStats, tree?: SubagentTree): string {
+  const subagentTree = tree ?? EMPTY_SUBAGENT_TREE;
   const { turns, model, sessionStartTime, totalCostUsd, totalDurationMs, unpricedTurns } = stats;
   const lines: string[] = [];
 
@@ -145,6 +198,11 @@ export function renderSessionMarkdown(stats: SessionStats): string {
       for (const ev of turn.toolEvents) {
         lines.push(renderToolBlock(ev.toolName, ev.input, ev.result, ev.isError ?? false));
         lines.push('');
+        // Nest every subagent this call dispatched (compose starts several).
+        for (const child of subagentTree.byToolUseId.get(ev.toolUseId) ?? []) {
+          lines.push(renderChildSession(child, subagentTree, 1));
+          lines.push('');
+        }
       }
     }
 
@@ -152,6 +210,20 @@ export function renderSessionMarkdown(stats: SessionStats): string {
     lines.push('');
     lines.push(redactInlineSecrets(turn.assistant));
     lines.push('');
+    lines.push('---');
+    lines.push('');
+  }
+
+  // Children with no single dispatch call are listed here, never dropped.
+  if (subagentTree.unlinked.length > 0) {
+    lines.push('## Subagent Sessions (unlinked)');
+    lines.push('');
+    lines.push('> These subagent transcripts could not be matched to exactly one dispatch call in this export.');
+    lines.push('');
+    for (const child of subagentTree.unlinked) {
+      lines.push(renderChildSession(child, subagentTree, 1));
+      lines.push('');
+    }
     lines.push('---');
     lines.push('');
   }

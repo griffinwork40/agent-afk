@@ -14,6 +14,15 @@ const DEFAULT_MAX_REQUESTS = 10;
 
 interface Entry { count: number; windowStart: number; }
 
+/**
+ * `Retry-After` header value (whole seconds) for a 429. At least 1: at the
+ * window boundary the remaining time can be 0, and "0" tells clients to retry
+ * immediately.
+ */
+export function retryAfterSeconds(retryAfterMs: number): number {
+  return Math.max(1, Math.ceil(retryAfterMs / 1000));
+}
+
 // ---------------------------------------------------------------------------
 // Shared fixed-window store
 // ---------------------------------------------------------------------------
