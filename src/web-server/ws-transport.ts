@@ -20,7 +20,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { runAcpServer } from '../cli/commands/acp.server.js';
 import { bearerFromHeader, tokensMatch } from './auth.js';
 import { verifyAccessToken, isJwtShaped } from './auth-jwt.js';
-import type { FailedAuthLimiter } from './rate-limit.js';
+import { retryAfterSeconds, type FailedAuthLimiter } from './rate-limit.js';
 
 /** How often to send WebSocket ping frames (ms). */
 const PING_INTERVAL_MS = 30_000;
@@ -56,7 +56,7 @@ export interface WsTransportOptions {
 }
 
 function writeTooManyRequests(socket: Duplex, retryAfterMs: number): void {
-  socket.write(`HTTP/1.1 429 Too Many Requests\r\nRetry-After: ${Math.ceil(retryAfterMs / 1000)}\r\n\r\n`);
+  socket.write(`HTTP/1.1 429 Too Many Requests\r\nRetry-After: ${retryAfterSeconds(retryAfterMs)}\r\n\r\n`);
   socket.destroy();
 }
 

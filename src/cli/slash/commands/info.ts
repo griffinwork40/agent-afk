@@ -18,7 +18,7 @@ import { formatCost, formatTokens } from '../../format-utils.js';
 import { MODEL_CONTEXT_LIMITS } from '../../model-limits.js';
 import { renderDebugBanner } from '../../debug-banner.js';
 import { isModelAvailable } from '../../../agent/auth/model-availability.js';
-import { MODEL_ALIASES_HINT } from '../../../agent/session/model-slots.js';
+import { MODEL_ALIASES_HINT, resolveBinding } from '../../../agent/session/model-slots.js';
 import { filterPersistentTools } from '../../../agent/persistent/tools.js';
 import { setSessionModel } from '../../../agent/session-control/index.js';
 import { runPicker } from '../../render/picker.js';
@@ -75,6 +75,19 @@ async function switchModel(ctx: SlashContext, target: string): Promise<void> {
   }
 }
 
+/**
+ * Display text for a `/model` menu row. Only `opus` differs from its alias: it
+ * gains the version of the model it currently resolves to (`opus 5.6`), or
+ * stays bare when that id has no readable Opus version.
+ */
+function modelRowName(alias: string): string {
+  if (alias !== 'opus') return alias;
+  // The lookahead keeps a trailing -YYYYMMDD snapshot date out of the version.
+  const match = /^claude-opus-(\d{1,2})(?:-(\d{1,2}))?(?=-\d{8}$|$)/.exec(resolveBinding(alias).id);
+  if (!match) return alias;
+  return `${alias} ${match[1]}${match[2] ? `.${match[2]}` : ''}`;
+}
+
 const modelCmd: SlashCommand = {
   name: '/model',
   usage: '/model [local|small|medium|large|opus|sonnet|haiku|fable|org/model]',
@@ -90,7 +103,7 @@ const modelCmd: SlashCommand = {
     if (ctx.choose) {
       const options = MODEL_ALIASES_HINT.map((alias) => ({
         value: alias,
-        label: isModelAvailable(alias) ? alias : `${alias} (needs sign-in)`,
+        label: isModelAvailable(alias) ? modelRowName(alias) : `${modelRowName(alias)} (needs sign-in)`,
       }));
       const choice = await ctx.choose({
         corrId: randomUUID(), title: 'Switch model', options,

@@ -6,7 +6,7 @@
  */
 
 import type { IncomingMessage } from 'node:http';
-import { HttpError } from './http-error.js';
+import { HttpError, RequestAbortedError } from './http-error.js';
 
 /** Cap on a request body; prompts are text, so this is generous. */
 const MAX_BODY_BYTES = 1_000_000;
@@ -33,16 +33,23 @@ export async function readBody(req: IncomingMessage): Promise<unknown> {
       // the status code. Consuming (and discarding) the rest of the stream
       // lets the response travel down the still-open connection cleanly.
       let drained = 0;
+      let socketDestroyed = false;
       for await (const extra of req) {
         drained += (extra as Buffer).byteLength;
         if (drained > MAX_DRAIN_BYTES) {
           req.destroy();
+          socketDestroyed = true;
           break;
         }
       }
+      // 413 is only meaningful when the socket is still open — if the socket
+      // was destroyed above the client will see ECONNRESET instead. Throw
+      // RequestAbortedError so the dispatcher can silently close without
+      // creating any server-side resources or logging a misleading 500.
+      if (socketDestroyed) throw new RequestAbortedError();
       throw new HttpError(413, {
         error: 'payload_too_large',
-        message: `Request body exceeds the ${MAX_BODY_BYTES.toLocaleString()} byte limit.`,
+        message: `Request body exceeds the ${MAX_BODY_BYTES.toLocaleString('en-US')} byte limit.`,
         hint: 'Split the request or reduce the payload size.',
       });
     }

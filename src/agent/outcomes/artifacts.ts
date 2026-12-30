@@ -38,6 +38,8 @@ export const PR_QUERY_INPUT = /gh\s+(?:pr|api|search)\s+(?:view|list|status|prs)
 
 export interface ToolEvent {
   toolName: string;
+  /** Provider tool-use id. Absent on legacy sidecar events. */
+  toolUseId?: string;
   input?: string;
   result?: string;
   isError?: boolean;
