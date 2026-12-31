@@ -352,7 +352,20 @@ function spawnCollect(
       return;
     }
 
+    // Guard against double-settlement: `error` or a stdout overflow can fire
+    // before `close`, so without this flag `finish` would be called twice.
+    // A second `resolve` is a no-op today, but any future side effect added
+    // to `finish` would run twice without the guard.
+    let settled = false;
+
+    function onAbort(): void {
+      stop();
+      reject(signal?.reason ?? new Error('aborted'));
+    }
+
     const finish = (exitCode: number | null, stdout: Buffer = Buffer.alloc(0)): void => {
+      if (settled) return;
+      settled = true;
       signal?.removeEventListener('abort', onAbort);
       resolve({ stdout, exitCode });
     };
@@ -372,15 +385,11 @@ function spawnCollect(
       child.stdout?.destroy();
     };
 
-    function onAbort(): void {
-      stop();
-      reject(signal?.reason ?? new Error('aborted'));
-    }
     signal?.addEventListener('abort', onAbort, { once: true });
 
     // Attach before touching stdout: on EMFILE/ENFILE Node returns a child with
     // no stdout and emits `error` on the next tick. `close` may follow `error`;
-    // the promise is already settled by then, so it is a no-op.
+    // the settled guard above ensures only the first call wins.
     child.on('error', () => finish(null));
 
     const chunks: Buffer[] = [];
