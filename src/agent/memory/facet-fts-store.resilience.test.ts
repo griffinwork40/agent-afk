@@ -101,13 +101,15 @@ describe('facet FTS index failures stay non-fatal', () => {
     expect(indexedCount()).toBe(1);
   });
 
-  it('skips a late re-index without waiting when the index is locked', () => {
+  it('skips a late re-index after a short wait when the index is locked', () => {
     writeFacet('s-busy', 'busy reindex');
     const release = lockIndex();
     try {
       const started = Date.now();
       expect(() => reindexSessionFacet('s-busy', { memoryDir, cacheDir })).not.toThrow();
-      expect(Date.now() - started).toBeLessThan(1000);
+      // SQLite can overshoot the 500 ms wait on a loaded machine (1.5 s seen on
+      // CI), so only rule out the 5 s default that would hold up process exit.
+      expect(Date.now() - started).toBeLessThan(4000);
     } finally {
       release();
     }
