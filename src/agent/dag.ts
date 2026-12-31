@@ -20,7 +20,7 @@ import {
   loadCheckpoint,
   clearCheckpoint,
   serializeOutput,
-  isOutputTruncated,
+  isSerializedTruncated,
   type DAGCheckpoint,
 } from './dag-checkpoint.js';
 
@@ -187,6 +187,81 @@ function markTransitiveSkipped(
 }
 
 /**
+ * Re-hydrate execution state from a loaded checkpoint so completed layers are
+ * skipped on resume. Mutates `outputs`, `completed`, `inDegree`, `failed`, and
+ * `skipped` in place.
+ *
+ * Extracted from `runDAG` to keep that function within the 200-line ceiling.
+ */
+function applyCheckpoint(
+  prior: DAGCheckpoint,
+  adj: Adjacency,
+  outputs: Record<string, unknown>,
+  completed: Set<string>,
+  inDegree: Map<string, number>,
+  failed: Array<{ id: string; error: Error }>,
+  skipped: Set<string>,
+): void {
+  // Nodes whose output was truncated must be re-run so downstream receives
+  // a complete value. Any transitive descendant of a truncated node must
+  // also be re-run — restoring it with inputs built from the old (truncated)
+  // output would produce a silently wrong result (item 1).
+  const truncatedSet = new Set(prior.truncatedNodes ?? []);
+  const rerunSet = new Set(truncatedSet);
+  for (const id of truncatedSet) {
+    for (const desc of adj.downstream.get(id) ?? []) {
+      if (!rerunSet.has(desc)) {
+        rerunSet.add(desc);
+        const q = [desc];
+        while (q.length > 0) {
+          const cur = q.shift()!;
+          for (const ch of adj.downstream.get(cur) ?? []) {
+            if (!rerunSet.has(ch)) { rerunSet.add(ch); q.push(ch); }
+          }
+        }
+      }
+    }
+  }
+  for (const nodeId of prior.completedNodes) {
+    if (rerunSet.has(nodeId)) continue; // re-run this node and its descendants
+    const storedOutput = prior.nodeOutputs[nodeId];
+    // Deserialize: serializeOutput JSON-stringifies objects so a stored
+    // value may be a JSON string that represents the original object.
+    // Try to parse it back; fall back to the raw string for values that
+    // were already strings when serialized (no double-parse risk because
+    // valid JSON strings are quoted, so JSON.parse would return them
+    // without the outer quotes, which is wrong — hence the try/catch).
+    let deserialized: unknown = storedOutput;
+    if (storedOutput !== undefined) {
+      try { deserialized = JSON.parse(storedOutput); }
+      catch { deserialized = storedOutput; }
+    }
+    outputs[nodeId] = deserialized;
+    completed.add(nodeId);
+    inDegree.delete(nodeId);
+    for (const downId of adj.downstream.get(nodeId) ?? []) {
+      // Only decrement nodes still tracked in inDegree; a node already
+      // restored (deleted from the map) must not be decremented to NaN
+      // (item 4). rerunSet nodes were never added, so they remain.
+      if (inDegree.has(downId)) inDegree.set(downId, inDegree.get(downId)! - 1);
+    }
+  }
+  // Restore failed nodes: mark them completed (so they are not re-run) and
+  // record them in the failed array so callers see the same outcome as the
+  // original run. Use the stored error message when available; fall back to
+  // the generic sentinel only for checkpoints written before nodeErrors.
+  for (const nodeId of prior.failedNodes) {
+    const msg = prior.nodeErrors?.[nodeId] ?? 'restored from checkpoint';
+    failed.push({ id: nodeId, error: new Error(msg) });
+    completed.add(nodeId);
+    inDegree.delete(nodeId);
+  }
+  for (const nodeId of prior.skippedNodes) {
+    skipped.add(nodeId);
+  }
+}
+
+/**
  * Build a {@link DAGCheckpoint} from the current in-flight execution state.
  *
  * Extracted from `runDAG` to keep that function within the 200-line ceiling.
@@ -198,14 +273,17 @@ function buildCheckpoint(
   failed: Array<{ id: string; error: Error }>,
   skipped: Set<string>,
 ): DAGCheckpoint {
+  // Serialize each output once; derive truncation from the serialized form to
+  // avoid a second JSON.stringify pass inside isOutputTruncated (item 3).
+  const serialized = Object.fromEntries(
+    Object.entries(outputs).map(([id, val]) => [id, serializeOutput(val)]),
+  );
   return {
     dagHash,
     completedNodes: Array.from(completed).filter((id) => !failed.some((f) => f.id === id)),
-    nodeOutputs: Object.fromEntries(
-      Object.entries(outputs).map(([id, val]) => [id, serializeOutput(val)]),
-    ),
-    truncatedNodes: Object.entries(outputs)
-      .filter(([, val]) => isOutputTruncated(val))
+    nodeOutputs: serialized,
+    truncatedNodes: Object.entries(serialized)
+      .filter(([id, str]) => id in outputs && isSerializedTruncated(outputs[id], str))
       .map(([id]) => id),
     failedNodes: failed.map((f) => f.id),
     nodeErrors: Object.fromEntries(failed.map((f) => [f.id, f.error.message])),
@@ -239,51 +317,7 @@ export async function runDAG(
   if (dagId !== undefined) {
     const prior = await loadCheckpoint(dagId, dagHash);
     if (prior !== null) {
-      // Nodes whose output was truncated must be re-run so downstream receives
-      // a complete value; treat them as if they were never checkpointed.
-      const truncatedSet = new Set(prior.truncatedNodes ?? []);
-      // Re-hydrate state from the checkpoint so completed layers are skipped.
-      for (const nodeId of prior.completedNodes) {
-        if (truncatedSet.has(nodeId)) continue; // re-run this node
-        const storedOutput = prior.nodeOutputs[nodeId];
-        // Deserialize: serializeOutput JSON-stringifies objects so a stored
-        // value may be a JSON string that represents the original object.
-        // Try to parse it back; fall back to the raw string for values that
-        // were already strings when serialized (no double-parse risk because
-        // valid JSON strings are quoted, so JSON.parse would return them
-        // without the outer quotes, which is wrong — hence the try/catch).
-        let deserialized: unknown = storedOutput;
-        if (storedOutput !== undefined) {
-          try {
-            deserialized = JSON.parse(storedOutput);
-          } catch {
-            deserialized = storedOutput; // Was a plain string — use as-is.
-          }
-        }
-        outputs[nodeId] = deserialized;
-        completed.add(nodeId);
-        inDegree.delete(nodeId);
-        for (const downId of adj.downstream.get(nodeId) ?? []) {
-          inDegree.set(downId, inDegree.get(downId)! - 1);
-        }
-      }
-      // Restore failed nodes: mark them completed (so they are not re-run) and
-      // record them in the failed array so callers see the same outcome as the
-      // original run. This is necessary for failFast:false runs where multiple
-      // nodes may have failed before the checkpoint was written.
-      // Use the stored error message when available; fall back to the generic
-      // sentinel only for checkpoints written before nodeErrors was added.
-      for (const nodeId of prior.failedNodes) {
-        const msg = prior.nodeErrors?.[nodeId] ?? 'restored from checkpoint';
-        failed.push({ id: nodeId, error: new Error(msg) });
-        completed.add(nodeId);
-        inDegree.delete(nodeId);
-      }
-      // Restore skipped nodes: repopulate the skipped set so the downstream
-      // skip propagation is consistent with the checkpointed run.
-      for (const nodeId of prior.skippedNodes) {
-        skipped.add(nodeId);
-      }
+      applyCheckpoint(prior, adj, outputs, completed, inDegree, failed, skipped);
     }
   }
 
