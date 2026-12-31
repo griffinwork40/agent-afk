@@ -245,6 +245,34 @@ describe('Composer control — exit', () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Tab-order: keyboard route back to transcript (issue #4333)
+// ---------------------------------------------------------------------------
+
+describe('Composer tab-order — Escape idle → onEscapeIdle', () => {
+  it('calls onEscapeIdle when Escape is pressed while not busy', () => {
+    const onEscapeIdle = vi.fn();
+    render(<Composer {...baseProps} isBusy={false} onEscapeIdle={onEscapeIdle} />);
+    const ta = screen.getByRole('textbox');
+    fireEvent.keyDown(ta, { key: 'Escape' });
+    expect(onEscapeIdle).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not call onEscapeIdle when Escape is pressed while busy', () => {
+    const onEscapeIdle = vi.fn();
+    render(<Composer {...baseProps} isBusy={true} onEscapeIdle={onEscapeIdle} />);
+    const ta = screen.getByRole('textbox');
+    fireEvent.keyDown(ta, { key: 'Escape' });
+    expect(onEscapeIdle).not.toHaveBeenCalled();
+  });
+
+  it('does not throw when onEscapeIdle is not provided', () => {
+    render(<Composer {...baseProps} isBusy={false} />);
+    const ta = screen.getByRole('textbox');
+    expect(() => fireEvent.keyDown(ta, { key: 'Escape' })).not.toThrow();
+  });
+});
+
 describe('Composer control — continue', () => {
   it('does nothing extra on continue', async () => {
     const response: CommandResponse = { blocks: [], control: { kind: 'continue' } };

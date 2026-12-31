@@ -441,6 +441,7 @@ function Dashboard() {
                   onModelSelect={setSelectedModel}
                   currentModel={currentModel}
                   onPromptSent={scrollToBottom}
+                  onEscapeIdle={() => containerRef.current?.focus()}
                   onCommandStart={(input) => {
                     scrollToBottom();
                     if (/^\/clear(?:\s|$)/.test(input)) {

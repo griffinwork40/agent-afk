@@ -51,6 +51,12 @@ interface ComposerProps {
   suggestions?: string[];
   /** Welcome-screen suggestion: replaces the draft and focuses (new nonce = re-apply). */
   prefill?: { text: string; nonce: number };
+  /**
+   * Called when the user presses Escape while the session is idle (not busy).
+   * Use to move focus back to the transcript so keyboard users can scroll
+   * without trapping focus in the composer.
+   */
+  onEscapeIdle?: () => void;
 }
 
 /** Cached slash commands — cleared on page focus to pick up new skills. */
@@ -111,6 +117,7 @@ export function Composer({
   onSessionEnded,
   suggestions,
   prefill,
+  onEscapeIdle,
 }: ComposerProps) {
   const draft = useComposerDraft(sessionId);
   const [text, setText] = useState(() => draft.load());
@@ -341,6 +348,14 @@ export function Composer({
         return;
       }
 
+      // Escape while idle → move focus to the transcript so keyboard users can
+      // scroll without being stranded in the composer (tab-order route back).
+      if (e.key === 'Escape' && !isBusy && onEscapeIdle) {
+        e.preventDefault();
+        onEscapeIdle();
+        return;
+      }
+
       // Cmd/Ctrl+. → interrupt.
       if (e.key === '.' && (e.metaKey || e.ctrlKey) && isBusy) {
         e.preventDefault();
@@ -395,7 +410,7 @@ export function Composer({
       }
     },
     [acVisible, acFiltered, acActiveIdx, selectCommand, submit, isBusy, text, queue,
-     interrupt, history, draft],
+     interrupt, history, draft, onEscapeIdle],
   );
 
   /** Insert text at the current cursor position. */
