@@ -388,9 +388,19 @@ function resolveLists(): {
   // denied root (AFK_HOME=~/.aws/afk) punched an exact-file hole straight
   // through that root's floor (#779). The gate is applied here rather than via
   // isReadDenied because that function reads the list being built. Every
-  // static entry pierces `~/.afk/config`, so that is the one root excluded; an
-  // entry added under any other root stays denied until it gets its own
-  // exclusion (#815 review).
+  // static entry pierces `~/.afk/config`, so that root is excluded; an entry
+  // added under any other root stays denied until it gets its own exclusion
+  // (#815 review). The exclusion is keyed on the RESOLVED root (not the source
+  // string) so that a directory alias to ~/.afk/config (a second builtin entry
+  // that resolves to the same path) is also excluded — without that, the alias
+  // root would gate the config's own allowlist entries and deny mcp.json via
+  // the canonical config path (denylist-order.test.ts two-roots case).
+  //
+  // Safety: the exclusion applies only to exception entries that are themselves
+  // declared under ~/.afk/config/ (see the filter on BUILTIN_READ_ALLOWLIST
+  // below). An exception declared outside that directory is passed to
+  // gateCarveOuts with the FULL staticGateRoots set, so an alias root that
+  // resolves to config still gates it and keeps it denied (#6152).
   const defaultConfigRoot = safeRealpath(resolve(DEFAULT_AFK_CONFIG));
   const staticGateRoots = resolvedBuiltinEntries
     .map(({ root }) => root)
@@ -401,13 +411,39 @@ function resolveLists(): {
         source !== DEFAULT_AFK_CONFIG || !derivedCarvedRoots.includes(root),
     )
     .map(({ root }) => root);
+  // Split the static allowlist by declaration site. Entries declared under
+  // ~/.afk/config/ are gated with staticGateRoots (which excludes the config
+  // root itself and any alias that resolves to it), so the config directory's
+  // own carve-outs can reach their files. Entries declared OUTSIDE ~/.afk/config
+  // are gated with the full builtin root set — the config-root exclusion must
+  // not apply to them, because a denylist alias that resolves to the config dir
+  // would otherwise silently exempt those entries from the gate (#6152).
+  const allBuiltinRoots = resolvedBuiltinEntries.map(({ root }) => root);
+  // BUILTIN_READ_ALLOWLIST entries are already absolute (join(HOME, rel) at
+  // module scope). Partition by whether the entry lives under DEFAULT_AFK_CONFIG.
+  const [configAllowlist, otherAllowlist] = BUILTIN_READ_ALLOWLIST.reduce<
+    [string[], string[]]
+  >(
+    ([cfg, other], abs) => {
+      if (abs.startsWith(`${DEFAULT_AFK_CONFIG}/`) || abs === DEFAULT_AFK_CONFIG) {
+        cfg.push(abs);
+      } else {
+        other.push(abs);
+      }
+      return [cfg, other];
+    },
+    [[], []],
+  );
   cached = {
     key,
     builtins,
     extras,
     allow: [
       ...new Set([
-        ...gateCarveOuts(BUILTIN_READ_ALLOWLIST.map(resolveExceptionEntry), staticGateRoots),
+        ...gateCarveOuts(configAllowlist.map(resolveExceptionEntry), staticGateRoots),
+        ...(otherAllowlist.length > 0
+          ? gateCarveOuts(otherAllowlist.map(resolveExceptionEntry), allBuiltinRoots)
+          : []),
         ...gateCarveOuts(derivedAfkHomeAllowEntries(), derivedGateRoots),
       ]),
     ],

@@ -25,9 +25,10 @@
  *   - Derived gate (relocated `AFK_HOME`): drops only the carved entry itself.
  *     Another builtin that resolves to the same path through a symlink stays
  *     and still denies.
- *   - Static gate (default home): drops every root that resolves to
- *     `~/.afk/config`, because the same directory can be listed under two
- *     spellings (win32 HOME and USERPROFILE).
+ *   - Static gate (default home): drops every root whose SOURCE is declared
+ *     under `~/.afk/config/`, because the same directory can be listed twice
+ *     when a dotfiles alias (`~/.aws → ~/.afk/config`) creates a second
+ *     builtin entry that resolves to the same path.
  *
  * @module agent/tools/handlers/read-denylist-carveout
  */
@@ -49,7 +50,9 @@ function isUnderRoot(candidate: string, root: string): boolean {
  * the entries; see the module contract for how each caller picks them.
  *
  * @param entries     Carve-out entries (absolute, symlink-resolved).
- * @param gateRoots   Builtin roots that are not the designated carved source.
+ * @param gateRoots   Builtin roots to gate against. The caller omits the
+ *                    designated carved source(s) from this set; every root
+ *                    that remains here will deny any entry under it.
  * @returns The subset safe to union into the allow list: an entry under any
  *          of `gateRoots` is dropped, never kept. Not reachable today, but
  *          note the edge case for a future caller: an EMPTY `gateRoots`

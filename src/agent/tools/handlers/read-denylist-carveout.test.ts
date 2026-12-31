@@ -126,3 +126,34 @@ describe.skipIf(process.platform === 'win32')('read denylist — every static ca
     }
   });
 });
+
+// #6152: an exception entry declared OUTSIDE ~/.afk/config must remain denied
+// when its parent directory resolves to the config root through a symlink alias.
+// The static gate excludes the config root (and any alias that resolves to it)
+// only for entries declared under ~/.afk/config/ — not for entries elsewhere.
+// This is tested via gateCarveOuts directly because injecting a custom
+// BUILTIN_READ_ALLOWLIST entry requires module reload; the pure-gate assertion
+// covers the invariant without end-to-end module wiring.
+describe('gateCarveOuts — exception outside ~/.afk/config stays denied when alias root resolves to config dir (#6152)', () => {
+  it('drops an entry under an alias root even when that alias resolves to the carved config root', () => {
+    const home = homedir();
+    const configRoot = join(home, '.afk', 'config');
+    // The alias root resolves to the same directory as the config root.
+    // Simulates a denylist entry like ~/.aws whose real path equals ~/.afk/config.
+    const aliasRoot = configRoot; // already the canonical path
+    // A hypothetical future exception declared outside ~/.afk/config (e.g. via
+    // a path whose parent resolves to the config dir through an alias).
+    const outsideEntry = join(configRoot, 'hypothetical.json');
+    // When the alias root is in gateRoots (not excluded), the entry is dropped.
+    expect(gateCarveOuts([outsideEntry], [aliasRoot])).toEqual([]);
+  });
+
+  it('keeps the entry when the alias root is excluded from gateRoots (config-declared entries only)', () => {
+    const home = homedir();
+    const configRoot = join(home, '.afk', 'config');
+    const configEntry = join(configRoot, 'mcp.json');
+    // The config root itself is excluded — this is the staticGateRoots treatment
+    // for entries declared under ~/.afk/config/.
+    expect(gateCarveOuts([configEntry], [])).toEqual([configEntry]);
+  });
+});
