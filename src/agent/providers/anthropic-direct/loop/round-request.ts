@@ -222,6 +222,7 @@ function extendOnThrottle(ttfb: { extend(ms: number): void }): (retryAfterMs: nu
  */
 async function* attemptSignatureRetry(
   input: RunTurnInput,
+  turn: TurnAccumulator,
   ttfbTimeoutMs: number,
   stallTimeoutMs: number,
   requestStartedAt: number,
@@ -259,7 +260,7 @@ async function* attemptSignatureRetry(
           // signature-retry connection so a re-send past the deadline surfaces
           // 'deadline' cleanly instead of sending a stale request.
           input.beforeTurnEnd?.shouldStopRound
-            ? async () => !!(await input.beforeTurnEnd!.shouldStopRound!(0, input.signal))
+            ? async () => !!(await input.beforeTurnEnd!.shouldStopRound!(turn.turnCostUsd, input.signal))
             : undefined,
         );
       }),
@@ -290,7 +291,7 @@ async function* handleSignatureRetry(
   messagesTtl: '5m' | '1h',
 ): AsyncGenerator<ProviderEvent, OpenRoundTransport | { kind: 'terminated' } | null, void> {
   try {
-    const hit = yield* attemptSignatureRetry(input, ttfbTimeoutMs, stallTimeoutMs, requestStartedAt, request, messagesTtl);
+    const hit = yield* attemptSignatureRetry(input, turn, ttfbTimeoutMs, stallTimeoutMs, requestStartedAt, request, messagesTtl);
     if (hit !== null || !input.signal.aborted) return hit;
     request?.end('aborted');
   } catch (err) {

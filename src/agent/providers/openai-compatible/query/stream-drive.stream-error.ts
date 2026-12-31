@@ -27,7 +27,7 @@ import {
   retryAfterDelayMs,
 } from './retry.js';
 
-/** The outer generator must yield `stream.retry` then call `emitAndSleepRetry`. */
+/** The outer generator must yield `stream.retry` then call `shouldStopAfterRetrySleep`. */
 export interface RetryAction {
   kind: 'retry';
   delay: number;
