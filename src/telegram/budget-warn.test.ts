@@ -111,7 +111,7 @@ describe('makeTelegramBudgetWarnCallbacks', () => {
 
     expect(fetchImpl).toHaveBeenCalledOnce();
     const body = JSON.parse(
-      (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0][1].body,
+      ((fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![1] as { body: string }).body,
     ) as Record<string, unknown>;
     expect(body['chat_id']).toBe(42);
     expect(body['text']).toMatch(/80%/);
@@ -129,7 +129,7 @@ describe('makeTelegramBudgetWarnCallbacks', () => {
     await new Promise<void>((r) => setTimeout(r, 0));
 
     const body = JSON.parse(
-      (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0][1].body,
+      ((fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![1] as { body: string }).body,
     ) as Record<string, unknown>;
     expect(body['message_thread_id']).toBe(7);
   });
@@ -144,7 +144,7 @@ describe('makeTelegramBudgetWarnCallbacks', () => {
 
     expect(fetchImpl).toHaveBeenCalledOnce();
     const body = JSON.parse(
-      (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0][1].body,
+      ((fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![1] as { body: string }).body,
     ) as Record<string, unknown>;
     expect(body['chat_id']).toBe(99);
     expect(body['text']).toMatch(/110%/);
@@ -161,7 +161,7 @@ describe('makeTelegramBudgetWarnCallbacks', () => {
     await new Promise<void>((r) => setTimeout(r, 0));
 
     const body = JSON.parse(
-      (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0][1].body,
+      ((fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![1] as { body: string }).body,
     ) as Record<string, unknown>;
     expect(body['message_thread_id']).toBe(13);
   });
@@ -235,7 +235,7 @@ describe('transformProviderEvent — notifyBudgetAbort at 100% breach', () => {
     // notify must fire BEFORE abort
     expect(callOrder).toEqual(['notify', 'abort']);
 
-    const [runningArg, maxArg] = notifyBudgetAbort.mock.calls[0]! as [number, number];
+    const [runningArg, maxArg] = notifyBudgetAbort.mock.calls[0]! as unknown as [number, number];
     expect(runningArg).toBeCloseTo(0.06);
     expect(maxArg).toBeCloseTo(0.05);
   });

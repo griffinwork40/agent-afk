@@ -309,6 +309,56 @@ describe('transformProviderEvent — 80% budget warning (warnBudget)', () => {
     transformProviderEvent(makeTurnCompleted(0.01), deps2);
     expect(warnBudget).toHaveBeenCalledOnce(); // still exactly once
   });
+
+  // Behaviour (2): no warn when session resumes with cost already above 80%.
+  // seededBudgetCost() places _runningCostUsd at the seed value so the first
+  // turn that completes does not re-fire a warning that already happened.
+  it('does NOT fire warnBudget on the first turn of a resumed session already above 80%', () => {
+    const warnBudget = vi.fn();
+    const abortBudget = vi.fn();
+
+    // Simulate: session resumes with 0.17 already spent (85% of 0.20), and
+    // the warn was persisted as fired (sessionWarnedBudget=true).
+    const deps = {
+      ...makeDeps({ maxBudgetUsd: 0.20, abortBudget, warnBudget }),
+      _runningCostUsd: 0.17, // seeded from prior session cost
+      _warnedBudget: true,   // warn already fired — seeded from persisted flag
+    };
+
+    // First turn after resume: adds 0.01 → running = 0.18 (still in 80–99% band)
+    const result = transformProviderEvent(makeTurnCompleted(0.01), deps);
+
+    expect(result?.type).toBe('done');
+    expect(warnBudget).not.toHaveBeenCalled(); // must not repeat
+    expect(abortBudget).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Behaviour (1): synchronously-throwing notifyBudgetAbort must not block abort
+// ---------------------------------------------------------------------------
+
+describe('transformProviderEvent — notifyBudgetAbort throw-safety', () => {
+  it('still calls abortBudget when notifyBudgetAbort throws synchronously', () => {
+    // notifyBudgetAbort is fire-and-forget and documented as "must never throw".
+    // The turn-handler wraps it in try/catch so a misbehaving surface callback
+    // cannot skip budget enforcement.
+    const abortBudget = vi.fn();
+    const notifyBudgetAbort = vi.fn(() => { throw new Error('push failed hard'); });
+
+    const deps: TransformDeps = {
+      ...makeDeps({ maxBudgetUsd: 0.05, abortBudget }),
+      notifyBudgetAbort,
+    };
+
+    // Must not throw at the transformProviderEvent level.
+    expect(() => transformProviderEvent(makeTurnCompleted(0.06), deps)).not.toThrow();
+
+    // notifyBudgetAbort was attempted.
+    expect(notifyBudgetAbort).toHaveBeenCalledOnce();
+    // abortBudget must still fire — enforcement is not skipped by the throw.
+    expect(abortBudget).toHaveBeenCalledOnce();
+  });
 });
 
 // ---------------------------------------------------------------------------

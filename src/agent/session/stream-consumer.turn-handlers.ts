@@ -131,7 +131,9 @@ export function handleTurnCompleted(
       // 100% notification: fire-and-forget before abort so the operator
       // receives a push even if the session terminates immediately after.
       // Must never throw — enforcement proceeds regardless of push outcome.
-      deps.notifyBudgetAbort?.(deps._runningCostUsd, deps.maxBudgetUsd);
+      // Guard with try/catch so a synchronously-throwing callback (e.g. a
+      // surface stub that rejects immediately) cannot skip abortBudget().
+      try { deps.notifyBudgetAbort?.(deps._runningCostUsd, deps.maxBudgetUsd); } catch { /* swallow */ }
       const err = new BudgetExceededError(deps._runningCostUsd, deps.maxBudgetUsd);
       deps.abortBudget(err);
       return { type: 'error', error: err };

@@ -11,7 +11,9 @@ const modules: Record<Surface, string[]> = {
   chat: [`${cli}chat.session-setup.ts`, `${cli}chat.mcp-setup.ts`],
   daemon: [`${cli}daemon-session-factory.ts`, 'agent/daemon/session-spawn.ts'],
   Telegram: ['create-session', 'session-anthropic', 'session-openai', 'session-xai', 'session-builder',
-    'session-provider', 'session-lifecycle', 'construct-session', 'wire-telegram-executors', 'mcp-session', 'afk-hook-bundle']
+    'session-provider', 'session-lifecycle', 'construct-session', 'wire-telegram-executors', 'mcp-session', 'afk-hook-bundle',
+    // budget-warn.ts only builds callbacks (no I/O at construction) — execute as a real module.
+    'budget-warn']
     .map((s) => `telegram/${s}.ts`),
   web: ['session-owner', 'session-owner.wiring', 'session-owner.provider'].map((s) => `web-server/${s}.ts`),
   ACP: ['acp.session', 'acp.session.mcp', 'acp.session.prompt', 'acp.session.provider', 'acp.session.resources', 'chat.mcp-setup']
