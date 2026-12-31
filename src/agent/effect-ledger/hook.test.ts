@@ -142,4 +142,23 @@ describe('write-ahead effect hooks with fake remote', () => {
     expect(await hooks.pre(pre(bad))).toEqual({});
     expect(await store.all()).toHaveLength(0);
   });
+
+  // ── ruleId (#3849) ─────────────────────────────────────────────────────────
+  it('duplicate-in-flight block carries ruleId effect-ledger.duplicate-in-flight', async () => {
+    const hooks = createEffectLedgerHooks(store);
+    let release!: () => void;
+    const readGate = new Promise<void>((resolve) => { release = resolve; });
+    const original = store.findByIdempotencyKey.bind(store);
+    vi.spyOn(store, 'findByIdempotencyKey').mockImplementation(async (key, session) => {
+      await readGate;
+      return original(key, session);
+    });
+    const input = { url: 'https://example.com/ruleid-test', method: 'POST' };
+    const _first = hooks.pre(pre(input, 'one'));
+    const second = await hooks.pre(pre(input, 'two'));
+    release();
+    await _first;
+    expect(second.decision).toBe('block');
+    expect(second.ruleId).toBe('effect-ledger.duplicate-in-flight');
+  });
 });

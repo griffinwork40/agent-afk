@@ -164,6 +164,7 @@ export function createSafeDestructDetect(sessionCwd?: string): (context: HookCon
           decision: 'block',
           reason: pattern.blockReason,
           injectContext: SAFE_DESTRUCT_BLOCK_INJECT_CONTEXT,
+          ruleId: `safe-destruct.${id}`,
         };
       }
     }

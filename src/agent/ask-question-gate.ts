@@ -114,6 +114,6 @@ export function createAskQuestionGate(
       // Observational only.
     }
 
-    return { decision: 'block', reason: ASK_QUESTION_GATE_REASON };
+    return { decision: 'block', reason: ASK_QUESTION_GATE_REASON, ruleId: 'ask-question.no-handler' };
   };
 }

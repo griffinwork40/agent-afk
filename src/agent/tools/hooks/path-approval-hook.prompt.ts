@@ -219,6 +219,7 @@ export async function promptForApproval(args: {
         result.action === 'cancel'
           ? `User cancelled the access prompt for ${resolvedPath}`
           : `User denied access to ${resolvedPath}`,
+      ruleId: result.action === 'cancel' ? 'path-approval.user-cancel' : 'path-approval.user-deny',
     };
   }
 
@@ -314,6 +315,7 @@ export async function promptForApproval(args: {
       return {
         decision: 'block',
         reason: `User denied access to ${resolvedPath}`,
+        ruleId: 'path-approval.user-deny',
       };
   }
 }
