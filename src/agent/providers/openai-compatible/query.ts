@@ -328,6 +328,7 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
     }
 
     const promptIterator = this.opts.promptStream[Symbol.asyncIterator]();
+    let interrupted = false; // an interrupt stopped the compaction ahead of the next turn
     try {
       while (!this.closed) {
         const nextOrClose = await Promise.race([promptIterator.next(), this.abort.closedPromise]);
@@ -338,18 +339,17 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
         // Recover while idle, before opening the turn or appending the new input.
         // The driver still enforces the same guard on disabled, blocked or failed passes.
         const overflow = this.lastUsage && turnContextOverflow(this);
-        if (overflow) {
-          const outcome = await autoCompactIfNeeded(this);
-          if (this.closed) break;
-          if (outcome === 'aborted') {
-            // Unblock the pending turn without overwriting the overflow seed.
-            yield { type: 'turn.completed', sessionId: this.initSessionId,
-              usage: { stopReason: null, resultSubtype: 'success', isError: false } };
-            continue;
-          }
+        if (overflow && !interrupted) interrupted = await autoCompactIfNeeded(this) === 'aborted';
+        if (this.closed) break;
+        if (interrupted) {
+          interrupted = false;
+          // End the pending turn (#6142) without overwriting the overflow seed.
+          yield { type: 'turn.completed', sessionId: this.initSessionId,
+            usage: { stopReason: 'interrupted', resultSubtype: 'interrupted', isError: false } };
+          continue;
         }
         yield* this.runTurn(turnResult.value.content, turnResult.value.userMessageId);
-        if (!overflow) await autoCompactIfNeeded(this);
+        if (!overflow) interrupted = await autoCompactIfNeeded(this) === 'aborted';
       }
     } catch (iterErr) {
       const e = ensureError(iterErr);
