@@ -23,8 +23,7 @@ import {
   makeDispatcher,
 } from './loop.test-helpers.js';
 
-import { TRUNCATION_RECOVERY_PREFIX } from '../shared/truncation-recovery.js';
-const RECOVERY_PREFIX = TRUNCATION_RECOVERY_PREFIX;
+const RECOVERY_PREFIX = 'Your previous reply was cut off at the output limit';
 
 /** Partial text plus a tool_use block, cut off by `max_tokens`. */
 function truncatedToolStream(text: string): RawMessageStreamEvent[] {
