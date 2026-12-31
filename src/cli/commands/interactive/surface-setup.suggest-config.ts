@@ -74,8 +74,9 @@ export function buildSuggestConfig(opts: {
           // Last 1-2 completed turns, newest-first so the freshest
           // exchange wins buildUser's 200-char context budget. slice(-2)
           // returns a fresh array, so reverse() never mutates stats.turns.
-          // Secrets are scrubbed downstream at the suggester egress
-          // boundary (buildUser -> redactSecrets), not here.
+          // Secrets are NOT scrubbed before the suggester sends them.
+          // The transcript is forwarded as-is; see suggest-target.ts and
+          // the REPL guide. Use AFK_SUGGEST_ENABLED=0 for sensitive sessions.
           const turns = stats.turns;
           if (turns.length === 0) return '';
           return turns
