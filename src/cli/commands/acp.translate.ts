@@ -186,6 +186,18 @@ export function translateOutputEvent(ev: OutputEvent, st: TranslatorState, ctx: 
     const modeUpdate: CurrentModeUpdate = { sessionUpdate: 'current_mode_update', currentModeId: ev.mode };
     return [modeUpdate];
   }
+  // Model-fallback switch notice: emit exactly once per switch as a message
+  // chunk.  ACP has no dedicated notice wire type; the notice text carries all
+  // the information a client needs to surface the switch (from/to/reason in
+  // `fallback.text`).  Only model-fallback notices are translated here; all
+  // other notice kinds are lifecycle-only and have no ACP wire equivalent.
+  if (ev.type === 'notice' && ev.kind === 'model-fallback' && ev.text.length > 0) {
+    const noticeUpdate: SessionUpdate = {
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: ev.text },
+    };
+    return [noticeUpdate];
+  }
   // A retry streams the reply again from the start; drop the partial text.
   if (ev.type === 'stream_retry') st.titleAccum = undefined;
   // Final message events duplicate streamed text. Summary/progress/lifecycle
