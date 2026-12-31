@@ -35,9 +35,12 @@ import type { TurnDriverContext } from './query-turn-driver.js';
  * one `ended` compaction notice (see shared/auto-compact.notice.ts). The
  * generator is only resumed by the next send, so those events are read at the
  * head of the NEXT turn's stream, before any model output.
+ *
+ * Returns true when an interrupt landed anywhere in the pass: the caller must
+ * then drop that next turn's prompt instead of running it.
  */
-export async function* maybeAutoCompact(ctx: TurnDriverContext): AsyncGenerator<ProviderEvent, void, void> {
-  if (ctx.state.autoCompactThreshold === undefined || ctx.state.closed) return;
+export async function* maybeAutoCompact(ctx: TurnDriverContext): AsyncGenerator<ProviderEvent, boolean, void> {
+  if (ctx.state.autoCompactThreshold === undefined || ctx.state.closed) return false;
   const usage = ctx.state.lastUsage;
   // requestedModel (not the wire currentModel) so 1M aliases use their
   // true window — opus_1m resolves to the same wire id as opus but must
@@ -46,7 +49,7 @@ export async function* maybeAutoCompact(ctx: TurnDriverContext): AsyncGenerator<
   // truthful, but base sessions compact early for cost/latency, while the
   // `sonnet_1m` opt-in bypasses the cap. See model-limits.ts.
   const compactionLimit = autoCompactLimitFor(ctx.state.requestedModel);
-  if (usage === null || compactionLimit <= 0) return;
+  if (usage === null || compactionLimit <= 0) return false;
   // Use the context-window footprint (input + cache_read +
   // cache_creation + output for the last round), NOT input+output
   // alone — Anthropic's input_tokens excludes cache, so the cached
@@ -58,8 +61,8 @@ export async function* maybeAutoCompact(ctx: TurnDriverContext): AsyncGenerator<
   const baseTokens = observeAutoCompactBaseline(ctx.state, usedTokens);
   const maxFraction = safeAutoCompactThresholdFor(ctx.state.requestedModel);
   // Cooldown first, every turn: it records the post-compaction floor (#5890).
-  if (autoCompactCooldownActive(ctx.state, usedTokens, compactionLimit, baseTokens, maxFraction)) return;
-  if (!shouldAutoCompact(usedTokens, compactionLimit, ctx.state.autoCompactThreshold, baseTokens, maxFraction)) return;
+  if (autoCompactCooldownActive(ctx.state, usedTokens, compactionLimit, baseTokens, maxFraction)) return false;
+  if (!shouldAutoCompact(usedTokens, compactionLimit, ctx.state.autoCompactThreshold, baseTokens, maxFraction)) return false;
   // Fire-and-await: compact() is async but we hold the turn
   // boundary here (generator suspended at promptIterator.next()
   // on the next iteration). Awaiting inline keeps the ordering
@@ -70,40 +73,46 @@ export async function* maybeAutoCompact(ctx: TurnDriverContext): AsyncGenerator<
   // the manual-compact paths in REPL (/compact) and Telegram. A block
   // decision throws HookBlockedError — caught here to skip compaction
   // for this turn without propagating to the outer error handler.
+  //
+  // The hook runs in its own abort scope: an interrupt with no scope open is
+  // parked and pre-aborts the next turn, which ends the generator for good.
+  // Release it before the compaction, whose isIdle() guard needs a free slot.
+  const hook = ctx.abort.begin();
   try {
     if (ctx.hookRegistry) {
-      await ctx.hookRegistry.dispatch({
-        event: 'PreCompact',
-        sessionId: ctx.initSessionId,
-        trigger: 'auto',
-      });
+      await ctx.hookRegistry.dispatch(
+        { event: 'PreCompact', sessionId: ctx.initSessionId, trigger: 'auto' }, hook.signal,
+      );
     }
-    if (ctx.state.closed) return; // closed during the hook: nothing to attempt or announce
-    // 'token_threshold' is the trace vocabulary for the automatic trigger
-    // (matches openai-compatible/query.ts); the hook above keeps 'auto'.
-    yield* runAnnouncedCompaction({
-      abort: ctx.abort,
-      sessionId: ctx.initSessionId,
-      trigger: 'token_threshold',
-      compact: () => ctx.compact('token_threshold'),
-      onResult: (compactResult) => {
-        noteAutoCompactAttempt(ctx.state, compactResult.compacted, usedTokens);
-        // Reset lastUsage after compaction so the overflow guard (#962) does not
-        // false-positive on the next turn: the stale count is no longer a valid
-        // lower bound once history has been truncated. The next API call will
-        // repopulate it from the actual response.
-        // Conditioned on `compacted` — a no-op (history too short, summarization
-        // failure) must preserve the near-limit evidence; unconditionally nulling
-        // it would skip both the guard and auto-compaction on the next turn.
-        if (compactResult.compacted) ctx.state.lastUsage = null;
-      },
-    });
-  } catch (compactErr) {
-    if (compactErr instanceof HookBlockedError) {
-      // Hook blocked auto-compaction — skip this turn's compaction
-      // without surfacing an error; the session continues normally.
-    } else {
-      throw compactErr;
-    }
+  } catch (hookErr) {
+    if (hook.signal.aborted) return true;
+    // Hook blocked auto-compaction: skip this turn's compaction without
+    // surfacing an error; the session continues normally.
+    if (hookErr instanceof HookBlockedError) return false;
+    throw hookErr;
+  } finally {
+    ctx.abort.clear(hook);
   }
+  if (ctx.state.closed) return false; // closed during the hook: nothing to attempt or announce
+  if (hook.signal.aborted) return true;
+  // 'token_threshold' is the trace vocabulary for the automatic trigger
+  // (matches openai-compatible/query.ts); the hook above keeps 'auto'.
+  const { interrupted } = yield* runAnnouncedCompaction({
+    abort: ctx.abort,
+    sessionId: ctx.initSessionId,
+    trigger: 'token_threshold',
+    compact: () => ctx.compact('token_threshold'),
+    onResult: (compactResult) => {
+      noteAutoCompactAttempt(ctx.state, compactResult.compacted, usedTokens);
+      // Reset lastUsage after compaction so the overflow guard (#962) does not
+      // false-positive on the next turn: the stale count is no longer a valid
+      // lower bound once history has been truncated. The next API call will
+      // repopulate it from the actual response.
+      // Conditioned on `compacted` — a no-op (history too short, summarization
+      // failure) must preserve the near-limit evidence; unconditionally nulling
+      // it would skip both the guard and auto-compaction on the next turn.
+      if (compactResult.compacted) ctx.state.lastUsage = null;
+    },
+  });
+  return interrupted;
 }

@@ -31,8 +31,13 @@ export interface AnnouncedCompactionDeps {
 
 export interface AnnouncedCompactionOutcome {
   readonly result: ProviderCompactResult;
-  /** An interrupt arrived too late to cancel the compaction itself. */
-  readonly interruptedAfter: boolean;
+  /**
+   * An interrupt arrived on either notice or cancelled the compaction. The pass
+   * runs at the head of the next send's stream, so the caller must not run that
+   * send's turn. Tracked here because `result` alone can miss it: a pass that
+   * finds nothing to compact reports that instead of `aborted`.
+   */
+  readonly interrupted: boolean;
 }
 
 // Invariant: a notice is yielded only inside an abort scope. These yields sit
@@ -89,5 +94,5 @@ export async function* runAnnouncedCompaction(
   const ended = classifyCompactionResult(result, trigger, elapsed());
   deps.onResult(result);
   const late = yield* yieldNotice(deps, ended);
-  return { result, interruptedAfter: late !== undefined };
+  return { result, interrupted: interrupt !== undefined || late !== undefined || result.reason === 'aborted' };
 }

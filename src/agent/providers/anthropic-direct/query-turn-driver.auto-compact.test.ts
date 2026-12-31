@@ -88,10 +88,10 @@ describe('maybeAutoCompact notices', () => {
 });
 
 describe('driveTurns with an auto-compaction between turns', () => {
-  /** Three turns: baseline, over the threshold, then the one that triggers and reads the notices. */
+  /** Four sends: baseline, over the threshold, the one that triggers and reads the notices, one more. */
   function session() {
     const abort = new AbortCoordinator();
-    const sizes = [100_000, 150_000, 20_000];
+    const sizes = [100_000, 150_000, 20_000, 20_000];
     const signals: boolean[] = [];
     const state = {
       messages: [] as unknown[], currentModel: 'opus', requestedModel: 'opus', currentPermissionMode: 'default',
@@ -99,12 +99,13 @@ describe('driveTurns with an auto-compaction between turns', () => {
     };
     const ctx = {
       initSessionId: 'session', cwd: process.cwd(), tools: null, maxTokens: 1024, abort, state,
-      promptStream: (async function* () { for (const content of ['one', 'two', 'three']) yield { content }; })(),
+      promptStream: (async function* () { for (const content of ['one', 'two', 'three', 'four']) yield { content }; })(),
       retry: {
         authMode: 'api-key', client: {},
         turnWithRetries: async function* () { yield { type: 'turn.completed', usage: usage(sizes.shift()!) }; },
       },
       composeSystem: () => null,
+      makeInterruptedTurnEvent: () => ({ type: 'turn.completed', usage: { stopReason: 'interrupted' } }),
       compact: async () => {
         const scope = abort.begin(); // as compactHistory does: drains a parked interrupt
         signals.push(scope.signal.aborted);
@@ -115,7 +116,7 @@ describe('driveTurns with an auto-compaction between turns', () => {
     return { ctx, abort, signals };
   }
   const label = (e: ProviderEvent) => (e.type === 'notice' ? e.compaction?.phase : e.type);
-  const expected = ['session.init', 'turn.completed', 'turn.completed', 'started', 'ended', 'turn.completed'];
+  const expected = ['session.init', 'turn.completed', 'turn.completed', 'started', 'ended', 'turn.completed', 'turn.completed'];
 
   it('delivers the notices at the head of the next turn', async () => {
     const { ctx } = session();
@@ -125,9 +126,10 @@ describe('driveTurns with an auto-compaction between turns', () => {
   });
 
   // An interrupt parked between turns would pre-abort the next turn, which ends
-  // this generator, and with it the session.
-  it.each(['started', 'ended'])('survives an interrupt while the consumer holds the %s notice', async (phase) => {
+  // this generator, and with it the session. It cancels 'three' only.
+  it.each(['started', 'ended'])('drops only the pending prompt when interrupted on the %s notice', async (phase) => {
     const { ctx, abort, signals } = session();
+    const sync = vi.spyOn(ctx.state.journalSync, 'sync');
     const events: ProviderEvent[] = [];
     for await (const event of driveTurns(ctx)) {
       events.push(event);
@@ -135,5 +137,10 @@ describe('driveTurns with an auto-compaction between turns', () => {
     }
     expect(events.map(label)).toEqual(expected);
     expect(signals).toEqual([phase === 'started']);
+    expect(events.at(-2)).toMatchObject({ usage: { stopReason: 'interrupted' } });
+    const history = ctx.state.messages.map((m) => m.content);
+    expect(history).not.toContain('three');
+    expect(history.at(-1)).toBe('four');
+    expect(sync).toHaveBeenCalledTimes(3);
   });
 });

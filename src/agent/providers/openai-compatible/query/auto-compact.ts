@@ -19,6 +19,8 @@ import type { TurnDriverContext } from './turn-driver.js';
  * Shared by the normal turn boundary and recovery of already-overflowing history.
  * Yields nothing when no compaction is attempted; otherwise one `started` and one
  * `ended` compaction notice (see shared/auto-compact.notice.ts).
+ *
+ * @internal Called only by `query.ts`. It is a generator: drive it with `yield*`.
  */
 export async function* autoCompactIfNeeded(
   ctx: CompactHandlerContext & TurnDriverContext,
@@ -58,7 +60,7 @@ export async function* autoCompactIfNeeded(
     ctx.abort.clear(hook);
   }
   if (ctx.closed || hook.signal.aborted) return 'aborted';
-  const { result, interruptedAfter } = yield* runAnnouncedCompaction({
+  const { result, interrupted } = yield* runAnnouncedCompaction({
     abort: ctx.abort,
     sessionId: ctx.initSessionId,
     trigger: 'token_threshold',
@@ -69,7 +71,7 @@ export async function* autoCompactIfNeeded(
       if (r.compacted) ctx.lastUsage = null;
     },
   });
-  // An interrupt that lands on the `ended` notice still cancels the pending input.
-  if (interruptedAfter || result.reason === 'aborted') return 'aborted';
+  // Wherever in the pass it landed, an interrupt cancels the pending input.
+  if (interrupted) return 'aborted';
   return result.compacted ? 'compacted' : 'skipped';
 }

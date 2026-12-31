@@ -328,6 +328,9 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
     }
 
     const promptIterator = this.opts.promptStream[Symbol.asyncIterator]();
+    // Set when an interrupt lands in a compaction pass: the send that resumed
+    // this generator is already pushed, so its message is dropped, not run.
+    let cancelled = false;
     try {
       while (!this.closed) {
         const nextOrClose = await Promise.race([promptIterator.next(), this.abort.closedPromise]);
@@ -337,19 +340,20 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
 
         // Recover while idle, before opening the turn or appending the new input.
         // The driver still enforces the same guard on disabled, blocked or failed passes.
-        const overflow = this.lastUsage && turnContextOverflow(this);
+        const overflow = !cancelled && this.lastUsage && turnContextOverflow(this);
         if (overflow) {
-          const outcome = yield* autoCompactIfNeeded(this);
+          cancelled = (yield* autoCompactIfNeeded(this)) === 'aborted';
           if (this.closed) break;
-          if (outcome === 'aborted') {
-            // Unblock the pending turn without overwriting the overflow seed.
-            yield { type: 'turn.completed', sessionId: this.initSessionId,
-              usage: { stopReason: null, resultSubtype: 'success', isError: false } };
-            continue;
-          }
+        }
+        if (cancelled) {
+          cancelled = false;
+          // Unblock the pending turn without overwriting the overflow seed.
+          yield { type: 'turn.completed', sessionId: this.initSessionId,
+            usage: { stopReason: null, resultSubtype: 'success', isError: false } };
+          continue;
         }
         yield* this.runTurn(turnResult.value.content, turnResult.value.userMessageId);
-        if (!overflow) yield* autoCompactIfNeeded(this);
+        if (!overflow) cancelled = (yield* autoCompactIfNeeded(this)) === 'aborted';
       }
     } catch (iterErr) {
       const e = ensureError(iterErr);
