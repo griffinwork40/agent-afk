@@ -4,8 +4,8 @@
  * Covers:
  * - `pathIsWithin` exact-match behaviour is identical on both volume kinds.
  * - Case-variant spellings match ONLY when the volume is case-insensitive
- *   (#736): `~/.SSH/id_rsa` must be denied on macOS-style volumes and must NOT
- *   be conflated with `~/.ssh` on a case-sensitive one, where it is a genuinely
+ *   (#736): `~/.AWS/credentials` must be denied on macOS-style volumes and must NOT
+ *   be conflated with `~/.aws` on a case-sensitive one, where it is a genuinely
  *   different directory.
  * - The prefix boundary is respected under folding: `/home/user/.sshx` is not
  *   inside `/home/user/.ssh`.

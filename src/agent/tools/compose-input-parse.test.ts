@@ -251,13 +251,13 @@ describe('parseComposeInput — S-3 isReadDenied extended to writeRoots', () => 
     ).toThrow(/protected\/credential path/);
   });
 
-  it('rejects a writeRoots entry for ~/.ssh with the protected-path message', () => {
-    // ~/.ssh is directly on the denylist — ungatedSensitiveRoot also fires
+  it('rejects a writeRoots entry for ~/.gnupg with the protected-path message', () => {
+    // ~/.gnupg is directly on the denylist — ungatedSensitiveRoot also fires
     // (the candidate equals the sensitive root), but the breadth guards run
     // first, so the error comes from un-gate rather than protected-path.
-    // This test documents that ~/.ssh in writeRoots is always rejected.
+    // This test documents that ~/.gnupg in writeRoots is always rejected.
     expect(() =>
-      parseComposeInput(minimal({ writeRoots: [`${homedir()}/.ssh`] })),
+      parseComposeInput(minimal({ writeRoots: [`${homedir()}/.gnupg`] })),
     ).toThrow();
   });
 });

@@ -98,8 +98,8 @@ const hook = createBashRestrictionHook();
 
 describe('check2-policy equivalence: BUILTIN_READ_DENYLIST roots — interactive, narrow grants', () => {
   it.each([
-    ['~/.ssh root', `cat ~/.ssh/id_rsa`],
-    ['~/.ssh id_ed25519', `cat ${HOME}/.ssh/id_ed25519`],
+    ['~/.gnupg root', `cat ~/.gnupg/secring.gpg`],
+    ['~/.gnupg id_ed25519', `cat ${HOME}/.gnupg/pubring.kbx`],
     ['~/.aws', `cat ${HOME}/.aws/credentials`],
     ['~/.gnupg', `ls ${HOME}/.gnupg/`],
     ['~/.config/gcloud', `cat ${HOME}/.config/gcloud/application_default_credentials.json`],
@@ -154,7 +154,7 @@ describe('check2-policy equivalence: headless floor (nonInteractive=true + home-
   // filtering (#2302). These must remain denied even when the grant manager's
   // resolveBase covers the whole home directory.
   it.each([
-    ['~/.ssh key', `cat ${HOME}/.ssh/id_rsa`],
+    ['~/.gnupg key', `cat ${HOME}/.gnupg/secring.gpg`],
     ['~/.afk/config (env)', `cat ${HOME}/.afk/config/afk.env`],
     ['~/.afk/config (append)', `echo x >> ${HOME}/.afk/config/afk.env`],
     ['~/.afk/config/mcp.json (headless blocks carve-out)', `cat ${HOME}/.afk/config/mcp.json`],
@@ -171,7 +171,7 @@ describe('check2-policy equivalence: headless floor (nonInteractive=true + home-
 
   // No-grant-manager headless path (alternative headless shape).
   it.each([
-    ['~/.ssh key (no-GM)', `cat ${HOME}/.ssh/id_rsa`],
+    ['~/.gnupg key (no-GM)', `cat ${HOME}/.gnupg/secring.gpg`],
     ['~/.afk/config (no-GM)', `cat ${HOME}/.afk/config/afk.env`],
   ] as [string, string][])(
     'DENIED on headless (no grant manager): %s',
@@ -227,11 +227,11 @@ describe('check2-policy equivalence: interactive read carve-outs', () => {
 describe('check2-policy equivalence: home-anchored grants drop home-dir credential roots', () => {
   const homeCtx = (command: string) => ctx(command, homeAnchoredGrants());
 
-  it('allows cat ~/.ssh/id_rsa when resolveBase=HOME (grant covers the root)', () => {
+  it('allows cat ~/.gnupg/secring.gpg when resolveBase=HOME (grant covers the root)', () => {
     // This is Option A, #740: resolveBase containment can drop a builtin
     // credential root from the bash restriction list. The typed tools still
     // floor it; only the shell surface relaxes.
-    expect(hook(homeCtx(`cat ${HOME}/.ssh/id_rsa`)).decision).not.toBe('block');
+    expect(hook(homeCtx(`cat ${HOME}/.gnupg/secring.gpg`)).decision).not.toBe('block');
   });
 
   it('allows cat ~/.afk/config/afk.env when resolveBase=HOME', () => {
@@ -268,21 +268,21 @@ describe('check2-policy equivalence: block message invariants', () => {
     vi.stubEnv('AFK_READ_DENYLIST', HOME);
     _resetReadDenylistCacheForTests();
     const context = headless ? prodHeadless : ctx;
-    const d = hook(context(`cat ${HOME}/.ssh/id_rsa`));
+    const d = hook(context(`cat ${HOME}/.gnupg/secring.gpg`));
     expect(d.decision).toBe('block');
-    expect(d.reason).toContain(`restricted path (${HOME + '/.ssh'}) (credential floor: ${safeRealpath(HOME)})`);
+    expect(d.reason).toContain(`restricted path (${HOME + '/.gnupg'}) (credential floor: ${safeRealpath(HOME)})`);
     expect(hook(context('cat /etc/passwd')).decision).not.toBe('block');
   });
 
   it('interactive block names /allow-dir escape hatch', () => {
-    const d = hook(ctx(`cat ${HOME}/.ssh/id_rsa`));
+    const d = hook(ctx(`cat ${HOME}/.gnupg/secring.gpg`));
     expect(d.decision).toBe('block');
     expect(d.reason).toMatch(/\/allow-dir/);
     expect(d.reason).not.toMatch(/headless surface/);
   });
 
   it('headless block does NOT name /allow-dir (no human to approve)', () => {
-    const d = hook(prodHeadless(`cat ${HOME}/.ssh/id_rsa`));
+    const d = hook(prodHeadless(`cat ${HOME}/.gnupg/secring.gpg`));
     expect(d.decision).toBe('block');
     expect(d.reason).toMatch(/headless surface/);
     expect(d.reason).not.toMatch(/\/allow-dir/);
@@ -303,7 +303,7 @@ describe('check2-policy equivalence: block message invariants', () => {
 
   it('ruleId is bash-restriction.restricted-path for all check-2 blocks', () => {
     const commands = [
-      `cat ${HOME}/.ssh/id_rsa`,
+      `cat ${HOME}/.gnupg/secring.gpg`,
       `cat ${HOME}/.aws/credentials`,
       `cat ${HOME}/.afk/config/afk.env`,
       'cat /etc/shadow',
@@ -325,11 +325,11 @@ describe('check2-policy equivalence: documented bypass invariant', () => {
     // Variable-assembled paths are out of scope; OS-level sandboxing is needed
     // for adversarial containment. If this test starts failing because someone
     // "fixed" the bypass, re-read the module-header threat model first.
-    expect(hook(ctx('H=$HOME; cat $H/.ssh/id_rsa')).decision).not.toBe('block');
+    expect(hook(ctx('H=$HOME; cat $H/.gnupg/secring.gpg')).decision).not.toBe('block');
   });
 
   it('$HOME normalization IS caught (counterpoint)', () => {
-    expect(hook(ctx('cat $HOME/.ssh/id_rsa')).decision).toBe('block');
-    expect(hook(ctx('cat ~/.ssh/id_rsa')).decision).toBe('block');
+    expect(hook(ctx('cat $HOME/.gnupg/secring.gpg')).decision).toBe('block');
+    expect(hook(ctx('cat ~/.gnupg/secring.gpg')).decision).toBe('block');
   });
 });

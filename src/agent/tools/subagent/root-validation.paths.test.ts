@@ -82,7 +82,7 @@ describe('validateRootPath shared entry contract', () => {
 
   it('keeps cwd free of the read-denylist check, but protects array entries', () => {
     // Below (not at/above) the bash credential root, so only the denylist rejects it.
-    const secretFile = path.join(homedir(), '.ssh', 'afk4042-private-key');
+    const secretFile = path.join(homedir(), '.gnupg', 'afk4042-private-key');
     for (const caller of callers) {
       expect(validateRootPath(secretFile, 'cwd', caller)).toBe(secretFile);
       for (const field of ['readRoots', 'writeRoots'] as const) {
@@ -92,7 +92,7 @@ describe('validateRootPath shared entry contract', () => {
   });
 
   it('retains agent denylist-before-sensitive and compose sensitive-before-denylist', () => {
-    const credentialRoot = path.join(homedir(), '.ssh');
+    const credentialRoot = path.join(homedir(), '.gnupg');
     for (const field of ['readRoots', 'writeRoots'] as const) {
       expect(() => validateRootPath(credentialRoot, field, { kind: 'agent' })).toThrow('protected/credential path');
       expect(() => validateRootPath(credentialRoot, field, { kind: 'compose', nodeId: 'A' })).toThrow('would un-gate credential root');

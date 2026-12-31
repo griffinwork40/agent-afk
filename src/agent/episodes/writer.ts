@@ -35,10 +35,10 @@ export function formatEpisodeContent(episode: EpisodeRecord): string {
     lines.push(`open: ${escapeFieldValue(episode.openQuestions.join('; '))}`);
   }
   if (episode.filesKey.length > 0) {
-    lines.push(`files: ${episode.filesKey.join(', ')}`);
+    lines.push(`files: ${escapeFieldValue(episode.filesKey.join(', '))}`);
   }
   if (episode.tags.length > 0) {
-    lines.push(`tags: ${episode.tags.join(', ')}`);
+    lines.push(`tags: ${escapeFieldValue(episode.tags.join(', '))}`);
   }
 
   if (episode.branch !== undefined) {
