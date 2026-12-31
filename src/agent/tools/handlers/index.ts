@@ -64,8 +64,6 @@ import {
   createClipboardWriteHandler,
 } from './clipboard.js';
 import { listSessionsHandler, sendToSessionHandler } from './peer.js';
-import { createGitReadHandler } from './git-read.js';
-import { isReadOnlyGitToolEnabled, GIT_READ_TOOL_NAME } from '../readonly-git-surface.js';
 import { createCodeSymbolsHandler, LSP_SYMBOLS_TOOL_NAME } from '../lsp-symbols-surface.js';
 import { cliAdapterHandlers } from '../cli-adapter-surface.js';
 
@@ -164,8 +162,10 @@ export function createBuiltinHandlers(
   for (const [name, handler] of cliAdapterHandlers()) {
     handlers.set(name, handler);
   }
-  // Opt-in structured read-only git tool (#3754); absent unless AFK_READONLY_GIT_TOOL is on.
-  if (isReadOnlyGitToolEnabled()) handlers.set(GIT_READ_TOOL_NAME, createGitReadHandler(cwd));
+  // The structured read-only git tool (#3754) was retired with the
+  // sandbox-readonly-bash rework: AFK_READONLY_GIT_TOOL is deprecated and
+  // read-only surfaces now get kernel-level enforcement via the bash sandbox
+  // instead of a swapped tool. The git_read handler is no longer registered.
   // Opt-in LSP symbol lookup (#3904 phase 2); absent unless AFK_LSP_DIAGNOSTICS is on.
   const codeSymbolsHandler = createCodeSymbolsHandler(cwd);
   if (codeSymbolsHandler) handlers.set(LSP_SYMBOLS_TOOL_NAME, codeSymbolsHandler);
