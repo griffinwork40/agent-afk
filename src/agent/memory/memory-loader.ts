@@ -591,11 +591,15 @@ export function injectEpisodeRecall(
   // return config unchanged.  This block runs BEFORE the empty-episodes guard so
   // that "every match is oversized" scenarios still print a useful message rather
   // than silently doing nothing.
+  //
+  // When nothing scored > 0 at all, behave exactly as on main: return silently.
+  // Only print when at least one episode matched (even if all were oversized).
   if (isDryRun) {
     const positiveCount = allScored.filter(({ score }) => score > 0).length;
+    if (positiveCount === 0) return config;
     const cwdSafe = (effectiveCwd ?? 'process.cwd()').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     if (episodes.length === 0) {
-      const reason = positiveCount === 0 ? 'no matching episodes' : `${oversized} oversized, none fit`;
+      const reason = `${oversized} oversized, none fit`;
       process.stderr.write(`[episode-recall dry-run] would inject 0 episode(s) (${reason}), cwd=${cwdSafe}\n`);
     } else {
       process.stderr.write(`[episode-recall dry-run] would inject ${episodes.length} episode(s) (token-capped from ${positiveCount}), cwd=${cwdSafe}\n`);
