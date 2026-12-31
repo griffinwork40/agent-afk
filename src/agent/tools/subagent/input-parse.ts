@@ -119,7 +119,7 @@ export interface AgentInput {
    * two hardening rejections: (a) breadth — a filesystem root, the home dir, or
    * an ancestor of the home dir is refused (the model must not over-grant a broad
    * root); (b) denylist — an entry that resolves into the credential floor
-   * (`isReadDenied`: ~/.ssh, ~/.afk/config, …) is refused, so a grant can never
+   * (`isReadDenied`: ~/.aws, ~/.afk/config, …) is refused, so a grant can never
    * even attempt to shadow secrets. This is defense-in-depth ON TOP of the
    * read-time floor in `resolveAndContain` / the path-approval hook.
    *

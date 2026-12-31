@@ -206,7 +206,7 @@ describe('real handler checkpoint and rewind regressions', () => {
     writeFileSync(file, 'old');
     await context.fileCheckpoint!.snapshotFile(file);
     rmSync(file);
-    symlinkSync(join(homedir(), '.ssh', 'checkpoint-forbidden'), file, 'file');
+    symlinkSync(join(homedir(), '.gnupg', 'checkpoint-forbidden'), file, 'file');
     context.allowAll = true;
     const result = await rewind();
     expect(result.canRewind).toBe(false);
@@ -339,7 +339,7 @@ describe('real handler checkpoint and rewind regressions', () => {
       const metadataPath = join(dirname(entry.snapshotPath), 'metadata.json');
       const metadata = JSON.parse(readFileSync(metadataPath, 'utf8'));
       const destination = kind === 'outside' ? join(outside, 'file')
-        : kind === 'protected' ? join(homedir(), '.ssh', 'checkpoint-malicious') : 'relative';
+        : kind === 'protected' ? join(homedir(), '.gnupg', 'checkpoint-malicious') : 'relative';
       if (kind === 'protected') context.allowAll = true;
       writeFileSync(metadataPath, JSON.stringify({ ...metadata, absPath: destination }));
       const writeSpy = vi.spyOn(fs, 'writeFileSync');

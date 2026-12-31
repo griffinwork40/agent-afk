@@ -16,8 +16,8 @@ describe('SettingsView default model (D3)', () => {
         return Promise.resolve({
           version: '1.0.0',
           nodeVersion: 'v20.0.0',
-          model: 'haiku',          // what --model passed at launch
-          launchModel: 'haiku',    // the new additive field
+          model: 'opus',           // env/config default (should NOT be shown)
+          launchModel: 'haiku',    // actual --model flag (should be shown)
           stateDir: '/tmp/state',
           configDir: '/tmp/config',
           afkHome: '/tmp/afk',
@@ -32,9 +32,9 @@ describe('SettingsView default model (D3)', () => {
 
     render(<SettingsView />);
     await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
-    // Should show 'haiku' as the default model (from the server launch arg).
-    const row = screen.getAllByText('haiku');
-    expect(row.length).toBeGreaterThanOrEqual(1);
+    // launchModel 'haiku' must be displayed; env default 'opus' must not be shown as default.
+    expect(screen.getAllByText('haiku').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText('opus')).toBeNull();
   });
 
   it('prefers launchModel over model when both are present', async () => {

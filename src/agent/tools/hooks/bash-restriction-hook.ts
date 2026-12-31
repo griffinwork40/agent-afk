@@ -7,11 +7,11 @@
  * model. It is NOT a security boundary against an actively adversarial model.
  *
  * Bash is Turing-complete and any string-based filter has known bypasses:
- *   - Variable assembly:        `H=$HOME; cat $H/.ssh/id_rsa`
+ *   - Variable assembly:        `H=$HOME; cat $H/.aws/credentials`
  *   - Brace expansion:          `cat /etc/{passwd,shadow}`
  *   - Process substitution:     `cat <(echo /etc/passwd)`
  *   - File descriptor tricks:   `exec 3</etc/passwd; cat <&3`
- *   - Runtime path assembly:    `python -c "open(expanduser('~/.ssh/id_rsa'))"`
+ *   - Runtime path assembly:    `python -c "open(expanduser('~/.aws/credentials'))"`
  *
  * These are accepted as residual risk for the accidental-prevention threat
  * model. For adversarial containment, run agent-afk inside an OS-level sandbox:
@@ -39,7 +39,7 @@
  * The restricted roots are the typed-tool read denylist (`read-denylist.ts`)
  * plus a few bash-only extras — one shared list, so a credential path floored
  * for `read_file` is floored for `cat` too, and its exact-file carve-outs
- * (`~/.afk/config/mcp.json`) and SSH public keys stay readable in interactive
+ * (`~/.afk/config/mcp.json`) stay readable in interactive
  * bash — but ONLY for a provably read-only command
  * (`bash-restriction-hook.readonly-gate.ts`); any other command naming them
  * is scanned unscrubbed. Headless bash skips the carve-outs entirely. See
@@ -50,7 +50,7 @@
  * # History (why interpreter one-liners get no check of their own)
  *
  * A separate check used to block `python -c` / `node -e` / `sh -c` commands
- * that contained a credential fragment (`.ssh`, `.npmrc`, ...) without naming a
+ * that contained a credential fragment (`.aws`, `.npmrc`, ...) without naming a
  * full restricted path. #6052 removed it: most of its blocks duplicated the
  * substring guard, the rest were mostly false positives, and `node -p`,
  * `node --eval` and heredocs were never covered. A one-liner that spells out a
@@ -84,7 +84,6 @@ import { getAfkConfigDir } from '../../../paths.js';
 import { escapeRegExp } from '../../../utils/regexp.js';
 import { homeAliasSpellings, restrictedRootSpellings } from './bash-restriction-hook.win32-spellings.js';
 import { isProvablyReadOnly } from './bash-restriction-hook.readonly-gate.js';
-import { EXACT_REF_TAIL, scrubSshPubKeyRefs } from './bash-restriction-hook.pubkey-scrub.js';
 import { safeRealpath } from '../handlers/write-denylist.js';
 import { decidePathAccess } from '../handlers/path-policy.js';
 import { buildSensitiveRootCandidates, selectRestrictedSubstrings } from './bash-restriction-hook.policy.js';
@@ -140,7 +139,7 @@ export function createBashRestrictionHook() {
     //   - On headless surfaces (`headless` above): the BUILTIN sensitive roots
     //     with no grant filtering (#2302). This closes the bypass where a prompt-
     //     injected payload on an unattended daemon could write to ~/.afk/config
-    //     or read ~/.ssh via plain bash. The write-denylist protects the TYPED
+    //     or read ~/.aws via plain bash. The write-denylist protects the TYPED
     //     tools unconditionally; this makes the bash surface consistent.
     //     The exact-file READ carve-outs (mcp.json, schedules.json) are NOT
     //     scrubbed on headless: a bash reference cannot be told apart as read
@@ -158,15 +157,14 @@ export function createBashRestrictionHook() {
     // provably read-only command (allowlisted pure readers, no redirection,
     // chaining, or substitution — see bash-restriction-hook.readonly-gate.ts).
     // Anything else that names a carve-out is scanned UNSCRUBBED and blocked by
-    // the enclosing root: `echo … >> <ssh>/config` (ProxyCommand = code
-    // execution), `cp x <ssh>/known_hosts` (trust injection), `tee
-    // <afk>/config/mcp.json` (an MCP server command) and interpreter
+    // the enclosing root: `tee <afk>/config/mcp.json` (an MCP server command),
+    // `cp x <afk>/config/schedules.json` (a daemon task) and interpreter
     // one-liners all used to pass because the scrub ignored what the command
     // did with the path. The gate reads the RAW command, so nothing the
     // normalizer rewrites can hide an operator from it.
     const scrub = !headless && isProvablyReadOnly(command);
     const scanned = scrub
-      ? scrubSshPubKeyRefs(scrubAllowlistedRefs(normalized, home, afkHome), home)
+      ? scrubAllowlistedRefs(normalized, home, afkHome)
       : normalized;
     const restrictedSubstrings = selectRestrictedSubstrings(
       grantManager,
@@ -178,14 +176,14 @@ export function createBashRestrictionHook() {
     // Restricted-root substring check.
     // The check is intentionally crude: literal `scanned.includes` against
     // every sensitive directory we can derive. False positives (echo "see
-    // ~/.ssh/config") block the bash call, which is acceptable for the
+    // ~/.aws/config") block the bash call, which is acceptable for the
     // accidental threat model.
     //
     // On interactive surfaces (not `headless`) the set is grant-filtered —
     // `/allow-dir <path>` can reopen a root for a session. On headless
     // surfaces (afk chat, daemon, forks, threads) we use the builtin floor with no
     // grant filtering (#2302): this closes the prompt-injection bypass where
-    // a malicious MCP/web payload on an unattended daemon could read ~/.ssh or
+    // a malicious MCP/web payload on an unattended daemon could read ~/.aws or
     // write to ~/.afk/config via plain bash while the typed-tool denylist only
     // covers read_file/write_file/edit_file. The block message on headless does
     // not offer an interactive escape hatch, because no human can approve it.
@@ -622,7 +620,7 @@ function normalizeHomeRefs(command: string, home: string, afkHome: string | unde
   return normalized
     .replace(/\$\{HOME\}|\$HOME\b/g, home)
     // `<>;|&(` are word starts too: bash tilde-expands a redirection target
-    // (`echo x >~/.ssh/config`) and the first word after an operator.
+    // (`echo x >~/.aws/config`) and the first word after an operator.
     .replace(/(^|[\s/=:<>;|&(])~(?=$|[/\s])/g, `$1${home}`)
     .replace(/\\/g, '/')
     .replace(PATH_LIKE_SPAN, (span) => path.posix.normalize(span));
@@ -637,6 +635,13 @@ function normalizeHomeRefs(command: string, home: string, afkHome: string | unde
  * argument and drag unrelated text through `normalize`.
  */
 const PATH_LIKE_SPAN = /\/[^\s'"`;|&()<>]*/g;
+
+/**
+ * Trailing guards for an exact-file reference: the first rejects a
+ * prefix-extended / glob-extended lookalike, the second a quote that opens a
+ * concatenated suffix (PR #805 P1). See {@link scrubAllowlistedRefs}.
+ */
+const EXACT_REF_TAIL = `(?![\\w./\\\\*?\\[\\]{}-])(?!['"\`][\\w./\\\\*?\\[\\]{}-])`;
 
 /** Placeholder left behind by {@link scrubAllowlistedRefs}. Deliberately free of
  * any path characters so it can never itself satisfy a root or signal match. */
@@ -669,7 +674,7 @@ function allowlistedFileForms(home: string, afkHome: string | undefined): string
   const forms = afkHome === undefined ? homeForms : [...homeForms, ...afkAllowlistFileForms(afkHome)];
   // Invariant: a win32 absolute form must be scrubbed in the same
   // forward-slash spellings the restricted roots are matched in (see
-  // mentionsRestrictedRoot), or an allowed exact file (`~/.ssh/config`) would
+  // mentionsRestrictedRoot), or an allowed exact file (`~/.afk/config/mcp.json`) would
   // stay visible and over-block on Windows. POSIX forms map to themselves.
   return [...new Set(forms.flatMap((form) => restrictedRootSpellings(form, home)))];
 }
@@ -692,13 +697,13 @@ function allowlistedFileForms(home: string, afkHome: string | undefined): string
  * entirely would turn one readable file into a readable directory.
  *
  * A SECOND lookahead `(?!['"\`][\w./\\*?\[\]{}-])` closes the quote-concatenation
- * bypass (PR #805 P1): shell concatenates `~/.ssh/config".bak"` into
- * `~/.ssh/config.bak`, so a quote character immediately followed by a path
+ * bypass (PR #805 P1): shell concatenates `~/.afk/config/mcp.json".bak"` into
+ * `~/.afk/config/mcp.json.bak`, so a quote character immediately followed by a path
  * character means the quote OPENS a suffix extending the path past the
- * exact-file boundary — the span must NOT be scrubbed, leaving `.ssh`/
+ * exact-file boundary — the span must NOT be scrubbed, leaving
  * `.afk/config` visible to the scanner. All three shell quote characters
  * (`"`, `'`, `` ` ``) are covered — single-quote and backtick concatenation
- * are equivalent bypasses. A CLOSING quote (`"~/.ssh/config"` with EOL/space
+ * are equivalent bypasses. A CLOSING quote (`"~/.afk/config/mcp.json"` with EOL/space
  * after) is intentionally unaffected: the first lookahead already passes
  * quote chars (they are not in the path-char class), and the second only
  * rejects a quote + path-char. This is what lets a legitimately quoted whole
@@ -748,11 +753,11 @@ function mentionsRestrictedRoot(scanned: string, root: string, home: string): bo
  * `AFK_READ_DENYLIST` extras (via `getReadDenylist()`, which also contributes
  * the symlink-resolved spelling of each built-in). Each is included only when
  * the user's resolveBase is NOT already inside it (so a user working in
- * `~/.ssh` doesn't self-block).
+ * `~/.aws` doesn't self-block).
  *
  * Invariant: this grant filter is the one deliberate divergence from the typed
  * read denylist, whose floor is unconditional. Bash's gate exists to stop the
- * ACCIDENTAL `cat`, and an explicit `/allow-dir ~/.ssh` is the user saying they
+ * ACCIDENTAL `cat`, and an explicit `/allow-dir ~/.aws` is the user saying they
  * want that path in this session; the typed tools stay floored regardless, so
  * the strict boundary is never the one being relaxed here.
  *
@@ -772,7 +777,7 @@ function mentionsRestrictedRoot(scanned: string, root: string, home: string): bo
  *      relaxed here. Only the shell surface is in scope.
  *   3. #579 already reports the floors as too broad. Option B (exempt builtins
  *      from resolveBase drops) would widen them on the bash surface, making
- *      a user working inside a credential dir (e.g. ~/.ssh) self-block.
+ *      a user working inside a credential dir (e.g. ~/.aws) self-block.
  *   4. The sharpest edge — `resolveBase = $HOME` via a permissive `cwd` arg —
  *      is being closed separately via cwd input validation in
  *      `subagent/input-parse.ts`, which rejects home-breadth `cwd` values.
@@ -805,7 +810,7 @@ export function deriveRestrictedSubstrings(grants: {
 
   // Invariant: `!rel.startsWith('..')` alone is NOT a sufficient coverage test
   // on Windows. When `g` and `c` sit on different drives, `path.win32.relative`
-  // returns a DRIVE-QUALIFIED ABSOLUTE string (`C:\Users\me\.ssh`) rather than a
+  // returns a DRIVE-QUALIFIED ABSOLUTE string (`C:\Users\me\.aws`) rather than a
   // `..\`-prefixed one, which the bare check reads as "g covers c" and drops the
   // candidate — so a single cross-drive grant (`readRoots: ['D:\\scratch']`)
   // silently emptied the ENTIRE credential floor. `!path.isAbsolute(rel)` is the

@@ -47,7 +47,6 @@ function makeSearchResult(partial?: Partial<SearchWitnessResult>): SearchWitness
     query: 'test',
     sessionsAvailable: 0,
     sessionsSearched: 0,
-    sessionsScanned: 0,
     matches: [],
     ...partial,
   };
@@ -292,7 +291,7 @@ describe('searchWitnessHandler — valid input', () => {
       since: '2024-01-01T00:00:00Z',
       tool_name: 'bash',
     };
-    const expectedResult = makeSearchResult({ query: 'forkbomb', sessionsAvailable: 10, sessionsSearched: 10, sessionsScanned: 10 });
+    const expectedResult = makeSearchResult({ query: 'forkbomb', sessionsAvailable: 10, sessionsSearched: 10 });
     mockSearchAcrossSessions.mockResolvedValue(expectedResult);
 
     const result = await searchWitnessHandler(input, signal);

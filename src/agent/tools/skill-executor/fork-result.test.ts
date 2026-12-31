@@ -8,11 +8,14 @@
 // skill fork's runtime unsafe.
 
 import { describe, it, expect } from 'vitest';
-import type { Message } from '@anthropic-ai/sdk/resources';
+import type { Message } from '../../types/message-types.js';
 import {
   renderForkOutcome,
+  renderGroundStateForkOutcome,
+  labelGroundStateModelOutput,
   failedPartialMarker,
   CANCELLED_PARTIAL_MARKER,
+  GROUND_STATE_UNVERIFIED_HEADER,
 } from './fork-result.js';
 import { STREAM_INCOMPLETE, type SubagentResult } from '../../subagent/result.js';
 import { MODEL_CAP_BYTES } from '../handlers/_output-cap.js';
@@ -181,5 +184,101 @@ describe('renderForkOutcome — failed (the R2a fix)', () => {
     expect(out.incomplete).toBe(true);
     expect(out.incompleteReason).toBe(STREAM_INCOMPLETE);
     expect(out.isError).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// labelGroundStateModelOutput — unit tests (#5013)
+// ---------------------------------------------------------------------------
+
+describe('labelGroundStateModelOutput', () => {
+  it('prepends the runtime header to plain content', () => {
+    const result = labelGroundStateModelOutput('some model output');
+    expect(result).toBe(`${GROUND_STATE_UNVERIFIED_HEADER}\n\nsome model output`);
+  });
+
+  it('is idempotent: does not double the header', () => {
+    const once = labelGroundStateModelOutput('content');
+    const twice = labelGroundStateModelOutput(once);
+    expect(twice).toBe(once);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// renderGroundStateForkOutcome (#5013)
+// ---------------------------------------------------------------------------
+
+describe('renderGroundStateForkOutcome — runtime unverified label', () => {
+  it('prepends the header to a clean succeeded result', () => {
+    const out = renderGroundStateForkOutcome(
+      makeResult({ status: 'succeeded', message: messageWith('grounding brief') }),
+      NO_OUTPUT,
+    );
+    expect(out.content).toBe(`${GROUND_STATE_UNVERIFIED_HEADER}\n\ngrounding brief`);
+    expect(out.isError).toBeUndefined();
+  });
+
+  it('prepends the header to a cancelled result that has partial output', () => {
+    const out = renderGroundStateForkOutcome(
+      makeResult({ status: 'cancelled', partialOutput: 'partial findings' }),
+      NO_OUTPUT,
+    );
+    expect(out.content.startsWith(GROUND_STATE_UNVERIFIED_HEADER)).toBe(true);
+    expect(out.content).toContain(CANCELLED_PARTIAL_MARKER);
+    expect(out.content).toContain('partial findings');
+    expect(out.isError).toBeUndefined();
+  });
+
+  it('prepends the header to a failed result that has partial output', () => {
+    const err = new Error('timed out');
+    const out = renderGroundStateForkOutcome(
+      makeResult({ status: 'failed', error: err, partialOutput: 'found 3 dirty files' }),
+      NO_OUTPUT,
+    );
+    expect(out.content.startsWith(GROUND_STATE_UNVERIFIED_HEADER)).toBe(true);
+    expect(out.content).toContain(failedPartialMarker(err.message));
+    expect(out.content).toContain('found 3 dirty files');
+    expect(out.isError).toBe(true);
+  });
+
+  it('does NOT prepend the header to a pure-error result (no model text)', () => {
+    const out = renderGroundStateForkOutcome(
+      makeResult({ status: 'failed', error: new Error('fork exploded') }),
+      NO_OUTPUT,
+    );
+    expect(out.content).toBe('fork exploded');
+    expect(out.content.startsWith(GROUND_STATE_UNVERIFIED_HEADER)).toBe(false);
+    expect(out.isError).toBe(true);
+  });
+
+  it('does NOT prepend the header when cancellation produced no output', () => {
+    const out = renderGroundStateForkOutcome(
+      makeResult({ status: 'cancelled', error: new Error('aborted') }),
+      NO_OUTPUT,
+    );
+    expect(out.content.startsWith(GROUND_STATE_UNVERIFIED_HEADER)).toBe(false);
+    expect(out.isError).toBe(true);
+  });
+
+  it('is idempotent: does not double the header on a re-rendered result', () => {
+    const result = makeResult({ status: 'succeeded', message: messageWith('output') });
+    const first = renderGroundStateForkOutcome(result, NO_OUTPUT);
+    // Simulate re-rendering by wrapping already-labelled content.
+    const secondContent = labelGroundStateModelOutput(first.content);
+    expect(secondContent).toBe(first.content);
+  });
+
+  it('preserves incomplete fields on the succeeded path', () => {
+    const out = renderGroundStateForkOutcome(
+      makeResult({
+        status: 'succeeded',
+        message: messageWith('output'),
+        stopReason: STREAM_INCOMPLETE,
+      }),
+      NO_OUTPUT,
+    );
+    expect(out.content.startsWith(GROUND_STATE_UNVERIFIED_HEADER)).toBe(true);
+    expect(out.incomplete).toBe(true);
+    expect(out.incompleteReason).toBe(STREAM_INCOMPLETE);
   });
 });

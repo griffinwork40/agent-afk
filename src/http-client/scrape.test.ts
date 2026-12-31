@@ -178,6 +178,35 @@ describe('scrapeToMarkdown — graceful degradation', () => {
       }),
     ).rejects.toThrow(/could not retrieve/i);
   });
+
+  it('does NOT label a missing unrelated package as a Playwright failure (issue #6103)', async () => {
+    // A missing `sharp` (or any non-Playwright optional dep on the render path)
+    // must not produce the "Playwright package not installed" or
+    // "Playwright chromium binary not installed" labels — scrape.ts labels only
+    // when isPlaywrightMissing / isChromiumBinaryMissing match.
+    // Here fetch succeeds (thin content), so the scrape layer degrades gracefully
+    // and returns the thin content without throwing any Playwright-related error.
+    const fetchFn = vi.fn(async () => makeResponse({ contentType: 'text/html', body: SHELL_HTML }));
+    const renderFn = vi.fn<RenderFn>(async () => {
+      throw new Error("Cannot find package 'sharp' imported from /node_modules/some-renderer/index.js");
+    });
+
+    const out = await scrapeToMarkdown('https://example.com/a', {
+      fetchFn: fetchFn as unknown as typeof fetch,
+      renderFn,
+      timeoutMs: 5000,
+      signal: freshSignal(),
+      lookupFn: publicLookup,
+    });
+
+    // Render was attempted (thin fetch triggered escalation) but failed.
+    expect(renderFn).toHaveBeenCalledOnce();
+    // The scrape layer degrades to the thin fetched content — no throw.
+    expect(out.usedRender).toBe(false);
+    expect(out.diagnostics?.render).toBe('failed');
+    // The thin fetched content is returned, not a Playwright error.
+    expect(out.markdown).toContain('Loading');
+  });
 });
 
 describe('scrapeToMarkdown — content-type handling', () => {
@@ -832,5 +861,75 @@ describe('render-failure error message trimming', () => {
 
     expect(caughtMsg).toContain('net::ERR_CONNECTION_REFUSED');
     expect(caughtMsg).not.toContain('\n');
+  });
+});
+
+// Contract: scrape.ts labels for Playwright-missing render failures (#5935 / #5970)
+// The label is set at scrape.ts:329-332 and must use the correct wording for
+// each of the two distinct failure modes.  These cases are NOT covered by
+// web-scrape.test.ts (that file exercises the handler layer, not the scrape
+// label itself — the handler's assertions pass regardless of the label because
+// they match against `playwrightMissingHint` output appended by the handler).
+describe('render-failure Playwright label (scrape.ts labels — issue #5970)', () => {
+  it('labels a chromium-binary-missing render failure correctly', async () => {
+    // "Executable doesn't exist" → isChromiumBinaryMissing → compact label
+    const fetchFn = vi.fn(async () =>
+      makeResponse({ status: 403, contentType: 'text/html', body: '' }),
+    );
+    const renderFn: RenderFn = async () => {
+      throw new Error(
+        "browserType.launch: Executable doesn't exist at /root/.cache/ms-playwright/chromium-1234/chrome",
+      );
+    };
+
+    let caughtErr: unknown;
+    try {
+      await scrapeToMarkdown('https://example.com/', {
+        fetchFn: fetchFn as unknown as typeof fetch,
+        renderFn,
+        timeoutMs: 5000,
+        signal: freshSignal(),
+        lookupFn: publicLookup,
+      });
+    } catch (err) {
+      caughtErr = err;
+    }
+
+    expect(caughtErr).toBeInstanceOf(Error);
+    const msg = (caughtErr as Error).message;
+    // The compact label for binary-missing (scrape.ts:330)
+    expect(msg).toContain('Playwright chromium binary not installed');
+    // Must NOT use the package-missing label
+    expect(msg).not.toContain('Playwright package not installed');
+  });
+
+  it('labels a package-missing render failure correctly', async () => {
+    // "Cannot find package playwright" → isPlaywrightMissing (not binary) → package label
+    const fetchFn = vi.fn(async () =>
+      makeResponse({ status: 403, contentType: 'text/html', body: '' }),
+    );
+    const renderFn: RenderFn = async () => {
+      throw new Error('Cannot find package playwright');
+    };
+
+    let caughtErr: unknown;
+    try {
+      await scrapeToMarkdown('https://example.com/', {
+        fetchFn: fetchFn as unknown as typeof fetch,
+        renderFn,
+        timeoutMs: 5000,
+        signal: freshSignal(),
+        lookupFn: publicLookup,
+      });
+    } catch (err) {
+      caughtErr = err;
+    }
+
+    expect(caughtErr).toBeInstanceOf(Error);
+    const msg = (caughtErr as Error).message;
+    // The compact label for package-missing (scrape.ts:332)
+    expect(msg).toContain('Playwright package not installed');
+    // Must NOT use the binary-missing label
+    expect(msg).not.toContain('Playwright chromium binary not installed');
   });
 });

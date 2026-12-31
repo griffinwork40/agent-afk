@@ -9,6 +9,7 @@
  */
 
 import { type InputCoreState } from './input-core.js';
+import { retireGhost } from './terminal-compositor.ghost.js';
 import { isQueuedReserved } from './terminal-compositor.queued-access.js';
 import type { ImageAttachment } from './input/attachments.js';
 import type { AutocompleteState } from './input/autocomplete-state.js';
@@ -16,6 +17,7 @@ import type {
   CompositorInputMode,
   PickerController,
   SubmissionPayload,
+  SuggestEngine,
 } from './terminal-compositor.types.js';
 
 /**
@@ -25,6 +27,8 @@ import type {
  * readonly references whose objects/callbacks are invoked through the reference.
  */
 export interface InputModeHost {
+  activeGhost: string | null;
+  readonly ghostEngine: SuggestEngine | undefined;
   /** Re-render the live frame. */
   repaint(): void;
 
@@ -211,6 +215,8 @@ export function setInputMode(self: InputModeHost, mode: CompositorInputMode): vo
     // installed (persistent InputSurface path); this branch fires when
     // the caller drives mode directly (e.g. slash-command dispatcher
     // calling setInputMode('streaming') from outside readLine).
+    // A nonempty type-ahead draft still owns its completion.
+    if (self.input.buffer.length === 0) retireGhost(self);
     self.autocompleteState?.reset();
     self.repaint();
     return;

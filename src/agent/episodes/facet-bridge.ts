@@ -19,6 +19,7 @@
  */
 
 import { getOrDeriveFacet } from '../facets/store.js';
+import { readSessionStart } from '../session/session-meta.js';
 import type { EpisodeRecord } from './types.js';
 
 /**
@@ -57,6 +58,11 @@ export function buildEpisodeFromFacet(sessionId: string): EpisodeRecord | null {
     // Tags from goal_categories keys
     const tags = Object.keys(facet.goal_categories).slice(0, 5);
 
+    // Contract (#6049): only the branch recorded at session start counts. Never
+    // ask git here: a backfill can run long after the session, when another
+    // branch is checked out.
+    const branch = readSessionStart(sessionId)?.branch;
+
     return {
       sessionId,
       // source: read from the facet's first-class surface field (#4645).
@@ -79,6 +85,7 @@ export function buildEpisodeFromFacet(sessionId: string): EpisodeRecord | null {
       openQuestions: [],
       filesKey: facet.evidence_pointers.slice(0, 5),
       tags,
+      ...(branch ? { branch } : {}),
       synthesizedAt: new Date().toISOString(),
     };
   } catch {

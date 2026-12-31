@@ -16,6 +16,7 @@ import { tmpdir } from 'os';
 import { MemoryStore } from './memory-store.js';
 import { injectEpisodeRecall, scoredEpisodes, EPISODE_RECALL_CAP } from './memory-loader.js';
 import type { AgentConfig } from '../types/config-types.js';
+import { makeTmpGitRepo } from '../../__test-utils__/tmp-git-repo.js';
 
 // ---------------------------------------------------------------------------
 // Mock env
@@ -47,19 +48,8 @@ function storeEpisode(s: MemoryStore, files: string[], branch?: string): number 
   return s.storeFact({ category: 'episode', content, source_surface: 'episode-synthesis' });
 }
 
-function getCurrentBranchSync(): string | null {
-  try {
-    const { execFileSync } = require('child_process') as typeof import('child_process');
-    const out = execFileSync('git', ['--no-optional-locks', 'rev-parse', '--abbrev-ref', 'HEAD'], {
-      cwd: process.cwd(),
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: 3_000,
-    }).toString().trim();
-    return out.length > 0 && out !== 'HEAD' ? out : null;
-  } catch {
-    return null;
-  }
-}
+/** Branch of the temporary repo; episodes stored with it score > 0 there. */
+const branch = 'feat/recall-transparency';
 
 beforeEach(() => {
   tmpDir = join(tmpdir(), `afk-recall-transparency-${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -105,36 +95,31 @@ describe('scoredEpisodes', () => {
     expect(typeof result[0]!.score).toBe('number');
   });
 
-  {
-    const branch = getCurrentBranchSync();
-    it.skipIf(!branch)('returns results sorted by descending score', () => {
-      // Episode A: matches branch (score +3), Episode B: no match (score 0).
-      storeEpisode(store, ['src/memory-loader.ts'], branch!);  // should score > 0
-      storeEpisode(store, ['zzz-never-exists.ts'], 'branch-zzz-never');  // score 0
+  it('returns results sorted by descending score', () => {
+    // Episode A: matches branch (score +3), Episode B: no match (score 0).
+    storeEpisode(store, ['src/memory-loader.ts'], branch);  // should score > 0
+    storeEpisode(store, ['zzz-never-exists.ts'], 'branch-zzz-never');  // score 0
 
-      const result = scoredEpisodes(tmpDir, process.cwd(), store);
-      // Results must be sorted descending.
-      for (let i = 1; i < result.length; i++) {
-        expect(result[i - 1]!.score).toBeGreaterThanOrEqual(result[i]!.score);
-      }
-    });
-  }
+    const result = scoredEpisodes(tmpDir, makeTmpGitRepo(tmpDir, branch), store);
+    expect(result[0]!.score).toBeGreaterThan(result[1]!.score);
+    // Results must be sorted descending.
+    for (let i = 1; i < result.length; i++) {
+      expect(result[i - 1]!.score).toBeGreaterThanOrEqual(result[i]!.score);
+    }
+  });
 
-  {
-    const branch = getCurrentBranchSync();
-    it.skipIf(!branch)(`returns all episodes, not just top ${EPISODE_RECALL_CAP} (unlike recallEpisodes)`, () => {
-      // Store EPISODE_RECALL_CAP + 2 episodes all matching the branch.
-      const count = EPISODE_RECALL_CAP + 2;
-      for (let i = 0; i < count; i++) {
-        // Distinct directories so the per-prefix cap cannot evict any of them.
-        storeEpisode(store, [`src/dir${i}/file.ts`], branch!);
-      }
+  it(`returns all episodes, not just top ${EPISODE_RECALL_CAP} (unlike recallEpisodes)`, () => {
+    // Store EPISODE_RECALL_CAP + 2 episodes all matching the branch.
+    const count = EPISODE_RECALL_CAP + 2;
+    for (let i = 0; i < count; i++) {
+      // Distinct directories so the per-prefix cap cannot evict any of them.
+      storeEpisode(store, [`src/dir${i}/file.ts`], branch);
+    }
 
-      const all = scoredEpisodes(tmpDir, process.cwd(), store);
-      // scoredEpisodes must return all; recallEpisodes caps at EPISODE_RECALL_CAP.
-      expect(all.length).toBe(count);
-    });
-  }
+    const all = scoredEpisodes(tmpDir, makeTmpGitRepo(tmpDir, branch), store);
+    // scoredEpisodes must return all; recallEpisodes caps at EPISODE_RECALL_CAP.
+    expect(all.length).toBe(count);
+  });
 
   it('caps episodes per directory prefix at EPISODE_FILES_PREFIX_CAP', () => {
     // EPISODE_FILES_PREFIX_CAP = 5. Store CAP + 2 = 7 episodes all sharing the
@@ -184,43 +169,34 @@ describe('scoredEpisodes', () => {
 // ---------------------------------------------------------------------------
 
 describe('injectEpisodeRecall — dry-run mode', () => {
-  {
-    const branch = getCurrentBranchSync();
-    it.skipIf(!branch)('returns config unchanged in dry-run mode', () => {
-      mockEnv['AFK_EPISODE_RECALL'] = 'dry-run';
-      storeEpisode(store, ['src/memory-loader.ts'], branch!);
+  it('returns config unchanged in dry-run mode', () => {
+    mockEnv['AFK_EPISODE_RECALL'] = 'dry-run';
+    storeEpisode(store, ['src/memory-loader.ts'], branch);
 
+    const config = makeConfig();
+    const result = injectEpisodeRecall(config, tmpDir, makeTmpGitRepo(tmpDir, branch), store);
+
+    // dry-run must NOT modify the system prompt.
+    expect(result).toBe(config);
+  });
+
+  it('writes to stderr in dry-run mode when episodes would be injected', () => {
+    mockEnv['AFK_EPISODE_RECALL'] = 'dry-run';
+    storeEpisode(store, ['src/memory-loader.ts'], branch);
+
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
       const config = makeConfig();
-      const result = injectEpisodeRecall(config, tmpDir, process.cwd(), store);
+      injectEpisodeRecall(config, tmpDir, makeTmpGitRepo(tmpDir, branch), store);
 
-      // dry-run must NOT modify the system prompt.
-      expect(result).toBe(config);
-    });
-  }
-
-  {
-    const branch = getCurrentBranchSync();
-    it.skipIf(!branch)('writes to stderr in dry-run mode when episodes would be injected', () => {
-      mockEnv['AFK_EPISODE_RECALL'] = 'dry-run';
-      storeEpisode(store, ['src/memory-loader.ts'], branch!);
-
-      const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-      try {
-        const config = makeConfig();
-        injectEpisodeRecall(config, tmpDir, process.cwd(), store);
-
-        // At least one stderr write should have happened with the dry-run marker.
-        const calls = stderrSpy.mock.calls.map((c) => String(c[0]));
-        const hasDryRunLine = calls.some((s) => s.includes('[episode-recall dry-run]'));
-        // Only assert if an episode actually scored (git-dependent).
-        if (calls.length > 0) {
-          expect(hasDryRunLine).toBe(true);
-        }
-      } finally {
-        stderrSpy.mockRestore();
-      }
-    });
-  }
+      // At least one stderr write should have happened with the dry-run marker.
+      const calls = stderrSpy.mock.calls.map((c) => String(c[0]));
+      const hasDryRunLine = calls.some((s) => s.includes('[episode-recall dry-run]'));
+      expect(hasDryRunLine).toBe(true);
+    } finally {
+      stderrSpy.mockRestore();
+    }
+  });
 
   it('does not fire (returns unchanged) for dry-run when no episodes score > 0', () => {
     mockEnv['AFK_EPISODE_RECALL'] = 'dry-run';
@@ -257,23 +233,15 @@ describe('injectEpisodeRecall — opts.noRecall', () => {
     expect(result).toBe(config);
   });
 
-  {
-    const branch = getCurrentBranchSync();
-    it.skipIf(!branch)('does not suppress when noRecall is false or absent', () => {
-      mockEnv['AFK_EPISODE_RECALL'] = '1';
-      storeEpisode(store, ['src/memory-loader.ts'], branch!);
+  it('does not suppress when noRecall is false or absent', () => {
+    mockEnv['AFK_EPISODE_RECALL'] = '1';
+    storeEpisode(store, ['src/memory-loader.ts'], branch);
 
-      const config = makeConfig();
-      const result = injectEpisodeRecall(config, tmpDir, process.cwd(), store, { noRecall: false });
+    const config = makeConfig();
+    const result = injectEpisodeRecall(config, tmpDir, makeTmpGitRepo(tmpDir, branch), store, { noRecall: false });
 
-      // noRecall: false must not suppress — injection proceeds normally.
-      // If an episode scored, the result differs from the input.
-      // If git is unavailable and no episode scores, result === config (acceptable).
-      // We only check that noRecall: false did not force a no-op when episodes exist.
-      // The result is either injected (new object) or unchanged (no matching episodes).
-      expect(result === config || result.episodeRecall?.includes('<recent-episodes>')).toBe(true);
-    });
-  }
+    expect(result.episodeRecall).toContain('<recent-episodes>');
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -293,21 +261,16 @@ describe('injectEpisodeRecall — AFK_NO_EPISODE_RECALL', () => {
     expect(result).toBe(config);
   });
 
-  {
-    const branch = getCurrentBranchSync();
-    it.skipIf(!branch)('does not suppress when AFK_NO_EPISODE_RECALL is not set', () => {
-      mockEnv['AFK_EPISODE_RECALL'] = '1';
-      delete mockEnv['AFK_NO_EPISODE_RECALL'];
-      storeEpisode(store, ['src/memory-loader.ts'], branch!);
+  it('does not suppress when AFK_NO_EPISODE_RECALL is not set', () => {
+    mockEnv['AFK_EPISODE_RECALL'] = '1';
+    delete mockEnv['AFK_NO_EPISODE_RECALL'];
+    storeEpisode(store, ['src/memory-loader.ts'], branch);
 
-      const config = makeConfig();
-      const result = injectEpisodeRecall(config, tmpDir, process.cwd(), store);
+    const config = makeConfig();
+    const result = injectEpisodeRecall(config, tmpDir, makeTmpGitRepo(tmpDir, branch), store);
 
-      // Without AFK_NO_EPISODE_RECALL, injection proceeds normally.
-      // Either injection happened (episodeRecall has the block) or no episodes scored (config unchanged).
-      expect(result === config || result.episodeRecall?.includes('<recent-episodes>')).toBe(true);
-    });
-  }
+    expect(result.episodeRecall).toContain('<recent-episodes>');
+  });
 
   it('AFK_NO_EPISODE_RECALL=1 also suppresses dry-run mode', () => {
     mockEnv['AFK_EPISODE_RECALL'] = 'dry-run';
@@ -332,8 +295,7 @@ describe('injectEpisodeRecall — AFK_NO_EPISODE_RECALL', () => {
 // ---------------------------------------------------------------------------
 
 describe('injectEpisodeRecall — dry-run respects EPISODE_TOKEN_CAP', () => {
-  const branch = getCurrentBranchSync();
-  it.skipIf(!branch)('dry-run reports only token-capped episodes, not all scored episodes', () => {
+  it('dry-run reports only token-capped episodes, not all scored episodes', () => {
     mockEnv['AFK_EPISODE_RECALL'] = 'dry-run';
 
     // Store enough large episodes that the total exceeds the ~6000 token cap.
@@ -342,7 +304,7 @@ describe('injectEpisodeRecall — dry-run respects EPISODE_TOKEN_CAP', () => {
     for (let i = 0; i < 4; i++) {
       store.storeFact({
         category: 'episode',
-        content: `[episode:big-${i}]\nfiles: src/memory-loader.ts\nbranch: ${branch!}\nsummary: ${bigContent}`,
+        content: `[episode:big-${i}]\nfiles: src/memory-loader.ts\nbranch: ${branch}\nsummary: ${bigContent}`,
         source_surface: 'episode-synthesis',
       });
     }
@@ -354,7 +316,7 @@ describe('injectEpisodeRecall — dry-run respects EPISODE_TOKEN_CAP', () => {
     });
 
     try {
-      injectEpisodeRecall(makeConfig(), tmpDir, process.cwd(), store);
+      injectEpisodeRecall(makeConfig(), tmpDir, makeTmpGitRepo(tmpDir, branch), store);
 
       // The header line reports how many episodes AFTER token-cap trimming.
       const headerLine = stderrLines.find((s) => s.includes('[episode-recall dry-run]'));

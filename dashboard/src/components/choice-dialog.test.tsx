@@ -12,6 +12,37 @@ it('shows resolved catalogue labels in the model choice dialog', async () => {
   expect(await screen.findByRole('radio', { name: 'haiku · Claude Haiku 5.5' })).toBeTruthy();
 });
 
+it.each([
+  { pick: 'the row', click: () => screen.getByRole('radio', { name: 'Claude Opus 5.6' }), value: 'large' },
+  { pick: 'the 1M chip', click: () => screen.getByText('opus_1m'), value: 'opus_1m' },
+])('model picker: clicking $pick submits $value', async ({ click, value }) => {
+  vi.mocked(apiFetch).mockResolvedValue({
+    default: 'large',
+    groups: [{ label: 'Anthropic', rows: [
+      { id: 'large', name: 'Claude Opus 5.6', aliases: ['large', 'opus', 'opus_1m'], oneMId: 'opus_1m' },
+      { id: 'sonnet', name: 'Claude Sonnet 4.6', aliases: ['sonnet', 'medium'] },
+    ] }],
+  });
+  const done = vi.fn();
+  render(<ChoiceDialog sessionId="one" onAnswered={done} request={{ corrId: 'model', title: 'Select model', default: 'sonnet', options: [{ value: 'sonnet', label: 'sonnet' }] }} />);
+  await screen.findByRole('radio', { name: 'Claude Opus 5.6' });
+  fireEvent.click(click());
+  fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+  await waitFor(() => expect(done).toHaveBeenCalledOnce());
+  expect(apiFetch).toHaveBeenLastCalledWith('/api/sessions/one/choices/model', {
+    method: 'POST', body: JSON.stringify({ value }),
+  });
+});
+
+it('model picker: double-clicking a chip does not submit the row id', async () => {
+  vi.mocked(apiFetch).mockResolvedValue({ groups: [{ label: 'Anthropic', rows: [
+    { id: 'large', name: 'Claude Opus 5.6', aliases: ['large', 'opus', 'opus_1m'], oneMId: 'opus_1m' },
+  ] }] });
+  render(<ChoiceDialog sessionId="one" onAnswered={vi.fn()} request={{ corrId: 'model', title: 'Select model', default: 'large', options: [{ value: 'large', label: 'large' }] }} />);
+  fireEvent.doubleClick(await screen.findByText('opus_1m'));
+  expect(apiFetch).toHaveBeenCalledOnce(); // the catalogue fetch only
+});
+
 const request = {
   corrId: 'corr / 1', title: 'Pick a revision', cancellable: true,
   default: 'two',

@@ -14,73 +14,88 @@
 
 import type { SuggestContext } from './suggest-types.js';
 
-/** Budget for the terminal-state block extracted from the assistant's last response. */
-const OUTCOME_BUDGET = 600;
+/** Total character budget for assistant reply substance, including its marker. */
+const OUTCOME_BUDGET = 4_000;
+
+/** Explicitly reserved character budget for the final terminal-state block. */
+const TERMINAL_BLOCK_BUDGET = 1_200;
+
+/** Total budget for the chronological user-request excerpt section. */
+const ARC_BUDGET = 2_000;
+
+/** Maximum characters retained for any single user message. */
+const ARC_PER_MESSAGE_CAP = 300;
 
 /**
- * Budget for the user-arc section (all user messages, truncated individually).
- * Enough to see the session trajectory; small enough to stay cheap.
- */
-const ARC_BUDGET = 400;
-
-/** Per-message cap within the user arc to keep individual entries short. */
-const ARC_PER_MESSAGE_CAP = 80;
-
-/** Max user-arc messages to include before the arc itself is truncated. */
-const ARC_MAX_MESSAGES = 8;
-
-/**
- * Extract the terminal-state block (Done/Blocked/Asking/Interrupted) from the
- * assistant's last response. Falls back to the last portion of the response
- * when no terminal-state heading is found — the final paragraph is still more
- * informative than the opening narration the old raw-slice approach returned.
+ * Extract bounded assistant-reply substance from the last response. A long
+ * response keeps both an early key-finding head and the final terminal-state
+ * block, because important evidence may appear before a late Done/Blocked
+ * heading while the authoritative verdict is still the last one.
+ *
+ * Falls back to a bounded head-and-tail excerpt when no terminal-state heading
+ * is present. The legacy full-text behavior is preserved for short responses.
  */
 export function extractOutcome(assistantText: string): string {
-  if (assistantText.trim().length === 0) return '';
+  const text = assistantText.trim();
+  if (text.length <= OUTCOME_BUDGET) return text;
 
-  // Invariant: terminal-state headings are **bold markdown** at the END of
-  // the response. A response may contain an earlier corrected verdict followed
-  // by the real final verdict, so we must find the LAST match, not the first.
   const terminalPattern = /\n\*\*(?:Done|Blocked|Asking|Interrupted|Waiting)\*\*\s*\n/gi;
-  let match: RegExpExecArray | null;
-  let lastMatch: RegExpExecArray | null = null;
-  while ((match = terminalPattern.exec(assistantText)) !== null) {
-    lastMatch = match;
-  }
-  if (lastMatch) {
-    const block = assistantText.slice(lastMatch.index).trim();
-    return block.slice(0, OUTCOME_BUDGET);
+  let terminalMatch: RegExpExecArray | null = null;
+  let currentMatch: RegExpExecArray | null;
+  while ((currentMatch = terminalPattern.exec(assistantText)) !== null) {
+    // A response may correct an earlier verdict; the last heading is authoritative.
+    terminalMatch = currentMatch;
   }
 
-  // No terminal-state heading found — take the last OUTCOME_BUDGET chars.
-  // The tail is more likely to contain the conclusion than the head.
-  if (assistantText.length <= OUTCOME_BUDGET) return assistantText.trim();
-  return assistantText.slice(-OUTCOME_BUDGET).trim();
+  if (terminalMatch) {
+    const matchIndex = terminalMatch.index;
+    const substance = assistantText.slice(0, matchIndex).trim();
+    const terminal = assistantText.slice(matchIndex).trim();
+    const separator = '\n\n[final terminal summary] ';
+    const terminalExcerpt = excerptHeadTail(terminal, TERMINAL_BLOCK_BUDGET);
+    const remaining = OUTCOME_BUDGET - separator.length - terminalExcerpt.length;
+    return excerptHeadTail(substance, remaining) + separator + terminalExcerpt;
+  }
+
+  return excerptHeadTail(text, OUTCOME_BUDGET);
+}
+
+/** First request plus up to six recent ones. The latest gets its own field. */
+export function buildUserArc(ctx: SuggestContext): string {
+  const messages = ctx.getUserArc?.() ?? [];
+  if (messages.length < 2) return '';
+  const recent = messages.slice(Math.max(1, messages.length - 7), -1);
+  const kept = [messages[0]!, ...recent]
+    .map((msg) => excerptHeadTail(msg.trim(), ARC_PER_MESSAGE_CAP))
+    .filter(Boolean);
+  const separator = ' → ';
+  // Drop the oldest intermediate request before sacrificing either endpoint.
+  while (kept.join(separator).length > ARC_BUDGET) kept.splice(1, 1);
+  return kept.join(separator);
 }
 
 /**
- * Build a condensed arc of all user messages this session. Each message is
- * truncated to keep the total compact. Returns an empty string when no arc
- * data is available.
+ * Keep both ends of long user text so intent at the start and any later
+ * correction at the end survive without splitting a UTF-16 surrogate pair.
  */
-export function buildUserArc(ctx: SuggestContext): string {
-  const messages = ctx.getUserArc?.();
-  if (!messages || messages.length === 0) return '';
+export function excerptHeadTail(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  const headBudget = Math.floor(maxChars / 2);
+  const tailBudget = Math.max(0, maxChars - headBudget - 3);
+  let headEnd = headBudget;
+  let tailStart = text.length - tailBudget;
+  if (isHighSurrogate(text.charCodeAt(headEnd - 1)) && isLowSurrogate(text.charCodeAt(headEnd))) headEnd -= 1;
+  if (isLowSurrogate(text.charCodeAt(tailStart)) && isHighSurrogate(text.charCodeAt(tailStart - 1))) tailStart += 1;
+  if (tailStart <= headEnd) return text.slice(0, maxChars);
+  return `${text.slice(0, headEnd)} … ${text.slice(tailStart)}`;
+}
 
-  // Take the most recent N messages. Iterate newest-first so that when the
-  // budget is exhausted, the NEWEST messages survive (not the oldest). The
-  // retained entries are then reversed back to chronological order for display.
-  const recent = messages.slice(-ARC_MAX_MESSAGES);
-  let total = 0;
-  const kept: string[] = [];
-  for (let i = recent.length - 1; i >= 0; i--) {
-    const msg = recent[i]!;
-    const truncated =
-      msg.length > ARC_PER_MESSAGE_CAP ? msg.slice(0, ARC_PER_MESSAGE_CAP) + '…' : msg;
-    if (total + truncated.length > ARC_BUDGET) break;
-    kept.push(truncated);
-    total += truncated.length;
-  }
-  kept.reverse();
-  return kept.join(' → ');
+/** True when a UTF-16 code unit is a high surrogate. */
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+/** True when a UTF-16 code unit is a low surrogate. */
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
 }

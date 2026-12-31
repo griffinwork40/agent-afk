@@ -6,6 +6,7 @@ vi.mock('./acp.translate.js', () => ({
   createTranslatorState: vi.fn(),
   translateOutputEvent: vi.fn(),
   finishTurn: vi.fn(),
+  clearTurnTitle: vi.fn(),
 }));
 
 import * as translate from './acp.translate.js';
@@ -200,6 +201,30 @@ describe('runPromptTurn closes announced tool calls on every exit path', () => {
     const { peer, sent } = makePeer();
     expect(await runPromptTurn(live, 'x', { peer, log: () => {} })).toBe('end_turn');
     expect(sent).toEqual([{ sessionId: 's1', update: { sessionUpdate: 'usage_update', used: 1, size: 2 } }]);
+  });
+});
+
+describe('runPromptTurn session title', () => {
+  it('text from a failed turn does not leak into the title of the next one', async () => {
+    const real = await vi.importActual<typeof translate>('./acp.translate.js');
+    mTranslate.mockImplementation(real.translateOutputEvent);
+    mFinish.mockImplementation(real.finishTurn);
+    vi.mocked(translate.clearTurnTitle).mockImplementation(real.clearTurnTitle);
+    const content = (text: string) => ({ type: 'chunk', chunk: { type: 'content', content: text } }) as OutputEvent;
+    let calls = 0;
+    const { live } = makeLive(async function* () {
+      if (++calls === 1) {
+        yield content('Hello');
+        yield { type: 'error', error: new Error('boom') } as OutputEvent;
+        return;
+      }
+      yield content('The bug is fixed. Bye.');
+      yield { type: 'done', metadata: {} } as OutputEvent;
+    });
+    const { peer, sent } = makePeer();
+    await expect(runPromptTurn(live, 'x', { peer, log: () => {} })).rejects.toBeInstanceOf(AcpTurnFailed);
+    expect(await runPromptTurn(live, 'x', { peer, log: () => {} })).toBe('end_turn');
+    expect(JSON.stringify(sent)).toContain('"title":"The bug is fixed."');
   });
 });
 

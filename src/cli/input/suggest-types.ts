@@ -12,8 +12,7 @@
  */
 
 import type { JournalSuggestionDetail } from '../../agent/journal/types.js';
-import type { ModelProvider, ProviderCompleteResult } from '../../agent/provider.js';
-import type { ProviderRouteHints } from '../../agent/providers/index.js';
+import type { ProviderCompleteResult } from '../../agent/provider.js';
 
 /**
  * Context supplied by the REPL compositor wiring. The engine does NOT reach
@@ -25,6 +24,8 @@ export interface SuggestContext {
   model: string;
   /** Endpoint override (local shim / Anthropic-shim baseURL), if set. */
   baseUrl?: string;
+  /** The session's `--provider` override, if any (`AFK_PROVIDER` is read from env). */
+  provider?: string | undefined;
   /** Absolute working directory for the session (basename used in prompt). */
   cwd: string;
   /**
@@ -87,9 +88,6 @@ export interface CompleteRequest {
   model: string;
   maxTokens: number;
   signal: AbortSignal;
-  apiKey?: string;
-  /** When true, the completion call uses ChatGPT-subscription OAuth auth. */
-  forceChatgptOAuth?: boolean;
   baseUrl?: string;
 }
 
@@ -113,27 +111,6 @@ export interface SuggestEngineOptions {
    * engine uses. Returning `null` or throwing causes Tier 2 to return null.
    */
   completeFn?: CompleteFn;
-
-  /**
-   * Inject the provider resolver (tests). Defaults to the real `resolveProvider`.
-   * The engine memoizes the resolved provider per kind and closes it on
-   * `dispose()`, so production constructs at most one provider per kind instead
-   * of a fresh one (each opening a SQLite MemoryStore) per debounced keystroke.
-   */
-  resolveProviderFn?: (
-    model: string | undefined,
-    hints: ProviderRouteHints | undefined,
-  ) => ModelProvider;
-
-  /**
-   * Inject the credential lookup used for real-provider calls (tests). Called
-   * with the SUGGESTION model, never the session model; memoized per provider
-   * kind. Defaults to `resolveCredentialForModel`.
-   */
-  resolveCredentialFn?: (
-    model: string | undefined,
-    hints: ProviderRouteHints | undefined,
-  ) => string | undefined;
 
   /** Override debounce delay (ms). Useful in tests to set 0. */
   debounceMs?: number;

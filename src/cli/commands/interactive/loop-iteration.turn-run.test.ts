@@ -238,6 +238,7 @@ describe('runOneTurn — PauseController.check() abort-signal forwarding (#4723)
       undefined,     // maxTurnsNum
       [false],       // autosaveState
       'hello',       // rawUserText
+      'hello',       // presenceText
     );
 
     // check() must have been called at least once — at the top of the turn.
@@ -268,6 +269,7 @@ describe('runOneTurn — PauseController.check() abort-signal forwarding (#4723)
       undefined,
       [false],
       'turn A',
+      'turn A',
     );
     const signalPassedForA = pauseCheckSpy.mock.calls[0]?.[0];
 
@@ -285,6 +287,7 @@ describe('runOneTurn — PauseController.check() abort-signal forwarding (#4723)
       vi.fn(),
       undefined,
       [false],
+      'turn B',
       'turn B',
     );
     const signalPassedForB = pauseCheckSpy.mock.calls[0]?.[0];
@@ -329,9 +332,44 @@ describe('runOneTurn — PauseController.check() fires before runTurn', () => {
       undefined,
       [false],
       'hello',
+      'hello',
     );
 
     expect(callOrder.indexOf('check')).toBeLessThan(callOrder.indexOf('runTurn'));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Narrator input: the pre-injection turn text, not runText or the label (#6090)
+// ---------------------------------------------------------------------------
+
+describe('runOneTurn — narrator input', () => {
+  it('gives the narrator the text before injections, not runText or the presence label', async () => {
+    pauseCheckSpy.mockReset();
+    pauseCheckSpy.mockResolvedValue(undefined);
+    vi.mocked(runTurn).mockReset();
+    vi.mocked(runTurn).mockResolvedValue(undefined);
+    const beginTurn = vi.fn();
+    const ctx = Object.assign(makeCtx(makeAbortSignal()), {
+      narrator: { beginTurn, observe: vi.fn(), endTurn: vi.fn(), current: vi.fn(), dispose: vi.fn() },
+    });
+
+    await runOneTurn(
+      '<peer-session-message>secret</peer-session-message>\nturn text',
+      [],
+      ctx,
+      makeTurnState(),
+      asFooter(makeFooter()),
+      makeTranscript() as unknown as TranscriptHandle,
+      makeSurface() as unknown as InputSurface,
+      vi.fn(),
+      undefined,
+      [false],
+      'turn text',
+      '/retry',
+    );
+
+    expect(beginTurn).toHaveBeenCalledWith('turn text');
   });
 });
 
@@ -368,6 +406,7 @@ describe('runOneTurn — abort rejection propagation', () => {
         undefined,
         [false],
         'hello',
+        'hello',
       ),
     ).rejects.toThrow('AbortError');
 
@@ -399,7 +438,7 @@ describe('runOneTurn — pause note rides the framework-context queue', () => {
 
     await runOneTurn(
       'hello', [], ctx, makeTurnState(), makeFooter() as never, makeTranscript() as never,
-      makeSurface() as never, vi.fn(), undefined, [false], 'hello',
+      makeSurface() as never, vi.fn(), undefined, [false], 'hello', 'hello',
     );
 
     expect(queueFrameworkContext).toHaveBeenCalledExactlyOnceWith('[pause note 120000]');
@@ -442,7 +481,7 @@ describe('runOneTurn — resumed-session first-turn context refresh (#5800)', ()
       'hello', [], ctx, makeTurnState(), asFooter(makeFooter()),
       makeTranscript() as unknown as TranscriptHandle,
       makeSurface() as unknown as InputSurface,
-      vi.fn(), undefined, [false], 'hello',
+      vi.fn(), undefined, [false], 'hello', 'hello',
     );
 
     expect(refreshSpy).toHaveBeenCalled();
@@ -469,7 +508,7 @@ it.each(['interrupt', 'throw'] as const)('clears normal turn presence after %s w
   const turn = runOneTurn(
     'injected context plus typed text', [], ctx, makeTurnState(), asFooter(makeFooter()),
     makeTranscript() as unknown as TranscriptHandle, makeSurface() as unknown as InputSurface,
-    vi.fn(), undefined, [false], 'typed text',
+    vi.fn(), undefined, [false], 'raw turn text', 'typed text',
   );
   if (exit === 'throw') await expect(turn).rejects.toThrow('stream failed');
   else await turn;
