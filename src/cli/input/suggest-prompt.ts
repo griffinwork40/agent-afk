@@ -70,7 +70,7 @@ const REFUSAL_PREFIXES = [
 
 export function buildPromptSuggestionSystem(): string {
   return (
-    'Suggest the next message from the user to the agent, not an answer from the agent. ' +
+    'Suggest the next message from the user to the agent. ' +
     'Use the session arc, last request and outcome to identify what still matters to the user. ' +
     'Continue an established direction when the next step is clear. If a decision turns on ' +
     'an assumption, ask what would settle it before committing to an approach. ' +
