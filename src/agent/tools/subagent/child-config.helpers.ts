@@ -327,7 +327,7 @@ export function wireChildNesting(w: WireChildNestingArgs): WireChildNestingResul
         : {}),
       origin: agentChildOrigin(depth + 1, args.namedAgent?.name, args.parsed.id_prefix, currentCwd), // surface gate label + child cwd
     });
-    childConfig.provider = rebuildProvider(String(childConfig.model));
+    childConfig.provider = rebuildProvider(childConfig.model);
 
     return { childParentSession, childManager, rebuildProvider };
   }
@@ -346,7 +346,7 @@ export function wireChildNesting(w: WireChildNestingArgs): WireChildNestingResul
       args.workspaceStore,
       ...gateArg(capGate()), // trailing arg only when a surface gate is configured
     );
-    childConfig.provider = rebuildProvider(String(childConfig.model));
+    childConfig.provider = rebuildProvider(childConfig.model);
     return { childParentSession: undefined, childManager: undefined, rebuildProvider };
   }
 
