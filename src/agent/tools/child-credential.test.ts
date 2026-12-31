@@ -11,14 +11,16 @@ import {
   isAnthropicCredential,
 } from './child-credential.js';
 
-// Anthropic-routed child model; OpenAI-routed child model. If providerForModel's
-// routing ever changes for these, the gating assertions below break loudly.
+// Anthropic-routed child model; OpenAI-routed child model; xAI-routed child model.
+// If providerForModel's routing ever changes for these, the gating assertions break loudly.
 const ANTHROPIC_CHILD = 'sonnet';
 const OPENAI_CHILD = 'gpt-5';
+const XAI_CHILD = 'grok-4.5';
 
 const ANTHROPIC_OAUTH = 'sk-ant-oat01-EXAMPLE';
 const ANTHROPIC_API = 'sk-ant-api03-EXAMPLE';
 const OPENAI_KEY = 'sk-proj-EXAMPLE';
+const XAI_KEY = 'xai-fake-key-EXAMPLE';
 
 describe('isAnthropicCredential', () => {
   it('accepts sk-ant-oat (OAuth) and sk-ant-api (API key) tokens', () => {
@@ -360,6 +362,117 @@ describe('applyManagerApiKeyFallback — credential-backstop (compose bug)', () 
         parentProvider: 'openai-compatible',
       }),
     ).toBe(OPENAI_KEY);
+  });
+});
+
+// --- Issue #6097: xAI child must NOT inherit an Anthropic parent credential ---
+// grok-* routes to 'xai', not 'openai-compatible', so the original
+// `providerForModel(childModel) === 'openai-compatible'` guard did NOT fire —
+// the fallback returned the sk-ant-… key to the xAI child.
+describe('applyParentCredentialFallback — xAI child (#6097)', () => {
+  it('does NOT forward an Anthropic OAuth token to a grok child (the #6097 leak)', () => {
+    // This was the exact bug: grok-4.5 → 'xai', not 'openai-compatible', so
+    // the guard was bypassed and sk-ant-… reached XaiProvider.query.
+    expect(
+      applyParentCredentialFallback({
+        childModel: XAI_CHILD,
+        resolved: undefined,
+        parentApiKey: ANTHROPIC_OAUTH,
+      }),
+    ).toBeUndefined();
+  });
+
+  it('does NOT forward an Anthropic API key to a grok child', () => {
+    expect(
+      applyParentCredentialFallback({
+        childModel: XAI_CHILD,
+        resolved: undefined,
+        parentApiKey: ANTHROPIC_API,
+      }),
+    ).toBeUndefined();
+  });
+
+  it('does NOT forward an xAI parent key to a grok child (xAI key is not Anthropic-shaped, resolved is empty)', () => {
+    // An xAI parent key should not flow through applyParentCredentialFallback —
+    // that helper is ONLY the expired-keychain fallback for Anthropic children.
+    // Same-provider xAI inheritance happens via applyManagerApiKeyFallback.
+    expect(
+      applyParentCredentialFallback({
+        childModel: XAI_CHILD,
+        resolved: undefined,
+        parentApiKey: XAI_KEY,
+      }),
+    ).toBeUndefined();
+  });
+
+  it('returns an already-resolved xAI credential unchanged (non-empty resolved wins)', () => {
+    // A freshly-resolved xAI key passes through regardless — no fallback needed.
+    expect(
+      applyParentCredentialFallback({
+        childModel: XAI_CHILD,
+        resolved: XAI_KEY,
+        parentApiKey: ANTHROPIC_OAUTH,
+      }),
+    ).toBe(XAI_KEY);
+  });
+});
+
+// --- applyManagerApiKeyFallback: xAI same-family inheritance must keep working ---
+describe('applyManagerApiKeyFallback — xAI same-family inheritance (#6097)', () => {
+  it('inherits an xAI parent key for a grok child when parentProvider is xai', () => {
+    // Same-provider inheritance must still work via the manager path.
+    expect(
+      applyManagerApiKeyFallback({
+        childModel: XAI_CHILD,
+        configApiKey: undefined,
+        parentApiKey: XAI_KEY,
+        parentProvider: 'xai',
+      }),
+    ).toBe(XAI_KEY);
+  });
+
+  it('inherits an xAI parent key for a grok child when parentProvider is xai-oauth (same family)', () => {
+    expect(
+      applyManagerApiKeyFallback({
+        childModel: XAI_CHILD,
+        configApiKey: undefined,
+        parentApiKey: XAI_KEY,
+        parentProvider: 'xai-oauth',
+      }),
+    ).toBe(XAI_KEY);
+  });
+
+  it('does NOT leak an Anthropic parent key to a grok child via manager path (parentProvider=anthropic)', () => {
+    expect(
+      applyManagerApiKeyFallback({
+        childModel: XAI_CHILD,
+        configApiKey: undefined,
+        parentApiKey: ANTHROPIC_OAUTH,
+        parentProvider: 'anthropic',
+      }),
+    ).toBeUndefined();
+  });
+
+  it('does NOT leak an xAI parent key to an Anthropic child (cross-provider manager path)', () => {
+    expect(
+      applyManagerApiKeyFallback({
+        childModel: ANTHROPIC_CHILD,
+        configApiKey: undefined,
+        parentApiKey: XAI_KEY,
+        parentProvider: 'xai',
+      }),
+    ).toBeUndefined();
+  });
+
+  it('explicit configApiKey always wins for a grok child', () => {
+    expect(
+      applyManagerApiKeyFallback({
+        childModel: XAI_CHILD,
+        configApiKey: XAI_KEY,
+        parentApiKey: ANTHROPIC_OAUTH,
+        parentProvider: 'anthropic',
+      }),
+    ).toBe(XAI_KEY);
   });
 });
 

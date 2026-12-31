@@ -681,8 +681,8 @@ describe('runSubagentDAG', () => {
             id: 'A',
             systemPrompt: 's',
             promptBuilder: () => 'p',
-            // ~/.ssh is a known sensitive root — ungatedSensitiveRoot returns it.
-            writeRoots: [join(homedir(), '.ssh')],
+            // ~/.gnupg is a known sensitive root — ungatedSensitiveRoot returns it.
+            writeRoots: [join(homedir(), '.gnupg')],
           },
         ],
         edges: [],

@@ -116,3 +116,17 @@ export async function registerPluginAgents(
 export function registerStaticPluginAgentCommands(): void {
   register(initialAgentsCmd);
 }
+
+/**
+ * Build a live `/agents` command directly from a `ProviderAgentInfo` array,
+ * without touching the process-wide slash registry.  Used by the web server
+ * so that concurrent `/agents` calls from different sessions never race.
+ */
+export function makeLiveAgentsCmd(agents: { name: string; description?: string; model?: string }[]): SlashCommand {
+  const discovered: DiscoveredAgent[] = agents.map((a) => ({
+    name: a.name,
+    description: a.description ?? '',
+    ...(a.model != null ? { model: a.model } : {}),
+  }));
+  return makeDynamicAgentsCmd(discovered);
+}

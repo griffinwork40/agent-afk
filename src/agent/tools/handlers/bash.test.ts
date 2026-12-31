@@ -1043,7 +1043,7 @@ describe('bash path-containment scan — C4 (#354)', () => {
 
   it('still executes when a home-relative path escapes writeRoots (telemetry-only)', async () => {
     // Exercise of scanPathsBestEffort's ~ / ~/… expansion branch:
-    // `~/.ssh/id_rsa` expands to os.homedir()/.ssh/id_rsa — outside the temp-dir
+    // `~/.gnupg/secring.gpg` expands to os.homedir()/.gnupg/secring.gpg — outside the temp-dir
     // writeRoots. The scan records telemetry but emits no console.warn.
     //
     // Pin home OUTSIDE os.tmpdir(): on win32 the global test setup points
@@ -1054,7 +1054,7 @@ describe('bash path-containment scan — C4 (#354)', () => {
     vi.stubEnv('USERPROFILE', fakeHome);
     const handler = createBashHandler('default', root);
     const result = await handler(
-      { command: 'echo hi ~/.ssh/id_rsa' },
+      { command: 'echo hi ~/.gnupg/secring.gpg' },
       createSignal(),
       { resolveBase: root, readRoots: [root], writeRoots: [root], allowAll: false },
     );
@@ -1088,12 +1088,12 @@ describe('bash path-containment scan — C4 (#354)', () => {
     const fakeHome = realpathSync(mkdtempSync(join(tmpdir(), 'bash-cred-bypass-')));
     vi.stubEnv('HOME', fakeHome);
     vi.stubEnv('USERPROFILE', fakeHome);
-    const sshDir = join(fakeHome, '.ssh');
-    mkdirSync(sshDir, { recursive: true });
-    writeFileSync(join(sshDir, 'id_ed25519'), 'fake-key');
+    const gpgDir = join(fakeHome, '.gnupg');
+    mkdirSync(gpgDir, { recursive: true });
+    writeFileSync(join(gpgDir, 'id_ed25519'), 'fake-key');
     try {
       const handler = createBashHandler('default', root);
-      const credPath = join(fakeHome, '.ssh', 'id_ed25519');
+      const credPath = join(fakeHome, '.gnupg', 'pubring.kbx');
       const result = await handler(
         { command: `echo hi ${credPath}` },
         createSignal(),

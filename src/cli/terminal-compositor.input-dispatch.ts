@@ -50,7 +50,7 @@ const DOUBLE_ESC_WINDOW_MS = 600;
  * methods the handlers call back into. Field mutability mirrors the writes the
  * handlers perform — e.g. `attachments` is reassignable (handleEnter clears it
  * with `= []`), `pasteStartCursor` is written (handlePasteMarkers), while
- * read-only collaborators (`history`, the `on*` handlers, `activeGhost`,
+ * read-only collaborators (`history`, the `on*` handlers,
  * `autocompleteState`) keep a readonly reference (their objects are still
  * mutated/invoked through it).
  */
@@ -123,7 +123,8 @@ export interface KeyDispatchHost {
   /** Autocomplete dropdown/ghost state — mutated in place; reference is readonly. */
   readonly autocompleteState?: AutocompleteState;
   /** Currently active ghost string (buffer is a prefix of it). */
-  readonly activeGhost: string | null;
+  activeGhost: string | null;
+  readonly ghostEngine: import('./terminal-compositor.types.js').SuggestEngine | undefined;
   /** History ring for ↑/↓ recall; reference is readonly. */
   readonly history?: IHistoryRing;
 

@@ -18,16 +18,15 @@
  *   - `AFK_AT_FILE_INJECT=0` disables injection entirely (identity pass).
  *   - Per-file 100 KB / cumulative 400 KB caps — oversized files warn + skip.
  *   - Binary files (a NUL byte anywhere in the file) warn + skip.
- *   - Sensitive paths — credential stores (`.ssh`/`.aws`/`.gnupg`, gcloud, the
+ *   - Sensitive paths — credential stores (`.aws`/`.gnupg`, gcloud, the
  *     AFK config/state tree), secret dotfiles (`.env`/`.netrc`/`.npmrc`),
  *     private keys, and `*.pem`/`*.key` — warn + skip. The check runs against
  *     the SYMLINK-RESOLVED real path (`safeRealpath`), so an innocently named
  *     symlink to a secret cannot bypass it. System config like `/etc/hosts`
  *     is intentionally NOT blocked — reading it is a supported use case, and
  *     neither is `~/.afk/config/mcp.json` (shared exact-file carve-out with the
- *     typed read tools — see `READ_ALLOWLIST_REL`), nor an SSH public key
- *     (a direct `*.pub` child of `~/.ssh`, symlink-resolved — the typed
- *     tools' `SSH_PUBKEY_SUFFIX` pattern carve-out).
+ *     typed read tools — see `READ_ALLOWLIST_REL`), nor anything under
+ *     `~/.ssh`, which is open by default on every surface.
  *   - Non-regular files (devices/FIFOs) and directories warn + skip, so a
  *     `@/dev/random` reference cannot hang the read.
  *   - Missing / unreadable targets warn + skip; the `@` token is left in the
@@ -37,13 +36,12 @@
  */
 
 import { readFileSync, statSync } from 'fs';
-import { basename, dirname, extname, join } from 'path';
+import { extname, join } from 'path';
 import { homedir } from 'os';
 import { resolveQuery } from '../../multi-line-reader.js';
 import { safeRealpath } from '../../../agent/tools/handlers/write-denylist.js';
 import { READ_ALLOWLIST_REL, isReadDenied } from '../../../agent/tools/handlers/read-denylist.js';
 import { pathIsWithin } from '../../../agent/tools/fs-case.js';
-import { isSshPubKeyChild } from '../../../agent/tools/handlers/read-denylist-carveout.js';
 
 /** Per-file injection ceiling. Files larger than this are skipped with a warning. */
 export const AT_FILE_MAX_SIZE_BYTES = 100 * 1024;
@@ -98,7 +96,7 @@ const AT_TOKEN_RE = /(?<=\s|^)@([~\w./\\:-]+)(?=\s|$)/g;
 // Windows backslash paths (produced by `safeRealpath` on win32) are caught.
 // Without this, all eight sensitive-directory families are bypassed on Windows.
 const SENSITIVE_RE =
-  /(^|[/\\])\.(ssh|aws|gnupg|kube|docker)([/\\]|$)|(^|[/\\])[^/\\]*\.env(\.[^/\\]+)?$|(^|[/\\])\.(netrc|npmrc|pypirc)$|(^|[/\\])id_(rsa|ed25519|ecdsa|dsa)(\.pub)?$|\.(pem|key|p12|pfx)$|(^|[/\\])credentials$|(^|[/\\])\.git[/\\]config$|(^|[/\\])\.git-credentials$|(^|[/\\])\.(bash|zsh|fish|sh)_history$/i;
+  /(^|[/\\])\.(aws|gnupg|kube|docker)([/\\]|$)|(^|[/\\])[^/\\]*\.env(\.[^/\\]+)?$|(^|[/\\])\.(netrc|npmrc|pypirc)$|(^|[/\\])id_(rsa|ed25519|ecdsa|dsa)(\.pub)?$|\.(pem|key|p12|pfx)$|(^|[/\\])credentials$|(^|[/\\])\.git[/\\]config$|(^|[/\\])\.git-credentials$|(^|[/\\])\.(bash|zsh|fish|sh)_history$/i;
 
 // Secret directories that aren't a single recognizable path segment (so the
 // regex above can't catch them). Resolved per call against the effective home.
@@ -149,7 +147,7 @@ function isSensitiveRead(
 ): boolean {
   // An allowlisted file is sensitive iff the read denylist re-denies it.
   if (allowedFiles.includes(realPath)) return isReadDenied(realPath).denied;
-  if (isInjectablePubKey(realPath, sshDir, sensitiveDirs)) return isReadDenied(realPath).denied;
+  if (isInOpenSshDir(realPath, sshDir, sensitiveDirs)) return isReadDenied(realPath).denied;
   if (SENSITIVE_RE.test(realPath)) return true;
   for (const dir of sensitiveDirs) {
     if (pathIsWithin(realPath, dir)) return true;
@@ -158,27 +156,20 @@ function isSensitiveRead(
 }
 
 /**
- * The typed read denylist's SSH public-key pattern carve-out
- * (`SSH_PUBKEY_SUFFIX`), resolved against this module's injectable home.
+ * Whether `realPath` sits in the resolved `<home>/.ssh`, which the typed tools
+ * and bash leave open by default. Without this, the FILENAME patterns in
+ * `SENSITIVE_RE` (`id_rsa`, `*.pem`) would still refuse the keys inside it.
  *
- * Invariant: same rule as `isReadDenied` — `realPath` is fully dereferenced and
- * must be a DIRECT `*.pub` child of the resolved `<home>/.ssh` (so a
- * `foo.pub -> id_rsa` symlink is judged as `id_rsa`), and the carve-out is
- * dropped entirely when that ssh dir itself resolves into another secret store
- * (`SENSITIVE_RE` on its parent, or any `SENSITIVE_DIRS_REL` entry) — fail
- * closed, mirroring `gateSshPubKeyDir`. The caller still consults
- * `isReadDenied`, so an `AFK_READ_DENYLIST` re-deny wins here too.
+ * Invariant: fails closed when `~/.ssh` is itself a link into another secret
+ * store (`~/.ssh -> ~/.gnupg`). The caller still consults `isReadDenied`, so
+ * `AFK_READ_DENYLIST=~/.ssh` closes this surface too.
  */
-function isInjectablePubKey(
+function isInOpenSshDir(
   realPath: string,
   sshDir: string,
   sensitiveDirs: readonly string[],
 ): boolean {
-  if (!isSshPubKeyChild(realPath, sshDir)) return false;
-  // Judge the dir the carve-out lives in, minus its own `.ssh` leaf: a
-  // `~/.ssh -> ~/.gnupg` link resolves to a dir SENSITIVE_RE flags by name.
-  const outer = basename(sshDir) === '.ssh' ? dirname(sshDir) : sshDir;
-  if (SENSITIVE_RE.test(outer)) return false;
+  if (!pathIsWithin(realPath, sshDir) || SENSITIVE_RE.test(sshDir)) return false;
   return !sensitiveDirs.some((dir) => pathIsWithin(sshDir, dir));
 }
 

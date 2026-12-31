@@ -11,6 +11,9 @@
  *     run concurrently with its own resume.
  *   - `cwd` — the task's pinned working directory (`ScheduledTask.cwd`).
  *   - `notifyOn` / `notifyChat` — the task's notification policy and target.
+ *   - `questionId` — the answered question a resume entry was built from, so
+ *     orphaned-claim recovery can tell whether that answer is already queued.
+ *     Not inherited by the resumed task's own later questions.
  *
  * Type-only imports on purpose: queue-store and lease-store both import this
  * module, so it must not import either at runtime.
@@ -26,6 +29,7 @@ export interface HandoffResumeContext {
   cwd?: string;
   notifyOn?: 'failure' | 'always' | 'never';
   notifyChat?: number | string;
+  questionId?: string;
 }
 
 const NOTIFY_ON = new Set(['failure', 'always', 'never']);
@@ -38,7 +42,7 @@ function validNotifyChat(v: unknown): v is number | string {
 export function pickResumeFields(src: unknown): HandoffResumeContext {
   if (src === null || typeof src !== 'object') return {};
   const s = src as Record<string, unknown>;
-  const { originalTaskId, cwd, notifyOn, notifyChat } = s;
+  const { originalTaskId, cwd, notifyOn, notifyChat, questionId } = s;
   return {
     ...(typeof originalTaskId === 'string' && originalTaskId !== '' ? { originalTaskId } : {}),
     ...(typeof cwd === 'string' && isAbsolute(cwd) ? { cwd } : {}),
@@ -46,6 +50,7 @@ export function pickResumeFields(src: unknown): HandoffResumeContext {
       ? { notifyOn: notifyOn as HandoffResumeContext['notifyOn'] }
       : {}),
     ...(validNotifyChat(notifyChat) ? { notifyChat } : {}),
+    ...(typeof questionId === 'string' && questionId !== '' ? { questionId } : {}),
   };
 }
 

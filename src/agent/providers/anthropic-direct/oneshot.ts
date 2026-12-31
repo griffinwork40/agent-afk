@@ -52,6 +52,8 @@ export interface OneShotInput {
    * supply a custom binding.baseUrl.
    */
   baseUrl?: string;
+  /** Skip the console warning for a reply with no text (REPL side calls). */
+  quiet?: boolean;
   /**
    * Test/factory hook. When set, supplants the real `Anthropic` constructor.
    * The factory must return a SDK-compatible client; only `messages.create`
@@ -149,7 +151,7 @@ export async function oneShotCompletionWithStop(
     if (block.type === 'text') parts.push(block.text);
   }
   const text = parts.join('').trim();
-  if (text.length === 0) {
+  if (text.length === 0 && input.quiet !== true) {
     // T21: warn when the model returns no usable text so callers can diagnose
     // silent failures without setting log level to debug.
     // eslint-disable-next-line no-console

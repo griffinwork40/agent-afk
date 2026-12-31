@@ -115,7 +115,7 @@ describe('ungatedSensitiveRoot (#852)', () => {
       // falls back to re-appending the trailing segments for an unresolvable
       // path, so a DANGLING link resolves to the link's own path and would
       // silently assert nothing. The home dir exists everywhere and is an
-      // ancestor of the home-anchored credential roots (~/.ssh, …); a
+      // ancestor of the home-anchored credential roots (~/.gnupg, …); a
       // home-relative target like ~/Library is macOS-only and would make this
       // case vacuous on Linux CI rather than failing loudly.
       fs.symlinkSync(HOME, link, 'dir');

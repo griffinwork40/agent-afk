@@ -71,11 +71,8 @@ export function hardWrapToWidth(text: string, width: number): string {
   if (!Number.isFinite(width) || width <= 0 || width === Number.POSITIVE_INFINITY) {
     return text;
   }
-  return wrapAnsi(text, Math.floor(width), {
-    hard: true,
-    trim: false,
-    wordWrap: false,
-  });
+  const { masked, restore } = maskLoneRegionalIndicators(text);
+  return restore(wrapAnsi(masked, Math.floor(width), { hard: true, trim: false, wordWrap: false }));
 }
 
 /**
@@ -86,12 +83,14 @@ export function hardWrapToWidth(text: string, width: number): string {
  * CupFrameRenderer uses this to decide whether to append EL0 (`\x1b[K`)
  * after a rendered line.  It must use the SAME width library that
  * `hardWrapToWidth` / `wrap-ansi` uses internally (currently `string-width`
- * 8.3.0 resolved by `wrap-ansi` 10.0.2).  Using `displayWidth` from
- * `display.ts` (which imports `string-width` 9.0.0) instead produces
- * disagreements on some code points (lone regional indicators, digit+VS16,
- * …): 9.0.0 rates them wider than 8.3.0, so a row that is one cell short of
- * full-width by the wrap measure looks full-width to `displayWidth` and the
- * EL0 is incorrectly skipped, leaving a stale cell at the last column.
+ * 9.0.0 resolved by `wrap-ansi` 11.0.0).
+ *
+ * Lone regional indicators are masked first, as in `hardWrapToWidth`: wrap-ansi
+ * 11 counts them as 2 cells but terminals paint 1, so an unmasked row would look
+ * full-width one cell early, skip its EL0, and leave a stale cell (#5112).
+ *
+ * Known gap: a digit, `#` or `*` followed by U+FE0F without the U+20E3 keycap is
+ * still counted as 2 cells here, while xterm.js paints 1.
  *
  * The predicate is: appending a one-cell ASCII sentinel and re-wrapping at
  * `width` causes a split (`\n` appears) iff the original line is ≥ `width`
@@ -100,9 +99,62 @@ export function hardWrapToWidth(text: string, width: number): string {
  */
 export function isFullWidthByWrap(line: string, width: number): boolean {
   if (!Number.isFinite(width) || width <= 0) return false;
-  return wrapAnsi(line + 'x', Math.floor(width), {
+  return wrapAnsi(maskLoneRegionalIndicators(line).masked + 'x', Math.floor(width), {
     hard: true,
     trim: false,
     wordWrap: false,
   }).includes('\n');
+}
+
+const REGIONAL_INDICATOR_BASE = 0x1f1e6;
+const REGIONAL_INDICATOR_COUNT = 26;
+
+// A pair (one flag emoji), or a lone indicator. The pair may have CSI / OSC
+// sequences between its halves: wrap-ansi still measures it as one cluster.
+const REGIONAL_INDICATORS_RE =
+  /[\u{1F1E6}-\u{1F1FF}](?:\x1B\[[0-?]*[ -/]*[@-~]|\x1B\][^\x07\x1B\n]*(?:\x07|\x1B\\))*[\u{1F1E6}-\u{1F1FF}]|[\u{1F1E6}-\u{1F1FF}]/gu;
+
+/**
+ * Swap each lone (unpaired) regional indicator for a 1-cell private-use
+ * character, so wrap-ansi 11 / string-width 9 measures it as the 1 cell that
+ * terminals paint instead of 2. Flag pairs are 2 cells either way and are kept.
+ *
+ * Each of the 26 indicators gets its own stand-in, from a block that does not
+ * occur in `text`, so `restore` is a plain per-character lookup. It must not
+ * depend on position or order: wrap-ansi inserts style codes, expands tabs, and
+ * repeats a hyperlink's URI on every row it spans.
+ */
+function maskLoneRegionalIndicators(text: string): {
+  masked: string;
+  restore: (wrapped: string) => string;
+} {
+  const unchanged = { masked: text, restore: (wrapped: string) => wrapped };
+  if (!/[\u{1F1E6}-\u{1F1FF}]/u.test(text)) return unchanged;
+
+  // Private Use Area: U+E000–U+F8FF, one cell each.
+  const used = new Set(text);
+  let base = 0xe000;
+  const blockIsUsed = (): boolean =>
+    Array.from({ length: REGIONAL_INDICATOR_COUNT }, (_, i) => String.fromCodePoint(base + i))
+      .some((ch) => used.has(ch));
+  while (blockIsUsed()) {
+    base += REGIONAL_INDICATOR_COUNT;
+    // No free block: wrap a little early rather than corrupt the text.
+    if (base + REGIONAL_INDICATOR_COUNT - 1 > 0xf8ff) return unchanged;
+  }
+
+  const shift = (ch: string, from: number, to: number): string =>
+    String.fromCodePoint((ch.codePointAt(0) ?? from) - from + to);
+  const standIns = new RegExp(
+    `[${String.fromCodePoint(base)}-${String.fromCodePoint(base + REGIONAL_INDICATOR_COUNT - 1)}]`,
+    'g',
+  );
+  return {
+    masked: text.replace(REGIONAL_INDICATORS_RE, (match) =>
+      // One code point (two UTF-16 units) is a lone indicator; longer is a pair.
+      match.length === 2 ? shift(match, REGIONAL_INDICATOR_BASE, base) : match,
+    ),
+    restore: (wrapped) =>
+      wrapped.replace(standIns, (ch) => shift(ch, base, REGIONAL_INDICATOR_BASE)),
+  };
 }

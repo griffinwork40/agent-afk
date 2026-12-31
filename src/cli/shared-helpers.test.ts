@@ -61,8 +61,8 @@ describe('getApiKey / getModel provider agreement (regression: default-model div
     const resolvedModel = getModel();
     const resolvedApiKey = getApiKey();
 
-    // getModel() defaults to the `medium` tier -> claude-sonnet-5 -> anthropic-direct.
-    expect(resolvedModel).toBe('medium');
+    // getModel() defaults to the `large` tier -> Claude Opus -> anthropic-direct.
+    expect(resolvedModel).toBe('large');
     expect(providerForModel(resolvedModel)).toBe('anthropic');
 
     // getApiKey() must agree: it should resolve the Anthropic credential,

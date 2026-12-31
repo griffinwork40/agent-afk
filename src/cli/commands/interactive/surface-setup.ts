@@ -84,8 +84,8 @@ export async function setupSurface(
   // Tier-2 (LLM fallback) is gated by `AFK_SUGGEST_ENABLED`. When disabled,
   // `llmEnabled()` returns false and the engine runs Tier-1 only (synchronous
   // history/dropdown prefix match) — zero extra latency, zero API traffic.
-  // The engine resolves its own credential per suggestion model; the session
-  // credential is deliberately never handed to it (see suggest-credential.ts).
+  // The engine routes each call itself; the session credential is deliberately
+  // never handed to it (see src/cli/input/suggest-target.ts).
   const suggestEngine = createSuggestEngine({
     // Surface Tier-2 failures (auth, network, 404 model, unreachable shim)
     // under AFK_DEBUG=1; a no-op otherwise so normal sessions stay silent and
@@ -96,8 +96,8 @@ export async function setupSurface(
     onRecord: buildSuggestionJournalRecorder(ctx.session),
   });
 
-  // Live narration line (default off; see repl-narration.ts). Built for every
-  // TTY REPL so the toggle is read per turn; it makes no model calls while off.
+  // Live narration line (default on; see repl-narration.ts). Always
+  // built, so the toggle is read per turn; no model calls while off or piped.
   const narrator = createReplNarrator(ctx);
   ctx.narrator = narrator;
   // Slash-skill turns run their own stream loop (run-skill-dispatch-turn.ts).
@@ -163,6 +163,7 @@ export async function setupSurface(
       surface,
       stats: ctx.stats,
       baseUrl: ctx.suggestBaseUrl,
+      provider: ctx.options.provider,
       historyTracker,
     }),
     narration: () => narrator.current(),

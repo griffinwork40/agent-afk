@@ -13,10 +13,15 @@ import { setReplTitleNarration } from '../../_lib/repl-terminal-title.js';
 import { createLiveNarrator, type LiveNarrator } from '../../narration/live-narrator.js';
 import type { InteractiveCtx } from './shared.js';
 
-/** Precedence: `AFK_NARRATE_ENABLED` env > `interactive.liveNarration` > default OFF. */
+/**
+ * Precedence: `AFK_NARRATE_ENABLED` env > `interactive.liveNarration` > default ON.
+ * An unrecognized env value is ignored, so a typo never overrides a config opt-out.
+ */
 export function resolveLiveNarration(envRaw: string | undefined, jsonVal: boolean | undefined): boolean {
-  if (envRaw !== undefined && envRaw.trim() !== '') return /^(1|true|yes|on)$/i.test(envRaw.trim());
-  return jsonVal === true;
+  const raw = envRaw?.trim() ?? '';
+  if (/^(0|false|no|off)$/i.test(raw)) return false;
+  if (/^(1|true|yes|on)$/i.test(raw)) return true;
+  return jsonVal !== false;
 }
 
 /** The ctx fields for the JSON-tier REPL toggles (ghost text, live narration); unset keys are omitted. */
@@ -29,13 +34,22 @@ export function replToggleConfig(
   };
 }
 
-/** Build the per-REPL narrator. Makes zero model calls while the toggle is off. */
+/**
+ * Build the per-REPL narrator. Makes zero model calls while the toggle is off,
+ * or on a piped REPL, where nothing shows the line. `--plain` is not checked:
+ * on a real terminal the tab title still shows it.
+ */
 export function createReplNarrator(
-  ctx: Pick<InteractiveCtx, 'stats' | 'suggestBaseUrl' | 'liveNarrationConfig'>,
+  ctx: Pick<InteractiveCtx, 'stats' | 'suggestBaseUrl' | 'liveNarrationConfig'> & Partial<Pick<InteractiveCtx, 'options'>>,
 ): LiveNarrator {
   return createLiveNarrator({
-    enabled: () => resolveLiveNarration(env.AFK_NARRATE_ENABLED, ctx.liveNarrationConfig),
-    getModel: () => ({ model: String(ctx.stats.model), baseUrl: ctx.suggestBaseUrl }),
+    enabled: () => Boolean(process.stdin.isTTY && process.stdout.isTTY)
+      && resolveLiveNarration(env.AFK_NARRATE_ENABLED, ctx.liveNarrationConfig),
+    getModel: () => ({
+      model: String(ctx.stats.model),
+      ...(ctx.suggestBaseUrl ? { baseUrl: ctx.suggestBaseUrl } : {}),
+      provider: ctx.options?.provider,
+    }),
     onNarration: (text) => {
       setReplTitleNarration(text);
       const sessionId = ctx.stats.sessionId;

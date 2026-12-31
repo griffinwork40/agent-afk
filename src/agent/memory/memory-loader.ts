@@ -135,45 +135,106 @@ export function getCurrentBranch(cwd?: string): string | null {
 }
 
 /**
- * Retrieve recently-modified file basenames relative to the upstream default
- * branch. Returns an empty array if git is unavailable or no modified files
- * exist.
+ * Resolve the upstream default branch as a remote-tracking ref, e.g.
+ * `origin/main`. Detected via `git rev-parse --abbrev-ref origin/HEAD`; falls
+ * back to origin/master when that ref exists, then to origin/main.
+ */
+function getUpstreamDefaultRef(safeCwd: string): string {
+  try {
+    const head = execFileSync('git', ['--no-optional-locks', 'rev-parse', '--abbrev-ref', 'origin/HEAD'], {
+      cwd: safeCwd,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 3_000,
+    })
+      .toString()
+      .trim();
+    // `origin/HEAD` resolves to itself when origin/HEAD is not set: skip it.
+    if (head.length > 0 && head !== 'origin/HEAD') return head;
+  } catch {
+    // origin/HEAD not configured: try origin/master as secondary fallback.
+    try {
+      execFileSync('git', ['--no-optional-locks', 'rev-parse', '--verify', 'origin/master'], {
+        cwd: safeCwd,
+        stdio: ['ignore', 'pipe', 'ignore'],
+        timeout: 2_000,
+      });
+      return 'origin/master';
+    } catch {
+      // Keep origin/main as the ultimate fallback.
+    }
+  }
+  return 'origin/main';
+}
+
+/**
+ * The branch to score episodes against, or null when the current branch says
+ * nothing about the task: detached HEAD, or the repo's default branch, which
+ * unrelated sessions share (#6049).
+ *
+ * `main` and `master` always count as default, on top of the detected one,
+ * because origin/HEAD is often missing (no remote) or stale (default branch
+ * renamed after the clone).
+ */
+function getBranchForScoring(cwd?: string): string | null {
+  const branch = getCurrentBranch(cwd);
+  if (branch === null || branch === 'main' || branch === 'master') return null;
+  return getUpstreamDefaultRef(validateCwd(cwd)) === `origin/${branch}` ? null : branch;
+}
+
+/**
+ * Resolve the merge base between HEAD and the upstream default ref. Returns
+ * the upstream ref string itself when merge-base fails (missing upstream,
+ * shallow clone, detached HEAD with no common ancestor) so callers always get
+ * a usable diff target.
+ *
+ * Using the merge base rather than the upstream tip means files changed only
+ * on the upstream branch since the fork point are NOT reported as modified on
+ * the current branch. This was the known limit called out in #6101 / #6106.
+ */
+function getMergeBase(safeCwd: string, upstreamRef: string): string {
+  try {
+    const sha = execFileSync(
+      'git',
+      ['--no-optional-locks', 'merge-base', 'HEAD', upstreamRef],
+      {
+        cwd: safeCwd,
+        stdio: ['ignore', 'pipe', 'ignore'],
+        timeout: 5_000,
+      },
+    )
+      .toString()
+      .trim();
+    // A valid SHA is 40 hex characters; guard against empty/garbage output.
+    return sha.length === 40 && /^[0-9a-f]+$/.test(sha) ? sha : upstreamRef;
+  } catch {
+    // merge-base fails when: no common ancestor (shallow clone or unrelated
+    // histories), upstream ref doesn't exist, or git is unavailable.
+    // Fall back to the upstream tip so scoring still works.
+    return upstreamRef;
+  }
+}
+
+/**
+ * Retrieve recently-modified file paths relative to the merge base of HEAD
+ * and the upstream default branch. Returns an empty array if git is
+ * unavailable or no modified files exist.
+ *
+ * Uses the merge base (not the upstream tip) so files changed only on the
+ * upstream branch since the fork point are not reported as modified on the
+ * current branch — fixing the known limit from #6101 / #6106 item 2.
+ * Falls back to the upstream tip when merge-base is unavailable (missing
+ * upstream, shallow clone, detached HEAD with no common ancestor).
  *
  * Item 1: uses execFileSync (no implicit shell).
- * Item 3: detects the default branch dynamically via `git rev-parse
- *   --abbrev-ref origin/HEAD`; falls back to origin/master then origin/main.
+ * Item 3: detects the default branch dynamically (see getUpstreamDefaultRef).
  */
 export function getRecentlyModifiedFiles(cwd?: string): string[] {
   try {
     const effectiveCwd = validateCwd(cwd);
+    const upstreamRef = getUpstreamDefaultRef(effectiveCwd);
+    const diffBase = getMergeBase(effectiveCwd, upstreamRef);
 
-    // Detect the upstream default branch dynamically.
-    let base = 'origin/main'; // final fallback
-    try {
-      const head = execFileSync('git', ['--no-optional-locks', 'rev-parse', '--abbrev-ref', 'origin/HEAD'], {
-        cwd: effectiveCwd,
-        stdio: ['ignore', 'pipe', 'ignore'],
-        timeout: 3_000,
-      })
-        .toString()
-        .trim();
-      // `origin/HEAD` resolves to itself when origin/HEAD is not set — skip it.
-      if (head.length > 0 && head !== 'origin/HEAD') base = head;
-    } catch {
-      // origin/HEAD not configured — try origin/master as secondary fallback.
-      try {
-        execFileSync('git', ['--no-optional-locks', 'rev-parse', '--verify', 'origin/master'], {
-          cwd: effectiveCwd,
-          stdio: ['ignore', 'pipe', 'ignore'],
-          timeout: 2_000,
-        });
-        base = 'origin/master';
-      } catch {
-        // Keep origin/main as the ultimate fallback.
-      }
-    }
-
-    const result = execFileSync('git', ['--no-optional-locks', 'diff', '--name-only', base], {
+    const result = execFileSync('git', ['--no-optional-locks', 'diff', '--name-only', diffBase], {
       cwd: effectiveCwd,
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: 5_000,
@@ -191,15 +252,51 @@ export function getRecentlyModifiedFiles(cwd?: string): string[] {
 /**
  * Parse the `files:` line from stored episode content and return the file
  * list. Returns an empty array when no `files:` line is present.
+ *
+ * Uses an explicit \n anchor instead of the `m` flag so that CR (U+000D),
+ * U+2028, and U+2029 — which the `m` flag also treats as line boundaries —
+ * cannot introduce a spurious `files:` match (#6091).
  */
 export function parseEpisodeFiles(content: string): string[] {
-  const match = content.match(/^files:\s*(.+)$/m);
+  const match = content.match(/(?:^|\n)files:\s*(.+)/);
   if (!match || !match[1]) return [];
   return match[1]
     .split(',')
     .map((f) => f.trim())
     .filter((f) => f.length > 0);
 }
+
+/**
+ * Parse the `branch:` line from stored episode content. Returns null when the
+ * session's branch was unknown or the episode predates the field (#6049).
+ */
+function parseEpisodeBranch(content: string): string | null {
+  const line = content.split('\n').find((l) => l.startsWith('branch: '));
+  return line?.slice('branch: '.length).trim() ?? null;
+}
+
+/**
+ * Lowercased basenames that exist in most projects. The archive spans many
+ * projects and stores no project name, so a match on one of these, even on the
+ * whole path of a root README.md, does not show that two sessions are related.
+ * They never score, like the files caught by buildHighFreqFiles.
+ */
+const GENERIC_FILES: ReadonlySet<string> = new Set([
+  // Docs and agent instructions
+  'readme.md', 'changelog.md', 'contributing.md', 'license', 'license.md',
+  'skill.md', 'afk.md', 'agents.md', 'claude.md',
+  // Manifests, lockfiles and tool config
+  'package.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock',
+  'tsconfig.json', 'pyproject.toml', 'requirements.txt', 'setup.py',
+  'setup.cfg', 'cargo.toml', 'cargo.lock', 'go.mod', 'go.sum',
+  'makefile', 'dockerfile', '.gitignore', 'config.json', 'ci.yml',
+  // Ruby / JVM / other ecosystems (#6106 item 1)
+  'gemfile', 'gemfile.lock', 'build.gradle', 'build.gradle.kts',
+  'settings.gradle', 'settings.gradle.kts', 'pom.xml', 'build.xml',
+  // Conventional source names
+  'index.ts', 'index.tsx', 'index.js', 'types.ts', 'page.tsx', 'layout.tsx',
+  '__init__.py',
+]);
 
 /**
  * Recency decay window in days. Episodes older than this floor out at
@@ -216,14 +313,16 @@ const RECENCY_DECAY_FLOOR = 0.1;
 
 /**
  * Score an episode fact against a set of candidate file paths, an optional
- * branch name, and the episode's age. Higher = more relevant.
+ * branch name, and the episode's age. Higher = more relevant. Callers pass a
+ * null branch on the default branch (see getBranchForScoring).
  *
  * Scoring (before recency decay):
- *   - +3 per matching full relative path (after high-frequency filter)
+ *   - +3 per matching full relative path (generic and high-frequency files
+ *     never count)
  *   - +1 per matching file basename that did NOT already match by full path
- *     (after high-frequency filter); handles episodes that stored abbreviated
+ *     (same exclusions); handles episodes that stored abbreviated
  *     paths that don't align with the caller's working-tree paths
- *   - +3 for branch name match (branch episodes are highly contextual)
+ *   - +3 when the stored `branch:` field equals the branch exactly
  *
  * Full-path matches (+3) outweigh basename-only matches (+1) so that
  * `src/utils.ts` and `lib/utils.ts` are disambiguated rather than treated
@@ -233,9 +332,6 @@ const RECENCY_DECAY_FLOOR = 0.1;
  * The raw score is then multiplied by a linear recency decay over
  * RECENCY_DECAY_DAYS days, floored at RECENCY_DECAY_FLOOR, so stale episodes
  * are deprioritised relative to recent ones without being fully suppressed.
- *
- * Item 4: branch match uses a word-boundary regex so short names like `fix`,
- * `dev`, or `add` do not spuriously match arbitrary episode text.
  */
 export function scoreEpisode(
   fact: Fact,
@@ -260,7 +356,7 @@ export function scoreEpisode(
 
   for (const f of episodeFiles) {
     const base = basename(f);
-    if (highFreqFiles.has(base)) continue;
+    if (GENERIC_FILES.has(base.toLowerCase()) || highFreqFiles.has(base)) continue;
 
     if (filePaths.has(f)) {
       // Full relative-path match — strong signal.
@@ -271,16 +367,7 @@ export function scoreEpisode(
     }
   }
 
-  if (branch) {
-    // Require whole-word match: branch name must not be preceded or followed
-    // by word characters or path separators ([\w/-]). This prevents short
-    // names like `fix`, `dev`, or `add` from matching arbitrary substrings.
-    const branchRe = new RegExp(
-      `(?<![\\w/-])${branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w/-])`,
-      'i',
-    );
-    if (branchRe.test(fact.content)) score += 3;
-  }
+  if (branch !== null && parseEpisodeBranch(fact.content) === branch) score += 3;
 
   // Apply linear recency decay so older episodes are deprioritised.
   if (score > 0) {
@@ -381,7 +468,7 @@ export function scoredEpisodes(memoryDir?: string, cwd?: string, store?: MemoryS
     const allEpisodes = s.getEpisodes();
     if (allEpisodes.length === 0) return [];
 
-    const branch = getCurrentBranch(cwd);
+    const branch = getBranchForScoring(cwd);
     const modifiedFiles = getRecentlyModifiedFiles(cwd);
     const filePaths = new Set(modifiedFiles);
     const highFreqFiles = buildHighFreqFiles(allEpisodes);
@@ -391,6 +478,11 @@ export function scoredEpisodes(memoryDir?: string, cwd?: string, store?: MemoryS
     // getEpisodes() returns rows newest-first, so the first
     // EPISODE_FILES_PREFIX_CAP rows for each prefix are the most recent ones —
     // exactly what we want to retain.
+    //
+    // Oversized episodes are excluded from the prefix quota (#6091): they will
+    // be skipped by selectEpisodesForInjection anyway, so counting them against
+    // the per-prefix cap would crowd out smaller, injectable episodes from the
+    // same directory. They are still returned so /recall can label them.
     const prefixCount = new Map<string, number>();
     const cappedEpisodes = allEpisodes.filter((ep) => {
       const files = parseEpisodeFiles(ep.content);
@@ -400,6 +492,8 @@ export function scoredEpisodes(memoryDir?: string, cwd?: string, store?: MemoryS
       const prefix = firstFile !== undefined
         ? (firstFile.includes('/') ? firstFile.split('/').slice(0, -1).join('/') : `basename:${firstFile}`)
         : '';
+      // Oversized episodes don't consume a quota slot but are still returned.
+      if (!fitsEpisodeBudget(ep)) return true;
       const count = (prefixCount.get(prefix) ?? 0) + 1;
       prefixCount.set(prefix, count);
       return count <= EPISODE_FILES_PREFIX_CAP;
@@ -426,8 +520,9 @@ export function scoredEpisodes(memoryDir?: string, cwd?: string, store?: MemoryS
  * (recently-modified files + branch name). Returns up to `EPISODE_RECALL_CAP`
  * scored episodes, or an empty array when none are relevant.
  *
- * Only called when `AFK_EPISODE_RECALL=1`. Errors are swallowed — episode
- * recall is additive and must never block session start.
+ * Routes through {@link selectEpisodesForInjection} so the selection pipeline
+ * (size filter, per-directory quota, combined token trim) is exercised by
+ * callers such as the `/recall` command (#6091).
  *
  * Item 5b: searchFacts is scoped to `source_surface = 'episode-synthesis'`
  *   so access_count is only bumped on episode rows, not on the 200-candidate
@@ -437,10 +532,7 @@ export function scoredEpisodes(memoryDir?: string, cwd?: string, store?: MemoryS
  */
 export function recallEpisodes(memoryDir?: string, cwd?: string, store?: MemoryStore): Fact[] {
   const all = scoredEpisodes(memoryDir, cwd, store);
-  return all
-    .filter(({ ep, score }) => score > 0 && fitsEpisodeBudget(ep))
-    .slice(0, EPISODE_RECALL_CAP)
-    .map(({ ep }) => ep);
+  return selectEpisodesForInjection(all).episodes;
 }
 
 /**

@@ -127,10 +127,11 @@ Resolution order (first match wins):
 
 **Identity aliases are decoupled from capability tiers.** `sonnet` always names
 Claude Sonnet, `opus` always Claude Opus, and so on, regardless of how you've
-rebound the `small`/`medium`/`large` tiers. Rebinding `medium` to a non-Claude
-model changes the `medium` tier — and the session default, since `AFK_MODEL`
-defaults to the `medium` tier, not the `sonnet` identity — but it does **not**
-change what `sonnet` means. Only the neutral tier names and your custom names
+rebound the `small`/`medium`/`large` tiers. Rebinding `large` to a non-Claude
+model changes the `large` tier — and the session default, since `AFK_MODEL`
+defaults to the `large` tier, not the `opus` identity — but it does **not**
+change what `opus` means. Rebinding `medium` changes the default subagent model,
+not the session default. Only the neutral tier names and your custom names
 follow tier bindings; identity aliases never do.
 
 ## How routing works

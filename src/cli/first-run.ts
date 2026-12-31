@@ -25,7 +25,7 @@ export async function runFirstRunDetector(command: Command): Promise<void> {
   if (!needsCredentialGate(command)) return;
   // Install JSON + env slot bindings BEFORE routing. getModel() is the command
   // default (AFK_MODEL > CLAUDE_MODEL > project/user afk.config.json model >
-  // medium), so the gate checks the same model the command will construct.
+  // large), so the gate checks the same model the command will construct.
   const config = loadConfig();
   const options = command.opts<{
     model?: string; provider?: string; resume?: string; continue?: boolean;

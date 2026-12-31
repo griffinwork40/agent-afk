@@ -56,6 +56,16 @@ describe('oneShotCompletion (T21 + T22)', () => {
     console.warn = originalWarn;
   });
 
+  it.each([[undefined, 1], [true, 0]])('empty reply with quiet=%s warns %i time(s)', async (quiet, warnings) => {
+    const result = await oneShotCompletion({
+      token: 'sk-ant-api03-test', model: 'haiku', system: 's', user: 'u',
+      ...(quiet ? { quiet } : {}),
+      clientFactory: () => makeClient(async () => ({ content: [] })),
+    });
+    expect(result).toBe('');
+    expect(warnMessages).toHaveLength(warnings);
+  });
+
   // ── T21a: happy path ────────────────────────────────────────────────────
 
   it('(T21a) returns concatenated text from text-type blocks', async () => {

@@ -876,9 +876,9 @@ describe('classifyRisk — write_file / edit_file', () => {
     }
   });
 
-  it('path inside ~/.ssh → high (denylist)', () => {
+  it('path inside ~/.gnupg → high (denylist)', () => {
     expect(
-      classifyRisk('write_file', { file_path: `${homedir()}/.ssh/id_rsa` }, ctx),
+      classifyRisk('write_file', { file_path: `${homedir()}/.gnupg/secring.gpg` }, ctx),
     ).toBe('high');
   });
 
@@ -1648,7 +1648,7 @@ describe('classifyRisk — system temp dir carve-out', () => {
     const input = {
       changes: [
         { path: path.join(fixture, 'a.txt'), content: 'a' },
-        { path: path.join(homedir(), '.ssh', 'authorized_keys'), content: 'x' },
+        { path: path.join(homedir(), '.gnupg', 'authorized_keys'), content: 'x' },
       ],
     };
     const v = classifyRiskDetailed('patch_apply', input, wsCtx);
@@ -1737,7 +1737,7 @@ describe('classifyRisk — system temp dir carve-out', () => {
     expect(classifyRisk('write_file', { file_path: path.join(fixture, 'x') }, noRoot)).toBe('safe');
     expect(classifyRisk('write_file', { file_path: OUTSIDE_NON_TMP }, noRoot)).toBe('safe');
     expect(
-      classifyRisk('write_file', { file_path: path.join(homedir(), '.ssh', 'id_rsa') }, noRoot),
+      classifyRisk('write_file', { file_path: path.join(homedir(), '.gnupg', 'secring.gpg') }, noRoot),
     ).toBe('high');
   });
 
@@ -1764,11 +1764,11 @@ describe('classifyRiskDetailed — reasons for each high category', () => {
   it('write-denylist names the matched prefix', () => {
     const v = classifyRiskDetailed(
       'write_file',
-      { file_path: path.join(homedir(), '.ssh', 'id_rsa') },
+      { file_path: path.join(homedir(), '.gnupg', 'secring.gpg') },
       ctx,
     );
     expect(v.level).toBe('high');
-    expect(v.reason).toMatch(/^write-denylist: .* is under .*\.ssh/);
+    expect(v.reason).toMatch(/^write-denylist: .* is under .*\.gnupg/);
   });
 
   it('bash-pattern names the matched token', () => {

@@ -47,13 +47,13 @@ describe('afk config — effective model + source', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it('labels the unconfigured default as medium', async () => {
+  it('labels the unconfigured default as large', async () => {
     await run();
-    expect(output()).toMatch(/Model: .*medium.*\(default\)/);
-    // Scoped to the Model line: the slot table legitimately lists the medium
-    // tier's concrete id (claude-sonnet-*).
+    expect(output()).toMatch(/Model: .*large.*\(default\)/);
+    // Scoped to the Model line: the slot table legitimately lists the large
+    // tier's concrete id (claude-opus-*).
     const modelLine = output().split('\n').find((l) => l.includes('Model:')) ?? '';
-    expect(modelLine).not.toContain('sonnet');
+    expect(modelLine).not.toContain('opus');
   });
 
   it('shows the user afk.config.json model and its source; getModel agrees', async () => {

@@ -3,13 +3,25 @@ import { setPresenceActivityPromptHead, setPresenceActivityTurnEnd } from '../..
 import { setPresenceTurnState } from '../../../agent/awareness/presence.peer.js';
 import { AUTO_RESUME_PREFIX } from './loop-iteration.injections.js';
 
-/** Start reporting a root REPL turn. Neither boundary waits for presence I/O. */
+/**
+ * Start reporting a root REPL turn. Neither boundary waits for presence I/O.
+ *
+ * @param rawUserText  The text to publish as `activity.promptHead`. Pass
+ *   `undefined` when the turn was not initiated by a typed user message (e.g. a
+ *   model-initiated plan exit) so no synthetic harness text leaks into the
+ *   presence file. The auto-resume sentinel is a special case of the same rule:
+ *   auto-resume directives start with {@link AUTO_RESUME_PREFIX} and are also
+ *   suppressed here.
+ */
 export function startPresenceTurn(
   session: Pick<AgentSession, 'sessionId' | 'waitForInitialization'>,
-  rawUserText: string,
+  rawUserText: string | undefined,
   stats: { totalTurns: number },
 ): () => void {
-  const prompt = rawUserText.startsWith(AUTO_RESUME_PREFIX) ? undefined : rawUserText;
+  const prompt =
+    rawUserText === undefined || rawUserText.startsWith(AUTO_RESUME_PREFIX)
+      ? undefined
+      : rawUserText;
   // Pin the target now: reading the live getter later could follow /clear or /resume.
   const knownId = session.sessionId;
   let startedId: string | undefined;

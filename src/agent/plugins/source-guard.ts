@@ -49,7 +49,7 @@ export function normalizeSkillSource(raw: string): string {
  *
  * Contract: returns `undefined` for a broken link, an unreadable path, or any
  * entry whose resolved target escapes `root` — so a plugin shipping
- * `commands/help.md -> ~/.ssh/id_rsa` is skipped rather than registered as a
+ * `commands/help.md -> ~/.aws/credentials` is skipped rather than registered as a
  * dispatchable prompt body. Symlinks that stay *within* the plugin tree are
  * deliberately still followed: sharing one prompt across two command names is
  * legitimate authoring, and banning links outright would break it.
