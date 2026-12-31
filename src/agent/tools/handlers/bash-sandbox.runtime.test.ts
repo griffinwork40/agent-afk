@@ -85,13 +85,13 @@ afterEach(() => rmRetry(root), 30_000);
 
 const childEnv = (): NodeJS.ProcessEnv => ({ PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: root, TMPDIR: temp, TMP: temp, TEMP: temp, GIT_CONFIG_NOSYSTEM: '1', GIT_OPTIONAL_LOCKS: '0' });
 
-async function exec(command: string, policy: 'workspace-write' | 'read-only' = 'workspace-write', workingDir = cwd): Promise<{ stdout: string; stderr: string }> {
-  const wrapped = buildSandboxedCommand(command, policy, workingDir, temp);
+async function exec(command: string, policy: 'workspace-write' | 'read-only' = 'workspace-write', workingDir = cwd, netPolicy: 'unrestricted' | 'off' = 'unrestricted'): Promise<{ stdout: string; stderr: string }> {
+  const wrapped = buildSandboxedCommand(command, policy, workingDir, temp, netPolicy);
   return runFile(wrapped.shell, [...wrapped.args, wrapped.command], { cwd: workingDir, timeout: 30_000, env: childEnv() });
 }
 
-async function run(command: string, policy: 'workspace-write' | 'read-only' = 'workspace-write', workingDir = cwd): Promise<string> {
-  return (await exec(command, policy, workingDir)).stdout;
+async function run(command: string, policy: 'workspace-write' | 'read-only' = 'workspace-write', workingDir = cwd, netPolicy: 'unrestricted' | 'off' = 'unrestricted'): Promise<string> {
+  return (await exec(command, policy, workingDir, netPolicy)).stdout;
 }
 
 // History: /usr/bin/git on macOS is the Xcode shim. It finds the real git
@@ -197,6 +197,26 @@ describe.skipIf(!functional)(`runtime sandbox regressions (${platform}; sandbox-
       if (address === null || typeof address === 'string') throw new Error('Missing server port');
       const script = `require('http').get('http://127.0.0.1:${address.port}',r=>r.pipe(process.stdout)).on('error',()=>process.exit(1))`;
       expect(await run(`${quote(process.execPath)} -e ${quote(script)}`)).toBe('network-ok');
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    }
+  });
+
+  it('net=off refuses loopback and outbound connections (macOS: sandbox-exec deny network*)', async () => {
+    // Linux note: --unshare-net is verified structurally in security.test.ts;
+    // a live Linux runner with bwrap + network namespace support is required for
+    // end-to-end runtime verification (see issue #3845 remaining items).
+    if (platform === 'linux') fixtures.floor = [path.join(root, 'outside-protected')];
+    const server = createServer((_req, res) => { res.end('should-not-reach'); });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const address = server.address();
+      if (address === null || typeof address === 'string') throw new Error('Missing server port');
+      // Script exits 0 on successful connection, 1 on network error.
+      const script = `require('http').get('http://127.0.0.1:${address.port}',r=>r.pipe(process.stdout)).on('error',()=>process.exit(1))`;
+      await expect(
+        run(`${quote(process.execPath)} -e ${quote(script)}`, 'workspace-write', cwd, 'off'),
+      ).rejects.toThrow();
     } finally {
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     }

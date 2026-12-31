@@ -214,3 +214,58 @@ describe('assertDisjointSandboxGrants — Windows-prefix normalisation in norm()
     ).not.toThrow();
   });
 });
+
+// ── Network policy builders (synthetic mocks) ─────────────────────────────
+
+describe('sandbox network policy builders', () => {
+  it('macOS profile has (allow network*) by default (unrestricted)', () => {
+    usePlatform('darwin');
+    const { args } = buildSandboxedCommand('true', 'workspace-write', cwd, temp);
+    const profile = args[1] as string;
+    expect(profile).toContain('(allow network*)');
+    expect(profile).not.toContain('(deny network*)');
+  });
+
+  it('macOS profile has (deny network*) when netPolicy=off', () => {
+    usePlatform('darwin');
+    const { args } = buildSandboxedCommand('true', 'workspace-write', cwd, temp, 'off');
+    const profile = args[1] as string;
+    expect(profile).toContain('(deny network*)');
+    expect(profile).not.toContain('(allow network*)');
+  });
+
+  it('macOS (deny network*) appears after (allow default) so it overrides it', () => {
+    usePlatform('darwin');
+    const { args } = buildSandboxedCommand('true', 'workspace-write', cwd, temp, 'off');
+    const profile = args[1] as string;
+    expect(profile.indexOf('(deny network*)')).toBeGreaterThan(profile.indexOf('(allow default)'));
+  });
+
+  it('macOS read-only + net=off still denies network', () => {
+    usePlatform('darwin');
+    const { args } = buildSandboxedCommand('true', 'read-only', cwd, temp, 'off');
+    const profile = args[1] as string;
+    expect(profile).toContain('(deny network*)');
+  });
+
+  it.each(['workspace-write', 'read-only'] as const)('Linux bwrap net=off inserts --unshare-net for %s', (policy) => {
+    usePlatform('linux');
+    const result = buildSandboxedCommand('true', policy, cwd, temp, 'off');
+    expect(result.args).toContain('--unshare-net');
+  });
+
+  it('Linux bwrap omits --unshare-net when netPolicy is unrestricted (default)', () => {
+    usePlatform('linux');
+    const result = buildSandboxedCommand('true', 'workspace-write', cwd, temp);
+    expect(result.args).not.toContain('--unshare-net');
+  });
+
+  it('Linux --unshare-net appears before --proc to keep namespace setup order', () => {
+    usePlatform('linux');
+    const { args } = buildSandboxedCommand('true', 'workspace-write', cwd, temp, 'off');
+    const netIdx = args.indexOf('--unshare-net');
+    const procIdx = args.indexOf('--proc');
+    expect(netIdx).toBeGreaterThan(-1);
+    expect(netIdx).toBeLessThan(procIdx);
+  });
+});

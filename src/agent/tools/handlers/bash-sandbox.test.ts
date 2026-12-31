@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   parseSandboxPolicy,
+  parseSandboxNetPolicy,
   buildSandboxedCommand,
   sandboxDescription,
   _resetBwrapCacheForTests,
@@ -379,4 +380,140 @@ describe('credential path denial (macOS profile)', () => {
       });
     });
   }
+});
+
+// ── parseSandboxNetPolicy ─────────────────────────────────────────────────
+
+describe('parseSandboxNetPolicy', () => {
+  const OLD_ENV = process.env;
+
+  beforeEach(() => {
+    process.env = { ...OLD_ENV };
+  });
+
+  afterEach(() => {
+    process.env = OLD_ENV;
+  });
+
+  it('returns "unrestricted" when AFK_BASH_SANDBOX_NET is unset', () => {
+    delete process.env['AFK_BASH_SANDBOX_NET']; // audit-env-access: allow — test env mutation
+    expect(parseSandboxNetPolicy()).toBe('unrestricted');
+  });
+
+  it('returns "unrestricted" when AFK_BASH_SANDBOX_NET is empty string', () => {
+    process.env['AFK_BASH_SANDBOX_NET'] = ''; // audit-env-access: allow — test env mutation
+    expect(parseSandboxNetPolicy()).toBe('unrestricted');
+  });
+
+  it('returns "off" when AFK_BASH_SANDBOX_NET is "off"', () => {
+    process.env['AFK_BASH_SANDBOX_NET'] = 'off'; // audit-env-access: allow — test env mutation
+    expect(parseSandboxNetPolicy()).toBe('off');
+  });
+
+  it('returns "off" case-insensitively', () => {
+    process.env['AFK_BASH_SANDBOX_NET'] = 'OFF'; // audit-env-access: allow — test env mutation
+    expect(parseSandboxNetPolicy()).toBe('off');
+  });
+
+  it('throws on unrecognised value', () => {
+    process.env['AFK_BASH_SANDBOX_NET'] = 'allow'; // audit-env-access: allow — test env mutation
+    expect(() => parseSandboxNetPolicy()).toThrow(/not a recognised network policy/);
+  });
+
+  it('error message names the bad value and says "off" is accepted', () => {
+    process.env['AFK_BASH_SANDBOX_NET'] = 'deny'; // audit-env-access: allow — test env mutation
+    expect(() => parseSandboxNetPolicy()).toThrow(/off/);
+  });
+});
+
+// ── Network policy — macOS profile ───────────────────────────────────────
+
+describe('buildSandboxedCommand — darwin network policy', () => {
+  it('profile contains (allow network*) when netPolicy is unrestricted (default)', () => {
+    withPlatform('darwin', () => {
+      const result = buildSandboxedCommand('ls', 'workspace-write', '/work');
+      const profile = result.args[1] as string;
+      expect(profile).toContain('(allow network*)');
+      expect(profile).not.toContain('(deny network*)');
+    });
+  });
+
+  it('profile contains (deny network*) when netPolicy is off', () => {
+    withPlatform('darwin', () => {
+      const result = buildSandboxedCommand('ls', 'workspace-write', '/work', '/tmp', 'off');
+      const profile = result.args[1] as string;
+      expect(profile).toContain('(deny network*)');
+      expect(profile).not.toContain('(allow network*)');
+    });
+  });
+
+  it('net=off applies to read-only policy too', () => {
+    withPlatform('darwin', () => {
+      const result = buildSandboxedCommand('cat file', 'read-only', '/work', '/tmp', 'off');
+      const profile = result.args[1] as string;
+      expect(profile).toContain('(deny network*)');
+    });
+  });
+
+  it('net=off deny rule appears after (allow default) so it overrides it', () => {
+    withPlatform('darwin', () => {
+      const result = buildSandboxedCommand('ls', 'workspace-write', '/work', '/tmp', 'off');
+      const profile = result.args[1] as string;
+      const allowDefaultIdx = profile.indexOf('(allow default)');
+      const denyNetIdx = profile.indexOf('(deny network*)');
+      expect(allowDefaultIdx).toBeGreaterThan(-1);
+      expect(denyNetIdx).toBeGreaterThan(allowDefaultIdx);
+    });
+  });
+});
+
+// ── Network policy — Linux bwrap args ────────────────────────────────────
+
+describe('buildSandboxedCommand — linux network policy', () => {
+  afterEach(() => {
+    _resetBwrapCacheForTests();
+  });
+
+  it('bwrap args do NOT contain --unshare-net when netPolicy is unrestricted (default)', () => {
+    withPlatform('linux', () => {
+      _resetBwrapCacheForTests();
+      try {
+        const result = buildSandboxedCommand('ls', 'workspace-write', '/work', '/synthetic-disjoint-temp');
+        expect(result.args).not.toContain('--unshare-net');
+      } catch (err: unknown) {
+        if (err instanceof Error && err.message.includes('no sandbox mechanism')) return;
+        throw err;
+      }
+    });
+  });
+
+  it('bwrap args contain --unshare-net when netPolicy is off', () => {
+    withPlatform('linux', () => {
+      _resetBwrapCacheForTests();
+      try {
+        const result = buildSandboxedCommand('ls', 'workspace-write', '/work', '/synthetic-disjoint-temp', 'off');
+        expect(result.args).toContain('--unshare-net');
+      } catch (err: unknown) {
+        if (err instanceof Error && err.message.includes('no sandbox mechanism')) return;
+        throw err;
+      }
+    });
+  });
+
+  it('--unshare-net also applies for read-only policy', () => {
+    withPlatform('linux', () => {
+      _forceBwrapUnavailableForTests();
+      // We can only check the arg is passed when bwrap is available;
+      // when unavailable the error fires before arg construction.
+      // Test via the security.test mock path instead (covered there).
+      _resetBwrapCacheForTests();
+      try {
+        const result = buildSandboxedCommand('cat file', 'read-only', '/work', '/tmp', 'off');
+        expect(result.args).toContain('--unshare-net');
+      } catch (err: unknown) {
+        if (err instanceof Error && err.message.includes('no sandbox mechanism')) return;
+        throw err;
+      }
+    });
+  });
 });

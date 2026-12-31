@@ -40,7 +40,7 @@ export const SANDBOX_ENV_REGISTRY = [
       'The complete write-denylist floor (including relocated AFK paths and ' +
       'custom entries) remains protected; Linux refuses grants overlapping ' +
       'protected paths in either direction, including symlink aliases and absent leaves. ' +
-      'Network is unrestricted by default.\n' +
+      'Network is unrestricted by default (see AFK_BASH_SANDBOX_NET).\n' +
       '  read-only        – deny regular-file writes everywhere; narrow standard ' +
       'device IO remains available for process/git functionality.\n' +
       '  off              – disable the sandbox even if a parent session ' +
@@ -50,12 +50,12 @@ export const SANDBOX_ENV_REGISTRY = [
       'no Landlock fallback. Windows and unsupported platforms refuse the spawn. ' +
       'Background bash spawning (run_in_background) is covered via the same ' +
       'mechanism: the sandbox policy is applied at process-launcher level when ' +
-      'this variable is set. Reads and network access ' +
-      'are not restricted. This is not a VM boundary: pre-existing hardlinks, ' +
-      'bind-mount aliases and concurrent host topology changes are not covered. ' +
-      'When explicitly set but the sandbox mechanism is unavailable, the ' +
-      'spawn is REFUSED rather than ' +
-      'silently running unsandboxed (fail-closed). ' +
+      'this variable is set. Network access is unrestricted unless ' +
+      'AFK_BASH_SANDBOX_NET=off is also set. This is not a VM boundary: ' +
+      'pre-existing hardlinks, bind-mount aliases and concurrent host topology ' +
+      'changes are not covered. When explicitly set but the sandbox mechanism is ' +
+      'unavailable, the spawn is REFUSED rather than silently running unsandboxed ' +
+      '(fail-closed). ' +
       'Unset (default): sandbox disabled; existing string-based path guards ' +
       'remain active. Do not set this to make security claims before measuring ' +
       'real-world soak data — the string guards remain the primary line for ' +
@@ -63,6 +63,29 @@ export const SANDBOX_ENV_REGISTRY = [
     type: 'string',
     required: false,
     example: 'workspace-write',
+    category: 'misc',
+  },
+  {
+    name: 'AFK_BASH_SANDBOX_NET',
+    description:
+      'Opt-in network-access policy for the OS-level bash sandbox. ' +
+      'Only takes effect when AFK_BASH_SANDBOX is set to a value other than "off". ' +
+      'Accepted values:\n' +
+      '  off  – deny all outbound and inbound network access inside the sandbox. ' +
+      'On macOS this removes the (allow network*) rule from the sandbox-exec ' +
+      'SBPL profile. On Linux this adds --unshare-net to the bwrap invocation, ' +
+      'which places the child in a private network namespace with no interfaces ' +
+      'except the loopback. ' +
+      'If AFK_BASH_SANDBOX_NET=off is set but AFK_BASH_SANDBOX is unset or "off", ' +
+      'the setting is silently ignored (no sandbox = no network restriction to apply). ' +
+      'If AFK_BASH_SANDBOX_NET=off is set and the sandbox mechanism is unavailable ' +
+      '(e.g. bwrap not installed on Linux), the spawn is REFUSED rather than ' +
+      'silently running with unrestricted network access (fail-closed). ' +
+      'No allowlist: the only accepted non-default value is "off". ' +
+      'Unset (default): network access is unrestricted inside the sandbox.',
+    type: 'string',
+    required: false,
+    example: 'off',
     category: 'misc',
   },
 ] as const satisfies readonly EnvVarMeta[];
