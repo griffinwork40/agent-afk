@@ -513,9 +513,9 @@ describe('image_generate handler', () => {
     _resetWriteDenylistCacheForTests();
 
     const homeDir = os.homedir();
-    const denyTarget = path.join(homeDir, '.ssh', 'injected.png');
+    const denyTarget = path.join(homeDir, '.gnupg', 'injected.png');
     const linkPath = path.join(tmpDir!, 'denylink.png');
-    // Dangling symlink pointing at a denylisted path (~/.ssh/).
+    // Dangling symlink pointing at a denylisted path (~/.gnupg/).
     fsSync.symlinkSync(denyTarget, linkPath);
 
     const fetchFn = vi.fn().mockResolvedValue(makeOkResponse(TINY_PNG_B64));

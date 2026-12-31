@@ -17,7 +17,7 @@
  * Invariant (what this does NOT relax): the scratch allowance is a containment
  * verdict only. The credential write-denylist (`write-denylist.ts`) still runs
  * after containment in every write handler, and the candidate path is compared
- * AFTER realpath resolution, so `/tmp/x -> ~/.ssh` resolves to `~/.ssh/...`,
+ * AFTER realpath resolution, so `/tmp/x -> ~/.aws` resolves to `~/.aws/...`,
  * which is not under a scratch root and stays denied. Dangling links are
  * re-checked against their target by `assertWriteTargetContained`.
  *

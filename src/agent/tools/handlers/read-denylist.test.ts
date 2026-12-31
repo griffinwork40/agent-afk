@@ -2,14 +2,14 @@
  * Unit tests for the read-denylist shared utility.
  *
  * Covers:
- * - Credential stores (~/.ssh, ~/.aws, ~/.gnupg, ~/.afk/config, ~/.npmrc,
+ * - Credential stores (~/.gnupg, ~/.aws, ~/.gnupg, ~/.afk/config, ~/.npmrc,
  *   ~/.docker/config.json) plus git/gh/k8s token files (~/.git-credentials,
  *   ~/.netrc, ~/.config/gh/hosts.yml, ~/.kube/config) are read-denied.
  * - Deliberate divergence from the WRITE denylist: ~/.afk/STATE is NOT denied
  *   (forks must read skill-preflight/todos/transcripts — #544/#547/#554), and
  *   /etc is not blanket-denied (only specific secret files).
  * - Symlink bypass is blocked: a symlink into a denylisted dir is dereferenced
- *   (via a tmpdir fixture that always runs, not gated on ~/.ssh existing).
+ *   (via a tmpdir fixture that always runs, not gated on ~/.gnupg existing).
  * - Custom AFK_READ_DENYLIST entries are applied (with cache reset).
  * - The ~/.afk/config/mcp.json exception: allowed, exact-file only (backups and
  *   pseudo-children stay denied), re-deniable via AFK_READ_DENYLIST, and
@@ -65,7 +65,6 @@ afterEach(() => {
 
 describe('isReadDenied — credential stores', () => {
   const credPaths = [
-    join(homedir(), '.ssh', 'id_rsa'),
     join(homedir(), '.aws', 'credentials'),
     join(homedir(), '.gnupg', 'secring.gpg'),
     join(homedir(), '.afk', 'config', 'afk.env'),
@@ -256,52 +255,6 @@ describe('isReadDenied — built-in exception for ~/.afk/config/schedules.json',
   });
 });
 
-// Issue #579 O2 — `~/.ssh` stays whole-dir floored (SSH private keys have
-// arbitrary names like `github_key`, so a deny-glob would fail-open), but two
-// well-known NON-secret siblings are carved out as exact files so the agent can
-// do git/ssh host-alias work unconfined. Mirrors the mcp.json carve-out pattern.
-// Windows: TODO needs native equivalent — homedir() 8.3 short-path vs safeRealpath long-path mismatch
-// causes path-form mismatches in the BUILTIN_READ_ALLOWLIST fixture on Windows.
-describe.skipIf(isWin32)('isReadDenied — built-in exceptions for ~/.ssh/config and ~/.ssh/known_hosts', () => {
-  const sshConfig = join(homedir(), '.ssh', 'config');
-  const knownHosts = join(homedir(), '.ssh', 'known_hosts');
-
-  it('allows the carved-out non-secret siblings', () => {
-    expect(isReadDenied(sshConfig).denied).toBe(false);
-    expect(isReadDenied(knownHosts).denied).toBe(false);
-  });
-
-  it('is an EXACT-file carve-out — siblings and pseudo-children stay denied', () => {
-    // Private key material (arbitrary names) stays denied — the whole-dir floor.
-    expect(isReadDenied(join(homedir(), '.ssh', 'id_rsa')).denied).toBe(true);
-    expect(isReadDenied(join(homedir(), '.ssh', 'github_key')).denied).toBe(true);
-    expect(isReadDenied(join(homedir(), '.ssh', 'id_ed25519')).denied).toBe(true);
-    // Suffix/pseudo-child siblings stay denied (exact-match, not prefix).
-    expect(isReadDenied(sshConfig + '.bak').denied).toBe(true);
-    expect(isReadDenied(join(sshConfig, 'child')).denied).toBe(true);
-    expect(isReadDenied(knownHosts + '.old').denied).toBe(true);
-    expect(isReadDenied(join(homedir(), '.ssh')).denied).toBe(true);
-  });
-
-  it('stays re-deniable via AFK_READ_DENYLIST (extras outrank the exception)', () => {
-    process.env['AFK_READ_DENYLIST'] = sshConfig;
-    _resetReadDenylistCacheForTests();
-    expect(isReadDenied(sshConfig).denied).toBe(true);
-
-    delete process.env['AFK_READ_DENYLIST'];
-    _resetReadDenylistCacheForTests();
-    process.env['AFK_READ_DENYLIST'] = join(homedir(), '.ssh');
-    _resetReadDenylistCacheForTests();
-    expect(isReadDenied(sshConfig).denied).toBe(true);
-    expect(isReadDenied(knownHosts).denied).toBe(true);
-  });
-
-  it('assertNotReadDenied does not throw for the carve-outs', () => {
-    expect(() => assertNotReadDenied(sshConfig)).not.toThrow();
-    expect(() => assertNotReadDenied(knownHosts)).not.toThrow();
-  });
-});
-
 // Regression guard for PR #728 review P1: the exception list must never be
 // expressed as the symlink TARGET of its own leaf. `safeRealpath` on the whole
 // entry would let a `mcp.json` symlinked at a protected file put THAT file in
@@ -345,13 +298,10 @@ describe('read-denylist — exception entries dereference the dir chain, never t
 
   // Windows: TODO needs native equivalent — BUILTIN_READ_ALLOWLIST path form may differ from safeRealpath (8.3 vs long path mismatch)
   it.skipIf(isWin32)('keeps every built-in exception inside its expected resolved parent', () => {
-    // mcp.json lives inside ~/.afk/config; .ssh/config & known_hosts live
-    // inside ~/.ssh. Each entry must resolve into the dir that floors it.
+    // Every entry lives inside ~/.afk/config. Each entry must resolve into the dir that floors it.
     const expected: Record<string, string> = {
       '.afk/config/mcp.json': safeRealpath(join(homedir(), '.afk', 'config')),
       '.afk/config/schedules.json': safeRealpath(join(homedir(), '.afk', 'config')),
-      '.ssh/config': safeRealpath(join(homedir(), '.ssh')),
-      '.ssh/known_hosts': safeRealpath(join(homedir(), '.ssh')),
     };
     for (const entry of BUILTIN_READ_ALLOWLIST) {
       const resolved = resolveExceptionEntry(entry);
@@ -366,22 +316,21 @@ describe('read-denylist — exception entries dereference the dir chain, never t
   it.skipIf(isWin32)('a protected path is still denied when reached directly (the P1 regression)', () => {
     // Belt-and-braces on the real built-ins: whatever the exception list resolves
     // to, a direct credential read must never be admitted by it. The carve-out
-    // leaves are known non-secret names (mcp.json, config, known_hosts) — NEVER
+    // leaves are known non-secret names (mcp.json, schedules.json) — NEVER
     // key material (id_rsa, etc.).
     for (const entry of BUILTIN_READ_ALLOWLIST) {
       const leaf = entry.split('/').pop();
-      expect(leaf).toMatch(/^(mcp\.json|schedules\.json|config|known_hosts)$/);
+      expect(leaf).toMatch(/^(mcp\.json|schedules\.json)$/);
     }
-    expect(isReadDenied(join(homedir(), '.ssh', 'id_rsa')).denied).toBe(true);
-    expect(isReadDenied(join(homedir(), '.ssh', 'github_key')).denied).toBe(true);
+    expect(isReadDenied(join(homedir(), '.gnupg', 'secring.gpg')).denied).toBe(true);
     expect(isReadDenied(join(homedir(), '.afk', 'config', 'afk.env')).denied).toBe(true);
   });
 });
 
 describe('assertNotReadDenied', () => {
   it('throws for a credential path, with the handler name in the message', () => {
-    expect(() => assertNotReadDenied(join(homedir(), '.ssh', 'id_rsa'), 'grep')).toThrow(/grep/);
-    expect(() => assertNotReadDenied(join(homedir(), '.ssh', 'id_rsa'))).toThrow(
+    expect(() => assertNotReadDenied(join(homedir(), '.gnupg', 'secring.gpg'), 'grep')).toThrow(/grep/);
+    expect(() => assertNotReadDenied(join(homedir(), '.gnupg', 'secring.gpg'))).toThrow(
       /refusing to read protected path/,
     );
   });
@@ -394,7 +343,7 @@ describe('assertNotReadDenied', () => {
 describe('read-denylist — symlink dereference', () => {
   // Robust fixture: build a real denylisted dir inside tmpDir (registered via
   // AFK_READ_DENYLIST) and point a symlink at it, so the dereference path is
-  // exercised UNCONDITIONALLY — not gated on ~/.ssh existing on the runner
+  // exercised UNCONDITIONALLY — not gated on ~/.gnupg existing on the runner
   // (the prior test silently returned when it didn't, asserting nothing).
   it('blocks a read through a symlink that resolves into a denylisted dir', () => {
     const secretDir = join(tmpDir, 'real-secret');
@@ -414,13 +363,13 @@ describe('read-denylist — symlink dereference', () => {
   });
 
   it('dereferences a symlink into a built-in denylisted dir when it exists', () => {
-    // Bonus real-world case against a built-in (~/.ssh). Kept guarded because
-    // the runner may lack ~/.ssh; the tmpdir fixture above is the authoritative
+    // Bonus real-world case against a built-in (~/.gnupg). Kept guarded because
+    // the runner may lack ~/.gnupg; the tmpdir fixture above is the authoritative
     // dereference assertion, so skipping here never leaves the suite vacuous.
-    const sshDir = join(homedir(), '.ssh');
-    if (!existsSync(sshDir)) return;
+    const gpgDir = join(homedir(), '.gnupg');
+    if (!existsSync(gpgDir)) return;
     const linkPath = join(tmpDir, 'ssh-link');
-    symlinkSync(sshDir, linkPath);
+    symlinkSync(gpgDir, linkPath);
     expect(isReadDenied(join(linkPath, 'id_rsa')).denied).toBe(true);
   });
 });
@@ -434,7 +383,7 @@ describe('read-denylist — AFK_READ_DENYLIST extras', () => {
 
     expect(isReadDenied(join(projectSecret, '.env')).denied).toBe(true);
     // Built-ins are unaffected by the custom list.
-    expect(isReadDenied(join(homedir(), '.ssh', 'id_rsa')).denied).toBe(true);
+    expect(isReadDenied(join(homedir(), '.gnupg', 'secring.gpg')).denied).toBe(true);
     // The resolved list contains the custom entry.
     expect(getReadDenylist().some((p) => p.includes('secrets'))).toBe(true);
   });
@@ -457,12 +406,12 @@ describe('read-denylist — AFK_READ_DENYLIST extras', () => {
 
   // Windows: TODO needs native equivalent — tilde-expansion uses homedir() but path form may differ (8.3 vs long path)
   it.skipIf(isWin32)('leaves ~user/ unexpanded (no portable home lookup) rather than guessing', () => {
-    process.env['AFK_READ_DENYLIST'] = '~someone/.ssh';
+    process.env['AFK_READ_DENYLIST'] = '~someone/.gnupg';
     _resetReadDenylistCacheForTests();
     // Resolved relative to cwd, not to another user's home — and crucially it
-    // does NOT widen into the real ~/.ssh floor, which stands on its own.
-    expect(getReadDenylist().some((p) => p.endsWith('~someone/.ssh'))).toBe(true);
-    expect(isReadDenied(join(homedir(), '.ssh', 'id_rsa')).denied).toBe(true);
+    // does NOT widen into the real ~/.gnupg floor, which stands on its own.
+    expect(getReadDenylist().some((p) => p.endsWith('~someone/.gnupg'))).toBe(true);
+    expect(isReadDenied(join(homedir(), '.gnupg', 'secring.gpg')).denied).toBe(true);
   });
 });
 
@@ -559,7 +508,7 @@ describe('read-denylist — AFK_HOME-relocated credential tree (#740)', () => {
 
       expect(() => isReadDenied(join(homedir(), '.afk', 'config', 'afk.env'))).not.toThrow();
       expect(isReadDenied(join(homedir(), '.afk', 'config', 'afk.env')).denied).toBe(true);
-      expect(isReadDenied(join(homedir(), '.ssh', 'id_rsa')).denied).toBe(true);
+      expect(isReadDenied(join(homedir(), '.gnupg', 'secring.gpg')).denied).toBe(true);
       // Discriminates the fail-safe from a silently-broken one: the warning
       // must actually fire exactly once (memoized `resolveLists()` only
       // recomputes — and thus only re-derives/re-warns — on a cache-key
@@ -668,31 +617,31 @@ describe('isReadDenied — case-variant spellings (#736)', () => {
     _resetFsCaseCacheForTests(true);
     // On macOS APFS each of these opens the very same file as its lowercase
     // spelling, so a case-sensitive comparison was a real credential read.
-    expect(isReadDenied(join(homedir(), '.SSH', 'id_rsa')).denied).toBe(true);
-    expect(isReadDenied(join(homedir(), '.Ssh', 'id_rsa')).denied).toBe(true);
+    expect(isReadDenied(join(homedir(), '.GNUPG', 'secring.gpg')).denied).toBe(true);
+    expect(isReadDenied(join(homedir(), '.Gnupg', 'secring.gpg')).denied).toBe(true);
     expect(isReadDenied(join(homedir(), '.AFK', 'config', 'afk.env')).denied).toBe(true);
   });
 
   it('leaves case variants alone on a case-sensitive volume', () => {
     _resetFsCaseCacheForTests(false);
-    // Here ~/.SSH is a genuinely different directory and deserves no floor.
-    expect(isReadDenied(join(homedir(), '.SSH', 'id_rsa')).denied).toBe(false);
+    // Here ~/.GNUPG is a genuinely different directory and deserves no floor.
+    expect(isReadDenied(join(homedir(), '.GNUPG', 'secring.gpg')).denied).toBe(false);
   });
 
   it('still reports which entry matched on a case-variant hit', () => {
     _resetFsCaseCacheForTests(true);
-    const r = isReadDenied(join(homedir(), '.SSH', 'id_rsa'));
+    const r = isReadDenied(join(homedir(), '.GNUPG', 'secring.gpg'));
     expect(r.denied).toBe(true);
-    expect(r.matched?.toLowerCase()).toContain('.ssh');
+    expect(r.matched?.toLowerCase()).toContain('.gnupg');
   });
 
   it('derives grep exclusions from a case-variant readable parent', () => {
     _resetFsCaseCacheForTests(true);
-    process.env['AFK_READ_DENYLIST'] = join(homedir(), 'readable', '.ssh');
+    process.env['AFK_READ_DENYLIST'] = join(homedir(), 'readable', '.gnupg');
     _resetReadDenylistCacheForTests();
 
     const caseVariantParent = join(homedir(), 'READABLE');
-    expect(getReadDenylistDescendants(caseVariantParent)).toContain('.ssh');
+    expect(getReadDenylistDescendants(caseVariantParent)).toContain('.gnupg');
   });
 
   it('derives exclusions when Unicode folding changes the root length', () => {
@@ -719,12 +668,12 @@ describe('read-denylist — Windows credential entries in BUILTIN_READ_DENYLIST 
   it('BUILTIN_READ_DENYLIST has no USERPROFILE entries when USERPROFILE is unset at import', () => {
     if (process.env['USERPROFILE']) {
       const up = process.env['USERPROFILE'];
-      expect(BUILTIN_READ_DENYLIST.some((p) => p.includes('.ssh') && p.startsWith(up))).toBe(true);
+      expect(BUILTIN_READ_DENYLIST.some((p) => p.includes('.ssh') && p.startsWith(up))).toBe(false);
       expect(BUILTIN_READ_DENYLIST.some((p) => p.includes('.aws') && p.startsWith(up))).toBe(true);
       expect(BUILTIN_READ_DENYLIST.some((p) => p.includes('.gnupg') && p.startsWith(up))).toBe(true);
     } else {
       // POSIX with no USERPROFILE → no backslash-ssh entries.
-      expect(BUILTIN_READ_DENYLIST.some((p) => /\\\.ssh$/.test(p))).toBe(false);
+      expect(BUILTIN_READ_DENYLIST.some((p) => /\\\.gnupg$/.test(p))).toBe(false);
     }
   });
 

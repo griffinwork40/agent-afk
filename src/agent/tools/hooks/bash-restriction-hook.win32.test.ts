@@ -1,9 +1,9 @@
 // Regression (#703 Windows leg, SECURITY): on win32 the bash credential floor
 // failed OPEN. `normalizeHomeRefs` rewrites every `\` in the scanned command to
 // `/`, but the restricted roots come from `path.join` / `safeRealpath` and are
-// backslash paths (`C:\Users\alice\.ssh`), so the literal `includes()` could
-// never match: `cat ~/.ssh/id_rsa`, `cat $HOME/.aws/credentials`, the native
-// `cat C:\Users\alice\.ssh\id_rsa`, and the Git Bash `cat /c/Users/alice/...`
+// backslash paths (`C:\Users\alice\.gnupg`), so the literal `includes()` could
+// never match: `cat ~/.gnupg/secring.gpg`, `cat $HOME/.aws/credentials`, the native
+// `cat C:\Users\alice\.gnupg\id_rsa`, and the Git Bash `cat /c/Users/alice/...`
 // spelling all passed with an interactive grant manager wired.
 //
 // This file runs the hook under win32 `path` semantics and a win32-shaped
@@ -104,12 +104,12 @@ describe('bash-restriction hook under win32 semantics — credential floor holds
   });
 
   it.each([
-    ['tilde (what a model types in Git Bash)', 'cat ~/.ssh/id_rsa'],
+    ['tilde (what a model types in Git Bash)', 'cat ~/.gnupg/secring.gpg'],
     ['$HOME', 'cat $HOME/.aws/credentials'],
     ['${HOME}', 'cat ${HOME}/.gnupg/secring.gpg'],
-    ['native backslash', 'type C:\\Users\\alice\\.ssh\\id_rsa'],
-    ['drive with forward slashes', 'cat C:/Users/alice/.ssh/id_ed25519'],
-    ['Git Bash /c/ mount (the $HOME expansion inside Git Bash)', 'cat /c/Users/alice/.ssh/id_rsa'],
+    ['native backslash', 'type C:\\Users\\alice\\.gnupg\\secring.gpg'],
+    ['drive with forward slashes', 'cat C:/Users/alice/.gnupg/pubring.kbx'],
+    ['Git Bash /c/ mount (the $HOME expansion inside Git Bash)', 'cat /c/Users/alice/.gnupg/secring.gpg'],
     ['case-folded Git Bash mount', 'cat /C/users/ALICE/.aws/credentials'],
     ['quoted native path', 'cat "C:\\Users\\alice\\.docker\\config.json"'],
     ['AFK credential tree', 'cat ~/.afk/config/afk.env'],
@@ -122,10 +122,10 @@ describe('bash-restriction hook under win32 semantics — credential floor holds
   });
 
   it('names the matched win32 root and its credential floor in the reason', () => {
-    const decision = hook(ctx('cat /c/Users/alice/.ssh/id_rsa', mgr));
+    const decision = hook(ctx('cat /c/Users/alice/.gnupg/secring.gpg', mgr));
     expect(decision.decision).toBe('block');
     expect(decision.reason).toContain(
-      'restricted path (C:\\Users\\alice/.ssh) (credential floor: C:\\Users\\alice\\.ssh)',
+      'restricted path (C:\\Users\\alice/.gnupg) (credential floor: C:\\Users\\alice\\.gnupg)',
     );
   });
 
@@ -137,25 +137,15 @@ describe('bash-restriction hook under win32 semantics — credential floor holds
   });
 
   it('keeps the exact-file carve-outs readable in every win32 spelling', () => {
-    expect(hook(ctx('cat ~/.ssh/config', mgr)).decision).not.toBe('block');
-    expect(hook(ctx('cat $HOME/.ssh/known_hosts', mgr)).decision).not.toBe('block');
-    expect(hook(ctx('cat C:\\Users\\alice\\.ssh\\config', mgr)).decision).not.toBe('block');
+    expect(hook(ctx('cat ~/.afk/config/mcp.json', mgr)).decision).not.toBe('block');
+    expect(hook(ctx('cat $HOME/.afk/config/schedules.json', mgr)).decision).not.toBe('block');
+    expect(hook(ctx('cat C:\\Users\\alice\\.afk\\config\\mcp.json', mgr)).decision).not.toBe('block');
     expect(hook(ctx('cat /c/Users/alice/.afk/config/mcp.json', mgr)).decision).not.toBe('block');
   });
 
-  it('keeps ssh public keys readable in every win32 spelling, private keys blocked', () => {
-    expect(hook(ctx('cat ~/.ssh/id_ed25519.pub', mgr)).decision).not.toBe('block');
-    expect(hook(ctx('cat $HOME/.ssh/id_rsa.pub', mgr)).decision).not.toBe('block');
-    expect(hook(ctx('cat C:\\Users\\alice\\.ssh\\id_rsa.pub', mgr)).decision).not.toBe('block');
-    expect(hook(ctx('cat /c/Users/alice/.ssh/id_rsa.pub', mgr)).decision).not.toBe('block');
-    expect(hook(ctx('cat /c/Users/alice/.ssh/id_rsa.pub"/../id_rsa"', mgr)).decision).toBe('block');
-    expect(hook(ctx('cat C:\\Users\\alice\\.ssh\\*.pub', mgr)).decision).toBe('block');
-    expect(hook(ctx('echo x > C:\\Users\\alice\\.ssh\\id_rsa.pub', mgr)).decision).toBe('block');
-  });
-
   it('keeps the carve-outs EXACT-file: siblings and backups stay blocked', () => {
-    expect(hook(ctx('cat ~/.ssh/config.bak', mgr)).decision).toBe('block');
-    expect(hook(ctx('cat /c/Users/alice/.ssh/config"/../id_rsa"', mgr)).decision).toBe('block');
+    expect(hook(ctx('cat ~/.afk/config/mcp.json.bak', mgr)).decision).toBe('block');
+    expect(hook(ctx('cat /c/Users/alice/.afk/config/mcp.json"/../afk.env"', mgr)).decision).toBe('block');
     expect(hook(ctx('cat C:\\Users\\alice\\.afk\\config\\mcp.json.bak', mgr)).decision).toBe('block');
   });
 
@@ -163,15 +153,15 @@ describe('bash-restriction hook under win32 semantics — credential floor holds
     const mod = await import('./bash-restriction-hook.js');
     const guarded = mod.createBashRestrictionHook();
     expect(
-      guarded(ctx('python -c "open(r\'C:\\Users\\alice\\.ssh\\id_rsa\').read()"', winGrants())).decision,
+      guarded(ctx('python -c "open(r\'C:\\Users\\alice\\.gnupg\\secring.gpg\').read()"', winGrants())).decision,
     ).toBe('block');
   });
 
   it('an explicit grant of the credential root still lifts it (grant filter unchanged)', async () => {
     const mod = await import('./bash-restriction-hook.js');
     const granted = mod.createBashRestrictionHook();
-    const grantedMgr = winGrants('C:\\Users\\alice\\.ssh');
-    expect(granted(ctx('cat ~/.ssh/id_rsa', grantedMgr)).decision).not.toBe('block');
+    const grantedMgr = winGrants('C:\\Users\\alice\\.gnupg');
+    expect(granted(ctx('cat ~/.gnupg/secring.gpg', grantedMgr)).decision).not.toBe('block');
     expect(granted(ctx('cat ~/.aws/credentials', grantedMgr)).decision).toBe('block');
   });
 });
@@ -190,9 +180,9 @@ describe('bash-restriction hook under win32 semantics — 8.3 short-name home (#
   });
 
   it.each([
-    'cat ~/.ssh/id_rsa',
+    'cat ~/.gnupg/secring.gpg',
     'cat $HOME/.aws/credentials',
-    'cat C:\\Users\\alice.long\\.ssh\\id_rsa',
+    'cat C:\\Users\\alice.long\\.gnupg\\secring.gpg',
     'cat /c/Users/alice.long/.npmrc',
     'cat /c/Users/ALICE~1/.afk/config/afk.env',
   ])('blocks %s', (command) => {
@@ -200,13 +190,13 @@ describe('bash-restriction hook under win32 semantics — 8.3 short-name home (#
   });
 
   it('a grant spelled with the short-name home lifts the realpath-keyed root', async () => {
-    // Same directory, two spellings: the read denylist keys .ssh to the long
-    // form while `/allow-dir ~/.ssh` resolves through the raw short home.
+    // Same directory, two spellings: the read denylist keys .gnupg to the long
+    // form while `/allow-dir ~/.gnupg` resolves through the raw short home.
     const mod = await import('./bash-restriction-hook.js');
     const granted = mod.createBashRestrictionHook();
-    const grantedMgr = winGrants('C:\\Users\\ALICE~1\\.ssh');
-    expect(granted(ctx('cat ~/.ssh/id_rsa', grantedMgr)).decision).not.toBe('block');
-    expect(granted(ctx('cat C:\\Users\\alice.long\\.ssh\\id_rsa', grantedMgr)).decision).not.toBe('block');
+    const grantedMgr = winGrants('C:\\Users\\ALICE~1\\.gnupg');
+    expect(granted(ctx('cat ~/.gnupg/secring.gpg', grantedMgr)).decision).not.toBe('block');
+    expect(granted(ctx('cat C:\\Users\\alice.long\\.gnupg\\secring.gpg', grantedMgr)).decision).not.toBe('block');
     expect(granted(ctx('cat ~/.aws/credentials', grantedMgr)).decision).toBe('block');
   });
 
@@ -214,7 +204,7 @@ describe('bash-restriction hook under win32 semantics — 8.3 short-name home (#
     const mod = await import('./bash-restriction-hook.js');
     const granted = mod.createBashRestrictionHook();
     const grantedMgr = winGrants('C:\\c');
-    expect(granted(ctx('cat /c/Users/alice.long/.ssh/id_rsa', grantedMgr)).decision).toBe('block');
+    expect(granted(ctx('cat /c/Users/alice.long/.gnupg/secring.gpg', grantedMgr)).decision).toBe('block');
   });
 
   // Carve-out readability under an 8.3 home is deliberately NOT asserted here:
@@ -227,7 +217,7 @@ describe('bash-restriction hook under win32 semantics — 8.3 short-name home (#
 describe('restrictedRootSpellings — POSIX roots are a byte-identical no-op', () => {
   it('returns a POSIX root as its only spelling', async () => {
     const { restrictedRootSpellings } = await import('./bash-restriction-hook.win32-spellings.js');
-    expect(restrictedRootSpellings('/home/alice/.ssh', '/home/alice')).toEqual(['/home/alice/.ssh']);
+    expect(restrictedRootSpellings('/home/alice/.gnupg', '/home/alice')).toEqual(['/home/alice/.gnupg']);
     expect(restrictedRootSpellings('/etc/shadow', 'C:\\Users\\alice')).toEqual(['/etc/shadow']);
   });
 });

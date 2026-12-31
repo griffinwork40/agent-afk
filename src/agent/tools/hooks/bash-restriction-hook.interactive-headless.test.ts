@@ -97,11 +97,11 @@ describe('selectRestrictedSubstrings: interactive path (GM defined, headless=fal
     expect(result.length).toBeLessThan(floor.length);
   });
 
-  it('contains ~/.ssh when narrow grants do not cover it', () => {
+  it('contains ~/.gnupg when narrow grants do not cover it', () => {
     const gm = narrowGM();
     const result = selectRestrictedSubstrings(gm, false, deriveRestrictedSubstrings, headlessFloor);
-    const sshRoot = resolve(HOME, '.ssh');
-    expect(result.some((r) => r === sshRoot || r.startsWith(sshRoot))).toBe(true);
+    const gpgRoot = resolve(HOME, '.gnupg');
+    expect(result.some((r) => r === gpgRoot || r.startsWith(gpgRoot))).toBe(true);
   });
 });
 
@@ -165,36 +165,36 @@ describe('selectRestrictedSubstrings: no grant manager (undefined)', () => {
 describe('createBashRestrictionHook: callback wiring (deriveRestrictedSubstrings vs headlessRestrictedSubstrings)', () => {
   /**
    * With home-anchored grants on an interactive surface, deriveRestrictedSubstrings
-   * drops all home-relative credential roots (e.g. ~/.ssh). If the factory
+   * drops all home-relative credential roots (e.g. ~/.gnupg). If the factory
    * accidentally passes headlessRestrictedSubstrings as the deriveInteractive
-   * callback, the full unfiltered floor is used instead — ~/.ssh is in the set —
+   * callback, the full unfiltered floor is used instead — ~/.gnupg is in the set —
    * and the command is blocked. This test therefore fails when the two callbacks
    * are swapped in the factory.
    */
   it('allows a home-dir command on interactive surface with home-anchored grants (deriveRestrictedSubstrings grant-filters)', () => {
     const hook = createBashRestrictionHook();
     const gm = homeAnchoredGM();
-    const sshRoot = resolve(HOME, '.ssh');
+    const gpgRoot = resolve(HOME, '.gnupg');
 
-    // Pre-condition: ~/.ssh must be in the unfiltered floor so the test is meaningful.
+    // Pre-condition: ~/.gnupg must be in the unfiltered floor so the test is meaningful.
     const floor = buildSensitiveRootCandidates();
-    expect(floor.some((r) => r === sshRoot || sshRoot.startsWith(r))).toBe(true);
+    expect(floor.some((r) => r === gpgRoot || gpgRoot.startsWith(r))).toBe(true);
 
-    // Pre-condition: home-anchored grants must drop ~/.ssh from the interactive set.
+    // Pre-condition: home-anchored grants must drop ~/.gnupg from the interactive set.
     const interactive = deriveRestrictedSubstrings(gm.getGrants());
-    expect(interactive.some((r) => r === sshRoot || sshRoot.startsWith(r))).toBe(false);
+    expect(interactive.some((r) => r === gpgRoot || gpgRoot.startsWith(r))).toBe(false);
 
     // Factory contract: interactive surface (grantManager set, nonInteractive not set)
-    // with home-anchored grants → grant-filtered set → ~/.ssh dropped → not blocked.
+    // with home-anchored grants → grant-filtered set → ~/.gnupg dropped → not blocked.
     const hookCtx: PreToolUseContext = {
       event: 'PreToolUse',
       toolName: 'bash',
-      input: { command: `ls ${sshRoot}` },
+      input: { command: `ls ${gpgRoot}` },
       grantManager: gm,
     };
     const result = hook(hookCtx);
     // If deriveRestrictedSubstrings and headlessRestrictedSubstrings were swapped,
-    // the headless floor (which includes ~/.ssh) would be used here and the decision
+    // the headless floor (which includes ~/.gnupg) would be used here and the decision
     // would be 'block', failing this assertion.
     expect(result.decision).toBeUndefined();
   });

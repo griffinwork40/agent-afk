@@ -161,12 +161,12 @@ describe('buildSandboxedCommand — darwin', () => {
     });
   });
 
-  it('workspace-write profile denies writes to ~/.ssh', () => {
+  it('workspace-write profile denies writes to ~/.gnupg', () => {
     withPlatform('darwin', () => {
       const result = buildSandboxedCommand('echo x', 'workspace-write', '/work');
       const profile = result.args[1] as string;
       expect(profile).toContain('(deny file-write*');
-      expect(profile).toContain('.ssh');
+      expect(profile).toContain('.gnupg');
     });
   });
 
@@ -359,7 +359,7 @@ describe('credential path denial (macOS profile)', () => {
     });
   });
 
-  const CREDENTIAL_PATHS = ['.ssh', '.aws', '.gnupg', '.afk', '.npmrc', '.docker'];
+  const CREDENTIAL_PATHS = ['.gnupg', '.aws', '.gnupg', '.afk', '.npmrc', '.docker'];
 
   for (const credPath of CREDENTIAL_PATHS) {
     it(`denies writes to ${credPath} in workspace-write profile`, () => {

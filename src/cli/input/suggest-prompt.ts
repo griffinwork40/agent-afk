@@ -21,7 +21,7 @@
  */
 
 import { basename } from 'node:path';
-import { buildUserArc, extractOutcome } from './suggest-prompt.context.js';
+import { buildUserArc, excerptHeadTail, extractOutcome } from './suggest-prompt.context.js';
 import type { CompleteFn, CompleteRequest, SuggestContext } from './suggest-types.js';
 import { dropPartialWord, normalizeReply } from './suggest-reply.js';
 
@@ -39,12 +39,12 @@ const MAX_SUGGESTION_CHARS = 120;
 const TRANSCRIPT_BUDGET = 600;
 
 /**
- * Cap on the last-request field. A user who pastes a long log, document, or
+ * Cap on the latest request field. A user who pastes a long log, document, or
  * prompt into the REPL would otherwise send unbounded text to the suggestion
- * model — exceeding its context window, timing out, or incurring unexpected
- * cost. The first ~200 chars carry the intent; the rest is noise.
+ * model. Long text keeps a bounded head and tail so both its initial intent
+ * and any later correction remain visible without sending the whole payload.
  */
-const LAST_REQUEST_CAP = 200;
+const LAST_REQUEST_CAP = 1_000;
 
 /** Recent commands considered in the fallback path. */
 const RECENT_COMMAND_LIMIT = 5;
@@ -70,64 +70,43 @@ const REFUSAL_PREFIXES = [
 
 export function buildPromptSuggestionSystem(): string {
   return (
-    'You suggest the single next thing a developer would type at their terminal ' +
-    'agent prompt. You are given the session arc (what the user has been doing), ' +
-    'their last request, and the outcome (what the agent did). ' +
-    'Infer the most natural next step from the outcome — what would a developer ' +
-    'typically say or tell the agent to do in this situation? ' +
-    'Reply with ONE short imperative instruction and nothing else. ' +
-    'No quotes, no markdown, no preamble, no trailing punctuation. ' +
-    `Keep it under ${MAX_SUGGESTION_CHARS} characters. ` +
-    'If nothing useful follows from the context, reply with an empty string.'
+    'Suggest the next message from the user to the agent. ' +
+    'Use the session arc, last request and outcome to identify what still matters to the user. ' +
+    'Continue an established direction when the next step is clear. If a decision turns on ' +
+    'an assumption, ask what would settle it before committing to an approach. ' +
+    'Do not treat an agent recommendation as user approval or invent extra work. ' +
+    'If the goal is met or no useful followup is clear, return an empty string. ' +
+    'Otherwise write one short question or request in the user’s own style. ' +
+    `Return only that line, under ${MAX_SUGGESTION_CHARS} characters, without quotes or markdown.`
   );
 }
 
 /**
- * Assemble the context payload for an empty-prompt suggestion.
- *
- * Contract: this is a DATA-EGRESS boundary. The returned string is the only
- * session content sent to the suggestion model, which may be a cheaper model at
- * a DIFFERENT endpoint (`baseUrl` override) than the session itself. Everything
- * — cwd, user arc, outcome — before it
- * leaves the process, mirroring the same chokepoint in `suggest.ts`'s
- * `buildUser`.
- *
- * The payload is structured in three layers:
- * 1. **User arc** — all user messages this session, condensed. Shows the
- *    workflow trajectory (what the user has been doing).
- * 2. **Last request** — the user's most recent message in full.
- * 3. **Outcome** — the agent's terminal-state block (Done/Blocked/Asking) or
- *    final paragraph. Shows what actually happened, not the verbose narration.
- *
- * This gives the suggestion model: "the user has been doing X, just asked Y,
- * and the agent finished with Z — what would they type next?"
+ * Contract: the suggestion model may use a different endpoint. Bound the
+ * original goal and recent user messages, latest request and assistant reply
+ * separately. The legacy transcript fallback has its own budget.
  */
 export function buildPromptSuggestionUser(ctx: SuggestContext): string {
   const cwdBase = basename(ctx.cwd) || ctx.cwd;
   const parts: string[] = [`cwd: ${cwdBase}`];
 
   // Layer 1: user arc (workflow trajectory)
-  const arc = buildUserArc(ctx);
+  const userArc = ctx.getUserArc?.() ?? [];
+  const arc = buildUserArc({ ...ctx, getUserArc: () => userArc });
   if (arc.length > 0) parts.push(`session so far: ${arc}`);
 
-  // Layer 2 + 3: last request and outcome (structured extraction)
+  // Layer 2 + 3: latest request and assistant-reply substance/outcome.
   const lastAssistant = ctx.getLastAssistantResponse?.();
   if (lastAssistant !== undefined && lastAssistant.length > 0) {
-    // We have structured access — extract user arc's last entry as the
-    // request, and the terminal-state block as the outcome.
-    const userArc = ctx.getUserArc?.();
-    const lastRequest = userArc?.[userArc.length - 1];
-    if (lastRequest) {
-      const capped =
-        lastRequest.length > LAST_REQUEST_CAP
-          ? lastRequest.slice(0, LAST_REQUEST_CAP) + '…'
-          : lastRequest;
-      parts.push(`last request: ${capped}`);
+    const lastRequest = userArc.at(-1);
+    if (lastRequest?.trim().length) {
+      parts.push(`last request: ${excerptHeadTail(lastRequest.trim(), LAST_REQUEST_CAP)}`);
     }
     const outcome = extractOutcome(lastAssistant);
     if (outcome.length > 0) parts.push(`outcome: ${outcome}`);
   } else {
-    // Fallback: no structured access, use raw transcript tail (legacy path).
+    // Fallback: retain the legacy transcript-tail path when structured context
+    // is unavailable so suggestions still work instead of becoming empty.
     const recent = ctx.getRecentCommands().slice(0, RECENT_COMMAND_LIMIT);
     const transcript = ctx.getTranscriptTail();
     if (recent.length > 0) parts.push(`recent commands: ${recent.join(' | ')}`);

@@ -597,7 +597,7 @@ describe('image_edit handler', () => {
     _resetWriteDenylistCacheForTests();
 
     const homeDir = os.homedir();
-    const denyTarget = path.join(homeDir, '.ssh', 'injected.png');
+    const denyTarget = path.join(homeDir, '.gnupg', 'injected.png');
     const linkPath = path.join(tmpDir!, 'denylink.png');
     fsSync.symlinkSync(denyTarget, linkPath);
 
