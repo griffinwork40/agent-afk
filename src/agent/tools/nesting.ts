@@ -147,6 +147,13 @@ export interface ChildProviderFactoryArgs extends ChildGateArgs {
    * handler alongside workspace_publish / workspace_query.
    */
   subscribeHandler?: import('../tools/types.js').ToolHandler;
+  /**
+   * When true, every `workspace_publish` call from this child prepends the
+   * ground-state unverified prefix to the stored content (#5013 item 4).
+   * Must only be set for ground-state forks — NOT for every read-only skill.
+   * Set by fork-child-config.ts when `skillDispatchName === 'ground-state'`.
+   */
+  isGroundState?: boolean;
 }
 
 /** Minimal session stub for child executors that only need an abort signal. */
@@ -318,7 +325,7 @@ export function createChildProviderFactory(
 ): (args: ChildProviderFactoryArgs) => ModelProvider {
   // The gate is also registered on the factory itself so depth-cap providers
   // and inline skill handlers can reach it (nesting.can-use-tool.ts).
-  return attachChildGate(({ childExecutor, childSkillExecutor, model, allowedTools, readOnlyBash, customTools, subscribeHandler, origin }: ChildProviderFactoryArgs): ModelProvider => {
+  return attachChildGate(({ childExecutor, childSkillExecutor, model, allowedTools, readOnlyBash, customTools, subscribeHandler, origin, isGroundState }: ChildProviderFactoryArgs): ModelProvider => {
     const providerOpts = {
       // A read-only skill's child passes `allowedTools: RECON_ALLOWED_TOOLS`
       // (no write_file/edit_file); everyone else gets the full CHILD_ALLOWED_TOOLS.
@@ -328,11 +335,10 @@ export function createChildProviderFactory(
       // Bash gate (read-only skill child). Forwarded into BOTH provider
       // constructors so the per-query dispatcher blocks mutating shell commands.
       ...(readOnlyBash === true ? { readOnlyBash: true } : {}),
-      // Ground-state workspace guard (#5013 item 4): when this child is a
-      // read-only recon fork (readOnlyBash === true, set for DEFAULT_READ_ONLY_SKILLS
-      // members), tag every workspace_publish entry with the unverified prefix so
-      // siblings cannot mistake ground-state claims for verified findings.
-      ...(readOnlyBash === true ? { isGroundStateSession: true } : {}),
+      // Ground-state workspace guard (#5013 item 4): tag workspace_publish entries
+      // only when the caller explicitly signals this is a ground-state fork.
+      // readOnlyBash is NOT sufficient — it fires for all read-only skills.
+      ...(isGroundState === true ? { isGroundStateSession: true } : {}),
       // State gate: children may call memory_update (target:"fact") but must
       // never write to the state store (state_put/cas/delete). Independent of
       // readOnlyMemory so fact writes remain open while state writes stay closed.
@@ -414,6 +420,11 @@ export function buildReadOnlyReconProvider(
   workspaceStore?: WorkspaceStore,
   // Surface approval gate (nesting.can-use-tool.ts); runs after the allowlist.
   canUseTool?: CanUseTool,
+  // When true, every workspace_publish entry from this provider receives the
+  // ground-state unverified prefix (#5013 item 4). Must only be set for
+  // ground-state forks — NOT for every read-only skill. The caller
+  // (applyCapPathProvider) derives this from skillDispatchName === 'ground-state'.
+  isGroundState = false,
 ): ModelProvider {
   // Materialize the allowlist per call so test/runtime mutation of the shared
   // array doesn't bleed across siblings (mirrors buildPhaseRestrictedProvider).
@@ -426,12 +437,12 @@ export function buildReadOnlyReconProvider(
       readOnlyBash: true,
       readOnlyMemory: true,
       blockDestructiveGit: true,
-      isGroundStateSession: true,
+      ...(isGroundState ? { isGroundStateSession: true } : {}),
       ...(openaiBaseUrl !== undefined ? { baseURL: openaiBaseUrl } : {}),
       ...store,
     });
   }
-  return new AnthropicDirectProvider({ permissions, readOnlyBash: true, readOnlyMemory: true, blockDestructiveGit: true, isGroundStateSession: true, ...store });
+  return new AnthropicDirectProvider({ permissions, readOnlyBash: true, readOnlyMemory: true, blockDestructiveGit: true, ...(isGroundState ? { isGroundStateSession: true } : {}), ...store });
 }
 
 /**
