@@ -28,7 +28,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function setup(seed = 701_000, responseTokens = 100, config: Partial<AgentConfig> = {}) {
+/** A `responseTokens` list drives one user turn per entry. */
+function setup(seed = 701_000, responseTokens: number | number[] = 100, config: Partial<AgentConfig> = {}) {
   const history: JournalMessage[] = ['first', 'second'].flatMap((text): JournalMessage[] => [
     { role: 'user', content: [{ type: 'text', text }] },
     { role: 'assistant', content: [{ type: 'text', text: 'reply' }] },
@@ -37,14 +38,17 @@ function setup(seed = 701_000, responseTokens = 100, config: Partial<AgentConfig
   const hook = vi.spyOn(hookRegistry, 'dispatch');
   const summarize = vi.fn(async () => 'SUMMARY');
   const requests: string[] = [];
+  const turnTokens = [responseTokens].flat();
+  const prompts = turnTokens.map(() => ({ content: 'PENDING' }));
   const create = vi.fn(async (args: Record<string, unknown>) => {
     const isSummary = args['instructions'] === COMPACT_SYSTEM_PROMPT;
     requests.push(isSummary ? 'summary' : 'turn');
     const text = isSummary ? await summarize() : 'answer';
+    const inputTokens = isSummary ? 100 : turnTokens.shift() ?? 100;
     return (async function* () {
       yield { type: 'response.output_text.delta', delta: text };
       yield { type: 'response.completed', response: {
-        usage: { input_tokens: responseTokens, output_tokens: 1, total_tokens: responseTokens + 1 },
+        usage: { input_tokens: inputTokens, output_tokens: 1, total_tokens: inputTokens + 1 },
       } };
     })();
   });
@@ -52,15 +56,18 @@ function setup(seed = 701_000, responseTokens = 100, config: Partial<AgentConfig
   const model = 'gpt-6.3-astra';
   const query = new OpenAICompatibleQuery({
     auth: { apiKey: 'test', source: 'chatgpt-oauth' }, model, synthesizedSessionId: 'session',
-    promptStream: (async function* () { yield { content: 'PENDING' }; })(),
+    promptStream: (async function* () { yield* prompts; })(),
     config: {
       model, autoCompact: true, hookRegistry, resumeMessages: history,
       resumeHistory: [{ user: 'second', assistant: 'reply', inputTokens: seed }], ...config,
     } as AgentConfig,
   });
-  const collect = async () => {
+  const collect = async (onEvent?: (event: ProviderEvent) => Promise<void> | void) => {
     const events: ProviderEvent[] = [];
-    for await (const event of query) events.push(event);
+    for await (const event of query) {
+      events.push(event);
+      await onEvent?.(event);
+    }
     expect(query.abort.isIdle()).toBe(true);
     return events;
   };
@@ -169,5 +176,124 @@ describe('existing context overflow', () => {
     expect(query.priorTurns).toEqual(before);
     expect(query.lastUsage?.inputTokens).toBe(701_000);
     if (phase !== 'close') expect(events.at(-1)?.type).toBe('turn.completed');
+  });
+});
+
+const compactions = (events: ProviderEvent[]) =>
+  events.flatMap((e) => (e.type === 'notice' && e.kind === 'compaction' ? [e] : []));
+const phaseOf = (event: ProviderEvent) =>
+  event.type === 'notice' ? event.compaction?.phase : undefined;
+
+describe('compaction notices', () => {
+  beforeEach(() => {
+    vi.stubEnv('AFK_MICROCOMPACT_TOOL_RESULT_BYTES', undefined);
+    vi.stubEnv('AFK_MICROCOMPACT_KEEP_LAST', undefined);
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_000_000 });
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  type Fixture = ReturnType<typeof setup>;
+  /** Make the summary take 6s on the mocked clock, then settle as `settle` does. */
+  const slowly = (settle: () => string | Promise<string>) => async () => {
+    vi.setSystemTime(Date.now() + 6_000);
+    return settle();
+  };
+  const tooShort = () => {
+    vi.stubEnv('AFK_COMPACT_KEEP_LAST_TURNS', '9');
+    vi.stubEnv('AFK_COMPACT_SHRINK_FRACTION', '0.99');
+  };
+  const addToolResults = ({ query }: Fixture) => {
+    const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+    query.priorTurns.push(
+      { role: 'assistant', content: null, tool_calls: ids.map((id) => ({
+        id, type: 'function', function: { name: 'read_file', arguments: '{}' },
+      })) },
+      ...ids.map((id) => ({ role: 'tool' as const, tool_call_id: id, content: 'x'.repeat(5_000) })),
+      { role: 'assistant', content: 'read them' },
+    );
+  };
+
+  const cases: Array<[string, (f: Fixture) => void, Record<string, unknown>]> = [
+    ['summary', (f) => { f.summarize.mockImplementationOnce(slowly(() => 'SUMMARY')); },
+      { outcome: 'summarized', elapsedMs: 6_000 }],
+    ['tool results only', (f) => { tooShort(); addToolResults(f); },
+      { outcome: 'tool-results-cleared', toolResultsCleared: 2, bytesReclaimed: expect.any(Number), elapsedMs: 0 }],
+    ['benign no-op', tooShort, { outcome: 'unchanged', reason: 'history-too-short', elapsedMs: 0 }],
+    ['abort', (f) => {
+      f.summarize.mockImplementationOnce(slowly(async () => { await f.query.interrupt(); return 'CANCELLED'; }));
+    }, { outcome: 'cancelled', reason: 'aborted', elapsedMs: 6_000 }],
+    ['failure', (f) => {
+      f.summarize.mockImplementationOnce(slowly(() => { throw new Error('cannot summarize'); }));
+    }, { outcome: 'failed', reason: expect.stringContaining('cannot summarize'), elapsedMs: 6_000 }],
+    ['throw', (f) => {
+      vi.spyOn(f.query.journal, 'afterCompact').mockImplementationOnce(() => { throw new Error('journal broke'); });
+    }, { outcome: 'failed', reason: 'journal broke', elapsedMs: 0 }],
+  ];
+  // What the stream does after the notices is the unchanged return-value handling.
+  const terminalAfterPreTurn: Record<string, string> = {
+    summary: 'turn.completed', 'tool results only': 'error', 'benign no-op': 'error',
+    abort: 'turn.completed', failure: 'error', throw: 'error',
+  };
+
+  it.each(cases)('announces pre-turn overflow recovery before the turn (%s)', async (name, arrange, ended) => {
+    const f = setup();
+    arrange(f);
+    const events = await f.collect();
+    expect(compactions(events).map((e) => e.compaction)).toEqual([
+      { phase: 'started', trigger: 'token_threshold', startedAt: 1_000_000 },
+      expect.objectContaining({ phase: 'ended', trigger: 'token_threshold', ...ended }),
+    ]);
+    expect(compactions(events).every((e) => e.sessionId === 'session')).toBe(true);
+    expect(events.slice(0, 3).map((e) => e.type)).toEqual(['session.init', 'notice', 'notice']);
+    expect(events.at(-1)?.type).toBe(terminalAfterPreTurn[name]);
+    expect(f.requests.includes('turn')).toBe(name === 'summary');
+    expect(f.query.lastUsage?.inputTokens).toBe(name === 'summary' ? 100 : 701_000);
+  });
+
+  it.each(cases)('announces the pass after a turn (%s)', async (name, arrange, ended) => {
+    const f = setup(100, 680_000);
+    arrange(f);
+    const events = await f.collect();
+    const types = events.map((e) => e.type);
+    expect(compactions(events).map((e) => e.compaction)).toEqual([
+      expect.objectContaining({ phase: 'started' }),
+      expect.objectContaining({ phase: 'ended', trigger: 'token_threshold', ...ended }),
+    ]);
+    expect(types.indexOf('notice')).toBeGreaterThan(types.indexOf('turn.completed'));
+    expect(types.at(-1)).toBe(name === 'throw' ? 'error' : 'notice');
+    if (name === 'summary') expect(f.query.lastUsage).toBeNull();
+    else expect(f.query.lastUsage?.inputTokens).toBe(680_000);
+  });
+
+  it.each([
+    ['below the threshold', () => setup(100, 600_000)],
+    ['disabled', () => setup(701_000, 100, { autoCompact: false })],
+    ['blocked by the hook', () => {
+      const f = setup();
+      f.hook.mockRejectedValueOnce(new HookBlockedError('blocked', 'PreCompact'));
+      return f;
+    }],
+  ])('emits nothing when %s', async (_name, make) => {
+    expect(compactions(await make().collect())).toEqual([]);
+  });
+
+  it('emits nothing for a turn in cooldown', async () => {
+    const { collect, requests, summarize } = setup(100, [100_000, 500_000, 500_000], { autoCompact: { threshold: 0.5 } });
+    summarize.mockRejectedValue(new Error('cannot summarize'));
+    const events = await collect();
+    expect(requests).toEqual(['turn', 'turn', 'summary', 'turn']);
+    expect(compactions(events)).toHaveLength(2);
+  });
+
+  it.each(['started', 'ended'])('an interrupt while the consumer holds the %s notice cancels the pending input', async (phase) => {
+    const { query, collect, requests } = setup();
+    const events = await collect(async (event) => {
+      if (phaseOf(event) === phase) await query.interrupt();
+    });
+    expect(compactions(events)).toHaveLength(2);
+    expect(compactions(events)[1]?.compaction).toMatchObject({ outcome: phase === 'started' ? 'cancelled' : 'summarized' });
+    expect(events.at(-1)?.type).toBe('turn.completed');
+    expect(requests).toEqual(phase === 'started' ? [] : ['summary']);
+    expect(JSON.stringify(query.priorTurns)).not.toContain('PENDING');
   });
 });

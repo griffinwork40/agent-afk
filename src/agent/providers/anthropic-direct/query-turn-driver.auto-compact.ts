@@ -1,7 +1,6 @@
 /**
  * Auto-compaction helper extracted from query-turn-driver.ts to stay within the
- * 350-line file ceiling. Behavior is identical — only the physical location
- * changed.
+ * 350-line file ceiling.
  *
  * @module agent/providers/anthropic-direct/query-turn-driver.auto-compact
  */
@@ -16,6 +15,7 @@ import {
   safeAutoCompactThresholdFor,
   shouldAutoCompact,
 } from './query/auto-compact.js';
+import { runAnnouncedCompaction } from '../shared/auto-compact.notice.js';
 import { HookBlockedError } from '../../../utils/errors.js';
 import type { TurnDriverContext } from './query-turn-driver.js';
 
@@ -31,8 +31,10 @@ import type { TurnDriverContext } from './query-turn-driver.js';
  * state.messages in place and must only run at a clean turn boundary, never
  * mid-tool-call.
  *
- * Yields nothing; it is a generator purely so the caller's `yield*` keeps the
- * original inline control flow (a throw here propagates identically).
+ * Yields nothing when no compaction is attempted; otherwise one `started` and
+ * one `ended` compaction notice (see shared/auto-compact.notice.ts). The
+ * generator is only resumed by the next send, so those events are read at the
+ * head of the NEXT turn's stream, before any model output.
  */
 export async function* maybeAutoCompact(ctx: TurnDriverContext): AsyncGenerator<ProviderEvent, void, void> {
   if (ctx.state.autoCompactThreshold === undefined || ctx.state.closed) return;
@@ -76,18 +78,26 @@ export async function* maybeAutoCompact(ctx: TurnDriverContext): AsyncGenerator<
         trigger: 'auto',
       });
     }
+    if (ctx.state.closed) return; // closed during the hook: nothing to attempt or announce
     // 'token_threshold' is the trace vocabulary for the automatic trigger
     // (matches openai-compatible/query.ts); the hook above keeps 'auto'.
-    const compactResult = await ctx.compact('token_threshold');
-    noteAutoCompactAttempt(ctx.state, compactResult.compacted, usedTokens);
-    // Reset lastUsage after compaction so the overflow guard (#962) does not
-    // false-positive on the next turn: the stale count is no longer a valid
-    // lower bound once history has been truncated. The next API call will
-    // repopulate it from the actual response.
-    // Conditioned on `compacted` — a no-op (history too short, summarization
-    // failure) must preserve the near-limit evidence; unconditionally nulling
-    // it would skip both the guard and auto-compaction on the next turn.
-    if (compactResult.compacted) ctx.state.lastUsage = null;
+    yield* runAnnouncedCompaction({
+      abort: ctx.abort,
+      sessionId: ctx.initSessionId,
+      trigger: 'token_threshold',
+      compact: () => ctx.compact('token_threshold'),
+      onResult: (compactResult) => {
+        noteAutoCompactAttempt(ctx.state, compactResult.compacted, usedTokens);
+        // Reset lastUsage after compaction so the overflow guard (#962) does not
+        // false-positive on the next turn: the stale count is no longer a valid
+        // lower bound once history has been truncated. The next API call will
+        // repopulate it from the actual response.
+        // Conditioned on `compacted` — a no-op (history too short, summarization
+        // failure) must preserve the near-limit evidence; unconditionally nulling
+        // it would skip both the guard and auto-compaction on the next turn.
+        if (compactResult.compacted) ctx.state.lastUsage = null;
+      },
+    });
   } catch (compactErr) {
     if (compactErr instanceof HookBlockedError) {
       // Hook blocked auto-compaction — skip this turn's compaction

@@ -62,4 +62,12 @@ describe('projectOutputEvent — model-fallback notice', () => {
     const event: OutputEvent = { type: 'notice', text: 'fast tier', kind: 'fast-tier' };
     expect(projectOutputEvent(event)).toBeNull();
   });
+
+  it('skips compaction notices', () => {
+    const event: OutputEvent = {
+      type: 'notice', text: 'Compacting earlier turns…', kind: 'compaction',
+      compaction: { phase: 'started', trigger: 'token_threshold', startedAt: 1 },
+    };
+    expect(projectOutputEvent(event)).toBeNull();
+  });
 });

@@ -464,13 +464,15 @@ export function transformProviderEvent(
       // channel exists to fix — the tsc compiler catches it when the switch is
       // exhaustive, so do not remove the `default` arm either.
       //
-      // Contract: forward `fallback` when present (kind: 'model-fallback').
-      // Omit the key entirely when absent — exactOptionalPropertyTypes style.
+      // Contract: forward `fallback` (kind: 'model-fallback') and `compaction`
+      // (kind: 'compaction') when present. Omit the key entirely when absent —
+      // exactOptionalPropertyTypes style.
       return {
         type: 'notice',
         text: event.text,
         kind: event.kind,
         ...(event.fallback !== undefined ? { fallback: event.fallback } : {}),
+        ...(event.compaction !== undefined ? { compaction: event.compaction } : {}),
       };
 
     case 'tool.activity':

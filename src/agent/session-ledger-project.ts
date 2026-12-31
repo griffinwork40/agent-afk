@@ -216,7 +216,7 @@ export function projectOutputEvent(event: OutputEvent): LedgerPayload | null {
     case 'resumed':
       return { kind: 'resumed' };
     case 'notice':
-      // History: other notice kinds (truncation, refusal, fast-tier) are
+      // History: other notice kinds (truncation, refusal, fast-tier, compaction) are
       // display-only and intentionally skipped from the ledger. model-fallback
       // is the exception: it changes which model is doing the work, so a
       // reader of the record (web dashboard, telegram watch, daemon logs) must

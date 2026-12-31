@@ -339,7 +339,7 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
         // The driver still enforces the same guard on disabled, blocked or failed passes.
         const overflow = this.lastUsage && turnContextOverflow(this);
         if (overflow) {
-          const outcome = await autoCompactIfNeeded(this);
+          const outcome = yield* autoCompactIfNeeded(this);
           if (this.closed) break;
           if (outcome === 'aborted') {
             // Unblock the pending turn without overwriting the overflow seed.
@@ -349,7 +349,7 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
           }
         }
         yield* this.runTurn(turnResult.value.content, turnResult.value.userMessageId);
-        if (!overflow) await autoCompactIfNeeded(this);
+        if (!overflow) yield* autoCompactIfNeeded(this);
       }
     } catch (iterErr) {
       const e = ensureError(iterErr);

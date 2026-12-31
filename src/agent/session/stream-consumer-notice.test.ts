@@ -15,6 +15,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import type { CompactionNotice } from '../compaction-notice.js';
 import type { ProviderEvent, ModelFallbackReason } from '../provider.js';
 import { transformProviderEvent } from './stream-consumer.js';
 import type { TransformDeps } from './stream-consumer.js';
@@ -201,5 +202,25 @@ describe('stream-consumer: notice ProviderEvent', () => {
     const deps = makeDeps();
     transformProviderEvent(evt, deps);
     expect(deps._history).toHaveLength(0);
+  });
+
+  it.each([
+    { phase: 'started', trigger: 'token_threshold', startedAt: 1_000 },
+    {
+      phase: 'ended', trigger: 'token_threshold', elapsedMs: 6_000, outcome: 'summarized',
+      tokensFreed: 31_000, toolResultsCleared: 12, bytesReclaimed: 184_320,
+    },
+  ] satisfies CompactionNotice[])('forwards a compaction notice ($phase) intact and keeps it out of history', (compaction) => {
+    const deps = makeDeps();
+    const out = transformProviderEvent(
+      { type: 'notice', text: 'compaction text', kind: 'compaction', compaction, sessionId: 's1' }, deps,
+    );
+    expect(out).toEqual({ type: 'notice', text: 'compaction text', kind: 'compaction', compaction });
+    expect(deps._history).toHaveLength(0);
+  });
+
+  it('notice without a compaction payload has no compaction key on the OutputEvent', () => {
+    const out = transformProviderEvent({ type: 'notice', text: 't', kind: 'truncation' }, makeDeps());
+    expect(out).not.toHaveProperty('compaction');
   });
 });

@@ -9,14 +9,20 @@ import {
   safeAutoCompactThresholdFor,
   shouldAutoCompact,
 } from '../../shared/auto-compact.js';
+import { runAnnouncedCompaction } from '../../shared/auto-compact.notice.js';
+import type { ProviderEvent } from '../../../provider.js';
 import { runCompactHistory, type CompactHandlerContext } from './compact-handler.js';
 import { resolveEffectiveMaxOutputTokens } from './model-params.js';
 import type { TurnDriverContext } from './turn-driver.js';
 
-/** Shared by the normal turn boundary and recovery of already-overflowing history. */
-export async function autoCompactIfNeeded(
+/**
+ * Shared by the normal turn boundary and recovery of already-overflowing history.
+ * Yields nothing when no compaction is attempted; otherwise one `started` and one
+ * `ended` compaction notice (see shared/auto-compact.notice.ts).
+ */
+export async function* autoCompactIfNeeded(
   ctx: CompactHandlerContext & TurnDriverContext,
-): Promise<'aborted' | 'skipped' | 'compacted'> {
+): AsyncGenerator<ProviderEvent, 'aborted' | 'skipped' | 'compacted', void> {
   if (ctx.closed || !ctx.lastUsage || !ctx.abort.isIdle()) return 'skipped';
   const { config, auth } = ctx.opts;
   if (!config.autoCompact) return 'skipped';
@@ -52,10 +58,18 @@ export async function autoCompactIfNeeded(
     ctx.abort.clear(hook);
   }
   if (ctx.closed || hook.signal.aborted) return 'aborted';
-  const result = await runCompactHistory(ctx, 'token_threshold');
-  if (result.reason === 'aborted') return 'aborted';
-  noteAutoCompactAttempt(ctx, result.compacted, used);
-  if (!result.compacted) return 'skipped';
-  ctx.lastUsage = null;
-  return 'compacted';
+  const { result, interruptedAfter } = yield* runAnnouncedCompaction({
+    abort: ctx.abort,
+    sessionId: ctx.initSessionId,
+    trigger: 'token_threshold',
+    compact: () => runCompactHistory(ctx, 'token_threshold'),
+    onResult: (r) => {
+      if (r.reason === 'aborted') return;
+      noteAutoCompactAttempt(ctx, r.compacted, used);
+      if (r.compacted) ctx.lastUsage = null;
+    },
+  });
+  // An interrupt that lands on the `ended` notice still cancels the pending input.
+  if (interruptedAfter || result.reason === 'aborted') return 'aborted';
+  return result.compacted ? 'compacted' : 'skipped';
 }
