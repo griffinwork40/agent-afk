@@ -1,23 +1,26 @@
 /**
- * Opt-in read-only git surface for read-only children (#3754, item 2).
+ * Legacy read-only git surface module (#3754, item 2) — now deprecated.
  *
- * `readonly-bash.ts` is a best-effort classifier, not a security boundary:
- * read-only children evaded it with obfuscated writes (`'write'+'FileSync'`
- * via node, a python heredoc `open(path,'w')`). Adding denylist patterns does
- * not converge. When `AFK_READONLY_GIT_TOOL` is enabled, every provider built
- * with the read-only bash gate (`readOnlyBash: true`) has `bash` swapped for
- * the structured `git_read` tool in its allowlist, and the dispatcher's
- * read-only gate refuses any `bash` call outright as a backstop. Flag off:
- * every function here is the identity, so behaviour is unchanged.
+ * The original strategy swapped `bash` for `git_read` on read-only surfaces
+ * when `AFK_READONLY_GIT_TOOL` was set. This was replaced by OS-level sandbox
+ * enforcement (macOS sandbox-exec / Linux bubblewrap) that enforces
+ * filesystem read-only at the kernel level, which cannot be evaded by
+ * obfuscated shell commands.
+ *
+ * All public functions in this module are now no-ops or return unchanged
+ * values. `AFK_READONLY_GIT_TOOL` is deprecated and has no effect.
+ * The module is kept intact so external callers that import from it
+ * continue to compile without changes. It will be removed in a future
+ * major version.
  *
  * @module agent/tools/readonly-git-surface
+ * @deprecated
  */
 
 import { env } from '../../config/env.js';
 import { isExplicitlyEnabled } from '../../config/env-helpers.js';
 import type { ToolPermissionConfig } from './permissions.js';
 import type { AnthropicToolDef } from './types.js';
-import { gitReadTool } from './schemas.git-read.js';
 import { GIT_READ_SUBCOMMANDS } from './git-read.policy.js';
 
 export const GIT_READ_TOOL_NAME = 'git_read';
@@ -29,29 +32,30 @@ export function isReadOnlyGitToolEnabled(): boolean {
 }
 
 /**
- * Replace `bash` with `git_read` in a tool list. A list without `bash` is
- * returned unchanged (copied): a read-only surface that never had a shell
- * gains nothing, preserving least privilege for narrow `tools:` declarations.
+ * Previously replaced `bash` with `git_read` in a tool list.
+ *
+ * @deprecated No-op since the sandbox-readonly-bash rework. The OS-level
+ * sandbox now enforces read-only at the kernel level instead of swapping
+ * tools. Kept as a no-op so existing call sites compile without changes.
+ * Will be removed in a future major version.
  */
 export function swapBashForGitRead(tools: readonly string[]): string[] {
-  if (!tools.includes('bash')) return [...tools];
-  const out = tools.filter((t) => t !== 'bash');
-  if (!out.includes(GIT_READ_TOOL_NAME)) out.push(GIT_READ_TOOL_NAME);
-  return out;
+  return [...tools];
 }
 
 /**
- * Provider-construction transform. Applies {@link swapBashForGitRead} to the
- * allowlist when the flag is on AND the provider carries the read-only bash
- * gate. Returns `permissions` unchanged (same reference) otherwise, including
- * an undefined allowlist (that case is covered by the dispatcher backstop).
+ * Previously swapped bash for git_read in provider permissions.
+ *
+ * @deprecated No-op since the sandbox-readonly-bash rework. The OS-level
+ * sandbox now enforces read-only at the kernel level instead of swapping
+ * tools. Kept so provider call sites compile without changes.
+ * Will be removed in a future major version.
  */
 export function applyReadOnlyGitPermissions(
   permissions: ToolPermissionConfig | undefined,
-  readOnlyBash: boolean | undefined,
+  _readOnlyBash: boolean | undefined,
 ): ToolPermissionConfig | undefined {
-  if (readOnlyBash !== true || permissions?.allowedTools === undefined || !isReadOnlyGitToolEnabled()) return permissions;
-  return { ...permissions, allowedTools: swapBashForGitRead(permissions.allowedTools) };
+  return permissions;
 }
 
 /** Model-visible denial for a `bash` call on a read-only surface while the flag is on. */
@@ -61,52 +65,38 @@ export const READONLY_BASH_DISABLED_REASON =
   'for files. If the task needs a shell or a write, stop and report that to your caller.';
 
 /**
- * Denial override for the static allowlist gate. With the flag on, the swap
- * removes `bash` from a read-only surface's allowlist, so a `bash` call dies
- * at the permission check with the generic "not in the configured allowlist"
- * text, BEFORE the read-only bash gate that carries
- * {@link READONLY_BASH_DISABLED_REASON}. Returns that reason in exactly that
- * case so the model learns about git_read on its first denied call;
- * `undefined` (keep the generic reason) otherwise.
+ * Previously provided a custom denial message for bash on read-only surfaces
+ * when AFK_READONLY_GIT_TOOL was on. Now always returns undefined because
+ * bash is kept on read-only surfaces and the OS sandbox enforces read-only
+ * at the kernel level instead.
  *
- * Mirror: `checkReadOnlyBash` in `dispatcher.pre-dispatch-gates.ts` carries an
- * equivalent guard (same logical predicate, split across two branches in
- * `checkReadOnlyBash` — see `dispatcher.pre-dispatch-gates.ts:276`)
- * as a backstop for any path that reaches the dispatcher with bash still
- * admitted. If this predicate changes, update that function too (and vice versa).
+ * @deprecated No-op since the sandbox-readonly-bash rework. Always returns
+ * undefined. Kept so call sites compile without changes.
  */
-export function readOnlyBashDenialOverride(toolName: string, readOnlyBash: boolean): string | undefined {
-  return toolName === 'bash' && readOnlyBash && isReadOnlyGitToolEnabled() ? READONLY_BASH_DISABLED_REASON : undefined;
+export function readOnlyBashDenialOverride(_toolName: string, _readOnlyBash: boolean): string | undefined {
+  return undefined;
 }
 
 /**
- * Invariant: the tool grant and the agent's BELIEF about its tools must change
- * together (see `withRegistryGrants` in agents/builtins.ts). The swap above
- * changes the grant at provider construction; this note changes the belief for
- * a byte-pinned vendored prompt that still says "You have Bash". Appended at
- * registry composition only while the flag is on, so the flag-off prompt is
- * byte-identical.
+ * Previously appended a git_read substitution note to the git-investigator
+ * prompt when AFK_READONLY_GIT_TOOL was on.
+ *
+ * @deprecated No-op since the sandbox-readonly-bash rework. Bash remains
+ * available on read-only surfaces; the OS sandbox enforces read-only at the
+ * kernel level instead. Returns body unchanged. Kept so builtins.ts compiles
+ * without changes. Will be removed in a future major version.
  */
 export function withGitReadSubstitution(body: string): string {
-  if (!isReadOnlyGitToolEnabled()) return body;
-  return `${body}
-
-## Tool substitution by this runtime
-
-Bash is NOT available. This runtime replaces it with the structured \`git_read\` tool, superseding any earlier statement that you have Bash or may pipe output. Read, Grep, and Glob are unchanged.
-
-- \`subcommand\`: one of ${GIT_READ_SUBCOMMANDS.join(', ')}.
-- \`args\`: allowlisted flags and revisions only. \`paths\`: file paths (git_read inserts \`--\` itself).
-- Example: \`git log -n 5 --oneline -- src/x.ts\` becomes \`{"subcommand":"log","args":["--max-count=5","--oneline"],"paths":["src/x.ts"]}\`.
-- Example: \`git grep -n foo HEAD -- src/\` becomes \`{"subcommand":"grep","pattern":"foo","args":["-n","HEAD"],"paths":["src/"]}\`.
-- A rejection names the allowed options. Do not retry the same shape.`;
+  return body;
 }
 
 /**
- * Schemas to append to a provider's builtin list: `[gitReadTool]` while the
- * flag is on, `[]` otherwise (default surface byte-identical). Evaluated at
- * provider construction.
+ * Previously appended git_read schema when the flag was on.
+ *
+ * @deprecated No-op since the sandbox-readonly-bash rework. Always returns
+ * an empty array. Kept so existing call sites compile without changes.
+ * Will be removed in a future major version.
  */
 export function readOnlyGitSchemas(): AnthropicToolDef[] {
-  return isReadOnlyGitToolEnabled() ? [gitReadTool] : [];
+  return [];
 }

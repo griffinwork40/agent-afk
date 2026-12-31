@@ -81,7 +81,28 @@ export function spawnBashProcess(
   // ── Sandbox path ───────────────────────────────────────────────────────
   // When AFK_BASH_SANDBOX is set, wrap the command in an OS-level sandbox.
   // buildSandboxedCommand throws (fail-closed) if the mechanism is unavailable.
-  const sandboxPolicy = parseSandboxPolicy();
+  //
+  // readOnlyBash override: when the handler context marks this as a read-only
+  // bash surface, force the policy to 'read-only' regardless of AFK_BASH_SANDBOX.
+  // This enforces filesystem read-only at the kernel level (macOS sandbox-exec /
+  // Linux bubblewrap) so writes cannot be evaded by obfuscated shell commands.
+  // If the env says 'off' and readOnlyBash is true, we still force 'read-only'.
+  const envPolicy = parseSandboxPolicy();
+  const sandboxPolicy: ReturnType<typeof parseSandboxPolicy> =
+    context?.readOnlyBash === true ? 'read-only' : envPolicy;
+
+  // When readOnlyBash is true, inject git-safe env vars to prevent interactive
+  // prompts, system-config code execution, and optional lock file writes that
+  // would fail under the read-only sandbox.
+  if (context?.readOnlyBash === true) {
+    spawnBaseOpts.env = {
+      ...spawnBaseOpts.env,
+      GIT_CONFIG_NOSYSTEM: '1',   // prevents system git config from running arbitrary code
+      GIT_TERMINAL_PROMPT: '0',   // prevents interactive credential prompts
+      GIT_OPTIONAL_LOCKS: '0',    // prevents git from taking optional locks (.git/index.lock)
+    };
+  }
+
   if (sandboxPolicy !== undefined && sandboxPolicy !== 'off') {
     const childEnv = spawnBaseOpts.env;
     const childTemp = childEnv['TMPDIR'] || childEnv['TMP'] || childEnv['TEMP'] || path.posix.join('/', 'tmp');

@@ -32,7 +32,6 @@ import type { CanUseTool } from '../types.js';
 import type { PermissionResult } from '../types/sdk-types.js';
 import { CHILD_ALLOWED_TOOLS, COMPOSE_LEAF_STRIPPED_TOOLS } from './nesting.js';
 import { isComposeReplaySafe } from '../dag-subagent.recovery.js';
-import { isReadOnlyGitToolEnabled, GIT_READ_TOOL_NAME } from './readonly-git-surface.js';
 import { resolveNamedAgentToolPolicy } from './dispatch-preparation.js';
 
 // Defined beside buildComposeNodeProvider (which withholds the executors);
@@ -239,12 +238,7 @@ export function resolveComposeNodeAgent(
       return true;
     });
 
-    // #3754: the provider swaps bash for git_read on a read-only-bash node when
-    // AFK_READONLY_GIT_TOOL is on; admit git_read here too so the gates agree.
-    const gateAllowed = resolvedAccess.bashReadOnly && isReadOnlyGitToolEnabled() && leafAllowed.includes('bash')
-      ? [...leafAllowed, GIT_READ_TOOL_NAME]
-      : leafAllowed;
-    result.canUseTool = buildAllowlistCanUseTool(gateAllowed);
+    result.canUseTool = buildAllowlistCanUseTool(leafAllowed);
     result.namedAgentAllowedTools = leafAllowed;
     // compose-executor.ts still pins replaySafe to false for compose nodes
     // (conservative; unchanged).

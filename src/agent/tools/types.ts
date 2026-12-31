@@ -213,6 +213,17 @@ export interface ToolHandlerContext {
    */
   fileCheckpoint?: FileCheckpointRegistry;
   /**
+   * When true, the bash handler must spawn under the OS-level `read-only`
+   * sandbox policy regardless of what `AFK_BASH_SANDBOX` says. Forwarded
+   * from the dispatcher's `readOnlyBash` flag so the kernel-level filesystem
+   * restriction is active on every bash spawn for read-only skill children
+   * (research-agent, git-investigator, read-only compose nodes).
+   *
+   * Absent (or false) on write-capable surfaces — the ambient `AFK_BASH_SANDBOX`
+   * value governs normally.
+   */
+  readOnlyBash?: boolean;
+  /**
    * The active turn's witness bracket. When present, human-blocking handlers
    * (`ask_question`, `exit_plan_mode`, `clipboard`) record the wall-clock
    * duration of each elicitation call via {@link TurnTrace.addAwaitingUser}
