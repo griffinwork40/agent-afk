@@ -5,10 +5,26 @@
  * page (last element) always has a URL and is never filtered.
  * See: https://developers.google.com/search/docs/appearance/structured-data/breadcrumb#listitem
  */
+import type { ReactNode } from 'react';
 
 export interface BreadcrumbEntry {
   name: string;
   url: string | undefined;
+}
+
+/**
+ * Safely convert a ReactNode label to a plain string suitable for JSON-LD.
+ *
+ * fumadocs folder/page names are always primitive strings or numbers in
+ * practice, but the fumadocs-core type is `ReactNode`. We handle the common
+ * primitives explicitly and fall back to an empty string for anything complex
+ * (e.g. JSX elements) rather than risking `[object Object]` in the output.
+ */
+export function reactNodeToString(node: ReactNode): string {
+  if (typeof node === 'string') return node;
+  if (typeof node === 'number') return String(node);
+  // boolean, null, undefined, symbol, bigint, or any React element/fragment
+  return '';
 }
 
 /**

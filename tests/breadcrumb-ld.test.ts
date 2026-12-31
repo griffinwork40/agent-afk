@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest';
 
 // Import only the pure helper — not the Next.js page module — so the test
 // does not pull in fumadocs/next at all.
-import { filterBreadcrumbItems, type BreadcrumbEntry } from '../website/lib/breadcrumb-ld.js';
+import { filterBreadcrumbItems, reactNodeToString, type BreadcrumbEntry } from '../website/lib/breadcrumb-ld.js';
 
 describe('filterBreadcrumbItems', () => {
   it('passes through a list where every item has a URL', () => {
@@ -86,5 +86,31 @@ describe('filterBreadcrumbItems', () => {
       { name: 'Docs', url: 'https://docs.agentafk.com/' },
     ];
     expect(filterBreadcrumbItems(input)).toEqual(input);
+  });
+});
+
+describe('reactNodeToString', () => {
+  it('passes a plain string through unchanged', () => {
+    expect(reactNodeToString('Models & Providers')).toBe('Models & Providers');
+  });
+
+  it('converts a number to its string representation', () => {
+    expect(reactNodeToString(42)).toBe('42');
+  });
+
+  it('returns empty string for null (never emits [object Object])', () => {
+    expect(reactNodeToString(null)).toBe('');
+  });
+
+  it('returns empty string for undefined', () => {
+    expect(reactNodeToString(undefined)).toBe('');
+  });
+
+  it('returns empty string for boolean true', () => {
+    expect(reactNodeToString(true)).toBe('');
+  });
+
+  it('returns empty string for boolean false', () => {
+    expect(reactNodeToString(false)).toBe('');
   });
 });

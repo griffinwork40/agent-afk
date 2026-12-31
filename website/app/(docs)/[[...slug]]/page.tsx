@@ -7,7 +7,7 @@ import { Step, Steps } from 'fumadocs-ui/components/steps';
 import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
 import { getBreadcrumbItems } from 'fumadocs-core/breadcrumb';
 import { source } from '@/lib/source';
-import { buildBreadcrumbLdFromItems, type BreadcrumbEntry } from '@/lib/breadcrumb-ld';
+import { buildBreadcrumbLdFromItems, reactNodeToString, type BreadcrumbEntry } from '@/lib/breadcrumb-ld';
 import {
   SignatureField,
   SignalField,
@@ -61,7 +61,7 @@ function buildBreadcrumbLd(pageUrl: string, pageTitle: string) {
   const rawItems: BreadcrumbEntry[] = [
     { name: 'Docs', url: 'https://docs.agentafk.com/' },
     ...ancestorItems.map((item) => ({
-      name: item.name,
+      name: reactNodeToString(item.name),
       url: item.url ? `https://docs.agentafk.com${item.url}` : undefined,
     })),
     {
