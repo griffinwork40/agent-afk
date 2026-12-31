@@ -202,7 +202,11 @@ export const BackgroundAgentPayloadSchema = z.discriminatedUnion('transition', [
 
 export const BudgetPayloadSchema = z.object({
   kind: z.literal('monetary'),
-  subKind: z.enum(['warning', 'stop']),
+  /** Optional for backward compat: budget events written before subKind was
+   *  added had no subKind field. They were only ever emitted at the 100% hard-
+   *  stop crossing, so a missing value defaults to `'stop'`. New events always
+   *  supply an explicit subKind. */
+  subKind: z.enum(['warning', 'stop']).default('stop'),
   runningCostUsd: z.number().nonnegative(),
   maxBudgetUsd: z.number().nonnegative(),
   lastTurnCostUsd: z.number().nonnegative(),

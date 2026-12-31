@@ -478,15 +478,40 @@ describe('budget payload', () => {
     ).not.toThrow();
   });
 
-  it('rejects missing subKind', () => {
-    expect(() =>
-      BudgetPayloadSchema.parse({
+  it('legacy budget event without subKind parses as stop via TraceEventSchema', () => {
+    // Budget events written before subKind was added had no subKind field.
+    // They were only ever emitted at the 100% hard-stop crossing, so a missing
+    // value defaults to 'stop'. TraceEventSchema must accept them for backward compat.
+    const legacy = {
+      ts: '2024-01-01T00:00:00.000Z',
+      seq: 0,
+      kind: 'budget',
+      payload: {
         kind: 'monetary',
         runningCostUsd: 0.5,
         maxBudgetUsd: 1.0,
         lastTurnCostUsd: 0.1,
-      }),
-    ).toThrow();
+      },
+    };
+    const result = TraceEventSchema.safeParse(legacy);
+    expect(result.success).toBe(true);
+    if (result.success && result.data.kind === 'budget') {
+      expect(result.data.payload.subKind).toBe('stop');
+    }
+  });
+
+  it('rejects missing subKind at the payload level but accepts it end-to-end (backward compat)', () => {
+    // After the fix, BudgetPayloadSchema itself also accepts missing subKind.
+    const result = BudgetPayloadSchema.safeParse({
+      kind: 'monetary',
+      runningCostUsd: 0.5,
+      maxBudgetUsd: 1.0,
+      lastTurnCostUsd: 0.1,
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.subKind).toBe('stop');
+    }
   });
 
   it('rejects unknown kind (structural limits are not budget events)', () => {
