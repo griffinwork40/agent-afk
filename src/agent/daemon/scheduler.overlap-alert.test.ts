@@ -163,15 +163,18 @@ describe('CronScheduler overlap alert latch', () => {
     expect(tick3.status).toBe('skipped');
     expect(tick3.skipReason).toBe('overlap');
 
-    // Exactly 3 notifications: tick1 success + tick2 (first overlap, 'always')
-    // + tick3 suppressed (latch returns false → 'never')
-    // Note: tick1 notification fires from writeTelemetry with notifyOn:'always'.
-    // tick2 fires because latch.shouldAlert returns true (first overlap) → overridden to 'always'.
-    // tick3 fires with notifyOn overridden to 'never' → suppressed by fireOnTaskComplete.
+    // Notifications for overlap skips:
+    // - tick2: first overlap of the episode → overlap-alert fires (overridden to 'always').
+    // - tick3: second consecutive overlap skip → missed-slot streak fires (#4831 part 3,
+    //   threshold=2). The missed-slot alert overrides the overlap latch suppression so the
+    //   operator knows the task has accumulated 2+ consecutive missed slots.
+    // Result: exactly 2 overlap-skip notifications.
     const overlapNotifs = notifications.filter(
       (n) => n.record.skipReason === 'overlap',
     );
-    expect(overlapNotifs).toHaveLength(1);
+    expect(overlapNotifs).toHaveLength(2);
+    // The second notification is the missed-slot streak alert.
+    expect(overlapNotifs[1]?.details?.responseText).toContain('consecutive');
   });
 
   it('first overlap of an episode includes the alert text in responseText', async () => {

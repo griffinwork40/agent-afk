@@ -12,7 +12,7 @@
  * @module agent/daemon/scheduler
  */
 
-import { writeRunTelemetry } from './scheduler.telemetry.js';
+import { writeSchedulerTelemetry } from './scheduler.telemetry.js';
 import { stampLatchSuppressed, type CompletionCallback, type NotificationDecision } from './scheduler.notification.js';
 import type { StreakSnapshot } from './scheduler.streak-history.js';
 import * as cron from 'node-cron';
@@ -52,7 +52,7 @@ import { FailureStreakTracker } from './scheduler.failure-streak.js';
 import { evaluateRunAtGate, applyAutoDisable, warnMalformedDate } from './scheduler.runat-gate.js';
 import { overlapKeyOf } from './handoff-resume-context.js';
 import { buildSpawnOptions } from './scheduler.spawn-options.js';
-import { backfillRegisteredTasks } from './scheduler.missed-slots.js';
+import { backfillRegisteredTasks, MissedSlotNotifyLatch } from './scheduler.missed-slots.js';
 
 export interface SchedulerOptions {
   /** Per-tick session config; merged with defaults at spawn time. */
@@ -253,6 +253,7 @@ export class CronScheduler {
   private readonly telemetryAlerts = new TelemetryAlertLatch();
   /** Per-task consecutive-failure streak tracker (#5146). Snapshots are stamped on telemetry rows and read by `readStreakHistory`. */
   readonly failureStreaks = new FailureStreakTracker();
+  /** One Telegram alert per consecutive-missed-slot streak episode per task (#4831 part 3). */ private readonly missedSlotAlerts = new MissedSlotNotifyLatch();
   /** Aborted by `stop()` so an in-progress retry backoff ends promptly (#3243). */
   private shutdownController = new AbortController();
   // TODO(#337-hook): hook-driven dequeue path will share isDequeuing mutex
@@ -300,7 +301,7 @@ export class CronScheduler {
       void Promise.resolve(entry.cronTask.destroy()).catch(() => undefined);
     }
     this.registry.delete(taskId);
-    this.failureStreaks.forget(taskId);
+    this.failureStreaks.forget(taskId); this.missedSlotAlerts.clear(taskId);
   }
 
   list(): ScheduledTask[] {
@@ -641,7 +642,7 @@ export class CronScheduler {
   }
 
   private writeTelemetry(record: TelemetryRecord, task?: ScheduledTask, details?: TaskCompletionDetails): void {
-    writeRunTelemetry(this.telemetryPath(), this.failureStreaks, this.options.onTaskComplete, record, task, details);
+    writeSchedulerTelemetry(this.telemetryPath(), this.failureStreaks, this.missedSlotAlerts, this.options.onTaskComplete, record, task, this.registry.get(record.taskId)?.task, details);
     if (!this.registry.has(record.taskId)) this.failureStreaks.forget(record.taskId);
   }
 
