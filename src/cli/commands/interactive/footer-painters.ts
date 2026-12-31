@@ -87,6 +87,9 @@ export function startFooterPainters(ctx: InteractiveCtx, verdictLedger: ReturnTy
     // rail. Keeps bg-bar rows from overwriting the verdict row. (LoopStageBar
     // is ABOVE the bg bar, so it is not counted here.)
     getAdjacentRows: () => ledgerRowCount,
+    // Wire supervised process jobs so running proc-N jobs appear in the bar
+    // alongside background subagent jobs (elapsed time + bytes only, no output).
+    processJobs: ctx.processJobs,
   });
   bgStatusBar.setRowCountChangeHandler((rows) => {
     bgBarRowCount = rows;
