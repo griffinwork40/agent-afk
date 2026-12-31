@@ -23,6 +23,7 @@
  * @module web-server/shared/ledger-adapter
  */
 
+import { compactionItem } from './ledger-adapter.compaction.js';
 import { errorItemFields, type ErrorItemFields } from './ledger-adapter.failure.js';
 import { nextId, resetIdCounter as _resetIdCounter } from './ledger-adapter.counter.js';
 import { interruptedTurnItem, turnOpenAfter } from './ledger-adapter.interrupted.js';
@@ -40,7 +41,7 @@ export type { FailureClass, ErrorItemFields } from './ledger-adapter.failure.js'
  * `turn-failed` (fatal `done`), `rate-limit` (provider backoff in progress),
  * `paused` (usage-limit pause). Absent = routine notice.
  */
-export type NoticeKind = 'model-fallback' | 'turn-failed' | 'rate-limit' | 'paused';
+export type NoticeKind = 'model-fallback' | 'compaction' | 'turn-failed' | 'rate-limit' | 'paused';
 
 export type TranscriptItem =
   | { kind: 'user'; id: string; text: string; ts?: number }
@@ -347,7 +348,7 @@ export function ledgerRecordToItem(
   toolIndex?: ToolIndex,
   subagentIndex?: SubagentIndex,
 ): TranscriptItem | undefined {
-  if (typeof record.kind !== 'string') return undefined;
+  if (typeof record?.kind !== 'string') return undefined;
 
   switch (record.kind) {
     case 'user': {
@@ -519,6 +520,9 @@ export function ledgerRecordToItem(
     case 'model_fallback':
       return modelFallbackItem(record);
 
+    case 'compaction':
+      return compactionItem(record);
+
     default:
       return undefined;
   }
@@ -564,6 +568,7 @@ export function ledgerToItems(records: LedgerRecordLike[]): TranscriptItem[] {
   const items: TranscriptItem[] = [];
   let turnOpen = false;
   for (const record of records) {
+    if (typeof record?.kind !== 'string') continue;
     const cut = interruptedTurnItem(record, turnOpen);
     if (cut) items.push(cut);
     turnOpen = turnOpenAfter(record, turnOpen);
