@@ -188,6 +188,10 @@ Dim ghost text proposes completions from input history and command candidates. W
 | Disable model-backed prefix completions | `AFK_SUGGEST_ENABLED=0`. |
 | Disable only empty-prompt proposals | `AFK_SUGGEST_PROMPT=0`. |
 
+For these proposals, the suggestion model receives excerpts of your first request and recent messages (2,000 characters combined, up to 300 each), your latest request (1,000), and the last reply including its closing summary (4,000). Long excerpts keep both ends. If structured context is unavailable, AFK can use recent commands and transcript text instead.
+
+The suggestion model may use a different provider from your main session. AFK does not remove secrets from these excerpts. Set `AFK_SUGGEST_ENABLED=0` before starting a sensitive session to disable both kinds of model suggestions.
+
 If the engine was disabled at startup, `/ghost on` cannot create it mid-session. `/suggestions` shows the last 20 saved inputs, `/suggestions 50` shows more, and `/suggestions rm 3` or `/suggestions clear` removes history entries. Begin an input with a space to exclude it from saved input history.
 
 ### Show a live narration line

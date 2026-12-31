@@ -93,8 +93,8 @@ describe('buildPromptSuggestionUser', () => {
     expect(user).not.toContain('/cmd5');
   });
 
-  it('caps a very long last request to prevent unbounded egress', () => {
-    const longInput = 'x'.repeat(500);
+  it('caps a very long latest request with bounded head and tail excerpts', () => {
+    const longInput = `${'head'.repeat(500)}tail-tail-tail`;
     const user = buildPromptSuggestionUser(
       makeCtx({
         getUserArc: () => [longInput],
@@ -102,9 +102,31 @@ describe('buildPromptSuggestionUser', () => {
         getTranscriptTail: () => `user: ${longInput}\nassistant: Short response`,
       }),
     );
-    // The raw input is 500 chars; it should be capped (200 + ellipsis).
-    expect(user).not.toContain('x'.repeat(300));
-    expect(user).toContain('…');
+    const line = user.split('\n').find((entry) => entry.startsWith('last request: '))!;
+    const request = line.slice('last request: '.length);
+    expect(line.length).toBeLessThanOrEqual('last request: '.length + 1_000);
+    expect(request.startsWith('head'.repeat(125))).toBe(true);
+    expect(user).not.toContain('session so far:');
+    expect(request.endsWith('tail-tail-tail')).toBe(true);
+    expect(request).toContain(' … ');
+  });
+
+  it('preserves the original request, recent chronology, and bounded assistant substance', () => {
+    const first = 'build the dashboard and keep the widget layout stable';
+    const latest = 'ship the dashboard now';
+    const user = buildPromptSuggestionUser(
+      makeCtx({
+        getUserArc: () => [first, 'investigate the widget', 'test the widget', latest],
+        getLastAssistantResponse: () => 'The widget now preserves layout state.\n\n**Done**\nDashboard shipped',
+        getTranscriptTail: () => `user: ${latest}\nassistant: Dashboard shipped`,
+      }),
+    );
+    const arc = user.split('\n').find((entry) => entry.startsWith('session so far: '))!;
+    expect(arc).toBe(`session so far: ${first} → investigate the widget → test the widget`);
+    expect(arc).not.toContain(latest);
+    expect(user).toContain(`last request: ${latest}`);
+    expect(user).toContain('The widget now preserves layout state.');
+    expect(user).toContain('**Done**');
   });
 
   it('re-exports extractOutcome from suggest-prompt.context', () => {
