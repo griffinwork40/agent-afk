@@ -68,9 +68,9 @@ describe('createBashRestrictionHook — interpreter one-liners get no special tr
   const home = homedir();
 
   it.each([
-    ['python -c with an absolute path', `python3 -c "print(open('${home}/.ssh/id_rsa').read())"`],
+    ['python -c with an absolute path', `python3 -c "print(open('${home}/.gnupg/secring.gpg').read())"`],
     ['node -e with an absolute path', `node -e "require('fs').readFileSync('${home}/.aws/credentials')"`],
-    ['sh -c with an unquoted ~', 'sh -c "cat ~/.ssh/id_ed25519"'],
+    ['sh -c with an unquoted ~', 'sh -c "cat ~/.gnupg/pubring.kbx"'],
     ['sh -c reading /etc/shadow', 'sh -c "cat /etc/shadow"'],
   ])('still blocks %s, on every surface', (_label, command) => {
     for (const decision of [hook(ctx(command)), hook(headlessCtx(command))]) {
@@ -82,8 +82,8 @@ describe('createBashRestrictionHook — interpreter one-liners get no special tr
   // Accepted gap: the path is built at runtime, so a lexical scan cannot see it.
   // Pinned so that a change in either direction is a deliberate one.
   it.each([
-    `python3 -c "import os; open(os.path.expanduser('~/.ssh/id_rsa'))"`,
-    `python3 -c "import os; open(os.path.expanduser('~/.ssh/config'), 'a').write('x')"`,
+    `python3 -c "import os; open(os.path.expanduser('~/.gnupg/secring.gpg'))"`,
+    `python3 -c "import os; open(os.path.expanduser('~/.gnupg/config'), 'a').write('x')"`,
     `node -e "require('fs').readFileSync(process.env.HOME + '/.aws/credentials')"`,
   ])('does NOT catch a path assembled at runtime: %s', (command) => {
     expect(hook(ctx(command)).decision).not.toBe('block');
@@ -103,8 +103,8 @@ describe('createBashRestrictionHook — restricted-root substring', () => {
   const hook = createBashRestrictionHook();
   const home = homedir();
 
-  it('blocks `cat ~/.ssh/...`', () => {
-    const decision = hook(ctx(`cat ${home}/.ssh/id_rsa`));
+  it('blocks `cat ~/.gnupg/...`', () => {
+    const decision = hook(ctx(`cat ${home}/.gnupg/secring.gpg`));
     expect(decision.decision).toBe('block');
     expect(decision.reason).toMatch(/restricted path/);
   });
@@ -120,7 +120,7 @@ describe('createBashRestrictionHook — restricted-root substring', () => {
   });
 
   it('normalizes ~ to HOME before checking', () => {
-    const decision = hook(ctx('cat ~/.ssh/id_rsa'));
+    const decision = hook(ctx('cat ~/.gnupg/secring.gpg'));
     expect(decision.decision).toBe('block');
   });
 
@@ -142,17 +142,17 @@ describe('createBashRestrictionHook — restricted-root substring', () => {
     //
     // Why this slips: we normalize `$HOME` and `~`, but `H=$HOME; cat $H/...`
     // assigns the value to `$H` first. The substring check sees only the
-    // text "cat $H/.ssh/id_rsa", which doesn't contain any restricted prefix
+    // text "cat $H/.gnupg/secring.gpg", which doesn't contain any restricted prefix
     // literally.
-    const decision = hook(ctx('H=$HOME; cat $H/.ssh/id_rsa'));
+    const decision = hook(ctx('H=$HOME; cat $H/.gnupg/secring.gpg'));
     expect(decision.decision).not.toBe('block');
   });
 
   it('the straightforward $HOME / ~ form IS caught (counterpoint to bypass)', () => {
     // The non-adversarial accident case — model directly writes the path
     // using $HOME or ~. Both get normalized and matched.
-    expect(hook(ctx('cat $HOME/.ssh/id_rsa')).decision).toBe('block');
-    expect(hook(ctx('cat ~/.ssh/id_rsa')).decision).toBe('block');
+    expect(hook(ctx('cat $HOME/.gnupg/secring.gpg')).decision).toBe('block');
+    expect(hook(ctx('cat ~/.gnupg/secring.gpg')).decision).toBe('block');
   });
 });
 
@@ -187,57 +187,57 @@ describe('createBashRestrictionHook — quoted heredoc data (#3850)', () => {
 
   it.each([
     // `<<'X'` inside a title string is not a heredoc: the next lines are commands.
-    `gh issue create --title "<<'X'" --body-file -\ncat ~/.ssh/id_rsa\nX`,
-    `gh issue create --title "$(cat ~/.ssh/id_rsa)" --body-file - <<'EOF'\nx\nEOF`,
-    `gh issue create --title "\`id\`" --body-file - <<'EOF'\ncat ~/.ssh/id_rsa\nEOF\nsh`,
-    `gh issue create --title "a; sh" ; sh <<'EOF'\ncat ~/.ssh/id_rsa\nEOF`,
+    `gh issue create --title "<<'X'" --body-file -\ncat ~/.gnupg/secring.gpg\nX`,
+    `gh issue create --title "$(cat ~/.gnupg/secring.gpg)" --body-file - <<'EOF'\nx\nEOF`,
+    `gh issue create --title "\`id\`" --body-file - <<'EOF'\ncat ~/.gnupg/secring.gpg\nEOF\nsh`,
+    `gh issue create --title "a; sh" ; sh <<'EOF'\ncat ~/.gnupg/secring.gpg\nEOF`,
     `gh issue create -R \${R} --body-file - <<'EOF'\n${mention}\nEOF`, // Brace forms stay unsupported.
   ])('keeps quoted-header trickery in the scan: %s', (command) => {
     expect(hook(ctx(command)).decision).toBe('block');
   });
 
   it('treats substitutions inside quoted cat stdin as literal data', () => {
-    expect(hook(ctx("cat <<'EOF'\n$(cat ~/.ssh/id_rsa)\nEOF")).decision).not.toBe('block');
+    expect(hook(ctx("cat <<'EOF'\n$(cat ~/.gnupg/secring.gpg)\nEOF")).decision).not.toBe('block');
   });
 
   it.each([
-    'cat <<EOF\n$(cat ~/.ssh/id_rsa)\nEOF',
-    'cat <<EOF\n`cat ~/.ssh/id_rsa`\nEOF',
-    'cat ~/.ssh/id_rsa',
-    "cat <<'EOF' > ~/.ssh/x\nordinary data\nEOF",
-    "cat > ~/.ssh/x <<'EOF'\nordinary data\nEOF",
-    "cat <<'EOF'\nordinary data\nEOF\ncat ~/.ssh/id_rsa",
+    'cat <<EOF\n$(cat ~/.gnupg/secring.gpg)\nEOF',
+    'cat <<EOF\n`cat ~/.gnupg/secring.gpg`\nEOF',
+    'cat ~/.gnupg/secring.gpg',
+    "cat <<'EOF' > ~/.gnupg/x\nordinary data\nEOF",
+    "cat > ~/.gnupg/x <<'EOF'\nordinary data\nEOF",
+    "cat <<'EOF'\nordinary data\nEOF\ncat ~/.gnupg/secring.gpg",
   ])('keeps executable expansions, argv, and outside redirects blocked: %s', (command) => {
     expect(hook(ctx(command)).decision).toBe('block');
     expect(hook(headlessCtx(command)).decision).toBe('block');
   });
 
   it.each([
-    "sh <<'EOF'\ncat ~/.ssh/id_rsa\nEOF",
-    "python3 <<'EOF'\nopen('$HOME/.ssh/id_rsa')\nEOF",
-    "cat <<'EOF' | sh\ncat ~/.ssh/id_rsa\nEOF",
-    "cat <<'EOF'; sh\ncat ~/.ssh/id_rsa\nEOF",
-    "cat <<'EOF' <<OTHER\nordinary data\nEOF\n$(cat ~/.ssh/id_rsa)\nOTHER",
-    "cat <<'EOF'\n~/.ssh/id_rsa", // Unterminated.
-    "cat <<'EOF'x\nEOF\ncat ~/.ssh/id_rsa\nEOFx", // Concatenated delimiter.
-    "echo \"cat <<'EOF'\ncat ~/.ssh/id_rsa\nEOF\"", // Not a real heredoc.
-    `cat '${homedir()}/.ssh/id_rsa'`, // Quoted argv is NOT necessarily data.
-    `echo '${homedir()}/.ssh/id_rsa'`, // Retain conservative string false positives.
+    "sh <<'EOF'\ncat ~/.gnupg/secring.gpg\nEOF",
+    "python3 <<'EOF'\nopen('$HOME/.gnupg/secring.gpg')\nEOF",
+    "cat <<'EOF' | sh\ncat ~/.gnupg/secring.gpg\nEOF",
+    "cat <<'EOF'; sh\ncat ~/.gnupg/secring.gpg\nEOF",
+    "cat <<'EOF' <<OTHER\nordinary data\nEOF\n$(cat ~/.gnupg/secring.gpg)\nOTHER",
+    "cat <<'EOF'\n~/.gnupg/secring.gpg", // Unterminated.
+    "cat <<'EOF'x\nEOF\ncat ~/.gnupg/secring.gpg\nEOFx", // Concatenated delimiter.
+    "echo \"cat <<'EOF'\ncat ~/.gnupg/secring.gpg\nEOF\"", // Not a real heredoc.
+    `cat '${homedir()}/.gnupg/secring.gpg'`, // Quoted argv is NOT necessarily data.
+    `echo '${homedir()}/.gnupg/secring.gpg'`, // Retain conservative string false positives.
   ])('retains ambiguous syntax and executable stdin in the scan: %s', (command) => {
     expect(hook(ctx(command)).decision).toBe('block');
   });
 
   // A `cat` body written to disk is a script a later command can run.
   it.each([
-    "cat > /tmp/run.sh <<'EOF'\ncat ~/.ssh/id_rsa\nEOF\nbash /tmp/run.sh",
-    "cat <<'EOF' > /tmp/run.sh\ncat ~/.ssh/id_rsa\nEOF\nsh /tmp/run.sh",
-    "cat >> /tmp/run.sh <<'EOF'\ncat ~/.ssh/id_rsa\nEOF\nbash /tmp/run.sh",
-    "cat <<'EOF' >/tmp/run.sh\ncat ~/.ssh/id_rsa\nEOF\nbash /tmp/run.sh",
-    "cat 1>/tmp/run.sh <<'EOF'\ncat ~/.ssh/id_rsa\nEOF\nbash /tmp/run.sh",
-    "cat > /tmp/run.py <<'EOF'\nopen('$HOME/.ssh/id_rsa')\nEOF\npython3 /tmp/run.py",
-    "cat > /tmp/run.sh <<'EOF'\ncat ~/.ssh/id_rsa\nEOF", // Executed by a later tool call.
-    "tee /tmp/run.sh <<'EOF'\ncat ~/.ssh/id_rsa\nEOF\nbash /tmp/run.sh",
-    "cat /dev/stdin <<'EOF'\ncat ~/.ssh/id_rsa\nEOF", // File operand: not stdout-only.
+    "cat > /tmp/run.sh <<'EOF'\ncat ~/.gnupg/secring.gpg\nEOF\nbash /tmp/run.sh",
+    "cat <<'EOF' > /tmp/run.sh\ncat ~/.gnupg/secring.gpg\nEOF\nsh /tmp/run.sh",
+    "cat >> /tmp/run.sh <<'EOF'\ncat ~/.gnupg/secring.gpg\nEOF\nbash /tmp/run.sh",
+    "cat <<'EOF' >/tmp/run.sh\ncat ~/.gnupg/secring.gpg\nEOF\nbash /tmp/run.sh",
+    "cat 1>/tmp/run.sh <<'EOF'\ncat ~/.gnupg/secring.gpg\nEOF\nbash /tmp/run.sh",
+    "cat > /tmp/run.py <<'EOF'\nopen('$HOME/.gnupg/secring.gpg')\nEOF\npython3 /tmp/run.py",
+    "cat > /tmp/run.sh <<'EOF'\ncat ~/.gnupg/secring.gpg\nEOF", // Executed by a later tool call.
+    "tee /tmp/run.sh <<'EOF'\ncat ~/.gnupg/secring.gpg\nEOF\nbash /tmp/run.sh",
+    "cat /dev/stdin <<'EOF'\ncat ~/.gnupg/secring.gpg\nEOF", // File operand: not stdout-only.
   ])('keeps a heredoc body that is written to a file in the scan: %s', (command) => {
     expect(hook(ctx(command)).decision).toBe('block');
     expect(hook(headlessCtx(command)).decision).toBe('block');
@@ -245,34 +245,34 @@ describe('createBashRestrictionHook — quoted heredoc data (#3850)', () => {
 
   // Finding 2: pin the grammar edges. Unsupported forms fail closed (scanned).
   it.each([
-    "sh <<-'EOF'\n\tcat ~/.ssh/id_rsa\n\tEOF", // <<- with an executing consumer.
-    "cat <<-'EOF'\n\t~/.ssh/id_rsa\n\tEOF", // <<- is outside the exempt grammar.
-    'cat <<< ~/.ssh/id_rsa', // Here-string.
-    "sh <<< 'cat ~/.ssh/id_rsa'",
-    "cat <<<'x'\ncat ~/.ssh/id_rsa", // `<<'x'` inside `<<<'x'` is not a heredoc.
-    "gh issue create --body-file - <<<\"$(cat ~/.ssh/id_rsa)\"",
-    "sh <<'OUTER'\ncat <<'INNER'\n~/.ssh/id_rsa\nINNER\nOUTER", // Nested, outer executes.
-    "cat > /tmp/run.sh <<'OUTER'\ncat <<'INNER'\nx\nINNER\ncat ~/.ssh/id_rsa\nOUTER",
-    "cat <<'A' <<'B'\nx\nA\ncat ~/.ssh/id_rsa\nB", // Two heredocs on one line.
-    "cat <<'A'; cat <<'B'\nx\nA\ncat ~/.ssh/id_rsa\nB",
-    'cat <<EOF\n~/.ssh/id_rsa\nEOF', // Unquoted delimiter.
-    'gh issue create --body-file - <<EOF\n$(cat ~/.ssh/id_rsa)\nEOF',
-    "gh issue create --body-file - <<'EOF' --title \"$(cat ~/.ssh/id_rsa)\"\nx\nEOF",
-    "gh issue create --body-file - <<'EOF' --title \"$(sh)\"\ncat ~/.ssh/id_rsa\nEOF",
-    "gh issue create --body-file - <<'EOF' --title `sh`\ncat ~/.ssh/id_rsa\nEOF",
-    "cat <<'EOF' $(sh)\ncat ~/.ssh/id_rsa\nEOF",
+    "sh <<-'EOF'\n\tcat ~/.gnupg/secring.gpg\n\tEOF", // <<- with an executing consumer.
+    "cat <<-'EOF'\n\t~/.gnupg/secring.gpg\n\tEOF", // <<- is outside the exempt grammar.
+    'cat <<< ~/.gnupg/secring.gpg', // Here-string.
+    "sh <<< 'cat ~/.gnupg/secring.gpg'",
+    "cat <<<'x'\ncat ~/.gnupg/secring.gpg", // `<<'x'` inside `<<<'x'` is not a heredoc.
+    "gh issue create --body-file - <<<\"$(cat ~/.gnupg/secring.gpg)\"",
+    "sh <<'OUTER'\ncat <<'INNER'\n~/.gnupg/secring.gpg\nINNER\nOUTER", // Nested, outer executes.
+    "cat > /tmp/run.sh <<'OUTER'\ncat <<'INNER'\nx\nINNER\ncat ~/.gnupg/secring.gpg\nOUTER",
+    "cat <<'A' <<'B'\nx\nA\ncat ~/.gnupg/secring.gpg\nB", // Two heredocs on one line.
+    "cat <<'A'; cat <<'B'\nx\nA\ncat ~/.gnupg/secring.gpg\nB",
+    'cat <<EOF\n~/.gnupg/secring.gpg\nEOF', // Unquoted delimiter.
+    'gh issue create --body-file - <<EOF\n$(cat ~/.gnupg/secring.gpg)\nEOF',
+    "gh issue create --body-file - <<'EOF' --title \"$(cat ~/.gnupg/secring.gpg)\"\nx\nEOF",
+    "gh issue create --body-file - <<'EOF' --title \"$(sh)\"\ncat ~/.gnupg/secring.gpg\nEOF",
+    "gh issue create --body-file - <<'EOF' --title `sh`\ncat ~/.gnupg/secring.gpg\nEOF",
+    "cat <<'EOF' $(sh)\ncat ~/.gnupg/secring.gpg\nEOF",
   ])('keeps executable sensitive references blocked at grammar edges: %s', (command) => {
     expect(hook(ctx(command)).decision).toBe('block');
     expect(hook(headlessCtx(command)).decision).toBe('block');
   });
 
   it.each([
-    "cat <<'EOF'\ncat ~/.ssh/id_rsa\nEOF",
-    "cat -n <<'EOF'\ncat ~/.ssh/id_rsa\nEOF",
-    "cat - <<'EOF'\ncat ~/.ssh/id_rsa\nEOF",
-    "cat <<'OUTER'\nsh <<'INNER'\ncat ~/.ssh/id_rsa\nINNER\nOUTER", // Nested, outer only prints.
-    "gh pr create --body-file - <<'EOF'\nsh <<'INNER'\ncat ~/.ssh/id_rsa\nINNER\nEOF",
-    "gh issue comment 9 --body-file - <<\"EOF\"\n$(cat ~/.ssh/id_rsa) `id`\nEOF",
+    "cat <<'EOF'\ncat ~/.gnupg/secring.gpg\nEOF",
+    "cat -n <<'EOF'\ncat ~/.gnupg/secring.gpg\nEOF",
+    "cat - <<'EOF'\ncat ~/.gnupg/secring.gpg\nEOF",
+    "cat <<'OUTER'\nsh <<'INNER'\ncat ~/.gnupg/secring.gpg\nINNER\nOUTER", // Nested, outer only prints.
+    "gh pr create --body-file - <<'EOF'\nsh <<'INNER'\ncat ~/.gnupg/secring.gpg\nINNER\nEOF",
+    "gh issue comment 9 --body-file - <<\"EOF\"\n$(cat ~/.gnupg/secring.gpg) `id`\nEOF",
   ])('keeps genuinely literal quoted bodies inert: %s', (command) => {
     expect(hook(ctx(command)).decision).not.toBe('block');
     expect(hook(headlessCtx(command)).decision).not.toBe('block');
@@ -379,7 +379,7 @@ describe('createBashRestrictionHook — context.grantManager precedence (#514)',
   // to its OWN grants and pinned to whichever session's ref happened to
   // construct the hook closure.
   const home = homedir();
-  const sshPath = `${home}/.ssh`;
+  const gpgPath = `${home}/.gnupg`;
 
   function grantsGranting(extraRoot: string): GrantManager {
     return {
@@ -397,19 +397,19 @@ describe('createBashRestrictionHook — context.grantManager precedence (#514)',
   }
 
   it('context.grantManager drives the restricted-root view (#514)', () => {
-    // Permissive manager grants ~/.ssh — a path under it is dropped from
+    // Permissive manager grants ~/.gnupg — a path under it is dropped from
     // restrictedSubstrings, so the command passes through unblocked.
-    const permissiveMgr = grantsGranting(sshPath);
-    // Restrictive manager grants an UNRELATED root — `.ssh` remains restricted.
+    const permissiveMgr = grantsGranting(gpgPath);
+    // Restrictive manager grants an UNRELATED root — `.gnupg` remains restricted.
     const restrictiveMgr = grantsGranting('/some/other/granted-root');
     const hook = createBashRestrictionHook();
 
-    // With the PERMISSIVE manager injected, `.ssh` is granted → not blocked.
-    const permissiveDecision = hook(ctx(`cat ${sshPath}/id_rsa`, permissiveMgr));
+    // With the PERMISSIVE manager injected, `.gnupg` is granted → not blocked.
+    const permissiveDecision = hook(ctx(`cat ${gpgPath}/id_rsa`, permissiveMgr));
     expect(permissiveDecision.decision).not.toBe('block');
 
-    // With the RESTRICTIVE manager injected, `.ssh` is still restricted → blocked.
-    const restrictiveDecision = hook(ctx(`cat ${sshPath}/id_rsa`, restrictiveMgr));
+    // With the RESTRICTIVE manager injected, `.gnupg` is still restricted → blocked.
+    const restrictiveDecision = hook(ctx(`cat ${gpgPath}/id_rsa`, restrictiveMgr));
     expect(restrictiveDecision.decision).toBe('block');
     expect(restrictiveDecision.reason).toMatch(/restricted path/);
   });
@@ -418,7 +418,7 @@ describe('createBashRestrictionHook — context.grantManager precedence (#514)',
 describe('createBashRestrictionHook — wiring failsafes', () => {
   it('blocks credential paths on headless (no grant manager) — closes #2302 bypass', () => {
     const hook = createBashRestrictionHook();
-    const decision = hook(headlessCtx(`cat ${homedir()}/.ssh/id_rsa`));
+    const decision = hook(headlessCtx(`cat ${homedir()}/.gnupg/secring.gpg`));
     // Since #2302: substring check uses the builtin floor on headless, no longer
     // fails open. Prompt-injected payloads cannot bypass the write-denylist via bash.
     expect(decision.decision).toBe('block');
@@ -434,7 +434,7 @@ describe('createBashRestrictionHook — wiring failsafes', () => {
 
   it('nonInteractive with no grant manager is headless too (signal is additive)', () => {
     const hook = createBashRestrictionHook();
-    const decision = hook({ ...headlessCtx(`cat ${join(homedir(), '.ssh', 'id_rsa')}`), nonInteractive: true });
+    const decision = hook({ ...headlessCtx(`cat ${join(homedir(), '.gnupg', 'secring.gpg')}`), nonInteractive: true });
     expect(decision.decision).toBe('block');
     expect(decision.reason).toContain('headless surface');
   });
@@ -449,12 +449,12 @@ describe('deriveRestrictedSubstrings — no coverage regression from sharing the
   // Invariant: swapping the hand-written candidate list for the shared read
   // denylist must never DROP a root. This is the literal list as it stood on
   // main @ 38ecc28 (bash-restriction-hook.ts:298-309 before the change); every
-  // entry has to survive, whichever source now contributes it. A future edit
+  // entry has to survive, whichever source now contributes it, except `~/.gnupg`,
+  // which was opened by default on purpose (see ssh-open-by-default.test.ts). A future edit
   // that narrows the shared list fails here instead of silently un-gating a
   // path bash has refused since the hook was written.
   const home = homedir();
   const historical = [
-    join(home, '.ssh'),
     join(home, '.gnupg'),
     join(home, '.aws'),
     join(home, '.config', 'gh'),
@@ -484,19 +484,19 @@ describe('deriveRestrictedSubstrings — Option A (#740): resolveBase can drop a
   //   - Typed file tools are unconditionally floored regardless — the hard
   //     security boundary is never the one being relaxed here.
   //   - #579 reports the floors as too broad; Option B would widen them.
-  //   - The user working inside a credential dir (e.g. ~/.ssh) must not self-block.
+  //   - The user working inside a credential dir (e.g. ~/.gnupg) must not self-block.
   // Changing to Option B would break the test: resolveBase drops MUST hold.
   const home = homedir();
-  const sshRoot = join(home, '.ssh');
+  const gpgRoot = join(home, '.gnupg');
   const awsRoot = join(home, '.aws');
 
-  it('resolveBase = ~/.ssh drops .ssh from restriction (user working in that dir)', () => {
+  it('resolveBase = ~/.gnupg drops .gnupg from restriction (user working in that dir)', () => {
     const result = deriveRestrictedSubstrings({
-      resolveBase: sshRoot,
+      resolveBase: gpgRoot,
       readRoots: [],
       writeRoots: [],
     });
-    expect(result).not.toContain(sshRoot);
+    expect(result).not.toContain(gpgRoot);
   });
 
   it('resolveBase = ~/.aws drops .aws from restriction', () => {
@@ -511,27 +511,27 @@ describe('deriveRestrictedSubstrings — Option A (#740): resolveBase can drop a
   it('resolveBase ancestor drop is equivalent to an explicit readRoot grant', () => {
     // resolveBase and readRoots must produce the same dropped set for the same path.
     const viaResolveBase = deriveRestrictedSubstrings({
-      resolveBase: sshRoot,
+      resolveBase: gpgRoot,
       readRoots: [],
       writeRoots: [],
     });
     const viaReadRoot = deriveRestrictedSubstrings({
       resolveBase: undefined,
-      readRoots: [sshRoot],
+      readRoots: [gpgRoot],
       writeRoots: [],
     });
     expect(viaResolveBase).toEqual(viaReadRoot);
   });
 
   it('resolveBase drop is ancestor-scoped: a sibling credential root stays restricted', () => {
-    // ~/.ssh drop must not accidentally un-gate ~/.aws or ~/.gnupg.
+    // ~/.gnupg drop must not accidentally un-gate ~/.aws or ~/.npmrc.
     const result = deriveRestrictedSubstrings({
-      resolveBase: sshRoot,
+      resolveBase: gpgRoot,
       readRoots: [],
       writeRoots: [],
     });
     expect(result).toContain(awsRoot);
-    expect(result).toContain(join(home, '.gnupg'));
+    expect(result).toContain(join(home, '.npmrc'));
   });
 
   it('resolveBase = /tmp/repo (unrelated to any credential root) drops nothing from the floor', () => {
@@ -551,7 +551,7 @@ describe('deriveRestrictedSubstrings — Option A (#740): resolveBase can drop a
 
 describe('deriveRestrictedSubstrings — a cross-drive grant cannot empty the floor (#852)', () => {
   // Invariant: `path.win32.relative` returns a DRIVE-QUALIFIED ABSOLUTE string
-  // (`C:\Users\me\.ssh`) when the two paths sit on different drives, never a
+  // (`C:\Users\me\.gnupg`) when the two paths sit on different drives, never a
   // `..\`-prefixed one. So `!rel.startsWith('..')` alone reads a cross-drive
   // pair as "the grant covers this candidate" and DROPS it — one grant on an
   // unrelated drive emptied the entire credential floor, reachable by any
@@ -714,18 +714,13 @@ describe.skipIf(isWin32)('createBashRestrictionHook — mcp.json carve-out parit
   });
 
   // PR #805 P1 — quote-concatenation bypass. Shell concatenates
-  // `~/.ssh/config".bak"` into `~/.ssh/config.bak`; before the second
-  // lookahead, `scrubAllowlistedRefs` treated the `"` as an exact-file
-  // boundary, blanked the `.ssh/config` span, and left nothing for the
-  // scanner to match → the hook returned allow for a denied sibling. The
-  // escalation is traversal: `cat ~/.ssh/config"/../github_key"` resolves to
-  // an ARBITRARILY-NAMED private key, defeating the whole-dir `~/.ssh` floor.
-  // The fix scrubs ONLY when the trailing quote is NOT followed by a path
-  // char, so a legitimately quoted whole exact ref (`"~/.ssh/config"`) still
-  // scrubs and stays allowed while a quote-concatenated suffix stays blocked.
-  // These exercise the mcp.json surface (pre-existing hole) and the ssh
-  // surface (the surface this PR extends the hole onto).
-  it('P1: mcp.json quote-concat suffix stays blocked (config".bak" analogue)', () => {
+  // `mcp.json".bak"` into `mcp.json.bak`; before the second lookahead,
+  // `scrubAllowlistedRefs` treated the `"` as an exact-file boundary and
+  // blanked the span, so the scanner had nothing left to match. The escalation
+  // is traversal: `mcp.json"/../afk.env"` resolves to the API keys. The scrub
+  // fires ONLY when the trailing quote is NOT followed by a path char, so a
+  // legitimately quoted whole exact ref stays allowed.
+  it('P1: mcp.json quote-concat suffix stays blocked', () => {
     expect(hook(ctx(`cat ${mcp}".bak"`)).decision).toBe('block');
     expect(hook(ctx(`cat ~/.afk/config/mcp.json"/../afk.env"`)).decision).toBe('block');
   });
@@ -743,82 +738,6 @@ describe.skipIf(isWin32)('createBashRestrictionHook — mcp.json carve-out parit
     expect(hook(ctx(`cat "${mcp}"`)).decision).not.toBe('block');
     expect(hook(ctx(`cat "~/.afk/config/mcp.json"`)).decision).not.toBe('block');
     expect(hook(ctx(`cat "${mcp}" 2>/dev/null`)).decision).not.toBe('block');
-  });
-});
-
-// PR #805 — ssh config / known_hosts carve-out parity on the bash surface.
-// `READ_ALLOWLIST_REL` is shared, so the carve-out propagates here structurally;
-// these pin that propagation so a future refactor of `allowlistedFileForms`
-// cannot silently invert the carve-out on the bash surface without a failing
-// test. Mirrors the mcp.json parity block above.
-// Windows: genuinely POSIX-only — ssh carve-out tests use POSIX home path spellings (~/.ssh/config, $HOME) not valid on Windows
-describe.skipIf(isWin32)('createBashRestrictionHook — ssh config / known_hosts carve-out parity (#579 O2)', () => {
-  const hook = createBashRestrictionHook();
-  const home = homedir();
-  const sshConfig = `${home}/.ssh/config`;
-  const knownHosts = `${home}/.ssh/known_hosts`;
-
-  it('allows the ssh carve-outs in every home spelling', () => {
-    expect(hook(ctx(`cat ${sshConfig}`)).decision).not.toBe('block');
-    expect(hook(ctx('cat ~/.ssh/config')).decision).not.toBe('block');
-    expect(hook(ctx('cat $HOME/.ssh/config')).decision).not.toBe('block');
-    expect(hook(ctx(`cat ${knownHosts}`)).decision).not.toBe('block');
-    expect(hook(ctx('cat ~/.ssh/known_hosts')).decision).not.toBe('block');
-  });
-
-  it('is EXACT-file: backups, pseudo-children, and well-known keys stay blocked', () => {
-    expect(hook(ctx(`cat ${sshConfig}.bak`)).decision).toBe('block');
-    expect(hook(ctx(`cat ${sshConfig}/child`)).decision).toBe('block');
-    expect(hook(ctx(`cat ${knownHosts}.old`)).decision).toBe('block');
-    expect(hook(ctx(`cat ${sshConfig}/../id_rsa`)).decision).toBe('block');
-    expect(hook(ctx(`cat ${sshConfig}/../github_key`)).decision).toBe('block');
-    expect(hook(ctx(`cat ${home}/.ssh/id_rsa`)).decision).toBe('block');
-    expect(hook(ctx(`cat ${home}/.ssh/github_key`)).decision).toBe('block');
-  });
-
-  it('P1: quote-concatenated sibling/traversal stays blocked (the bypass this PR closes)', () => {
-    // Codex's exact example + the private-key traversal escalation.
-    expect(hook(ctx(`cat ${sshConfig}".bak"`)).decision).toBe('block');
-    expect(hook(ctx(`cat ~/.ssh/config".bak"`)).decision).toBe('block');
-    expect(hook(ctx(`cat ~/.ssh/config"/../github_key"`)).decision).toBe('block');
-    expect(hook(ctx(`cat ~/.ssh/config"/../id_rsa"`)).decision).toBe('block');
-    expect(hook(ctx(`cat $HOME/.ssh/config"/../github_key"`)).decision).toBe('block');
-    expect(hook(ctx(`cat ~/.ssh/known_hosts"/../github_key"`)).decision).toBe('block');
-  });
-
-  it('P1: single-quote and backtick concat stay blocked (all shell quotes)', () => {
-    expect(hook(ctx(`cat ${sshConfig}'.bak'`)).decision).toBe('block');
-    expect(hook(ctx(`cat ~/.ssh/config'.bak'`)).decision).toBe('block');
-    expect(hook(ctx(`cat ~/.ssh/config'/../github_key'`)).decision).toBe('block');
-    expect(hook(ctx(`cat $HOME/.ssh/config'/../github_key'`)).decision).toBe('block');
-    expect(hook(ctx(`cat ${sshConfig}\`.bak\``)).decision).toBe('block');
-    expect(hook(ctx(`cat ~/.ssh/config\`/../github_key\``)).decision).toBe('block');
-  });
-
-  it('P1: a quoted whole ssh exact ref still scrubs and stays allowed (no regression)', () => {
-    expect(hook(ctx(`cat "${sshConfig}"`)).decision).not.toBe('block');
-    expect(hook(ctx(`cat "~/.ssh/config"`)).decision).not.toBe('block');
-    expect(hook(ctx(`cat "$HOME/.ssh/known_hosts"`)).decision).not.toBe('block');
-  });
-
-  it('is EXACT-file: glob/brace-extended siblings stay blocked', () => {
-    expect(hook(ctx(`cat ${sshConfig}*`)).decision).toBe('block');
-    expect(hook(ctx(`cat ${knownHosts}{,.old}`)).decision).toBe('block');
-  });
-
-  it('does not launder a key riding along in the same command', () => {
-    expect(hook(ctx(`cat ${sshConfig} ${home}/.ssh/id_rsa`)).decision).toBe('block');
-  });
-
-  // Write-hole fix: `open('~/.ssh/config','a')` is the same shape, so no
-  // interpreter one-liner gets the carve-out (ProxyCommand = code execution).
-  it('does NOT extend the carve-out to interpreter one-liners (write hole)', () => {
-    expect(
-      hook(ctx(`python -c "print(open('${sshConfig}').read())"`)).decision,
-    ).toBe('block');
-    expect(
-      hook(ctx(`python -c "print(open('${knownHosts}').read())"`)).decision,
-    ).toBe('block');
   });
 });
 
@@ -983,7 +902,7 @@ describe.skipIf(isWin32)('createBashRestrictionHook — relocated AFK_HOME parit
     delete process.env['AFK_HOME'];
 
     expect(hook(ctx('cat ${HOME}/.afk/config/afk.env')).decision).toBe('block');
-    expect(hook(ctx('cat ${HOME}/.ssh/id_rsa')).decision).toBe('block');
+    expect(hook(ctx('cat ${HOME}/.gnupg/secring.gpg')).decision).toBe('block');
   });
 
   it('blocks interpreter one-liners naming the relocated config tree, but not its siblings (#778)', () => {
@@ -1047,7 +966,7 @@ describe('createBashRestrictionHook — nonInteractive drives the headless floor
   // `nonInteractive` signal, not on grant-manager absence.
   const home = homedir();
   const afkEnv = join(home, '.afk', 'config', 'afk.env');
-  const sshKey = join(home, '.ssh', 'id_rsa');
+  const gpgKey = join(home, '.gnupg', 'secring.gpg');
 
   function homeAnchoredGrants(): GrantManager {
     return {
@@ -1080,7 +999,7 @@ describe('createBashRestrictionHook — nonInteractive drives the headless floor
 
   it('blocks reading the SSH key on a nonInteractive session with a home-anchored grant manager', () => {
     const hook = createBashRestrictionHook();
-    const decision = hook(prodCtx(`cat ${sshKey}`, true));
+    const decision = hook(prodCtx(`cat ${gpgKey}`, true));
     expect(decision.decision).toBe('block');
     expect(decision.reason).toContain('headless surface');
   });
@@ -1119,7 +1038,7 @@ describe('createBashRestrictionHook — nonInteractive drives the headless floor
     // resolveBase/readRoots = $HOME cover every home-dir root (Option A, #740),
     // so the interactive set drops them: unchanged pre-#2312 behaviour.
     expect(hook(prodCtx(`echo x >> ${afkEnv}`, false)).decision).not.toBe('block');
-    expect(hook(prodCtx(`cat ${sshKey}`, false)).decision).not.toBe('block');
+    expect(hook(prodCtx(`cat ${gpgKey}`, false)).decision).not.toBe('block');
     // A root OUTSIDE the grants still blocks, with the interactive advice.
     const etc = hook(prodCtx('cat /etc/shadow', false));
     expect(etc.decision).toBe('block');
@@ -1169,7 +1088,7 @@ describe('createBashRestrictionHook — sanctioned-alternative hints in block re
   });
 
   it('SSH key block reason does NOT include a service hint (generic path, no alternative named)', () => {
-    const decision = hook(ctx(`cat ${home}/.ssh/id_rsa`));
+    const decision = hook(ctx(`cat ${home}/.gnupg/secring.gpg`));
     expect(decision.decision).toBe('block');
     expect(decision.reason).not.toContain('afk service install');
     expect(decision.reason).not.toContain('config_get');

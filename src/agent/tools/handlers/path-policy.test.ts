@@ -5,7 +5,7 @@
  *  - Credential-store paths produce `{ kind: 'deny' }` for reads and writes.
  *  - Scoped actor-root and precedence cases live in path-policy.scope.test.ts.
  *  - Non-secret paths produce `{ kind: 'allow' }` for reads.
- *  - Carve-out paths (mcp.json, schedules.json, .ssh/config, .ssh/known_hosts)
+ *  - Carve-out paths (mcp.json, schedules.json)
  *    produce `{ kind: 'allow' }` for reads.
  *  - Symlink bypass is blocked when the target dir exists (guarded skip otherwise,
  *    matching the pattern in read-denylist.test.ts — the authoritative symlink
@@ -52,8 +52,6 @@ function policyVerdict(p: string, op: 'read' | 'write' = 'read'): 'allow' | 'den
 
 describe('decidePathAccess — credential stores denied for reads', () => {
   const credPaths = [
-    join(HOME, '.ssh', 'id_rsa'),
-    join(HOME, '.ssh', 'id_ed25519'),
     join(HOME, '.aws', 'credentials'),
     join(HOME, '.gnupg', 'secring.gpg'),
     join(HOME, '.afk', 'config', 'afk.env'),
@@ -83,8 +81,8 @@ describe('decidePathAccess — credential stores denied for reads', () => {
 // ─── Credential-store paths: write axis is NOT gated here ────────────────────
 
 describe('decidePathAccess — write floor', () => {
-  it('denies write of ~/.ssh/id_rsa', () => {
-    expect(policyVerdict(join(HOME, '.ssh', 'id_rsa'), 'write')).toBe('deny');
+  it('denies write of ~/.gnupg/secring.gpg', () => {
+    expect(policyVerdict(join(HOME, '.gnupg', 'secring.gpg'), 'write')).toBe('deny');
   });
 
   it('denies write of ~/.afk/config/afk.env', () => {
@@ -119,8 +117,6 @@ describe('decidePathAccess — built-in carve-outs allowed for reads', () => {
   const carveOuts = [
     join(HOME, '.afk', 'config', 'mcp.json'),
     join(HOME, '.afk', 'config', 'schedules.json'),
-    join(HOME, '.ssh', 'config'),
-    join(HOME, '.ssh', 'known_hosts'),
   ];
 
   for (const p of carveOuts) {
@@ -149,16 +145,16 @@ describe('decidePathAccess — symlink bypass is blocked', () => {
     if (existsSync(tmpDir)) rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('denies a symlink pointing into an existing denied dir (~/.ssh)', () => {
-    // Guard: skip when ~/.ssh does not exist (CI / synthetic test home).
+  it('denies a symlink pointing into an existing denied dir (~/.gnupg)', () => {
+    // Guard: skip when ~/.gnupg does not exist (CI / synthetic test home).
     // The authoritative portable symlink test lives in read-denylist.test.ts
     // (uses AFK_READ_DENYLIST to create a real denied fixture). This test
     // exercises the same code path against a real builtin entry when available.
-    const sshDir = join(HOME, '.ssh');
-    if (!existsSync(sshDir)) return;
+    const gpgDir = join(HOME, '.gnupg');
+    if (!existsSync(gpgDir)) return;
 
     const link = join(tmpDir, 'workspace', 'escape.link');
-    symlinkSync(sshDir, link);
+    symlinkSync(gpgDir, link);
 
     expect(policyVerdict(link, 'read')).toBe('deny');
     // Equivalence: same verdict as legacy isReadDenied(resolve(p)).
@@ -176,7 +172,7 @@ describe('decidePathAccess — symlink bypass is blocked', () => {
 
 describe('decidePathAccess — deny result carries matched/canonical entry', () => {
   it('matched and canonical are set for a credential path', () => {
-    const result = decidePathAccess(join(HOME, '.ssh', 'id_rsa'), 'read');
+    const result = decidePathAccess(join(HOME, '.gnupg', 'secring.gpg'), 'read');
     expect(result.kind).toBe('deny');
     if (result.kind === 'deny' && result.reason === 'credential') {
       expect(typeof result.matched).toBe('string');

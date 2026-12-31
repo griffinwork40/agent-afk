@@ -14,6 +14,15 @@ const DEFAULT_MAX_REQUESTS = 10;
 
 interface Entry { count: number; windowStart: number; }
 
+/**
+ * `Retry-After` header value (whole seconds) for a 429. At least 1: at the
+ * window boundary the remaining time can be 0, and "0" tells clients to retry
+ * immediately.
+ */
+export function retryAfterSeconds(retryAfterMs: number): number {
+  return Math.max(1, Math.ceil(retryAfterMs / 1000));
+}
+
 // ---------------------------------------------------------------------------
 // Shared fixed-window store
 // ---------------------------------------------------------------------------
@@ -24,9 +33,9 @@ interface Entry { count: number; windowStart: number; }
  * instead of duplicating it (clone-gate requirement).
  */
 class FixedWindowStore {
-  readonly store = new Map<string, Entry>();
+  private readonly store = new Map<string, Entry>();
   readonly windowMs: number;
-  readonly max: number;
+  private readonly max: number;
   private readonly cleanupTimer: ReturnType<typeof setInterval>;
 
   constructor(windowMs: number, max: number) {
@@ -38,24 +47,25 @@ class FixedWindowStore {
 
   /**
    * Increment the counter for `ip`, resetting the window when it has expired.
-   * Returns the new count after the increment.
+   * Returns true when the request is within the limit (allowed), false when
+   * the limit is exceeded.
    */
-  increment(ip: string): number {
+  incrementAndCheck(ip: string): boolean {
     const now = Date.now();
     const entry = this.store.get(ip);
     if (!entry || now - entry.windowStart > this.windowMs) {
       this.store.set(ip, { count: 1, windowStart: now });
-      return 1;
+      return true; // first request in window is always within limit
     }
     entry.count++;
-    return entry.count;
+    return entry.count <= this.max;
   }
 
-  /** Current count for `ip`, or 0 if no active window entry. */
-  count(ip: string): number {
+  /** True when `ip` has already spent its budget in the current window. */
+  isOverLimit(ip: string): boolean {
     const entry = this.store.get(ip);
-    if (!entry || Date.now() - entry.windowStart > this.windowMs) return 0;
-    return entry.count;
+    if (!entry || Date.now() - entry.windowStart > this.windowMs) return false;
+    return entry.count >= this.max;
   }
 
   /**
@@ -92,8 +102,7 @@ export class RateLimiter {
   }
 
   check(ip: string): boolean {
-    const count = this.fw.increment(ip);
-    return count <= this.fw.max;
+    return this.fw.incrementAndCheck(ip);
   }
 
   /**
@@ -139,8 +148,7 @@ export class FailedAuthLimiter {
    * Returns false when the threshold is exceeded (caller should return 429).
    */
   recordFailure(ip: string): boolean {
-    const count = this.fw.increment(ip);
-    return count <= this.fw.max;
+    return this.fw.incrementAndCheck(ip);
   }
 
   /**
@@ -149,7 +157,7 @@ export class FailedAuthLimiter {
    * client gets 429 even with a correct token (no 429-vs-200 oracle).
    */
   isBlocked(ip: string): boolean {
-    return this.fw.count(ip) >= this.fw.max;
+    return this.fw.isOverLimit(ip);
   }
 
   /** Milliseconds until the window resets for `ip`. 0 when not rate-limited. */

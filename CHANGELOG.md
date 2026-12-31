@@ -12,6 +12,9 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+### Upgrade notes
+- `~/.ssh` is now open by default. AFK can read it, private keys included, and write to it, from every tool and in unattended sessions. To keep the old block, set `AFK_READ_DENYLIST` and `AFK_WRITE_DENYLIST` to `~/.ssh`.
+
 ## [7.15.0] - 2026-12-25
 
 ### Upgrade notes

@@ -4,7 +4,7 @@
  * Covers:
  * - write_file refuses protected paths
  * - edit_file refuses the same protected paths (symmetric guard — was missing pre-fix)
- * - Symlink bypass is blocked: a symlink inside ~ pointing to ~/.ssh is
+ * - Symlink bypass is blocked: a symlink inside ~ pointing to ~/.gnupg is
  *   dereferenced and the real path is checked against the denylist.
  * - `safeRealpath` correctly resolves non-existent paths via ancestor walking.
  * - Custom AFK_WRITE_DENYLIST entries are applied.
@@ -59,16 +59,16 @@ afterEach(() => {
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** Build a path that resolves to inside ~/.ssh regardless of how it's written */
-const sshPath = join(homedir(), '.ssh', 'authorized_keys');
+/** Build a path that resolves to inside ~/.gnupg regardless of how it's written */
+const gpgPath = join(homedir(), '.gnupg', 'authorized_keys');
 
 // ---------------------------------------------------------------------------
 // assertNotDenylisted — unit tests for the core guard
 // ---------------------------------------------------------------------------
 
 describe('assertNotDenylisted', () => {
-  it('throws for paths inside ~/.ssh', () => {
-    expect(() => assertNotDenylisted(sshPath, 'write_file')).toThrow(
+  it('throws for paths inside ~/.gnupg', () => {
+    expect(() => assertNotDenylisted(gpgPath, 'write_file')).toThrow(
       /refusing to write to protected path/,
     );
   });
@@ -86,8 +86,8 @@ describe('assertNotDenylisted', () => {
   });
 
   it('includes the handler name in the error message', () => {
-    expect(() => assertNotDenylisted(sshPath, 'edit_file')).toThrow(/edit_file/);
-    expect(() => assertNotDenylisted(sshPath, 'write_file')).toThrow(/write_file/);
+    expect(() => assertNotDenylisted(gpgPath, 'edit_file')).toThrow(/edit_file/);
+    expect(() => assertNotDenylisted(gpgPath, 'write_file')).toThrow(/write_file/);
   });
 
   it('allows writes to a normal tmp path', () => {
@@ -108,9 +108,9 @@ describe('assertNotDenylisted', () => {
 // ---------------------------------------------------------------------------
 
 describe('writeFileHandler — denylist', () => {
-  it('returns isError when attempting to write to ~/.ssh', async () => {
+  it('returns isError when attempting to write to ~/.gnupg', async () => {
     const result = await writeFileHandler(
-      { file_path: sshPath, content: 'test' },
+      { file_path: gpgPath, content: 'test' },
       SIG,
     );
     expect(result.isError).toBe(true);
@@ -140,10 +140,10 @@ describe('writeFileHandler — denylist', () => {
 // ---------------------------------------------------------------------------
 
 describe('editFileHandler — denylist (C4 fix: symmetric guard)', () => {
-  it('returns isError when attempting to edit ~/.ssh/authorized_keys', async () => {
+  it('returns isError when attempting to edit ~/.gnupg/authorized_keys', async () => {
     const result = await editFileHandler(
       {
-        file_path: sshPath,
+        file_path: gpgPath,
         old_string: 'old',
         new_string: 'new',
       },
@@ -197,16 +197,16 @@ describe('Symlink dereference — symlink pointing into protected dir', () => {
     _resetWriteDenylistCacheForTests();
   });
 
-  it('blocks writes through a symlink that resolves to ~/.ssh', () => {
-    const sshDir = join(homedir(), '.ssh');
-    if (!existsSync(sshDir)) {
-      // ~/.ssh doesn't exist on this runner — dangling symlinks can't be
+  it('blocks writes through a symlink that resolves to ~/.gnupg', () => {
+    const gpgDir = join(homedir(), '.gnupg');
+    if (!existsSync(gpgDir)) {
+      // ~/.gnupg doesn't exist on this runner — dangling symlinks can't be
       // resolved by safeRealpath, so the test would be vacuous. Skip.
       return;
     }
 
     const linkPath = join(tmpDir, 'ssh-link');
-    symlinkSync(sshDir, linkPath);
+    symlinkSync(gpgDir, linkPath);
 
     const targetViaLink = join(linkPath, 'authorized_keys');
 
@@ -355,7 +355,7 @@ describe('S4 — new denylist entries: AFK config dirs + tool tokens', () => {
 
 describe('regression guard — all original BUILTIN_WRITE_DENYLIST entries still block', () => {
   const originalEntries = [
-    join(homedir(), '.ssh'),
+    join(homedir(), '.gnupg'),
     join(homedir(), '.aws'),
     join(homedir(), '.gnupg'),
     join(homedir(), '.config', 'gcloud'),
@@ -394,8 +394,8 @@ describe('AFK_WRITE_DENYLIST env override', () => {
     const customBlocked = join(tmpDir, 'custom');
     vi.stubEnv('AFK_WRITE_DENYLIST', customBlocked);
 
-    // ~/.ssh should still be blocked.
-    expect(() => assertNotDenylisted(sshPath, 'write_file')).toThrow(
+    // ~/.gnupg should still be blocked.
+    expect(() => assertNotDenylisted(gpgPath, 'write_file')).toThrow(
       /refusing to write to protected path/,
     );
   });
@@ -453,7 +453,7 @@ describe('write-denylist — AFK_HOME-relocated credential tree (#740)', () => {
     expect(() =>
       assertNotDenylisted(join(homedir(), '.afk', 'config', 'afk.env'), 'write_file'),
     ).toThrow(/refusing to write to protected path/);
-    expect(() => assertNotDenylisted(sshPath, 'write_file')).toThrow(
+    expect(() => assertNotDenylisted(gpgPath, 'write_file')).toThrow(
       /refusing to write to protected path/,
     );
   });
@@ -512,7 +512,7 @@ describe('write-denylist — AFK_HOME-relocated credential tree (#740)', () => {
       assertNotDenylisted(join(relocated, 'config', 'afk.env'), 'write_file'),
     ).toThrow(/refusing to write to protected path/);
     // And the hardcoded floor is untouched.
-    expect(() => assertNotDenylisted(sshPath, 'write_file')).toThrow(
+    expect(() => assertNotDenylisted(gpgPath, 'write_file')).toThrow(
       /refusing to write to protected path/,
     );
   });
@@ -536,7 +536,7 @@ describe('write-denylist — AFK_HOME-relocated credential tree (#740)', () => {
       assertNotDenylisted(join(stateDir, 'sessions', 's.json'), 'write_file'),
     ).toThrow(/refusing to write to protected path/);
     // …and the hardcoded floor is untouched.
-    expect(() => assertNotDenylisted(sshPath, 'write_file')).toThrow(
+    expect(() => assertNotDenylisted(gpgPath, 'write_file')).toThrow(
       /refusing to write to protected path/,
     );
   });
@@ -691,7 +691,7 @@ describe('assertNotDenylisted — case-variant spellings (#736)', () => {
 
   it('refuses a case-variant protected path on a case-insensitive volume', () => {
     _resetFsCaseCacheForTests(true);
-    expect(() => assertNotDenylisted(join(homedir(), '.SSH', 'id_rsa'), 'write_file')).toThrow(
+    expect(() => assertNotDenylisted(join(homedir(), '.GNUPG', 'secring.gpg'), 'write_file')).toThrow(
       /protected path/,
     );
   });
@@ -699,7 +699,7 @@ describe('assertNotDenylisted — case-variant spellings (#736)', () => {
   it('permits it on a case-sensitive volume, where it is a different directory', () => {
     _resetFsCaseCacheForTests(false);
     expect(() =>
-      assertNotDenylisted(join(homedir(), '.SSH', 'id_rsa'), 'write_file'),
+      assertNotDenylisted(join(homedir(), '.GNUPG', 'secring.gpg'), 'write_file'),
     ).not.toThrow();
   });
 });
@@ -720,13 +720,13 @@ describe('write-denylist — Windows credential entries in BUILTIN_WRITE_DENYLIS
     if (process.env['USERPROFILE']) {
       // On Windows or a shell that sets USERPROFILE: verify entries ARE present.
       const up = process.env['USERPROFILE'];
-      expect(BUILTIN_WRITE_DENYLIST.some((p) => p.includes('.ssh') && p.startsWith(up))).toBe(true);
+      expect(BUILTIN_WRITE_DENYLIST.some((p) => p.includes('.gnupg') && p.startsWith(up))).toBe(true);
       expect(BUILTIN_WRITE_DENYLIST.some((p) => p.includes('.aws') && p.startsWith(up))).toBe(true);
       expect(BUILTIN_WRITE_DENYLIST.some((p) => p.includes('.gnupg') && p.startsWith(up))).toBe(true);
     } else {
       // POSIX with no USERPROFILE: the spread is absent — no spurious entries.
       // Verify no path in the list contains a Windows-style USERPROFILE prefix.
-      expect(BUILTIN_WRITE_DENYLIST.some((p) => /\\\.ssh$/.test(p))).toBe(false);
+      expect(BUILTIN_WRITE_DENYLIST.some((p) => /\\\.gnupg$/.test(p))).toBe(false);
     }
   });
 

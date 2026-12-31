@@ -66,9 +66,8 @@ import type {
 import type { AgentConfig, ResumeHistoryTurn } from '../../types/config-types.js';
 import type { JournalMessage } from '../../journal/index.js';
 import { QueryInputStream } from '../../session/input-iterable.js';
-import { applySlotCredentials, slotDecidesKey, withoutStartupSlot } from '../../session/slot-credentials.js';
-import { slotDenyKey } from '../../tools/operator-denied.slots.js';
 import { debugLog } from '../../../utils/debug.js';
+import { resolveInner } from './provider-router.resolve.js';
 
 /** Collaborators injected for testability (real impls come from the providers/auth layer). */
 export interface ProviderRouterDeps {
@@ -194,53 +193,8 @@ export class ProviderRouter implements ProviderQuery {
    * would reuse the old inner's frozen credentials and keep hitting the old
    * endpoint. Pure w.r.t. router state: operates on a fresh copy of baseConfig.
    */
-  private resolveInner(model: string | undefined): {
-    provider: ModelProvider;
-    innerConfig: AgentConfig;
-    signature: string;
-  } {
-    const provider = this.deps.resolveProvider(model);
-
-    // Start from the endpoint and key the session had BEFORE its startup slot
-    // was applied, or the credential resolved below goes to that slot's server.
-    const innerConfig: AgentConfig = withoutStartupSlot(this.baseConfig);
-    innerConfig.model = (model ?? this.baseConfig.model) as AgentConfig['model'];
-
-    // Anti-leak credential rule: honor an explicit/startup-resolved key only
-    // for the family it was resolved for; otherwise resolve the key for THIS
-    // model's family (never inherit another family's credential).
-    if (provider.name !== this.startupFamily) innerConfig.apiKey = undefined;
-    // The lookup can open a macOS keychain prompt, so skip it when unused.
-    if (!slotDecidesKey(model)) innerConfig.apiKey ??= this.deps.resolveApiKey(model);
-    if (innerConfig.apiKey === undefined) delete (innerConfig as { apiKey?: string }).apiKey;
-
-    // Per-tier slot credentials (model-slots Stage 2) override when a slot
-    // carries explicit provider/baseUrl/apiKey for the (possibly aliased) model.
-    applySlotCredentials(innerConfig);
-
-    // Identity = family + resolved endpoint(s) + resolved key. NUL-joined so no
-    // value can collide across fields. In-memory only — never logged/persisted.
-    const signature = [
-      provider.name,
-      innerConfig.baseUrl ?? '',
-      innerConfig.openaiBaseUrl ?? '',
-      innerConfig.apiKey ?? '',
-      // Fold the forced-ChatGPT-OAuth intent in: a `provider: 'chatgpt-oauth'`
-      // tier clears apiKey + shares the openai base with a plain openai tier, so
-      // without this a switch between them would collide and skip the rebuild.
-      innerConfig.forceChatgptOAuth ? 'chatgpt-oauth' : '',
-      // Symmetric for SuperGrok OAuth vs API-key xAI tiers.
-      innerConfig.forceXaiOAuth ? 'xai-oauth' : '',
-      innerConfig.forceXaiApiKey ? 'xai-apikey' : '',
-      // Slot-only xAI endpoint (not global AFK_OPENAI_BASE_URL).
-      innerConfig.xaiBaseUrl ?? '',
-      // Per-slot tool deny list (tools.disabledBySlot): the live inner's
-      // dispatcher froze the old model's list, so a switch onto a slot with a
-      // different list must rebuild rather than forward setModel().
-      slotDenyKey(innerConfig.model),
-    ].join('\u0000');
-
-    return { provider, innerConfig, signature };
+  private resolveInner(model: string | undefined): ReturnType<typeof resolveInner> {
+    return resolveInner(this.baseConfig, this.startupFamily, model, this.deps);
   }
 
   /**

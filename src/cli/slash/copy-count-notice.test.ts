@@ -34,6 +34,7 @@ import { cycleCopy } from '../permission-mode-cycle.js';
 import { __resetStdinClaimForTests } from '../input/stdin-claim.js';
 import type { TerminalCompositor } from '../terminal-compositor.js';
 import { makeMockStdin, makeMockStdout } from '../terminal-compositor.test-helpers.js';
+import { countGraphemes, formatCopyCount } from './copy-count-notice.js';
 import { copyCmd } from './commands/copy.js';
 import { stripMarkdown } from './commands/copy.strip-markdown.js';
 import { forkCmd } from './commands/fork.js';
@@ -148,7 +149,7 @@ describe('copy-count notice', () => {
       const text = mockedCopy.mock.calls[0]?.[0] ?? '';
       if (copied !== undefined) expect(text).toBe(copied);
       expect(text.length).toBeGreaterThan(0);
-      const notice = `✂ ${text.length.toLocaleString()} chars`;
+      const notice = `✂ ${formatCopyCount(countGraphemes(text))} chars`;
       expect(await rig.screen(), 'after the handler').toContain(notice);
 
       rig.prompt();
@@ -182,8 +183,43 @@ describe('copy-count notice', () => {
     await rig.run(copyCmd, '');
     await rig.run(copyCmd, '1');
     const screen = await rig.screen();
-    expect(screen).toContain(`✂ ${BLOCK.length} chars`);
-    expect(screen).not.toContain(`✂ ${RESPONSE.length.toLocaleString()} chars`);
+    expect(screen).toContain(`✂ ${formatCopyCount(countGraphemes(BLOCK))} chars`);
+    expect(screen).not.toContain(`✂ ${formatCopyCount(countGraphemes(RESPONSE))} chars`);
+  });
+
+  it('notice counts grapheme clusters, not UTF-16 units (emoji = 1 char)', async () => {
+    // "👨‍👩‍👧" is a 3-person ZWJ sequence: .length === 8 but grapheme count === 1.
+    const emoji = '👨‍👩‍👧';
+    mockedCopy.mockReturnValue(true);
+    // Inject as the assistant response so /copy picks it up.
+    const stats = createSessionStats('sonnet');
+    recordTurn(stats, 'q', emoji, { sessionId: 'parent-id' });
+    const ctx = {
+      session: { current: {} },
+      stats,
+      out: createConsoleWriter({ fn: (line) => rig.compositor.commitAbove(line) }),
+      ui: { clearScreen: vi.fn(), repaintStatusLine: vi.fn() },
+      requestResume: vi.fn(),
+      getCompositor: () => rig.compositor,
+    } as unknown as SlashContext;
+    await copyCmd.handler(ctx, '');
+    const screen = await rig.screen();
+    // 1 grapheme cluster → "✂ 1 chars", not "✂ 8 chars"
+    expect(screen).toContain('✂ 1 chars');
+    expect(screen).not.toContain('✂ 8 chars');
+  });
+
+  it('countGraphemes and formatCopyCount stay fast on a 1 MB string', () => {
+    // Build a 1 MB ASCII string (~1 048 576 chars).
+    const mb = 'a'.repeat(1024 * 1024);
+    const start = performance.now();
+    const n = countGraphemes(mb);
+    const formatted = formatCopyCount(n);
+    const elapsed = performance.now() - start;
+    expect(n).toBe(1024 * 1024);
+    expect(formatted).toBe((1024 * 1024).toLocaleString());
+    // Allow up to 2000 ms on a slow CI runner; in practice this runs in <100 ms.
+    expect(elapsed).toBeLessThan(2000);
   });
 
   it('a keypress clears the notice while an attachment hides it, so it never resurfaces', async () => {

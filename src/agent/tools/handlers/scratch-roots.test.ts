@@ -1,7 +1,7 @@
 /**
  * Pins the "OS temp dir is an implicit WRITE root for confined sessions"
  * contract (scratch-roots.ts) and, just as importantly, what it must NOT relax:
- * credential paths reached through the temp dir (symlinks into ~/.ssh, a
+ * credential paths reached through the temp dir (symlinks into ~/.gnupg, a
  * dangling link, an operator write-denylist entry under tmp) stay denied.
  *
  * Motivation: ~300 fork write denials in a month of witness telemetry, mostly
@@ -174,29 +174,29 @@ describe('scratch roots — confined write allowed', () => {
 });
 
 describe('scratch roots — credential floor is NOT relaxed', () => {
-  let sshDir: string;
+  let gpgDir: string;
   beforeEach(() => {
-    sshDir = path.join(os.homedir(), '.ssh');
-    mkdirSync(sshDir, { recursive: true });
+    gpgDir = path.join(os.homedir(), '.gnupg');
+    mkdirSync(gpgDir, { recursive: true });
   });
-  afterEach(() => rmSyncRetry(sshDir));
+  afterEach(() => rmSyncRetry(gpgDir));
 
-  it('a temp-dir DIRECTORY symlink into ~/.ssh resolves through realpath and is denied', async () => {
+  it('a temp-dir DIRECTORY symlink into ~/.gnupg resolves through realpath and is denied', async () => {
     const link = path.join(scratch, 'keys');
-    symlinkSync(sshDir, link, 'dir');
+    symlinkSync(gpgDir, link, 'dir');
     const target = path.join(link, 'authorized_keys');
     expect(wouldBeRestricted(target, ctx(), 'write').restricted).toBe(true);
     const r = await writeFileHandler({ file_path: target, content: 'ssh-ed25519 AAAA' }, live(), ctx());
     expect(r.isError).toBe(true);
-    expect(existsSync(path.join(sshDir, 'authorized_keys'))).toBe(false);
+    expect(existsSync(path.join(gpgDir, 'authorized_keys'))).toBe(false);
   });
 
-  it('a DANGLING temp-dir file symlink to ~/.ssh/authorized_keys is denied (target re-check)', async () => {
+  it('a DANGLING temp-dir file symlink to ~/.gnupg/authorized_keys is denied (target re-check)', async () => {
     const link = path.join(scratch, 'pr-body.md');
-    symlinkSync(path.join(sshDir, 'authorized_keys'), link);
+    symlinkSync(path.join(gpgDir, 'authorized_keys'), link);
     const r = await writeFileHandler({ file_path: link, content: 'ssh-ed25519 AAAA' }, live(), ctx());
     expect(r.isError).toBe(true);
-    expect(existsSync(path.join(sshDir, 'authorized_keys'))).toBe(false);
+    expect(existsSync(path.join(gpgDir, 'authorized_keys'))).toBe(false);
   });
 
   it('the write-denylist still applies to a path INSIDE the temp dir', async () => {

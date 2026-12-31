@@ -18,6 +18,10 @@
  *   - `/etc`, `/System`, … are NOT blanket-denied for reads (unlike writes):
  *     legitimate reads of `/etc/hosts` etc. are common, and the truly-secret
  *     system files are enumerated individually below.
+ *   - `~/.ssh` is on NEITHER list: it is open for reads and writes by default
+ *     (operator decision, 2026-12-30), so agents can use, inspect and manage
+ *     SSH keys and config like any other home directory. To protect it, set
+ *     `AFK_READ_DENYLIST=~/.ssh` and `AFK_WRITE_DENYLIST=~/.ssh`.
  *   - Conversely, this list floors a few high-value credential files the WRITE
  *     denylist does not yet cover (~/.git-credentials, ~/.netrc, gh hosts.yml,
  *     ~/.kube/config): read-exfiltration of a live token is the acute risk for
@@ -35,7 +39,7 @@
  * those entries below for the full reasoning.
  *
  * Symlink safety is inherited from `safeRealpath` (write-denylist.ts): a
- * symlink `~/link → ~/.ssh` is dereferenced before the prefix comparison.
+ * symlink `~/link → ~/.aws` is dereferenced before the prefix comparison.
  *
  * @module agent/tools/handlers/read-denylist
  */
@@ -46,12 +50,8 @@ import { homedir } from 'os';
 import { safeRealpath } from './write-denylist.js';
 import { getAfkHome } from '../../../paths.js';
 import { warnAfkHomeRejectedOnce } from '../afk-home-warn.js';
-import {
-  gateDerivedCarveOuts,
-  gateSshPubKeyDir,
-  gateStaticCarveOuts,
-  isSshPubKeyChild,
-} from './read-denylist-carveout.js';
+import { sharedCredentialRoots } from './credential-roots.js';
+import { gateCarveOuts } from './read-denylist-carveout.js';
 import { pathIsWithin } from '../fs-case.js';
 import { expandHome } from '../../plugins/source.js';
 
@@ -64,6 +64,7 @@ import { expandHome } from '../../plugins/source.js';
  * is stable within a process.
  */
 const HOME = safeRealpath(homedir());
+const SHARED = sharedCredentialRoots(HOME);
 
 /**
  * Paths that `read_file` / `grep` / `glob` / `list_directory` must never read —
@@ -76,23 +77,9 @@ const HOME = safeRealpath(homedir());
  * is intentionally no way to remove a built-in via env.
  */
 export const BUILTIN_READ_DENYLIST: readonly string[] = [
-  `${HOME}/.ssh`,
-  `${HOME}/.aws`,
-  `${HOME}/.gnupg`,
-  `${HOME}/.config/gcloud`,
-  // AFK's own credential/config tree (afk.env API keys, afk.config.json —
-  // which may carry a literal `apiKey`, see cli/config/types.ts). Floored as a
-  // WHOLE DIR on purpose: the dir also accumulates operator backups
-  // (`afk.env.bak-*`), so a file-level deny list here would be fail-OPEN —
-  // every new or renamed sibling would default to readable. Non-secret members
-  // are opted OUT one at a time via `READ_ALLOWLIST_REL` instead.
-  // Invariant: only `.../config` — NEVER `.../state`, which forked sub-agents
-  // must be able to read (skill-preflight inputs, todos, transcripts). Adding
-  // `.../state` here would re-break #544/#547/#554.
-  `${HOME}/.afk/config`,
-  // npm publish tokens and Docker registry credentials.
-  `${HOME}/.npmrc`,
-  `${HOME}/.docker/config.json`,
+  ...SHARED.cloud,
+  ...SHARED.afkConfig,
+  ...SHARED.tokens,
   // Git/HTTP credential stores and CLI OAuth tokens. This agent does heavy
   // git/gh work, so a leaked token here would let an exfiltrator push to the
   // operator's repos — highest-value reads to floor. File-level (not whole-dir)
@@ -160,22 +147,15 @@ export const BUILTIN_READ_DENYLIST: readonly string[] = [
   `${HOME}/Library/Application Support/Microsoft Edge`,
   `${HOME}/Library/Application Support/Arc`,
   `${HOME}/Library/Application Support/Firefox`,
-  // S4-win32: Windows credential/config trees. Gated on both process.platform
-  // and the env var: on POSIX, USERPROFILE/APPDATA/LOCALAPPDATA may be set in
+  ...SHARED.win32User,
+  ...SHARED.win32AppData,
+  // S4-win32: Windows browser profiles. Gated on both process.platform
+  // and the env var: on POSIX, APPDATA/LOCALAPPDATA may be set in
   // CI/Docker but the backslash paths would resolve incorrectly — the platform
   // guard prevents those entries from being added on non-Windows systems.
   // Firefox profiles live under %APPDATA%\Mozilla\Firefox, NOT %LOCALAPPDATA%.
-  ...(process.platform === 'win32' && env.USERPROFILE
-    ? [
-        `${env.USERPROFILE}\\.ssh`,
-        `${env.USERPROFILE}\\.aws`,
-        `${env.USERPROFILE}\\.gnupg`,
-      ]
-    : []),
   ...(process.platform === 'win32' && env.APPDATA
     ? [
-        `${env.APPDATA}\\gcloud`,
-        `${env.APPDATA}\\Docker`,
         `${env.APPDATA}\\Mozilla\\Firefox`,
       ]
     : []),
@@ -193,8 +173,8 @@ export const BUILTIN_READ_DENYLIST: readonly string[] = [
 
 /**
  * Home-relative files that sit INSIDE a denied directory but are deliberately
- * readable. Matched as EXACT files (never as a prefix), so `mcp.json.bak`,
- * `mcp.json/<child>`, `config.bak`, and `known_hosts.old` stay denied.
+ * readable. Matched as EXACT files (never as a prefix), so `mcp.json.bak`
+ * and `mcp.json/<child>` stay denied.
  *
  * `~/.afk/config/mcp.json` is the MCP server REGISTRY, not a credential store:
  * its `env` / `headers` values are documented to hold `${VAR}` placeholders
@@ -208,27 +188,11 @@ export const BUILTIN_READ_DENYLIST: readonly string[] = [
  * `AFK_READ_DENYLIST=~/.afk/config/mcp.json` — see the ordering invariant in
  * {@link isReadDenied}.
  *
- * `~/.ssh/config` and `~/.ssh/known_hosts` sit inside the whole-dir `~/.ssh`
- * floor (which stays — SSH private keys have ARBITRARY names like `github_key`,
- * so a key-name glob would fail-open). These two files are well-known
- * non-secret siblings the agent legitimately needs for git/ssh host-alias
- * work: `config` carries host aliases (IdentityFile PATHS, not key material),
- * `known_hosts` is the trusted-host list. Neither is a private key. They are
- * carved out as EXACT files so `~/.ssh/id_*`, `~/.ssh/config.bak`, and any
- * other sibling stay denied. Operators who consider either sensitive in their
- * environment can re-deny explicitly with
- * `AFK_READ_DENYLIST=~/.ssh/config` (extras outrank the exception).
- *
  * Read-only, never write: these are READ grants only. The typed write
- * denylist floors all of `~/.ssh` and `~/.afk/config` unconditionally, and the
- * bash hook honors a carve-out only for a provably read-only command
- * (`bash-restriction-hook.readonly-gate.ts`) — `echo … >> ~/.ssh/config`
- * plants a `ProxyCommand` (code execution on the next ssh), a `known_hosts`
- * write injects trust, and an `mcp.json` / `schedules.json` write plants a
- * command the daemon runs.
- *
- * SSH PUBLIC KEYS are carved out separately as a PATTERN, not listed here:
- * see {@link SSH_PUBKEY_SUFFIX}.
+ * denylist floors all of `~/.afk/config` unconditionally, and the bash hook
+ * honors a carve-out only for a provably read-only command
+ * (`bash-restriction-hook.readonly-gate.ts`) — an `mcp.json` /
+ * `schedules.json` write plants a command the daemon runs.
  *
  * Kept home-RELATIVE so the REPL `@`-file injector
  * (`cli/commands/interactive/at-file-inject.ts`), which resolves against an
@@ -237,28 +201,9 @@ export const BUILTIN_READ_DENYLIST: readonly string[] = [
 export const READ_ALLOWLIST_REL: readonly string[] = [
   '.afk/config/mcp.json',
   '.afk/config/schedules.json',
-  '.ssh/config',
-  '.ssh/known_hosts',
 ];
 
-/**
- * SSH public-key pattern carve-out: a DIRECT child of `~/.ssh` whose basename
- * ends in this suffix (and is not the bare suffix) is readable.
- *
- * Contract: matched against the fully symlink-RESOLVED request, which must be
- * a direct child of the resolved `~/.ssh` — so `~/.ssh/foo.pub -> id_rsa`
- * stays denied, subdirectories (`~/.ssh/keys/x.pub`) stay denied, and a
- * `~/.ssh` that resolves under another floor drops the pattern entirely
- * (`gateSshPubKeyDir`). `AFK_READ_DENYLIST` still outranks it (listing
- * `~/.ssh` re-denies every key). Residual risk, accepted: the name is the only
- * signal, so a PRIVATE key an operator misnamed `*.pub` becomes readable.
- * Shared by the bash hook (lexical spelling scrub) and the `@`-file injector.
- */
-export const SSH_PUBKEY_SUFFIX = '.pub';
-
 const DEFAULT_AFK_CONFIG = `${HOME}/.afk/config`;
-/** The exact BUILTIN_READ_DENYLIST source the pub-key pattern pierces. */
-const SSH_SOURCE = `${HOME}/.ssh`;
 
 /** {@link READ_ALLOWLIST_REL} resolved against the real home directory. */
 export const BUILTIN_READ_ALLOWLIST: readonly string[] = READ_ALLOWLIST_REL.map(
@@ -271,7 +216,7 @@ export const BUILTIN_READ_ALLOWLIST: readonly string[] = READ_ALLOWLIST_REL.map(
  *
  * Invariant: an exception must never be expressed as the symlink TARGET of its
  * own leaf. `safeRealpath` on the whole entry would do exactly that — if
- * `~/.afk/config/mcp.json` were a symlink to a protected file (an SSH private
+ * `~/.afk/config/mcp.json` were a symlink to a protected file (a GPG private
  * key, `afk.env`), the resolved target would become the exception, and since
  * the exception is consulted before the built-in prefixes, a DIRECT read of
  * that protected file would return allowed. Resolving only the directory chain
@@ -308,7 +253,6 @@ let cached:
       builtins: readonly string[];
       extras: readonly string[];
       allow: readonly string[];
-      pubKeyDir: string | undefined;
     }
   | undefined;
 
@@ -415,7 +359,6 @@ function resolveLists(): {
   builtins: readonly string[];
   extras: readonly string[];
   allow: readonly string[];
-  pubKeyDir: string | undefined;
 } {
   // Invariant: AFK_HOME is part of the cache key alongside AFK_READ_DENYLIST.
   // The builtins list now depends on it (derivedAfkHomeReadEntry), so a
@@ -442,12 +385,16 @@ function resolveLists(): {
   // Invariant: every carve-out is gated against the builtin deny prefixes
   // BEFORE it is unioned into `allow`, because `allow` is consulted ahead of
   // the builtin loop in isReadDenied. Ungated, a home relocated UNDER another
-  // denied root (AFK_HOME=~/.ssh/afk) punched an exact-file hole straight
+  // denied root (AFK_HOME=~/.aws/afk) punched an exact-file hole straight
   // through that root's floor (#779). The gate is applied here rather than via
-  // isReadDenied because that function reads the list being built. The static
-  // entries are gated PER-ENTRY (see gateStaticCarveOuts) — never through one
-  // shared root set — because different entries pierce different roots and a
-  // single shared exclusion silently dropped the ssh entries (#815 review).
+  // isReadDenied because that function reads the list being built. Every
+  // static entry pierces `~/.afk/config`, so that is the one root excluded; an
+  // entry added under any other root stays denied until it gets its own
+  // exclusion (#815 review).
+  const defaultConfigRoot = safeRealpath(resolve(DEFAULT_AFK_CONFIG));
+  const staticGateRoots = resolvedBuiltinEntries
+    .map(({ root }) => root)
+    .filter((root) => root !== defaultConfigRoot);
   const derivedGateRoots = resolvedBuiltinEntries
     .filter(
       ({ source, root }) =>
@@ -460,20 +407,10 @@ function resolveLists(): {
     extras,
     allow: [
       ...new Set([
-        ...gateStaticCarveOuts(
-          READ_ALLOWLIST_REL.map((rel) => ({
-            rel,
-            resolved: resolveExceptionEntry(`${HOME}/${rel}`),
-          })),
-          resolvedBuiltinEntries,
-        ),
-        ...gateDerivedCarveOuts(derivedAfkHomeAllowEntries(), derivedGateRoots),
+        ...gateCarveOuts(BUILTIN_READ_ALLOWLIST.map(resolveExceptionEntry), staticGateRoots),
+        ...gateCarveOuts(derivedAfkHomeAllowEntries(), derivedGateRoots),
       ]),
     ],
-    // The SSH public-key PATTERN carve-out goes through the same per-entry
-    // provenance gate (plus every derived AFK_HOME config root), so a
-    // relocated home or a symlinked ~/.ssh can never widen it.
-    pubKeyDir: gateSshPubKeyDir(resolvedBuiltinEntries, derivedCarvedRoots, SSH_SOURCE),
   };
   return cached;
 }
@@ -553,7 +490,7 @@ export function isReadDenied(filePath: string): { denied: boolean; matched?: str
  * prefix checks.
  */
 export function isCanonicalPathReadDenied(real: string): { denied: boolean; matched?: string } {
-  const { builtins, extras, allow, pubKeyDir } = resolveLists();
+  const { builtins, extras, allow } = resolveLists();
 
   // Invariant: operator-supplied `AFK_READ_DENYLIST` extras are matched BEFORE
   // the built-in exception list, and are never weakened by it. The documented
@@ -572,17 +509,6 @@ export function isCanonicalPathReadDenied(real: string): { denied: boolean; matc
   // close. Entries are leaf-un-dereferenced (see `resolveExceptionEntry`), so a
   // symlinked `mcp.json` cannot smuggle a protected target into this set.
   if (allow.includes(real)) return { denied: false };
-  // SSH public keys: a DIRECT `*.pub` child of the resolved ~/.ssh (see
-  // `SSH_PUBKEY_SUFFIX`). `real` is fully dereferenced, so `foo.pub -> id_rsa`
-  // is judged as `id_rsa` and stays denied. Defense in depth: the key must not
-  // also sit under any OTHER builtin root.
-  if (
-    pubKeyDir !== undefined &&
-    isSshPubKeyChild(real, pubKeyDir) &&
-    !builtins.some((b) => b !== pubKeyDir && pathIsWithin(real, b))
-  ) {
-    return { denied: false };
-  }
   for (const blocked of builtins) {
     if (pathIsWithin(real, blocked)) {
       return { denied: true, matched: blocked };
