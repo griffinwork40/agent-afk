@@ -77,6 +77,12 @@ describe('legacy behavior coverage: classification, redaction and dedup', () => 
     ['image_generate', 'image_generate requires a session context (sessionId missing)'],
     ['image_edit', 'ChatGPT subscription token from ~/.codex/auth.json is expired. Re-run `codex` to refresh it.'],
     ['image_generate', 'ChatGPT subscription token from ~/.codex/auth.json is expired. Re-run `codex` to refresh it.'],
+    // issue #5659 item (c): missing arms for the auth/daemon regex branches
+    ['image_generate', 'image_generate requires OpenAI auth (AFK_IMAGE_API_KEY or OPENAI_API_KEY)'],
+    ['image_generate', 'image_generate is blocked in daemon sessions (AFK_IMAGE_ALLOW_DAEMON=1 to allow)'],
+    ['image_edit', 'image_edit requires OpenAI auth (AFK_IMAGE_API_KEY or OPENAI_API_KEY)'],
+    ['image_edit', 'image_edit is blocked in daemon sessions (AFK_IMAGE_ALLOW_DAEMON=1 to allow)'],
+    ['image_edit', 'image_edit does not support ChatGPT subscription tokens'],
   ])('records %s pre-send rejection "%s" as failed', async (toolName, message) => {
     const hooks = createEffectLedgerHooks(store);
     const args = { prompt: 'a cat' };
