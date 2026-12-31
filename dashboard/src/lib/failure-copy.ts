@@ -16,7 +16,7 @@ export interface FailureCopy {
   hint: string;
 }
 
-export const FAILURE_COPY: Readonly<Record<FailureClass | 'stalled', FailureCopy>> = {
+export const FAILURE_COPY: Readonly<Record<FailureClass, FailureCopy>> = {
   model: {
     title: 'Model not available',
     hint: 'This model was not found or is not available on this account. Pick another model in the header, then retry.',

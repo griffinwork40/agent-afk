@@ -38,8 +38,11 @@ export interface ModelRow {
   aliases: string[];
   /** Concrete resolved model id, e.g. "claude-sonnet-4-6-20251120". */
   resolvedId: string;
-  /** Whether a 1M-context variant is available as an alias chip. */
-  has1m: boolean;
+  /**
+   * Selectable id of the 1M-context variant, when there is one. Not derivable
+   * from `id`: a row owned by a tier has `opus_1m`, never `large_1m`.
+   */
+  oneMId?: string;
   provider: ModelProvider;
 }
 
@@ -97,6 +100,12 @@ const PROVIDER_LABEL: Record<ModelProvider, string> = {
   local: 'Local',
 };
 
+/** Fixed-identity aliases (never tier names), most common first. */
+const IDENTITY_ALIASES: readonly string[] = [
+  'sonnet', 'haiku', 'opus',
+  ...MODEL_ALIASES_HINT.filter((id) => !SLOT_NAMES.includes(id as typeof SLOT_NAMES[number])),
+];
+
 /**
  * Build the full grouped model catalogue.
  *
@@ -107,11 +116,14 @@ export function buildModelGroups(defaultModel?: string): ModelGroup[] {
   const selected = defaultModel ?? String(loadConfig().model);
   const bindings = getSlotBindings();
 
-  // Collect all candidate alias ids in display order.
+  // Collect all candidate alias ids in display order. The launch model comes
+  // first so it owns its row: picking the row must submit `large`, not `opus`,
+  // because an identity alias drops the slot's endpoint/key overrides. A `_1m`
+  // launch model attaches to its base row, so it has to wait for that row.
   const candidateIds = new Set<string>([
+    ...(selected.endsWith('_1m') ? [] : [selected]),
+    ...IDENTITY_ALIASES,
     selected,
-    'sonnet', 'haiku', 'opus',
-    ...MODEL_ALIASES_HINT.filter((id) => !SLOT_NAMES.includes(id as typeof SLOT_NAMES[number])),
     ...SLOT_NAMES.filter((slot) => bindings[slot].id.length > 0),
     ...Object.values(bindings).flatMap((b) => (b.name ? [b.name] : [])),
   ]);
@@ -131,10 +143,11 @@ export function buildModelGroups(defaultModel?: string): ModelGroup[] {
     const baseResolved = resolveModelInput(baseAlias) ?? baseAlias;
 
     if (isOneMContext) {
-      // Attach as a has1m flag on the base row if it exists.
+      // Attach to the base row, if it exists, as its selectable 1M id.
       if (byResolved.has(baseResolved)) {
-        byResolved.get(baseResolved)!.has1m = true;
-        byResolved.get(baseResolved)!.aliases.push(alias);
+        const base = byResolved.get(baseResolved)!;
+        base.oneMId ??= alias;
+        base.aliases.push(alias);
       }
       aliasToResolved.set(alias, baseResolved);
       continue;
@@ -157,7 +170,6 @@ export function buildModelGroups(defaultModel?: string): ModelGroup[] {
       name: modelDisplayName(resolved),
       aliases: [alias],
       resolvedId: resolved,
-      has1m: false,
       provider,
     };
     byResolved.set(resolved, row);
@@ -181,18 +193,30 @@ export function buildModelGroups(defaultModel?: string): ModelGroup[] {
  * `id` is the primary alias; `label` is "alias · Human Name".
  */
 export function buildFlatModelList(defaultModel?: string): Array<{ id: string; label: string }> {
-  const groups = buildModelGroups(defaultModel);
+  const selected = defaultModel ?? String(loadConfig().model);
+  const groups = buildModelGroups(selected);
   const out: Array<{ id: string; label: string }> = [];
   for (const group of groups) {
     for (const row of group.rows) {
       const resolved = resolveModelInput(row.id) ?? row.id;
       const display = row.id === resolved ? row.name : `${row.id} · ${row.name}`;
       out.push({ id: row.id, label: display });
-      // Also expose _1m alias if present.
-      if (row.has1m) {
-        out.push({ id: `${row.id}_1m`, label: `${row.id}_1m · ${row.name} (1M context)` });
+      // A row owned by the launch tier still lists its identity alias, so
+      // `opus` stays selectable when the launch model is `large`.
+      const identity = row.aliases.find((a) => IDENTITY_ALIASES.includes(a) && !a.endsWith('_1m'));
+      if (identity !== undefined && identity !== row.id) {
+        out.push({ id: identity, label: `${identity} · ${row.name}` });
+      }
+      if (row.oneMId !== undefined) {
+        out.push({ id: row.oneMId, label: `${row.oneMId} · ${row.name} (1M context)` });
       }
     }
+  }
+  // A `_1m` launch model with no base row is dropped above, but the <select>
+  // still needs an entry for its value.
+  if (!out.some((m) => m.id === selected)) {
+    const resolved = resolveModelInput(selected) ?? selected;
+    out.unshift({ id: selected, label: `${selected} · ${modelDisplayName(resolved)}` });
   }
   return out;
 }

@@ -314,22 +314,22 @@ describe('scoreEpisode', () => {
   });
 
   it('skips high-frequency files in scoring', () => {
-    const fact = makeFact({ content: '[episode:s]\nfiles: package.json, src/foo.ts' });
-    const filePaths = new Set(['package.json', 'src/foo.ts']);
-    const highFreq = new Set(['package.json']);
+    const fact = makeFact({ content: '[episode:s]\nfiles: src/shared.ts, src/foo.ts' });
+    const filePaths = new Set(['src/shared.ts', 'src/foo.ts']);
+    const highFreq = new Set(['shared.ts']);
     const score = scoreEpisode(fact, filePaths, null, highFreq);
     expect(score).toBeCloseTo(3, 1); // only src/foo.ts counts (full-path match)
   });
 
-  it('scores +3 for branch name match in content', () => {
-    const fact = makeFact({ content: '[episode:s]\nfiles:\nnarrative: worked on feat/auth branch' });
+  it('scores +3 when the stored branch field matches', () => {
+    const fact = makeFact({ content: '[episode:s]\nbranch: feat/auth' });
     const score = scoreEpisode(fact, new Set(), 'feat/auth', new Set());
     expect(score).toBeCloseTo(3, 1);
   });
 
   it('combines full-path file and branch scores', () => {
     const fact = makeFact({
-      content: '[episode:s]\nfiles: src/session.ts\nnarrative: fixed on feat/session branch',
+      content: '[episode:s]\nfiles: src/session.ts\nbranch: feat/session',
     });
     const score = scoreEpisode(fact, new Set(['src/session.ts']), 'feat/session', new Set());
     expect(score).toBeCloseTo(6, 1); // 3 (full-path file) + 3 (branch)
@@ -358,12 +358,12 @@ describe('scoreEpisode', () => {
   });
 
   it('applies recency decay to branch-match-only episodes: 45-day-old episode scores ≈ 1.5', () => {
-    // Branch-only match: no files overlap, only the branch name appears in content.
+    // Branch-only match: no files overlap, only the stored branch field matches.
     // Raw score = 3 (branch match); decay = max(0.1, 1 - 45/90) = 0.5
     // Final score = 3 × 0.5 = 1.5
     const fortyFiveDaysAgo = new Date(Date.now() - 45 * 86_400_000).toISOString();
     const fact = makeFact({
-      content: '[episode:s]\nfiles:\nnarrative: worked on feat/my-branch branch',
+      content: '[episode:s]\nbranch: feat/my-branch',
       created_at: fortyFiveDaysAgo,
     });
     const score = scoreEpisode(fact, new Set(), 'feat/my-branch', new Set());
@@ -378,7 +378,7 @@ describe('scoreEpisode', () => {
     const created_at = new Date(0).toISOString();
     const fixedNow = 45 * 86_400_000;
     const fact = makeFact({
-      content: '[episode:s]\nfiles:\nnarrative: worked on feat/my-branch branch',
+      content: '[episode:s]\nbranch: feat/my-branch',
       created_at,
     });
     const score = scoreEpisode(fact, new Set(), 'feat/my-branch', new Set(), fixedNow);

@@ -41,7 +41,7 @@ import { buildInitialState } from './session-setup.js';
 import { SessionStateManager } from './session-state.js';
 import { resolveModelId } from './model-resolution.js';
 import { setSlotBindings } from './model-slots.js';
-import { applySlotCredentials } from './slot-credentials.js';
+import { applyStartupSlotCredentials } from './slot-credentials.js';
 import { QueryInputStream } from './input-iterable.js';
 import type { AccountingAccumulator } from './accounting-accumulator.js';
 import type { SessionShutdown } from './session-shutdown.js';
@@ -178,7 +178,7 @@ export function buildProviderLifecycle(config: AgentConfig): ProviderLifecycleRe
 
   // Apply the resolved model's per-slot provider credentials onto this
   // session's config so the active provider reads them at query time.
-  applySlotCredentials(config);
+  applyStartupSlotCredentials(config);
 
   const resolvedModel = resolveModelId(config.model) ?? (config.model as string);
   const { sessionIdentity, metadata } = buildInitialState(config, resolvedModel);

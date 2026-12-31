@@ -6,6 +6,7 @@
 // External consumers keep importing these symbols from `./config.js` — the
 // facade re-exports everything public verbatim.
 
+import { DEFAULT_MODEL_FALLBACK } from '../../agent/session/default-model.js';
 import type { ModelSlots } from '../../agent/session/model-slots.js';
 import type { AgentModelInput } from '../../agent/types.js';
 import type { PermissionMode } from '../../agent/types/sdk-types.js';
@@ -226,7 +227,7 @@ export interface CliConfig {
     suggestGhost?: boolean;
     /**
      * Live narration line for long REPL turns (spinner row, tab title,
-     * presence). Mirrors `AFK_NARRATE_ENABLED`. `undefined` = default off.
+     * presence). Mirrors `AFK_NARRATE_ENABLED`. `undefined` = default on.
      */
     liveNarration?: boolean;
     /**
@@ -473,7 +474,7 @@ export interface ConfigFileSchema {
 }
 
 export const DEFAULT_CONFIG: Omit<CliConfig, 'apiKey'> = {
-  model: 'sonnet',
+  model: DEFAULT_MODEL_FALLBACK,
   maxTokens: 4096,
   updatePolicy: 'notify',
 };

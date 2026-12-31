@@ -1,12 +1,10 @@
 /**
  * Read-only gate for the bash carve-out scrub.
  *
- * Invariant: the exact-file read carve-outs (`READ_ALLOWLIST_REL`: `~/.ssh/config`,
- * `~/.ssh/known_hosts`, `~/.afk/config/mcp.json`, `schedules.json`) and the SSH
- * public-key carve-out are READ grants. The bash hook is a LEXICAL scanner, so
+ * Invariant: the exact-file read carve-outs (`READ_ALLOWLIST_REL`:
+ * `~/.afk/config/mcp.json`, `schedules.json`) are READ grants. The bash hook is a LEXICAL scanner, so
  * before this gate it blanked those spellings regardless of what the command
- * did with them — `echo … >> ~/.ssh/config` (a `ProxyCommand` is code
- * execution on the next ssh), `cp /tmp/x ~/.ssh/known_hosts` (trust injection),
+ * did with them — `cp /tmp/x ~/.afk/config/schedules.json` (a daemon task),
  * `tee -a ~/.afk/config/mcp.json` (an MCP server command is code execution),
  * `sed -i`, and interpreter one-liners all returned allow. The scrub now
  * applies ONLY when {@link isProvablyReadOnly} says so; every other command

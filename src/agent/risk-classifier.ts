@@ -37,7 +37,7 @@ export type RiskLevel = 'safe' | 'medium' | 'high';
  *   `bash-mutating`      — bash matched a BASH_MEDIUM pattern (git push, installs, redirects).
  *   `bash-background`    — a `run_in_background` bash launch raised from safe to medium.
  *   `workspace-write`    — file write inside the workspace (write_file / edit_file / patch_apply).
- *   `credential-path`    — write targets the write-denylist (ssh keys, /etc, …).
+ *   `credential-path`    — write targets the write-denylist (~/.aws, /etc, …).
  *   `workspace-escape`   — write resolves outside the workspace boundary.
  *   `network-mutation`   — outbound HTTP write (web_request POST/PUT/PATCH/DELETE).
  *   `schedule-mutation`  — daemon schedule create/update/cancel.

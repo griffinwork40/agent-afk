@@ -24,6 +24,7 @@ import {
 import { resolveSuggestGhost } from './commands/interactive/repl-loop.js';
 import { loadJsonConfig } from './config/json-tier.js';
 import { getJsonConfigPath } from '../paths.js';
+import { DEFAULT_MODEL_FALLBACK } from '../agent/session/default-model.js';
 
 // Mock dotenv to prevent .env from polluting test env. The repo's .env
 // contains CLAUDE_MODEL=opus_1m for local dev — without this mock, the
@@ -155,7 +156,7 @@ describe('Config Loader', () => {
       const config = loadConfig();
       
       expect(config.apiKey).toBe('test-api-key-12345');
-      expect(config.model).toBe('sonnet');
+      expect(config.model).toBe(DEFAULT_MODEL_FALLBACK);
       expect(config.maxTokens).toBe(4096);
       expect(config.temperature).toBeUndefined();
     });
@@ -180,7 +181,7 @@ describe('Config Loader', () => {
       // model family and the right auth surface is picked up there.
       const config = loadConfig();
       expect(config.apiKey).toBeUndefined();
-      expect(config.model).toBe('sonnet');
+      expect(config.model).toBe(DEFAULT_MODEL_FALLBACK);
     });
 
     it('should load from environment variables', () => {

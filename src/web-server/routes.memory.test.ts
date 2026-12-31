@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ServerResponse } from 'node:http';
+import { GOAL_FIELD_CAP_BYTES } from '../agent/tools/handlers/_output-cap.js';
 import { handleSearchMemory, handleGetHotMemory } from './routes.memory.js';
 
 // ---- mocks -----------------------------------------------------------------
@@ -100,6 +101,14 @@ describe('routes.memory', () => {
       expect(status).toBe(200);
       expect((body as { results: unknown[] }).results).toEqual(fakeResults);
       expect(mockSearch).toHaveBeenCalledWith('remembered', { limit: 20 });
+    });
+
+    it('caps a session result that holds a whole goal', async () => {
+      mockSearch.mockReturnValue([{ type: 'session', content: 'x'.repeat(GOAL_FIELD_CAP_BYTES * 3) }]);
+      const { res, json } = makeRes();
+      await handleSearchMemory(res, makeQuery({ q: 'x' }));
+      const { results } = json().body as { results: { content: string }[] };
+      expect(Buffer.byteLength(results[0]!.content, 'utf8')).toBeLessThanOrEqual(GOAL_FIELD_CAP_BYTES);
     });
 
     it('passes a valid category filter through to MemoryStore.search', async () => {

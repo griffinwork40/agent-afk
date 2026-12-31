@@ -9,6 +9,7 @@
 
 import { InputCore } from './input-core.js';
 import * as Paste from './terminal-compositor.paste.js';
+import { retireGhost } from './terminal-compositor.ghost.js';
 import { env } from '../config/env.js';
 import { mergeSubmissionPayloads } from './terminal-compositor.input-dispatch.enter.js';
 import type { SubmissionPayload } from './terminal-compositor.types.js';
@@ -53,6 +54,7 @@ export function handleEnterIdleSubmit(self: KeyDispatchHost): true {
   // compositor persistent across turns, so resetState() / disarm()
   // no longer runs here — this is the turn-boundary reset.
   self.autocompleteState?.reset();
+  retireGhost(self);
   self.repaint();
   handler(
     expandedText === displayText
@@ -168,6 +170,7 @@ export function handleEnterStreamingQueue(self: KeyDispatchHost): true {
   self.pasteRegistry.clear();
   self.history?.resetRecall();
   self.autocompleteState?.reset();
+  retireGhost(self);
   self.repaint();
   // Usage-limit pause escape: while the turn is parked waiting for auto-resume
   // (the loop is suspended in `await runTurn`), a queued message would otherwise

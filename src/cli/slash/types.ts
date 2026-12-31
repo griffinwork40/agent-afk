@@ -47,6 +47,20 @@ export type ResumeSwapResult =
  */
 export type ThinkingUiMode = 'summary' | 'live' | 'digest' | 'off';
 
+/**
+ * A child subagent session nested under the tool call that dispatched it.
+ * Loaded at export time from `sessions/<rootId>/subagents/<subagentId>.jsonl`
+ * and linked to its dispatch call by tool-use id (#4909). Never persisted.
+ */
+export interface ExportChildSession {
+  /** The subagent id (`<handle>` from `sessions/<root>/subagents/<handle>.jsonl`). */
+  subagentId: string;
+  /** Model stamped on the child journal's meta record. */
+  model?: string;
+  /** Turns extracted from the child journal (same shape as top-level turns). */
+  turns: TurnRecord[];
+}
+
 /** A recorded tool invocation within a turn — persisted for post-mortem diagnosis. */
 export interface ToolEvent {
   toolName: string;

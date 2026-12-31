@@ -35,7 +35,7 @@ describe('extractOutcome', () => {
     const outcome = extractOutcome(response);
     expect(outcome).toContain('**Done**');
     expect(outcome).toContain('Fixed the parser');
-    expect(outcome).not.toContain('I investigated');
+    expect(outcome).toContain('I investigated the issue');
   });
 
   it('extracts a **Blocked** terminal-state block', () => {
@@ -74,11 +74,13 @@ describe('extractOutcome', () => {
     expect(outcome).toContain('**Interrupted**');
   });
 
-  it('falls back to the tail of the response when no terminal state found', () => {
-    const response = 'Here is a long explanation without a terminal state block. '.repeat(30);
+  it('falls back to bounded head and tail excerpts when no terminal state is found', () => {
+    const response = `${'BEGIN '.repeat(300)}middle-NOISE `.repeat(500) + ' END';
     const outcome = extractOutcome(response);
-    // Should take the last 600 chars (tail), not the first 600 (head).
-    expect(outcome).toBe(response.slice(-600).trim());
+    expect(outcome.length).toBeLessThanOrEqual(4_000);
+    expect(outcome.startsWith('BEGIN ')).toBe(true);
+    expect(outcome.endsWith('END')).toBe(true);
+    expect(outcome).toContain(' … ');
   });
 
   it('returns short responses in full when under budget', () => {
@@ -91,18 +93,34 @@ describe('extractOutcome', () => {
     expect(extractOutcome('   ')).toBe('');
   });
 
-  it('caps a very long terminal-state block at the outcome budget', () => {
+  it('caps a very long terminal-state block at its reserved budget', () => {
     const longBlock = [
-      '',
+      'finding' + 'y'.repeat(4_000),
       '**Done**',
-      '- ' + 'x'.repeat(700),
+      '- ' + 'x'.repeat(2_000) + 'final constraint',
     ].join('\n');
     const outcome = extractOutcome(longBlock);
-    expect(outcome.length).toBeLessThanOrEqual(600);
+    expect(outcome.length).toBeLessThanOrEqual(4_000);
     expect(outcome).toContain('**Done**');
+    expect(outcome).toContain('final constraint');
   });
 
-  it('selects the LAST terminal-state heading when multiple are present', () => {
+  it('preserves a key finding before a later Done summary within the total budget', () => {
+    const keyFinding = 'ROOT CAUSE: the cache key omitted the tenant id.';
+    const response = [
+      keyFinding,
+      ...Array.from({ length: 120 }, (_, i) => `Investigation detail ${i} ` + 'x'.repeat(40)),
+      '**Done**',
+      'The tenant-scoped cache fix is shipped.',
+    ].join('\n');
+    const outcome = extractOutcome(response);
+    expect(outcome.length).toBeLessThanOrEqual(4_000);
+    expect(outcome).toContain(keyFinding);
+    expect(outcome).toContain('[final terminal summary]');
+    expect(outcome).toContain('The tenant-scoped cache fix is shipped.');
+  });
+
+  it('uses the last terminal heading as the final summary after preserving early substance', () => {
     const response = [
       'First attempt failed.',
       '',
@@ -116,9 +134,10 @@ describe('extractOutcome', () => {
       '- Tests pass',
     ].join('\n');
     const outcome = extractOutcome(response);
-    expect(outcome).toContain('**Done**');
+    expect(outcome).toContain('**Blocked**');
+    expect(outcome).toContain('Retried with a different approach.');
+    expect(outcome.indexOf('**Blocked**')).toBeLessThan(outcome.indexOf('**Done**'));
     expect(outcome).toContain('Fixed the issue');
-    expect(outcome).not.toContain('**Blocked**');
   });
 });
 
@@ -133,44 +152,50 @@ describe('buildUserArc', () => {
     expect(buildUserArc(ctx)).toBe('');
   });
 
-  it('joins messages with arrow separators', () => {
+  it('joins the first message and recent messages with arrow separators', () => {
     const ctx = makeCtx({
       getUserArc: () => ['fix the parser', 'run the tests', 'ship it'],
     });
     const arc = buildUserArc(ctx);
-    expect(arc).toBe('fix the parser → run the tests → ship it');
+    expect(arc).toBe('fix the parser → run the tests');
   });
 
-  it('truncates individual messages over 80 chars', () => {
-    const longMsg = 'a'.repeat(100);
-    const ctx = makeCtx({ getUserArc: () => [longMsg] });
+  it('caps individual messages at 300 characters with head and tail excerpts', () => {
+    const longMsg = `${'head-'.repeat(100)}TAIL-TAIL-TAIL`;
+    const ctx = makeCtx({ getUserArc: () => ['first request', longMsg, 'latest'] });
     const arc = buildUserArc(ctx);
-    expect(arc.length).toBeLessThan(100);
-    expect(arc).toContain('…');
+    const excerpt = arc.split(' → ').slice(-1)[0]!;
+    expect(excerpt.length).toBeLessThanOrEqual(300);
+    expect(excerpt.startsWith('head-'.repeat(30))).toBe(true);
+    expect(excerpt.endsWith('TAIL-TAIL-TAIL')).toBe(true);
+    expect(excerpt).toContain(' … ');
   });
 
-  it('limits to 8 most recent messages', () => {
+  it('preserves the first request and the latest six recent messages chronologically', () => {
     const messages = Array.from({ length: 12 }, (_, i) => `step ${i}`);
     const ctx = makeCtx({ getUserArc: () => messages });
     const arc = buildUserArc(ctx);
-    // Should NOT contain the first 4 messages (0-3).
-    expect(arc).not.toContain('step 0');
-    expect(arc).not.toContain('step 3');
-    // Should contain the last 8 messages (4-11).
-    expect(arc).toContain('step 4');
-    expect(arc).toContain('step 11');
+    expect(arc.split(' → ')).toEqual([
+      'step 0',
+      'step 5',
+      'step 6',
+      'step 7',
+      'step 8',
+      'step 9',
+      'step 10',
+    ]);
+    expect(arc).not.toContain('step 11');
   });
 
-  it('respects the total arc budget and preserves NEWEST messages', () => {
-    // Each message ~75 chars, total budget 400 — should fit ~5 of 8.
-    // The NEWEST messages should survive, not the oldest.
-    const messages = Array.from({ length: 8 }, (_, i) => `m${i} ` + 'x'.repeat(70));
+  it('respects the total 2,000-character arc budget while preserving the first request', () => {
+    const messages = Array.from(
+      { length: 20 },
+      (_, i) => `m${i} ${'x'.repeat(290)}`,
+    );
     const ctx = makeCtx({ getUserArc: () => messages });
     const arc = buildUserArc(ctx);
-    expect(arc.length).toBeLessThanOrEqual(500); // budget + separators
-    // Newest messages (m7, m6, m5) should be present; oldest (m0, m1) should not.
-    expect(arc).toContain('m7');
-    expect(arc).toContain('m6');
-    expect(arc).not.toContain('m0');
+    expect(arc.length).toBeLessThanOrEqual(2_000);
+    expect(arc.startsWith('m0 ')).toBe(true);
+    expect(arc.split(' → ').length).toBeLessThanOrEqual(8);
   });
 });

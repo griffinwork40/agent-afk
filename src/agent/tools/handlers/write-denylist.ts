@@ -6,8 +6,8 @@
  * is the single source of truth so every consumer stays in sync automatically.
  *
  * Symlink safety: `path.resolve` normalises `.`/`..` segments but does NOT
- * dereference symlinks — a symlink `~/link → ~/.ssh` would bypass a denylist
- * entry for `~/.ssh`. We dereference via `fs.realpathSync` walking up the
+ * dereference symlinks — a symlink `~/link → ~/.aws` would bypass a denylist
+ * entry for `~/.aws`. We dereference via `fs.realpathSync` walking up the
  * parent chain until we find an existing ancestor, then resolve the remaining
  * tail against that real ancestor.
  *
@@ -20,33 +20,33 @@ import { dirname, resolve, join } from 'path';
 import { homedir } from 'os';
 import { getAfkHome, getAfkStateDir } from '../../../paths.js';
 import { warnAfkHomeRejectedOnce } from '../afk-home-warn.js';
+import { sharedCredentialRoots } from './credential-roots.js';
 import { pathIsWithin } from '../fs-case.js';
+
+const SHARED = sharedCredentialRoots(homedir());
 
 /**
  * Paths that write_file / edit_file must never touch — credential stores,
  * system config, and platform secret directories. Each entry is matched
  * against the real (symlink-resolved) target path as a prefix.
  *
- * Override by setting AFK_WRITE_DENYLIST (colon-separated absolute paths)
+ * `~/.ssh` is deliberately absent: it is open by default (see the matching
+ * note in read-denylist.ts). Protect it with `AFK_WRITE_DENYLIST=~/.ssh`.
+ *
+ * Extend by setting AFK_WRITE_DENYLIST (colon-separated absolute paths)
  * in the environment — note that the built-in entries always apply on top
  * of any custom list; there is intentionally no way to remove them via env.
  */
 export const BUILTIN_WRITE_DENYLIST: readonly string[] = [
-  `${homedir()}/.ssh`,
-  `${homedir()}/.aws`,
-  `${homedir()}/.gnupg`,
-  `${homedir()}/.config/gcloud`,
+  ...SHARED.cloud,
   '/etc',
   '/System',
   '/private/etc',
   '/usr/local/etc',
-  // S4: AFK own credential/config tree — prevents model from overwriting its
-  // own API key (afk.env), MCP registry (mcp.json), or session state.
-  `${homedir()}/.afk/config`,
+  // S4: AFK's own config and session state.
+  ...SHARED.afkConfig,
   `${homedir()}/.afk/state`,
-  // S4: npm publish tokens and Docker registry credentials.
-  `${homedir()}/.npmrc`,
-  `${homedir()}/.docker/config.json`,
+  ...SHARED.tokens,
   // S4: LaunchAgent/LaunchDaemon plist dirs — service registration without approval.
   `${homedir()}/Library/LaunchAgents`,
   `${homedir()}/Library/LaunchDaemons`,
@@ -54,20 +54,8 @@ export const BUILTIN_WRITE_DENYLIST: readonly string[] = [
   '/Library/LaunchDaemons',
   // S4: systemd unit dirs — service registration without approval.
   `${homedir()}/.config/systemd`,
-  // S4-win32: Windows credential/config trees. Gated on both process.platform
-  // and the env var: on POSIX, USERPROFILE/APPDATA may be set in CI/Docker
-  // but the backslash paths would resolve incorrectly — the platform guard
-  // prevents those entries from being added on non-Windows systems.
-  ...(process.platform === 'win32' && env.APPDATA
-    ? [`${env.APPDATA}\\gcloud`, `${env.APPDATA}\\Docker`]
-    : []),
-  ...(process.platform === 'win32' && env.USERPROFILE
-    ? [
-        `${env.USERPROFILE}\\.ssh`,
-        `${env.USERPROFILE}\\.aws`,
-        `${env.USERPROFILE}\\.gnupg`,
-      ]
-    : []),
+  ...SHARED.win32AppData,
+  ...SHARED.win32User,
 ];
 
 /**
@@ -205,7 +193,7 @@ export function _resetWriteDenylistCacheForTests(): void {
  * For non-existent paths (e.g. a file about to be created), walk up the
  * parent chain until we find an existing ancestor, call `realpathSync` on it,
  * then rejoin the remaining tail segments. This means a symlink
- * `~/link → ~/.ssh` is correctly resolved even when the target file doesn't
+ * `~/link → ~/.aws` is correctly resolved even when the target file doesn't
  * yet exist.
  *
  * Never throws — falls back to `path.resolve` if the walk exhausts without

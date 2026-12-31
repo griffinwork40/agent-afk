@@ -289,7 +289,7 @@ export function classifyFilePath(filePath: string, ctx: RiskContext): RiskVerdic
   const abs = path.resolve(ctx.cwd, filePath);
   const resolved = safeRealpath(abs);
 
-  // Denylist (~/.ssh, /etc, …) and .git/ always win, temp dir included.
+  // Denylist (~/.aws, /etc, …) and .git/ always win, temp dir included.
   const blocked = hardBlock(resolved);
   if (blocked) return blocked;
 

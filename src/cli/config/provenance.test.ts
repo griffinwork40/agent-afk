@@ -25,6 +25,7 @@ const TRACKED = [
   'AFK_MAX_TOKENS',
   'AFK_TEMPERATURE',
   'AFK_THEME',
+  'AFK_NARRATE_ENABLED',
 ] as const;
 
 let tmpRoot: string;
@@ -206,6 +207,13 @@ describe('activeEnvShadow — the loader is truthiness- and parse-gated', () => 
     expect(activeEnvShadow('temperature')).toBeUndefined();
     process.env['AFK_TEMPERATURE'] = '0.7';
     expect(activeEnvShadow('temperature')).toBe('AFK_TEMPERATURE');
+  });
+
+  it('ignores an unrecognized AFK_NARRATE_ENABLED, which resolveLiveNarration also ignores', () => {
+    process.env['AFK_NARRATE_ENABLED'] = 'banana';
+    expect(activeEnvShadow('interactive.liveNarration')).toBeUndefined();
+    process.env['AFK_NARRATE_ENABLED'] = 'off';
+    expect(activeEnvShadow('interactive.liveNarration')).toBe('AFK_NARRATE_ENABLED');
   });
 
   it('returns undefined for a key with no env twin', () => {
