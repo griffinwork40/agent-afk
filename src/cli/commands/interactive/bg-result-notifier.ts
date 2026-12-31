@@ -198,7 +198,7 @@ export function isAutoDeliverEnabled(raw: string | undefined): boolean {
  * Can this REPL wake an idle prompt when a background result lands?
  *
  * Invariant: mirrors the conditions under which the wake path can fire.
- * `tryAutoResume` (loop-iteration.ts) needs `surface.isAwaitingInput()`, which
+ * `tryAutoResume` (loop-iteration.ts) needs `surface.isAwaitingTurnInput()`, which
  * is only ever true on the compositor path, and the compositor arms only when
  * both stdio streams are TTYs and plain output was not requested
  * (input-surface.ts armCompositor). Auto-deliver must also be on, or nothing
