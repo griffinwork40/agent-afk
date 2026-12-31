@@ -12,13 +12,15 @@
  *   3. On a non-empty summary: splice `state.messages` in place,
  *      emit a witness-layer `compaction` event, and return the
  *      success result.
- *   4. After every attempt: run deterministic tool-result microcompaction.
+ *   4. After every attempt that was not cancelled: run deterministic
+ *      tool-result microcompaction.
  *      On a no-op it is the fallback (`reason: 'microcompacted'`); on a
  *      success its counts are attached to the success result.
  *
  * Mutates `state.messages` in place on success. Leaves history
  * untouched on every failure path (closed, in-flight, too-short,
- * nothing-to-summarize, aborted, summarization-failed, empty-summary).
+ * nothing-to-summarize, aborted, summarization-failed, empty-summary); a
+ * cancelled pass also clears no tool results.
  *
  * # Provider-specific elements
  *
@@ -216,7 +218,13 @@ export async function compactHistory(
       // summary (AFK_COMPACT_MODEL may route to another provider, including a
       // chatgpt-oauth binding), not the session model.
       summarizerInputMaxChars: summarizerInputBudget(),
-      summarize: (transcript: string) => summarize(transcript, controller.signal),
+      summarize: async (transcript: string) => {
+        const summary = await summarize(transcript, controller.signal);
+        // The SDK stream ends cleanly when its request is cancelled, so this
+        // can resolve with a partial summary. Never splice a cancelled one.
+        controller.signal.throwIfAborted();
+        return summary;
+      },
       isAborted: () => controller.signal.aborted,
       abortInFlight: () => controller.abort(),
       onSuccess: buildOnCompactionSuccess(emitCompaction as EmitCompactionFn, traceWriter, deps.trigger ?? 'manual'),
@@ -228,8 +236,11 @@ export async function compactHistory(
     abort.clear(controller);
   }
 
-  // Deterministic microcompaction: run unconditionally after any compaction
-  // attempt so large tool results in the kept tail are also cleared. The
+  // Cancellation must not mutate history or be masked by a microcompaction result.
+  if (result.reason === 'aborted') return result;
+
+  // Deterministic microcompaction: after any non-cancelled attempt, clear large
+  // tool results in the kept tail as well. The
   // sentinel guard inside microcompactToolResults (`isMicrocompactPlaceholder`)
   // prevents double-clearing any block already replaced in a prior pass.
   const opts = readMicrocompactOptionsFromEnv();

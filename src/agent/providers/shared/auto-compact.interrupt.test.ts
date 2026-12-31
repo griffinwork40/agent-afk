@@ -167,6 +167,16 @@ describe.each(kinds)('%s: interrupt during automatic compaction', (kind) => {
     await expectCancelledThenNormal(s, await s.send('CANCELLED'), ['started', 'ended:cancelled']);
   });
 
+  // A real SDK stream ends cleanly when its request is cancelled, so the
+  // summarizer can resolve with partial text instead of throwing.
+  it('inside the compaction, when the cancelled request still resolves: no partial summary replaces history', async () => {
+    const s = await atThreshold(kind);
+    s.summarize.mockImplementationOnce(async () => { await s.query.interrupt(); return 'PARTIAL SUMMARY'; });
+    await expectCancelledThenNormal(s, await s.send('CANCELLED'), ['started', 'ended:cancelled']);
+    expect(s.bodies[2]).not.toContain('PARTIAL SUMMARY');
+    expect(s.bodies[2]).toContain('one');
+  });
+
   it.each([
     ['started', ['started', 'ended:cancelled']],
     ['ended:summarized', ['started', 'ended:summarized']],
