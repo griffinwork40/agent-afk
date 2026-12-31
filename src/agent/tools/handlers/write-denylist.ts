@@ -23,6 +23,8 @@ import { warnAfkHomeRejectedOnce } from '../afk-home-warn.js';
 import { sharedCredentialRoots } from './credential-roots.js';
 import { pathIsWithin } from '../fs-case.js';
 
+const SHARED = sharedCredentialRoots(homedir());
+
 /**
  * Paths that write_file / edit_file must never touch — credential stores,
  * system config, and platform secret directories. Each entry is matched
@@ -36,13 +38,15 @@ import { pathIsWithin } from '../fs-case.js';
  * of any custom list; there is intentionally no way to remove them via env.
  */
 export const BUILTIN_WRITE_DENYLIST: readonly string[] = [
-  ...sharedCredentialRoots(homedir()),
+  ...SHARED.cloud,
   '/etc',
   '/System',
   '/private/etc',
   '/usr/local/etc',
-  // S4: AFK session state.
+  // S4: AFK's own config and session state.
+  ...SHARED.afkConfig,
   `${homedir()}/.afk/state`,
+  ...SHARED.tokens,
   // S4: LaunchAgent/LaunchDaemon plist dirs — service registration without approval.
   `${homedir()}/Library/LaunchAgents`,
   `${homedir()}/Library/LaunchDaemons`,
@@ -50,6 +54,8 @@ export const BUILTIN_WRITE_DENYLIST: readonly string[] = [
   '/Library/LaunchDaemons',
   // S4: systemd unit dirs — service registration without approval.
   `${homedir()}/.config/systemd`,
+  ...SHARED.win32AppData,
+  ...SHARED.win32User,
 ];
 
 /**

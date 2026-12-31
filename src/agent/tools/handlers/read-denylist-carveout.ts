@@ -20,10 +20,14 @@
  * still denies. Using prefix matching for the exclusion would re-open the hole;
  * using equality for the gate itself would miss it.
  *
- * Callers remove the specifically carved deny entry by provenance before
- * invoking this function. They must not remove every root with the same
- * canonical path: an independent builtin can resolve to that path through a
- * symlink and must continue to enforce the floor.
+ * Callers drop the pierced root before invoking this function, and the two
+ * callers in `resolveLists()` do it differently on purpose:
+ *   - Derived gate (relocated `AFK_HOME`): drops only the carved entry itself.
+ *     Another builtin that resolves to the same path through a symlink stays
+ *     and still denies.
+ *   - Static gate (default home): drops every root that resolves to
+ *     `~/.afk/config`, because the same directory can be listed under two
+ *     spellings (win32 HOME and USERPROFILE).
  *
  * @module agent/tools/handlers/read-denylist-carveout
  */
@@ -42,7 +46,7 @@ function isUnderRoot(candidate: string, root: string): boolean {
 /**
  * Drop any carve-out that falls under a builtin denied root other than
  * the one it is carving out of. The caller supplies only roots that must gate
- * the entries, preserving the source identity of duplicate canonical paths.
+ * the entries; see the module contract for how each caller picks them.
  *
  * @param entries     Carve-out entries (absolute, symlink-resolved).
  * @param gateRoots   Builtin roots that are not the designated carved source.

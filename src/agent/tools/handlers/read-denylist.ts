@@ -64,6 +64,7 @@ import { expandHome } from '../../plugins/source.js';
  * is stable within a process.
  */
 const HOME = safeRealpath(homedir());
+const SHARED = sharedCredentialRoots(HOME);
 
 /**
  * Paths that `read_file` / `grep` / `glob` / `list_directory` must never read —
@@ -76,7 +77,9 @@ const HOME = safeRealpath(homedir());
  * is intentionally no way to remove a built-in via env.
  */
 export const BUILTIN_READ_DENYLIST: readonly string[] = [
-  ...sharedCredentialRoots(HOME),
+  ...SHARED.cloud,
+  ...SHARED.afkConfig,
+  ...SHARED.tokens,
   // Git/HTTP credential stores and CLI OAuth tokens. This agent does heavy
   // git/gh work, so a leaked token here would let an exfiltrator push to the
   // operator's repos — highest-value reads to floor. File-level (not whole-dir)
@@ -144,6 +147,8 @@ export const BUILTIN_READ_DENYLIST: readonly string[] = [
   `${HOME}/Library/Application Support/Microsoft Edge`,
   `${HOME}/Library/Application Support/Arc`,
   `${HOME}/Library/Application Support/Firefox`,
+  ...SHARED.win32User,
+  ...SHARED.win32AppData,
   // S4-win32: Windows browser profiles. Gated on both process.platform
   // and the env var: on POSIX, APPDATA/LOCALAPPDATA may be set in
   // CI/Docker but the backslash paths would resolve incorrectly — the platform
