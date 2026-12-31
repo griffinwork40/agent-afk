@@ -23,6 +23,14 @@ import { emitBrowserEvent } from '../../trace/emit.js';
 import { acquireBrowserProvider } from './browser-provider.js';
 import { abortReason, errorMessage } from '../../../utils/errors.js';
 import { IMAGE_MAX_DIMENSION } from './_image-limits.js';
+import { artifactPut } from '../../artifact-registry/store.js';
+import { resolveWitnessRetentionMs } from '../../witness-sweep.js';
+
+// History: screenshots were registered with retention:'session', which caused
+// artifact blobs to accumulate forever — sweepExpiredArtifactBlobs skips
+// session records. Use a TTL matching the witness retention period so artifact
+// copies expire together with the originals, resolved at registration time so
+// AFK_WITNESS_MAX_AGE_DAYS overrides are honoured. (#5991)
 
 const VALID_TARGET_KINDS = ['semantic', 'element_id', 'selector'] as const;
 
@@ -134,6 +142,26 @@ export function createBrowserScreenshotHandler(opts: BrowserHandlerOptions = {})
       // that can't render tool-result images still get the path/dimensions.
       const { dataBase64, mediaType, ...meta } = screenshotResult;
 
+      // Auto-register the screenshot in the content-addressed artifact registry
+      // (#1415).  Best-effort: a failure must never block the tool result.
+      let screenshotArtifactId: string | undefined;
+      try {
+        const record = await artifactPut({
+          path: meta.path,
+          media_type: mediaType,
+          producer: {
+            session_id: context?.sessionId,
+            subagent_id: context?.subagentId,
+            tool_name: 'browser_screenshot',
+          },
+          retention: `ttl:${resolveWitnessRetentionMs()}`,
+        });
+        screenshotArtifactId = record.id;
+      } catch {
+        // Intentional: artifact registration is observational; failures are
+        // swallowed so the screenshot tool result is never interrupted.
+      }
+
       void emitBrowserEvent(context?.traceWriter, {
         tool: 'browser_screenshot',
         toolUseId: context?.toolUseId ?? '',
@@ -146,6 +174,7 @@ export function createBrowserScreenshotHandler(opts: BrowserHandlerOptions = {})
         status: 'ok',
         durationMs,
         screenshotPath: meta.path,
+        ...(screenshotArtifactId ? { screenshotArtifactId } : {}),
       });
 
       // Dimension guard. A full_page screenshot of a tall page can stay under
