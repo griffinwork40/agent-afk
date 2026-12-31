@@ -22,6 +22,9 @@ import { toProviderUsage } from './usage.js';
 import { runTurn } from './loop.js';
 import { TurnAccumulator } from './loop/turn-accumulator.js';
 import { makeClient, makeDispatcher, ctx } from './loop.test-helpers.js';
+import type { AnthropicClientLike } from './types.js';
+import { DEFAULT_MODEL_TTFB_TIMEOUT_MS } from '../shared/first-byte-timeout.js';
+import { ttfbAttemptTimeoutMs } from './loop/retry-budget.js';
 
 vi.mock('../../awareness/workspace-source.js', () => ({
   gatherWorkspace: vi.fn(() => ({ branch: null, headSha: null, dirty: null, dirtyCount: null, remoteUrl: null })),
@@ -344,6 +347,123 @@ describe('anthropic-direct enabled file checkpoints stamp userMessageId (#5771)'
     }
     expect(completed).toHaveLength(1);
     expect((completed[0] as Record<string, unknown>)['userMessageId']).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #5771 gap (a): in-loop TTFB retry rechecks persistent limits
+// ---------------------------------------------------------------------------
+
+describe('anthropic-direct TTFB retry rechecks persistent limits (#5771)', () => {
+  // A TTFB stall fires inside the round loop (connection-phase). After the
+  // re-drive succeeds, the loop re-enters admitRound which calls
+  // shouldStopRound again.  If a limit crossed during the stall, the loop
+  // must catch it on the re-check and stop BEFORE delivering another response.
+  //
+  // Uses fake timers exactly like loop.ttfb.test.ts so no real wall-clock
+  // sleeps run.
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubEnv('AFK_MODEL_TTFB_TIMEOUT_MS', '180000');
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  /** Per-attempt bound at the default per-round budget, +1s to fire it. */
+  const ATTEMPT_MS = ttfbAttemptTimeoutMs(DEFAULT_MODEL_TTFB_TIMEOUT_MS) + 1_000;
+
+  async function runWithTtfbStall(shouldStopFn: (cost: number | undefined) => Promise<boolean>) {
+    const shouldStop = vi.fn(shouldStopFn);
+    const beforeTurnEnd = Object.assign(
+      async () => undefined,
+      { shouldStopRound: shouldStop },
+    ) as unknown as BeforeTurnEndFn;
+
+    // Connection-phase stall on attempt 1; attempt 2 streams normally.
+    // Must use AnthropicClientLike directly (not makeClient) so the factory
+    // receives `opts.signal` — the per-request signal that the TTFB watchdog
+    // aborts.  Without it the stall promise never rejects and the test hangs.
+    let callCount = 0;
+    const client: AnthropicClientLike = {
+      messages: {
+        create: vi.fn((_params: unknown, opts: unknown) => {
+          callCount += 1;
+          const signal = (opts as { signal: AbortSignal }).signal;
+          if (callCount === 1) {
+            // Connection-phase stall: the promise rejects ONLY when the TTFB
+            // watchdog aborts the request signal.  Mirrors connectionStall()
+            // from loop.ttfb.test.ts.
+            return new Promise<AsyncIterable<RawMessageStreamEvent>>((_res, rej) => {
+              if (signal.aborted) { rej(new Error('aborted')); return; }
+              signal.addEventListener('abort', () => rej(new Error('aborted')), { once: true });
+            });
+          }
+          // Attempt 2: stream normally.
+          return Promise.resolve(fromArray(makeTextStream('recovered')));
+        }),
+      },
+    };
+
+    // preAdmitted=true mirrors query-turn-driver.ts: the driver already
+    // consulted the limit before the first request, so admitRound skips the
+    // check on the FIRST loop iteration. The check only fires on subsequent
+    // iterations — including the one that follows the TTFB re-drive.
+    const turn = new TurnAccumulator();
+    turn.preAdmitted = true;
+
+    const events: ProviderEvent[] = [];
+    const runPromise = (async () => {
+      for await (const ev of runTurn({
+        client,
+        messages: [{ role: 'user', content: 'go' }],
+        system: null, tools: null,
+        toolDispatcher: makeDispatcher(() => Promise.resolve({ content: 'ok' })),
+        model: 'claude-sonnet-4-6', maxTokens: 1024, headers: {},
+        signal: new AbortController().signal, ctx,
+        beforeTurnEnd, turnState: turn,
+      })) events.push(ev);
+    })();
+
+    // Advance past the per-attempt TTFB bound so the stall fires and the
+    // connection-phase retry runs.
+    await vi.advanceTimersByTimeAsync(ATTEMPT_MS);
+    await runPromise;
+
+    return { callCount, shouldStop, events };
+  }
+
+  it('a limit that fires after the TTFB retry stops the loop before delivering another response', async () => {
+    // shouldStopRound returns true on its first call (simulates a limit that
+    // crossed during the TTFB stall).
+    const { callCount, shouldStop, events } = await runWithTtfbStall(async () => true);
+
+    // Only one create() call: the stall fired and was counted as a TTFB retry,
+    // then admitRound ran shouldStopRound which returned true — stopping the
+    // loop BEFORE a second create() was opened.
+    expect(callCount).toBe(1);
+    // shouldStopRound called exactly once — on the admitRound after the retry.
+    expect(shouldStop).toHaveBeenCalledOnce();
+    // The TTFB retry DID fire (stream.retry emitted) before the check stopped it.
+    expect(events.some(e => e.type === 'stream.retry')).toBe(true);
+    // Loop stopped: the turn completes but no assistant text surfaces.
+    expect(events.some(e => e.type === 'turn.completed')).toBe(true);
+    expect(events.some(e => e.type === 'assistant.message')).toBe(false);
+  });
+
+  it('the loop continues normally when no limit fires after the TTFB retry', async () => {
+    // shouldStopRound always admits.
+    const { callCount, shouldStop, events } = await runWithTtfbStall(async () => false);
+
+    expect(callCount).toBe(2);
+    // shouldStopRound called once — admitted, so the round ran.
+    expect(shouldStop).toHaveBeenCalledOnce();
+    // Turn completed successfully, recovered text surfaced.
+    expect(events.some(e => e.type === 'turn.completed')).toBe(true);
+    expect(events.find(e => e.type === 'error')).toBeUndefined();
+    expect(events.some(e => e.type === 'assistant.message' && (e as { text?: string }).text === 'recovered')).toBe(true);
   });
 });
 
