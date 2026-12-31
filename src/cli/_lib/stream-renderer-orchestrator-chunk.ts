@@ -13,6 +13,7 @@ import type { MessageChunk } from '../../agent/types.js';
 import type { SourceState } from './stream-renderer-source.js';
 import type { OrchestratorCtx } from './stream-renderer-orchestrator.js';
 import { setComposedOverlay } from './stream-renderer-orchestrator.js';
+import { clearCompactionLabel } from './stream-renderer-compaction.js';
 import {
   flushToolLaneToScrollback,
   commitThinkingPhase,
@@ -53,6 +54,9 @@ export function handleOrchestratorChunk(
   if (ctx.lastProgressByTask.delete(RATE_LIMIT_TASK_ID) && ctx.isTTY) {
     setComposedOverlay(ctx);
   }
+  // Backstop: every compaction ends before the model speaks, so this is a
+  // no-op unless an `ended` notice was lost.
+  clearCompactionLabel(ctx);
 
   if (chunk.type === 'tool_use_detail') {
     handleToolUseDetail(chunk, source, ctx);

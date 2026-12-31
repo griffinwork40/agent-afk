@@ -32,6 +32,7 @@ import type { StreamingMarkdownRenderer } from '../markdown-stream.js';
 import type { Writer } from '../slash/types.js';
 import type { ProgressEvent } from '../../agent/types.js';
 import { checkTtfbAnnotation, type TtfbTickCtx } from './stream-renderer-ttfb.js';
+import { tickCompactionLabel } from './compaction-label.js';
 
 const PAUSE_THRESHOLD_MS = 30_000;
 export const WAITING_LABEL_PREFIX = ' · waiting ';
@@ -352,6 +353,7 @@ export function checkPauseAnnotations(ctx: LifecycleContext): boolean {
   // flush() itself; the block below owns the single flush. Mutates
   // ctx.lastTtfbAnnotation in place when the displayed second advances.
   checkTtfbAnnotation(ctx, now);
+  tickCompactionLabel(ctx, now);
 
   // Summary-mode thinking elapsed counter: same 1 Hz pattern as TTFB. Shows
   // a `◦ thinking · Xs` banner while the model is actively thinking in summary
