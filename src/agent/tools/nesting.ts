@@ -328,6 +328,11 @@ export function createChildProviderFactory(
       // Bash gate (read-only skill child). Forwarded into BOTH provider
       // constructors so the per-query dispatcher blocks mutating shell commands.
       ...(readOnlyBash === true ? { readOnlyBash: true } : {}),
+      // Ground-state workspace guard (#5013 item 4): when this child is a
+      // read-only recon fork (readOnlyBash === true, set for DEFAULT_READ_ONLY_SKILLS
+      // members), tag every workspace_publish entry with the unverified prefix so
+      // siblings cannot mistake ground-state claims for verified findings.
+      ...(readOnlyBash === true ? { isGroundStateSession: true } : {}),
       // State gate: children may call memory_update (target:"fact") but must
       // never write to the state store (state_put/cas/delete). Independent of
       // readOnlyMemory so fact writes remain open while state writes stay closed.
@@ -421,11 +426,12 @@ export function buildReadOnlyReconProvider(
       readOnlyBash: true,
       readOnlyMemory: true,
       blockDestructiveGit: true,
+      isGroundStateSession: true,
       ...(openaiBaseUrl !== undefined ? { baseURL: openaiBaseUrl } : {}),
       ...store,
     });
   }
-  return new AnthropicDirectProvider({ permissions, readOnlyBash: true, readOnlyMemory: true, blockDestructiveGit: true, ...store });
+  return new AnthropicDirectProvider({ permissions, readOnlyBash: true, readOnlyMemory: true, blockDestructiveGit: true, isGroundStateSession: true, ...store });
 }
 
 /**
