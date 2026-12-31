@@ -52,7 +52,7 @@ describe('classifyCompactionResult', () => {
     ['turn-in-flight', 'unchanged'],
     ['summarization-failed: 503', 'failed'],
     ['empty-summary', 'failed'],
-    ['responses-compaction-unavailable', 'failed'],
+    ['responses-compaction-unavailable', 'unchanged'],
     ['no-usable-auth', 'failed'],
     ['some-future-reason', 'failed'],
   ])('maps %s to %s and keeps the raw reason', (reason, outcome) => {

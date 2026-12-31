@@ -130,6 +130,14 @@ describe('live label', () => {
     expect(t.spinner()).toBe('');
   });
 
+  it('leaves the spinner alone when an ended notice arrives with no label showing', async () => {
+    const t = await repl();
+    const setSpinner = vi.spyOn(t.compositor, 'setSpinner');
+    t.renderer.process(SUMMARIZED);
+    expect(setSpinner).not.toHaveBeenCalled();
+    expect(t.committed()).toEqual(['  ─── Earlier turns summarized · ~31k tokens freed · 6s ───', '']);
+  });
+
   it('shows the stop on ESC, and dispose removes the label without an ended notice', async () => {
     const t = await repl();
     t.renderer.process(started());

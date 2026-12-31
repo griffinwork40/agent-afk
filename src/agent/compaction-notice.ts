@@ -56,6 +56,11 @@ const BENIGN_REASONS: ReadonlySet<string> = new Set([
   'session-closed',
   'session-busy',
   'turn-in-flight',
+  // The OpenAI Responses latch. An EARLIER pass proved the backend refuses the
+  // summarize request, and that pass was reported as `failed`. This result
+  // means no request ran this time, so repeating the failure line every pass
+  // would be noise about something that was not attempted.
+  'responses-compaction-unavailable',
 ]);
 
 function outcomeOf(result: ProviderCompactResult): CompactionOutcome {

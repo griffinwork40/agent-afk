@@ -16,11 +16,13 @@ import { COMPACTION_TASK_ID, CompactionProgress } from './compaction-label.js';
 import { setComposedOverlay, type OrchestratorCtx } from './stream-renderer-orchestrator.js';
 
 /**
- * Remove the label and repaint. No-op when it is not showing. Leaves the
- * spinner alone, so the caller decides what follows.
+ * Remove the label and repaint. Returns false, and does nothing, when it was
+ * not showing. Leaves the spinner alone, so the caller decides what follows.
  */
-export function clearCompactionLabel(ctx: OrchestratorCtx): void {
-  if (ctx.lastProgressByTask.delete(COMPACTION_TASK_ID) && ctx.isTTY) setComposedOverlay(ctx);
+export function clearCompactionLabel(ctx: OrchestratorCtx): boolean {
+  if (!ctx.lastProgressByTask.delete(COMPACTION_TASK_ID)) return false;
+  if (ctx.isTTY) setComposedOverlay(ctx);
+  return true;
 }
 
 // Invariant: the label and the spinner row are never on screen together. Both
@@ -45,7 +47,7 @@ export function handleCompactionNotice(notice: CompactionNotice, ctx: Orchestrat
     if (compositor) showCompactionLabel(notice.startedAt, ctx);
     return true;
   }
-  clearCompactionLabel(ctx);
+  const wasShowing = clearCompactionLabel(ctx);
   const reportable = isReportableCompactionOutcome(notice);
   const drawRule = reportable && notice.outcome !== 'failed' && compositor !== null;
   if (drawRule) {
@@ -53,6 +55,8 @@ export function handleCompactionNotice(notice: CompactionNotice, ctx: Orchestrat
     compositor.commitAbove(compactionRule(compactionNoticeSegments(notice)));
     compositor.commitAbove(''); // the block's one trailing blank (docs/tui-rhythm.md)
   }
-  compositor?.setSpinner({ enabled: ctx.reducedMotion !== true, rotateVerbEveryMs: 3500 });
+  // Restart only the spinner this label stopped. An `ended` with no label on
+  // screen leaves the spinner exactly as the turn has it.
+  if (wasShowing) compositor?.setSpinner({ enabled: ctx.reducedMotion !== true, rotateVerbEveryMs: 3500 });
   return drawRule || !reportable;
 }
