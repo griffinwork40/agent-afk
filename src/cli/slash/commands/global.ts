@@ -34,6 +34,11 @@ export interface GlobalCommandDeps {
   /** Optional: true when background results or peer messages are waiting for the agent. */
   hasPendingWork?: () => boolean;
   /**
+   * Optional: called when the view closes (either 'left' or 'declined').
+   * Use to resume an UnreadChatCounter that was paused while the view was open.
+   */
+  onViewClose?: () => void;
+  /**
    * Optional: called whenever the unread global-chat message count changes
    * (including resets to 0 when the view opens). Callers can use this to show
    * a badge or count in the REPL footer without opening the view.
@@ -91,6 +96,7 @@ async function openRoom(ctx: SlashContext, deps: GlobalCommandDeps, compositor: 
       identity: identityStore, mutes: deps.createMuteStore(), clock: deps.clock ?? realClock,
       pauseRecording: deps.pauseRecording, resumeRecording: deps.resumeRecording,
       ...(deps.hasPendingWork ? { hasPendingWork: deps.hasPendingWork } : {}),
+      ...(deps.onViewClose ? { onViewClose: deps.onViewClose } : {}),
       ...(deps.onUnreadChange ? { onUnreadChange: deps.onUnreadChange } : {}),
     });
   } catch {

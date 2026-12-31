@@ -36,6 +36,8 @@ Type a message and press Enter to post. Press Esc or Ctrl+C to leave.
 </Step>
 </Steps>
 
+After the first open, AFK keeps the relay connection alive between `/global` sessions. Messages received while the view is closed are counted and shown as an unread badge the next time you open `/global`. The connection is closed when the REPL session ends.
+
 If you want to use a different relay, set `AFK_GLOBAL_CHAT_URL` to override the default:
 
 ```bash

@@ -173,6 +173,19 @@ describe('/global command', () => {
     expect(await p).toBe('continue');
   });
 
+  it('onViewClose: forwarded to the view so the background counter resumes', async () => {
+    const onViewClose = vi.fn();
+    const h = harness({ onViewClose });
+    const p = h.cmd.handler(h.ctx, '');
+    await tick();
+    // View is open — onViewClose not yet called.
+    expect(onViewClose).not.toHaveBeenCalled();
+    // Close the view.
+    h.stdin.type('\x1b'); h.clock.flush();
+    expect(await p).toBe('continue');
+    expect(onViewClose).toHaveBeenCalledOnce();
+  });
+
   it('reports storage failures in one line', async () => {
     const h = harness();
     h.identity.disable = async () => { throw new Error('disk'); };

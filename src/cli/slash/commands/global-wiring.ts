@@ -19,6 +19,12 @@
  * peerNotifier has injections queued. Mirrors the setNamePeerNotifier /
  * setShellPassthrough pattern used by /name and /sh.
  *
+ * backgroundConnection: a single BackgroundChatConnection is created lazily on
+ * the first /global open and kept alive for the session. The view calls
+ * onViewClose when it closes; the connection stays open so unread messages
+ * accumulate in the UnreadChatCounter. Disposed via registerCleanup at session
+ * exit so the WebSocket and heartbeat timer never keep the process alive.
+ *
  * @module cli/slash/commands/global-wiring
  */
 
@@ -26,8 +32,11 @@ import { env } from '../../../config/env.js';
 import { FileIdentityStore } from '../../../global-chat/identity.js';
 import { FileMuteStore } from '../../../global-chat/mute-store.js';
 import { GlobalChatClient } from '../../../global-chat/client.js';
+import { BackgroundChatConnection } from '../../../global-chat/background-connection.js';
+import { registerCleanup } from '../../../utils/cleanupRegistry.js';
 import { pauseTtyTrace, resumeTtyTrace } from '../../tty-trace.js';
 import { createGlobalCommand, type GlobalCommandDeps } from './global.js';
+import type { IdentityStore } from '../../../global-chat/client-types.js';
 import type { SlashCommand } from '../types.js';
 
 const DEFAULT_RELAY_URL = 'wss://afk-global-chat-relay.griffinwork40.workers.dev/v1/room/global';
@@ -46,12 +55,33 @@ export function setPendingWorkProvider(fn: () => boolean): void {
 }
 
 function buildDeps(): GlobalCommandDeps {
+  // bgConn is lazily created on the first /global open. It is never created if
+  // the user never opens /global in this session, so presence is never revealed
+  // to the relay before the user explicitly opts in.
+  let bgConn: BackgroundChatConnection | null = null;
+
+  function getOrCreate(url: string, identityStore: IdentityStore): BackgroundChatConnection {
+    if (!bgConn) {
+      bgConn = new BackgroundChatConnection({
+        // GlobalChatClient takes an IdentityStore for key ops; ChatIdentity is
+        // used only for the display name in the view — not needed here.
+        createClient: () => new GlobalChatClient({ url, identity: identityStore }),
+      });
+      registerCleanup(async () => { bgConn?.dispose(); });
+    }
+    return bgConn;
+  }
+
   return {
     get relayUrl() { return env.AFK_GLOBAL_CHAT_URL ?? DEFAULT_RELAY_URL; },
     createIdentityStore: () => new FileIdentityStore(),
     createMuteStore: () => new FileMuteStore(),
-    createClient: ({ url, identityStore }) =>
-      new GlobalChatClient({ url, identity: identityStore }),
+    createClient: ({ url, identity, identityStore }) => {
+      // open() connects on first call and reuses the live client on subsequent
+      // calls, keeping the WebSocket alive between /global view opens.
+      return getOrCreate(url, identityStore).open(identity).client;
+    },
+    onViewClose: () => { bgConn?.closeView(); },
     pauseRecording: pauseTtyTrace,
     resumeRecording: resumeTtyTrace,
     // External ordering constraint: pendingWorkProvider is set by
