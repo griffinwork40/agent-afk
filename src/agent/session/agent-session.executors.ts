@@ -83,6 +83,7 @@ export function recordSubagentCompletionInTree(
   // ordering as the per-turn gate) so it lands before any abort cascade.
   void emitBudget(config.traceWriter, {
     kind: 'monetary',
+    subKind: 'stop',
     runningCostUsd: running,
     maxBudgetUsd: max,
     lastTurnCostUsd: typeof costUsd === 'number' && Number.isFinite(costUsd) ? costUsd : 0,

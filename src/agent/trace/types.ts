@@ -560,9 +560,17 @@ import type { BackgroundAgentPayload } from './background-agent-payloads.js';
 export interface BudgetPayload {
   /** Today only `'monetary'`. Reserved for future structural-limit kinds. */
   kind: 'monetary';
+  /**
+   * Whether this event records the 80% warning crossing (`'warning'`) or the
+   * 100% hard-stop crossing (`'stop'`). Consumers that classify session
+   * outcomes (facets, closure reason) rely on the `closure` event, not on
+   * `budget` events, so both sub-kinds flow through the same witness channel
+   * without ambiguity.
+   */
+  subKind: 'warning' | 'stop';
   runningCostUsd: number;
   maxBudgetUsd: number;
-  /** Cost of the turn that triggered the breach. */
+  /** Cost of the turn that triggered the crossing. */
   lastTurnCostUsd: number;
 }
 

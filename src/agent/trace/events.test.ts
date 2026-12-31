@@ -454,7 +454,31 @@ describe('subagent_lifecycle payload', () => {
 });
 
 describe('budget payload', () => {
-  it('accepts monetary kind', () => {
+  it('accepts monetary kind with stop subKind', () => {
+    expect(() =>
+      BudgetPayloadSchema.parse({
+        kind: 'monetary',
+        subKind: 'stop',
+        runningCostUsd: 0.5,
+        maxBudgetUsd: 1.0,
+        lastTurnCostUsd: 0.1,
+      }),
+    ).not.toThrow();
+  });
+
+  it('accepts monetary kind with warning subKind', () => {
+    expect(() =>
+      BudgetPayloadSchema.parse({
+        kind: 'monetary',
+        subKind: 'warning',
+        runningCostUsd: 0.5,
+        maxBudgetUsd: 1.0,
+        lastTurnCostUsd: 0.1,
+      }),
+    ).not.toThrow();
+  });
+
+  it('rejects missing subKind', () => {
     expect(() =>
       BudgetPayloadSchema.parse({
         kind: 'monetary',
@@ -462,7 +486,7 @@ describe('budget payload', () => {
         maxBudgetUsd: 1.0,
         lastTurnCostUsd: 0.1,
       }),
-    ).not.toThrow();
+    ).toThrow();
   });
 
   it('rejects unknown kind (structural limits are not budget events)', () => {
@@ -677,6 +701,7 @@ describe('TraceEventInputSchema (whole-event)', () => {
         kind: 'budget' as const,
         payload: {
           kind: 'monetary' as const,
+          subKind: 'stop' as const,
           runningCostUsd: 0,
           maxBudgetUsd: 1,
           lastTurnCostUsd: 0,

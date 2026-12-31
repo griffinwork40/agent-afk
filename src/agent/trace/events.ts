@@ -202,6 +202,7 @@ export const BackgroundAgentPayloadSchema = z.discriminatedUnion('transition', [
 
 export const BudgetPayloadSchema = z.object({
   kind: z.literal('monetary'),
+  subKind: z.enum(['warning', 'stop']),
   runningCostUsd: z.number().nonnegative(),
   maxBudgetUsd: z.number().nonnegative(),
   lastTurnCostUsd: z.number().nonnegative(),
