@@ -9,29 +9,28 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { gateDerivedCarveOuts, gateStaticCarveOuts } from './read-denylist-carveout.js';
+import { gateCarveOuts } from './read-denylist-carveout.js';
 import { isReadDenied, READ_ALLOWLIST_REL } from './read-denylist.js';
-import { safeRealpath } from './write-denylist.js';
 
 /** A builtin-denied credential root other than the AFK home. */
 const OTHER_DENIED_ROOT = join(homedir(), '.gnupg');
 
-describe('gateDerivedCarveOuts — pure gate', () => {
+describe('gateCarveOuts — pure gate', () => {
   const home = homedir();
 
   it('keeps a carve-out whose only containing root is the one it pierces', () => {
     const entry = join(home, '.afk', 'config', 'mcp.json');
-    expect(gateDerivedCarveOuts([entry], [OTHER_DENIED_ROOT])).toEqual([entry]);
+    expect(gateCarveOuts([entry], [OTHER_DENIED_ROOT])).toEqual([entry]);
   });
 
   it('drops a carve-out that also sits under another builtin denied root', () => {
     const entry = join(OTHER_DENIED_ROOT, 'afk', 'config', 'mcp.json');
-    expect(gateDerivedCarveOuts([entry], [OTHER_DENIED_ROOT])).toEqual([]);
+    expect(gateCarveOuts([entry], [OTHER_DENIED_ROOT])).toEqual([]);
   });
 
   it('keeps a carve-out under a relocated home that is not denied elsewhere', () => {
     const entry = join(home, 'scratch', 'afk', 'config', 'mcp.json');
-    expect(gateDerivedCarveOuts([entry], [OTHER_DENIED_ROOT])).toEqual([entry]);
+    expect(gateCarveOuts([entry], [OTHER_DENIED_ROOT])).toEqual([entry]);
   });
 
   it('excludes the pierced root by EQUALITY, not by prefix', () => {
@@ -39,17 +38,17 @@ describe('gateDerivedCarveOuts — pure gate', () => {
     // the relocated home but not equal to the pierced root, so it must stay in
     // the gate. A prefix-based exclusion would re-open the hole.
     const entry = join(OTHER_DENIED_ROOT, 'afk', 'config', 'mcp.json');
-    expect(gateDerivedCarveOuts([entry], [OTHER_DENIED_ROOT])).toEqual([]);
+    expect(gateCarveOuts([entry], [OTHER_DENIED_ROOT])).toEqual([]);
   });
 
   it('does not treat a sibling path sharing a name prefix as contained', () => {
     const entry = join(`${OTHER_DENIED_ROOT}-extra`, 'config', 'mcp.json');
-    expect(gateDerivedCarveOuts([entry], [OTHER_DENIED_ROOT])).toEqual([entry]);
+    expect(gateCarveOuts([entry], [OTHER_DENIED_ROOT])).toEqual([entry]);
   });
 
   it('fails closed when the carved root remains in the gate set', () => {
     const entry = join(home, '.afk', 'config', 'mcp.json');
-    expect(gateDerivedCarveOuts([entry], [join(home, '.afk', 'config')])).toEqual([]);
+    expect(gateCarveOuts([entry], [join(home, '.afk', 'config')])).toEqual([]);
   });
 
   it('preserves an independent root that canonicalizes to the carved root', () => {
@@ -57,7 +56,7 @@ describe('gateDerivedCarveOuts — pure gate', () => {
     const entry = join(carved, 'mcp.json');
     // The caller removes only the designated carved source; the independently
     // configured root with the same canonical spelling remains in this list.
-    expect(gateDerivedCarveOuts([entry], [carved])).toEqual([]);
+    expect(gateCarveOuts([entry], [carved])).toEqual([]);
   });
 });
 
@@ -116,9 +115,8 @@ describe('read denylist — relocated AFK_HOME under a denied root (#779)', () =
 // entry of READ_ALLOWLIST_REL — which is exactly what happened when
 // the ssh config / known_hosts entries (since removed) were routed through a
 // gate scoped to exclude only the `.afk/config` root. Iterating the exported constant
-// (rather than hardcoding each entry) means a FUTURE carve-out added without
-// a matching exclusion in `CARVEOUT_PIERCED_SOURCE` fails this test instead
-// of silently shipping denied.
+// (rather than hardcoding each entry) means a FUTURE carve-out added under a root
+// other than `.afk/config` fails this test instead of silently shipping denied.
 // Windows: TODO needs native equivalent — homedir() 8.3 short-path vs safeRealpath long-path mismatch
 // means BUILTIN_READ_ALLOWLIST entries don't match join(homedir(), rel) paths on Windows.
 describe.skipIf(process.platform === 'win32')('read denylist — every static carve-out survives its own gate', () => {
@@ -126,28 +124,5 @@ describe.skipIf(process.platform === 'win32')('read denylist — every static ca
     for (const rel of READ_ALLOWLIST_REL) {
       expect(isReadDenied(join(homedir(), rel)).denied, `regressed: ${rel}`).toBe(false);
     }
-  });
-});
-
-describe('gateStaticCarveOuts — provenance is per source, duplicates resolve together (#4030 / #4036)', () => {
-  // CARVEOUT_PIERCED_SOURCE is keyed to the real home, so fake paths would
-  // never match the map.
-  const source = `${safeRealpath(homedir())}/.afk/config`;
-  const root = safeRealpath(source);
-
-  it('survives a second source string that resolves to the pierced root (win32 HOME/USERPROFILE)', () => {
-    const resolved = join(root, 'mcp.json');
-    const entries = [
-      { source, root },
-      { source: 'C:\\Users\\u\\.afk\\config', root },
-      { source: OTHER_DENIED_ROOT, root: OTHER_DENIED_ROOT },
-    ];
-    expect(gateStaticCarveOuts([{ rel: '.afk/config/mcp.json', resolved }], entries)).toEqual([resolved]);
-  });
-
-  it('still drops a carve-out that resolves under a different denied root', () => {
-    const resolved = join(OTHER_DENIED_ROOT, 'mcp.json');
-    const entries = [{ source, root }, { source: OTHER_DENIED_ROOT, root: OTHER_DENIED_ROOT }];
-    expect(gateStaticCarveOuts([{ rel: '.afk/config/mcp.json', resolved }], entries)).toEqual([]);
   });
 });

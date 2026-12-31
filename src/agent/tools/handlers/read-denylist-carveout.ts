@@ -20,10 +20,14 @@
  * still denies. Using prefix matching for the exclusion would re-open the hole;
  * using equality for the gate itself would miss it.
  *
- * Callers remove the specifically carved deny entry by provenance before
- * invoking this function. They must not remove every root with the same
- * canonical path: an independent builtin can resolve to that path through a
- * symlink and must continue to enforce the floor.
+ * Callers drop the pierced root before invoking this function, and the two
+ * callers in `resolveLists()` do it differently on purpose:
+ *   - Derived gate (relocated `AFK_HOME`): drops only the carved entry itself.
+ *     Another builtin that resolves to the same path through a symlink stays
+ *     and still denies.
+ *   - Static gate (default home): drops every root that resolves to
+ *     `~/.afk/config`, because the same directory can be listed under two
+ *     spellings (win32 HOME and USERPROFILE).
  *
  * @module agent/tools/handlers/read-denylist-carveout
  */
@@ -32,9 +36,7 @@
  * Platform-aware prefix-or-equal containment. `relative` avoids hard-coding
  * `/`, which would silently disable nested-root checks on Windows.
  */
-import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { homedir } from 'node:os';
-import { safeRealpath } from './write-denylist.js';
+import { isAbsolute, relative, sep } from 'node:path';
 
 function isUnderRoot(candidate: string, root: string): boolean {
   const rel = relative(root, candidate);
@@ -42,11 +44,11 @@ function isUnderRoot(candidate: string, root: string): boolean {
 }
 
 /**
- * Drop any derived carve-out that falls under a builtin denied root other than
+ * Drop any carve-out that falls under a builtin denied root other than
  * the one it is carving out of. The caller supplies only roots that must gate
- * the entries, preserving the source identity of duplicate canonical paths.
+ * the entries; see the module contract for how each caller picks them.
  *
- * @param derived     Relocated carve-out entries (absolute, symlink-resolved).
+ * @param entries     Carve-out entries (absolute, symlink-resolved).
  * @param gateRoots   Builtin roots that are not the designated carved source.
  * @returns The subset safe to union into the allow list: an entry under any
  *          of `gateRoots` is dropped, never kept. Not reachable today, but
@@ -55,101 +57,9 @@ function isUnderRoot(candidate: string, root: string): boolean {
  *          fail-closed guarantee depends on the caller populating `gateRoots`
  *          with every root that is not the legitimately pierced one.
  */
-export function gateDerivedCarveOuts(
-  derived: readonly string[],
+export function gateCarveOuts(
+  entries: readonly string[],
   gateRoots: readonly string[],
 ): string[] {
-  return derived.filter((entry) => !gateRoots.some((root) => isUnderRoot(entry, root)));
-}
-
-/**
- * Gate roots for ONE specific carve-out, identified by the exact builtin
- * source (never a resolved path — see module contract above) it legitimately
- * pierces: every resolved builtin root EXCEPT the one whose `source` equals
- * `piercedSource`.
- *
- * This is what makes the gate per-entry rather than one shared set for every
- * carve-out. `~/.aws` and `~/.afk/config` are different sources, so excluding
- * one for a given entry never exempts the other — a carve-out that pierces
- * `~/.afk/config` still gets caught by the `~/.aws` root if it happens to
- * resolve underneath it (#815 review: a single shared exclusion set silently
- * drops every carve-out that pierces a different root).
- *
- * `piercedSource` of `undefined` (no mapping for this carve-out) excludes
- * nothing, so an unmapped entry is gated by every root — fails CLOSED rather
- * than silently going ungated.
- *
- * Invariant: on win32, BUILTIN_READ_DENYLIST can hold BOTH a forward-slash
- * `${HOME}/.aws` entry and a backslash `${USERPROFILE}\\.aws` entry. Their
- * source strings differ but they resolve to the SAME root. A source-only
- * filter would retain the USERPROFILE duplicate as a gate root and silently
- * drop the carve-out it is meant to pierce. Deduplicating by resolved root
- * closes the hole while preserving the per-entry provenance contract: two
- * genuinely INDEPENDENT roots that happen to resolve identically (via a
- * symlink) would also be excluded, but that is the fail-OPEN direction for
- * carve-outs and the module contract already accepts it — the sibling test
- * file catches any regression via the "every READ_ALLOWLIST_REL entry stays
- * allowed" invariant.
- */
-function gateRootsExcludingSource(
-  resolvedBuiltinEntries: readonly { source: string; root: string }[],
-  piercedSource: string | undefined,
-): string[] {
-  // Invariant: resolve the pierced source the same way resolveLists() resolves
-  // each BUILTIN_READ_DENYLIST entry (safeRealpath(resolve(source))), so the
-  // root comparison is symmetric regardless of separator or casing differences
-  // in the source string.
-  const piercedRoot = piercedSource !== undefined
-    ? safeRealpath(resolve(piercedSource))
-    : undefined;
-  return resolvedBuiltinEntries
-    .filter(({ source, root }) => source !== piercedSource && root !== piercedRoot)
-    .map(({ root }) => root);
-}
-
-/**
- * Maps each static `READ_ALLOWLIST_REL` entry (read-denylist.ts) to the exact
- * builtin denylist source string it is carved out of, so each entry gets its
- * own exclusion via {@link gateRootsExcludingSource} (#815 review). An entry
- * with no mapping here is gated by every builtin root (fails closed): the "every READ_ALLOWLIST_REL entry stays allowed" test in
- * the sibling test file would catch the omission before it could ship.
- *
- * Spelled here (not read-denylist.ts) so this module owns the full gate
- * mechanism, static and derived alike; read-denylist.ts only supplies the
- * resolved entries and the builtin roots.
- */
-// Invariant: these values must be byte-equal to the corresponding SOURCE
-// strings in BUILTIN_READ_DENYLIST (read-denylist.ts). That list builds
-// sources as `${HOME}/.afk/config` where HOME = safeRealpath(homedir()). Using raw
-// homedir() here silently breaks the source-identity match on Windows when
-// safeRealpath changes drive-letter casing (e.g. d:\ → D:\), causing
-// gateRootsExcludingSource to retain the very root the carve-out is meant
-// to pierce — and the carve-out is gated out (#4036 CI).
-const HOME = safeRealpath(homedir());
-const CARVEOUT_PIERCED_SOURCE: Readonly<Record<string, string>> = {
-  '.afk/config/mcp.json': `${HOME}/.afk/config`,
-  '.afk/config/schedules.json': `${HOME}/.afk/config`,
-};
-
-/**
- * Gate every static carve-out in `entries` against the builtin deny roots,
- * excluding — per entry, via {@link CARVEOUT_PIERCED_SOURCE} — only the one
- * root it is mapped to pierce.
- *
- * @param entries Paired (not two parallel arrays) so read-denylist.ts can
- *   hand over both derivations together: `rel` is the
- *   {@link CARVEOUT_PIERCED_SOURCE} lookup key (e.g. `.afk/config/mcp.json`); `resolved`
- *   is that same entry already resolved the way `isReadDenied` compares it.
- *   This module never needs its own resolver.
- */
-export function gateStaticCarveOuts(
-  entries: readonly { rel: string; resolved: string }[],
-  resolvedBuiltinEntries: readonly { source: string; root: string }[],
-): string[] {
-  return entries.flatMap(({ rel, resolved }) =>
-    gateDerivedCarveOuts(
-      [resolved],
-      gateRootsExcludingSource(resolvedBuiltinEntries, CARVEOUT_PIERCED_SOURCE[rel]),
-    ),
-  );
+  return entries.filter((entry) => !gateRoots.some((root) => isUnderRoot(entry, root)));
 }

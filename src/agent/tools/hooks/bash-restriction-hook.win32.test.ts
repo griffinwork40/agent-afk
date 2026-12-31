@@ -206,12 +206,6 @@ describe('bash-restriction hook under win32 semantics — 8.3 short-name home (#
     const grantedMgr = winGrants('C:\\c');
     expect(granted(ctx('cat /c/Users/alice.long/.gnupg/secring.gpg', grantedMgr)).decision).toBe('block');
   });
-
-  // Carve-out readability under an 8.3 home is deliberately NOT asserted here:
-  // read-denylist-carveout.ts keys CARVEOUT_PIERCED_SOURCE to the raw
-  // homedir() while the builtin roots are realpath'd, so the typed-tool layer
-  // gates those carve-outs out (fail-CLOSED, over-block) before this hook sees
-  // them. That is a separate, pre-existing issue outside this regression.
 });
 
 describe('restrictedRootSpellings — POSIX roots are a byte-identical no-op', () => {
