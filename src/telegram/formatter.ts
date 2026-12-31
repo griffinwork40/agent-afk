@@ -11,12 +11,27 @@ import { usageRows, type UsageSummary } from '../agent/usage/usage-formatter.js'
 const MAX_MESSAGE_LENGTH = 4096;
 
 /**
- * Split a long message into chunks that fit Telegram's limit
- * Tries to split on newlines or sentences when possible
- * 
+ * Maximum number of Telegram messages produced by splitLongMessage before the
+ * remainder is replaced by a truncation notice. This caps the number of
+ * sequential replies a single diff/log response can generate — an unbounded
+ * series could hit Telegram per-chat rate limits and leave a partial result
+ * with no indication that content was dropped.
+ *
+ * At 4096 chars per message this allows up to ~40 KB of output per reply.
+ */
+const MAX_CHUNKS = 10;
+
+/**
+ * Split a long message into chunks that fit Telegram's limit.
+ * Tries to split on newlines or sentences when possible.
+ *
+ * At most MAX_CHUNKS chunks are returned. If the text would produce more,
+ * the final chunk is replaced by a truncation notice so the reader knows
+ * content was omitted — a silent partial result is never returned.
+ *
  * @param text - Text to split
  * @param maxLength - Maximum length per chunk (default: 4096)
- * @returns Array of message chunks
+ * @returns Array of message chunks (length ≤ MAX_CHUNKS)
  */
 export function splitLongMessage(text: string, maxLength: number = MAX_MESSAGE_LENGTH): string[] {
   if (text.length <= maxLength) {
@@ -29,6 +44,15 @@ export function splitLongMessage(text: string, maxLength: number = MAX_MESSAGE_L
   while (remaining.length > 0) {
     if (remaining.length <= maxLength) {
       chunks.push(remaining);
+      break;
+    }
+
+    // Cap: if we've already filled MAX_CHUNKS - 1 slots, replace the last
+    // slot with a truncation notice rather than continuing indefinitely.
+    if (chunks.length >= MAX_CHUNKS - 1) {
+      const omitted = remaining.length;
+      chunks.push(`… (${omitted} more chars omitted)`);
+      remaining = '';
       break;
     }
 
