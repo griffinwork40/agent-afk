@@ -17,6 +17,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { waitFor } from '../../../__test-utils__/wait-for.js';
 
 // Hoisted mutable state shared with the mock factories below (vi.mock is
 // hoisted above imports, so any closure it references must be hoisted too).
@@ -1084,13 +1085,9 @@ describe('post-init context sampler refresh — resumed session (item 2, PR #576
 
     await runReplLoop(ctx, makeTranscript() as never, makeTurnState(), vi.fn());
 
-    // Flush microtask queue — the pluginInitPromise .then() chain is async
-    // (refresh + repaint inside refreshContextAfterInit), so we need several
-    // rounds to drain: .then() callback scheduled → refresh() resolves →
-    // repaint() fires.
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
+    // waitFor polls until repaint fires — robust against extra async hops
+    // added inside refreshContextAfterInit or wirePluginInitPromise.
+    await waitFor(() => expect(repaintSpy).toHaveBeenCalled());
 
     // Core invariant: refresh was called after init resolved (provider active).
     expect(refreshSpy).toHaveBeenCalled();
@@ -1116,6 +1113,13 @@ describe('post-init context sampler refresh — resumed session (item 2, PR #576
         } as unknown as InteractiveCtx['session']['current'],
       },
       resumeTarget: { id: 'old-session-2', resumeId: 'old-session-2', stored: undefined } as unknown as InteractiveCtx['resumeTarget'],
+      stats: {
+        totalTurns: 0,
+        model: 'sonnet',
+        permissionMode: 'bypassPermissions',
+        sessionId: 'resumed-mock-2',
+        turnTokens: [],
+      } as unknown as InteractiveCtx['stats'],
       contextSampler: {
         onTurn: vi.fn(async () => {}),
         getRatio: () => undefined,
@@ -1150,10 +1154,63 @@ describe('post-init context sampler refresh — resumed session (item 2, PR #576
     // Now resolve init and finish.
     resolveInit({});
     await loopDone;
-    await Promise.resolve();
 
-    // After init resolves, refresh + repaint run.
-    expect(refreshSpy).toHaveBeenCalled();
+    // After init resolves, refresh + repaint both run.
+    await waitFor(() => expect(refreshSpy).toHaveBeenCalled());
+    expect(repaintSpy).toHaveBeenCalled();
+  });
+
+  it('logs "⚠ Context refresh failed:" when sampler.refresh rejects', async () => {
+    let resolveInit!: (meta: Record<string, unknown>) => void;
+    const initPromise = new Promise<Record<string, unknown>>((res) => { resolveInit = res; });
+
+    const refreshError = new Error('sampler unavailable');
+    const refreshSpy = vi.fn(async () => { throw refreshError; });
+    const ctx = makeCtx({
+      session: {
+        current: {
+          sessionId: 'resumed-mock-3',
+          waitForInitialization: vi.fn(() => initPromise),
+          takePendingPlanExitSeed: vi.fn(async () => undefined),
+          wireStopHook: vi.fn(),
+          queueFrameworkContext: vi.fn(),
+        } as unknown as InteractiveCtx['session']['current'],
+      },
+      resumeTarget: { id: 'old-session-3', resumeId: 'old-session-3', stored: undefined } as unknown as InteractiveCtx['resumeTarget'],
+      stats: {
+        totalTurns: 0,
+        model: 'sonnet',
+        permissionMode: 'bypassPermissions',
+        sessionId: 'resumed-mock-3',
+        turnTokens: [],
+      } as unknown as InteractiveCtx['stats'],
+      contextSampler: {
+        onTurn: vi.fn(async () => {}),
+        getRatio: () => undefined,
+        refresh: refreshSpy,
+        getDetail: () => undefined,
+      } as unknown as InteractiveCtx['contextSampler'],
+    });
+
+    surfaceState.readLineQueue = [
+      { text: '/exit', attachments: [] },
+    ];
+
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      resolveInit({});
+      await runReplLoop(ctx, makeTranscript() as never, makeTurnState(), vi.fn());
+      // waitFor: the try/catch in wirePluginInitPromise logs asynchronously.
+      await waitFor(() => {
+        expect(consoleErrorSpy).toHaveBeenCalled();
+      });
+      const logged = consoleErrorSpy.mock.calls.map((c) => String(c[0]) + (c[1] ? String(c[1]) : '')).join('\n');
+      // Must use the refresh-failure prefix, NOT the init-failure prefix.
+      expect(logged).toContain('Context refresh failed:');
+      expect(logged).not.toContain('Plugin skill init failed');
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 });
 
