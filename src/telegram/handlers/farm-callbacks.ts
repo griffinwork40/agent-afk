@@ -52,6 +52,35 @@ import { execFileAsync } from '../../utils/exec-file.js';
 import { splitLongMessage } from '../formatter.js';
 
 // ---------------------------------------------------------------------------
+// Farm-diff chunk cap
+//
+// A very long commit list could generate an unbounded number of sequential
+// replies, risking Telegram per-chat rate limits and leaving a silent partial
+// result. This cap is intentionally LOCAL to the farm-diff path: the shared
+// splitLongMessage is used by streaming replies and other bot output where a
+// hard cap would silently truncate legitimate long agent responses.
+//
+// When the cap fires, the final slot is replaced by a truncation notice so
+// the reader knows content was omitted — content is never silently dropped.
+// ---------------------------------------------------------------------------
+const FARM_DIFF_MAX_CHUNKS = 10;
+
+/**
+ * Split `text` into Telegram-sized chunks, capped at FARM_DIFF_MAX_CHUNKS.
+ * If the text would produce more chunks, the last slot is replaced by a
+ * truncation notice: `… (N more chars omitted)`.
+ *
+ * Plain-text only — the farm diff body is never sent with parse_mode HTML,
+ * so there is no risk of breaking a tag or entity at a chunk boundary.
+ */
+function splitFarmDiff(text: string): string[] {
+  const all = splitLongMessage(text);
+  if (all.length <= FARM_DIFF_MAX_CHUNKS) return all;
+  const omitted = all.slice(FARM_DIFF_MAX_CHUNKS - 1).join('').length;
+  return [...all.slice(0, FARM_DIFF_MAX_CHUNKS - 1), `… (${omitted} more chars omitted)`];
+}
+
+// ---------------------------------------------------------------------------
 // M1: Per-slug in-process lock to prevent double-tap races on Open PR / Respawn
 //
 // Shape: Map<lockKey, Promise<void>>
@@ -374,7 +403,7 @@ async function handleDiff(
     // Telegram messages cap at 4096 chars; split across multiple messages so
     // no content is silently dropped. The push path splits too, but ctx.reply
     // doesn't go through it.
-    for (const chunk of splitLongMessage(body)) {
+    for (const chunk of splitFarmDiff(body)) {
       await ctx.reply(chunk);
     }
   } catch (err) {
