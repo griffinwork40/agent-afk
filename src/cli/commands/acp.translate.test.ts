@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createTranslatorState, extractSessionTitle, finishTurn, translateOutputEvent } from './acp.translate.js';
+import { clearTurnTitle, createTranslatorState, extractSessionTitle, finishTurn, translateOutputEvent } from './acp.translate.js';
 import { checked } from './__test-utils__/acp-schema.js';
 import type { OutputEvent } from '../../agent/types/session-types.js';
 import type { MessageChunk } from '../../agent/types/message-types.js';
@@ -440,6 +440,17 @@ describe('A3: session title from first assistant message', () => {
       emit(st, text('The bug'));
       expect(checked(translateOutputEvent({ type: 'stream_retry' }, st, { cwd }))).toEqual([]);
       expect(titles(emit(st, text('The bug is fixed. Bye.')))).toEqual(['The bug is fixed.']);
+    });
+    it('item3: clearTurnTitle discards accumulated text so a failed turn does not bleed into the next', () => {
+      // Simulates: turn 1 fails (finishTurn never called), turn 2 starts.
+      // clearTurnTitle is what runPromptTurn calls on the failed-turn path.
+      const st = createTranslatorState();
+      emit(st, text('Partial accum'));        // builds titleAccum, no sentence
+      expect(st.titleAccum).toBeTruthy();
+      clearTurnTitle(st);                     // failed-turn path: finishTurn skipped
+      expect(st.titleAccum).toBeUndefined();
+      // Turn 2: starts clean, picks up its own sentence normally.
+      expect(titles(emit(st, text('Fresh start. Done.')))).toEqual(['Fresh start.']);
     });
     it('titleEmitted is sticky across turns — session_info_update is never re-emitted on a subsequent turn', () => {
       // A3 invariant: one title per session lifetime. Even after finishTurn resets
