@@ -30,6 +30,7 @@ import { assembleSystemPrompt } from '../agent/routing-directive.js';
 import { createTelegramAfkHookBundle } from './afk-hook-bundle.js';
 import { constructTelegramSession } from './construct-session.js';
 import { attachMcpCleanup } from './mcp-session.js';
+import { makeTelegramBudgetWarnCallbacks } from './budget-warn.js';
 import type { AgentSession } from '../agent/session.js';
 import type { AgentConfig, PermissionMode } from '../agent/types.js';
 import type { ModelProvider } from '../agent/provider.js';
@@ -166,6 +167,13 @@ export function finalizeTelegramSession(
     ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
     ...(maxToolUseIterations !== undefined ? { maxToolUseIterations } : {}),
     ...(maxBudgetUsd !== undefined ? { maxBudgetUsd } : {}),
+    // Budget push notifications (#2194): wire Telegram-aware callbacks when
+    // the session has a known originating chat and a budget ceiling is set.
+    // `makeTelegramBudgetWarnCallbacks` returns fire-and-forget functions that
+    // push to chatId/threadId; a failed push never delays or bypasses enforcement.
+    ...(maxBudgetUsd !== undefined && ctx.chatId !== undefined
+      ? makeTelegramBudgetWarnCallbacks(ctx.chatId, ctx.threadId)
+      : {}),
     // Provider-specific extras (baseUrl / openaiBaseUrl / xaiBaseUrl).
     // Only the keys present in providerConfig are spread; absent keys are
     // not forwarded so the session config stays clean.

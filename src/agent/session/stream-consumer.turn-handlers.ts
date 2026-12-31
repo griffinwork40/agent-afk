@@ -128,6 +128,10 @@ export function handleTurnCompleted(
         maxBudgetUsd: deps.maxBudgetUsd,
         lastTurnCostUsd: metadata.totalCostUsd,
       });
+      // 100% notification: fire-and-forget before abort so the operator
+      // receives a push even if the session terminates immediately after.
+      // Must never throw — enforcement proceeds regardless of push outcome.
+      deps.notifyBudgetAbort?.(deps._runningCostUsd, deps.maxBudgetUsd);
       const err = new BudgetExceededError(deps._runningCostUsd, deps.maxBudgetUsd);
       deps.abortBudget(err);
       return { type: 'error', error: err };

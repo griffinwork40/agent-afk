@@ -77,6 +77,16 @@ export type TransformDeps = ToolEventAccumulator & {
    */
   onBudgetWarned?: () => void;
   /**
+   * Called once when running cost first crosses the 100% ceiling, immediately
+   * before `abortBudget()` fires. Implementors should push a final
+   * Telegram/operator notice. Must never throw — a notification failure must
+   * not delay or bypass budget enforcement. Fire-and-forget only.
+   *
+   * @param runningCostUsd  Cumulative cost at the moment of the crossing.
+   * @param maxBudgetUsd    The configured ceiling in USD.
+   */
+  notifyBudgetAbort?: (runningCostUsd: number, maxBudgetUsd: number) => void;
+  /**
    * Witness-layer trace writer. When provided, a `budget` event fires on
    * the same turn that crosses `maxBudgetUsd`, before `abortBudget` runs.
    * The event is the threshold-breach record; the subsequent abort + the

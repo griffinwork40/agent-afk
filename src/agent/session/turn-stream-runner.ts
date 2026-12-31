@@ -42,17 +42,7 @@ import type { Message } from '../types.js';
 import type { ToolEventMin } from '../done-evidence.js';
 import { dispatchTurnStop } from './turn-stream-runner.stop.js';
 import type { StopWiring } from '../types/session-types.js';
-import { defaultWarnBudget } from './turn-stream-runner.budget-warn.js';
-
-/**
- * Cost already counted against `maxBudgetUsd`: own turns + completed subagents,
- * summed across ALL lifecycle cycles so a REPL `/clear` does not re-zero the
- * budget (#3882 cause 4).
- */
-function seededBudgetCost(accounting: AccountingAccumulator): number {
-  const acct = accounting.snapshot();
-  return acct.lifetimeSessionCostUsd + acct.lifetimeSubagentCostUsd;
-}
+import { buildBudgetTransformDeps, seededBudgetCost } from './turn-stream-runner.budget-warn.js';
 
 /**
  * Context bag passed to {@link TurnStreamRunner} at construction.
@@ -303,24 +293,19 @@ export class TurnStreamRunner {
       // Budget enforcement (C6): wire maxBudgetUsd from config so the
       // stream consumer can abort when cumulative cost crosses the ceiling.
       maxBudgetUsd: config.maxBudgetUsd,
-      // Tree budget (#3442): seed the per-turn accumulator with everything
-      // already spent (prior turns + completed subagents) so the ceiling is
-      // cumulative across turns and shared with the subagent tree.
-      ...(config.maxBudgetUsd !== undefined ? { _runningCostUsd: seededBudgetCost(accounting) } : {}),
-      // Persist the 80% warning dedup flag from session-scoped state so a
-      // fresh deps object created for a new turn still sees that the warning
-      // already fired. `onBudgetWarned` writes the flag back when it fires.
-      ...(config.maxBudgetUsd !== undefined ? { _warnedBudget: this._warnedBudget } : {}),
-      ...(config.maxBudgetUsd !== undefined ? { onBudgetWarned: () => { this._warnedBudget = true; } } : {}),
+      // All budget-related TransformDeps fields (running-cost seed, dedup
+      // flag, warn/abort callbacks) assembled by the sibling helper so this
+      // method stays within the 350-line ceiling. See budget-warn.ts.
+      ...buildBudgetTransformDeps(
+        config,
+        seededBudgetCost(accounting),
+        this._warnedBudget,
+        () => { this._warnedBudget = true; },
+      ),
       abortBudget: (reason) => {
         const ctrl = getAbortController();
         if (!ctrl.signal.aborted) ctrl.abort(reason);
       },
-      // 80% budget warning (#2194): emit a console notice so unattended
-      // surfaces (Telegram, daemon logs) can surface the approaching ceiling
-      // before the session aborts. The callback is intentionally thin here —
-      // the bot layer can override via a higher-level hook or config.onBudgetWarn.
-      ...(config.maxBudgetUsd !== undefined ? { warnBudget: defaultWarnBudget } : {}),
       // Witness layer: thread the writer so the stream consumer can emit
       // the `budget` trace event on the turn that crosses maxBudgetUsd.
       ...(config.traceWriter ? { traceWriter: config.traceWriter } : {}),
