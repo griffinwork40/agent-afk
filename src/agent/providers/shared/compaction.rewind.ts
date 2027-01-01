@@ -4,30 +4,47 @@
  *
  * @module agent/providers/shared/compaction.rewind
  */
-import { COMPACT_IN_TURN_NOTE, COMPACT_WITHDRAWN_NOTE } from './compaction.js';
+import { COMPACT_IN_TURN_NOTE, COMPACT_PARTLY_WITHDRAWN_NOTE, COMPACT_WITHDRAWN_NOTE } from './compaction.js';
+
+/** Messages `[summary, ack]` put in front of the carried user messages. */
+const PREAMBLE_LENGTH = 2;
 
 /**
- * A cut inside a turn leaves `[summary, ack, request, ...rounds]`, where the
- * summary covers work on `request` and says to continue it. Rewinding to
- * `request` leaves only the preamble, so say the request was withdrawn instead.
+ * A cut inside a turn leaves `[summary, ack, request, ...corrections, ...rounds]`,
+ * where the summary covers work on those user messages and says to continue it.
+ * After rewinding to one of them, say which were withdrawn instead: all of them,
+ * or only the later ones. Call this once the rewind has truncated `messages`.
+ *
+ * The kept rounds start with an assistant message, so a rewind landed among the
+ * carried messages exactly when no assistant message is left after the preamble.
  *
  * Invariant: replaces the summary message rather than editing it, because
  * JournalSync finds changes by object identity.
  */
-export function withdrawRewoundRequest<M extends { content?: unknown }>(messages: M[]): void {
+export function withdrawRewoundRequest<M extends { role: string; content?: unknown }>(messages: M[]): void {
   const summary = messages[0];
-  if (summary === undefined || messages.length !== 2) return;
-  const withdraw = (text: string): string => text.replace(COMPACT_IN_TURN_NOTE, COMPACT_WITHDRAWN_NOTE);
+  if (summary === undefined || messages.length < PREAMBLE_LENGTH) return;
+  const carried = messages.slice(PREAMBLE_LENGTH);
+  if (carried.some((m) => m.role === 'assistant')) return;
+  const note = carried.length === 0 ? COMPACT_WITHDRAWN_NOTE : COMPACT_PARTLY_WITHDRAWN_NOTE;
+  // A second rewind can go further back, so the partial note is replaceable too.
+  const withdraw = (text: string): string =>
+    text.replace(COMPACT_IN_TURN_NOTE, note).replace(COMPACT_PARTLY_WITHDRAWN_NOTE, note);
   const { content } = summary;
   if (typeof content === 'string') {
-    if (content.includes(COMPACT_IN_TURN_NOTE)) messages[0] = { ...summary, content: withdraw(content) };
+    const next = withdraw(content);
+    if (next !== content) messages[0] = { ...summary, content: next };
     return;
   }
   if (!Array.isArray(content)) return;
   // A resumed session stores string content as text blocks.
-  const blocks = content as Array<{ type?: string; text?: unknown }>;
-  const has = (b: { text?: unknown }): b is { text: string } => typeof b.text === 'string' && b.text.includes(COMPACT_IN_TURN_NOTE);
-  if (blocks.some(has)) {
-    messages[0] = { ...summary, content: blocks.map((b) => (has(b) ? { ...b, text: withdraw(b.text) } : b)) };
-  }
+  let changed = false;
+  const blocks = (content as Array<{ text?: unknown }>).map((block) => {
+    if (typeof block.text !== 'string') return block;
+    const text = withdraw(block.text);
+    if (text === block.text) return block;
+    changed = true;
+    return { ...block, text };
+  });
+  if (changed) messages[0] = { ...summary, content: blocks };
 }
