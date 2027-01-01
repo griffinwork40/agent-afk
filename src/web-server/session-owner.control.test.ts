@@ -261,7 +261,7 @@ describe('WebSessionControl /subagent-model wiring', () => {
     const stats = createSessionStats('sonnet');
     const session = { waitForInitialization: vi.fn(async () => ({})) } as unknown as AgentSession;
     const broadcast = vi.fn();
-    const control = new WebSessionControl('stable-web', session, stats, vi.fn(), new FastModeController(), false, undefined, broadcast);
+    const control = new WebSessionControl('stable-web', session, stats, vi.fn(), new FastModeController(), undefined, broadcast);
     const writer = new BufferingWriter();
     const ctx = createWebSlashContext({ current: session }, stats, writer, '/tmp');
     return { stats, broadcast, control, ctx };

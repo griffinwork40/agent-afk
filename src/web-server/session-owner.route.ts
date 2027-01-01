@@ -12,6 +12,10 @@ import { env } from '../config/env.js';
 import { localBaseUrl } from '../cli/session-endpoint.js';
 import { isProviderPinned } from '../cli/provider-fallback-factory.js';
 import { providerForModel } from '../agent/providers/index.js';
+import { isCustomOpenAIEndpoint } from '../agent/providers/openai-compatible/query/fast-tier-session.js';
+import { isCatalogModelPriorityEligible } from '../agent/providers/openai-compatible/models-catalog.js';
+import type { FastModeContext } from '../agent/fast-mode.js';
+import { resolveModelId } from '../agent/session/model-resolution.js';
 import { getConfiguredFallbackModel } from '../agent/session/fallback-model.js';
 import { resolveBinding, unconfiguredSlotError } from '../agent/session/model-slots.js';
 import { isValidModelArg } from '../agent/session/model-validate.js';
@@ -63,9 +67,26 @@ function endpointOf(model: string, baseUrl: string | undefined): { baseUrl: stri
   return { baseUrl: target.baseUrl, apiKey: target.apiKey };
 }
 
-/** True when a session on `model` does not talk to the provider's own API. */
-export function hasCustomEndpoint(model: string): boolean {
-  return endpointOf(model, localBaseUrl()).baseUrl !== undefined;
+/**
+ * What `/fast` needs to know about a session on `model`. Computed from the
+ * current model each time: in a routed session `/model` can change the provider
+ * and the endpoint, and the request itself decides from those (mirrors the
+ * REPL's `getFastModeContext`).
+ */
+export function webFastModeContext(model: string): FastModeContext {
+  const providerFamily = providerForModel(model);
+  const resolvedModelId = resolveModelId(model) ?? model;
+  const isOpenAI = providerFamily === 'openai-compatible';
+  const modelEligible = isOpenAI ? isCatalogModelPriorityEligible(resolvedModelId) : undefined;
+  return {
+    resolvedModelId,
+    providerFamily,
+    hasCustomEndpoint: isOpenAI
+      ? isCustomOpenAIEndpoint(resolveBinding(model).baseUrl ?? (env.AFK_OPENAI_BASE_URL || undefined))
+      : endpointOf(model, localBaseUrl()).baseUrl !== undefined,
+    executionPath: 'top-level',
+    ...(modelEligible !== undefined ? { modelEligible } : {}),
+  };
 }
 
 /**

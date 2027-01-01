@@ -29,6 +29,12 @@ vi.mock('../agent/session/wire-executors.js', () => ({
 vi.mock('../utils/debug.js', () => ({ debugLog: vi.fn() }));
 
 import { SessionOwner } from './session-owner.js';
+import type { WebSessionControl } from './session-owner.control.js';
+import { createWebSlashContext } from './slash-context.web.js';
+import { BufferingWriter } from './writer.buffer.js';
+import { infoCommands } from '../cli/slash/commands/info.js';
+import type { SessionStats } from '../cli/slash/types.js';
+import type { FastModeStatus } from '../agent/fast-mode.js';
 import { startWebServer } from './server.js';
 import { loadConfig } from '../cli/config.js';
 import { useTmpAfkHome } from '../agent/journal/__test-utils__/helpers.js';
@@ -45,7 +51,7 @@ const XAI_KEY = 'SYNTHETIC-XAI';
 const LOCAL = 'http://127.0.0.1:9/local';
 const OTHER = 'http://127.0.0.1:9/other';
 
-interface Sent { wire: 'anthropic' | 'openai'; baseURL: string | undefined; key: unknown; model: unknown }
+interface Sent { wire: 'anthropic' | 'openai'; baseURL: string | undefined; key: unknown; model: unknown; tier?: unknown }
 let sent: Sent[] = [];
 const owners: SessionOwner[] = [];
 
@@ -71,7 +77,7 @@ beforeEach(() => {
   })) as never);
   __setOpenAIClientFactory(((opts: Record<string, unknown>) => {
     const create = async (body: Record<string, unknown>) => {
-      sent.push({ wire: 'openai', baseURL: opts['baseURL'] as string | undefined, key: opts['apiKey'], model: body['model'] });
+      sent.push({ wire: 'openai', baseURL: opts['baseURL'] as string | undefined, key: opts['apiKey'], model: body['model'], ...(body['service_tier'] !== undefined ? { tier: body['service_tier'] } : {}) });
       return replay(openaiText('ok'));
     };
     return { responses: { create }, chat: { completions: { create } } };
@@ -211,6 +217,41 @@ describe('/model in a running chat', () => {
     await owner.getSession(id)!.setModel('gpt-4o');
     await turn(owner, id);
     expect(sent.map((s) => [s.wire, s.key])).toEqual([['anthropic', ANTHROPIC_KEY], ['openai', OPENAI_KEY]]);
+  });
+});
+
+describe('/fast in a routed chat', () => {
+  const controlOf = (owner: SessionOwner, id: string): WebSessionControl =>
+    (owner as unknown as { controls: Map<string, WebSessionControl> }).controls.get(id)!;
+  function fast(owner: SessionOwner, id: string): FastModeStatus {
+    const controls = controlOf(owner, id).context();
+    controls.fastMode!.setPreference('on');
+    return controls.fastMode!.resolveStatus(controls.getFastModeContext!());
+  }
+
+  it('reports what the next request will do, and follows /model', async () => {
+    fallback.model = 'claude-haiku-5-5';
+    const owner = newOwner();
+    const { id } = await owner.create({ model: 'gpt-5.5' });
+    expect(fast(owner, id)).toMatchObject({ effective: true });
+    await turn(owner, id);
+    expect(sent.at(-1)).toMatchObject({ model: 'gpt-5.5', tier: 'priority' });
+    const { stats } = controlOf(owner, id) as unknown as { stats: SessionStats };
+    const ctx = createWebSlashContext({ current: owner.getSession(id)! }, stats, new BufferingWriter(), process.cwd());
+    await owner.executeSessionControl(id, infoCommands.find((c) => c.name === '/model')!, ctx, 'haiku');
+    expect(fast(owner, id)).toMatchObject({ effective: false, reason: 'unsupported-model' });
+  });
+
+  it('is off for an OpenAI tier on its own endpoint, in status and on the wire', async () => {
+    fallback.model = 'claude-haiku-5-5';
+    vi.stubEnv('AFK_MODEL_SMALL', 'gpt-5.5');
+    vi.stubEnv('AFK_MODEL_SMALL_BASE_URL', OTHER);
+    vi.stubEnv('AFK_MODEL_SMALL_API_KEY', 'SYNTHETIC-SLOT');
+    const owner = newOwner();
+    const { id } = await owner.create({ model: 'small' });
+    expect(fast(owner, id)).toMatchObject({ effective: false, reason: 'custom-endpoint' });
+    await turn(owner, id);
+    expect(sent).toEqual([{ wire: 'openai', baseURL: OTHER, key: 'SYNTHETIC-SLOT', model: 'gpt-5.5' }]);
   });
 });
 

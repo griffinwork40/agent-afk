@@ -23,7 +23,7 @@ import { createDefaultHookRegistry } from '../agent/default-hook-registry.js';
 import { seedPersistedGrants } from '../agent/permissions-store.js';
 import { resolveBaseSystemPrompt } from '../cli/shared-helpers.js';
 import { resolveSessionEndpoint } from '../cli/session-endpoint.js';
-import { assertWebModel, guardModelSwitch, hasCustomEndpoint, webModelRefusal, webSessionsAreRouted } from './session-owner.route.js';
+import { assertWebModel, guardModelSwitch, webModelRefusal, webSessionsAreRouted } from './session-owner.route.js';
 import { resolveTopLevelAutoCompact } from '../cli/config/auto-compact.js';
 import { prewarmWebSessionMcp, wireWebSession, type WebSessionWiringInternal } from './session-owner.wiring.js';
 
@@ -297,7 +297,7 @@ export class SessionOwner {
       record.model = meta.model;
       if (meta.name) record.name = meta.name;
       else delete record.name;
-    }, fastModeController, hasCustomEndpoint(model), this, wiring.executors.setDefaultSubagentModel);
+    }, fastModeController, this, wiring.executors.setDefaultSubagentModel);
     this.controls.set(id, control);
     this.autosavers.set(id, control.autosaver((err) => {
       console.error(`[afk web] session ${id} autosave failed; it may not be resumable:`, err);
