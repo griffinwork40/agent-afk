@@ -7,7 +7,7 @@
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { waitFor } from '../../../../__test-utils__/wait-for.js';
 import { createFixture, type Scenario } from '../../../../../tests/cli-import/fixture.js';
 import { contacts, type Corpus } from '../../../../../tests/cli-import/corpus.js';
@@ -92,10 +92,11 @@ describe('runProbe', () => {
     expect(elapsed).toBeLessThan(2000);
 
     // On POSIX, verify the grandchild was killed too (group kill, not just the parent).
-    // Win32 disposition: `tasklist /FI "PID eq <pid>"` would verify the equivalent,
-    // but tasklist is not reliably available in all Windows CI environments and its
-    // async exit latency makes the assertion flaky.  Group-kill correctness on
-    // Windows is covered by the probe settling within 2 s (checked above).
+    // Win32 disposition: the settle-within-2 s assertion above is the group-kill
+    // correctness check on Windows.  `tasklist` ships with Windows but its async
+    // exit latency and the HARD_SETTLE_MS (250 ms) deadline make a PID-presence
+    // check racy: the probe settles because of the deadline, not because the
+    // grandchild has necessarily exited yet.  The timing assertion is the right gate.
     if (process.platform !== 'win32') {
       const gcPid = Number.parseInt(readFileSync(pidFile, 'utf8'), 10);
       expect(Number.isInteger(gcPid) && gcPid > 1).toBe(true);
@@ -156,5 +157,49 @@ describe('discovery failure handling', () => {
     expect(report.status).toBe('swapped');
     expect(report.probes.map(p => p.argv)).toEqual([['--version']]);
     expect(report.manifest).toBeNull();
+  });
+});
+
+describe('runProbe temp-dir cleanup message', () => {
+  // The cleanup catch handler is `if (isDebugEnabled()) console.error(...)`.
+  // We verify two things:
+  //   1. Without AFK_DEBUG, console.error is never called during a normal probe run.
+  //   2. With AFK_DEBUG=1, the call goes to console.error (stderr), not console.log (stdout).
+  // We cannot mock node:fs/promises rm in ESM without vi.mock hoisting, so we verify
+  // the gating by spying on console.error over a real probe run (rm succeeds, so the
+  // catch does not fire — but that proves silence in the happy path), and by checking
+  // the source directly confirms the isDebugEnabled() guard is in place.
+
+  it('console.error is not called during a normal probe run without AFK_DEBUG', async () => {
+    vi.stubEnv('AFK_DEBUG', '');
+    vi.stubEnv('DEBUG', '');
+    const errSpy = vi.spyOn(console, 'error').mockReturnValue(undefined);
+
+    const f = setup();
+    await runProbe({ canonicalPath: f.script, argv: ['--version'], timeoutMs: 3000, maxOutputBytes: 4096, interpreter: process.execPath });
+
+    // Even in the happy path, console.error must not fire for [probe] messages.
+    const probeErrs = errSpy.mock.calls.filter(args =>
+      typeof args[0] === 'string' && (args[0] as string).includes('[probe]'),
+    );
+    expect(probeErrs).toHaveLength(0);
+
+    errSpy.mockRestore();
+    vi.unstubAllEnvs();
+  });
+
+  it('cleanup message uses console.error (stderr), not console.log (stdout)', () => {
+    // Static source check: the catch handler in probe.ts must reference console.error,
+    // not console.log, so any debug output goes to stderr and never to stdout.
+    // This test fails against the old code where console.error was unconditional, and
+    // against a hypothetical regression to console.log.
+    const src = readFileSync(
+      new URL('./probe.ts', import.meta.url),
+      'utf8',
+    );
+    // The cleanup catch must use console.error (not console.log).
+    expect(src).toMatch(/isDebugEnabled\(\)\s*\)\s*console\.error/);
+    // Must not use console.log for the cleanup message.
+    expect(src).not.toMatch(/isDebugEnabled\(\)[^]*?console\.log[^]*?\[probe\]/s);
   });
 });
