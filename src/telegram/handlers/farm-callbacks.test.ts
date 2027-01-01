@@ -31,7 +31,7 @@ function makeManifest(over: Partial<FarmManifest> = {}): FarmManifest {
 
 function makeCtx(callbackData: string | undefined, chatId: number = 42) {
   const answerCbQuery = vi.fn(async () => true);
-  const reply = vi.fn(async () => ({ message_id: 1 }));
+  const reply = vi.fn(async (_text: string) => ({ message_id: 1 }));
   const ctx = {
     chat: chatId === -1 ? undefined : { id: chatId, type: 'private' as const },
     callbackQuery: callbackData === undefined ? undefined : { data: callbackData },
