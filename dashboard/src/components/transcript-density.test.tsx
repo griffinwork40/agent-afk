@@ -116,3 +116,28 @@ describe('transcript density', () => {
     expect(container.textContent).not.toContain('tool wave complete');
   });
 });
+
+it('a failed command shows its command and the first line of its error, which opens in full', () => {
+  const failed = { id: 'f', kind: 'tool', label: 'bash', category: 'shell', status: 'error', preview: 'pnpm test', output: '\nboom\nmore detail', isActive: false, children: [] } as unknown as React.ComponentProps<typeof TopologyNode>['node'];
+  render(<TopologyNode node={failed} />);
+  const row = screen.getByRole('button');
+  expect(row).toHaveTextContent('! Error');
+  expect(row).toHaveTextContent('pnpm test');
+  expect(row).toHaveTextContent('boom');
+  expect(row).not.toHaveTextContent('more detail');
+  fireEvent.click(row);
+  expect(screen.getByText(/more detail/)).toBeInTheDocument();
+});
+
+it('a failed agent call with children opens its children and its full error together', () => {
+  const child = { id: 'c', kind: 'agent', label: 'scout', category: 'agent', status: 'error', isActive: false, children: [] };
+  const agent = { id: 'a', kind: 'agent', label: 'agent', category: 'agent', status: 'error', preview: 'look around', output: 'timed out\nafter 45 minutes', isActive: false, children: [child] } as unknown as React.ComponentProps<typeof TopologyNode>['node'];
+  render(<TopologyNode node={agent} />);
+  const row = screen.getByRole('button');
+  fireEvent.click(row);
+  expect(screen.getByText('scout')).toBeInTheDocument();
+  expect(screen.getByText(/after 45 minutes/)).toBeInTheDocument();
+  fireEvent.click(row);
+  expect(screen.queryByText('scout')).toBeNull();
+  expect(screen.queryByText(/after 45 minutes/)).toBeNull();
+});

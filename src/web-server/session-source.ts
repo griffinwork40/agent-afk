@@ -54,6 +54,14 @@ export interface WebSessionSummary {
   titleExplicit?: boolean;
   /** Liveness from presence records. Set for foreign sessions only. */
   alive?: boolean;
+  /**
+   * A turn is in flight. Owned sessions: the owner's turn count. Foreign
+   * ones: the turn state their process publishes, and absent when it does not,
+   * so a client can tell "idle" from "unknown".
+   */
+  busy?: boolean;
+  /** Owned sessions: the newest turn ended in an error. Absent when unknown. */
+  lastTurnFailed?: boolean;
   /** The model the session was started with (from the ledger meta record or sidecar). */
   model?: string;
 }
@@ -176,11 +184,12 @@ async function scanLedgerSessions(): Promise<Map<string, Date>> {
  * `readPresenceFiles` is even reached). `null` tells the caller to leave
  * every foreign session's `alive` field undefined rather than guessing.
  */
-async function readAliveIds(): Promise<{ alive: Set<string>; attachable: Set<string> } | null> {
+async function readAliveIds(): Promise<{ alive: Set<string>; attachable: Set<string>; busy: Map<string, boolean> } | null> {
   try {
     const records = await readLivePresenceFiles();
     return {
       alive: new Set(records.map((r) => r.sessionId)),
+      busy: new Map(records.flatMap((r) => (r.turnState === undefined ? [] : [[r.sessionId, r.turnState !== 'idle'] as const]))),
       attachable: new Set(records.filter((r) => typeof r.attachSocket === 'string' && r.attachSocket.length > 0 && typeof r.attachToken === 'string' && r.attachToken.length > 0).map((r) => r.sessionId)),
     };
   } catch {
@@ -273,6 +282,8 @@ export async function listWebSessions(
       if (sidecar.name !== undefined && sidecar.explicit) summary.titleExplicit = true;
       if (mtime !== undefined) summary.updatedAt = mtime.toISOString();
       if (mode !== 'live' && aliveIds !== null) summary.alive = aliveIds.alive.has(id);
+      const busy = mode === 'live' ? undefined : aliveIds?.busy.get(id);
+      if (busy !== undefined) summary.busy = busy;
       const model = head.model;
       if (model !== undefined) summary.model = model;
       return summary;

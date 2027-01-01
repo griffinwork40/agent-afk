@@ -181,7 +181,7 @@ export function useTranscript(sessionId: string | null, onReset?: () => void): U
           if (draftId !== undefined) item.id = draftId;
         }
         newItems.push(item);
-      } else if (record.kind === 'tool_result' || record.kind === 'subagent_lifecycle') {
+      } else if (record.kind === 'tool_result' || record.kind === 'tool_error' || record.kind === 'subagent_lifecycle') {
         // Mutated an existing item in place; signal re-render.
         hasMutation = true;
       }

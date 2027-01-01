@@ -10,6 +10,7 @@
  * @module web-server/live-broker
  */
 import type { OutputEvent } from '../agent/types/session-types.js';
+import { OVERLOAD_EXHAUSTED } from '../agent/providers/shared/overload-sentinel.js';
 import { SegmentTracker, type SegmentStep } from '../agent/session-ledger-segments.js';
 import type { LivePart, LiveSsePayload } from './shared/live-wire.js';
 
@@ -27,6 +28,8 @@ interface SessionLive {
   pending: PendingDelta[];
   timer: ReturnType<typeof setTimeout> | undefined;
   ended: LiveEndReason | undefined;
+  /** The provider stayed overloaded until the retries ran out. */
+  gaveUp?: boolean;
 }
 
 /** Sink the session owner taps turn events into. */
@@ -43,6 +46,9 @@ export class LiveBroker implements LiveSink {
   // endTurn) so turn N+1 never reuses turn N's number: clients key drafts on
   // `turn:part:seg` because `seg` restarts at 0 every turn.
   private readonly turnSeq = new Map<string, number>();
+
+  // Sessions whose newest turn failed. Memory only, like the rest.
+  private readonly failed = new Set<string>();
 
   constructor(private readonly batchMs = LIVE_BATCH_MS) {}
 
@@ -64,11 +70,23 @@ export class LiveBroker implements LiveSink {
     return live.tracker.openSegments().map((s) => ({ type: 'live_snapshot', turn: live.turn, seg: s.seg, part: s.part, text: s.text }));
   }
 
+  /** True from the end of a failed turn until the session's next turn begins. */
+  lastTurnFailed(sessionId: string): boolean {
+    return this.failed.has(sessionId);
+  }
+
+  /** The failed turn left the conversation (/clear, /rewind). */
+  forgetFailure(sessionId: string): void {
+    this.failed.delete(sessionId);
+  }
+
   beginTurn(sessionId: string): void {
+    this.failed.delete(sessionId);
     const live = this.sessions.get(sessionId) ?? this.create(sessionId);
     this.flushPending(sessionId, live);
     live.tracker.beginTurn();
     live.ended = undefined;
+    live.gaveUp = false;
     const turn = (this.turnSeq.get(sessionId) ?? 0) + 1;
     this.turnSeq.set(sessionId, turn);
     live.turn = turn;
@@ -77,6 +95,8 @@ export class LiveBroker implements LiveSink {
   observe(sessionId: string, event: OutputEvent): void {
     const live = this.sessions.get(sessionId) ?? this.create(sessionId);
     for (const step of live.tracker.observe(event)) this.apply(sessionId, live, step);
+    // Giving up on an overloaded provider ends in `done` with a notice as its text.
+    if (event.type === 'done' && event.metadata?.stopReason === OVERLOAD_EXHAUSTED) live.gaveUp = true;
     if (event.type === 'done' || event.type === 'error') live.ended = event.type;
   }
 
@@ -118,6 +138,7 @@ export class LiveBroker implements LiveSink {
     for (const step of live.tracker.flush()) this.apply(sessionId, live, step);
     this.flushPending(sessionId, live);
     this.sessions.delete(sessionId);
+    if (final === 'error' || live.gaveUp) this.failed.add(sessionId);
     this.publish(sessionId, { type: 'live_end', turn: live.turn, reason: final });
   }
 
@@ -126,6 +147,7 @@ export class LiveBroker implements LiveSink {
     this.sessions.clear();
     this.subscribers.clear();
     this.turnSeq.clear();
+    this.failed.clear();
   }
 
   private create(sessionId: string): SessionLive {
