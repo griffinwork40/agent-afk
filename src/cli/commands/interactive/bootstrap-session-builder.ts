@@ -16,6 +16,7 @@ import { StateStore } from '../../../agent/state/state-store.js';
 import { WorkspaceStore } from '../../../agent/workspace/workspace-store.js';
 import { getStateDatabasePath } from '../../../paths.js';
 import { env } from '../../../config/env.js';
+import { isExplicitlyEnabled } from '../../../config/env-helpers.js';
 
 /**
  * Dependencies for constructing a fresh `AgentSession`. Captures everything
@@ -241,7 +242,7 @@ export interface BootstrapSharedStores {
  */
 export function createBootstrapSharedStores(): BootstrapSharedStores {
   return {
-    sharedWorkspaceStore: env.AFK_WORKSPACE_DISABLED === '1' ? undefined : new WorkspaceStore(),
+    sharedWorkspaceStore: isExplicitlyEnabled(env.AFK_WORKSPACE_DISABLED) ? undefined : new WorkspaceStore(),
     sharedMemoryStore: new MemoryStore(),
     sharedStateStore: new StateStore(getStateDatabasePath()),
   };

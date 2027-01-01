@@ -22,6 +22,7 @@ import type { MemoryStore } from '../agent/memory/index.js';
 import type { StateStore } from '../agent/state/state-store.js';
 import { WorkspaceStore } from '../agent/workspace/workspace-store.js';
 import { env } from '../config/env.js';
+import { isExplicitlyEnabled } from '../config/env-helpers.js';
 import { createTelegramTraceWriter } from './construct-session.js';
 import { loadTelegramMcpManager } from './mcp-session.js';
 import { pushIfConfigured } from './push.js';
@@ -122,7 +123,7 @@ export function createTelegramSessionFactory(
       // teardown, never the bot-global memory/state stores passed in by the caller.
       // Constructed inside the try so that a SQLite-open failure triggers MCP
       // teardown via the catch rather than leaking the connected servers (#3588).
-      workspaceStore = env.AFK_WORKSPACE_DISABLED === '1' ? undefined : new WorkspaceStore();
+      workspaceStore = isExplicitlyEnabled(env.AFK_WORKSPACE_DISABLED) ? undefined : new WorkspaceStore();
       const ctx: TelegramSessionBuildContext = {
         sessionConfig,
         config,

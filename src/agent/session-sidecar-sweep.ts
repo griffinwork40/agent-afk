@@ -29,6 +29,7 @@ import { join } from 'node:path';
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { getMemoryDir, getSessionsDir } from '../paths.js';
 import { env } from '../config/env.js';
+import { isExplicitlyEnabled } from '../config/env-helpers.js';
 import { FacetFtsStore } from './memory/facet-fts-store.js';
 import { CLEAR_BATCH_ROWS } from './memory/facet-fts-store.retention.js';
 import { sweepSessionDirs } from './session-sidecar-sweep.dirs.js';
@@ -142,7 +143,7 @@ async function clearSweptExcerpts(): Promise<void> {
  * never be able to fail a session start.
  */
 export async function sweepSessionSidecars(opts?: SessionSweepOptions): Promise<SessionSweepResult> {
-  if (env.AFK_SESSION_RETENTION_DISABLE === '1') {
+  if (isExplicitlyEnabled(env.AFK_SESSION_RETENTION_DISABLE)) {
     return noop('disabled');
   }
 

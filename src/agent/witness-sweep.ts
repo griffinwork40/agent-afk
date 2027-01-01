@@ -17,6 +17,7 @@
 import { readdir, stat, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { env } from '../config/env.js';
+import { isExplicitlyEnabled } from '../config/env-helpers.js';
 import { getWitnessRoot, getSubagentLogsRoot } from '../paths.js';
 import { newestMtimeAndBytes, type DirStats } from './_lib/dir-newest-mtime.js';
 import { sweepExpiredManifests as sweepWaveManifests } from './manifest/reconcile.js';
@@ -171,7 +172,7 @@ async function sweptRecently(root: string, now: number): Promise<boolean> {
 export async function sweepWitnessTree(
   options: WitnessSweepOptions = {},
 ): Promise<WitnessSweepResult> {
-  if (env.AFK_WITNESS_RETENTION_DISABLE === '1') return noop();
+  if (isExplicitlyEnabled(env.AFK_WITNESS_RETENTION_DISABLE)) return noop();
 
   const root = options.root ?? getWitnessRoot();
   const now = Date.now();

@@ -15,6 +15,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { writeJsonFile } from '../../utils/json-file.js';
 import { env } from '../../config/env.js';
+import { isExplicitlyEnabled } from '../../config/env-helpers.js';
 import { getWaveManifestPath } from '../../paths.js';
 import type { WaveManifest, WaveUnit, WaveUnitStatus, PromptDigest } from './types.js';
 import { extractWorktreePath } from './worktree.js';
@@ -86,7 +87,7 @@ export function createManifest(opts: {
   traceLabel: string | null;
   units: WaveUnit[];
 }): string | undefined {
-  if (env.AFK_WAVE_MANIFEST_DISABLED === '1') return undefined;
+  if (isExplicitlyEnabled(env.AFK_WAVE_MANIFEST_DISABLED)) return undefined;
   try {
     const waveId = randomUUID().replace(/-/g, '');
     const now = new Date();

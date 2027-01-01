@@ -90,8 +90,13 @@ export function isExplicitlyDisabled(value: string): boolean {
  *
  * Symmetric counterpart to {@link isExplicitlyDisabled}. Use this as the gate
  * for opt-in features so that unrecognized / garbage values leave the feature
- * OFF (safe default) rather than accidentally enabling it.
+ * OFF (safe default) rather than accidentally enabling it. An unset var
+ * (`undefined`) is not an enable request, so `env.AFK_X` can be passed as is.
+ *
+ * Also the gate for off switches such as `AFK_TRACE_DISABLED`. Never compare a
+ * flag with `'1'`: `true` is then ignored silently and the switch fails open
+ * (#6044, enforced by `tests/env-flag-guard.test.ts`).
  */
-export function isExplicitlyEnabled(value: string): boolean {
-  return /^(1|true|yes|on)$/i.test(value.trim());
+export function isExplicitlyEnabled(value: string | undefined): boolean {
+  return value !== undefined && /^(1|true|yes|on)$/i.test(value.trim());
 }

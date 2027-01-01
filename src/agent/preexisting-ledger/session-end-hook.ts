@@ -31,6 +31,7 @@ import { loadStoredSession } from '../facets/store.js';
 import { getSessionsDir } from '../../paths.js';
 import { getPreexistingLedgerPath } from './paths.js';
 import { env } from '../../config/env.js';
+import { isExplicitlyEnabled } from '../../config/env-helpers.js';
 import { debugLog } from '../../utils/debug.js';
 import { detectInText } from './detector.js';
 import type { DetectedEntry } from './detector.js';
@@ -50,7 +51,7 @@ export interface LedgerRecord {
 export function createPreexistingLedgerHook(): HookHandler {
   return (context) => {
     if (context.event !== 'SessionEnd') return {};
-    if (env.AFK_PREEXISTING_LEDGER_DISABLE === '1') return {};
+    if (isExplicitlyEnabled(env.AFK_PREEXISTING_LEDGER_DISABLE)) return {};
     if (isSubagentContext(context)) return {};
     const sessionId = context.sessionId;
     if (!sessionId) return {};
