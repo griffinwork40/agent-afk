@@ -56,9 +56,6 @@ export interface InputModeHost {
   /** Hard-abort flag (Ctrl+C in streaming mode). */
   canceled: boolean;
 
-  /** Once-only Ctrl+B background guard. */
-  backgrounded: boolean;
-
   /** Maintained mirror of `pendingSubmissions.length > 0`. */
   queued: boolean;
 
@@ -193,14 +190,13 @@ export function setInputMode(self: InputModeHost, mode: CompositorInputMode): vo
   if (mode !== self.inputMode) self.onInputModeTransition?.();
   const prev = self.inputMode;
   self.inputMode = mode;
-  // idle → streaming: clear the once-only canceled/backgrounded/softStopped
-  // guards so the new turn can be interrupted (ESC/Ctrl+C) and/or
-  // backgrounded (Ctrl+B). Without this reset, a Ctrl+C or ESC between two
+  // idle → streaming: clear the once-only canceled/softStopped guards so the
+  // new turn can be interrupted (ESC/Ctrl+C). (Ctrl+B has no once-only guard —
+  // every streaming press is forwarded.) Without this reset, a Ctrl+C or ESC between two
   // turns would arm the once-only flag in the second turn, breaking
   // ESC/Ctrl+C mid-stream forever after.
   if (prev === 'idle' && mode === 'streaming') {
     self.canceled = false;
-    self.backgrounded = false;
     self.softStopped = false;
     // Clear the post-ESC coalesce epoch ONLY when no coalesced redirect is still
     // pending (postEscPayload === null): a fresh user turn — or a stale ESC where

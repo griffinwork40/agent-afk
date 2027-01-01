@@ -82,7 +82,9 @@ export function hasPendingSubmission(self: QueuedAccessHost): boolean {
 
 export function peekQueuedText(self: QueuedAccessHost): QueuedSnapshot | undefined {
   if (self.pendingSubmissions.length === 0) return undefined;
-  if (self.pendingSubmissions.some((p) => p.attachments.length > 0)) return undefined;
+  // A second Ctrl+B can promote a sibling before the first claim settles.
+  // Keep the FIFO intact until that reservation is dropped or released.
+  if (self.pendingSubmissions.some((p) => self.queuedReservations.has(p) || p.attachments.length > 0)) return undefined;
   const payloads = [...self.pendingSubmissions];
   const text = payloads.map((p) => p.text).join('\n');
   if (text.trim().length === 0) return undefined;

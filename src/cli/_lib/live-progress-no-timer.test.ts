@@ -26,6 +26,8 @@ const REPO_ROOT = join(import.meta.dirname, '..', '..', '..');
 /** Modules introduced by the live-progress work — all must be timer-free. */
 const TIMER_FREE_MODULES = [
   'src/cli/_lib/child-activity-select.ts',
+  // Shared banner composer called by both render paths below.
+  'src/cli/_lib/progress-banner-lines.ts',
   'src/cli/input/work-derived-verb.ts',
   // stream-renderer-lifecycle.ts hosts checkPauseAnnotations, and
   // stream-renderer-dead-zone.ts hosts checkProgressBannerStaleness. Both ride
@@ -71,12 +73,15 @@ describe('live-progress modules introduce no autonomous timer', () => {
 
   it('the banner fallback is reached by pull, not by push', () => {
     // deriveChildBanner must be invoked from render paths only. If it ever
-    // gains its own scheduling, the guard above catches it; here we assert the
-    // two known call sites are the render composers.
+    // gains its own scheduling, the guard above catches it; here we assert its
+    // only call site is the shared banner composer, and that composer is called
+    // only from the two render paths.
+    const composer = read('src/cli/_lib/progress-banner-lines.ts');
     const orchestrator = read('src/cli/_lib/stream-renderer-orchestrator.ts');
     const lifecycle = read('src/cli/_lib/stream-renderer-lifecycle.ts');
-    expect(orchestrator).toContain('deriveChildBanner(ctx)');
-    expect(lifecycle).toContain('deriveChildBanner(ctx)');
+    expect(composer).toContain('deriveChildBanner(ctx)');
+    expect(orchestrator).toContain('composeProgressBannerLines(ctx,');
+    expect(lifecycle).toContain('composeProgressBannerLines(ctx,');
   });
 
   it('the compositor tool-name setter does not repaint', () => {

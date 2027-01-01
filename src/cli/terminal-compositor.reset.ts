@@ -32,7 +32,6 @@ export interface ResetStateHost {
   pendingSubmissions: SubmissionPayload[];
   readonly queuedReservations: Set<SubmissionPayload>;
   canceled: boolean;
-  backgrounded: boolean;
   softStopped: boolean;
   postEscCoalesce: boolean;
   postEscPayload: SubmissionPayload | null;
@@ -83,7 +82,6 @@ export function resetState(self: ResetStateHost): void {
   self.pendingSubmissions = [];
   self.queuedReservations.clear();
   self.canceled = false;
-  self.backgrounded = false;
   self.softStopped = false;
   self.postEscCoalesce = false;
   self.postEscPayload = null;

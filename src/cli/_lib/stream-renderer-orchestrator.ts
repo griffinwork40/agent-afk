@@ -14,12 +14,8 @@ import type { OutputEvent, ProgressEvent } from '../../agent/types.js';
 // an independent copy of the progress map. See the SubagentCtx comment in
 // stream-renderer-subagent.ts for the companion rationale.
 import type { SourceState } from './stream-renderer-source.js';
-import {
-  childBannerEvent,
-  countRunningChildren,
-  deriveChildBanner,
-  type ChildActivityTracker,
-} from './child-activity-select.js';
+import type { ChildActivityTracker } from './child-activity-select.js';
+import { composeProgressBannerLines } from './progress-banner-lines.js';
 import type { Writer } from '../slash/types.js';
 import type { TerminalCompositor } from '../terminal-compositor.js';
 import type { ToolLane } from '../commands/interactive/tool-lane.js';
@@ -35,11 +31,7 @@ import {
 } from '../commands/interactive/loop-stage.js';
 import { stripCommandTags } from '../slash/_lib/command-tags.js';
 import { formatThinkingParagraph } from '../commands/interactive/thinking-paragraph.js';
-import {
-  deriveProgressActivity,
-  formatProgressBanner,
-  formatRateLimitActivity,
-} from '../commands/interactive/progress-banner.js';
+import { formatRateLimitActivity } from '../commands/interactive/progress-banner.js';
 import { getTerminalWidth } from '../terminal-size.js';
 import { contentMargin } from '../render/measure.js';
 import {
@@ -342,41 +334,10 @@ export function setComposedOverlay(ctx: OrchestratorCtx): void {
     }
   }
   if (ctx.toolLane.hasPending()) parts.push(ctx.toolLane.getOverlay());
-  const bannerLines: string[] = [];
-  // Grounded activity: the model's in-flight thinking clause (current
-  // uncommitted phase only — peekPhase clears at each seal boundary, so a
-  // stale clause never outlives the phase that produced it). Falls back to
-  // the event's own tool-derived summary inside formatProgressBanner.
-  // Fallback chain for the detail slot: the model's own in-flight clause wins,
-  // but it is empty for the whole of a foreground subagent dispatch (the phase
-  // is sealed at the agent tool_use_detail boundary). Naming the busiest child
-  // there keeps the line moving with real work instead of going blank — which
-  // is what made a working fan-out read as a hung session.
-  const modelActivity = deriveProgressActivity(ctx.thinkingLane.peekPhase());
-  // Stats are re-scoped with the clause: lastProgressByTask is parent-scoped and
-  // frozen for the duration of the dispatch, so the parent's counters beside a
-  // live child clause would contradict it. See deriveChildBanner.
-  const childBanner = modelActivity ? undefined : deriveChildBanner(ctx);
-  const activity = modelActivity ?? childBanner?.activity;
-  // Parallel fan-out indicator: count running (non-done, non-errored) children.
-  // Passed to formatProgressBanner so it can append "N running" to the stats
-  // tail when a wide fan-out is in flight. Counts only when sources is present
-  // (single-stream sessions return 0, so no badge appears).
-  const runningCount = countRunningChildren(ctx.sources);
-  const bgHint = ctx.getBackgroundHint?.();
-  for (const progress of ctx.lastProgressByTask.values()) {
-    const event = childBanner
-      ? { ...progress, ...childBanner.stats, lastToolName: undefined }
-      : progress;
-    bannerLines.push(...formatProgressBanner(event, undefined, activity, undefined, runningCount, bgHint));
-  }
-  // A live child with no parent progress row to carry it — see childBannerEvent
-  // for why lastProgressByTask is empty for a first-round foreground dispatch.
-  if (childBanner && bannerLines.length === 0) {
-    bannerLines.push(
-      ...formatProgressBanner(childBannerEvent(childBanner.stats), undefined, activity, undefined, runningCount, bgHint),
-    );
-  }
+  // Task rows + live-child carrier row, shared with the OverlayComposer slot
+  // (progress-banner-lines.ts). This direct-compositor path never renders the
+  // ESC soft-stop state, so `stopping` is undefined here.
+  const { lines: bannerLines } = composeProgressBannerLines(ctx, undefined);
   if (bannerLines.length > 0) parts.push(bannerLines.join('\n'));
   ctx.compositor.setOverlay(parts.join('\n'));
 }

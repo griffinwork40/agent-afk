@@ -323,8 +323,6 @@ export class TerminalCompositor {
   suspendCommitQueue: string[] = [];
   /** @internal Relaxed from `private` for the input-dispatch module (KeyDispatchHost). */
   canceled = false;
-  /** @internal Relaxed from `private` for the input-dispatch module (KeyDispatchHost). */
-  backgrounded = false;
   /**
    * Chord leader state for the Ctrl+X two-key chord sequence.
    * Set to 'x' when Ctrl+X is pressed; cleared when the second key fires or

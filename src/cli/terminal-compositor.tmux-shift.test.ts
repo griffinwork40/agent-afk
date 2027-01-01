@@ -339,7 +339,6 @@ describe('T5: dispatchKey silently drops CPR reply sequences', () => {
       pendingSubmissions: [],
       queuedReservations: new Map(),
       canceled: false,
-      backgrounded: false,
       softStopped: false,
       postEscCoalesce: false,
       postEscPayload: null,
