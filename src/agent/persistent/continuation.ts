@@ -51,6 +51,11 @@ export type ContinuationDecision =
   | { readonly nudge: true; readonly text: string }
   | { readonly nudge: false; readonly reason: ContinuationStopReason };
 
+/** True for text built by {@link buildPersistentNudge}: harness text, not a user turn. */
+export function isPersistentNudge(text: string): boolean {
+  return text.startsWith(`${PERSISTENT_NUDGE_MARKER} Now `);
+}
+
 /** Build the nudge text (pure). */
 export function buildPersistentNudge(nowMs: number, deadlineMs: number): string {
   const left = formatPersistentSpan(Math.max(0, deadlineMs - nowMs));

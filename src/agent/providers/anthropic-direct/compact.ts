@@ -10,9 +10,9 @@
  * turns are "fresh user turns", and the shape of the synthetic preamble.
  *
  * Invariant: every `tool_use` block travels with its matching `tool_result`.
- * The boundary rule (via {@link isFreshUserTurn}) never splits a tool round
- * because it lands the kept tail on a `role: 'user'` message whose content
- * carries no `tool_result` blocks.
+ * The boundary rule never splits a tool round because it lands the kept tail on
+ * a `role: 'user'` message whose content carries no `tool_result` blocks (via
+ * {@link isFreshUserTurn}) or, inside a long turn, on an assistant message.
  *
  * The exported `findCompactionBoundary` / `applyCompaction` / `estimateTokensSaved`
  * / `buildSummarizationRequest` keep their original signatures so existing
@@ -27,6 +27,7 @@ import {
   COMPACT_ACK_TEXT,
   COMPACT_SUMMARY_HEADER,
   COMPACT_SYSTEM_PROMPT,
+  IMAGE_SIZE_CHARS,
   applyCompaction as sharedApplyCompaction,
   byteLengthOf,
   estimateTokensSaved as sharedEstimateTokensSaved,
@@ -45,6 +46,7 @@ import {
   type ToolResultRef,
 } from '../shared/compaction.js';
 import { TRUNCATION_RECOVERY_PREFIX } from '../shared/truncation-recovery.js';
+import { isPersistentNudge } from '../../persistent/continuation.js';
 
 // Re-export the shared constants so existing importers (compact-handler.ts,
 // compact.test.ts) keep resolving them from this module.
@@ -56,15 +58,15 @@ export { COMPACT_ACK_TEXT, COMPACT_SUMMARY_HEADER, COMPACT_SYSTEM_PROMPT };
  * synthesized.
  *
  * Content is fresh unless it is a synthetic truncation-recovery nudge
- * (identified by {@link TRUNCATION_RECOVERY_PREFIX}), whether stored as a
- * string or, after resume, as text blocks. Array content is also not fresh
- * when any block is a `tool_result`.
+ * (identified by {@link TRUNCATION_RECOVERY_PREFIX}) or persistent-mode nudge,
+ * whether stored as a string or, after resume, as text blocks. Array content is
+ * also not fresh when any block is a `tool_result`.
  */
 export function isFreshUserTurn(msg: MessageParam): boolean {
   if (msg.role !== 'user') return false;
   const content = msg.content;
   if (typeof content === 'string') {
-    return !content.startsWith(TRUNCATION_RECOVERY_PREFIX);
+    return !isHarnessNudge(content);
   }
   if (!Array.isArray(content)) return false;
   const texts: string[] = [];
@@ -75,7 +77,11 @@ export function isFreshUserTurn(msg: MessageParam): boolean {
   }
   // A resumed session stores string content as `[{type:'text'}]`
   // (journal-adapter.ts toJournal), so the recovery nudge can arrive here.
-  return !texts.join('').startsWith(TRUNCATION_RECOVERY_PREFIX);
+  return !isHarnessNudge(texts.join(''));
+}
+
+function isHarnessNudge(text: string): boolean {
+  return text.startsWith(TRUNCATION_RECOVERY_PREFIX) || isPersistentNudge(text);
 }
 
 /**
@@ -137,6 +143,23 @@ function countChars(msg: MessageParam): number {
   return total;
 }
 
+/** Uncapped text size of one message, including its thinking and a nominal size per image. */
+function sizeChars(msg: MessageParam): number {
+  if (typeof msg.content === 'string') return msg.content.length;
+  let total = 0;
+  for (const block of msg.content) {
+    if (block.type === 'text') total += block.text.length;
+    else if (block.type === 'thinking') total += block.thinking.length;
+    else if (block.type === 'tool_use') total += safeJson(block.input).length;
+    else if (block.type === 'image') total += IMAGE_SIZE_CHARS;
+    else if (block.type === 'tool_result') {
+      const images = Array.isArray(block.content) ? block.content.filter((b) => b.type === 'image').length : 0;
+      total += toolResultContentBytes(block.content) + images * IMAGE_SIZE_CHARS;
+    }
+  }
+  return total;
+}
+
 /** Anthropic message-representation primitives for the shared compaction core. */
 export const anthropicCompactionOps: CompactionOps<MessageParam> = {
   isFreshUserTurn,
@@ -148,6 +171,8 @@ export const anthropicCompactionOps: CompactionOps<MessageParam> = {
     ];
   },
   countChars,
+  isRoundStart: (msg) => msg.role === 'assistant',
+  sizeChars,
 };
 
 /**

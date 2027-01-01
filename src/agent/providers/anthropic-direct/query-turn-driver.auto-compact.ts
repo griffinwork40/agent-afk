@@ -16,6 +16,7 @@ import {
   shouldAutoCompact,
 } from './query/auto-compact.js';
 import { runAnnouncedCompaction } from '../shared/auto-compact.notice.js';
+import { usageAfterCompaction } from '../shared/compaction.usage.js';
 import { HookBlockedError } from '../../../utils/errors.js';
 import type { TurnDriverContext } from './query-turn-driver.js';
 
@@ -108,14 +109,14 @@ export async function* maybeAutoCompact(ctx: TurnDriverContext): AsyncGenerator<
     compact: () => ctx.compact('token_threshold'),
     onResult: (compactResult) => {
       noteAutoCompactAttempt(ctx.state, compactResult.compacted, usedTokens);
-      // Reset lastUsage after compaction so the overflow guard (#962) does not
-      // false-positive on the next turn: the stale count is no longer a valid
-      // lower bound once history has been truncated. The next API call will
-      // repopulate it from the actual response.
-      // Conditioned on `compacted` — a no-op (history too short, summarization
-      // failure) must preserve the near-limit evidence; unconditionally nulling
-      // it would skip both the guard and auto-compaction on the next turn.
-      if (compactResult.compacted) ctx.state.lastUsage = null;
+      // Correct lastUsage so the overflow guard (#962) does not false-positive
+      // on the next turn: the old count is no longer a valid lower bound once
+      // history shrank. A no-op (history too short, summarization failure)
+      // keeps it, because it is the only near-limit evidence there is.
+      // Start from the figure read before the pass: ctx.compact() has already
+      // corrected lastUsage, and correcting that again would count cleared
+      // tool results twice.
+      ctx.state.lastUsage = usageAfterCompaction(usage, compactResult);
     },
   });
   return ctx.abort.takeRequestsSince(abortMark);

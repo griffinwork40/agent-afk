@@ -35,9 +35,11 @@ import {
   summarizerInputCharBudget,
   wrapTranscriptForSummary,
 } from '../../shared/compaction.js';
-import { compactOpenAIHistory, readShrinkFraction } from '../compact.js';
+import { shrinkFractionFor } from '../../shared/compaction.usage.js';
+import { compactOpenAIHistory } from '../compact.js';
 import { oneShotResponses } from '../oneshot.js';
 import { getErrorStatus } from './retry.js';
+import { resolveEffectiveMaxOutputTokens } from './model-params.js';
 import { buildCompactSummarize } from './compact-summarize.js';
 import { provesResponsesCompactionUnsupported } from './compaction-guard.js';
 import type { OpenAIJournalWiring } from './journal-wiring.js';
@@ -59,7 +61,7 @@ export interface CompactHandlerContext {
   readonly traceWriter: TraceSink | undefined;
   readonly opts: {
     readonly auth: { readonly apiKey: string | null; readonly source: string };
-    readonly config: { readonly subagentId?: string };
+    readonly config: { readonly subagentId?: string; readonly maxOutputTokens?: number };
     /** Optional baseURL override — `undefined` means the real OpenAI API. */
     readonly baseURL?: string;
   };
@@ -175,7 +177,10 @@ export async function runCompactHistory(
   const compactResult = await compactOpenAIHistory({
     priorTurns: ctx.priorTurns,
     usedFraction,
-    shrinkAtFraction: readShrinkFraction(),
+    shrinkAtFraction: shrinkFractionFor(ctx.currentModel, {
+      subscriptionPath: ctx.opts.auth.source === 'chatgpt-oauth',
+      maxOutputTokens: resolveEffectiveMaxOutputTokens(ctx.currentModel, ctx.opts.config.maxOutputTokens),
+    }),
     // Budget follows the window of the connection that sends the summary:
     // the session's own (subscription catalog on chatgpt-oauth) unless
     // AFK_COMPACT_MODEL routes to a foreign provider.

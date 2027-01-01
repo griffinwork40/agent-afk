@@ -86,7 +86,7 @@ Use `/compact` to reclaim context while keeping the current task, or `/clear` to
 /compact
 ```
 
-Compaction summarizes older conversation and keeps recent turns. The default keep window is two fresh user turns. At sufficiently high context usage, it can shrink toward one turn so a short conversation containing large tool exchanges can still be summarized. Tool calls and their results stay paired. Empty or failed summaries do not replace the history.
+Compaction summarizes older conversation and keeps recent turns. The default keep window is two fresh user turns. At sufficiently high context usage, it can shrink toward one turn so a short conversation containing large tool exchanges can still be summarized. If one long turn fills the window by itself, AFK summarizes that turn's earlier tool rounds and keeps its most recent ones. Your messages from that turn are kept word for word. Tool calls and their results stay paired. Empty or failed summaries do not replace the history.
 
 Automatic compaction uses the same machinery and is on by default for top-level sessions (the REPL, `afk chat`, Telegram, the daemon, the web UI, and ACP). It fires once the conversation fills 45% of the compaction budget that is left after the session's fixed footprint (the system prompt, tool definitions, and injected context, measured on the first turn). For example, a session that starts at 129k tokens against a 200k budget compacts at about 161k, not 90k. The trigger also accounts for the selected model's output headroom, so it is not universally a fixed percentage of the advertised context window. `/tokens` shows the current trigger as `compact at`. Subagents do not auto-compact, except when a resumed continuation carries a large history.
 
@@ -111,12 +111,12 @@ AFK_AUTO_COMPACT_THRESHOLD=0.3 afk          # earlier, for one run
 
 ### Microcompaction and delegated findings
 
-Microcompaction reclaims large, older tool results without a model call. It replaces result content with a small marker while keeping the tool call and result identity. This can help even when a single long turn leaves no older user turn to summarize.
+Microcompaction reclaims large, older tool results without a model call. It replaces result content with a small marker while keeping the tool call and result identity. It also helps when a summary fails or is not needed yet.
 
 | Setting | Default | Effect |
 |---|---|---|
 | `AFK_COMPACT_KEEP_LAST_TURNS` | `2` | Recent user turns retained during summarization |
-| `AFK_COMPACT_SHRINK_FRACTION` | `0.7` | Fullness at which an otherwise ineffective keep window can shrink |
+| `AFK_COMPACT_SHRINK_FRACTION` | `0.7`, or lower on models whose output limit takes a large share of the window | Fullness at which an otherwise ineffective keep window can shrink, including to part of one long turn |
 | `AFK_MICROCOMPACT_TOOL_RESULT_BYTES` | `2048` | Minimum ordinary result size eligible for clearing |
 | `AFK_MICROCOMPACT_KEEP_LAST` | `4` | Most recent tool results protected regardless of size |
 | `AFK_MICROCOMPACT_DELEGATION_BYTES` | `16384` | Higher clearing threshold for `agent`, `compose`, and `skill` results |

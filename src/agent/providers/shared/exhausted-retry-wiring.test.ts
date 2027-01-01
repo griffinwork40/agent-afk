@@ -87,6 +87,8 @@ const fakeOps = {
     { role: 'assistant', text: COMPACT_ACK_TEXT },
   ],
   countChars: (m: FakeMsg) => m.text.length,
+  isRoundStart: (m: FakeMsg) => m.role === 'assistant',
+  sizeChars: (m: FakeMsg) => m.text.length,
 };
 
 function history(): FakeMsg[] {

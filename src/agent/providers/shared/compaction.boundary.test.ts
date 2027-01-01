@@ -1,0 +1,217 @@
+/**
+ * Cuts inside a long turn: where they land, which user messages survive them,
+ * and that no cut ever separates a tool call from its result.
+ */
+import { describe, expect, it } from 'vitest';
+import type { MessageParam } from '@anthropic-ai/sdk/resources';
+import { buildPersistentNudge } from '../../persistent/continuation.js';
+import { anthropicCompactionOps } from '../anthropic-direct/compact.js';
+import { openaiCompactionOps } from '../openai-compatible/compact.js';
+import { toolImageFollowupMessage } from '../openai-compatible/loop.js';
+import type { OpenAIMessage } from '../openai-compatible/messages.js';
+import { COMPACT_IN_TURN_NOTE, COMPACT_SUMMARY_HEADER, runCompactionCore, type CompactionOps } from './compaction.js';
+import { planCompactionCut } from './compaction.boundary.js';
+
+const BIG = 3_000;
+const FULL = 0.99;
+
+/** One provider's way of writing the same conversation. */
+interface Wire<M> {
+  name: string;
+  ops: CompactionOps<M>;
+  user(text: string): M;
+  answer(text: string): M;
+  /** An assistant message calling `ids` in parallel, then every result. */
+  round(ids: string[], resultSize?: number): M[];
+  /** Tool-call ids in order; results are prefixed with `=`. */
+  ids(messages: readonly M[]): string[];
+}
+
+const anthropic: Wire<MessageParam> = {
+  name: 'anthropic-direct',
+  ops: anthropicCompactionOps,
+  user: (text) => ({ role: 'user', content: text }),
+  answer: (text) => ({ role: 'assistant', content: text }),
+  round: (ids, size = BIG) => [
+    { role: 'assistant', content: ids.map((id) => ({ type: 'tool_use' as const, id, name: 'bash', input: { command: id } })) },
+    { role: 'user', content: ids.map((id) => ({ type: 'tool_result' as const, tool_use_id: id, content: 'x'.repeat(size) })) },
+  ],
+  ids: (messages) => messages.flatMap((m) => (Array.isArray(m.content) ? m.content : []).flatMap((b) =>
+    b.type === 'tool_use' ? [b.id] : b.type === 'tool_result' ? ['=' + b.tool_use_id] : [])),
+};
+
+const openai: Wire<OpenAIMessage> = {
+  name: 'openai-compatible',
+  ops: openaiCompactionOps,
+  user: (text) => ({ role: 'user', content: text }),
+  answer: (text) => ({ role: 'assistant', content: text }),
+  round: (ids, size = BIG) => [
+    { role: 'assistant', content: '', tool_calls: ids.map((id) => ({ id, type: 'function' as const, function: { name: 'bash', arguments: `{"command":"${id}"}` } })) },
+    ...ids.map((id) => ({ role: 'tool', tool_call_id: id, content: 'x'.repeat(size) }) as OpenAIMessage),
+  ],
+  ids: (messages) => messages.flatMap((m) => m.role === 'tool'
+    ? ['=' + m.tool_call_id]
+    : (m.tool_calls ?? []).map((c) => c.id)),
+};
+
+/** Every result must follow its call, and every call must have a result. */
+function expectPaired(ids: string[]): void {
+  const open = new Set<string>();
+  for (const id of ids) {
+    if (!id.startsWith('=')) open.add(id);
+    else expect(open.delete(id.slice(1)), `result ${id} has no call before it`).toBe(true);
+  }
+  expect([...open], 'calls without a result').toEqual([]);
+}
+
+function suite<M>(w: Wire<M>): void {
+  const compact = async (messages: M[], usedFraction = FULL) => {
+    const transcripts: string[] = [];
+    const result = await runCompactionCore<M>({
+      messages, ops: w.ops, keepLastN: 2, usedFraction, shrinkAtFraction: 0.7,
+      summarize: async (t) => { transcripts.push(t); return 'SUMMARY'; },
+      isAborted: () => false,
+    });
+    return { result, transcript: transcripts[0] ?? '' };
+  };
+  const rounds = (from: number, to: number): M[] =>
+    Array.from({ length: to - from }, (_, i) => w.round([`t${from + i}`])).flat();
+
+  describe(w.name, () => {
+    it('compacts one request followed by 200 tool rounds, keeping the request as the same object', async () => {
+      const request = w.user('ORIGINAL OBJECTIVE');
+      const messages = [request, ...rounds(0, 200), w.answer('done')];
+      const before = messages.length;
+      const { result, transcript } = await compact(messages);
+
+      expect(result.compacted).toBe(true);
+      expect(messages.length).toBeLessThan(before / 3);
+      expect(messages[2]).toBe(request);
+      expect(transcript).toContain('ORIGINAL OBJECTIVE');
+      expect(w.ops.isRoundStart(messages[3]!)).toBe(true);
+      expect(w.ids(messages).at(-1)).toBe('=t199');
+      expectPaired(w.ids(messages));
+      const preamble = w.ops.renderMessage(messages[0]!);
+      expect(preamble).toContain(COMPACT_SUMMARY_HEADER);
+      expect(preamble).toContain(COMPACT_IN_TURN_NOTE);
+    });
+
+    it('leaves a single turn alone while the window has room', async () => {
+      const messages = [w.user('go'), ...rounds(0, 50)];
+      const { result } = await compact(messages, 0.5);
+      expect(result).toMatchObject({ compacted: false, reason: 'history-too-short' });
+      expect(messages).toHaveLength(w.ids(messages).length + 1);
+    });
+
+    it('cuts inside the newest turn when an earlier short turn is all a turn cut would free', async () => {
+      const request = w.user('second');
+      const messages = [w.user('first'), w.answer('ok'), request, ...rounds(0, 40)];
+      const { result } = await compact(messages);
+      expect(result.compacted).toBe(true);
+      expect(messages[2]).toBe(request);
+      expect(w.ids(messages).length).toBeLessThan(40);
+      expectPaired(w.ids(messages));
+    });
+
+    it('carries what the user typed mid-turn, in order, and drops persistent nudges', async () => {
+      const request = w.user('ORIGINAL OBJECTIVE');
+      const correction = w.user('use staging, not prod');
+      const nudge = w.user(buildPersistentNudge(0, 60_000));
+      const messages = [request, ...rounds(0, 20), correction, ...rounds(20, 40), w.answer('stopping'), nudge, ...rounds(40, 60)];
+      const { result } = await compact(messages);
+      expect(result.compacted).toBe(true);
+      expect(messages.slice(2, 4)).toEqual([request, correction]);
+      expect(messages[3]).toBe(correction);
+      expect(messages).not.toContain(nudge);
+      expectPaired(w.ids(messages));
+    });
+
+    it('compacts again after a second long stretch without stacking summaries', async () => {
+      const request = w.user('ORIGINAL OBJECTIVE');
+      const messages = [request, ...rounds(0, 100)];
+      await compact(messages);
+      messages.push(...rounds(100, 200));
+      const { result } = await compact(messages);
+      expect(result.compacted).toBe(true);
+      expect(messages.filter((m) => w.ops.renderMessage(m).includes(COMPACT_SUMMARY_HEADER))).toHaveLength(1);
+      expect(messages.filter((m) => m === request)).toHaveLength(1);
+      expectPaired(w.ids(messages));
+    });
+
+    it('frees one oversized round that an answer follows', async () => {
+      const messages = [w.user('read it'), ...w.round(['huge'], 400_000), w.answer('read')];
+      const { result } = await compact(messages);
+      expect(result.compacted).toBe(true);
+      expect(w.ids(messages)).toEqual([]);
+    });
+
+    it('refuses a cut that frees less than a summary may cost', async () => {
+      // Fixed overhead can fill the window while history itself is small.
+      const messages = [w.user('go'), ...w.round(['small'], 500), w.answer('a'.repeat(6_000))];
+      const { result, transcript } = await compact(messages);
+      expect(result.compacted).toBe(false);
+      expect(transcript).toBe('');
+      expect(messages[0]).toEqual(w.user('go'));
+    });
+
+    it('reports nothing to summarize when the request itself fills the window', async () => {
+      const messages = [w.user('p'.repeat(400_000)), w.answer('ok')];
+      const { result } = await compact(messages);
+      expect(result.compacted).toBe(false);
+      expect(messages).toHaveLength(2);
+    });
+
+    it('never splits a tool pair, whatever the shape of history', () => {
+      // Deterministic LCG, so a failure reproduces.
+      let seed = 42;
+      const next = (n: number): number => { seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648; return seed % n; };
+      for (let run = 0; run < 400; run++) {
+        const messages: M[] = [w.user('start')];
+        let id = 0;
+        for (let step = next(25); step >= 0; step--) {
+          const kind = next(8);
+          if (kind === 0) messages.push(w.answer('a'), w.user(`u${step}`));
+          else if (kind === 1) messages.push(w.user(`typed ${step}`));
+          else messages.push(...w.round(Array.from({ length: 1 + next(4) }, () => `c${id++}`), next(5_000)));
+        }
+        for (const used of [0, 0.5, 0.7, FULL]) {
+          const { boundary, pinned } = planCompactionCut(messages, 1 + next(3), w.ops, used, 0.7);
+          if (boundary <= 0) continue;
+          expectPaired(w.ids(messages.slice(boundary)));
+          expectPaired(w.ids(messages.slice(0, boundary)));
+          const older = messages.slice(0, boundary);
+          expect(pinned.length).toBeLessThan(boundary);
+          // Same objects, original order, user messages only.
+          expect(older.filter((m) => pinned.includes(m))).toEqual(pinned);
+          expect(pinned.every((m) => w.ops.isFreshUserTurn(m))).toBe(true);
+        }
+      }
+    });
+  });
+}
+
+describe('compaction cuts inside a long turn', () => {
+  suite(anthropic);
+  suite(openai);
+
+  it('openai-compatible: drops old screenshots instead of carrying them as user messages', async () => {
+    const request = openai.user('check the page');
+    const shot = (i: number): OpenAIMessage[] => {
+      const call = { id: `s${i}`, name: 'browser_screenshot', input: {} };
+      const image = toolImageFollowupMessage(
+        [{ call, result: { content: 'ok', image: { mediaType: 'image/png', data: 'AAAA' } } }] as unknown as Parameters<typeof toolImageFollowupMessage>[0],
+        { vision: true },
+      );
+      return [...openai.round([call.id], 10), image!];
+    };
+    const messages = [request, ...Array.from({ length: 20 }, (_, i) => shot(i)).flat(), openai.answer('fine')];
+    const result = await runCompactionCore<OpenAIMessage>({
+      messages, ops: openaiCompactionOps, keepLastN: 2, usedFraction: FULL,
+      summarize: async () => 'SUMMARY', isAborted: () => false,
+    });
+    expect(result.compacted).toBe(true);
+    expect(messages[2]).toBe(request);
+    expect(openai.ops.isRoundStart(messages[3]!)).toBe(true);
+    expect(messages.filter((m) => Array.isArray(m.content)).length).toBeLessThanOrEqual(5);
+  });
+});

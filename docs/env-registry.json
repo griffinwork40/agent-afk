@@ -222,7 +222,7 @@
     },
     {
       "name": "AFK_COMPACT_SHRINK_FRACTION",
-      "description": "Context-fullness fraction (0–1, exclusive) at/above which /compact and auto-compaction relax the keep-window so a short-but-full session (few turns, huge tool exchanges) can still be summarized instead of no-oping on turn count. Default 0.7 (see shared/compaction.ts DEFAULT_COMPACT_SHRINK_THRESHOLD).",
+      "description": "Context-fullness fraction (0–1, exclusive) at/above which /compact and auto-compaction relax the keep-window so a short-but-full session (few turns, huge tool exchanges) can still be summarized instead of no-oping on turn count. At the same point a single long turn can be cut between tool rounds. Default 0.7, or lower on models whose output limit takes a large share of the window (see shared/compaction.usage.ts shrinkFractionFor).",
       "type": "number",
       "required": false,
       "example": "0.8",

@@ -224,6 +224,17 @@ export function toolResultsToMessages(
   });
 }
 
+/** Opens the label of every tool-image follow-up; see {@link isToolImageFollowup}. */
+const TOOL_IMAGE_LABEL_PREFIX = 'Image output from ';
+
+/** True for a message built by {@link toolImageFollowupMessage}: tool output, not a user turn. */
+export function isToolImageFollowup(msg: OpenAIMessage): boolean {
+  if (msg.role !== 'user' || !Array.isArray(msg.content)) return false;
+  const [label] = msg.content;
+  return label?.type === 'text' && label.text.startsWith(TOOL_IMAGE_LABEL_PREFIX)
+    && msg.content.some((part) => part.type === 'image_url');
+}
+
 /**
  * Build the follow-up `role:'user'` message that carries any tool-result images
  * for the NEXT model call (issue #127). OpenAI tool messages can't hold images
@@ -255,8 +266,8 @@ export function toolImageFollowupMessage(
   if (imageParts.length === 0) return undefined;
   const label =
     toolNames.length === 1
-      ? `Image output from the \`${toolNames[0]}\` tool call (referenced above):`
-      : `Image output from ${toolNames.length} tool calls (${toolNames.join(', ')}):`;
+      ? `${TOOL_IMAGE_LABEL_PREFIX}the \`${toolNames[0]}\` tool call (referenced above):`
+      : `${TOOL_IMAGE_LABEL_PREFIX}${toolNames.length} tool calls (${toolNames.join(', ')}):`;
   return { role: 'user', content: [{ type: 'text', text: label }, ...imageParts] };
 }
 
