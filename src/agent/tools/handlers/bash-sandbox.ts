@@ -42,6 +42,14 @@ import { canonicalSandboxPath, sandboxWriteFloor, sandboxFloorAncestors, assertD
 export type SandboxPolicy = 'workspace-write' | 'read-only' | 'off';
 
 /**
+ * Validated sandbox network policy.
+ *
+ * 'off'       — deny all network access inside the sandbox.
+ * 'unrestricted' — leave network access unrestricted (default when unset).
+ */
+export type SandboxNetPolicy = 'off' | 'unrestricted';
+
+/**
  * Result of {@link buildSandboxedCommand}.
  *
  * When `sandboxed` is false the fields `shell`/`args`/`command` reflect the
@@ -82,20 +90,44 @@ export function parseSandboxPolicy(): SandboxPolicy | undefined {
   return lower as SandboxPolicy;
 }
 
+/**
+ * Parse `AFK_BASH_SANDBOX_NET` from the env object.
+ * Returns `'unrestricted'` when unset or empty (default: network unrestricted).
+ * Returns `'off'` when set to `"off"`.
+ * Throws on an unrecognised value.
+ */
+export function parseSandboxNetPolicy(): SandboxNetPolicy {
+  const raw = env.AFK_BASH_SANDBOX_NET;
+  if (raw === undefined || raw === '') return 'unrestricted';
+  const lower = raw.trim().toLowerCase();
+  if (lower === 'off') return 'off';
+  throw new Error(
+    `AFK_BASH_SANDBOX_NET="${raw}" is not a recognised network policy. ` +
+      `Accepted values: off. Unset to leave network access unrestricted.`,
+  );
+}
+
 // ── macOS sandbox-exec ─────────────────────────────────────────────────────
 
 /**
  * SBPL uses last-matching-rule precedence: all floor denies MUST follow grants.
- * Default allow deliberately preserves git, networking, IPC and ordinary process
- * operations. This is a filesystem write sandbox, not a secret-read sandbox.
+ * Default allow deliberately preserves git, IPC and ordinary process operations.
+ * Network access is controlled by the `netPolicy` parameter.
  */
-function buildMacosProfile(policy: SandboxPolicy, cwd: string, temp: string): string {
+function buildMacosProfile(
+  policy: SandboxPolicy,
+  cwd: string,
+  temp: string,
+  netPolicy: SandboxNetPolicy,
+): string {
   const grants = policy === 'workspace-write' ? [cwd, temp] : [];
   const floor = sandboxWriteFloor();
   return [
     '(version 1)',
     '(allow default)',
-    '(allow network*)',
+    // Network rule: explicit allow (default) or deny (net=off).
+    // SBPL last-match wins: deny placed after allow default to override it.
+    netPolicy === 'off' ? '(deny network*)' : '(allow network*)',
     '(allow file-read*)',
     '(deny file-write*)',
     // Git opens /dev/null O_RDWR. This grants device IO, not regular-file writes.
@@ -123,8 +155,9 @@ function buildMacosSandboxedCommand(
   policy: SandboxPolicy,
   cwd: string,
   temp: string,
+  netPolicy: SandboxNetPolicy,
 ): SandboxedCommand {
-  const profile = buildMacosProfile(policy, cwd, temp);
+  const profile = buildMacosProfile(policy, cwd, temp, netPolicy);
   // The POSIX shell path is used as an argument to sandbox-exec (not as the
   // spawn command itself), so R1 does not apply here. We use path.posix.join
   // to make the intent explicit and satisfy R3 for any tooling that checks
@@ -183,6 +216,7 @@ function buildLinuxBwrapCommand(
   cwd: string,
   temp: string,
   bwrapPath: string,
+  netPolicy: SandboxNetPolicy,
 ): SandboxedCommand {
   const root = path.posix.join('/');
   // A host /proc exposes other processes' writable /proc/PID/root aliases.
@@ -191,6 +225,7 @@ function buildLinuxBwrapCommand(
   const dev = path.posix.join('/', 'dev');
   const bwrapArgs: string[] = [
     '--ro-bind', root, root, '--cap-drop', 'ALL', '--unshare-pid',
+    ...(netPolicy === 'off' ? ['--unshare-net'] : []),
     '--proc', proc, '--remount-ro', proc,
     // A read-only host /dev still permits IO to device nodes (including disks).
     // Expose only inert standard IO devices, in a read-only private directory.
@@ -235,6 +270,7 @@ export function buildSandboxedCommand(
   policy: SandboxPolicy,
   cwd: string | undefined,
   childTemp: string = tmpdir(),
+  netPolicy: SandboxNetPolicy,
 ): SandboxedCommand {
   if (policy === 'off') {
     return { shell: 'sh', args: [], command, sandboxed: false };
@@ -259,12 +295,12 @@ export function buildSandboxedCommand(
   // Relative TMPDIR is interpreted by the child from its effective cwd.
   const effectiveTemp = canonicalSandboxPath(path.resolve(effectiveCwd, childTemp));
   if (platform === 'darwin') {
-    return buildMacosSandboxedCommand(command, policy, effectiveCwd, effectiveTemp);
+    return buildMacosSandboxedCommand(command, policy, effectiveCwd, effectiveTemp, netPolicy);
   }
 
   // Only Linux supports this bwrap backend; all other platforms fail closed.
   if (platform === 'linux' && isBwrapAvailable() && _bwrapPath !== undefined) {
-    return buildLinuxBwrapCommand(command, policy, effectiveCwd, effectiveTemp, _bwrapPath);
+    return buildLinuxBwrapCommand(command, policy, effectiveCwd, effectiveTemp, _bwrapPath, netPolicy);
   }
 
   // bwrap not found — fail closed.

@@ -20,7 +20,7 @@ import type { ChildProcess } from 'child_process';
 import type { ToolHandlerContext } from '../types.js';
 import { buildChildEnv } from './bash-env-scrub.js';
 import { resolveShell } from '../../../utils/resolve-shell.js';
-import { parseSandboxPolicy, buildSandboxedCommand, sandboxDescription } from './bash-sandbox.js';
+import { parseSandboxPolicy, parseSandboxNetPolicy, buildSandboxedCommand, sandboxDescription } from './bash-sandbox.js';
 import { debugLog } from '../../../utils/debug.js';
 import {
   isE2Big,
@@ -85,7 +85,8 @@ export function spawnBashProcess(
   if (sandboxPolicy !== undefined && sandboxPolicy !== 'off') {
     const childEnv = spawnBaseOpts.env;
     const childTemp = childEnv['TMPDIR'] || childEnv['TMP'] || childEnv['TEMP'] || path.posix.join('/', 'tmp');
-    const sandboxed = buildSandboxedCommand(command, sandboxPolicy, effectiveCwd, childTemp);
+    const sandboxNetPolicy = parseSandboxNetPolicy();
+    const sandboxed = buildSandboxedCommand(command, sandboxPolicy, effectiveCwd, childTemp, sandboxNetPolicy);
     debugLog(
       `[bash] sandbox spawn: ${sandboxDescription(sandboxPolicy)}` +
         ` backend=${sandboxed.shell} policy=${sandboxPolicy}` +

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { errorMessage } from '../../utils/errors.js';
 import { FailureStreakTracker, applyStreakLogic, isFailureStatus } from './scheduler.failure-streak.js';
 import { dispatchCompletion, notificationDecision, type CompletionCallback } from './scheduler.notification.js';
+import { applyMissedSlotStreak, type MissedSlotNotifyLatch } from './scheduler.missed-slot-notify.js';
 import type { TelemetryRecord, TaskCompletionDetails } from './scheduler.js';
 import type { ScheduledTask } from './triggers.js';
 
@@ -48,4 +49,30 @@ export function writeRunTelemetry(
     console.error(`[daemon] telemetry write failed: ${errorMessage(err)}`);
   }
   dispatchCompletion(persistedRecord, callback, effectiveTask, effectiveDetails, path);
+}
+
+/**
+ * Apply missed-slot streak accounting then persist and dispatch one telemetry
+ * row. Called from `CronScheduler.writeTelemetry` to keep `scheduler.ts` under
+ * the 350-code-line ceiling.
+ *
+ * Contract: `registeredTask` must be the task as stored in the scheduler
+ * registry (unmodified notifyOn), not any synthetic override the caller built
+ * for the overlap/budget latch. `task` is the caller-supplied value and may
+ * carry overrides; `registeredTask` is used only to read the operator's policy.
+ */
+export function writeSchedulerTelemetry(
+  path: string,
+  tracker: FailureStreakTracker,
+  missedSlotLatch: MissedSlotNotifyLatch,
+  callback: CompletionCallback | undefined,
+  record: TelemetryRecord,
+  task: ScheduledTask | undefined,
+  registeredTask: ScheduledTask | undefined,
+  details: TaskCompletionDetails | undefined,
+): void {
+  const { effectiveRecord, effectiveTask, effectiveDetails } = applyMissedSlotStreak({
+    record, task, registeredTask, details, latch: missedSlotLatch,
+  });
+  writeRunTelemetry(path, tracker, callback, effectiveRecord, effectiveTask, effectiveDetails);
 }

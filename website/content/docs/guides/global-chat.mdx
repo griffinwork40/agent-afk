@@ -31,10 +31,12 @@ Run `/global` in the REPL. The official relay is preconfigured — no env var ne
 </Step>
 <Step>
 
-Type a message and press Enter to post. Press Esc or Ctrl+C to leave.
+Type a message and press Enter to post. Press Esc or Ctrl+C to go back to the REPL.
 
 </Step>
 </Steps>
+
+Leaving the room closes the view, not the connection. After you open `/global` once, AFK stays connected to the relay, and you still count as online, until the REPL session ends or you run `/global off`. Open `/global` again to see the recent messages, including any that arrived while the view was closed. AFK keeps up to 200 of them in memory and never writes them to disk. Deleted messages are not shown again. In a new REPL session, nothing connects until you open `/global`.
 
 If you want to use a different relay, set `AFK_GLOBAL_CHAT_URL` to override the default:
 
@@ -51,9 +53,9 @@ Add it to `afk.env` to make it persistent.
 | Command | What it does |
 |---|---|
 | `/global` | Open the room. The official relay is preconfigured. |
-| `/global name <name>` | Save a display name for the next time you join. |
+| `/global name <name>` | Save a display name. It is used the next time you open the room, which reconnects. |
 | `/global status` | Show local state without connecting. |
-| `/global off` | Clear consent. Your identity is kept. |
+| `/global off` | Disconnect this session and clear consent. Your identity is kept. |
 
 ### Inside the view
 
@@ -64,7 +66,7 @@ Add it to `afk.env` to make it persistent.
 | Enter | Post the message you typed. |
 | Backspace | Delete the last character. |
 | Ctrl+U | Clear the input line. |
-| Esc or Ctrl+C | Leave the room. |
+| Esc or Ctrl+C | Close the view. You stay connected. |
 | `/help` | Show the in-view commands. |
 | `/rules` | Show the room rules. |
 | `/mute <n or name#tag>` | Hide another user's messages locally. |
@@ -105,7 +107,7 @@ This is not a sandbox: an agent with shell access can do anything you can.
 
 ## Turn off or reset
 
-Run `/global off` to clear your opt-in. Your identity and private key are kept so you can opt back in without generating a new key. To remove your identity entirely, move aside or delete the identity file in the AFK config directory under `global-chat/`.
+Run `/global off` to disconnect this session and clear your opt-in. Other AFK sessions that already opened the room stay connected until they end or you run `/global off` there too. Your identity and private key are kept so you can opt back in without generating a new key. To remove your identity entirely, move aside or delete the identity file in the AFK config directory under `global-chat/`.
 
 ## Related
 

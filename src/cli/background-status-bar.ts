@@ -12,10 +12,11 @@
  */
 
 import type { BackgroundAgentRegistry, BackgroundJob } from '../agent/background-registry.js';
+import type { ProcessJobRegistry, ProcessJobSnapshot } from '../agent/shell-jobs/process-jobs.js';
 import type { BackgroundItem } from './background/types.js';
 import { truncateDisplayWidth } from './display.js';
 import { palette } from './palette.js';
-import { formatDuration } from './format-utils.js';
+import { formatDuration, formatFileSize } from './format-utils.js';
 import { ResizeBus } from './terminal-size.js';
 import { isPlainOutputRequested } from '../config/env.js';
 import { CURSOR_SAVE, CURSOR_RESTORE } from './cup-frame-renderer.escapes.js';
@@ -32,11 +33,18 @@ export interface BackgroundStatusBarOptions {
    * verdict rail row. Default: `() => 0`.
    */
   getAdjacentRows?: () => number;
+  /**
+   * Supervised shell-process registry (`proc-N` jobs). When supplied, running
+   * processes are shown alongside background subagent jobs. The bar shows only
+   * the job id, elapsed time, and bytes written — never raw output text.
+   */
+  processJobs?: ProcessJobRegistry;
 }
 
 export class BackgroundStatusBar {
   private readonly stream: NodeJS.WriteStream;
   private readonly registry: BackgroundAgentRegistry | undefined;
+  private readonly processJobs: ProcessJobRegistry | undefined;
   private readonly throttleMs: number;
 
   private started = false;
@@ -47,6 +55,8 @@ export class BackgroundStatusBar {
   private resizeImmediateUnsub: (() => void) | null = null;
   private registryStartedHandler: ((job: BackgroundJob) => void) | null = null;
   private registrySettledHandler: ((job: BackgroundJob) => void) | null = null;
+  private processJobsStartedHandler: ((job: ProcessJobSnapshot) => void) | null = null;
+  private processJobsSettledHandler: ((job: ProcessJobSnapshot) => void) | null = null;
   private rowCount = 0;
   // The start-row address used by the most recent paint. Stored at paint time so
   // resetGeometry() can snapshot the TRUE pre-SIGWINCH address: clearRows()
@@ -68,6 +78,7 @@ export class BackgroundStatusBar {
     opts: BackgroundStatusBarOptions = {},
   ) {
     this.registry = registry;
+    this.processJobs = opts.processJobs;
     this.stream = opts.stream ?? process.stdout;
     this.throttleMs = opts.throttleMs ?? 200;
     this.getAdjacentRows = opts.getAdjacentRows ?? (() => 0);
@@ -96,6 +107,16 @@ export class BackgroundStatusBar {
       };
       this.registry.on('started', this.registryStartedHandler);
       this.registry.on('settled', this.registrySettledHandler);
+    }
+
+    if (this.processJobs) {
+      this.processJobsStartedHandler = (_job: ProcessJobSnapshot) => { this.scheduleRepaint(); };
+      this.processJobsSettledHandler = (_job: ProcessJobSnapshot) => { this.scheduleRepaint(); };
+      // Subscribe to 'started' so a lone first proc-N job is discovered from
+      // the zero-row state without relying on the spinner's rowCount > 0 guard.
+      // Subscribe to 'settled' so the row is removed promptly when a job ends.
+      this.processJobs.on('started', this.processJobsStartedHandler);
+      this.processJobs.on('settled', this.processJobsSettledHandler);
     }
 
     this.resizeUnsub = ResizeBus.subscribe(() => this.repaint());
@@ -127,6 +148,16 @@ export class BackgroundStatusBar {
       if (this.registrySettledHandler) {
         this.registry.off('settled', this.registrySettledHandler);
         this.registrySettledHandler = null;
+      }
+    }
+    if (this.processJobs) {
+      if (this.processJobsStartedHandler) {
+        this.processJobs.off('started', this.processJobsStartedHandler);
+        this.processJobsStartedHandler = null;
+      }
+      if (this.processJobsSettledHandler) {
+        this.processJobs.off('settled', this.processJobsSettledHandler);
+        this.processJobsSettledHandler = null;
       }
     }
     if (this.resizeUnsub) {
@@ -199,8 +230,10 @@ export class BackgroundStatusBar {
   }
 
   private scheduleRepaint(): void {
-    const now = Date.now();
-    if (now - this.lastRepaint < this.throttleMs) return;
+    // Throttle only while rows are showing: the spinner then repaints any event
+    // dropped here. At zero rows the spinner is idle, so a dropped 'started'
+    // event would leave the first job hidden.
+    if (this.rowCount > 0 && Date.now() - this.lastRepaint < this.throttleMs) return;
     this.repaint();
   }
 
@@ -219,10 +252,17 @@ export class BackgroundStatusBar {
     if (!this.started || !this.stream.isTTY) return;
     this.lastRepaint = Date.now();
 
-    // Build list of running subagent jobs.
-    const items: BackgroundItem[] = (this.registry?.list() ?? [])
-      .filter((job) => job.status === 'running')
-      .map((job): BackgroundItem => ({ kind: 'subagent', job }));
+    // Build list of running items: subagent jobs + supervised process jobs.
+    // Process items are shown with job id, elapsed time, and bytes only —
+    // never raw output text (output is untrusted; see ProcessJobNotifier).
+    const items: BackgroundItem[] = [
+      ...(this.registry?.list() ?? [])
+        .filter((job) => job.status === 'running')
+        .map((job): BackgroundItem => ({ kind: 'subagent', job })),
+      ...(this.processJobs?.list() ?? [])
+        .filter((job) => job.status === 'running')
+        .map((job): BackgroundItem => ({ kind: 'process', job })),
+    ];
 
     const totalRows = this.stream.rows ?? 24;
     // adjacentRows = rows owned by painters between the bg bar and the status
@@ -331,6 +371,7 @@ export class BackgroundStatusBar {
 
   /** Format a unified BackgroundItem row. */
   private formatItemLine(item: BackgroundItem): string {
+    if (item.kind === 'process') return this.formatProcessLine(item.job);
     return this.formatJobLine(item.job);
   }
 
@@ -349,5 +390,29 @@ export class BackgroundStatusBar {
     parts.push(palette.dim(formatDuration(elapsed)));
 
     return truncateDisplayWidth('  ' + parts.join(' '), maxW);
+  }
+
+  /**
+   * Format a supervised shell process row.
+   * Shows ONLY the job id, elapsed time, and bytes written — never command
+   * text or output (both are attacker-influenceable; see ProcessJobNotifier).
+   * On narrow terminals the bytes field is shed first, then elapsed.
+   */
+  formatProcessLine(job: ProcessJobSnapshot): string {
+    const maxW = Math.max(4, (this.stream.columns ?? 80) - 2);
+    const spinner = palette.brand(SPINNER_FRAMES[this.spinnerIndex]!);
+    const id = palette.bold(job.id);
+    const elapsed = palette.dim(formatDuration(Date.now() - job.startedAt));
+    const bytes = palette.dim(formatFileSize(job.bytes));
+
+    // Narrow-terminal field shedding: bytes first (least critical), then
+    // elapsed, so the id is always visible. The truncateDisplayWidth call
+    // handles the final clamp after field shedding.
+    const wide = truncateDisplayWidth('  ' + [spinner, id, elapsed, bytes].join(' '), maxW);
+    const mid  = truncateDisplayWidth('  ' + [spinner, id, elapsed].join(' '), maxW);
+    const narrow = truncateDisplayWidth('  ' + [spinner, id].join(' '), maxW);
+    if (maxW >= 30) return wide;
+    if (maxW >= 16) return mid;
+    return narrow;
   }
 }
