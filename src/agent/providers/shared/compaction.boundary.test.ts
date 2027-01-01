@@ -3,7 +3,7 @@
  * and that no cut ever separates a tool call from its result.
  */
 import { describe, expect, it } from 'vitest';
-import type { MessageParam } from '@anthropic-ai/sdk/resources';
+import type { ContentBlockParam, MessageParam } from '@anthropic-ai/sdk/resources';
 import { buildPersistentNudge } from '../../persistent/continuation.js';
 import { anthropicCompactionOps } from '../anthropic-direct/compact.js';
 import { openaiCompactionOps } from '../openai-compatible/compact.js';
@@ -11,6 +11,9 @@ import { toolImageFollowupMessage } from '../openai-compatible/loop.js';
 import type { OpenAIMessage } from '../openai-compatible/messages.js';
 import { COMPACT_IN_TURN_NOTE, COMPACT_SUMMARY_HEADER, runCompactionCore, type CompactionOps } from './compaction.js';
 import { planCompactionCut } from './compaction.boundary.js';
+import { SOFT_DEADLINE_NOTE } from './soft-deadline.js';
+import { roundDeliveryNotice, WIND_DOWN_NOTE } from './tool-loop-cap.js';
+import { buildVitalsNote } from './vitals.js';
 
 const BIG = 3_000;
 const FULL = 0.99;
@@ -193,6 +196,31 @@ function suite<M>(w: Wire<M>): void {
 describe('compaction cuts inside a long turn', () => {
   suite(anthropic);
   suite(openai);
+
+  it('anthropic-direct: keeps text sent with Ctrl+B beside tool results, without the harness notes there', async () => {
+    const request = anthropic.user('ORIGINAL OBJECTIVE');
+    const round = (i: number, ...texts: string[]): MessageParam[] => {
+      const [call, results] = anthropic.round([`t${i}`]);
+      const blocks = texts.map((text) => ({ type: 'text' as const, text }));
+      return [call!, { role: 'user', content: [...(results!.content as ContentBlockParam[]), ...blocks] }];
+    };
+    const vitals = buildVitalsNote({ turnStartedAt: Date.now() } as Parameters<typeof buildVitalsNote>[0])!;
+    const notes = [vitals, roundDeliveryNotice(7, 10)!, WIND_DOWN_NOTE, SOFT_DEADLINE_NOTE];
+    expect(notes.every(Boolean)).toBe(true);
+    const messages = [
+      request, ...round(0, ...notes), ...round(1, 'use staging, not prod', vitals),
+      ...Array.from({ length: 40 }, (_, i) => round(i + 2, vitals)).flat(),
+    ];
+    const result = await runCompactionCore<MessageParam>({
+      messages, ops: anthropicCompactionOps, keepLastN: 2, usedFraction: FULL,
+      summarize: async () => 'SUMMARY', isAborted: () => false,
+    });
+    expect(result.compacted).toBe(true);
+    expect(messages[2]).toBe(request);
+    expect(messages[3]).toEqual({ role: 'user', content: [{ type: 'text', text: 'use staging, not prod' }] });
+    expect(messages[4]!.role).toBe('assistant');
+    expectPaired(anthropic.ids(messages));
+  });
 
   it('openai-compatible: drops old screenshots instead of carrying them as user messages', async () => {
     const request = openai.user('check the page');

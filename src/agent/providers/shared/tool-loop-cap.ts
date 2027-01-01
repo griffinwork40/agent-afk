@@ -103,6 +103,9 @@ export function formatRoundLabel(round: number, maxIterations: number): string {
   return maxIterations > 0 ? `round ${round}/${maxIterations}` : `round ${round}`;
 }
 
+/** Prefix every {@link roundDeliveryNotice} starts with. */
+export const ROUND_DELIVERY_NOTICE_PREFIX = '[Budget notice:';
+
 /** A single advance delivery checkpoint, inspired by PR #2811's round-warning policy.
  * Small caps still retain one usable tool round for persistence; unlimited turns never warn.
  */
@@ -110,7 +113,7 @@ export function roundDeliveryNotice(completedRounds: number, budget: number): st
   if (budget <= 1 || completedRounds !== Math.max(1, budget - 3)) return null;
   const remaining = budget - completedRounds;
   const roundWord = remaining === 1 ? 'round remains' : 'rounds remain';
-  return `[Budget notice: ${remaining} tool-use ${roundWord} of ${budget}. ` +
+  return `${ROUND_DELIVERY_NOTICE_PREFIX} ${remaining} tool-use ${roundWord} of ${budget}. ` +
     'Deliver useful findings now. Persist any requested artifact while tools are still available; ' +
     'stop expanding scope. Your final reply must contain findings and remaining work, not future actions.]';
 }

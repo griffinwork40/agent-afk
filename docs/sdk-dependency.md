@@ -1,6 +1,6 @@
 # SDK Dependency Snapshot
 
-Generated: 2026-10-25T21:06:41.490Z
+Generated: 2027-01-01T22:16:39.387Z
 
 ## Versions
 
@@ -8,19 +8,19 @@ Generated: 2026-10-25T21:06:41.490Z
 
 ## Summary
 
-- **52** files import tracked Anthropic packages
+- **62** files import tracked Anthropic packages
 - **2** runtime symbols, **0** type-only symbols
 
 ## `@anthropic-ai/sdk`
 
-- 52 files, 2 runtime symbols, 0 type-only symbols
+- 62 files, 2 runtime symbols, 0 type-only symbols
 
 ### Symbols
 
 | Symbol | Kind | Files | Call sites |
 |---|---|---:|---:|
 | `BadRequestError` | runtime | 1 | 0 |
-| `default as Anthropic` | runtime | 51 | 3 |
+| `default as Anthropic` | runtime | 61 | 3 |
 
 ### Files
 
@@ -28,7 +28,7 @@ Generated: 2026-10-25T21:06:41.490Z
 |---|---|
 | `src/agent/file-checkpoint/provider-rewind.test.ts` | `default as Anthropic` |
 | `src/agent/providers/anthropic-direct.test.ts` | `default as Anthropic` |
-| `src/agent/providers/anthropic-direct/afk-mode-gate-wiring.test.ts` | `default as Anthropic` |
+| `src/agent/providers/anthropic-direct/agent-type-gate.test.ts` | `default as Anthropic` |
 | `src/agent/providers/anthropic-direct/compact.test.ts` | `default as Anthropic` |
 | `src/agent/providers/anthropic-direct/concurrent-session-isolation.test.ts` | `default as Anthropic` |
 | `src/agent/providers/anthropic-direct/context-limit-1m.test.ts` | `default as Anthropic` |
@@ -45,6 +45,7 @@ Generated: 2026-10-25T21:06:41.490Z
 | `src/agent/providers/anthropic-direct/oneshot.test.ts` | `default as Anthropic` |
 | `src/agent/providers/anthropic-direct/oneshot.ts` | `default as Anthropic` |
 | `src/agent/providers/anthropic-direct/output-cap-wiring.test.ts` | `default as Anthropic` |
+| `src/agent/providers/anthropic-direct/persistent-admission.test.ts` | `default as Anthropic` |
 | `src/agent/providers/anthropic-direct/plan-mode-gate-wiring.test.ts` | `default as Anthropic` |
 | `src/agent/providers/anthropic-direct/plan-mode-system-payload.test.ts` | `default as Anthropic` |
 | `src/agent/providers/anthropic-direct/provider-options.ts` | `default as Anthropic` |
@@ -53,24 +54,33 @@ Generated: 2026-10-25T21:06:41.490Z
 | `src/agent/providers/anthropic-direct/query-auth-retry.test.ts` | `default as Anthropic` |
 | `src/agent/providers/anthropic-direct/query-options.ts` | `default as Anthropic` |
 | `src/agent/providers/anthropic-direct/query-wiring.characterization.test.ts` | `default as Anthropic` |
+| `src/agent/providers/anthropic-direct/query.failed-turn-release.test.ts` | `default as Anthropic` |
 | `src/agent/providers/anthropic-direct/query.test.ts` | `default as Anthropic` |
+| `src/agent/providers/anthropic-direct/query/auth-retry-tier.isClosed.test.ts` | `default as Anthropic` |
 | `src/agent/providers/anthropic-direct/query/client-setup.test.ts` | `default as Anthropic` |
 | `src/agent/providers/anthropic-direct/query/client-setup.ts` | `default as Anthropic` |
+| `src/agent/providers/anthropic-direct/query/network-retry-tier.test.ts` | `default as Anthropic` |
 | `src/agent/providers/anthropic-direct/query/overload-pause-tier.test.ts` | `default as Anthropic` |
 | `src/agent/providers/anthropic-direct/query/retry-context.ts` | `default as Anthropic` |
 | `src/agent/providers/anthropic-direct/query/retry-layer-swapped.test.ts` | `default as Anthropic` |
 | `src/agent/providers/anthropic-direct/query/retry-layer-turn-start.test.ts` | `default as Anthropic` |
 | `src/agent/providers/anthropic-direct/query/retry-layer.ts` | `default as Anthropic` |
+| `src/agent/providers/anthropic-direct/query/usage-limit-tier.closed-router.test.ts` | `default as Anthropic` |
+| `src/agent/providers/anthropic-direct/query/usage-limit-tier.fallback.test.ts` | `default as Anthropic` |
 | `src/agent/providers/anthropic-direct/read-only-memory-hot-routes.test.ts` | `default as Anthropic` |
 | `src/agent/providers/anthropic-direct/read-only-memory.test.ts` | `default as Anthropic` |
+| `src/agent/providers/anthropic-direct/skill-manifest-gate.test.ts` | `default as Anthropic` |
 | `src/agent/providers/anthropic-direct/turn-budget-replay.test.ts` | `default as Anthropic` |
 | `src/agent/providers/anthropic-direct/workspace-section-grant.test.ts` | `default as Anthropic` |
 | `src/agent/providers/conformance/__test-utils__/anthropic-harness.ts` | `default as Anthropic` |
 | `src/agent/providers/conformance/provider-conformance.test.ts` | `default as Anthropic` |
+| `src/agent/providers/shared/auto-compact.interrupt.test.ts` | `default as Anthropic` |
 | `src/agent/session/agent-session.executors.test.ts` | `default as Anthropic` |
 | `src/agent/session/agent-session.mcp.test.ts` | `default as Anthropic` |
 | `src/agent/session/agent-session.test.ts` | `default as Anthropic` |
 | `src/agent/session/create-wired-executors.test.ts` | `default as Anthropic` |
+| `src/agent/session/credential-prime.test.ts` | `default as Anthropic` |
+| `src/agent/session/failed-turn-release.e2e.test.ts` | `default as Anthropic` |
 | `src/agent/session/provider-switch.test.ts` | `default as Anthropic` |
 | `src/agent/session/set-system-prompt.test.ts` | `default as Anthropic` |
 | `src/agent/session/stop-hook.router.e2e.test.ts` | `default as Anthropic` |

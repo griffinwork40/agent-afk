@@ -47,6 +47,7 @@ import {
 } from '../shared/compaction.js';
 import { TRUNCATION_RECOVERY_PREFIX } from '../shared/truncation-recovery.js';
 import { isPersistentNudge } from '../../persistent/continuation.js';
+import { queuedUserText } from './compact.queued-text.js';
 
 // Re-export the shared constants so existing importers (compact-handler.ts,
 // compact.test.ts) keep resolving them from this module.
@@ -172,6 +173,7 @@ export const anthropicCompactionOps: CompactionOps<MessageParam> = {
   },
   countChars,
   isRoundStart: (msg) => msg.role === 'assistant',
+  queuedUserText,
   sizeChars,
 };
 
