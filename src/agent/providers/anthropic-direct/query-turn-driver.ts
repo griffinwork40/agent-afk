@@ -263,6 +263,7 @@ export async function* driveTurns(ctx: TurnDriverContext): AsyncGenerator<Provid
 
   const promptIterator = ctx.promptStream[Symbol.asyncIterator]();
   let inboundTurn = 0;
+  let interruptedInCompaction = false;
   try {
     while (!ctx.state.closed) {
       const nextOrClose = await Promise.race([
@@ -274,6 +275,15 @@ export async function* driveTurns(ctx: TurnDriverContext): AsyncGenerator<Provid
       if (turnResult.done) break;
       const turn = turnResult.value;
       inboundTurn++;
+
+      // The interrupt that stopped the compaction was meant for this turn: the
+      // session pushes the message before it pulls, and it sends one interrupt
+      // per turn. End the turn with nothing sent and keep the session (#6142).
+      if (interruptedInCompaction) {
+        interruptedInCompaction = false;
+        yield ctx.makeInterruptedTurnEvent();
+        continue;
+      }
 
       const controller = ctx.abort.begin();
       if (controller.signal.aborted) {
@@ -432,7 +442,9 @@ export async function* driveTurns(ctx: TurnDriverContext): AsyncGenerator<Provid
         continue;
       }
 
+      const abortMark = ctx.abort.requestCount;
       yield* maybeAutoCompact(ctx);
+      interruptedInCompaction = ctx.abort.takeRequestsSince(abortMark);
     }
   } catch (iterErr) {
     const e = ensureError(iterErr);

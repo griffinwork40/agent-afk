@@ -24,6 +24,7 @@ import {
   ProviderTurns,
   type InterruptTarget,
 } from './turn-stream-runner.abandoned-turn.js';
+import { awaitClear } from './turn-stream-runner.await-clear.js';
 import { transformProviderEvent, type TransformDeps } from './stream-consumer.js';
 import { prependFrameworkContext } from './framework-context-envelope.js';
 import type { AccountingAccumulator } from './accounting-accumulator.js';
@@ -294,12 +295,7 @@ export class TurnStreamRunner {
     // pushed, so this send can only ever read its own turn's events. Until
     // then an interrupt cancels this send instead of reaching the provider.
     const send = this.turns.beginSend();
-    try {
-      await this.turns.untilClear(send, this.deps.getInitPromise());
-    } catch (err) {
-      this.turns.withdraw(send);
-      throw err;
-    }
+    if (!(yield* awaitClear(this.turns, send, this.deps.getInitPromise()))) return;
     const initError = this.deps.stateManager.getInitializationError?.();
     if (initError !== undefined) {
       // The provider never started (e.g. no usable credential). Report the
