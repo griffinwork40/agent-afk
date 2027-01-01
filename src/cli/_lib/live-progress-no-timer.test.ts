@@ -27,6 +27,7 @@ const REPO_ROOT = join(import.meta.dirname, '..', '..', '..');
 const TIMER_FREE_MODULES = [
   'src/cli/_lib/child-activity-select.ts',
   'src/cli/input/work-derived-verb.ts',
+  'src/cli/_lib/compaction-label.ts',
   // stream-renderer-lifecycle.ts hosts checkPauseAnnotations, and
   // stream-renderer-dead-zone.ts hosts checkProgressBannerStaleness. Both ride
   // the EXISTING 80ms pause tick (stream-renderer.ts:485) — neither may

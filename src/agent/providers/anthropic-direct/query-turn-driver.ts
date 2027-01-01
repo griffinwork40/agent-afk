@@ -276,9 +276,12 @@ export async function* driveTurns(ctx: TurnDriverContext): AsyncGenerator<Provid
       const turn = turnResult.value;
       inboundTurn++;
 
-      // The interrupt that stopped the compaction was meant for this turn: the
-      // session pushes the message before it pulls, and it sends one interrupt
-      // per turn. End the turn with nothing sent and keep the session (#6142).
+      // Invariant: an interrupt during the auto-compaction below belongs to
+      // THIS prompt (#6142): the session pushes the message before it pulls, and
+      // it sends one interrupt per turn. No request was made, so (like an
+      // admission stop) the prompt enters neither history, the journal nor a
+      // checkpoint. Yield the terminal and loop: returning, or parking the
+      // abort for `begin()` below, would end the shared iterator for good.
       if (interruptedInCompaction) {
         interruptedInCompaction = false;
         yield ctx.makeInterruptedTurnEvent();
@@ -442,9 +445,7 @@ export async function* driveTurns(ctx: TurnDriverContext): AsyncGenerator<Provid
         continue;
       }
 
-      const abortMark = ctx.abort.requestCount;
-      yield* maybeAutoCompact(ctx);
-      interruptedInCompaction = ctx.abort.takeRequestsSince(abortMark);
+      interruptedInCompaction = yield* maybeAutoCompact(ctx);
     }
   } catch (iterErr) {
     const e = ensureError(iterErr);

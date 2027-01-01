@@ -336,7 +336,7 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
         // Recover while idle, before opening the turn or appending the new input.
         // The driver still enforces the same guard on disabled, blocked or failed passes.
         const overflow = this.lastUsage && turnContextOverflow(this);
-        if (overflow && !interrupted) interrupted = await autoCompactIfNeeded(this) === 'aborted';
+        if (overflow && !interrupted) interrupted = (yield* autoCompactIfNeeded(this)) === 'aborted';
         if (this.closed) break;
         if (interrupted) {
           interrupted = false;
@@ -350,7 +350,7 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
           continue;
         }
         yield* this.runTurn(turnResult.value.content, turnResult.value.userMessageId);
-        if (!overflow) interrupted = await autoCompactIfNeeded(this) === 'aborted';
+        if (!overflow) interrupted = (yield* autoCompactIfNeeded(this)) === 'aborted';
       }
     } catch (iterErr) {
       const e = ensureError(iterErr);

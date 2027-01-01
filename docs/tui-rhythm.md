@@ -109,6 +109,7 @@ Trailing-owned (the default):
 - Plugin-shadowing notices — `repl-loop.ts:291`
 - Background-task completion card — `repl-loop.ts:314`
 - Context-pane — `repl-loop.ts:319`
+- Compaction rule (the dim titled rule left where automatic compaction replaced history, such as `─── Earlier turns summarized · … ───`) — `_lib/stream-renderer-compaction.ts` `handleCompactionNotice`. A failed summary is an ordinary `ℹ` notice line, not a rule.
 
 Leading-owned (documented exceptions):
 

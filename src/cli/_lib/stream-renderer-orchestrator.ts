@@ -48,6 +48,7 @@ import {
   emitErrorBox,
 } from './stream-renderer-orchestrator-emit.js';
 import { handleOrchestratorChunk } from './stream-renderer-orchestrator-chunk.js';
+import { handleCompactionNotice } from './stream-renderer-compaction.js';
 import { palette } from '../palette.js';
 
 // Re-export from emit module
@@ -144,6 +145,8 @@ export interface OrchestratorCtx {
    * its ctx object per call and cannot hold the selection itself.
    */
   childActivity?: ChildActivityTracker;
+  /** The user asked for reduced motion: never start the spinner. */
+  reducedMotion?: boolean;
 }
 
 /**
@@ -253,6 +256,7 @@ export function handleOrchestratorEvent(
       return;
 
     case 'notice': {
+      if (event.compaction && handleCompactionNotice(event.compaction, ctx)) return;
       // Display-only harness notice (issue #970). Renders as a dim-but-visible
       // info line so the operator can see truncations and refusals that would
       // otherwise be invisible. Does NOT enter contentBuffer or conversationHistory

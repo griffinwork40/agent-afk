@@ -8,6 +8,7 @@
  */
 
 import type { OutputEvent } from '../../agent/types.js';
+import { isReportableCompactionOutcome } from '../../agent/compaction-notice.js';
 import type { SourceState } from './stream-renderer-source.js';
 import type { TerminalCompositor } from '../terminal-compositor.js';
 import type { ToolLane } from '../commands/interactive/tool-lane.js';
@@ -196,6 +197,7 @@ export function handleSubagentEvent(
       // row with a summary, and adding an interleaved info line mid-flight
       // would break the single-lane invariant. A follow-up may wire these
       // into the thinking-tail slot for richer live visibility.
+      if (event.compaction && !isReportableCompactionOutcome(event.compaction)) return;
       if (!ctx.isTTY) {
         ctx.out.line(event.text);
       }
