@@ -1088,6 +1088,32 @@ describe('BackgroundStatusBar — process jobs (issue #5818 option 1)', () => {
   });
 
   // -------------------------------------------------------------------------
+  // P10. Regression: redraw() runs after ordinary transcript scrolls and
+  //      stamps lastRepaint even with zero rows, so a job starting inside the
+  //      throttle window had its 'started' event dropped with no later retry.
+  // -------------------------------------------------------------------------
+  it('first proc-N job appears when it starts inside the throttle window of an empty redraw', () => {
+    const mockStream: NodeJS.WriteStream = {
+      columns: 80, rows: 24, isTTY: true, write: vi.fn(),
+    } as unknown as NodeJS.WriteStream;
+    const processJobs = new FakeProcessJobRegistry();
+    const bar = new BackgroundStatusBar(undefined, {
+      stream: mockStream,
+      throttleMs: 200,
+      processJobs: processJobs as unknown as ProcessJobRegistry,
+    });
+    const rowHandler = vi.fn();
+    bar.setRowCountChangeHandler(rowHandler);
+    bar.start();
+    bar.redraw(); // empty footer: paints nothing, but opens the throttle window
+
+    processJobs.fireStarted(makeProcessJob('proc-1'));
+
+    expect(rowHandler).toHaveBeenCalledWith(1);
+    bar.stop();
+  });
+
+  // -------------------------------------------------------------------------
   // P8. No timer leak: stop() clears spinner interval — no writes after stop.
   // -------------------------------------------------------------------------
   it('stop() clears spinner — no writes after stop even with running jobs', () => {

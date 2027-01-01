@@ -68,6 +68,13 @@ describe('ProcessJobRegistry', () => {
     expect(done?.exitCode).toBe(3);
   });
 
+  it('emits started synchronously, once the job is already in list()', () => {
+    const seen: string[][] = [];
+    reg.on('started', (j) => seen.push([j.id, ...reg.list().map((l) => `${l.id}:${l.status}`)]));
+    const job = reg.start({ command: 'sleep 5', env: process.env });
+    expect(seen).toEqual([[job.id, `${job.id}:running`]]);
+  });
+
   it('emits settled exactly once per job', async () => {
     const seen: string[] = [];
     reg.on('settled', (j) => seen.push(`${j.id}:${j.status}`));

@@ -230,8 +230,10 @@ export class BackgroundStatusBar {
   }
 
   private scheduleRepaint(): void {
-    const now = Date.now();
-    if (now - this.lastRepaint < this.throttleMs) return;
+    // Throttle only while rows are showing: the spinner then repaints any event
+    // dropped here. At zero rows the spinner is idle, so a dropped 'started'
+    // event would leave the first job hidden.
+    if (this.rowCount > 0 && Date.now() - this.lastRepaint < this.throttleMs) return;
     this.repaint();
   }
 
