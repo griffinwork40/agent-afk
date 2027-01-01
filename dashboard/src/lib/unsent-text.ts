@@ -29,6 +29,6 @@ export function withoutSent(field: string, sent: string): string {
 export function returnUnsentText(sessionId: string, message: string, draft: { load: () => string; save: (text: string) => void }): void {
   const merge = (typed: string) => inFrontOf(message, typed);
   const edit = fields.get(sessionId);
-  if (edit) edit(merge);
+  if (typeof edit === 'function') edit(merge);
   else draft.save(merge(draft.load()));
 }
