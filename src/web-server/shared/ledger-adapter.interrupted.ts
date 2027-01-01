@@ -8,12 +8,8 @@
  * @module web-server/shared/ledger-adapter.interrupted
  */
 
-import { nextId } from './ledger-adapter.counter.js';
+import { nextId, str } from './ledger-adapter.counter.js';
 import type { LedgerRecordLike, TranscriptItem } from './ledger-adapter.js';
-
-function str(v: unknown): string | undefined {
-  return typeof v === 'string' ? v : undefined;
-}
 
 /**
  * Contract: a turn whose `user` record is followed by `closed` or `reopened`

@@ -88,7 +88,7 @@ export function renderLedgerRecord(rec: LedgerRecord): string | null {
       return `ℹ️ Model switched: ${from} → ${to}`;
     }
     case 'closed':
-      return `🏁 session closed${rec.reason ? ` (${rec.reason})` : ''} — watch ended`;
+      return `🏁 session closed${rec.reason ? ` (${rec.reason})` : ''}`;
     default:
       return null;
   }
@@ -368,8 +368,10 @@ export class SessionWatchManager {
           flushTimer.unref?.();
         }
       }
-      // Tail ended (closed record or abort) — deliver anything still queued.
+      // Tail ended (closed record or abort) — deliver anything still queued,
+      // then notify the user that the watch has ended.
       if (flushTimer) clearTimeout(flushTimer);
+      batch.push('— watch ended');
       flush();
       await sending;
     } finally {
