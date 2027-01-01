@@ -163,6 +163,16 @@ describe('cache-policy', () => {
       expect(getEffectiveMessagesTtl(false, longAgo)).toBe('1h');
     });
 
+    it('(c) AFK_PROMPT_CACHE_TTL=5m: top-level session is NOT upgraded on a long gap', () => {
+      // When the operator pins the TTL to 5m, getMessagesTtl(false) returns '5m'
+      // (operator override wins) and getCacheTtl() also returns '5m', so the
+      // upgrade can never produce a result longer than the override — effectively
+      // a no-op. This case was not previously covered by a test.
+      process.env[ENV_TTL] = '5m';
+      const longAgo = Date.now() - LONG_INTER_ROUND_THRESHOLD_MS;
+      expect(getEffectiveMessagesTtl(false, longAgo)).toBe('5m');
+    });
+
     it('(c) operator override AFK_PROMPT_CACHE_TTL=5m wins even on a long gap', () => {
       process.env[ENV_TTL] = '5m';
       const longAgo = Date.now() - LONG_INTER_ROUND_THRESHOLD_MS;

@@ -14,6 +14,13 @@ describe('credential live check', () => {
     vi.mocked(oneShotCompletionWithStop).mockResolvedValue({ text: 'ok', stopReason: 'end' });
     expect(await checkCredential(fakeKey)).toEqual({ kind: 'accepted' });
     expect(oneShotCompletionWithStop).toHaveBeenCalledOnce();
+    // Verify a 10 s deadline is passed, not just any AbortSignal.
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+    vi.mocked(oneShotCompletionWithStop).mockClear();
+    vi.mocked(oneShotCompletionWithStop).mockResolvedValue({ text: 'ok', stopReason: 'end' });
+    await checkCredential(fakeKey);
+    expect(timeoutSpy).toHaveBeenCalledWith(10_000);
+    timeoutSpy.mockRestore();
     expect(oneShotCompletionWithStop).toHaveBeenCalledWith(expect.objectContaining({
       token: fakeKey, maxTokens: 1, signal: expect.any(AbortSignal),
     }));

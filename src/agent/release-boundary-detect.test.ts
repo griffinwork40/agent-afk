@@ -231,6 +231,19 @@ describe('createReleaseBoundaryDetect (two-tier hook)', () => {
     expect(decision).toEqual({});
     expect(decision.riskCategory).toBeUndefined();
   });
+
+  // ── ruleId (#3849) ─────────────────────────────────────────────────────────
+  it('BLOCK decision carries ruleId release-boundary.<patternId>', () => {
+    const decision: HookDecision = hook(preCtx('npm publish'));
+    expect(decision.decision).toBe('block');
+    expect(decision.ruleId).toBe('release-boundary.npm-publish');
+  });
+
+  it('OBSERVE decision does not carry a ruleId', () => {
+    const decision: HookDecision = hook(preCtx('git push origin --tags'));
+    expect(decision.decision).toBe('approve');
+    expect(decision.ruleId).toBeUndefined();
+  });
 });
 
 // ---------------------------------------------------------------------------

@@ -65,12 +65,15 @@ The following handlers are registered by the bot. Telegram's command picker and 
 | `/start`, `/help` | Welcome text and command help. |
 | `/clear`, `/compact` | Start over by clearing history, or compact the current conversation. |
 | `/model`, `/model opus` | Choose a model, with buttons when no argument is given. The advertised short aliases are `opus`, `sonnet`, and `haiku`. |
+| `/rewind` | Go back to an earlier prompt: rewind the conversation, the files the agent edited, or both. You choose with buttons. |
 | `/cd`, `/cwd`, `/name` | Show or change the session directory, or show or set its name. |
 | `/new`, `/sessions` | Start another conversation or list saved conversations with buttons to switch back. |
 | `/usage` | Show Claude subscription usage. |
 | `/watch <session-id>`, `/unwatch` | Follow a live session in this chat by its session ID, or stop following. `/watch` with no argument lists watchable sessions. |
 | `/inbox`, `/inbox release all`, `/inbox drop all` | Review, accept, or discard peer messages held for this chat's session. A message ID prefix can replace `all`. |
 | `/good`, `/bad` | Record positive or negative feedback on the current session. |
+
+`/rewind` lists your earlier prompts as buttons. Before it restores files, it shows which ones will change and asks you to confirm. Telegram bots cannot fill in your message box, so after a conversation rewind the bot sends the old prompt back for you to copy, edit, and send. Only the person who ran the command can answer its menu. Sending another message closes the menu without changing anything, and an unanswered menu closes after 5 minutes. See the [undo guide](/guides/undo-changes).
 
 `/inbox` is especially useful when `AFK_PEER_INBOUND=hold`. It shows each held peer message's sender, age, and preview. Releasing one accepts it even while hold mode remains active. Peer messages are not user instructions; inspect them before releasing. See [Peer messaging](/guides/peer-messaging).
 

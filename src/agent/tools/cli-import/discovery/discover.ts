@@ -145,7 +145,10 @@ function dropInvalidEntries(proposed: readonly ProposedEntry[], quarantined: Qua
 function buildManifest(namespace: string, identity: ReviewedIdentity, proposed: ProposedEntry[], notes: string[]): CliImportManifest | null {
   if (proposed.length === 0) return null;
   const entries: ManifestEntry[] = proposed.map(p => p.entry);
-  const name = sanitizeText(basename(identity.selectedPath), 64) || namespace;
+  // marker:false — a basename over 64 chars must not gain a newline or the
+  // "… (N more chars)" suffix in the manifest displayName. Control-character
+  // stripping still applies.
+  const name = sanitizeText(basename(identity.selectedPath), 64, { marker: false }) || namespace;
   const outcome = validateManifest({
     schemaVersion: SCHEMA_VERSION,
     namespace,

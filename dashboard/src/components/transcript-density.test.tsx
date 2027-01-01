@@ -9,6 +9,7 @@ import { ToolCallCard } from './tool-call-card';
 import { ToolSummaryCwd } from '@/lib/tool-summary-context';
 import type { SpineNode } from '@/lib/topology-types';
 import type { TranscriptItem } from '@/lib/ledger-adapter';
+import { ledgerRecordToItem, resetIdCounter } from '@/lib/ledger-adapter';
 import { TranscriptView } from './transcript-view';
 
 // highlight is stubbed globally in src/__test-utils__/setup.ts
@@ -48,9 +49,12 @@ describe('transcript density', () => {
     const failed: TranscriptItem = { kind: 'notice', id: 'n-fail', text: 'turn failed · error · $0.0010 · 2.1s', noticeKind: 'turn-failed', stopReason: 'error' };
     const rateLimit: TranscriptItem = { kind: 'notice', id: 'n-rate', text: 'Rate limited (retrying in 5s)', noticeKind: 'rate-limit', retryAfterMs: 5000 };
     const paused: TranscriptItem = { kind: 'notice', id: 'n-pause', text: 'paused — usage limit', noticeKind: 'paused' };
-    // budget_ceiling and stalled are fatal stopReasons that also set noticeKind: 'turn-failed'
-    const budget: TranscriptItem = { kind: 'notice', id: 'n-budget', text: 'turn failed · budget_ceiling · $0.0500 · 60.0s', noticeKind: 'turn-failed', stopReason: 'budget_ceiling' };
-    const stalled: TranscriptItem = { kind: 'notice', id: 'n-stall', text: 'turn failed · stalled · $0.0020 · 10.0s', noticeKind: 'turn-failed', stopReason: 'stalled' };
+    // budget_ceiling and stalled are fatal stopReasons — build via the adapter's
+    // doneRecordToItem path so the test proves the mapping end to end.
+    resetIdCounter();
+    const budget = ledgerRecordToItem({ kind: 'done', stopReason: 'budget_ceiling', costUsd: 0.05, durationMs: 60000 }) as TranscriptItem;
+    resetIdCounter();
+    const stalled = ledgerRecordToItem({ kind: 'done', stopReason: 'stalled', costUsd: 0.002, durationMs: 10000 }) as TranscriptItem;
 
     expect(groupIntoSpineSlots([failed])).toEqual([{ kind: 'text', item: failed }]);
     expect(groupIntoSpineSlots([rateLimit])).toEqual([{ kind: 'text', item: rateLimit }]);
@@ -111,4 +115,29 @@ describe('transcript density', () => {
     expect(container.textContent).not.toContain('turn complete');
     expect(container.textContent).not.toContain('tool wave complete');
   });
+});
+
+it('a failed command shows its command and the first line of its error, which opens in full', () => {
+  const failed = { id: 'f', kind: 'tool', label: 'bash', category: 'shell', status: 'error', preview: 'pnpm test', output: '\nboom\nmore detail', isActive: false, children: [] } as unknown as React.ComponentProps<typeof TopologyNode>['node'];
+  render(<TopologyNode node={failed} />);
+  const row = screen.getByRole('button');
+  expect(row).toHaveTextContent('! Error');
+  expect(row).toHaveTextContent('pnpm test');
+  expect(row).toHaveTextContent('boom');
+  expect(row).not.toHaveTextContent('more detail');
+  fireEvent.click(row);
+  expect(screen.getByText(/more detail/)).toBeInTheDocument();
+});
+
+it('a failed agent call with children opens its children and its full error together', () => {
+  const child = { id: 'c', kind: 'agent', label: 'scout', category: 'agent', status: 'error', isActive: false, children: [] };
+  const agent = { id: 'a', kind: 'agent', label: 'agent', category: 'agent', status: 'error', preview: 'look around', output: 'timed out\nafter 45 minutes', isActive: false, children: [child] } as unknown as React.ComponentProps<typeof TopologyNode>['node'];
+  render(<TopologyNode node={agent} />);
+  const row = screen.getByRole('button');
+  fireEvent.click(row);
+  expect(screen.getByText('scout')).toBeInTheDocument();
+  expect(screen.getByText(/after 45 minutes/)).toBeInTheDocument();
+  fireEvent.click(row);
+  expect(screen.queryByText('scout')).toBeNull();
+  expect(screen.queryByText(/after 45 minutes/)).toBeNull();
 });

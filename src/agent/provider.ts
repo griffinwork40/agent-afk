@@ -24,6 +24,7 @@ import type { AgentConfig } from './types/config-types.js';
 import type { ToolFailureClass } from './trace/types.js';
 import type { UsageLimitProvider } from '../utils/errors.js';
 import type { OneShotStopReason } from './providers/anthropic-direct/oneshot.js';
+import type { CompactionNotice } from './compaction-notice.js';
 
 /**
  * Normalized session identity emitted on the synthetic `session.init` event.
@@ -194,9 +195,11 @@ export type ProviderEvent =
        * lets consumers programmatically distinguish notice classes without
        * substring-matching `text`. Extend as new harness notice classes emerge.
        */
-      kind: 'truncation' | 'refusal' | 'fast-tier' | 'image-omitted' | 'model-fallback';
+      kind: 'truncation' | 'refusal' | 'fast-tier' | 'image-omitted' | 'model-fallback' | 'compaction';
       /** Set on `kind: 'model-fallback'`: the switch the router just made. */
       fallback?: { from: string; to: string; reason: ModelFallbackReason };
+      /** Present exactly when `kind` is `'compaction'`: automatic compaction started or ended. */
+      compaction?: CompactionNotice;
       sessionId?: string;
     }
   | {
@@ -766,6 +769,12 @@ export interface ProviderRewindResult {
    * undo.
    */
   uncaptured?: string[];
+  /**
+   * Dry-run only: an opaque fingerprint (resolved location and current bytes) of
+   * every path the restore would change. Pass back unchanged as
+   * {@link RewindFilesOptions.expectObserved}.
+   */
+  observed?: Record<string, string>;
 }
 
 /** One path a rewind could not restore. */
@@ -783,6 +792,12 @@ export interface RewindFilesOptions {
    * the last recorded state). Without it, those paths are reported as failures.
    */
   overwriteConflicts?: boolean;
+  /**
+   * `observed` from the preview the user confirmed. A path that is missing from
+   * it, or whose bytes or location changed since, is reported as a failure and left alone,
+   * even with `overwriteConflicts`: the user never saw that change.
+   */
+  expectObserved?: Record<string, string>;
 }
 
 /**

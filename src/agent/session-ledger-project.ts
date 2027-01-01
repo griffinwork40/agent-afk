@@ -9,6 +9,7 @@
 
 import type { OutputEvent } from './types/session-types.js';
 import type { ElicitationRequest, ElicitationResult } from './types/sdk-types.js';
+import { isReportableCompactionOutcome, type CompactionNotice } from './compaction-notice.js';
 import { extractLedgerErrorFacts, type LedgerErrorFacts } from './session-ledger-error-facts.js';
 
 // ---------------------------------------------------------------------------
@@ -17,6 +18,13 @@ import { extractLedgerErrorFacts, type LedgerErrorFacts } from './session-ledger
 
 /** One JSONL line in a session ledger. `v` is the schema version. */
 export type LedgerRecord = { v: 1; ts: number } & LedgerPayload;
+
+type EndedCompaction = Extract<CompactionNotice, { phase: 'ended' }>;
+
+type LedgerCompaction = Omit<EndedCompaction, 'phase' | 'reason'> & {
+  kind: 'compaction';
+  text: string;
+};
 
 export type LedgerPayload =
   /** Session-level metadata, written once when the ledger opens.
@@ -107,12 +115,14 @@ export type LedgerPayload =
   /** Plan-mode transition (Wave 0-C / Wave 1). */
   | { kind: 'plan_mode'; mode: string }
   /**
-   * Model-fallback notice — persisted unlike other `notice` kinds because it
+   * Model-fallback notice — persisted because it
    * changes which model is doing the work, which a reader of the record must
    * be able to see (web dashboard, `telegram watch`, daemon run records).
    * Other notice kinds (truncation, refusal, fast-tier) remain skipped.
    */
   | { kind: 'model_fallback'; from: string; to: string; reason: string; text: string }
+  /** Reportable automatic compaction outcome, without raw provider diagnostics. */
+  | LedgerCompaction
   // The three AFK remote-control record kinds below defined the
   // cross-process elicitation/abort protocol (REPL session <-> Telegram daemon).
   // The REPL-side channel (afk-ledger-channel.ts) and the /afk toggle that armed
@@ -216,11 +226,7 @@ export function projectOutputEvent(event: OutputEvent): LedgerPayload | null {
     case 'resumed':
       return { kind: 'resumed' };
     case 'notice':
-      // History: other notice kinds (truncation, refusal, fast-tier) are
-      // display-only and intentionally skipped from the ledger. model-fallback
-      // is the exception: it changes which model is doing the work, so a
-      // reader of the record (web dashboard, telegram watch, daemon logs) must
-      // be able to see it. Only persist when the fallback payload is present.
+      // Persist notices that explain a model switch or report automatic compaction.
       if (event.kind === 'model-fallback' && event.fallback) {
         return {
           kind: 'model_fallback',
@@ -228,6 +234,16 @@ export function projectOutputEvent(event: OutputEvent): LedgerPayload | null {
           to: event.fallback.to,
           reason: event.fallback.reason,
           text: event.text,
+        };
+      }
+      if (event.kind === 'compaction' && event.compaction && isReportableCompactionOutcome(event.compaction)) {
+        const { trigger, elapsedMs, outcome, tokensFreed, toolResultsCleared, bytesReclaimed } = event.compaction;
+        // The raw provider reason can contain arbitrary diagnostic text; it is not display copy.
+        return {
+          kind: 'compaction', trigger, elapsedMs, outcome, text: event.text,
+          ...(tokensFreed !== undefined ? { tokensFreed } : {}),
+          ...(toolResultsCleared !== undefined ? { toolResultsCleared } : {}),
+          ...(bytesReclaimed !== undefined ? { bytesReclaimed } : {}),
         };
       }
       return null;

@@ -7,7 +7,7 @@
 import { describe, it, expect } from 'vitest';
 import { ChatTransport, MAX_PENDING_RELAY_FRAMES, validateChatUrl } from './client.transport.js';
 import { GlobalChatClient, LIVE_MESSAGE_FRESHNESS_MS, MAX_RECENT_MESSAGE_IDS } from './client.js';
-import { PROTOCOL_VERSION, RETENTION_MS, type Msg } from './protocol.js';
+import { BACKLOG_SIZE, PROTOCOL_VERSION, RETENTION_MS, canonicalPost, type Msg } from './protocol.js';
 import {
   makeKeyPair, makeMsg, makeForgedMsg, makeFakeIdentityStore,
   FakeSocket, FakeSocketFactory, FakeTimers, flushAsync,
@@ -166,6 +166,35 @@ describe('connection lifecycle', () => {
     expect(ctx.factory.sockets.length).toBe(count1);
   });
 
+  it('a second connect() on a live client changes nothing, even after a rename', async () => {
+    const ctx = await setup();
+    const sock = await connectAndWelcome(ctx);
+    const statuses: string[] = [];
+    ctx.client.subscribe({ onStatus: s => statuses.push(s) });
+    ctx.store._identity = { ...ctx.kp.identity, name: 'renamed' };
+    await Promise.all([ctx.client.connect(), ctx.client.connect()]);
+    expect(ctx.factory.sockets).toHaveLength(1);
+    expect(sock.closed).toBe(false);
+    expect(statuses).toEqual([]);
+    // Posts are still signed with the name this socket said hello with.
+    const posted = ctx.client.post('hi');
+    await waitFor(() => { expect(sentOfType(sock, 'post')).toHaveLength(1); });
+    const frame = sentOfType<{ id: string; ts: number; sig: string }>(sock, 'post')[0]!;
+    expect(frame.sig).toBe(await ctx.kp.signMsg(canonicalPost({ id: frame.id, ts: frame.ts, name: 'alice', text: 'hi' })));
+    sock.triggerMessageStr({ t: 'ack', id: frame.id });
+    expect(await posted).toEqual({ ok: true, id: frame.id });
+  });
+
+  it('a second connect() while reconnecting does not dial early or twice', async () => {
+    const ctx = await setup();
+    const sock = await connectAndWelcome(ctx);
+    sock.triggerClose();
+    await ctx.client.connect();
+    expect(ctx.factory.sockets).toHaveLength(1);
+    ctx.timers.tick(2_000);
+    expect(ctx.factory.sockets).toHaveLength(2);
+  });
+
   it('throws if no identity loaded', async () => {
     const ctx = await setup();
     ctx.store._identity = null;
@@ -252,6 +281,37 @@ describe('welcome backlog', () => {
     await connectAndWelcome(ctx, [old, a, a, disorder, b, future]);
     expect((await welcomeP).backlog.map(m => m.id)).toEqual([a.id, b.id]);
   });
+  it('reports messages deleted while disconnected, judging only the range the backlog covers', async () => {
+    const ctx = await setup();
+    const at = (age: number) => makeMsg(ctx.kp, { ts: ctx.now.value - age });
+    const reconnect = async (backlog: Msg[]): Promise<void> => {
+      ctx.factory.latest.triggerClose();
+      ctx.timers.tick(2_000);
+      ctx.factory.latest.triggerOpen();
+      const welcomed = awaitWelcome(ctx.client);
+      await waitFor(() => { expect(sentOfType(ctx.factory.latest, 'hello')).toHaveLength(1); });
+      ctx.factory.latest.triggerMessageStr(makeWelcomeFrame(ctx.kp, backlog));
+      await welcomed;
+    };
+    const deleted: string[] = [];
+    ctx.client.subscribe({ onDeleted: id => deleted.push(id) });
+    const [old, gone, kept] = [await at(9000), await at(5000), await at(4000)];
+    await connectAndWelcome(ctx, [old, gone, kept]);
+    expect(deleted).toEqual([]);
+
+    // A full backlog says nothing about messages older than its oldest entry.
+    const filler = await Promise.all(Array.from({ length: BACKLOG_SIZE - 1 }, (_, i) => at(3000 - i)));
+    const edge = await at(6000);
+    await reconnect([edge, ...filler.slice(1), kept].sort((a, b) => a.ts - b.ts));
+    expect(deleted).toEqual([gone.id]);
+
+    // A short backlog is everything the relay still has.
+    await reconnect([kept]);
+    expect(deleted).toContain(old.id);
+    expect(deleted).not.toContain(kept.id);
+    expect(new Set(deleted).size).toBe(deleted.length);
+  });
+
   it('delivers backlog in order, only verified messages', async () => {
     const ctx = await setup();
     const other = await makeKeyPair('bob');

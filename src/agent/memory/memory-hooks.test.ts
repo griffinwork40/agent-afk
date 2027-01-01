@@ -211,3 +211,13 @@ describe('createMemorySessionEndHook', () => {
     expect(startSession).not.toHaveBeenCalled();
   });
 });
+
+// ── ruleId (#3849) ───────────────────────────────────────────────────────────
+describe('createChildMemoryHotBlockHook — ruleId on block', () => {
+  it('block carries ruleId memory.subagent-hot-write', async () => {
+    const hook = createChildMemoryHotBlockHook();
+    const result = await hook(preToolCtx({ input: { target: 'hot' }, parentSessionId: 'parent-1', sessionId: 'child-1' }));
+    expect(result.decision).toBe('block');
+    expect(result.ruleId).toBe('memory.subagent-hot-write');
+  });
+});

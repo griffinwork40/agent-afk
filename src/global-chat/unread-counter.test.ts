@@ -98,6 +98,21 @@ describe('UnreadChatCounter', () => {
     counter.dispose();
   });
 
+  it('a deleted unread message lowers the count once; other deletions do nothing', () => {
+    const { client, emit } = makeClient();
+    const counter = new UnreadChatCounter(client);
+    const w = welcome(3);
+    emit('onWelcome', w);
+    emit('onDeleted', w.backlog[0]!.id);
+    emit('onDeleted', w.backlog[0]!.id);
+    emit('onDeleted', 'e'.repeat(32));
+    expect(counter.count).toBe(2);
+    counter.reset();
+    emit('onDeleted', w.backlog[1]!.id);
+    expect(counter.count).toBe(0);
+    counter.dispose();
+  });
+
   it('calls onChange on every count change', () => {
     const { client, emit } = makeClient();
     const onChange = vi.fn();

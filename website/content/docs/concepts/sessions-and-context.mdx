@@ -52,7 +52,7 @@ The CLI accepts a saved session name or ID, or a witness label or `latest` as wi
 
 Both commands use the same Markdown and self-contained HTML renderers. The default is Markdown under `$AFK_HOME/exports/<session>.md` (`~/.afk/exports/` when `AFK_HOME` is unset). The extension is not appended automatically; include it in `--out` when specifying a custom path. Explicit destination directories must already exist. Export files replace existing destinations atomically with owner-only permissions on POSIX systems.
 
-Exports contain the saved top-level turns, recorded tool arguments and results, and cost and tool summaries. Subagent conversations are nested under the `agent`, `skill`, or `compose` call that started them, at any depth. A subagent that cannot be matched to exactly one call is listed under **Subagent Sessions (unlinked)** instead; this happens for sessions recorded before nesting was supported, for calls in rewound turns, and when several calls share an id (including calls repeated in a continued subagent). Cost and tool summaries count top-level turns only. Exports are not full-fidelity journal backups: tool arguments are summarized and tool results may be truncated. Known secret patterns are redacted, but code, paths, command output, and other sensitive content can remain. Review the file before sharing.
+Exports contain the saved top-level turns, recorded tool arguments and results, and cost and tool summaries. Subagent conversations are nested under the `agent`, `skill`, or `compose` call that started them, at any depth. A subagent that cannot be matched to exactly one call is listed under **Subagent Sessions (unlinked)** instead; this happens for sessions recorded before nesting was supported, for calls in rewound turns, and when several calls share an id (including calls repeated in a continued subagent — a subagent resumed via `continuation_chain_id` carries forward the prior dispatch call ids into its journal). Cost and tool summaries count top-level turns only. Exports are not full-fidelity journal backups: tool arguments are summarized and tool results may be truncated. Known secret patterns are redacted, but code, paths, command output, and other sensitive content can remain. Review the file before sharing.
 
 ## What the journal preserves
 
@@ -89,6 +89,14 @@ Use `/compact` to reclaim context while keeping the current task, or `/clear` to
 Compaction summarizes older conversation and keeps recent turns. The default keep window is two fresh user turns. At sufficiently high context usage, it can shrink toward one turn so a short conversation containing large tool exchanges can still be summarized. Tool calls and their results stay paired. Empty or failed summaries do not replace the history.
 
 Automatic compaction uses the same machinery and is on by default for top-level sessions (the REPL, `afk chat`, Telegram, the daemon, the web UI, and ACP). It fires once the conversation fills 45% of the compaction budget that is left after the session's fixed footprint (the system prompt, tool definitions, and injected context, measured on the first turn). For example, a session that starts at 129k tokens against a 200k budget compacts at about 161k, not 90k. The trigger also accounts for the selected model's output headroom, so it is not universally a fixed percentage of the advertised context window. `/tokens` shows the current trigger as `compact at`. Subagents do not auto-compact, except when a resumed continuation carries a large history.
+
+Automatic compaction runs when you send your next message, so that message waits for it to finish before the model replies. In the REPL, the live progress line reads `compacting earlier turns · 4s` while it runs, with a clock counting up. Press Esc to cancel it: the message that was waiting is not sent to the model. When it finishes, a dim rule is left in the transcript:
+
+```text
+─── Earlier turns summarized · ~31k tokens freed · 6s ───
+```
+
+If only old tool results were cleared rather than a full summary, the rule reads `─── Cleared 12 old tool results · ~180 KB freed ───`. If the summary attempt fails, one line reads `Couldn't summarize earlier turns`. If compaction had nothing to do or was cancelled, nothing is shown. On a narrow terminal the rule drops details from the right rather than wrapping. On Telegram, the live preview shows that compaction is running. In the web UI, a notice row records each compaction that changed history or failed.
 
 Change the threshold with `autoCompact.threshold` (or `AFK_AUTO_COMPACT_THRESHOLD`) and turn it off with `autoCompact.enabled` (or `AFK_AUTO_COMPACT`). The environment wins over `afk.config.json`:
 

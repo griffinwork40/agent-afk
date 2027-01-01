@@ -23,7 +23,8 @@ import type {
   WireToolDef,
 } from '../types.js';
 import { annotateFastError } from '../query/turn-request.js';
-import { clampBreakpoints, getEffectiveMessagesTtl, isCacheEnabled, withMessagesBreakpoint } from '../cache-policy.js';
+import { clampBreakpoints, isCacheEnabled, withMessagesBreakpoint } from '../cache-policy.js';
+import { resolveRoundCacheTtl } from './round-request.cache.js';
 import { repairOrphanToolUses } from '../query/repair-orphan-tool-uses.js';
 import { emitSessionPhase } from '../../../trace/emit.js';
 import {
@@ -222,6 +223,7 @@ function extendOnThrottle(ttfb: { extend(ms: number): void }): (retryAfterMs: nu
  */
 async function* attemptSignatureRetry(
   input: RunTurnInput,
+  turn: TurnAccumulator,
   ttfbTimeoutMs: number,
   stallTimeoutMs: number,
   requestStartedAt: number,
@@ -259,7 +261,7 @@ async function* attemptSignatureRetry(
           // signature-retry connection so a re-send past the deadline surfaces
           // 'deadline' cleanly instead of sending a stale request.
           input.beforeTurnEnd?.shouldStopRound
-            ? async () => !!(await input.beforeTurnEnd!.shouldStopRound!(0, input.signal))
+            ? async () => !!(await input.beforeTurnEnd!.shouldStopRound!(turn.turnCostUsd, input.signal))
             : undefined,
         );
       }),
@@ -290,7 +292,7 @@ async function* handleSignatureRetry(
   messagesTtl: '5m' | '1h',
 ): AsyncGenerator<ProviderEvent, OpenRoundTransport | { kind: 'terminated' } | null, void> {
   try {
-    const hit = yield* attemptSignatureRetry(input, ttfbTimeoutMs, stallTimeoutMs, requestStartedAt, request, messagesTtl);
+    const hit = yield* attemptSignatureRetry(input, turn, ttfbTimeoutMs, stallTimeoutMs, requestStartedAt, request, messagesTtl);
     if (hit !== null || !input.signal.aborted) return hit;
     request?.end('aborted');
   } catch (err) {
@@ -426,8 +428,16 @@ export async function* openRound({
   // The TTL is chosen from the age of the PREVIOUS request's cache write
   // (`turn.lastRequestStartedAt`, read before this request overwrites it), so a
   // slow stream + tool round that outlived the 5m window upgrades to 1h (#5415).
-  const messagesTtl = getEffectiveMessagesTtl(input.subagentId !== undefined, turn.lastRequestStartedAt);
-  const messagesForRequest = isCacheEnabled({ baseUrl: input.baseUrl })
+  // See resolveRoundCacheTtl for the retry-ttfb / gap-clock invariant (#6062).
+  const cacheOn = isCacheEnabled({ baseUrl: input.baseUrl });
+  const messagesTtl = resolveRoundCacheTtl(
+    input.subagentId !== undefined,
+    turn.lastRequestStartedAt,
+    input.traceWriter,
+    input.model,
+    cacheOn,
+  );
+  const messagesForRequest = cacheOn
     ? withMessagesBreakpoint(input.messages, messagesTtl)
     : input.messages;
 

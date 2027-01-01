@@ -278,7 +278,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
       this._currentPermissionMode = mode;
     };
     if (this.providerOpts.mcpManager !== undefined) buildOpts.mcpManager = this.providerOpts.mcpManager;
-    // Fast mode: top-level only (forks are built without a controller in tools/nesting.ts).
+    // Fast mode: top-level only (forks are built without a controller in tools/nesting.route-provider.ts).
     if (this.providerOpts.fastModeController !== undefined && (config.depth ?? 0) === 0) buildOpts.fastTier = { controller: this.providerOpts.fastModeController, hasCustomEndpoint: isCustomOpenAIEndpoint(config.openaiBaseUrl ?? this.providerOpts.baseURL) };
 
     // Phase 2 — Presence file lifecycle (top-level CLI sessions only). Non-CLI
@@ -366,7 +366,8 @@ export class OpenAICompatibleProvider implements ModelProvider {
     // Workspace tool: workspace_publish (per-session, ephemeral — no readOnly gate).
     // Skipped when workspace is disabled (AFK_WORKSPACE_DISABLED=1).
     if (this.workspaceStore !== undefined) {
-      for (const [n, h] of createWorkspaceHandlers(this.workspaceStore, opts.sessionId ?? '', opts.subagentId)) handlers.set(n, h);
+      const wsOpts = this.providerOpts.isGroundStateSession ? { groundStateSession: true } : undefined;
+      for (const [n, h] of createWorkspaceHandlers(this.workspaceStore, opts.sessionId ?? '', opts.subagentId, wsOpts)) handlers.set(n, h);
       if (this.providerOpts.subscribeHandler !== undefined) handlers.set('workspace_subscribe', this.providerOpts.subscribeHandler);
     }
     // State store tools: state_get, state_put, state_delete, state_query.

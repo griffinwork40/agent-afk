@@ -114,6 +114,17 @@ describe('splitLongMessage', () => {
       expect(result.join('')).toBe(text);
     }
   );
+
+  test('returns every character when text spans more than 10 chunks (no global cap)', () => {
+    // Regression: the PR added a MAX_CHUNKS=10 cap inside splitLongMessage,
+    // which silently truncated any bot reply longer than ~40 KB.
+    // splitLongMessage must be lossless regardless of chunk count.
+    const text = 'x'.repeat(4096 * 12); // 12 chunks worth
+    const result = splitLongMessage(text);
+    expect(result.length).toBeGreaterThan(10);
+    expect(result.join('')).toBe(text);
+    expect(result.every(chunk => chunk.length <= 4096)).toBe(true);
+  });
 });
 
 describe('markdownToTelegramHtml', () => {

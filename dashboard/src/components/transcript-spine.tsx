@@ -24,7 +24,7 @@ import { isAttentionNotice } from '@/lib/notice-classifier';
 const EXECUTION_KINDS = new Set(['tool', 'subagent', 'notice']);
 function isExecutionItem(item: TranscriptItem): boolean {
   return EXECUTION_KINDS.has(item.kind)
-    && !(item.kind === 'notice' && item.noticeKind === 'model-fallback')
+    && !(item.kind === 'notice' && (item.noticeKind === 'model-fallback' || item.noticeKind === 'compaction'))
     && !isAttentionNotice(item);
 }
 

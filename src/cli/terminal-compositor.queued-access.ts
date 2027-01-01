@@ -23,6 +23,7 @@ export interface QueuedAccessHost {
   queued: boolean;
   postEscCoalesce: boolean;
   postEscPayload: SubmissionPayload | null;
+  readonly onInputCleared?: () => void;
   repaint(): void;
 }
 
@@ -119,6 +120,7 @@ export function dropQueued(self: QueuedAccessHost, snapshot: QueuedSnapshot): nu
     self.postEscPayload = null;
   }
   self.repaint();
+  if (!self.queued) self.onInputCleared?.();
   return dropped;
 }
 

@@ -6,6 +6,11 @@ import type {
   BackgroundJob,
   BackgroundRegistryEvents,
 } from '../agent/background-registry.js';
+import type {
+  ProcessJobRegistry,
+  ProcessJobSnapshot,
+  ProcessJobRegistryEvents,
+} from '../agent/shell-jobs/process-jobs.js';
 import { __flushResizeBusForTests } from './terminal-size.js';
 import { CURSOR_SAVE, CURSOR_RESTORE } from './cup-frame-renderer.escapes.js';
 
@@ -43,6 +48,7 @@ function makeJob(id: string, status: BackgroundJob['status'] = 'running'): Backg
     subagentId: `subagent-${id}`,
     label: `agent-${id}`,
     model: 'claude-3-5-haiku-20241022',
+    provenance: 'model',
     status,
     startedAt: Date.now(),
     result: undefined,
@@ -274,6 +280,7 @@ describe('BackgroundStatusBar', () => {
       subagentId: 'sub-x',
       label: 'analyze logs',
       model: 'claude-sonnet',
+      provenance: 'model',
       status: 'running',
       startedAt: Date.now() - 3000,
       result: undefined,
@@ -779,5 +786,360 @@ describe('BackgroundStatusBar — AFK_PLAIN_OUTPUT full render opt-out', () => {
     expect(rowHandler).toHaveBeenCalledWith(1);
     expect(writeFn).toHaveBeenCalled();
     bar.stop();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Process-job (proc-N) status-bar tests — issue #5818 option 1
+// ---------------------------------------------------------------------------
+
+/**
+ * Minimal fake ProcessJobRegistry. Extends EventEmitter with the same typed
+ * events as the real class so subscription wiring is exercised correctly.
+ * list() returns the jobs array so repaint() can read running entries.
+ */
+class FakeProcessJobRegistry
+  extends EventEmitter<ProcessJobRegistryEvents>
+  implements Pick<ProcessJobRegistry, 'list'>
+{
+  private jobs: ProcessJobSnapshot[] = [];
+
+  list(): readonly ProcessJobSnapshot[] {
+    return this.jobs;
+  }
+
+  addRunning(job: ProcessJobSnapshot): void {
+    this.jobs.push(job);
+  }
+
+  fireStarted(job: ProcessJobSnapshot): void {
+    this.jobs.push(job);
+    this.emit('started', job);
+  }
+
+  fireSettled(job: ProcessJobSnapshot): void {
+    const idx = this.jobs.findIndex((j) => j.id === job.id);
+    if (idx >= 0) this.jobs[idx] = job;
+    this.emit('settled', job);
+  }
+}
+
+function makeProcessJob(
+  id: string,
+  status: ProcessJobSnapshot['status'] = 'running',
+  overrides: Partial<ProcessJobSnapshot> = {},
+): ProcessJobSnapshot {
+  return {
+    id,
+    command: `echo ${id}`,
+    pid: undefined,
+    startedAt: Date.now() - 5000,
+    status,
+    logPath: `/tmp/${id}.log`,
+    maxRuntimeMs: 7200000,
+    bytes: 1024,
+    ...overrides,
+  };
+}
+
+describe('BackgroundStatusBar — process jobs (issue #5818 option 1)', () => {
+  // -------------------------------------------------------------------------
+  // P1. A running proc-N job appears as its own row in the bar.
+  // -------------------------------------------------------------------------
+  it('shows a running process job as a row', () => {
+    const mockStream: NodeJS.WriteStream = {
+      columns: 80, rows: 24, isTTY: true, write: vi.fn(),
+    } as unknown as NodeJS.WriteStream;
+    const processJobs = new FakeProcessJobRegistry();
+    const bar = new BackgroundStatusBar(undefined, {
+      stream: mockStream,
+      throttleMs: 0,
+      processJobs: processJobs as unknown as ProcessJobRegistry,
+    });
+    const rowHandler = vi.fn();
+    bar.setRowCountChangeHandler(rowHandler);
+    bar.start();
+
+    // Add a running job and trigger a repaint via settled (removes job from list
+    // but spinner already fires repaint; we seed first then force via settled
+    // of a phantom to trigger the repaint path with the job still running).
+    const job = makeProcessJob('proc-1');
+    processJobs.addRunning(job);
+
+    // Directly call redraw() to trigger a repaint with the job in the list.
+    bar.redraw();
+
+    expect(rowHandler).toHaveBeenCalledWith(1);
+
+    const writes = (mockStream.write as ReturnType<typeof vi.fn>).mock.calls
+      .map((c: unknown[]) => String(c[0]))
+      .join('');
+    // Job id must appear; output text must not.
+    expect(writes).toContain('proc-1');
+
+    bar.stop();
+  });
+
+  // -------------------------------------------------------------------------
+  // P2. Row is removed when the process job settles.
+  // -------------------------------------------------------------------------
+  it('removes process job row on settled event', () => {
+    const mockStream: NodeJS.WriteStream = {
+      columns: 80, rows: 24, isTTY: true, write: vi.fn(),
+    } as unknown as NodeJS.WriteStream;
+    const processJobs = new FakeProcessJobRegistry();
+    const bar = new BackgroundStatusBar(undefined, {
+      stream: mockStream,
+      throttleMs: 0,
+      processJobs: processJobs as unknown as ProcessJobRegistry,
+    });
+    const rowHandler = vi.fn();
+    bar.setRowCountChangeHandler(rowHandler);
+    bar.start();
+
+    const job = makeProcessJob('proc-1');
+    processJobs.addRunning(job);
+    bar.redraw();
+    expect(rowHandler).toHaveBeenCalledWith(1);
+
+    // Settle the job: update the list entry and emit settled.
+    const settled: ProcessJobSnapshot = { ...job, status: 'completed', endedAt: Date.now() };
+    processJobs.fireSettled(settled);
+    expect(rowHandler).toHaveBeenLastCalledWith(0);
+
+    bar.stop();
+  });
+
+  // -------------------------------------------------------------------------
+  // P3. Multiple process jobs each get their own row.
+  // -------------------------------------------------------------------------
+  it('shows multiple running process jobs as separate rows', () => {
+    const mockStream: NodeJS.WriteStream = {
+      columns: 80, rows: 24, isTTY: true, write: vi.fn(),
+    } as unknown as NodeJS.WriteStream;
+    const processJobs = new FakeProcessJobRegistry();
+    const bar = new BackgroundStatusBar(undefined, {
+      stream: mockStream,
+      throttleMs: 0,
+      processJobs: processJobs as unknown as ProcessJobRegistry,
+    });
+    const rowHandler = vi.fn();
+    bar.setRowCountChangeHandler(rowHandler);
+    bar.start();
+
+    processJobs.addRunning(makeProcessJob('proc-1'));
+    processJobs.addRunning(makeProcessJob('proc-2'));
+    bar.redraw();
+
+    expect(rowHandler).toHaveBeenLastCalledWith(2);
+
+    bar.stop();
+  });
+
+  // -------------------------------------------------------------------------
+  // P4. Process jobs and subagent jobs are shown together.
+  // -------------------------------------------------------------------------
+  it('shows process jobs and subagent jobs together', () => {
+    const mockStream: NodeJS.WriteStream = {
+      columns: 80, rows: 24, isTTY: true, write: vi.fn(),
+    } as unknown as NodeJS.WriteStream;
+
+    // Build a minimal fake subagent registry inline.
+    class LocalFakeAgentRegistry
+      extends EventEmitter<BackgroundRegistryEvents>
+      implements Pick<BackgroundAgentRegistry, 'list'>
+    {
+      private jobs: BackgroundJob[] = [];
+      list(): readonly BackgroundJob[] { return this.jobs; }
+      add(job: BackgroundJob): void { this.jobs.push(job); }
+    }
+    const agentRegistry = new LocalFakeAgentRegistry();
+    const processJobs = new FakeProcessJobRegistry();
+
+    const bar = new BackgroundStatusBar(agentRegistry as unknown as BackgroundAgentRegistry, {
+      stream: mockStream,
+      throttleMs: 0,
+      processJobs: processJobs as unknown as ProcessJobRegistry,
+    });
+    const rowHandler = vi.fn();
+    bar.setRowCountChangeHandler(rowHandler);
+    bar.start();
+
+    agentRegistry.add({
+      jobId: 'bg-1', subagentId: 'sub-1', label: 'agent-task',
+      model: 'claude-3-5-haiku-20241022', provenance: 'model', status: 'running',
+      startedAt: Date.now(), result: undefined, endedAt: undefined,
+    });
+    processJobs.addRunning(makeProcessJob('proc-1'));
+    bar.redraw();
+
+    // 1 subagent + 1 process = 2 rows total.
+    expect(rowHandler).toHaveBeenLastCalledWith(2);
+
+    bar.stop();
+  });
+
+  // -------------------------------------------------------------------------
+  // P5. formatProcessLine shows id, elapsed, bytes — never command or output.
+  // -------------------------------------------------------------------------
+  it('formatProcessLine shows id and elapsed, never command text', () => {
+    const bar = new BackgroundStatusBar(undefined, {
+      stream: { columns: 80, rows: 24, isTTY: true } as NodeJS.WriteStream,
+    });
+    const job = makeProcessJob('proc-42', 'running', {
+      startedAt: Date.now() - 10000,
+      bytes: 2048,
+      command: 'SECRET_COMMAND --do-something',
+    });
+
+    const line = bar.formatProcessLine(job);
+    // Job id must appear.
+    expect(line).toContain('proc-42');
+    // Elapsed time (10 seconds).
+    expect(line).toMatch(/10s/);
+    // Command text must NOT appear — it is attacker-influenceable.
+    expect(line).not.toContain('SECRET_COMMAND');
+  });
+
+  // -------------------------------------------------------------------------
+  // P6. Narrow terminal (< 30 cols): bytes field shed, id still shown.
+  // -------------------------------------------------------------------------
+  it('formatProcessLine sheds bytes field on narrow terminal', () => {
+    const bar = new BackgroundStatusBar(undefined, {
+      stream: { columns: 20, rows: 24, isTTY: true } as NodeJS.WriteStream,
+    });
+    const job = makeProcessJob('proc-1', 'running', {
+      startedAt: Date.now() - 5000,
+      bytes: 1024 * 100,
+    });
+
+    const line = bar.formatProcessLine(job);
+    // Id must always appear.
+    expect(line).toContain('proc-1');
+    // On a 20-col terminal maxW = 18 (< 30) → no bytes field.
+    // The bytes format '100KB' or similar must not appear.
+    expect(line).not.toMatch(/\d+KB|\d+MB/);
+  });
+
+  // -------------------------------------------------------------------------
+  // P7. stop() unsubscribes process registry — settled after stop does nothing.
+  // -------------------------------------------------------------------------
+  it('stop() unsubscribes processJobs settled — events after stop are ignored', () => {
+    const mockStream: NodeJS.WriteStream = {
+      columns: 80, rows: 24, isTTY: true, write: vi.fn(),
+    } as unknown as NodeJS.WriteStream;
+    const processJobs = new FakeProcessJobRegistry();
+    const bar = new BackgroundStatusBar(undefined, {
+      stream: mockStream,
+      throttleMs: 0,
+      processJobs: processJobs as unknown as ProcessJobRegistry,
+    });
+    const rowHandler = vi.fn();
+    bar.setRowCountChangeHandler(rowHandler);
+    bar.start();
+
+    const job = makeProcessJob('proc-1');
+    processJobs.addRunning(job);
+    bar.redraw();
+    expect(rowHandler).toHaveBeenCalledWith(1);
+
+    bar.stop();
+    rowHandler.mockClear();
+
+    // Fire settled after stop — must be ignored.
+    processJobs.fireSettled({ ...job, status: 'completed', endedAt: Date.now() });
+    expect(rowHandler).not.toHaveBeenCalled();
+  });
+
+  // -------------------------------------------------------------------------
+  // P9. Regression: first proc-N job appears without an explicit redraw().
+  //     Before the fix: ProcessJobRegistry had no 'started' event, so the bar
+  //     subscribed only to 'settled'.  With rowCount === 0 the spinner guard
+  //     (`if (this.rowCount > 0)`) suppressed every tick repaint, leaving a
+  //     lone first proc-N job invisible until an unrelated redraw or resize.
+  //     After the fix: 'started' fires scheduleRepaint() unconditionally, so
+  //     the row appears as soon as the job starts.
+  // -------------------------------------------------------------------------
+  it('first proc-N job appears without calling redraw() (regression #5818)', () => {
+    const mockStream: NodeJS.WriteStream = {
+      columns: 80, rows: 24, isTTY: true, write: vi.fn(),
+    } as unknown as NodeJS.WriteStream;
+    const processJobs = new FakeProcessJobRegistry();
+    const bar = new BackgroundStatusBar(undefined, {
+      stream: mockStream,
+      throttleMs: 0,
+      processJobs: processJobs as unknown as ProcessJobRegistry,
+    });
+    const rowHandler = vi.fn();
+    bar.setRowCountChangeHandler(rowHandler);
+    bar.start();
+
+    // rowCount is 0 here — no prior jobs, no redraw() call.
+    // fireStarted() adds the job to list() then emits 'started', triggering
+    // scheduleRepaint() → repaint(), which must discover the new row.
+    processJobs.fireStarted(makeProcessJob('proc-1'));
+
+    // The row handler must have fired with 1 — without the fix it stays at 0.
+    expect(rowHandler).toHaveBeenCalledWith(1);
+    // The terminal must have received output.
+    expect((mockStream.write as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(0);
+
+    bar.stop();
+  });
+
+  // -------------------------------------------------------------------------
+  // P10. Regression: redraw() runs after ordinary transcript scrolls and
+  //      stamps lastRepaint even with zero rows, so a job starting inside the
+  //      throttle window had its 'started' event dropped with no later retry.
+  // -------------------------------------------------------------------------
+  it('first proc-N job appears when it starts inside the throttle window of an empty redraw', () => {
+    const mockStream: NodeJS.WriteStream = {
+      columns: 80, rows: 24, isTTY: true, write: vi.fn(),
+    } as unknown as NodeJS.WriteStream;
+    const processJobs = new FakeProcessJobRegistry();
+    const bar = new BackgroundStatusBar(undefined, {
+      stream: mockStream,
+      throttleMs: 200,
+      processJobs: processJobs as unknown as ProcessJobRegistry,
+    });
+    const rowHandler = vi.fn();
+    bar.setRowCountChangeHandler(rowHandler);
+    bar.start();
+    bar.redraw(); // empty footer: paints nothing, but opens the throttle window
+
+    processJobs.fireStarted(makeProcessJob('proc-1'));
+
+    expect(rowHandler).toHaveBeenCalledWith(1);
+    bar.stop();
+  });
+
+  // -------------------------------------------------------------------------
+  // P8. No timer leak: stop() clears spinner interval — no writes after stop.
+  // -------------------------------------------------------------------------
+  it('stop() clears spinner — no writes after stop even with running jobs', () => {
+    vi.useFakeTimers();
+    const mockStream: NodeJS.WriteStream = {
+      columns: 80, rows: 24, isTTY: true, write: vi.fn(),
+    } as unknown as NodeJS.WriteStream;
+    const processJobs = new FakeProcessJobRegistry();
+    const bar = new BackgroundStatusBar(undefined, {
+      stream: mockStream,
+      throttleMs: 100,
+      processJobs: processJobs as unknown as ProcessJobRegistry,
+    });
+    bar.start();
+
+    processJobs.addRunning(makeProcessJob('proc-1'));
+    bar.redraw();
+
+    bar.stop();
+    // Clear writes produced by stop()'s clearRows() call.
+    (mockStream.write as ReturnType<typeof vi.fn>).mockClear();
+
+    // Advance past the spinner interval — must produce no writes after stop.
+    vi.advanceTimersByTime(500);
+    expect((mockStream.write as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0);
+
+    vi.useRealTimers();
   });
 });

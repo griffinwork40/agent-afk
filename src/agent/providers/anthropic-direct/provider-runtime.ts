@@ -136,6 +136,11 @@ export class AnthropicDirectProvider implements ModelProvider {
   private readonly readOnlyBash: boolean;
   /** When true, working-tree-destructive git commands are blocked (all children). */
   private readonly blockDestructiveGit: boolean;
+  /**
+   * When true, every `workspace_publish` call from this session prepends the
+   * ground-state unverified prefix to the stored content (#5013 item 4).
+   */
+  private readonly isGroundStateSession: boolean;
   /** When set, MCP tools are merged into `schemas` + dispatcher handlers per query. */
   private readonly mcpManager: import('../../mcp/index.js').McpManager | undefined;
   /** In-process custom tools registered by the library consumer. */
@@ -220,7 +225,7 @@ export class AnthropicDirectProvider implements ModelProvider {
     this.subagentExecutor = opts.subagentExecutor;
     this.composeExecutor = opts.composeExecutor;
     // Invariant: the default must be a NON-interactive surface. Every forked
-    // child's provider is constructed without `surface` (tools/nesting.ts and
+    // child's provider is constructed without `surface` (tools/nesting.*.ts and
     // providers/index.ts pass only permissions/executors), and this value is
     // what gates the overload pause (`resolveOverloadPauseCeilingMs` via
     // index.ts → query.ts → retry-layer.ts). Defaulting to 'cli' gave headless
@@ -234,6 +239,7 @@ export class AnthropicDirectProvider implements ModelProvider {
     this.readOnlyState = opts.readOnlyState === true;
     this.readOnlyBash = opts.readOnlyBash === true;
     this.blockDestructiveGit = opts.blockDestructiveGit === true;
+    this.isGroundStateSession = opts.isGroundStateSession === true;
     this.customTools = opts.customTools ?? [];
     this.fastModeController = opts.fastModeController;
     this.mcpManager = opts.mcpManager;
@@ -274,6 +280,7 @@ export class AnthropicDirectProvider implements ModelProvider {
         readOnlyState: this.readOnlyState,
         readOnlyBash: this.readOnlyBash,
         blockDestructiveGit: this.blockDestructiveGit,
+        isGroundStateSession: this.isGroundStateSession,
         customTools: this.customTools,
         mcpManager: this.mcpManager,
         schemas: this.schemas,

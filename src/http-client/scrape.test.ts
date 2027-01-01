@@ -184,28 +184,39 @@ describe('scrapeToMarkdown — graceful degradation', () => {
     // must not produce the "Playwright package not installed" or
     // "Playwright chromium binary not installed" labels — scrape.ts labels only
     // when isPlaywrightMissing / isChromiumBinaryMissing match.
-    // Here fetch succeeds (thin content), so the scrape layer degrades gracefully
-    // and returns the thin content without throwing any Playwright-related error.
-    const fetchFn = vi.fn(async () => makeResponse({ contentType: 'text/html', body: SHELL_HTML }));
+    //
+    // Fetch returns HTTP 403 with no body so `fetched` is null and the scraper
+    // is forced to throw through the render-failure label path (scrape.ts:329-332).
+    // That is the only code path that can attach a Playwright label; without a
+    // fetch fallback the scraper must reject, and the rejection must NOT carry a
+    // Playwright label because `isPlaywrightMissing` requires the word "playwright"
+    // in the error message, which the `sharp` error does not contain.
+    const fetchFn = vi.fn(async () =>
+      makeResponse({ status: 403, contentType: 'text/html', body: '' }),
+    );
     const renderFn = vi.fn<RenderFn>(async () => {
       throw new Error("Cannot find package 'sharp' imported from /node_modules/some-renderer/index.js");
     });
 
-    const out = await scrapeToMarkdown('https://example.com/a', {
-      fetchFn: fetchFn as unknown as typeof fetch,
-      renderFn,
-      timeoutMs: 5000,
-      signal: freshSignal(),
-      lookupFn: publicLookup,
+    await expect(
+      scrapeToMarkdown('https://example.com/a', {
+        fetchFn: fetchFn as unknown as typeof fetch,
+        renderFn,
+        timeoutMs: 5000,
+        signal: freshSignal(),
+        lookupFn: publicLookup,
+      }),
+    ).rejects.toSatisfy((err: unknown) => {
+      if (!(err instanceof Error)) return false;
+      const msg = err.message;
+      // Must reject (both paths failed) but must NOT carry a Playwright label.
+      return !msg.includes('Playwright package not installed') &&
+             !msg.includes('Playwright chromium binary not installed') &&
+             !/playwright/i.test(msg);
     });
 
-    // Render was attempted (thin fetch triggered escalation) but failed.
+    // Render was invoked (fetch failed so escalation fired immediately).
     expect(renderFn).toHaveBeenCalledOnce();
-    // The scrape layer degrades to the thin fetched content — no throw.
-    expect(out.usedRender).toBe(false);
-    expect(out.diagnostics?.render).toBe('failed');
-    // The thin fetched content is returned, not a Playwright error.
-    expect(out.markdown).toContain('Loading');
   });
 });
 

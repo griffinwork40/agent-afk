@@ -16,12 +16,14 @@ vi.mock('./acp.translate.js', () => ({
   createTranslatorState: vi.fn(() => ({ tools: new Map(), cancelled: false })),
   translateOutputEvent: vi.fn((ev: { __acp?: SessionUpdate[] }) => ev.__acp ?? []),
   finishTurn: vi.fn(() => ({ updates: [], stopReason: 'end_turn' })),
+  clearTurnTitle: vi.fn(),
 }));
 vi.mock('./acp.session-load.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('./acp.session-load.js')>(), loadAcpSession: vi.fn(), replayHistory: vi.fn(),
 }));
 
 import { exitAfterServer, readMaxWriteQueue, runAcpServer, type AcpServerOptions } from './acp.server.js';
+import { waitFor } from '../../__test-utils__/wait-for.js';
 import * as acpSession from './acp.session.js';
 import * as translate from './acp.translate.js';
 import * as sessionLoad from './acp.session-load.js';
@@ -656,6 +658,73 @@ describe('ACP server — write queue cap (issue #5190 item 2)', () => {
     expect(stallLogs.length).toBe(1);
     expect(resumeLogs.length).toBe(1);
     expect(h.frames).toHaveLength(10);
+  });
+});
+
+describe('ACP server — output error unblocks drain waiters (issue #5659 item a)', () => {
+  it('wakeDrainWaiters is called on output error: stalled waiters unblock and server exits', async () => {
+    // Strategy: use a custom output stream whose write() never drains, so
+    // queueDepth stays at the cap and the second request parks in drainWaiters.
+    // Destroying the output triggers onOutputError → wakeDrainWaiters, which
+    // resolves the parked promise and lets the server exit cleanly.
+    const input = new PassThrough();
+    const { Writable } = await import('node:stream');
+    // A Writable that accepts data but never calls the write callback, keeping
+    // every write "in flight" so queueDepth never decrements via onWriteSettled.
+    let writeCount = 0;
+    const neverDrains = new Writable({
+      write(_chunk, _enc, _cb) { writeCount++; /* intentionally never call _cb */ },
+    });
+    const logs: string[] = [];
+
+    const done = runAcpServer({
+      model: 'sonnet', maxTurns: 10, input, output: neverDrains, cancelGraceMs: 20,
+      shutdownDeadlineMs: 200,
+      log: (l) => { logs.push(l); },
+      maxWriteQueue: 1,
+    });
+
+    // Send init — the response write is queued but never drained (queueDepth=1).
+    input.write(JSON.stringify(req(1, 'initialize', { protocolVersion: 1 })) + '\n');
+
+    // Poll until the write has been attempted (init response queued).
+    await waitFor(() => { expect(writeCount).toBeGreaterThanOrEqual(1); });
+
+    // Send a second request — queueDepth is at cap=1, so this parks in drainWaiters.
+    input.write(JSON.stringify(newSession()) + '\n');
+
+    // Poll until the second request has been received by the server (it will
+    // block in waitForQueueCapacity, so we detect it via the backpressure log).
+    await waitFor(() => {
+      expect(logs.some((l) => l.includes('write queue full') || l.includes('backpressure'))).toBe(true);
+    });
+
+    // Destroy the output — onOutputError fires, calls wakeDrainWaiters, and
+    // also destroys input so the for-await loop exits.
+    neverDrains.destroy(new Error('EPIPE'));
+
+    // The server must resolve. If wakeDrainWaiters did NOT fire, the parked
+    // waiter in drainWaiters never resolves and waitFor times out.
+    await waitFor(() => done);
+  });
+});
+
+describe('ACP server — admission with MAX_SESSIONS=0 (issue #5659 item b)', () => {
+  it('AFK_ACP_MAX_SESSIONS=0 disables the session cap: all session/new calls succeed', async () => {
+    vi.stubEnv('AFK_ACP_MAX_SESSIONS', '0');
+    try {
+      // With max=0 (no limit) even N rapid session/new calls must all succeed;
+      // none should receive -32003 Resource exhausted.
+      const { out } = await seq([init, newSession(2), newSession(3), newSession(4)]);
+      expect(out[0]!.result).toBeDefined();
+      for (let i = 1; i <= 3; i++) {
+        expect(out[i]!.result).toEqual({ sessionId: FIXTURE_ID });
+        expect(out[i]!.error).toBeUndefined();
+      }
+      expect(out.map((r) => r.error?.code)).not.toContain(-32003);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

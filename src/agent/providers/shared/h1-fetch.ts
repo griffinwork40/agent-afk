@@ -47,6 +47,7 @@
 
 import { Agent, fetch as undiciFetch } from 'undici';
 import type { RequestInfo as UndiciRequestInfo, RequestInit as UndiciRequestInit } from 'undici';
+import { connectAttemptTimeoutMs } from './connect-attempt-timeout.js';
 
 /**
  * A shared undici `Agent` with `allowH2: false`.  Module-scope singleton so
@@ -58,8 +59,26 @@ import type { RequestInfo as UndiciRequestInfo, RequestInit as UndiciRequestInit
  * `dispatcher` from within the egress-guard or web-scrape paths.  Those paths
  * carry their OWN Agent with a connect-time DNS lookup that enforces the SSRF
  * guard; mixing the two Agents would silently drop that guard.
+ *
+ * Invariant: built on first use, not at import. The CLI loads `afk.env` after
+ * its imports have run, so an import-time read would miss the
+ * `AFK_CONNECT_ATTEMPT_TIMEOUT_MS` override.
+ *
+ * The per-address limit goes on this Agent rather than through
+ * `net.setDefaultAutoSelectFamilyAttemptTimeout`, which would also change the
+ * egress guard, MCP and every other socket in the process.
  */
-const h1Agent = new Agent({ allowH2: false });
+let h1Agent: Agent | undefined;
+function getH1Agent(): Agent {
+  if (h1Agent === undefined) {
+    const attemptMs = connectAttemptTimeoutMs();
+    h1Agent = new Agent({
+      allowH2: false,
+      ...(attemptMs === undefined ? {} : { connect: { autoSelectFamilyAttemptTimeout: attemptMs } }),
+    });
+  }
+  return h1Agent;
+}
 
 /**
  * A `fetch`-compatible function that forces HTTP/1.1 on every request by
@@ -103,6 +122,6 @@ export const h1ModelFetch: typeof fetch = (
   //   so they survive future SDK / undici type changes: if the shapes diverge
   //   enough to break the cast, tsc will error here and force a conscious fix
   //   rather than silently compiling.
-  const undiciInit: UndiciRequestInit = { ...(init as UndiciRequestInit), dispatcher: h1Agent };
+  const undiciInit: UndiciRequestInit = { ...(init as UndiciRequestInit), dispatcher: getH1Agent() };
   return undiciFetch(input as UndiciRequestInfo, undiciInit) as unknown as Promise<Response>;
 };

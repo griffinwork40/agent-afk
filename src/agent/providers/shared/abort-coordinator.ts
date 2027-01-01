@@ -75,6 +75,13 @@ export class AbortCoordinator {
    */
   private pendingReason: AbortReason | null = null;
 
+  /** Number of {@link requestAbort} calls so far; see {@link takeRequestsSince}. */
+  private requests = 0;
+
+  get requestCount(): number {
+    return this.requests;
+  }
+
   /**
    * Resolved exactly once by `markClosed()`. The outer loop races this
    * against `promptStream.next()` so `close()` unblocks a pending pull
@@ -133,12 +140,27 @@ export class AbortCoordinator {
    * reason on the same signal.
    */
   requestAbort(reason: AbortReason): void {
+    this.requests++;
     const controller = this.current;
     if (controller && !controller.signal.aborted) {
       controller.abort(reason);
       return;
     }
     this.pendingReason = reason;
+  }
+
+  /**
+   * True when an abort was requested after `mark` (an earlier
+   * {@link requestCount}). For work between turns that opens and clears scopes
+   * of its own (auto-compaction): the scope that took the abort is gone
+   * afterwards, so the turn waiting behind that work would never see it
+   * (#6142). The caller takes the abort over, so a reason still parked is
+   * dropped and cannot also abort a later turn.
+   */
+  takeRequestsSince(mark: number): boolean {
+    if (this.requests === mark) return false;
+    this.pendingReason = null;
+    return true;
   }
 
   /**

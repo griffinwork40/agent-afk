@@ -299,6 +299,11 @@ export type SessionPhaseName =
   //   `bytes`. PURE OBSERVABILITY — never alters control flow.
   | 'background_process_started'
   | 'background_process_settled'
+  // An idle REPL prompt held back an auto-resume because the user had input in
+  // it. Once per hold (again only if another source joins); the wake is retried
+  // when the prompt empties. metadata: `reason` ('draft' | 'queued_submission')
+  // and `sources` ('background', 'peer' or 'background,peer'). No prompt text.
+  | 'auto_resume_suppressed'
   // Bounded compose node replay eligibility and actual redispatch. No control-flow effects.
   | 'compose_recovery_decision'
   // Executor-backed tools (`agent`, `skill`) stripped from a named compose-node
@@ -423,19 +428,28 @@ export type SessionPhaseName =
   // `metadata.receivedKind`: serialised kind value (unexpected-kind only).
   // PURE OBSERVABILITY — the rotation result already determined control flow.
   | 'closed_router_rotate'
-  // Abandoned-turn drain timed out waiting for a settling turn to end (R1.7,
-  // Refs #5174). Emitted from `ProviderTurns.drain()` when the
-  // `SETTLE_DRAIN_TIMEOUT_MS` race fires before `turn.ended` resolves, i.e.
-  // the provider never yielded a terminal after interrupt. The stuck turn is
-  // force-ended so the waiting send can proceed. `durationMs` is the timeout
-  // value that fired. PURE OBSERVABILITY.
+  // A send's wait behind an earlier provider turn ran out of time (R1.7,
+  // Refs #5174, #6142). Emitted from `ProviderTurns.drain()` at most twice per
+  // send: after `SETTLE_DRAIN_TIMEOUT_MS`, when the user is told that the
+  // message is waiting, and at `SETTLE_WAIT_LIMIT_MS`, when it is refused. The
+  // earlier turn is not ended. `durationMs` is the length of the wait that
+  // expired. PURE OBSERVABILITY.
   | 'drain_timeout'
   // Abandoned-turn settlement ended on a provider-level error (R1.7,
   // Refs #5174). Emitted from `settleAbandonedTurn()` when the settlement
   // catch block fires, carrying the error message in `metadata.error`.
   // The send waiting behind this turn is not affected — settlement always
   // resolves, never rejects. PURE OBSERVABILITY.
-  | 'settle_error';
+  | 'settle_error'
+  // Gap-triggered cache-TTL upgrade (#6062). Emitted fire-and-forget from
+  // `openRound` when the inter-round gap exceeds LONG_INTER_ROUND_THRESHOLD_MS
+  // and the messages breakpoint is upgraded from '5m' to '1h' for the current
+  // request. Only emitted when the TTL actually changes — i.e. the upgrade
+  // happens (forked child, no explicit operator override, gap ≥ threshold).
+  // `metadata` carries `gapMs` (wall-clock since the previous request was
+  // sent) and `resolvedTtl` (the TTL used: always '1h' today). PURE
+  // OBSERVABILITY — never alters the decision, only records it.
+  | 'cache_ttl_upgrade';
 
 export interface SessionPhasePayload {
   /** Which lifecycle milestone this record marks. */

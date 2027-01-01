@@ -5,6 +5,7 @@ import { formatInternalError, formatQueued } from '../formatter.js';
 import { isRateLimitError, isNetworkError, isTelegramTransportError, formatRateLimitReply } from '../error-utils.js';
 import { streamResponse } from '../streaming.js';
 import { withTypingIndicator } from '../typing-indicator.js';
+import { TelegramChoiceMenus } from '../choice-menu.js';
 // Import StreamTimeoutError from its own module, NOT '../streaming.js': many
 // handler tests `vi.mock` '../streaming.js', which would make the class resolve
 // to undefined and turn `instanceof StreamTimeoutError` into a TypeError.
@@ -76,6 +77,8 @@ export class MessageHandler {
   private registeredCommandChats: Set<number>;
   private log: LogFn;
   private bot: Telegraf;
+  /** Inline-button menus opened by slash commands; bot.ts registers their callback. */
+  readonly choiceMenus = new TelegramChoiceMenus();
 
   /**
    * Invariant: routes with a turn claimed by an in-flight handle()/
@@ -205,6 +208,7 @@ export class MessageHandler {
       releaseClaim: (key) => this.releaseClaim(key),
       enqueuePhoto: (route, ctx2, content) => this.enqueuePhoto(route, ctx2, content),
       processOne: (route, ctx2, content) => this.processOne(route, ctx2, content),
+      drainQueue: (route) => this.drainQueue(route),
       MAX_QUEUE_DEPTH: MessageHandler.MAX_QUEUE_DEPTH,
       messageQueues: this.messageQueues as Map<string, unknown[]>,
     });
@@ -253,6 +257,14 @@ export class MessageHandler {
       if (session.state !== 'idle' || alreadyClaimed) {
         const depth = this.enqueueDocument(route, ctx, contentBlocks);
         if (depth !== false) await ctx.reply(formatQueued(depth));
+        // Stale-claim drain (#6144): the claim captured in `alreadyClaimed` may
+        // have been released while `handleDocumentMessage` was awaited. Re-check
+        // now: if the chat is no longer claimed the active turn's finally->drain
+        // will never fire for this item, so we must drain explicitly. Guard with
+        // `!this.isClaimed` to avoid double-drain when the claim is still live.
+        if (!this.isClaimed(key)) {
+          this.drainQueue(route).catch(err => this.log('Drain error:', err));
+        }
         return;
       }
       await this.processOne(route, ctx, contentBlocks);
@@ -445,7 +457,10 @@ export class MessageHandler {
    */
   async runSlash(ctx: Context, route: TelegramRoute, text: string, fromQueue = false): Promise<boolean> {
     const { dispatchTelegramSlash } = await import('./slash.js');
-    return dispatchTelegramSlash(this.slashDeps(), ctx, route, text, fromQueue);
+    const handled = await dispatchTelegramSlash(this.slashDeps(), ctx, route, text, fromQueue);
+    // A background result that settled while the command held the slot was deferred.
+    if (handled) postTurnWake(route, this as unknown as WakeIdleDeps);
+    return handled;
   }
 
   /** Dependencies for the shared slash runner (handlers/slash.ts). */
@@ -454,17 +469,21 @@ export class MessageHandler {
       sessionManager: this.sessionManager,
       registeredCommandChats: this.registeredCommandChats,
       log: this.log,
+      choiceMenus: this.choiceMenus,
       isClaimed: (key) => this.isClaimed(key),
       reserveClaim: (key) => this.reserveClaim(key),
       releaseClaim: (key) => this.releaseClaim(key),
       enqueueSlash: (route, ctx, text) => this.enqueueSlash(route, ctx, text),
       drainQueue: (route) => this.drainQueue(route),
+      hasQueued: (key) => (this.messageQueues.get(key)?.length ?? 0) > 0,
     };
   }
 
   /** The queue for a route, creating it on first use. Keyed by routeKey. */
   private queueFor(route: TelegramRoute): Array<QueueItem> {
     const key = routeKey(route);
+    // Whatever is being queued would otherwise wait behind an unanswered menu.
+    this.choiceMenus.dismiss(key);
     let queue = this.messageQueues.get(key);
     if (!queue) {
       queue = [];

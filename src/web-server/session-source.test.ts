@@ -173,6 +173,26 @@ describe('listWebSessions', () => {
     expect(dead?.alive).toBe(false);
   });
 
+  it('reports busy from the turn state a foreign session publishes, and omits it when unknown', async () => {
+    const write = (sessionId: string, turnState?: 'idle' | 'busy' | 'blocked') => {
+      writeLedger(sessionId, [metaLine(sessionId)]);
+      writePresenceFileSync({
+        sessionId, surface: 'cli', cwd: '/tmp/x', startedAt: new Date().toISOString(),
+        model: { provider: 'anthropic', name: 'test-model' }, workspace: NULL_WS, pid: process.pid,
+        ...(turnState !== undefined ? { turnState } : {}),
+      } as Parameters<typeof writePresenceFileSync>[0]);
+    };
+    write('working', 'busy');
+    write('asking', 'blocked');
+    write('resting', 'idle');
+    write('silent');
+    const byId = new Map((await listWebSessions(new Set())).map((r) => [r.id, r]));
+    expect(byId.get('working')?.busy).toBe(true);
+    expect(byId.get('asking')?.busy).toBe(true);
+    expect(byId.get('resting')?.busy).toBe(false);
+    expect(byId.get('silent')).not.toHaveProperty('busy');
+  });
+
   it('never annotates alive on an owned/live session', async () => {
     writeLedger('owned-alive-check', [metaLine('owned-alive-check')]);
 

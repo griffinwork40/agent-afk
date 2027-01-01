@@ -36,6 +36,8 @@ export interface StreamState extends SenderState {
   // Inherited from SenderState: sentMessage, lastEditAt
   accumulated: string;
   answerText: string;
+  /** Last preview-only compaction paint, kept out of accumulated and finalBody. */
+  compactionPreview?: string;
   pausedUntil: Date | null;
   countdownInterval: ReturnType<typeof setInterval> | null;
   editInFlight: boolean;

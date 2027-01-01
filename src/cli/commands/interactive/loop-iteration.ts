@@ -12,6 +12,7 @@ import {
 } from '../../slash/plugin-skills.js';
 import { palette } from '../../palette.js';
 import { errorMessage } from '../../../utils/errors.js';
+import { emitSessionPhase } from '../../../agent/trace/emit.js';
 import type { InteractiveCtx } from './shared.js';
 import type { TranscriptHandle } from './transcript.js';
 import type { InputSurface } from '../../input/input-surface.js';
@@ -269,12 +270,24 @@ export async function runInputLoop(
 
   const versionNotice = createVersionNotice();
   // Auto-resume: wake an idle prompt when bg results or peer messages land.
+  // A draft or queued message holds the wake; the surface re-fires
+  // onAwaitingInput when the prompt empties, so it is retried, not lost.
   let autoResumeCount = 0;
+  let heldSources = ''; // sources already traced as held, so each hold is recorded once
   const tryAutoResume = (): void => {
     if (autoResumeCount >= MAX_AUTO_RESUMES_PER_TURN) return;
-    if (!surface.isAwaitingInput() || !surface.bufferIsEmpty()) return;
+    if (!surface.isAwaitingTurnInput()) return;
     const bgPending = bgResultNotifier.hasPendingInjections() || processJobNotifier?.hasPendingInjections() === true;
-    if (!bgPending && !peerNotifier.hasPendingInjections()) return;
+    const peerPending = peerNotifier.hasPendingInjections();
+    if (!bgPending && !peerPending) return;
+    if (!surface.bufferIsEmpty()) {
+      const sources = [...(bgPending ? ['background'] : []), ...(peerPending ? ['peer'] : [])].join(',');
+      if (sources === heldSources) return;
+      heldSources = sources;
+      const reason = surface.getCompositor()?.getBuffer().queued ? 'queued_submission' : 'draft';
+      void emitSessionPhase(ctx.traceWriter, { phase: 'auto_resume_suppressed', metadata: { reason, sources } });
+      return;
+    }
     autoResumeCount++;
     ringBellIfEnabled(process.stdout);
     seedBufferRef.current = { text: autoResumeDirective(bgPending), attachments: [], echo: 'silent' };
@@ -285,6 +298,7 @@ export async function runInputLoop(
 
   while (true) {
     autoResumeCount = 0;
+    heldSources = '';
     queuedHumanTurn = false;
 
     if (pendingRefs.meta) {

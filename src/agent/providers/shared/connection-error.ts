@@ -126,9 +126,11 @@ export function isConnectionPhaseNetworkError(err: unknown): boolean {
  * aborted. The SDK raises `APIUserAbortError`, never this class, when the
  * caller's signal fires, so a non-aborted request signal proves the timeout came
  * from the SDK itself, not from an AFK watchdog. In practice that is almost always
- * undici's 10 s CONNECT timeout: the SDK (anthropic 0.74 `client.js:254-274`,
- * openai `client.js:374-396`) turns any fetch rejection whose text matches
- * `/timed? ?out/` into a cause-less `APIConnectionTimeoutError`. That fires
+ * a CONNECT timeout: undici's 10 s overall cap, or sooner when every resolved
+ * address fails (see `connect-attempt-timeout.ts`). The SDK (anthropic 0.74
+ * `client.js:254-274`, openai `client.js:374-396`) turns any fetch rejection
+ * whose text matches `/timed? ?out/` into an `APIConnectionTimeoutError`, which
+ * in the Anthropic SDK carries no `cause`. That fires
  * long before AFK's TTFB watchdog (default 180 s) and was retried by the SDK's
  * own retries until #2422 set `maxRetries: 0`, so without this it was
  * the one connection-phase blip still fatal after PR #2838.

@@ -80,9 +80,10 @@ export function capabilityReason(capability: SurfaceCapability): string {
 
 /**
  * Telegram chats drive a live per-chat session (reset, compact, model, name,
- * preferences) but have no terminal, readline, shell-job registry or console.
+ * preferences) and answer choices with inline buttons (telegram/choice-menu.ts),
+ * but have no terminal, readline, shell-job registry or console.
  * Fresh set per context, like webCapabilities().
  */
 export function telegramCapabilities(): ReadonlySet<SurfaceCapability> {
-  return new Set<SurfaceCapability>(['sessionControl']);
+  return new Set<SurfaceCapability>(['sessionControl', 'choose']);
 }

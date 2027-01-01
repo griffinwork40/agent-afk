@@ -20,6 +20,7 @@ import {
 } from './streaming.preview.js';
 import type { ProgressEntry } from './streaming.preview.js';
 import { computeFinalBody } from './streaming.body.js';
+import { clearCompactionPreview } from './streaming.compaction.js';
 import { sendOrEdit } from './streaming.sender.js';
 import {
   type StreamState, type HandlerParams,
@@ -267,6 +268,9 @@ export async function streamResponse(
       state.editInFlight = false;
       watchdog.apiRoundInFlight = false;
       watchdog.apiRoundSince = null;
+      if (state.compactionPreview !== undefined) {
+        await clearCompactionPreview(state, ctx, chatId, finalBody(), sendUpdate).catch(() => {});
+      }
       // Always close the generator so session.currentState resets to 'idle' only after
       // all Telegram messages are sent. Without this, a throw at event.type === 'error'
       // skips iter.return() and leaves the session permanently "busy".

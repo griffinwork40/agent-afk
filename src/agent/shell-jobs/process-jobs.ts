@@ -22,8 +22,8 @@ import * as path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { getProcessJobSessionDir } from '../../paths.js';
 import { ProcessLogSink } from './process-log-sink.js';
-import { launchProcess, terminateWithGrace, type LaunchedProcess, type ProcessExit } from './process-launcher.js';
-import { parseSandboxPolicy } from '../tools/handlers/bash-sandbox.js';
+import { launchProcess, terminateWithGrace, type LaunchedProcess, type LaunchSandboxOptions, type ProcessExit } from './process-launcher.js';
+import { parseSandboxPolicy, parseSandboxNetPolicy } from '../tools/handlers/bash-sandbox.js';
 import { enforceSessionQuota, scheduleProcessJobSweep } from './process-jobs.sweep.js';
 import { emitSessionPhase } from '../trace/emit.js';
 import type { TraceSink } from '../trace/index.js';
@@ -117,6 +117,12 @@ export class ProcessJobCapError extends Error {
 }
 
 export interface ProcessJobRegistryEvents {
+  /**
+   * Emitted synchronously at the end of {@link ProcessJobRegistry.start} so
+   * consumers (e.g. BackgroundStatusBar) can react immediately when the first
+   * process job starts, even when rowCount is currently zero.
+   */
+  started: [job: ProcessJobSnapshot];
   settled: [job: ProcessJobSnapshot];
   /**
    * Emitted when the cancel tool's CANCEL_WAIT_MS race resolves undefined,
@@ -177,12 +183,16 @@ export class ProcessJobRegistry extends EventEmitter<ProcessJobRegistryEvents> {
     enforceSessionQuota(this.logDir, this.opts.sessionQuotaBytes ?? DEFAULT_SESSION_QUOTA_BYTES, this.liveLogPaths());
     const logPath = path.join(this.logDir, `${id}.log`);
     const sandboxPolicy = parseSandboxPolicy();
+    // Read the network policy only when a sandbox applies: without one it is ignored.
+    const sandbox: LaunchSandboxOptions = sandboxPolicy !== undefined && sandboxPolicy !== 'off'
+      ? { sandboxPolicy, sandboxNetPolicy: parseSandboxNetPolicy() }
+      : {};
     const sink = new ProcessLogSink({ logPath, ...(this.opts.logCapBytes !== undefined ? { capBytes: this.opts.logCapBytes } : {}) });
     const launched = launchProcess({
       command: args.command, cwd: args.cwd, env: args.env, sink,
       ...(this.opts.closeGraceMs !== undefined ? { closeGraceMs: this.opts.closeGraceMs } : {}),
       ...(this.opts.reapGraceMs !== undefined ? { reapGraceMs: this.opts.reapGraceMs } : {}),
-      ...(sandboxPolicy !== undefined ? { sandboxPolicy } : {}),
+      ...sandbox,
     });
     const maxRuntimeMs = Math.min(args.maxRuntimeMs ?? DEFAULT_PROCESS_MAX_RUNTIME_MS, MAX_PROCESS_MAX_RUNTIME_MS);
     const job: InternalJob = {
@@ -202,7 +212,17 @@ export class ProcessJobRegistry extends EventEmitter<ProcessJobRegistryEvents> {
       clearTimeout(timer);
       this.onSettled(job, exit);
     });
-    return this.snapshot(job);
+    const snap = this.snapshot(job);
+    // Emit 'started' after jobs.set() so listeners that call list() (e.g.
+    // BackgroundStatusBar) see the new job in the running set immediately.
+    try {
+      this.emit('started', snap);
+    } catch (err) {
+      // The process is already running: a listener failure must not make
+      // start() throw and hide the job from its caller.
+      process.stderr.write(`[afk] process-jobs: started listener threw: ${String(err)}\n`);
+    }
+    return snap;
   }
 
   get(id: string): ProcessJobSnapshot | undefined {

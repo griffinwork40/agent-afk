@@ -116,6 +116,8 @@ export const SessionPhaseNameSchema = z.enum([
   // types.session-phase.ts for the full contract.
   'background_process_started',
   'background_process_settled',
+  // Held REPL auto-resume (#6080). Must mirror types.session-phase.ts.
+  'auto_resume_suppressed',
   // Compose node transport-failure recovery decision (dag-subagent.recovery.ts).
   // Must mirror the SessionPhaseName union in types.session-phase.ts;
   // session-phase.test.ts parity enforces it.
@@ -192,9 +194,9 @@ export const SessionPhaseNameSchema = z.enum([
   // emitted on failure; a successful rotation is visible via the subsequent
   // `usage_limit_resume` event. Must mirror types.session-phase.ts.
   'closed_router_rotate',
-  // Abandoned-turn drain timeout (R1.7, Refs #5174). Emitted from
-  // ProviderTurns.drain() when SETTLE_DRAIN_TIMEOUT_MS fires before the
-  // settling turn ends. `durationMs` is the timeout that fired.
+  // Send-behind-a-turn wait timeout (R1.7, Refs #5174, #6142). Emitted from
+  // ProviderTurns.drain() when a send's wait expires before the earlier turn
+  // ends. `durationMs` is the wait that expired.
   // Must mirror SessionPhaseName union in types.session-phase.ts.
   'drain_timeout',
   // Abandoned-turn settlement error (R1.7, Refs #5174). Emitted from
@@ -202,6 +204,9 @@ export const SessionPhaseNameSchema = z.enum([
   // `metadata.error` carries the error message (truncated).
   // Must mirror SessionPhaseName union in types.session-phase.ts.
   'settle_error',
+  // Gap-triggered cache-TTL upgrade (#6062). Must mirror
+  // SessionPhaseName union in types.session-phase.ts.
+  'cache_ttl_upgrade',
 ]);
 
 export const SessionPhasePayloadSchema = z.object({

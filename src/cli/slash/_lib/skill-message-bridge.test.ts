@@ -205,6 +205,55 @@ describe('skill-message-bridge', () => {
     expect(result).toHaveLength(2);
   });
 
+  // --- Fork-mode deictic expansion guidance ---
+
+  it('fork-mode instruction tells model to expand context-dependent arguments', async () => {
+    const skill: SkillMetadata = {
+      name: 'diagnose',
+      description: 'test',
+      handler: vi.fn(),
+      context: 'fork',
+    };
+    const result = await buildSkillInvocationMessage(skill, 'that');
+
+    const instruction = getTextBlock(result[1]).text;
+    // Must tell the model about conversation history absence
+    expect(instruction).toContain('NO conversation history');
+    // Must include the raw args so the model knows what to expand
+    expect(instruction).toContain('that');
+    // Must NOT hardcode args into a JSON template (model should resolve first)
+    expect(instruction).not.toContain('"arguments": "that"');
+  });
+
+  it('non-fork instruction keeps hardcoded JSON template with verbatim args', async () => {
+    const skill: SkillMetadata = {
+      name: 'diagnose',
+      description: 'test',
+      handler: vi.fn(),
+      // no context field — defaults to load
+    };
+    const result = await buildSkillInvocationMessage(skill, 'that');
+
+    const instruction = getTextBlock(result[1]).text;
+    expect(instruction).toContain('"arguments": "that"');
+    expect(instruction).not.toContain('NO conversation history');
+  });
+
+  it('fork-mode instruction includes skill name for dispatch', async () => {
+    const skill: SkillMetadata = {
+      name: 'review',
+      description: 'test',
+      handler: vi.fn(),
+      context: 'fork',
+    };
+    const result = await buildSkillInvocationMessage(skill, '32');
+
+    const instruction = getTextBlock(result[1]).text;
+    expect(instruction).toContain('review');
+    expect(instruction).toContain('32');
+    expect(instruction.toLowerCase()).toContain('dispatch');
+  });
+
   it('breadcrumb and instruction blocks are unchanged when attachments added', async () => {
     const skill: SkillMetadata = { name: 'forge', description: '', handler: vi.fn() };
     const img = { id: 'x', mediaType: 'image/png' as const, bytes: Buffer.from('x'), sizeBytes: 1 };

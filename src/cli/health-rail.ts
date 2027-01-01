@@ -292,12 +292,10 @@ export class HealthRail {
    * tool-call boundaries. If the rail has not started yet, fields are buffered
    * for the first repaint; otherwise the row is repainted immediately.
    *
-   * @param contextRatioOverride When provided, use this value as the context
-   *   fill ratio instead of deriving it from `stats.turnTokens`. Pass
-   *   `contextRatio(stats, sampler)` from the shared helper so the rail
-   *   reflects live mid-turn context usage rather than the stale
-   *   end-of-previous-turn snapshot. Required — callers must always supply
-   *   this; the sampler-less fallback branch was removed in #5808.
+   * @param contextRatioOverride Context fill ratio for the rail's filled-bar
+   *   display. Pass `contextRatio(stats, sampler)` from the shared helper so
+   *   the rail reflects live mid-turn context usage. All production callers
+   *   supply this; omitting it (e.g. in legacy tests) renders the bar as 0.
    * @param midTurnToolCalls When provided, add this count on top of the
    *   completed-turn tool calls so in-progress tools are visible before
    *   recordTurn() populates stats.turns. Pass `toolEvents.length` from

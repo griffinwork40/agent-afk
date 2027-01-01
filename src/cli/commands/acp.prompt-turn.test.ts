@@ -6,6 +6,7 @@ vi.mock('./acp.translate.js', () => ({
   createTranslatorState: vi.fn(),
   translateOutputEvent: vi.fn(),
   finishTurn: vi.fn(),
+  clearTurnTitle: vi.fn(),
 }));
 
 import * as translate from './acp.translate.js';
@@ -208,6 +209,7 @@ describe('runPromptTurn session title', () => {
     const real = await vi.importActual<typeof translate>('./acp.translate.js');
     mTranslate.mockImplementation(real.translateOutputEvent);
     mFinish.mockImplementation(real.finishTurn);
+    vi.mocked(translate.clearTurnTitle).mockImplementation(real.clearTurnTitle);
     const content = (text: string) => ({ type: 'chunk', chunk: { type: 'content', content: text } }) as OutputEvent;
     let calls = 0;
     const { live } = makeLive(async function* () {

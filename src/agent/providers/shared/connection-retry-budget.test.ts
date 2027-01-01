@@ -35,7 +35,7 @@ describe.each(['anthropic', 'openai'] as const)('%s connection wall budget', (pr
       ? createWithRetry({ messages: { create }, baseURL: 'https://user:secret@api.example.com/v1' }, params, {}, signal, signal, undefined, event => events.push(event))
       : runConnectionPhase(create, signal, signal, writer, 'test', 'https://user:secret@api.example.com/v1');
     const recovered = invoke(); await vi.runAllTimersAsync(); await recovered;
-    expect(events.find(event => event.phase === 'connection_failure')?.metadata).toMatchObject({ host: 'api.example.com', budgetMs: 3000, errorCode: 'unknown' });
+    expect(events.find(event => event.phase === 'connection_failure')?.metadata).toMatchObject({ host: 'api.example.com', budgetMs: 3000, errorCode: 'unknown', errorClass: 'APIConnectionTimeoutError' });
     expect(events.find(event => event.phase === 'connection_recovered')?.metadata).toMatchObject({ attempts: 2 });
     events.length = 0; failures = 100;
     const exhausted = invoke().catch(() => undefined); await vi.runAllTimersAsync(); await exhausted;
@@ -119,6 +119,43 @@ it('extracts bounded cause codes and hostname only, with lag measurements', () =
   expect(metadata['loopLagP99Ms']).toBeGreaterThanOrEqual(0);
   expect(metadata['loopLagMaxMs']).toBeGreaterThanOrEqual(0);
   expect(JSON.stringify(metadata)).not.toContain('secret');
+});
+
+it('labels a cause-less SDK timeout by class, so a trace search for "timeout" finds it', async () => {
+  const { APIConnectionTimeoutError: SdkTimeout } = await import('@anthropic-ai/sdk');
+  const error = new SdkTimeout({ message: 'Request to https://user:secret@api.example.com timed out' });
+  const metadata = connectionFailureMetadata(error, new ConnectionRetryBudget());
+  expect(metadata).toMatchObject({ errorCode: 'unknown', errorClass: 'APIConnectionTimeoutError' });
+  expect(JSON.stringify(metadata).toLowerCase()).toContain('timeout');
+  expect(JSON.stringify(metadata)).not.toContain('secret');
+});
+
+it('never throws while labelling, because that would replace the error being retried', () => {
+  const error = new Error('request failed');
+  Object.defineProperty(error, 'constructor', { get() { throw new Error('getter failed'); } });
+  const metadata = connectionFailureMetadata(error, new ConnectionRetryBudget());
+  expect(metadata['errorCode']).toBe('unknown');
+  expect(metadata).not.toHaveProperty('errorClass');
+});
+
+it('adds no class when a transport code already identifies the failure', () => {
+  const error = Object.assign(new APIConnectionTimeoutError(), { cause: { code: 'ECONNRESET' } });
+  const metadata = connectionFailureMetadata(error, new ConnectionRetryBudget());
+  expect(metadata['errorCode']).toBe('ECONNRESET');
+  expect(metadata).not.toHaveProperty('errorClass');
+});
+
+it.each([
+  ['a class name carrying a secret', { constructor: { name: 'SyntheticPrivateCredential42' } }],
+  ['a non-timeout SDK error', new (class APIConnectionError extends Error {})('timed out: secret')],
+  ['a null-prototype object', Object.create(null) as object],
+  ['null', null],
+  ['a string', 'timed out: secret'],
+])('never copies text from the error into the label: %s', (_label, error) => {
+  const metadata = connectionFailureMetadata(error, new ConnectionRetryBudget());
+  expect(metadata['errorCode']).toBe('unknown');
+  expect(metadata).not.toHaveProperty('errorClass');
+  expect(JSON.stringify(metadata)).not.toMatch(/secret|Synthetic/);
 });
 
 it.each(['', '0', '-1', 'NaN', 'Infinity', 'abc'])('invalid budget %s retains the count policy', value => {

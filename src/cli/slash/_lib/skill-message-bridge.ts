@@ -50,13 +50,20 @@ export async function buildSkillInvocationMessage(
 ): Promise<ContentBlockParam[]> {
   const breadcrumb = formatCommandBreadcrumb(skill.name, args);
 
-  const forkNote =
-    skill.context === 'fork'
-      ? ' This skill runs with context: \'fork\' — the executor will fork a subagent.'
-      : '';
-
-  const instruction =
-    `Use the \`skill\` tool with {"name": "${skill.name}", "arguments": "${args}"} to dispatch this skill.${forkNote}`;
+  // Contract: fork-mode skills run in an isolated subagent with NO conversation
+  // history. When the user types `/diagnose that`, the fork receives only the
+  // literal string "that" and cannot resolve it. The instruction below tells
+  // the parent model to expand deictic references before calling the skill tool,
+  // so the fork receives self-contained arguments. Load-mode skills run inline
+  // in the parent context where references resolve naturally — they keep the
+  // exact-JSON template so the model passes args verbatim.
+  const instruction = skill.context === 'fork'
+    ? `Call the \`skill\` tool to dispatch this skill. Name: \`${skill.name}\`. The user's raw arguments were: \`${args || '(none)'}\`\n\n` +
+      'This skill forks an isolated subagent with NO conversation history. If the arguments reference the current conversation ' +
+      '("that", "this", "it", "the error above", or other context-dependent terms), expand them into a self-contained description ' +
+      'in the `arguments` field so the forked subagent can understand without prior context. If the arguments are already concrete ' +
+      '(file paths, PR numbers, explicit descriptions), pass them as-is.'
+    : `Use the \`skill\` tool with {"name": "${skill.name}", "arguments": "${args}"} to dispatch this skill.`;
 
   const blocks: ContentBlockParam[] = [];
   if (manifestBlock && manifestBlock.trim().length > 0) {

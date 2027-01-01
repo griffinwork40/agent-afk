@@ -123,6 +123,33 @@ describe('compactHistory — microcompaction fallback wiring', () => {
     expect(clearedCount).toBe(2);
   });
 
+  it('a cancelled pass clears no tool results and stays `aborted`', async () => {
+    process.env[KEEP] = '1';
+    process.env[KEEP_TURNS] = '1';
+    const messages: MessageParam[] = [
+      { role: 'user', content: 'first' },
+      toolUse('t1'), toolResult('t1', 20_000, 'a'),
+      toolUse('t2'), toolResult('t2', 20_000, 'b'),
+      { role: 'assistant', content: 'done' },
+      { role: 'user', content: 'second' },
+      { role: 'assistant', content: 'ok' },
+    ];
+    // Sanity: there IS something to summarize, so only the interrupt stops it.
+    expect(findCompactionBoundary(messages, 1)).toBeGreaterThan(0);
+    const state = makeState(messages);
+    const abort = new AbortCoordinator();
+    abort.requestAbort('interrupted'); // parked: the pass starts already cancelled
+
+    const res = await compactHistory({
+      state, abort, retry: {} as unknown as RetryLayer, initSessionId: 'test-session',
+    });
+
+    expect(res).toMatchObject({ compacted: false, reason: 'aborted' });
+    expect(res.microcompaction).toBeUndefined();
+    expect(JSON.stringify(state.messages)).toContain('a'.repeat(20_000));
+    expect(abort.isIdle()).toBe(true);
+  });
+
   it('falls back to the honest `history-too-short` when nothing qualifies to clear', async () => {
     // Default keepLast (4) protects all three results → microcompaction is a
     // no-op → the handler must surface the real no-op reason, not `microcompacted`.

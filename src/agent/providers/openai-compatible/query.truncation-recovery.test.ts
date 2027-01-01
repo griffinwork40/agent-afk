@@ -17,7 +17,7 @@ import type { ResponsesStreamEvent } from './responses-translate.js';
 import type { ToolResult } from '../anthropic-direct/types.js';
 import type { TraceSink } from '../../trace/writer.js';
 import { __setOpenAIClientFactory, OpenAICompatibleQuery, type OpenAIClientFactory } from './query.js';
-import { MAX_CONSECUTIVE_TRUNCATION_RECOVERIES } from '../shared/truncation-recovery.js';
+import { MAX_CONSECUTIVE_TRUNCATION_RECOVERIES, TRUNCATION_RECOVERY_PREFIX, truncationRecoveryMessage } from '../shared/truncation-recovery.js';
 
 type WireMessage = { role: string; content?: unknown; tool_calls?: Array<{ id: string }>; tool_call_id?: string };
 
@@ -146,7 +146,7 @@ async function run(
   return out;
 }
 
-const RECOVERY_PREFIX = 'Your previous reply was cut off at the output limit';
+const RECOVERY_PREFIX = TRUNCATION_RECOVERY_PREFIX;
 
 function recoveryMessages(msgs: WireMessage[]): WireMessage[] {
   return msgs.filter((m) => m.role === 'user' && typeof m.content === 'string' && m.content.startsWith(RECOVERY_PREFIX));
@@ -190,11 +190,7 @@ describe('openai-compatible truncation recovery (#5905)', () => {
     const next = requests[1]!;
     const recovery = recoveryMessages(next);
     expect(recovery).toHaveLength(1);
-    expect(recovery[0]!.content).toBe(
-      'Your previous reply was cut off at the output limit of 16000 tokens. The unfinished write_file tool call ' +
-      'was not executed. Continue from here with smaller steps: write large files in several parts (write_file ' +
-      'for the first part, then edit_file or shell appends), and keep each tool call well under the limit.',
-    );
+    expect(recovery[0]!.content).toBe(truncationRecoveryMessage(['write_file'], 16000));
     // The partial text stays in the conversation, right before the synthetic message.
     const idx = next.indexOf(recovery[0]!);
     expect(next[idx - 1]).toMatchObject({ role: 'assistant', content: 'writing the file now' });
