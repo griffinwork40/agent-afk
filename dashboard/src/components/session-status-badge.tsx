@@ -1,6 +1,10 @@
 import { cn } from '@/lib/utils';
 import type { SessionSummary, SessionStatusGroup } from '@/types/api';
 
+const FAILED = { label: 'Failed', className: 'bg-status-failed/20 text-status-failed border-status-failed/30' };
+/** Alive in another program that does not say what it is doing. */
+const OPEN = { label: 'Open', className: 'bg-muted text-muted-foreground border-border' };
+
 const statusConfig: Record<
   SessionStatusGroup,
   { label: string; className: string }
@@ -24,7 +28,7 @@ const statusConfig: Record<
 export function classifySession(
   session: SessionSummary,
   pendingSessionIds: Set<string>,
-  busySessionIds?: Set<string>,
+  busySessionIds?: ReadonlySet<string>,
 ): SessionStatusGroup {
   if (pendingSessionIds.has(session.id)) return 'needs-input';
   // A live session waiting for input is "Idle" (active), never "Done": it
@@ -35,16 +39,30 @@ export function classifySession(
   return 'completed';
 }
 
+/**
+ * Invariant: never claim "Idle" without evidence. A session of another program
+ * whose activity we cannot see (`busy` absent) says "Open" instead.
+ */
+export function activityKnown(session: SessionSummary): boolean {
+  return session.mode === 'live' || session.busy !== undefined;
+}
+
 export function SessionStatusBadge({
   status,
   className,
   running = false,
+  failed = false,
+  activityUnknown = false,
 }: {
   status: SessionStatusGroup;
   running?: boolean;
+  /** The newest turn ended in an error. */
+  failed?: boolean;
+  /** See activityKnown(). */
+  activityUnknown?: boolean;
   className?: string;
 }) {
-  const config = statusConfig[status];
+  const config = status !== 'active' || running ? statusConfig[status] : failed ? FAILED : activityUnknown ? OPEN : statusConfig.active;
   return (
     <span
       className={cn(

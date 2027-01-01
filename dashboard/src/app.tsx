@@ -12,6 +12,8 @@ import { HandoffsView } from './components/handoffs-view';
 import { SettingsView } from './components/settings-view';
 import { Composer } from './components/composer';
 import { ApprovalCards } from './components/approval-cards';
+import { QuestionAnnouncer, WaitingElsewhere } from './components/waiting-questions';
+import { QueuePanel } from './components/queue-panel';
 import { MobileSidebar, HamburgerButton } from './components/mobile-sidebar';
 import { ToastProvider, useToast } from './components/toast';
 import { ErrorBoundary } from './components/error-boundary';
@@ -20,9 +22,12 @@ import { usePendingApprovals } from './hooks/use-pending-approvals';
 import { useTranscript } from './hooks/use-transcript';
 import { useScrollPin } from './hooks/use-scroll-pin';
 import { useQueue } from './hooks/use-queue';
+import { useChatActivity } from './hooks/use-chat-activity';
+import { useViewTitle } from './hooks/use-view-title';
 import { useCommandOutputs } from './hooks/use-command-outputs';
 import { useSessionUrl } from './hooks/use-session-url';
 import { SessionContent } from './components/session-content';
+import { newestRewindIds } from './components/transcript-view';
 import { ConnectionBanner } from './components/connection-banner';
 import { ChoiceDialog } from './components/choice-dialog';
 import { CommandProgress } from './components/command-progress';
@@ -74,9 +79,8 @@ function Dashboard() {
     resetEpochs.current[selectedSessionId] = (resetEpochs.current[selectedSessionId] ?? 0) + 1;
     clearCmdItems(selectedSessionId, pendingClearReset.current[selectedSessionId]);
     pendingClearReset.current[selectedSessionId] = false;
-    queue.clear();
+    dropQueue(selectedSessionId);
     prevTurnsRef.current = 0;
-    abortRef.current?.abort();
   });
   const { containerRef, scrollToBottom, isPinned, showScrollButton, hasNewContent, notifyNewContent } = useScrollPin();
 
@@ -105,6 +109,29 @@ function Dashboard() {
   }, [items, cmdItems.length]);
   useEffect(() => { scrollToBottom(); }, [selectedSessionId, scrollToBottom]);
   useEffect(() => { if (selectedSessionId) setActiveNav('sessions'); }, [selectedSessionId]);
+
+  const visibleSessionId = activeNav === 'sessions' ? selectedSessionId : null;
+  // A question belongs to the chat that asked it. One without a chat id (an
+  // older sender) shows in whichever chat is open, or it could never be answered.
+  // The same goes for a chat that cannot be opened to answer (not listed, or ended).
+  const canOpen = (id: string) => sessions.some((s) => s.id === id && s.mode !== 'readonly');
+  const ownApprovals = approvals.filter((a) => !a.sessionId || a.sessionId === selectedSessionId || !canOpen(a.sessionId));
+  const elsewhere = approvals.filter((a) => a.sessionId && a.sessionId !== visibleSessionId && canOpen(a.sessionId));
+  const titleOf = (id: string) => {
+    const session = sessions.find((s) => s.id === id);
+    return session ? sessionDisplayTitle(session, 'New session') : 'Another chat';
+  };
+  useViewTitle(
+    activeNav === 'sessions' && selectedSession ? titleOf(selectedSession.id) : getNavItem(activeNav)?.title ?? 'AFK',
+    pendingSessionIds.size,
+  );
+  // "Answer" on a question from another chat: open that chat, then focus its card.
+  const [answerIn, setAnswerIn] = useState<string | null>(null);
+  useEffect(() => {
+    if (answerIn === null || visibleSessionId !== answerIn || !selectedSession) return;
+    setAnswerIn(null);
+    document.querySelector<HTMLElement>('[data-testid="composer-dock"] [role="dialog"]')?.focus();
+  }, [answerIn, visibleSessionId, selectedSession]);
 
   const handleNavigate = (nav: string) => {
     if (!getNavItem(nav)) return;
@@ -148,7 +175,6 @@ function Dashboard() {
   const handleCommandOutput = (input: string, response: CommandResponse) => {
     if (!selectedSessionId) return;
     if (response.control.kind === 'clear') {
-      queue.clear();
       prevTurnsRef.current = 0;
       // Preserve this confirmation only if its SSE boundary is still pending.
       pendingClearReset.current[selectedSessionId] =
@@ -239,35 +265,49 @@ function Dashboard() {
     }
   }, [selectedModel, selectedSession, items, status, setSelectedSessionId, refreshSessions, reportFailure]);
 
-  // Abort controller ref: abort in-flight POSTs when the session changes.
-  const abortRef = useRef<AbortController | null>(null);
+  // Per chat: /clear aborts that chat's queued message while it is being sent.
+  // Switching chats does not: the message is already addressed to its own chat.
+  const abortRef = useRef(new Map<string, AbortController>());
 
-  const submitPrompt = useCallback(async (text: string) => {
-    if (!selectedSessionId) throw new Error('no session');
+  const submitPrompt = useCallback(async (text: string, sessionId: string) => {
     const controller = new AbortController();
-    abortRef.current = controller;
-    await apiFetch(`/api/sessions/${selectedSessionId}/prompt`, {
-      method: 'POST',
-      body: JSON.stringify({ text }),
-      signal: controller.signal,
-    });
-  }, [selectedSessionId]);
+    abortRef.current.set(sessionId, controller);
+    try {
+      await apiFetch(`/api/sessions/${sessionId}/prompt`, {
+        method: 'POST',
+        body: JSON.stringify({ text }),
+        signal: controller.signal,
+      });
+    } finally {
+      if (abortRef.current.get(sessionId) === controller) abortRef.current.delete(sessionId);
+    }
+  }, []);
 
   const queue = useQueue({
     submit: submitPrompt,
     isLive: selectedSession?.mode === 'live',
+    sessionId: selectedSessionId ?? '',
   });
+  /** The conversation is gone: its messages must not reach the next one. */
+  const dropQueue = (id: string) => {
+    queue.clear(id);
+    abortRef.current.get(id)?.abort();
+  };
+  // Without its stream the open chat cannot know its turn ended; the list can.
+  const selectedBusy = status === 'open' ? isBusy : selectedSession?.busy ?? isBusy;
+  const busySessionIds = useChatActivity({
+    sessions, selectedSessionId, selectedBusy, sendable: queue.sendable, reconcile: queue.reconcile,
+  });
+  const turnFailed = !isBusy && (status === 'open' ? newestRewindIds(items).failure !== undefined : selectedSession?.lastTurnFailed === true);
 
   // Track the previous liveTurns value to detect new turn completions.
   const prevTurnsRef = useRef(0);
 
-  // Clear the queue and abort in-flight POST when session changes; retain local history.
+  // Invariant: a chat switch must not read the old chat's turn count as a turn
+  // the new chat just finished. useTranscript resets the count a render later.
   useEffect(() => {
-    abortRef.current?.abort();
-    abortRef.current = null;
-    queue.clear();
-    prevTurnsRef.current = 0;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- queue identity stable; selectedSessionId is the real dep
+    prevTurnsRef.current = liveTurns;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on a switch
   }, [selectedSessionId]);
 
   // Flush the queue when a live turn completes.
@@ -282,14 +322,15 @@ function Dashboard() {
     <Sidebar
       sessions={sessions}
       pendingSessionIds={pendingSessionIds}
-      busySessionIds={isBusy && selectedSessionId ? new Set([selectedSessionId]) : undefined}
+      busySessionIds={busySessionIds}
+      queuedCounts={queue.counts}
       selectedSessionId={selectedSessionId}
       onSelectSession={handleSelectSession}
       onResumeSession={(id) => void handleResumeFromSidebar(id)}
       activeNav={activeNav}
       onNavChange={handleNavigate}
       collapsed={sidebarCollapsed}
-      runningSessionId={turnActive ? selectedSessionId : null}
+      failedSessionId={turnFailed ? selectedSessionId : null}
       onNewSession={() => void handleNewSession()}
       starting={starting}
       onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
@@ -298,6 +339,7 @@ function Dashboard() {
 
   return (
     <div className="flex h-dvh overflow-hidden">
+      <QuestionAnnouncer approvals={approvals} visibleSessionId={visibleSessionId} titleOf={titleOf} />
       <CommandPalette
         onNavigate={handleNavigate}
         sessions={sessions}
@@ -317,17 +359,19 @@ function Dashboard() {
         onClose={() => setMobileSidebarOpen(false)}
       >
         <Sidebar sessions={sessions} pendingSessionIds={pendingSessionIds}
-          busySessionIds={isBusy && selectedSessionId ? new Set([selectedSessionId]) : undefined}
+          busySessionIds={busySessionIds} queuedCounts={queue.counts}
           selectedSessionId={selectedSessionId} onSelectSession={handleSelectSession}
           onResumeSession={(id) => void handleResumeFromSidebar(id)} activeNav={activeNav}
           onNavChange={handleNavigate} collapsed={false} onToggleCollapse={() => undefined}
-          runningSessionId={turnActive ? selectedSessionId : null}
+          failedSessionId={turnFailed ? selectedSessionId : null}
           onNewSession={() => void handleNewSession()} starting={starting} />
       </MobileSidebar>
 
       <ErrorBoundary label="this view" variant="pane" resetKey={`${activeNav}:${selectedSessionId ?? ''}`}>
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <ConnectionBanner />
+        <WaitingElsewhere approvals={elsewhere} visibleSessionId={visibleSessionId} titleOf={titleOf}
+          onGo={(id) => { handleSelectSession(id); setAnswerIn(id); }} />
         {/* Top bar */}
         <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b px-3 md:px-4">
           <div className="flex min-w-0 items-center gap-2">
@@ -337,7 +381,7 @@ function Dashboard() {
             />
             {activeNav === 'sessions' && selectedSession ? (
               <>
-                <StreamStatusDot status={status} />
+                <StreamStatusDot status={status} running={isBusy} waiting={ownApprovals.length > 0} failed={turnFailed} />
                 <h1 className="min-w-0 truncate text-sm font-medium text-foreground" title={selectedSession.title ?? undefined}>
                   {sessionDisplayTitle(selectedSession, 'New session')}
                 </h1>
@@ -408,6 +452,12 @@ function Dashboard() {
             </div>
 
           </div>
+            {activeNav === 'sessions' && selectedSession?.mode === 'readonly' && queue.entries.length > 0 && (
+              <div className="shrink-0 border-t px-4 py-2">
+                <p role="status" className="text-sm text-foreground">This chat ended before these messages were sent. Copy what you need, then remove them.</p>
+                <QueuePanel queue={queue} />
+              </div>
+            )}
             {/* Invariant: only the transcript scrolls; turn controls stay in the viewport. */}
             {activeNav === 'sessions' && selectedSession && selectedSession.mode !== 'readonly' && (
               <div className="group/dock relative shrink-0 pb-[env(safe-area-inset-bottom)]" data-testid="composer-dock">
@@ -427,8 +477,8 @@ function Dashboard() {
                     </button>
                   </div>
                 )}
-                {approvals.length > 0 && (
-                  <ApprovalCards approvals={approvals} />
+                {ownApprovals.length > 0 && (
+                  <ApprovalCards approvals={ownApprovals} />
                 )}
                 {attached && <AttachedStatus state={attach} />}
                 <Composer
@@ -448,6 +498,7 @@ function Dashboard() {
                     }
                   }}
                   onCommandOutput={handleCommandOutput}
+                  onCleared={() => dropQueue(selectedSession.id)}
                   onToast={(msg) => toast(msg, 'info')}
                   onNavigate={handleNavigateToSession}
                   onSessionEnded={handleSessionEnded}
@@ -470,9 +521,13 @@ function Dashboard() {
 // ---------------------------------------------------------------------------
 
 
-function StreamStatusDot({ status }: { status: string }) {
+/** State of the open chat, named for screen readers and on hover. */
+function StreamStatusDot({ status, running, waiting, failed }: { status: string; running: boolean; waiting: boolean; failed: boolean }) {
   if (status === 'open') {
-    return <span className="size-2 rounded-full bg-status-running" title="Live" />;
+    const [label, colour] = waiting ? ['Waiting for you', 'bg-status-blocked']
+      : running ? ['Working', 'bg-status-running animate-pulse']
+        : failed ? ['Last turn failed', 'bg-status-failed'] : ['Ready', 'bg-status-running'];
+    return <span role="img" aria-label={label} className={`size-2 shrink-0 rounded-full ${colour}`} title={label} />;
   }
   if (status === 'connecting' || status === 'reconnecting') {
     return <span className="size-2 animate-pulse rounded-full bg-status-blocked" title={status} />;

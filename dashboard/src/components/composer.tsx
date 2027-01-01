@@ -39,6 +39,8 @@ interface ComposerProps {
   /** Called with command output to insert a client-local transcript item. */
   onCommandOutput?: (input: string, response: CommandResponse) => void;
   onCommandStart?: (input: string) => void;
+  /** /clear succeeded for this chat, even if the user has left it since. */
+  onCleared?: () => void;
   /** Called just before this tab sends a prompt (the view re-pins to the bottom). */
   onPromptSent?: () => void;
   /** Called with a toast message (e.g. gated command reason). */
@@ -105,6 +107,7 @@ export function Composer({
   currentModel,
   onCommandOutput,
   onCommandStart,
+  onCleared,
   onPromptSent,
   onToast,
   onNavigate,
@@ -221,13 +224,16 @@ export function Composer({
       `/api/sessions/${sessionId}/commands`,
       { method: 'POST', body: JSON.stringify({ input }) },
     );
+    // The conversation is gone whether or not the user stayed to watch, so its
+    // queued messages must go too. Everything else belongs to the open chat.
+    if (response.control.kind === 'clear') onCleared?.();
     // Navigating away must not clear the newly selected session/queue when a
     // delayed response from the old composer eventually arrives.
     if (!lifetime.active) return false;
     onCommandOutput?.(input, response);
     if (response.session?.model) onModelSelect?.(response.session.model);
     return handleControl(response.control, input, depth);
-  }, [sessionId, onCommandStart, onCommandOutput, onModelSelect, handleControl]);
+  }, [sessionId, onCommandStart, onCleared, onCommandOutput, onModelSelect, handleControl]);
 
   const selectModel = useCallback(async (modelId: string) => {
     if (disabled || submitting || isBusy || modelId === currentModel) return;

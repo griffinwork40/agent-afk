@@ -54,7 +54,7 @@ vi.mock('@/hooks/use-command-outputs', () => ({
   useCommandOutputs: () => ({ itemsFor: () => [], addItem: vi.fn(), clearItems: vi.fn() }),
 }));
 vi.mock('@/hooks/use-queue', () => ({
-  useQueue: () => ({ enqueue: vi.fn(), clear: vi.fn(), flush: vi.fn(), items: [] }),
+  useQueue: () => ({ enqueue: vi.fn(), clear: vi.fn(), flush: vi.fn(), entries: [], counts: new Map(), sendable: new Set(), reconcile: vi.fn() }),
 }));
 vi.mock('@/components/session-content', () => ({ SessionContent: () => <div data-testid="session-content" /> }));
 vi.mock('@/components/composer', () => ({ Composer: () => null }));
