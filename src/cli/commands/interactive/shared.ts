@@ -503,6 +503,8 @@ export interface InteractiveCtx {
   suggestGhostConfig?: boolean;
   /** Resolved `interactive.liveNarration` from `afk.config.json` (undefined = default on). */
   liveNarrationConfig?: boolean;
+  /** Resolved `interactive.mouseNav` from `afk.config.json` (undefined = default off). */
+  mouseNavConfig?: boolean;
   /** Per-REPL live narrator (src/cli/narration/); set by setupSurface on the TTY REPL. */
   narrator?: LiveNarrator;
   /**

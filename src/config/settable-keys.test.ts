@@ -488,6 +488,7 @@ const LOADER_KEYS: readonly string[] = [
   'interactive.worktreeAutoname', 'interactive.worktreeBranchPrefix',
   'interactive.worktreeBase', 'interactive.worktreeOnExit',
   'interactive.suggestGhost', 'interactive.liveNarration', 'interactive.thinkingUi',
+  'interactive.mouseNav',
   // config-menu-tools.ts (operator tool deny)
   'tools.usageAwareness', 'tools.disabled', 'tools.disabledBySlot',
   // Human-tier object keys

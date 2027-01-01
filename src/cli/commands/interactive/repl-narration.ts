@@ -25,13 +25,14 @@ export function resolveLiveNarration(envRaw: string | undefined, jsonVal: boolea
   return jsonVal !== false;
 }
 
-/** The ctx fields for the JSON-tier REPL toggles (ghost text, live narration); unset keys are omitted. */
+/** The ctx fields for the JSON-tier REPL toggles (ghost text, live narration, mouse nav); unset keys are omitted. */
 export function replToggleConfig(
-  interactive: { suggestGhost?: boolean; liveNarration?: boolean } | undefined,
-): Pick<InteractiveCtx, 'suggestGhostConfig' | 'liveNarrationConfig'> {
+  interactive: { suggestGhost?: boolean; liveNarration?: boolean; mouseNav?: boolean } | undefined,
+): Pick<InteractiveCtx, 'suggestGhostConfig' | 'liveNarrationConfig' | 'mouseNavConfig'> {
   return {
     ...(interactive?.suggestGhost !== undefined ? { suggestGhostConfig: interactive.suggestGhost } : {}),
     ...(interactive?.liveNarration !== undefined ? { liveNarrationConfig: interactive.liveNarration } : {}),
+    ...(interactive?.mouseNav !== undefined ? { mouseNavConfig: interactive.mouseNav } : {}),
   };
 }
 

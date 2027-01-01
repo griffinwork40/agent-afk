@@ -80,6 +80,7 @@ export async function runReplLoop(
     rl: ctx.rl,
     history,
     statusLine: ctx.statusLine,
+    ...(ctx.mouseNavConfig === true ? { mouseNav: true } : {}),
   });
 
   // Ghost-text master toggle (precedence: env > JSON config > default-on).

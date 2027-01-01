@@ -123,6 +123,12 @@
     },
     {
       "kind": "config",
+      "name": "interactive.mouseNav",
+      "reason": "Opt-in mouse click-to-position navigation (#6064). Document on the interactive-session or configuration guide page with the native-selection tradeoff note.",
+      "added": "2026-12-31"
+    },
+    {
+      "kind": "config",
       "name": "models.subagent",
       "reason": "Listed only in the generated config-key reference; no hand-written guide covers the default model slot for dispatched subagents yet.",
       "added": "2026-11-12"

@@ -117,6 +117,14 @@ export interface ReadWithAutocompleteOpts {
   compositor?: { isArmed(): boolean };
 
   /**
+   * When `true`, the reader enables X10 + SGR mouse reporting so that
+   * left-clicking in the input area moves the cursor to the clicked grapheme
+   * position. Default: `false` (off). Sourced from `interactive.mouseNav`
+   * in afk.config.json. See the module-level doc on the mouse tradeoff.
+   */
+  mouseNav?: boolean;
+
+  /**
    * Shared autocomplete dropdown state. When provided, `readWithAutocompleteTty`
    * reads and writes this object instead of its own `let` locals, so dropdown
    * state (candidates, selectedIndex, suppressedSignature, etc.) is consistent

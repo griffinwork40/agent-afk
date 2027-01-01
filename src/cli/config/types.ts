@@ -240,6 +240,20 @@ export interface CliConfig {
      * Runtime-mutable per session via the `/thinking` slash command.
      */
     thinkingUi?: 'summary' | 'live' | 'digest' | 'off';
+    /**
+     * Opt-in mouse click-to-position navigation in the REPL input.
+     *
+     * When `true`, the reader enables X10 + SGR mouse reporting
+     * (`\x1b[?1000h\x1b[?1006h`) so clicking anywhere in the input line
+     * moves the cursor to that grapheme position. Default: `false` (off).
+     *
+     * **Tradeoff**: enabling mouse reporting takes over native text selection
+     * and the scroll wheel in the terminal. Holding **Shift** (or **Option**
+     * on some macOS terminals) usually restores native selection while mouse
+     * reporting is active. Mouse reporting is always disabled on disarm,
+     * normal exit, crash/signal exit, and suspend.
+     */
+    mouseNav?: boolean;
   };
   updatePolicy: 'notify' | 'auto' | 'off';
   /**
@@ -437,6 +451,9 @@ export interface ConfigFileSchema {
     /** Named-chat aliases for outbound targeting. See `CliConfig.telegram.chatAliases`. */
     chatAliases?: Record<string, number>;
   };
+  // jscpd:ignore-start — intentional mirror of CliConfig.interactive above;
+  // ConfigFileSchema is the raw on-disk shape, CliConfig is the parsed/typed
+  // runtime shape. They share field names by design (the parser copies them).
   interactive?: {
     worktreeAutoname?: boolean;
     worktreeBranchPrefix?: string;
@@ -445,7 +462,9 @@ export interface ConfigFileSchema {
     suggestGhost?: boolean;
     liveNarration?: boolean;
     thinkingUi?: 'summary' | 'live' | 'digest' | 'off';
+    mouseNav?: boolean;
   };
+  // jscpd:ignore-end
   updatePolicy?: 'notify' | 'auto' | 'off';
   /** TUI color palette (validated on load): dark | light | umber | auto. See `CliConfig.theme`. */
   theme?: 'dark' | 'light' | 'umber' | 'auto';

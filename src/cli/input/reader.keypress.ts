@@ -25,6 +25,8 @@ import {
 } from './reader.reverse-search.js';
 import { InputCore } from '../input-core.js';
 import { isCprSequence } from './emit-keypress.js';
+import { parseSgrMouseSequence, isSgrMouseSequence, isLeftButtonPress } from './mouse-decode.js';
+import { buildVisualPositionMap } from './echo.js';
 import type { ReaderState } from './reader.state.js';
 import type { RepaintCtx, repaint as _repaint, schedulePaint as _schedulePaint } from './reader.repaint.js';
 import type { applySelection as _applySelection } from './reader.selection.js';
@@ -53,11 +55,68 @@ export interface KeypressCtx {
   callbacks: KeypressCallbacks;
   /** Burst detection window in milliseconds. */
   pasteWindowMs: number;
+  /**
+   * Whether mouse click-to-position is enabled for this read. Sourced from
+   * `opts.mouseNav`. Threaded here so `handleKeypress` can drop all SGR mouse
+   * sequences when mouse reporting is off (they must never reach the printable
+   * path regardless).
+   */
+  mouseNav: boolean;
 }
 
 /**
  * Process a single keypress event emitted by `readline.emitKeypressEvents`.
  */
+/**
+ * Map a terminal (1-based col, 1-based row) click position to the nearest
+ * grapheme-boundary buffer index.
+ *
+ * Contract: uses `buildVisualPositionMap` — the same measurement path as
+ * `visualCursorPos` — so the column mapping is consistent with the repaint
+ * layer. The click row is 1-based and terminal-absolute; we subtract the
+ * prompt's row offset (derived from `prevStatusRows`) to get the 0-based
+ * visual row within the buffer block. A click outside the buffer block
+ * (row < 0 or row > totalRows) returns `null` so the caller can ignore it.
+ */
+function clickToBufferIndex(
+  clickCol1: number,
+  clickRow1: number,
+  buffer: string,
+  promptVisibleLen: number,
+  cols: number,
+  prevStatusRows: number,
+): number | null {
+  // Convert 1-based terminal coords to 0-based visual coords within the
+  // buffer block. We do not know the absolute terminal row of the prompt, so
+  // we use the relative click-row offset: if the click is on the same row as
+  // the prompt start (row offset 0) it maps to visual row 0, etc.
+  // Because we cannot know the absolute prompt row without a CPR, we treat the
+  // click row as relative to the current cursor row: only row 0 (same row as
+  // where the cursor currently is within the block) is supported when the
+  // buffer fits on one visual row.  For a fully general multi-row mapping we
+  // would need a CPR; this implementation handles the common single-row case
+  // correctly and falls back to ignoring out-of-range row clicks.
+  const map = buildVisualPositionMap(buffer, promptVisibleLen, cols);
+  const targetRow = clickRow1 - 1 - prevStatusRows; // 0-based within block
+  const clickCol = clickCol1 - 1; // 0-based column
+
+  if (targetRow < 0 || targetRow > map.totalRows) return null;
+
+  // Find the buffer index on `targetRow` whose column is closest to `clickCol`,
+  // leftmost wins on ties. Walk all indices (including buffer.length).
+  let best = -1;
+  let bestDist = Infinity;
+  for (let i = 0; i <= buffer.length; i++) {
+    if (map.rowAt[i] !== targetRow) continue;
+    const dist = Math.abs(map.colAt[i]! - clickCol);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = i;
+    }
+  }
+  return best === -1 ? null : best;
+}
+
 export function handleKeypress(
   char: string | undefined,
   key: KeyInfo,
@@ -67,7 +126,35 @@ export function handleKeypress(
   schedulePaintFn: typeof _schedulePaint,
   applySelectionFn: typeof _applySelection,
 ): void {
-  const { opts, stdout, stdin, repaintCtx, callbacks, pasteWindowMs } = kCtx;
+  const { opts, stdout, stdin, repaintCtx, callbacks, pasteWindowMs, mouseNav } = kCtx;
+
+  // SGR mouse guard: drop ALL mouse sequences before any other check so they
+  // never reach the printable path. When mouseNav is enabled, also handle
+  // left-button presses for click-to-position. This guard fires regardless of
+  // mouseNav so that stray mouse sequences (e.g. from a terminal that emits
+  // them by default) are silently absorbed rather than corrupting the buffer.
+  const sequence = key?.sequence ?? '';
+  if (isSgrMouseSequence(sequence)) {
+    if (mouseNav) {
+      const ev = parseSgrMouseSequence(sequence);
+      if (ev !== null && isLeftButtonPress(ev)) {
+        const cols = stdout.columns || 80;
+        const idx = clickToBufferIndex(
+          ev.col,
+          ev.row,
+          st.input.buffer,
+          repaintCtx.promptVisibleLen,
+          cols,
+          st.prevStatusRows,
+        );
+        if (idx !== null) {
+          st.input = InputCore.moveTo(st.input, idx);
+          repaintFn(st, repaintCtx);
+        }
+      }
+    }
+    return;
+  }
 
   // CPR keypress guard (Gap 2 — #3206): drop a late CPR reply that slipped
   // through after the compositor's per-request data listener timed out.
@@ -78,14 +165,12 @@ export function handleKeypress(
   // `stdin` comes from KeypressCtx so the guard check is scoped to the exact
   // stream the compositor armed the guard on (eliminating the prior implicit
   // coupling to process.stdin).
-  if (isCprSequence(stdin, key?.sequence ?? '')) return;
+  if (isCprSequence(stdin, sequence)) return;
 
   // Track timing for burst detection (for fallback when bracketed paste is unavailable).
   const now = Date.now();
   const inBurst = (now - st.lastKeypressAt) < pasteWindowMs;
   st.lastKeypressAt = now;
-
-  const sequence = key?.sequence || '';
 
   // Bracketed paste markers.
   if (sequence === '\x1b[200~') { handlePasteStart(st); return; }
