@@ -42,6 +42,7 @@ import { createDefaultTraceWriter } from '../../agent/trace/factory.js';
 import { receiptPathsFor } from '../../agent/trace/receipt.js';
 import { buildChatSession } from './chat.session-setup.js';
 import { writeAndDrain } from './chat.stdin-stream.js';
+import { withMachineStdout } from './chat.machine-stdout.js';
 import { connectMcpForChat } from './chat.mcp-setup.js';
 import { runStreamJsonPath, renderTextResponse } from './chat.response-output.js';
 import type { MemoryStore } from '../../agent/memory/index.js';
@@ -227,12 +228,21 @@ export async function runSessionTeardown(params: {
 // ---------------------------------------------------------------------------
 
 /**
- * Commander `.action()` handler for `afk chat`.
- *
+ * Commander `.action()` handler for `afk chat`. Runs the whole action, teardown
+ * included, with human output kept off stdout in the machine formats.
+ */
+export async function runChatAction(
+  rawMessage: string | undefined,
+  options: ChatActionOptions,
+): Promise<void> {
+  await withMachineStdout(options.format, () => runChat(rawMessage, options));
+}
+
+/**
  * Wires the phase helpers above into a single orchestrated flow.  Accepts
  * explicit parameters (no closure over enclosing locals) per repo convention.
  */
-export async function runChatAction(
+async function runChat(
   rawMessage: string | undefined,
   options: ChatActionOptions,
 ): Promise<void> {

@@ -2,13 +2,32 @@
 
 `afk chat` supports a structured streaming output format for headless consumers — CI pipelines, shell scripts, or wrapper programs that need to process AFK's response programmatically rather than read a human-formatted terminal display.
 
+There are two machine formats: `json` (one result object at the end) and `stream-json` (events as they happen).
+
+## Stdout and stderr
+
+In both machine formats, stdout carries the machine output and nothing else. Everything meant for a human goes to stderr: the spinner, subagent completion lines, worktree notices, the receipt path, debug logs, `console.log` output from plugins, and error messages.
+
+| | `-f json` | `--format stream-json` |
+|---|---|---|
+| Exit 0 | Stdout is exactly one JSON object followed by a newline. | Every stdout line is one JSON object; the last is the `done` event. |
+| Any other exit code | No result to rely on. Stdout is normally empty; it holds the result object only if the run failed or was stopped after writing it. | Every complete line is still one JSON object, but the stream may end without `done`. An `error` event is written when the run itself fails, not when it is stopped by a signal or rejected before it starts. |
+
+- Check the exit code first, then parse stdout. Do not merge the streams (`2>&1`).
+- `-f json` never writes a failure document. There is no `"success": false` object: the reason for a failure is on stderr.
+- A run stopped by SIGINT exits 130 and one stopped by SIGTERM exits 143.
+- This covers output piped or redirected to a program. When stdout is a terminal, AFK may also draw images from image tools there.
+- Plugins that call `process.stdout.write` directly bypass the redirect and can still corrupt the output. Use `console.*` or stderr.
+
+The default `text` format is for people and mixes these lines into stdout.
+
 ## `--format stream-json`
 
 ```
 afk chat "<message>" --format stream-json
 ```
 
-Writes the raw `OutputEvent` stream to **stdout** as [NDJSON](https://ndjson.org/) (newline-delimited JSON) — one event object per line. No spinner, no ANSI colour codes, no markdown rendering. Stdout contains only valid JSON lines.
+Writes the raw `OutputEvent` stream to **stdout** as [NDJSON](https://ndjson.org/) (newline-delimited JSON) — one event object per line. No spinner, no ANSI colour codes, no markdown rendering.
 
 ### OutputEvent schema
 

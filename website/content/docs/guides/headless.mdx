@@ -22,7 +22,7 @@ afk chat "Summarize this repository without changing files" \
   --format stream-json > run.ndjson 2> run.log
 ```
 
-`stream-json` writes one `OutputEvent` JSON object per line to stdout without markdown rendering or ANSI colors. Initialization and diagnostic messages belong on stderr. Keep those streams separate when parsing.
+`stream-json` writes one `OutputEvent` JSON object per line to stdout without markdown rendering or ANSI colors. Everything meant for a human goes to stderr in both formats: the spinner, subagent completion lines, worktree notices, debug logs, and errors. Keep the two streams separate when parsing.
 </Step>
 <Step>
 ### Pass larger prompts through stdin
@@ -45,7 +45,9 @@ A `done` event means the model turn ended, not that your business goal was achie
 
 ## JSON response
 
-`--format json` returns one object rather than the event stream. Its core fields are `success`, `model`, `message`, and `timestamp`. Best-effort fields include `costUsd`, `durationMs`, `inputTokens`, and `outputTokens`.
+`--format json` returns one object rather than the event stream. On exit status 0, stdout is exactly that object and a newline. On any other status there is no result to rely on: stdout is normally empty and the reason is on stderr. AFK never writes a `"success": false` document, so check the exit status before parsing.
+
+Its core fields are `success`, `model`, `message`, and `timestamp`. Best-effort fields include `costUsd`, `durationMs`, `inputTokens`, and `outputTokens`.
 
 When available, `sessionId`, `witnessLabel`, and `tracePath` identify the exact session and witness record. Do not locate evidence by guessing that the newest file on disk belongs to your run: other sessions may be running concurrently. Missing metadata fields are not zero values or proof of tracing failure.
 
