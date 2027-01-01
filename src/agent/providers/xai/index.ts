@@ -9,6 +9,7 @@
  * @module agent/providers/xai
  */
 
+import type { ToolHandler } from '../../tools/types.js';
 import type {
   ModelProvider,
   ProviderQuery,
@@ -142,6 +143,11 @@ export class XaiProvider implements ModelProvider {
   /** See {@link ModelProvider.grantsTool}. Delegates to the composed inner provider. */
   grantsTool(toolName: string): boolean {
     return this.inner.grantsTool(toolName);
+  }
+
+  /** Fork-time injection of `workspace_subscribe`; without it a Grok child is never offered the tool. */
+  setSubscribeHandler(handler: ToolHandler): void {
+    this.inner.setSubscribeHandler(handler);
   }
 
   // Grant-manager surface — forward so slash commands work on Grok sessions.
