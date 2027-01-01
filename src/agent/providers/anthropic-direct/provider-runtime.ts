@@ -225,7 +225,7 @@ export class AnthropicDirectProvider implements ModelProvider {
     this.subagentExecutor = opts.subagentExecutor;
     this.composeExecutor = opts.composeExecutor;
     // Invariant: the default must be a NON-interactive surface. Every forked
-    // child's provider is constructed without `surface` (tools/nesting.ts and
+    // child's provider is constructed without `surface` (tools/nesting.*.ts and
     // providers/index.ts pass only permissions/executors), and this value is
     // what gates the overload pause (`resolveOverloadPauseCeilingMs` via
     // index.ts → query.ts → retry-layer.ts). Defaulting to 'cli' gave headless

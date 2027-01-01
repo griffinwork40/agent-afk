@@ -146,10 +146,10 @@ So the **CLI surfaces are bypass-by-default for new installs** (built for unatte
 
 ### Default allowed tools
 
-Sub-agents inherit a default allowlist defined in `src/agent/tools/nesting.ts` as `CHILD_ALLOWED_TOOLS`:
+Sub-agents inherit a default allowlist defined in `src/agent/tools/nesting.allowlists.ts` as `CHILD_ALLOWED_TOOLS`:
 
 ```typescript
-// src/agent/tools/nesting.ts
+// src/agent/tools/nesting.allowlists.ts
 export const CHILD_ALLOWED_TOOLS = [
   ...BUILTIN_TOOL_NAMES,    // bash, read_file, write_file, edit_file, glob, grep, web_scrape, …
   ...AWARENESS_TOOL_NAMES,  // get_runtime_state, …
