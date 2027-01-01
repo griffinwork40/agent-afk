@@ -25,6 +25,34 @@ describe('LiveBroker', () => {
     expect(got).toEqual([{ type: 'live_delta', turn: 1, seg: 0, part: 'text', offset: 0, text: 'abc' }]);
   });
 
+  it('remembers a failed turn until the next one begins, or the turn is taken out', () => {
+    const broker = new LiveBroker(50);
+    const turn = (reason: 'done' | 'error' | 'aborted') => { broker.beginTurn('s'); broker.observe('s', text('x')); broker.endTurn('s', reason); };
+    expect(broker.lastTurnFailed('s')).toBe(false);
+    turn('error');
+    expect(broker.lastTurnFailed('s')).toBe(true);
+    expect(broker.lastTurnFailed('other')).toBe(false);
+    broker.beginTurn('s');
+    expect(broker.lastTurnFailed('s')).toBe(false);
+    broker.endTurn('s', 'aborted'); // the user pressed Stop
+    expect(broker.lastTurnFailed('s')).toBe(false);
+    turn('error');
+    broker.forgetFailure('s');
+    expect(broker.lastTurnFailed('s')).toBe(false);
+  });
+
+  it('counts giving up on an overloaded provider as a failed turn', () => {
+    const broker = new LiveBroker(50);
+    const end = (stopReason: string) => {
+      broker.beginTurn('s');
+      broker.observe('s', { type: 'done', metadata: { stopReason } } as never);
+      broker.endTurn('s', 'aborted');
+      return broker.lastTurnFailed('s');
+    };
+    expect(end('overload_exhausted')).toBe(true);
+    expect(end('end_turn')).toBe(false);
+  });
+
   it('snapshot holds the OPEN segment only (sealed text arrives via the ledger)', () => {
     const broker = new LiveBroker(50);
     broker.beginTurn('s');

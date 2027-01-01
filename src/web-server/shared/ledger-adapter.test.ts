@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   ledgerRecordToItem,
+  ledgerToItems,
   accumulateTotals,
   isClippedLedgerText,
   LEDGER_CLIP_MARKER,
@@ -234,6 +235,28 @@ describe('ledgerRecordToItem — tool_error legibility', () => {
       name: 'error',
       inputPreview: '',
     });
+  });
+});
+
+describe('a failed command', () => {
+  const call = { kind: 'tool', toolName: 'bash', toolUseId: 't1', input: 'pnpm test' };
+  const failure = { kind: 'tool_error', toolUseId: 't1', content: 'Exit code 3\nboom' };
+
+  it('is one failed row that still shows its command, also after the turn ends', () => {
+    const items = ledgerToItems([call, failure, { kind: 'done', durationMs: 5 }]);
+    expect(items.filter((i) => i.kind === 'tool')).toEqual([
+      expect.objectContaining({ name: 'bash', inputPreview: 'pnpm test', status: 'error', output: 'Exit code 3\nboom', outputUnavailable: false, outputClipped: false }),
+    ]);
+  });
+
+  it('touches only its own row when several tools run at once', () => {
+    const items = ledgerToItems([call, { ...call, toolUseId: 't2', input: 'ls' }, failure, { kind: 'tool_result', toolUseId: 't2', content: 'a' }]);
+    expect(items.map((i) => (i as { status: string }).status)).toEqual(['error', 'ok']);
+  });
+
+  it('offers the full text when the ledger clipped the error', () => {
+    const [item] = ledgerToItems([call, { ...failure, content: `boom${LEDGER_CLIP_MARKER}` }]);
+    expect(item).toMatchObject({ outputClipped: true });
   });
 });
 
