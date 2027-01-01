@@ -36,10 +36,11 @@
  * @module agent/providers/anthropic-direct/query/compact-handler
  */
 
-import type { RawMessageStreamEvent } from '@anthropic-ai/sdk/resources';
+import type { RawMessageStreamEvent, TextBlockParam } from '@anthropic-ai/sdk/resources';
 import { randomUUID } from 'node:crypto';
 import type { ProviderCompactResult } from '../../../provider.js';
-import { buildRequestHeaders } from '../auth.js';
+import { buildRequestHeaders, buildSystemPrefix } from '../auth.js';
+import { isHaiku55 } from '../resolve-params.js';
 import {
   anthropicCompactionOps,
   microcompactToolResults,
@@ -186,9 +187,12 @@ export async function compactHistory(
         {
           model: compactModel,
           max_tokens: COMPACT_SUMMARY_MAX_TOKENS,
-          system: COMPACT_SYSTEM_PROMPT,
+          system: summarizerSystem(retry.authMode),
           messages: [{ role: 'user', content: wrapTranscriptForSummary(transcript) }],
           stream: true,
+          // Haiku 5.5 thinks by default, and thinking counts toward the small
+          // max_tokens above. Same rule as oneshot.ts.
+          ...(isHaiku55(compactModel) ? { thinking: { type: 'disabled' as const } } : {}),
         },
         { headers, signal: effectiveSignal },
       ),
@@ -277,6 +281,17 @@ function readCompactModel(): string {
   // the full id for known aliases and passes anything else through unchanged.
   if (raw !== undefined && raw.length > 0) return resolveModelId(raw) ?? raw;
   return DEFAULT_COMPACT_MODEL;
+}
+
+/**
+ * The summarizer's system prompt. Invariant: a subscription (OAuth) login must
+ * send the same prefix as a normal turn, or the API answers 429
+ * rate_limit_error however much quota is left (also noted in oneshot.ts).
+ */
+function summarizerSystem(authMode: RetryLayer['authMode']): string | TextBlockParam[] {
+  const prefix = buildSystemPrefix(authMode);
+  if (prefix === null) return COMPACT_SYSTEM_PROMPT;
+  return [...(prefix as TextBlockParam[]), { type: 'text', text: COMPACT_SYSTEM_PROMPT }];
 }
 
 /**
