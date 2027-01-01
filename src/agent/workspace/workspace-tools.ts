@@ -193,6 +193,36 @@ export const workspaceToolSchemas: AnthropicToolDef[] = [
 ];
 
 /**
+ * Options for {@link createWorkspaceHandlers}.
+ *
+ * `groundStateSession` — when `true`, the handler prepends
+ * {@link GROUND_STATE_UNVERIFIED_CONTENT_PREFIX} to every published entry's
+ * `content` field before it reaches the store. This is a runtime guard for
+ * ground-state fork sessions (#5013 item 4): the model cannot omit or misplace
+ * the label because the handler inserts it unconditionally, independent of what
+ * the model writes. Siblings reading the workspace via `workspace_query` or the
+ * fork-time preamble will always see the prefix on entries that originate from a
+ * ground-state fork.
+ *
+ * The prefix is intentionally a narrow content mutation (not a schema change and
+ * not a suppression of `workspace_publish`) so other read-only skills that share
+ * `RECON_ALLOWED_TOOLS` are unaffected — they publish without the prefix.
+ */
+export interface CreateWorkspaceHandlersOptions {
+  /** When true, prepend the ground-state unverified prefix to published content. */
+  groundStateSession?: boolean;
+}
+
+/**
+ * Runtime-inserted prefix prepended to `content` for every entry published from
+ * a ground-state fork session (#5013 item 4). Reuses the wording established by
+ * PR #6005 for the fork-result label so siblings see a consistent "unverified"
+ * signal whether they read the result or query the workspace.
+ */
+export const GROUND_STATE_UNVERIFIED_CONTENT_PREFIX =
+  '[ground-state: unverified — model-written content, verify before relying on it]';
+
+/**
  * Create workspace tool handlers bound to a store + session.
  *
  * Returns a Map with two entries:
@@ -200,21 +230,31 @@ export const workspaceToolSchemas: AnthropicToolDef[] = [
  *   - `'workspace_query'`  → read handler (poll sibling findings mid-run)
  *
  * The `agent_id` field is auto-filled from the optional `agentId` parameter.
+ * Pass `options.groundStateSession = true` for ground-state fork providers so
+ * every published entry is labelled unverified at the runtime layer (#5013).
  */
 export function createWorkspaceHandlers(
   store: WorkspaceStore,
   sessionId: string,
   agentId?: string,
+  options?: CreateWorkspaceHandlersOptions,
 ): Map<string, ToolHandler> {
   const handlers = new Map<string, ToolHandler>();
+  const isGroundState = options?.groundStateSession === true;
 
   const publishHandler: ToolHandler = async (input: unknown) => {
     try {
       const parsed = parsePublishInput(input);
+      // Ground-state guard (#5013 item 4): prepend the unverified label to the
+      // model-written content before storing. Siblings see this prefix on every
+      // entry from a ground-state fork regardless of what the model wrote.
+      const content = isGroundState
+        ? `${GROUND_STATE_UNVERIFIED_CONTENT_PREFIX}\n\n${parsed.content}`
+        : parsed.content;
       const entry: WorkspacePublishInput = {
         session_id: sessionId,
         type: parsed.type,
-        content: parsed.content,
+        content,
         subject: parsed.subject,
         evidence: parsed.evidence,
         confidence: parsed.confidence,
