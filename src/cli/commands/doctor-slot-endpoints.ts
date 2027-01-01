@@ -121,8 +121,8 @@ async function classifyResponse(
         state: 'warn',
         detail:
           `${url} returned ${res.status} (auth unverified: the slot has no key of its own; ` +
-          'at runtime afk may authenticate with OPENAI_API_KEY / Codex credentials)',
-        fix: 'Give the slot its own key (AFK_MODEL_<TIER>_API_KEY) so doctor can verify it, or confirm the server accepts your OPENAI_API_KEY',
+          'afk sends a placeholder unless AFK_OPENAI_BASE_URL pairs OPENAI_API_KEY with this origin)',
+        fix: 'Set AFK_MODEL_<TIER>_API_KEY to the key this server expects',
       };
     }
     return {
@@ -204,7 +204,8 @@ export type ProbeAuth =
  *   - forced ChatGPT OAuth: the runtime ignores the slot key for an OAuth token;
  *   - xAI routes: own auth, which can abort on an ambiguous key + stored OAuth
  *     (xai/auth.ts), so a probe "pass" with the key would be false;
- *   - no slot key: the runtime falls back to OPENAI_API_KEY / Codex credentials.
+ *   - no slot key: the runtime sends a placeholder, or the global key when the
+ *     endpoint is paired with it (agent/session/slot-endpoint-key.ts).
  *     History: rounds 1-3 of PR #3887 replicated that fallback and each round
  *     found another case where it sent a key to an endpoint the runtime does
  *     not; the fallback was removed rather than patched again.
