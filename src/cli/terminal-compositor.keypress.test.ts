@@ -1086,14 +1086,52 @@ describe('TerminalCompositor — keypress + history + buffer + spinner', () => {
       expect(c.getBuffer().text).toBe('abXc');
     });
 
-    it('Ctrl+B fires onBackground callback exactly once', async () => {
+    it('Ctrl+B forwards EVERY streaming press to onBackground (no once-per-turn guard)', async () => {
+      // Each press moves one foreground target, so a second press in the same
+      // turn must reach the handler to move the next one (agent, then Compose).
       const onBackground = vi.fn();
       const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn(), onBackground });
       await c.arm();
+      c.setInputMode('streaming');
       stdin.emit('keypress', undefined, { name: 'b', ctrl: true });
       expect(onBackground).toHaveBeenCalledTimes(1);
       stdin.emit('keypress', undefined, { name: 'b', ctrl: true });
+      stdin.emit('keypress', undefined, { name: 'b', ctrl: true });
+      expect(onBackground).toHaveBeenCalledTimes(3);
+      expect(c.getBuffer().text).toBe('');
+    });
+
+    it('Ctrl+B in idle never reaches onBackground and leaks nothing into the buffer', async () => {
+      const onBackground = vi.fn();
+      const c = new TerminalCompositor({ stdout, stdin, onCancel: vi.fn(), onBackground });
+      await c.arm();
+      c.setInputMode('idle');
+      stdin.emit('keypress', undefined, { name: 'b', ctrl: true });
+      stdin.emit('keypress', undefined, { name: 'b', ctrl: true });
+      expect(onBackground).not.toHaveBeenCalled();
+      expect(c.getBuffer().text).toBe('');
+      // The next turn forwards again.
+      c.setInputMode('streaming');
+      stdin.emit('keypress', undefined, { name: 'b', ctrl: true });
       expect(onBackground).toHaveBeenCalledTimes(1);
+    });
+
+    it('Ctrl+B does not consume the Ctrl+C / ESC once-only guards', async () => {
+      const onBackground = vi.fn();
+      const onCancel = vi.fn();
+      const onSoftStop = vi.fn();
+      const c = new TerminalCompositor({ stdout, stdin, onCancel, onSoftStop, onBackground });
+      await c.arm();
+      c.setInputMode('streaming');
+      stdin.emit('keypress', undefined, { name: 'b', ctrl: true });
+      stdin.emit('keypress', undefined, { name: 'escape' });
+      stdin.emit('keypress', undefined, { name: 'escape' });
+      stdin.emit('keypress', undefined, { name: 'c', ctrl: true });
+      stdin.emit('keypress', undefined, { name: 'c', ctrl: true });
+      stdin.emit('keypress', undefined, { name: 'b', ctrl: true });
+      expect(onSoftStop).toHaveBeenCalledTimes(1);
+      expect(onCancel).toHaveBeenCalledTimes(1);
+      expect(onBackground).toHaveBeenCalledTimes(2);
     });
 
     it('Ctrl+B without onBackground does not throw', async () => {

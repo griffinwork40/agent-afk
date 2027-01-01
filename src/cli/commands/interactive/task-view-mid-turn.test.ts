@@ -123,7 +123,6 @@ function makeHost(
     postEscCoalesce: false,
     postEscPayload: null,
     canceled: false,
-    backgrounded: false,
     paused: false,
     repaint: vi.fn(),
     scheduleRepaint: vi.fn(),

@@ -122,6 +122,13 @@ export function formatRateLimitActivity(retryAfterMs?: number): string {
  * the ESC handler) and passes it through, so the flip lands on the first
  * repaint after the ESC keypress. See stream-renderer's `setSoftStopping` and
  * the soft-stop handler in turn-handler.ts.
+ *
+ * Contract (background hint): `backgroundHint` is the live Ctrl+B hint from the
+ * foreground resolver (`foreground-target.ts`) — e.g. `ctrl+b to background
+ * agent`. It is appended after `esc to interrupt` only when an eligible target
+ * is live; when `undefined` (Bash-only, no delegated work) no Ctrl+B hint is
+ * shown, because the shortcut would do nothing. Dropped with the interrupt hint
+ * while stopping.
  */
 export function formatProgressBanner(
   event: ProgressEvent,
@@ -129,6 +136,7 @@ export function formatProgressBanner(
   activity?: string,
   stopping?: boolean,
   runningCount?: number,
+  backgroundHint?: string,
 ): string[] {
   const { description, summary, lastToolName, totalTokens, toolUses, durationMs } = event;
   const stats: string[] = [];
@@ -151,7 +159,7 @@ export function formatProgressBanner(
   }
   // Drop the interrupt hint once a stop is already in flight — the ESC has been
   // accepted, so "esc to interrupt" would misrepresent the current state.
-  if (!stopping) stats.push('esc to interrupt · ctrl+b to run in background');
+  if (!stopping) stats.push(backgroundHint ? `esc to interrupt · ${backgroundHint}` : 'esc to interrupt');
 
   const statsStr = stats.length > 0 ? ` (${stats.join(' · ')})` : '';
 

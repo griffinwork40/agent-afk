@@ -165,7 +165,9 @@ describe('progress-banner — terminal width clamping', () => {
       const joined = stripAnsi(lines.join('\n'));
       expect(joined).not.toContain('stopping…');
       // Normal streaming keeps the interrupt hint.
-      expect(joined).toContain('esc to interrupt · ctrl+b to run in background');
+      expect(joined).toContain('esc to interrupt');
+      // No live foreground target was passed → no Ctrl+B hint.
+      expect(joined).not.toContain('ctrl+b');
     });
 
     it('does NOT show the stopping indicator when the flag is explicitly false', () => {

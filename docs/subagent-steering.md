@@ -51,6 +51,10 @@ additionally prevents model-initiated steering of user-promoted jobs.
 ## Escape hatch: Ctrl+B promotion
 
 A foreground subagent can be promoted to background mid-flight via **Ctrl+B**.
+Each press moves one unit: the oldest running foreground agent first, then the
+oldest running Compose DAG. Bash is never moved; use `run_in_background` for
+that. The progress banner shows `ctrl+b to background agent` (or `… compose`)
+only while something eligible is running. Press again to move the next sibling.
 Once promoted, it becomes steerable through the model-owned domain
 (`send_message_to_agent`). This bridges the two domains when a user decides
 mid-run that they want model-level steering of a child that started foreground.

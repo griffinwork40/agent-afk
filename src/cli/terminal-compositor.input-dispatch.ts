@@ -144,8 +144,6 @@ export interface KeyDispatchHost {
   postEscPayload: SubmissionPayload | null;
   /** Hard-abort flag set by Ctrl+C in streaming mode. */
   canceled: boolean;
-  /** Once-only guard for Ctrl+B background in streaming mode. */
-  backgrounded: boolean;
   /** True while the turn is parked in a usage-limit pause — see {@link TerminalCompositor.paused}. */
   paused: boolean;
 
@@ -616,14 +614,15 @@ function handleVerticalNav(self: KeyDispatchHost, key: KeyInfo): boolean {
 }
 
 function handleBackground(self: KeyDispatchHost, key: KeyInfo): boolean {
-  // Ctrl+B → background current turn. Streaming-mode only — there's
-  // no turn to background between turns. Once-only guard prevents
-  // double-fire within a single streaming session; the
-  // idle→streaming transition resets it (see setInputMode).
+  // Ctrl+B → background ONE foreground target (agent, else Compose) of the
+  // current turn. Streaming-mode only — there's no turn to background
+  // between turns. Deliberately NO once-per-turn guard: each press is
+  // forwarded so repeated presses in the same turn can move the next target
+  // (agent, then Compose). The per-turn handler resolves the target and is a
+  // no-op when nothing eligible is live; the target registries' claim-once
+  // semantics make a repeated press on an already-moved target harmless.
   if (key?.ctrl && key?.name === 'b') {
     if (self.inputMode === 'idle') return true;
-    if (self.backgrounded) return true;
-    self.backgrounded = true;
     if (self.onBackground) self.onBackground();
     return true;
   }

@@ -71,6 +71,17 @@ describe('peekQueuedText', () => {
 });
 
 describe('queue reservation', () => {
+  it('keeps a second Ctrl+B from claiming reserved text and restores FIFO order on refusal', () => {
+    const h = host([payload('first')]);
+    const snapshot = peekQueuedText(h)!;
+    reserveQueued(h, snapshot);
+    expect(peekQueuedText(h)).toBeUndefined();
+    h.pendingSubmissions.push(payload('later'));
+    expect(peekQueuedText(h)).toBeUndefined();
+    releaseQueued(h, snapshot);
+    expect(peekQueuedText(h)?.text).toBe('first\nlater');
+  });
+
   it('is explicitly owned by one compositor and releases without cross-instance leakage', () => {
     const sharedPayload = payload('redirect');
     const owner = host([sharedPayload]);

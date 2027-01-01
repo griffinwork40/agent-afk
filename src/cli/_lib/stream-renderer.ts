@@ -73,6 +73,10 @@ export class StreamRenderer {
   private readonly reducedMotion: boolean;
   private readonly onCancel: (() => void) | undefined;
   private readonly onBackground: (() => void) | undefined;
+  /** Live Ctrl+B hint source (foreground resolver); see StreamRendererOptions. */
+  private readonly backgroundHint: (() => string | undefined) | undefined;
+  /** Last hint painted — 80ms-tick change detection so it tracks target churn. */
+  private lastBackgroundHint: string | undefined = undefined;
   private readonly activeSkillName: string | undefined;
   private readonly history: IHistoryRing | undefined;
   private readonly autocompleteState: AutocompleteState | undefined;
@@ -220,6 +224,7 @@ export class StreamRenderer {
       : requestedThinkingMode;
     this.onCancel = opts.onCancel;
     this.onBackground = opts.onBackground;
+    this.backgroundHint = opts.backgroundHint;
 
     // AFK_PLAIN_OUTPUT / --plain is a full render opt-out: folding the
     // predicate into isTTY makes every downstream `if (this.isTTY && ...)`
@@ -375,6 +380,7 @@ export class StreamRenderer {
       childActivity: this.childActivity,
       getInterrupting: () => this.interrupting,
       getSoftStopping: () => this.softStopping,
+      ...(this.backgroundHint ? { getBackgroundHint: this.backgroundHint } : {}),
     });
 
     // Wire the flash tracker: completed tool glyphs pulse bold for 150ms.
@@ -561,6 +567,7 @@ export class StreamRenderer {
       lastProgressByTask: this.lastProgressByTask,
       sources: this.sources,
       childActivity: this.childActivity,
+      ...(this.backgroundHint ? { getBackgroundHint: this.backgroundHint } : {}),
       ...(this.isTTY ? { stageTracker: this.stageTracker } : {}),
       ...(this.activeSkillName ? { activeSkillName: this.activeSkillName } : {}),
     });
@@ -684,6 +691,13 @@ export class StreamRenderer {
       lastThinkingAnnotation: this.lastThinkingAnnotation,
     };
     checkProgressBannerStaleness(lifecycleCtx);
+    // Live Ctrl+B hint: agent/Compose targets start and finish without a
+    // banner event, so re-resolve on the tick and repaint only on change.
+    const hint = this.backgroundHint?.();
+    if (hint !== this.lastBackgroundHint && !this.disposed) {
+      this.lastBackgroundHint = hint;
+      this.overlayComposer?.markDirty('progress-banner');
+    }
     checkPauseAnnotations(lifecycleCtx);
     this.lastTtfbAnnotation = lifecycleCtx.lastTtfbAnnotation;
     this.lastThinkingAnnotation = lifecycleCtx.lastThinkingAnnotation;

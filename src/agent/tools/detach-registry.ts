@@ -129,9 +129,18 @@ export interface DetachToken {
 // Internal token implementation
 // ---------------------------------------------------------------------------
 
+/**
+ * What kind of tool registered a token. The Ctrl+B foreground resolver only
+ * targets `'compose'` (one token per DAG); `'bash'` stays registered for the
+ * bulk {@link DetachableToolRegistry.detachAll} contract but is never a
+ * shortcut target.
+ */
+export type DetachableKind = 'bash' | 'compose' | 'tool';
+
 interface InternalToken extends DetachToken {
   _status: 'running' | 'detached' | 'settled';
   _abort: AbortController;
+  _kind: DetachableKind;
 }
 
 // ---------------------------------------------------------------------------
@@ -154,13 +163,15 @@ export class DetachableToolRegistry extends EventEmitter {
    * handler holds for the lifetime of the call.
    *
    * @param toolUseId  Stable id from the provider's tool-use block.
+   * @param kind       Registering tool kind (defaults to `'tool'`).
    */
-  register(toolUseId: string): DetachToken {
+  register(toolUseId: string, kind: DetachableKind = 'tool'): DetachToken {
     const abort = new AbortController();
     const token: InternalToken = {
       toolUseId,
       _status: 'running',
       _abort: abort,
+      _kind: kind,
       detachSignal: abort.signal,
       shouldDetach: () => abort.signal.aborted,
       detachResult: (label: string) => ({
@@ -191,8 +202,8 @@ export class DetachableToolRegistry extends EventEmitter {
 
   /**
    * True iff at least one detachable tool call is currently registered and
-   * has not yet delivered its result. Used by the Ctrl+B handler to decide
-   * whether to attempt tool detach before falling through to whole-turn detach.
+   * has not yet delivered its result. (Ctrl+B uses {@link listRunningOfKind}
+   * instead, so Bash tokens never make the shortcut eligible.)
    */
   hasDetachable(): boolean {
     return this.tokens.size > 0;
@@ -277,6 +288,34 @@ export class DetachableToolRegistry extends EventEmitter {
       token._status = 'settled';
     }
     this.tokens.clear();
+  }
+
+  /**
+   * Running (not yet detached or settled) tokens of `kind`, oldest
+   * registration first. Map insertion order is registration order.
+   */
+  listRunningOfKind(kind: DetachableKind): string[] {
+    const ids: string[] = [];
+    for (const [id, token] of this.tokens) {
+      if (token._kind === kind && token._status === 'running' && !token._abort.signal.aborted) ids.push(id);
+    }
+    return ids;
+  }
+
+  /**
+   * Targeted detach (Ctrl+B foreground target). Re-checks identity, kind and
+   * eligibility at dispatch time: a completed, already-detached or unknown
+   * token is skipped (returns `false`) — never falls through to a sibling.
+   * Returns `true` only when the handler actually transitioned the token to
+   * `'detached'` (its abort listener runs synchronously), so callers never
+   * announce a detach that did not happen.
+   */
+  detach(toolUseId: string, kind?: DetachableKind): boolean {
+    const token = this.tokens.get(toolUseId);
+    if (token === undefined || token._status !== 'running' || token._abort.signal.aborted) return false;
+    if (kind !== undefined && token._kind !== kind) return false;
+    token._abort.abort();
+    return (token._status as InternalToken['_status']) === 'detached';
   }
 
   /** Observable surface: list of in-flight detachable tool-use ids. */

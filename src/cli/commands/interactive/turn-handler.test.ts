@@ -79,6 +79,28 @@ function streamFrom(events: OutputEvent[]): AgentSession {
   } as unknown as AgentSession;
 }
 
+/**
+ * Targeted-promotion SubagentControl mock. Ctrl+B resolves ONE foreground id
+ * via `listPromotableForeground` and promotes it via `promoteForeground`; the
+ * bulk `promoteActiveForeground` is a spy that the shortcut must never call.
+ */
+function fgControl(
+  ids: string[],
+  promote: (id: string, note?: { readonly text: string; claimed: boolean }) => Promise<
+    { jobId: string; label: string; sharesWorktree?: boolean } | null
+  > = async () => null,
+  hasActiveForeground = false,
+) {
+  return {
+    hasPromotableForeground: () => ids.length > 0,
+    promoteActiveForeground: vi.fn().mockResolvedValue([]),
+    listPromotableForeground: () => [...ids],
+    promoteForeground: vi.fn(promote),
+    hasActiveForeground: () => hasActiveForeground,
+    cancelActiveForeground: vi.fn().mockResolvedValue(0),
+  };
+}
+
 describe('runTurn — runWithSink wiring', () => {
   it('installs the ambient sink during for-await iteration', async () => {
     const sinkSnapshots: Array<unknown> = [];
@@ -1124,15 +1146,7 @@ describe('runTurn — borrowed-compositor regression (PR 424 / Stage 3e)', () =>
     const writerCalls: string[] = [];
     const completionWriter = { fn: (line: string) => { writerCalls.push(line); } };
 
-    const promoteActiveForeground = vi.fn().mockResolvedValue([
-      { jobId: 'bg-7', label: 'deep dive' },
-    ]);
-    const subagentControl = {
-      hasPromotableForeground: () => true,
-      promoteActiveForeground,
-      hasActiveForeground: () => false,
-      cancelActiveForeground: vi.fn().mockResolvedValue(0),
-    };
+    const subagentControl = fgControl(['sub-1'], async () => ({ jobId: 'bg-7', label: 'deep dive' }));
 
     const { h, onTurnComplete } = makeHandles();
     const handles: TurnHandles = {
@@ -1162,7 +1176,9 @@ describe('runTurn — borrowed-compositor regression (PR 424 / Stage 3e)', () =>
 
     // The running subagent was promoted and the turn completed in the
     // foreground — it was NOT detached wholesale.
-    expect(promoteActiveForeground).toHaveBeenCalledTimes(1);
+    expect(subagentControl.promoteForeground).toHaveBeenCalledTimes(1);
+    expect(subagentControl.promoteForeground.mock.calls[0]![0]).toBe('sub-1');
+    expect(subagentControl.promoteActiveForeground).not.toHaveBeenCalled();
     expect(onTurnComplete).toHaveBeenCalled();
     // Confirmation line routed through completionWriter.
     expect(writerCalls.some((l) => l.includes('backgrounded as bg-7'))).toBe(true);
@@ -1185,18 +1201,11 @@ describe('runTurn — borrowed-compositor regression (PR 424 / Stage 3e)', () =>
     });
 
     // Mimics the agent layer folding the note into the promotion tool_result.
-    const promoteActiveForeground = vi.fn(
-      async (note?: { readonly text: string; claimed: boolean }) => {
-        if (note) note.claimed = true;
-        return [{ jobId: 'bg-9', label: 'deep dive' }];
-      },
-    );
-    const subagentControl = {
-      hasPromotableForeground: () => true,
-      promoteActiveForeground,
-      hasActiveForeground: () => false,
-      cancelActiveForeground: vi.fn().mockResolvedValue(0),
-    };
+    const subagentControl = fgControl(['sub-1'], async (_id, note) => {
+      if (note) note.claimed = true;
+      return { jobId: 'bg-9', label: 'deep dive' };
+    });
+    const promoteForeground = subagentControl.promoteForeground;
 
     const { h } = makeHandles();
     const onUserMessage = vi.fn();
@@ -1226,8 +1235,8 @@ describe('runTurn — borrowed-compositor regression (PR 424 / Stage 3e)', () =>
     await new Promise((r) => setImmediate(r));
 
     // The queued text was handed to promotion...
-    expect(promoteActiveForeground).toHaveBeenCalledTimes(1);
-    expect(promoteActiveForeground.mock.calls[0]![0]?.text).toBe('actually check the tests first');
+    expect(promoteForeground).toHaveBeenCalledTimes(1);
+    expect(promoteForeground.mock.calls[0]![1]?.text).toBe('actually check the tests first');
     // ...and dropped only after the claim confirmed delivery.
     expect(dropQueued).toHaveBeenCalledTimes(1);
     // Persisted through the mid-turn seam, NOT appendUser's turn-opening one:
@@ -1252,13 +1261,8 @@ describe('runTurn — borrowed-compositor regression (PR 424 / Stage 3e)', () =>
       dropQueued,
     });
 
-    const subagentControl = {
-      hasPromotableForeground: () => true,
-      // Resolves with no jobs and never sets `claimed`.
-      promoteActiveForeground: vi.fn().mockResolvedValue([]),
-      hasActiveForeground: () => false,
-      cancelActiveForeground: vi.fn().mockResolvedValue(0),
-    };
+    // Resolves null (cap-hit / stale target) and never sets `claimed`.
+    const subagentControl = fgControl(['sub-1'], async () => null);
 
     const { h } = makeHandles();
     const handles: TurnHandles = {
@@ -1286,13 +1290,7 @@ describe('runTurn — borrowed-compositor regression (PR 424 / Stage 3e)', () =>
     const writerCalls: string[] = [];
     const completionWriter = { fn: (line: string) => { writerCalls.push(line); } };
 
-    const promoteActiveForeground = vi.fn();
-    const subagentControl = {
-      hasPromotableForeground: () => false, // nothing running to background
-      promoteActiveForeground,
-      hasActiveForeground: () => false,
-      cancelActiveForeground: vi.fn().mockResolvedValue(0),
-    };
+    const subagentControl = fgControl([]); // nothing running to background
 
     const { h, onTurnComplete } = makeHandles();
     const handles: TurnHandles = {
@@ -1317,7 +1315,8 @@ describe('runTurn — borrowed-compositor regression (PR 424 / Stage 3e)', () =>
     );
 
     // Ctrl+B did nothing: no promotion, no detach, the turn ran to completion.
-    expect(promoteActiveForeground).not.toHaveBeenCalled();
+    expect(subagentControl.promoteForeground).not.toHaveBeenCalled();
+    expect(subagentControl.promoteActiveForeground).not.toHaveBeenCalled();
     expect(onTurnComplete).toHaveBeenCalled();
     expect(writerCalls.some((l) => l.includes('backgrounded'))).toBe(false);
   });
@@ -1329,15 +1328,7 @@ describe('runTurn — borrowed-compositor regression (PR 424 / Stage 3e)', () =>
     const completionWriter = { fn: (line: string) => { writerCalls.push(line); } };
 
     // sharesWorktree: true — no isolation: "worktree" was set on the dispatch.
-    const promoteActiveForeground = vi.fn().mockResolvedValue([
-      { jobId: 'bg-warn', label: 'non-isolated job', sharesWorktree: true },
-    ]);
-    const subagentControl = {
-      hasPromotableForeground: () => true,
-      promoteActiveForeground,
-      hasActiveForeground: () => false,
-      cancelActiveForeground: vi.fn().mockResolvedValue(0),
-    };
+    const subagentControl = fgControl(['sub-1'], async () => ({ jobId: 'bg-warn', label: 'non-isolated job', sharesWorktree: true }));
 
     const { h } = makeHandles();
     const handles: TurnHandles = {
@@ -1356,7 +1347,7 @@ describe('runTurn — borrowed-compositor regression (PR 424 / Stage 3e)', () =>
     );
     await new Promise((r) => setImmediate(r));
 
-    expect(promoteActiveForeground).toHaveBeenCalledTimes(1);
+    expect(subagentControl.promoteForeground).toHaveBeenCalledTimes(1);
     // The worktree-conflict warning must appear.
     expect(writerCalls.some((l) => l.includes('Background child'))).toBe(true);
     expect(writerCalls.some((l) => l.includes('worktree'))).toBe(true);
@@ -1367,15 +1358,7 @@ describe('runTurn — borrowed-compositor regression (PR 424 / Stage 3e)', () =>
     const completionWriter = { fn: (line: string) => { writerCalls.push(line); } };
 
     // sharesWorktree: false — isolation: "worktree" was set; child has its own tree.
-    const promoteActiveForeground = vi.fn().mockResolvedValue([
-      { jobId: 'bg-iso', label: 'isolated job', sharesWorktree: false },
-    ]);
-    const subagentControl = {
-      hasPromotableForeground: () => true,
-      promoteActiveForeground,
-      hasActiveForeground: () => false,
-      cancelActiveForeground: vi.fn().mockResolvedValue(0),
-    };
+    const subagentControl = fgControl(['sub-1'], async () => ({ jobId: 'bg-iso', label: 'isolated job', sharesWorktree: false }));
 
     const { h } = makeHandles();
     const handles: TurnHandles = {
@@ -1394,7 +1377,7 @@ describe('runTurn — borrowed-compositor regression (PR 424 / Stage 3e)', () =>
     );
     await new Promise((r) => setImmediate(r));
 
-    expect(promoteActiveForeground).toHaveBeenCalledTimes(1);
+    expect(subagentControl.promoteForeground).toHaveBeenCalledTimes(1);
     // The isolated job backgrounded normally — confirmation line present.
     expect(writerCalls.some((l) => l.includes('backgrounded as bg-iso'))).toBe(true);
     // No worktree-conflict warning for an isolated child.
@@ -1588,12 +1571,7 @@ describe('runTurn — ESC soft-stop', () => {
     const session = streamFrom(events);
 
     const cancelActiveForeground = vi.fn().mockResolvedValue(1);
-    const subagentControl = {
-      hasPromotableForeground: () => false,
-      promoteActiveForeground: vi.fn().mockResolvedValue([]),
-      hasActiveForeground: () => true, // a subagent IS running
-      cancelActiveForeground,
-    };
+    const subagentControl = { ...fgControl([], undefined, true), cancelActiveForeground }; // a subagent IS running
 
     let installedHandler: (() => void) | null = null;
     const setSoftStopHandler = vi.fn((hh: (() => void) | null) => { installedHandler = hh; });
@@ -1624,12 +1602,7 @@ describe('runTurn — ESC soft-stop', () => {
     const session = streamFrom(events);
 
     const cancelActiveForeground = vi.fn().mockResolvedValue(0);
-    const subagentControl = {
-      hasPromotableForeground: () => false,
-      promoteActiveForeground: vi.fn().mockResolvedValue([]),
-      hasActiveForeground: () => false, // nothing running
-      cancelActiveForeground,
-    };
+    const subagentControl = { ...fgControl([]), cancelActiveForeground }; // nothing running
 
     let installedHandler: (() => void) | null = null;
     const setSoftStopHandler = vi.fn((hh: (() => void) | null) => { installedHandler = hh; });

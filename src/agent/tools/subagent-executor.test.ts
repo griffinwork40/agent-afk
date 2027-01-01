@@ -2732,6 +2732,59 @@ describe('SubagentExecutor', () => {
       expect(claim.claimed).toBe(false);
     });
 
+    it('targeted promotion (Ctrl+B): moves only the named sibling, oldest listed first', async () => {
+      const registry = new BackgroundAgentRegistry({});
+      const a = hangingHandle();
+      const b = hangingHandle();
+      (a.handle as any).id = 'sub-a';
+      (b.handle as any).id = 'sub-b';
+      const forks = [a.handle, b.handle];
+      let i = 0;
+      mockSubagentMgr.forkSubagent = vi.fn().mockImplementation(() => Promise.resolve(forks[i++]));
+      const exec = promotableExecutor(registry);
+
+      const p1 = exec.execute(makeCall({ id: 'call-a', input: { prompt: 'first' } }));
+      void exec.execute(makeCall({ id: 'call-b', input: { prompt: 'second' } }));
+      await tick();
+
+      expect(exec.listPromotableForeground()).toEqual(['sub-a', 'sub-b']);
+      const claim = { text: 'queued', claimed: false };
+      const job = await exec.promoteForeground('sub-a', claim);
+      expect(job?.jobId).toMatch(/^bg-/);
+      expect(claim.claimed).toBe(true);
+      expect(JSON.parse((await p1).content as string).status).toBe('running');
+      // Sibling untouched and still offered as the next target.
+      expect(exec.listPromotableForeground()).toEqual(['sub-b']);
+      expect(b.handle.cancel).not.toHaveBeenCalled();
+      expect(registry.list().filter((j) => j.status === 'running')).toHaveLength(1);
+
+      // Repeat / stale ids are skipped — never fall through to a sibling.
+      expect(await exec.promoteForeground('sub-a')).toBeNull();
+      expect(await exec.promoteForeground('nope')).toBeNull();
+      expect(exec.listPromotableForeground()).toEqual(['sub-b']);
+    });
+
+    it('targeted promotion: rapid double press on one id claims once', async () => {
+      const registry = new BackgroundAgentRegistry({});
+      const { handle } = hangingHandle();
+      mockSubagentMgr.forkSubagent = vi.fn().mockResolvedValue(handle);
+      const exec = promotableExecutor(registry);
+      void exec.execute(makeCall({ input: { prompt: 'deep' } }));
+      await tick();
+      const [first, second] = await Promise.all([
+        exec.promoteForeground('test-handle'),
+        exec.promoteForeground('test-handle'),
+      ]);
+      expect(first?.jobId).toMatch(/^bg-/);
+      expect(second).toBeNull();
+      expect(registry.list()).toHaveLength(1);
+    });
+
+    it('targeted promotion: no registry → nothing listed, null result', async () => {
+      expect(executor.listPromotableForeground()).toEqual([]);
+      expect(await executor.promoteForeground('test-handle')).toBeNull();
+    });
+
     it('race: run completes before promotion — normal result, nothing promoted, torn down', async () => {
       const registry = new BackgroundAgentRegistry({});
       // Non-hanging handle: runToResult resolves immediately with output.

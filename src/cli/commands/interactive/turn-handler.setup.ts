@@ -20,6 +20,8 @@ import { isDebugEnabled } from '../../../utils/debug.js';
 import { createConsoleWriter } from '../../slash/writer.js';
 import { ttfbRendererOptions, type TurnTtfbState } from './turn-handler.ttfb.js';
 import { syncCapturePathRef } from './turn-handler.capture-sync.js';
+import { foregroundHint } from './foreground-target.js';
+import { foregroundSources } from './turn-handler.bg-promotion.js';
 
 // ─── Renderer options builder ────────────────────────────────────────────────
 
@@ -65,7 +67,12 @@ export function buildRendererOptions(params: {
         }
       });
     },
-    ...(h.subagentControl ? { onBackground: handleBackgroundKey } : {}),
+    // Ctrl+B + its live hint share one foreground resolver. Wired when EITHER
+    // seam exists so a Compose-only session (no subagent control) still gets
+    // the shortcut and the hint.
+    ...(h.subagentControl || h.detachRegistry
+      ? { onBackground: handleBackgroundKey, backgroundHint: () => foregroundHint(foregroundSources(h)) }
+      : {}),
     ...(inputSurface?.history ? { history: inputSurface.history } : {}),
     ...(inputSurface?.autocompleteState ? { autocompleteState: inputSurface.autocompleteState } : {}),
     ...(inputSurface?.promptText !== undefined ? { promptText: inputSurface.promptText } : {}),

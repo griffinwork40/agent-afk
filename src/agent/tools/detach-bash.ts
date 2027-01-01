@@ -124,7 +124,7 @@ export function applyBashDetach(
   onDetach: (token: DetachToken, label: string) => void,
 ): DetachToken {
   const label = bashDetachLabel(command);
-  const token = registry.register(toolUseId);
+  const token = registry.register(toolUseId, 'bash');
   token.detachSignal.addEventListener('abort', () => {
     if (!token.shouldDetach()) return; // normal close already settled
     token.notifyDetached();

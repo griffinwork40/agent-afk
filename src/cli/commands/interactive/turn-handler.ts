@@ -89,7 +89,7 @@ export async function runTurn(
   // per-turn compositor construction for non-TTY / legacy paths.
   const borrowedCompositor = h.getCompositor ? h.getCompositor() : null;
 
-  // Ctrl+B subagent-promotion handler (foreground subagent detach only).
+  // Ctrl+B handler: moves ONE foreground target (agent, then Compose; never Bash).
   const handleBackgroundKey = makeHandleBackgroundKey({ h, borrowedCompositor, completionWriter });
 
   // Factory so the paused→resumed path can swap in a fresh renderer mid-turn
@@ -135,7 +135,7 @@ export async function runTurn(
 
     await armAndWire();
 
-    // Per-turn Ctrl+B (foreground subagent promotion) and Tab (task view).
+    // Per-turn Ctrl+B (single foreground target) and Tab (task view).
     installSubagentPromotion({ h, borrowedCompositor, completionWriter });
     h.setTaskViewHandler?.(createTaskViewHandler(h));
 

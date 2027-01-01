@@ -43,6 +43,13 @@ export interface StreamRendererOptions {
   /** Optional background callback wired into TerminalCompositor (Ctrl+B). */
   onBackground?: () => void;
   /**
+   * Live Ctrl+B hint for the progress banner — the same foreground resolver
+   * `onBackground` dispatches through. Re-read on every repaint and polled on
+   * the 80ms tick so the hint appears/hides as agent/Compose targets start and
+   * finish. Returns `undefined` (hint hidden) when nothing is eligible.
+   */
+  backgroundHint?: () => string | undefined;
+  /**
    * Force the line-based fallback regardless of TTY detection. Used by tests
    * and by surfaces that don't have a real terminal (Telegram, daemon).
    */

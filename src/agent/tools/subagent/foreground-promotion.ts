@@ -83,6 +83,12 @@ type ForkedHandle = Awaited<ReturnType<SubagentManager['forkSubagent']>>;
 export interface PromotionTrigger {
   fire: (queuedNote?: QueuedNoteClaim) => void;
   ready: Promise<PromotedSubagentInfo | null>;
+  /**
+   * True once `fire()` has been called. A fired trigger is claimed: targeted
+   * promotion skips it (never re-fires or falls through to a sibling) and the
+   * foreground resolver stops offering it as a Ctrl+B target.
+   */
+  readonly fired?: boolean;
 }
 
 export interface RunForegroundArgs {

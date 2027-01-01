@@ -14,18 +14,14 @@ import { OverlayComposer } from './overlay-composer.js';
 import { createStageTracker } from '../commands/interactive/loop-stage.js';
 import { formatDuration } from '../format-utils.js';
 import { formatThinkingParagraph } from '../commands/interactive/thinking-paragraph.js';
-import { deriveProgressActivity, formatProgressBanner } from '../commands/interactive/progress-banner.js';
+import { formatProgressBanner } from '../commands/interactive/progress-banner.js';
 import { interruptPeek } from '../render/interrupt-peek.js';
 import { getTerminalWidth } from '../terminal-size.js';
 import { contentMargin } from '../render/measure.js';
 import { isDebugEnabled } from '../../utils/debug.js';
 import { syntheticResult, type SourceState } from './stream-renderer-source.js';
-import {
-  childBannerEvent,
-  countRunningChildren,
-  deriveChildBanner,
-  type ChildActivityTracker,
-} from './child-activity-select.js';
+import type { ChildActivityTracker } from './child-activity-select.js';
+import { composeProgressBannerLines } from './progress-banner-lines.js';
 import type { ToolLane } from '../commands/interactive/tool-lane.js';
 import type { ThinkingLane } from '../commands/interactive/thinking-lane.js';
 import type { StreamingMarkdownRenderer } from '../markdown-stream.js';
@@ -119,6 +115,11 @@ export function registerOverlaySlots(
      * repaint. See stream-renderer's `setSoftStopping`.
      */
     getSoftStopping: () => boolean;
+    /**
+     * Live Ctrl+B hint from the foreground resolver, re-read on every repaint
+     * (`undefined` hides it — no eligible agent/Compose target is live).
+     */
+    getBackgroundHint?: () => string | undefined;
   },
 ): void {
   // Register overlay slots (thinking-live, markdown-pending, tool-lane,
@@ -177,68 +178,12 @@ export function registerOverlaySlots(
   overlayComposer.register({
     key: 'progress-banner',
     render: () => {
-      const bannerLines: string[] = [];
       const stopping = ctx.getSoftStopping();
-      // Grounded activity: the model's in-flight thinking clause (current
-      // uncommitted phase only — peekPhase clears at each seal boundary, so
-      // a stale clause never outlives the phase that produced it). Falls
-      // back to the event's tool-derived summary inside formatProgressBanner.
-      // Fallback: the model's clause is empty for the whole of a foreground
-      // subagent dispatch (phase sealed at the agent tool_use_detail boundary),
-      // so name the busiest child instead of letting the line go blank. This is
-      // the production render path — setComposedOverlay carries the same
-      // fallback for the direct-compositor path used by tests/non-TTY.
-      const modelActivity = deriveProgressActivity(ctx.thinkingLane.peekPhase());
-      // The child banner applies only when the model's own clause is empty —
-      // i.e. exactly the foreground-dispatch case, where lastProgressByTask is
-      // frozen at its pre-dispatch values. See deriveChildBanner for why the
-      // stats must be re-scoped along with the clause.
-      const childBanner = modelActivity ? undefined : deriveChildBanner(ctx);
-      const activity = modelActivity ?? childBanner?.activity;
-      const runningCount = countRunningChildren(ctx.sources);
-      for (const progress of ctx.lastProgressByTask.values()) {
-        const event = childBanner
-          ? { ...progress, ...childBanner.stats, lastToolName: undefined }
-          : progress;
-        bannerLines.push(...formatProgressBanner(event, undefined, activity, stopping, runningCount));
-      }
-      // ESC soft-stop must give visible feedback even on a text-only turn that
-      // never emitted a `progress` event (lastProgressByTask empty). Synthesize
-      // a minimal banner so the `stopping…` state always paints; the synthetic
-      // event carries no stats, so formatProgressBanner renders just the glyph +
-      // description + stopping clause.
-      //
-      // Ordering constraint: this branch runs BEFORE the child fallback below.
-      // Both fire only when the per-task loop produced nothing, and a stopping
-      // turn must surface `stopping…` rather than a child clause — so soft-stop
-      // claims the empty slot first and the child branch sees a non-empty
-      // bannerLines.
-      if (stopping && bannerLines.length === 0) {
-        bannerLines.push(
-          ...formatProgressBanner(
-            { taskId: '__soft_stop__', description: 'Turn', totalTokens: 0, toolUses: 0, durationMs: 0 },
-            undefined,
-            undefined,
-            true,
-            runningCount,
-          ),
-        );
-      }
-      // A live child while the parent has reported no round yet: the per-task
-      // loop above had nothing to iterate, so the clause and the child-scoped
-      // stats would be dropped. See childBannerEvent for why lastProgressByTask
-      // is empty for the whole of a FIRST-round foreground dispatch.
-      if (childBanner && bannerLines.length === 0) {
-        bannerLines.push(
-          ...formatProgressBanner(
-            childBannerEvent(childBanner.stats),
-            undefined,
-            activity,
-            stopping,
-            runningCount,
-          ),
-        );
-      }
+      // Task rows, the ESC soft-stop row, and the live-child carrier row are
+      // shared with setComposedOverlay's direct-compositor path (see
+      // progress-banner-lines.ts); this production slot passes the live
+      // soft-stop flag, the direct path does not.
+      const { lines: bannerLines, runningCount, bgHint } = composeProgressBannerLines(ctx, stopping);
       // Summary-mode thinking indicator: the thinking-live overlay slot is
       // intentionally empty in summary mode (only live/digest render the
       // paragraph). Show a lightweight banner when the model is actively
@@ -255,6 +200,7 @@ export function registerOverlaySlots(
               undefined,
               stopping,
               runningCount,
+              bgHint,
             ),
           );
         }
