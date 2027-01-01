@@ -108,45 +108,46 @@ function ensureDirs(storeDir: string, indexPath: string): void {
   mkdirSync(join(indexPath, '..'), { recursive: true, mode: 0o700 });
 }
 
-// Contract: keepLongerRetention — retention priority: permanent > session > ttl:<ms>.
+// Contract: mergeRetention — retention priority: permanent > session > ttl:<ms>.
 //
 // When the same content hash is registered twice the second write must not
 // silently downgrade the retention set by the first.  For two TTL values we
-// compare absolute expiry (created_at + ttl_ms) so the record that lives
-// longest is the one preserved.
+// compare absolute expiry (existing.created_at + existing_ms vs
+// incoming.created_at + incoming_ms) and keep whichever expires later.
+// When the existing TTL wins we re-express its ms relative to incoming's
+// created_at so the sweeper formula (created_at + ms) yields the same
+// absolute expiry — otherwise storing the old ms string with a new
+// created_at would push the expiry further than either registration asked.
 //
-// `existing` is the record already in the index; `incomingRetention` and
-// `incomingCreatedAt` describe the record about to be appended.  Returns
-// whichever retention value should be written to the index.
-//
-// Note on concurrent writers: this is a read-then-write sequence subject to a
-// TOCTOU race when two writers register the same hash simultaneously.  The
-// race window is small (both read, both pick "longer", both append) and the
-// worst outcome is two records with the same id in the NDJSON file —
-// `readIndex` last-write-wins so the final live retention is whichever writer
-// appended last, both of which chose the longer value.  This is an acceptable
-// best-effort bound for the registry's durability tier.
-function keepLongerRetention(
-  existing: ArtifactRecord,
-  incomingRetention: ArtifactRecord['retention'],
-  incomingCreatedAt: number,
-): ArtifactRecord['retention'] {
-  const existingRetention = existing.retention;
+// The merge is applied inside readIndex rather than in artifactPut, which
+// eliminates the TOCTOU read-then-write: concurrent writers may each append
+// without seeing the other's record, but every readIndex call folds all
+// duplicates into a single winner using the same rule.  A deliberately
+// evicted (swept) record cannot come back because the sweeper rewrites the
+// index without that id before any new appendIndex call could re-add it.
+function mergeRetention(existing: ArtifactRecord, incoming: ArtifactRecord): ArtifactRecord {
+  const er = existing.retention;
+  const ir = incoming.retention;
 
   // permanent beats everything.
-  if (existingRetention === 'permanent') return 'permanent';
-  if (incomingRetention === 'permanent') return 'permanent';
+  if (er === 'permanent') return { ...incoming, retention: 'permanent' };
+  if (ir === 'permanent') return { ...incoming, retention: 'permanent' };
 
   // session beats ttl.
-  if (existingRetention === 'session') return 'session';
-  if (incomingRetention === 'session') return 'session';
+  if (er === 'session') return { ...incoming, retention: 'session' };
+  if (ir === 'session') return { ...incoming, retention: 'session' };
 
   // Both are ttl:<ms>: keep whichever absolute expiry is later.
-  const existingMs = parseInt(existingRetention.slice(4), 10);
-  const incomingMs = parseInt(incomingRetention.slice(4), 10);
+  // Re-express the winning expiry relative to incoming.created_at so the
+  // sweeper formula (created_at + ms) stays exact.
+  const existingMs = parseInt(er.slice(4), 10);
+  const incomingMs = parseInt(ir.slice(4), 10);
   const existingExpiry = existing.created_at + existingMs;
-  const incomingExpiry = incomingCreatedAt + incomingMs;
-  return incomingExpiry > existingExpiry ? incomingRetention : existingRetention;
+  const incomingExpiry = incoming.created_at + incomingMs;
+  if (existingExpiry <= incomingExpiry) return incoming;
+  // Existing TTL expires later: recompute ms relative to incoming.created_at.
+  const rebasedMs = existingExpiry - incoming.created_at;
+  return { ...incoming, retention: `ttl:${rebasedMs}` };
 }
 
 // ---------------------------------------------------------------------------
@@ -236,9 +237,10 @@ async function appendIndex(indexPath: string, record: ArtifactRecord): Promise<v
 /**
  * Read the full index into memory.
  *
- * Returns the de-duplicated map keyed by artifact id (last record wins,
- * consistent with a JSONL write-ahead pattern).  Blank or malformed lines
- * are silently skipped.
+ * Returns the de-duplicated map keyed by artifact id.  When the same id
+ * appears more than once (concurrent appends or re-registrations), the
+ * records are merged by mergeRetention — the longest-lived retention wins
+ * rather than last-write.  Blank or malformed lines are silently skipped.
  */
 function readIndex(indexPath: string, maxBytes?: number): Map<string, ArtifactRecord> {
   const map = new Map<string, ArtifactRecord>();
@@ -249,7 +251,10 @@ function readIndex(indexPath: string, maxBytes?: number): Map<string, ArtifactRe
     if (!trimmed) continue;
     try {
       const rec = JSON.parse(trimmed) as ArtifactRecord;
-      if (typeof rec.id === 'string' && rec.id) map.set(rec.id, rec);
+      if (typeof rec.id === 'string' && rec.id) {
+        const prev = map.get(rec.id);
+        map.set(rec.id, prev ? mergeRetention(prev, rec) : rec);
+      }
     } catch {
       // Torn write — skip.
     }
@@ -329,17 +334,11 @@ export async function artifactPut(
   const blobPath = await persistBlob(storeDir, hash, ext, source);
 
   const id = idFromHash(hash);
-  const createdAt = Date.now();
 
-  // Preserve the longer-lived retention when re-registering identical content.
-  // readIndex is a synchronous full scan — acceptable here because artifactPut
-  // is already doing I/O and this path is cold (only triggers on hash collision).
-  const incomingRetention = opts.retention ?? 'session';
-  const existingRecord = readIndex(indexPath).get(id);
-  const retention = existingRecord
-    ? keepLongerRetention(existingRecord, incomingRetention, createdAt)
-    : incomingRetention;
-
+  // Retention is merged in readIndex (mergeRetention) rather than here, so
+  // artifactPut simply appends the caller's stated preference.  readIndex
+  // folds every duplicate for the same id into the longest-lived retention on
+  // every read, eliminating the TOCTOU that a read-then-write here would have.
   const record: ArtifactRecord = {
     id,
     uri: blobPath,
@@ -349,8 +348,8 @@ export async function artifactPut(
     producer: opts.producer ?? {},
     inputs: opts.inputs ?? [],
     tags: opts.tags ?? {},
-    created_at: createdAt,
-    retention,
+    created_at: Date.now(),
+    retention: opts.retention ?? 'session',
   };
 
   await appendIndex(indexPath, record);
