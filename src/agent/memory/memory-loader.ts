@@ -629,23 +629,42 @@ export function injectEpisodeRecall(
   const allScored = scoredEpisodes(memoryDir, effectiveCwd, store);
   const { episodes, oversized } = selectEpisodesForInjection(allScored);
   if (oversized > 0) debugLog('episode-recall', `skipped ${oversized} episode(s) larger than the recall budget`);
+
+  // dry-run mode: report what would be injected (or why nothing would be), then
+  // return config unchanged.  This block runs BEFORE the empty-episodes guard so
+  // that "every match is oversized" scenarios still print a useful message rather
+  // than silently doing nothing.
+  //
+  // When nothing scored > 0 at all, behave exactly as on main: return silently.
+  // Only print when at least one episode matched (even if all were oversized).
+  if (isDryRun) {
+    const positiveCount = allScored.filter(({ score }) => score > 0).length;
+    if (positiveCount === 0) return config;
+    const cwdSafe = (effectiveCwd ?? 'process.cwd()').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    if (episodes.length === 0) {
+      const reason = `${oversized} oversized, none fit`;
+      process.stderr.write(`[episode-recall dry-run] would inject 0 episode(s) (${reason}), cwd=${cwdSafe}\n`);
+    } else {
+      process.stderr.write(`[episode-recall dry-run] would inject ${episodes.length} episode(s) (token-capped from ${positiveCount}), cwd=${cwdSafe}\n`);
+      for (const ep of episodes) {
+        const rawPreview = formatEpisodeForRecall(ep).split('\n').slice(0, 3).join(' | ');
+        // Truncate the preview so a session with a huge pasted prompt does not
+        // flood stderr with thousands of characters on a single line (#6091).
+        const preview = rawPreview.length > 120
+          ? `${rawPreview.slice(0, 120)}…`
+          : rawPreview;
+        const previewSafe = preview.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        process.stderr.write(`  • id=${ep.id} created=${ep.created_at.replace(/</g, '&lt;').replace(/>/g, '&gt;')} — ${previewSafe}\n`);
+      }
+    }
+    return config;
+  }
+
   if (episodes.length === 0) return config;
 
   debugLog('episode-recall', `injected ${episodes.length} episode(s), cwd=${effectiveCwd ?? 'process.cwd'}`);
 
   const block = buildEpisodeBlock(episodes);
-
-  // dry-run mode: report the post-token-cap list to stderr, then return unchanged.
-  if (isDryRun) {
-    const positiveCount = allScored.filter(({ score }) => score > 0).length;
-    process.stderr.write(`[episode-recall dry-run] would inject ${episodes.length} episode(s) (token-capped from ${positiveCount}), cwd=${(effectiveCwd ?? 'process.cwd()').replace(/</g, '&lt;').replace(/>/g, '&gt;')}\n`);
-    for (const ep of episodes) {
-      const rawPreview = formatEpisodeForRecall(ep).split('\n').slice(0, 3).join(' | ');
-      const preview = rawPreview.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-      process.stderr.write(`  • id=${ep.id} created=${ep.created_at.replace(/</g, '&lt;').replace(/>/g, '&gt;')} — ${preview}\n`);
-    }
-    return config;
-  }
 
   // Store in dedicated episodeRecall field — NOT appended to hotMemory.
   // The provider assembler places this in the volatile tail (after # Environment)
