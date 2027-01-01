@@ -6,6 +6,7 @@ description: "Understand the unrestricted baseline, plan mode, and path approval
 A new CLI installation starts in `bypassPermissions`: the agent can use file tools outside the working directory without a path approval prompt. Neither mode is a sandbox or a per-command confirmation system.
 
 <Callout type="info">
+{/* docs-refs-ignore-next-line */}
 **Upgrading from an earlier version?** A config file that sets `"permissionMode": "autonomous"` or `"permissionMode": "default"` now runs in `bypassPermissions` and prints one warning. Those modes have been removed. Set `"permissionMode": "plan"` for a read-only session.
 </Callout>
 

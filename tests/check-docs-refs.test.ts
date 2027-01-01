@@ -1,3 +1,4 @@
+import { Command } from 'commander';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -6,6 +7,7 @@ import { checkDocsRefs } from '../scripts/check-docs-refs.js';
 import { buildKnown, configSchemaPaths, DYNAMIC_TOOLS, loadKnown, parseCliReference } from '../scripts/lib/docs-refs-known.js';
 import { afkSegments, tokenize } from '../scripts/lib/docs-refs-command.js';
 import type { Surface } from '../scripts/lib/public-surface.js';
+import { applySharedChatOptions } from '../src/cli/commands/shared-command-options.js';
 
 const surface: Surface = { version: 1, symbols: [
   { kind: 'command', name: 'afk' }, { kind: 'command', name: 'afk interactive' }, { kind: 'command', name: 'afk chat' }, { kind: 'command', name: 'afk schedule' },
@@ -95,6 +97,36 @@ describe('docs refs: reviewer regressions', () => {
     expect(bare('```\n$ afk schedule add --bogus\nPS> afk schedule add --bogus\n> npx afk schedule add --bogus\n```')).toEqual([bogus(2), bogus(3), bogus(4)]);
     expect(bare('```\necho afk --bogus\ncat x | afk --bogus\nafk is great --bogus? no\n```')).toEqual([]);
     expect(bare('```md\nafk schedule add --bogus\n```')).toEqual([bogus(2)]);
+  });
+});
+
+describe('docs refs: permission mode values', () => {
+  const stale = (line: number, token = '--permission-mode default'): string =>
+    `guides/x.mdx:${line}: permission-mode ${token} not found (did you mean plan?)`;
+  const modeFindings = (text: string): string[] => check(text).filter((f) => f.includes(': permission-mode '));
+
+  it('rejects a removed mode in commands, prose, tables, and JSON', () => {
+    expect(modeFindings('```bash\nafk --permission-mode default "Explain this."\n```')).toEqual([stale(2)]);
+    expect(modeFindings('```bash\nafk chat "Explain this." \\\n  --permission-mode=default\n```')).toEqual([stale(2)]);
+    expect(modeFindings('Use `--permission-mode default` for approvals.')).toEqual([stale(1)]);
+    expect(modeFindings('| `--permission-mode default` | Override the mode. |')).toEqual([stale(1)]);
+    expect(modeFindings('```json\n{ "permissionMode": "default" }\n```')).toEqual([stale(2, 'permissionMode default')]);
+    expect(modeFindings('`afk config set permissionMode autonomous`')).toEqual([stale(1, 'permissionMode autonomous')]);
+  });
+  it('accepts current modes, placeholders, and a flag named without a value', () => {
+    expect(modeFindings('`--permission-mode plan`, `--permission-mode <mode>`, `--permission-mode $MODE`, `--permission-mode`')).toEqual([]);
+    expect(modeFindings('```json\n{ "permissionMode": "unrestricted" }\n```')).toEqual([]);
+  });
+  it('agrees with the real CLI option parser on every current and removed mode', () => {
+    const accepts = (mode: string): boolean => {
+      const command = applySharedChatOptions(new Command('chat')).exitOverride().configureOutput({ writeErr: () => {} });
+      try { command.parse(['--permission-mode', mode], { from: 'user' }); return true; } catch { return false; }
+    };
+    for (const mode of ['acceptEdits', 'bypassPermissions', 'plan', 'dontAsk', 'auto', 'default', 'autonomous', 'bogus']) {
+      expect(modeFindings(`\`--permission-mode ${mode}\``).length === 0, mode).toBe(accepts(mode));
+    }
+    expect(accepts('plan')).toBe(true);
+    expect(accepts('default')).toBe(false);
   });
 });
 

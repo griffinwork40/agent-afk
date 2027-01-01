@@ -1,6 +1,7 @@
 /** Per-line reference rules for check-docs-refs. Pure functions over text. */
 import { afkSegments, checkCommand, nearest, startsWithAfk, type RefFinding } from './docs-refs-command.js';
 import type { KnownRefs } from './docs-refs-known.js';
+import { permissionModeFindings } from './docs-refs-permission-mode.js';
 
 export type { RefFinding } from './docs-refs-command.js';
 export interface LineFinding extends RefFinding { line: number }
@@ -132,6 +133,7 @@ export function pageFindings(page: string, text: string, ignored: ReadonlySet<nu
       if (!continued) continuedAt = n;
       continued += line.replace(/\\\s*$/, ' ');
       if (/\\\s*$/.test(line)) return;
+      add(permissionModeFindings(continued), continuedAt);
       if (fence.shell || startsWithAfk(continued)) for (const segment of afkSegments(continued)) add(checkCommand(segment, known), continuedAt);
       continued = '';
       return;
@@ -148,7 +150,7 @@ export function pageFindings(page: string, text: string, ignored: ReadonlySet<nu
     add([headingFinding(page, line, known), ...phraseFindings(line, known)]);
     for (const span of inlineSpans(line)) {
       if (/\bafk\b/.test(span)) for (const segment of afkSegments(span)) add(checkCommand(segment, known));
-      add([slashFinding(span, known), configFinding(span, known)]);
+      add([slashFinding(span, known), configFinding(span, known), ...permissionModeFindings(span)]);
     }
   });
   return out;
