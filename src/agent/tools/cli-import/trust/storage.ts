@@ -12,6 +12,8 @@ import { isErrnoCode } from '../../../../utils/errors.js';
 // Fall back to 0 (no-op flag) so openSync() works on all platforms.
 // The symlink-following protection remains active on Linux/macOS (SEC-4).
 const O_NOFOLLOW: number = (constants as Record<string, number>)['O_NOFOLLOW'] ?? 0;
+// Opening a FIFO read-only blocks until a writer appears, before fstat can reject it.
+const O_NONBLOCK: number = (constants as Record<string, number>)['O_NONBLOCK'] ?? 0;
 /** Maximum bytes accepted from a lock file when reporting contention. A PID string
  *  is at most ~7 decimal digits; 32 bytes is ample. We read CAP+1 bytes so that a
  *  file longer than CAP can be detected and rejected as oversized. */
@@ -58,10 +60,9 @@ export function locked<T>(namespace: string, fn: (paths: Paths, store: string) =
         // Open with O_NOFOLLOW (falls back to 0 on Windows) so a symlink at the
         // lock path cannot redirect reads to an attacker-controlled file.
         // Read at most LOCK_READ_CAP bytes to cap any amplification.
-        const fd = openSync(paths.lock, constants.O_RDONLY | O_NOFOLLOW);
+        const fd = openSync(paths.lock, constants.O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
         try {
-          // Guard: reject FIFOs and other non-regular files that could block.
-          // fstatSync is always safe since we already hold a valid fd.
+          // Reject FIFOs and other non-regular files (O_NONBLOCK kept the open from hanging).
           // Throw so the outer catch swallows it and holder stays '(unknown)'.
           if (!fstatSync(fd).isFile()) throw new Error('not a regular file');
           // Bounded read: allocate exactly CAP+1 bytes and use readSync so the
