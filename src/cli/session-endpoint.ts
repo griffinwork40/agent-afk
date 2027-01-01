@@ -6,7 +6,8 @@
  * to that endpoint: the key is left undefined so the provider's token
  * resolution supplies `AFK_LOCAL_API_KEY` or the `local` placeholder (the same
  * rule the provider router applies, #6100). `AFK_OPENAI_BASE_URL` likewise
- * redirects every OpenAI-routed model, with `OPENAI_API_KEY`, as in `afk chat`.
+ * redirects every OpenAI-routed model, with `OPENAI_API_KEY`, as in `afk chat`;
+ * the provider keeps a ChatGPT login away from it (`endpoint-auth.ts`).
  *
  * @module cli/session-endpoint
  */

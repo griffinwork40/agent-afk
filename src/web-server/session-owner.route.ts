@@ -39,6 +39,7 @@ export function webSessionsAreRouted(): boolean {
  */
 export function webModelRefusal(model: string, routed: boolean, launchModel?: string): string | undefined {
   const name = model.slice(0, 80);
+  if (name.trim() === '') return 'Unknown model: (empty).';
   const unconfigured = unconfiguredSlotError(model);
   if (unconfigured !== undefined) return unconfigured;
   if (!routed && (providerForModel(model) !== 'anthropic' || slotKeyIsForeign(model))) {
@@ -51,7 +52,7 @@ export function webModelRefusal(model: string, routed: boolean, launchModel?: st
   if (/^local[-_]/i.test(resolveBinding(model).id.trim())) {
     return `${name} needs a local server: set AFK_LOCAL_BASE_URL and restart afk web.`;
   }
-  return isValidModelArg(model) || model === launchModel ? undefined : `Unknown model: ${name || '(empty)'}.`;
+  return isValidModelArg(model) || model === launchModel ? undefined : `Unknown model: ${name}.`;
 }
 
 /** Throw the refusal as a 422 the create and resume routes pass through. */

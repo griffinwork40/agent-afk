@@ -39,7 +39,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchStream);
   response = { blocks: [], control: { kind: 'continue' } };
   vi.mocked(apiFetch).mockImplementation(async (url) => {
-    if (url === '/api/models') return { models: [] };
+    if (url === '/api/models') return { models: [{ id: 'haiku', label: 'Haiku' }, { id: 'opus', label: 'Opus' }] };
     if (url === '/api/commands') return { commands: [] };
     return response;
   });

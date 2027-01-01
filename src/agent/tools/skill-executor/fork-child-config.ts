@@ -64,6 +64,7 @@ function buildSkillChildManager(
 ): SubagentManager {
   return new SubagentManager({
     parentAbortSignal: signal,
+    ...(ctx.baseUrl !== undefined ? { baseUrl: ctx.baseUrl } : {}), // session endpoint, kept on a model-fallback retry
     ...(sessionModel !== undefined ? { sessionModel } : {}), // #652 coercion substitute
     ...(ctx.onSubagentSucceeded !== undefined ? { onSubagentSucceeded: ctx.onSubagentSucceeded } : {}),
     ...(ctx.traceWriter !== undefined ? { traceWriter: ctx.traceWriter } : {}),

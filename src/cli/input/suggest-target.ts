@@ -154,8 +154,8 @@ export function resolveSideCall(
     if (auth.source !== 'chatgpt-oauth') {
       return target(route, { apiKey: auth.apiKey, ...(endpoint ? { baseUrl: endpoint } : {}) });
     }
-    // The session would send the login to its custom endpoint; do not. A
-    // setting that names a chatgpt-oauth slot asks for the ChatGPT backend.
+    // The login never goes to a custom endpoint from here. A setting that names
+    // a chatgpt-oauth slot asks for the ChatGPT backend.
     if (resolveWireMode(auth, false, endpoint).mode !== 'responses' && !(forceLogin && !isSessionModel)) {
       throw new Error('a ChatGPT login may not be sent to a custom endpoint');
     }

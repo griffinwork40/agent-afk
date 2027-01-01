@@ -10,8 +10,9 @@
  * refuse to start on such a model, so the user learns why.
  *
  * A slot that names its `provider` is decisive. Without one the owner can only
- * be guessed from the id, and only when no custom endpoint is in play: a
- * gateway may serve any id under its own key.
+ * be guessed from the id, and only when the key would not go to a custom
+ * endpoint: a gateway may serve any id under its own key. A global endpoint
+ * counts only for the provider it redirects.
  *
  * @module agent/session/slot-key-owner
  */
@@ -23,9 +24,14 @@ import { explicitSlotRoute } from './slot-route.js';
 
 export function slotKeyIsForeign(model: string, slots?: ModelSlots): boolean {
   const binding = resolveBinding(model, slots);
-  const gateway = Boolean(binding.baseUrl || env.AFK_LOCAL_BASE_URL || env.AFK_OPENAI_BASE_URL);
+  const wire = providerForModel(model, slots ? { slots } : undefined);
+  const gateway = Boolean(
+    binding.baseUrl
+    || (wire === 'anthropic' && env.AFK_LOCAL_BASE_URL)
+    || (wire === 'openai-compatible' && env.AFK_OPENAI_BASE_URL),
+  );
   const owner = explicitSlotRoute(binding.provider)
     // `explicit: ''` ignores the pin: the provider the id alone points at.
     ?? (binding.apiKey !== undefined && !gateway ? providerForModel(model, { explicit: '', ...(slots ? { slots } : {}) }) : undefined);
-  return owner !== undefined && !sameCredentialFamily(owner, providerForModel(model, slots ? { slots } : undefined));
+  return owner !== undefined && !sameCredentialFamily(owner, wire);
 }

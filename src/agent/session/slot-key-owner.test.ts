@@ -21,11 +21,19 @@ it.each<[string, string, ModelSlotBinding, boolean]>([
   expect(slotKeyIsForeign('medium')).toBe(foreign);
 });
 
-it('a gateway may serve any id under its own key', () => {
-  vi.stubEnv('AFK_PROVIDER', 'openai');
-  vi.stubEnv('AFK_OPENAI_BASE_URL', URL);
-  setSlotBindings({ ...computeSlotBindings(), medium: { id: 'claude-haiku-5-5', apiKey: 'GATEWAY' } });
-  expect(slotKeyIsForeign('medium')).toBe(false);
+it.each([
+  ['openai', 'AFK_OPENAI_BASE_URL', 'claude-haiku-5-5', false],
+  ['anthropic', 'AFK_LOCAL_BASE_URL', 'gpt-4o', false],
+  // The other provider's gateway is not where the key would go.
+  ['anthropic', 'AFK_OPENAI_BASE_URL', 'gpt-4o', true],
+  ['openai', 'AFK_LOCAL_BASE_URL', 'claude-haiku-5-5', true],
+])('AFK_PROVIDER=%s with %s and a keyed %s: foreign=%s', (pin, gateway, id, foreign) => {
+  vi.stubEnv('AFK_PROVIDER', pin);
+  vi.stubEnv(gateway, URL);
+  setSlotBindings({ ...computeSlotBindings(), medium: { id, apiKey: 'K' } });
+  expect(slotKeyIsForeign('medium')).toBe(foreign);
+  setSlotBindings({ ...computeSlotBindings(), medium: { id, apiKey: 'K', baseUrl: URL } });
+  expect(slotKeyIsForeign('medium')).toBe(false); // the tier's own endpoint always exempts it
 });
 
 it('a session, child or not, never receives a foreign slot key', () => {

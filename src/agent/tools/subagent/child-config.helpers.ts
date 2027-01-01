@@ -366,7 +366,7 @@ export function wireChildNesting(w: WireChildNestingArgs): WireChildNestingResul
  */
 export function buildNestedChildManager(
   args: Pick<BuildChildConfigArgs,
-    'childInheritedReadRoots' | 'traceWriter' | 'surface' | 'workspaceStore' |
+    'defaultConfig' | 'childInheritedReadRoots' | 'traceWriter' | 'surface' | 'workspaceStore' |
     'parentRootSessionId' | 'hookRegistry' | 'onSubagentSucceeded' | 'parentBillingStreams'>,
   signal: AbortSignal,
   currentCwd: string | undefined,
@@ -374,6 +374,8 @@ export function buildNestedChildManager(
 ): SubagentManager {
   return new SubagentManager({
     parentAbortSignal: signal,
+    // The session's endpoint, not the child's: a model-fallback retry leaves the child's tier.
+    ...(args.defaultConfig.baseUrl !== undefined ? { baseUrl: args.defaultConfig.baseUrl } : {}),
     ...(sessionModel !== undefined ? { sessionModel } : {}),
     ...(args.onSubagentSucceeded !== undefined ? { onSubagentSucceeded: args.onSubagentSucceeded } : {}),
     ...(currentCwd !== undefined ? { cwd: currentCwd } : {}),

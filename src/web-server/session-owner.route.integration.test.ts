@@ -7,13 +7,16 @@
  * each recorded call is the exact (endpoint, key, model) a real request would
  * carry. All keys are synthetic and no network is opened.
  */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const fallback = vi.hoisted(() => ({ model: undefined as string | undefined }));
+const fallback = vi.hoisted(() => ({ model: undefined as string | undefined, tiers: {} as Record<string, unknown> }));
 const wired = vi.hoisted(() => ({ calls: [] as Array<Record<string, unknown>> }));
 vi.mock('../cli/config/json-tier.js', async (original) => ({
   ...(await original<Record<string, unknown>>()),
-  loadJsonConfig: () => ({ config: fallback.model ? { fallbackModel: fallback.model } : {}, modelsPartial: {}, sourcePath: undefined }),
+  loadJsonConfig: () => ({ config: fallback.model ? { fallbackModel: fallback.model } : {}, modelsPartial: fallback.tiers, sourcePath: undefined }),
 }));
 vi.mock('./session-owner.mcp-warm.js', () => ({ takeWebMcpManager: async () => undefined, prewarmWebMcp: () => async () => {} }));
 vi.mock('../agent/default-hook-registry.js', () => ({ createDefaultHookRegistry: () => ({ registry: undefined }) }));
@@ -37,6 +40,9 @@ import type { SessionStats } from '../cli/slash/types.js';
 import type { FastModeStatus } from '../agent/fast-mode.js';
 import { startWebServer } from './server.js';
 import { loadConfig } from '../cli/config.js';
+import { saveSession } from '../cli/session-store.js';
+import { createSessionStats } from '../cli/slash/session-stats.js';
+import { CHATGPT_BACKEND_BASE_URL } from '../agent/providers/openai-compatible/responses-config.js';
 import { useTmpAfkHome } from '../agent/journal/__test-utils__/helpers.js';
 import { resetSlotBindings } from '../agent/session/model-slots.js';
 import { __setAnthropicClientFactory } from '../agent/providers/anthropic-direct/index.js';
@@ -54,6 +60,7 @@ const OTHER = 'http://127.0.0.1:9/other';
 interface Sent { wire: 'anthropic' | 'openai'; baseURL: string | undefined; key: unknown; model: unknown; tier?: unknown }
 let sent: Sent[] = [];
 let failModel: string | undefined;
+let rejectOpenAI: (() => Error) | undefined;
 const owners: SessionOwner[] = [];
 
 async function* replay(events: unknown[]): AsyncIterable<unknown> { yield* events; }
@@ -61,8 +68,10 @@ async function* replay(events: unknown[]): AsyncIterable<unknown> { yield* event
 beforeEach(() => {
   sent = [];
   failModel = undefined;
+  rejectOpenAI = undefined;
   wired.calls = [];
   fallback.model = undefined;
+  fallback.tiers = {};
   for (const name of ['AFK_PROVIDER', 'AFK_LOCAL_BASE_URL', 'AFK_LOCAL_API_KEY', 'AFK_OPENAI_BASE_URL', 'CLAUDE_CODE_OAUTH_TOKEN', 'AFK_MODEL', 'CLAUDE_MODEL']) vi.stubEnv(name, '');
   vi.stubEnv('AFK_TRACE_DISABLED', '1');
   vi.stubEnv('ANTHROPIC_API_KEY', ANTHROPIC_KEY);
@@ -81,6 +90,7 @@ beforeEach(() => {
   __setOpenAIClientFactory(((opts: Record<string, unknown>) => {
     const create = async (body: Record<string, unknown>) => {
       sent.push({ wire: 'openai', baseURL: opts['baseURL'] as string | undefined, key: opts['apiKey'], model: body['model'], ...(body['service_tier'] !== undefined ? { tier: body['service_tier'] } : {}) });
+      if (rejectOpenAI) throw rejectOpenAI();
       return replay(openaiText('ok'));
     };
     return { responses: { create }, chat: { completions: { create } } };
@@ -223,6 +233,25 @@ describe('/model in a running chat', () => {
   });
 });
 
+it('/fork of a chat whose model can no longer run says why and starts nothing', async () => {
+  fallback.model = 'claude-haiku-5-5';
+  const owner = newOwner();
+  const { id } = await owner.create({ model: 'gpt-4o' });
+  await turn(owner, id);
+  fallback.model = undefined; // the operator removed models.fallback
+  sent = [];
+  const { stats } = (owner as unknown as { controls: Map<string, { stats: SessionStats }> }).controls.get(id)!;
+  const error = vi.fn();
+  const ctx = createWebSlashContext({ current: owner.getSession(id)! }, stats, new BufferingWriter(), process.cwd());
+  ctx.out.error = error;
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const result = await owner.executeSessionControl(id, { name: '/fork', summary: 'fork', handler: async () => 'continue' }, ctx, '');
+  expect(error).toHaveBeenCalledWith(expect.stringMatching(/gpt-4o cannot run in a browser chat/));
+  expect(result.control).toEqual({ kind: 'continue' });
+  expect([...owner.owned]).toEqual([id]);
+  expect(sent).toEqual([]);
+});
+
 describe('/fast in a routed chat', () => {
   const controlOf = (owner: SessionOwner, id: string): WebSessionControl =>
     (owner as unknown as { controls: Map<string, WebSessionControl> }).controls.get(id)!;
@@ -256,6 +285,25 @@ describe('/fast in a routed chat', () => {
     expect(fast(owner, id)).toMatchObject({ effective: false, reason: 'unsupported-model' });
   });
 
+  it('follows /model to another tier with the same wire id after an automatic fallback', async () => {
+    fallback.model = 'large';
+    vi.stubEnv('AFK_MODEL_LARGE', 'claude-opus-5-5');
+    vi.stubEnv('AFK_MODEL_SMALL', 'claude-opus-5-5');
+    vi.stubEnv('AFK_MODEL_SMALL_BASE_URL', OTHER);
+    const owner = newOwner();
+    const { id } = await owner.create({ model: 'claude-sonnet-4-6' });
+    failModel = 'claude-sonnet-4-6';
+    await turn(owner, id);
+    expect(sent.at(-1)).toMatchObject({ baseURL: undefined, model: 'claude-opus-5-5' });
+    expect(fast(owner, id)).toMatchObject({ effective: true });
+    const { stats } = controlOf(owner, id) as unknown as { stats: SessionStats };
+    const ctx = createWebSlashContext({ current: owner.getSession(id)! }, stats, new BufferingWriter(), process.cwd());
+    await owner.executeSessionControl(id, infoCommands.find((c) => c.name === '/model')!, ctx, 'small');
+    expect(fast(owner, id)).toMatchObject({ effective: false, reason: 'custom-endpoint' });
+    await turn(owner, id);
+    expect(sent.at(-1)).toMatchObject({ baseURL: OTHER, model: 'claude-opus-5-5' });
+  });
+
   it('is off for an OpenAI tier on its own endpoint, in status and on the wire', async () => {
     fallback.model = 'claude-haiku-5-5';
     vi.stubEnv('AFK_MODEL_SMALL', 'gpt-5.5');
@@ -277,6 +325,48 @@ it('AFK_OPENAI_BASE_URL is honoured by a routed chat, its children and /fast', a
   await turn(owner, id);
   expect(sent).toEqual([{ wire: 'openai', baseURL: OTHER, key: OPENAI_KEY, model: 'gpt-5.5' }]);
   expect(wired.calls[0]!['openaiBaseUrl']).toBe(OTHER);
+});
+
+describe('a ChatGPT login in ~/.codex/auth.json and no OpenAI key', () => {
+  let home: string;
+  const login = (token: string): void => {
+    writeFileSync(join(home, '.codex', 'auth.json'), JSON.stringify({ auth_mode: 'chatgpt', tokens: { access_token: token, account_id: 'acct' } }));
+  };
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), 'web-route-home-'));
+    mkdirSync(join(home, '.codex'));
+    for (const name of ['HOME', 'USERPROFILE']) vi.stubEnv(name, home);
+    for (const name of ['OPENAI_API_KEY', 'CODEX_API_KEY', 'OPENAI_BASE_URL', 'AFK_OPENAI_USE_RESPONSES']) vi.stubEnv(name, '');
+    fallback.model = 'claude-haiku-5-5';
+    login('SYNTHETIC-LOGIN');
+  });
+  afterEach(() => { rmSync(home, { recursive: true, force: true }); });
+
+  it('is not sent to AFK_OPENAI_BASE_URL: the gateway gets the placeholder', async () => {
+    vi.stubEnv('AFK_OPENAI_BASE_URL', OTHER);
+    expect(await createAndSend(newOwner(), 'gpt-5.5')).toBeUndefined();
+    expect(sent).toEqual([{ wire: 'openai', baseURL: OTHER, key: 'local', model: 'gpt-5.5' }]);
+  });
+
+  it('is not sent after the gateway answers 401 and codex has written a newer login', async () => {
+    vi.stubEnv('AFK_OPENAI_BASE_URL', OTHER);
+    rejectOpenAI = () => { login('SYNTHETIC-LOGIN-2'); return Object.assign(new Error('unauthorized'), { status: 401 }); };
+    await createAndSend(newOwner(), 'gpt-5.5');
+    expect(sent.length).toBeGreaterThan(0);
+    expect([...new Set(sent.map((s) => s.key))]).toEqual(['local']);
+  });
+
+  it('still goes to the ChatGPT backend when no endpoint is set', async () => {
+    await createAndSend(newOwner(), 'gpt-5.5');
+    expect(sent[0]).toMatchObject({ baseURL: CHATGPT_BACKEND_BASE_URL, key: 'SYNTHETIC-LOGIN' });
+  });
+
+  it('a tier that names chatgpt-oauth keeps its choice', async () => {
+    vi.stubEnv('AFK_OPENAI_BASE_URL', OTHER);
+    fallback.tiers = { medium: { id: 'gpt-5.5', provider: 'chatgpt-oauth' } };
+    await createAndSend(newOwner(), 'medium');
+    expect(sent[0]).toMatchObject({ baseURL: OTHER, key: 'SYNTHETIC-LOGIN' });
+  });
 });
 
 describe('AFK_LOCAL_BASE_URL', () => {
@@ -312,6 +402,11 @@ describe('AFK_LOCAL_BASE_URL', () => {
     expect(opts.resolveApiKeyForModel('gpt-4o')).toBe(OPENAI_KEY);
   });
 
+  it.each(['', '  '])('still refuses an empty model name (%j)', async (model) => {
+    expect(await createAndSend(newOwner(), model)).toMatchObject({ status: 422, envelope: { error: 'model_not_supported' } });
+    expect(sent).toEqual([]);
+  });
+
   it('still refuses another provider\'s model', async () => {
     expect(await createAndSend(newOwner(), 'gpt-5.5')).toMatchObject({ status: 422 });
     expect(sent).toEqual([]);
@@ -344,6 +439,18 @@ describe('over HTTP', () => {
       const owner = owners[0]!;
       for (const { id } of models) expect(owner.modelRefusal(id), id).toBeUndefined();
     });
+  });
+
+  it('resuming a stored chat on a model that cannot run here answers 422 with the reason', async () => {
+    const stored = { ...createSessionStats('gpt-5.5'), sessionId: 'stored-gpt', cwd: process.cwd() };
+    saveSession(stored, 'stored-gpt');
+    await withServer('claude-sonnet-4-6', async (call) => {
+      expect(await call('/api/sessions/stored-gpt/resume', {})).toEqual({
+        status: 422, body: { error: 'model_not_supported', message: expect.stringContaining('gpt-5.5') },
+      });
+      expect(owners[0]!.owned.size).toBe(0);
+    });
+    expect(sent).toEqual([]);
   });
 
   it('the menu hides an unusable launch model but still reports it as the default', async () => {

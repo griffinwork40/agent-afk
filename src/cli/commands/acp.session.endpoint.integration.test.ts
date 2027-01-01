@@ -2,6 +2,9 @@
  * ACP sessions (`afk acp`, and `/ws` on `afk web`) honour AFK_LOCAL_BASE_URL.
  * Real session and provider; only the SDK client constructor is faked.
  */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 vi.mock('../../utils/debug.js', () => ({ debugLog: vi.fn() }));
@@ -19,9 +22,10 @@ vi.mock('../../agent/session/wire-executors.js', async (importOriginal) => {
 vi.mock('./acp.session.mcp.js', () => ({ connectAcpMcp: async () => undefined }));
 
 import { __setAnthropicClientFactory } from '../../agent/providers/anthropic-direct/index.js';
+import { __setOpenAIClientFactory } from '../../agent/providers/openai-compatible/query.js';
 import { resetSlotBindings } from '../../agent/session/model-slots.js';
 import { useTmpAfkHome } from '../../agent/journal/__test-utils__/helpers.js';
-import { anthropicText, runTurn, uninstallWire } from '../../agent/session/__test-utils__/model-fallback-wire.js';
+import { anthropicText, openaiText, runTurn, uninstallWire } from '../../agent/session/__test-utils__/model-fallback-wire.js';
 import { applyManagerApiKeyFallback } from '../../agent/tools/child-credential.js';
 import { providerForModel } from '../../agent/providers/index.js';
 import { buildAcpSession, closeAcpSession } from './acp.session.js';
@@ -29,12 +33,13 @@ import { buildAcpSession, closeAcpSession } from './acp.session.js';
 useTmpAfkHome();
 const MODEL = 'claude-sonnet-4-6';
 const LOCAL = 'http://127.0.0.1:9/local';
+const OTHER = 'http://127.0.0.1:9/other';
 let clients: Array<Record<string, unknown>> = [];
 
 beforeEach(() => {
   clients = [];
   resetSlotBindings();
-  for (const name of ['AFK_PROVIDER', 'AFK_LOCAL_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN']) vi.stubEnv(name, '');
+  for (const name of ['AFK_PROVIDER', 'AFK_LOCAL_API_KEY', 'AFK_OPENAI_BASE_URL', 'CLAUDE_CODE_OAUTH_TOKEN']) vi.stubEnv(name, '');
   vi.stubEnv('ANTHROPIC_API_KEY', 'SYNTHETIC-ANTHROPIC');
   __setAnthropicClientFactory(((opts: Record<string, unknown>) => {
     clients.push(opts);
@@ -67,11 +72,31 @@ it('labels the key children may inherit with the model it was resolved for, not 
   })).toBeUndefined();
 });
 
-it('refuses a slot whose key belongs to another provider than the pinned one', async () => {
+it.each(['', OTHER])('refuses a slot whose key belongs to another provider than the pinned one (AFK_OPENAI_BASE_URL=%j)', async (openaiBaseUrl) => {
   vi.stubEnv('AFK_PROVIDER', 'anthropic');
+  vi.stubEnv('AFK_OPENAI_BASE_URL', openaiBaseUrl);
   vi.stubEnv('AFK_LOCAL_BASE_URL', '');
   vi.stubEnv('AFK_MODEL_MEDIUM', 'gpt-4o');
   vi.stubEnv('AFK_MODEL_MEDIUM_API_KEY', 'SYNTHETIC-SLOT');
   await expect(buildAcpSession({ model: 'medium', maxTurns: 10, cwd: process.cwd() })).rejects.toThrow(/different provider/);
   expect(clients).toEqual([]);
+});
+
+it('does not send a last-resort ChatGPT login to AFK_OPENAI_BASE_URL', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'acp-endpoint-home-'));
+  mkdirSync(join(home, '.codex'));
+  writeFileSync(join(home, '.codex', 'auth.json'), JSON.stringify({ auth_mode: 'chatgpt', tokens: { access_token: 'SYNTHETIC-LOGIN' } }));
+  for (const name of ['HOME', 'USERPROFILE']) vi.stubEnv(name, home);
+  for (const name of ['OPENAI_API_KEY', 'CODEX_API_KEY', 'AFK_LOCAL_BASE_URL', 'AFK_OPENAI_USE_RESPONSES']) vi.stubEnv(name, '');
+  vi.stubEnv('AFK_OPENAI_BASE_URL', OTHER);
+  __setOpenAIClientFactory(((opts: Record<string, unknown>) => {
+    clients.push(opts);
+    const create = async () => (async function* () { yield* openaiText('ok'); })();
+    return { responses: { create }, chat: { completions: { create } } };
+  }) as never);
+  try {
+    const handle = await buildAcpSession({ model: 'gpt-5.5', maxTurns: 10, cwd: process.cwd() });
+    try { await runTurn(handle.session, 'synthetic prompt'); } finally { await closeAcpSession(handle); }
+  } finally { rmSync(home, { recursive: true, force: true }); }
+  expect(clients.map((c) => ({ baseURL: c['baseURL'], apiKey: c['apiKey'] }))).toEqual([{ baseURL: OTHER, apiKey: 'local' }]);
 });

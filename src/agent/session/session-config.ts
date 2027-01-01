@@ -52,7 +52,8 @@ export async function setModel(model: AgentModelInput | undefined, deps: ConfigD
   // change: /model re-selecting the current model is not a switch.
   const previous = deps.getStateManager().getSessionMetadata().model;
   if (typeof model === 'string' && model.length > 0) await deps.getProviderQuery().setModel(model);
-  if (resolved) deps.getStateManager().setSessionMetadata((prev) => ({ ...prev, model: resolved }));
+  // An explicit choice ends an automatic fallback, even onto the same wire id.
+  if (resolved) deps.getStateManager().setSessionMetadata((prev) => ({ ...prev, model: resolved, modelFallback: undefined }));
   if (resolved && resolved !== previous) deps.getJournal?.().markModelSwitch(resolved);
 }
 
