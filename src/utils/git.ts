@@ -7,7 +7,8 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { dirname, isAbsolute, resolve as resolvePath } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { basename, dirname, isAbsolute, resolve as resolvePath } from 'node:path';
 import { execFileAsync, type ExecFileAsync } from './exec-file.js';
 
 // ---------------------------------------------------------------------------
@@ -231,5 +232,39 @@ export function resolveRepoRootSync(options?: ResolveRepoRootSyncOptions): strin
     if (options?.fallback !== undefined) return options.fallback;
     if (err instanceof Error && err.message === 'Not in a git repository.') throw err;
     throw new Error('Not in a git repository.');
+  }
+}
+
+/** Git dirs that sit directly inside the project folder (`.bare` is the bare-clone-plus-worktrees layout). */
+const IN_PROJECT_GIT_DIRS: ReadonlySet<string> = new Set(['.git', '.bare']);
+
+/**
+ * Name of the project `cwd` belongs to: the main checkout's folder name, so a
+ * linked worktree or a subfolder gives the same name as the main checkout.
+ * Outside a git repository it is the name of `cwd` itself. Never throws.
+ *
+ * A submodule's git dir (`<super>/.git/modules/<name>`), an ordinary bare
+ * repository (`store.git`) and a `--separate-git-dir` repository do not sit
+ * inside the project folder, so those use the working tree's own folder name.
+ *
+ * Asks git on every call, unlike {@link resolveRepoRootSync}: a long-running
+ * bot can see the same path re-pointed at another project. `cwd` is resolved
+ * through symlinks because git answers relative to the real path, and inherited
+ * `GIT_*` variables are dropped so a `GIT_DIR` from a git hook cannot name a
+ * different repository.
+ */
+export function resolveProjectNameSync(cwd: string): string {
+  try {
+    const dir = realpathSync(cwd);
+    const inherited = Object.entries(process.env); // audit-env-access: allow — child-process env passthrough, not config
+    const childEnv = Object.fromEntries(inherited.filter(([key]) => !key.startsWith('GIT_')));
+    const revParse = (flag: string): string => execFileSync('git', ['--no-optional-locks', 'rev-parse', flag], {
+      cwd: dir, encoding: 'utf8', env: childEnv, stdio: ['ignore', 'pipe', 'ignore'], timeout: 5_000,
+    }).trim();
+    const gitDir = resolvePath(dir, revParse('--git-common-dir'));
+    const root = IN_PROJECT_GIT_DIRS.has(basename(gitDir)) ? dirname(gitDir) : revParse('--show-toplevel');
+    return basename(root) || basename(cwd);
+  } catch {
+    return basename(cwd); // not a git repository, no such folder, or no git
   }
 }
