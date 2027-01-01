@@ -18,11 +18,14 @@ const modules: Record<Surface, string[]> = {
     .map((s) => `${cli}${s}.ts`)],
 };
 
+// Pure helpers any surface may import; executed for real, not faked.
+const pureHelpers = ['config/env-helpers.ts'];
+
 // Each probe supplies non-empty optional capabilities and a distinct session cwd.
 // This is a builder census, not an end-to-end CLI/bot/daemon startup simulation.
 // REPL/chat outer orchestration is explicitly not machine-checked in the table.
 export async function probe(src: string, surface: Surface, model = 'sonnet'): Promise<SurfaceRuntime> {
-  const rt = new SurfaceRuntime(src, modules[surface]);
+  const rt = new SurfaceRuntime(src, [...modules[surface], ...pureHelpers]);
   switch (surface) {
     case 'ACP':
       await rt.load(`${cli}acp.session.ts`)['buildAcpSession']({ model, maxTurns: 10, cwd: 'session-cwd' });

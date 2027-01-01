@@ -26,6 +26,7 @@ import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { HookHandler } from '../hooks.js';
 import { env } from '../../config/env.js';
+import { isExplicitlyEnabled } from '../../config/env-helpers.js';
 import { operatorNotify } from '../operator-notify.js';
 import { getAfkStateDir } from '../../paths.js';
 import { resolveRepoRootSync } from '../../utils/git.js';
@@ -87,7 +88,7 @@ export function createSpineSessionEndHook(options: SpineHookOptions = {}): HookH
     // ── Guards ────────────────────────────────────────────────────────────
     if (context.event !== 'SessionEnd') return {};
     if (isSubagentContext(context)) return {}; // skip subagents
-    if (env.AFK_DISABLE_SPINE_UPDATE === '1') return {};
+    if (isExplicitlyEnabled(env.AFK_DISABLE_SPINE_UPDATE)) return {};
 
     const sessionId = context.sessionId ?? 'unknown-session';
 

@@ -78,6 +78,7 @@ vi.mock('../../../model-limits.js', () => ({
 
 vi.mock('../auth.js', () => ({
   buildRequestHeaders: () => ({ 'x-test': '1' }),
+  buildSystemPrefix: () => null,
 }));
 
 vi.mock('../compact.js', () => ({
