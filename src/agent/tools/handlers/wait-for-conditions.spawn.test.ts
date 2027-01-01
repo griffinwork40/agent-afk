@@ -18,6 +18,10 @@ import { rmRetry } from '../../../__test-utils__/rm-retry.js';
 const MIB = 1024 * 1024;
 const miss = { met: false, detail: 'command exited -1', data: { exitCode: -1 } };
 
+// These tests run `true` and `cat` as bare command strings.  They work on
+// Windows because evaluateCommand spawns via resolveShell(), which uses Git
+// Bash on Windows CI — the same shell the bash tool uses — so POSIX utilities
+// like `true`, `cat`, and `sleep` are available on every supported platform.
 describe('evaluateCommand with real processes', () => {
   let dir: string;
   beforeAll(() => {
