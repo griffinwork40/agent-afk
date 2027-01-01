@@ -21,10 +21,10 @@ export function RetryButton({ onRetry, isBusy, tone }: RetryProps & { tone: 'fai
       onClick={onRetry}
       disabled={isBusy}
       className={cn(
-        'rounded px-2 py-0.5 text-[11px] font-medium transition-colors',
+        'min-h-6 rounded px-2 py-0.5 text-[0.6875rem] font-medium transition-colors',
         'disabled:opacity-40 disabled:cursor-not-allowed',
         tone === 'amber'
-          ? 'border border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10'
+          ? 'border border-amber-500/30 text-status-blocked hover:bg-amber-500/10'
           : 'border border-destructive/30 text-status-failed hover:bg-destructive/10',
       )}
     >
@@ -42,8 +42,8 @@ function FailureCard({ copy, raw, onRetry, isBusy }: { copy: FailureCopy; raw?: 
         <p className="mt-0.5 text-xs leading-relaxed text-foreground/80">{copy.hint}</p>
         {raw !== undefined && raw.length > 0 && (
           <details className="mt-1.5">
-            <summary className="cursor-pointer select-none text-[11px] text-muted-foreground hover:text-foreground">Details</summary>
-            <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-[11px] text-muted-foreground">{raw}</pre>
+            <summary className="cursor-pointer select-none text-[0.6875rem] text-muted-foreground hover:text-foreground">Details</summary>
+            <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-[0.6875rem] text-muted-foreground">{raw}</pre>
           </details>
         )}
       </div>
@@ -89,7 +89,7 @@ export function RateLimitRow({ text, state, retryAfterMs }: { text: string; stat
   return (
     <div data-testid="rate-limit-row" data-state={state} className="flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2" title={text}>
       <Clock className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-      <p className="text-xs text-amber-600 dark:text-amber-400">
+      <p className="text-xs text-status-blocked">
         {state === 'failed' ? 'Rate limited — the retry did not get through' : `Rate limited — waiting${wait}`}
       </p>
     </div>

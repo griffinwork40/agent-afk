@@ -15,6 +15,7 @@ import { ApprovalCards } from './components/approval-cards';
 import { MobileSidebar, HamburgerButton } from './components/mobile-sidebar';
 import { ToastProvider, useToast } from './components/toast';
 import { ErrorBoundary } from './components/error-boundary';
+import { SkipLinks, focusTarget } from './components/skip-links';
 import { useSessions } from './hooks/use-sessions';
 import { usePendingApprovals } from './hooks/use-pending-approvals';
 import { useTranscript } from './hooks/use-transcript';
@@ -27,6 +28,8 @@ import { ConnectionBanner } from './components/connection-banner';
 import { ChoiceDialog } from './components/choice-dialog';
 import { CommandProgress } from './components/command-progress';
 import { apiFetch, ApiError } from './lib/api';
+import { requestComposerFocus } from './lib/composer-focus';
+import { keepFocus } from './lib/keep-focus';
 import { useReportFailure } from './hooks/use-report-failure';
 import type { CommandResponse, ThinkingUiMode } from './types/command-wire';
 import { useRewind } from './hooks/use-rewind';
@@ -58,6 +61,10 @@ function Dashboard() {
   const startingRef = useRef(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const closeMobileSidebar = useCallback(() => setMobileSidebarOpen(false), []);
+  // Where focus goes once a chat opened from the palette or New chat is on
+  // screen. Choosing one in the sidebar keeps focus there.
+  const [focusOnOpen, setFocusOnOpen] = useState<string | null>(null);
 
   // Memoize so handleNewSession's dep array only invalidates when the
   // selected session's data actually changes, not on every render cycle.
@@ -105,6 +112,13 @@ function Dashboard() {
   }, [items, cmdItems.length]);
   useEffect(() => { scrollToBottom(); }, [selectedSessionId, scrollToBottom]);
   useEffect(() => { if (selectedSessionId) setActiveNav('sessions'); }, [selectedSessionId]);
+  useEffect(() => {
+    if (focusOnOpen === null || selectedSession?.id !== focusOnOpen || activeNav !== 'sessions') return;
+    setFocusOnOpen(null);
+    // On touch, focusing the field would raise the keyboard over the chat.
+    const touch = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    if (touch || selectedSession.mode === 'readonly' || !requestComposerFocus()) focusTarget('content');
+  }, [focusOnOpen, selectedSession, activeNav]);
 
   const handleNavigate = (nav: string) => {
     if (!getNavItem(nav)) return;
@@ -203,7 +217,8 @@ function Dashboard() {
     }
   }, [toast, refreshSessions, setSelectedSessionId]);
 
-  const handleNewSession = useCallback(async () => {
+  // keepFocus: its button is disabled while the chat is being created.
+  const handleNewSession = useCallback(() => keepFocus(async () => {
     // D1: if we are already on an empty live session (no title, no turns yet),
     // reuse it rather than piling up idle rows in the sidebar. A session is
     // considered "empty" when it has no explicit title and the transcript has
@@ -212,6 +227,7 @@ function Dashboard() {
     if (selectedSession?.mode === 'live' && !selectedSession.title && items.length === 0 && status === 'open') {
       setActiveNav('sessions');
       setMobileSidebarOpen(false);
+      setFocusOnOpen(selectedSession.id);
       return;
     }
 
@@ -226,6 +242,7 @@ function Dashboard() {
       setSelectedSessionId(result.session.id);
       setActiveNav('sessions');
       setMobileSidebarOpen(false);
+      setFocusOnOpen(result.session.id);
       // Capture server cwd immediately so the welcome screen folder chip shows
       // before the first turn completes and refreshSessions updates the list.
       setNewSessionCwd((result.session as { cwd?: string }).cwd);
@@ -237,7 +254,7 @@ function Dashboard() {
       startingRef.current = false;
       setStarting(false);
     }
-  }, [selectedModel, selectedSession, items, status, setSelectedSessionId, refreshSessions, reportFailure]);
+  }), [selectedModel, selectedSession, items, status, setSelectedSessionId, refreshSessions, reportFailure]);
 
   // Abort controller ref: abort in-flight POSTs when the session changes.
   const abortRef = useRef<AbortController | null>(null);
@@ -299,22 +316,24 @@ function Dashboard() {
   return (
     <div className="flex h-dvh overflow-hidden">
       <CommandPalette
-        onNavigate={handleNavigate}
+        // After the palette has closed: while open it holds focus inside itself.
+        onNavigate={(nav) => { handleNavigate(nav); setTimeout(() => focusTarget('content'), 0); }}
         sessions={sessions}
-        onSelectSession={handleSelectSession}
+        onSelectSession={(id) => { handleSelectSession(id); setFocusOnOpen(id); }}
         {...((selectedSession?.mode === 'live' || attached) && selectedSessionId
           ? { onInsertCommand: (text: string) => { setActiveNav('sessions'); setPrefill({ text, nonce: Date.now(), sessionId: selectedSessionId }); } }
           : {})}
       />
       <KeyboardShortcuts onNavigate={handleNavigate} />
 
+      <SkipLinks message={activeNav === 'sessions' && selectedSession !== undefined && selectedSession.mode !== 'readonly'} />
       {/* Desktop sidebar */}
       <div className="hidden md:block">{sidebarContent}</div>
 
       {/* Mobile sidebar */}
       <MobileSidebar
         open={mobileSidebarOpen}
-        onClose={() => setMobileSidebarOpen(false)}
+        onClose={closeMobileSidebar}
       >
         <Sidebar sessions={sessions} pendingSessionIds={pendingSessionIds}
           busySessionIds={isBusy && selectedSessionId ? new Set([selectedSessionId]) : undefined}
@@ -326,10 +345,10 @@ function Dashboard() {
       </MobileSidebar>
 
       <ErrorBoundary label="this view" variant="pane" resetKey={`${activeNav}:${selectedSessionId ?? ''}`}>
-      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <main id="main" tabIndex={-1} className="flex min-w-0 flex-1 flex-col overflow-hidden outline-none!">
         <ConnectionBanner />
         {/* Top bar */}
-        <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b px-3 md:px-4">
+        <header className="flex min-h-14 short:min-h-10 shrink-0 items-center justify-between gap-2 border-b px-3 md:px-4">
           <div className="flex min-w-0 items-center gap-2">
             <HamburgerButton
               className="md:hidden"
@@ -342,7 +361,7 @@ function Dashboard() {
                   {sessionDisplayTitle(selectedSession, 'New session')}
                 </h1>
                 {selectedSession.model && (
-                  <span className="hidden shrink-0 rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-secondary-foreground sm:inline-block" title="Session model">
+                  <span className="hidden shrink-0 rounded bg-secondary px-1.5 py-0.5 font-mono text-[0.625rem] text-secondary-foreground sm:inline-block" title="Session model">
                     {selectedSession.model}
                   </span>
                 )}
@@ -358,21 +377,23 @@ function Dashboard() {
             <button type="button" onClick={() => void handleNewSession()} disabled={starting}
               title="New chat" aria-label="New chat"
               className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50 md:hidden">
-              <SquarePen className="h-4 w-4" />
+              <SquarePen className="h-4 w-4" aria-hidden="true" />
             </button>
             {activeNav === 'sessions' && selectedSession && (
               <SessionMeter totals={totals} className="hidden lg:flex" />
             )}
             {/* P1-9 cross-lane: text-foreground/70 gives ≥4.5:1 on bg-secondary (was text-muted-foreground = 4.17). */}
-            <kbd className="hidden rounded border bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-foreground/70 sm:inline-block">
+            <kbd className="hidden rounded border bg-secondary px-1.5 py-0.5 font-mono text-[0.625rem] text-foreground/70 sm:inline-block">
               ⌘K
             </kbd>
           </div>
         </header>
 
         {/* Content area */}
-        <div className="relative flex flex-1 flex-col overflow-hidden">
-          <div ref={containerRef} data-testid="transcript-scroll" tabIndex={0} aria-label="Conversation transcript" className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div ref={containerRef} data-testid="transcript-scroll" tabIndex={0} role="region"
+            aria-label={activeNav === 'sessions' ? 'Conversation transcript' : getNavItem(activeNav)?.title}
+            className="focus-inset relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
             <div className="flex-1">
               {activeNav === 'sessions' && (
                 <SessionContent
@@ -410,7 +431,9 @@ function Dashboard() {
           </div>
             {/* Invariant: only the transcript scrolls; turn controls stay in the viewport. */}
             {activeNav === 'sessions' && selectedSession && selectedSession.mode !== 'readonly' && (
-              <div className="group/dock relative shrink-0 pb-[env(safe-area-inset-bottom)]" data-testid="composer-dock">
+              // With little height (400% zoom) the question scrolls and the message field
+              // and Stop keep their place: the dock may shrink, its composer may not.
+              <div className="group/dock relative flex max-h-full min-h-0 flex-col pb-[env(safe-area-inset-bottom)]" data-testid="composer-dock">
                 {showScrollButton && (
                   // Anchored to the dock, so it clears the composer at any height. On touch phones a
                   // focused text field means the keyboard is up and the dock sits mid-screen, where
@@ -427,10 +450,13 @@ function Dashboard() {
                     </button>
                   </div>
                 )}
+                <div className="relative max-h-[60dvh] min-h-0 overflow-y-auto short:max-h-none" data-testid="question-region">
                 {approvals.length > 0 && (
                   <ApprovalCards approvals={approvals} />
                 )}
                 {attached && <AttachedStatus state={attach} />}
+                </div>
+                <div className="shrink-0">
                 <Composer
                   key={selectedSession.id}
                   sessionId={selectedSession.id}
@@ -453,6 +479,7 @@ function Dashboard() {
                   onSessionEnded={handleSessionEnded}
 
                 />
+                </div>
               </div>
             )}
         </div>

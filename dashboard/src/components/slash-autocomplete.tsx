@@ -1,7 +1,6 @@
 import {
   useEffect,
   useRef,
-  useState,
   type KeyboardEvent,
 } from 'react';
 import { cn } from '@/lib/utils';
@@ -26,7 +25,7 @@ export function recordRecentCommand(name: string): void {
   }
 }
 
-function readRecentCommands(): string[] {
+export function readRecentCommands(): string[] {
   try {
     return JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]') as string[];
   } catch {
@@ -44,12 +43,14 @@ const CORE_COMMAND_NAMES = new Set([
 
 // ── Grouping helper ────────────────────────────────────────────────────────
 
-interface CommandGroup {
+export interface CommandGroup {
   label: string;
   commands: SlashCommand[];
 }
 
-function buildGroups(
+/** What the menu shows, in order. The composer and the menu share this list, so
+ * the highlighted row is always the one Enter and Tab pick. */
+export function buildGroups(
   commands: SlashCommand[],
   query: string,
   recentNames: string[],
@@ -108,36 +109,28 @@ function buildGroups(
 // ── Component ──────────────────────────────────────────────────────────────
 
 interface SlashAutocompleteProps {
-  query: string;
-  commands: SlashCommand[];
+  groups: CommandGroup[];
+  /** Index into the flattened groups. Owned by the composer, which has the keys. */
+  activeIdx: number;
+  onActiveIdxChange: (idx: number) => void;
   onSelect: (name: string) => void;
   visible: boolean;
 }
 
+export const SLASH_MENU_ID = 'slash-menu';
+/** DOM id of a row, for the field's aria-activedescendant. */
+export const slashOptionId = (idx: number): string => `${SLASH_MENU_ID}-${idx}`;
+
 /** Dropdown for slash-command completion, positioned above the textarea. */
 export function SlashAutocomplete({
-  query,
-  commands,
+  groups,
+  activeIdx,
+  onActiveIdxChange,
   onSelect,
   visible,
 }: SlashAutocompleteProps) {
-  const [activeIdx, setActiveIdx] = useState(0);
-  const [recentNames, setRecentNames] = useState<string[]>([]);
   const listRef = useRef<HTMLUListElement>(null);
-
-  // Refresh recently-used list whenever the autocomplete becomes visible.
-  useEffect(() => {
-    if (visible) setRecentNames(readRecentCommands());
-  }, [visible]);
-
-  const groups = buildGroups(commands, query, recentNames);
-  // Flat list for keyboard navigation.
   const flat = groups.flatMap((g) => g.commands);
-
-  // Reset selection when filter changes.
-  useEffect(() => {
-    setActiveIdx(0);
-  }, [query]);
 
   // Scroll active item into view.
   useEffect(() => {
@@ -150,18 +143,19 @@ export function SlashAutocomplete({
   return (
     <ul
       ref={listRef}
+      id={SLASH_MENU_ID}
       role="listbox"
       aria-label="Slash commands"
       className={cn(
-        'absolute bottom-full left-0 mb-1 w-full max-h-72 overflow-y-auto',
+        'absolute bottom-full left-0 mb-1 w-full max-h-[min(18rem,calc(100dvh-10rem))] overflow-y-auto',
         'rounded-lg border border-border bg-popover shadow-lg z-50',
         'text-sm',
       )}
     >
       {groups.map((group) => (
-        <li key={group.label || 'filtered'} role="presentation">
+        <li key={group.label || 'filtered'} role={group.label ? 'group' : 'presentation'} aria-label={group.label || undefined}>
           {group.label && (
-            <div className="px-3 pt-2 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground select-none">
+            <div aria-hidden="true" className="px-3 pt-2 pb-0.5 text-[0.625rem] font-semibold uppercase tracking-wider text-muted-foreground select-none">
               {group.label}
             </div>
           )}
@@ -172,6 +166,7 @@ export function SlashAutocomplete({
               return (
                 <li
                   key={cmd.name}
+                  id={slashOptionId(globalIdx)}
                   role="option"
                   aria-selected={isActive}
                   data-idx={globalIdx}
@@ -181,7 +176,7 @@ export function SlashAutocomplete({
                       ? 'bg-accent text-accent-foreground'
                       : 'hover:bg-accent/50',
                   )}
-                  onMouseEnter={() => setActiveIdx(globalIdx)}
+                  onMouseEnter={() => onActiveIdxChange(globalIdx)}
                   onMouseDown={(e) => {
                     e.preventDefault(); // keep textarea focus
                     onSelect(cmd.name);

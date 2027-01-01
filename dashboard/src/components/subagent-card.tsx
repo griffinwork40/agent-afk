@@ -138,34 +138,34 @@ function NodeRow({ node, isExpanded, onToggle, isChild }: NodeRowProps) {
 
           {/* Model badge */}
           {item.model && (
-            <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+            <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[0.625rem] text-muted-foreground">
               {item.model}
             </span>
           )}
 
           {/* Duration badge */}
           {item.durationMs !== undefined && (
-            <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+            <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[0.625rem] text-muted-foreground">
               {formatDuration(item.durationMs)}
             </span>
           )}
 
           {/* Cost badge */}
           {item.totalCostUsd !== undefined && (
-            <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+            <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[0.625rem] text-muted-foreground">
               {formatCost(item.totalCostUsd)}
             </span>
           )}
 
           {/* Status label — right-aligned */}
-          <span className={cn('ml-auto font-mono text-[10px] capitalize', statusTextClass(item.status))}>
+          <span className={cn('ml-auto font-mono text-[0.625rem] capitalize', statusTextClass(item.status))}>
             {item.status}
           </span>
         </div>
 
         {/* Prompt head preview */}
         {item.promptHead && (
-          <p className="mt-0.5 line-clamp-1 text-[11px] italic text-muted-foreground">
+          <p className="mt-0.5 line-clamp-1 text-[0.6875rem] italic text-muted-foreground">
             &ldquo;{item.promptHead}&rdquo;
           </p>
         )}

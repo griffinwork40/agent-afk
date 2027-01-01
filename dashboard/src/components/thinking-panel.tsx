@@ -34,7 +34,7 @@ export function ThinkingPanel({
 
         {/* Character count badge */}
         {text.length > 0 && (
-          <span className="text-[10px] text-muted-foreground/50 tabular-nums">
+          <span className="text-[0.625rem] text-muted-foreground tabular-nums">
             {text.length.toLocaleString()} chars
           </span>
         )}
@@ -55,7 +55,7 @@ export function ThinkingPanel({
 
       {/* Content area */}
       <div className="border-t border-border/30 px-3 py-2">
-        <p className="whitespace-pre-wrap break-words text-xs italic leading-relaxed text-muted-foreground/70">
+        <p className="whitespace-pre-wrap break-words text-xs italic leading-relaxed text-muted-foreground">
           {displayText}
         </p>
 
@@ -67,7 +67,7 @@ export function ThinkingPanel({
               e.preventDefault();
               setExpanded((v) => !v);
             }}
-            className="mt-1.5 text-[10px] text-brand/60 hover:text-brand/80 transition-colors"
+            className="mt-1.5 min-h-6 text-[0.625rem] text-accent-foreground hover:text-foreground transition-colors"
           >
             {expanded ? "Show less" : "Show more"}
           </button>

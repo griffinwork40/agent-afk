@@ -11,7 +11,8 @@ import { useOptionalToast } from './toast';
  * Hover-revealed action bar positioned at the top-right of a message row.
  *
  * The parent row must carry the `group relative` Tailwind classes so that
- * `group-hover:opacity-100` fires correctly and absolute positioning is
+ * `reveal-on-hover` (styles/accessibility.css) shows it on hover, on keyboard
+ * focus and on touch, and absolute positioning is
  * scoped to the row.
  *
  * Actions available per kind:
@@ -93,6 +94,7 @@ export function MessageActions({
       <div className="mt-1 flex w-full max-w-2xl flex-col gap-1">
         <textarea
           ref={editRef}
+          aria-label="Edit message"
           value={editValue}
           onChange={(e) => setEditValue(e.target.value)}
           onKeyDown={handleEditKeyDown}
@@ -100,14 +102,13 @@ export function MessageActions({
           className={cn(
             'w-full resize-none rounded-lg border border-ring bg-background',
             'px-3 py-2 text-sm leading-5 shadow-sm',
-            'focus:outline-none focus:ring-2 focus:ring-ring',
           )}
         />
         <div className="flex gap-1.5 justify-end">
           <button
             type="button"
             onClick={() => { setEditing(false); setEditValue(text); }}
-            className="rounded px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground border border-border hover:bg-secondary transition-colors"
+            className="min-h-6 rounded px-2 py-0.5 text-xs text-muted-foreground hover:text-foreground border border-border hover:bg-secondary transition-colors"
           >
             Cancel
           </button>
@@ -116,7 +117,7 @@ export function MessageActions({
             onClick={handleEditCommit}
             disabled={!editValue.trim() || isBusy}
             className={cn(
-              'rounded px-2 py-0.5 text-xs font-medium',
+              'min-h-6 rounded px-2 py-0.5 text-xs font-medium',
               'bg-primary text-primary-foreground hover:bg-primary/90 transition-colors',
               'disabled:opacity-40 disabled:cursor-not-allowed',
             )}
@@ -132,7 +133,7 @@ export function MessageActions({
     <div
       className={cn(
         'absolute top-1 right-1',
-        'opacity-0 group-hover:opacity-100 transition-opacity duration-150',
+        'reveal-on-hover transition-opacity duration-150',
         className,
       )}
     >
@@ -140,7 +141,7 @@ export function MessageActions({
         {/* Timestamp on hover */}
         {timestamp && (
           <span
-            className="flex items-center gap-0.5 px-1 text-[10px] text-muted-foreground/70"
+            className="flex items-center gap-0.5 px-1 text-[0.625rem] text-muted-foreground"
             title={ts !== undefined ? new Date(ts).toLocaleString() : undefined}
           >
             <Clock className="h-2.5 w-2.5" />

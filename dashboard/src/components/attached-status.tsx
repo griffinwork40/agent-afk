@@ -19,7 +19,7 @@ export function AttachedStatus({ state }: { state: AttachStatePayload | undefine
       ))}
       {state.queued.length > 0 && (
         <>
-          <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+          <p className="text-[0.625rem] font-medium uppercase tracking-wider text-muted-foreground">
             Queued in terminal ({state.queued.length})
           </p>
           <ol className="flex flex-col gap-0.5">
@@ -36,7 +36,7 @@ export function AttachedStatus({ state }: { state: AttachStatePayload | undefine
 /** Small list badge marking a session that runs in a terminal. */
 export function TerminalBadge() {
   return (
-    <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-foreground/80" title="Running in a terminal; driven from here through the REPL">
+    <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 font-mono text-[0.625rem] text-foreground/80" title="Running in a terminal; driven from here through the REPL">
       Terminal
     </span>
   );

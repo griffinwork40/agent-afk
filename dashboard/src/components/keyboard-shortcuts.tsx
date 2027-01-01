@@ -75,11 +75,11 @@ export function ShortcutList() {
           <div className="flex items-center gap-0.5 shrink-0">
             {keys.map((k, i) => (
               <span key={i}>
-                <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+                <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[0.6875rem] text-foreground">
                   {k}
                 </kbd>
                 {i < keys.length - 1 && (
-                  <span className="mx-0.5 text-[10px] text-muted-foreground">+</span>
+                  <span className="mx-0.5 text-[0.625rem] text-muted-foreground">+</span>
                 )}
               </span>
             ))}

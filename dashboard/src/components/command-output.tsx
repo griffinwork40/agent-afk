@@ -48,7 +48,7 @@ export function CommandOutput({ input, blocks }: CommandOutputProps): ReactEleme
       {/* Header bar: command echo + copy button */}
       <div className="flex items-center justify-between px-3 py-1.5 border-b border-border/40 bg-muted/40 select-none">
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground min-w-0">
-          <span className="text-primary/70" aria-hidden="true">❯</span>
+          <span className="text-accent-foreground" aria-hidden="true">❯</span>
           <span className="truncate font-medium">{input}</span>
         </span>
         <button
@@ -57,9 +57,8 @@ export function CommandOutput({ input, blocks }: CommandOutputProps): ReactEleme
           title="Copy output"
           aria-label="Copy command output"
           className={cn(
-            'ml-2 shrink-0 flex items-center gap-1 rounded px-1.5 py-0.5 text-xs',
+            'ml-2 min-h-6 shrink-0 flex items-center gap-1 rounded px-1.5 py-0.5 text-xs',
             'text-muted-foreground hover:text-foreground hover:bg-accent transition-colors',
-            'focus:outline-none focus:ring-1 focus:ring-ring',
           )}
         >
           {copied

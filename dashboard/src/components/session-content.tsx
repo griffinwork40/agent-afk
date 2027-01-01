@@ -136,7 +136,7 @@ export function SessionContent({
                   ['Review my changes', 'Review my current changes for correctness and potential risks.'],
                 ].map(([label, text]) => (
                   <button key={label} onClick={() => onSuggest?.(text!)}
-                    className="rounded-xl border bg-card p-4 text-left text-sm font-medium text-foreground transition-colors hover:border-brand/60 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
+                    className="rounded-xl border bg-card p-4 text-left text-sm font-medium text-foreground transition-colors hover:border-brand/60 hover:bg-accent">
                     {label}
                   </button>
                 ))}

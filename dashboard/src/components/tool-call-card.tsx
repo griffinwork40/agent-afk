@@ -93,7 +93,7 @@ function DurationBadge({ ms, live }: { ms?: number; live?: number }) {
   if (display === null) return null;
 
   return (
-    <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+    <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[0.625rem] text-muted-foreground">
       {display}
     </span>
   );
@@ -171,7 +171,7 @@ export const ToolCallCard = memo(function ToolCallCard({
         >
           <p
             className={cn(
-              'font-mono text-[11px] text-muted-foreground',
+              'font-mono text-[0.6875rem] text-muted-foreground',
               !inputExpanded && 'line-clamp-2',
             )}
           >
@@ -186,7 +186,7 @@ export const ToolCallCard = memo(function ToolCallCard({
           <button
             type="button"
             onClick={() => setOutputOpen((v) => !v)}
-            className="flex w-full cursor-pointer items-center gap-1 px-3 py-1.5 text-[11px] text-muted-foreground select-none hover:text-foreground"
+            className="flex w-full cursor-pointer items-center gap-1 px-3 py-1.5 text-[0.6875rem] text-muted-foreground select-none hover:text-foreground"
             aria-expanded={outputOpen}
           >
             <ChevronRight

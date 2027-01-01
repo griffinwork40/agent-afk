@@ -23,8 +23,8 @@ export function QueuePanel({ queue }: QueuePanelProps) {
   if (entries.length === 0) return null;
 
   return (
-    <div className="flex flex-col gap-1 border-b border-border/50 px-3 py-2">
-      <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+    <div role="region" aria-label="Queued messages" className="flex max-h-[30dvh] flex-col gap-1 overflow-y-auto border-b border-border/50 px-3 py-2 short:max-h-14 short:py-1">
+      <p className="text-[0.625rem] font-medium uppercase tracking-wider text-muted-foreground">
         Queued ({entries.length})
       </p>
       {entries.map((entry: QueueEntry, i) => (
@@ -113,6 +113,7 @@ function QueueRow({
         <input
           ref={inputRef}
           type="text"
+          aria-label="Edit queued message"
           value={editValue}
           onChange={(e) => setEditValue(e.target.value)}
           onKeyDown={(e) => {
@@ -120,32 +121,29 @@ function QueueRow({
             if (e.key === 'Escape') cancelEdit();
           }}
           onBlur={commitEdit}
-          className={cn(
-            'min-w-0 flex-1 bg-transparent text-sm',
-            'focus:outline-none',
-          )}
+          className="min-w-0 flex-1 bg-transparent text-sm"
         />
       ) : (
         <span className="min-w-0 flex-1 truncate text-foreground/80">{text}</span>
       )}
 
-      <div className="flex shrink-0 items-center gap-0.5 opacity-60 group-hover:opacity-100">
+      <div className="flex shrink-0 items-center gap-0.5">
         {editing ? (
           <QueueButton label="Confirm edit" onClick={commitEdit}>
             <Check className="h-3 w-3" />
           </QueueButton>
         ) : (
-          <QueueButton label="Edit" onClick={startEdit}>
+          <QueueButton label="Edit" about={text} onClick={startEdit}>
             <Pencil className="h-3 w-3" />
           </QueueButton>
         )}
-        <QueueButton label="Move up" onClick={onMoveUp} disabled={isFirst}>
+        <QueueButton label="Move up" about={text} onClick={onMoveUp} disabled={isFirst}>
           <ArrowUp className="h-3 w-3" />
         </QueueButton>
-        <QueueButton label="Move down" onClick={onMoveDown} disabled={isLast}>
+        <QueueButton label="Move down" about={text} onClick={onMoveDown} disabled={isLast}>
           <ArrowDown className="h-3 w-3" />
         </QueueButton>
-        <QueueButton label="Remove" onClick={onRemove} destructive>
+        <QueueButton label="Remove" about={text} onClick={onRemove} destructive>
           <X className="h-3 w-3" />
         </QueueButton>
       </div>
@@ -157,7 +155,7 @@ function QueueRow({
       >
         <span className="min-w-0 flex-1">{error}</span>
         {!retrying && onRetry && (
-          <button type="button" className="shrink-0 underline underline-offset-2 hover:opacity-80" onClick={onRetry}>
+          <button type="button" className="min-h-6 shrink-0 underline underline-offset-2 hover:opacity-80" onClick={onRetry}>
             Send now
           </button>
         )}
@@ -171,12 +169,15 @@ function QueueRow({
 
 function QueueButton({
   label,
+  about,
   onClick,
   disabled,
   destructive,
   children,
 }: {
   label: string;
+  /** The message acted on, so that five "Edit" buttons can be told apart. */
+  about?: string;
   onClick: () => void;
   disabled?: boolean;
   destructive?: boolean;
@@ -187,15 +188,15 @@ function QueueButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      aria-label={label}
+      aria-label={about ? `${label}: ${about.slice(0, 60)}` : label}
       title={label}
       className={cn(
-        'flex h-5 w-5 items-center justify-center rounded',
+        'flex size-6 items-center justify-center rounded text-muted-foreground',
         'transition-colors',
         disabled
           ? 'cursor-not-allowed opacity-30'
           : destructive
-            ? 'hover:bg-destructive/20 hover:text-destructive'
+            ? 'hover:bg-destructive/20 hover:text-status-failed'
             : 'hover:bg-accent hover:text-accent-foreground',
       )}
     >

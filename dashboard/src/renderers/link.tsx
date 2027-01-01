@@ -12,7 +12,7 @@ export function renderLink(block: CommandOutputBlock) {
   }
   if (!['https:', 'http:'].includes(url.protocol)) return <span>{block.text}</span>;
   return (
-    <a href={url.href} target="_blank" rel="noopener noreferrer" className={cn('break-all text-primary underline underline-offset-2', 'rounded focus:outline-none focus:ring-1 focus:ring-ring')}>
+    <a href={url.href} target="_blank" rel="noopener noreferrer" className={cn('break-all text-accent-foreground underline underline-offset-2', 'rounded')}>
       {block.label}
     </a>
   );

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '@/lib/api';
 import { describeFailure } from '@/lib/describe-failure';
+import { keepFocus } from '@/lib/keep-focus';
 import { cn } from '@/lib/utils';
 import type { MemorySearchResult, HotMemoryResponse } from '@/types/api';
 
@@ -56,11 +57,12 @@ function ResultCard({ result }: { result: MemorySearchResult }) {
     : null;
 
   return (
-    <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-3 space-y-2">
+    // Dark in both themes, so its text takes the dark colours (styles/accessibility.css).
+    <div className="on-dark rounded-lg border border-zinc-800 bg-zinc-900 p-3 space-y-2">
       <div className="flex items-center gap-2 flex-wrap">
         <TypeBadge type={result.type} />
         <CategoryBadge category={result.category} />
-        {date && <span className="text-xs text-zinc-500 ml-auto">{date}</span>}
+        {date && <span className="text-xs text-muted-foreground ml-auto">{date}</span>}
       </div>
       <p className="text-sm text-zinc-300 leading-relaxed whitespace-pre-wrap break-words">
         {preview}
@@ -84,14 +86,14 @@ function UsageBar({ pct, truncated }: { pct: number; truncated: boolean }) {
 
   return (
     <div className="flex items-center gap-2">
-      <div className="flex-1 h-2 rounded-full bg-zinc-800 overflow-hidden">
+      <div aria-hidden="true" className="flex-1 h-2 rounded-full bg-zinc-800 overflow-hidden">
         <div
           className={cn('h-full rounded-full transition-all', fillClass)}
           style={{ width: `${clamped}%` }}
         />
       </div>
       {truncated && (
-        <span className="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-medium bg-amber-400/15 text-amber-400">
+        <span className="inline-flex items-center rounded px-1.5 py-0.5 text-xs font-medium bg-amber-400/15 text-status-blocked">
           Truncated
         </span>
       )}
@@ -106,18 +108,18 @@ function HotSection({ hot }: { hot: HotMemoryResponse | null }) {
   return (
     <section className="space-y-2">
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-zinc-200">HOT Memory</h3>
-        <span className="text-xs text-zinc-500">
+        <h2 className="text-sm font-semibold text-foreground">HOT Memory</h2>
+        <span className="text-xs text-muted-foreground">
           {usage.tokens.toLocaleString()} / {usage.maxTokens.toLocaleString()} tokens
         </span>
       </div>
       <UsageBar pct={usage.pct} truncated={usage.truncated} />
       {content ? (
-        <pre className="rounded-md border border-zinc-800 bg-zinc-950 p-3 text-xs text-zinc-300 font-mono overflow-x-auto whitespace-pre-wrap max-h-48">
+        <pre tabIndex={0} role="region" aria-label="Hot memory contents" className="on-dark rounded-md border border-zinc-800 bg-zinc-950 p-3 text-xs text-zinc-300 font-mono overflow-x-auto whitespace-pre-wrap max-h-48">
           {content}
         </pre>
       ) : (
-        <p className="text-xs text-zinc-500 italic">No hot memory loaded.</p>
+        <p className="text-xs text-muted-foreground italic">No hot memory loaded.</p>
       )}
     </section>
   );
@@ -185,20 +187,22 @@ export function MemoryView() {
       {hotError && <p role="alert" className="text-xs text-status-failed">{hotError}</p>}
 
       <section className="space-y-3">
-        <h3 className="text-sm font-semibold text-zinc-200">Search Memory</h3>
+        <h2 className="text-sm font-semibold text-foreground">Search Memory</h2>
 
-        <form onSubmit={handleSearch} className="flex gap-2 flex-wrap">
+        <form onSubmit={(e) => void keepFocus(() => handleSearch(e))} className="flex gap-2 flex-wrap">
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search memory"
             placeholder="FTS5 query…"
-            className="flex-1 min-w-0 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-accent"
+            className="on-dark flex-1 min-w-0 rounded-md border border-input bg-zinc-900 px-3 py-1.5 text-sm text-zinc-100"
           />
           <select
+            aria-label="Filter by category"
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            className="rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-sm text-zinc-100 focus:outline-none focus:ring-1 focus:ring-accent"
+            className="on-dark rounded-md border border-input bg-zinc-900 px-2 py-1.5 text-sm text-zinc-100"
           >
             {CATEGORIES.map((c) => (
               <option key={c.value} value={c.value}>
@@ -209,20 +213,25 @@ export function MemoryView() {
           <button
             type="submit"
             disabled={searching}
-            className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50 hover:opacity-90 transition-opacity"
+            className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-foreground disabled:opacity-50 hover:opacity-90 transition-opacity"
           >
             {searching ? 'Searching…' : 'Search'}
           </button>
         </form>
 
         {error && (
-          <p className="text-xs text-red-400">{error}</p>
+          <p role="alert" className="text-xs text-status-failed">{error}</p>
         )}
+
+        {/* Always present, so a result count is announced when it changes. */}
+        <p role="status" className="sr-only">
+          {results === null ? '' : results.length === 1 ? '1 result' : `${results.length} results`}
+        </p>
 
         {results !== null && (
           <div className="space-y-2">
             {results.length === 0 ? (
-              <p className="text-sm text-zinc-500 italic text-center py-6">
+              <p className="text-sm text-muted-foreground italic text-center py-6">
                 No results found.
               </p>
             ) : (

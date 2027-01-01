@@ -67,6 +67,8 @@ export function SessionCard({
       )}
     >
       <button
+        type="button"
+        aria-current={selected ? 'true' : undefined}
         onClick={() => onSelect(session.id)}
         className="flex w-full flex-col gap-1.5 text-left"
       >
@@ -87,12 +89,12 @@ export function SessionCard({
             below the 4.5 WCAG AA threshold for 10px bold text). */}
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           {session.model && (
-            <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-foreground/80">
+            <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[0.625rem] text-foreground/80">
               {session.model}
             </span>
           )}
           {session.cwd && (
-            <span className="truncate font-mono text-[10px] text-foreground/60" title={session.cwd}>
+            <span className="truncate font-mono text-[0.625rem] text-foreground/60" title={session.cwd}>
               {cwdLabel(session.cwd)}
             </span>
           )}
@@ -109,15 +111,14 @@ export function SessionCard({
         <button
           onClick={(e) => { e.stopPropagation(); onResume(session.id); }}
           className={cn(
-            'flex items-center gap-1.5 self-start rounded px-2 py-0.5',
+            'flex min-h-6 items-center gap-1.5 self-start rounded px-2 py-0.5',
             'text-xs text-muted-foreground transition-colors',
             'hover:bg-accent hover:text-foreground',
-            'focus-visible:ring-2 focus-visible:ring-ring',
           )}
           title="Resume this session"
-          aria-label="Resume this session"
+          aria-label={`Resume ${title}`}
         >
-          <RotateCcw className="size-3" />
+          <RotateCcw className="size-3" aria-hidden="true" />
           Resume
         </button>
       )}

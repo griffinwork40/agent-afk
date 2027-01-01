@@ -8,7 +8,8 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/__test-utils__/setup.ts'],
-    css: false,
+    // Styles are not processed, except the two sheets whose contrast is tested.
+    css: { include: [/globals\.css/, /accessibility\.css/] },
     // Belt-and-suspenders: any individual test taking > 30 s is almost
     // certainly blocked on a heavy module init rather than test logic.
     testTimeout: 30_000,

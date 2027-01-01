@@ -35,7 +35,7 @@ export function TopologySpine({ nodes, className }: TopologySpineProps) {
       )}
     >
       {/* Section header — text-foreground/60 (~AA at 10px bold on dark bg) */}
-      <div className="mb-1 text-[10px] font-semibold uppercase tracking-widest text-foreground/60 select-none">
+      <div className="mb-1 text-[0.625rem] font-semibold uppercase tracking-widest text-foreground/60 select-none">
         Execution
       </div>
 

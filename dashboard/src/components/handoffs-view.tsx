@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
+import { keepFocus } from '@/lib/keep-focus';
 import { cn } from '@/lib/utils';
 import type { HandoffSummary, HandoffsResponse } from '@/types/api';
 
@@ -58,7 +59,7 @@ function HandoffCard({
   const submittingRef = useRef(false);
 
   const answer = useCallback(
-    async (value: unknown) => {
+    (value: unknown) => keepFocus(async () => {
       if (submittingRef.current) return;
       submittingRef.current = true;
       setBusy(true);
@@ -77,7 +78,8 @@ function HandoffCard({
         submittingRef.current = false;
         setBusy(false);
       }
-    },
+    // The answered card leaves the page: carry on from the list's heading.
+    }, () => document.getElementById('handoffs-heading')),
     [taskId, onAnswered],
   );
 
@@ -113,7 +115,7 @@ function HandoffCard({
     >
       {/* Header */}
       <div className="flex items-start gap-2">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-yellow-500" />
+        <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-yellow-500" />
         <div className="min-w-0 flex-1">
           <p className="text-xs text-muted-foreground">
             Session <span className="font-mono">{sessionId}</span>
@@ -170,7 +172,7 @@ function HandoffCard({
             onClick={() => { void answer(true); }}
             disabled={busy}
             className={cn(
-              'h-7 rounded-md bg-brand px-3 text-xs font-medium text-white',
+              'h-7 rounded-md bg-brand px-3 text-xs font-medium text-primary-foreground',
               'hover:bg-brand/90 disabled:opacity-50',
             )}
           >
@@ -186,11 +188,11 @@ function HandoffCard({
             value={textValue}
             onChange={(e) => setTextValue(e.target.value)}
             disabled={busy}
+            aria-label={question.message ?? 'Your answer'}
             placeholder="Your answer…"
             className={cn(
               'flex-1 rounded-md border border-input bg-background px-3 py-1 text-sm',
-              'placeholder:text-muted-foreground/50',
-              'focus:outline-none focus:ring-2 focus:ring-ring',
+              'placeholder:text-muted-foreground',
               'disabled:cursor-not-allowed disabled:opacity-50',
             )}
             onKeyDown={(e) => {
@@ -201,7 +203,7 @@ function HandoffCard({
             onClick={() => { void answer(textValue.trim()); }}
             disabled={busy || !textValue.trim()}
             className={cn(
-              'h-8 rounded-md bg-brand px-3 text-xs font-medium text-white',
+              'h-8 rounded-md bg-brand px-3 text-xs font-medium text-primary-foreground',
               'hover:bg-brand/90 disabled:opacity-50',
             )}
           >
@@ -211,12 +213,12 @@ function HandoffCard({
       )}
 
       {error && (
-        <p className="rounded-md border border-status-failed/30 bg-status-failed/10 px-3 py-2 text-xs text-status-failed">
+        <p role="alert" className="rounded-md border border-status-failed/30 bg-status-failed/10 px-3 py-2 text-xs text-status-failed">
           {error}
         </p>
       )}
 
-      <p className="font-mono text-[10px] text-muted-foreground/60">{taskId}</p>
+      <p className="font-mono text-[0.625rem] text-muted-foreground">{taskId}</p>
     </div>
   );
 }
@@ -310,16 +312,16 @@ export function HandoffsView() {
     <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4">
       {/* Header */}
       <div className="flex items-center justify-between">
-        <h1 className="text-base font-semibold">Pending Handoffs</h1>
+        <h2 id="handoffs-heading" tabIndex={-1} className="text-base font-semibold">Pending Handoffs</h2>
         {visible.length > 0 && (
-          <span className="rounded-full bg-yellow-500/20 px-2 py-0.5 text-xs font-medium text-yellow-700 dark:text-yellow-400">
+          <span className="rounded-full bg-yellow-500/20 px-2 py-0.5 text-xs font-medium text-status-blocked">
             {visible.length} pending
           </span>
         )}
       </div>
 
       {error && (
-        <p className="rounded-lg border border-status-failed/30 bg-status-failed/10 px-4 py-3 text-sm text-status-failed">
+        <p role="alert" className="rounded-lg border border-status-failed/30 bg-status-failed/10 px-4 py-3 text-sm text-status-failed">
           {error}
         </p>
       )}

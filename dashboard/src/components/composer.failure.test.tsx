@@ -30,12 +30,12 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('Composer — failed prompt send', () => {
-  it('server down: keeps the text and says it was not sent', async () => {
+  it('server down: keeps the text and does not claim to know whether it was sent', async () => {
     apiFetchMock.mockRejectedValue(new NetworkError(new TypeError('Failed to fetch')));
     const ta = renderComposer();
     send(ta, 'my long carefully typed prompt');
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toMatch(/Not sent: Could not reach the afk server/);
+    expect(alert.textContent).toMatch(/No reply. Check the chat before sending again: Could not reach the afk server/);
     expect(ta.value).toBe('my long carefully typed prompt');
     expect(ta.disabled).toBe(false);
   });
@@ -99,9 +99,11 @@ describe('Composer — a slash command that never answers', () => {
     const ta = renderComposer();
     send(ta, '/rewind ');
     await act(async () => { await vi.advanceTimersByTimeAsync(10); });
-    expect(ta.disabled).toBe(true);
-    await act(async () => { await vi.advanceTimersByTimeAsync(realApi.COMMAND_TIMEOUT_MS); });
+    // Busy, but never disabled: a disabled field would drop keyboard focus.
+    expect(ta).toHaveAttribute('aria-busy', 'true');
     expect(ta.disabled).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(realApi.COMMAND_TIMEOUT_MS); });
+    expect(ta).toHaveAttribute('aria-busy', 'false');
     expect(ta.value).toBe('/rewind ');
     expect(screen.getByRole('alert').textContent).toMatch(/\/rewind failed: The server did not answer/);
     vi.unstubAllGlobals();

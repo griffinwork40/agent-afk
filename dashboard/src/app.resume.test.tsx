@@ -72,7 +72,7 @@ describe('App — sidebar Resume uses the dedicated resume route', () => {
       return { models: [], commands: [] };
     });
     render(<App />);
-    const buttons = await screen.findAllByRole('button', { name: 'Resume this session' });
+    const buttons = await screen.findAllByRole('button', { name: 'Resume Ended session' });
     fireEvent.click(buttons[0]!);
     await waitFor(() => {
       const urls = vi.mocked(api.apiFetch).mock.calls.map((c) => String(c[0]));
@@ -88,7 +88,7 @@ describe('App — sidebar Resume uses the dedicated resume route', () => {
       return { models: [], commands: [] };
     });
     render(<App />);
-    const buttons = await screen.findAllByRole('button', { name: 'Resume this session' });
+    const buttons = await screen.findAllByRole('button', { name: 'Resume Ended session' });
     fireEvent.click(buttons[0]!);
     expect(await screen.findByText(/Could not resume: No saved session: old-1/)).toBeTruthy();
   });
@@ -100,7 +100,7 @@ describe('App — sidebar Resume uses the dedicated resume route', () => {
     const ended = await screen.findAllByText('Ended session');
     const running = await screen.findAllByText('Running in repl');
     const resumeIn = (el: HTMLElement) =>
-      el.closest('.group')?.querySelector('button[aria-label="Resume this session"]') ?? null;
+      el.closest('.group')?.querySelector('button[aria-label^="Resume "]') ?? null;
     for (const el of ended) expect(resumeIn(el)).not.toBeNull();
     for (const el of running) expect(resumeIn(el)).toBeNull();
   });

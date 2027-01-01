@@ -105,7 +105,8 @@ export async function highlight(code: string, lang: string | undefined): Promise
   });
 
   return {
-    lines: result.tokens,
+    // github-dark draws comments at 3.05:1 on its own background; this grey is 4.77:1.
+    lines: result.tokens.map((l) => l.map((t) => (t.color?.toLowerCase() === '#6a737d' ? { ...t, color: '#8b949e' } : t))),
     bg: result.bg ?? '#24292e',
     fg: result.fg ?? '#e1e4e8',
   };

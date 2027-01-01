@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils';
 import { listNavItems } from '@/lib/nav-registry';
 import { paletteFilter } from '@/lib/fuzzy';
 import { exactNavValue } from '@/lib/palette-exact-nav';
+import { isModalOpen, useModalFocus } from '@/hooks/use-modal-focus';
 import { sessionDisplayTitle } from '@/lib/session-title';
 import { formatSlashCommandName } from '@/lib/slash-command';
 import type { SessionSummary, SlashCommand } from '@/types/api';
@@ -39,7 +40,7 @@ const itemClass = cn(
   'text-popover-foreground transition-colors',
   'data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground',
 );
-const groupClass = 'px-2 [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wide [&_[cmdk-group-heading]]:text-foreground/70';
+const groupClass = 'px-2 [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[0.6875rem] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wide [&_[cmdk-group-heading]]:text-foreground/70';
 
 // ---------------------------------------------------------------------------
 // Recent-command tracking (localStorage, same pattern as afk:draft:*)
@@ -77,17 +78,18 @@ export function CommandPalette({ onNavigate, sessions = [], onSelectSession, onI
   const [open, setOpen] = useState(false);
   const [commands, setCommands] = useState<SlashCommand[]>([]);
   const [recentNames, setRecentNames] = useState<string[]>([]);
-  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  /** False after a selection: the chosen item decides where focus goes. */
+  const restoreRef = useRef(true);
 
-  // Toggle on Cmd+K / Ctrl+K. Remember the focus owner BEFORE the input steals it.
+  // Toggle on Cmd+K / Ctrl+K.
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setOpen((prev) => {
-          if (!prev) returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-          return !prev;
-        });
+        restoreRef.current = true;
+        // Not over another dialog: two modal layers would hide one behind the other.
+        setOpen((prev) => !prev && !isModalOpen());
       }
     };
     window.addEventListener('keydown', handler);
@@ -118,12 +120,15 @@ export function CommandPalette({ onNavigate, sessions = [], onSelectSession, onI
 
   /** Close. `restore` = put focus back where it was (Esc/backdrop), not after a selection. */
   const close = useCallback((restore: boolean) => {
+    restoreRef.current = restore;
     setOpen(false);
-    if (!restore) return;
-    const target = returnFocusRef.current;
-    // After React removes the palette (and its focused input) from the DOM.
-    setTimeout(() => { if (target?.isConnected) target.focus(); }, 0);
   }, []);
+  useModalFocus(dialogRef, {
+    active: open,
+    onEscape: () => close(true),
+    initialFocus: () => dialogRef.current?.querySelector('input'),
+    restoreFocus: () => restoreRef.current,
+  });
 
   if (!open) return null;
 
@@ -163,42 +168,41 @@ export function CommandPalette({ onNavigate, sessions = [], onSelectSession, onI
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center px-3 pt-[15vh]"
+      className="fixed inset-0 z-50 flex items-start justify-center px-3 pt-[15vh] short:pt-2"
       onClick={() => close(true)}
       data-testid="command-palette"
     >
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" aria-hidden />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
+        tabIndex={-1}
         className={cn(
           'relative z-10 w-full max-w-lg rounded-xl border border-border',
           'bg-popover text-popover-foreground shadow-2xl',
           'overflow-hidden',
         )}
         onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
-        }}
       >
         <Command filter={paletteFilter} loop label="Command palette" value={selected} onValueChange={setSelected}>
-          <div className="flex items-center gap-2 border-b border-border px-4 py-3">
+          <div className="flex items-center gap-2 border-b border-border px-4 py-3 focus-within:border-ring">
             <svg className="h-4 w-4 shrink-0 text-muted-foreground" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
               fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
               <circle cx="11" cy="11" r="8" />
               <path d="m21 21-4.35-4.35" />
             </svg>
             <Command.Input
-              autoFocus
               placeholder="Search sessions, commands, views…"
               onValueChange={setQuery}
-              className={cn('flex-1 bg-transparent text-sm outline-none', 'placeholder:text-muted-foreground')}
+              // The line under the field is its focus mark; it is the only stop here.
+              className={cn('flex-1 bg-transparent text-sm outline-none! forced-colors:[outline:2px_solid_Highlight]!', 'placeholder:text-muted-foreground')}
             />
             <kbd className="hidden rounded border border-border px-1.5 py-0.5 text-xs text-muted-foreground sm:inline-block">ESC</kbd>
           </div>
 
-          <Command.List className="max-h-[min(60vh,24rem)] overflow-y-auto py-2">
+          <Command.List className="max-h-[min(60vh,24rem)] short:max-h-[calc(100dvh-5rem)] overflow-y-auto py-2">
             <Command.Empty className="py-6 text-center text-sm text-muted-foreground">No results found.</Command.Empty>
 
             {sessions.length > 0 && (
@@ -210,7 +214,7 @@ export function CommandPalette({ onNavigate, sessions = [], onSelectSession, onI
                       onSelect={() => { close(false); onSelectSession?.(s.id); }} className={itemClass}>
                       <MessageSquare className="h-4 w-4 shrink-0 text-muted-foreground" />
                       <span className="min-w-0 flex-1 truncate">{title}</span>
-                      {s.model && <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{s.model}</span>}
+                      {s.model && <span className="shrink-0 font-mono text-[0.6875rem] text-muted-foreground">{s.model}</span>}
                     </Command.Item>
                   );
                 })}

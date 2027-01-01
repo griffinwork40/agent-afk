@@ -26,6 +26,7 @@ export function ActionButton({ onClick, disabled, label, variant }: {
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       disabled={disabled}
       className={cn(
@@ -40,7 +41,7 @@ export function ActionButton({ onClick, disabled, label, variant }: {
   );
 }
 
-const inputClass = cn('flex-1 rounded border border-input bg-background px-2 py-1 text-sm', 'focus:outline-none focus:ring-1 focus:ring-ring');
+const inputClass = 'flex-1 rounded border border-input bg-background px-2 py-1 text-sm';
 
 export function MultiChoiceInput({ choices, busy, answer }: { choices: string[]; busy: boolean; answer: Answer }) {
   const [picked, setPicked] = useState<string[]>([]);
@@ -48,7 +49,7 @@ export function MultiChoiceInput({ choices, busy, answer }: { choices: string[];
   return (
     <div className="flex flex-col gap-1.5">
       {choices.map((c) => (
-        <label key={c} className="flex items-center gap-2 text-sm">
+        <label key={c} className="flex min-h-6 items-center gap-2 text-sm">
           <input type="checkbox" checked={picked.includes(c)} onChange={() => toggle(c)} disabled={busy} />
           {c}
         </label>

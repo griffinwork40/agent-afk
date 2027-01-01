@@ -144,6 +144,7 @@ describe('approval accessibility', () => {
     render(<><textarea data-testid="composer-textarea" placeholder="Running… (Esc or ⌘. to stop, Enter to queue)" /><ApprovalCards approvals={[makeApproval()]} /></>);
     expect(screen.getByRole('status')).toHaveTextContent('Approval required: Test approval');
     const card = screen.getByRole('dialog', { name: 'Test approval' });
+    expect(card).toHaveAccessibleDescription(/Please respond/);
     card.focus();
     fireEvent.keyDown(card, { key: 'y' });
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

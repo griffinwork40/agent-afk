@@ -1,5 +1,6 @@
-import { useState, useRef } from 'react';
+import { useId, useState, useRef } from 'react';
 import { AlertTriangle, HelpCircle, X } from 'lucide-react';
+import { keepFocus } from '@/lib/keep-focus';
 import { cn } from '@/lib/utils';
 import { apiFetch, ApiError } from '@/lib/api';
 import { describeFailure } from '@/lib/describe-failure';
@@ -38,8 +39,9 @@ function ApprovalCard({
   const submitting = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const messageId = useId();
 
-  const answer = async (action: 'accept' | 'decline' | 'skip', content?: Record<string, unknown>) => {
+  const answer = (action: 'accept' | 'decline' | 'skip', content?: Record<string, unknown>) => keepFocus(async () => {
     if (submitting.current) return;
     submitting.current = true;
     setBusy(true);
@@ -53,6 +55,7 @@ function ApprovalCard({
       // 409: another tab or the terminal answered first; the card is stale.
       if (err instanceof ApiError && err.status === 409) {
         onAnswered();
+        document.querySelector<HTMLTextAreaElement>('[data-testid="composer-textarea"]')?.focus();
         return;
       }
       setError(`Failed to submit: ${describeFailure(err).message}`);
@@ -60,7 +63,7 @@ function ApprovalCard({
       submitting.current = false;
       setBusy(false);
     }
-  };
+  });
 
   const type = request.mode === 'form' || request.mode === 'url' ? request.mode : (request.type ?? 'confirm');
   const min = request.questionMin ?? request.min;
@@ -78,6 +81,7 @@ function ApprovalCard({
     <div
       role="dialog"
       aria-label={dialogLabel}
+      aria-describedby={messageId}
       aria-busy={busy}
       tabIndex={0}
       onKeyDown={e => {
@@ -92,15 +96,15 @@ function ApprovalCard({
         isQuestion
           ? 'border-blue-500/60 bg-blue-500/5'
           : 'border-yellow-500/60 bg-yellow-500/5',
-        'flex flex-col gap-2 focus-visible:outline-2 focus-visible:outline-ring [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-ring',
+        'focus-inset flex flex-col gap-2',
       )}
     >
       <div className="flex items-start gap-2">
         {isQuestion
-          ? <HelpCircle className="h-4 w-4 text-blue-400 mt-0.5 shrink-0" />
-          : <AlertTriangle className="h-4 w-4 text-yellow-500 mt-0.5 shrink-0" />
+          ? <HelpCircle aria-hidden="true" className="h-4 w-4 text-blue-400 mt-0.5 shrink-0" />
+          : <AlertTriangle aria-hidden="true" className="h-4 w-4 text-yellow-500 mt-0.5 shrink-0" />
         }
-        <div className="flex-1 min-w-0">
+        <div id={messageId} className="flex-1 min-w-0">
           {request.title && (
             <p className="font-semibold text-foreground">{request.title}</p>
           )}
@@ -114,9 +118,10 @@ function ApprovalCard({
           )}
         </div>
         <button
+          type="button"
           onClick={() => void answer('decline')}
           disabled={busy}
-          className="shrink-0 text-muted-foreground hover:text-foreground"
+          className="-m-1 flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground"
           title="Dismiss"
           aria-label="Dismiss approval"
         >
@@ -128,16 +133,13 @@ function ApprovalCard({
         <div className="flex gap-2">
           <input
             type="number"
-            aria-label={request.title || 'Approval response'}
+            aria-label={request.title || request.message || 'Approval response'}
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             disabled={busy}
             {...(min !== undefined ? { min } : {})}
             {...(max !== undefined ? { max } : {})}
-            className={cn(
-              'flex-1 rounded border border-input bg-background px-2 py-1 text-sm',
-              'focus:outline-none focus:ring-1 focus:ring-ring',
-            )}
+            className="flex-1 rounded border border-input bg-background px-2 py-1 text-sm"
           />
           <ActionButton
             onClick={() => {
@@ -164,14 +166,11 @@ function ApprovalCard({
         <div className="flex gap-2">
           <input
             type="text"
-            aria-label={request.title || 'Approval response'}
+            aria-label={request.title || request.message || 'Approval response'}
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             disabled={busy}
-            className={cn(
-              'flex-1 rounded border border-input bg-background px-2 py-1 text-sm',
-              'focus:outline-none focus:ring-1 focus:ring-ring',
-            )}
+            className="flex-1 rounded border border-input bg-background px-2 py-1 text-sm"
           />
           <ActionButton
             onClick={() => void answer('accept', { value: inputValue })}

@@ -37,13 +37,13 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        'flex h-full shrink-0 flex-col border-r bg-card transition-[width] duration-200',
+        'flex h-full min-h-0 shrink-0 flex-col overflow-y-auto border-r bg-card transition-[width] duration-200',
         collapsed ? 'w-72 md:w-14' : 'w-72',
         'max-w-[85vw]',
       )}
     >
       {/* Header */}
-      <div className="flex h-12 items-center justify-between border-b px-3">
+      <div className="flex h-12 shrink-0 items-center justify-between border-b px-3">
         {!collapsed && (
           <div className="flex items-center gap-2">
             <img src="/brand-mark.svg" alt="AFK" width={24} height={24} />
@@ -51,7 +51,9 @@ export function Sidebar({
           </div>
         )}
         <button
+          type="button"
           onClick={onToggleCollapse}
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           className="hidden rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground md:block"
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
@@ -64,7 +66,8 @@ export function Sidebar({
       </div>
 
       {onNewSession && (
-        <button onClick={onNewSession} disabled={starting} title="Start a new chat"
+        <button type="button" onClick={onNewSession} disabled={starting} title="Start a new chat"
+          aria-label={collapsed ? 'New chat' : undefined}
           className="mx-2 mt-3 flex min-h-10 items-center justify-center gap-2 rounded-lg bg-brand px-2 text-sm font-medium text-primary-foreground disabled:opacity-60">
           <Plus className="size-4 shrink-0" />
           {!collapsed && (starting ? 'Starting…' : 'New chat')}
@@ -72,7 +75,7 @@ export function Sidebar({
       )}
 
       {/* Navigation */}
-      <nav className="flex flex-col gap-0.5 p-2">
+      <nav aria-label="Views" className="flex flex-col gap-0.5 p-2">
         {listNavItems().map((item) => (
           <button
             key={item.id}
@@ -95,16 +98,15 @@ export function Sidebar({
 
       {/* Session list (visible only on Sessions nav + not collapsed) */}
       {activeNav === 'sessions' && !collapsed && (
-        <div className="flex-1 overflow-y-auto border-t px-2 py-2">
+        <section aria-label="Chats" className="min-h-32 flex-1 overflow-y-auto border-t px-2 py-2">
           {sessions.length === 0 ? (
             <p className="px-2 py-4 text-center text-xs text-muted-foreground">
               No sessions found
             </p>
           ) : (
-            <div className="flex flex-col gap-0.5">
+            <ul className="flex flex-col gap-0.5">
               {sessions.map((s) => (
-                <SessionCard
-                  key={s.id}
+                <li key={s.id}><SessionCard
                   session={s}
                   pendingSessionIds={pendingSessionIds}
                   busySessionIds={busySessionIds}
@@ -112,11 +114,11 @@ export function Sidebar({
                   running={runningSessionId === s.id}
                   onSelect={onSelectSession}
                   onResume={onResumeSession}
-                />
+                /></li>
               ))}
-            </div>
+            </ul>
           )}
-        </div>
+        </section>
       )}
     </aside>
   );

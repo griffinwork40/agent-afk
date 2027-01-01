@@ -38,7 +38,7 @@ interface ToastContextValue {
 const ToastContext = createContext<ToastContextValue | null>(null);
 
 const TYPE_STYLES: Record<ToastType, string> = {
-  success: "bg-green-600 text-white",
+  success: "bg-green-700 text-white",
   error: "bg-red-600 text-white",
   info: "bg-muted text-muted-foreground border border-border",
 };
@@ -96,6 +96,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         className="fixed bottom-20 right-4 z-50 flex flex-col gap-2 pointer-events-none"
         aria-live="polite"
         role="region" aria-label="Notifications"
+        data-outside-modal
       >
         {toasts.map((t) => (
           <div
@@ -110,7 +111,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             {t.action && (
               <button
                 type="button"
-                className="shrink-0 rounded px-1.5 font-medium underline underline-offset-2 hover:opacity-80"
+                className="min-h-6 shrink-0 rounded px-1.5 font-medium underline underline-offset-2 hover:opacity-80"
                 onClick={() => { dismiss(t.id); t.action!.onClick(); }}
               >
                 {t.action.label}
@@ -119,10 +120,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               aria-label="Dismiss notification"
-              className="shrink-0 rounded opacity-70 hover:opacity-100"
+              className="-m-0.5 flex size-6 shrink-0 items-center justify-center rounded opacity-70 hover:opacity-100"
               onClick={() => dismiss(t.id)}
             >
-              <X className="h-4 w-4" />
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         ))}

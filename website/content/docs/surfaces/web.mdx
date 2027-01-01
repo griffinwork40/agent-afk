@@ -75,7 +75,7 @@ Browser-created sessions use the `permissionMode` from your `afk.config.json`, t
 
 ## Slash-command autocomplete
 
-Type `/` at the beginning of the composer to see command suggestions. Keep typing to filter by command-name prefix. The dropdown shows up to eight matches with descriptions and highlights its active suggestion.
+Type `/` at the beginning of the composer to see command suggestions. Keep typing to filter by command-name prefix. The dropdown shows up to twelve matches with descriptions and highlights its active suggestion.
 
 Use the arrow keys to choose a command and **Enter** to insert it, or click a suggestion. Selection inserts the command and a trailing space; add arguments and press **Enter** again to send. Suggestions stop once you type a space after the command. Namespaced skill commands retain their full name.
 
@@ -105,6 +105,17 @@ Inspect background subagent jobs, including their identifiers, status, prompt, a
 ### Memory
 
 Search cross-session memory and filter by `preference`, `convention`, `decision`, or `learning`. The memory API supports a result limit. Its hot-memory endpoint returns the current hot-context content and usage statistics, not simply a list of the newest facts.
+
+## Accessibility
+
+The dashboard can be used with a keyboard alone, and it adapts to large text and to your system's contrast and motion settings.
+
+- **Keyboard.** The first **Tab** reaches links that skip the chat list. Focus stays in the message field after you send. Dialogs keep focus until you close them with **Esc**, then give it back. In Safari, turn on **Press Tab to highlight each item on a webpage** to reach buttons.
+- **Names and structure.** Fields, switches, and icon buttons have names, and every message starts with a heading.
+- **Contrast.** Text is designed for at least 4.5:1, and field edges and the focus ring for 3:1, in light and dark (WCAG 2.2 level AA). Increase Contrast on macOS, Windows High Contrast, and Reduce Motion are respected.
+- **Zoom.** Layouts hold at 400% zoom and at a 200% text size.
+
+A browser test suite checks these behaviours in Chromium, WebKit, and Firefox. No real screen reader has been tested yet. If yours behaves badly, please [open an issue](https://github.com/griffinwork40/agent-afk/issues).
 
 ## Common options
 

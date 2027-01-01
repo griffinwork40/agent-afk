@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { useModalFocus } from '@/hooks/use-modal-focus';
 import type { ScheduleConfig } from '@/types/api';
 
 interface HistoryRecord {
@@ -25,7 +26,7 @@ const STATUS_BADGE: Record<
   },
   error: {
     label: 'Error',
-    className: 'bg-status-failed/20 text-status-failed border-status-failed/30',
+    className: 'bg-status-failed/10 text-status-failed border-status-failed/30',
   },
   skipped: {
     label: 'Skipped',
@@ -81,14 +82,8 @@ export function ScheduleHistoryModal({
     };
   }, [schedule.id]);
 
-  // Close on backdrop click or Escape key
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [onClose]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalFocus(dialogRef, { onEscape: onClose });
 
   return (
     <div
@@ -97,33 +92,42 @@ export function ScheduleHistoryModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[80vh] w-full max-w-lg flex-col rounded-xl border border-border bg-card shadow-xl">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="schedule-history-title"
+        tabIndex={-1}
+        className="flex max-h-[80vh] w-full max-w-lg flex-col rounded-xl border border-border bg-card shadow-xl short:max-h-full"
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
           <div>
-            <h2 className="text-sm font-semibold">{schedule.name}</h2>
+            <h2 id="schedule-history-title" className="text-sm font-semibold">{schedule.name}<span className="sr-only">: run history</span></h2>
             <p className="mt-0.5 font-mono text-xs text-muted-foreground">
               {schedule.cron}
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             aria-label="Close"
           >
-            ✕
+            <span aria-hidden="true">✕</span>
           </button>
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-5 py-3">
+        {/* Focusable so the keyboard can scroll a long list. */}
+        <div className="focus-inset min-h-0 flex-1 overflow-y-auto px-5 py-3" tabIndex={0} role="region" aria-label="Runs" aria-busy={loading}>
           {loading && (
             <p className="py-8 text-center text-sm text-muted-foreground">
               Loading history…
             </p>
           )}
           {error && (
-            <p className="py-8 text-center text-sm text-status-failed">{error}</p>
+            <p role="alert" className="py-8 text-center text-sm text-status-failed">{error}</p>
           )}
           {!loading && !error && records.length === 0 && (
             <p className="py-8 text-center text-sm text-muted-foreground">
@@ -157,7 +161,7 @@ export function ScheduleHistoryModal({
                         </span>
                       </div>
                       {r.errorMessage && (
-                        <p className="mt-1 truncate font-mono text-xs text-status-failed">
+                        <p className="mt-1 break-words font-mono text-xs text-status-failed">
                           {r.errorMessage}
                         </p>
                       )}
