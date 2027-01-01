@@ -1,8 +1,13 @@
 import {
-  closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync,
-  unlinkSync, writeFileSync, type Stats,
+  closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync,
+  realpathSync, unlinkSync, writeFileSync, type Stats,
 } from 'node:fs';
 import { resolve } from 'node:path';
+import { getAfkConfigDir, getAfkHome } from '../../../../paths.js';
+import { getCliImportDir, getCliImportPaths } from '../../../../paths.cli-import.js';
+import { atomicWriteFile } from '../../../../utils/atomic-write.js';
+import { isErrnoCode } from '../../../../utils/errors.js';
+
 // O_NOFOLLOW is POSIX-only; node:constants does not export it on Windows.
 // Fall back to 0 (no-op flag) so openSync() works on all platforms.
 // The symlink-following protection remains active on Linux/macOS (SEC-4).
@@ -11,10 +16,6 @@ const O_NOFOLLOW: number = (constants as Record<string, number>)['O_NOFOLLOW'] ?
  *  is at most ~7 decimal digits; 32 bytes is ample. We read CAP+1 bytes so that a
  *  file longer than CAP can be detected and rejected as oversized. */
 const LOCK_READ_CAP = 32;
-import { getAfkConfigDir, getAfkHome } from '../../../../paths.js';
-import { getCliImportDir, getCliImportPaths } from '../../../../paths.cli-import.js';
-import { atomicWriteFile } from '../../../../utils/atomic-write.js';
-import { isErrnoCode } from '../../../../utils/errors.js';
 
 export type Paths = ReturnType<typeof getCliImportPaths>;
 export const MAX_DEFINITION_BYTES = 4 * 1024 * 1024;
@@ -59,13 +60,20 @@ export function locked<T>(namespace: string, fn: (paths: Paths, store: string) =
         // Read at most LOCK_READ_CAP bytes to cap any amplification.
         const fd = openSync(paths.lock, constants.O_RDONLY | O_NOFOLLOW);
         try {
-          // Read one extra byte so we can detect files longer than CAP.
-          const bytes = readFileSync(fd).subarray(0, LOCK_READ_CAP + 1);
+          // Guard: reject FIFOs and other non-regular files that could block.
+          // fstatSync is always safe since we already hold a valid fd.
+          // Throw so the outer catch swallows it and holder stays '(unknown)'.
+          if (!fstatSync(fd).isFile()) throw new Error('not a regular file');
+          // Bounded read: allocate exactly CAP+1 bytes and use readSync so the
+          // kernel fills only our buffer — readFileSync(fd) reads the whole file
+          // into memory first before we can subarray it.
+          const buf = Buffer.allocUnsafe(LOCK_READ_CAP + 1);
+          const n = readSync(fd, buf, 0, LOCK_READ_CAP + 1, 0);
           // Reject oversized content (real PID ≤ 7 digits; anything larger is
           // suspicious). Accept only a bare decimal integer; anything else
           // (empty, path, control characters) stays as the sentinel.
-          if (bytes.length <= LOCK_READ_CAP) {
-            const raw = bytes.toString('utf8').trim();
+          if (n <= LOCK_READ_CAP) {
+            const raw = buf.subarray(0, n).toString('utf8').trim();
             if (/^\d+$/.test(raw)) holder = raw;
           }
         } finally {

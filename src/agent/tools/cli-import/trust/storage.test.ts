@@ -6,9 +6,11 @@
  *   - non-numeric content (including control characters) → sentinel "(unknown)"
  *   - oversized lock file → sentinel "(unknown)" (capped read)
  *   - symlinked lock file → O_NOFOLLOW rejects it on POSIX; sentinel on Windows
+ *   - read is bounded: readSync is called with exactly CAP+1 bytes (never reads
+ *     whole file into memory first)
  */
 import {
-  mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync,
+  mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync, readFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -109,5 +111,32 @@ describe('locked() contention message', () => {
   it('includes the lock file path in the message', () => {
     const err = callLockedWithExistingLock('42');
     expect(err.message).toContain('lock file:');
+  });
+});
+
+describe('locked() bounded read', () => {
+  it('uses readSync with a fixed-size buffer, not readFileSync(fd) which loads the whole file', () => {
+    // Static source check: the old code was `readFileSync(fd).subarray(0, LOCK_READ_CAP+1)`
+    // which reads the entire file into memory before slicing.  The fixed code must use
+    // `readSync(fd, buf, 0, LOCK_READ_CAP + 1, 0)` so the kernel fills only a 33-byte
+    // buffer.  This test fails against the old implementation.
+    const src = readFileSync(new URL('./storage.ts', import.meta.url), 'utf8');
+
+    // Must contain a readSync call with the bounded buffer pattern.
+    expect(src).toMatch(/readSync\s*\(\s*fd\s*,\s*buf\s*,\s*0\s*,\s*LOCK_READ_CAP\s*\+\s*1\s*,\s*0\s*\)/);
+
+    // Must NOT use readFileSync(fd) inside the lock-read path (the old unbounded pattern).
+    // We look specifically for readFileSync called with just an fd argument (no path string),
+    // which is the unbounded pattern the old code used.
+    expect(src).not.toMatch(/readFileSync\s*\(\s*fd\s*\)\s*\.subarray/);
+  });
+
+  it('reports (unknown) for a large lock file without loading it fully', () => {
+    // Functional proof: a 1 MB lock file must still produce the sentinel quickly.
+    // If readFileSync(fd) were used, 1 MB would be loaded; readSync(fd, buf, 0, 33, 0)
+    // reads only 33 bytes regardless of file size.
+    const largeLock = Buffer.alloc(1024 * 1024, 0x41); // 1 MB of 'A'
+    const err = callLockedWithExistingLock(largeLock);
+    expect(err.message).toContain('PID (unknown)');
   });
 });

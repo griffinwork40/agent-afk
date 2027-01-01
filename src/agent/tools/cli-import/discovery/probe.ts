@@ -20,6 +20,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { killProcessGroup } from '../../../../utils/kill-process-group.js';
+import { isDebugEnabled } from '../../../../utils/debug.js';
 import { PROBE_ENV, sanitizeText } from './grammar.js';
 import type { ProbeRecord } from './types.js';
 
@@ -43,7 +44,7 @@ export async function runProbe(req: ProbeRequest): Promise<ProbeRecord> {
     // Best-effort: on Windows a surviving descendant (taskkill /T is async) can hold the cwd (EBUSY).
     // A leaked empty temp dir must not turn a settled probe into a rejected one.
     await rm(cwd, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch((err: unknown) => {
-      console.error('[probe] temp-dir cleanup failed for', cwd, '—', err);
+      if (isDebugEnabled()) console.error('[probe] temp-dir cleanup failed for', cwd, '—', err);
     });
   }
 }
