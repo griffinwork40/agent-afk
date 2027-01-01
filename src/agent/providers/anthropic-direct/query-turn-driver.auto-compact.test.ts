@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as debugModule from '../../../utils/debug.js';
 import { HookBlockedError } from '../../../utils/errors.js';
 import type { ProviderCompactResult, ProviderEvent } from '../../provider.js';
 import { AbortCoordinator } from '../shared/abort-coordinator.js';
@@ -63,6 +64,14 @@ describe('maybeAutoCompact notices', () => {
     // Cooldown: the same footprint does not try, or announce, again.
     if (!compactResult.compacted) expect(await drain()).toEqual([]);
     expect(compact).toHaveBeenCalledOnce();
+  });
+
+  it('writes the cause of a failed summary to the debug log', async () => {
+    const log = vi.spyOn(debugModule, 'debugLog').mockImplementation(() => {});
+    const { drain } = await overThreshold(async () => result({ reason: 'summarization-failed: 503' }));
+    await drain();
+    expect(log).toHaveBeenCalledExactlyOnceWith('[auto-compact] skipped: summarization-failed: 503');
+    log.mockRestore();
   });
 
   it('announces a throw as failed, then rethrows it', async () => {
