@@ -124,6 +124,12 @@ export function Composer({
   const [submitting, setSubmitting] = useState(false);
   const [commands, setCommands] = useState<SlashCommand[]>([]);
   const [acActiveIdx, setAcActiveIdx] = useState(0);
+  /**
+   * Invariant: menuDismissed is true only while the text still matches a slash
+   * query and the user has explicitly pressed Escape to close the menu. Any
+   * text change resets it to false so the menu can reopen naturally.
+   */
+  const [menuDismissed, setMenuDismissed] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lifetimeRef = useRef({ active: true });
   const history = useComposerHistory(sessionId);
@@ -161,7 +167,9 @@ export function Composer({
   // A closed modal (e.g. the /model picker) hands focus back once enabled.
   useComposerFocusRequest(textareaRef, !disabled && !submitting);
   const slashQuery = getSlashQuery(text);
-  const acVisible = slashQuery !== null && (commands?.length ?? 0) > 0;
+  // Reset the dismissed flag whenever the text changes so typing reopens the menu.
+  useEffect(() => { setMenuDismissed(false); }, [text]);
+  const acVisible = slashQuery !== null && (commands?.length ?? 0) > 0 && !menuDismissed;
   const acFiltered = acVisible
     ? commands
         .filter((c) => slashCommandMatchesQuery(c.name, slashQuery))
@@ -341,18 +349,10 @@ export function Composer({
 
   const onKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
-      // Escape while busy → interrupt.
+      // Escape while busy → interrupt (highest priority).
       if (e.key === 'Escape' && isBusy) {
         e.preventDefault();
         void interrupt();
-        return;
-      }
-
-      // Escape while idle → move focus to the transcript so keyboard users can
-      // scroll without being stranded in the composer (tab-order route back).
-      if (e.key === 'Escape' && !isBusy && onEscapeIdle) {
-        e.preventDefault();
-        onEscapeIdle();
         return;
       }
 
@@ -363,6 +363,9 @@ export function Composer({
         return;
       }
 
+      // Autocomplete keyboard handling runs before the idle-Escape route so
+      // Escape with the menu open closes the menu and keeps composer focus,
+      // rather than routing focus to the transcript while the menu stays open.
       const consumed = handleAutocompleteKey(
         e,
         acVisible,
@@ -373,10 +376,18 @@ export function Composer({
           const cmd = acFiltered[idx];
           if (cmd) selectCommand(cmd.name);
         },
-        () => setText((t) => t),
+        () => { setMenuDismissed(true); textareaRef.current?.focus(); },
         isActiveSuggestionExact(text, acFiltered[acActiveIdx]?.name),
       );
       if (consumed) { e.preventDefault(); return; }
+
+      // Escape while idle (no menu, not busy) → move focus to the transcript
+      // so keyboard users can scroll without being stranded in the composer.
+      if (e.key === 'Escape' && !isBusy && onEscapeIdle) {
+        e.preventDefault();
+        onEscapeIdle();
+        return;
+      }
 
       // Up/down arrow — history navigation (when autocomplete is not visible).
       if (!acVisible && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
