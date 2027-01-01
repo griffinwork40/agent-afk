@@ -41,7 +41,7 @@ import { useTmpAfkHome } from '../agent/journal/__test-utils__/helpers.js';
 import { resetSlotBindings } from '../agent/session/model-slots.js';
 import { __setAnthropicClientFactory } from '../agent/providers/anthropic-direct/index.js';
 import { __setOpenAIClientFactory } from '../agent/providers/openai-compatible/query.js';
-import { anthropicText, openaiText, uninstallWire } from '../agent/session/__test-utils__/model-fallback-wire.js';
+import { anthropicText, openaiText, uninstallWire, usageLimit429 } from '../agent/session/__test-utils__/model-fallback-wire.js';
 
 useTmpAfkHome();
 
@@ -53,12 +53,14 @@ const OTHER = 'http://127.0.0.1:9/other';
 
 interface Sent { wire: 'anthropic' | 'openai'; baseURL: string | undefined; key: unknown; model: unknown; tier?: unknown }
 let sent: Sent[] = [];
+let failModel: string | undefined;
 const owners: SessionOwner[] = [];
 
 async function* replay(events: unknown[]): AsyncIterable<unknown> { yield* events; }
 
 beforeEach(() => {
   sent = [];
+  failModel = undefined;
   wired.calls = [];
   fallback.model = undefined;
   for (const name of ['AFK_PROVIDER', 'AFK_LOCAL_BASE_URL', 'AFK_LOCAL_API_KEY', 'AFK_OPENAI_BASE_URL', 'CLAUDE_CODE_OAUTH_TOKEN', 'AFK_MODEL', 'CLAUDE_MODEL']) vi.stubEnv(name, '');
@@ -71,6 +73,7 @@ beforeEach(() => {
     messages: {
       create: (body: Record<string, unknown>) => {
         sent.push({ wire: 'anthropic', baseURL: opts['baseURL'] as string | undefined, key: opts['apiKey'] ?? opts['authToken'], model: body['model'] });
+        if (body['model'] === failModel) throw usageLimit429();
         return replay(anthropicText(String(body['model']), 'ok'));
       },
     },
@@ -242,6 +245,17 @@ describe('/fast in a routed chat', () => {
     expect(fast(owner, id)).toMatchObject({ effective: false, reason: 'unsupported-model' });
   });
 
+  it('follows an automatic fallback to another model', async () => {
+    fallback.model = 'claude-haiku-5-5';
+    const owner = newOwner();
+    const { id } = await owner.create({ model: 'claude-opus-5-5' });
+    expect(fast(owner, id)).toMatchObject({ effective: true });
+    failModel = 'claude-opus-5-5';
+    await turn(owner, id);
+    expect(sent.map((s) => s.model)).toEqual(['claude-opus-5-5', 'claude-haiku-5-5']);
+    expect(fast(owner, id)).toMatchObject({ effective: false, reason: 'unsupported-model' });
+  });
+
   it('is off for an OpenAI tier on its own endpoint, in status and on the wire', async () => {
     fallback.model = 'claude-haiku-5-5';
     vi.stubEnv('AFK_MODEL_SMALL', 'gpt-5.5');
@@ -253,6 +267,16 @@ describe('/fast in a routed chat', () => {
     await turn(owner, id);
     expect(sent).toEqual([{ wire: 'openai', baseURL: OTHER, key: 'SYNTHETIC-SLOT', model: 'gpt-5.5' }]);
   });
+});
+
+it('AFK_OPENAI_BASE_URL is honoured by a routed chat, its children and /fast', async () => {
+  fallback.model = 'claude-haiku-5-5';
+  vi.stubEnv('AFK_OPENAI_BASE_URL', OTHER);
+  const owner = newOwner();
+  const { id } = await owner.create({ model: 'gpt-5.5' });
+  await turn(owner, id);
+  expect(sent).toEqual([{ wire: 'openai', baseURL: OTHER, key: OPENAI_KEY, model: 'gpt-5.5' }]);
+  expect(wired.calls[0]!['openaiBaseUrl']).toBe(OTHER);
 });
 
 describe('AFK_LOCAL_BASE_URL', () => {

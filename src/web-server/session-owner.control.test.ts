@@ -26,6 +26,7 @@ function setup() {
     reset: vi.fn(async () => { fake.sessionId = 'fresh-provider'; }),
     waitForInitialization: vi.fn(async () => ({ sessionId: fake.sessionId })),
     setModel: vi.fn(),
+    getSessionMetadata: vi.fn(() => ({})),
     pushSidebandEvent: vi.fn(),
     recordLedgerElicitation: vi.fn(),
     listRewindTargets: vi.fn(() => []),

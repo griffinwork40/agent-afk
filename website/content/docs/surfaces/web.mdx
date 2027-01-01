@@ -119,17 +119,17 @@ Search cross-session memory and filter by `preference`, `convention`, `decision`
 
 Flags take precedence over their corresponding environment variables.
 
-### Which models a browser chat can use
-
-Browser chats run on Anthropic models, or on the Anthropic-compatible server set with `AFK_LOCAL_BASE_URL`. A model that needs another provider (GPT, Grok, or a tier bound to one) is left out of the model menu, and starting, resuming or switching to one is refused with a message. Nothing is sent, and no key goes to a provider it does not belong to. Setting `AFK_PROVIDER` to another provider refuses every browser chat. With `models.fallback` configured and no `AFK_PROVIDER`, all providers work, each with its own key.
-
-Switching to a tier that has its own endpoint or key needs a new chat.
-
 ```bash
 afk web --port 4242 --model opus --no-open
 ```
 
 To keep the same token across restarts, supply a nonempty `AFK_WEB_TOKEN` from your environment or secret manager. Treat it as an agent-control credential. Avoid putting literal credentials in commands that will be retained in shell history.
+
+### Which models a browser chat can use
+
+Browser chats run on Anthropic models, or on the Anthropic-compatible server set with `AFK_LOCAL_BASE_URL`. A model that needs another provider (GPT, Grok, or a tier bound to one) is left out of the model menu, and starting, resuming or switching to one is refused with a message. Nothing is sent, and no key goes to a provider it does not belong to. Setting `AFK_PROVIDER` to another provider refuses every browser chat. With `models.fallback` configured and no `AFK_PROVIDER`, all providers work, each with its own key.
+
+Switching to a tier that has its own endpoint or key needs a new chat.
 
 ## Authentication and network safety
 

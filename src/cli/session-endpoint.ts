@@ -5,13 +5,15 @@
  * session, children included, and the ambient Anthropic credential never goes
  * to that endpoint: the key is left undefined so the provider's token
  * resolution supplies `AFK_LOCAL_API_KEY` or the `local` placeholder (the same
- * rule the provider router applies, #6100). Other providers are unaffected.
+ * rule the provider router applies, #6100). `AFK_OPENAI_BASE_URL` likewise
+ * redirects every OpenAI-routed model, with `OPENAI_API_KEY`, as in `afk chat`.
  *
  * @module cli/session-endpoint
  */
 import { env } from '../config/env.js';
 import { providerForModel } from '../agent/providers/index.js';
 import { slotKeyIsForeign } from '../agent/session/slot-key-owner.js';
+import { normalizeOpenAIBaseUrl } from './config.js';
 import { getApiKeyForModel } from './shared-helpers.js';
 
 export interface SessionEndpoint {
@@ -19,6 +21,8 @@ export interface SessionEndpoint {
   apiKey: string | undefined;
   /** Anthropic-compatible endpoint, when one is configured. */
   baseUrl?: string;
+  /** OpenAI-compatible endpoint, when one is configured. */
+  openaiBaseUrl?: string;
   /** Per-model key for child agents, under the same rule as `apiKey`. */
   resolveApiKeyForModel: (model: string) => string | undefined;
 }
@@ -39,6 +43,7 @@ export function resolveSessionEndpoint(model: string): SessionEndpoint {
   return {
     apiKey: resolveApiKeyForModel(model),
     ...(baseUrl !== undefined ? { baseUrl } : {}),
+    ...(env.AFK_OPENAI_BASE_URL ? { openaiBaseUrl: normalizeOpenAIBaseUrl(env.AFK_OPENAI_BASE_URL) } : {}),
     resolveApiKeyForModel,
   };
 }

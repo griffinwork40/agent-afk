@@ -123,6 +123,7 @@ export async function wireWebSession(
   // -- 7. Provider (with executors + MCP) ------------------------------------
   const providerWiring = webProviderWiring({
     model, executors, mcpManager, workspaceStore,
+    ...(endpoint.openaiBaseUrl !== undefined ? { openaiBaseUrl: endpoint.openaiBaseUrl } : {}),
     ...(opts.fastModeController !== undefined ? { fastModeController: opts.fastModeController } : {}),
   });
 

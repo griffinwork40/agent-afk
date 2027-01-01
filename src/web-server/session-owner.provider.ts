@@ -66,6 +66,7 @@ interface WebProviderOptions {
   executors: WiredExecutors;
   mcpManager: McpManager | undefined;
   workspaceStore: WorkspaceStore;
+  openaiBaseUrl?: string;
   fastModeController?: FastModeController;
 }
 
@@ -104,7 +105,7 @@ export function webProviderWiring(opts: WebProviderOptions) {
         ? resolveXaiConstructionAuthMode(family, family === 'xai-oauth') : undefined;
       const provider = family === 'xai' || family === 'xai-oauth'
         ? new XaiProvider({ ...shared, ...(authMode !== undefined ? { authMode } : {}) })
-        : new OpenAICompatibleProvider(shared);
+        : new OpenAICompatibleProvider({ ...shared, ...(opts.openaiBaseUrl !== undefined ? { baseURL: opts.openaiBaseUrl } : {}) });
       return new SeededGrantsProvider(provider);
     },
   });

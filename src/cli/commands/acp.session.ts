@@ -110,6 +110,7 @@ export async function buildAcpSession(opts: AcpSessionOptions): Promise<AcpSessi
     resources.add(() => drainSubagents('close'));
     const providerWiring = createAcpProviderWiring({
       model: String(model), subagentExecutor, skillExecutor, composeExecutor, memoryStore, stateStore,
+      ...(endpoint.openaiBaseUrl !== undefined ? { openaiBaseUrl: endpoint.openaiBaseUrl } : {}),
       ...(mcpManager !== undefined ? { mcpManager } : {}),
       ...(opts.canUseTool !== undefined ? { canUseTool: opts.canUseTool } : {}),
     });
