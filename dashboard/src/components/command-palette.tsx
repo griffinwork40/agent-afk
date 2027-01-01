@@ -197,7 +197,7 @@ export function CommandPalette({ onNavigate, sessions = [], onSelectSession, onI
               placeholder="Search sessions, commands, views…"
               onValueChange={setQuery}
               // The line under the field is its focus mark; it is the only stop here.
-              className={cn('flex-1 bg-transparent text-sm outline-none!', 'placeholder:text-muted-foreground')}
+              className={cn('flex-1 bg-transparent text-sm outline-none! forced-colors:[outline:2px_solid_Highlight]!', 'placeholder:text-muted-foreground')}
             />
             <kbd className="hidden rounded border border-border px-1.5 py-0.5 text-xs text-muted-foreground sm:inline-block">ESC</kbd>
           </div>

@@ -485,8 +485,11 @@ export function SchedulesView() {
       return;
     }
     setSchedules((prev) => prev.filter((s) => s.id !== id));
-    // The focused Delete button is about to go; keep the keyboard on this view.
-    headingRef.current?.focus();
+    // The Delete button is about to go. If it still had focus, keep the
+    // keyboard on this view; if the user has moved on, leave them there.
+    setTimeout(() => {
+      if (document.activeElement === null || document.activeElement === document.body) headingRef.current?.focus();
+    }, 0);
   }, []);
 
   const handleCreated = useCallback((schedule: ScheduleConfig, syncNote?: string) => {

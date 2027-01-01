@@ -14,8 +14,20 @@ export function registerField(sessionId: string, edit: Edit): () => void {
   return () => { if (fields.get(sessionId) === edit) fields.delete(sessionId); };
 }
 
+/** A message in front of whatever was typed after it. */
+export function inFrontOf(message: string, typed: string): string {
+  if (!message) return typed;
+  return typed.trim() ? `${message}\n${typed}` : message;
+}
+
+/** What is left in the field once `sent` has gone out. Later typing stays. */
+export function withoutSent(field: string, sent: string): string {
+  if (sent && field.startsWith(sent)) return field.slice(sent.length).trimStart();
+  return field.trim() === sent.trim() ? '' : field;
+}
+
 export function returnUnsentText(sessionId: string, message: string, draft: { load: () => string; save: (text: string) => void }): void {
-  const merge = (typed: string) => (typed.trim() ? `${message}\n${typed}` : message);
+  const merge = (typed: string) => inFrontOf(message, typed);
   const edit = fields.get(sessionId);
   if (edit) edit(merge);
   else draft.save(merge(draft.load()));

@@ -30,12 +30,12 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('Composer — failed prompt send', () => {
-  it('server down: keeps the text and says it was not sent', async () => {
+  it('server down: keeps the text and does not claim to know whether it was sent', async () => {
     apiFetchMock.mockRejectedValue(new NetworkError(new TypeError('Failed to fetch')));
     const ta = renderComposer();
     send(ta, 'my long carefully typed prompt');
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toMatch(/Not sent: Could not reach the afk server/);
+    expect(alert.textContent).toMatch(/No reply. Check the chat before sending again: Could not reach the afk server/);
     expect(ta.value).toBe('my long carefully typed prompt');
     expect(ta.disabled).toBe(false);
   });

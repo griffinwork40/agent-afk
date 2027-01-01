@@ -39,6 +39,7 @@ function ApprovalCard({
   const submitting = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const messageId = useId();
 
   const answer = (action: 'accept' | 'decline' | 'skip', content?: Record<string, unknown>) => keepFocus(async () => {
     if (submitting.current) return;
@@ -65,7 +66,6 @@ function ApprovalCard({
   });
 
   const type = request.mode === 'form' || request.mode === 'url' ? request.mode : (request.type ?? 'confirm');
-  const messageId = useId();
   const min = request.questionMin ?? request.min;
   const max = request.questionMax ?? request.max;
   // Contract: confirm answers carry `{ value: boolean }` (see approval-card-inputs.tsx).

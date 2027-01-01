@@ -7,6 +7,8 @@
  * - Tab and Shift+Tab walk the modal's own controls and wrap. The hook moves
  *   focus itself on every Tab rather than only at the ends, because Safari
  *   skips buttons by default and would otherwise step out of the modal.
+ * - When the focused control disappears or is disabled (a list reloads, an
+ *   answer is being sent), focus moves to another control inside.
  * - Escape calls `onEscape` wherever focus is inside the modal.
  * - On close, focus returns to where it was, unless `restoreFocus` says no or
  *   something else has already taken it.
@@ -59,16 +61,23 @@ export function useModalFocus(ref: RefObject<HTMLElement | null>, options: Modal
     let last: HTMLElement | null = null;
 
     const focusInside = () => {
-      const target = (last?.isConnected && root.contains(last) ? last : null)
-        ?? latest.current.initialFocus?.() ?? tabbable(root)[0] ?? root;
-      target.focus();
+      const usable = (el: HTMLElement | null | undefined): el is HTMLElement =>
+        !!el && root.contains(el) && !el.matches(':disabled');
+      const first = latest.current.initialFocus?.();
+      (usable(last) ? last : usable(first) ? first : tabbable(root)[0] ?? root).focus();
     };
     focusInside();
+    const observer = new MutationObserver(() => {
+      const now = document.activeElement;
+      const lost = now === null || now === document.body || now === root || (root.contains(now) && now.matches(':disabled'));
+      if (isTop() && lost) focusInside();
+    });
+    observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
 
     const onFocusIn = (event: FocusEvent) => {
       if (!isTop()) return;
       const target = event.target as HTMLElement;
-      if (root.contains(target)) { last = target; return; }
+      if (root.contains(target)) { if (target !== root) last = target; return; }
       // Notifications stay usable while a modal is open.
       if (target.closest?.('[data-outside-modal]')) return;
       focusInside();
@@ -96,6 +105,7 @@ export function useModalFocus(ref: RefObject<HTMLElement | null>, options: Modal
     document.addEventListener('keydown', onKeyDown, true);
 
     return () => {
+      observer.disconnect();
       document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('keydown', onKeyDown, true);
       openModals.splice(openModals.indexOf(token), 1);

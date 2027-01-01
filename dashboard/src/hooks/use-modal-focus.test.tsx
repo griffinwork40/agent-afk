@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { isModalOpen, useModalFocus } from './use-modal-focus';
 
@@ -80,4 +80,25 @@ it('ignores Escape that ends an input-method composition', () => {
   open();
   fireEvent.keyDown(document.activeElement!, { key: 'Escape', isComposing: true });
   expect(screen.getByRole('dialog')).toBeInTheDocument();
+});
+
+it('keeps focus inside when the focused control goes away or is disabled', async () => {
+  function Changing({ state }: { state: 'ready' | 'sending' | 'gone' }) {
+    const ref = useRef<HTMLDivElement>(null);
+    useModalFocus(ref);
+    return (
+      <div ref={ref} role="dialog" tabIndex={-1}>
+        <button>stays</button>
+        {state !== 'gone' && <button disabled={state === 'sending'}>answer</button>}
+      </div>
+    );
+  }
+  const { rerender } = render(<Changing state="ready" />);
+  button('answer').focus();
+  rerender(<Changing state="sending" />);
+  await waitFor(() => expect(button('stays')).toHaveFocus());
+  rerender(<Changing state="ready" />);
+  button('answer').focus();
+  rerender(<Changing state="gone" />);
+  await waitFor(() => expect(button('stays')).toHaveFocus());
 });

@@ -12,17 +12,15 @@ import { HandoffsView } from './components/handoffs-view';
 import { SettingsView } from './components/settings-view';
 import { Composer } from './components/composer';
 import { ApprovalCards } from './components/approval-cards';
-import { SkipLinks, focusTarget } from './components/skip-links';
 import { MobileSidebar, HamburgerButton } from './components/mobile-sidebar';
 import { ToastProvider, useToast } from './components/toast';
 import { ErrorBoundary } from './components/error-boundary';
+import { SkipLinks, focusTarget } from './components/skip-links';
 import { useSessions } from './hooks/use-sessions';
 import { usePendingApprovals } from './hooks/use-pending-approvals';
 import { useTranscript } from './hooks/use-transcript';
 import { useScrollPin } from './hooks/use-scroll-pin';
 import { useQueue } from './hooks/use-queue';
-import { requestComposerFocus } from './lib/composer-focus';
-import { keepFocus } from './lib/keep-focus';
 import { useCommandOutputs } from './hooks/use-command-outputs';
 import { useSessionUrl } from './hooks/use-session-url';
 import { SessionContent } from './components/session-content';
@@ -30,6 +28,8 @@ import { ConnectionBanner } from './components/connection-banner';
 import { ChoiceDialog } from './components/choice-dialog';
 import { CommandProgress } from './components/command-progress';
 import { apiFetch, ApiError } from './lib/api';
+import { requestComposerFocus } from './lib/composer-focus';
+import { keepFocus } from './lib/keep-focus';
 import { useReportFailure } from './hooks/use-report-failure';
 import type { CommandResponse, ThinkingUiMode } from './types/command-wire';
 import { useRewind } from './hooks/use-rewind';
@@ -217,7 +217,8 @@ function Dashboard() {
     }
   }, [toast, refreshSessions, setSelectedSessionId]);
 
-  const handleNewSession = useCallback(async () => {
+  // keepFocus: its button is disabled while the chat is being created.
+  const handleNewSession = useCallback(() => keepFocus(async () => {
     // D1: if we are already on an empty live session (no title, no turns yet),
     // reuse it rather than piling up idle rows in the sidebar. A session is
     // considered "empty" when it has no explicit title and the transcript has
@@ -253,7 +254,7 @@ function Dashboard() {
       startingRef.current = false;
       setStarting(false);
     }
-  }, [selectedModel, selectedSession, items, status, setSelectedSessionId, refreshSessions, reportFailure]);
+  }), [selectedModel, selectedSession, items, status, setSelectedSessionId, refreshSessions, reportFailure]);
 
   // Abort controller ref: abort in-flight POSTs when the session changes.
   const abortRef = useRef<AbortController | null>(null);
@@ -306,7 +307,7 @@ function Dashboard() {
       onNavChange={handleNavigate}
       collapsed={sidebarCollapsed}
       runningSessionId={turnActive ? selectedSessionId : null}
-      onNewSession={() => void keepFocus(handleNewSession)}
+      onNewSession={() => void handleNewSession()}
       starting={starting}
       onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
     />
@@ -314,7 +315,6 @@ function Dashboard() {
 
   return (
     <div className="flex h-dvh overflow-hidden">
-      <SkipLinks message={activeNav === 'sessions' && selectedSession !== undefined && selectedSession.mode !== 'readonly'} />
       <CommandPalette
         // After the palette has closed: while open it holds focus inside itself.
         onNavigate={(nav) => { handleNavigate(nav); setTimeout(() => focusTarget('content'), 0); }}
@@ -326,6 +326,7 @@ function Dashboard() {
       />
       <KeyboardShortcuts onNavigate={handleNavigate} />
 
+      <SkipLinks message={activeNav === 'sessions' && selectedSession !== undefined && selectedSession.mode !== 'readonly'} />
       {/* Desktop sidebar */}
       <div className="hidden md:block">{sidebarContent}</div>
 
@@ -340,7 +341,7 @@ function Dashboard() {
           onResumeSession={(id) => void handleResumeFromSidebar(id)} activeNav={activeNav}
           onNavChange={handleNavigate} collapsed={false} onToggleCollapse={() => undefined}
           runningSessionId={turnActive ? selectedSessionId : null}
-          onNewSession={() => void keepFocus(handleNewSession)} starting={starting} />
+          onNewSession={() => void handleNewSession()} starting={starting} />
       </MobileSidebar>
 
       <ErrorBoundary label="this view" variant="pane" resetKey={`${activeNav}:${selectedSessionId ?? ''}`}>
@@ -373,7 +374,7 @@ function Dashboard() {
           </div>
           <div className="flex shrink-0 items-center gap-3">
             {/* Phones: one-tap new chat (the sidebar button lives in the closed drawer). */}
-            <button type="button" onClick={() => void keepFocus(handleNewSession)} disabled={starting}
+            <button type="button" onClick={() => void handleNewSession()} disabled={starting}
               title="New chat" aria-label="New chat"
               className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50 md:hidden">
               <SquarePen className="h-4 w-4" aria-hidden="true" />

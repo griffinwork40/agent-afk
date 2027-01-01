@@ -23,7 +23,7 @@ import type { UseQueueResult } from '@/hooks/use-queue';
 import { useCommandControl } from '@/hooks/use-command-control';
 import { useComposerHistory } from '@/hooks/use-composer-history';
 import { useComposerDraft } from '@/hooks/use-composer-draft';
-import { registerField, returnUnsentText } from '@/lib/unsent-text';
+import { inFrontOf, registerField, returnUnsentText, withoutSent } from '@/lib/unsent-text';
 import { useComposerFocusRequest } from '@/lib/composer-focus';
 
 interface ComposerProps {
@@ -114,6 +114,12 @@ export function Composer({
 }: ComposerProps) {
   const draft = useComposerDraft(sessionId);
   const [text, setText] = useState(() => draft.load());
+  const textRef = useRef(text);
+  textRef.current = text;
+  /** The message on its way. Saved with the draft, so a reload cannot lose it. */
+  const pendingRef = useRef('');
+  /** The command being run, exactly as it stood in the field. */
+  const commandTextRef = useRef('');
   const [submitting, setSubmitting] = useState(false);
   const [commands, setCommands] = useState<SlashCommand[]>([]);
   const [acActiveIdx, setAcActiveIdx] = useState(0);
@@ -135,7 +141,13 @@ export function Composer({
     // Restore draft for the new session.
     setText(draft.load());
     const unregister = registerField(sessionId, setText);
-    return () => { lifetime.active = false; unregister(); };
+    return () => {
+      lifetime.active = false;
+      unregister();
+      // Coming back must not show a message that is still being sent. If it is
+      // refused, returnUnsentText puts it in the draft.
+      if (pendingRef.current) draft.save(textRef.current);
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId]);
 
@@ -148,7 +160,7 @@ export function Composer({
 
   // Persist draft on every text change.
   useEffect(() => {
-    draft.save(text);
+    draft.save(inFrontOf(pendingRef.current, text));
   }, [text, draft]);
 
   const disabled = sessionMode === 'readonly';
@@ -159,6 +171,8 @@ export function Composer({
   const acGroups = acVisible ? buildGroups(commands, slashQuery, readRecentCommands()) : [];
   const acFiltered = acGroups.flatMap((g) => g.commands);
   useEffect(() => { setAcActiveIdx(0); }, [slashQuery]);
+  // The list can shrink under the highlight when the commands are fetched again.
+  const acIdx = Math.max(0, Math.min(acActiveIdx, acFiltered.length - 1));
 
   // Clear the command cache when the tab regains focus so new skills are visible.
   useEffect(() => {
@@ -199,23 +213,31 @@ export function Composer({
    * field at once, anything typed meanwhile stays, and a refused message is
    * put back in front of it.
    */
-  const submitPrompt = useCallback(async (trimmed: string) => {
+  const submitPrompt = useCallback(async (trimmed: string, asTyped: string) => {
     onPromptSent?.();
-    setText('');
+    pendingRef.current = trimmed;
+    setText((now) => withoutSent(now, asTyped));
     try {
       await apiFetch(`/api/sessions/${sessionId}/prompt`, {
         method: 'POST',
         body: JSON.stringify({ text: trimmed }),
       });
     } catch (err) {
+      pendingRef.current = '';
       returnUnsentText(sessionId, trimmed, draft);
       throw err;
     }
+    pendingRef.current = '';
   }, [sessionId, onPromptSent, draft]);
+
+  /** A command that fills the field (/rewind) keeps what was typed while it ran. */
+  const prefillText = useCallback((message: string) => {
+    setText((now) => inFrontOf(message, withoutSent(now, commandTextRef.current)));
+  }, []);
 
   const { handleControl } = useCommandControl({
     sessionId,
-    setText,
+    setText: prefillText,
     onNavigate,
     onSessionEnded,
     onToast,
@@ -254,14 +276,15 @@ export function Composer({
   }, [disabled, submitting, isBusy, currentModel, submitCommand, reportCommandFailure]);
 
   const submit = useCallback(async (overrideText?: string) => {
-    const trimmed = (overrideText ?? text).trim();
+    const asTyped = overrideText ?? text;
+    const trimmed = asTyped.trim();
     if (!trimmed || submitting || disabled) return;
     setSubmitting(true);
     try {
       // A terminal session dispatches its own slash commands and queues while busy.
       if (sessionMode === 'attached') {
         try {
-          await submitPrompt(trimmed);
+          await submitPrompt(trimmed, asTyped);
         } catch (err) {
           // e.g. 409 terminal_refused "a picker is open in the terminal": say why.
           onToast?.(err instanceof ApiError && typeof err.body?.message === 'string' ? err.body.message : String(err));
@@ -281,9 +304,9 @@ export function Composer({
           // instead of submitting immediately (mirrors the Enter handler).
           if (isBusy && queue) {
             queue.enqueue(trimmed);
-            setText('');
+            setText((now) => withoutSent(now, asTyped));
           } else {
-            await submitPrompt(trimmed);
+            await submitPrompt(trimmed, asTyped);
           }
           history.push(trimmed);
           return;
@@ -301,11 +324,12 @@ export function Composer({
         }
 
         try {
+          commandTextRef.current = asTyped;
           const shouldClear = await submitCommand(trimmed);
           if (shouldClear) {
             history.push(trimmed);
             // Keep whatever was typed after the command while it ran.
-            setText((now) => (now.startsWith(text) ? now.slice(text.length) : now === trimmed ? '' : now));
+            setText((now) => withoutSent(now, asTyped));
           }
         } catch (err) {
           reportCommandFailure(err, token);
@@ -313,13 +337,20 @@ export function Composer({
         return;
       }
 
-      await submitPrompt(trimmed);
+      await submitPrompt(trimmed, asTyped);
       history.push(trimmed);
     } catch (err) {
       // The text is back in its composer; say why it was not sent.
-      // Retry sends what the field holds, so it needs the field to still be here.
-      const here = lifetimeRef.current.active;
-      reportFailure(err, { prefix: 'Not sent', ...(here ? { retry: () => void submitRef.current() } : {}) });
+      // Without an answer from AFK it may have been accepted, and a second send
+      // would run the work twice: leave that decision to the user.
+      const { status, code } = describeFailure(err);
+      const unclear = status === undefined || /^http_5/.test(code);
+      // Retry sends this message, whatever the field holds by then.
+      const canRetry = !unclear && lifetimeRef.current.active;
+      reportFailure(err, {
+        prefix: unclear ? 'No reply. Check the chat before sending again' : 'Not sent',
+        ...(canRetry ? { retry: () => void submitRef.current(trimmed) } : {}),
+      });
     } finally {
       setSubmitting(false);
     }
@@ -343,6 +374,10 @@ export function Composer({
 
   const onKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
+      // Keys that belong to an input method. Safari reports the closing Enter
+      // after composition has ended, marked only by key code 229.
+      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+
       // Escape while busy → interrupt.
       if (e.key === 'Escape' && isBusy) {
         e.preventDefault();
@@ -361,14 +396,14 @@ export function Composer({
         e,
         acVisible,
         acFiltered.length,
-        acActiveIdx,
+        acIdx,
         setAcActiveIdx,
         (idx) => {
           const cmd = acFiltered[idx];
           if (cmd) selectCommand(cmd.name);
         },
         () => setText((t) => t),
-        isActiveSuggestionExact(text, acFiltered[acActiveIdx]?.name),
+        isActiveSuggestionExact(text, acFiltered[acIdx]?.name),
       );
       if (consumed) { e.preventDefault(); return; }
 
@@ -403,7 +438,7 @@ export function Composer({
         }
       }
     },
-    [acVisible, acFiltered, acActiveIdx, selectCommand, submit, isBusy, text, queue,
+    [acVisible, acFiltered, acIdx, selectCommand, submit, isBusy, text, queue,
      interrupt, history, draft],
   );
 
@@ -460,7 +495,7 @@ export function Composer({
         )}
         <SlashAutocomplete
           groups={acGroups}
-          activeIdx={acActiveIdx}
+          activeIdx={acIdx}
           onActiveIdxChange={setAcActiveIdx}
           onSelect={selectCommand}
           visible={acVisible}
@@ -508,7 +543,7 @@ export function Composer({
             aria-busy={submitting}
             aria-autocomplete="list"
             aria-controls={acFiltered.length > 0 ? SLASH_MENU_ID : undefined}
-            aria-activedescendant={acFiltered.length > 0 ? slashOptionId(acActiveIdx) : undefined}
+            aria-activedescendant={acFiltered.length > 0 ? slashOptionId(acIdx) : undefined}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKeyDown}
             placeholder={
@@ -545,7 +580,11 @@ export function Composer({
           ) : (
             <button
               type="button"
-              onClick={() => void submit()}
+              onClick={(e) => {
+                void submit();
+                // Keyboard activation: the button disables itself, which would drop focus.
+                if (e.detail === 0) textareaRef.current?.focus();
+              }}
               disabled={!text.trim() || submitting || disabled}
               title="Send"
               aria-label="Send"

@@ -69,22 +69,22 @@ textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: el
     --ansi-bright-blue: #3498db; --ansi-bright-magenta: #a66bbe; --ansi-bright-cyan: #1abc9c; --ansi-bright-white: #ffffff;
   }
 }
-.ansi-fg-black:not([class*="ansi-bg-"]) { color: var(--ansi-black); }
-.ansi-fg-red:not([class*="ansi-bg-"]) { color: var(--ansi-red); }
-.ansi-fg-green:not([class*="ansi-bg-"]) { color: var(--ansi-green); }
-.ansi-fg-yellow:not([class*="ansi-bg-"]) { color: var(--ansi-yellow); }
-.ansi-fg-blue:not([class*="ansi-bg-"]) { color: var(--ansi-blue); }
-.ansi-fg-magenta:not([class*="ansi-bg-"]) { color: var(--ansi-magenta); }
-.ansi-fg-cyan:not([class*="ansi-bg-"]) { color: var(--ansi-cyan); }
-.ansi-fg-white:not([class*="ansi-bg-"]) { color: var(--ansi-white); }
-.ansi-fg-bright-black:not([class*="ansi-bg-"]) { color: var(--ansi-bright-black); }
-.ansi-fg-bright-red:not([class*="ansi-bg-"]) { color: var(--ansi-bright-red); }
-.ansi-fg-bright-green:not([class*="ansi-bg-"]) { color: var(--ansi-bright-green); }
-.ansi-fg-bright-yellow:not([class*="ansi-bg-"]) { color: var(--ansi-bright-yellow); }
-.ansi-fg-bright-blue:not([class*="ansi-bg-"]) { color: var(--ansi-bright-blue); }
-.ansi-fg-bright-magenta:not([class*="ansi-bg-"]) { color: var(--ansi-bright-magenta); }
-.ansi-fg-bright-cyan:not([class*="ansi-bg-"]) { color: var(--ansi-bright-cyan); }
-.ansi-fg-bright-white:not([class*="ansi-bg-"]) { color: var(--ansi-bright-white); }
+.ansi-fg-black:not([class*="ansi-bg-"], [style*="background"]) { color: var(--ansi-black); }
+.ansi-fg-red:not([class*="ansi-bg-"], [style*="background"]) { color: var(--ansi-red); }
+.ansi-fg-green:not([class*="ansi-bg-"], [style*="background"]) { color: var(--ansi-green); }
+.ansi-fg-yellow:not([class*="ansi-bg-"], [style*="background"]) { color: var(--ansi-yellow); }
+.ansi-fg-blue:not([class*="ansi-bg-"], [style*="background"]) { color: var(--ansi-blue); }
+.ansi-fg-magenta:not([class*="ansi-bg-"], [style*="background"]) { color: var(--ansi-magenta); }
+.ansi-fg-cyan:not([class*="ansi-bg-"], [style*="background"]) { color: var(--ansi-cyan); }
+.ansi-fg-white:not([class*="ansi-bg-"], [style*="background"]) { color: var(--ansi-white); }
+.ansi-fg-bright-black:not([class*="ansi-bg-"], [style*="background"]) { color: var(--ansi-bright-black); }
+.ansi-fg-bright-red:not([class*="ansi-bg-"], [style*="background"]) { color: var(--ansi-bright-red); }
+.ansi-fg-bright-green:not([class*="ansi-bg-"], [style*="background"]) { color: var(--ansi-bright-green); }
+.ansi-fg-bright-yellow:not([class*="ansi-bg-"], [style*="background"]) { color: var(--ansi-bright-yellow); }
+.ansi-fg-bright-blue:not([class*="ansi-bg-"], [style*="background"]) { color: var(--ansi-bright-blue); }
+.ansi-fg-bright-magenta:not([class*="ansi-bg-"], [style*="background"]) { color: var(--ansi-bright-magenta); }
+.ansi-fg-bright-cyan:not([class*="ansi-bg-"], [style*="background"]) { color: var(--ansi-bright-cyan); }
+.ansi-fg-bright-white:not([class*="ansi-bg-"], [style*="background"]) { color: var(--ansi-bright-white); }
 
 /* ---- Reduced motion ------------------------------------------------------ */
 @media (prefers-reduced-motion: reduce) {
