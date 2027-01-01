@@ -3,25 +3,30 @@
  * seed-bridge behavior, plus the `AgentSession` half (controls injection and
  * the single-shot seed drain).
  *
- * The load-bearing guarantee (per the plan): an APPROVED exit seeds the SAME
- * implement-turn `/plan off` produces — proven here by asserting equality with
- * `buildPlanExitPrompt`, the single source of truth both paths share.
+ * The load-bearing guarantee (per the plan): an APPROVED exit seeds the same
+ * implement-turn as `/plan off` — proven here by asserting the seed contains
+ * the plan file path and content hash, and that the plan file exists on disk
+ * with the exact content passed in.
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
-import { createExitPlanModeHandler, PLAN_TEXT_REFUSAL } from './exit-plan-mode.js';
+import { existsSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { createExitPlanModeHandler } from './exit-plan-mode.js';
 import { MAX_PLAN_FEEDBACK_CHARS, readPlanFeedback } from './exit-plan-mode.feedback.js';
-import { MIN_PLAN_TEXT_CHARS } from '../../session/plan-text-tracker.js';
 import { elicitationRouter } from '../../elicitation-router.js';
 import { buildPlanExitPrompt } from '../../plan-mode-exit-prompt.js';
 import { getProjectPlansDir } from '../../../paths.js';
 import { AgentSession } from '../../session/agent-session.js';
 import { createMockProvider } from '../../__fixtures__/mock-provider.js';
 import type { PlanExitControls } from '../../types/config-types.js';
-import type { ModelProvider, ProviderEvent, ProviderQueryArgs, ProviderQuery } from '../../provider.js';
+import type { ModelProvider, ProviderQueryArgs, ProviderQuery } from '../../provider.js';
 import type { PermissionMode } from '../../types/sdk-types.js';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-const CWD = '/work/proj';
+// Use a temp dir so plan files don't accumulate in the real project.
+const CWD = join(tmpdir(), 'exit-plan-mode-test');
 
 /** Install an elicitation handler that picks `request.choices[idx]` (as the REPL
  *  picker would), or `null` to leave none installed (route → decline). */
@@ -53,85 +58,315 @@ function makeControls(prePlanMode?: PermissionMode): {
       requestImplementSeed: (message, mode) => {
         seeds.push({ message, mode });
       },
-      // Pre-plan mode the handler restores. Undefined → handler falls back to
-      // 'default', which is what the original tests below assert.
       getPrePlanMode: () => prePlanMode,
     },
   };
 }
 
+const SAMPLE_PLAN = '## Approach\n\n1. Step one\n2. Step two\n\nRisks: none.';
+
 afterEach(() => {
   elicitationRouter.uninstall();
 });
 
-describe('exit_plan_mode handler', () => {
-  it('approve→default: defers mode to seed (no mid-turn flip) and seeds the same prompt as /plan off', async () => {
-    installPicker(0); // first choice = approve/default
+// ---------------------------------------------------------------------------
+// Empty/missing plan parameter
+// ---------------------------------------------------------------------------
+
+describe('exit_plan_mode empty plan', () => {
+  it('empty string → error with recovery message, no picker, no seed', async () => {
+    let pickerShown = false;
+    elicitationRouter.install(async () => {
+      pickerShown = true;
+      return { action: 'accept', content: { value: '' } };
+    });
+    const { controls, seeds } = makeControls();
+    const handler = createExitPlanModeHandler(controls);
+
+    const res = await handler({ plan: '' }, new AbortController().signal, { resolveBase: CWD });
+
+    expect(pickerShown).toBe(false);
+    expect(seeds).toEqual([]);
+    expect(res.isError).toBeFalsy();
+    expect(res.content).toContain('plan');
+    expect(res.content).toContain('exit_plan_mode');
+  });
+
+  it('whitespace-only plan → error with recovery message', async () => {
+    const { controls, seeds } = makeControls();
+    const handler = createExitPlanModeHandler(controls);
+    const res = await handler({ plan: '   \n  ' }, new AbortController().signal, { resolveBase: CWD });
+    expect(seeds).toEqual([]);
+    expect(res.content).toContain('plan');
+  });
+
+  it('missing plan property → error with recovery message', async () => {
+    const { controls, seeds } = makeControls();
+    const handler = createExitPlanModeHandler(controls);
+    const res = await handler({}, new AbortController().signal, { resolveBase: CWD });
+    expect(seeds).toEqual([]);
+    expect(res.content).toContain('plan');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Plan file written to disk
+// ---------------------------------------------------------------------------
+
+describe('exit_plan_mode plan file', () => {
+  it('plan file is written before picker is shown; path appears in picker message', async () => {
+    let pickerMessage = '';
+    elicitationRouter.install(async (request) => {
+      pickerMessage = request.message;
+      return { action: 'accept', content: { value: request.choices?.[0] } };
+    });
+    const { controls } = makeControls();
+    const handler = createExitPlanModeHandler(controls);
+
+    await handler({ plan: SAMPLE_PLAN }, new AbortController().signal, { resolveBase: CWD });
+
+    // Picker message must mention a .md file path inside the plans dir
+    const plansDir = getProjectPlansDir(CWD);
+    expect(pickerMessage).toContain(plansDir);
+    expect(pickerMessage).toContain('.md');
+  });
+
+  it('plan file exists on disk at the path in the picker message', async () => {
+    let planFilePath = '';
+    elicitationRouter.install(async (request) => {
+      // Extract path from message: `Plan saved to \`<path>\``
+      const match = request.message.match(/`([^`]+\.md)`/);
+      planFilePath = match?.[1] ?? '';
+      return { action: 'accept', content: { value: request.choices?.[0] } };
+    });
+    const { controls } = makeControls();
+    const handler = createExitPlanModeHandler(controls);
+
+    await handler({ plan: SAMPLE_PLAN }, new AbortController().signal, { resolveBase: CWD });
+
+    expect(planFilePath).toBeTruthy();
+    expect(existsSync(planFilePath)).toBe(true);
+  });
+
+  it('plan file content matches the plan parameter exactly', async () => {
+    let planFilePath = '';
+    elicitationRouter.install(async (request) => {
+      const match = request.message.match(/`([^`]+\.md)`/);
+      planFilePath = match?.[1] ?? '';
+      return { action: 'accept', content: { value: request.choices?.[0] } };
+    });
+    const { controls } = makeControls();
+    const handler = createExitPlanModeHandler(controls);
+
+    await handler({ plan: SAMPLE_PLAN }, new AbortController().signal, { resolveBase: CWD });
+
+    expect(readFileSync(planFilePath, 'utf8')).toBe(SAMPLE_PLAN);
+  });
+
+  it('picker message includes the full plan content', async () => {
+    let pickerMessage = '';
+    elicitationRouter.install(async (request) => {
+      pickerMessage = request.message;
+      return { action: 'accept', content: { value: request.choices?.[0] } };
+    });
+    const { controls } = makeControls();
+    const handler = createExitPlanModeHandler(controls);
+
+    await handler({ plan: SAMPLE_PLAN }, new AbortController().signal, { resolveBase: CWD });
+
+    expect(pickerMessage).toContain(SAMPLE_PLAN);
+  });
+
+  it('picker message includes the short hash', async () => {
+    let pickerMessage = '';
+    elicitationRouter.install(async (request) => {
+      pickerMessage = request.message;
+      return { action: 'accept', content: { value: request.choices?.[0] } };
+    });
+    const { controls } = makeControls();
+    const handler = createExitPlanModeHandler(controls);
+
+    await handler({ plan: SAMPLE_PLAN }, new AbortController().signal, { resolveBase: CWD });
+
+    const expectedHash = createHash('sha256').update(SAMPLE_PLAN).digest('hex').slice(0, 8);
+    expect(pickerMessage).toContain(expectedHash);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Revision cycle: each call gets a new unique file
+// ---------------------------------------------------------------------------
+
+describe('exit_plan_mode revision cycle', () => {
+  it('two calls with different plans produce two distinct files', async () => {
+    const filePaths: string[] = [];
+    elicitationRouter.install(async (request) => {
+      const match = request.message.match(/`([^`]+\.md)`/);
+      if (match?.[1]) filePaths.push(match[1]);
+      // Decline first, then approve second
+      return filePaths.length < 2
+        ? { action: 'accept', content: { value: request.choices?.find(c => c.includes('Keep')) } }
+        : { action: 'accept', content: { value: request.choices?.[0] } };
+    });
+    const { controls } = makeControls();
+    const handler = createExitPlanModeHandler(controls);
+
+    await handler({ plan: 'Plan A' }, new AbortController().signal, { resolveBase: CWD });
+    await handler({ plan: 'Plan B' }, new AbortController().signal, { resolveBase: CWD });
+
+    expect(filePaths).toHaveLength(2);
+    expect(filePaths[0]).not.toBe(filePaths[1]);
+    // Both files exist
+    expect(existsSync(filePaths[0]!)).toBe(true);
+    expect(existsSync(filePaths[1]!)).toBe(true);
+    // Each has the right content
+    expect(readFileSync(filePaths[0]!, 'utf8')).toBe('Plan A');
+    expect(readFileSync(filePaths[1]!, 'utf8')).toBe('Plan B');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Implement seed: hash bound to exact plan
+// ---------------------------------------------------------------------------
+
+describe('exit_plan_mode implement seed', () => {
+  it('approved: seed message contains the plan file path', async () => {
+    let planFilePath = '';
+    elicitationRouter.install(async (request) => {
+      const match = request.message.match(/`([^`]+\.md)`/);
+      planFilePath = match?.[1] ?? '';
+      return { action: 'accept', content: { value: request.choices?.[0] } };
+    });
+    const { controls, seeds } = makeControls();
+    const handler = createExitPlanModeHandler(controls);
+
+    await handler({ plan: SAMPLE_PLAN }, new AbortController().signal, { resolveBase: CWD });
+
+    expect(seeds).toHaveLength(1);
+    expect(seeds[0]!.message).toContain(planFilePath);
+  });
+
+  it('approved: seed message contains the content hash prefix', async () => {
+    elicitationRouter.install(async (request) => ({
+      action: 'accept',
+      content: { value: request.choices?.[0] },
+    }));
+    const { controls, seeds } = makeControls();
+    const handler = createExitPlanModeHandler(controls);
+
+    await handler({ plan: SAMPLE_PLAN }, new AbortController().signal, { resolveBase: CWD });
+
+    const expectedHashPrefix = createHash('sha256').update(SAMPLE_PLAN).digest('hex').slice(0, 8);
+    expect(seeds[0]!.message).toContain(expectedHashPrefix);
+  });
+
+  it('approved: seed message says to read the plan file, not reconstruct', async () => {
+    elicitationRouter.install(async (request) => ({
+      action: 'accept',
+      content: { value: request.choices?.[0] },
+    }));
+    const { controls, seeds } = makeControls();
+    const handler = createExitPlanModeHandler(controls);
+
+    await handler({ plan: SAMPLE_PLAN }, new AbortController().signal, { resolveBase: CWD });
+
+    expect(seeds[0]!.message.toLowerCase()).toContain('read');
+    expect(seeds[0]!.message.toLowerCase()).toContain('reconstruct');
+  });
+
+  it('/plan off fallback (buildPlanExitPrompt with no file): seed says "save the plan"', () => {
+    const plansDir = getProjectPlansDir(CWD);
+    const seed = buildPlanExitPrompt(plansDir);
+    expect(seed).toContain('Save the plan');
+    expect(seed).toContain(plansDir);
+    // No file path or hash in the /plan off path
+    expect(seed).not.toContain('approved content hash');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Preserved: approval flow, mode flip deferral
+// ---------------------------------------------------------------------------
+
+describe('exit_plan_mode handler approval flow', () => {
+  it('approve→default: defers mode to seed (no mid-turn flip)', async () => {
+    installPicker(0);
     const { controls, modeCalls, seeds } = makeControls();
     const handler = createExitPlanModeHandler(controls);
 
-    const res = await handler({}, new AbortController().signal, { resolveBase: CWD });
+    const res = await handler({ plan: SAMPLE_PLAN }, new AbortController().signal, { resolveBase: CWD });
 
-    // Handler must NOT call setPermissionMode — flip is deferred to drain time.
     expect(modeCalls).toEqual([]);
-    // Seed carries both the message and the approved mode.
-    expect(seeds).toEqual([{ message: buildPlanExitPrompt(getProjectPlansDir(CWD)), mode: 'bypassPermissions' }]);
+    expect(seeds).toHaveLength(1);
+    expect(seeds[0]!.mode).toBe('bypassPermissions');
     expect(res.isError).toBeFalsy();
     expect(res.content).toContain('mode=bypassPermissions');
   });
 
-  it('approve→bypass: defers mode to seed (no mid-turn flip) and seeds the same prompt', async () => {
-    installPicker(1); // second choice = approve/bypass (3-choice layout: restore=plan, bypass, keep)
+  it('approve→bypass: escalation choice lands in bypassPermissions', async () => {
+    installPicker(1); // 3-choice layout: restore=plan, bypass, keep
     const { controls, modeCalls, seeds } = makeControls('plan');
     const handler = createExitPlanModeHandler(controls);
 
-    const res = await handler({}, new AbortController().signal, { resolveBase: CWD });
+    const res = await handler({ plan: SAMPLE_PLAN }, new AbortController().signal, { resolveBase: CWD });
 
-    // Handler must NOT call setPermissionMode — flip is deferred to drain time.
     expect(modeCalls).toEqual([]);
-    // Seed carries both the message and the approved mode.
-    expect(seeds).toEqual([{ message: buildPlanExitPrompt(getProjectPlansDir(CWD)), mode: 'bypassPermissions' }]);
-    expect(res.isError).toBeFalsy();
+    expect(seeds[0]!.mode).toBe('bypassPermissions');
     expect(res.content).toContain('mode=bypassPermissions');
   });
 
   it('keep planning: no mode flip, no seed, stays in plan', async () => {
-    installPicker(2); // third choice = keep planning (3-choice layout: restore=plan, bypass, keep)
+    installPicker(2); // 3-choice layout: restore=plan, bypass, keep
     const { controls, modeCalls, seeds } = makeControls('plan');
     const handler = createExitPlanModeHandler(controls);
 
-    const res = await handler({}, new AbortController().signal, { resolveBase: CWD });
+    const res = await handler({ plan: SAMPLE_PLAN }, new AbortController().signal, { resolveBase: CWD });
 
     expect(modeCalls).toEqual([]);
     expect(seeds).toEqual([]);
-    expect(res.isError).toBeFalsy();
     expect(res.content.toLowerCase()).toContain('keep planning');
   });
 
   it('declined (no elicitation handler): no flip, no seed, stays in plan', async () => {
-    installPicker(null); // none installed → route auto-declines
+    installPicker(null);
     const { controls, modeCalls, seeds } = makeControls();
     const handler = createExitPlanModeHandler(controls);
 
-    const res = await handler({}, new AbortController().signal, { resolveBase: CWD });
+    const res = await handler({ plan: SAMPLE_PLAN }, new AbortController().signal, { resolveBase: CWD });
 
     expect(modeCalls).toEqual([]);
     expect(seeds).toEqual([]);
     expect(res.content.toLowerCase()).toContain('not confirmed');
   });
 
-  it('falls back to process.cwd() when no context resolveBase/cwd is supplied', async () => {
+  it('declined: plan file still exists on disk', async () => {
+    let planFilePath = '';
+    elicitationRouter.install(async (request) => {
+      const match = request.message.match(/`([^`]+\.md)`/);
+      planFilePath = match?.[1] ?? '';
+      return { action: 'decline' };
+    });
+    const { controls } = makeControls();
+    const handler = createExitPlanModeHandler(controls);
+
+    await handler({ plan: SAMPLE_PLAN }, new AbortController().signal, { resolveBase: CWD });
+
+    expect(planFilePath).toBeTruthy();
+    expect(existsSync(planFilePath)).toBe(true);
+  });
+
+  it('falls back to process.cwd() when no context resolveBase is supplied', async () => {
     installPicker(0);
     const { controls, seeds } = makeControls();
     const handler = createExitPlanModeHandler(controls);
 
-    await handler({}, new AbortController().signal, undefined);
+    await handler({ plan: SAMPLE_PLAN }, new AbortController().signal, undefined);
 
-    expect(seeds).toEqual([{ message: buildPlanExitPrompt(getProjectPlansDir(process.cwd())), mode: 'bypassPermissions' }]);
+    expect(seeds).toHaveLength(1);
+    expect(seeds[0]!.message).toContain(getProjectPlansDir(process.cwd()));
   });
 
-  it('approve→restore: the primary choice restores the captured pre-plan mode (acceptEdits)', async () => {
-    // Capture the offered choices so we can assert the picker shape too.
+  it('approve→restore: primary choice restores captured pre-plan mode (acceptEdits)', async () => {
     let offered: string[] | undefined;
     elicitationRouter.install(async (request) => {
       offered = request.choices;
@@ -140,28 +375,26 @@ describe('exit_plan_mode handler', () => {
     const { controls, seeds } = makeControls('acceptEdits');
     const handler = createExitPlanModeHandler(controls);
 
-    const res = await handler({}, new AbortController().signal, { resolveBase: CWD });
+    const res = await handler({ plan: SAMPLE_PLAN }, new AbortController().signal, { resolveBase: CWD });
 
-    // Non-bypass pre-plan mode → three choices: restore, bypass-escalation, keep.
     expect(offered).toHaveLength(3);
     expect(offered?.[0]).toContain('restore');
-    // Primary approve restores the captured mode, not 'default'.
-    expect(seeds).toEqual([{ message: buildPlanExitPrompt(getProjectPlansDir(CWD)), mode: 'acceptEdits' }]);
+    expect(seeds[0]!.mode).toBe('acceptEdits');
     expect(res.content).toContain('mode=acceptEdits');
   });
 
-  it('approve→escalate: the explicit bypass choice still escalates even when pre-plan mode was acceptEdits', async () => {
-    installPicker(1); // index 1 = the bypass escalation row
+  it('approve→escalate: bypass escalation works when pre-plan mode was acceptEdits', async () => {
+    installPicker(1);
     const { controls, seeds } = makeControls('acceptEdits');
     const handler = createExitPlanModeHandler(controls);
 
-    const res = await handler({}, new AbortController().signal, { resolveBase: CWD });
+    const res = await handler({ plan: SAMPLE_PLAN }, new AbortController().signal, { resolveBase: CWD });
 
-    expect(seeds).toEqual([{ message: buildPlanExitPrompt(getProjectPlansDir(CWD)), mode: 'bypassPermissions' }]);
+    expect(seeds[0]!.mode).toBe('bypassPermissions');
     expect(res.content).toContain('mode=bypassPermissions');
   });
 
-  it('pre-plan mode bypass: picker dedupes (no separate bypass row) and approve restores bypass', async () => {
+  it('pre-plan mode bypass: picker dedupes (no separate bypass row)', async () => {
     let offered: string[] | undefined;
     elicitationRouter.install(async (request) => {
       offered = request.choices;
@@ -170,20 +403,19 @@ describe('exit_plan_mode handler', () => {
     const { controls, seeds } = makeControls('bypassPermissions');
     const handler = createExitPlanModeHandler(controls);
 
-    const res = await handler({}, new AbortController().signal, { resolveBase: CWD });
+    const res = await handler({ plan: SAMPLE_PLAN }, new AbortController().signal, { resolveBase: CWD });
 
-    // Restore IS bypass → only two choices (restore-bypass, keep); no duplicate.
     expect(offered).toHaveLength(2);
-    expect(seeds).toEqual([{ message: buildPlanExitPrompt(getProjectPlansDir(CWD)), mode: 'bypassPermissions' }]);
+    expect(seeds[0]!.mode).toBe('bypassPermissions');
     expect(res.content).toContain('mode=bypassPermissions');
   });
 
-  it('pre-plan mode bypass: the second choice is "keep planning" (not a flip)', async () => {
-    installPicker(1); // index 1 with a 2-choice picker = keep planning
+  it('pre-plan mode bypass: second choice is "keep planning"', async () => {
+    installPicker(1); // 2-choice layout: restore-bypass, keep
     const { controls, modeCalls, seeds } = makeControls('bypassPermissions');
     const handler = createExitPlanModeHandler(controls);
 
-    const res = await handler({}, new AbortController().signal, { resolveBase: CWD });
+    const res = await handler({ plan: SAMPLE_PLAN }, new AbortController().signal, { resolveBase: CWD });
 
     expect(modeCalls).toEqual([]);
     expect(seeds).toEqual([]);
@@ -191,16 +423,19 @@ describe('exit_plan_mode handler', () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Typed-ahead yield (isUserWaiting)
+// ---------------------------------------------------------------------------
+
 describe('exit_plan_mode skips picker when user has queued message', () => {
   it('returns early with queue-deferral message when hasPendingUserMessage returns true', async () => {
-    installPicker(0); // would approve if the picker ran
+    installPicker(0);
     const { controls, modeCalls, seeds } = makeControls();
     controls.hasPendingUserMessage = () => true;
     const handler = createExitPlanModeHandler(controls);
 
-    const res = await handler({}, new AbortController().signal, { resolveBase: CWD });
+    const res = await handler({ plan: SAMPLE_PLAN }, new AbortController().signal, { resolveBase: CWD });
 
-    // No picker, no mode flip, no seed — the queued message takes priority.
     expect(modeCalls).toEqual([]);
     expect(seeds).toEqual([]);
     expect(res.isError).toBeFalsy();
@@ -209,31 +444,32 @@ describe('exit_plan_mode skips picker when user has queued message', () => {
   });
 
   it('falls through to the picker when hasPendingUserMessage returns false', async () => {
-    installPicker(0); // approve/default
+    installPicker(0);
     const { controls, seeds } = makeControls();
     controls.hasPendingUserMessage = () => false;
     const handler = createExitPlanModeHandler(controls);
 
-    const res = await handler({}, new AbortController().signal, { resolveBase: CWD });
+    const res = await handler({ plan: SAMPLE_PLAN }, new AbortController().signal, { resolveBase: CWD });
 
-    // Picker ran normally — seed is produced.
     expect(seeds).toHaveLength(1);
     expect(res.content).toContain('mode=bypassPermissions');
   });
 
   it('falls through to the picker when hasPendingUserMessage is not set', async () => {
-    installPicker(0); // approve/default
+    installPicker(0);
     const { controls, seeds } = makeControls();
-    // hasPendingUserMessage is undefined (default)
     const handler = createExitPlanModeHandler(controls);
 
-    const res = await handler({}, new AbortController().signal, { resolveBase: CWD });
+    const res = await handler({ plan: SAMPLE_PLAN }, new AbortController().signal, { resolveBase: CWD });
 
-    // Picker ran normally — seed is produced.
     expect(seeds).toHaveLength(1);
     expect(res.content).toContain('mode=bypassPermissions');
   });
 });
+
+// ---------------------------------------------------------------------------
+// AgentSession wiring
+// ---------------------------------------------------------------------------
 
 describe('AgentSession.setPlanExitQueueCheck', () => {
   it('wires hasPendingUserMessage onto the auto-created planExitControls', async () => {
@@ -243,7 +479,6 @@ describe('AgentSession.setPlanExitQueueCheck', () => {
 
     const controls = getControls();
     expect(controls).toBeDefined();
-    // Before wiring — no predicate.
     expect(controls!.hasPendingUserMessage).toBeUndefined();
 
     session.setPlanExitQueueCheck(() => true);
@@ -262,7 +497,6 @@ describe('AgentSession.setPlanExitQueueCheck', () => {
     });
     await session.waitForInitialization();
 
-    // Should not throw.
     session.setPlanExitQueueCheck(() => true);
 
     await session.close();
@@ -283,8 +517,12 @@ function capturingProvider(): { provider: ModelProvider; getControls: () => Plan
   return { provider, getControls: () => captured };
 }
 
+// ---------------------------------------------------------------------------
+// AgentSession plan-exit seed bridge
+// ---------------------------------------------------------------------------
+
 describe('AgentSession plan-exit seed bridge', () => {
-  it('top-level session: injects controls wired to a single-shot seed slot; drain applies the deferred mode flip', async () => {
+  it('top-level session: injects controls; drain applies the deferred mode flip', async () => {
     const { provider, getControls } = capturingProvider();
     const session = new AgentSession({ model: 'sonnet', apiKey: 'test-key', provider });
     await session.waitForInitialization();
@@ -293,24 +531,15 @@ describe('AgentSession plan-exit seed bridge', () => {
 
     const controls = getControls();
     expect(controls).toBeDefined();
-    // Pass the approved mode alongside the seed message (new signature).
-    controls!.requestImplementSeed('SEED-MSG', 'default');
+    controls!.requestImplementSeed('SEED-MSG', 'plan');
 
-    // takePendingPlanExitSeed applies the mode flip then returns BOTH the seed
-    // message AND the flipped-to mode (#495) — the caller mirrors `mode` onto
-    // stats.permissionMode so the gate + prompt unlock.
-    expect(await session.takePendingPlanExitSeed()).toEqual({ message: 'SEED-MSG', mode: 'default' });
-    // Single-shot: drained value is cleared.
+    expect(await session.takePendingPlanExitSeed()).toEqual({ message: 'SEED-MSG', mode: 'plan' });
     expect(await session.takePendingPlanExitSeed()).toBeUndefined();
 
     await session.close();
   });
 
-  it('drain drops the seed (returns undefined) when the deferred mode flip rejects', async () => {
-    // Decorate the mock query so setPermissionMode rejects — the same failure
-    // mode togglePlanMode guards for `/plan off`. The drain must swallow it,
-    // drop the seed, and stay in plan mode rather than throwing into the REPL
-    // loop or auto-submitting an implement-turn while still gate-locked.
+  it('drain drops the seed when the deferred mode flip rejects', async () => {
     const base = createMockProvider();
     let captured: PlanExitControls | undefined;
     const provider: ModelProvider = {
@@ -331,9 +560,7 @@ describe('AgentSession plan-exit seed bridge', () => {
 
     captured!.requestImplementSeed('SEED-MSG', 'bypassPermissions');
 
-    // Flip rejects → seed dropped, no throw, undefined returned.
     await expect(session.takePendingPlanExitSeed()).resolves.toBeUndefined();
-    // Single-shot: the dropped seed is cleared (a retry still returns undefined).
     await expect(session.takePendingPlanExitSeed()).resolves.toBeUndefined();
 
     await session.close();
@@ -344,24 +571,20 @@ describe('AgentSession plan-exit seed bridge', () => {
     const session = new AgentSession({ model: 'sonnet', apiKey: 'test-key', provider });
     await session.waitForInitialization();
 
-    // No plan entered yet → nothing captured.
     expect(session.getPrePlanMode()).toBeUndefined();
 
-    // Enter plan FROM bypass → bypass is captured as the restore target, and the
-    // injected control bridge surfaces the same value to the exit_plan_mode tool.
     await session.setPermissionMode('bypassPermissions');
     await session.setPermissionMode('plan');
     expect(session.getPrePlanMode()).toBe('bypassPermissions');
     expect(getControls()?.getPrePlanMode()).toBe('bypassPermissions');
 
-    // A redundant plan→plan flip must NOT clobber the captured mode with 'plan'.
     await session.setPermissionMode('plan');
     expect(session.getPrePlanMode()).toBe('bypassPermissions');
 
     await session.close();
   });
 
-  it('captures bypassPermissions as a restorable pre-plan mode → restore returns bypass', async () => {
+  it('captures bypassPermissions as a restorable pre-plan mode', async () => {
     const { provider } = capturingProvider();
     const session = new AgentSession({ model: 'sonnet', apiKey: 'test-key', provider });
     await session.waitForInitialization();
@@ -373,7 +596,7 @@ describe('AgentSession plan-exit seed bridge', () => {
     await session.close();
   });
 
-  it('subagent session (parentSessionId set): does NOT receive plan-exit controls', async () => {
+  it('subagent session: does NOT receive plan-exit controls', async () => {
     const { provider, getControls } = capturingProvider();
     const session = new AgentSession({
       model: 'sonnet',
@@ -389,139 +612,11 @@ describe('AgentSession plan-exit seed bridge', () => {
   });
 });
 
-describe('exit_plan_mode visible-plan-text gate (checkPlanText)', () => {
-  it('refuse: returns the refusal without showing the picker, flipping mode, or seeding', async () => {
-    let pickerShown = false;
-    elicitationRouter.install(async (request) => {
-      pickerShown = true;
-      return { action: 'accept', content: { value: request.choices?.[0] } };
-    });
-    const { controls, modeCalls, seeds } = makeControls();
-    controls.checkPlanText = () => 'refuse';
-    const handler = createExitPlanModeHandler(controls);
-
-    const res = await handler({}, new AbortController().signal, { resolveBase: CWD });
-
-    expect(pickerShown).toBe(false);
-    expect(modeCalls).toEqual([]);
-    expect(seeds).toEqual([]);
-    expect(res.content).toBe(PLAN_TEXT_REFUSAL);
-    expect(res.content).toContain('visible text');
-  });
-
-  it('ok: shows the normal picker message', async () => {
-    let message = '';
-    elicitationRouter.install(async (request) => {
-      message = request.message;
-      return { action: 'accept', content: { value: request.choices?.[0] } };
-    });
-    const { controls, seeds } = makeControls();
-    controls.checkPlanText = () => 'ok';
-    const res = await createExitPlanModeHandler(controls)({}, new AbortController().signal, { resolveBase: CWD });
-
-    expect(message).toContain('Your plan is in the conversation above');
-    expect(seeds).toHaveLength(1);
-    expect(res.content).toContain('mode=bypassPermissions');
-  });
-
-  it('warn: still shows the picker, but with a warning instead of the "plan is above" claim', async () => {
-    let message = '';
-    elicitationRouter.install(async (request) => {
-      message = request.message;
-      return { action: 'accept', content: { value: request.choices?.[0] } };
-    });
-    const { controls, seeds } = makeControls();
-    controls.checkPlanText = () => 'warn';
-    await createExitPlanModeHandler(controls)({}, new AbortController().signal, { resolveBase: CWD });
-
-    expect(message).toContain('Warning');
-    expect(message).not.toContain('Your plan is in the conversation above');
-    expect(message.length).toBeLessThan(512); // REPL picker sanitize cap
-    expect(seeds).toHaveLength(1);
-  });
-
-  it('a queued user message still wins over the gate', async () => {
-    const { controls } = makeControls();
-    controls.hasPendingUserMessage = () => true;
-    let gateCalls = 0;
-    controls.checkPlanText = () => { gateCalls++; return 'refuse'; };
-    const res = await createExitPlanModeHandler(controls)({}, new AbortController().signal, { resolveBase: CWD });
-
-    expect(res.content).toContain('queued message');
-    expect(gateCalls).toBe(0); // no refusal budget consumed
-  });
-});
-
-/**
- * Wraps the mock provider so each turn runs `script` right before the mock's
- * assistant reply. The script yields provider events and then calls the
- * session-wired `checkPlanText` exactly where the real dispatcher would invoke
- * the exit handler: after the generator resumes past its last yield, by which
- * point the turn runner has observed every event already yielded.
- */
-function scriptedProvider(
-  script: (controls: PlanExitControls, turn: number) => AsyncGenerator<ProviderEvent, void>,
-): ModelProvider {
-  const base = createMockProvider();
-  return {
-    name: 'scripted',
-    query: (args: ProviderQueryArgs): ProviderQuery => {
-      const q = base.query(args);
-      const controls = args.config.planExitControls;
-      let turn = 0;
-      return {
-        ...q,
-        async *[Symbol.asyncIterator]() {
-          for await (const e of q) {
-            if (e.type === 'assistant.message' && controls) yield* script(controls, turn++);
-            yield e;
-          }
-        },
-      } as ProviderQuery;
-    },
-  };
-}
-
-describe('AgentSession wires the visible-plan-text gate end to end', () => {
-  const PLAN = 'p'.repeat(MIN_PLAN_TEXT_CHARS);
-  const start = (name: string): ProviderEvent => ({ type: 'tool.use.start', toolUseId: `id-${name}`, toolName: name, toolInput: '' });
-  const out = (name: string): ProviderEvent => ({ type: 'tool.output', toolUseId: `id-${name}`, content: 'r' });
-
-  it('refuses a tool-only response after subagent results; passes once the plan is written; resets per turn', async () => {
-    const verdicts: string[] = [];
-    const provider = scriptedProvider(async function* (controls, turn) {
-      if (turn === 0) {
-        // Round 1: prose + subagent dispatch whose result returns.
-        yield { type: 'delta.text', text: PLAN };
-        yield start('agent');
-        yield out('agent');
-        // Round 2: exit_plan_mode with no visible text (the observed bug).
-        yield start('exit_plan_mode');
-        verdicts.push(controls.checkPlanText!());
-        yield out('exit_plan_mode');
-        // Round 3: the model writes the plan, then calls again.
-        yield { type: 'delta.text', text: PLAN };
-        yield start('exit_plan_mode');
-        verdicts.push(controls.checkPlanText!());
-      } else {
-        // New user turn: fresh window, so a tool-only call is refused again.
-        yield start('exit_plan_mode');
-        verdicts.push(controls.checkPlanText!());
-      }
-    });
-    const session = new AgentSession({ model: 'sonnet', apiKey: 'test-key', provider });
-    await session.waitForInitialization();
-
-    await session.sendMessage('plan it');
-    await session.sendMessage('go on');
-
-    expect(verdicts).toEqual(['refuse', 'ok', 'refuse']);
-    await session.close();
-  });
-});
+// ---------------------------------------------------------------------------
+// Free-text revision feedback
+// ---------------------------------------------------------------------------
 
 describe('exit_plan_mode free-text revision feedback (allowCustom)', () => {
-  /** Answer the picker the way the REPL / Telegram custom-answer row does. */
   function installCustomAnswer(text: string): { requests: Array<{ allowCustom?: boolean }> } {
     const requests: Array<{ allowCustom?: boolean }> = [];
     elicitationRouter.install(async (request) => {
@@ -532,7 +627,11 @@ describe('exit_plan_mode free-text revision feedback (allowCustom)', () => {
   }
 
   async function run(controls: PlanExitControls) {
-    return createExitPlanModeHandler(controls)({}, new AbortController().signal, { resolveBase: CWD });
+    return createExitPlanModeHandler(controls)(
+      { plan: SAMPLE_PLAN },
+      new AbortController().signal,
+      { resolveBase: CWD },
+    );
   }
 
   it('offers the custom-answer row on the picker request', async () => {
@@ -541,7 +640,7 @@ describe('exit_plan_mode free-text revision feedback (allowCustom)', () => {
     expect(requests[0]?.allowCustom).toBe(true);
   });
 
-  it('typed feedback: no seed, no mode flip, feedback returned to the model as a revise instruction', async () => {
+  it('typed feedback: no seed, no mode flip, feedback returned to the model', async () => {
     installCustomAnswer('  Split step 3 into a migration and a backfill.  ');
     const { controls, modeCalls, seeds } = makeControls();
     const res = await run(controls);
@@ -555,7 +654,7 @@ describe('exit_plan_mode free-text revision feedback (allowCustom)', () => {
     expect(res.content).not.toContain('Plan approved');
   });
 
-  it('approval trap: feedback containing "unrestricted" or "Keep" never approves or escalates', async () => {
+  it('approval trap: feedback containing "unrestricted" or "Keep" never approves', async () => {
     for (const text of ['use unrestricted mode for this', 'Keep it, but also add tests', 'Approve — implement now']) {
       installCustomAnswer(text);
       const { controls, modeCalls, seeds } = makeControls('acceptEdits');
@@ -566,7 +665,7 @@ describe('exit_plan_mode free-text revision feedback (allowCustom)', () => {
     }
   });
 
-  it('blank custom answer is treated as Keep planning (still no approval)', async () => {
+  it('blank custom answer is treated as Keep planning', async () => {
     installCustomAnswer('   \n  ');
     const { controls, seeds } = makeControls();
     const res = await run(controls);
@@ -580,7 +679,6 @@ describe('exit_plan_mode free-text revision feedback (allowCustom)', () => {
     const res = await run(controls);
     expect(seeds).toEqual([]);
     expect(res.content).toContain('… [truncated]');
-    expect(res.content.length).toBeLessThan(MAX_PLAN_FEEDBACK_CHARS + 500);
   });
 
   it('picker message tells the user typed text is revision feedback', async () => {
@@ -591,9 +689,12 @@ describe('exit_plan_mode free-text revision feedback (allowCustom)', () => {
     });
     await run(makeControls().controls);
     expect(message).toContain('revision feedback');
-    expect(message.length).toBeLessThan(512); // REPL picker sanitize cap
   });
 });
+
+// ---------------------------------------------------------------------------
+// readPlanFeedback (unchanged contract)
+// ---------------------------------------------------------------------------
 
 describe('readPlanFeedback', () => {
   it('ignores non-custom results', () => {

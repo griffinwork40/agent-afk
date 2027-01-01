@@ -179,7 +179,6 @@ export class AgentSession implements IAgentSession {
               requestImplementSeed: (message, mode) =>
                 this.planExit.requestImplementSeed(message, mode),
               getPrePlanMode: () => this.planExit.getPrePlanMode(),
-              checkPlanText: () => this.planExit.planText.check(),
             },
           }
         : config;
@@ -294,7 +293,7 @@ export class AgentSession implements IAgentSession {
       incTurnCount: () => { this.turnCount++; },
       getProviderQuery: () => this.providerQuery,
       getStopWiring: () => this.stopWiring,
-      observeProviderEvent: (e) => { this.planExit.planText.observe(e); observeFallbackNotice(e, () => this.makeConfigDeps()); },
+      observeProviderEvent: (e) => { observeFallbackNotice(e, () => this.makeConfigDeps()); },
     });
 
     this.initPromise = buildSessionInitPromise({
