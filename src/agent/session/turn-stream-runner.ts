@@ -24,6 +24,7 @@ import {
   ProviderTurns,
   type InterruptTarget,
 } from './turn-stream-runner.abandoned-turn.js';
+import { awaitClear } from './turn-stream-runner.await-clear.js';
 import { transformProviderEvent, type TransformDeps } from './stream-consumer.js';
 import { prependFrameworkContext } from './framework-context-envelope.js';
 import type { AccountingAccumulator } from './accounting-accumulator.js';
@@ -42,7 +43,8 @@ import type { Message } from '../types.js';
 import type { ToolEventMin } from '../done-evidence.js';
 import { dispatchTurnStop } from './turn-stream-runner.stop.js';
 import type { StopWiring } from '../types/session-types.js';
-import { buildBudgetTransformDeps, seededBudgetCost } from './turn-stream-runner.budget-warn.js';
+import { buildTransformDeps } from './turn-stream-runner.transform-deps.js';
+
 
 /**
  * Context bag passed to {@link TurnStreamRunner} at construction.
@@ -260,56 +262,15 @@ export class TurnStreamRunner {
 
   /**
    * Build the per-turn `TransformDeps` bag that wires session callbacks into
-   * the stream consumer. A fresh instance per turn prevents cross-turn
-   * state leakage (the `_successfulToolNames` accumulator is turn-scoped).
+   * the stream consumer. Delegated to the sibling module so this file stays
+   * within the 350-code-line ceiling.
    */
   buildTransformDeps(): TransformDeps {
-    const {
-      getConfig,
-      getAbortController,
-      stateManager,
-      accounting,
-      setLastResponseMetadata,
-      conversationHistory,
-    } = this.deps;
-    const config = getConfig();
-    return {
-      // Fresh per-turn accumulator for successful tool names (see
-      // TransformDeps._successfulToolNames). Initialized here — one deps
-      // object per turn — so it never leaks across turns.
-      _successfulToolNames: [],
-      conversationHistory,
-      getSessionMetadata: () => stateManager.getSessionMetadata(),
-      setSessionMetadata: (updater) => stateManager.setSessionMetadata(updater),
-      updateSessionIdentity: (sid) => stateManager.updateSessionIdentity(sid),
-      resolveInitialization: () => stateManager.resolveInitializationOnce(),
-      setLastResponseMetadata: (m) => {
-        setLastResponseMetadata(m);
-        // Mirror per-turn cost/token/stopReason into the session-wide
-        // accumulator so the trace writer's `session_sealed` payload
-        // reports cumulative spend.
-        accounting.recordTurnMetadata(m);
-      },
-      // Budget enforcement (C6): wire maxBudgetUsd from config so the
-      // stream consumer can abort when cumulative cost crosses the ceiling.
-      maxBudgetUsd: config.maxBudgetUsd,
-      // All budget-related TransformDeps fields (running-cost seed, dedup
-      // flag, warn/abort callbacks) assembled by the sibling helper so this
-      // method stays within the 350-line ceiling. See budget-warn.ts.
-      ...buildBudgetTransformDeps(
-        config,
-        seededBudgetCost(accounting),
-        this._warnedBudget,
-        () => { this._warnedBudget = true; },
-      ),
-      abortBudget: (reason) => {
-        const ctrl = getAbortController();
-        if (!ctrl.signal.aborted) ctrl.abort(reason);
-      },
-      // Witness layer: thread the writer so the stream consumer can emit
-      // the `budget` trace event on the turn that crosses maxBudgetUsd.
-      ...(config.traceWriter ? { traceWriter: config.traceWriter } : {}),
-    };
+    return buildTransformDeps(
+      this.deps,
+      this._warnedBudget,
+      () => { this._warnedBudget = true; },
+    );
   }
 
   /**
@@ -334,12 +295,7 @@ export class TurnStreamRunner {
     // pushed, so this send can only ever read its own turn's events. Until
     // then an interrupt cancels this send instead of reaching the provider.
     const send = this.turns.beginSend();
-    try {
-      await this.turns.untilClear(send, this.deps.getInitPromise());
-    } catch (err) {
-      this.turns.withdraw(send);
-      throw err;
-    }
+    if (!(yield* awaitClear(this.turns, send, this.deps.getInitPromise()))) return;
     const initError = this.deps.stateManager.getInitializationError?.();
     if (initError !== undefined) {
       // The provider never started (e.g. no usable credential). Report the

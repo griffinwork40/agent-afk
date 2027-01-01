@@ -39,12 +39,32 @@
  * free of routing logic, and (c) puts the selection contract next to the
  * candidate derivation it consumes.
  *
+ * # computeScanned (#3847, headless carve-out slice)
+ *
+ * The factory previously inlined the headless carve-out precomputation:
+ *
+ *   const scrub = !headless && isProvablyReadOnly(command);
+ *   const scanned = scrub
+ *     ? scrubAllowlistedRefs(normalized, home, afkHome)
+ *     : normalized;
+ *
+ * This module now owns that decision. `computeScanned` encodes the invariant:
+ *   - Carve-outs are scrubbed ONLY on interactive surfaces (`!headless`) AND
+ *     only for a provably read-only command (`isProvablyReadOnly(command)`).
+ *   - On headless surfaces the carve-outs are NEVER scrubbed: bash cannot
+ *     distinguish a read from a write, and writing `mcp.json` / `schedules.json`
+ *     plants an MCP server or daemon task. Deny by default.
+ *   - The gate (`isProvablyReadOnly`) reads the RAW command; normalisation
+ *     cannot hide a redirect from it.
+ *
+ * Both `isProvablyReadOnly` and `scrubAllowlistedRefs` are injected to avoid
+ * a circular module dependency (bash-restriction-hook.ts imports this module).
+ *
  * # What this module does NOT own
  *
  * - Grant filtering internals (`deriveRestrictedSubstrings` in bash-restriction-hook.ts)
  * - The headless floor function (`headlessRestrictedSubstrings`)
  * - Any block-decision logic
- * - The `scrub`/`scanned` precomputation (still in the factory)
  *
  * # Behaviour-preservation invariant
  *
@@ -163,4 +183,58 @@ export function selectRestrictedSubstrings(
     return deriveInteractive(grantManager.getGrants());
   }
   return headlessFloor();
+}
+
+/**
+ * Compute the scanned command string: normalize home refs, then conditionally
+ * scrub exact-file carve-outs for provably read-only commands on interactive
+ * surfaces.
+ *
+ * # Contract
+ *
+ * This encodes the precomputation previously inlined in the factory:
+ *
+ *   const scrub = !headless && isProvablyReadOnly(command);
+ *   const scanned = scrub
+ *     ? scrubAllowlistedRefs(normalized, home, afkHome)
+ *     : normalized;
+ *
+ * Invariants:
+ *   - `isProvablyReadOnly` is called on the RAW `command` (pre-normalization)
+ *     so a redirect cannot be hidden from the gate by the normalizer.
+ *   - Carve-outs are scrubbed only when `!headless && isProvablyReadOnly(command)`.
+ *   - On headless surfaces `scrub` is always false: bash cannot distinguish a
+ *     read from a write, and writing a carve-out file (`mcp.json`,
+ *     `schedules.json`) plants an MCP server or daemon task.
+ *   - `normalized` is the already-normalised command (home refs expanded,
+ *     SSH remote body stripped, heredoc data stripped). The gate still reads
+ *     the original `command` — not `normalized` — to prevent normalisation
+ *     from hiding operators.
+ *
+ * Both callbacks are injected to avoid a circular module dependency
+ * (bash-restriction-hook.ts imports this module).
+ *
+ * @param command - Raw command string (passed to `isReadOnly` gate).
+ * @param normalized - Home-ref-normalized command (passed to `scrubCarveouts`).
+ * @param headless - True when `nonInteractive === true` OR no grant manager.
+ * @param home - Result of `homedir()` for this invocation.
+ * @param afkHome - Result of `configuredAfkHome()` (may be undefined).
+ * @param isReadOnly - `isProvablyReadOnly` from bash-restriction-hook.readonly-gate.ts.
+ *   Injected to avoid circular dependency.
+ * @param scrubCarveouts - `scrubAllowlistedRefs` from bash-restriction-hook.ts.
+ *   Injected to avoid circular dependency.
+ */
+export function computeScanned(
+  command: string,
+  normalized: string,
+  headless: boolean,
+  home: string,
+  afkHome: string | undefined,
+  isReadOnly: (cmd: string) => boolean,
+  scrubCarveouts: (text: string, home: string, afkHome: string | undefined) => string,
+): string {
+  // Contract: the gate reads RAW `command`, not `normalized`. Nothing the
+  // normalizer rewrites can hide a redirect from `isReadOnly`.
+  const scrub = !headless && isReadOnly(command);
+  return scrub ? scrubCarveouts(normalized, home, afkHome) : normalized;
 }

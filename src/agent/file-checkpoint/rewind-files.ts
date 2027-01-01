@@ -6,7 +6,10 @@
  * all-or-report: every path is attempted and each failure is returned in
  * `failures`, so a restore is never silently partial. Paths changed outside the
  * agent since the last recorded state are returned in `conflicts` and are only
- * overwritten with `overwriteConflicts`. Restore remains per-file, not
+ * overwritten with `overwriteConflicts`. A restore given `expectObserved` (the
+ * fingerprints its preview reported) also leaves alone any path that is not exactly as
+ * previewed, so a confirmation never covers a change made after it was shown.
+ * Restore remains per-file, not
  * transactional: files already restored stay restored when another fails.
  */
 import { readFileSync, unlinkSync, lstatSync } from 'node:fs';
@@ -61,6 +64,16 @@ interface Tally {
   lock: () => void;
   /** Bash-capture warnings from the plan, passed through to the result. */
   uncaptured: string[];
+  /** Dry-run: {@link fingerprint} of each path that would change. */
+  observed: Record<string, string>;
+}
+
+/**
+ * What a confirmation covers: the bytes AND where they really live. Bytes alone
+ * would let a path swapped for a symlink to an identical file redirect a delete.
+ */
+function fingerprint(target: string, hash: string | null): string {
+  return `${hash ?? 'absent'}:${target}`;
 }
 
 /** Restore (or, on dry-run, assess) one path. Throws to record a per-path failure. */
@@ -76,13 +89,19 @@ async function restoreOne(
   const current = currentBytes(target);
   const prior = isNewFile ? null : readCheckpointContent(snapshot);
   if (isNewFile ? current === null : current?.equals(prior!)) return;
-  if (expected.has(absPath) && hashBytes(current) !== expected.get(absPath)) {
-    tally.conflicts.push(absPath);
+  const currentHash = hashBytes(current);
+  const conflicted = expected.has(absPath) && currentHash !== expected.get(absPath);
+  if (conflicted) tally.conflicts.push(absPath);
+  const confirmed = options?.expectObserved;
+  if (!options?.dryRun && confirmed && (!Object.hasOwn(confirmed, absPath) || confirmed[absPath] !== fingerprint(target, currentHash))) {
+    throw new Error('changed after the preview; not restored. Rewind again to review it');
+  }
+  if (conflicted) {
     if (!options?.dryRun && options?.overwriteConflicts !== true) {
       throw new Error('changed outside the agent since the last recorded state; not overwritten');
     }
   }
-  if (options?.dryRun) { tally.changed.push(absPath); return; }
+  if (options?.dryRun) { tally.changed.push(absPath); tally.observed[absPath] = fingerprint(target, currentHash); return; }
   tally.lock();
   if (isNewFile) {
     const guardParent = pinRewindParent(target);
@@ -113,6 +132,7 @@ function summarize(tally: Tally, dryRun: boolean): ProviderRewindResult {
     ...(tally.failures.length ? { failures: tally.failures } : {}),
     ...(tally.conflicts.length ? { conflicts: tally.conflicts } : {}),
     ...(tally.uncaptured.length ? { uncaptured: tally.uncaptured } : {}),
+    ...(dryRun ? { observed: tally.observed } : {}),
   };
   const counts = dryRun ? {} : { insertions: tally.insertions, deletions: tally.deletions };
   const first = tally.failures[0];
@@ -149,7 +169,7 @@ export async function rewindFiles(
   let release: (() => void) | undefined;
   const lock = (): void => { release ??= acquireRewindLock(deps.sessionId, deps._stateDir); };
   try {
-    const tally: Tally = { changed: [], insertions: 0, deletions: 0, failures: [], conflicts: [], restored: {}, lock, uncaptured: plan.uncaptured };
+    const tally: Tally = { changed: [], insertions: 0, deletions: 0, failures: [], conflicts: [], restored: {}, lock, uncaptured: plan.uncaptured, observed: {} };
     for (const snapshot of plan.snapshots) {
       try { await restoreOne(deps, snapshot, plan.expected, options, tally); }
       catch (err) { tally.failures.push({ path: snapshot.absPath, error: errorMessage(err) }); }

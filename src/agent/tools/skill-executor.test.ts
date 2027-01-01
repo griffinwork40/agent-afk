@@ -2855,8 +2855,9 @@ describe('SkillExecutor', () => {
       // the child is restricted to the declared subset (`write_file` dropped: not
       // in RECON) instead of silently receiving the full RECON superset. The
       // readOnlyBash + readOnlyMemory gates are still baked in by the builder.
-      // Trailing undefined = ctx.workspaceStore (none on this executor), #4073.
-      expect(reconSpy).toHaveBeenCalledWith('sonnet', undefined, ['read_file', 'bash'], undefined);
+      // Trailing args: ctx.workspaceStore (undefined, #4073), canUseTool (undefined),
+      // isGroundState (false — this is a plain read-only skill, not ground-state, #5013).
+      expect(reconSpy).toHaveBeenCalledWith('sonnet', undefined, ['read_file', 'bash'], undefined, undefined, false);
       expect(restrictedSpy).not.toHaveBeenCalled();
     });
 
@@ -2897,7 +2898,9 @@ describe('SkillExecutor', () => {
       const result = await executor.execute(makeCall({ name: 'recon-no-tools' }));
 
       expect(result.isError).toBeUndefined();
-      expect(reconSpy).toHaveBeenCalledWith('sonnet', undefined, [...RECON_ALLOWED_TOOLS], undefined);
+      // Trailing args: ctx.workspaceStore (undefined), canUseTool (undefined),
+      // isGroundState (false — plain read-only skill, not ground-state, #5013).
+      expect(reconSpy).toHaveBeenCalledWith('sonnet', undefined, [...RECON_ALLOWED_TOOLS], undefined, undefined, false);
     });
 
     it('does NOT call buildSkillRestrictedProvider when allowedTools is absent', async () => {

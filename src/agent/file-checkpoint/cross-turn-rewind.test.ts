@@ -3,12 +3,13 @@
  * drift guard, restore log entries, and the rewind lock.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { rmSyncRetry } from '../../__test-utils__/rm-sync-retry.js';
 import os from 'node:os';
 import path from 'node:path';
 import { beginCheckpointTurn, endCheckpointTurn } from './turn-lifecycle.js';
 import { rewindFiles } from './rewind-files.js';
+import { releaseCheckpointOwner, sweepFileCheckpoints } from './retention.js';
 import { readTurnLog, turnsFrom, expectedHashes, hashBytes, appendTurnLog } from './turn-log.js';
 
 let tmp: string;
@@ -237,5 +238,61 @@ describe('drift guard', () => {
 
     expect((await rewindFiles(deps(), 't1', { overwriteConflicts: true })).canRewind).toBe(true);
     expect(read('a')).toBe('v0');
+  });
+});
+
+describe('confirmation guard (expectObserved)', () => {
+  it('leaves alone paths that changed after, or were missing from, the preview', async () => {
+    writeFileSync(file('a'), 'v0');
+    await turn('t1', { a: 'v1', b: 'created' });
+    writeFileSync(file('a'), 'outside edit');
+    const preview = await rewindFiles(deps(), 't1', { dryRun: true });
+    expect(preview.conflicts).toEqual([file('a')]);
+    writeFileSync(file('b'), 'edited after preview');
+    await turn('t2', { c: 'appeared after preview' });
+
+    const result = await rewindFiles(deps(), 't1', { overwriteConflicts: true, expectObserved: preview.observed! });
+    expect(result.filesChanged).toEqual([file('a')]);
+    expect(new Set(result.failures?.map((f) => f.path))).toEqual(new Set([file('b'), file('c')]));
+    expect(read('a')).toBe('v0');
+    expect(read('b')).toBe('edited after preview');
+    expect(read('c')).toBe('appeared after preview');
+  });
+});
+
+describe('confirmation guard: destination', () => {
+  it('does not delete through a directory swapped for a link to identical files', async () => {
+    mkdirSync(file('dir'));
+    await turn('t1', { [path.join('dir', 'made')]: 'same' });
+    const preview = await rewindFiles(deps(), 't1', { dryRun: true });
+    expect(preview.filesChanged).toHaveLength(1);
+    rmSyncRetry(file('dir'));
+    mkdirSync(file('other'));
+    writeFileSync(path.join(file('other'), 'made'), 'same');
+    symlinkSync(file('other'), file('dir'), 'junction'); // needs no privilege on Windows
+    const result = await rewindFiles(deps(), 't1', { expectObserved: preview.observed! });
+    expect(result.canRewind).toBe(false);
+    expect(result.failures?.[0]?.error).toContain('changed after the preview');
+    expect(readFileSync(path.join(file('other'), 'made'), 'utf8')).toBe('same');
+  });
+});
+
+describe('checkpoint ownership after a session closes', () => {
+  const root = () => path.join(stateDir, 'file-checkpoints');
+  const sweepLater = () => sweepFileCheckpoints({ root: root(), force: true, now: Date.now() + 30 * 24 * 60 * 60 * 1000 });
+
+  it('keeps a live session, and lets the sweep reclaim it once released', async () => {
+    await turn('t1', { a: 'v1' });
+    expect((await sweepLater()).evicted).toEqual([]);
+    releaseCheckpointOwner(SESSION, stateDir);
+    expect((await sweepLater()).evicted).toEqual([SESSION]);
+  });
+
+  it("does not remove another process's marker", async () => {
+    await turn('t1', { a: 'v1' });
+    const owner = path.join(root(), SESSION, '.owner');
+    writeFileSync(owner, '1\n');
+    releaseCheckpointOwner(SESSION, stateDir);
+    expect(readFileSync(owner, 'utf8')).toBe('1\n');
   });
 });

@@ -273,6 +273,21 @@ describe('transformProviderEvent — 80% budget warning (warnBudget)', () => {
     expect(warnBudget).not.toHaveBeenCalled();
   });
 
+  it('does NOT call warnBudget when totalCostUsd is undefined (unknown model price)', () => {
+    // The outer `typeof metadata.totalCostUsd === "number"` guard short-circuits
+    // the entire budget block. Even with a very low ceiling, an unknown-priced
+    // turn must not trigger the warning — the guard makes it safe today (#6130).
+    const warnBudget = vi.fn();
+    const abortBudget = vi.fn();
+    const deps = makeDeps({ maxBudgetUsd: 0.001, abortBudget, warnBudget });
+
+    const result = transformProviderEvent(makeTurnCompleted(undefined), deps);
+
+    expect(result?.type).toBe('done');
+    expect(warnBudget).not.toHaveBeenCalled();
+    expect(abortBudget).not.toHaveBeenCalled();
+  });
+
   it('fires warnBudget only once across turns when deps is rebuilt each turn (production pattern)', () => {
     // Regression test for the bug reported in PR #5992: buildTransformDeps()
     // creates a fresh TransformDeps per turn. Without the fix, _warnedBudget is

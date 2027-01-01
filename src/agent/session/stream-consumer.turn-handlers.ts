@@ -11,6 +11,7 @@ import type { ProviderEvent } from '../provider.js';
 import type { OutputEvent, PermissionMode, SessionMetadata } from '../types.js';
 import { BudgetExceededError } from '../../utils/errors.js';
 import { emitBudget } from '../trace/emit.js';
+import { BUDGET_WARN_THRESHOLD } from './turn-stream-runner.budget-warn.js';
 import { usageToMetadata, type TransformDeps } from './stream-consumer.js';
 
 /**
@@ -94,18 +95,30 @@ export function handleTurnCompleted(
   ) {
     deps._runningCostUsd = (deps._runningCostUsd ?? 0) + metadata.totalCostUsd;
 
-    // 80% warning: fire once when running cost first crosses 80% of the
-    // ceiling. Only fires when below the 100% abort threshold (the abort
+    // 80% warning: fire once when running cost first crosses the warn
+    // threshold. Only fires when below the 100% abort threshold (the abort
     // takes precedence on the same turn). Deduped via `_warnedBudget` so
     // it fires at most once per session loop regardless of turn count.
     if (
       deps.warnBudget !== undefined &&
       !deps._warnedBudget &&
       deps._runningCostUsd < deps.maxBudgetUsd &&
-      deps._runningCostUsd >= deps.maxBudgetUsd * 0.8
+      deps._runningCostUsd >= deps.maxBudgetUsd * BUDGET_WARN_THRESHOLD
     ) {
       deps._warnedBudget = true;
       deps.onBudgetWarned?.();
+      // Witness layer: emit a 'warning' budget event so trace readers see
+      // the approach to the ceiling, not only the final stop. `subKind`
+      // distinguishes this from the 'stop' event that follows on the 100%
+      // breach turn — no existing consumer uses `subKind` to gate session
+      // outcome classification (facets derive from the `closure` event).
+      void emitBudget(deps.traceWriter, {
+        kind: 'monetary',
+        subKind: 'warning',
+        runningCostUsd: deps._runningCostUsd,
+        maxBudgetUsd: deps.maxBudgetUsd,
+        lastTurnCostUsd: metadata.totalCostUsd,
+      });
       deps.warnBudget(deps._runningCostUsd, deps.maxBudgetUsd);
     }
 
@@ -124,6 +137,7 @@ export function handleTurnCompleted(
       //      the terminal record.
       void emitBudget(deps.traceWriter, {
         kind: 'monetary',
+        subKind: 'stop',
         runningCostUsd: deps._runningCostUsd,
         maxBudgetUsd: deps.maxBudgetUsd,
         lastTurnCostUsd: metadata.totalCostUsd,

@@ -5,7 +5,7 @@
  * invalid JSON sentinel, and valid JSON.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { Readable } from 'node:stream';
 import type { IncomingMessage } from 'node:http';
 import { readBody } from './server.body.js';
@@ -77,5 +77,18 @@ describe('readBody', () => {
     const part2 = Buffer.from('"value"}');
     const result = await readBody(makeReq([part1, part2]));
     expect(result).toEqual({ key: 'value' });
+  });
+
+  it('logs a warning (not body content) when the body exceeds the limit', async () => {
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const oversized = Buffer.alloc(1_000_001, 0x61);
+    await readBody(makeReq([oversized])).catch(() => {});
+    expect(log).toHaveBeenCalledOnce();
+    const msg = (log.mock.calls[0] as string[])[0] as string;
+    expect(msg).toMatch(/\[web\]/);
+    expect(msg).toMatch(/1,000,000/);
+    // Must not log body content or secrets
+    expect(msg).not.toMatch(/aaaa/i);
+    log.mockRestore();
   });
 });

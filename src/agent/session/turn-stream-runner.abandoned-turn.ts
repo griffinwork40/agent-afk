@@ -24,7 +24,11 @@
  * stops reading before the terminal event leaves the provider generator parked
  * mid-turn. The session then reads the rest of that turn itself ("settles"
  * it); otherwise the next send would take the old turn's tail and `done` as
- * its own and end without running the new message.
+ * its own and end without running the new message. For the same reason the
+ * iterator never has two readers at once: a send does not start until the
+ * earlier turn's reader (its own consumer, or the settlement) has finished,
+ * however long that takes (#6142). How long the send itself waits is bounded
+ * separately, see turn-stream-runner.await-clear.ts.
  *
  * History: the "ESC, send a message, it looks sent but nothing runs, then
  * replies are one message behind" report (session 830f0aa1, 2026-11-13: the
@@ -165,7 +169,8 @@ export interface ProviderTurnHooks {
   recordSyntheticDone: (turn: OpenTurn) => void;
   /**
    * Optional trace sink for `session_phase` observability events (R1.7).
-   * When present, `drain_timeout` is emitted on force-end and `settle_error`
+   * When present, `drain_timeout` is emitted when a send's wait behind an
+   * earlier turn runs out of time and `settle_error`
    * is emitted when settlement catches a provider error. Absent in tests that
    * do not wire a trace writer.
    */
@@ -223,18 +228,24 @@ export class ProviderTurns {
   }
 
   /**
-   * Resolve once the session is initialized and no provider turn is in
-   * flight, or as soon as `send` is cancelled; the caller checks
-   * `send.cancelled`. Rejects only if `init` rejects before either.
+   * Wait until the session is initialized and no provider turn is in flight,
+   * or `send` is cancelled; both resolve true and the caller checks
+   * `send.cancelled`. Resolves false when a turn is still in flight `waitMs`
+   * after initialization: the send must not start then, because that turn is
+   * still being read. Rejects only if `init` rejects before either.
    */
-  async untilClear(send: PendingSend, init: Promise<void> | null): Promise<void> {
-    const clear = (async (): Promise<void> => {
+  async untilClear(
+    send: PendingSend,
+    init: Promise<void> | null,
+    waitMs: number = SETTLE_DRAIN_TIMEOUT_MS,
+  ): Promise<boolean> {
+    const clear = (async (): Promise<boolean> => {
       if (init) await init;
-      await this.drain();
+      return this.drain(send, waitMs);
     })();
-    // A cancelled send stops waiting, but the drain it started keeps going.
+    // A cancelled send stops waiting, but the settlement it started keeps going.
     clear.catch(() => {});
-    await Promise.race([clear, send.whenCancelled]);
+    return Promise.race([clear, send.whenCancelled.then(() => true)]);
   }
 
   /** Drop a send that will not start a turn (cancelled, or its wait threw). */
@@ -297,11 +308,13 @@ export class ProviderTurns {
    * The consumer stopped reading `turn` before its terminal event. A turn that
    * was already interrupted is stopping, so the session reads the rest right
    * away, normally before the user has typed the next message. One nobody
-   * interrupted stays parked; the next send stops it and reads it out.
+   * interrupted stays parked until a send needs the provider: that send, or
+   * the one already waiting, stops it and reads it out.
    */
   abandon(turn: OpenTurn): void {
     turn.abandoned = true;
-    if (turn.interrupted) void this.settle(turn);
+    const sendWaiting = this.pending !== null && !this.pending.cancelled;
+    if (turn.interrupted || sendWaiting) void this.settle(turn);
   }
 
   /**
@@ -351,39 +364,30 @@ export class ProviderTurns {
 
   /**
    * Wait until no provider turn is in flight, reading out abandoned ones.
+   * Resolves false when one is still in flight after `waitMs`.
    *
-   * Each iteration races `turn.ended` against {@link SETTLE_DRAIN_TIMEOUT_MS}
-   * so a provider that never yields a terminal after interrupt cannot block
-   * every later send forever (R1.11, Refs #5174). On timeout the stuck turn
-   * is force-ended via `endTurn`, which resolves `turn.ended` and unblocks
-   * any send waiting behind it. The settlement loop (`settle`) keeps running
-   * in the background and will eventually call `endTurn` itself — the extra
-   * call is a no-op because `endTurn` guards on `this.open === turn`.
+   * Invariant: a timeout never ends the turn. An abandoned turn that is
+   * settling still has a reader, so releasing the send would put a second
+   * reader on the shared iterator (#6142). The timeout only lets the caller
+   * stop waiting (R1.11, Refs #5174).
    */
-  private async drain(): Promise<void> {
+  private async drain(send: PendingSend, waitMs: number): Promise<boolean> {
+    const deadline = Date.now() + waitMs;
     for (let turn = this.open; turn !== null; turn = this.open) {
       if (turn.abandoned && !turn.settling) void this.settle(turn);
-      await raceWithDrainTimeout(turn.ended, SETTLE_DRAIN_TIMEOUT_MS);
-      // If an ABANDONED turn is still open after the timeout, record its done
-      // and force-end it so the waiting send is not blocked indefinitely (the
-      // settlement continues in the background and the second endTurn call is
-      // a no-op). Non-abandoned turns with a live reader are NOT force-ended:
-      // they are legitimately waiting and would suffer shared-iterator crossover
-      // if two readers pulled from the same iterator concurrently.
-      if (this.open === turn && turn.abandoned) {
-        debugLog(
-          `AgentSession: drain timed out after ${SETTLE_DRAIN_TIMEOUT_MS}ms waiting for an abandoned turn to end; force-ending it`,
-        );
-        // R1.7 (#5174): emit a trace event so a send stuck behind a provider
-        // is visible in the witness layer rather than going silent.
-        void emitSessionPhase(this.hooks.traceWriter, {
-          phase: 'drain_timeout',
-          durationMs: SETTLE_DRAIN_TIMEOUT_MS,
-        });
-        this.recordDone(turn);
-        this.endTurn(turn);
+      const remainingMs = deadline - Date.now();
+      if (remainingMs > 0) {
+        await raceWithDrainTimeout(turn.ended, remainingMs);
+        continue;
       }
+      if (send.cancelled) return true;
+      debugLog(`AgentSession: a send waited ${waitMs}ms behind a turn that is still in flight`);
+      // R1.7 (#5174): make a send stuck behind a provider turn visible in the
+      // witness layer rather than going silent.
+      void emitSessionPhase(this.hooks.traceWriter, { phase: 'drain_timeout', durationMs: waitMs });
+      return false;
     }
+    return true;
   }
 
   private recordDone(turn: OpenTurn): void {

@@ -61,11 +61,13 @@ export interface QueuedTask {
   /**
    * Resume context (#1416): present only on answered-handoff resume tasks.
    * `originalTaskId` is the overlap identity of the resumed run; `cwd` and
-   * `notifyChat` are the originating task's. See handoff-resume-context.ts.
+   * `notifyChat` are the originating task's; `questionId` is the answered
+   * question. See handoff-resume-context.ts.
    */
   originalTaskId?: string;
   cwd?: string;
   notifyChat?: number | string;
+  questionId?: string;
 }
 
 export interface EnqueueOptions extends HandoffResumeContext {

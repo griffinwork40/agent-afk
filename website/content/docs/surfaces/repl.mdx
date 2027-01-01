@@ -116,6 +116,8 @@ Use `/sh` to inspect user-started shell jobs. `--no-shell-passthrough` or `AFK_S
 
 **Esc** soft-stops the active turn and keeps completed work. The progress banner changes to `stopping…` while teardown finishes, which can take time when child work is active. A second Esc does not restart cancellation. This stop behavior also applies to OpenAI-compatible streaming sessions.
 
+A message you send while the previous turn is still stopping starts when that turn ends. After 5 seconds AFK tells you that the message is waiting. After 60 seconds it reports an error and does not send the message, so you can send it again.
+
 **Ctrl+C** during a normal TUI turn opens an interrupt picker:
 
 | Choice | Result |

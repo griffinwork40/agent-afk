@@ -28,6 +28,13 @@ export function seededBudgetCost(accounting: AccountingAccumulator): number {
 }
 
 /**
+ * Fraction of `maxBudgetUsd` at which the 80% budget warning fires.
+ * Shared between `stream-consumer.turn-handlers.ts` (enforcement gate) and
+ * any caller that needs to reason about the threshold numerically.
+ */
+export const BUDGET_WARN_THRESHOLD = 0.8;
+
+/**
  * Emit a one-line `console.warn` when the running cost first crosses the 80%
  * warning threshold. Used as the default `warnBudget` callback wired by
  * `buildBudgetTransformDeps` when `config.maxBudgetUsd` is set and no
