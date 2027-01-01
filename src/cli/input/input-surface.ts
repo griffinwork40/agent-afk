@@ -84,6 +84,14 @@ export interface InputSurfaceOptions {
    * scrollback survives the persistent sub-region.
    */
   statusLine?: InputSurfaceStatusLine;
+  /**
+   * Opt-in mouse click-to-position navigation (sourced from
+   * `interactive.mouseNav` in afk.config.json). When true, left-clicking
+   * in the input area moves the cursor to the clicked grapheme position.
+   * Default: false. See `ReadWithAutocompleteOpts.mouseNav` for the full
+   * tradeoff note.
+   */
+  mouseNav?: boolean;
 }
 
 export interface InputSurfaceReadOpts {
@@ -235,6 +243,8 @@ export class InputSurface {
   readonly autocompleteState: AutocompleteState;
   private readonly rl: ReadlineInterface;
   private readonly statusLine: InputSurfaceStatusLine | undefined;
+  /** Whether mouse click-to-position is enabled for this surface. */
+  private readonly mouseNav: boolean;
 
   /**
    * Persistent compositor — armed once at REPL startup, disarmed at
@@ -346,6 +356,7 @@ export class InputSurface {
     this.rl = opts.rl;
     this.history = opts.history;
     this.statusLine = opts.statusLine;
+    this.mouseNav = opts.mouseNav === true;
     // One AutocompleteState per surface — shared by between-turn reads
     // (this.readLine) and agent-turn renders (TerminalCompositor, via
     // the refs handed to StreamRenderer through toRunTurnRefs).
@@ -695,6 +706,7 @@ export class InputSurface {
       history: this.history,
       autocompleteState: this.autocompleteState,
       ...(this.statusLine ? { statusLine: this.statusLine } : {}),
+      ...(this.mouseNav ? { mouseNav: true } : {}),
     });
   }
 

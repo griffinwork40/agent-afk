@@ -69,6 +69,9 @@ export function parseInteractiveBlock(
   if (typeof raw.liveNarration === 'boolean') {
     interactive.liveNarration = raw.liveNarration;
   }
+  if (typeof raw.mouseNav === 'boolean') {
+    interactive.mouseNav = raw.mouseNav;
+  }
   // Display-only enum; silently ignore anything outside the allowlist
   // rather than throwing — a stray value shouldn't fail config load.
   if (

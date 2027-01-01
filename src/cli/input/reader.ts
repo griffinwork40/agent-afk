@@ -55,7 +55,7 @@ export async function readWithAutocompleteTty(
   const compositorArmed = opts.compositor?.isArmed() ?? false;
   const rawMode = compositorArmed
     ? { restore: () => {} }
-    : enterRawMode(stdin, stdout);
+    : enterRawMode(stdin, stdout, { enableMouse: opts.mouseNav === true });
 
   // Stdin claim: acquire here so the single-consumer stdin invariant is
   // structurally enforced (see src/cli/input/stdin-claim.ts). Skip when the
@@ -152,6 +152,7 @@ export async function readWithAutocompleteTty(
           repaintCtx,
           callbacks: { onSubmit, onAbort, onEof },
           pasteWindowMs: PASTE_WINDOW_MS,
+          mouseNav: opts.mouseNav === true,
         }, repaint, schedulePaint, applySelection);
       };
 

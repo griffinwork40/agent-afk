@@ -833,6 +833,11 @@
     },
     {
       "kind": "config",
+      "name": "interactive.mouseNav",
+      "source": "src/config/settable-keys.ts"
+    },
+    {
+      "kind": "config",
       "name": "interactive.suggestGhost",
       "source": "src/config/settable-keys.ts"
     },

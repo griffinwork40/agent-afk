@@ -467,4 +467,20 @@ export const InputCore = {
     if (next === state) return { moved: false };
     return { moved: true, state: next };
   },
+
+  /**
+   * Move the cursor to the grapheme boundary nearest to `targetIdx` (a UTF-16
+   * index). Snaps to the start of any multi-code-unit grapheme that `targetIdx`
+   * falls inside. Used by the mouse-click handler to map a terminal column
+   * offset → buffer cursor position.
+   */
+  moveTo(state: InputCoreState, targetIdx: number): InputCoreState {
+    const clamped = clampIndex(targetIdx, state.buffer.length);
+    // Snap to the nearest grapheme boundary at or before `clamped`.
+    const boundaries = graphemeBoundaries(state.buffer);
+    const snapped = boundaries.has(clamped)
+      ? clamped
+      : previousGraphemeIndex(state.buffer, clamped);
+    return moveCursor(state, snapped);
+  },
 } as const;
