@@ -8,6 +8,7 @@ import { WITNESS_MAX_AGE_DAYS_DEFAULT, resolveWitnessRetentionMs } from '../../w
 import type { BrowserProvider } from '../../../browser/provider.js';
 import type { ScreenshotResult } from '../../../browser/types.js';
 import * as artifactStore from '../../artifact-registry/store.js';
+import * as traceEmit from '../../trace/emit.js';
 
 const EXPECTED_SCREENSHOT_TTL = `ttl:${WITNESS_MAX_AGE_DAYS_DEFAULT * 24 * 60 * 60 * 1000}`;
 
@@ -429,6 +430,36 @@ describe('browser_screenshot handler — artifact auto-registration (#1415)', ()
       if (original === undefined) delete process.env[key];
       else process.env[key] = original;
     }
+  });
+
+  it('includes screenshotArtifactId in the browser_event trace payload (#6195)', async () => {
+    const artifactId = 'art_aabbccdd11223344556677889900aabb';
+    const putSpy = vi.spyOn(artifactStore, 'artifactPut').mockResolvedValue({
+      id: artifactId,
+      uri: '/some/store/aabb.png',
+      media_type: 'image/png',
+      hash: 'aabbccdd11223344556677889900aabb11223344556677889900aabbccdd1122',
+      size: 42000,
+      producer: { tool_name: 'browser_screenshot' },
+      inputs: [],
+      tags: {},
+      created_at: Date.now(),
+      retention: EXPECTED_SCREENSHOT_TTL,
+    });
+
+    const emitSpy = vi.spyOn(traceEmit, 'emitBrowserEvent');
+
+    const provider = makeProvider();
+    const handler = createBrowserScreenshotHandler({ getBrowserProvider: vi.fn().mockResolvedValue(provider) });
+    await handler({}, makeSignal());
+
+    expect(emitSpy).toHaveBeenCalledWith(
+      undefined,
+      expect.objectContaining({ screenshotArtifactId: artifactId }),
+    );
+
+    putSpy.mockRestore();
+    emitSpy.mockRestore();
   });
 
   it('resolves fractional overrides to a whole number of at least 1 ms', () => {

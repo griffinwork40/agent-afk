@@ -60,6 +60,10 @@ describe('OpenAICompatibleQuery — a failed turn releases its in-flight state',
     expect(conversation.rewound).toBe(true);
     const compacted = await q.compact();
     expect(compacted.reason).not.toBe('turn-in-flight');
+    // Positive: the in-flight guard was cleared and history has only one user
+    // turn, so compact() reaches runCompactionCore which returns history-too-short
+    // (fewer than keepLastN=2 fresh user turns to establish a boundary).
+    expect(compacted.reason).toBe('history-too-short');
 
     q.close();
     await iter.return?.(undefined);

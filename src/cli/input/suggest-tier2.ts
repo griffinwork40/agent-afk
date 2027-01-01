@@ -192,7 +192,6 @@ export function createTier2Runner(deps: Tier2Deps): Tier2Runner {
           model,
           maxTokens: LLM_MAX_TOKENS,
           signal: controller.signal,
-          baseUrl: ctx.baseUrl,
         }).then((raw) => ({ ok: true as const, raw })),
         abortPromise.then(() => ({ ok: false as const })),
       ]);

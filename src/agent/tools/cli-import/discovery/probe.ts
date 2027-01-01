@@ -20,7 +20,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { killProcessGroup } from '../../../../utils/kill-process-group.js';
-import { debugLog } from '../../../../utils/debug.js';
+import { isDebugEnabled } from '../../../../utils/debug.js';
 import { PROBE_ENV, sanitizeText } from './grammar.js';
 import type { ProbeRecord } from './types.js';
 
@@ -44,7 +44,7 @@ export async function runProbe(req: ProbeRequest): Promise<ProbeRecord> {
     // Best-effort: on Windows a surviving descendant (taskkill /T is async) can hold the cwd (EBUSY).
     // A leaked empty temp dir must not turn a settled probe into a rejected one.
     await rm(cwd, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch((err: unknown) => {
-      debugLog('[probe] temp-dir cleanup failed for', cwd, '—', err);
+      if (isDebugEnabled()) console.error('[probe] temp-dir cleanup failed for', cwd, '—', err);
     });
   }
 }
@@ -68,6 +68,9 @@ function spawnBounded(req: ProbeRequest, cwd: string): Promise<ProbeRecord> {
       // Destroy pipes so lingering descriptors don't hold the event loop.
       child.stdout?.destroy();
       child.stderr?.destroy();
+      // sanitizeText takes a character limit. We pass maxOutputBytes here: for
+      // ASCII-dominant CLI help text the byte count is a safe proxy for the char
+      // count, and the byte cap already stopped accumulation above this value.
       const stdout = sanitizeText(Buffer.concat(chunks).toString('utf8'), req.maxOutputBytes);
       resolve({ argv: [...req.argv], exitCode, timedOut, truncated, bytes, stdout });
     };

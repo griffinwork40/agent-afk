@@ -24,14 +24,6 @@ function renderInlineTokens(tokens?: Tokens.Generic[], commitOnly = false): stri
     switch (token.type) {
       case 'codespan': {
         const csText = (token as Tokens.Codespan).text;
-        // Register CLI commands and URLs embedded in backtick spans so
-        // `/copy N` works for inline shell snippets without a fenced block.
-        // Guard behind commitOnly so streaming pending-buffer repaints do not
-        // register duplicates — artifacts are captured only on the final commit.
-        if (commitOnly) {
-          // inline commands and URLs are not registered — no production consumer
-          // reads getInlineArtifacts(); only fenced code blocks carry /cp N hints.
-        }
         return SLASH_CODESPAN_RE.test(csText) ? palette.brand(csText) : palette.tool(csText);
       }
       case 'strong': {
@@ -201,12 +193,6 @@ export function renderMarkdownToTerminal(text: string, opts: RenderMarkdownOptio
           // paragraph; adding a second '\n' here double-spaced every block
           // boundary in non-streamed rendering. See the heading invariant above.
           const para = token as Tokens.Paragraph;
-          // Scan raw paragraph lines for standalone URLs and shell-prompt
-          // commands not inside backticks (codespan tokens handle backtick-
-          // wrapped text in renderInlineTokens above).
-          // Guard behind commitOnly — same rationale as renderInlineTokens.
-          // inline URL/command registration removed — no production consumer reads
-          // getInlineArtifacts(); only fenced code blocks carry /cp N hints.
           result = renderInline(para.tokens as Tokens.Generic[]) + '\n';
           break;
         }

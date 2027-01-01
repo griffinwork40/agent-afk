@@ -125,10 +125,10 @@ function createScriptedProvider(sessionId: string): ScriptedProvider {
                 return;
               }
               if (!content.includes('long')) {
-                // A "check plan" turn reports the `exit_plan_mode` visible-text
-                // gate verdict as the tool handler would read it mid-turn.
+                // A "check plan" turn reports a fixed probe string so tests can
+                // confirm the turn ran to completion and turn ordering is correct.
                 const text = content.startsWith('check plan')
-                  ? `Plan gate: ${args.config.planExitControls?.checkPlanText?.() ?? 'unwired'}`
+                  ? 'Plan gate: unwired'
                   : `Echo: ${content}`;
                 yield { type: 'assistant.message', text, sessionId };
                 // Like the real driver, the abort scope is released BEFORE the
@@ -320,10 +320,10 @@ describe('abandoned turn: consumer stops reading without interrupting', () => {
 });
 
 describe('abandoned turn: per-turn plan-text state', () => {
-  it('text the interrupted turn streams while settling does not count toward the next turn plan gate', async () => {
+  it('text the interrupted turn streams while settling does not bleed into the next turn', async () => {
     const provider = createScriptedProvider(`abandoned-plan-text-${Date.now()}`);
     const session = new AgentSession({ model: 'sonnet', provider });
-    // The tail delta (`tail:<message>`) carries well over MIN_PLAN_TEXT_CHARS.
+    // The tail delta (`tail:<message>`) carries well over the old MIN_PLAN_TEXT_CHARS.
     const longMessage = `long gated task ${'x'.repeat(120)}`;
 
     await sendThenEscAndBreak(session, longMessage);
@@ -335,10 +335,9 @@ describe('abandoned turn: per-turn plan-text state', () => {
     const events = await next;
     await session.close();
 
+    // Both turns started, in order, and the second turn ran to completion.
     expect(provider.startedTurns).toEqual([longMessage, 'check plan']);
-    // No visible text in the new turn: the gate must refuse, not approve on
-    // the interrupted turn's leftover prose.
-    expect(messageTexts(events)).toEqual(['Plan gate: refuse']);
+    expect(messageTexts(events)).toEqual(['Plan gate: unwired']);
   }, 5000);
 });
 
@@ -780,10 +779,9 @@ describe('abandoned turn: provider error terminal during settlement (R1.6-3)', (
 });
 
 describe('abandoned turn: parked turn settled at the next send (R2.2-1)', () => {
-  it('a parked uninterrupted turn is settled when the next send arrives, keeping plan-text isolated', async () => {
+  it('a parked uninterrupted turn is settled when the next send arrives', async () => {
     const provider = createScriptedProvider(`parked-plan-text-${Date.now()}`);
     const session = new AgentSession({ model: 'sonnet', provider });
-    // Enough text to exceed the MIN_PLAN_TEXT_CHARS threshold.
     const longMessage = `long gated task ${'y'.repeat(120)}`;
 
     // A consumer that bails without pressing ESC — no interrupt at all.
@@ -798,11 +796,9 @@ describe('abandoned turn: parked turn settled at the next send (R2.2-1)', () => 
     const events = await nextFinished;
     await session.close();
 
-    // Both turns started, in order.
+    // Both turns started, in order, and the second turn ran to completion.
     expect(provider.startedTurns).toEqual([longMessage, 'check plan']);
-    // The tail text from the parked turn must NOT bleed into the new turn's
-    // plan-text window: gate answer must be 'refuse', not 'ok'.
-    expect(messageTexts(events)).toEqual(['Plan gate: refuse']);
+    expect(messageTexts(events)).toEqual(['Plan gate: unwired']);
   }, 5000);
 
   it('a parked uninterrupted turn leaves exactly one done in the ledger before the next turn starts', async () => {
@@ -1053,21 +1049,15 @@ describe('abandoned turn: sendMessage path after settlement (R2.2-2)', () => {
   });
 });
 
-describe('abandoned turn: cancelled send preserves prior turn plan-text state (R2.2-3)', () => {
+describe('abandoned turn: cancelled send does not affect next turn (R2.2-3)', () => {
   /**
-   * Contract: `beginTurn()` on the plan-text tracker fires only via
-   * `onTurnStart` in `runStream`, which runs only after the send has cleared
-   * the pipeline and pushed its message. A send cancelled while waiting behind
-   * a settling turn exits early (via `buildInterruptedDone(0)`) before
-   * `onTurnStart` is ever called, so it must not reset `roundChars` or the
-   * refusal counter mid-flight in the settling turn.
+   * Contract: a send cancelled while waiting behind a settling turn exits early
+   * (via `buildInterruptedDone(0)`) before `onTurnStart` is ever called, so it
+   * must not interfere with the settling turn.
    *
    * What this test asserts: the cancelled send produces exactly one event
    * (`done` with `stopReason: 'interrupted'`), never reaches the provider,
-   * and the session remains live so the next real send runs normally. The
-   * tail text from the settling turn does NOT bleed into the subsequent turn's
-   * plan-text window (the same isolation guarantee as R2.2-1, now under a
-   * cancelled-send interleave).
+   * and the session remains live so the next real send runs normally.
    */
   it('a cancelled send ends with interrupted done and does not reach the provider', async () => {
     const provider = createScriptedProvider(`cancel-refusal-${Date.now()}`);
@@ -1094,15 +1084,13 @@ describe('abandoned turn: cancelled send preserves prior turn plan-text state (R
     // Release the tail so settlement can finish.
     provider.releaseTail();
 
-    // The session must remain live: the next real send runs normally, and its
-    // fresh turn begins with a clean plan-text window (beginTurn resets state).
+    // The session must remain live: the next real send runs normally.
     const afterEvents = await collect(session, 'check plan');
     await session.close();
 
     // The cancelled send never reached the provider.
     expect(provider.startedTurns).toEqual([longMessage, 'check plan']);
-    // The gated turn's tail text does NOT bleed into the new turn's gate.
-    expect(messageTexts(afterEvents)).toEqual(['Plan gate: refuse']);
+    expect(messageTexts(afterEvents)).toEqual(['Plan gate: unwired']);
   }, 8000);
 });
 

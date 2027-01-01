@@ -12,6 +12,7 @@ import {
   noteAutoCompactAttempt,
 } from './auto-compact.js';
 import { maybeAutoCompact } from '../anthropic-direct/query-turn-driver.auto-compact.js';
+import { AbortCoordinator } from './abort-coordinator.js';
 import type { TurnDriverContext } from '../anthropic-direct/query-turn-driver.js';
 
 const LIMIT = 200_000;
@@ -71,6 +72,7 @@ describe('maybeAutoCompact (anthropic-direct) cooldown', () => {
     const ctx = {
       state,
       initSessionId: 's',
+      abort: new AbortCoordinator(),
       compact: async () => { calls++; return { compacted, messagesBefore: 4, messagesAfter: 2 }; },
     } as unknown as TurnDriverContext;
     const turn = async (tokens: number) => {

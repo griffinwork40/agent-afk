@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { webProviderWiring } from './session-owner.provider.js';
 import { FastModeController } from '../agent/fast-mode.js';
 import { OpenAICompatibleProvider } from '../agent/providers/index.js';
+import { XaiProvider } from '../agent/providers/xai/index.js';
 import type { WiredExecutors } from '../agent/session/wire-executors.js';
 import type { McpManager } from '../agent/mcp/index.js';
 import type { WorkspaceStore } from '../agent/workspace/index.js';
@@ -70,5 +71,21 @@ describe('web fallback provider wiring', () => {
     const wiring = webProviderWiring(options());
     expect(wiring.provider.name).toBe('anthropic');
     expect(wiring.providerFactory).toBeUndefined();
+  });
+
+  it('wraps an xAI fallback in SeededGrantsProvider and seeds grants after query', () => {
+    // Exercise the XaiProvider construction path and confirm SeededGrantsProvider
+    // seeds grants in the same query→seed order as the OpenAI-compatible path.
+    const order: string[] = [];
+    const inner = {};
+    vi.spyOn(XaiProvider.prototype, 'query').mockImplementation(() => { order.push('query'); return inner as never; });
+    mocks.seed.mockImplementation(() => { order.push('seed'); });
+    const provider = webProviderWiring(options()).providerFactory?.('grok-3');
+    // The wrapper exposes the inner provider's name.
+    expect(provider?.name).toBe('xai');
+    expect(mocks.seed).not.toHaveBeenCalled();
+    expect(provider?.query({ config: { model: 'grok-3', cwd: path.join(os.tmpdir(), 'workspace') }, prompt: (async function* () {})() })).toBe(inner);
+    expect(order).toEqual(['query', 'seed']);
+    expect(mocks.seed).toHaveBeenCalledWith(provider);
   });
 });

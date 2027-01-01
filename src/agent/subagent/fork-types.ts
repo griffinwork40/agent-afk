@@ -177,7 +177,7 @@ export interface ForkSubagentOptions<T = unknown> {
    * provider would silently override the phase-restricted one, which
    * is the exact failure mode this option exists to prevent.
    *
-   * See `src/agent/tools/nesting.ts buildPhaseRestrictedProvider` for
+   * See `src/agent/tools/nesting.restricted-providers.ts buildPhaseRestrictedProvider` for
    * the construction and `src/agent/tool-category.ts READ_ONLY_PHASE_TOOLS`
    * for the canonical allowlist.
    */

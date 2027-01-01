@@ -162,7 +162,6 @@ export function createLiveNarrator(opts: LiveNarratorOptions): LiveNarrator {
           model,
           maxTokens: NARRATE_MAX_TOKENS,
           signal: ctl.signal,
-          ...(session.baseUrl ? { baseUrl: session.baseUrl } : {}),
         }).then((raw) => ({ ok: true as const, raw })),
         aborted,
       ]);

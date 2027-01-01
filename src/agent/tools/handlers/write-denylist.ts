@@ -1,9 +1,19 @@
 /**
  * Shared write-denylist utilities for file-writing tool handlers.
  *
- * File-writing tools (write_file, edit_file, patch_apply, image_generate,
- * image_edit) and the bash sandbox all enforce the same denylist. This module
- * is the single source of truth so every consumer stays in sync automatically.
+ * The following consumers all enforce the same denylist via this module:
+ *   - write_file, edit_file, patch_apply, image_generate, image_edit
+ *     (tool handlers under `src/agent/tools/handlers/`)
+ *   - bash sandbox (`bash-sandbox.paths.ts` via `getUnresolvedWriteDenylist`)
+ *   - symlink re-check after `resolveAndContain` (`_cwd-utils.ts`)
+ *   - file-checkpoint write gate (`file-checkpoint/write-policy.ts`)
+ *   - file-checkpoint rewind (`file-checkpoint/rewind-files.ts`)
+ *   - bash risk classifier (`risk-classifier.paths.ts`)
+ *
+ * This module is the single source of truth so every consumer stays in sync
+ * automatically. Case-insensitive filesystems are handled via `pathIsWithin`
+ * from `fs-case.ts`, which falls back to a case-folded string comparison when
+ * the filesystem probe reports case-insensitivity.
  *
  * Symlink safety: `path.resolve` normalises `.`/`..` segments but does NOT
  * dereference symlinks — a symlink `~/link → ~/.aws` would bypass a denylist

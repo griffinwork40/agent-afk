@@ -148,6 +148,31 @@ Notification facts are separate:
 
 `afk schedule logs` and `get_schedule_history` return run rows only, not delivery rows. Inspect the telemetry JSONL and match `runId` to inspect delivery outcomes. Old rows without these additive fields still load; the legacy `notifySent` marker is not delivery confirmation.
 
+## Consecutive missed or skipped slots
+
+When a task accumulates 2 or more consecutive skipped slots that represent unexpected missed work, the daemon sends one Telegram alert (subject to `notifyOn`). Later slots in the same streak do not repeat it.
+
+The streak resets when a run actually starts, after every check that can still stop it. A slot that is skipped for budget, or that fails because its `cwd` is missing, does not reset it. Slots skipped while a run is in progress still count after that run finishes.
+
+Overlap and budget skips have their own alerts. If one of those has already been sent for the task during the streak, the missed-slot alert is not sent as well. A missed-slot alert does not hold back a later budget alert, which covers the whole subscription. A budget alert names only the first task it skips, so another task skipped twice in a row gets its own missed-slot alert.
+
+**Counts toward the streak** (unexpected missed work):
+- `missed` — slot fired while the daemon was not running (backfilled on startup by `backfillMissedSlots`)
+- `overlap` — previous run still in-flight when the next tick fires
+- `budget-over` — subscription budget gate blocked the tick
+- `disabled` — task was unregistered between the cron callback and the run
+
+**Does not count** (by-design skips):
+- `not-yet` — `runAt` one-shot has not been reached; expected polling noise
+- `expired` — task has passed its `expiresAt` deadline; it is auto-disabled
+- `malformed` — stored `runAt`/`expiresAt` is not a valid ISO 8601 string; fix `schedules.json`
+- `cooldown` — sessionstart cooldown gate; normal rate-limiting
+- `telemetry-unwritable` — telemetry file is not writable; a separate alert is already sent
+
+**Restart behaviour:** the streak counter is process-local. A daemon restart resets the in-process count. If `backfillMissedSlots` writes ≥ 2 `missed` rows on startup, they are counted before the first tick fires, so a startup backfill of many missed slots yields exactly one alert per task — never a flood.
+
+`notifyOn: "never"` suppresses missed-slot alerts entirely without hiding the `skipped` rows in telemetry. The separate overlap and budget alerts are still sent. `notifyOn: "always"` also sends its usual completion notice for each `missed` or `disabled` row.
+
 ## Pause, resume, or remove a schedule
 
 Use the ID from `afk schedule list` with `afk schedule disable`, `afk schedule enable`, or `afk schedule remove`. Disabling preserves the configuration and history. Removing deletes the saved configuration. See the [CLI reference](/reference/cli) for command arguments.

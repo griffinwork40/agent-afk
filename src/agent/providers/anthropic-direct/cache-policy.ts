@@ -132,16 +132,19 @@ export function getMessagesTtl(isForkedChild: boolean): '5m' | '1h' {
  *
  * Identical to {@link getMessagesTtl} except when ALL of the following hold:
  *  - the session is a forked child (`isForkedChild = true`),
- *  - no `AFK_PROMPT_CACHE_TTL` override is set,
- *  - `lastRequestStartedAt` is provided (an earlier request of this turn was
- *    sent, so a `'5m'` messages entry was written at roughly that time), and
- *  - the wall-clock gap since then is at least
- *    {@link LONG_INTER_ROUND_THRESHOLD_MS} (≈ 4m 50s).
+ *  - `lastRequestStartedAt` is provided and the wall-clock gap since then is
+ *    at least {@link LONG_INTER_ROUND_THRESHOLD_MS} (≈ 4m 50s), AND
+ *  - `getMessagesTtl` returned `'5m'` (i.e. no operator override pins it to
+ *    `'1h'`, and this IS a forked child).
  *
  * In that case the result is upgraded to {@link getCacheTtl} (`'1h'`): the
  * previous `'5m'` entry has likely expired, so this request rewrites the prefix
  * at full write cost anyway, and the longer TTL keeps it alive for the rest of
  * the run. See issue #5415.
+ *
+ * Note: when `AFK_PROMPT_CACHE_TTL='5m'`, `getMessagesTtl` already returns
+ * `'5m'` AND `getCacheTtl()` also returns `'5m'`, so the gap branch returns
+ * `'5m'` unchanged — no separate guard is needed.
  *
  * Invariant: the result never exceeds `getCacheTtl()` — the upgrade returns
  * `getCacheTtl()` itself, and every other `'1h'` path is `getMessagesTtl`'s.
@@ -156,9 +159,10 @@ export function getEffectiveMessagesTtl(
   lastRequestStartedAt?: number,
 ): '5m' | '1h' {
   const base = getMessagesTtl(isForkedChild);
-  // Already at the long tier, or the operator pinned the TTL explicitly — the
-  // override wins in every context, so never upgrade past it.
-  if (base === '1h' || env.AFK_PROMPT_CACHE_TTL === '5m') return base;
+  // base === '1h' covers: top-level sessions, AFK_PROMPT_CACHE_TTL='1h'.
+  // base === '5m' with AFK_PROMPT_CACHE_TTL='5m': getCacheTtl() also returns
+  // '5m', so the gap branch below is a no-op — no separate guard needed.
+  if (base === '1h') return base;
   if (
     lastRequestStartedAt !== undefined &&
     Date.now() - lastRequestStartedAt >= LONG_INTER_ROUND_THRESHOLD_MS

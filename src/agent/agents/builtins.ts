@@ -196,7 +196,7 @@ export function builtinAgents(): Map<string, RegisteredAgent> {
         // role in the system (READ_ONLY_PHASE_TOOLS, mint's spec/research/plan
         // phases) and by RECON_ALLOWED_TOOLS, so withholding it from a read-only
         // research agent was incoherent rather than protective — the same
-        // argument CHILD_ALLOWED_TOOLS already makes at nesting.ts:124-131.
+        // argument CHILD_ALLOWED_TOOLS already makes at nesting.allowlists.ts.
         // Note `memory_update`/`procedure_write` are deliberately NOT granted:
         // those mutate, and target:"hot" reaches every future session's prompt.
         // `git_read` is added by `researchAgentRegistryGrants()` when

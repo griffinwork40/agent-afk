@@ -16,6 +16,7 @@ import type { AgentConfig } from '../../types/config-types.js';
 import { buildBeforeTurnEnd } from '../../session/agent-session.stop-hook-wiring.js';
 import { PersistentModeState } from '../../persistent/state.js';
 import { PERSISTENT_NUDGE_MARKER } from '../../persistent/continuation.js';
+import { createPersistentHandlers } from '../../persistent/tools.js';
 
 function seam(config: AgentConfig, context = () => 0) {
   return buildBeforeTurnEnd({
@@ -103,6 +104,62 @@ describe('anthropic-direct loop', () => {
   it('a queued user message suppresses the nudge', async () => {
     const r = await run(true, true);
     expect(r).toMatchObject({ nudges: 0, calls: 1 });
+  });
+});
+
+describe('anthropic-direct loop — production persistent_done tool path (#5771)', () => {
+  // Gap (b): the existing `run()` helper above passes a stub dispatcher that
+  // calls `state.markDone()` directly, bypassing the production handler.
+  // This case routes the `persistent_done` call through `createPersistentHandlers`
+  // so the actual tool handler (tools.ts:97-103) is exercised end-to-end.
+  //
+  // Turn flow:
+  //   Round 1: text stream ('working') → seam fires, done=undefined → nudge injected
+  //   Round 2: persistent_done tool_use → production handler marks done='complete'
+  //   Round 3: final text stream ('summary') → seam fires, done='complete' → no nudge, loop ends
+  it('persistent_done via production handler ends the turn after one nudge cycle', async () => {
+    const { config, state } = persistentConfig(true);
+
+    // Build a real handler map from the production factory.
+    const handlers = createPersistentHandlers(state);
+    const persistentDoneHandler = handlers.get('persistent_done')!;
+
+    // Three streams: text → persistent_done tool_use → final text
+    const streams = [
+      makeTextStream('working'),
+      makeToolUseStream('td1', 'persistent_done', '{"status":"complete","summary":"all done"}'),
+      makeTextStream('summary'),
+    ];
+    let i = 0;
+    const client = makeClient(() => fromArray(streams[i++]!));
+
+    // The dispatcher routes persistent_done calls through the real handler.
+    const dispatcher = makeDispatcher(async (call) => {
+      if (call.name === 'persistent_done') {
+        return persistentDoneHandler(call.input, new AbortController().signal);
+      }
+      return { content: 'ok' };
+    });
+
+    const messages: MessageParam[] = [{ role: 'user', content: 'go' }];
+    const events = await collect(runTurn({
+      client, messages, system: null, tools: null, toolDispatcher: dispatcher,
+      model: 'claude-sonnet-4-6', maxTokens: 1024, headers: {},
+      signal: new AbortController().signal, ctx, beforeTurnEnd: seam(config),
+    }));
+
+    // Three model requests: text, persistent_done tool_use, final text.
+    expect(i).toBe(3);
+    // The production handler set done='complete' on the state.
+    expect(state.turn()?.done?.status).toBe('complete');
+    // Exactly one nudge: round 1 ended without done, so the seam injected a
+    // continuation; round 3 ended with done set, so no second nudge appeared.
+    const nudges = messages.filter((m) => m.role === 'user' && isNudge(m.content)).length;
+    expect(nudges).toBe(1);
+    // The turn completed with exactly one terminal event.
+    expect(events.filter(e => e.type === 'turn.completed')).toHaveLength(1);
+    // continuations counter incremented exactly once (the nudge round).
+    expect(state.turn()?.continuations).toBe(1);
   });
 });
 

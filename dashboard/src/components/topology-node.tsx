@@ -174,13 +174,18 @@ export function TopologyNode({ node, depth = 0, isLast: _isLast = false }: Topol
   const [expanded, setExpanded] = useState<boolean>(node.isActive);
   // Tool nodes with a result (or a lazy-loadable one) can reveal their output.
   const hasToolOutput =
-    node.kind === 'tool' &&
+    // A failed agent call shows its error; a successful one shows its children.
+    (node.kind === 'tool' || node.status === 'error') &&
     ((node.output !== undefined && node.output.trim().length > 0) ||
       (node.sourceId !== undefined && node.outputUnavailable === true));
   const [outputOpen, setOutputOpen] = useState(false);
 
   const cwd = useContext(ToolSummaryCwd);
   const summary = toolSummary(node.label, node.preview ?? '', cwd);
+  // What went wrong, without having to open the output. Rows from older ledgers
+  // already carry it as their preview.
+  const firstLine = node.status === 'error' && !outputOpen ? node.output?.split('\n').find((line) => line.trim() !== '') : undefined;
+  const errorLine = firstLine !== node.preview ? firstLine : undefined;
   const hasChildren = node.children.length > 0;
   const isAgent = node.kind === 'agent';
 
@@ -200,7 +205,7 @@ export function TopologyNode({ node, depth = 0, isLast: _isLast = false }: Topol
         )}
         onClick={isRowInteractive ? () => {
           if (isCollapsible) setExpanded(e => !e);
-          else if (hasToolOutput) setOutputOpen(v => !v);
+          if (hasToolOutput) setOutputOpen(v => isCollapsible ? !expanded : !v);
         } : undefined}
         role={isRowInteractive ? 'button' : undefined}
         tabIndex={isRowInteractive ? 0 : undefined}
@@ -208,7 +213,7 @@ export function TopologyNode({ node, depth = 0, isLast: _isLast = false }: Topol
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             if (isCollapsible) setExpanded(v => !v);
-            else if (hasToolOutput) setOutputOpen(v => !v);
+            if (hasToolOutput) setOutputOpen(v => isCollapsible ? !expanded : !v);
           }
         } : undefined}
         aria-expanded={isCollapsible ? expanded : hasToolOutput ? outputOpen : undefined}
@@ -277,9 +282,10 @@ export function TopologyNode({ node, depth = 0, isLast: _isLast = false }: Topol
           </span>
         )}
         {summary && <span title={summary} className="min-w-0 basis-full pl-5 truncate font-mono text-xs text-foreground" data-tool-summary>{summary}</span>}
+        {errorLine && <span title={errorLine} className="min-w-0 basis-full truncate pl-5 font-mono text-xs text-status-failed">{errorLine}</span>}
       </div>
 
-      {/* ── Output (tool nodes) ─────────────────────────────── */}
+      {/* ── Output (tool nodes, failed agent calls) ─────────────────────────────── */}
       {hasToolOutput && outputOpen && (
         <div className="pl-5 mb-1">
           <div className="mt-0.5 rounded border border-border/50 bg-card px-2 py-1">

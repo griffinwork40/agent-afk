@@ -1,4 +1,5 @@
 import { HookBlockedError } from '../../../../utils/errors.js';
+import { debugLog } from '../../../../utils/debug.js';
 import { autoCompactLimitFor } from '../../../model-limits.js';
 import {
   autoCompactCooldownActive,
@@ -9,14 +10,25 @@ import {
   safeAutoCompactThresholdFor,
   shouldAutoCompact,
 } from '../../shared/auto-compact.js';
+import { runAnnouncedCompaction } from '../../shared/auto-compact.notice.js';
+import type { ProviderEvent } from '../../../provider.js';
 import { runCompactHistory, type CompactHandlerContext } from './compact-handler.js';
 import { resolveEffectiveMaxOutputTokens } from './model-params.js';
 import type { TurnDriverContext } from './turn-driver.js';
 
-/** Shared by the normal turn boundary and recovery of already-overflowing history. */
-export async function autoCompactIfNeeded(
+/**
+ * Shared by the normal turn boundary and recovery of already-overflowing history.
+ * Yields nothing when no compaction is attempted; otherwise one `started` and one
+ * `ended` compaction notice (see shared/auto-compact.notice.ts).
+ *
+ * Returns `aborted` when an interrupt landed anywhere in the pass, whatever the
+ * compaction itself reported: the caller must then drop the pending input.
+ *
+ * @internal Called only by `query.ts`. It is a generator: drive it with `yield*`.
+ */
+export async function* autoCompactIfNeeded(
   ctx: CompactHandlerContext & TurnDriverContext,
-): Promise<'aborted' | 'skipped' | 'compacted'> {
+): AsyncGenerator<ProviderEvent, 'aborted' | 'skipped' | 'compacted', void> {
   if (ctx.closed || !ctx.lastUsage || !ctx.abort.isIdle()) return 'skipped';
   const { config, auth } = ctx.opts;
   if (!config.autoCompact) return 'skipped';
@@ -38,6 +50,7 @@ export async function autoCompactIfNeeded(
 
   // Drain pending interrupts before invoking hooks, and release the slot before
   // runCompactHistory opens its own scope (including its idle check).
+  const abortMark = ctx.abort.requestCount;
   const hook = ctx.abort.begin();
   try {
     if (hook.signal.aborted) return 'aborted';
@@ -45,17 +58,29 @@ export async function autoCompactIfNeeded(
       { event: 'PreCompact', sessionId: ctx.initSessionId, trigger: 'auto' }, hook.signal,
     );
   } catch (err) {
-    if (hook.signal.aborted) return 'aborted';
-    if (!(err instanceof HookBlockedError)) throw err;
-    return 'skipped';
+    // An interrupted hook may throw or block; the accounting below decides.
+    if (!hook.signal.aborted) {
+      if (!(err instanceof HookBlockedError)) throw err;
+      return 'skipped';
+    }
   } finally {
     ctx.abort.clear(hook);
   }
-  if (ctx.closed || hook.signal.aborted) return 'aborted';
-  const result = await runCompactHistory(ctx, 'token_threshold');
-  if (result.reason === 'aborted') return 'aborted';
-  noteAutoCompactAttempt(ctx, result.compacted, used);
-  if (!result.compacted) return 'skipped';
-  ctx.lastUsage = null;
-  return 'compacted';
+  if (ctx.abort.takeRequestsSince(abortMark) || ctx.closed) return 'aborted';
+  const result = yield* runAnnouncedCompaction({
+    abort: ctx.abort,
+    sessionId: ctx.initSessionId,
+    trigger: 'token_threshold',
+    compact: () => runCompactHistory(ctx, 'token_threshold'),
+    onResult: (r) => {
+      if (r.reason === 'aborted') return;
+      noteAutoCompactAttempt(ctx, r.compacted, used);
+      if (r.compacted) ctx.lastUsage = null;
+      // Emit the skip reason so failures (e.g. 'summarization-failed: …') are
+      // traceable rather than silently swallowed (#5799 item 2).
+      else if (r.reason) debugLog(`[auto-compact] skipped: ${r.reason}`);
+    },
+  });
+  if (ctx.abort.takeRequestsSince(abortMark)) return 'aborted';
+  return result.compacted ? 'compacted' : 'skipped';
 }

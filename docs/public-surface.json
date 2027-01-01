@@ -1023,6 +1023,11 @@
     },
     {
       "kind": "env",
+      "name": "AFK_BASH_SANDBOX_NET",
+      "source": "src/config/env.sandbox.ts"
+    },
+    {
+      "kind": "env",
       "name": "AFK_BG_AUTO_DELIVER",
       "source": "src/config/env.daemon.ts"
     },
@@ -1095,6 +1100,11 @@
       "kind": "env",
       "name": "AFK_COMPANION_PRIMER",
       "source": "src/config/env.paths.ts"
+    },
+    {
+      "kind": "env",
+      "name": "AFK_CONNECT_ATTEMPT_TIMEOUT_MS",
+      "source": "src/config/env.model.ts"
     },
     {
       "kind": "env",

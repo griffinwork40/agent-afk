@@ -466,6 +466,107 @@ describe('drainQueue with document item', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Stale-claim drain: document queued while chat claimed, released before enqueue
+// ---------------------------------------------------------------------------
+
+describe('handleDocument: stale-claim drain', () => {
+  it('processes queued document immediately when chat is idle at enqueue time', async () => {
+    // Reproduces the race from issue #6144:
+    // 1. Another turn holds the chat slot → alreadyClaimed = true
+    // 2. handleDocumentMessage download runs (await)
+    // 3. The other turn ends and releases the claim during the download
+    // 4. Download finishes → old alreadyClaimed=true → item is enqueued
+    // BUG (pre-fix): nothing drains the queue → streamResponse never called
+    // FIXED: after enqueue, if the chat is no longer claimed, drainQueue fires
+    let streamCallCount = 0;
+    mockStreamResponse.mockImplementation(async () => { streamCallCount++; });
+
+    const session = makeSession('idle');
+    const bot = {
+      use: vi.fn(), command: vi.fn(), on: vi.fn(), action: vi.fn(), catch: vi.fn(),
+    } as unknown as import('telegraf').Telegraf;
+    const sessionManager = {
+      getSession: vi.fn(async () => session),
+      resetSession: vi.fn(async () => {}),
+    } as unknown as import('../session-manager.js').SessionManager;
+    const log = vi.fn();
+    const handler = new MessageHandler(bot, sessionManager, new Set<number>(), log);
+
+    // Grab the private reserveClaim/releaseClaim to simulate another turn holding the slot.
+    const h = handler as unknown as {
+      reserveClaim(k: string): void;
+      releaseClaim(k: string): void;
+    };
+
+    const chatId = 12345;
+    const key = String(chatId);
+
+    // External turn holds the slot so handleDocument sees alreadyClaimed=true.
+    h.reserveClaim(key);
+
+    // Release the external slot during the async download (getFileLink call)
+    // so that by the time handleDocument decides to enqueue, the chat is idle.
+    const { ctx, replies } = makeDocCtx({ caption: 'stale-claim test' });
+    const originalGetFileLink = (ctx.telegram.getFileLink as ReturnType<typeof vi.fn>);
+    originalGetFileLink.mockImplementation(async (_fileId: string) => {
+      // Release the external claim mid-download, simulating the other turn ending.
+      h.releaseClaim(key);
+      return new URL('https://api.telegram.org/file/bot-token/documents/file.md');
+    });
+
+    await handler.handleDocument(ctx);
+    // Drain is async (un-awaited fire); wait a tick for it to settle.
+    await new Promise(resolve => setImmediate(resolve));
+
+    // The document was queued then immediately drained — streamResponse runs once.
+    expect(streamCallCount).toBe(1);
+    // The user received a "queued" acknowledgement before the drain ran.
+    expect(replies.some(r => r.includes('#1'))).toBe(true);
+  });
+
+  it('does NOT double-drain when chat is still claimed at enqueue time', async () => {
+    // Sanity: if the chat is still claimed when we enqueue, no drain should fire —
+    // the active turn's own finally->drainQueue will handle it.
+    let streamCallCount = 0;
+    mockStreamResponse.mockImplementation(async () => { streamCallCount++; });
+
+    const session = makeSession('idle');
+    const bot = {
+      use: vi.fn(), command: vi.fn(), on: vi.fn(), action: vi.fn(), catch: vi.fn(),
+    } as unknown as import('telegraf').Telegraf;
+    const sessionManager = {
+      getSession: vi.fn(async () => session),
+      resetSession: vi.fn(async () => {}),
+    } as unknown as import('../session-manager.js').SessionManager;
+    const log = vi.fn();
+    const handler = new MessageHandler(bot, sessionManager, new Set<number>(), log);
+
+    const h = handler as unknown as {
+      reserveClaim(k: string): void;
+      releaseClaim(k: string): void;
+    };
+
+    const chatId = 12345;
+    const key = String(chatId);
+
+    // External turn holds the slot the entire time — claim is NOT released.
+    h.reserveClaim(key);
+
+    const { ctx, replies } = makeDocCtx({ caption: 'still-claimed test' });
+
+    await handler.handleDocument(ctx);
+    await new Promise(resolve => setImmediate(resolve));
+
+    // Chat still claimed: no drain, streamResponse must not be called.
+    expect(streamCallCount).toBe(0);
+    expect(replies.some(r => r.includes('#1'))).toBe(true);
+
+    // Clean up the external claim.
+    h.releaseClaim(key);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // SSRF guard
 // ---------------------------------------------------------------------------
 

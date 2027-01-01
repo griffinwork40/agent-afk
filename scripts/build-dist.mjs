@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { prepareSources } from './esbuild-plugin-inline-prompts.mjs';
 import { assertNoRemainingPromptReads } from './assert-inlined-prompts.mjs';
 import { copyBundledPlugins, copyWebUiAssets } from './lib/copy-bundled-plugins.mjs';
+import { copyDesktopSwiftHelper } from './lib/copy-desktop-swift-helper.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(__dirname, '..');
@@ -174,6 +175,11 @@ try {
     );
   }
 
+  // The macOS desktop input helper is compiled from source on first use. The
+  // bundles run from dist/ itself, so the source must sit at dist/swift/, not
+  // dist/desktop/swift/. Throws (failing this build) when the source is missing.
+  copyDesktopSwiftHelper(join(repoRoot, 'src'), distDir);
+
   // Final pass: drop test scaffolding (+ scrub any private names) from the
   // published artifact (see scrubPublishedArtifact).
   const scrub = scrubPublishedArtifact(distDir);
@@ -187,6 +193,7 @@ try {
   }
   console.log(`  dist/bundled-plugins/: ${bundled.fileCount} files (copied)`);
   console.log(`  dist/web-ui-assets/: ${webUi.fileCount} files (copied)`);
+  console.log('  dist/swift/: desktop input helper source (copied)');
 } catch (error) {
   console.error('Build failed:', error.message);
   process.exit(1);

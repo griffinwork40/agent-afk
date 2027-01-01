@@ -924,6 +924,25 @@ jobs:
           fi
           echo "Bundled-plugins present in dist: $COUNT skills."
 
+      - name: Assert desktop Swift helper source ships in the npm tarball
+        # The macOS desktop input tools compile this file on first use and look
+        # for it beside the running bundle (dist/*.mjs → dist/swift/). Releases
+        # 7.10.0 to 7.16.0 shipped without it. Checks the packed artifact, not
+        # just dist/: exactly one .swift file, at that path, same bytes as src/.
+        run: |
+          set -euo pipefail
+          WANT="dist/swift/afk-desktop-input.swift"
+          PACK_DIR="$(mktemp -d)"
+          PACK_JSON="$(npm pack --ignore-scripts --json --pack-destination "$PACK_DIR")"
+          SHIPPED="$(echo "$PACK_JSON" | jq -r '.[0].files[].path | select(endswith(".swift"))')"
+          if [ "$SHIPPED" != "$WANT" ]; then
+            echo "::error::expected exactly $WANT in the npm tarball, found: ${SHIPPED:-none}" >&2
+            exit 1
+          fi
+          tar -xzf "$PACK_DIR"/*.tgz -C "$PACK_DIR"
+          cmp src/desktop/swift/afk-desktop-input.swift "$PACK_DIR/package/$WANT"
+          echo "$WANT ships in the tarball and matches src/."
+
       - name: Smoke test — bundled CLI runs and reports version
         # Provide a dummy ANTHROPIC_API_KEY so the CLI's startup credential
         # check passes — `--version` runs after the global init, and the init

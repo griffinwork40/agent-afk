@@ -4,7 +4,7 @@ import type {
 } from './client-types.js';
 import {
   canonicalAdmin, canonicalHello, canonicalPost, canonicalReport,
-  CLOCK_SKEW_MS, RETENTION_MS, MAX_LINKS, MAX_TEXT_CHARS, PROTOCOL_VERSION,
+  BACKLOG_SIZE, CLOCK_SKEW_MS, RETENTION_MS, MAX_LINKS, MAX_TEXT_CHARS, PROTOCOL_VERSION,
   type AdminOp, type ClientFrame, type Msg, type RelayFrame,
 } from './protocol.js';
 import { deriveTag, randomMessageId, verifyMsg } from './crypto.js';
@@ -36,7 +36,8 @@ export class GlobalChatClient implements ChatClient {
   readonly #transport: ChatTransport;
   readonly #subscribers = new Set<Partial<ChatClientEvents>>();
   readonly #pending = new Map<string, Pending>();
-  readonly #recentIds = new Set<string>();
+  /** Message id to timestamp, or -Infinity once the message is known to be deleted. */
+  readonly #recentIds = new Map<string, number>();
   #you: ChatIdentity | null = null;
   #connectGeneration = 0;
   #signing: Promise<unknown> = Promise.resolve();
@@ -51,12 +52,15 @@ export class GlobalChatClient implements ChatClient {
       () => this.#failPending());
   }
   async connect(): Promise<void> {
+    // The relay ties a name to the socket at hello. Reloading the identity under
+    // a live socket would sign posts with a name the relay did not accept.
+    if (this.#transport.active) return;
     // Storage errors are intentionally generic: never let key material reach a caller.
     const generation = this.#connectGeneration;
     let identity: ChatIdentity | null;
     try { identity = await this.#identity.load(); }
     catch { throw new Error('Unable to load chat identity'); }
-    if (generation !== this.#connectGeneration) return;
+    if (generation !== this.#connectGeneration || this.#transport.active) return;
     if (!identity) throw new Error('Create a chat identity before connecting');
     this.#you = identity;
     this.#transport.connect();
@@ -141,10 +145,24 @@ export class GlobalChatClient implements ChatClient {
         : disconnected());
     }
   }
-  #remember(id: string): void {
-    this.#recentIds.add(id);
+  #remember(id: string, ts: number): void {
+    this.#recentIds.set(id, ts);
     if (this.#recentIds.size > MAX_RECENT_MESSAGE_IDS) {
-      this.#recentIds.delete(this.#recentIds.values().next().value!);
+      this.#recentIds.delete(this.#recentIds.keys().next().value!);
+    }
+  }
+  /**
+   * The relay announces a deletion only to connected clients. A backlog is the
+   * newest BACKLOG_SIZE messages still stored, so a message we already have
+   * that falls in its range but is not listed was deleted while we were away.
+   */
+  #emitMissedDeletions(listed: readonly Msg[]): void {
+    const ids = new Set(listed.map(m => m.id));
+    const from = listed.length < BACKLOG_SIZE ? -Infinity : Math.min(...listed.map(m => m.ts));
+    for (const [id, ts] of this.#recentIds) {
+      if (ts <= from || ids.has(id)) continue;
+      this.#recentIds.set(id, -Infinity);
+      this.#emit('onDeleted', id);
     }
   }
   async #clean(message: Msg): Promise<boolean> {
@@ -161,18 +179,19 @@ export class GlobalChatClient implements ChatClient {
           message.ts < lastTimestamp || this.#recentIds.has(message.id)) continue;
         if (await this.#clean(message) && current()) {
           lastTimestamp = message.ts;
-          this.#remember(message.id);
+          this.#remember(message.id, message.ts);
           backlog.push(message);
         }
       }
       const tag = await deriveTag(frame.you.pubkey);
       if (!current()) return;
       this.#transport.welcomed();
+      this.#emitMissedDeletions(frame.backlog);
       this.#emit('onWelcome', { ...frame, backlog, you: { ...frame.you, tag } });
     } else if (frame.t === 'msg') {
       if (Math.abs(this.#now() - frame.m.ts) > LIVE_MESSAGE_FRESHNESS_MS || this.#recentIds.has(frame.m.id)) return;
       if (await this.#clean(frame.m) && current()) {
-        this.#remember(frame.m.id);
+        this.#remember(frame.m.id, frame.m.ts);
         this.#emit('onMessage', frame.m);
       }
     } else if (frame.t === 'error') {
@@ -184,7 +203,7 @@ export class GlobalChatClient implements ChatClient {
       this.#emit('onError', error);
     } else if (frame.t === 'ack') this.#settle(frame.id, { ok: true, id: frame.id });
     else if (frame.t === 'presence') this.#emit('onPresence', frame.online);
-    else if (frame.t === 'deleted') { this.#remember(frame.id); this.#emit('onDeleted', frame.id); }
+    else if (frame.t === 'deleted') { this.#remember(frame.id, -Infinity); this.#emit('onDeleted', frame.id); }
     else if (frame.t === 'mode') this.#emit('onMode', frame.mode);
     else if (frame.t === 'pong') this.#transport.pong(frame.n);
   }

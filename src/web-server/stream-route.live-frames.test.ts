@@ -9,6 +9,8 @@ import { handleStream } from './stream-route.js';
 import { parseSseChunk } from './sse-protocol.js';
 import { LiveBroker } from './live-broker.js';
 import type { OutputEvent } from '../agent/types/session-types.js';
+import { SessionLedgerWriter } from '../agent/session-ledger.js';
+import { ledgerRecordToItem } from './shared/ledger-adapter.js';
 import { waitFor } from '../__test-utils__/wait-for.js';
 
 const id = 'live-stream';
@@ -55,6 +57,43 @@ describe('handleStream live frames', () => {
       const ids = tab.frames().filter((f) => f.id).map((f) => f.id!);
       expect(ids[1]!.split(':')[0]).toBe(ids[0]!.split(':')[0]);
     } finally { tab.disconnect(); await tab.done; live.cancelAll(); }
+  });
+
+  it('tails and replays the same persisted compaction notice in turn order', async () => {
+    const writer = new SessionLedgerWriter(id);
+    writer.recordUser('Continue');
+    const live = new LiveBroker(0);
+    live.beginTurn(id);
+    live.observe(id, text('Draft'));
+    const tab = connect(live);
+    const notice = 'Earlier turns summarized · ~31k tokens freed · 6s';
+    try {
+      // Snapshot is sent only once the replay has drained and the tail is live.
+      await waitFor(() => expect(tab.frames().some((f) => f.data.type === 'live_snapshot')).toBe(true));
+      writer.recordEvent({
+        type: 'notice', kind: 'compaction', text: 'Compacting earlier turns…',
+        compaction: { phase: 'started', trigger: 'token_threshold', startedAt: 1 },
+      });
+      writer.recordEvent({
+        type: 'notice', kind: 'compaction', text: notice,
+        compaction: { phase: 'ended', trigger: 'token_threshold', elapsedMs: 6000, outcome: 'summarized', tokensFreed: 31_000 },
+      });
+      writer.record({ kind: 'assistant', text: 'Answer' });
+      await writer.close();
+      await tab.done;
+      const records = tab.frames().filter((f) => f.data.record);
+      expect(records.map((f) => f.data.record.kind)).toEqual(['user', 'compaction', 'assistant', 'closed']);
+      const ended = records[1]!;
+      expect(ended.data.replay).toBe(false);
+      expect(ledgerRecordToItem(ended.data.record)).toMatchObject({ kind: 'notice', noticeKind: 'compaction', text: notice });
+
+      const reopened = connect(new LiveBroker(0));
+      try {
+        await reopened.done;
+        const replayed = reopened.frames().find((f) => f.data.record?.kind === 'compaction');
+        expect(replayed).toEqual({ id: ended.id, data: { record: ended.data.record, replay: true } });
+      } finally { reopened.disconnect(); }
+    } finally { tab.disconnect(); await tab.done; await writer.close(); live.cancelAll(); }
   });
 
   it('replays the snapshot after a ledger reset', async () => {

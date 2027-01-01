@@ -117,7 +117,17 @@ AFK_CONNECT_RETRY_BUDGET_MS=30000 afk chat "Reply with OK"
 
 A positive finite value enables the budget. Unset or invalid values preserve the existing retry-count policy. Budget-mode backoff uses jitter and an eight second delay cap. The budget bounds whether another network attempt is admitted; an attempt already running retains its own timeout, so this is not a hard total request deadline. It also does not turn permanent auth failures into retryable ones.
 
-Inspect `afk trace show --all` for `connection_failure`, `connection_recovered`, and `connection_budget_exhausted`. Metadata includes elapsed time, configured budget, transport error code, host, and event-loop lag observations. These connection diagnostics omit URL paths, credentials, and raw exception messages. A repeated DNS or refusal error needs a network/server fix, not a larger retry budget.
+Inspect `afk trace show --json` for `connection_failure`, `connection_recovered`, and `connection_budget_exhausted`; the default view does not print their metadata. It includes elapsed time, configured budget, transport error code, host, and event-loop lag observations. When the SDK reports a timeout without a transport code, `errorCode` is `unknown` and `errorClass` is `APIConnectionTimeoutError`. These connection diagnostics omit URL paths, credentials, and raw exception messages. A repeated DNS or refusal error needs a network/server fix, not a larger retry budget.
+
+### Requests that time out while connecting
+
+When a provider's hostname resolves to several addresses, AFK gives each one 2.5 seconds to connect before trying the next. The last one gets whatever is left of the 10 second overall limit. On a slow or lossy network you can allow longer per address:
+
+```bash
+AFK_CONNECT_ATTEMPT_TIMEOUT_MS=4000 afk
+```
+
+Values above `10000` are treated as `10000`, and invalid values use the default. Without a valid value, if Node's own `--network-family-autoselection-attempt-timeout` is already longer, AFK keeps Node's setting. A higher value also means a longer wait before AFK moves on from an address that is completely unreachable. This applies to model API connections, not to web tools, MCP servers or Telegram.
 
 ## First-token timeouts
 

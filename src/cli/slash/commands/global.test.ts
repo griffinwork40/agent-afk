@@ -122,6 +122,15 @@ describe('/global command', () => {
     expect(h.all()).toContain('identity is kept');
   });
 
+  it('off disconnects even when the setting cannot be saved', async () => {
+    const disconnect = vi.fn();
+    const h = harness({ disconnect });
+    h.identity.disable = async () => { throw new Error('disk'); };
+    await h.cmd.handler(h.ctx, 'off');
+    expect(disconnect).toHaveBeenCalledOnce();
+    expect(h.out.error).toHaveBeenCalledOnce();
+  });
+
   it('anything else prints usage and is never posted', async () => {
     const h = harness();
     for (const a of ['hello everyone', 'status now', 'off please', 'post hi']) {
@@ -171,6 +180,19 @@ describe('/global command', () => {
     expect(counts[counts.length - 1]).toBe(0);
     h.stdin.type('\x1b'); h.clock.flush();
     expect(await p).toBe('continue');
+  });
+
+  it('onViewClose: forwarded to the view so the background counter resumes', async () => {
+    const onViewClose = vi.fn();
+    const h = harness({ onViewClose });
+    const p = h.cmd.handler(h.ctx, '');
+    await tick();
+    // View is open — onViewClose not yet called.
+    expect(onViewClose).not.toHaveBeenCalled();
+    // Close the view.
+    h.stdin.type('\x1b'); h.clock.flush();
+    expect(await p).toBe('continue');
+    expect(onViewClose).toHaveBeenCalledOnce();
   });
 
   it('reports storage failures in one line', async () => {

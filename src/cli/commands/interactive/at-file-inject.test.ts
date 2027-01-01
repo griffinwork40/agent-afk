@@ -147,11 +147,15 @@ describe('expandAtFileTokens — guards', () => {
     expect(r.fileBlocks).toHaveLength(1);
     const note = r.fileBlocks[0]!.text;
     expect(note).toContain('@big.txt');
-    expect(note).toContain('100 KB');
+    // The computed size (101 KB for AT_FILE_MAX_SIZE_BYTES + 1 bytes) must
+    // differ from the limit text ("100 KB") so the message is not misleading.
+    const computedKb = Math.ceil((AT_FILE_MAX_SIZE_BYTES + 1) / 1024); // 101
+    expect(computedKb).not.toBe(100);
+    expect(note).toContain(`${computedKb} KB`);
     expect(note).toContain('read_file');
   });
 
-  it('cumulative budget: stops injecting once the 400 KB total is exceeded', () => {
+  it('cumulative budget exceeded → model-visible skip note is injected', () => {
     // Five 90 KB files (each under the 100 KB per-file cap): 4 fit in 400 KB.
     const names: string[] = [];
     for (let i = 0; i < 5; i++) {

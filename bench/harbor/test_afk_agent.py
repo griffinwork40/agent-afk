@@ -717,15 +717,15 @@ class TestMaxOutputTokens:
     def test_key_name_matches_afk_source(self):
         """afk reads `maxOutputTokens` from the slot binding; keep the spelling in sync.
 
-        Checks for the identifier rather than a specific surrounding expression,
-        so minor reformatting of model-slots.ts reports the actual drift instead
-        of failing on a brittle substring match.
+        Anchored to the actual read site (obj['maxOutputTokens']) so a rename of
+        the key afk reads is caught even when the identifier still appears elsewhere
+        in model-slots.ts (e.g. in comments or type declarations).
         """
         src = (Path(__file__).resolve().parents[2]
                / "src/agent/session/model-slots.ts").read_text()
         import re
-        assert re.search(r"maxOutputTokens", src), (
-            "'maxOutputTokens' not found in model-slots.ts — sync the key name"
+        assert re.search(r"obj\[\s*['\"]maxOutputTokens['\"]\s*\]", src), (
+            "read site obj['maxOutputTokens'] not found in model-slots.ts — sync the key name"
         )
 
     @pytest.mark.parametrize("value,expected", [(None, None), (16000, 16000), ("16000", 16000)])
