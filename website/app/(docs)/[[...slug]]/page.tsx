@@ -7,6 +7,7 @@ import { Step, Steps } from 'fumadocs-ui/components/steps';
 import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
 import { getBreadcrumbItems } from 'fumadocs-core/breadcrumb';
 import { source } from '@/lib/source';
+import { buildBreadcrumbLdFromItems, reactNodeToString, type BreadcrumbEntry } from '@/lib/breadcrumb-ld';
 import {
   SignatureField,
   SignalField,
@@ -54,11 +55,13 @@ function buildBreadcrumbLd(pageUrl: string, pageTitle: string) {
     includeRoot: false,
   });
 
-  // Compose the full item list: "Docs" root + ancestors + current page
-  const fullItems = [
+  // Compose the full item list: "Docs" root + ancestors + current page.
+  // Intermediate items without a URL are filtered in buildBreadcrumbLdFromItems
+  // so every non-final ListItem satisfies Google's breadcrumb spec requirement.
+  const rawItems: BreadcrumbEntry[] = [
     { name: 'Docs', url: 'https://docs.agentafk.com/' },
     ...ancestorItems.map((item) => ({
-      name: item.name,
+      name: reactNodeToString(item.name),
       url: item.url ? `https://docs.agentafk.com${item.url}` : undefined,
     })),
     {
@@ -67,16 +70,7 @@ function buildBreadcrumbLd(pageUrl: string, pageTitle: string) {
     },
   ];
 
-  return JSON.stringify({
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: fullItems.map((item, index) => ({
-      '@type': 'ListItem',
-      position: index + 1,
-      name: item.name,
-      ...(item.url ? { item: item.url } : {}),
-    })),
-  });
+  return buildBreadcrumbLdFromItems(rawItems);
 }
 
 export default async function Page({ params }: Props) {
