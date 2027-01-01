@@ -7,6 +7,39 @@ import { ledgerGeneration, tailLedger } from './session-ledger-reader.js';
 import type { LedgerRecord } from './session-ledger.js';
 import { waitFor } from '../__test-utils__/wait-for.js';
 
+// ---------------------------------------------------------------------------
+// Module-level hook for the fsp.open mock (used by the resumed-session test).
+// The mock is hoisted by Vitest; the callback lets individual tests inject
+// per-fd behaviour without re-mocking.
+// ---------------------------------------------------------------------------
+// onFdClosed(count) is called after each FileHandle.close() on the ledger
+// path, where count is the 1-based index of that fd's open call.
+let onFdClosed: ((fdIndex: number) => void) | null = null;
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs/promises')>();
+  let ledgerFdCount = 0;
+
+  const open: typeof real.open = async (...args) => {
+    const handle = await real.open(...args);
+    // Only instrument handles whose path matches what the test registered.
+    // We match on the path arg; if no hook is set, return the handle as-is.
+    const pathArg = args[0];
+    if (onFdClosed !== null && typeof pathArg === 'string') {
+      ledgerFdCount++;
+      const capturedIndex = ledgerFdCount;
+      const realClose = handle.close.bind(handle);
+      handle.close = async () => {
+        await realClose();
+        onFdClosed?.(capturedIndex);
+      };
+    }
+    return handle;
+  };
+
+  return { ...real, default: { ...real, open }, open };
+});
+
 const id = 'reset-reader';
 const line = (text: string) => JSON.stringify({ v: 1, ts: Date.now(), kind: 'assistant', text }) + '\n';
 function replace(contents: string) {
@@ -17,6 +50,8 @@ function replace(contents: string) {
 beforeEach(() => {
   vi.stubEnv('AFK_STATE_DIR', mkdtempSync(join(tmpdir(), 'ledger-reset-')));
   mkdirSync(getSessionLedgerDir(id), { recursive: true });
+  // Reset the fd counter and hook before each test.
+  onFdClosed = null;
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -147,6 +182,92 @@ describe('tailLedger heldClosed cleared on generation change', () => {
       expect(seen.map((r) => r.kind)).toEqual(['assistant', 'assistant']);
       expect(seen[1]).toMatchObject({ kind: 'assistant' });
     } finally {
+      abort.abort();
+      await reading;
+    }
+  });
+});
+
+describe('tailLedger resumed session (same file, no inode change)', () => {
+  // History: #5990 moved heldClosed to outer scope so a `closed` at end of
+  // one poll is not flushed as terminal until the next poll confirms nothing
+  // follows.  This test exercises that exact path: `closed` ends one poll,
+  // `reopened` + a record are appended to the same file (same inode) before
+  // the next poll fires.
+  //
+  // Poll-boundary contract (deterministic, no fixed sleeps):
+  //   fsp.open is mocked at module level (vi.mock is hoisted).  Every
+  //   FileHandle opened on any path gets its close() wrapped to call the
+  //   module-level onFdClosed(index) hook.  This test sets that hook: the
+  //   first fd that closes AFTER `closed` has been appended to the file is
+  //   the poll that consumed `closed` into heldClosed.  At that moment
+  //   `reopened` + `after-resume` are appended synchronously inside close()
+  //   — before the event loop yields — so they land in the file before the
+  //   next poll's waitForChange resolves.  The next poll yields the held
+  //   `closed`, then `reopened`, then `after-resume` without setting sawClosed.
+  //   fs.watch may fire wake events, but both appends happen in the same
+  //   synchronous callback so no watch event can split them across reads.
+  it('holds closed across a poll boundary and keeps the tail alive when reopened follows in the next poll', async () => {
+    const ledgerPath = getSessionLedgerPath(id);
+
+    // Resolved inside the hook after reopened + after-resume are appended.
+    let resolveAppended!: () => void;
+    const appended = new Promise<void>((resolve) => { resolveAppended = resolve; });
+
+    // closedAppended: set true just before the test appends `closed`.
+    // The hook fires on the FIRST fd close after closedAppended is true:
+    // that is the poll that read `closed` into heldClosed.
+    let closedAppended = false;
+    let hookFired = false;
+    onFdClosed = (_fdIndex) => {
+      if (!closedAppended || hookFired) return;
+      hookFired = true;
+      appendFileSync(
+        ledgerPath,
+        JSON.stringify({ v: 1, ts: Date.now(), kind: 'reopened' }) + '\n' +
+        line('after-resume'),
+      );
+      resolveAppended();
+    };
+
+    writeFileSync(ledgerPath, line('before-close'));
+    const abort = new AbortController();
+    const seen: LedgerRecord[] = [];
+    const reading = (async () => {
+      for await (const rec of tailLedger(id, { fromStart: true, signal: abort.signal })) {
+        seen.push(rec);
+      }
+    })();
+
+    try {
+      // Wait for fromStart to yield the initial record (fd 1 closes after this).
+      await waitFor(() => expect(seen).toHaveLength(1));
+
+      // Append `closed` — same file, same inode. The next poll that closes
+      // its fd will be the one that consumed `closed` into heldClosed; the
+      // hook then appends reopened + after-resume synchronously.
+      closedAppended = true;
+      appendFileSync(
+        ledgerPath,
+        JSON.stringify({ v: 1, ts: Date.now(), kind: 'closed', reason: 'done' }) + '\n',
+      );
+
+      // Wait until the hook has fired (the consuming poll's fd closed, reopened appended).
+      await appended;
+
+      // Poll 2 reads the new bytes: yields held `closed`, `reopened`, `after-resume`.
+      // Expected sequence: before-close, closed, reopened, after-resume.
+      await waitFor(() => expect(seen).toHaveLength(4));
+      expect(seen.map((r) => r.kind)).toEqual(['assistant', 'closed', 'reopened', 'assistant']);
+
+      // sawClosed must NOT have been set — append one more record and confirm
+      // the tail is still alive. Under the pre-#5990 bug (closed terminal
+      // immediately), the while-loop would have exited and this waitFor times out.
+      appendFileSync(ledgerPath, line('still-alive'));
+      await waitFor(() => expect(seen).toHaveLength(5));
+      expect(seen[4]).toMatchObject({ kind: 'assistant' });
+    } finally {
+      onFdClosed = null;
       abort.abort();
       await reading;
     }
