@@ -73,14 +73,19 @@ describe('stale tab after a server restart', () => {
     expect(result.current.stream.reason?.kind).toBe('unauthorized');
   });
 
-  it('a list response already in flight when the 401 arrives does not clear the warning', async () => {
-    let answerList!: (res: Response) => void;
-    respond = (path) => (path === '/api/pending' ? dead() : new Promise<Response>((resolve) => { answerList = resolve; }));
+  it.each<[string, (settle: { resolve: (r: Response) => void; reject: (e: Error) => void }) => void]>([
+    ['a 200', ({ resolve }) => resolve(json(200, { sessions: [] }))],
+    ['a 429', ({ resolve }) => resolve(json(429, { error: 'rate_limited', message: 'x' }))],
+    ['a network error', ({ reject }) => reject(new TypeError('Failed to fetch'))],
+  ])('%s already in flight when the 401 arrives does not replace the warning', async (_name, settle) => {
+    let list!: { resolve: (r: Response) => void; reject: (e: Error) => void };
+    respond = (path) => (path === '/api/pending' ? dead() : new Promise<Response>((resolve, reject) => { list = { resolve, reject }; }));
     const { result } = renderHook(() => { usePendingApprovals(); useSessions(); return useSessionsHealth(); });
     await advance(50);
     expect(result.current.failure?.kind).toBe('unauthorized');
-    await act(async () => { answerList(json(200, { sessions: [] })); await vi.advanceTimersByTimeAsync(50); });
+    await act(async () => { settle(list); await vi.advanceTimersByTimeAsync(50); });
     expect(result.current.failure?.kind).toBe('unauthorized');
+    expect(result.current.nextRetryAt).toBeNull();
   });
 
   it('a manual request after the 401 fails locally with the same error', async () => {

@@ -73,6 +73,8 @@ export function useSessions(): UseSessionsResult {
       update({ loaded: true, shownSeq: seq, failure: null, downSince: null, attempt: 0, nextRetryAt: null });
     } catch (err) {
       if (unmountedRef.current) return;
+      // Likewise a late network error or 429: the 401 is what the user must act on.
+      if (isAuthRejected() && classify(err).kind !== 'unauthorized') return;
       setError(err instanceof Error ? err.message : 'Failed to fetch sessions');
       const attempt = healthRef.current.attempt + 1;
       delay = retryAfterFrom(err) ?? Math.min(FAILURE_BASE_MS * 2 ** (attempt - 1), POLL_INTERVAL_MS);
