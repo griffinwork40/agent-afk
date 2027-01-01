@@ -18,7 +18,7 @@ import type { CanUseTool } from './acp.wire.js';
 import type { ChildCanUseToolFactory } from '../../agent/tools/nesting.can-use-tool.js';
 import { connectAcpMcp } from './acp.session.mcp.js';
 import { resolveAcpPrompt } from './acp.session.prompt.js';
-import { createAcpProvider } from './acp.session.provider.js';
+import { createAcpProviderWiring } from './acp.session.provider.js';
 import { AcpSessionResources, onceAcpShutdown } from './acp.session.resources.js';
 import { resolveTopLevelAutoCompact } from '../config/auto-compact.js';
 
@@ -108,11 +108,12 @@ export async function buildAcpSession(opts: AcpSessionOptions): Promise<AcpSessi
     // drain. Do not replace onceAcpShutdown with a plain async wrapper here
     // without also removing one of the two call sites.
     resources.add(() => drainSubagents('close'));
-    const provider = createAcpProvider({
+    const providerWiring = createAcpProviderWiring({
       model: String(model), subagentExecutor, skillExecutor, composeExecutor, memoryStore, stateStore,
       ...(mcpManager !== undefined ? { mcpManager } : {}),
       ...(opts.canUseTool !== undefined ? { canUseTool: opts.canUseTool } : {}),
     });
+    const { provider } = providerWiring;
     // AgentSession closes the query; the surface also owns the provider's stores.
     resources.add(() => provider.close?.());
     await ensurePluginEntrypointsLoaded();
@@ -147,6 +148,7 @@ export async function buildAcpSession(opts: AcpSessionOptions): Promise<AcpSessi
           },
         ).registry,
         provider,
+        ...(providerWiring.providerFactory !== undefined ? { providerFactory: providerWiring.providerFactory } : {}),
         cwd,
         ...(systemPrompt !== undefined ? { systemPrompt } : {}),
         systemPromptSource: effectiveSystemPromptSource,
