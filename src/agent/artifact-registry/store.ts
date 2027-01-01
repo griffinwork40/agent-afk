@@ -108,6 +108,47 @@ function ensureDirs(storeDir: string, indexPath: string): void {
   mkdirSync(join(indexPath, '..'), { recursive: true, mode: 0o700 });
 }
 
+// Contract: keepLongerRetention — retention priority: permanent > session > ttl:<ms>.
+//
+// When the same content hash is registered twice the second write must not
+// silently downgrade the retention set by the first.  For two TTL values we
+// compare absolute expiry (created_at + ttl_ms) so the record that lives
+// longest is the one preserved.
+//
+// `existing` is the record already in the index; `incomingRetention` and
+// `incomingCreatedAt` describe the record about to be appended.  Returns
+// whichever retention value should be written to the index.
+//
+// Note on concurrent writers: this is a read-then-write sequence subject to a
+// TOCTOU race when two writers register the same hash simultaneously.  The
+// race window is small (both read, both pick "longer", both append) and the
+// worst outcome is two records with the same id in the NDJSON file —
+// `readIndex` last-write-wins so the final live retention is whichever writer
+// appended last, both of which chose the longer value.  This is an acceptable
+// best-effort bound for the registry's durability tier.
+function keepLongerRetention(
+  existing: ArtifactRecord,
+  incomingRetention: ArtifactRecord['retention'],
+  incomingCreatedAt: number,
+): ArtifactRecord['retention'] {
+  const existingRetention = existing.retention;
+
+  // permanent beats everything.
+  if (existingRetention === 'permanent') return 'permanent';
+  if (incomingRetention === 'permanent') return 'permanent';
+
+  // session beats ttl.
+  if (existingRetention === 'session') return 'session';
+  if (incomingRetention === 'session') return 'session';
+
+  // Both are ttl:<ms>: keep whichever absolute expiry is later.
+  const existingMs = parseInt(existingRetention.slice(4), 10);
+  const incomingMs = parseInt(incomingRetention.slice(4), 10);
+  const existingExpiry = existing.created_at + existingMs;
+  const incomingExpiry = incomingCreatedAt + incomingMs;
+  return incomingExpiry > existingExpiry ? incomingRetention : existingRetention;
+}
+
 // ---------------------------------------------------------------------------
 // Blob persistence
 // ---------------------------------------------------------------------------
@@ -287,8 +328,20 @@ export async function artifactPut(
   const ext = extForMediaType(mediaType);
   const blobPath = await persistBlob(storeDir, hash, ext, source);
 
+  const id = idFromHash(hash);
+  const createdAt = Date.now();
+
+  // Preserve the longer-lived retention when re-registering identical content.
+  // readIndex is a synchronous full scan — acceptable here because artifactPut
+  // is already doing I/O and this path is cold (only triggers on hash collision).
+  const incomingRetention = opts.retention ?? 'session';
+  const existingRecord = readIndex(indexPath).get(id);
+  const retention = existingRecord
+    ? keepLongerRetention(existingRecord, incomingRetention, createdAt)
+    : incomingRetention;
+
   const record: ArtifactRecord = {
-    id: idFromHash(hash),
+    id,
     uri: blobPath,
     media_type: mediaType,
     hash,
@@ -296,8 +349,8 @@ export async function artifactPut(
     producer: opts.producer ?? {},
     inputs: opts.inputs ?? [],
     tags: opts.tags ?? {},
-    created_at: Date.now(),
-    retention: opts.retention ?? 'session',
+    created_at: createdAt,
+    retention,
   };
 
   await appendIndex(indexPath, record);

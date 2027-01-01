@@ -422,6 +422,131 @@ describe('artifactPut — error paths', () => {
 });
 
 // ---------------------------------------------------------------------------
+// artifactPut — retention preservation on re-registration (#6195)
+// ---------------------------------------------------------------------------
+
+describe('artifactPut — retention preservation on re-registration (#6195)', () => {
+  it('keeps permanent retention when re-registered with a shorter ttl', async () => {
+    const buf = Buffer.from('retention-overwrite-test-permanent');
+    // First registration: permanent.
+    const rec1 = await artifactPut(
+      { content: buf, media_type: 'text/plain', retention: 'permanent' },
+      storeDir,
+      indexPath,
+    );
+    expect(rec1.retention).toBe('permanent');
+
+    // Second registration of the identical bytes with a short TTL (simulates
+    // browser-screenshot re-registering an artifact that was manually saved as
+    // permanent).  The returned record must still carry 'permanent'.
+    const rec2 = await artifactPut(
+      { content: buf, media_type: 'text/plain', retention: 'ttl:1000' },
+      storeDir,
+      indexPath,
+    );
+    expect(rec2.id).toBe(rec1.id);
+    expect(rec2.retention).toBe('permanent');
+
+    // The index record must also reflect 'permanent' so the sweeper never
+    // expires it.
+    const live = artifactGet(rec1.id, indexPath);
+    expect(live?.retention).toBe('permanent');
+  });
+
+  it('keeps permanent retention when re-registered with session', async () => {
+    const buf = Buffer.from('retention-overwrite-test-perm-vs-session');
+    await artifactPut(
+      { content: buf, media_type: 'text/plain', retention: 'permanent' },
+      storeDir,
+      indexPath,
+    );
+    const rec2 = await artifactPut(
+      { content: buf, media_type: 'text/plain', retention: 'session' },
+      storeDir,
+      indexPath,
+    );
+    expect(rec2.retention).toBe('permanent');
+    expect(artifactGet(rec2.id, indexPath)?.retention).toBe('permanent');
+  });
+
+  it('keeps session retention when re-registered with a ttl', async () => {
+    const buf = Buffer.from('retention-overwrite-test-session-vs-ttl');
+    await artifactPut(
+      { content: buf, media_type: 'text/plain', retention: 'session' },
+      storeDir,
+      indexPath,
+    );
+    const rec2 = await artifactPut(
+      { content: buf, media_type: 'text/plain', retention: 'ttl:5000' },
+      storeDir,
+      indexPath,
+    );
+    expect(rec2.retention).toBe('session');
+    expect(artifactGet(rec2.id, indexPath)?.retention).toBe('session');
+  });
+
+  it('keeps the later-expiring ttl when both registrations are ttl', async () => {
+    const buf = Buffer.from('retention-overwrite-test-ttl-vs-ttl');
+    const now = Date.now();
+    // First: ttl:10000 (expires at now + 10 s from its created_at).
+    const rec1 = await artifactPut(
+      { content: buf, media_type: 'text/plain', retention: 'ttl:10000' },
+      storeDir,
+      indexPath,
+    );
+    // Simulate a second registration 1 ms later with a shorter ttl.
+    // The surviving retention should be ttl:10000 (longer expiry).
+    const rec2 = await artifactPut(
+      { content: buf, media_type: 'text/plain', retention: 'ttl:1000' },
+      storeDir,
+      indexPath,
+    );
+    expect(rec2.id).toBe(rec1.id);
+    // The winning retention must be the one that expires later (rec1's ttl:10000).
+    expect(rec2.retention).toBe('ttl:10000');
+    expect(artifactGet(rec1.id, indexPath)?.retention).toBe('ttl:10000');
+  });
+
+  it('keeps the incoming ttl when it expires later than the existing one', async () => {
+    const buf = Buffer.from('retention-overwrite-test-ttl-longer-incoming');
+    const rec1 = await artifactPut(
+      { content: buf, media_type: 'text/plain', retention: 'ttl:1000' },
+      storeDir,
+      indexPath,
+    );
+    const rec2 = await artifactPut(
+      { content: buf, media_type: 'text/plain', retention: 'ttl:99999' },
+      storeDir,
+      indexPath,
+    );
+    expect(rec2.id).toBe(rec1.id);
+    expect(rec2.retention).toBe('ttl:99999');
+    expect(artifactGet(rec1.id, indexPath)?.retention).toBe('ttl:99999');
+  });
+
+  it('the sweeper never expires a permanent record re-registered with a ttl', async () => {
+    const buf = Buffer.from('sweep-guard-permanent');
+    await artifactPut(
+      { content: buf, media_type: 'text/plain', retention: 'permanent' },
+      storeDir,
+      indexPath,
+    );
+    // Re-register the same bytes with an already-expired TTL.
+    await artifactPut(
+      { content: buf, media_type: 'text/plain', retention: 'ttl:1' },
+      storeDir,
+      indexPath,
+    );
+    // Even with a far-future "now" the record must survive.
+    const sweepResult = await sweepExpiredArtifactBlobs(storeDir, indexPath, Date.now() + 999_999_999);
+    expect(sweepResult.expiredEvicted).toBe(0);
+    const live = artifactGet(`art_${createHash('sha256').update(buf).digest('hex').slice(0, 32)}`, indexPath);
+    expect(live).toBeDefined();
+    expect(live?.retention).toBe('permanent');
+  });
+});
+
+// ---------------------------------------------------------------------------
 // artifactPut — concurrent identical content
 // ---------------------------------------------------------------------------
 
