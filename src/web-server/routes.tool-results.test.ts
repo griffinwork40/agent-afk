@@ -99,12 +99,32 @@ describe('handleGetToolResult', () => {
     expect(json()).toMatchObject({ status: 404, body: { error: 'journal_not_found' } });
   });
 
+  it('journal_not_found message does not include the session id or tool use id', async () => {
+    mockFind.mockResolvedValue(null);
+    mockExists.mockResolvedValue(false);
+    const { res, json } = makeRes();
+    await handleGetToolResult(res, 'sess-1', 'toolu_1');
+    const { body } = json();
+    expect(body['message'] as string).not.toContain('sess-1');
+    expect(body['message'] as string).not.toContain('toolu_1');
+  });
+
   it('404s with tool_result_not_found when the journal lacks that call', async () => {
     mockFind.mockResolvedValue(null);
     mockExists.mockResolvedValue(true);
     const { res, json } = makeRes();
     await handleGetToolResult(res, 'sess-1', 'toolu_1');
     expect(json()).toMatchObject({ status: 404, body: { error: 'tool_result_not_found' } });
+  });
+
+  it('tool_result_not_found message does not include the session id or tool use id', async () => {
+    mockFind.mockResolvedValue(null);
+    mockExists.mockResolvedValue(true);
+    const { res, json } = makeRes();
+    await handleGetToolResult(res, 'sess-1', 'toolu_1');
+    const { body } = json();
+    expect(body['message'] as string).not.toContain('sess-1');
+    expect(body['message'] as string).not.toContain('toolu_1');
   });
 
   it('500s (does not throw) when the reader throws', async () => {

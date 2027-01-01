@@ -67,6 +67,16 @@ describe('choice answer route', () => {
     expect(await answer).toBe('yes');
   });
 
+  it('session_not_owned 409 message does not include the session id', async () => {
+    server = await startWebServer({ port: 0, owned: new Set(['mine']) });
+    const h = server;
+    const res = await post(h, { value: 'yes' }, { id: 'foreign' });
+    expect(res.status).toBe(409);
+    const body = await res.json() as Record<string, unknown>;
+    expect(body['error']).toBe('session_not_owned');
+    expect(body['message']).not.toContain('foreign');
+  });
+
   it('SSE emits id-less ephemeral choice + progress and settles without advancing ledger id', async () => {
     server = await startWebServer({ port: 0, owned: new Set(['mine']) });
     const h = server;
