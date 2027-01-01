@@ -18,7 +18,7 @@ export const MISC_ENV_REGISTRY = [
   // ── Filesystem ────────────────────────────────────────────────────────────
   {
     name: 'AFK_WRITE_DENYLIST',
-    description: 'Colon-separated list of additional absolute paths the file-writing tools (write_file, edit_file, patch_apply, image_generate, image_edit) and the bash sandbox refuse to write to (semicolon-separated on Windows, matching PATH convention). Each entry matches the path itself and everything beneath it against the symlink-resolved target path. A leading ~/ or ~\\ (Windows) is expanded to the home directory (~user/ is not). Built-in credential entries (~/.aws, ~/.gnupg, /etc, …) always apply on top and cannot be removed. ~/.ssh is writable by default; set this to ~/.ssh to protect it.',
+    description: 'Colon-separated list of additional absolute paths that the write-denylist floor refuses to write to (semicolon-separated on Windows, matching PATH convention). Enforced by the file-writing tools (write_file, edit_file, patch_apply, image_generate, image_edit), the bash sandbox, the symlink re-check in cwd-utils, the file-checkpoint write gate, the file-checkpoint rewind path, and the bash risk classifier. Each entry matches the path itself and everything beneath it against the symlink-resolved target path; on case-insensitive filesystems the match is case-insensitive. A leading ~/ or ~\\ (Windows) is expanded to the home directory (~user/ is not). Built-in credential entries (~/.aws, ~/.gnupg, /etc, …) always apply on top and cannot be removed. ~/.ssh is writable by default; set this to ~/.ssh to protect it.',
     type: 'string',
     required: false,
     example: '/home/user/project/.env:/home/user/secrets',
