@@ -1160,7 +1160,7 @@ export class TerminalCompositor {
 
   // Body extracted to terminal-compositor.render.ts (free-functions-on-host).
   /** @internal Relaxed from `private` for the frame module (FrameHost). */
-  renderInputLine(): string { return Api.renderInputLine(this); }
+  renderInputLine(maxRows?: number): string { return Api.renderInputLine(this, maxRows); }
 
   /**
    * Recompute autocomplete candidates from the current buffer/cursor and

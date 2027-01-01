@@ -43,6 +43,7 @@ import { type ImageAttachment } from './input/attachments.js';
 import {
   gatherChromeRows,
   computeViewportLayout,
+  inputRowBudget,
   computePickerViewportLayout,
 } from './terminal-compositor.frame.layout.js';
 import { buildFrameLines, buildPickerFrameLines } from './terminal-compositor.frame.lines.js';
@@ -62,7 +63,7 @@ import { contentHugAnchor, contentHugBandReserve, contentHugTargetBottom } from 
 export interface FrameHost {
   // ── render + committed-band collaborators (class delegators) ──
   flushResizeGhostErase(): void;
-  renderInputLine(): string;
+  renderInputLine(maxRows?: number): string;
   renderDropdownRows(): string[];
   renderHintRow(): string | null;
   repositionCommittedBand(
@@ -183,11 +184,6 @@ export function repaint(self: FrameHost): void {
     repaintPickerFrame(self);
     return;
   }
-  const inputLine = self.renderInputLine();
-  // Count physical rows from the rendered output: each '\n'-separated segment
-  // is one physical row. This is always consistent with what the frame actually
-  // emits — no separate measurement pass needed (#6065).
-  const inputRowCount = inputLine.split('\n').length;
   const clipboardRef = { value: self.clipboardFailureMsg };
   const chrome = gatherChromeRows(
     self.overlay,
@@ -200,14 +196,18 @@ export function repaint(self: FrameHost): void {
   self.clipboardFailureMsg = clipboardRef.value;
   const dropdownRows = self.renderDropdownRows();
   const hintRow = self.renderHintRow();
+  const rows = self.stdout.rows ?? 24;
+  const inputRows = self.renderInputLine(
+    inputRowBudget(chrome, dropdownRows.length, hintRow !== null, rows, self.scrollRegion),
+  ).split('\n');
   const layout = computeViewportLayout(
     chrome,
     dropdownRows.length,
     hintRow !== null,
-    self.stdout.rows ?? 24,
+    rows,
     self.scrollRegion,
-    contentHugBandReserve(self, self.stdout.rows ?? 24),
-    inputRowCount,
+    contentHugBandReserve(self, rows),
+    inputRows.length,
   );
   const frameLines = buildFrameLines(
     chrome,
@@ -215,7 +215,7 @@ export function repaint(self: FrameHost): void {
     layout.renderGap,
     dropdownRows,
     hintRow,
-    inputLine,
+    inputRows,
     contentBand(self.stdout.columns ?? 80).margin,
   );
   // Invariant: absoluteBottom is the maximum row the compositor may ever write

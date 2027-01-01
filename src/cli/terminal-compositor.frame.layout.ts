@@ -16,6 +16,7 @@ import { renderStatusLine, type ImageAttachment } from './input/attachments.js';
 import type { SpinnerController } from './input/spinner.js';
 import type { CompositorScrollRegionGuard } from './terminal-compositor.types.js';
 import { contentBand } from './render/measure.js';
+import { inputRowCap } from './terminal-compositor.input-layout.js';
 
 export interface ChromeRows {
   overlayLines: string[];
@@ -195,6 +196,35 @@ export function hiddenIndicatorGutter(
 }
 
 /**
+ * Fixed rows stacked above the input, excluding the gap row. `hasHintRow` is
+ * true for a reserved blank hint slot too: both occupy one row.
+ */
+function rowsAboveInput(chrome: ChromeRows, dropdownLength: number, hasHintRow: boolean): number {
+  return (chrome.spinnerRow ? 1 : 0) + (chrome.tipRow ? 1 : 0) + (chrome.attachmentRow ? 1 : 0)
+    + dropdownLength + (hasHintRow ? 1 : 0);
+}
+
+/**
+ * Rows the input area may take in this frame: its share of the screen
+ * ({@link inputRowCap}), less what the rows above it and their gap row need.
+ *
+ * Invariant: a frame taller than the region above the footer is painted over
+ * the footer, so on a short terminal an open dropdown must shrink a wrapped
+ * input rather than add to it.
+ */
+export function inputRowBudget(
+  chrome: ChromeRows,
+  dropdownLength: number,
+  hasHintRow: boolean,
+  rows: number,
+  scrollRegion: CompositorScrollRegionGuard | undefined,
+): number {
+  const maxLines = rows - 1 - (scrollRegion?.getExtraRows() ?? 0);
+  const above = rowsAboveInput(chrome, dropdownLength, hasHintRow);
+  return Math.max(1, Math.min(inputRowCap(rows), maxLines - above - 1));
+}
+
+/**
  * Compute the viewport layout budget for a normal (non-picker) repaint.
  *
  * @param chrome          Chrome rows gathered by {@link gatherChromeRows}.
@@ -206,11 +236,7 @@ export function hiddenIndicatorGutter(
  *                        the committed band. Default 0 (no reserve). See
  *                        {@link contentHugBandReserve} for the content-hug
  *                        computation.
- * @param inputRowCount   Physical rows the input area occupies (≥1). Defaults
- *                        to 1 (single-line input, pre-fix behaviour). Pass the
- *                        result of {@link renderInputLineRowCount} when multiline
- *                        input is active so the frame budget reserves the correct
- *                        number of rows. See issue #6065.
+ * @param inputRowCount   Rows the rendered input area occupies (≥1). Default 1.
  *
  * Invariant (band reserve): when the overlay grows tall in content-hug mode
  * the hugging frame rises over the committed band. Covered band rows are
@@ -240,17 +266,8 @@ export function computeViewportLayout(
   const maxLines = Math.max(1, rows - 1 - extraRows);
   const hasFixedChrome = !!spinnerRow || !!tipRow || !!attachmentRow;
   const hasContentAboveInput = hasFixedChrome || overlayLines.length > 0;
-  // hintRow is '' (a reserved blank slot) for un-hinted candidates and
-  // a non-empty `↳ …` string for hinted ones — both occupy one row.
-  // Test against `hasHintRow` (null → false) so the empty-string slot still counts.
   const gapRows = hasContentAboveInput ? 1 : 0;
-  // inputRowCount is 1 for single-line input (the default, pre-#6065 behaviour).
-  // When the buffer wraps to multiple physical rows, renderInputLineRowCount()
-  // returns the actual count and the caller passes it here so the overlay budget
-  // is reduced by the correct amount rather than always reserving exactly 1 row.
-  const fixedRows = (spinnerRow ? 1 : 0) + (tipRow ? 1 : 0)
-    + (attachmentRow ? 1 : 0) + gapRows + dropdownLength
-    + (hasHintRow ? 1 : 0) + Math.max(1, inputRowCount);
+  const fixedRows = gapRows + rowsAboveInput(chrome, dropdownLength, hasHintRow) + inputRowCount;
   const avail = Math.max(0, maxLines - fixedRows);
   // Clamp so the reserve never consumes all available rows — at least 1 overlay
   // row must remain available (prevents an empty frame when the overlay is active).
