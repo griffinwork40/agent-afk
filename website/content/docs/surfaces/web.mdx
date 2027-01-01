@@ -123,7 +123,7 @@ Flags take precedence over their corresponding environment variables.
 afk web --port 4242 --model opus --no-open
 ```
 
-To keep the same token across restarts, supply a nonempty `AFK_WEB_TOKEN` from your environment or secret manager. Treat it as an agent-control credential. Avoid putting literal credentials in commands that will be retained in shell history.
+Restarting `afk web` mints a new token. A tab left open from before the restart stops sending requests and asks you to reopen the dashboard from the new URL. To keep the same token across restarts, supply a nonempty `AFK_WEB_TOKEN` from your environment or secret manager. Treat it as an agent-control credential. Avoid putting literal credentials in commands that will be retained in shell history.
 
 ## Authentication and network safety
 

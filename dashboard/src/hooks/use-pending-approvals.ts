@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { isAuthRejected, onAuthRejected } from '@/lib/auth-latch';
 import type { PendingApproval } from '@/types/api';
 
 const POLL_INTERVAL_MS = 1_000;
@@ -34,9 +35,11 @@ export function usePendingApprovals(): {
   }, []);
 
   useEffect(() => {
+    if (isAuthRejected()) return;
     void fetch_();
     timerRef.current = setInterval(() => void fetch_(), POLL_INTERVAL_MS);
-    return () => clearInterval(timerRef.current);
+    const unsubscribe = onAuthRejected(() => clearInterval(timerRef.current));
+    return () => { unsubscribe(); clearInterval(timerRef.current); };
   }, [fetch_]);
 
   const pendingSessionIds = new Set(

@@ -138,7 +138,7 @@ export function ConnectionBanner() {
         <Bar tone="error">
           <span>
             <strong className="font-semibold">Not authorised.</strong>{' '}
-            The afk server rejected this page&apos;s access token. Reopen the dashboard using the URL that
+            The afk server rejected this page&apos;s access token, usually because it was restarted. Reopen the dashboard using the URL that
             {' '}<code className="font-mono">afk web</code> printed in your terminal.
           </span>
         </Bar>

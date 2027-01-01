@@ -6,6 +6,8 @@
  * through `apiFetch` which attaches the Authorization header.
  */
 
+import { isAuthRejected, markAuthRejected } from './auth-latch';
+
 const TOKEN_STORAGE_KEY = 'afk_web_token';
 
 /** The server replaces this in the HTML; when we read it raw, there is no token. */
@@ -96,11 +98,16 @@ export interface ApiFetchOptions extends RequestInit {
   timeoutMs?: number;
 }
 
+/** Same envelope the server sends, for requests refused here after a 401. */
+const AUTH_REJECTED_BODY = JSON.stringify({ error: 'unauthorized', message: 'missing or invalid bearer token' });
+
 /** Fetch wrapper that attaches auth + sets JSON content type for bodies. */
 export async function apiFetch<T>(
   path: string,
   options: ApiFetchOptions = {},
 ): Promise<T> {
+  // See auth-latch.ts: a page whose token was rejected must stop asking.
+  if (isAuthRejected()) throw new ApiError(401, AUTH_REJECTED_BODY);
   const { timeoutMs = defaultTimeoutFor(path, options.method), ...init } = options;
   const token = getToken();
   const headers = new Headers(init.headers);
@@ -133,9 +140,8 @@ export async function apiFetch<T>(
       throw new NetworkError(err);
     }
     if (!res.ok) {
-      // On 401 the server may have rotated the token — clear the cache so the
-      // next request re-reads from the meta tag instead of reusing the stale one.
-      if (res.status === 401) clearTokenCache();
+      // The token is dead for the life of this page: drop it and stop all polling.
+      if (res.status === 401) { clearTokenCache(); markAuthRejected(); }
       const text = await res.text().catch(() => res.statusText);
       // Try to parse JSON body for structured error fields.
       let body: Record<string, unknown> | undefined;

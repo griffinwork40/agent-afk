@@ -1,9 +1,11 @@
 import '@testing-library/jest-dom';
 import { beforeEach, vi } from 'vitest';
+import { resetAuthLatchForTests } from '@/lib/auth-latch';
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
   sessionStorage.clear();
+  resetAuthLatchForTests();
 });
 
 // Global stub for @/lib/highlight so no test ever loads Shiki's JS regex engine

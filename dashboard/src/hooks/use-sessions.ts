@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { isAuthRejected, onAuthRejected } from '@/lib/auth-latch';
 import type { SessionSummary, SessionsResponse } from '@/types/api';
 import type { StreamFailure, StreamFailureKind } from './stream-health';
 import { cancelSessionsFollowUp, IDLE_SESSIONS_HEALTH, nextSessionsSeq, publishSessionsHealth, type SessionsHealth } from './sessions-health';
@@ -62,7 +63,9 @@ export function useSessions(): UseSessionsResult {
     let delay = POLL_INTERVAL_MS;
     try {
       const data = await apiFetch<SessionsResponse>('/api/sessions');
-      if (unmountedRef.current) return;
+      // A 200 that was already on its way when another request met the 401 must
+      // not clear the "not authorised" state: nothing would poll to restore it.
+      if (unmountedRef.current || isAuthRejected()) return;
       // A slower, older response must not overwrite a newer one.
       if (seq < healthRef.current.shownSeq) return;
       setSessions(sortSessions(data.sessions));
@@ -70,17 +73,20 @@ export function useSessions(): UseSessionsResult {
       update({ loaded: true, shownSeq: seq, failure: null, downSince: null, attempt: 0, nextRetryAt: null });
     } catch (err) {
       if (unmountedRef.current) return;
+      // Likewise a late network error or 429: the 401 is what the user must act on.
+      if (isAuthRejected() && classify(err).kind !== 'unauthorized') return;
       setError(err instanceof Error ? err.message : 'Failed to fetch sessions');
       const attempt = healthRef.current.attempt + 1;
       delay = retryAfterFrom(err) ?? Math.min(FAILURE_BASE_MS * 2 ** (attempt - 1), POLL_INTERVAL_MS);
       const now = Date.now();
-      update({ failure: classify(err), downSince: healthRef.current.downSince ?? now, attempt, nextRetryAt: now + delay });
+      update({ failure: classify(err), downSince: healthRef.current.downSince ?? now, attempt, nextRetryAt: isAuthRejected() ? null : now + delay });
     } finally {
       if (!unmountedRef.current) {
         setLoading(false);
         // One timer chain: any fetch (poll or manual refresh) reschedules the next poll.
         clearTimeout(timerRef.current);
-        timerRef.current = setTimeout(() => void fetchRef.current(), delay);
+        // A rejected token never recovers on this page (auth-latch.ts), so the chain ends.
+        if (!isAuthRejected()) timerRef.current = setTimeout(() => void fetchRef.current(), delay);
       }
     }
   }, [update]);
@@ -89,7 +95,11 @@ export function useSessions(): UseSessionsResult {
   useEffect(() => {
     unmountedRef.current = false;
     void fetchSessions();
+    // Whichever request met the 401 first, publish it now: the connection
+    // banner reads this hook's failure. The latched fetch makes no request.
+    const unsubscribe = onAuthRejected(() => void fetchRef.current());
     return () => {
+      unsubscribe();
       unmountedRef.current = true;
       clearTimeout(timerRef.current);
       cancelSessionsFollowUp();

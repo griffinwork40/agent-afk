@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getToken } from '@/lib/api';
+import { isAuthRejected, markAuthRejected } from '@/lib/auth-latch';
 import { isLivePayload, type LiveClientEvent } from '@/types/live-wire';
 import {
   IDLE_STREAM_HEALTH, capMessage, isPermanentFailure, parseRetryAfterMs, publishStreamHealth, streamFaultMessage,
@@ -193,9 +194,19 @@ export function useSseStream(
       void connect();
     };
 
+    /** Permanent failure: surface it and never reconnect. */
+    function giveUp(failure: StreamFailure): void {
+      stopped = true;
+      setError(failure.kind);
+      setStatus('closed');
+      setHealth((h) => ({ ...h, nextRetryAt: null, downSince: h.downSince ?? Date.now(), reason: failure }));
+    }
+
     async function connect(): Promise<void> {
       if (stopped) return;
       retryTimer = undefined;
+      // Another request already met the 401: do not spend one more failed attempt.
+      if (isAuthRejected()) { giveUp({ kind: 'unauthorized', status: 401 }); return; }
       setHealth((h) => (h.nextRetryAt === null ? h : { ...h, nextRetryAt: null }));
       let failure: StreamFailure = { kind: 'network' };
       let retryAfterMs: number | undefined;
@@ -234,10 +245,8 @@ export function useSseStream(
           failure = { kind, status: res.status, message: bodyMessage(body) };
           // Permanent errors (400/401/403/404) — stop and surface, do not retry.
           if (isPermanentFailure(kind)) {
-            stopped = true;
-            setError(kind);
-            setStatus('closed');
-            setHealth((h) => ({ ...h, nextRetryAt: null, downSince: h.downSince ?? Date.now(), reason: failure }));
+            giveUp(failure);
+            if (kind === 'unauthorized') markAuthRejected();
             return;
           }
           if (res.status === 429 || res.status === 503) {
