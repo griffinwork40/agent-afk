@@ -14,6 +14,8 @@ export async function setSessionModel(
   session: Pick<AgentSession, 'setModel'>,
   stats: SessionStats,
   target: string,
+  /** The session's `--provider` value, when set: it decides where the model goes. */
+  explicitProvider?: string,
 ): Promise<SetSessionModelResult> {
   // Preserve the REPL's historical normalization for aliases AND full IDs.
   // Tradeoff: case-sensitive wire IDs (e.g. HuggingFace names) are lowercased;
@@ -22,7 +24,7 @@ export async function setSessionModel(
   if (!isValidModelArg(model)) {
     return { ok: false, message: `Unknown model: ${model}. Aliases: ${MODEL_ALIASES_HINT.join(', ')}  (or a full model id)` };
   }
-  const unavailable = unavailableModelReason(model);
+  const unavailable = unavailableModelReason(model, undefined, explicitProvider ? { explicit: explicitProvider } : undefined);
   if (unavailable) return { ok: false, message: unavailable };
   await session.setModel(model as AgentModelInput);
   stats.model = model as AgentModelInput;

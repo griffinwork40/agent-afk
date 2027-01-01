@@ -30,6 +30,16 @@ describe('unavailableModelReason', () => {
     for (const model of ['sonnet', 'gpt-4o', 'localhost-model', undefined]) expect(unavailableModelReason(model)).toBeUndefined();
   });
 
+  it('/model accepts it when --provider sends it elsewhere, and refuses it when --provider is Anthropic', async () => {
+    bindLocal({ id: 'local-qwen' });
+    const setModel = vi.fn(async () => {});
+    const stats = { model: 'sonnet' } as Parameters<typeof setSessionModel>[1];
+    expect(await setSessionModel({ setModel }, stats, 'local', 'openai')).toMatchObject({ ok: true });
+    vi.stubEnv('AFK_PROVIDER', 'openai');
+    expect(await setSessionModel({ setModel }, stats, 'local', 'anthropic')).toMatchObject({ ok: false });
+    expect(setModel).toHaveBeenCalledTimes(1);
+  });
+
   it('/model refuses it before the provider changes', async () => {
     bindLocal({ id: 'local-qwen' });
     const setModel = vi.fn(async () => {});

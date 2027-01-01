@@ -66,7 +66,7 @@ const costCmd: SlashCommand = {
  */
 async function switchModel(ctx: SlashContext, target: string): Promise<void> {
   try {
-    const result = await setSessionModel(ctx.session.current, ctx.stats, target);
+    const result = await setSessionModel(ctx.session.current, ctx.stats, target, ctx.explicitProvider);
     if (!result.ok) { ctx.out.warn(result.message); return; }
     ctx.ui.repaintStatusLine();
     ctx.out.success(`Model switched to ${palette.brand(result.model)}`);

@@ -33,10 +33,17 @@ export function getConfiguredFallbackModel(): string | undefined {
  *
  * @param baseUrl The endpoint this session really uses. Not defaulted from the
  *   environment: a library session may ignore `AFK_LOCAL_BASE_URL`.
+ * @param providerNameFor The provider the session would really build. `--provider`
+ *   can send a `local-*` model somewhere the id alone does not show.
  */
-export function getUsableFallbackModel(baseUrl?: string): string | undefined {
+export function getUsableFallbackModel(
+  baseUrl?: string,
+  providerNameFor?: (model: string) => string,
+): string | undefined {
   const model = getConfiguredFallbackModel();
-  return unavailableModelReason(model, baseUrl ?? '') === undefined ? model : undefined;
+  if (model === undefined || unavailableModelReason(model, baseUrl ?? '') === undefined) return model;
+  const explicit = providerNameFor?.(model);
+  return explicit !== undefined && unavailableModelReason(model, baseUrl ?? '', { explicit }) === undefined ? model : undefined;
 }
 
 /**

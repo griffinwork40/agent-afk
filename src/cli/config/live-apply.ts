@@ -34,6 +34,8 @@ import { unavailableModelReason } from '../../agent/session/unavailable-model.js
 export interface LiveApplyHandle {
   /** Swap the running session's model. Mirrors `/model`. */
   setModel(id: string): Promise<void>;
+  /** The session's `--provider` value, when set. */
+  explicitProvider?: string;
   /** Record the new model on the surface's stats so the status line agrees. */
   noteModel?(id: string): void;
   /** Repaint the status line / active frame after a visible change. */
@@ -52,7 +54,7 @@ type LiveApplier = (raw: string, handle: LiveApplyHandle) => Promise<LiveApplyOu
  */
 const LIVE_APPLIERS: Readonly<Record<string, LiveApplier>> = {
   model: async (raw, handle) => {
-    const unavailable = unavailableModelReason(raw);
+    const unavailable = unavailableModelReason(raw, undefined, handle.explicitProvider ? { explicit: handle.explicitProvider } : undefined);
     if (unavailable !== undefined) return { applied: false, reason: unavailable };
     await handle.setModel(raw);
     handle.noteModel?.(raw);

@@ -45,6 +45,8 @@ const MODEL = 'claude-sonnet-4-6';
 let server: Server;
 let url: string;
 let seen: string[];
+// Windows cannot delete the test's AFK_HOME while a store in it is open.
+const cleanups: Array<() => void> = [];
 
 beforeEach(async () => {
   seen = [];
@@ -69,6 +71,7 @@ beforeEach(async () => {
   resetEnvConfigCache();
 });
 afterEach(async () => {
+  for (const close of cleanups.splice(0)) close();
   vi.unstubAllEnvs();
   resetEnvConfigCache();
   resetSlotBindings();
@@ -84,7 +87,9 @@ async function chatSession(): Promise<AgentSession> {
     mcpManager: undefined, resumeConfig: {}, permissionMode: undefined, temperature: undefined,
     openaiBaseUrl: undefined, autoResumeOnUsageLimit: undefined,
   };
-  return (await buildChatSession(params)).session;
+  const built = await buildChatSession(params);
+  cleanups.push(() => { built.sharedMemoryStore.close(); built.sharedStateStore.close(); built.workspaceStore?.close(); });
+  return built.session;
 }
 async function replSession(): Promise<AgentSession> {
   const deps = {
@@ -96,7 +101,9 @@ async function replSession(): Promise<AgentSession> {
 async function daemonSession(): Promise<AgentSession> {
   const key = getApiKey();
   const shared = { model: MODEL, baseUrl: loadConfig().baseUrl!, ...(key !== undefined ? { apiKey: key } : {}) };
-  return buildDaemonSessionFactory(shared)({ ...shared, maxTurns: 1 });
+  const factory = buildDaemonSessionFactory(shared);
+  cleanups.push(() => factory.dispose());
+  return factory({ ...shared, maxTurns: 1 });
 }
 const surfaces: Array<[string, () => Promise<AgentSession>]> = [
   ['afk chat', chatSession], ['the REPL', replSession], ['the daemon', daemonSession],

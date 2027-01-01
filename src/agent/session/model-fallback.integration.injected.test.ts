@@ -396,6 +396,22 @@ describe('models.fallback is a local-* model and no local server is configured',
     } finally { await session.close(); }
   });
 
+  it('is used when the session sends it to another provider, as --provider does', async () => {
+    vi.stubEnv('AFK_LOCAL_BASE_URL', '');
+    fallbackModel.value = 'local-qwen';
+    script((model) => (model === PRIMARY ? usageLimit429() : { events: openaiText('shim answer') }));
+    const shim = new OpenAICompatibleProvider({});
+    const primary = makeRealProvider();
+    const session = new AgentSession({
+      model: PRIMARY, apiKey: API_KEY, permissionMode: 'bypassPermissions', autoResumeOnUsageLimit: false,
+      providerFactory: (model) => (model === PRIMARY ? primary : shim),
+    });
+    vi.stubEnv('OPENAI_API_KEY', 'SYNTHETIC');
+    try {
+      expect(streamedText(await runTurn(session, 'synthetic prompt'))).toContain('shim answer');
+    } finally { await session.close(); }
+  });
+
   it('is used when the session has an endpoint for it', async () => {
     fallbackModel.value = 'local-qwen';
     script((model) => (model === PRIMARY ? usageLimit429() : { events: anthropicText(model, 'local answer') }));

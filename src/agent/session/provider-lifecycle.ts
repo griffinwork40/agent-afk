@@ -109,7 +109,7 @@ function buildProviderQuery(
       // Read live (per arming check), so a `/config set models.fallback` lands
       // without a session restart. The router owns eligibility.
       // Pre-slot: a switch starts from the session's endpoint, not the startup slot's.
-      getFallbackModel: () => getUsableFallbackModel(preSlotCredentials(config).baseUrl),
+      getFallbackModel: () => getUsableFallbackModel(preSlotCredentials(config).baseUrl, (m) => resolveProviderFn(m).name),
       // Library sessions get the same stored-login refresh the CLI entry
       // points await at startup (see credential-prime.ts for the skip rules).
       primeCredential: (m) => primeSessionCredential(config, m),
