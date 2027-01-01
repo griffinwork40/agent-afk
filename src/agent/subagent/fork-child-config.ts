@@ -313,6 +313,22 @@ function resolveChildJournalProvider(injectedProviderName: string | undefined, m
   return injectedProviderName ?? providerForModel(typeof model === 'string' ? model : undefined);
 }
 
+/**
+ * Build the `childMeta` argument for `MessageJournal.forSubagent`. Extracted
+ * to keep `assembleChildConfig` within the function-size ceiling (#6133).
+ */
+function buildChildJournalMeta(
+  model: AgentModelInput,
+  injectedProviderName: string | undefined,
+  parentToolUseId: string | undefined,
+): { model: string; provider: string; parentToolUseId?: string } {
+  return {
+    model: String(model),
+    provider: resolveChildJournalProvider(injectedProviderName, model),
+    ...(parentToolUseId !== undefined ? { parentToolUseId } : {}),
+  };
+}
+
 export function assembleChildConfig<T>(args: AssembleChildConfigArgs<T>): AgentConfig {
   const {
     options,
@@ -474,7 +490,8 @@ export function assembleChildConfig<T>(args: AssembleChildConfigArgs<T>): AgentC
     // cleared for the same reason: children never reseed from the parent's
     // journal, they start from their own prompt. Child model + provider are
     // passed so the subagent meta record reflects what THIS child runs. (#3808)
-    messageJournal: options.parent.messageJournal?.forSubagent(id, { model: String(effectiveChildModel), provider: resolveChildJournalProvider(options.config.provider?.name, effectiveChildModel), ...(options.parentId !== undefined ? { parentToolUseId: options.parentId } : {}) }),
+    messageJournal: options.parent.messageJournal?.forSubagent(id,
+      buildChildJournalMeta(effectiveChildModel, options.config.provider?.name, options.parentId)),
     resumeMessages: undefined,
     // Child session inherits the SAME resolved registry (see `registry`
     // in forkSubagent) so its own SessionStart/SessionEnd/PreToolUse fire

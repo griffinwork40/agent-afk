@@ -173,4 +173,36 @@ describe('loadSubagentTree', () => {
     expect(tree.unlinked).toEqual([{ subagentId: 'bad', turns: [] }]);
     expect(renderSessionExport({ ...createSessionStats('m') }, 'md', tree)).toContain('No readable messages');
   });
+
+  // Fixture: session recorded before #4909 — tool events have no toolUseId (the
+  // field is absent/empty). The child journal also has no parentToolUseId, because
+  // that meta field was not written before #4909. Such children must appear as
+  // unlinked (not dropped), and both renderers must succeed.
+  it('pre-#4909 fixture: child with no parentToolUseId listed as unlinked, export succeeds', async () => {
+    // Write child journal with no parentToolUseId (parentToolUseId === undefined,
+    // simulating a journal written before #4909 introduced the field).
+    const root = createMessageJournal({ getSessionId: () => ROOT });
+    const j = root.forSubagent('pre4909-child', { model: 'm' }); // no parentToolUseId
+    j.append(0, user('legacy task'));
+    j.append(0, assistant('legacy response'));
+    await j.close();
+
+    // Root turns whose agent call has no toolUseId (pre-#4909 style).
+    const turns: TurnRecord[] = [{
+      user: 'run something',
+      assistant: 'done',
+      timestamp: 0,
+      toolEvents: [{ toolName: 'agent', toolUseId: '', input: '{}', result: 'done', isError: false }],
+    }];
+    const tree = loadSubagentTree(ROOT, turns);
+    // Child must be listed once as unlinked, not dropped.
+    expect(unlinkedIds(tree)).toEqual(['pre4909-child']);
+    expect(tree.byToolUseId.size).toBe(0);
+    // Both renderers must succeed and include the child in the unlinked section.
+    for (const format of ['md', 'html'] as const) {
+      const out = renderSessionExport({ ...createSessionStats('m'), turns }, format, tree);
+      expect(out).toContain('pre4909-child');
+      expect(out).toContain('Subagent Sessions (unlinked)');
+    }
+  });
 });
