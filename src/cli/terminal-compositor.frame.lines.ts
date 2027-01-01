@@ -40,9 +40,9 @@ function withMargin(row: string, margin: string): string {
  *   '' gap row (when chrome or overlay is present)
  *   dropdownRows
  *   hintRow (when non-null — includes '' reserved slot for un-hinted candidates)
- *   inputLine  ← must be the last entry (DECSTBM bottom-row anchor)
+ *   inputRows  ← must come last (DECSTBM bottom-row anchor)
  *
- * Invariant: the input line MUST be the last entry so it consistently lands
+ * Invariant: the input rows MUST come last so they consistently land
  * at the bottom of the log-update region — which the DECSTBM scroll region
  * pins one row above the status line. This is the "input pinned, content
  * rises" geometry — dropdown opening, attachment ack, and spinner activation
@@ -54,7 +54,7 @@ export function buildFrameLines(
   renderGap: boolean,
   dropdownRows: string[],
   hintRow: string | null,
-  inputLine: string,
+  inputRows: string[],
   margin = '',
 ): string[] {
   const { spinnerRow, tipRow, attachmentRow } = chrome;
@@ -73,7 +73,7 @@ export function buildFrameLines(
   // un-hinted candidates so the dropdown above doesn't shift up by 1
   // row when the user navigates across a hinted ↔ un-hinted boundary.
   if (hintRow !== null) frameLines.push(hintRow);
-  frameLines.push(inputLine);
+  frameLines.push(...inputRows);
   return frameLines;
 }
 

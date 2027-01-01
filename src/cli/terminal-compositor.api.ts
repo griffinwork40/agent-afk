@@ -156,8 +156,8 @@ export function getAttachments(self: ApiHost): ImageAttachment[] {
 
 // ── Group 6: Render delegates ────────────────────────────────────────────────
 
-export function renderInputLine(self: ApiHost): string {
-  return Render.renderInputLine(self);
+export function renderInputLine(self: ApiHost, maxRows?: number): string {
+  return Render.renderInputLine(self, maxRows);
 }
 
 export function updateAutocomplete(self: ApiHost): void {

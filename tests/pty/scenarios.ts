@@ -1120,6 +1120,42 @@ export const SCENARIOS: Record<string, PtyScenario> = {
       absent: [';1R', ';80R'],
     },
   },
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // multirow-input (#6065): a draft longer than one row, on a full screen with
+  // the production footer, through a dropdown-free type → narrow → commit
+  // cycle. The draft must wrap under the prompt with every character present,
+  // and the footer and committed rows must survive.
+  // ─────────────────────────────────────────────────────────────────────────
+  'multirow-input': {
+    description: 'a wrapped multi-row draft survives a narrowing resize and a commit (#6065)',
+    cols: 80,
+    rows: 24,
+    ref: '#6065 · terminal-compositor.multirow-input.test.ts',
+    async drive(ctx): Promise<void> {
+      const { stdout, stdin } = ctx;
+      const statusLine = wireProductionFooter(stdout, 'M');
+      const c = new TerminalCompositor({ contentHug: CONTENT_HUG, stdout, stdin, onCancel: () => {}, scrollRegion: statusLine, anchorRow: 1, promptText: '> ' });
+      await c.arm();
+      for (let k = 0; k < 30; k++) c.commitAbove(`ROW_${String(k).padStart(2, '0')}\n`);
+      // 130 cells: 2 rows at 80 cols, 4 at 42 (40 cells per row after the prompt).
+      c.prefillInput(`DRAFTSTART${'.'.repeat(70)}DRAFTMID_${'.'.repeat(33)}DRAFTEND`);
+      await settle();
+      await requestResize(ctx, 42, 24);
+      await settle(200);
+      c.commitAbove('AFTER_RESIZE\n');
+      (c as unknown as Repaintable).repaint();
+      await settle();
+    },
+    expect: {
+      inScrollback: ['ROW_00'],
+      inViewport: [`> DRAFTSTART${'.'.repeat(30)}`, `  ${'.'.repeat(40)}`, '  DRAFTMID_', '  ..DRAFTEND▏', 'AFTER_RESIZE'],
+      exactlyOnce: ['DRAFTSTART', 'DRAFTMID_', 'DRAFTEND', 'AFTER_RESIZE', 'ROW_29'],
+      order: [['ROW_29', 'AFTER_RESIZE'], ['AFTER_RESIZE', 'DRAFTSTART'], ['DRAFTSTART', 'DRAFTMID_'], ['DRAFTMID_', 'DRAFTEND']],
+      contentAnchors: ['AFTER_RESIZE'],
+      maxViewportBlankRun: 0,
+    },
+  },
 };
 
 export type ScenarioName = keyof typeof SCENARIOS;

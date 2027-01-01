@@ -9,11 +9,18 @@
  * bodies are moves with `this.` rewritten to `self.`.
  */
 
-import { displayWidth, nextGraphemeIndex, stripAnsi, suffixDisplayWidth, truncateDisplayWidth } from './display.js';
+import { displayWidth, stripAnsi, truncateDisplayWidth } from './display.js';
 import { formatDropdownRow, formatHintRow } from './input/dropdown.js';
 import { stripGhostControlChars } from './input/suggest.js';
 import { palette } from './palette.js';
 import { MAX_DROPDOWN_ROWS } from './terminal-compositor.autocomplete.js';
+import {
+  inputRowCap,
+  inputWindowStart,
+  layoutInput,
+  paintInputRows,
+  type InputLayout,
+} from './terminal-compositor.input-layout.js';
 import { contentBand, contentMargin } from './render/measure.js';
 import type { InputCoreState } from './input-core.js';
 import type { AutocompleteState } from './input/autocomplete-state.js';
@@ -44,10 +51,25 @@ export interface RenderHost {
 }
 
 /**
- * Render the persistent input line: prompt + colorized buffer + inverse-video
- * caret + optional dim inline ghost suffix + optional `[queued]` marker.
+ * Render the persistent input area: prompt + colorized buffer + inverse-video
+ * caret + optional dim inline ghost suffix + optional `[queued]` marker, as
+ * '\n'-joined rows that each fit `stdout.columns`. A buffer that fits one row
+ * yields one row; longer ones wrap under the prompt (see
+ * terminal-compositor.input-layout.ts) and, past `maxRows`, scroll to keep the
+ * caret visible.
  */
-export function renderInputLine(self: RenderHost): string {
+export function renderInputLine(
+  self: RenderHost,
+  maxRows = inputRowCap(self.stdout.rows ?? 24),
+): string {
+  const { buffer, cursor } = self.input;
+  const cols = self.stdout.columns ?? 80;
+  const margin = contentMargin(cols);
+  const promptText = self.promptTextFn(buffer);
+  const promptWidth = displayWidth(stripAnsi(promptText));
+  const startCol = margin.length + promptWidth;
+  const width = Math.max(1, cols - startCol);
+  const layout = layoutInput(buffer, cursor, startCol, width);
   // `[queued]` / `[N queued]` suffix while messages are queued mid-stream.
   // Without it, pressing Enter is visually a no-op — the input clears with no
   // signal that the message was committed to the send queue. The dim grey
@@ -59,193 +81,94 @@ export function renderInputLine(self: RenderHost): string {
     pendingCount > 0
       ? '  ' + palette.dim(pendingCount === 1 ? '[queued]' : `[${pendingCount} queued]`)
       : '';
-  const rawBefore = self.input.buffer.slice(0, self.input.cursor);
-  const cursorEnd = nextGraphemeIndex(self.input.buffer, self.input.cursor);
-  const atEnd = self.input.cursor >= self.input.buffer.length;
-  // At end-of-buffer show a thin ▏ bar (U+258F, LEFT ONE EIGHTH BLOCK) so
-  // the idle cursor reads as a modern line caret rather than a filled block.
-  // Mid-buffer the character under the cursor is kept and inverse-video is
-  // applied so the active position stays legible during editing.
-  const cursorText = atEnd
-    ? '▏'
-    : self.input.buffer.slice(self.input.cursor, cursorEnd);
-  const rawAfter =
-    self.input.cursor < self.input.buffer.length
-      ? self.input.buffer.slice(cursorEnd)
-      : '';
   // Apply the caller-supplied formatter (typically `colorizeInputBuffer`
-  // closed over the slash registry) to each segment independently. The
-  // caret character is rendered RAW so it stays a single visual
-  // cell — passing it through a colorizer would compose ANSI codes on top
-  // of the caret SGR and complicate grapheme-width math.
-  const shellMode = self.input.buffer.startsWith('!');
-  const before = shellMode
-    ? palette.shell(rawBefore)
-    : (self.formatInputBuffer?.(rawBefore) ?? rawBefore);
-  const after = shellMode
-    ? palette.shell(rawAfter)
-    : (self.formatInputBuffer?.(rawAfter) ?? rawAfter);
-  // Caret is always painted (in its visible phase). `repaint()` already gates
-  // on `armed`, so this code only runs while we hold raw mode; there is no path
-  // where rendering the caret "leaks" a phantom cursor after disarm — every
-  // async repaint source (keypress, resize, spinner, caret-blink) is
-  // unsubscribed/stopped before `logUpdate.done()` in `disarm()`.
-  //
-  // Blink: in the OFF phase paint a blank cell (end-of-buffer) or the
-  // un-inverted char under the cursor (mid-buffer) so the caret pulses on/off
-  // like a terminal cursor. BOTH phases occupy the SAME single cell, so the
-  // ghost-suffix budget below (which reserves +1 for the caret cell) is
-  // unaffected by the phase. `caretVisible` absent (minimal mock host) ⇒ solid.
-  const caretShown = self.caretVisible !== false;
-  let caret: string;
-  if (caretShown) {
-    caret = atEnd ? palette.caret(cursorText) : palette.caret.inverse(cursorText);
-  } else if (atEnd) {
-    caret = ' ';
-  } else {
-    caret = self.formatInputBuffer?.(cursorText) ?? cursorText;
-  }
-  // Ghost text: render a dim inline completion AFTER the caret, only when:
-  //   1. cursor is at end-of-buffer (no rawAfter)
-  //   2. there is an active ghost that strictly extends the current buffer
-  //   3. the dropdown is NOT open (dropdown is its own suggestion UI; ghost defers to it)
-  //   4. no [queued] suffix is active (ghost would visually conflict with the suffix)
-  //
-  // Invariant: the ghost is appended AFTER the caret cell — never interleaved.
-  // Truncate to `cols - promptWidth - bufferWidth - 1` so the input line
-  // never wraps (wrapping would corrupt DECSTBM scroll-region math).
-  const cols = self.stdout.columns ?? 80;
-  const ac = self.autocompleteState;
-  let ghostSuffix = '';
-  const shellGhost = shellModeGhost(self.input.buffer);
-  const ghost = self.activeGhost;
-  // Invariant: an EMPTY buffer is a legitimate ghost state — that is the
-  // empty-prompt suggestion (see cli/input/suggest-prompt), the one source
-  // allowed to propose a whole next action rather than complete a prefix. The
-  // remaining conditions still hold at length 0: the cursor is trivially at
-  // end-of-buffer and every string `startsWith('')`, so the prefix-extension
-  // guarantee that makes Tab/Right-arrow acceptance safe is unchanged.
-  if (
-    !suffix &&
-    self.input.cursor === self.input.buffer.length &&
-    !ac?.dropdownOpen &&
-    (shellGhost !== null || (
-      ghost !== null &&
-      ghost.startsWith(self.input.buffer) &&
-      ghost.length > self.input.buffer.length
-    ))
-  ) {
-    // Defense-in-depth: strip terminal control sequences / control chars from
-    // the ghost suffix before rendering. Tier-2 (LLM) text is already
-    // sanitized at the suggestion engine, but a Tier-1 candidate (e.g. a
-    // multi-line history entry) could still carry an embedded newline that
-    // would break the single-line input render and corrupt the DECSTBM
-    // scroll-region accounting (see the truncation note below).
-    const remainder = shellGhost ?? stripGhostControlChars(ghost!.slice(self.input.buffer.length));
-    // Compute available columns: total cols minus what the prompt + buffer
-    // already consume. Measure with grapheme/column-aware displayWidth — NOT
-    // String.length (UTF-16 code units) — so CJK (2 cells / 1 unit) and emoji
-    // (2 cells / surrogate pair) are budgeted by the cells they occupy.
-    const marginWidth = contentMargin(cols).length;
-    const promptWidth = displayWidth(stripAnsi(self.promptTextFn(self.input.buffer)));
-    const bufferWidth = displayWidth(stripAnsi(rawBefore)) + 1; // +1 for caret cell
-    // Subtract the centering margin from the budget so the ghost suffix
-    // does not push the input line past the terminal edge and cause wrapping.
-    const budget = Math.max(0, cols - marginWidth - promptWidth - bufferWidth - 1);
-    // truncateDisplayWidth truncates on grapheme boundaries (never splits a
-    // surrogate pair) and counts display columns, so the input line never
-    // wraps — wrapping would corrupt the DECSTBM scroll-region math. Empty
-    // ellipsis: a ghost is a silent hint, not a labelled truncation.
-    const truncated = truncateDisplayWidth(remainder, budget, '');
-    if (truncated.length > 0) {
-      ghostSuffix = shellGhost !== null ? palette.meta(truncated) : palette.dim(truncated);
+  // closed over the slash registry) to the text on each side of the caret.
+  // The caret character is rendered RAW: passing it through a colorizer would
+  // compose ANSI codes on top of the caret SGR.
+  const shellMode = buffer.startsWith('!');
+  const format = (text: string): string => self.formatInputBuffer?.(text) ?? text;
+  const inputRows = paintInputRows(
+    buffer, layout, shellMode ? (text) => palette.shell(text) : format, renderCaret(self, layout, format),
+  );
+  inputRows[layout.caret.row] += renderGhost(self, width - layout.caret.col - 2, suffix !== '');
+
+  // The suffix follows the last visible row, or takes a row of its own when
+  // that one is full, so no text is hidden to make room for it.
+  let size = Math.min(maxRows, inputRows.length);
+  let first = inputWindowStart(inputRows.length, layout.caret.row, size);
+  let visible = inputRows.slice(first, first + size);
+  if (suffix) {
+    const lastWidth = layout.rows[first + size - 1]?.width ?? 0;
+    if (lastWidth + displayWidth(stripAnsi(suffix)) <= width) {
+      visible[size - 1] += suffix;
+    } else if (maxRows > 1) {
+      size = Math.min(maxRows - 1, size);
+      first = inputWindowStart(inputRows.length, layout.caret.row, size);
+      visible = [...inputRows.slice(first, first + size), truncateDisplayWidth(suffix, width)];
     }
   }
-  // Contract: the assembled line (margin + prompt + before + caret + after +
-  // ghostSuffix + suffix) MUST fit within stdout.columns so CupFrameRenderer
-  // never hard-wraps it. A wrap would push continuation text to column 0,
-  // corrupting DECSTBM scroll-region row accounting (see issue #2167).
-  // clipInputViewport is unconditional: it handles both the centered case
-  // (margin > 0) and the non-centered case (margin === '') so a very long
-  // buffer never wraps even when AFK_CENTER_CONTENT is unset.
-  const margin = contentMargin(cols);
-  const promptWidth = displayWidth(stripAnsi(self.promptTextFn(self.input.buffer)));
-  const availableWidth = Math.max(0, cols - margin.length - promptWidth);
-  const visibleLine = clipInputViewport(
-    rawBefore, before, caret, rawAfter, after, ghostSuffix, suffix,
-    shellMode, self.formatInputBuffer, availableWidth,
-  );
-  return margin + self.promptTextFn(self.input.buffer) + visibleLine;
+  const indent = ' '.repeat(promptWidth);
+  return visible.map((row, i) => margin + (i === 0 ? promptText : indent) + row).join('\n');
 }
 
 /**
- * Clip the assembled input buffer region to `availableWidth` display columns
- * so the full rendered line (margin + prompt + visible) never exceeds the
- * terminal width, preventing CupFrameRenderer from hard-wrapping continuation
- * rows to column 0 and corrupting the centered layout (issue #2167).
+ * The caret cell(s). At end-of-buffer a thin ▏ bar (U+258F, LEFT ONE EIGHTH
+ * BLOCK) so the idle cursor reads as a modern line caret rather than a filled
+ * block; mid-buffer the character under the cursor in inverse video, so the
+ * active position stays legible during editing. A newline or zero-width
+ * character has nothing to invert and shows a blank cell.
  *
- * Contract:
- *   - The caret MUST remain visible: we keep it on screen even when `rawBefore`
- *     alone is wider than `availableWidth`.
- *   - `before` / `after` carry ANSI styling — we measure via their stripped raw
- *     counterparts and re-apply coloring after slicing raw text.
- *   - Ghost and suffix are already bounded elsewhere; we pass them through
- *     unchanged as long as they fit in the remaining budget.
- *   - Returns the concatenated visible slice: caller prepends margin + prompt.
- *   - When `availableWidth` is 0 or negative the caret cell alone is returned.
+ * `repaint()` gates on `armed`, so this only runs while we hold raw mode; there
+ * is no path where the caret "leaks" a phantom cursor after disarm — every
+ * async repaint source (keypress, resize, spinner, caret-blink) is
+ * unsubscribed/stopped before `logUpdate.done()` in `disarm()`.
  *
- * Invariant: displayWidth(stripAnsi(result)) ≤ max(1, availableWidth).
+ * Blink: the OFF phase paints a blank cell (end-of-buffer) or the un-inverted
+ * character, the same width as the ON phase, so the layout is unaffected by
+ * the phase. `caretVisible` absent (minimal mock host) ⇒ solid.
  */
-function clipInputViewport(
-  rawBefore: string,
-  before: string,
-  caret: string,
-  rawAfter: string,
-  after: string,
-  ghostSuffix: string,
-  suffix: string,
-  shellMode: boolean,
-  formatInputBuffer: ((s: string) => string) | undefined,
-  availableWidth: number,
-): string {
-  const beforeWidth = displayWidth(rawBefore);
-  const caretWidth = 1; // the caret cell is always exactly 1 display column
-  const afterWidth = displayWidth(rawAfter);
-  const suffixWidth = displayWidth(stripAnsi(suffix));
-  const ghostWidth = displayWidth(stripAnsi(ghostSuffix));
-  const total = beforeWidth + caretWidth + afterWidth + ghostWidth + suffixWidth;
-  if (total <= availableWidth) {
-    // Common path — everything fits; no clipping required.
-    return before + caret + after + ghostSuffix + suffix;
-  }
-  // Overflow: clip right side first (after + ghost + suffix), then scroll left
-  // into `before` if the cursor itself is still off-screen.
-  //
-  // Step 1: budget for `after` after reserving space for before + caret + suffix.
-  const afterBudget = Math.max(0, availableWidth - beforeWidth - caretWidth - suffixWidth);
-  const clippedRawAfter = truncateDisplayWidth(rawAfter, afterBudget, '');
-  const clippedAfter = clippedRawAfter.length === 0
-    ? ''
-    : shellMode ? palette.shell(clippedRawAfter) : (formatInputBuffer?.(clippedRawAfter) ?? clippedRawAfter);
-  // Ghost is dropped entirely when before + caret + after + suffix already fills
-  // the line — it was already bounded but recheck defensively.
-  const remainAfterContent = Math.max(0, availableWidth - beforeWidth - caretWidth - displayWidth(clippedRawAfter) - suffixWidth);
-  const clippedGhost = remainAfterContent <= 0 ? '' : ghostSuffix;
-  // Step 2: if before + caret + suffix still exceeds available, scroll left —
-  // show only the rightmost visible portion of rawBefore (cursor stays visible).
-  const caretPlusSuffix = caretWidth + suffixWidth;
-  if (beforeWidth + caretPlusSuffix > availableWidth) {
-    const beforeBudget = Math.max(0, availableWidth - caretPlusSuffix);
-    // suffixDisplayWidth returns the rightmost `beforeBudget` columns of plain
-    // text with a leading '…' so the user knows content is hidden to the left.
-    const scrolledRawBefore = suffixDisplayWidth(rawBefore, beforeBudget, '…');
-    const scrolledBefore = shellMode
-      ? palette.shell(scrolledRawBefore)
-      : (formatInputBuffer?.(scrolledRawBefore) ?? scrolledRawBefore);
-    // After and ghost are empty in this branch (no room beyond caret + suffix).
-    return scrolledBefore + caret + suffix;
-  }
-  return before + caret + clippedAfter + clippedGhost + suffix;
+function renderCaret(self: RenderHost, layout: InputLayout, format: (text: string) => string): string {
+  const shown = self.caretVisible !== false;
+  const { start, end, width } = layout.caret;
+  if (start === end) return shown ? palette.caret('▏') : ' ';
+  const covered = self.input.buffer.slice(start, end);
+  const text = covered === '\t' || covered.endsWith('\n') || displayWidth(covered) === 0
+    ? ' '.repeat(width)
+    : covered;
+  return shown ? palette.caret.inverse(text) : format(text);
+}
+
+/**
+ * Ghost text: a dim inline completion AFTER the caret, truncated to `budget`
+ * cells so it never adds a row. Rendered only when:
+ *   1. cursor is at end-of-buffer
+ *   2. there is an active ghost that strictly extends the current buffer
+ *   3. the dropdown is NOT open (dropdown is its own suggestion UI; ghost defers to it)
+ *   4. no [queued] suffix is active (ghost would visually conflict with the suffix)
+ *
+ * Invariant: an EMPTY buffer is a legitimate ghost state — that is the
+ * empty-prompt suggestion (see cli/input/suggest-prompt), the one source
+ * allowed to propose a whole next action rather than complete a prefix. The
+ * remaining conditions still hold at length 0: the cursor is trivially at
+ * end-of-buffer and every string `startsWith('')`, so the prefix-extension
+ * guarantee that makes Tab/Right-arrow acceptance safe is unchanged.
+ */
+function renderGhost(self: RenderHost, budget: number, queued: boolean): string {
+  const { buffer, cursor } = self.input;
+  if (queued || cursor !== buffer.length || self.autocompleteState?.dropdownOpen) return '';
+  const shellGhost = shellModeGhost(buffer);
+  const ghost = self.activeGhost;
+  const extendsBuffer = ghost !== null && ghost.startsWith(buffer) && ghost.length > buffer.length;
+  if (shellGhost === null && !extendsBuffer) return '';
+  // Defense-in-depth: strip terminal control sequences / control chars. Tier-2
+  // (LLM) text is already sanitized at the suggestion engine, but a Tier-1
+  // candidate (e.g. a multi-line history entry) could still carry an embedded
+  // newline, which would add a row the layout does not know about.
+  const remainder = shellGhost ?? stripGhostControlChars(ghost!.slice(buffer.length));
+  // Empty ellipsis: a ghost is a silent hint, not a labelled truncation.
+  const truncated = truncateDisplayWidth(remainder, budget, '');
+  if (truncated.length === 0) return '';
+  return shellGhost !== null ? palette.meta(truncated) : palette.dim(truncated);
 }
 
 /** Fixed, non-accepting shell-mode hint rendered in the ghost-text lane. */
