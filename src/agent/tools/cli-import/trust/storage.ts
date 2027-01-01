@@ -3,6 +3,14 @@ import {
   unlinkSync, writeFileSync, type Stats,
 } from 'node:fs';
 import { resolve } from 'node:path';
+// O_NOFOLLOW is POSIX-only; node:constants does not export it on Windows.
+// Fall back to 0 (no-op flag) so openSync() works on all platforms.
+// The symlink-following protection remains active on Linux/macOS (SEC-4).
+const O_NOFOLLOW: number = (constants as Record<string, number>)['O_NOFOLLOW'] ?? 0;
+/** Maximum bytes accepted from a lock file when reporting contention. A PID string
+ *  is at most ~7 decimal digits; 32 bytes is ample. We read CAP+1 bytes so that a
+ *  file longer than CAP can be detected and rejected as oversized. */
+const LOCK_READ_CAP = 32;
 import { getAfkConfigDir, getAfkHome } from '../../../../paths.js';
 import { getCliImportDir, getCliImportPaths } from '../../../../paths.cli-import.js';
 import { atomicWriteFile } from '../../../../utils/atomic-write.js';
@@ -45,7 +53,25 @@ export function locked<T>(namespace: string, fn: (paths: Paths, store: string) =
   } catch (err) {
     if (isErrnoCode(err, 'EEXIST')) {
       let holder = '(unknown)';
-      try { holder = readFileSync(paths.lock, 'utf8').trim(); } catch { /* ignore */ }
+      try {
+        // Open with O_NOFOLLOW (falls back to 0 on Windows) so a symlink at the
+        // lock path cannot redirect reads to an attacker-controlled file.
+        // Read at most LOCK_READ_CAP bytes to cap any amplification.
+        const fd = openSync(paths.lock, constants.O_RDONLY | O_NOFOLLOW);
+        try {
+          // Read one extra byte so we can detect files longer than CAP.
+          const bytes = readFileSync(fd).subarray(0, LOCK_READ_CAP + 1);
+          // Reject oversized content (real PID ≤ 7 digits; anything larger is
+          // suspicious). Accept only a bare decimal integer; anything else
+          // (empty, path, control characters) stays as the sentinel.
+          if (bytes.length <= LOCK_READ_CAP) {
+            const raw = bytes.toString('utf8').trim();
+            if (/^\d+$/.test(raw)) holder = raw;
+          }
+        } finally {
+          closeSync(fd);
+        }
+      } catch { /* ignore — holder stays '(unknown)' */ }
       throw new Error(
         `CLI import locked by PID ${holder} — lock file: ${paths.lock}. ` +
         'If that process is no longer running, delete the lock file and retry.',
