@@ -96,7 +96,7 @@ Automatic compaction runs when you send your next message, so that message waits
 ─── Earlier turns summarized · ~31k tokens freed · 6s ───
 ```
 
-If only old tool results were cleared rather than a full summary, the rule reads `─── Cleared 12 old tool results · ~180 KB freed ───`. If the summary attempt fails, one line reads `Couldn't summarize earlier turns`. If compaction had nothing to do or was cancelled, nothing is shown. On a narrow terminal the rule drops details from the right rather than wrapping. On Telegram, the live preview shows that compaction is running. In the web UI, a notice row records each compaction that changed history or failed.
+If only old tool results were cleared rather than a full summary, the rule reads `─── Cleared 12 old tool results · ~180 KB freed ───`. If the summary attempt fails, one line reads `Couldn't summarize earlier turns`; if old tool results were cleared in the same pass, that text leads the rule instead. If compaction had nothing to do or was cancelled, nothing is shown. On a narrow terminal the rule drops details from the right rather than wrapping. On Telegram, the live preview shows that compaction is running. In the web UI, a notice row records each compaction that changed history or failed.
 
 Change the threshold with `autoCompact.threshold` (or `AFK_AUTO_COMPACT_THRESHOLD`) and turn it off with `autoCompact.enabled` (or `AFK_AUTO_COMPACT`). The environment wins over `afk.config.json`:
 

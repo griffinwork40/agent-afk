@@ -5,6 +5,7 @@
  */
 import { env } from '../../../config/env.js';
 
+import { compactionOutcomeOf } from '../../compaction-notice.js';
 import type { ProviderCompactResult } from '../../provider.js';
 
 import type { CompactionSuccess, MicrocompactOptions, MicrocompactResult } from './compaction.js';
@@ -87,7 +88,8 @@ export function buildOnCompactionSuccess<M>(
  * build the final {@link ProviderCompactResult}. Shared by both provider compact
  * handlers; the logic is identical: resolve opts, call
  * `microcompactToolResultsFn`, attach counts to a success result or build a
- * `microcompacted` fallback result.
+ * `microcompacted` fallback result. The fallback replaces `reason`, so a real
+ * summary failure is carried over as `summaryFailure`.
  *
  * @param messages  - The provider's mutable running history (mutated in place).
  * @param result    - The result returned by `runCompactionCore`.
@@ -116,6 +118,7 @@ export function applyMicrocompactionFallback<M>(
     reason: 'microcompacted',
     messagesBefore,
     messagesAfter: messages.length,
+    ...(compactionOutcomeOf(result) === 'failed' ? { summaryFailure: result.reason ?? 'unknown' } : {}),
     microcompaction,
   };
 }
