@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest';
 
 // Import only the pure helper — not the Next.js page module — so the test
 // does not pull in fumadocs/next at all.
-import { filterBreadcrumbItems, reactNodeToString, type BreadcrumbEntry } from '../website/lib/breadcrumb-ld.js';
+import { filterBreadcrumbItems, buildBreadcrumbLdFromItems, reactNodeToString, type BreadcrumbEntry } from '../website/lib/breadcrumb-ld.js';
 
 describe('filterBreadcrumbItems', () => {
   it('passes through a list where every item has a URL', () => {
@@ -86,6 +86,42 @@ describe('filterBreadcrumbItems', () => {
       { name: 'Docs', url: 'https://docs.agentafk.com/' },
     ];
     expect(filterBreadcrumbItems(input)).toEqual(input);
+  });
+
+  it('removes an intermediate item whose url is an empty string', () => {
+    // url: '' must be treated as missing — same as url: undefined — for
+    // intermediate items. Without the fix, '' passes `!== undefined` and
+    // would emit `"item": ""` in JSON-LD.
+    const input: BreadcrumbEntry[] = [
+      { name: 'Docs', url: 'https://docs.agentafk.com/' },
+      { name: 'Section', url: '' },
+      { name: 'Leaf Page', url: 'https://docs.agentafk.com/section/leaf' },
+    ];
+    const result = filterBreadcrumbItems(input);
+    expect(result).toEqual([
+      { name: 'Docs', url: 'https://docs.agentafk.com/' },
+      { name: 'Leaf Page', url: 'https://docs.agentafk.com/section/leaf' },
+    ]);
+  });
+
+  it('keeps the final item when its url is an empty string but emits no item key in JSON-LD', () => {
+    // The final item is always kept (spec allows omitting `item` on last),
+    // but url: '' must not produce `"item": ""` in the serialised output.
+    const input: BreadcrumbEntry[] = [
+      { name: 'Docs', url: 'https://docs.agentafk.com/' },
+      { name: 'Current Page', url: '' },
+    ];
+    const result = filterBreadcrumbItems(input);
+    // Final item retained with its original (empty) url
+    expect(result).toEqual([
+      { name: 'Docs', url: 'https://docs.agentafk.com/' },
+      { name: 'Current Page', url: '' },
+    ]);
+    // JSON-LD must not contain `"item":""` — the spread must have been skipped
+    const ld = buildBreadcrumbLdFromItems(input);
+    const parsed = JSON.parse(ld) as { itemListElement: { item?: string }[] };
+    const lastElement = parsed.itemListElement[parsed.itemListElement.length - 1]!;
+    expect(lastElement.item).toBeUndefined();
   });
 });
 

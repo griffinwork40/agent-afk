@@ -37,7 +37,7 @@ export function filterBreadcrumbItems(
 ): BreadcrumbEntry[] {
   if (items.length === 0) return [];
   const last = items[items.length - 1]!;
-  const intermediates = items.slice(0, -1).filter((item) => item.url !== undefined);
+  const intermediates = items.slice(0, -1).filter((item) => !!item.url);
   return [...intermediates, last];
 }
 
@@ -51,7 +51,7 @@ export function buildBreadcrumbLdFromItems(items: BreadcrumbEntry[]): string {
       '@type': 'ListItem',
       position: index + 1,
       name: item.name,
-      ...(item.url !== undefined ? { item: item.url } : {}),
+      ...(item.url ? { item: item.url } : {}),
     })),
   });
 }
