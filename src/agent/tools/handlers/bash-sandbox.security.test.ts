@@ -37,7 +37,7 @@ describe('sandbox write-floor security builders (synthetic floor only)', () => {
   it('places every macOS floor deny after the cwd AND temp grants', () => {
     usePlatform('darwin');
     fixtures.floor.push(path.join(cwd, 'absent-token'));
-    const profile = buildSandboxedCommand('true', 'workspace-write', cwd, temp).args[1]!;
+    const profile = buildSandboxedCommand('true', 'workspace-write', cwd, temp, 'unrestricted').args[1]!;
     const lastGrant = profile.lastIndexOf('(allow file-write*');
     for (const entry of fixtures.floor) {
       expect(profile.indexOf(`(deny file-write* (subpath ${sandboxSchemeString(entry)})`)).toBeGreaterThan(lastGrant);
@@ -49,11 +49,11 @@ describe('sandbox write-floor security builders (synthetic floor only)', () => {
   it('encodes quote/backslash payloads as one Scheme string and rejects controls', () => {
     usePlatform('darwin');
     const payload = path.join(cwd, 'x")) (allow file-write*) ;\\tail');
-    const profile = buildSandboxedCommand('true', 'workspace-write', payload, temp).args[1]!;
+    const profile = buildSandboxedCommand('true', 'workspace-write', payload, temp, 'unrestricted').args[1]!;
     expect(profile).toContain(`(subpath ${sandboxSchemeString(payload)})`);
     expect(sandboxSchemeString('"\\')).toBe('"\\"\\\\"');
     expect(() => sandboxSchemeString('line\nfeed')).toThrow(/control/);
-    expect(() => buildSandboxedCommand('true', 'workspace-write', `${cwd}\n`, temp)).toThrow(/control/);
+    expect(() => buildSandboxedCommand('true', 'workspace-write', `${cwd}\n`, temp, 'unrestricted')).toThrow(/control/);
   });
 
   it('canonicalizes cwd/temp aliases and missing floor leaves', () => {
@@ -61,7 +61,7 @@ describe('sandbox write-floor security builders (synthetic floor only)', () => {
     const alias = path.join(root, 'alias');
     symlinkSync(cwd, alias, 'dir');
     fixtures.floor = [path.join(alias, 'missing', 'token')];
-    const profile = buildSandboxedCommand('true', 'workspace-write', alias, temp).args[1]!;
+    const profile = buildSandboxedCommand('true', 'workspace-write', alias, temp, 'unrestricted').args[1]!;
     expect(profile).toContain(`(allow file-write* (subpath ${sandboxSchemeString(cwd)}))`);
     expect(profile).toContain(sandboxSchemeString(path.join(cwd, 'missing', 'token')));
     expect(profile).toContain(sandboxSchemeString(fixtures.floor[0]!));
@@ -69,13 +69,13 @@ describe('sandbox write-floor security builders (synthetic floor only)', () => {
 
   it('anchors relative child TMPDIR to the effective cwd', () => {
     usePlatform('darwin');
-    const profile = buildSandboxedCommand('true', 'workspace-write', cwd, 'relative-temp').args[1]!;
+    const profile = buildSandboxedCommand('true', 'workspace-write', cwd, 'relative-temp', 'unrestricted').args[1]!;
     expect(profile).toContain(sandboxSchemeString(path.join(cwd, 'relative-temp')));
   });
 
   it('uses implicit process cwd when the caller omits cwd', () => {
     usePlatform('darwin');
-    const profile = buildSandboxedCommand('true', 'workspace-write', undefined, temp).args[1]!;
+    const profile = buildSandboxedCommand('true', 'workspace-write', undefined, temp, 'unrestricted').args[1]!;
     expect(profile).toContain(sandboxSchemeString(realpathSync(process.cwd())));
   });
 
@@ -90,32 +90,32 @@ describe('sandbox write-floor security builders (synthetic floor only)', () => {
       symlinkSync(grant, alias, 'dir');
       fixtures.floor = [path.join(alias, 'absent-token')];
     }
-    expect(() => buildSandboxedCommand('true', 'workspace-write', cwd, temp)).toThrow(/overlaps protected/);
+    expect(() => buildSandboxedCommand('true', 'workspace-write', cwd, temp, 'unrestricted')).toThrow(/overlaps protected/);
   });
 
   it('Linux probes and caches the same trusted absolute binary used for execution', () => {
     usePlatform('linux');
     vi.mocked(execFileSync).mockImplementationOnce(() => { throw new Error('absent'); });
-    const result = buildSandboxedCommand('true', 'read-only', cwd, temp);
+    const result = buildSandboxedCommand('true', 'read-only', cwd, temp, 'unrestricted');
     expect(result.shell).toBe('/usr/local/bin/bwrap');
     expect(vi.mocked(execFileSync).mock.calls.map(([binary]) => binary)).toEqual(['/usr/bin/bwrap', '/usr/local/bin/bwrap']);
     expect(execFileSync).toHaveBeenLastCalledWith(result.shell, ['--version'], { stdio: 'ignore', timeout: 3_000 });
-    expect(buildSandboxedCommand('true', 'read-only', cwd, temp).shell).toBe(result.shell);
+    expect(buildSandboxedCommand('true', 'read-only', cwd, temp, 'unrestricted').shell).toBe(result.shell);
     expect(execFileSync).toHaveBeenCalledTimes(2);
   });
 
   it('Linux fails closed when no trusted binary works, without a PATH lookup', () => {
     usePlatform('linux');
     vi.mocked(execFileSync).mockImplementation(() => { throw new Error('absent'); });
-    expect(() => buildSandboxedCommand('true', 'read-only', cwd, temp)).toThrow(/no sandbox mechanism/);
+    expect(() => buildSandboxedCommand('true', 'read-only', cwd, temp, 'unrestricted')).toThrow(/no sandbox mechanism/);
     expect(vi.mocked(execFileSync).mock.calls.map(([binary]) => binary)).toEqual(['/usr/bin/bwrap', '/usr/local/bin/bwrap', '/usr/sbin/bwrap']);
-    expect(() => buildSandboxedCommand('true', 'read-only', cwd, temp)).toThrow(/no sandbox mechanism/);
+    expect(() => buildSandboxedCommand('true', 'read-only', cwd, temp, 'unrestricted')).toThrow(/no sandbox mechanism/);
     expect(execFileSync).toHaveBeenCalledTimes(3);
   });
 
   it.each(['workspace-write', 'read-only'] as const)('Linux restores descriptor aliases before sealing /dev for %s', (policy) => {
     usePlatform('linux');
-    const { args } = buildSandboxedCommand('printf ok > /dev/stdout', policy, cwd, temp);
+    const { args } = buildSandboxedCommand('printf ok > /dev/stdout', policy, cwd, temp, 'unrestricted');
     const start = args.indexOf('--symlink');
     expect(args.slice(start, start + 14)).toEqual([
       '--symlink', '/proc/self/fd', '/dev/fd',
@@ -129,7 +129,7 @@ describe('sandbox write-floor security builders (synthetic floor only)', () => {
 
   it('Linux binds only disjoint cwd/temp; private proc/dev are remounted read-only', () => {
     usePlatform('linux');
-    const result = buildSandboxedCommand('true', 'workspace-write', cwd, temp);
+    const result = buildSandboxedCommand('true', 'workspace-write', cwd, temp, 'unrestricted');
     expect(result.args.slice(0, 10)).toEqual(['--ro-bind', '/', '/', '--cap-drop', 'ALL', '--unshare-pid', '--proc', '/proc', '--remount-ro', '/proc']);
     expect(result.args.slice(-9)).toEqual(['--bind', cwd, cwd, '--bind', temp, temp, '--', '/bin/sh', '-c']);
     expect(result.args.join(' ')).toContain('--remount-ro /dev');
@@ -139,7 +139,7 @@ describe('sandbox write-floor security builders (synthetic floor only)', () => {
 
   it.each(['darwin', 'linux'])('read-only on %s grants no writable filesystems', (os) => {
     usePlatform(os);
-    const result = buildSandboxedCommand('true', 'read-only', cwd, temp);
+    const result = buildSandboxedCommand('true', 'read-only', cwd, temp, 'unrestricted');
     expect(result.args.join(' ')).not.toContain('(allow file-write*');
     expect(result.args).not.toContain('--bind');
     if (os === 'linux') expect(result.args.join(' ')).toContain('--tmpfs /dev');
@@ -152,8 +152,8 @@ describe('sandbox write-floor security builders (synthetic floor only)', () => {
 
   it.each(['/proc', '/proc/self', '/dev', '/sys', '/'])('Linux refuses kernel-interface grant %s even as child temp', (grant) => {
     usePlatform('linux');
-    expect(() => buildSandboxedCommand('true', 'workspace-write', grant, temp)).toThrow(/overlaps protected/);
-    expect(() => buildSandboxedCommand('true', 'workspace-write', cwd, grant)).toThrow(/overlaps protected/);
+    expect(() => buildSandboxedCommand('true', 'workspace-write', grant, temp, 'unrestricted')).toThrow(/overlaps protected/);
+    expect(() => buildSandboxedCommand('true', 'workspace-write', cwd, grant, 'unrestricted')).toThrow(/overlaps protected/);
   });
 
   it('fails closed on dangling links rather than inventing a lexical target', () => {
@@ -164,7 +164,7 @@ describe('sandbox write-floor security builders (synthetic floor only)', () => {
 
   it('unsupported POSIX platforms never use bwrap as an accidental fallback', () => {
     usePlatform('freebsd');
-    expect(() => buildSandboxedCommand('true', 'read-only', cwd, temp)).toThrow(/no sandbox mechanism/);
+    expect(() => buildSandboxedCommand('true', 'read-only', cwd, temp, 'unrestricted')).toThrow(/no sandbox mechanism/);
   });
 });
 
@@ -212,5 +212,60 @@ describe('assertDisjointSandboxGrants — Windows-prefix normalisation in norm()
     expect(() =>
       assertDisjointSandboxGrants(['C:\\Users\\work'], ['D:\\protected']),
     ).not.toThrow();
+  });
+});
+
+// ── Network policy builders (synthetic mocks) ─────────────────────────────
+
+describe('sandbox network policy builders', () => {
+  it('macOS profile has (allow network*) by default (unrestricted)', () => {
+    usePlatform('darwin');
+    const { args } = buildSandboxedCommand('true', 'workspace-write', cwd, temp, 'unrestricted');
+    const profile = args[1] as string;
+    expect(profile).toContain('(allow network*)');
+    expect(profile).not.toContain('(deny network*)');
+  });
+
+  it('macOS profile has (deny network*) when netPolicy=off', () => {
+    usePlatform('darwin');
+    const { args } = buildSandboxedCommand('true', 'workspace-write', cwd, temp, 'off');
+    const profile = args[1] as string;
+    expect(profile).toContain('(deny network*)');
+    expect(profile).not.toContain('(allow network*)');
+  });
+
+  it('macOS (deny network*) appears after (allow default) so it overrides it', () => {
+    usePlatform('darwin');
+    const { args } = buildSandboxedCommand('true', 'workspace-write', cwd, temp, 'off');
+    const profile = args[1] as string;
+    expect(profile.indexOf('(deny network*)')).toBeGreaterThan(profile.indexOf('(allow default)'));
+  });
+
+  it('macOS read-only + net=off still denies network', () => {
+    usePlatform('darwin');
+    const { args } = buildSandboxedCommand('true', 'read-only', cwd, temp, 'off');
+    const profile = args[1] as string;
+    expect(profile).toContain('(deny network*)');
+  });
+
+  it.each(['workspace-write', 'read-only'] as const)('Linux bwrap net=off inserts --unshare-net for %s', (policy) => {
+    usePlatform('linux');
+    const result = buildSandboxedCommand('true', policy, cwd, temp, 'off');
+    expect(result.args).toContain('--unshare-net');
+  });
+
+  it('Linux bwrap omits --unshare-net when netPolicy is unrestricted (default)', () => {
+    usePlatform('linux');
+    const result = buildSandboxedCommand('true', 'workspace-write', cwd, temp, 'unrestricted');
+    expect(result.args).not.toContain('--unshare-net');
+  });
+
+  it('Linux --unshare-net appears before --proc to keep namespace setup order', () => {
+    usePlatform('linux');
+    const { args } = buildSandboxedCommand('true', 'workspace-write', cwd, temp, 'off');
+    const netIdx = args.indexOf('--unshare-net');
+    const procIdx = args.indexOf('--proc');
+    expect(netIdx).toBeGreaterThan(-1);
+    expect(netIdx).toBeLessThan(procIdx);
   });
 });
