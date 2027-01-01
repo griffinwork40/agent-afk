@@ -19,6 +19,7 @@ import { AnthropicDirectProvider } from '../../agent/providers/anthropic-direct/
 import { topLevelSurfaceAllowedTools } from '../../agent/tools/top-level-allowlist.js';
 import { WorkspaceStore } from '../../agent/workspace/workspace-store.js';
 import { topLevelAutoCompactFor } from '../config/auto-compact.js';
+import { resolveDaemonTaskPrompt } from './daemon-session-prompt.js';
 
 /**
  * Options for {@link buildDaemonSessionFactory}.
@@ -89,6 +90,11 @@ export function buildDaemonSessionFactory(
   let stateStore: StateStore | undefined;
   const workspaces = new Set<WorkspaceStore>();
   const factory = (config: AgentConfig, ownedTraceWriter?: import('../../agent/trace/index.js').TraceWriter): AgentSession => {
+    // Framework base + operator overlay for THIS task, read from the task's
+    // own cwd (see daemon-session-prompt.ts). Resolved first, before any
+    // per-task resource is opened, because it can throw (fail-closed
+    // AFK_FRAMEWORK_PROMPT_FILE) and a throw here must leak nothing.
+    const taskPrompt = resolveDaemonTaskPrompt(config, opts.cwd);
     // Ephemeral abort controller — the daemon root session has no parent
     // to propagate cancellation from.
     const abortCtrl = new AbortController();
@@ -124,17 +130,11 @@ export function buildDaemonSessionFactory(
       managerParentModel: opts.model,
       defaultSubagentModel: getDefaultSubagentModel(opts.model),
       resolveApiKeyForModel: getApiKeyForModel,
-      // No sessionPrompt / sessionOverlay: daemon tasks receive no session-level
-      // system prompt and no operator overlay. The session is bootstrapped from
-      // the scheduled task config alone; a system prompt would require a cwd
-      // at factory-build time, which is not available until the per-task config
-      // arrives. Scheduled tasks that need a system prompt set it explicitly in
-      // their sessionConfig. See also: spawnDaemonSession in session-spawn.ts,
-      // which wires the per-tick cwd but similarly omits a base prompt.
-      // Daemon tasks carry no base prompt: compose nodes get '' (preserved by
+      // Children get the same base prompt and operator overlay as the task
+      // session. Both are absent when the caller supplied its own
+      // sessionConfig.systemPrompt: compose nodes then get '' (preserved by
       // wireExecutors) and forked children fall back to the handoff contract.
-      // No childOverlay: without a session-level overlay there is nothing to
-      // forward to child agents, so operatorOverlay is not passed to wireExecutors.
+      ...taskPrompt.children,
       ...(opts.baseUrl !== undefined ? { baseUrl: opts.baseUrl } : {}),
       ...(opts.openaiBaseUrl !== undefined ? { openaiBaseUrl: opts.openaiBaseUrl } : {}),
       // Use the per-session config.cwd (set by session-spawn.ts to the resolved
@@ -189,6 +189,9 @@ export function buildDaemonSessionFactory(
     );
     const session = new AgentSession(injectGoalPrompt(injectCompanionPrimer(injectProjectRecall(injectEpisodeRecall(injectHotMemory({
       ...config,
+      // After `...config`: empty when the caller set its own systemPrompt, so
+      // an explicit task prompt is never overwritten.
+      ...taskPrompt.session,
       ...providerWiring,
       // Daemon sessions are headless by default: no human watches to answer
       // ask_question. Pull tasks set isNonInteractive: false in the caller's

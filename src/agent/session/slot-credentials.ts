@@ -17,7 +17,9 @@
  * Either the per-slot key is applied, or — for an OpenAI tier or any custom
  * `baseUrl` shim with no per-slot key — `config.apiKey` is CLEARED so the
  * provider falls back to its own env source (`OPENAI_API_KEY` / `~/.codex`, or
- * `AFK_LOCAL_API_KEY`). This matters because the `loadConfig` #548 gate runs
+ * `AFK_LOCAL_API_KEY`). An OpenAI or xAI tier on its own endpoint gets a fixed
+ * placeholder instead, because those env sources belong to the provider's API
+ * (see slot-endpoint-key.ts). This matters because the `loadConfig` #548 gate runs
  * *before* slot bindings are installed, so a file-bound non-Anthropic tier can
  * momentarily carry the global Anthropic credential in `config.apiKey`; clearing
  * here — at the point of use, before the provider reads it — guarantees an
@@ -28,6 +30,8 @@
  */
 
 import { providerForModel } from '../providers/index.js';
+import { sameCredentialFamily } from '../tools/child-credential.js';
+import { slotEndpointPlaceholderKey, xaiSlotNeedsKeyMode } from './slot-endpoint-key.js';
 import { getSlotBindings, resolveBinding, SLOT_NAMES, type ModelSlots } from './model-slots.js';
 import { explicitSlotRoute } from './slot-route.js';
 import type { AgentConfig } from '../types.js';
@@ -183,7 +187,7 @@ export function applySlotCredentials(config: SlotCredentialTarget, bindings?: Mo
   config.forceChatgptOAuth = binding.provider === 'chatgpt-oauth';
   // SuperGrok OAuth vs metered API-key force — mutual exclusive per slot.
   config.forceXaiOAuth = binding.provider === 'xai-oauth';
-  config.forceXaiApiKey = binding.provider === 'xai';
+  config.forceXaiApiKey = binding.provider === 'xai' || (route === 'xai' && xaiSlotNeedsKeyMode(binding));
 
   // Contract (#555 nit): a `provider: 'chatgpt-oauth'` slot that also carries an
   // explicit `apiKey` will have `config.apiKey` set below, but `resolveOpenAIAuth`
@@ -202,8 +206,14 @@ export function applySlotCredentials(config: SlotCredentialTarget, bindings?: Mo
   ) {
     // Authoritative clear: a slot with no per-slot key must not inherit a
     // credential loaded for the default/global model (the #548 gate runs before
-    // bindings are installed). Cleared → the provider uses its own env source.
-    config.apiKey = undefined;
+    // bindings are installed). Cleared → the provider uses its own env source,
+    // unless the slot names an endpoint that source does not belong to. Under a
+    // conflicting AFK_PROVIDER pin the slot's endpoint is not used, so neither
+    // is its placeholder.
+    const wire = providerForModel(config.model, bindings ? { slots: bindings } : undefined);
+    config.apiKey = sameCredentialFamily(wire, route) ? slotEndpointPlaceholderKey(binding, route) : undefined;
+    // An `AFK_PROVIDER=xai-oauth` pin ignores this slot's endpoint and uses the login.
+    if (route === 'xai-oauth') config.apiKey = undefined;
   }
   // else: Anthropic cloud tier, no per-slot key — keep the resolved credential.
 

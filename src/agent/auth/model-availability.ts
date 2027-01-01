@@ -12,6 +12,8 @@
  * @module agent/auth/model-availability
  */
 
+import { explicitSlotRoute } from '../session/slot-route.js';
+import { slotEndpointPlaceholderKey } from '../session/slot-endpoint-key.js';
 import { providerForModel } from '../providers/index.js';
 import { resolveBinding, type ModelSlotBinding, type ModelSlots } from '../session/model-slots.js';
 import { loadAnthropicCredential, loadOpenAICredential } from './credential-resolver.js';
@@ -74,6 +76,10 @@ export function modelAvailability(model: string | undefined, bindings?: ModelSlo
         needs: 'xai-oauth',
         hint: ok ? undefined : 'needs SuperGrok OAuth (`afk provider auth xai login`)',
       };
+    }
+    // A keyless endpoint gets a placeholder at runtime, so no sign-in is needed.
+    if (slotEndpointPlaceholderKey(b, explicitSlotRoute(b.provider) ?? providerForModel(model, bindings ? { slots: bindings } : undefined)) !== undefined) {
+      return { available: true, needs: 'local' };
     }
     if (b.provider === 'xai') {
       // Honor per-slot apiKey (same material applySlotCredentials injects).

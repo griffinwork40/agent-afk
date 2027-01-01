@@ -822,6 +822,11 @@ export interface ProviderCompactResult {
   /** Best-effort estimate of input tokens saved on subsequent turns. */
   tokensSavedEstimate?: number;
   /**
+   * Why the summary failed, when a microcompaction pass then replaced `reason`
+   * with `'microcompacted'`. Absent when there was simply nothing to summarize.
+   */
+  summaryFailure?: string;
+  /**
    * Present only when a deterministic tool-result microcompaction pass ran and
    * reclaimed context: paired with `reason: 'microcompacted'` on a no-op, or
    * attached to a `compacted: true` result when the post-summary pass also

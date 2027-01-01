@@ -190,8 +190,8 @@ describe('checkSlotEndpoints', () => {
   });
 
   it('sends nothing for a slot with no key of its own; 401 reads "auth unverified", not "rejected"', async () => {
-    // The runtime would fall back to OPENAI_API_KEY / Codex credentials; doctor
-    // deliberately does not replicate that, so it must not blame a missing key.
+    // The runtime sends a placeholder, or OPENAI_API_KEY to a paired endpoint;
+    // doctor deliberately does not replicate that.
     seen.length = 0;
     const checks = await run(slots({ local: { id: 'qwen-a', baseUrl: `${base}/auth/v1` } }));
 

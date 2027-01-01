@@ -316,6 +316,14 @@ describe('compaction notices', () => {
     ['failure', (f) => {
       f.summarize.mockImplementationOnce(slowly(() => { throw new Error('cannot summarize'); }));
     }, { outcome: 'failed', reason: expect.stringContaining('cannot summarize'), elapsedMs: 6_000 }],
+    // The clear must not hide that the summary failed (#6214).
+    ['failure with clearable tool results', (f) => {
+      addToolResults(f);
+      f.summarize.mockImplementationOnce(slowly(() => { throw new Error('cannot summarize'); }));
+    }, {
+      outcome: 'tool-results-cleared', toolResultsCleared: 2, bytesReclaimed: expect.any(Number),
+      summaryFailed: true, reason: expect.stringContaining('cannot summarize'), elapsedMs: 6_000,
+    }],
     ['throw', (f) => {
       vi.spyOn(f.query.journal, 'afterCompact').mockImplementationOnce(() => { throw new Error('journal broke'); });
     }, { outcome: 'failed', reason: 'journal broke', elapsedMs: 0 }],
@@ -323,7 +331,7 @@ describe('compaction notices', () => {
   // What the stream does after the notices is the unchanged return-value handling.
   const terminalAfterPreTurn: Record<string, string> = {
     summary: 'turn.completed', 'tool results only': 'error', 'benign no-op': 'error',
-    abort: 'turn.completed', failure: 'error', throw: 'error',
+    abort: 'turn.completed', failure: 'error', 'failure with clearable tool results': 'error', throw: 'error',
   };
 
   it.each(cases)('announces pre-turn overflow recovery before the turn (%s)', async (name, arrange, ended) => {

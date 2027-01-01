@@ -89,6 +89,16 @@ describe('projectOutputEvent — compaction notice', () => {
     });
   });
 
+  it('persists a failed summary in the copy when tool results were cleared, without the raw diagnostic', () => {
+    const event = makeCompactionNotice({
+      ...ended, outcome: 'tool-results-cleared', toolResultsCleared: 3, summaryFailed: true, reason: 'raw provider diagnostic',
+    });
+    expect(projectOutputEvent(event)).toStrictEqual({
+      kind: 'compaction', trigger: 'token_threshold', elapsedMs: 6000, outcome: 'tool-results-cleared',
+      toolResultsCleared: 3, text: "Couldn't summarize earlier turns · Cleared 3 old tool results · 6s",
+    });
+  });
+
   it('persists failed without raw provider diagnostics', () => {
     const event = makeCompactionNotice({ ...ended, elapsedMs: 0, outcome: 'failed', reason: 'raw provider diagnostic' });
     expect(projectOutputEvent(event)).toStrictEqual({

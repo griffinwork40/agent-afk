@@ -55,7 +55,7 @@ export AFK_MODEL_LOCAL_BASE_URL='http://localhost:11434/v1'
 export AFK_MODEL_LOCAL_API_KEY='ollama'
 ```
 
-`ollama` is a nonsecret placeholder for a local server that does not require authentication, not a valid key for an authenticated endpoint. For a server that requires a key, provide that server's actual key through your private environment configuration. A dedicated slot key also avoids unintentionally falling back to unrelated cloud credentials.
+`ollama` is a nonsecret placeholder for a local server that does not require authentication, not a valid key for an authenticated endpoint. For a server that requires a key, provide that server's actual key through your private environment configuration. Without a slot key AFK sends the placeholder `local`; it does not send your cloud credentials to this server.
 
 The same `AFK_MODEL_LOCAL`, `AFK_MODEL_LOCAL_BASE_URL`, and `AFK_MODEL_LOCAL_API_KEY` variables work with the other runners after you change the ID, URL, and authentication to match their settings. Persist them in your private `afk.env` if you want future shells and services to use them.
 </Step>
