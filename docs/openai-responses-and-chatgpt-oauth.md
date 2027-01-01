@@ -57,8 +57,9 @@ When no API key resolves and a ChatGPT OAuth bundle is present, AFK:
 - An explicit `OPENAI_API_KEY` / `CODEX_API_KEY` / config key always wins over
   the OAuth path.
 - **Not sent to a custom endpoint.** With `AFK_OPENAI_BASE_URL` set and no API
-  key, a session sends the placeholder key `local` there instead of the login. A
-  tier with `provider: "chatgpt-oauth"` still sends it.
+  key, a session sends the placeholder key `local` there instead of the login or
+  an API key stored in the same file. A tier with `provider: "chatgpt-oauth"`
+  still sends the login.
 
 ## Precedence summary
 

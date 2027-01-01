@@ -44,8 +44,11 @@ export function webModelRefusal(model: string, routed: boolean, launchModel?: st
   if (unconfigured !== undefined) return unconfigured;
   if (!routed && (providerForModel(model) !== 'anthropic' || slotKeyIsForeign(model))) {
     const pinned = env.AFK_PROVIDER?.trim();
-    return `${name} cannot run in a browser chat: it needs a provider other than Anthropic${pinned ? ` (AFK_PROVIDER=${pinned})` : ''}. ` +
-      'Pick a Claude model here, or use this one from the terminal.';
+    // Under a non-Anthropic pin every model is refused, so picking another one is no help.
+    const advice = pinned && providerForModel('sonnet') !== 'anthropic'
+      ? 'Unset AFK_PROVIDER and restart to use browser chats.'
+      : 'Pick a Claude model here, or use this one from the terminal.';
+    return `${name} cannot run in a browser chat: it needs a provider other than Anthropic${pinned ? ` (AFK_PROVIDER=${pinned})` : ''}. ${advice}`;
   }
   const hasEndpoint = localBaseUrl() !== undefined || resolveBinding(model).baseUrl !== undefined;
   if (hasEndpoint) return undefined;

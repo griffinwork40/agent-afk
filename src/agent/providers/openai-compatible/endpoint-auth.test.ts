@@ -12,10 +12,14 @@ const deps = (token: string, env: Record<string, string> = {}): AuthResolverDeps
   readFile: () => JSON.stringify({ auth_mode: 'chatgpt', tokens: { access_token: token } }),
 });
 
+const stored: AuthResolverDeps = { ...deps(LIVE), readFile: () => JSON.stringify({ OPENAI_API_KEY: 'STORED' }) };
+
 it.each<[string, Parameters<typeof resolveOpenAIAuthForEndpoint>, string | null, string]>([
   ['gateway', [undefined, GATEWAY, deps(LIVE)], 'local', 'config'],
   ['gateway, expired login', [undefined, GATEWAY, deps(jwt(1))], 'local', 'config'],
   ['lookalike host', [undefined, 'https://chatgpt.com.evil.test/v1', deps(LIVE)], 'local', 'config'],
+  ['gateway, API key in the Codex file', [undefined, GATEWAY, stored], 'local', 'config'],
+  ['no endpoint, API key in the Codex file', [undefined, undefined, stored], 'STORED', 'codex-cli'],
   ['no endpoint', [undefined, undefined, deps(LIVE)], LIVE, 'chatgpt-oauth'],
   ['ChatGPT backend', [undefined, CHATGPT_BACKEND_BASE_URL, deps(LIVE)], LIVE, 'chatgpt-oauth'],
   ['tier that names the login', [undefined, GATEWAY, deps(LIVE), true], LIVE, 'chatgpt-oauth'],

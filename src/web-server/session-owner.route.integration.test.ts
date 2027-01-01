@@ -148,7 +148,7 @@ describe('new chat: a model the web provider cannot serve', () => {
     vi.stubEnv('AFK_PROVIDER', 'openai');
     const err = await createAndSend(newOwner(), 'claude-sonnet-4-6');
     expect(sent).toEqual([]);
-    expect(err).toMatchObject({ status: 422 });
+    expect(err).toMatchObject({ status: 422, envelope: { message: expect.stringContaining('Unset AFK_PROVIDER') } });
   });
 
   it('AFK_PROVIDER=anthropic does not carry an OpenAI tier key to Anthropic', async () => {
@@ -233,11 +233,15 @@ describe('/model in a running chat', () => {
   });
 });
 
-it('/fork of a chat whose model can no longer run says why and starts nothing', async () => {
+it.each(['/fork', '/resume'])('%s of a chat whose model can no longer run says why and starts nothing', async (command) => {
   fallback.model = 'claude-haiku-5-5';
   const owner = newOwner();
-  const { id } = await owner.create({ model: 'gpt-4o' });
-  await turn(owner, id);
+  const { id: old } = await owner.create({ model: 'gpt-4o' });
+  await turn(owner, old);
+  // /resume of the open chat itself is a no-op, so it comes from another one.
+  const id = command === '/resume' ? (await owner.create({})).id : old;
+  if (id !== old) await turn(owner, id);
+  const before = [...owner.owned];
   fallback.model = undefined; // the operator removed models.fallback
   sent = [];
   const { stats } = (owner as unknown as { controls: Map<string, { stats: SessionStats }> }).controls.get(id)!;
@@ -245,21 +249,22 @@ it('/fork of a chat whose model can no longer run says why and starts nothing', 
   const ctx = createWebSlashContext({ current: owner.getSession(id)! }, stats, new BufferingWriter(), process.cwd());
   ctx.out.error = error;
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  const result = await owner.executeSessionControl(id, { name: '/fork', summary: 'fork', handler: async () => 'continue' }, ctx, '');
+  const result = await owner.executeSessionControl(id, { name: command, summary: command, handler: async () => 'continue' }, ctx, command === '/resume' ? old : '');
   expect(error).toHaveBeenCalledWith(expect.stringMatching(/gpt-4o cannot run in a browser chat/));
   expect(result.control).toEqual({ kind: 'continue' });
-  expect([...owner.owned]).toEqual([id]);
+  expect([...owner.owned]).toEqual(before);
   expect(sent).toEqual([]);
 });
 
+const controlOf = (owner: SessionOwner, id: string): WebSessionControl =>
+  (owner as unknown as { controls: Map<string, WebSessionControl> }).controls.get(id)!;
+function fast(owner: SessionOwner, id: string): FastModeStatus {
+  const controls = controlOf(owner, id).context();
+  controls.fastMode!.setPreference('on');
+  return controls.fastMode!.resolveStatus(controls.getFastModeContext!());
+}
+
 describe('/fast in a routed chat', () => {
-  const controlOf = (owner: SessionOwner, id: string): WebSessionControl =>
-    (owner as unknown as { controls: Map<string, WebSessionControl> }).controls.get(id)!;
-  function fast(owner: SessionOwner, id: string): FastModeStatus {
-    const controls = controlOf(owner, id).context();
-    controls.fastMode!.setPreference('on');
-    return controls.fastMode!.resolveStatus(controls.getFastModeContext!());
-  }
 
   it('reports what the next request will do, and follows /model', async () => {
     fallback.model = 'claude-haiku-5-5';
@@ -325,6 +330,7 @@ it('AFK_OPENAI_BASE_URL is honoured by a routed chat, its children and /fast', a
   await turn(owner, id);
   expect(sent).toEqual([{ wire: 'openai', baseURL: OTHER, key: OPENAI_KEY, model: 'gpt-5.5' }]);
   expect(wired.calls[0]!['openaiBaseUrl']).toBe(OTHER);
+  expect(fast(owner, id)).toMatchObject({ effective: false, reason: 'custom-endpoint' });
 });
 
 describe('a ChatGPT login in ~/.codex/auth.json and no OpenAI key', () => {

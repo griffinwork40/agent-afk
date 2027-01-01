@@ -291,8 +291,8 @@ in `AFK_OPENAI_BASE_URL`. A value ending in `/chat/completions` is stripped at
 config-load time with a one-shot warning.
 
 The endpoint receives `OPENAI_API_KEY` or `CODEX_API_KEY`. If neither is set and
-AFK finds only a ChatGPT login from `codex login`, it sends the placeholder key
-`local` instead of the login. Servers that do not check keys keep working. A
+AFK finds only what `codex login` stored in `~/.codex/auth.json` (a ChatGPT login
+or an API key), it sends the placeholder key `local` instead. Servers that do not check keys keep working. A
 gateway that does needs its own key in `OPENAI_API_KEY`.
 
 For different endpoints per capability tier, use per-slot base URLs — see

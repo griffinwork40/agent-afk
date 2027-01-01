@@ -12,24 +12,33 @@
  * A slot that names its `provider` is decisive. Without one the owner can only
  * be guessed from the id, and only when the key would not go to a custom
  * endpoint: a gateway may serve any id under its own key. A global endpoint
- * counts only for the provider it redirects.
+ * counts only for the provider it redirects, and a keyless slot behind it has
+ * no key to misplace.
+ *
+ * `wire` is the provider the session really runs on, when the caller knows it:
+ * `--provider` beats `AFK_PROVIDER`, which is all `providerForModel` can see.
  *
  * @module agent/session/slot-key-owner
  */
 import { env } from '../../config/env.js';
 import { providerForModel } from '../providers/index.js';
+import type { ProviderId } from '../providers/provider-id.js';
 import { sameCredentialFamily } from '../tools/child-credential.js';
 import { resolveBinding, type ModelSlots } from './model-slots.js';
 import { explicitSlotRoute } from './slot-route.js';
 
-export function slotKeyIsForeign(model: string, slots?: ModelSlots): boolean {
+export function slotKeyIsForeign(
+  model: string,
+  slots?: ModelSlots,
+  wire: ProviderId = providerForModel(model, slots ? { slots } : undefined),
+): boolean {
   const binding = resolveBinding(model, slots);
-  const wire = providerForModel(model, slots ? { slots } : undefined);
-  const gateway = Boolean(
-    binding.baseUrl
-    || (wire === 'anthropic' && env.AFK_LOCAL_BASE_URL)
+  const redirected = Boolean(
+    (wire === 'anthropic' && env.AFK_LOCAL_BASE_URL)
     || (wire === 'openai-compatible' && env.AFK_OPENAI_BASE_URL),
   );
+  if (binding.apiKey === undefined && redirected) return false;
+  const gateway = redirected || Boolean(binding.baseUrl);
   const owner = explicitSlotRoute(binding.provider)
     // `explicit: ''` ignores the pin: the provider the id alone points at.
     ?? (binding.apiKey !== undefined && !gateway ? providerForModel(model, { explicit: '', ...(slots ? { slots } : {}) }) : undefined);

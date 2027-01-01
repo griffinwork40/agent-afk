@@ -30,6 +30,7 @@
  */
 
 import { providerForModel } from '../providers/index.js';
+import { normalizeProviderId, type ProviderId } from '../providers/provider-id.js';
 import { sameCredentialFamily } from '../tools/child-credential.js';
 import { slotEndpointPlaceholderKey, xaiSlotNeedsKeyMode } from './slot-endpoint-key.js';
 import { getSlotBindings, resolveBinding, SLOT_NAMES, type ModelSlots } from './model-slots.js';
@@ -82,11 +83,13 @@ type ConfigWithRecord = SlotCredentialTarget & { [PRE_SLOT]?: PreSlotCredentials
  * endpoint of its own has nothing to undo, and its key stays the session's key.
  * Safe to call again on the same config or a copy of it.
  */
-export function applyStartupSlotCredentials(config: SlotCredentialTarget): void {
+export function applyStartupSlotCredentials(
+  config: SlotCredentialTarget & { readonly provider?: { readonly name: string } },
+): void {
   const target = config as ConfigWithRecord;
   const before = preSlotCredentials(config);
   Object.assign(target, before);
-  applySlotCredentials(target);
+  applySlotCredentials(target, undefined, normalizeProviderId(config.provider?.name));
   // Read from the binding, not by comparing URLs: a slot can name the same URL
   // the session already had and still clear the key.
   const slotHasEndpoint = resolveBinding(target.model).baseUrl !== undefined;
@@ -143,8 +146,10 @@ export function slotDecidesKey(model: string | undefined): boolean {
  * @param config   Session config to mutate (`model` is the input alias/id).
  * @param bindings Optional explicit bindings (tests); defaults to the installed
  *                 process-global table.
+ * @param actual   The provider the session really runs on, when known. Without
+ *                 it `--provider` is invisible here and `AFK_PROVIDER` decides.
  */
-export function applySlotCredentials(config: SlotCredentialTarget, bindings?: ModelSlots): void {
+export function applySlotCredentials(config: SlotCredentialTarget, bindings?: ModelSlots, actual?: ProviderId): void {
   const table = bindings ?? getSlotBindings();
   // Contract: use resolveBinding (not slotForInput) so a raw id equal to a
   // slot's configured `id` (e.g. "qwen-3.8-27b") is treated as that slot and
@@ -201,7 +206,7 @@ export function applySlotCredentials(config: SlotCredentialTarget, bindings?: Mo
   // Contract: an AFK_PROVIDER pin can run this slot on another provider than the
   // one its key was issued for; that provider then resolves its own key.
   if (binding.apiKey !== undefined) {
-    config.apiKey = slotKeyIsForeign(config.model, bindings) ? undefined : binding.apiKey;
+    config.apiKey = slotKeyIsForeign(config.model, bindings, actual) ? undefined : binding.apiKey;
   } else if (
     route === 'openai-compatible' ||
     route === 'xai' ||
@@ -213,7 +218,7 @@ export function applySlotCredentials(config: SlotCredentialTarget, bindings?: Mo
     // unless the slot names an endpoint that source does not belong to. Under a
     // conflicting AFK_PROVIDER pin the slot's endpoint is not used, so neither
     // is its placeholder.
-    const wire = providerForModel(config.model, bindings ? { slots: bindings } : undefined);
+    const wire = actual ?? providerForModel(config.model, bindings ? { slots: bindings } : undefined);
     config.apiKey = sameCredentialFamily(wire, route) ? slotEndpointPlaceholderKey(binding, route) : undefined;
     // An `AFK_PROVIDER=xai-oauth` pin ignores this slot's endpoint and uses the login.
     if (route === 'xai-oauth') config.apiKey = undefined;

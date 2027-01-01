@@ -4,6 +4,19 @@
  * the SDK client constructor is faked, so no network is opened.
  */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+// A retried child can leave its SQLite stores open, and Windows cannot delete
+// the temporary home while they are. Track them so the test closes each one.
+const stores = vi.hoisted(() => [] as Array<{ close(): void }>);
+vi.mock('../providers/shared/provider-stores.js', async (original) => {
+  const real = await original<typeof import('../providers/shared/provider-stores.js')>();
+  const track = <T extends { close(): void }>(store: T): T => { stores.push(store); return store; };
+  return {
+    ...real,
+    makeDefaultMemoryStore: () => track(real.makeDefaultMemoryStore()),
+    makeDefaultStateStore: () => track(real.makeDefaultStateStore()),
+  };
+});
 import type { ModelProvider } from '../provider.js';
 import type { SubagentManager } from '../subagent.js';
 import { useTmpAfkHome } from '../journal/__test-utils__/helpers.js';
@@ -36,7 +49,12 @@ beforeEach(() => {
     },
   })) as never);
 });
-afterEach(() => { uninstallWire(); resetSlotBindings(); vi.unstubAllEnvs(); });
+afterEach(() => {
+  for (const store of stores.splice(0)) store.close();
+  uninstallWire();
+  resetSlotBindings();
+  vi.unstubAllEnvs();
+});
 
 const signal = new AbortController().signal;
 const parent = { sessionId: 'root', getInputStreamRef: () => ({ pushUserMessage: () => {} }), abortSignal: signal };
