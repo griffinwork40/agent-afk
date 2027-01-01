@@ -10,8 +10,8 @@ import { decidePathAccess } from './path-policy.js';
 afterEach(() => { vi.restoreAllMocks(); _resetWriteDenylistCacheForTests(); });
 describe('write denylist canonical spelling', () => {
   it('refuses a native target when the plain denylist has a different spelling', () => {
-    const protectedPlain = safeRealpath(join(homedir(), '.ssh'));
-    const protectedNative = join(tmpdir(), 'synthetic-native-home', '.ssh');
+    const protectedPlain = safeRealpath(join(homedir(), '.gnupg'));
+    const protectedNative = join(tmpdir(), 'synthetic-native-home', '.gnupg');
     const target = join(protectedNative, 'missing');
     const original = fs.realpathSync.native;
     vi.spyOn(fs.realpathSync, 'native').mockImplementation((path) => {

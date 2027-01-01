@@ -33,7 +33,7 @@ function scope() { return { resolveBase: root, readRoots: [root], writeRoots: [r
 describe('floor then actor roots', () => {
   for (const op of ['read', 'write'] as const) {
     it(`${op}: denies floor under bypass, unconfined and explicitly granted scope`, () => {
-      const target = join(homedir(), '.ssh', 'id_ed25519');
+      const target = join(homedir(), '.gnupg', 'pubring.kbx');
       for (const actor of [undefined, { allowAll: true }, { ...scope(), readRoots: [homedir()], writeRoots: [homedir()] }]) {
         expect(decidePathAccess(target, op, actor)).toMatchObject({ kind: 'deny', reason: 'credential' });
       }
@@ -62,7 +62,7 @@ describe('floor then actor roots', () => {
   }
 
   it('read carve-out does not grant roots and never enables writing', () => {
-    const target = join(homedir(), '.ssh', 'config');
+    const target = join(homedir(), '.afk', 'config', 'mcp.json');
     expect(decidePathAccess(target, 'read', scope())).toMatchObject({ kind: 'deny', reason: 'roots' });
     expect(decidePathAccess(target, 'write', { allowAll: true })).toMatchObject({ kind: 'deny', reason: 'credential' });
     vi.stubEnv('AFK_READ_DENYLIST', target);
@@ -74,7 +74,7 @@ describe('floor then actor roots', () => {
     _setRealScratchRootsForTests([outside]);
     expect(decidePathAccess(outside, 'write', scope()).kind).toBe('allow');
     expect(decidePathAccess(outside, 'read', scope())).toMatchObject({ kind: 'deny', reason: 'roots' });
-    const credential = join(homedir(), '.ssh', 'id_ed25519');
+    const credential = join(homedir(), '.gnupg', 'pubring.kbx');
     expect(wouldBeRestricted(credential, { allowAll: true }, 'write').restricted).toBe(false);
     expect(decidePathAccess(credential, 'write', { allowAll: true })).toMatchObject({ kind: 'deny', reason: 'credential' });
   });

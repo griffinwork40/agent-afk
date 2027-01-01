@@ -3,13 +3,14 @@
  * consumer that walks conversation history looking for human turns: the
  * Esc-Esc rewind listers of both providers and the journal transcript replay.
  *
- * Invariant: the decision is STRUCTURAL, never textual — with one textual
- * exception: synthetic truncation-recovery nudges (see
- * `providers/shared/truncation-recovery.ts`) carry `role:'user'` so the
- * provider loop can feed them back into history, but they are harness
- * messages, not human turns. They are excluded here by their shared
- * {@link TRUNCATION_RECOVERY_PREFIX} so they do not appear in the /rewind
- * picker and do not count as compaction boundaries.
+ * Invariant: the decision is STRUCTURAL, never textual. Synthetic
+ * truncation-recovery nudges (see `providers/shared/truncation-recovery.ts`)
+ * carry `role:'user'` so the provider loop can feed them back into history,
+ * but they are harness messages, not human turns. They are excluded here by
+ * their shared {@link TRUNCATION_RECOVERY_PREFIX}, which starts with a U+0002
+ * STX control character that no human can type — so this is a structural
+ * sentinel check, not plain-text matching. Recovery messages do not appear in
+ * the /rewind picker and do not count as compaction boundaries.
  *
  * A role:user message that carries a `tool_result` block is a tool-round
  * carrier: the harness appends its own sibling text blocks there (queued

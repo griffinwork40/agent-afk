@@ -27,6 +27,15 @@ import {
   recordPromptDismiss,
 } from './terminal-compositor.ghost.record.js';
 
+// Equal buffer text can belong to a later draft, even after the FIFO drains.
+const draftTokens = new WeakMap<object, symbol>();
+
+export function retireGhost(self: Pick<AutocompleteHost, 'activeGhost' | 'ghostEngine'>): void {
+  draftTokens.set(self, Symbol());
+  self.activeGhost = null;
+  self.ghostEngine?.clearPromptSuggestion?.();
+}
+
 /**
  * Request an empty-prompt suggestion for the turn that is starting, then show
  * it if the user has not begun typing.
@@ -52,10 +61,11 @@ export function primePromptGhost(self: AutocompleteHost): void {
   // A suggestion from the previous turn is stale the moment a new turn ends.
   engine.clearPromptSuggestion();
 
+  const draft = draftTokens.get(self);
   void engine
     .primePromptSuggestion(getContext())
     .then(() => {
-      if (self.input.buffer.length !== 0) return;
+      if (draftTokens.get(self) !== draft || self.input.buffer.length !== 0) return;
       if (engine.peekPromptSuggestion() === null) return;
       updateGhost(self);
       self.repaint();
@@ -127,9 +137,7 @@ export function updateGhost(self: AutocompleteHost): void {
   // It is only visible at an empty buffer (the `buffer.length === 0` guard
   // below suppresses it), so storing it while editing costs nothing — and
   // lets it RESURFACE when the user backspaces/Ctrl+U back to empty, which
-  // is the desired UX. Permanent retirement happens only on explicit
-  // dismissal (ESC → dismissPromptGhost) or acceptance (Tab →
-  // applyGhostAccept), both of which call clearPromptSuggestion.
+  // is the desired UX. Dismissal, acceptance and submission retire it.
 
   // Tier 1: synchronous, always runs.
   const ctx = self.ghostGetContext();
@@ -166,6 +174,7 @@ export function updateGhost(self: AutocompleteHost): void {
 
   // Stale-async guard: snapshot the buffer BEFORE the async dispatch.
   // The resolve handler will discard the result if the buffer has changed.
+  const draft = draftTokens.get(self);
   const requestedBuffer = buffer;
   self.ghostEngine.getGhost(buffer, ctx).then((result) => {
     // Contract: only store the result when the buffer is still the same
@@ -174,6 +183,7 @@ export function updateGhost(self: AutocompleteHost): void {
     if (
       result !== null &&
       !self.ghostPaused &&
+      draftTokens.get(self) === draft &&
       self.input.buffer === requestedBuffer &&
       result.startsWith(requestedBuffer) &&
       result.length > requestedBuffer.length

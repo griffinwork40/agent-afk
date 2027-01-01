@@ -31,9 +31,11 @@ function makeCtx(overrides: Partial<SuggestContext> = {}): SuggestContext {
 }
 
 describe('buildPromptSuggestionSystem', () => {
-  it('asks for a single imperative line and allows an empty answer', () => {
+  it('allows a question, a request or silence without assuming approval', () => {
     const sys = buildPromptSuggestionSystem();
-    expect(sys).toMatch(/ONE short imperative/);
+    expect(sys).toMatch(/one short question or request/i);
+    expect(sys).not.toMatch(/imperative|no trailing punctuation/i);
+    expect(sys).toMatch(/do not treat an agent recommendation as user approval/i);
     expect(sys).toMatch(/empty string/);
   });
 
@@ -91,8 +93,8 @@ describe('buildPromptSuggestionUser', () => {
     expect(user).not.toContain('/cmd5');
   });
 
-  it('caps a very long last request to prevent unbounded egress', () => {
-    const longInput = 'x'.repeat(500);
+  it('caps a very long latest request with bounded head and tail excerpts', () => {
+    const longInput = `${'head'.repeat(500)}tail-tail-tail`;
     const user = buildPromptSuggestionUser(
       makeCtx({
         getUserArc: () => [longInput],
@@ -100,9 +102,31 @@ describe('buildPromptSuggestionUser', () => {
         getTranscriptTail: () => `user: ${longInput}\nassistant: Short response`,
       }),
     );
-    // The raw input is 500 chars; it should be capped (200 + ellipsis).
-    expect(user).not.toContain('x'.repeat(300));
-    expect(user).toContain('…');
+    const line = user.split('\n').find((entry) => entry.startsWith('last request: '))!;
+    const request = line.slice('last request: '.length);
+    expect(line.length).toBeLessThanOrEqual('last request: '.length + 1_000);
+    expect(request.startsWith('head'.repeat(125))).toBe(true);
+    expect(user).not.toContain('session so far:');
+    expect(request.endsWith('tail-tail-tail')).toBe(true);
+    expect(request).toContain(' … ');
+  });
+
+  it('preserves the original request, recent chronology, and bounded assistant substance', () => {
+    const first = 'build the dashboard and keep the widget layout stable';
+    const latest = 'ship the dashboard now';
+    const user = buildPromptSuggestionUser(
+      makeCtx({
+        getUserArc: () => [first, 'investigate the widget', 'test the widget', latest],
+        getLastAssistantResponse: () => 'The widget now preserves layout state.\n\n**Done**\nDashboard shipped',
+        getTranscriptTail: () => `user: ${latest}\nassistant: Dashboard shipped`,
+      }),
+    );
+    const arc = user.split('\n').find((entry) => entry.startsWith('session so far: '))!;
+    expect(arc).toBe(`session so far: ${first} → investigate the widget → test the widget`);
+    expect(arc).not.toContain(latest);
+    expect(user).toContain(`last request: ${latest}`);
+    expect(user).toContain('The widget now preserves layout state.');
+    expect(user).toContain('**Done**');
   });
 
   it('re-exports extractOutcome from suggest-prompt.context', () => {
@@ -277,6 +301,15 @@ describe('generatePromptSuggestion — echo guard', () => {
       ...overrides,
     });
   }
+
+  it('preserves a conversational question including its punctuation', async () => {
+    const question = 'which inputs still fail?';
+    const engine = createSuggestEngine({ completeFn: async () => question });
+    await engine.primePromptSuggestion(enabledCtx({
+      getTranscriptTail: () => 'user: check the parser\nassistant: some inputs still fail',
+    }));
+    expect(engine.peekPromptSuggestion()).toBe(question);
+  });
 
   it('returns null when the model echoes the last user input', async () => {
     // The model returns the exact last user message — the echo guard must discard it.

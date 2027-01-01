@@ -667,6 +667,143 @@ describe('TerminalCompositor ghost text', () => {
   });
 });
 
+// ── Committed queue ghost invalidation ────────────────────────────────────
+//
+// Enter commits the live buffer and empties it. A ghost for that committed text
+// must disappear immediately; a late suggestion reply must not resurrect it
+// while the committed message is still in the type-ahead FIFO. A separately
+// typed live draft remains untouched and may still receive completions.
+
+describe('committed queue ghost invalidation', () => {
+  let stdout: MockStdout;
+  let stdin: MockStdin;
+
+  beforeEach(() => {
+    resetSlashRegistry();
+    stdout = makeMockStdout();
+    stdin = makeMockStdin();
+  });
+
+  afterEach(() => {
+    resetSlashRegistry();
+  });
+
+  const type = (text: string): void => {
+    for (const ch of text) {
+      stdin.emit('keypress', ch, { name: ch, sequence: ch });
+    }
+  };
+
+  it('Enter clears an active ghost even though the buffer remains a prefix', async () => {
+    const engine = makeEngine({ tier1Result: 'run tests' });
+    const c = new TerminalCompositor({ stdout, stdin, suggest: { engine, getContext: makeCtx } });
+    await c.arm();
+
+    type('run');
+    expect(c.activeGhost).toBe('run tests');
+
+    stdin.emit('keypress', undefined, { name: 'return' });
+
+    expect(c.getBuffer()).toEqual({ text: '', queued: true });
+    expect(c.activeGhost).toBeNull();
+    c.disarm();
+  });
+
+  it('retires an empty-prompt suggestion on direct streaming transition', async () => {
+    const engine = makeEngine({ promptSuggestion: 'old prompt' });
+    const c = new TerminalCompositor({ stdout, stdin, suggest: { engine, getContext: makeCtx } });
+    await c.arm();
+    c.setInputMode('idle');
+    c.primePromptGhost();
+    await Promise.resolve();
+    expect(c.activeGhost).toBe('old prompt');
+    c.setInputMode('streaming');
+    expect(c.activeGhost).toBeNull();
+    expect(engine.peekPromptSuggestion()).toBeNull();
+    c.disarm();
+  });
+
+  it('preserves the live draft and its completion across queue drain', async () => {
+    const engine = makeEngine({ tier1Result: 'draft completion' });
+    const onSubmit = vi.fn();
+    const c = new TerminalCompositor({ stdout, stdin, onSubmit, suggest: { engine, getContext: makeCtx } });
+    await c.arm();
+
+    type('queued');
+    stdin.emit('keypress', undefined, { name: 'return' });
+    type('draft');
+    c.updateGhost();
+
+    c.setInputMode('idle');
+
+    expect(onSubmit).toHaveBeenCalledWith({ text: 'queued', attachments: [] });
+    expect(c.getBuffer().text).toBe('draft');
+    expect(c.pendingSubmissions).toHaveLength(0);
+    c.setInputMode('streaming');
+    expect(c.activeGhost).toBe('draft completion');
+    c.disarm();
+  });
+
+  it('retires a primed suggestion on immediate submission', async () => {
+    const engine = makeEngine({ promptSuggestion: 'old prompt' });
+    const c = new TerminalCompositor({ stdout, stdin, onSubmit: vi.fn(), suggest: { engine, getContext: makeCtx } });
+    await c.arm();
+    c.setInputMode('idle');
+    c.primePromptGhost();
+    await Promise.resolve();
+    expect(c.activeGhost).toBe('old prompt');
+    type('send');
+    stdin.emit('keypress', undefined, { name: 'return' });
+    expect(c.activeGhost).toBeNull();
+    expect(engine.peekPromptSuggestion()).toBeNull();
+    c.disarm();
+  });
+
+  it('rejects an old completion when the same text is typed again', async () => {
+    const engine = makeEngine();
+    let resolve!: (value: string) => void;
+    const pending = new Promise<string>((r) => { resolve = r; });
+    const get = vi.spyOn(engine, 'getGhost');
+    const c = new TerminalCompositor({ stdout, stdin, suggest: { engine, getContext: makeCtx } });
+    await c.arm();
+    get.mockReturnValueOnce(pending);
+    type('x');
+    expect(get).toHaveReturnedWith(pending);
+    stdin.emit('keypress', undefined, { name: 'return' });
+    type('x');
+    resolve('x stale');
+    await pending;
+    expect(c.activeGhost).toBeNull();
+    c.disarm();
+  });
+
+  it('discards a late prompt suggestion even after queue drain', async () => {
+    let resolve!: () => void;
+    let suggestion: string | null = null;
+    const pending = new Promise<void>((r) => { resolve = r; });
+    const engine = makeEngine();
+    vi.spyOn(engine, 'primePromptSuggestion').mockImplementation(async () => {
+      await pending;
+      suggestion = 'late suggestion';
+    });
+    vi.spyOn(engine, 'peekPromptSuggestion').mockImplementation(() => suggestion);
+    const c = new TerminalCompositor({ stdout, stdin, onSubmit: vi.fn(), suggest: { engine, getContext: makeCtx } });
+    await c.arm();
+    c.primePromptGhost();
+    type('queued');
+    stdin.emit('keypress', undefined, { name: 'return' });
+    c.setInputMode('idle');
+    resolve();
+    await pending;
+    await Promise.resolve();
+
+    expect(suggestion).toBe('late suggestion');
+    expect(c.activeGhost).toBeNull();
+    expect(c.getBuffer()).toEqual({ text: '', queued: false });
+    c.disarm();
+  });
+});
+
 // ── Empty-prompt suggestion ───────────────────────────────────────────────────
 //
 // The completion tiers are guarded off at an empty buffer by design. The

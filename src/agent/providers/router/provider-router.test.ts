@@ -735,3 +735,80 @@ describe('ProviderRouter — per-slot tool deny list (tools.disabledBySlot) on /
     await router.close();
   });
 });
+
+describe('ProviderRouter — #6100 global key must not reach a session-level custom baseUrl', () => {
+  // Case 1 from #6100: a session started on an OpenAI model with AFK_LOCAL_BASE_URL
+  // set carries that baseUrl through withoutStartupSlot. After a cross-provider
+  // /model switch to Anthropic, resolveInner drops the startup key (family changed),
+  // then resolves the global ANTHROPIC_API_KEY — so the real key ends up paired with
+  // the local endpoint. token-resolution.ts documents that local mode must NOT fall
+  // back to ANTHROPIC_API_KEY; resolveInner must enforce the same rule.
+
+  const GLOBAL_ANTHROPIC_KEY = 'sk-ant-api03-FAKE-GLOBAL-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  const LOCAL_URL = 'http://127.0.0.1:19999';
+
+  function makeLocalSessionRouter(startModel: string, sessionBaseUrl: string): {
+    router: ProviderRouter;
+    outer: QueryInputStream;
+    anthropic: FakeProvider;
+    openai: FakeProvider;
+  } {
+    const anthropic = new FakeProvider('anthropic');
+    const openai = new FakeProvider('openai-compatible', false);
+    const deps: ProviderRouterDeps = {
+      resolveProvider: (m) => (fakeFamily(m) === 'openai-compatible' ? openai : anthropic),
+      providerNameForModel: (m) => fakeFamily(m),
+      // Simulates what resolveCredentialForModel returns: global key for Anthropic.
+      resolveApiKey: (m) => (fakeFamily(m) === 'anthropic' ? GLOBAL_ANTHROPIC_KEY : undefined),
+    };
+    const outer = new QueryInputStream(() => 'sess');
+    const config: AgentConfig = { model: startModel, baseUrl: sessionBaseUrl } as AgentConfig;
+    const router = new ProviderRouter({ prompt: outer.createIterable(), config }, deps);
+    return { router, outer, anthropic, openai };
+  }
+
+  it('does not send the global Anthropic key when switching from OpenAI to Anthropic with a session baseUrl set', async () => {
+    // Start on an OpenAI model; the session was launched with a custom baseUrl
+    // (simulating AFK_LOCAL_BASE_URL). After /model sonnet, resolveInner must
+    // NOT place the global ANTHROPIC_API_KEY into innerConfig when baseUrl is set.
+    const { router, outer, anthropic } = makeLocalSessionRouter('gpt-local', LOCAL_URL);
+    const iter = router[Symbol.asyncIterator]();
+    await pullInit(iter);
+
+    await driveTurn(iter, outer, 'first on openai');
+    await router.setModel('sonnet'); // cross-family switch to Anthropic
+    await driveTurn(iter, outer, 'now on anthropic');
+
+    // The Anthropic inner must NOT have the global key when baseUrl is set.
+    // It should have undefined (let token-resolution.ts use AFK_LOCAL_API_KEY / 'local').
+    const anthConfig = anthropic.queries[0]!.rec.config;
+    expect(anthConfig.baseUrl).toBe(LOCAL_URL);
+    expect(anthConfig.apiKey).toBeUndefined();
+    await router.close();
+  }, 10_000);
+
+  it('still resolves the global Anthropic key when there is no session baseUrl (api.anthropic.com path)', async () => {
+    // Guard: a plain Anthropic session (no custom endpoint) must still receive
+    // the global key so api.anthropic.com sessions keep working.
+    const { router, outer, anthropic } = makeLocalSessionRouter('sonnet', /* no baseUrl */ '');
+    // Build a fresh router without baseUrl at all to simulate the normal path.
+    const anthropic2 = new FakeProvider('anthropic');
+    const deps: ProviderRouterDeps = {
+      resolveProvider: () => anthropic2,
+      providerNameForModel: () => 'anthropic',
+      resolveApiKey: () => GLOBAL_ANTHROPIC_KEY,
+    };
+    void router; void outer; void anthropic; // suppress unused warnings
+    const outer2 = new QueryInputStream(() => 'sess');
+    const router2 = new ProviderRouter(
+      { prompt: outer2.createIterable(), config: { model: 'sonnet' } as AgentConfig },
+      deps,
+    );
+    const iter2 = router2[Symbol.asyncIterator]();
+    await pullInit(iter2);
+    await driveTurn(iter2, outer2, 'hi');
+
+    expect(anthropic2.queries[0]!.rec.config.apiKey).toBe(GLOBAL_ANTHROPIC_KEY);
+    await router2.close();
+  }, 10_000);
+});

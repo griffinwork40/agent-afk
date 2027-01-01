@@ -73,7 +73,7 @@ const READ_TOOL_NAMES: ReadonlySet<string> = new Set([
  *     (`path-approval-hook.ts`, the confinement branch). This CAN be a real
  *     scope gap worth a card.
  *   - `credential-floor` — the unconditional read-denylist floor refusing a
- *     credential path (`~/.afk/config/afk.env`, `mcp.json`, `~/.ssh`, …) via
+ *     credential path (`~/.afk/config/afk.env`, `mcp.json`, `~/.aws`, …) via
  *     `isReadDenied` / `BUILTIN_READ_DENYLIST`. This is the guardrail working
  *     exactly as designed and no read-scope widening should ever make it stop
  *     firing.

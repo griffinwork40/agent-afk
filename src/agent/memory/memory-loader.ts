@@ -182,9 +182,48 @@ function getBranchForScoring(cwd?: string): string | null {
 }
 
 /**
- * Retrieve recently-modified file paths relative to the upstream default
- * branch. Returns an empty array if git is unavailable or no modified files
- * exist.
+ * Resolve the merge base between HEAD and the upstream default ref. Returns
+ * the upstream ref string itself when merge-base fails (missing upstream,
+ * shallow clone, detached HEAD with no common ancestor) so callers always get
+ * a usable diff target.
+ *
+ * Using the merge base rather than the upstream tip means files changed only
+ * on the upstream branch since the fork point are NOT reported as modified on
+ * the current branch. This was the known limit called out in #6101 / #6106.
+ */
+function getMergeBase(safeCwd: string, upstreamRef: string): string {
+  try {
+    const sha = execFileSync(
+      'git',
+      ['--no-optional-locks', 'merge-base', 'HEAD', upstreamRef],
+      {
+        cwd: safeCwd,
+        stdio: ['ignore', 'pipe', 'ignore'],
+        timeout: 5_000,
+      },
+    )
+      .toString()
+      .trim();
+    // A valid SHA is 40 hex characters; guard against empty/garbage output.
+    return sha.length === 40 && /^[0-9a-f]+$/.test(sha) ? sha : upstreamRef;
+  } catch {
+    // merge-base fails when: no common ancestor (shallow clone or unrelated
+    // histories), upstream ref doesn't exist, or git is unavailable.
+    // Fall back to the upstream tip so scoring still works.
+    return upstreamRef;
+  }
+}
+
+/**
+ * Retrieve recently-modified file paths relative to the merge base of HEAD
+ * and the upstream default branch. Returns an empty array if git is
+ * unavailable or no modified files exist.
+ *
+ * Uses the merge base (not the upstream tip) so files changed only on the
+ * upstream branch since the fork point are not reported as modified on the
+ * current branch — fixing the known limit from #6101 / #6106 item 2.
+ * Falls back to the upstream tip when merge-base is unavailable (missing
+ * upstream, shallow clone, detached HEAD with no common ancestor).
  *
  * Item 1: uses execFileSync (no implicit shell).
  * Item 3: detects the default branch dynamically (see getUpstreamDefaultRef).
@@ -192,9 +231,10 @@ function getBranchForScoring(cwd?: string): string | null {
 export function getRecentlyModifiedFiles(cwd?: string): string[] {
   try {
     const effectiveCwd = validateCwd(cwd);
-    const base = getUpstreamDefaultRef(effectiveCwd);
+    const upstreamRef = getUpstreamDefaultRef(effectiveCwd);
+    const diffBase = getMergeBase(effectiveCwd, upstreamRef);
 
-    const result = execFileSync('git', ['--no-optional-locks', 'diff', '--name-only', base], {
+    const result = execFileSync('git', ['--no-optional-locks', 'diff', '--name-only', diffBase], {
       cwd: effectiveCwd,
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: 5_000,
@@ -212,9 +252,13 @@ export function getRecentlyModifiedFiles(cwd?: string): string[] {
 /**
  * Parse the `files:` line from stored episode content and return the file
  * list. Returns an empty array when no `files:` line is present.
+ *
+ * Uses an explicit \n anchor instead of the `m` flag so that CR (U+000D),
+ * U+2028, and U+2029 — which the `m` flag also treats as line boundaries —
+ * cannot introduce a spurious `files:` match (#6091).
  */
 export function parseEpisodeFiles(content: string): string[] {
-  const match = content.match(/^files:\s*(.+)$/m);
+  const match = content.match(/(?:^|\n)files:\s*(.+)/);
   if (!match || !match[1]) return [];
   return match[1]
     .split(',')
@@ -243,9 +287,12 @@ const GENERIC_FILES: ReadonlySet<string> = new Set([
   'skill.md', 'afk.md', 'agents.md', 'claude.md',
   // Manifests, lockfiles and tool config
   'package.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock',
-  'tsconfig.json', 'pyproject.toml', 'requirements.txt', 'cargo.toml',
-  'cargo.lock', 'go.mod', 'go.sum', 'makefile', 'dockerfile', '.gitignore',
-  'config.json', 'ci.yml',
+  'tsconfig.json', 'pyproject.toml', 'requirements.txt', 'setup.py',
+  'setup.cfg', 'cargo.toml', 'cargo.lock', 'go.mod', 'go.sum',
+  'makefile', 'dockerfile', '.gitignore', 'config.json', 'ci.yml',
+  // Ruby / JVM / other ecosystems (#6106 item 1)
+  'gemfile', 'gemfile.lock', 'build.gradle', 'build.gradle.kts',
+  'settings.gradle', 'settings.gradle.kts', 'pom.xml', 'build.xml',
   // Conventional source names
   'index.ts', 'index.tsx', 'index.js', 'types.ts', 'page.tsx', 'layout.tsx',
   '__init__.py',
@@ -431,6 +478,11 @@ export function scoredEpisodes(memoryDir?: string, cwd?: string, store?: MemoryS
     // getEpisodes() returns rows newest-first, so the first
     // EPISODE_FILES_PREFIX_CAP rows for each prefix are the most recent ones —
     // exactly what we want to retain.
+    //
+    // Oversized episodes are excluded from the prefix quota (#6091): they will
+    // be skipped by selectEpisodesForInjection anyway, so counting them against
+    // the per-prefix cap would crowd out smaller, injectable episodes from the
+    // same directory. They are still returned so /recall can label them.
     const prefixCount = new Map<string, number>();
     const cappedEpisodes = allEpisodes.filter((ep) => {
       const files = parseEpisodeFiles(ep.content);
@@ -440,6 +492,8 @@ export function scoredEpisodes(memoryDir?: string, cwd?: string, store?: MemoryS
       const prefix = firstFile !== undefined
         ? (firstFile.includes('/') ? firstFile.split('/').slice(0, -1).join('/') : `basename:${firstFile}`)
         : '';
+      // Oversized episodes don't consume a quota slot but are still returned.
+      if (!fitsEpisodeBudget(ep)) return true;
       const count = (prefixCount.get(prefix) ?? 0) + 1;
       prefixCount.set(prefix, count);
       return count <= EPISODE_FILES_PREFIX_CAP;
@@ -466,8 +520,9 @@ export function scoredEpisodes(memoryDir?: string, cwd?: string, store?: MemoryS
  * (recently-modified files + branch name). Returns up to `EPISODE_RECALL_CAP`
  * scored episodes, or an empty array when none are relevant.
  *
- * Only called when `AFK_EPISODE_RECALL=1`. Errors are swallowed — episode
- * recall is additive and must never block session start.
+ * Routes through {@link selectEpisodesForInjection} so the selection pipeline
+ * (size filter, per-directory quota, combined token trim) is exercised by
+ * callers such as the `/recall` command (#6091).
  *
  * Item 5b: searchFacts is scoped to `source_surface = 'episode-synthesis'`
  *   so access_count is only bumped on episode rows, not on the 200-candidate
@@ -477,10 +532,7 @@ export function scoredEpisodes(memoryDir?: string, cwd?: string, store?: MemoryS
  */
 export function recallEpisodes(memoryDir?: string, cwd?: string, store?: MemoryStore): Fact[] {
   const all = scoredEpisodes(memoryDir, cwd, store);
-  return all
-    .filter(({ ep, score }) => score > 0 && fitsEpisodeBudget(ep))
-    .slice(0, EPISODE_RECALL_CAP)
-    .map(({ ep }) => ep);
+  return selectEpisodesForInjection(all).episodes;
 }
 
 /**

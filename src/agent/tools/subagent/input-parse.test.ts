@@ -805,8 +805,8 @@ describe('parseAgentInput', () => {
     // writeRoots now carry the same isReadDenied guard as readRoots: a write
     // grant to a credential path does not just expose it — it allows overwriting
     // secrets. Added on the agent-tool path to match the compose path update.
-    it('throws when a writeRoots entry targets a read-denylisted credential path (~/.ssh) (#1965)', () => {
-      const ssh = path.join(os.homedir(), '.ssh');
+    it('throws when a writeRoots entry targets a read-denylisted credential path (~/.gnupg) (#1965)', () => {
+      const ssh = path.join(os.homedir(), '.gnupg');
       expect(() => parseAgentInput({ prompt: 'p', writeRoots: [ssh] })).toThrow(
         /must not target a protected\/credential path/,
       );
@@ -961,8 +961,8 @@ describe('parseAgentInput', () => {
     });
 
     // --- Hardening: denylist rejection ---
-    it('throws when an entry targets a read-denylisted credential path (~/.ssh)', () => {
-      const ssh = path.join(os.homedir(), '.ssh');
+    it('throws when an entry targets a read-denylisted credential path (~/.gnupg)', () => {
+      const ssh = path.join(os.homedir(), '.gnupg');
       expect(() => parseAgentInput({ prompt: 'p', readRoots: [ssh] })).toThrow(
         /must not target a protected\/credential path/,
       );
@@ -980,7 +980,7 @@ describe('parseAgentInput', () => {
     // Invariant: a model must not be able to self-grant a root that ERASES a
     // bash credential floor. `deriveRestrictedSubstrings` deliberately drops
     // any candidate a granted root is an ancestor of — that is the documented
-    // operator lift (`/allow-dir ~/.ssh` means the operator wants it) — but a
+    // operator lift (`/allow-dir ~/.gnupg` means the operator wants it) — but a
     // model reaches the same filter with no human in the loop via this field.
     // The rejection lives here rather than in the grant filter precisely
     // because this parser sees ONLY model-authored agent-tool calls, while

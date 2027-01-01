@@ -178,6 +178,35 @@ describe('scrapeToMarkdown — graceful degradation', () => {
       }),
     ).rejects.toThrow(/could not retrieve/i);
   });
+
+  it('does NOT label a missing unrelated package as a Playwright failure (issue #6103)', async () => {
+    // A missing `sharp` (or any non-Playwright optional dep on the render path)
+    // must not produce the "Playwright package not installed" or
+    // "Playwright chromium binary not installed" labels — scrape.ts labels only
+    // when isPlaywrightMissing / isChromiumBinaryMissing match.
+    // Here fetch succeeds (thin content), so the scrape layer degrades gracefully
+    // and returns the thin content without throwing any Playwright-related error.
+    const fetchFn = vi.fn(async () => makeResponse({ contentType: 'text/html', body: SHELL_HTML }));
+    const renderFn = vi.fn<RenderFn>(async () => {
+      throw new Error("Cannot find package 'sharp' imported from /node_modules/some-renderer/index.js");
+    });
+
+    const out = await scrapeToMarkdown('https://example.com/a', {
+      fetchFn: fetchFn as unknown as typeof fetch,
+      renderFn,
+      timeoutMs: 5000,
+      signal: freshSignal(),
+      lookupFn: publicLookup,
+    });
+
+    // Render was attempted (thin fetch triggered escalation) but failed.
+    expect(renderFn).toHaveBeenCalledOnce();
+    // The scrape layer degrades to the thin fetched content — no throw.
+    expect(out.usedRender).toBe(false);
+    expect(out.diagnostics?.render).toBe('failed');
+    // The thin fetched content is returned, not a Playwright error.
+    expect(out.markdown).toContain('Loading');
+  });
 });
 
 describe('scrapeToMarkdown — content-type handling', () => {

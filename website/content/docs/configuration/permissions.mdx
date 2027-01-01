@@ -31,13 +31,26 @@ In an interactive session, **Shift+Tab** cycles between `plan` and `bypassPermis
 
 A separate protected credential-path floor still refuses typed read tools even in unrestricted mode. A bash restriction hook also blocks commands that name certain credential paths. It does not catch a path that a script builds at runtime, it is not an OS security boundary, and headless bash has different restrictions. Do not treat `plan` mode as a shell sandbox. See [Safety](/concepts/safety) and [Tool access](/guides/tool-access).
 
+### SSH keys and config are open by default
+
+`~/.ssh` is not part of the credential floor. AFK can list it, read any file in it, and write to it, from the typed tools and from bash, including in subagents, `afk chat`, and the daemon. That covers private keys: a key AFK reads is sent to your model provider and saved in the session journal on disk. It also covers writes to `config` and `authorized_keys`, which can run commands on your next `ssh` or let someone log in.
+
+To close it, set both variables, then restart AFK:
+
+```bash
+afk config env set AFK_READ_DENYLIST '~/.ssh'
+afk config env set AFK_WRITE_DENYLIST '~/.ssh'
+```
+
+`AFK_READ_DENYLIST` also makes bash refuse commands that name `~/.ssh`, such as `ssh -i ~/.ssh/<key>`. Commands that use a host alias (`ssh myhost`) keep working. If you already set either variable, add `~/.ssh` to the existing colon-separated list.
+
 ### Read-only exceptions to the credential floor
 
-A few files inside protected directories are readable as exact exceptions: `~/.afk/config/mcp.json` (the MCP registry holds `${VAR}` placeholders, not literal secrets), `~/.afk/config/schedules.json`, `~/.ssh/config`, and `~/.ssh/known_hosts`. SSH **public** keys are readable by pattern: any direct child of `~/.ssh` whose name ends in `.pub`, resolved through symlinks first, so `foo.pub -> id_rsa` stays blocked. Subdirectories and private keys stay blocked. A private key misnamed `*.pub` would be readable, because the name is the only signal.
+Two files inside protected directories are readable as exact exceptions: `~/.afk/config/mcp.json` (the MCP registry holds `${VAR}` placeholders, not literal secrets) and `~/.afk/config/schedules.json`.
 
-Every exception is **read-only**. Writes to `~/.ssh` and `~/.afk/config` are blocked on every surface, because a `ProxyCommand` in `~/.ssh/config` or a server in `mcp.json` is code execution. In bash, an exception applies only to a provably read-only command: a pipeline of plain readers (`cat`, `grep`, `head`, `tail`, `wc`, `ls`, `diff`, and similar) with no redirection, chaining, or substitution. `ssh -i ~/.ssh/<key>` stays blocked; use a host alias with `IdentityFile` in `~/.ssh/config`.
+Both exceptions are **read-only**. Writes to `~/.afk/config` are blocked on every surface, because a server in `mcp.json` is code execution. In bash, an exception applies only to a provably read-only command: a pipeline of plain readers (`cat`, `grep`, `head`, `tail`, `wc`, `ls`, `diff`, and similar) with no redirection, chaining, or substitution.
 
-Add your own protected paths with `AFK_READ_DENYLIST` (colon-separated absolute paths; a leading `~/` is expanded). Operator entries are matched before the exceptions, so `AFK_READ_DENYLIST=~/.afk/config/mcp.json` re-protects the registry if yours holds inline secrets, and `AFK_READ_DENYLIST=~/.ssh` re-denies every `~/.ssh` exception. Built-in entries always apply and cannot be removed.
+Add your own protected paths with `AFK_READ_DENYLIST` (colon-separated absolute paths; a leading `~/` is expanded). Operator entries are matched before the exceptions, so `AFK_READ_DENYLIST=~/.afk/config/mcp.json` re-protects the registry if yours holds inline secrets. Built-in entries always apply and cannot be removed.
 
 <Callout type="warn">
 Unrestricted mode grants broad file access. For work on untrusted code, use a disposable environment or isolated worktree, and set `permissionMode` to `plan` if you need path prompts. Built-in credential protections do not replace an OS sandbox.

@@ -17,3 +17,8 @@ export function nextId(prefix: string): string {
   counter += 1;
   return `${prefix}_${counter}`;
 }
+
+/** Narrow an unknown value to string, returning undefined for non-strings. */
+export function str(v: unknown): string | undefined {
+  return typeof v === 'string' ? v : undefined;
+}

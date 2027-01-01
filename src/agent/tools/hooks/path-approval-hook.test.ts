@@ -792,7 +792,7 @@ describe('createPathApprovalHook — read-denylist floor', () => {
   beforeEach(() => _resetReadDenylistCacheForTests());
 
   const CREDS = [
-    `${homedir()}/.ssh/id_rsa`,
+    `${homedir()}/.gnupg/secring.gpg`,
     `${homedir()}/.afk/config/afk.env`,
     `${homedir()}/.aws/credentials`,
   ];
@@ -824,7 +824,7 @@ describe('createPathApprovalHook — read-denylist floor', () => {
       surface: 'repl',
     });
     const decision = await preToolUse(
-      preCtx('read_file', { file_path: `${homedir()}/.ssh/id_rsa` }, mgr),
+      preCtx('read_file', { file_path: `${homedir()}/.gnupg/secring.gpg` }, mgr),
     );
     expect(decision.decision).toBe('block');
     expect(decision.reason).toContain('protected credential/secret path');
@@ -854,7 +854,7 @@ describe('createPathApprovalHook — write credential floor', () => {
       const mgr = makeMockGrantManager(grants);
       const { preToolUse } = createPathApprovalHook({ getCwd: () => BASE, surface: 'repl' });
       for (const toolName of ['write_file', 'edit_file', 'patch_apply']) {
-        const target = `${homedir()}/.ssh/config`;
+        const target = `${homedir()}/.gnupg/config`;
         const input = toolName === 'patch_apply'
           ? { changes: [{ path: target, content: 'bad' }] }
           : { file_path: target, content: 'bad' };
@@ -971,9 +971,9 @@ describe('path-approval hook ↔ handler parity (the divergence six PRs kept re-
     { name: 'confined, path OUTSIDE root', grants: { resolveBase: CWD, readRoots: [CWD], writeRoots: [CWD] }, path: '/tmp/other/x.ts' },
     { name: 'bypass mode, out-of-root path', grants: { resolveBase: CWD, readRoots: [CWD], writeRoots: [CWD], allowAll: true }, path: '/var/log/x' },
     // SSH public-key pattern carve-out: both layers must agree on allow/deny.
-    { name: 'bypass mode, ssh public key', grants: { resolveBase: CWD, readRoots: [CWD], writeRoots: [CWD], allowAll: true }, path: `${homedir()}/.ssh/id_ed25519.pub` },
-    { name: 'bypass mode, ssh private key', grants: { resolveBase: CWD, readRoots: [CWD], writeRoots: [CWD], allowAll: true }, path: `${homedir()}/.ssh/id_ed25519` },
-    { name: 'bypass mode, nested .pub under ssh', grants: { resolveBase: CWD, readRoots: [CWD], writeRoots: [CWD], allowAll: true }, path: `${homedir()}/.ssh/keys/x.pub` },
+    { name: 'bypass mode, ssh public key', grants: { resolveBase: CWD, readRoots: [CWD], writeRoots: [CWD], allowAll: true }, path: `${homedir()}/.gnupg/pubring.kbx.pub` },
+    { name: 'bypass mode, ssh private key', grants: { resolveBase: CWD, readRoots: [CWD], writeRoots: [CWD], allowAll: true }, path: `${homedir()}/.gnupg/pubring.kbx` },
+    { name: 'bypass mode, nested .pub under ssh', grants: { resolveBase: CWD, readRoots: [CWD], writeRoots: [CWD], allowAll: true }, path: `${homedir()}/.gnupg/keys/x.pub` },
   ];
 
   for (const c of cases) {
