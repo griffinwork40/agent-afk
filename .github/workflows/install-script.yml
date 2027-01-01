@@ -1,0 +1,72 @@
+name: Install script
+
+# Runs scripts/install.sh for real against nodejs.org and the npm registry.
+# Kept out of ci.yml so an outage there cannot block unrelated PRs. The weekly
+# run catches upstream changes, such as a new Node build that will not start.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 9 * * 1'
+  pull_request:
+    paths:
+      - '.github/workflows/install-script.yml'
+      - 'scripts/install.sh'
+      - 'scripts/install.test.sh'
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15, macos-15-intel]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Lint
+        if: runner.os == 'Linux'
+        run: shellcheck -s sh scripts/install.sh scripts/install.test.sh
+      - name: Install, upgrade, roll back, uninstall
+        run: sh scripts/install.test.sh
+
+  container:
+    name: ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:bookworm-slim', 'fedora:latest']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # These images have no git, Node.js, or libatomic, so Node 24 is expected.
+      - name: Install on a bare image
+        run: |
+          docker run --rm -v "$PWD/scripts:/s:ro" "${{ matrix.image }}" sh -c '
+            if command -v apt-get >/dev/null; then
+              apt-get update && apt-get install -y curl ca-certificates
+            fi >/dev/null 2>&1
+            sh /s/install.test.sh 24'
+
+  alpine:
+    name: alpine (refused)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Refuse with instructions and write nothing
+        run: |
+          docker run --rm -v "$PWD/scripts:/s:ro" alpine sh -c '
+            if sh /s/install.sh 2>/tmp/err; then exit 1; fi
+            cat /tmp/err
+            grep -q "npm install -g agent-afk" /tmp/err && [ ! -e "$HOME/.local" ]'

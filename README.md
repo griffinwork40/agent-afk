@@ -20,11 +20,13 @@ Open source. Runs locally. Works with any subscription, any model provider, incl
 ## Quick Start
 
 ```bash
-npm install -g agent-afk    # Node 22.22.2–22.x, 24.15–24.x, or 26+ (23.x and 25.x excluded)
+curl -fsSL https://agentafk.com/install.sh | bash    # macOS and Linux; nothing else to install first
 afk                   # start the program (auto-detects Claude Code / Codex account if already logged in. If not, DO THAT FIRST ;))
 ```
 
 That's it. You're in.
+
+On Windows, or if you already manage your own Node.js (22.22.2–22.x, 24.15–24.x, or 26+; 23.x and 25.x excluded): `npm install -g agent-afk`
 
 Never used a terminal? Start here: [docs.agentafk.com/terminal-basics](https://docs.agentafk.com/terminal-basics)
 

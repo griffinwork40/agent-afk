@@ -5,6 +5,7 @@ import { delimiter, dirname, resolve } from 'path';
 import { resolveEntrypoint as resolveTelegramEntrypoint } from '../../telegram/manager.js';
 import { type ServiceName } from './paths.js';
 import { normalizeBrewCellarExecPath } from './brew-cellar.js';
+import { resolveStandaloneInstall } from '../../utils/standalone-install.js';
 
 // ─────────────────────────────────────────────────────────────────────────
 // Plist generation (pure)
@@ -343,7 +344,10 @@ export function resolveProgramArguments(
   // daemon: invoke the installed afk CLI in foreground mode. No flags —
   // bare `afk daemon` loads persisted schedules from
   // ~/.afk/config/schedules.json regardless of trigger mode.
-  const afk = resolveAfkBinary();
+  // A standalone (curl) install lives in the home directory, outside the
+  // trusted prefixes. Its launcher is a fixed path, never looked up on PATH,
+  // so the PATH-hijack guard in resolveAfkBinary does not apply to it.
+  const afk = resolveStandaloneInstall()?.launcher ?? resolveAfkBinary();
   return [afk, 'daemon'];
 }
 

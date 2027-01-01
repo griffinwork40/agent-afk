@@ -99,6 +99,10 @@ jobs:
         uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
         with:
           generate_release_notes: true
+          # https://agentafk.com/install.sh redirects to this asset on the latest
+          # release, so a missing file must fail the job.
+          files: scripts/install.sh
+          fail_on_unmatched_files: true
 
   # Contract: the macOS .app/.zip/.dmg build runs AFTER the release exists and
   # in its own job, so a broken app build can no longer skip "Create GitHub

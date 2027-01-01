@@ -44,7 +44,7 @@ resolve_afk() {
 
 AFK_BIN=$(resolve_afk) || {
   osascript -e '
-    display dialog "afk not found.\n\nInstall with:\n  npm install -g agent-afk" ¬
+    display dialog "afk not found.\n\nInstall with:\n  curl -fsSL https://agentafk.com/install.sh | bash" ¬
       buttons {"OK"} default button "OK" ¬
       with title "Agent AFK" with icon stop'
   exit 1

@@ -3,16 +3,48 @@ title: "Install afk on your computer"
 description: "Install, update, and remove afk on macOS, Linux, or Windows."
 ---
 
-Install the `agent-afk` npm package to get the `afk` command. It runs on macOS, Linux, and native Windows. WSL2 is an alternative if you prefer a Linux environment on Windows.
+On macOS and Linux, one command installs everything afk needs. On native Windows, install it with npm. WSL2 is an alternative if you prefer a Linux environment on Windows.
 
-## Requirements
+## Install on macOS or Linux
+
+```bash
+curl -fsSL https://agentafk.com/install.sh | bash
+```
+
+Open a new terminal if the installer asks you to, then run `afk --version`. Never used a terminal? Start with [Start from zero](/terminal-basics).
+
+You do not need Node.js, Homebrew, git, or administrator rights first. The installer:
+
+* downloads a private copy of Node.js from nodejs.org, checks its SHA-256 checksum, and keeps it in `~/.local/share/agent-afk`. Any Node.js you already have is left alone.
+* installs the `agent-afk` npm package there, and adds the `afk` command to `~/.local/bin`.
+* adds `~/.local/bin` to `PATH` in your shell startup file if it is not there already.
+
+It uses Node.js 26, or Node.js 24 on Linux systems that cannot run 26. Expect it to use roughly 400 MB, plus the Chromium browser that afk downloads for its web tools. Git is optional, but you need it for repository and [worktree](/guides/worktrees) workflows.
+
+To read the script before running it, open [agentafk.com/install.sh](https://agentafk.com/install.sh). Options go after `bash -s --`:
+
+| Option | Effect |
+| --- | --- |
+| `--version 7.16.0` | Install that version instead of the latest. |
+| `--no-modify-path` | Leave your shell startup file alone and print the line to add. |
+| `--uninstall` | Remove afk and its private Node.js. See [Uninstall](#uninstall). |
+
+```bash
+curl -fsSL https://agentafk.com/install.sh | bash -s -- --no-modify-path
+```
+
+Alpine and other musl-based Linux systems are not supported by the script. Use npm there.
+
+## Requirements for installing with npm
+
+Use npm on Windows, or if you prefer to manage Node.js yourself.
 
 * [Node.js](https://nodejs.org/), matching `^22.22.2 || ^24.15.0 || >=26.0.0`. Download a supported LTS release from the official Node.js site. In plain terms: Node 22.22.2 or newer within 22.x, Node 24.15.0 or newer within 24.x, or Node 26 and later.
 * npm, included with a standard Node.js installation. You do not need pnpm to install the published CLI.
-* A terminal and access to a configured model provider, or a [local model server](/guides/local-models). Never used a terminal? Start with [Start from zero](/terminal-basics).
-* Git if you want to use repository and [worktree](/guides/worktrees) workflows.
+* A terminal and access to a configured model provider, or a [local model server](/guides/local-models).
+* Git if you want to use repository and worktree workflows.
 
-## Install for your platform
+## Install with npm
 
 <Tabs items={['macOS', 'Linux', 'Windows']}>
 <Tab value="macOS">
@@ -182,7 +214,7 @@ afk update --check
 afk update
 ```
 
-`--check` reports whether a newer version exists without installing it. `afk update` installs the latest published version through npm using the running Node installation. `afk upgrade` is an alias. Use `--pin` with a specific published version if you need to install that version instead of the latest.
+`--check` reports whether a newer version exists without installing it. `afk update` installs the latest published version through npm using the running Node installation. If you used the install script, that is its private Node.js; run the install script again when you also want to update Node.js itself. `afk upgrade` is an alias. Use `--pin` with a specific published version if you need to install that version instead of the latest.
 
 Automatic update behavior is controlled by `updatePolicy`:
 
@@ -204,13 +236,19 @@ Use [Editing configuration](/configuration/editing-config) for other values and 
 
 If you installed background services, remove them through `afk service uninstall` before removing the CLI. See [Run as a service](/guides/run-as-service) for service names and removal steps.
 
-Remove the npm package:
+If you used the install script:
+
+```bash
+curl -fsSL https://agentafk.com/install.sh | bash -s -- --uninstall
+```
+
+If you used npm:
 
 ```bash
 npm uninstall -g agent-afk
 ```
 
-This does not erase your saved configuration, credentials, or sessions under `~/.afk/`. Remove any completion and `shell-init` lines you added to your shell startup files. Keep or back up the state directory unless you deliberately want to remove that data too.
+Neither command erases your saved configuration, credentials, or sessions under `~/.afk/`. Remove any completion and `shell-init` lines you added to your shell startup files. Keep or back up the state directory unless you deliberately want to remove that data too.
 
 ## Related
 
