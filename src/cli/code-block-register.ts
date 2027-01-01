@@ -5,15 +5,11 @@
  * before ANSI codes and gutter decoration are applied — so `/copy N` can
  * retrieve clean, paste-ready source without re-parsing the markdown.
  *
- * `registerArtifact()` is the generic entry point for non-code artifacts
- * (inline shell commands, standalone URLs, `$`/`>`-prefixed prose commands).
- *
- * Contract: fenced code blocks and inline artifacts live in SEPARATE lists
- * with independent 1-based indices. Only code blocks display their index
- * (the `/cp N` header hint), so only code blocks may consume the numbers
- * `/cp N` resolves against. Inline artifacts never show an index; when they
- * shared the sequence, a turn with many inline `git …`/`pnpm …` spans
- * labelled its third visible code block `/cp 135`.
+ * `registerArtifact()` accepts any `ArtifactType` but only records
+ * `code_block` entries — `command` and `url` calls are no-ops that
+ * return 0. Inline artifact registration was removed (PR #6038): no
+ * production consumer reads inline artifacts, and only fenced code
+ * blocks carry `/cp N` hints.
  *
  * The register is module-level mutable state. This is acceptable because
  * the REPL is single-threaded and turns are sequential. Call
@@ -32,8 +28,8 @@ export type ArtifactType = 'code_block' | 'command' | 'url';
 
 export interface ArtifactEntry {
   /**
-   * 1-based index within the current turn, counted separately for code
-   * blocks (`getCodeBlocks`) and inline artifacts (`getInlineArtifacts`).
+   * 1-based index within the current turn's code-block list (`getCodeBlocks`).
+   * Always 0 for `command` and `url` entries (those calls are no-ops).
    */
   index: number;
   /** Artifact kind: fenced code block, inline CLI command, or URL. */
@@ -75,9 +71,9 @@ export function disableCodeBlockRegister(): void {
 }
 
 /**
- * Record any artifact and return its 1-based index within its own list
- * (code blocks and inline artifacts are numbered independently).
- * No-op (returns 0) when the register is disabled.
+ * Record a `code_block` artifact and return its 1-based index.
+ * Returns 0 when the register is disabled, or when `type` is `command`
+ * or `url` (inline artifact registration was removed in PR #6038).
  */
 export function registerArtifact(type: ArtifactType, lang: string, text: string): number {
   if (!enabled) return 0;

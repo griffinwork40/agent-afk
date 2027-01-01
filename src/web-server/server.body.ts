@@ -47,6 +47,7 @@ export async function readBody(req: IncomingMessage): Promise<unknown> {
       // RequestAbortedError so the dispatcher can silently close without
       // creating any server-side resources or logging a misleading 500.
       if (socketDestroyed) throw new RequestAbortedError();
+      console.warn(`[web] oversized upload rejected: body exceeded ${MAX_BODY_BYTES.toLocaleString('en-US')} byte limit (received at least ${total.toLocaleString('en-US')} bytes)`);
       throw new HttpError(413, {
         error: 'payload_too_large',
         message: `Request body exceeds the ${MAX_BODY_BYTES.toLocaleString('en-US')} byte limit.`,

@@ -125,6 +125,36 @@ describe('shared/abort-coordinator', () => {
     });
   });
 
+  describe('takeRequestsSince (abort during between-turn work)', () => {
+    it('reports an abort whose own scope is already cleared', () => {
+      const abort = new AbortCoordinator();
+      const mark = abort.requestCount;
+      const compaction = abort.begin();
+      abort.requestAbort('interrupted');
+      abort.clear(compaction);
+
+      expect(abort.takeRequestsSince(mark)).toBe(true);
+      expect(abort.takeRequestsSince(abort.requestCount)).toBe(false);
+    });
+
+    it('drops a parked reason, so the abort is not applied twice', () => {
+      const abort = new AbortCoordinator();
+      const mark = abort.requestCount;
+      abort.requestAbort('interrupted');
+
+      expect(abort.takeRequestsSince(mark)).toBe(true);
+      expect(abort.begin().signal.aborted).toBe(false);
+    });
+
+    it('leaves a reason parked before the mark in place', () => {
+      const abort = new AbortCoordinator();
+      abort.requestAbort('interrupted');
+
+      expect(abort.takeRequestsSince(abort.requestCount)).toBe(false);
+      expect(abort.begin().signal.aborted).toBe(true);
+    });
+  });
+
   describe('close promise', () => {
     it('resolves with the sentinel once markClosed() fires', async () => {
       const abort = new AbortCoordinator();

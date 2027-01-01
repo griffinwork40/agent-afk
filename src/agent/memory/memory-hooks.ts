@@ -74,6 +74,7 @@ export function createChildMemoryHotBlockHook(forkSignals?: ForkSignals): HookHa
         'Sub-agent sessions may not write to target:"hot" — hot memory rewrites HOT.md, ' +
         'which is injected into every future session\'s system prompt. ' +
         'Use target:"fact" to persist findings to the searchable SQLite archive instead.',
+      ruleId: 'memory.subagent-hot-write',
     };
   };
 }

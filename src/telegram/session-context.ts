@@ -81,6 +81,13 @@ export interface TelegramSessionBuildContext {
    */
   onInjectable?: () => void;
   /**
+   * Per-turn file checkpoints for /rewind (#4271).
+   * Comes from `fileCheckpoints` in `afk.config.json`, which defaults to `true`.
+   * Exposed here so `finalizeTelegramSession` can forward it into
+   * `constructTelegramSession` without each branch builder duplicating the field.
+   */
+  enableFileCheckpointing: boolean;
+  /**
    * Report the session the moment it is constructed.
    *
    * Invariant: the factory's catch block closes an already-constructed session

@@ -66,6 +66,7 @@ export function createPlanModeGate(
       return {
         decision: 'block',
         reason: `plan mode: ${toolName} is refused. Use /plan off to exit plan mode.`,
+        ruleId: 'plan-mode.write-tool',
       };
     }
 
@@ -82,6 +83,7 @@ export function createPlanModeGate(
       return {
         decision: 'block',
         reason: 'plan mode: remote_agent is refused. Use /plan off to exit plan mode.',
+        ruleId: 'plan-mode.remote-agent',
       };
     }
     if (toolName === 'agent') {
@@ -95,6 +97,7 @@ export function createPlanModeGate(
           reason:
             'plan mode: agent with `host` is refused (same risk class as remote_agent). ' +
             'Use /plan off to exit plan mode.',
+          ruleId: 'plan-mode.remote-agent',
         };
       }
     }
@@ -114,6 +117,7 @@ export function createPlanModeGate(
           reason:
             `plan mode: worktree "${action}" is refused (mutates the worktree ` +
             `registry). Only action "list" is allowed in plan mode. Use /plan off to act.`,
+          ruleId: 'plan-mode.worktree-mutate',
         };
       }
     }
@@ -133,6 +137,7 @@ export function createPlanModeGate(
           reason:
             'plan mode: test_run with coverage=true is refused — coverage writes ' +
             'artifact files to disk. Run without coverage, or use /plan off to act.',
+          ruleId: 'plan-mode.test-run-coverage',
         };
       }
     }
@@ -146,6 +151,7 @@ export function createPlanModeGate(
         return {
           decision: 'block',
           reason: 'plan mode: bash run_in_background refused — a background process outlives the call. Use /plan off to act.',
+          ruleId: 'plan-mode.bash-background',
         };
       }
       const cmd =
@@ -160,6 +166,7 @@ export function createPlanModeGate(
             `plan mode: bash refused — command looks state-mutating ` +
             `(${verdict.reason ?? 'mutation detected'}). Read-only investigation ` +
             `(git status/log/diff, ls, cat, grep, find) is allowed. Use /plan off to act.`,
+          ruleId: 'plan-mode.bash-mutating',
         };
       }
     }

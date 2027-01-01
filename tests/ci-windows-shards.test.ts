@@ -163,9 +163,23 @@ describe('Windows CI sharding contract', () => {
 
   it('requires offline Windows chat without repository secrets even on forks', () => {
     const smoke = job('smoke-windows');
-    expect(smoke).not.toMatch(/secrets\.|^    if:/m);
+    // secrets[.[] catches both dot-access (secrets.FOO) and bracket syntax (secrets['X'])
+    expect(smoke).not.toMatch(/secrets[.[]/m);
+    expect(smoke).not.toMatch(/^\s*continue-on-error:/m);
+    expect(smoke).not.toMatch(/^    if:/m);
     expect(smoke).toContain('ANTHROPIC_BASE_URL: http://127.0.0.1:41893');
     expect(smoke).toContain('node --import ./tests/fixtures/windows-chat.mjs dist/cli.mjs chat');
     expect(smoke).toContain('ConvertFrom-Json -InputObject $json');
+  });
+
+  it('guard regexes catch step-level continue-on-error and bracket secret syntax', () => {
+    // Prove each pattern is caught so a weakened smoke-windows job cannot slip through.
+    expect('    continue-on-error: true').toMatch(/^\s*continue-on-error:/m);
+    expect('        continue-on-error: true').toMatch(/^\s*continue-on-error:/m);
+    expect("        if: secrets['MY_TOKEN'] != ''").toMatch(/secrets[.[]/m);
+    expect('        if: secrets.MY_TOKEN').toMatch(/secrets[.[]/m);
+    // Sanity: plain text without the patterns does not match.
+    expect('        run: pnpm test').not.toMatch(/^\s*continue-on-error:/m);
+    expect('        run: pnpm test').not.toMatch(/secrets[.[]/m);
   });
 });

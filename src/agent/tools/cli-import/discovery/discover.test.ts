@@ -2,7 +2,7 @@
  * End-to-end discovery tests against the synthetic tests/cli-import fixtures.
  * No live CLIs, model APIs, or user data.
  */
-import { symlinkSync } from 'node:fs';
+import { rmSync, symlinkSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFixture, type Scenario } from '../../../../../tests/cli-import/fixture.js';
@@ -132,5 +132,23 @@ describe('discoverCli', () => {
     const report = await discoverCli(opts(cli.script, { limits: { maxProbes: 10_000, maxOutputBytes: 1e9 } }));
     expect(report.plan?.limits.maxProbes).toBe(64);
     expect(report.plan?.limits.maxOutputBytes).toBe(256 * 1024);
+  });
+
+  it('displayName: a basename over 64 chars is sliced to 64 without a newline or truncation marker', async () => {
+    // Regression guard for the sanitizeText(basename, 64) call that previously
+    // appended "\n… (N more chars)" to the manifest displayName.
+    const cli = setup(contacts);
+    // Symlink the fixture to a name longer than 64 chars.
+    const longName = 'a'.repeat(70) + '.cjs'; // 74 chars
+    const longPath = join(dirname(cli.script), longName);
+    symlinkSync(cli.script, longPath);
+    cleanups.push(() => { try { rmSync(longPath); } catch { /* ignore */ } });
+
+    const report = await discoverCli(opts(longPath));
+    expect(report.status).toBe('proposed');
+    const displayName = report.manifest?.displayName ?? '';
+    expect(displayName.length).toBeLessThanOrEqual(64);
+    expect(displayName).not.toContain('\n');
+    expect(displayName).not.toContain('more chars');
   });
 });

@@ -130,11 +130,8 @@ async function atThreshold(kind: Kind) {
   return { ...b, query, send, close };
 }
 
-/** What a turn interrupted before any output ends with, per provider. */
-const interruptedUsage: Record<Kind, Record<string, unknown>> = {
-  'anthropic-direct': { stopReason: 'interrupted', resultSubtype: 'interrupted' },
-  'openai-compatible': { stopReason: null, resultSubtype: 'success' },
-};
+/** What a turn interrupted before any output ends with. */
+const interruptedUsage = { stopReason: 'interrupted', resultSubtype: 'interrupted' };
 
 describe.each(kinds)('%s: interrupt during automatic compaction', (kind) => {
   /** The cancelled send ran nothing and left no trace; the next one is an ordinary turn. */
@@ -142,7 +139,7 @@ describe.each(kinds)('%s: interrupt during automatic compaction', (kind) => {
     s: Awaited<ReturnType<typeof atThreshold>>, cancelled: ProviderEvent[], notices: string[],
   ) {
     expect(cancelled.map(label)).toEqual([...notices, 'turn.completed']);
-    expect(cancelled.at(-1)).toMatchObject({ usage: interruptedUsage[kind] });
+    expect(cancelled.at(-1)).toMatchObject({ usage: interruptedUsage });
     expect(s.bodies).toHaveLength(2);
     // The slot is free: rewind is not refused as "turn in flight".
     const targets = s.query.listRewindTargets?.() ?? [];
@@ -202,6 +199,19 @@ describe.each(kinds)('%s: interrupt during automatic compaction', (kind) => {
     });
     await expectCancelledThenNormal(s, await s.send('CANCELLED'), []);
   });
+
+  // The second request finds its scope already aborted, so the coordinator parks
+  // it. Left there, it would abort the NEXT turn and end the Anthropic stream.
+  it.each(['hook', 'summary', 'started', 'ended:summarized'])(
+    'a repeated interrupt (%s) is consumed with the first and cancels one message only', async (at) => {
+      const s = await atThreshold(kind);
+      const twice = async () => { await s.query.interrupt(); await s.query.interrupt(); };
+      if (at === 'hook') vi.spyOn(s.hookRegistry, 'dispatch').mockImplementationOnce(async () => { await twice(); return {}; });
+      if (at === 'summary') s.summarize.mockImplementationOnce(cancelledBy(twice));
+      const cancelled = await s.send('CANCELLED', async (e) => { if (label(e) === at) await twice(); });
+      await expectCancelledThenNormal(s, cancelled, at === 'hook' ? []
+        : ['started', at === 'ended:summarized' ? at : 'ended:cancelled']);
+    });
 
   it('without an interrupt the pending message runs after the notices', async () => {
     const s = await atThreshold(kind);

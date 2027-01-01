@@ -183,6 +183,12 @@ export interface BuildDispatcherDeps {
   readOnlyBash: boolean;
   /** When true, working-tree-destructive git commands are blocked (all children). */
   blockDestructiveGit: boolean;
+  /**
+   * When true, every `workspace_publish` call from this session prepends the
+   * ground-state unverified prefix to the stored content (#5013 item 4).
+   * Forwarded from `AnthropicDirectProviderOptions.isGroundStateSession`.
+   */
+  isGroundStateSession?: boolean;
   customTools: readonly CustomToolDef[];
   mcpManager: import('../../mcp/index.js').McpManager | undefined;
   schemas: readonly AnthropicToolDef[];
@@ -233,7 +239,12 @@ function registerStoreHandlers(
   // (workspace is per-session and ephemeral, unlike memory).
   // Skipped when workspace is disabled (AFK_WORKSPACE_DISABLED=1).
   if (deps.workspaceStore !== undefined) {
-    const wsHandlers = createWorkspaceHandlers(deps.workspaceStore, opts?.sessionId ?? '', opts?.subagentId);
+    const wsHandlers = createWorkspaceHandlers(
+      deps.workspaceStore,
+      opts?.sessionId ?? '',
+      opts?.subagentId,
+      deps.isGroundStateSession ? { groundStateSession: true } : undefined,
+    );
     for (const [name, handler] of wsHandlers) {
       handlers.set(name, handler);
     }

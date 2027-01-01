@@ -77,27 +77,31 @@ export async function* maybeAutoCompact(ctx: TurnDriverContext): AsyncGenerator<
   // The hook runs in its own abort scope: an interrupt with no scope open is
   // parked and pre-aborts the next turn, which ends the generator for good.
   // Release it before the compaction, whose isIdle() guard needs a free slot.
+  const abortMark = ctx.abort.requestCount;
   const hook = ctx.abort.begin();
   try {
+    if (hook.signal.aborted) return true; // parked before the pass; begin() consumed it
     if (ctx.hookRegistry) {
       await ctx.hookRegistry.dispatch(
         { event: 'PreCompact', sessionId: ctx.initSessionId, trigger: 'auto' }, hook.signal,
       );
     }
   } catch (hookErr) {
-    if (hook.signal.aborted) return true;
-    // Hook blocked auto-compaction: skip this turn's compaction without
-    // surfacing an error; the session continues normally.
-    if (hookErr instanceof HookBlockedError) return false;
-    throw hookErr;
+    // An interrupted hook may throw or block; the accounting below decides.
+    if (!hook.signal.aborted) {
+      // Hook blocked auto-compaction: skip this turn's compaction without
+      // surfacing an error; the session continues normally.
+      if (hookErr instanceof HookBlockedError) return false;
+      throw hookErr;
+    }
   } finally {
     ctx.abort.clear(hook);
   }
   if (ctx.state.closed) return false; // closed during the hook: nothing to attempt or announce
-  if (hook.signal.aborted) return true;
+  if (ctx.abort.takeRequestsSince(abortMark)) return true;
   // 'token_threshold' is the trace vocabulary for the automatic trigger
   // (matches openai-compatible/query.ts); the hook above keeps 'auto'.
-  const { interrupted } = yield* runAnnouncedCompaction({
+  yield* runAnnouncedCompaction({
     abort: ctx.abort,
     sessionId: ctx.initSessionId,
     trigger: 'token_threshold',
@@ -114,5 +118,5 @@ export async function* maybeAutoCompact(ctx: TurnDriverContext): AsyncGenerator<
       if (compactResult.compacted) ctx.state.lastUsage = null;
     },
   });
-  return interrupted;
+  return ctx.abort.takeRequestsSince(abortMark);
 }

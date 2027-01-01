@@ -12,7 +12,7 @@ export function handleChoiceAnswer(
 ): void {
   if (!requireValidSessionId(res, sessionId)) return;
   if (!ctx.owned.has(sessionId)) {
-    sendJson(res, 409, { error: 'session_not_owned', message: `session ${sessionId} is not owned by this server` });
+    sendJson(res, 409, { error: 'session_not_owned', message: 'session is not owned by this server' });
     return;
   }
   if (!ctx.choiceBroker) {

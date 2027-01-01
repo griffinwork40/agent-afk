@@ -51,7 +51,7 @@ import { safeRealpath } from './write-denylist.js';
 import { getAfkHome } from '../../../paths.js';
 import { warnAfkHomeRejectedOnce } from '../afk-home-warn.js';
 import { sharedCredentialRoots } from './credential-roots.js';
-import { gateCarveOuts } from './read-denylist-carveout.js';
+import { gateCarveOuts, gateStaticCarveOuts } from './read-denylist-carveout.js';
 import { pathIsWithin } from '../fs-case.js';
 import { expandHome } from '../../plugins/source.js';
 
@@ -387,14 +387,9 @@ function resolveLists(): {
   // the builtin loop in isReadDenied. Ungated, a home relocated UNDER another
   // denied root (AFK_HOME=~/.aws/afk) punched an exact-file hole straight
   // through that root's floor (#779). The gate is applied here rather than via
-  // isReadDenied because that function reads the list being built. Every
-  // static entry pierces `~/.afk/config`, so that is the one root excluded; an
-  // entry added under any other root stays denied until it gets its own
-  // exclusion (#815 review).
-  const defaultConfigRoot = safeRealpath(resolve(DEFAULT_AFK_CONFIG));
-  const staticGateRoots = resolvedBuiltinEntries
-    .map(({ root }) => root)
-    .filter((root) => root !== defaultConfigRoot);
+  // isReadDenied because that function reads the list being built. Which roots
+  // gate the static entries depends on where each entry is DECLARED; see
+  // gateStaticCarveOuts (#815 review, #6152).
   const derivedGateRoots = resolvedBuiltinEntries
     .filter(
       ({ source, root }) =>
@@ -407,7 +402,13 @@ function resolveLists(): {
     extras,
     allow: [
       ...new Set([
-        ...gateCarveOuts(BUILTIN_READ_ALLOWLIST.map(resolveExceptionEntry), staticGateRoots),
+        ...gateStaticCarveOuts({
+          declared: BUILTIN_READ_ALLOWLIST,
+          configDir: DEFAULT_AFK_CONFIG,
+          builtinRoots: resolvedBuiltinEntries.map(({ root }) => root),
+          resolveEntry: resolveExceptionEntry,
+          resolveRoot: safeRealpath,
+        }),
         ...gateCarveOuts(derivedAfkHomeAllowEntries(), derivedGateRoots),
       ]),
     ],

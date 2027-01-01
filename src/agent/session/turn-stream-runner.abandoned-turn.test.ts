@@ -1166,9 +1166,10 @@ describe('drain timeout: R1.11 (#5174)', () => {
     await Promise.resolve();
     expect(resolved).toBe(false);
 
-    // Fire the timeout — drain() force-ends the stuck turn and unblocks.
+    // Fire the timeout: the wait ends and reports that the turn is still in
+    // flight (#6142: it keeps its reader, so the send must not start).
     await vi.advanceTimersByTimeAsync(1);
-    await drainDone;
+    expect(await drainDone).toBe(false);
     expect(resolved).toBe(true);
 
     turns.withdraw(send2);
@@ -1191,7 +1192,7 @@ import { InMemoryTraceWriter } from '../trace/writer.js';
 
 /**
  * R1.7 drain_timeout: a drain_timeout session_phase event is emitted when
- * drain() force-ends a stuck abandoned turn after SETTLE_DRAIN_TIMEOUT_MS.
+ * a send has waited SETTLE_DRAIN_TIMEOUT_MS behind a stuck abandoned turn.
  * Uses fake timers and ProviderTurns directly (no full AgentSession) so the
  * timer fires deterministically.
  */

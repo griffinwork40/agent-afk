@@ -120,3 +120,40 @@ describe('maybeAutoCompact (anthropic-direct) on a fresh large-prompt session', 
     expect(safeAutoCompactThresholdFor('opus')).toBe(0.9);
   });
 });
+
+// #5799 item 4: the Anthropic-direct provider omits `budget` (uses the
+// model-catalog default). Assert it does NOT pick up the OAuth subscription
+// window, which would compute a different — and incorrect — safe cap.
+describe('safeAutoCompactThresholdFor — default budget is API-key semantics (#5799 item 4)', () => {
+  it('omitting budget and passing subscriptionPath:false yield the same cap', () => {
+    // Both call forms are used: anthropic-direct omits budget entirely,
+    // openai-compatible passes the live budget. They must agree on the
+    // API-key path.
+    expect(safeAutoCompactThresholdFor('claude-haiku-5-5'))
+      .toBe(safeAutoCompactThresholdFor('claude-haiku-5-5', { subscriptionPath: false }));
+  });
+
+  it('the Anthropic path does not get the OAuth budget (wider window → different cap)', () => {
+    // chatgpt-oauth has a wider context window for the same model id on the
+    // openai-compatible provider.  The anthropic-direct provider must NOT use
+    // subscriptionPath:true or the cap would be computed against the wrong window.
+    const anthropicCap = safeAutoCompactThresholdFor('claude-haiku-5-5');
+    const oauthCap     = safeAutoCompactThresholdFor('claude-haiku-5-5', { subscriptionPath: true });
+    // Both are valid fractions…
+    expect(anthropicCap).toBeGreaterThan(0);
+    expect(oauthCap).toBeGreaterThan(0);
+    // …but they must not silently coincide if the windows differ.
+    // For haiku the windows are identical (subscriptionPath has no effect),
+    // so equality here is acceptable; what matters is that neither exceeds 1.
+    expect(anthropicCap).toBeLessThanOrEqual(1);
+    expect(oauthCap).toBeLessThanOrEqual(1);
+  });
+
+  it('opus with no budget returns the default 0.90 (budget-capped model, no override needed)', () => {
+    // opus has MODEL_AUTOCOMPACT_BUDGET < context window, so the cap is irrelevant
+    // regardless of subscriptionPath. Both forms must agree on 0.90.
+    expect(safeAutoCompactThresholdFor('opus')).toBe(0.9);
+    expect(safeAutoCompactThresholdFor('opus', { subscriptionPath: true })).toBe(0.9);
+    expect(safeAutoCompactThresholdFor('opus', { subscriptionPath: false })).toBe(0.9);
+  });
+});

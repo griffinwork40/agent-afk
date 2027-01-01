@@ -116,7 +116,7 @@ Sends a message to another session.
 
 **Busy (mid-turn)**: the envelope is injected into the running turn at the next boundary between tool rounds (after the current tool batch, before the next model request), via the `setBeforeNextRound` callback installed by `loop-iteration.boundary.ts`. A message to a busy session therefore lands inside the task it is working on now. Input the user typed always goes first: while the user has a message queued, peer messages are held back (see [Admission queue and human-priority barrier](#admission-queue-and-human-priority-barrier)). If the turn has no further tool round, the envelope falls back to the top-of-next-turn drain — the same `prependTurnInjections` path used for [idle delivery](#delivery-semantics) above. No tool call or model request is ever cut short.
 
-**Half-typed input**: `tryAutoResume` checks `surface.bufferIsEmpty()` before calling `abortPendingRead()` — it **never clobbers** in-progress user input (`loop-iteration.ts:92-100`).
+**Half-typed input**: `tryAutoResume` checks `surface.bufferIsEmpty()` before calling `abortPendingRead()` — it **never clobbers** in-progress user input. The wake is held, not dropped: when the draft is cleared, or the last queued message is consumed, the surface re-fires `onAwaitingInput` and `tryAutoResume` runs again. Submitting the draft delivers the message with that turn instead. Each hold writes one `auto_resume_suppressed` session-phase event with its `reason` and `sources`, never the prompt text.
 
 **Multi-line body**: stays as one envelope, arrives in one turn as one `<peer-session-message>` block.
 

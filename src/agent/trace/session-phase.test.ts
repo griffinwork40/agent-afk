@@ -394,6 +394,7 @@ describe('SessionPhaseName union ↔ SessionPhaseNameSchema parity', () => {
     thinking_block_dropped: true,
     background_process_started: true,
     background_process_settled: true,
+    auto_resume_suppressed: true,
     compose_recovery_decision: true,
     compose_leaf_tools_stripped: true,
     connection_failure: true,

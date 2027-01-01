@@ -263,7 +263,7 @@ export async function* driveTurns(ctx: TurnDriverContext): AsyncGenerator<Provid
 
   const promptIterator = ctx.promptStream[Symbol.asyncIterator]();
   let inboundTurn = 0;
-  let cancelPending = false;
+  let interruptedInCompaction = false;
   try {
     while (!ctx.state.closed) {
       const nextOrClose = await Promise.race([
@@ -277,13 +277,13 @@ export async function* driveTurns(ctx: TurnDriverContext): AsyncGenerator<Provid
       inboundTurn++;
 
       // Invariant: an interrupt during the auto-compaction below belongs to
-      // THIS prompt. The generator is resumed only by the send that pushed it,
-      // so the pass runs inside that send. No request was made, so (like an
+      // THIS prompt (#6142): the session pushes the message before it pulls, and
+      // it sends one interrupt per turn. No request was made, so (like an
       // admission stop) the prompt enters neither history, the journal nor a
       // checkpoint. Yield the terminal and loop: returning, or parking the
       // abort for `begin()` below, would end the shared iterator for good.
-      if (cancelPending) {
-        cancelPending = false;
+      if (interruptedInCompaction) {
+        interruptedInCompaction = false;
         yield ctx.makeInterruptedTurnEvent();
         continue;
       }
@@ -445,7 +445,7 @@ export async function* driveTurns(ctx: TurnDriverContext): AsyncGenerator<Provid
         continue;
       }
 
-      cancelPending = yield* maybeAutoCompact(ctx);
+      interruptedInCompaction = yield* maybeAutoCompact(ctx);
     }
   } catch (iterErr) {
     const e = ensureError(iterErr);

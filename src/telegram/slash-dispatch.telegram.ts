@@ -35,7 +35,6 @@ const TELEGRAM_DEFERRED: ReadonlyMap<string, string> = new Map([
   ['/exit', 'not applicable on Telegram: use /new to start a fresh conversation'],
   ['/resume', 'not on Telegram: use /sessions to switch conversations'],
   ['/fork', 'not on Telegram yet: forking a session is coming; use the REPL for now'],
-  ['/rewind', 'not on Telegram yet: needs an interactive picker; use the REPL for now'],
 ]);
 
 export type TelegramSlashClass =

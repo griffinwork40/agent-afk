@@ -42,6 +42,9 @@ export function formatEpisodeContent(episode: EpisodeRecord): string {
   }
 
   if (episode.branch !== undefined) {
+    // Git branch names cannot contain newlines (git enforces this), so
+    // escapeFieldValue() is not needed here — no continuation line can
+    // masquerade as a different field key.
     lines.push(`branch: ${episode.branch}`);
   }
 

@@ -134,6 +134,11 @@ export function renderUnits(units: Unit[], limit = TELEGRAM_MESSAGE_LIMIT): stri
   return chunks;
 }
 
+/** Render `text` verbatim in a copyable block, split under the message limit. */
+export function renderPreformatted(text: string): string[] {
+  return renderUnits([preUnit(clean(text).split('\n'))]);
+}
+
 /** Buffering Writer whose output renders as Telegram HTML chunks. */
 export class TelegramWriter implements WriterSink {
   private readonly entries: Array<string | OutputBlock> = [];
@@ -148,6 +153,13 @@ export class TelegramWriter implements WriterSink {
 
   isEmpty(): boolean {
     return this.entries.every((e) => typeof e === 'string' ? clean(e).trim() === '' : false);
+  }
+
+  /** Render and clear the buffer, so output can be delivered part-way through a command. */
+  takeHtmlChunks(): string[] {
+    const chunks = this.toHtmlChunks();
+    this.entries.length = 0;
+    return chunks;
   }
 
   /** Render buffered output, collapsing adjacent text writes into one unit. */

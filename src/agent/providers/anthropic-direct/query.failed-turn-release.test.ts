@@ -5,12 +5,10 @@
  * next turn. This mirrors the OpenAI-compatible sibling test; the fix lives
  * in `releaseTurn()` / `endTurnCheckpoint()` in query-turn-driver.ts.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import type Anthropic from '@anthropic-ai/sdk';
 import type { ProviderEvent } from '../../provider.js';
-import { AnthropicDirectQuery, __setAnthropicClientFactory } from './index.js';
-
-afterEach(() => __setAnthropicClientFactory(null));
+import { AnthropicDirectQuery } from './index.js';
 
 function modelNotFound(): Error {
   // Mimics an Anthropic 404 "model not found" response body enough for the
@@ -31,8 +29,6 @@ async function* singleInput(content: string): AsyncIterable<{ content: string }>
 
 describe('AnthropicDirectQuery — a failed turn releases its in-flight state', () => {
   it('rewindFiles, rewindConversation and compact are not refused as in flight after a provider 404', async () => {
-    __setAnthropicClientFactory(() => new MockAnthropic() as unknown as Anthropic);
-
     const q = new AnthropicDirectQuery({
       client: new MockAnthropic() as unknown as Anthropic,
       authMode: 'api-key',
@@ -71,6 +67,10 @@ describe('AnthropicDirectQuery — a failed turn releases its in-flight state', 
 
     const compacted = await q.compact();
     expect(compacted.reason).not.toBe('turn-in-flight');
+    // Positive: the in-flight guard was cleared and history has only one user
+    // turn, so compact() reaches runCompactionCore which returns history-too-short
+    // (fewer than keepLastN=2 fresh user turns to establish a boundary).
+    expect(compacted.reason).toBe('history-too-short');
 
     q.close();
     await iter.return?.(undefined);

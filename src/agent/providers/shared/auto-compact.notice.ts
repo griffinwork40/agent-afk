@@ -29,17 +29,6 @@ export interface AnnouncedCompactionDeps {
   onResult(result: ProviderCompactResult): void;
 }
 
-export interface AnnouncedCompactionOutcome {
-  readonly result: ProviderCompactResult;
-  /**
-   * An interrupt arrived on either notice or cancelled the compaction. The pass
-   * runs at the head of the next send's stream, so the caller must not run that
-   * send's turn. Tracked here because `result` alone can miss it: a pass that
-   * finds nothing to compact reports that instead of `aborted`.
-   */
-  readonly interrupted: boolean;
-}
-
 // Invariant: a notice is yielded only inside an abort scope. These yields sit
 // between turns, where no scope is open, and the consumer may hold the event
 // for a while (a Telegram send, a repaint). An interrupt landing then would be
@@ -70,10 +59,15 @@ async function* yieldNotice(
 /**
  * Yield `started`, run the compaction, yield exactly one `ended`. A throw from
  * `compact()` is announced as `failed` and then rethrown unchanged.
+ *
+ * Contract: this does not report interrupts. The pass runs at the head of the
+ * next send's stream, so the caller must take them from the coordinator
+ * (`requestCount` / `takeRequestsSince`) and drop that send's turn. The result
+ * can miss one: a pass with nothing to compact reports that, not `aborted`.
  */
 export async function* runAnnouncedCompaction(
   deps: AnnouncedCompactionDeps,
-): AsyncGenerator<ProviderEvent, AnnouncedCompactionOutcome, void> {
+): AsyncGenerator<ProviderEvent, ProviderCompactResult, void> {
   const { trigger } = deps;
   const interrupt = yield* yieldNotice(deps, { phase: 'started', trigger, startedAt: Date.now() });
   // Park it again so compact()'s own scope drains it and cancels natively. If
@@ -93,6 +87,6 @@ export async function* runAnnouncedCompaction(
   }
   const ended = classifyCompactionResult(result, trigger, elapsed());
   deps.onResult(result);
-  const late = yield* yieldNotice(deps, ended);
-  return { result, interrupted: interrupt !== undefined || late !== undefined || result.reason === 'aborted' };
+  yield* yieldNotice(deps, ended);
+  return result;
 }

@@ -272,4 +272,54 @@ describe('createPlanModeGate', () => {
     });
     expect(result.decision).toBeUndefined();
   });
+
+  // ── ruleId (#3849) ─────────────────────────────────────────────────────────
+  it('block on write-tool carries ruleId plan-mode.write-tool', () => {
+    const { gate } = makeGate('plan');
+    const result = gate({ event: 'PreToolUse', toolName: 'write_file', input: {} });
+    expect(result.decision).toBe('block');
+    expect(result.ruleId).toBe('plan-mode.write-tool');
+  });
+
+  it('block on remote_agent carries ruleId plan-mode.remote-agent', () => {
+    const { gate } = makeGate('plan');
+    const result = gate({ event: 'PreToolUse', toolName: 'remote_agent', input: {} });
+    expect(result.decision).toBe('block');
+    expect(result.ruleId).toBe('plan-mode.remote-agent');
+  });
+
+  it('block on agent{host} carries ruleId plan-mode.remote-agent', () => {
+    const { gate } = makeGate('plan');
+    const result = gate({ event: 'PreToolUse', toolName: 'agent', input: { prompt: 'task', host: 'my-server' } });
+    expect(result.decision).toBe('block');
+    expect(result.ruleId).toBe('plan-mode.remote-agent');
+  });
+
+  it('block on worktree mutate carries ruleId plan-mode.worktree-mutate', () => {
+    const { gate } = makeGate('plan');
+    const result = gate({ event: 'PreToolUse', toolName: 'worktree', input: { action: 'create', name: 'x' } });
+    expect(result.decision).toBe('block');
+    expect(result.ruleId).toBe('plan-mode.worktree-mutate');
+  });
+
+  it('block on test_run with coverage carries ruleId plan-mode.test-run-coverage', () => {
+    const { gate } = makeGate('plan');
+    const result = gate({ event: 'PreToolUse', toolName: 'test_run', input: { coverage: true } });
+    expect(result.decision).toBe('block');
+    expect(result.ruleId).toBe('plan-mode.test-run-coverage');
+  });
+
+  it('block on bash run_in_background carries ruleId plan-mode.bash-background', () => {
+    const { gate } = makeGate('plan');
+    const result = gate({ event: 'PreToolUse', toolName: 'bash', input: { command: 'cat README.md', run_in_background: true } });
+    expect(result.decision).toBe('block');
+    expect(result.ruleId).toBe('plan-mode.bash-background');
+  });
+
+  it('block on mutating bash carries ruleId plan-mode.bash-mutating', () => {
+    const { gate } = makeGate('plan');
+    const result = gate({ event: 'PreToolUse', toolName: 'bash', input: { command: 'rm file.txt' } });
+    expect(result.decision).toBe('block');
+    expect(result.ruleId).toBe('plan-mode.bash-mutating');
+  });
 });

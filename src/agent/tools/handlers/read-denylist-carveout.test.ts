@@ -8,8 +8,8 @@
  */
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
-import { gateCarveOuts } from './read-denylist-carveout.js';
+import path, { join } from 'node:path';
+import { gateCarveOuts, gateStaticCarveOuts } from './read-denylist-carveout.js';
 import { isReadDenied, READ_ALLOWLIST_REL } from './read-denylist.js';
 
 /** A builtin-denied credential root other than the AFK home. */
@@ -124,5 +124,57 @@ describe.skipIf(process.platform === 'win32')('read denylist — every static ca
     for (const rel of READ_ALLOWLIST_REL) {
       expect(isReadDenied(join(homedir(), rel)).denied, `regressed: ${rel}`).toBe(false);
     }
+  });
+});
+
+// #6152: which roots gate a static carve-out depends on where it is DECLARED.
+// Run with both path flavours so a separator bug shows up on every OS: a
+// `/`-prefix check once put every Windows entry in the "outside config" group
+// and denied mcp.json on Windows only.
+describe.each([
+  { flavour: 'posix', api: path.posix, home: '/home/u' },
+  { flavour: 'win32', api: path.win32, home: 'C:\\Users\\u' },
+])('gateStaticCarveOuts — classification by declaration ($flavour)', ({ api, home }) => {
+  // Spelled as read-denylist.ts spells them: `/` for the root, join() for entries.
+  const configDir = `${home}/.afk/config`;
+  const configRoot = api.resolve(configDir);
+  const gnupg = api.join(home, '.gnupg');
+
+  /** `aliases` maps a declared directory to the directory it is a symlink to. */
+  const gate = (declared: string[], builtinRoots: string[], aliases: Record<string, string> = {}) =>
+    gateStaticCarveOuts({
+      declared,
+      configDir,
+      builtinRoots,
+      resolveEntry: (entry) => {
+        const dir = api.dirname(entry);
+        return api.join(aliases[dir] ?? dir, api.basename(entry));
+      },
+      resolveRoot: (root) => root,
+      pathApi: api,
+    });
+
+  it('keeps every shipped carve-out, all of which are declared inside config', () => {
+    const declared = READ_ALLOWLIST_REL.map((rel) => api.join(home, rel));
+    expect(gate(declared, [gnupg, configRoot])).toEqual(declared);
+  });
+
+  it('keeps a config entry when a second root resolves to the config directory', () => {
+    const entry = api.join(home, '.afk/config/mcp.json');
+    expect(gate([entry], [configRoot, configRoot])).toEqual([entry]);
+  });
+
+  it.each(['.elsewhere', '.afk/config-other', '.afk'])(
+    'drops an entry declared in %s when that directory is an alias of config',
+    (dir) => {
+      const parent = api.join(home, dir);
+      expect(gate([api.join(parent, 'x.json')], [configRoot], { [parent]: configRoot })).toEqual([]);
+    },
+  );
+
+  it('drops a config entry when the config directory resolves under another denied root', () => {
+    const moved = api.join(gnupg, 'afk-config');
+    const entry = api.join(home, '.afk/config/mcp.json');
+    expect(gate([entry], [gnupg], { [configRoot]: moved })).toEqual([]);
   });
 });

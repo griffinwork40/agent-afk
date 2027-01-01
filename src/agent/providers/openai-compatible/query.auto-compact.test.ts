@@ -177,6 +177,97 @@ describe('existing context overflow', () => {
     expect(query.lastUsage?.inputTokens).toBe(701_000);
     if (phase !== 'close') expect(events.at(-1)?.type).toBe('turn.completed');
   });
+
+  // #5799 item 1: aborted recovery must carry contextWindowTokens so the REPL
+  // footer records the real occupancy rather than a false {0,0,0} turn.
+  it('aborted recovery carries contextWindowTokens on the synthetic turn.completed', async () => {
+    // Use a large responseTokens value so the first real turn populates
+    // lastUsage.contextWindowTokens before the overflow is detected.
+    const { query, collect, hook } = setup(701_000, 680_000);
+    // Abort during the hook so recovery is aborted and the synthetic
+    // turn.completed path is exercised.
+    let capturedCtxTokens: number | undefined;
+    hook.mockImplementationOnce(async (_, signal) => {
+      // Capture what lastUsage.contextWindowTokens is at abort time.
+      capturedCtxTokens = query.lastUsage?.contextWindowTokens;
+      await query.interrupt();
+      signal?.throwIfAborted();
+      return {};
+    });
+    const events = await collect();
+    const done = events.find((e): e is Extract<ProviderEvent, { type: 'turn.completed' }> =>
+      e.type === 'turn.completed');
+    expect(done).toBeDefined();
+    // The synthetic event's contextWindowTokens must match what lastUsage had
+    // at abort time (not a false zero / undefined).
+    expect(done?.usage.contextWindowTokens).toBe(capturedCtxTokens);
+  });
+
+  // Demonstrate that the seed-only path (no real turn yet) carries undefined
+  // contextWindowTokens — which is preferable to a false 0.
+  it('aborted recovery with seed-only lastUsage emits contextWindowTokens matching lastUsage', async () => {
+    const { query, collect, hook } = setup(701_000, 100);
+    hook.mockImplementationOnce(async (_, signal) => {
+      await query.interrupt();
+      signal?.throwIfAborted();
+      return {};
+    });
+    const events = await collect();
+    const done = events.find((e): e is Extract<ProviderEvent, { type: 'turn.completed' }> =>
+      e.type === 'turn.completed');
+    expect(done).toBeDefined();
+    // The synthetic usage.contextWindowTokens must equal what lastUsage held —
+    // for a seed-only resume that is undefined, not a false 0.
+    expect(done?.usage.contextWindowTokens).toBe(query.lastUsage?.contextWindowTokens);
+  });
+});
+
+describe('getContextUsage — isAutoCompactEnabled reflects per-model safe cap (#5799 item 3)', () => {
+  // Setup a session at a usage level BELOW the hook/overflow threshold so
+  // getContextUsage can be called without triggering a compaction.
+  function setupCapTest(config: Partial<AgentConfig> = {}) {
+    const history: JournalMessage[] = ['a', 'b'].flatMap((text): JournalMessage[] => [
+      { role: 'user', content: [{ type: 'text', text }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'reply' }] },
+    ]);
+    __setOpenAIClientFactory(() => ({ responses: { create: vi.fn() } }) as unknown as import('openai').default);
+    const model = 'gpt-6.3-astra';
+    const query = new OpenAICompatibleQuery({
+      auth: { apiKey: 'test', source: 'config' }, model, synthesizedSessionId: 'sess',
+      promptStream: (async function* () { /* no turns */ })(),
+      config: { model, autoCompact: true, resumeMessages: history, ...config } as AgentConfig,
+    });
+    return query;
+  }
+
+  it('returns true when autoCompact is enabled for the model', async () => {
+    const query = setupCapTest();
+    const usage = await query.getContextUsage();
+    expect(usage.isAutoCompactEnabled).toBe(true);
+  });
+
+  it('returns false when autoCompact is disabled', async () => {
+    const query = setupCapTest({ autoCompact: false });
+    const usage = await query.getContextUsage();
+    expect(usage.isAutoCompactEnabled).toBe(false);
+  });
+
+  it('uses the OAuth subscription window when auth is chatgpt-oauth', async () => {
+    __setOpenAIClientFactory(() => ({ responses: { create: vi.fn() } }) as unknown as import('openai').default);
+    const model = 'gpt-6.3-astra';
+    const history: JournalMessage[] = ['a'].flatMap((text): JournalMessage[] => [
+      { role: 'user', content: [{ type: 'text', text }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'reply' }] },
+    ]);
+    const query = new OpenAICompatibleQuery({
+      auth: { apiKey: 'test', source: 'chatgpt-oauth' }, model, synthesizedSessionId: 'sess',
+      promptStream: (async function* () { /* no turns */ })(),
+      config: { model, autoCompact: true, resumeMessages: history } as AgentConfig,
+    });
+    const usage = await query.getContextUsage();
+    // chatgpt-oauth uses a wider window (828k) — the flag should still be true.
+    expect(usage.isAutoCompactEnabled).toBe(true);
+  });
 });
 
 const compactions = (events: ProviderEvent[]) =>

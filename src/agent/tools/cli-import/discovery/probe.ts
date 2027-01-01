@@ -68,6 +68,9 @@ function spawnBounded(req: ProbeRequest, cwd: string): Promise<ProbeRecord> {
       // Destroy pipes so lingering descriptors don't hold the event loop.
       child.stdout?.destroy();
       child.stderr?.destroy();
+      // sanitizeText takes a character limit. We pass maxOutputBytes here: for
+      // ASCII-dominant CLI help text the byte count is a safe proxy for the char
+      // count, and the byte cap already stopped accumulation above this value.
       const stdout = sanitizeText(Buffer.concat(chunks).toString('utf8'), req.maxOutputBytes);
       resolve({ argv: [...req.argv], exitCode, timedOut, truncated, bytes, stdout });
     };

@@ -560,9 +560,17 @@ import type { BackgroundAgentPayload } from './background-agent-payloads.js';
 export interface BudgetPayload {
   /** Today only `'monetary'`. Reserved for future structural-limit kinds. */
   kind: 'monetary';
+  /**
+   * Whether this event records the 80% warning crossing (`'warning'`) or the
+   * 100% hard-stop crossing (`'stop'`). Consumers that classify session
+   * outcomes (facets, closure reason) rely on the `closure` event, not on
+   * `budget` events, so both sub-kinds flow through the same witness channel
+   * without ambiguity.
+   */
+  subKind: 'warning' | 'stop';
   runningCostUsd: number;
   maxBudgetUsd: number;
-  /** Cost of the turn that triggered the breach. */
+  /** Cost of the turn that triggered the crossing. */
   lastTurnCostUsd: number;
 }
 
@@ -817,6 +825,12 @@ export interface BrowserEventPayload {
    *  Always present on `status === 'error'`. Otherwise present iff the
    *  caller passed `screenshot: true`. */
   screenshotPath?: string;
+
+  /** Stable artifact ID (`art_<32hex>`) of the screenshot registered in the
+   *  content-addressed artifact registry (#1415).  Present alongside
+   *  `screenshotPath` when auto-registration succeeded; absent when the
+   *  registry write fails (best-effort, never blocks the tool result). */
+  screenshotArtifactId?: string;
 
   /** Compressed observation summary — ≤500 chars. The full observation
    *  is NOT persisted in witness; only the tool's stringified result

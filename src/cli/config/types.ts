@@ -277,8 +277,8 @@ export interface CliConfig {
   enforceDoneEvidence?: boolean;
   /**
    * Per-turn file checkpoints for `/rewind` → files/both (#4271). Default ON in
-   * the interactive REPL; set `false` to opt out. Other surfaces (chat,
-   * Telegram, daemon) have no rewind UI and never checkpoint. Human-tier.
+   * the interactive REPL and Telegram; set `false` to opt out. Other surfaces
+   * (chat, daemon) have no rewind UI and never checkpoint. Human-tier.
    */
   fileCheckpoints?: boolean;
   /**
@@ -452,7 +452,7 @@ export interface ConfigFileSchema {
   autoResumeOnUsageLimit?: boolean;
   /** Opt-in AFK terminal-state enforcement gate; default off. See `CliConfig.enforceDoneEvidence`. */
   enforceDoneEvidence?: boolean;
-  /** REPL file checkpoints for /rewind; default on. See `CliConfig.fileCheckpoints`. */
+  /** File checkpoints for /rewind (REPL and Telegram); default on. See `CliConfig.fileCheckpoints`. */
   fileCheckpoints?: boolean;
   bgSummaries?: boolean;
   maxSummaryCallsPerSession?: number;

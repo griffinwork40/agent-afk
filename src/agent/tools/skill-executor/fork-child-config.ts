@@ -115,7 +115,11 @@ function applyCapPathProvider(
   const capGate = childGateFor(ctx.childProviderFactory, skillChildOrigin(depth + 1, skillDispatchName));
   const gateArg = capGate !== undefined ? [capGate] as const : [] as const;
   if (readOnly) {
-    childConfig.provider = buildReadOnlyReconProvider(childConfig.model, ctx.openaiBaseUrl, effectiveAllowed, ctx.workspaceStore, ...gateArg);
+    // Ground-state scope (#5013 item 4): pass isGroundState only for the
+    // ground-state skill. skillDispatchName carries the fork identity and is
+    // set to 'ground-state' by executeForkedRegistrySkill for that skill.
+    const isGroundStateSkill = skillDispatchName === 'ground-state';
+    childConfig.provider = buildReadOnlyReconProvider(childConfig.model, ctx.openaiBaseUrl, effectiveAllowed, ctx.workspaceStore, capGate !== undefined ? capGate : undefined, isGroundStateSkill);
   } else if (effectiveAllowed !== undefined) {
     childConfig.provider = buildSkillRestrictedProvider(effectiveAllowed, childConfig.model, false, ctx.openaiBaseUrl, ctx.workspaceStore, ...gateArg);
   } else if (capGate !== undefined) {
@@ -318,7 +322,12 @@ export function buildForkedChildConfig(
     ...(childSkillExecutor !== undefined ? { childSkillExecutor } : {}),
     ...(childConfig.model !== undefined ? { model: childConfig.model } : {}),
     ...(effectiveAllowed !== undefined ? { allowedTools: effectiveAllowed } : {}),
-    ...(effectiveReadOnlyBash ? { readOnlyBash: true } : {}), origin: skillChildOrigin(depth + 1, baseConfig.skillDispatchName, currentCwd),
+    ...(effectiveReadOnlyBash ? { readOnlyBash: true } : {}),
+    // Ground-state scope (#5013 item 4): only the ground-state skill gets the
+    // unverified prefix on workspace_publish. skillDispatchName is set by the
+    // fork caller and matches the skill registry key for ground-state.
+    ...(baseConfig.skillDispatchName === 'ground-state' ? { isGroundState: true } : {}),
+    origin: skillChildOrigin(depth + 1, baseConfig.skillDispatchName, currentCwd),
   });
 
   return { childConfig, childManager };
