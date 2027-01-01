@@ -1,7 +1,8 @@
 import { cn } from '@/lib/utils';
 import type { SessionSummary, SessionStatusGroup } from '@/types/api';
 
-const FAILED = { label: 'Failed', className: 'bg-status-failed/20 text-status-failed border-status-failed/30' };
+/** Plain text colour: red words on a red tint stay under 4.5:1 in both themes. */
+const FAILED = { label: 'Failed', className: 'bg-status-failed/20 text-foreground border-status-failed/50' };
 /** Alive in another program that does not say what it is doing. */
 const OPEN = { label: 'Open', className: 'bg-muted text-muted-foreground border-border' };
 
