@@ -40,7 +40,12 @@ export type CompactionNotice =
       toolResultsCleared?: number;
       /** Bytes reclaimed by clearing tool results. Only when > 0. */
       bytesReclaimed?: number;
-      /** Raw provider reason, for `unchanged` | `cancelled` | `failed`. Diagnostic, not display text. */
+      /** The summary failed, but the same pass cleared tool results (`tool-results-cleared` only). */
+      summaryFailed?: true;
+      /**
+       * Raw provider reason, for `unchanged` | `cancelled` | `failed` and for
+       * `summaryFailed`. Diagnostic, not display text.
+       */
       reason?: string;
     };
 
@@ -57,13 +62,15 @@ const BENIGN_REASONS: ReadonlySet<string> = new Set([
   'session-busy',
   'turn-in-flight',
   // The OpenAI Responses latch. An EARLIER pass proved the backend refuses the
-  // summarize request, and that pass was reported as `failed`. This result
+  // summarize request, and that pass reported the failure (`failed`, or
+  // `summaryFailed` when it also cleared tool results). This result
   // means no request ran this time, so repeating the failure line every pass
   // would be noise about something that was not attempted.
   'responses-compaction-unavailable',
 ]);
 
-function outcomeOf(result: ProviderCompactResult): CompactionOutcome {
+/** How a provider's compaction result should be reported. */
+export function compactionOutcomeOf(result: ProviderCompactResult): CompactionOutcome {
   if (result.compacted) return 'summarized';
   if (result.reason === 'microcompacted') return 'tool-results-cleared';
   if (result.reason === 'aborted') return 'cancelled';
@@ -80,11 +87,12 @@ export function classifyCompactionResult(
   trigger: CompactionTrigger,
   elapsedMs: number,
 ): Extract<CompactionNotice, { phase: 'ended' }> {
-  const outcome = outcomeOf(result);
+  const outcome = compactionOutcomeOf(result);
   const succeeded = outcome === 'summarized' || outcome === 'tool-results-cleared';
   const tokens = result.tokensSavedEstimate;
   const blocks = result.microcompaction?.blocksCleared;
   const bytes = result.microcompaction?.bytesReclaimed;
+  const summaryFailure = outcome === 'tool-results-cleared' ? result.summaryFailure : undefined;
   return {
     phase: 'ended',
     trigger,
@@ -94,6 +102,7 @@ export function classifyCompactionResult(
     ...(isPositive(blocks) ? { toolResultsCleared: blocks } : {}),
     ...(isPositive(bytes) ? { bytesReclaimed: bytes } : {}),
     ...(!succeeded && result.reason !== undefined ? { reason: result.reason } : {}),
+    ...(summaryFailure !== undefined ? { summaryFailed: true as const, reason: summaryFailure } : {}),
   };
 }
 
@@ -120,6 +129,8 @@ function formatElapsed(ms: number): string {
   return seconds === 0 ? `${minutes}m` : `${minutes}m ${seconds}s`;
 }
 
+const SUMMARY_FAILED = "Couldn't summarize earlier turns";
+
 function toolResults(n: number): string {
   return n === 1 ? 'tool result' : 'tool results';
 }
@@ -142,13 +153,14 @@ export function compactionNoticeSegments(notice: CompactionNotice): string[] {
       ];
     case 'tool-results-cleared':
       return [
+        ...(notice.summaryFailed ? [SUMMARY_FAILED] : []),
         isPositive(cleared) ? `Cleared ${cleared} old ${toolResults(cleared)}` : 'Cleared old tool results',
         ...(isPositive(bytesReclaimed) ? [`~${formatByteCount(bytesReclaimed)} freed`] : []),
         ...elapsed,
       ];
     case 'failed':
       // Never claim history is unchanged: tool results may have been cleared.
-      return ["Couldn't summarize earlier turns"];
+      return [SUMMARY_FAILED];
     case 'cancelled':
       return ['Compaction cancelled'];
     case 'unchanged':

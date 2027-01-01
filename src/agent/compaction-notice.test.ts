@@ -42,6 +42,16 @@ describe('classifyCompactionResult', () => {
     });
   });
 
+  it('keeps a failed summary visible when the same pass cleared tool results', () => {
+    expect(classifyCompactionResult(result({
+      reason: 'microcompacted', summaryFailure: 'summarization-failed: 503',
+      microcompaction: { blocksCleared: 2, bytesReclaimed: 5_000 },
+    }), 'token_threshold', 10)).toEqual({
+      phase: 'ended', trigger: 'token_threshold', elapsedMs: 10, outcome: 'tool-results-cleared',
+      toolResultsCleared: 2, bytesReclaimed: 5_000, summaryFailed: true, reason: 'summarization-failed: 503',
+    });
+  });
+
   it.each([
     ['aborted', 'cancelled'],
     ['history-too-short', 'unchanged'],
@@ -78,6 +88,9 @@ describe('compactionNoticeSegments', () => {
     ['one tool result', ended('tool-results-cleared', { toolResultsCleared: 1, elapsedMs: 3 }),
       ['Cleared 1 old tool result']],
     ['tool results, no count', ended('tool-results-cleared', { elapsedMs: 3 }), ['Cleared old tool results']],
+    ['tool results after a failed summary',
+      ended('tool-results-cleared', { toolResultsCleared: 2, bytesReclaimed: 2_048, summaryFailed: true, reason: 'raw' }),
+      ["Couldn't summarize earlier turns", 'Cleared 2 old tool results', '~2 KB freed', '6s']],
     ['failed', ended('failed', { reason: 'summarization-failed: x' }), ["Couldn't summarize earlier turns"]],
     ['cancelled', ended('cancelled'), ['Compaction cancelled']],
     ['unchanged', ended('unchanged'), ['Nothing to compact']],
