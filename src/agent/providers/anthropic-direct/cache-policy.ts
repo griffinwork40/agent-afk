@@ -156,9 +156,14 @@ export function getEffectiveMessagesTtl(
   lastRequestStartedAt?: number,
 ): '5m' | '1h' {
   const base = getMessagesTtl(isForkedChild);
-  // Already at the long tier, or the operator pinned the TTL explicitly — the
-  // override wins in every context, so never upgrade past it.
-  if (base === '1h' || env.AFK_PROMPT_CACHE_TTL === '5m') return base;
+  // Already at the long tier — no upgrade needed. The `base === '1h'` branch
+  // covers every path that already returns '1h':
+  //   • top-level sessions (isForkedChild=false, no override)
+  //   • AFK_PROMPT_CACHE_TTL='1h' (operator override, any context)
+  // When AFK_PROMPT_CACHE_TTL='5m', getMessagesTtl returns '5m' AND getCacheTtl()
+  // also returns '5m', so `return getCacheTtl()` below would yield the same '5m'
+  // as `return base`. The guard is therefore redundant and is intentionally absent.
+  if (base === '1h') return base;
   if (
     lastRequestStartedAt !== undefined &&
     Date.now() - lastRequestStartedAt >= LONG_INTER_ROUND_THRESHOLD_MS

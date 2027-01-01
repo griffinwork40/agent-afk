@@ -23,7 +23,8 @@ import type {
   WireToolDef,
 } from '../types.js';
 import { annotateFastError } from '../query/turn-request.js';
-import { clampBreakpoints, getEffectiveMessagesTtl, isCacheEnabled, withMessagesBreakpoint } from '../cache-policy.js';
+import { clampBreakpoints, isCacheEnabled, withMessagesBreakpoint } from '../cache-policy.js';
+import { resolveRoundCacheTtl } from './round-request.cache.js';
 import { repairOrphanToolUses } from '../query/repair-orphan-tool-uses.js';
 import { emitSessionPhase } from '../../../trace/emit.js';
 import {
@@ -427,7 +428,13 @@ export async function* openRound({
   // The TTL is chosen from the age of the PREVIOUS request's cache write
   // (`turn.lastRequestStartedAt`, read before this request overwrites it), so a
   // slow stream + tool round that outlived the 5m window upgrades to 1h (#5415).
-  const messagesTtl = getEffectiveMessagesTtl(input.subagentId !== undefined, turn.lastRequestStartedAt);
+  // See resolveRoundCacheTtl for the retry-ttfb / gap-clock invariant (#6062).
+  const messagesTtl = resolveRoundCacheTtl(
+    input.subagentId !== undefined,
+    turn.lastRequestStartedAt,
+    input.traceWriter,
+    input.model,
+  );
   const messagesForRequest = isCacheEnabled({ baseUrl: input.baseUrl })
     ? withMessagesBreakpoint(input.messages, messagesTtl)
     : input.messages;
