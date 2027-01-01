@@ -82,6 +82,12 @@ export const COMPACT_WITHDRAWN_NOTE =
   '[The user withdrew the request that the latest work above belongs to, and will send another. '
   + 'That work may already have taken effect. Do not continue it unless asked.]';
 
+/** Replaces {@link COMPACT_IN_TURN_NOTE} when the user rewinds past only the later ones. */
+export const COMPACT_PARTLY_WITHDRAWN_NOTE =
+  '[The user messages that follow were already being worked on, but the user withdrew what they sent after them. '
+  + 'The summary above may include those withdrawn instructions and work done for them, which may already have '
+  + 'taken effect. Do not follow or continue them unless asked.]';
+
 /** Wall-clock ceiling for a single summarization call (guardrail). */
 export const DEFAULT_COMPACT_TIMEOUT_MS = 60_000;
 
