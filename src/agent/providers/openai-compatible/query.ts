@@ -52,7 +52,7 @@ import type {
   ProviderUsage,
   ProviderCompactResult,
 } from '../../provider.js';
-import { contextLimitFor } from '../../model-limits.js';
+
 import { resolveModelId } from '../../session/model-resolution.js';
 import { slotDenyKey } from '../../tools/operator-denied.slots.js';
 import { collectSupportedCommands } from '../shared/supported-commands.js';
@@ -70,11 +70,8 @@ import { maybePrintChatGptOAuthNotice } from './query.chatgpt-notice.js';
 import { env } from '../../../config/env.js';
 import { isGrokModelId } from '../xai/pricing.js';
 import type { ToolDispatcher } from '../anthropic-direct/tool-dispatcher.js';
-import {
-  contextWindowTokensUsed,
-  buildContextUsageFields,
-  resolveAutoCompactThreshold,
-} from '../shared/auto-compact.js';
+
+import { buildOpenAIContextUsage } from './query.context-usage.js';
 import { AbortCoordinator, CLOSED_SENTINEL } from '../shared/abort-coordinator.js';
 import { FileCheckpointState } from './query.file-checkpoint.js';
 import { withCheckpointTurnIds } from '../../file-checkpoint/turn-lifecycle.js';
@@ -344,8 +341,12 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
         if (interrupted) {
           interrupted = false;
           // End the pending turn (#6142) without overwriting the overflow seed.
+          // Carry contextWindowTokens from lastUsage so the REPL footer and
+          // sparkline reflect the actual window occupancy rather than a
+          // false {0,0,0} turn (#5799 item 1).
           yield { type: 'turn.completed', sessionId: this.initSessionId,
-            usage: { stopReason: 'interrupted', resultSubtype: 'interrupted', isError: false } };
+            usage: { stopReason: 'interrupted', resultSubtype: 'interrupted', isError: false,
+              contextWindowTokens: this.lastUsage?.contextWindowTokens } };
           continue;
         }
         yield* this.runTurn(turnResult.value.content, turnResult.value.userMessageId);
@@ -522,23 +523,7 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
   }
 
   async getContextUsage(): Promise<ProviderContextUsage> {
-    const last = this.lastUsage;
-    const contextLimit = contextLimitFor(this.currentModel, this.opts.auth.source === 'chatgpt-oauth');
-    let percentage: number | undefined;
-    if (last && contextLimit > 0) {
-      const used = contextWindowTokensUsed(last);
-      percentage = Math.min(100, Math.max(0, (used / contextLimit) * 100));
-    }
-    const { totalTokens, apiUsage } = buildContextUsageFields(last);
-    return {
-      tools: [],
-      agents: [],
-      isAutoCompactEnabled: resolveAutoCompactThreshold(this.opts.config.autoCompact) !== undefined,
-      apiUsage,
-      totalTokens,
-      ...(percentage !== undefined ? { percentage } : {}),
-      maxTokens: contextLimit,
-    };
+    return buildOpenAIContextUsage(this);
   }
 
   async mcpServerStatus(): Promise<ProviderMcpServerStatus[]> {

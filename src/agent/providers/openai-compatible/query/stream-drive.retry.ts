@@ -1,6 +1,7 @@
 /**
- * Shared emit-and-sleep helper for the three retry-backoff sites in
- * {@link driveStream}.
+ * Emit-and-sleep helpers for the retry-backoff sites in {@link driveStream}.
+ * The public entry point is {@link shouldStopAfterRetrySleep}; callers must
+ * not call {@link emitAndSleepRetry} directly.
  *
  * Each retry site needs to:
  *   1. fire a `rate_limit` session-phase trace event,

@@ -237,6 +237,14 @@ interface AutoCompactBudget {
  * still leave enough room for a full output turn.
  *
  * Use as a cap on any threshold before passing it to `shouldAutoCompact`.
+ *
+ * **Default `budget` semantics**: omitting `budget` (or passing `{}`) is
+ * equivalent to API-key semantics — `subscriptionPath: false`,
+ * `maxOutputTokens` resolved from the model catalog. This is correct for
+ * the anthropic-direct provider today, but callers for other providers
+ * (e.g. openai-compatible with `chatgpt-oauth`) MUST supply the live budget
+ * to get the correct subscription-path context window and output ceiling
+ * (#5799 item 4).
  */
 export function safeAutoCompactThresholdFor(model: string, budget: AutoCompactBudget = {}): number {
   const contextWindow = contextLimitFor(model, budget.subscriptionPath);
