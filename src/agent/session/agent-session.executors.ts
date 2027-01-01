@@ -11,6 +11,7 @@ import type { SessionExecutorsBindTarget } from './session-executors.js';
 import type { AccountingAccumulator } from './accounting-accumulator.js';
 import { BudgetExceededError } from '../../utils/errors.js';
 import { emitBudget } from '../trace/emit.js';
+import { notifyBudgetAbortOnce } from './turn-stream-runner.budget-warn.js';
 
 /**
  * Validate `config.executors` and bind it to the constructing session.
@@ -57,7 +58,8 @@ type SubagentUsage = {
  * subagent completion recorded so far counts against ONE ceiling. A child's
  * spend is only visible here once the child completes, so a long-running child
  * can overshoot the ceiling before the gate fires. Crossing it emits the same
- * `budget` trace event and aborts with the same {@link BudgetExceededError}
+ * `budget` trace event, sends the same `config.notifyBudgetAbort` notification
+ * (once per breach across both gates), and aborts with the same {@link BudgetExceededError}
  * the per-turn gate in `stream-consumer.ts` uses, so the closure is classified
  * `budget_exceeded`. No-op on an already-aborted session.
  */
@@ -88,5 +90,7 @@ export function recordSubagentCompletionInTree(
     maxBudgetUsd: max,
     lastTurnCostUsd: typeof costUsd === 'number' && Number.isFinite(costUsd) ? costUsd : 0,
   });
+  // Must stay before abort(): the aborted signal is what stops a second notice.
+  notifyBudgetAbortOnce(config.notifyBudgetAbort, abortController.signal, running, max);
   abortController.abort(new BudgetExceededError(running, max));
 }

@@ -787,7 +787,8 @@ export interface AgentConfig {
 
   /**
    * Optional 100%-abort notification callback, fired once immediately before
-   * `abortBudget()` when the session spend first crosses `maxBudgetUsd`.
+   * the abort when the session spend first crosses `maxBudgetUsd`, whether its
+   * own turn or a completed subagent crosses it.
    * Must be fire-and-forget: a notification failure must never delay or bypass
    * budget enforcement. Must never throw.
    *

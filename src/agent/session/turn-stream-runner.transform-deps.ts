@@ -55,7 +55,13 @@ export function buildTransformDeps(
     maxBudgetUsd: config.maxBudgetUsd,
     // Running-cost seed, 80% dedup flag, and the warn/abort callbacks (the
     // surface-supplied ones from config win over the console default).
-    ...buildBudgetTransformDeps(config, seededBudgetCost(accounting), warnedBudget, onBudgetWarn),
+    ...buildBudgetTransformDeps(
+      config,
+      seededBudgetCost(accounting),
+      warnedBudget,
+      onBudgetWarn,
+      getAbortController().signal,
+    ),
     abortBudget: (reason) => {
       const ctrl = getAbortController();
       if (!ctrl.signal.aborted) ctrl.abort(reason);

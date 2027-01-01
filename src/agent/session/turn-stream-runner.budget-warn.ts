@@ -6,6 +6,8 @@
  *
  * Exports:
  *   - `defaultWarnBudget` — thin console.warn fallback for the 80% threshold.
+ *   - `notifyBudgetAbortOnce` — the single guarded 100% notification, shared by
+ *     the per-turn gate and the subagent gate in `agent-session.executors.ts`.
  *   - `buildBudgetTransformDeps` — assembles all budget-related `TransformDeps`
  *     fields from the session config and the runner's dedup state, keeping the
  *     wiring logic out of the already-large `buildTransformDeps` method.
@@ -51,6 +53,31 @@ export function defaultWarnBudget(runningCostUsd: number, maxBudgetUsd: number):
 }
 
 /**
+ * Send the 100% notification for a budget breach that is about to abort.
+ *
+ * Contract: call synchronously BEFORE aborting `signal`'s controller. Both
+ * budget gates share the session's one controller, which is never replaced, so
+ * "not aborted yet" means "first breach": whichever gate gets here second sees
+ * an aborted signal and stays silent. Never throws, and a rejected promise from
+ * an async callback is swallowed, so a bad callback cannot block the abort.
+ */
+export function notifyBudgetAbortOnce(
+  notify: AgentConfig['notifyBudgetAbort'],
+  signal: AbortSignal,
+  runningCostUsd: number,
+  maxBudgetUsd: number,
+): void {
+  if (notify === undefined || signal.aborted) return;
+  try {
+    // `=> void` also accepts async functions, so the result may be a promise.
+    const result: unknown = notify(runningCostUsd, maxBudgetUsd);
+    void Promise.resolve(result).catch(() => undefined);
+  } catch {
+    // Enforcement must proceed whatever the surface callback does.
+  }
+}
+
+/**
  * Assemble the budget-related subset of `TransformDeps` from the session
  * config and the runner's session-scoped dedup state. Returns `{}` when
  * `config.maxBudgetUsd` is not set (no budget enforcement).
@@ -66,12 +93,15 @@ export function defaultWarnBudget(runningCostUsd: number, maxBudgetUsd: number):
  *                        has fired for this session loop.
  * @param onBudgetWarned  Write-back that sets the session-scoped flag when
  *                        the warning fires on this turn.
+ * @param signal          The session's abort signal, used to send only one
+ *                        100% notification per breach.
  */
 export function buildBudgetTransformDeps(
   config: AgentConfig,
   seededCost: number,
   warnedBudget: boolean,
   onBudgetWarned: () => void,
+  signal: AbortSignal,
 ): Pick<
   TransformDeps,
   | '_runningCostUsd'
@@ -94,10 +124,14 @@ export function buildBudgetTransformDeps(
     // Telegram push factory wired by session-lifecycle.ts); fall back to the
     // console.warn default so daemon logs still surface the warning.
     warnBudget: config.warnBudget ?? defaultWarnBudget,
-    // 100% abort notification (#2194): surface-supplied callback fired once
-    // immediately before abortBudget(). Absent when no surface wires it.
+    // 100% abort notification (#2194): surface-supplied callback fired
+    // immediately before abortBudget(), at most once across this path and the
+    // subagent path. Absent when no surface wires it.
     ...(config.notifyBudgetAbort !== undefined
-      ? { notifyBudgetAbort: config.notifyBudgetAbort }
+      ? {
+          notifyBudgetAbort: (running: number, max: number) =>
+            notifyBudgetAbortOnce(config.notifyBudgetAbort, signal, running, max),
+        }
       : {}),
   };
 }

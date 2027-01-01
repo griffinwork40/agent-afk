@@ -9,8 +9,9 @@
  *   - A failed notification MUST NOT throw, bypass, or delay budget enforcement.
  *     Both callbacks are fire-and-forget (`void push(...).catch(noop)`).
  *   - Each callback is deduplicated by design: `warnBudget` is guarded by the
- *     `_warnedBudget` flag in `TransformDeps`; `notifyBudgetAbort` fires exactly
- *     once because the stream loop exits immediately after `abortBudget()`.
+ *     `_warnedBudget` flag in `TransformDeps`; `notifyBudgetAbort` fires
+ *     once per breach via `notifyBudgetAbortOnce`, which both the per-turn and
+ *     the subagent budget gates use.
  *   - Only called when `maxBudgetUsd` is configured; callers gate on that.
  *   - Requires `TELEGRAM_BOT_TOKEN` to be set at runtime; silently skips when
  *     the token is absent (matches `pushIfConfigured` semantics).
@@ -76,8 +77,8 @@ export function makeTelegramBudgetWarnCallbacks(
 
     /**
      * Called once when running cost crosses 100% of the ceiling, immediately
-     * before `abortBudget()` fires. The stream loop exits right after, so this
-     * fires exactly once per session.
+     * before the session aborts. Deduplication across the per-turn and subagent
+     * gates is handled upstream by `notifyBudgetAbortOnce`.
      */
     notifyBudgetAbort(runningCostUsd: number, maxBudgetUsd: number): void {
       const pct = Math.round((runningCostUsd / maxBudgetUsd) * 100);
