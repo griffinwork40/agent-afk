@@ -35,8 +35,8 @@ import { isComposeReplaySafe } from '../dag-subagent.recovery.js';
 import { isReadOnlyGitToolEnabled, GIT_READ_TOOL_NAME } from './readonly-git-surface.js';
 import { resolveNamedAgentToolPolicy } from './dispatch-preparation.js';
 
-// Defined beside buildComposeNodeProvider (which withholds the executors);
-// re-exported here for callers and tests.
+// Defined in nesting.allowlists.ts; buildComposeNodeProvider withholds the executors.
+// Re-exported here for callers and tests.
 export { COMPOSE_LEAF_STRIPPED_TOOLS } from './nesting.js';
 
 /**

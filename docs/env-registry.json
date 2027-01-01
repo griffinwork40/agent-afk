@@ -502,7 +502,7 @@
     },
     {
       "name": "AFK_FACT_RECALL",
-      "description": "Enable automatic project-fact recall at session start. When set to 1, stored facts whose content matches the current project name (basename of cwd) are surfaced as a <project-recall> block in the system prompt (up to 10 facts, capped at ~800 tokens). Episode-category facts are excluded — those are handled by AFK_EPISODE_RECALL. Off by default — opt in once the fact archive has accumulated project-specific facts worth surfacing at session start.",
+      "description": "Enable automatic project-fact recall at session start. When set to 1, stored facts whose content matches the current project name (the main checkout's folder name, also from a worktree or subfolder; outside git, the current folder's name) are surfaced as a <project-recall> block in the system prompt (up to 10 facts, capped at ~800 tokens). Episode-category facts are excluded — those are handled by AFK_EPISODE_RECALL. Off by default — opt in once the fact archive has accumulated project-specific facts worth surfacing at session start.",
       "type": "boolean",
       "required": false,
       "default": "0",

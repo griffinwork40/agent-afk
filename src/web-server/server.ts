@@ -195,6 +195,7 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
     isBusy:
       options.isBusy ??
       (options.owner ? (id: string) => options.owner!.isBusy?.(id) ?? false : () => false),
+    lastTurnFailed: (id) => live.liveBroker.lastTurnFailed(id),
     ...(options.owner
       ? {
           createSession: (req: CreateSessionRequest) => options.owner!.create(req),
@@ -207,8 +208,13 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<We
           reserveTurn: (id: string) => options.owner!.reserveTurn(id),
           releaseTurn: (id: string) => options.owner!.releaseTurn(id),
           getSession: (id: string) => options.owner!.getSession(id),
-          executeSessionControl: (id, command, context, args) => options.owner!.executeSessionControl(id, command, context, args),
-
+          executeSessionControl: async (id, command, context, args) => {
+            const done = await options.owner!.executeSessionControl(id, command, context, args);
+            // /clear, and /rewind of the conversation (it prefills the prompt), remove the failed turn.
+            const rewound = command.name === '/rewind' && typeof done.result === 'object' && 'kind' in done.result && done.result.kind === 'prefill';
+            if (done.control?.kind === 'clear' || rewound) live.liveBroker.forgetFailure(id);
+            return done;
+          },
         }
       : {}),
   };

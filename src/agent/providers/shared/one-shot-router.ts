@@ -39,6 +39,7 @@ import { isAccessTokenExpired } from '../xai/query-helpers.js';
 import { loadAnthropicCredential } from '../../auth/credential-resolver.js';
 import { providerForModel } from '../index.js';
 import { resolveBinding } from '../../session/model-slots.js';
+import { slotEndpointPlaceholderKey, xaiSlotNeedsKeyMode } from '../../session/slot-endpoint-key.js';
 import type { ProviderId } from '../index.js';
 
 /** Per-slot credential fields a one-shot call honours. */
@@ -90,7 +91,12 @@ export function resolveOneShotTarget(raw: string): OneShotTarget {
     ...(binding.provider ? { explicit: binding.provider } : {}),
     ...(binding.baseUrl ? { openaiBaseUrl: binding.baseUrl } : {}),
   });
-  return { model, provider, binding };
+  // A keyless slot endpoint must not receive an ambient key or login.
+  const placeholder = slotEndpointPlaceholderKey(binding, provider);
+  const keyed = placeholder !== undefined ? { ...binding, apiKey: placeholder } : binding;
+  return (provider === 'xai' || provider === 'xai-oauth') && xaiSlotNeedsKeyMode(binding)
+    ? { model, provider: 'xai', binding: { ...keyed, provider: 'xai' } }
+    : { model, provider, binding: keyed };
 }
 
 /**

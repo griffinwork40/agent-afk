@@ -2,11 +2,12 @@
  * `exit_plan_mode` tool — schema + handler factory.
  *
  * The model-proposed counterpart to the `/plan off` slash command. When the
- * model judges its plan ready, it calls `exit_plan_mode`; the handler runs an
+ * model judges its plan ready, it calls `exit_plan_mode` with its complete plan
+ * as the `plan` parameter; the handler writes the plan to a file and runs an
  * elicitation picker so the USER chooses how to proceed:
  *   - approve → implement, RESTORING the mode the user was in before plan mode
- *     (default / unrestricted / acceptEdits / …), captured by `AgentSession` on the
- *     flip into plan and read here via `PlanExitControls.getPrePlanMode()`
+ *     (default / unrestricted / acceptEdits / …), captured by `AgentSession` on
+ *     the flip into plan and read here via `PlanExitControls.getPrePlanMode()`
  *   - approve → escalate to `bypassPermissions` (offered unless the restored
  *     mode is already unrestricted — that would be a redundant duplicate row)
  *   - keep planning (stay in plan; refine)
@@ -24,7 +25,7 @@
  * follows — closing the mid-turn TOCTOU window.
  *
  * The seeded implement-turn is the SAME crafted prompt {@link buildPlanExitPrompt}
- * produces — byte-identical to `/plan off`'s handoff.
+ * produces — byte-identical to `/plan off`'s handoff when no plan file is given.
  *
  * Invariant: the tool is offered ONLY while `permissionMode === 'plan'` (the
  * providers gate registration on that), and `PlanExitControls` is supplied only
@@ -39,6 +40,9 @@
  * @module agent/tools/handlers/exit-plan-mode
  */
 
+import { createHash } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { AnthropicToolDef, ToolHandler } from '../types.js';
 import type { PlanExitControls } from '../../types/config-types.js';
 import type { ElicitationRequest, PermissionMode } from '../../types/sdk-types.js';
@@ -62,27 +66,18 @@ export const EXIT_PLAN_MODE_TOOL_NAME = 'exit_plan_mode';
 const CHOICE_UNRESTRICTED = 'Approve — implement now (unrestricted mode: no prompts, read/write any path)';
 const CHOICE_KEEP = 'Keep planning';
 
-const PICKER_MESSAGE =
-  'Plan ready. How do you want to proceed? (Your plan is in the conversation above. ' +
-  'Or type your own answer to send revision feedback.)';
-// Shown when the visible-text gate's refusal budget is spent: the picker still
-// appears (the user is never stranded) but it no longer claims the plan is above.
-const PICKER_MESSAGE_UNWRITTEN =
-  'Plan ready. How do you want to proceed? (Warning: the agent did not write its ' +
-  'plan out as visible text in this response. Choose Keep planning, or type your own ' +
-  'answer, to prompt it to write one.)';
-
 /**
- * Tool result for a gate refusal. Names WHY (tool results and thinking are not
- * visible to the user) so the model writes the plan instead of re-calling.
+ * Build the picker message, embedding the full plan content so the user can
+ * review it inline. Includes the file path + short hash for reference.
  */
-export const PLAN_TEXT_REFUSAL =
-  'exit_plan_mode refused: you have not written your plan as visible text in this ' +
-  'response. The user cannot see your thinking, and tool results (including subagent ' +
-  'and skill output such as review findings) are collapsed in their terminal, so they ' +
-  'have not seen the plan. Write it now as normal assistant text: the chosen approach, ' +
-  'the risks, the alternatives considered, and any review findings that shaped it. ' +
-  'Then call exit_plan_mode again in that same response.';
+function buildPickerMessage(plan: string, planFilePath: string, shortHash: string): string {
+  return (
+    `Plan saved to \`${planFilePath}\` (hash: ${shortHash}).\n\n` +
+    `---\n\n${plan}\n\n---\n\n` +
+    'Review the plan above, then choose how to proceed. ' +
+    'Or type your own answer to send revision feedback.'
+  );
+}
 
 /**
  * Label for the primary "approve and implement" choice, which restores the mode
@@ -106,9 +101,9 @@ function restoreChoiceLabel(mode: PermissionMode): string {
 }
 
 /**
- * Tool definition for `exit_plan_mode`. Signal-only: no parameters — the plan
- * lives in the conversation, and the seeded implement-turn instructs the model
- * to write it to a file. The description carries the when-to-call contract;
+ * Tool definition for `exit_plan_mode`. The model passes its complete plan as
+ * the `plan` parameter; the handler writes it to a file before presenting the
+ * approval picker. The description carries the when-to-call contract;
  * `plan-mode-addendum.ts` reinforces it at turn start.
  */
 export const exitPlanModeTool: AnthropicToolDef = {
@@ -117,25 +112,31 @@ export const exitPlanModeTool: AnthropicToolDef = {
   concurrencySafe: false,
   description:
     'Signal that your plan is ready and present it to the user for approval. ' +
+    'Pass your complete plan as the `plan` parameter. The runtime writes it to ' +
+    'a file for user review before approval.\n\n' +
     'The user is shown a picker: approve and implement (you pick neither mode — ' +
     'the user does), keep planning, or type revision feedback. If feedback comes ' +
-    'back, revise the plan to address it and call this tool again; do not implement.\n\n' +
+    'back, revise the plan and call this tool again with the updated plan; do not implement.\n\n' +
     'IMPORTANT: only call this in plan mode, and only when the task requires ' +
     'implementation (writing code or files). For research / read-only / ' +
     'understanding tasks, do NOT call it — just answer.\n\n' +
-    'Write the plan as visible assistant text in the SAME response, before this ' +
-    'call. Your thinking and tool results are not shown to the user, so a call ' +
-    'with no visible plan text is refused.\n\n' +
     'Do NOT ask "is this plan ok?" with ask_question — that is what this tool ' +
     'does. Resolve any open requirement questions with ask_question FIRST, then ' +
     'call exit_plan_mode.\n\n' +
     'After calling this tool, END YOUR TURN. On approval you will receive a ' +
-    'separate instruction to save the plan and implement it — do not start ' +
-    'implementing in the same turn.',
+    'separate instruction to implement the plan from the saved file.',
   input_schema: {
     type: 'object',
-    properties: {},
-    required: [],
+    properties: {
+      plan: {
+        type: 'string',
+        description:
+          'Your complete plan as markdown. Include the chosen approach, the concrete ' +
+          'step-by-step changes, the risks named, and the alternatives considered. ' +
+          'Must be non-empty.',
+      },
+    },
+    required: ['plan'],
   },
 };
 
@@ -149,7 +150,7 @@ export const exitPlanModeTool: AnthropicToolDef = {
  * gate remains locked in plan mode for the rest of this turn.
  */
 export function createExitPlanModeHandler(controls: PlanExitControls): ToolHandler {
-  return async (_input, signal, context) => {
+  return async (input, signal, context) => {
     // If the user has typed a queued message while this turn is running, skip the
     // elicitation picker entirely. Delivering the queued message first lets the
     // model see the user's input before deciding whether to exit plan mode — and
@@ -159,13 +160,29 @@ export function createExitPlanModeHandler(controls: PlanExitControls): ToolHandl
       return { content: yieldNotice('You can call exit_plan_mode again afterward.') };
     }
 
-    // Visible-text gate: refuse when the plan was never written where the user
-    // can see it (see session/plan-text-tracker.ts). Runs AFTER the queued-
-    // message check so a typed-ahead message still wins. Absent gate = 'ok'.
-    const planText = controls.checkPlanText?.() ?? 'ok';
-    if (planText === 'refuse') {
-      return { content: PLAN_TEXT_REFUSAL };
+    // Validate the plan parameter. No character threshold — just require non-empty.
+    const planInput = (input as Record<string, unknown>)['plan'];
+    const planText = typeof planInput === 'string' ? planInput.trim() : '';
+    if (planText.length === 0) {
+      return {
+        content:
+          'exit_plan_mode requires a non-empty `plan` parameter. ' +
+          'Provide your complete plan as the `plan` parameter to exit_plan_mode.',
+      };
     }
+
+    // Compute content hash and build a unique filename.
+    const contentHash = createHash('sha256').update(planText).digest('hex');
+    const shortHash = contentHash.slice(0, 8);
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const filename = `${timestamp}-${shortHash}.md`;
+    const plansDir = getProjectPlansDir(context?.resolveBase ?? process.cwd());
+    const planFilePath = join(plansDir, filename);
+
+    // Write plan to disk BEFORE showing picker — runtime-owned snapshot, never
+    // uses write_file tool (which would be refused in plan mode). Direct fs call.
+    await mkdir(plansDir, { recursive: true });
+    await writeFile(planFilePath, planText, 'utf8');
 
     // Restore the mode the user was in before plan mode (falls back to
     // 'bypassPermissions' when none was captured). This is the PRIMARY approve choice.
@@ -184,7 +201,7 @@ export function createExitPlanModeHandler(controls: PlanExitControls): ToolHandl
       serverName: 'agent',
       origin: 'agent',
       type: 'choice',
-      message: planText === 'warn' ? PICKER_MESSAGE_UNWRITTEN : PICKER_MESSAGE,
+      message: buildPickerMessage(planText, planFilePath, shortHash),
       choices,
       // Free-text revision feedback. Read via readPlanFeedback BEFORE the keyword
       // matcher below — a custom answer has value:null, which must never reach
@@ -241,8 +258,7 @@ export function createExitPlanModeHandler(controls: PlanExitControls): ToolHandl
     // so the gate stays locked in plan mode for the remainder of this turn —
     // closing the mid-turn TOCTOU window where the model could issue write tools
     // in unrestricted mode before actually ending its turn.
-    const plansDir = getProjectPlansDir(context?.resolveBase ?? process.cwd());
-    controls.requestImplementSeed(buildPlanExitPrompt(plansDir), mode);
+    controls.requestImplementSeed(buildPlanExitPrompt(plansDir, planFilePath, contentHash), mode);
 
     return {
       content:

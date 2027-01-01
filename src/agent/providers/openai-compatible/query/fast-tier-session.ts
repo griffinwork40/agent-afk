@@ -10,7 +10,7 @@
  * Invariant: the fast decision is snapshotted ONCE per turn (`beginTurn`), so
  * toggling `/fast` mid-turn takes effect on the next turn, mirroring
  * anthropic-direct/query/turn-request.ts#prepareTurnRequest. Subagents never
- * go fast: their providers are built in tools/nesting.ts without a
+ * go fast: their providers are built in tools/nesting.route-provider.ts without a
  * FastModeController, so `controller` is undefined for every fork.
  *
  * Invariant: the response's `service_tier` reports the tier actually applied

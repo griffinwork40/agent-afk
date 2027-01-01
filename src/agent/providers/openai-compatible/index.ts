@@ -278,7 +278,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
       this._currentPermissionMode = mode;
     };
     if (this.providerOpts.mcpManager !== undefined) buildOpts.mcpManager = this.providerOpts.mcpManager;
-    // Fast mode: top-level only (forks are built without a controller in tools/nesting.ts).
+    // Fast mode: top-level only (forks are built without a controller in tools/nesting.route-provider.ts).
     if (this.providerOpts.fastModeController !== undefined && (config.depth ?? 0) === 0) buildOpts.fastTier = { controller: this.providerOpts.fastModeController, hasCustomEndpoint: isCustomOpenAIEndpoint(config.openaiBaseUrl ?? this.providerOpts.baseURL) };
 
     // Phase 2 — Presence file lifecycle (top-level CLI sessions only). Non-CLI

@@ -43,6 +43,8 @@ export interface RouteContext {
    * so attach-only mode (no owner at all) is unaffected.
    */
   isBusy: (sessionId: string) => boolean;
+  /** Whether an owned session's newest turn ended in an error (session list). */
+  lastTurnFailed?: (sessionId: string) => boolean;
   /**
    * Reserve a pending-turn slot before an async slash dispatch begins, so a
    * concurrent prompt cannot pass the `isBusy` gate while the dispatch is in
@@ -145,6 +147,7 @@ export async function handleListSessions(
     ...(!attachEnabled && session.mode === 'attached' ? { mode: 'readonly' as const } : {}),
     ...(ownedModels.has(session.id) ? { model: ownedModels.get(session.id) } : {}),
     ...(session.cwd === undefined && ownedCwds.has(session.id) ? { cwd: ownedCwds.get(session.id) } : {}),
+    ...(ctx.owned.has(session.id) ? { busy: ctx.isBusy(session.id), lastTurnFailed: ctx.lastTurnFailed?.(session.id) ?? false } : {}),
   }));
   sendJson(res, 200, { sessions });
 }

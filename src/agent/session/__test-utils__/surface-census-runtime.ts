@@ -146,6 +146,7 @@ export class SurfaceRuntime {
       resolveModelId: (m: unknown) => m, explicitProviderHints: () => undefined,
       resolveUnattendedLimits: () => ({}), tryCredentialSourceForModel: () => undefined,
       loadConfig: () => ({}), resolveBaseSystemPrompt: fn('resolveBaseSystemPrompt', () => ({ prompt: 'base+overlay', overlay: 'overlay' })),
+      resolveTaskSystemPrompt: fn('resolveTaskSystemPrompt', () => ({ prompt: 'base+overlay', overlay: 'overlay' })),
       composeSystemPrompt: (...s: string[]) => s.join('\n'), assembleSystemPrompt: (s: unknown) => s,
       topLevelSurfaceAllowedTools: () => [], getStateDatabasePath: () => 'unused-db',
       getMaxOutputTokens: () => 100, isOpenAiRoutedProvider: (s: string) => s === 'openai-compatible',

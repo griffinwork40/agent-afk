@@ -39,7 +39,8 @@ import {
 } from './config/types.js';
 import { loadEnvConfig, resetEnvConfigCache } from './config/env-tier.js';
 import { loadJsonConfig, resetJsonConfigCache } from './config/json-tier.js';
-import { loadAfkMd, resetAfkMdCache, warnIfAfkMdOversize } from './config/afk-md-tier.js';
+import { resetAfkMdCache } from './config/afk-md-tier.js';
+import { resolveSystemPromptTier } from './config/system-prompt-tier.js';
 
 export type { ImportFromConfig, ImportSourceBinary };
 
@@ -149,46 +150,17 @@ export function loadConfig(overrides?: Partial<CliConfig>, cwd: string = process
     ...overrides,
   };
 
-  // Determine systemPromptSource for all three tiers.
-  // Tier 1: env var (highest precedence)
-  // Tier 2: JSON config file
-  // Tier 3: AFK.md auto-discovery (lowest precedence; fills gap when tiers 1+2 unset)
-  let systemPromptSource: string | undefined;
-  // Contract: diagnostic only. When tier 1 or 2 wins, tier 3 is never
-  // consulted for the prompt itself — that exclusivity is unchanged and
-  // deliberate. But the shadowing used to be completely silent: an operator
-  // with a populated AFK.md and a stray AFK_SYSTEM_PROMPT saw no indication
-  // their file was being ignored. We probe tier 3 purely to report which
-  // paths lost, never to alter what governs the prompt.
-  let shadowedAfkMdPaths: string[] | undefined;
-  const reportShadowedAfkMd = (): void => {
-    const shadowed = loadAfkMd(cwd);
-    if (shadowed !== null && shadowed.paths.length > 0) shadowedAfkMdPaths = shadowed.paths;
-  };
-  if (envConfig.systemPrompt !== undefined) {
-    systemPromptSource = 'env:AFK_SYSTEM_PROMPT';
-    reportShadowedAfkMd();
-  } else if (jsonConfig.systemPrompt !== undefined && jsonSourcePath !== undefined) {
-    systemPromptSource = `file:${jsonSourcePath}`;
-    reportShadowedAfkMd();
-  } else if (merged.systemPrompt === undefined) {
-    // Neither env nor JSON set systemPrompt — try AFK.md.
-    // Strict `=== undefined`: an explicit empty-string override (`systemPrompt: ""`)
-    // is treated as "unset" and falls through to AFK.md discovery. Callers that
-    // truly want "no prompt" should omit the field rather than pass "".
-    const afkMd = loadAfkMd(cwd);
-    if (afkMd !== null) {
-      merged.systemPrompt = afkMd.content;
-      // Only here, where AFK.md actually supplies the prompt — never on the
-      // shadow-report probe above, whose files are not sent on any request.
-      warnIfAfkMdOversize(afkMd);
-      // Each contributing path gets its own `afk-md:` prefix, joined with the
-      // same `+` convention resolveBaseSystemPrompt() uses for framework+overlay
-      // layering: `afk-md:<path>` when one tier resolved (unchanged format),
-      // `afk-md:<user>+afk-md:<project>` when both combined.
-      systemPromptSource = afkMd.paths.map((p) => `afk-md:${p}`).join('+');
-    }
-  }
+  // Which tier supplies the operator overlay, and its provenance string. The
+  // precedence lives in system-prompt-tier.ts so the per-task resolver for the
+  // daemon shares this exact definition.
+  const { systemPromptSource, shadowedAfkMdPaths, systemPrompt: tierSystemPrompt } = resolveSystemPromptTier({
+    envSystemPrompt: envConfig.systemPrompt,
+    jsonSystemPrompt: jsonConfig.systemPrompt,
+    jsonSourcePath,
+    mergedSystemPrompt: merged.systemPrompt,
+    cwd,
+  });
+  if (tierSystemPrompt !== undefined) merged.systemPrompt = tierSystemPrompt;
 
   const config: CliConfig = {
     model: merged.model ?? DEFAULT_CONFIG.model,

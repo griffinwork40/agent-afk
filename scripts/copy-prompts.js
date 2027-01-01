@@ -8,6 +8,7 @@ import { copyFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { copyBundledPlugins, copyWebUiAssets } from './lib/copy-bundled-plugins.mjs';
+import { copyDesktopSwiftHelper } from './lib/copy-desktop-swift-helper.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(__dirname, '..');
@@ -36,6 +37,10 @@ walk(srcRoot);
 // never diverge on what ships. walk() above already copied the bundled *.md
 // files; this additionally copies non-.md files (e.g. .claude-plugin/plugin.json).
 copyBundledPlugins(srcRoot, distRoot);
+
+// The macOS desktop input helper's Swift source. tsc keeps the module at
+// dist/desktop/, so its source belongs in dist/desktop/swift/.
+copyDesktopSwiftHelper(srcRoot, join(distRoot, 'desktop'));
 
 // The `afk web` browser bundle. Same helper as build-dist.mjs for the same
 // reason: an asset that lands in the dev build but not the publish build ships

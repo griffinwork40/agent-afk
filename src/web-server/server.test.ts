@@ -4,6 +4,7 @@
  * mocks, no supertest, no new dependencies.
  */
 
+import type { LiveSink } from './live-broker.js';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { startWebServer, type WebServerHandle } from './server.js';
 import { elicitationRouter } from '../agent/elicitation-router.js';
@@ -374,6 +375,28 @@ describe('startWebServer — owned sessions', () => {
     const body = await res.json() as { sessions: Array<{ id: string; cwd?: string; model?: string }> };
     const row = body.sessions.find((s) => s.id === 'sess-empty-cwd');
     expect(row).toMatchObject({ cwd: '/work/my-repo', model: 'haiku' });
+  });
+
+  it('lists what an owned session is doing: busy, then failed, then neither once the next turn starts', async () => {
+    let busy = true;
+    let sink!: LiveSink;
+    const h = await start({
+      isBusy: () => busy,
+      owner: { owned: new Set(['mine']), setLiveSink: (s: LiveSink | undefined) => { if (s) sink = s; } } as never,
+    });
+    const listed = async () => {
+      const res = await fetch(api(h, '/api/sessions'), { headers: { authorization: `Bearer ${h.token}` } });
+      const { sessions } = (await res.json()) as { sessions: { id: string; busy?: boolean; lastTurnFailed?: boolean }[] };
+      const mine = sessions.find((s) => s.id === 'mine');
+      return [mine?.busy, mine?.lastTurnFailed];
+    };
+    sink.beginTurn('mine');
+    expect(await listed()).toEqual([true, false]);
+    sink.endTurn('mine', 'error');
+    busy = false;
+    expect(await listed()).toEqual([false, true]);
+    sink.beginTurn('mine');
+    expect(await listed()).toEqual([false, false]);
   });
 
   it('409s a prompt to a session this process does not own', async () => {

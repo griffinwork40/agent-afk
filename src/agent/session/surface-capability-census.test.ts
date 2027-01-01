@@ -46,14 +46,8 @@ const census: Record<Surface, Record<string, Cell>> = {
   },
   daemon: {
     sessionTrace: wired, childTrace: wired, skillTrace: wired,
-    sessionPrompt: intentional('Daemon factory has no cwd at build time; tasks that need a prompt set it in sessionConfig.',
-      daemon, 'No sessionPrompt / sessionOverlay: daemon tasks receive no session-level'),
-    sessionOverlay: intentional('No operator overlay: no session prompt to attach it to.',
-      daemon, 'No sessionPrompt / sessionOverlay: daemon tasks receive no session-level'),
-    hooksAtSessionCwd: wired,
-    childPrompt: intentional('Task children fall back to the handoff contract.', daemon, 'Daemon tasks carry no base prompt'),
-    childOverlay: intentional('No session-level overlay to forward to children.',
-      daemon, 'No childOverlay: without a session-level overlay there is nothing to'),
+    sessionPrompt: wired, childPrompt: wired, childOverlay: wired,
+    sessionOverlay: wired, hooksAtSessionCwd: wired,
     childCwd: wired, nestedCwd: wired,
     background: intentional('Background dispatch is interactive-only.', daemon, 'No backgroundRegistry: background dispatch is interactive-only.'),
     diskMcp: wired, userHooks: wired, modelRouting: wired, outerOrchestration: unchecked('Builder chain runs; SDK/network/disk infrastructure and process startup are faked.'),
@@ -136,6 +130,17 @@ function checkValues(surface: Surface, rt: SurfaceRuntime): void {
     expect((call.args[0] as { cwd?: string }).cwd, `${surface}/diskMcp: load project config at the session cwd`).toBe('session-cwd');
   }
   if (wire['operatorOverlay'] !== undefined) expect(wire['operatorOverlay'], `${surface}/childOverlay: forward operator instructions`).toBe('overlay');
+  // The project-scope overlay (AFK.md) must come from the session's own
+  // directory. A surface that resolves it anywhere else would hand one
+  // project's instructions to a session working in another. Only surfaces
+  // whose probed builder does the resolving are exercised here: ACP, web and
+  // daemon. REPL and chat resolve in outer orchestration the probe does not
+  // run, and Telegram takes a boot-time overlay.
+  for (const name of ['resolveBaseSystemPrompt', 'resolveTaskSystemPrompt']) {
+    for (const call of rt.calls(name)) {
+      expect(call.args[0], `${surface}/sessionOverlay: ${name} must resolve operator instructions at the session cwd`).toBe('session-cwd');
+    }
+  }
 }
 
 function sourceComments(file: string): string {

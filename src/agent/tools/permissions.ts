@@ -56,7 +56,7 @@ export function checkToolPermission(
  * registry without mutating the shared base config.
  *
  * Only the top-level provider receives an `mcpManager`; restricted sub-agent
- * providers (recon / read-only / skill-scoped, built in `tools/nesting.ts`) do
+ * providers (recon / read-only / skill-scoped, built in `tools/nesting.restricted-providers.ts`) do
  * not, so this never widens a sub-agent's allowlist — no privilege escalation.
  *
  * Returns `base` unchanged (same reference) when there is no allowlist
@@ -82,7 +82,7 @@ export function withMcpToolsAllowed(
  * (`undefined` → all tools allowed) or `customToolNames` is empty.
  *
  * Only the top-level provider in the library `query()` path carries
- * `customTools`; restricted sub-agent providers (built in `tools/nesting.ts`)
+ * `customTools`; restricted sub-agent providers (built in `tools/nesting.restricted-providers.ts`)
  * receive none, so this never widens a sub-agent's allowlist — no privilege
  * escalation (same containment as the MCP union).
  */

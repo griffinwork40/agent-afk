@@ -66,7 +66,7 @@ The plugin surface writes to `~/.claude/agent-framework/` independently — no s
 
 ## System prompt discovery
 
-The base system prompt is **layered**. The framework prompt (`system-prompt.md`, inlined into the bundle at publish-build) is the unconditional foundation; the resolved operator overlay is **appended** on top of it beneath an `# Operator configuration` header — it never replaces the framework base. `resolveBaseSystemPrompt()` is defined in `src/cli/system-prompt.ts` and re-exported from `src/cli/shared-helpers.ts`; it performs the layering for one-shot `chat`, REPL, and farm surfaces. Telegram uses `composeSystemPrompt()` directly with a boot-time overlay; the daemon carries no framework prompt and no AFK.md overlay. `composeSystemPrompt()` is the pure compose primitive.
+The base system prompt is **layered**. The framework prompt (`system-prompt.md`, inlined into the bundle at publish-build) is the unconditional foundation; the resolved operator overlay is **appended** on top of it beneath an `# Operator configuration` header — it never replaces the framework base. `resolveBaseSystemPrompt()` is defined in `src/cli/system-prompt.ts` and re-exported from `src/cli/shared-helpers.ts`; it performs the layering for one-shot `chat`, REPL, farm, web, ACP and daemon surfaces. Telegram uses `composeSystemPrompt()` directly with a boot-time overlay. The daemon resolves it once per task through `resolveTaskSystemPrompt()` (same file; called from `resolveDaemonTaskPrompt()` in `src/cli/commands/daemon-session-prompt.ts`). That resolver shares the overlay precedence (`src/cli/config/system-prompt-tier.ts`) and the layering with `resolveBaseSystemPrompt()`, but scopes project sources to the task: the project `AFK.md` is read from the task's working directory, and a project-tier `afk.config.json` governs only a task running in the directory the daemon was started in (any other task restarts the file-level walk at the user tier). `AFK_SYSTEM_PROMPT` wins over `afk.config.json` in text and provenance. It re-reads `AFK.md` for each task and, unlike `loadConfig()`, installs no model-slot bindings. A task whose `sessionConfig.systemPrompt` is set by the embedding caller keeps that prompt unchanged. `composeSystemPrompt()` is the pure compose primitive.
 
 `loadConfig()` resolves the **operator overlay** across three tiers (highest wins); `loadConfig().systemPrompt` is that overlay alone (unchanged — it does not include the framework base):
 
@@ -146,10 +146,10 @@ So the **CLI surfaces are bypass-by-default for new installs** (built for unatte
 
 ### Default allowed tools
 
-Sub-agents inherit a default allowlist defined in `src/agent/tools/nesting.ts` as `CHILD_ALLOWED_TOOLS`:
+Sub-agents inherit a default allowlist defined in `src/agent/tools/nesting.allowlists.ts` as `CHILD_ALLOWED_TOOLS`:
 
 ```typescript
-// src/agent/tools/nesting.ts
+// src/agent/tools/nesting.allowlists.ts
 export const CHILD_ALLOWED_TOOLS = [
   ...BUILTIN_TOOL_NAMES,    // bash, read_file, write_file, edit_file, glob, grep, web_scrape, …
   ...AWARENESS_TOOL_NAMES,  // get_runtime_state, …

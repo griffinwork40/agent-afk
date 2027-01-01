@@ -4,6 +4,23 @@ Wire-format additions and semantic changes to the web server HTTP API.
 Breaking changes are called out explicitly; additive changes are backwards-compatible
 (new fields, new response shapes) and existing clients can ignore them.
 
+## 2027-01-01 — what background chats are doing
+
+### `GET /api/sessions` — `busy` and `lastTurnFailed` added (additive)
+
+- `busy?: boolean` is true while a turn is running, including while it waits for
+  an answer. Sessions this server owns always carry it. Sessions of another
+  process carry it only when that process publishes its turn state; absent means
+  unknown, not idle.
+- `lastTurnFailed?: boolean` is true from the end of a turn that ended in an
+  error until the next turn starts. Owned sessions only. It is kept in memory, so
+  a server restart forgets it.
+
+### Failed tool calls
+
+A `tool_error` record with a `toolUseId` now marks its own tool call as failed.
+Clients that use the shared ledger adapter no longer get a second row for it.
+
 ## 2026-12-24 — web error envelope follow-ups (PR #6032)
 
 No error codes or statuses are renamed. Only `message` texts change; clients

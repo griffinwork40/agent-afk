@@ -26,6 +26,8 @@
 import { compactionItem } from './ledger-adapter.compaction.js';
 import { errorItemFields, type ErrorItemFields } from './ledger-adapter.failure.js';
 import { nextId, resetIdCounter as _resetIdCounter, str } from './ledger-adapter.counter.js';
+import { applyToolError, applyToolResult, settleRunningTools } from './ledger-adapter.tool-results.js';
+export { isClippedLedgerText, LEDGER_CLIP_MARKER, settleRunningTools } from './ledger-adapter.tool-results.js';
 import { interruptedTurnItem, turnOpenAfter } from './ledger-adapter.interrupted.js';
 export { interruptedTurnItem, turnOpenAfter } from './ledger-adapter.interrupted.js';
 
@@ -176,18 +178,6 @@ function num(v: unknown): number | undefined {
 // ---------------------------------------------------------------------------
 
 /**
- * Suffix `clip()` in agent/session-ledger-project.ts appends to a clipped
- * ledger string. Duplicated as a literal (not imported) because this module
- * is bundled into the browser dashboard and must stay free of Node imports.
- */
-export const LEDGER_CLIP_MARKER = '… [truncated]';
-
-/** True when a ledger string was clipped by the ledger projector. */
-export function isClippedLedgerText(text: string): boolean {
-  return text.endsWith(LEDGER_CLIP_MARKER);
-}
-
-/**
  * Path of the lazy full-tool-result endpoint for one call. Both ids are
  * URI-encoded; the server validates them before reading anything.
  */
@@ -195,43 +185,7 @@ export function toolResultPath(sessionId: string, toolUseId: string): string {
   return `/api/sessions/${encodeURIComponent(sessionId)}/tool-results/${encodeURIComponent(toolUseId)}`;
 }
 
-/**
- * Wave 1+: a successful tool result was persisted (clipped). Patch the
- * matching tool item in place and return `undefined`; with no match, emit a
- * standalone notice (pre-Wave 1 ledger, or out-of-order replay without a
- * toolUseId on the preceding tool record).
- *
- * Invariant: live SSE records stay small. The full result is NOT inlined
- * here; `outputClipped` tells the UI to lazy-load it via {@link toolResultPath}.
- */
-function applyToolResult(record: LedgerRecordLike, toolIndex?: ToolIndex): TranscriptItem | undefined {
-  const toolUseId = str(record['toolUseId']);
-  const content = str(record['content']) ?? str(record['output']) ?? '';
-  const existing = toolUseId !== undefined ? toolIndex?.get(toolUseId) : undefined;
-  if (existing === undefined) {
-    return { kind: 'notice', id: nextId('n'), text: `tool result: ${content.slice(0, 80)}` };
-  }
-  existing.output = content;
-  existing.outputUnavailable = false;
-  existing.outputClipped = isClippedLedgerText(content);
-  existing.status = 'ok';
-  const durationMs = num(record['durationMs']);
-  if (durationMs !== undefined) existing.durationMs = durationMs;
-  const diff = str(record['diff']);
-  if (diff !== undefined) existing.diff = diff;
-  // Mutation: callers must force a re-render (no new item is added).
-  return undefined;
-}
-
-/**
- * A turn ended: any tool still 'running' (no tool_result recorded, e.g. a
- * pre-Wave-1 ledger or a call without a toolUseId) is settled to 'ok'.
- * Mutates in place; the terminal record's own item triggers the re-render.
- */
-export function settleRunningTools(toolIndex?: ToolIndex): void {
-  if (toolIndex === undefined) return;
-  for (const item of toolIndex.values()) if (item.status === 'running') item.status = 'ok';
-}
+// The functions that patch a tool's row live in ledger-adapter.tool-results.ts.
 
 // ---------------------------------------------------------------------------
 // Core converter
@@ -332,7 +286,7 @@ function doneRecordToItem(record: LedgerRecordLike): TranscriptItem {
  *
  * Contract: when indexes are provided:
  *   - A `tool` record with a `toolUseId` is stored in `toolIndex` immediately.
- *   - A `tool_result` record that finds its match MUTATES the existing item in
+ *   - A `tool_result` or `tool_error` record that finds its match MUTATES the existing item in
  *     place and returns `undefined` (no new item is added). The caller owns the
  *     items array and must trigger a re-render after.
  *   - If no match exists for a `tool_result`, a standalone notice is emitted.
@@ -398,6 +352,8 @@ export function ledgerRecordToItem(
       return applyToolResult(record, toolIndex);
 
     case 'tool_error': {
+      // Mutation: callers must force a re-render (no new item is added).
+      if (applyToolError(record, toolIndex)) return undefined;
       // Contract: a `tool_error` record carries `content` but may lack `toolName`.
       // Promote the error's first line into the inputPreview so the row is
       // self-describing at a glance without expanding.

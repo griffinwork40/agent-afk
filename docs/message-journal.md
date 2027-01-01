@@ -164,7 +164,7 @@ back to its text `shadowHistory`, as before.
     (`handle.session.messageJournal`) next to the `sessionId` backfill.
   - Depth-2+ skill forks: `fork-dispatch.ts` passes a `JournalParentHolder`
     through `buildForkedChildConfig` and fills it the same way. The nested
-    skill factory (`nesting.ts`) reads it lazily.
+    skill factory (`nesting.skill-factory.ts`) reads it lazily.
   - Layout is flat: every descendant shares the root session id, so a
     grandchild writes `sessions/<rootId>/subagents/<grandchildId>.jsonl`, a
     different file from its parent's `subagents/<childId>.jsonl`. The tree
