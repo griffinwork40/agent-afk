@@ -48,7 +48,7 @@ export interface ProcessExit {
   spawnError?: string;
 }
 
-export interface LaunchOptions {
+interface LaunchBaseOptions {
   command: string;
   cwd?: string | undefined;
   env: NodeJS.ProcessEnv;
@@ -57,21 +57,23 @@ export interface LaunchOptions {
   closeGraceMs?: number;
   /** Wait between SIGTERM and SIGKILL when reaping survivors. Default 2000 ms. */
   reapGraceMs?: number;
-  /**
-   * OS-level sandbox policy for the spawned process. When set, the command is
-   * wrapped via {@link buildSandboxedCommand} (same mechanism as the foreground
-   * bash path). Fail-closed: if the sandbox is unavailable the spawn throws
-   * rather than falling back to an unsandboxed run. When omitted, no sandbox
-   * is applied (existing behaviour).
-   */
-  sandboxPolicy?: SandboxPolicy;
-  /**
-   * OS-level network policy for the sandboxed process. Forwarded to
-   * {@link buildSandboxedCommand} as the 5th argument. Omit to default to
-   * `'unrestricted'` (no network restriction).
-   */
-  sandboxNetPolicy?: SandboxNetPolicy;
 }
+
+/**
+ * OS-level sandbox for the spawned process, applied via
+ * {@link buildSandboxedCommand} (same mechanism as the foreground bash path).
+ * Fail-closed: if the sandbox is unavailable the spawn throws rather than
+ * running unsandboxed. Omitted or `'off'` means no sandbox.
+ *
+ * An active policy requires an explicit network policy, so a caller that
+ * forgets it fails to compile instead of running with open network access.
+ */
+export type LaunchSandboxOptions =
+  | { sandboxPolicy?: undefined; sandboxNetPolicy?: undefined }
+  | { sandboxPolicy: 'off'; sandboxNetPolicy?: undefined }
+  | { sandboxPolicy: Exclude<SandboxPolicy, 'off'>; sandboxNetPolicy: SandboxNetPolicy };
+
+export type LaunchOptions = LaunchBaseOptions & LaunchSandboxOptions;
 
 export interface LaunchedProcess {
   readonly pid: number | undefined;
@@ -112,7 +114,7 @@ function spawnLeader(opts: LaunchOptions): ChildProcess {
     // own TMPDIR/TMP/TEMP so a job whose env carries a custom temp dir gets a
     // sandbox write grant to that directory, not the host's os.tmpdir().
     const childTemp = opts.env['TMPDIR'] || opts.env['TMP'] || opts.env['TEMP'] || os.tmpdir();
-    const sandboxed = buildSandboxedCommand(opts.command, opts.sandboxPolicy, effectiveCwd, childTemp, opts.sandboxNetPolicy ?? 'unrestricted');
+    const sandboxed = buildSandboxedCommand(opts.command, opts.sandboxPolicy, effectiveCwd, childTemp, opts.sandboxNetPolicy);
     debugLog(
       `[process-launcher] sandbox spawn: ${sandboxDescription(opts.sandboxPolicy)}` +
         ` backend=${sandboxed.shell} policy=${opts.sandboxPolicy}` +

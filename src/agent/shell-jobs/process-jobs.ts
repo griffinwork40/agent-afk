@@ -22,7 +22,7 @@ import * as path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { getProcessJobSessionDir } from '../../paths.js';
 import { ProcessLogSink } from './process-log-sink.js';
-import { launchProcess, terminateWithGrace, type LaunchedProcess, type ProcessExit } from './process-launcher.js';
+import { launchProcess, terminateWithGrace, type LaunchedProcess, type LaunchSandboxOptions, type ProcessExit } from './process-launcher.js';
 import { parseSandboxPolicy, parseSandboxNetPolicy } from '../tools/handlers/bash-sandbox.js';
 import { enforceSessionQuota, scheduleProcessJobSweep } from './process-jobs.sweep.js';
 import { emitSessionPhase } from '../trace/emit.js';
@@ -177,14 +177,16 @@ export class ProcessJobRegistry extends EventEmitter<ProcessJobRegistryEvents> {
     enforceSessionQuota(this.logDir, this.opts.sessionQuotaBytes ?? DEFAULT_SESSION_QUOTA_BYTES, this.liveLogPaths());
     const logPath = path.join(this.logDir, `${id}.log`);
     const sandboxPolicy = parseSandboxPolicy();
-    const sandboxNetPolicy = parseSandboxNetPolicy();
+    // Read the network policy only when a sandbox applies: without one it is ignored.
+    const sandbox: LaunchSandboxOptions = sandboxPolicy !== undefined && sandboxPolicy !== 'off'
+      ? { sandboxPolicy, sandboxNetPolicy: parseSandboxNetPolicy() }
+      : {};
     const sink = new ProcessLogSink({ logPath, ...(this.opts.logCapBytes !== undefined ? { capBytes: this.opts.logCapBytes } : {}) });
     const launched = launchProcess({
       command: args.command, cwd: args.cwd, env: args.env, sink,
       ...(this.opts.closeGraceMs !== undefined ? { closeGraceMs: this.opts.closeGraceMs } : {}),
       ...(this.opts.reapGraceMs !== undefined ? { reapGraceMs: this.opts.reapGraceMs } : {}),
-      ...(sandboxPolicy !== undefined ? { sandboxPolicy } : {}),
-      ...(sandboxNetPolicy !== 'unrestricted' ? { sandboxNetPolicy } : {}),
+      ...sandbox,
     });
     const maxRuntimeMs = Math.min(args.maxRuntimeMs ?? DEFAULT_PROCESS_MAX_RUNTIME_MS, MAX_PROCESS_MAX_RUNTIME_MS);
     const job: InternalJob = {

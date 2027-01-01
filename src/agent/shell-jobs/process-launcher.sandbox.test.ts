@@ -88,6 +88,7 @@ describe('process-launcher sandbox wiring', () => {
       env: { TMPDIR: '/synthetic/tmp' },
       sink: sink as never,
       sandboxPolicy: 'workspace-write',
+      sandboxNetPolicy: 'unrestricted',
     });
 
     // sandbox builder must have been called with correct cwd and the env-derived temp dir
@@ -125,9 +126,10 @@ describe('process-launcher sandbox wiring', () => {
       env: {},
       sink: sink as never,
       sandboxPolicy: 'read-only',
+      sandboxNetPolicy: 'off',
     });
 
-    expect(mocks.build).toHaveBeenCalledWith('true', 'read-only', '/synthetic/cwd', os.tmpdir(), 'unrestricted');
+    expect(mocks.build).toHaveBeenCalledWith('true', 'read-only', '/synthetic/cwd', os.tmpdir(), 'off');
 
     proc.emit('exit', 0, null);
     proc.emit('close', 0, null);
@@ -146,6 +148,7 @@ describe('process-launcher sandbox wiring', () => {
       env: { TMPDIR: '/synthetic/tmp' },
       sink: sink as never,
       sandboxPolicy: 'workspace-write',
+      sandboxNetPolicy: 'unrestricted',
     });
 
     expect(mocks.build).toHaveBeenCalledWith('true', 'workspace-write', process.cwd(), '/synthetic/tmp', 'unrestricted');
@@ -215,6 +218,7 @@ describe('process-launcher sandbox wiring', () => {
       env: {},
       sink: sink as never,
       sandboxPolicy: 'workspace-write',
+      sandboxNetPolicy: 'unrestricted',
     });
 
     // spawnLeader throws → launchProcess catches and settles with spawnError
@@ -288,7 +292,7 @@ describe('ProcessJobRegistry sandbox wiring', () => {
     );
   });
 
-  it('omits sandboxNetPolicy from launchProcess when AFK_BASH_SANDBOX_NET is unset', async () => {
+  it('passes an explicit unrestricted network policy when AFK_BASH_SANDBOX_NET is unset', async () => {
     vi.resetModules();
 
     const mockLaunchProcess = vi.fn(() => ({
@@ -315,8 +319,38 @@ describe('ProcessJobRegistry sandbox wiring', () => {
     const reg = new ProcessJobRegistry({ logDir: '/tmp', sweep: false });
     reg.start({ command: 'true', env: {} });
 
-    const callArg = (mockLaunchProcess.mock.calls[0] as unknown as [Record<string, unknown>])[0];
-    expect('sandboxNetPolicy' in callArg).toBe(false);
+    expect(mockLaunchProcess).toHaveBeenCalledWith(
+      expect.objectContaining({ sandboxPolicy: 'workspace-write', sandboxNetPolicy: 'unrestricted' }),
+    );
+  });
+
+  it.each([undefined, 'off'] as const)('never reads the network policy when the sandbox is %s', async (policy) => {
+    vi.resetModules();
+
+    const mockLaunchProcess = vi.fn(() => ({
+      pid: 99,
+      exited: new Promise<never>(() => {}),
+      isLive: () => true,
+      leaderExited: () => false,
+      signalGroup: vi.fn(),
+    }));
+    vi.doMock('./process-launcher.js', () => ({ launchProcess: mockLaunchProcess, terminateWithGrace: vi.fn() }));
+
+    // An invalid AFK_BASH_SANDBOX_NET makes the parser throw; with no sandbox it must not break the job.
+    const parseSandboxNetPolicy = vi.fn(() => { throw new Error('invalid network policy'); });
+    vi.doMock('../tools/handlers/bash-sandbox.js', () => ({
+      parseSandboxPolicy: () => policy,
+      parseSandboxNetPolicy,
+      buildSandboxedCommand: mocks.build,
+      sandboxDescription: mocks.sandboxDescription,
+    }));
+
+    const { ProcessJobRegistry } = await import('./process-jobs.js');
+    const reg = new ProcessJobRegistry({ logDir: '/tmp', sweep: false });
+    reg.start({ command: 'true', env: {} });
+
+    expect(parseSandboxNetPolicy).not.toHaveBeenCalled();
+    expect(mockLaunchProcess).toHaveBeenCalledTimes(1);
   });
 
   it('passes parseSandboxPolicy() result to launchProcess when AFK_BASH_SANDBOX is set', async () => {

@@ -72,12 +72,13 @@ export const SANDBOX_ENV_REGISTRY = [
       'Only takes effect when AFK_BASH_SANDBOX is set to a value other than "off". ' +
       'Accepted values:\n' +
       '  off  – deny all outbound and inbound network access inside the sandbox. ' +
-      'On macOS this removes the (allow network*) rule from the sandbox-exec ' +
-      'SBPL profile. On Linux this adds --unshare-net to the bwrap invocation, ' +
+      'On macOS this replaces the (allow network*) rule in the sandbox-exec ' +
+      'SBPL profile with (deny network*). On Linux this adds --unshare-net to the bwrap invocation, ' +
       'which places the child in a private network namespace with no interfaces ' +
       'except the loopback. ' +
       'If AFK_BASH_SANDBOX_NET=off is set but AFK_BASH_SANDBOX is unset or "off", ' +
       'the setting is silently ignored (no sandbox = no network restriction to apply). ' +
+      'With the sandbox on, any value other than "off" refuses the spawn. ' +
       'If AFK_BASH_SANDBOX_NET=off is set and the sandbox mechanism is unavailable ' +
       '(e.g. bwrap not installed on Linux), the spawn is REFUSED rather than ' +
       'silently running with unrestricted network access (fail-closed). ' +
