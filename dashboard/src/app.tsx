@@ -52,7 +52,7 @@ function Dashboard() {
   const { sessions: serverSessions, loading, refresh: refreshSessions } = useSessions();
   const [sessionUpdates, setSessionUpdates] = useState<Record<string, { model?: string; title?: string; titleExplicit?: boolean; thinkingUi?: ThinkingUiMode }>>({});
   const sessions = serverSessions.map((session) => ({ ...session, ...sessionUpdates[session.id] }));
-  const { approvals, pendingSessionIds } = usePendingApprovals();
+  const { approvals: allApprovals, pendingSessionIds } = usePendingApprovals();
   const { toast } = useToast();
   const reportFailure = useReportFailure();
 
@@ -115,8 +115,8 @@ function Dashboard() {
   // older sender) shows in whichever chat is open, or it could never be answered.
   // The same goes for a chat that cannot be opened to answer (not listed, or ended).
   const canOpen = (id: string) => sessions.some((s) => s.id === id && s.mode !== 'readonly');
-  const ownApprovals = approvals.filter((a) => !a.sessionId || a.sessionId === selectedSessionId || !canOpen(a.sessionId));
-  const elsewhere = approvals.filter((a) => a.sessionId && a.sessionId !== visibleSessionId && canOpen(a.sessionId));
+  const approvals = allApprovals.filter((a) => !a.sessionId || a.sessionId === selectedSessionId || !canOpen(a.sessionId));
+  const elsewhere = allApprovals.filter((a) => a.sessionId && a.sessionId !== visibleSessionId && canOpen(a.sessionId));
   const titleOf = (id: string) => {
     const session = sessions.find((s) => s.id === id);
     return session ? sessionDisplayTitle(session, 'New session') : 'Another chat';
@@ -339,7 +339,7 @@ function Dashboard() {
 
   return (
     <div className="flex h-dvh overflow-hidden">
-      <QuestionAnnouncer approvals={approvals} visibleSessionId={visibleSessionId} titleOf={titleOf} />
+      <QuestionAnnouncer approvals={allApprovals} visibleSessionId={visibleSessionId} titleOf={titleOf} />
       <CommandPalette
         onNavigate={handleNavigate}
         sessions={sessions}
@@ -381,7 +381,7 @@ function Dashboard() {
             />
             {activeNav === 'sessions' && selectedSession ? (
               <>
-                <StreamStatusDot status={status} running={isBusy} waiting={ownApprovals.length > 0} failed={turnFailed} />
+                <StreamStatusDot status={status} running={isBusy} waiting={approvals.length > 0} failed={turnFailed} />
                 <h1 className="min-w-0 truncate text-sm font-medium text-foreground" title={selectedSession.title ?? undefined}>
                   {sessionDisplayTitle(selectedSession, 'New session')}
                 </h1>
@@ -477,8 +477,8 @@ function Dashboard() {
                     </button>
                   </div>
                 )}
-                {ownApprovals.length > 0 && (
-                  <ApprovalCards approvals={ownApprovals} />
+                {approvals.length > 0 && (
+                  <ApprovalCards approvals={approvals} />
                 )}
                 {attached && <AttachedStatus state={attach} />}
                 <Composer
