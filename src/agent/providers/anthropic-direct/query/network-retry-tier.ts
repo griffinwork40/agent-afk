@@ -7,16 +7,22 @@
  * {@link NETWORK_RETRY_MAX_WAIT_MS} (5 min) and {@link NETWORK_RETRY_MAX_ATTEMPTS}
  * attempts; once either limit is reached the original error surfaces.
  *
- * Network-class detection delegates to {@link isNetworkError} from
- * `src/utils/error-classifiers.ts` — a pure string-check against the error
- * message that matches ECONNREFUSED, ETIMEDOUT, ENOTFOUND, and similar
- * transport-layer failures emitted by `fetch`, `undici`, and `node:http`.
+ * Network-class detection delegates to {@link isTierNetworkError}: the
+ * message test from `src/utils/error-classifiers.ts` (ECONNREFUSED,
+ * ETIMEDOUT, ENOTFOUND and similar) plus the SDK's typed connection errors,
+ * including `APIConnectionTimeoutError` ("Request to … timed out"), which the
+ * message test alone misses.
+ *
+ * Each pause sequence gets its own budget. Once a replay shows model progress
+ * (see {@link isModelProgressEvent}) the sequence is closed out, so a later
+ * blip in the same long turn starts a fresh budget and a fresh `paused` card
+ * instead of inheriting a clock that started minutes earlier.
  *
  * @module agent/providers/anthropic-direct/query/network-retry-tier
  */
 
 import type { ProviderEvent } from '../../../provider.js';
-import { isNetworkError } from '../../../../utils/error-classifiers.js';
+import { isModelProgressEvent, isTierNetworkError } from './network-retry-tier.classify.js';
 import { sleepWithAbort } from '../../shared/sleep-with-abort.js';
 import { emitSessionPhase } from '../../../trace/emit.js';
 import type { RunTurnInput } from '../types.js';
@@ -39,13 +45,22 @@ function nextBackoffMs(attempt: number, remainingMs: number): number {
   return Math.min(capped, Math.max(0, remainingMs));
 }
 
+/** Record that a pause sequence ended because the network came back. */
+function emitRecovered(runInput: RunTurnInput, pauseStartedAt: number, attempts: number): void {
+  void emitSessionPhase(runInput.traceWriter, {
+    phase: 'network_retry_pause',
+    durationMs: Date.now() - pauseStartedAt,
+    metadata: { source: 'network-retry-tier', outcome: 'recovered', attempts },
+  });
+}
+
 /**
  * Outermost tier: catch transient network errors and replay with exponential
  * backoff, emitting `paused` / `resumed` events so the REPL can render a
  * "waiting for connectivity" card matching the usage-limit pause UX.
  *
  * Invariant: this tier keys on `event.type === 'error'` where
- * `isNetworkError(event.error)` is true. It does NOT intercept overload or
+ * `isTierNetworkError(event.error)` is true. It does NOT intercept overload or
  * usage-limit errors — those are handled by the inner tiers. Because this is
  * the outermost wrapper it sees every error that escapes the inner stack.
  *
@@ -72,22 +87,24 @@ export async function* turnWithNetworkRetry(
     pendingError = null;
 
     for await (const event of next(ctx, runInput, isClosed)) {
-      if (event.type === 'error' && isNetworkError(event.error)) {
+      if (event.type === 'error' && isTierNetworkError(event.error)) {
         pendingError = event;
         break;
+      }
+      // First model output after a pause: the network is back. Close the
+      // sequence so a later blip in this turn gets its own full budget.
+      if (pauseStartedAt !== null && isModelProgressEvent(event)) {
+        if (pauseEmitted) emitRecovered(runInput, pauseStartedAt, attempt);
+        attempt = 0;
+        pauseStartedAt = null;
+        pauseEmitted = false;
       }
       yield event;
     }
 
     // No network error — clean completion or non-network error forwarded above.
     if (!pendingError) {
-      if (pauseEmitted && pauseStartedAt !== null) {
-        void emitSessionPhase(runInput.traceWriter, {
-          phase: 'network_retry_pause',
-          durationMs: Date.now() - pauseStartedAt,
-          metadata: { source: 'network-retry-tier', outcome: 'recovered', attempts: attempt },
-        });
-      }
+      if (pauseEmitted && pauseStartedAt !== null) emitRecovered(runInput, pauseStartedAt, attempt);
       return;
     }
 
