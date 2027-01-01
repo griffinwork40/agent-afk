@@ -14,8 +14,16 @@ import {
 } from '../../compaction-notice.js';
 import type { ProviderCompactResult, ProviderEvent } from '../../provider.js';
 import type { CompactionTrigger } from '../../trace/types.compaction.js';
+import { debugLog } from '../../../utils/debug.js';
 import { errorMessage } from '../../../utils/errors.js';
+import { truncate } from '../../../utils/truncate.js';
 import type { AbortCoordinator } from './abort-coordinator.js';
+
+/**
+ * A provider error can carry a whole response body; the start names the cause.
+ * 200 matches the other provider error heads (`ERROR_HEAD_CAP`).
+ */
+const MAX_REASON_CHARS = 200;
 
 export interface AnnouncedCompactionDeps {
   readonly abort: Pick<AbortCoordinator, 'begin' | 'clear' | 'requestAbort'>;
@@ -58,7 +66,8 @@ async function* yieldNotice(
 
 /**
  * Yield `started`, run the compaction, yield exactly one `ended`. A throw from
- * `compact()` is announced as `failed` and then rethrown unchanged.
+ * `compact()` is announced as `failed` and then rethrown unchanged. Why a pass
+ * did not summarize goes to the debug log, except when the user cancelled it.
  *
  * Contract: this does not report interrupts. The pass runs at the head of the
  * next send's stream, so the caller must take them from the coordinator
@@ -80,13 +89,16 @@ export async function* runAnnouncedCompaction(
   try {
     result = await deps.compact();
   } catch (err) {
-    yield* yieldNotice(deps, {
-      phase: 'ended', trigger, elapsedMs: elapsed(), outcome: 'failed', reason: errorMessage(err),
-    });
+    const reason = truncate(errorMessage(err), MAX_REASON_CHARS);
+    debugLog(`[auto-compact] skipped: ${reason}`);
+    yield* yieldNotice(deps, { phase: 'ended', trigger, elapsedMs: elapsed(), outcome: 'failed', reason });
     throw err;
   }
   const ended = classifyCompactionResult(result, trigger, elapsed());
+  if (ended.reason !== undefined) ended.reason = truncate(ended.reason, MAX_REASON_CHARS);
   deps.onResult(result);
+  const skipReason = ended.reason ?? (result.compacted ? undefined : result.reason);
+  if (skipReason && skipReason !== 'aborted') debugLog(`[auto-compact] skipped: ${skipReason}`);
   yield* yieldNotice(deps, ended);
   return result;
 }
