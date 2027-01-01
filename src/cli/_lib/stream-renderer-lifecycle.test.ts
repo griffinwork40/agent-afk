@@ -252,3 +252,29 @@ describe('registerOverlaySlots — child banner without a parent progress row', 
     expect(captured.at(-1)).toBe('');
   });
 });
+
+describe('registerOverlaySlots — live Ctrl+B hint', () => {
+  it('re-reads getBackgroundHint on each recompose (appears and hides)', () => {
+    const captured: string[] = [];
+    const composer = new OverlayComposer({ setOverlay: (t) => captured.push(t) }, ['progress-banner']);
+    let hint: string | undefined = 'ctrl+b to background compose';
+    registerOverlaySlots(composer, {
+      stageTracker: undefined,
+      thinkingMode: 'summary',
+      thinkingLane: new ThinkingLane(),
+      streamingMarkdownRef: { current: null },
+      toolLane: { hasPending: () => false, getOverlay: () => '' },
+      lastProgressByTask: new Map([['t', { taskId: 't', description: 'W', totalTokens: 0, toolUses: 0, durationMs: 0 }]]),
+      getInterrupting: () => false,
+      getSoftStopping: () => false,
+      getBackgroundHint: () => hint,
+    } as unknown as Parameters<typeof registerOverlaySlots>[1]);
+    composer.invalidate();
+    composer.flush();
+    expect(stripAnsi(captured.at(-1) ?? '')).toContain('ctrl+b to background compose');
+    hint = undefined;
+    composer.markDirty('progress-banner');
+    composer.flush();
+    expect(stripAnsi(captured.at(-1) ?? '')).not.toContain('ctrl+b');
+  });
+});

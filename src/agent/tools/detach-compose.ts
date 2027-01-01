@@ -113,7 +113,7 @@ export function applyComposeDetach(
   onDetach: (token: DetachToken, label: string) => void,
 ): DetachToken {
   const label = composeDetachLabel(nodeIds);
-  const token = registry.register(toolUseId);
+  const token = registry.register(toolUseId, 'compose');
   // Ordered-operation constraint: the 'abort' listener must be installed
   // BEFORE control returns to the caller so no microtask tick between
   // register() and addEventListener can lose a detachAll() that fires

@@ -246,6 +246,22 @@ export class SubagentExecutor implements SubagentControl {
     return handles.length;
   }
 
+  listPromotableForeground(): string[] {
+    if (!this.supportsBackgroundJobs()) return [];
+    // Map insertion order is registration order → oldest first. Fired
+    // (claimed) triggers are excluded so a repeat press never targets them.
+    return [...this.promotionTriggers].filter(([, t]) => t.fired !== true).map(([id]) => id);
+  }
+
+  async promoteForeground(id: string, queuedNote?: QueuedNoteClaim): Promise<PromotedSubagentInfo | null> {
+    // Re-check identity + eligibility at dispatch: a completed (removed) or
+    // already-claimed trigger is skipped — never falls through to a sibling.
+    const trigger = this.supportsBackgroundJobs() ? this.promotionTriggers.get(id) : undefined;
+    if (trigger === undefined || trigger.fired === true) return null;
+    trigger.fire(queuedNote);
+    return trigger.ready;
+  }
+
   async promoteActiveForeground(queuedNote?: QueuedNoteClaim): Promise<PromotedSubagentInfo[]> {
     // Snapshot first: firing a trigger may settle and remove its entry from
     // the map (via execute()'s finally) while we iterate.

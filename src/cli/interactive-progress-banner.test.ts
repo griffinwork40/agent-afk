@@ -93,7 +93,9 @@ describe('interactive REPL — progress banner rendering', () => {
       toolUses: 0,
       durationMs: 0,
     });
-    expect(strip(lines[0]!)).toContain('esc to interrupt · ctrl+b to run in background');
+    // No live foreground target → no Ctrl+B hint (the shortcut would no-op).
+    expect(strip(lines[0]!)).toContain('esc to interrupt');
+    expect(strip(lines[0]!)).not.toContain('ctrl+b');
     expect(lines).toHaveLength(1);
   });
 
@@ -116,8 +118,8 @@ describe('interactive REPL — progress banner rendering', () => {
       totalTokens: 0,
       toolUses: 0,
       durationMs: 0,
-    });
-    expect(strip(lines[0]!)).toContain('esc to interrupt · ctrl+b to run in background');
+    }, undefined, undefined, false, undefined, 'ctrl+b to background agent');
+    expect(strip(lines[0]!)).toContain('esc to interrupt · ctrl+b to background agent');
   });
 
   it('hint trails all numeric stats', () => {

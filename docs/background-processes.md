@@ -74,7 +74,8 @@ output through a tool, where it is already framed as untrusted.
 ## Deferred
 
 Telegram (needs an idle-eviction exemption while jobs run), adopting
-Ctrl+B-detached bash calls (#2932), a crash-orphan sweep, `wait_for` yielding
+detached bash calls (#2932; Ctrl+B never targets Bash, only agents and
+Compose), a crash-orphan sweep, `wait_for` yielding
 when an owned job settles, child-owned jobs, output excerpts behind an
 untrusted-content wrapper, stdin/PTY. Design record:
 `.afk/plans/managed-background-processes.md` (local).

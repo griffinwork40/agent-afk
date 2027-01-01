@@ -338,6 +338,19 @@ export interface SubagentControl {
    */
   promoteActiveForeground(queuedNote?: QueuedNoteClaim): Promise<PromotedSubagentInfo[]>;
   /**
+   * Ids of promotable, not-yet-claimed foreground subagents, oldest
+   * registration first. Empty when no `BackgroundAgentRegistry` is wired. The
+   * Ctrl+B foreground resolver reads this to pick ONE target.
+   */
+  listPromotableForeground(): string[];
+  /**
+   * Targeted promotion of exactly one foreground subagent (Ctrl+B). Re-checks
+   * the id at dispatch: a completed or already-claimed target resolves `null`
+   * without touching siblings. `queuedNote` follows the same claim contract as
+   * {@link promoteActiveForeground}.
+   */
+  promoteForeground(id: string, queuedNote?: QueuedNoteClaim): Promise<PromotedSubagentInfo | null>;
+  /**
    * True iff at least one foreground subagent dispatched by this executor is
    * currently in flight. Unlike {@link hasPromotableForeground} this does NOT
    * require a `BackgroundAgentRegistry` — cancellation is always available. The

@@ -144,6 +144,8 @@ export interface OrchestratorCtx {
    * its ctx object per call and cannot hold the selection itself.
    */
   childActivity?: ChildActivityTracker;
+  /** Live Ctrl+B hint (foreground resolver); `undefined` hides it. */
+  getBackgroundHint?: () => string | undefined;
 }
 
 /**
@@ -361,17 +363,18 @@ export function setComposedOverlay(ctx: OrchestratorCtx): void {
   // tail when a wide fan-out is in flight. Counts only when sources is present
   // (single-stream sessions return 0, so no badge appears).
   const runningCount = countRunningChildren(ctx.sources);
+  const bgHint = ctx.getBackgroundHint?.();
   for (const progress of ctx.lastProgressByTask.values()) {
     const event = childBanner
       ? { ...progress, ...childBanner.stats, lastToolName: undefined }
       : progress;
-    bannerLines.push(...formatProgressBanner(event, undefined, activity, undefined, runningCount));
+    bannerLines.push(...formatProgressBanner(event, undefined, activity, undefined, runningCount, bgHint));
   }
   // A live child with no parent progress row to carry it — see childBannerEvent
   // for why lastProgressByTask is empty for a first-round foreground dispatch.
   if (childBanner && bannerLines.length === 0) {
     bannerLines.push(
-      ...formatProgressBanner(childBannerEvent(childBanner.stats), undefined, activity, undefined, runningCount),
+      ...formatProgressBanner(childBannerEvent(childBanner.stats), undefined, activity, undefined, runningCount, bgHint),
     );
   }
   if (bannerLines.length > 0) parts.push(bannerLines.join('\n'));

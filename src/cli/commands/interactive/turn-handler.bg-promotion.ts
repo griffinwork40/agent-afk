@@ -1,25 +1,21 @@
 /**
  * Ctrl+B background-promotion handlers for the interactive turn.
  *
- * Ctrl+B dispatch order (#2542):
- *   1. Subagent (existing) — if a promotable foreground subagent is running,
- *      detach it into a /bgsub job. The main turn keeps streaming.
- *   2. Detachable tool (new) — if no subagent is promotable but a bash or
- *      compose call has registered with the DetachableToolRegistry,
- *      fire `detachAll()` to free the model's turn while the process continues.
- *   3. No-op — if neither is available, Ctrl+B does nothing.
+ * One press moves ONE logical unit, chosen by the foreground resolver
+ * (`foreground-target.ts`): agent before Compose, oldest registration within a
+ * kind. Compose is one DAG — its nodes are never promoted independently. Bash
+ * and all other tools are ineligible (explicit `run_in_background` Bash is the
+ * sanctioned way to background a shell command). No eligible target → no-op.
  *
- * Whole-turn backgrounding is deliberately NOT implemented here (no third step).
- * The subagent promotion path in step 1 is the only mechanism that moves a
- * running turn's future results into the background; detaching a bash call
- * in step 2 only frees the immediate tool-call await and delivers the result
- * out-of-band when the process finishes.
+ * The bulk `promoteActiveForeground()` / `detachAll()` primitives are kept for
+ * their own contracts but are deliberately NOT used by the shortcut.
  *
  * @module cli/commands/interactive/turn-handler.bg-promotion
  */
 
 import type { TurnHandles, CompletionWriter } from './shared.js';
-import { promoteWithQueuedFlush, previewOneLine, type QueuedFlushCompositor } from './queued-flush.js';
+import { promoteWithQueuedFlush, previewOneLine, type QueuedFlushCompositor, type QueuedFlushControl } from './queued-flush.js';
+import { resolveForegroundTarget, type ForegroundAgentSource, type ForegroundTargetSources } from './foreground-target.js';
 import { palette } from '../../palette.js';
 
 export interface SubagentPromotionContext {
@@ -28,22 +24,37 @@ export interface SubagentPromotionContext {
   completionWriter: CompletionWriter | undefined;
 }
 
+/** Resolver sources for this turn's handles (shared by Ctrl+B and the hint). */
+export function foregroundSources(h: TurnHandles): ForegroundTargetSources {
+  return { subagentControl: h.subagentControl, detachRegistry: h.detachRegistry };
+}
+
+/** Adapt a single targeted promotion onto the queued-flush claim/drain path. */
+function singleTargetControl(src: ForegroundAgentSource, id: string): QueuedFlushControl {
+  return {
+    hasPromotableForeground: () => true,
+    promoteActiveForeground: async (note) => {
+      const job = await src.promoteForeground(id, note);
+      return job === null ? [] : [job];
+    },
+  };
+}
+
 /**
- * Creates the per-turn Ctrl+B handler.
- *
- * Implements the three-step dispatch order documented in the module header.
- * Returns a zero-argument function suitable for wiring into the compositor's
- * `onBackground` slot.
+ * Creates the per-turn Ctrl+B handler. Returns a zero-argument function
+ * suitable for wiring into the compositor's `onBackground` slot.
  */
 export function makeHandleBackgroundKey(ctx: SubagentPromotionContext): () => void {
   return (): void => {
     const { h, borrowedCompositor, completionWriter } = ctx;
     const write = (completionWriter ?? { fn: console.log }).fn;
+    const target = resolveForegroundTarget(foregroundSources(h));
+    if (target === undefined) return;
 
-    // Step 1: Subagent promotion (existing path).
-    const control = h.subagentControl;
-    if (control?.hasPromotableForeground()) {
-      void promoteWithQueuedFlush(control, borrowedCompositor, h.onQueuedUserMessage)
+    if (target.kind === 'agent' && h.subagentControl) {
+      // Retains the queued-message claim → confirm → drain path. Success is
+      // announced only for a job the registry actually adopted.
+      void promoteWithQueuedFlush(singleTargetControl(h.subagentControl, target.id), borrowedCompositor, h.onQueuedUserMessage)
         .then(({ jobs, flushedText, flushedPreview }) => {
           for (const job of jobs) { write(palette.dim(`  → subagent backgrounded as ${job.jobId}: ${job.label}`)); }
           if (jobs.some((j) => j.sharesWorktree)) write(palette.warning('⚠ Background child is writing to your worktree — edits may conflict until it finishes'));
@@ -55,15 +66,9 @@ export function makeHandleBackgroundKey(ctx: SubagentPromotionContext): () => vo
       return;
     }
 
-    // Step 2: Detachable tool call (new — #2542, bash + compose).
-    const detachReg = h.detachRegistry;
-    if (detachReg?.hasDetachable()) {
-      detachReg.detachAll();
-      write(palette.dim('  → tool detached; result will be delivered with the next user message'));
-      return;
+    if (target.kind === 'compose' && h.detachRegistry?.detach(target.id, 'compose') === true) {
+      write(palette.dim('  → compose detached; result will be delivered with the next user message'));
     }
-
-    // Step 3: No-op (nothing to detach).
   };
 }
 

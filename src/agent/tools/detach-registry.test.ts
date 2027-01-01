@@ -254,4 +254,38 @@ describe('DetachableToolRegistry', () => {
       expect(aborted).toEqual(['call-2']);
     });
   });
+
+  describe('targeted detach (Ctrl+B foreground target)', () => {
+    it('lists running tokens of a kind, oldest first, excluding Bash', () => {
+      const registry = new DetachableToolRegistry();
+      registry.register('bash-1', 'bash');
+      registry.register('compose-1', 'compose');
+      registry.register('compose-2', 'compose');
+      expect(registry.listRunningOfKind('compose')).toEqual(['compose-1', 'compose-2']);
+      expect(registry.listRunningOfKind('bash')).toEqual(['bash-1']);
+    });
+
+    it('detaches only the named token, rechecking kind and liveness', () => {
+      const registry = new DetachableToolRegistry();
+      const bash = registry.register('bash-1', 'bash');
+      const c1 = registry.register('compose-1', 'compose');
+      const c2 = registry.register('compose-2', 'compose');
+      c1.detachSignal.addEventListener('abort', () => c1.notifyDetached());
+      expect(registry.detach('bash-1', 'compose')).toBe(false);
+      expect(bash.detachSignal.aborted).toBe(false);
+      expect(registry.detach('compose-1', 'compose')).toBe(true);
+      expect(c2.detachSignal.aborted).toBe(false);
+      // Already detached / unknown / completed → false, no sibling touched.
+      expect(registry.detach('compose-1', 'compose')).toBe(false);
+      registry.deregister('compose-2');
+      expect(registry.detach('compose-2', 'compose')).toBe(false);
+      expect(registry.listRunningOfKind('compose')).toEqual([]);
+    });
+
+    it('returns false when the handler did not actually transition to detached', () => {
+      const registry = new DetachableToolRegistry();
+      registry.register('compose-1', 'compose'); // no listener → never notifyDetached
+      expect(registry.detach('compose-1', 'compose')).toBe(false);
+    });
+  });
 });

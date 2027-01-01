@@ -1,6 +1,8 @@
 # Detach Contract: Ctrl+B Backgrounding for In-Flight Tool Calls
 
-**Status:** First slice (bash only). Compose is a follow-up tracked in #2542.
+**Status:** Compose is the only Ctrl+B detach target. Bash stays registered
+for the bulk `detachAll()` contract but is never selected by the shortcut
+(explicit `run_in_background` is the way to background a shell command).
 
 ## Problem
 
@@ -26,24 +28,42 @@ A tool handler that opts in to the detach contract:
 4. When the process eventually finishes, the handler calls `token.deliver()` with
    the real result, which the REPL injects into the next user turn.
 
-### Ctrl+B Dispatch Order
+### Ctrl+B foreground target
 
-When Ctrl+B fires during a streaming turn, the keyboard handler applies this
-ordered dispatch:
+One press moves **one** logical unit. The resolver
+(`src/cli/commands/interactive/foreground-target.ts`) re-reads the two existing
+owners on every press and every banner repaint. It adds no registry of its own.
 
-1. **Subagent promotion** (existing): If a foreground subagent dispatched by this
-   turn is running and promotable (a `BackgroundAgentRegistry` is wired),
-   detach it via `promoteActiveForeground()`. The main turn keeps streaming.
-2. **Detachable tool** (new, #2542): If no subagent is promotable but a bash
-   call has registered with the `DetachableToolRegistry`, call `detachAll()` to
-   free the model's turn while the process continues running.
-3. **No-op**: If neither is available, Ctrl+B does nothing (no whole-turn detach).
+1. **Focused id**: when the terminal supplies one and it is eligible, it wins.
+2. **Agent**: otherwise the oldest promotable, unclaimed foreground subagent
+   (`SubagentControl.listPromotableForeground()`), promoted alone with
+   `promoteForeground(id, queuedNote)`. The queued-message claim, confirm and
+   drain path (`queued-flush.ts`) is unchanged.
+3. **Compose**: otherwise the oldest running Compose call
+   (`listRunningOfKind('compose')`), detached alone with
+   `detach(id, 'compose')`. A Compose call is one DAG and one token. Its nodes
+   are never targeted individually.
+4. **Nothing eligible** (including Bash-only): Ctrl+B does nothing and the
+   progress banner shows no Ctrl+B hint.
+
+Both owners recheck identity, kind and liveness when the press is handled. A
+target that completed, was already claimed or was already detached is skipped
+and the press does not move on to a sibling. Success is announced only after the
+owner confirms the transition. The bulk `promoteActiveForeground()` and
+`detachAll()` primitives remain for their own contracts. The shortcut does not
+use them.
+
+The live banner hint (`ctrl+b to background agent` / `ctrl+b to background
+compose`) comes from the same resolver. It is passed to the renderer as
+`StreamRendererOptions.backgroundHint` and re-polled on the 80 ms tick. Compose-only
+sessions without subagent control still get the shortcut and the hint.
 
 ### Invariants
 
-**Invariant:D1 (Parallel-batch semantics):** When a Ctrl+B keypress lands while
-`N > 1` detachable tool calls are running concurrently within one batch, ALL of
-them are detached in the same `detachAll()` pass. Each detached token carries its
+**Invariant:D1 (Parallel-batch semantics, bulk API only):** When `detachAll()`
+is called while `N > 1` detachable tool calls are running concurrently within
+one batch, ALL of them are detached in the same pass. Ctrl+B no longer calls
+`detachAll()`. It detaches one Compose token per press (see above). Each detached token carries its
 own independent delivery channel; results arrive individually. No partial-batch
 detach: a token that settled before `detachAll()` reaches it has already
 deregistered itself and is simply skipped.
@@ -96,14 +116,12 @@ mid-turn (the provider consumes one input-stream message per turn).
 | `src/agent/tools/handlers/bash.ts` | Wires `wireBashDetach` when `context.detachRegistry` is present |
 | `src/agent/tools/dispatcher.ts` | Reads `detachRegistry` from options; injects it via `callHandlerContext` for `DETACHABLE_TOOLS` |
 | `src/cli/commands/interactive/shared.ts` | Added `detachRegistry?: DetachableToolRegistry` to `TurnHandles` |
-| `src/cli/commands/interactive/turn-handler.bg-promotion.ts` | Implements three-step Ctrl+B dispatch; step 2 calls `detachAll()` |
+| `src/agent/tools/detach-compose.ts` | Registers each Compose DAG as one `'compose'` token |
+| `src/cli/commands/interactive/foreground-target.ts` | Single-target resolver + banner hint (agent, then Compose; Bash ineligible) |
+| `src/cli/commands/interactive/turn-handler.bg-promotion.ts` | Ctrl+B handler: targeted `promoteForeground` / `detach(id, 'compose')` |
 
 ## Deferred Scope
 
-- **compose detach**: The `compose` tool should support the same contract. The
-  registry design is generic (`DETACHABLE_TOOLS` is a `Set<string>`); adding
-  `'compose'` requires wiring the detach signal into the compose executor's
-  per-node loop. Tracked in #2542.
 - **BgResultNotifier wiring**: The `settled` event on `DetachableToolRegistry`
   needs a notifier (analogous to `BgResultNotifier`) wired at bootstrap to inject
   detached bash results into the next turn's model context. The registry emits
@@ -120,6 +138,7 @@ mid-turn (the provider consumes one input-stream message per turn).
 
 ```bash
 pnpm test src/agent/tools/detach-registry.test.ts
+pnpm test src/cli/commands/interactive/foreground-target.test.ts
 pnpm test src/agent/tools/handlers/bash.detach.test.ts
 pnpm test src/agent/tools/user-yield.test.ts
 pnpm test src/cli/commands/interactive/queued-flush.test.ts

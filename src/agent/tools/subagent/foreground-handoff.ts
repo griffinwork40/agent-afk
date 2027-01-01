@@ -128,7 +128,16 @@ export function prepareForegroundRun(args: RunForegroundArgs) {
   const jobReady = new Promise<PromotedSubagentInfo | null>((resolve) => {
     resolveJob = resolve;
   });
-  promotionTriggers.set(handle.id, { fire: firePromotion, ready: jobReady });
+  const trigger = {
+    fired: false,
+    fire: (queuedNote?: QueuedNoteClaim) => {
+      if (trigger.fired) return; // one claim per trigger; later fires are no-ops
+      trigger.fired = true;
+      firePromotion(queuedNote);
+    },
+    ready: jobReady,
+  };
+  promotionTriggers.set(handle.id, trigger);
   // Registry-independent cancel handle (soft-stop path). Removed in the same
   // finally as the promotion trigger below.
   activeForegroundHandles.set(handle.id, handle);

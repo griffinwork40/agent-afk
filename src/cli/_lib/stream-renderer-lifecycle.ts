@@ -119,6 +119,11 @@ export function registerOverlaySlots(
      * repaint. See stream-renderer's `setSoftStopping`.
      */
     getSoftStopping: () => boolean;
+    /**
+     * Live Ctrl+B hint from the foreground resolver, re-read on every repaint
+     * (`undefined` hides it — no eligible agent/Compose target is live).
+     */
+    getBackgroundHint?: () => string | undefined;
   },
 ): void {
   // Register overlay slots (thinking-live, markdown-pending, tool-lane,
@@ -196,11 +201,12 @@ export function registerOverlaySlots(
       const childBanner = modelActivity ? undefined : deriveChildBanner(ctx);
       const activity = modelActivity ?? childBanner?.activity;
       const runningCount = countRunningChildren(ctx.sources);
+      const bgHint = ctx.getBackgroundHint?.();
       for (const progress of ctx.lastProgressByTask.values()) {
         const event = childBanner
           ? { ...progress, ...childBanner.stats, lastToolName: undefined }
           : progress;
-        bannerLines.push(...formatProgressBanner(event, undefined, activity, stopping, runningCount));
+        bannerLines.push(...formatProgressBanner(event, undefined, activity, stopping, runningCount, bgHint));
       }
       // ESC soft-stop must give visible feedback even on a text-only turn that
       // never emitted a `progress` event (lastProgressByTask empty). Synthesize
@@ -221,6 +227,7 @@ export function registerOverlaySlots(
             undefined,
             true,
             runningCount,
+            bgHint,
           ),
         );
       }
@@ -236,6 +243,7 @@ export function registerOverlaySlots(
             activity,
             stopping,
             runningCount,
+            bgHint,
           ),
         );
       }
@@ -255,6 +263,7 @@ export function registerOverlaySlots(
               undefined,
               stopping,
               runningCount,
+              bgHint,
             ),
           );
         }
