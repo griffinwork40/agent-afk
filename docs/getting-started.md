@@ -7,10 +7,11 @@
 ## 1. Install
 
 ```bash
-npm install -g agent-afk
+curl -fsSL https://agentafk.com/install.sh | bash   # macOS and Linux
+npm install -g agent-afk                            # Windows, or your own Node.js
 ```
 
-**Node 22.22.2+, 24.15.0+, or 26+** required. (23.x and 25.x are excluded.)
+The npm route requires **Node 22.22.2+, 24.15.0+, or 26+**. (23.x and 25.x are excluded.)
 
 Want to try it before installing globally?
 

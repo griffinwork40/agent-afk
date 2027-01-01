@@ -8,6 +8,7 @@ import { palette } from './palette.js';
 import { env } from '../config/env.js';
 import { writeJsonFile } from '../utils/json-file.js';
 import { resolveNpmCli } from '../utils/npm-cli.js';
+import { standaloneNpmPrefixArgs } from '../utils/standalone-install.js';
 import { debugLog } from '../utils/debug.js';
 // isNewerVersion is imported for internal use and re-exported so callers that
 // already import it from this module do not need to change their import path.
@@ -378,7 +379,7 @@ export function triggerAutoUpdate(latestVersion: string): void {
     // I3: windowsHide suppresses the console flash on Windows.
     const child = spawn(
       process.execPath,
-      [npmCli, 'install', '-g', '--allow-scripts=agent-afk', `agent-afk@${latestVersion}`],
+      [npmCli, 'install', '-g', ...standaloneNpmPrefixArgs(), '--allow-scripts=agent-afk', `agent-afk@${latestVersion}`],
       { detached: true, stdio: 'ignore', windowsHide: true },
     );
     child.unref();

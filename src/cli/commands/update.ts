@@ -1,6 +1,7 @@
 import { spawn } from 'child_process';
 import { Command } from 'commander';
 import { resolveNpmCli } from '../../utils/npm-cli.js';
+import { standaloneNpmPrefixArgs } from '../../utils/standalone-install.js';
 import { palette } from '../palette.js';
 import { getVersion } from '../version.js';
 import {
@@ -121,7 +122,7 @@ function runNpmInstall(version: string, npmCli: string, restart: boolean): Promi
     // --ignore-scripts prevents postinstall restarts even for older pinned
     // releases that cannot honor a newly introduced AFK suppression variable.
     // Normal installs keep npm >=11.19's explicit lifecycle allowlist.
-    const args = [npmCli, 'install', '-g', '--allow-scripts=agent-afk'];
+    const args = [npmCli, 'install', '-g', ...standaloneNpmPrefixArgs(), '--allow-scripts=agent-afk'];
     if (!restart) args.push('--ignore-scripts');
     args.push(`agent-afk@${version}`);
     console.log(palette.dim(`  ${process.execPath} ${args.join(' ')}`));

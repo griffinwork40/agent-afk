@@ -3,7 +3,7 @@ title: "Get started with afk"
 description: "Install afk, authenticate with a model provider, and start a useful session in your project."
 ---
 
-Use this path to ask afk a useful question about a project without changing files. You need a supported Node.js version, npm, and access to a model provider. This example uses an Anthropic API key or an existing Claude credential.
+Use this path to ask afk a useful question about a project without changing files. You need access to a model provider. This example uses an Anthropic API key or an existing Claude credential.
 
 Never used a terminal? Follow [Start from zero](/terminal-basics) first.
 
@@ -11,15 +11,15 @@ Never used a terminal? Follow [Start from zero](/terminal-basics) first.
 <Step>
 ### Install
 
-Check Node.js, then install the package:
+On macOS or Linux, run:
 
 ```bash
-node --version
-npm install -g agent-afk
-afk --version
+curl -fsSL https://agentafk.com/install.sh | bash
 ```
 
-Supported Node.js versions are `^22.22.2 || ^24.15.0 || >=26.0.0`. For platform details and shell setup, see [Installation](/installation).
+Open a new terminal if the installer asks you to, then check it with `afk --version`.
+
+On Windows, or if you manage your own Node.js, use `npm install -g agent-afk` instead. See [Installation](/installation) for supported Node.js versions and platform details.
 </Step>
 
 <Step>
