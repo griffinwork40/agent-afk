@@ -273,11 +273,13 @@ export async function spawnDaemonSession(taskId: string, options: DaemonSpawnOpt
     // scheduler installs the handler under (see `elicitationKey` above).
     elicitationKey: sessionId,
   };
+  let sessionBuilt = false;
   try {
     const traceOwner = options.sessionConfig?.traceWriter === undefined ? hookTraceWriter : undefined;
     const session = options.sessionFactory
       ? options.sessionFactory(config, traceOwner)
       : new AgentSession(injectGoalPrompt(injectCompanionPrimer(injectProjectRecall(injectEpisodeRecall(injectHotMemory(config), undefined, undefined, memoryStore), undefined, undefined, memoryStore))), traceOwner);
+    sessionBuilt = true;
     // Wire session-layer Stop dispatch for the daemon surface. Daemon/cron tasks
     // are one-shot: there is no next user turn for injectContext delivery.
     // `getHasNextTurn: () => false` causes the session layer to drop injectContext
@@ -313,6 +315,11 @@ export async function spawnDaemonSession(taskId: string, options: DaemonSpawnOpt
     // fromConfig catch above) so they are not orphaned.
     memoryStore.close();
     stateStore.close();
+    // No session was built, so nothing will ever seal this tick's trace
+    // writer. Close it so a spawn that fails on every tick (e.g. a bad
+    // AFK_FRAMEWORK_PROMPT_FILE) does not leak one open trace handle per tick.
+    // Once a session exists it owns the writer, and this path leaves it alone.
+    if (!sessionBuilt) await trace?.writer.close().catch(() => undefined);
     throw err;
   }
 }

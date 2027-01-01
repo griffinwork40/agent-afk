@@ -52,6 +52,26 @@ Name the working directory, verification command, forbidden effects, and complet
 </Step>
 </Steps>
 
+## Standing instructions
+
+A scheduled agent task gets the same instructions as an interactive session: the framework prompt, then your operator instructions.
+
+| Source | Applies to |
+| --- | --- |
+| `$AFK_HOME/AFK.md` (user scope) | Every task. |
+| `AFK.md` in the task's working directory | That task only. The working directory is the task's `cwd`, else `AFK_DAEMON_CWD`. |
+| `systemPrompt` in the user `afk.config.json` | Every task, except one that runs in the directory the daemon was started from when that directory has its own `afk.config.json`. Outranks `AFK.md`. |
+| `systemPrompt` in an `afk.config.json` in the directory the daemon was started from | Only tasks that run in that directory. |
+| `AFK_SYSTEM_PROMPT` | Every task, including when it comes from a `.env` in the directory the daemon was started from. Outranks the rest. |
+
+A task pinned to one repository never picks up another repository's `AFK.md`, and never the one in the directory the daemon was started from. `AFK.md` is read again for each run, so an edit takes effect on the next run without a restart. `afk.config.json` and environment values are read once at startup, like the daemon's other settings.
+
+These are instructions to the model, not a permission boundary. Keep a rule such as "never push" in `AFK.md`, and still state forbidden effects in the task prompt.
+
+The `AFK.md` in a task's working directory is loaded without an opt-in, as it is when you run `afk` in that directory. The task then acts with permissions bypassed, so pin tasks only to directories whose `AFK.md` you trust, and keep trusting: the file is re-read on every run, so anyone who can change it in that checkout (a merged pull request, a `git pull` inside the task) changes what the next run is told.
+
+The added instructions are about 6,000 input tokens per task before your own `AFK.md`. Providers that cache prompts reuse most of that between runs.
+
 ## Daemon permissions
 
 The daemon runs scheduled tasks in `bypassPermissions`. There is no high-risk gate or phone approval step: unconditional blocking hooks (such as the hooks that block `git reset --hard`, `git push --force`, `git clean -f`, and npm/pnpm publish) are the only pre-execution refusals. Many destructive shell patterns are observe-tier: they are recorded in the trace but not blocked. Write a clear task boundary and verification step into the task prompt rather than relying on the daemon to refuse harmful commands at runtime. See [Safety](/concepts/safety) for which patterns block and which observe.

@@ -1,9 +1,13 @@
-import { readFileSync, existsSync } from 'fs';
+import { readFileSync, existsSync, realpathSync } from 'fs';
 import { dirname, isAbsolute, resolve } from 'path';
 import { fileURLToPath } from 'url';
 
 import { env } from '../config/env.js';
 import { loadConfig } from './config.js';
+import { resetAfkMdCache } from './config/afk-md-tier.js';
+import { loadEnvConfig } from './config/env-tier.js';
+import { loadJsonConfig, loadJsonConfigOutsideProject } from './config/json-tier.js';
+import { resolveSystemPromptTier } from './config/system-prompt-tier.js';
 import { errorMessage } from '../utils/errors.js';
 
 /**
@@ -152,11 +156,25 @@ export function composeSystemPrompt(
  * `agent` executor so unnamed subagents, which do NOT receive the composed
  * `prompt`, still carry the operator's instructions (#3324).
  */
-export function resolveBaseSystemPrompt(cwd: string = process.cwd()): { prompt: string | undefined; source: string; overlay?: string } {
+export function resolveBaseSystemPrompt(cwd: string = process.cwd()): BaseSystemPrompt {
   const framework = loadSystemPrompt();
   const cfg = loadConfig(undefined, cwd);
-  const overlay = cfg.systemPrompt;
-  const overlaySource = cfg.systemPromptSource;
+  return layerBaseSystemPrompt(framework, cfg.systemPrompt, cfg.systemPromptSource);
+}
+
+/** The composed prompt, its layered provenance string, and the bare overlay. */
+export interface BaseSystemPrompt { prompt: string | undefined; source: string; overlay?: string }
+
+/**
+ * Layer a framework base and an operator overlay into a {@link BaseSystemPrompt}.
+ * Pure: the shared core of {@link resolveBaseSystemPrompt} and
+ * {@link resolveTaskSystemPrompt}, so both report provenance the same way.
+ */
+function layerBaseSystemPrompt(
+  framework: string | undefined,
+  overlay: string | undefined,
+  overlaySource: string | undefined,
+): BaseSystemPrompt {
   const hasFw = framework !== undefined && framework.trim().length > 0;
   const hasOv = overlay !== undefined && overlay.trim().length > 0;
   let source: string;
@@ -165,4 +183,74 @@ export function resolveBaseSystemPrompt(cwd: string = process.cwd()): { prompt: 
   else if (hasOv) source = overlaySource ?? 'unknown';
   else source = 'none';
   return { prompt: composeSystemPrompt(framework, overlay), source, ...(hasOv ? { overlay } : {}) };
+}
+
+/**
+ * Contract: resolve the base system prompt for ONE task of a long-lived,
+ * multi-project process (the daemon). Same layering and provenance as
+ * {@link resolveBaseSystemPrompt}, and the same overlay tier order, with the
+ * differences a process serving many directories needs:
+ *
+ * Invariant (project scope): project-scope sources apply only to a task that
+ * runs in that project. `<taskCwd>/AFK.md` is the project AFK.md. A
+ * project-tier `afk.config.json` sits in the directory the process was STARTED
+ * in, so it governs only a task running in that same directory. For a task
+ * anywhere else the walk restarts at the user tier
+ * (`loadJsonConfigOutsideProject()`): config selection is file-level, so the
+ * project file would otherwise hide the operator's user-level `systemPrompt`
+ * from every task. `AFK_SYSTEM_PROMPT` is process-wide and applies to every
+ * task.
+ *
+ * Invariant (tier order): `AFK_SYSTEM_PROMPT` wins over `afk.config.json`, in
+ * text as well as in the provenance string. `loadConfig()` merges JSON over
+ * env, so when both are set it sends the JSON text while reporting the env
+ * source. That mismatch is not reproduced here: an unattended task must act on
+ * the instructions its provenance names.
+ *
+ * Invariant (freshness): the AFK.md memo is cleared first. It is otherwise
+ * process-lifetime, so a process that runs for days would never see an edit.
+ * Env and the winning JSON config stay memoized, like every other config key
+ * the process read at startup.
+ *
+ * Contract (no routing side effects): unlike `loadConfig()`, this installs no
+ * model-slot bindings and validates no model. Resolving a task's instructions
+ * must not be able to change routing or fail an otherwise healthy task.
+ *
+ * Fail-closed like {@link loadSystemPrompt}: a bad `AFK_FRAMEWORK_PROMPT_FILE`
+ * throws.
+ */
+export function resolveTaskSystemPrompt(taskCwd: string = process.cwd()): BaseSystemPrompt {
+  const framework = loadSystemPrompt();
+  resetAfkMdCache();
+  const envSystemPrompt = loadEnvConfig().systemPrompt;
+  const winner = loadJsonConfig();
+  const ownedByAnotherProject =
+    winner.tier === 'project' &&
+    winner.sourcePath !== undefined &&
+    !isSameDirectory(taskCwd, dirname(winner.sourcePath));
+  const json = ownedByAnotherProject ? loadJsonConfigOutsideProject() : winner;
+  const tier = resolveSystemPromptTier({
+    envSystemPrompt,
+    jsonSystemPrompt: json.config.systemPrompt,
+    jsonSourcePath: json.sourcePath,
+    mergedSystemPrompt: envSystemPrompt ?? json.config.systemPrompt,
+    cwd: taskCwd,
+  });
+  return layerBaseSystemPrompt(framework, tier.systemPrompt, tier.systemPromptSource);
+}
+
+/**
+ * True when two paths name the same directory, through symlinks and
+ * case-insensitive spellings too. Any failure reads as "different": the caller
+ * then withholds a project-scope source, which is the safe direction.
+ */
+function isSameDirectory(a: string, b: string): boolean {
+  const left = resolve(a);
+  const right = resolve(b);
+  if (left === right) return true;
+  try {
+    return realpathSync.native(left) === realpathSync.native(right);
+  } catch {
+    return false;
+  }
 }

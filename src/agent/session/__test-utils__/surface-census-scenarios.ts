@@ -9,7 +9,7 @@ const modules: Record<Surface, string[]> = {
   REPL: ['bootstrap-infra', 'bootstrap-session-builder', 'bootstrap-hooks', 'bootstrap-mcp', 'bootstrap-providers']
     .map((s) => `${repl}${s}.ts`),
   chat: [`${cli}chat.session-setup.ts`, `${cli}chat.mcp-setup.ts`],
-  daemon: [`${cli}daemon-session-factory.ts`, 'agent/daemon/session-spawn.ts'],
+  daemon: [`${cli}daemon-session-factory.ts`, `${cli}daemon-session-prompt.ts`, 'agent/daemon/session-spawn.ts'],
   Telegram: ['create-session', 'session-anthropic', 'session-openai', 'session-xai', 'session-builder',
     'session-provider', 'session-lifecycle', 'construct-session', 'wire-telegram-executors', 'mcp-session', 'afk-hook-bundle']
     .map((s) => `telegram/${s}.ts`),
