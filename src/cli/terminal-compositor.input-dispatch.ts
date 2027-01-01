@@ -163,6 +163,8 @@ export interface KeyDispatchHost {
   readonly onOpenEditor?: () => void;
   readonly onOpenOutputViewer?: () => void;
   readonly onCycleDiffCap?: () => void;
+  /** Draft-emptied notification; see {@link TerminalCompositor.onInputCleared}. */
+  readonly onInputCleared?: () => void;
   readonly onSubmit?: (payload: SubmissionPayload) => void;
   /**
    * True while a CPR reply is in-flight (tmux EXPAND delta correction).
@@ -188,6 +190,7 @@ export interface KeyDispatchHost {
  */
 export function applyEdit(self: KeyDispatchHost, next: InputCoreState): boolean {
   if (next === self.input) return false;
+  const cleared = self.input.buffer.length > 0 && next.buffer.length === 0;
   self.input = next;
   // During a bracketed-paste burst, suppress per-character work —
   // a 10KB paste would otherwise trigger 10K log-update frames AND
@@ -210,6 +213,8 @@ export function applyEdit(self: KeyDispatchHost, next: InputCoreState): boolean 
   // synchronously above regardless, so a coalesced frame always renders the
   // latest buffer + dropdown state.
   self.scheduleRepaint();
+  // Last: the listener may resolve the pending read, so state must be settled.
+  if (cleared) self.onInputCleared?.();
   return true;
 }
 

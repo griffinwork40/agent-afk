@@ -116,6 +116,8 @@ export const SessionPhaseNameSchema = z.enum([
   // types.session-phase.ts for the full contract.
   'background_process_started',
   'background_process_settled',
+  // Held REPL auto-resume (#6080). Must mirror types.session-phase.ts.
+  'auto_resume_suppressed',
   // Compose node transport-failure recovery decision (dag-subagent.recovery.ts).
   // Must mirror the SessionPhaseName union in types.session-phase.ts;
   // session-phase.test.ts parity enforces it.
