@@ -208,6 +208,7 @@ export class MessageHandler {
       releaseClaim: (key) => this.releaseClaim(key),
       enqueuePhoto: (route, ctx2, content) => this.enqueuePhoto(route, ctx2, content),
       processOne: (route, ctx2, content) => this.processOne(route, ctx2, content),
+      drainQueue: (route) => this.drainQueue(route),
       MAX_QUEUE_DEPTH: MessageHandler.MAX_QUEUE_DEPTH,
       messageQueues: this.messageQueues as Map<string, unknown[]>,
     });
@@ -256,6 +257,14 @@ export class MessageHandler {
       if (session.state !== 'idle' || alreadyClaimed) {
         const depth = this.enqueueDocument(route, ctx, contentBlocks);
         if (depth !== false) await ctx.reply(formatQueued(depth));
+        // Stale-claim drain (#6144): the claim captured in `alreadyClaimed` may
+        // have been released while `handleDocumentMessage` was awaited. Re-check
+        // now: if the chat is no longer claimed the active turn's finally->drain
+        // will never fire for this item, so we must drain explicitly. Guard with
+        // `!this.isClaimed` to avoid double-drain when the claim is still live.
+        if (!this.isClaimed(key)) {
+          this.drainQueue(route).catch(err => this.log('Drain error:', err));
+        }
         return;
       }
       await this.processOne(route, ctx, contentBlocks);

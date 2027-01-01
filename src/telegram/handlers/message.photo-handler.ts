@@ -42,6 +42,7 @@ export interface PhotoHandlerContext {
   releaseClaim(key: string): void;
   enqueuePhoto(route: TelegramRoute, ctx: Context, content: ContentBlockParam[]): number | false;
   processOne(route: TelegramRoute, ctx: Context, content: ContentBlockParam[]): Promise<void>;
+  drainQueue(route: TelegramRoute): Promise<void>;
   MAX_QUEUE_DEPTH: number;
   messageQueues: Map<string, unknown[]>;
 }
@@ -186,6 +187,14 @@ export async function handlePhotoImpl(
     if (session.state !== 'idle' || alreadyClaimed) {
       const depth = hc.enqueuePhoto(route, ctx, contentBlocks);
       if (depth !== false) await ctx.reply(formatQueued(depth));
+      // Stale-claim drain (#6144): the claim captured in `alreadyClaimed` may
+      // have been released while the CDN download was awaited. Re-check now:
+      // if the chat is no longer claimed the active turn's finally->drain will
+      // never fire for this item, so drain explicitly. Guard with `!isClaimed`
+      // to avoid double-drain when the claim is still live.
+      if (!hc.isClaimed(routeKey(route))) {
+        hc.drainQueue(route).catch(err => log('Drain error:', err));
+      }
       return;
     }
 
