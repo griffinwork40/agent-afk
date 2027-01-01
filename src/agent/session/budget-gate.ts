@@ -42,8 +42,11 @@ function callSafely(callback: BudgetCallback | undefined, running: number, max: 
  * Returns the abort reason on a breach, otherwise undefined.
  *
  * Contract: on a breach the order is trace event, notification, abort. The
- * abort can close the stream at once, so anything after it may be lost. Going
- * straight past 100% produces no warning.
+ * abort can close the stream at once, so anything after it may be lost. The
+ * notification is started, not awaited. `stopped` is set before calling out, so
+ * a callback that re-enters the gate is not called again; the abort is outside
+ * that guard, so every breach aborts. Going straight past 100% produces no
+ * warning.
  *
  * @param runningCostUsd   Lifetime spend, including the cost that just landed.
  * @param lastTurnCostUsd  The cost that just landed (trace payload only).
@@ -64,8 +67,8 @@ export function checkBudget(
     if (!notices.stopped) {
       notices.stopped = true;
       trace('stop');
+      callSafely(gate.notifyBudgetAbort, runningCostUsd, maxBudgetUsd);
     }
-    callSafely(gate.notifyBudgetAbort, runningCostUsd, maxBudgetUsd);
     const reason = new BudgetExceededError(runningCostUsd, maxBudgetUsd);
     gate.abort(reason);
     return reason;

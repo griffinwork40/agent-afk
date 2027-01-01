@@ -43,12 +43,14 @@ budget over the session, rather than receiving a fresh allowance per message.
 ## Budget notifications
 
 Telegram sessions push a notice to the originating chat or topic when accounted
-spend reaches 80% of the dollar budget, and another just before the abort at
-100%. Spend is the session's own turns plus its subagents. It is checked when a
-root turn completes with a known cost and when a subagent succeeds; the cost of a
-failed or cancelled subagent is counted but waits for the next of those checks.
-Each notice is sent at most once per session, and spend that goes straight past
-100% sends only the second. A failed notification never blocks enforcement.
+spend reaches 80% of the dollar budget, and another at 100%. The 100% push is
+started before the abort, best effort: the abort does not wait for delivery, so
+the notice can arrive after the session has stopped, or not at all. Spend is the
+session's own turns plus its subagents. It is checked when a root turn completes
+with a known cost and when a subagent succeeds; the cost of a failed or
+cancelled subagent is counted but waits for the next of those checks. Each
+notice is sent at most once per session, and spend that goes straight past 100%
+sends only the second. A failed notification never blocks enforcement.
 
 Other surfaces, including daemon tasks, print the 80% warning to the console and
 send nothing at 100%.

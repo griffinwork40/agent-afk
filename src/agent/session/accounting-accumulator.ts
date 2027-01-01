@@ -63,7 +63,7 @@ export interface AccountingSnapshot {
 export interface BudgetNotices {
   /** The 80% warning has been sent and traced. */
   warned: boolean;
-  /** The 100% `stop` event has been traced. */
+  /** The 100% `stop` event has been traced and the notification attempted. */
   stopped: boolean;
 }
 

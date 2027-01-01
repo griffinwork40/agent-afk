@@ -8,6 +8,7 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { AgentSession } from './agent-session.js';
+import { checkBudget } from './budget-gate.js';
 import { createMockProvider } from '../__fixtures__/mock-provider.js';
 import { InMemoryTraceWriter } from '../trace/index.js';
 import { BudgetExceededError } from '../../utils/errors.js';
@@ -68,6 +69,36 @@ describe('subagent completion crossing maxBudgetUsd', () => {
 
     expect(notifyBudgetAbort).toHaveBeenCalledOnce();
     expect(session.abortSignal.reason).toBeInstanceOf(BudgetExceededError);
+  });
+});
+
+describe('a callback that re-enters the gate', () => {
+  it('is called once, and the session still aborts', async () => {
+    const traceWriter = new InMemoryTraceWriter();
+    const notifyBudgetAbort = vi.fn(() => {
+      // Bounded so the unguarded gate fails the assertion instead of overflowing.
+      if (notifyBudgetAbort.mock.calls.length < 3) session.recordSubagentCompletion(undefined, 0.1);
+    });
+    const session = await makeSession({ maxBudgetUsd: 1, notifyBudgetAbort, traceWriter });
+
+    session.recordSubagentCompletion(undefined, 1.5);
+
+    expect(notifyBudgetAbort).toHaveBeenCalledOnce();
+    expect(session.abortSignal.reason).toBeInstanceOf(BudgetExceededError);
+    expect(budgetSubKinds(traceWriter)).toEqual(['stop']);
+  });
+
+  it('a breach aborts even when the notification was already attempted', () => {
+    const notifyBudgetAbort = vi.fn();
+    const abort = vi.fn();
+    const breach = checkBudget({
+      maxBudgetUsd: 1, notices: { warned: true, stopped: true },
+      warnBudget: undefined, notifyBudgetAbort, abort, traceWriter: undefined,
+    }, 1.2, 0.2);
+
+    expect(breach).toBeInstanceOf(BudgetExceededError);
+    expect(abort).toHaveBeenCalledWith(breach);
+    expect(notifyBudgetAbort).not.toHaveBeenCalled();
   });
 });
 

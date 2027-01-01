@@ -10,6 +10,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { IAgentSession, Message, OutputEvent } from '../types.js';
 import { SubagentHandleImpl } from './handle.js';
+import { settleUnreportedBilling, type RunBillingContext } from './handle.billing.js';
+import { AgentSession } from '../session/agent-session.js';
+import { createMockProvider } from '../__fixtures__/mock-provider.js';
 import { AbortGraph } from '../abort-graph.js';
 import { InMemoryTraceWriter } from '../trace/writer.js';
 import { SubagentLifecyclePayloadSchema } from '../trace/events.js';
@@ -36,13 +39,14 @@ function mockSession(turns: OutputEvent[][]): IAgentSession {
 }
 
 /** A `done` event exactly as stream-consumer would build it for one OpenAI turn. */
-const openAIDone = (prompt: number, cached: number, completion: number): OutputEvent => ({
+const openAIDone = (prompt: number, cached: number, completion: number, totalCostUsd?: number): OutputEvent => ({
   type: 'done',
   metadata: usageToMetadata(
     {
       inputTokens: prompt,
       cachedInputTokens: cached,
       outputTokens: completion,
+      ...(totalCostUsd !== undefined ? { totalCostUsd } : {}),
       billing: openAICompatibleBilling(prompt, cached, completion),
     },
     'mock-session',
@@ -391,7 +395,7 @@ describe('subagent billing settled by amount across a cancel', () => {
   const turn1 = { uncachedInput: 1_000, cacheRead: 9_000, cacheWrite: 0, output: 100 };
   const sum = { uncachedInput: 2_000, cacheRead: 20_000, cacheWrite: 0, output: 150 };
 
-  function wired(session: (ref: { handle?: SubagentHandleImpl<unknown> }) => IAgentSession) {
+  function wired(session: (ref: { handle?: SubagentHandleImpl<unknown> }) => IAgentSession, timeoutMs = 5000) {
     const graph = new AbortGraph();
     const controller = new AbortController();
     graph.register('root', controller);
@@ -402,7 +406,7 @@ describe('subagent billing settled by amount across a cancel', () => {
     );
     const ref: { handle?: SubagentHandleImpl<unknown> } = {};
     const handle: SubagentHandleImpl<unknown> = new SubagentHandleImpl(
-      'amt-child', session(ref), controller, graph, undefined, 5000, undefined, vi.fn(),
+      'amt-child', session(ref), controller, graph, undefined, timeoutMs, undefined, vi.fn(),
       undefined, undefined, undefined, undefined, undefined, writer, onSucceeded,
     );
     ref.handle = handle;
@@ -421,13 +425,13 @@ describe('subagent billing settled by amount across a cancel', () => {
       async *sendMessageStream() {
         if (call++ === 0) {
           yield { type: 'message', message: final } as OutputEvent;
-          yield openAIDone(10_000, 9_000, 100);
+          yield openAIDone(10_000, 9_000, 100, 0.4);
           return;
         }
         // Drain turn: the cancel lands while turn-1 billing is on the handle,
         // then this turn's spend arrives.
         void ref.handle!.cancel();
-        yield openAIDone(12_000, 11_000, 50);
+        yield openAIDone(12_000, 11_000, 50, 0.1);
       },
       async interrupt() {},
       async close() {},
@@ -451,6 +455,11 @@ describe('subagent billing settled by amount across a cancel', () => {
     expect(h.onSucceeded).toHaveBeenCalledTimes(2);
     const snap = h.acc.snapshot();
     expect(snap.subagentBilling?.total).toEqual(sum);
+    // Dollars settle by amount too: $0.40 then $0.10 is $0.50, not $0.90.
+    expect(h.onSucceeded.mock.calls[0]?.[1]).toBeCloseTo(0.4, 10);
+    expect(h.onSucceeded.mock.calls[1]?.[1]).toBeCloseTo(0.1, 10);
+    expect(snap.lifetimeSubagentCostUsd).toBeCloseTo(0.5, 10);
+    expect(snap.subagentRunningCostUsd).toBeCloseTo(0.5, 10);
     // Not completed (cancelled, not succeeded).
     expect(snap.subagentCompletedCount).toBe(0);
     // Legacy success-only counters are not updated for cancelled runs.
@@ -505,6 +514,132 @@ describe('subagent billing settled by amount across a cancel', () => {
     expect('tokens' in cancelled.payload).toBe(false);
     expect(h.onSucceeded).toHaveBeenCalledTimes(1);
     expect(h.acc.snapshot().subagentBilling?.total).toEqual(sum);
+  });
+
+  const reply: OutputEvent = { type: 'message', message: { role: 'assistant', content: 'ok', timestamp: new Date() } };
+  /** A `done` that reports dollars but no usage at all. */
+  const costOnlyDone = (totalCostUsd: number): OutputEvent => ({ type: 'done', metadata: { totalCostUsd } });
+
+  /** Turn 1 completes normally; `turn2` is the drain turn. */
+  function drained(turn2: (handle: SubagentHandleImpl<unknown>) => AsyncGenerator<OutputEvent>) {
+    let call = 0;
+    const h = wired((ref) => ({
+      ...mockSession([]),
+      async *sendMessageStream() {
+        if (call++ > 0) { yield* turn2(ref.handle!); return; }
+        yield reply;
+        yield openAIDone(10_000, 9_000, 100, 0.4);
+      },
+    }) as unknown as IAgentSession);
+    h.handle._pendingUserMessages.push('follow-up');
+    return h;
+  }
+
+  it('a twice-settled cancelled child does not stop its parent below the budget', async () => {
+    const notifyBudgetAbort = vi.fn();
+    const parent = new AgentSession({
+      model: 'claude-haiku-4-5', provider: createMockProvider({ turnCostUsd: 0.15 }),
+      maxBudgetUsd: 1, warnBudget: vi.fn(), notifyBudgetAbort,
+    });
+    try {
+      await parent.sendMessage('one');
+      const h = drained(async function* (handle) {
+        void handle.cancel();
+        yield openAIDone(12_000, 11_000, 50, 0.1);
+      });
+      h.onSucceeded.mockImplementation((usage, cost) => parent.recordSubagentCompletion(usage, cost));
+      await expect(h.handle.run('go')).rejects.toThrow();
+      // The next budget check: $0.30 of root turns + $0.50 of child spend.
+      await parent.sendMessage('two').catch(() => undefined);
+
+      expect(h.onSucceeded).toHaveBeenCalledTimes(2);
+      expect(parent.abortSignal.aborted).toBe(false);
+      expect(notifyBudgetAbort).not.toHaveBeenCalled();
+    } finally {
+      await parent.close();
+    }
+  });
+
+  it('success after an earlier cancelled report does not report the same dollars again', async () => {
+    const h = wired((ref) => ({
+      ...mockSession([]),
+      async *sendMessageStream() {
+        try {
+          yield reply;
+          yield openAIDone(10_000, 9_000, 100, 0.4);
+        } finally {
+          // Lands between the billed `done` and run() resolving.
+          void ref.handle!.cancel();
+        }
+      },
+    }) as unknown as IAgentSession);
+    await h.handle.run('go');
+
+    expect(h.onSucceeded.mock.calls.map((c) => c[0]?.outcome)).toEqual(['cancelled', undefined]);
+    expect(h.acc.snapshot().lifetimeSubagentCostUsd).toBeCloseTo(0.4, 10);
+    expect(h.acc.snapshot().subagentBilling?.total).toEqual(turn1);
+  });
+
+  it('a cancelled drain turn that still completes settles its own spend', async () => {
+    const h = drained(async function* (handle) {
+      void handle.cancel();
+      yield reply;
+      yield openAIDone(12_000, 11_000, 50, 0.1);
+    });
+    await h.handle.run('go');
+
+    expect(h.rows('succeeded')).toHaveLength(0);
+    expect(h.acc.snapshot().lifetimeSubagentCostUsd).toBeCloseTo(0.5, 10);
+    expect(h.acc.snapshot().subagentBilling?.total).toEqual(sum);
+    expect(h.acc.snapshot().subagentCompletedCount).toBe(0);
+  });
+
+  it('dollars that arrive without new tokens are reported, and add no tokens', async () => {
+    const h = drained(async function* (handle) {
+      void handle.cancel();
+      yield costOnlyDone(0.1);
+    });
+    await expect(h.handle.run('go')).rejects.toThrow();
+
+    expect(h.onSucceeded).toHaveBeenCalledTimes(2);
+    expect(h.acc.snapshot().lifetimeSubagentCostUsd).toBeCloseTo(0.5, 10);
+    expect(h.acc.snapshot().subagentBilling?.total).toEqual(turn1);
+  });
+
+  it('a cost-only `done` arriving after the run timed out is reported once', async () => {
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    const h = wired(() => ({
+      ...mockSession([]),
+      async *sendMessageStream() {
+        await released;
+        yield costOnlyDone(0.07);
+      },
+    }) as unknown as IAgentSession, 20);
+    await expect(h.handle.run('go')).rejects.toBeInstanceOf(TimeoutError);
+    expect(h.onSucceeded).not.toHaveBeenCalled();
+
+    const late = [...h.handle._pendingBillingStreams];
+    release();
+    await Promise.all(late);
+    await h.handle.cancel();
+
+    expect(h.onSucceeded).toHaveBeenCalledTimes(1);
+    expect(h.acc.snapshot().lifetimeSubagentCostUsd).toBeCloseTo(0.07, 10);
+  });
+
+  it('a settlement re-entered from the report callback counts the dollars once', () => {
+    const h = wired(() => mockSession([]));
+    const context: RunBillingContext = { total: openAICompatibleBilling(10_000, 9_000, 100), cumulativeCostUsd: 0.4 };
+    h.onSucceeded.mockImplementation((usage, cost) => {
+      h.acc.recordSubagentCompletion(usage, cost);
+      if (h.onSucceeded.mock.calls.length < 3) settleUnreportedBilling(h.handle, 'cancelled', context);
+    });
+
+    // The lifecycle fields stay cumulative.
+    expect(settleUnreportedBilling(h.handle, 'cancelled', context).tokens).toEqual(turn1);
+    expect(h.onSucceeded).toHaveBeenCalledTimes(1);
+    expect(h.acc.snapshot().lifetimeSubagentCostUsd).toBeCloseTo(0.4, 10);
   });
 });
 
