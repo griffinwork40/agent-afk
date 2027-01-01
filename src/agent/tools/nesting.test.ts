@@ -10,6 +10,7 @@ import {
   createChildProviderFactory,
   resolveMaxNestingDepth,
 } from './nesting.js';
+import type { SubagentExecutor } from './subagent-executor.js';
 import { ENV_REGISTRY } from '../../config/env.js';
 import { checkToolPermission } from './permissions.js';
 import { READ_ONLY_PHASE_TOOLS } from '../tool-category.js';
@@ -458,5 +459,90 @@ describe('resolveMaxNestingDepth (AFK_MAX_NESTING_DEPTH)', () => {
     // `default` string that feeds docs/env-registry.{json,md}.
     const entry = ENV_REGISTRY.find((e) => e.name === KEY);
     expect(entry?.default).toBe(String(DEFAULT_MAX_NESTING_DEPTH));
+  });
+});
+
+// ── ground-state scope fix (#5013 item 4) ───────────────────────────────────
+// The isGroundStateSession flag must be set ONLY for ground-state forks, not
+// for every read-only skill. The PR-as-landed bug: nesting.ts keyed the flag
+// on `readOnlyBash === true`, which fires for ALL read-only skills.
+
+describe('buildReadOnlyReconProvider — isGroundStateSession scoping (#5013)', () => {
+  const isGroundStateOf = (provider: unknown): boolean =>
+    (provider as { isGroundStateSession: boolean }).isGroundStateSession;
+  const isGroundStateOfOAI = (provider: unknown): boolean => {
+    const opts = (provider as { providerOpts: { isGroundStateSession?: boolean } }).providerOpts;
+    return opts.isGroundStateSession === true;
+  };
+
+  it('does NOT set isGroundStateSession by default (non-ground-state read-only skill)', () => {
+    // Any read-only skill that is NOT ground-state must NOT receive the prefix.
+    const provider = buildReadOnlyReconProvider('sonnet');
+    expect(isGroundStateOf(provider)).toBe(false);
+  });
+
+  it('sets isGroundStateSession when isGroundState=true (ground-state fork)', () => {
+    const provider = buildReadOnlyReconProvider('sonnet', undefined, undefined, undefined, undefined, true);
+    expect(isGroundStateOf(provider)).toBe(true);
+  });
+
+  it('does NOT set isGroundStateSession for OAI-routed non-ground-state fork', () => {
+    const provider = buildReadOnlyReconProvider('gpt-4o', 'https://api.example.com');
+    expect(isGroundStateOfOAI(provider)).toBe(false);
+  });
+
+  it('sets isGroundStateSession for OAI-routed ground-state fork', () => {
+    const provider = buildReadOnlyReconProvider('gpt-4o', 'https://api.example.com', undefined, undefined, undefined, true);
+    expect(isGroundStateOfOAI(provider)).toBe(true);
+  });
+});
+
+describe('createChildProviderFactory — isGroundStateSession scoping (#5013)', () => {
+  const stubExecutor = { execute: () => Promise.resolve({ content: [] }) } as unknown as SubagentExecutor;
+
+  const isGroundStateOf = (provider: unknown): boolean =>
+    (provider as { isGroundStateSession: boolean }).isGroundStateSession;
+  const isGroundStateOfOAI = (provider: unknown): boolean => {
+    const opts = (provider as { providerOpts: { isGroundStateSession?: boolean } }).providerOpts;
+    return opts.isGroundStateSession === true;
+  };
+
+  it('does NOT set isGroundStateSession for a non-ground-state read-only skill (Anthropic)', () => {
+    // A readOnly=true plugin skill (e.g. `research-agent`) must NOT get the prefix.
+    const factory = createChildProviderFactory();
+    const provider = factory({ childExecutor: stubExecutor, model: 'sonnet', readOnlyBash: true });
+    expect(isGroundStateOf(provider)).toBe(false);
+  });
+
+  it('does NOT set isGroundStateSession for a named agent with readOnlyBash (Anthropic)', () => {
+    // Named read-only agents (child-config.helpers.ts sets readOnlyBash) must NOT get prefix.
+    const factory = createChildProviderFactory();
+    const provider = factory({ childExecutor: stubExecutor, model: 'sonnet', readOnlyBash: true });
+    expect(isGroundStateOf(provider)).toBe(false);
+  });
+
+  it('sets isGroundStateSession when isGroundState=true (Anthropic, ground-state fork)', () => {
+    const factory = createChildProviderFactory();
+    const provider = factory({ childExecutor: stubExecutor, model: 'sonnet', readOnlyBash: true, isGroundState: true });
+    expect(isGroundStateOf(provider)).toBe(true);
+  });
+
+  it('does NOT set isGroundStateSession for a non-ground-state read-only skill (OAI)', () => {
+    const factory = createChildProviderFactory();
+    const provider = factory({ childExecutor: stubExecutor, model: 'gpt-4o', readOnlyBash: true });
+    expect(isGroundStateOfOAI(provider)).toBe(false);
+  });
+
+  it('sets isGroundStateSession when isGroundState=true (OAI, ground-state fork)', () => {
+    const factory = createChildProviderFactory();
+    const provider = factory({ childExecutor: stubExecutor, model: 'gpt-4o', readOnlyBash: true, isGroundState: true });
+    expect(isGroundStateOfOAI(provider)).toBe(true);
+  });
+
+  it('does NOT set isGroundStateSession for a non-read-only skill (Anthropic)', () => {
+    // Write-capable skills must never receive the ground-state prefix.
+    const factory = createChildProviderFactory();
+    const provider = factory({ childExecutor: stubExecutor, model: 'sonnet' });
+    expect(isGroundStateOf(provider)).toBe(false);
   });
 });

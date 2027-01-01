@@ -423,12 +423,12 @@ export type SessionPhaseName =
   // `metadata.receivedKind`: serialised kind value (unexpected-kind only).
   // PURE OBSERVABILITY — the rotation result already determined control flow.
   | 'closed_router_rotate'
-  // Abandoned-turn drain timed out waiting for a settling turn to end (R1.7,
-  // Refs #5174). Emitted from `ProviderTurns.drain()` when the
-  // `SETTLE_DRAIN_TIMEOUT_MS` race fires before `turn.ended` resolves, i.e.
-  // the provider never yielded a terminal after interrupt. The stuck turn is
-  // force-ended so the waiting send can proceed. `durationMs` is the timeout
-  // value that fired. PURE OBSERVABILITY.
+  // A send's wait behind an earlier provider turn ran out of time (R1.7,
+  // Refs #5174, #6142). Emitted from `ProviderTurns.drain()` at most twice per
+  // send: after `SETTLE_DRAIN_TIMEOUT_MS`, when the user is told that the
+  // message is waiting, and at `SETTLE_WAIT_LIMIT_MS`, when it is refused. The
+  // earlier turn is not ended. `durationMs` is the length of the wait that
+  // expired. PURE OBSERVABILITY.
   | 'drain_timeout'
   // Abandoned-turn settlement ended on a provider-level error (R1.7,
   // Refs #5174). Emitted from `settleAbandonedTurn()` when the settlement

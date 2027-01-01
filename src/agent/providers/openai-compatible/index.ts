@@ -366,7 +366,8 @@ export class OpenAICompatibleProvider implements ModelProvider {
     // Workspace tool: workspace_publish (per-session, ephemeral — no readOnly gate).
     // Skipped when workspace is disabled (AFK_WORKSPACE_DISABLED=1).
     if (this.workspaceStore !== undefined) {
-      for (const [n, h] of createWorkspaceHandlers(this.workspaceStore, opts.sessionId ?? '', opts.subagentId)) handlers.set(n, h);
+      const wsOpts = this.providerOpts.isGroundStateSession ? { groundStateSession: true } : undefined;
+      for (const [n, h] of createWorkspaceHandlers(this.workspaceStore, opts.sessionId ?? '', opts.subagentId, wsOpts)) handlers.set(n, h);
       if (this.providerOpts.subscribeHandler !== undefined) handlers.set('workspace_subscribe', this.providerOpts.subscribeHandler);
     }
     // State store tools: state_get, state_put, state_delete, state_query.

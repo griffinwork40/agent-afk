@@ -15,7 +15,7 @@ export function sendDispatchError(res: ServerResponse, err: unknown): void {
     return;
   }
   if (res.headersSent) {
-    res.end();
+    if (!res.writableEnded) res.end();
     return;
   }
   if (err instanceof HttpError) {

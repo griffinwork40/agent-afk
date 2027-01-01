@@ -9,6 +9,8 @@
  * Invariant: every listed journal appears in the result exactly once, either
  * under one dispatch id or in `unlinked`. A child is unlinked when:
  *   - its journal has no `parentToolUseId` (written before #4909, or unreadable);
+ *     this includes tool events recorded without an id — a call with no id cannot
+ *     be linked, so any subagent it dispatched is placed in `unlinked`;
  *   - no exported turn contains the dispatch call (e.g. the turn was rewound);
  *   - more than one call carries that id. Some OpenAI-compatible servers reuse
  *     ids, and a continued subagent's journal repeats its predecessor's calls,

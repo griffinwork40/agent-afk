@@ -70,6 +70,12 @@ export interface OpenAICompatibleProviderOptions extends ChildSessionOptions {
    */
   blockDestructiveGit?: boolean;
   /**
+   * When true, every entry published via `workspace_publish` from this session
+   * receives a runtime-inserted unverified prefix before it is stored (#5013
+   * item 4). Parity with `AnthropicDirectProviderOptions.isGroundStateSession`.
+   */
+  isGroundStateSession?: boolean;
+  /**
    * Caller-provided dispatcher. When set, the provider does NOT build its
    * own — the caller owns lifecycle. Mirrors anthropic-direct's `externalTools`
    * option used by tests and the nesting fixture.

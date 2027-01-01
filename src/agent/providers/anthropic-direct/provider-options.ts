@@ -142,6 +142,14 @@ export interface AnthropicDirectProviderOptions {
    */
   blockDestructiveGit?: boolean;
   /**
+   * When true, every entry published via `workspace_publish` from this session
+   * receives a runtime-inserted unverified prefix before it is stored (#5013
+   * item 4). Set by `buildReadOnlyReconProvider` and `createChildProviderFactory`
+   * when constructing a ground-state fork's provider so siblings that read the
+   * workspace always see the label regardless of what the model wrote.
+   */
+  isGroundStateSession?: boolean;
+  /**
    * Optional MCP manager. When provided, every tool exposed by a
    * `connected` MCP server is merged into the provider's tool schema list
    * and the per-query dispatcher's handler map. Pre/PostToolUse hooks

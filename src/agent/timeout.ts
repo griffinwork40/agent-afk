@@ -23,17 +23,22 @@ export const DEFAULT_SESSION_TIMEOUT_MS = 0;
 export const RESET_DRAIN_TIMEOUT_MS = 5_000;
 
 /**
- * Bounded wait used by {@link ProviderTurns.drain} to settle an abandoned
- * provider turn before the next send pushes its message. A provider that
- * never yields a terminal after interrupt must not block every later send
- * forever. 5s matches {@link RESET_DRAIN_TIMEOUT_MS}: long enough for a
- * normal interrupted turn to flush its tail; short enough that a stuck
- * provider does not freeze the session. On timeout the stuck turn is force-
- * ended so the waiting send can proceed.
+ * First wait of a send behind an earlier provider turn that is still stopping
+ * ({@link ProviderTurns.untilClear}). 5s is long enough for a normal
+ * interrupted turn to flush its tail. When it passes, the user is told that
+ * the message is waiting; the earlier turn keeps its reader, so the message
+ * does not start yet.
  *
- * Refs #5174
+ * Refs #5174, #6142
  */
 export const SETTLE_DRAIN_TIMEOUT_MS = 5_000;
+
+/**
+ * Total time a send may wait behind an earlier turn, including
+ * {@link SETTLE_DRAIN_TIMEOUT_MS}. After this the send is refused with an
+ * error, so a provider that never ends its turn cannot block it forever.
+ */
+export const SETTLE_WAIT_LIMIT_MS = 60_000;
 
 /**
  * Optional policy object that may grant a BOUNDED extension when the timeout

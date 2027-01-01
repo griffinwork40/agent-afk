@@ -41,6 +41,12 @@ vi.mock('../system-prompt.js', () => ({
 }));
 vi.mock('../config.js', () => ({ loadConfig: () => ({ autoRouting: { interactive: true } }) }));
 vi.mock('../provider-parser.js', () => ({ parseProvider: f.provider }));
+vi.mock('./acp.session.provider.js', () => ({
+  createAcpProviderWiring: vi.fn((opts: { model?: string }) => ({
+    provider: f.provider(undefined, opts),
+    providerFactory: undefined,
+  })),
+}));
 vi.mock('../shared-helpers.js', () => ({
   getApiKeyForModel: () => 'key', getModel: () => 'sonnet', getDefaultSubagentModel: () => 'sonnet',
 }));

@@ -84,7 +84,7 @@ vi.mock('../../agent/tools/top-level-allowlist.js', () => ({
   topLevelSurfaceAllowedTools: vi.fn(() => []),
 }));
 
-vi.mock('./acp.session.provider.js', () => ({ createAcpProvider: vi.fn(() => ({})) }));
+vi.mock('./acp.session.provider.js', () => ({ createAcpProviderWiring: vi.fn(() => ({ provider: {}, providerFactory: undefined })) }));
 vi.mock('./acp.session.mcp.js', () => ({ connectAcpMcp: vi.fn(async () => undefined) }));
 vi.mock('./acp.session.prompt.js', () => ({ resolveAcpPrompt: vi.fn(() => ({ systemPromptSource: 'none' })) }));
 vi.mock('../../agent/trace/factory.js', () => ({ createDefaultTraceWriter: vi.fn(() => null) }));
