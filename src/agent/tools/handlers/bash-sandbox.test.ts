@@ -223,6 +223,37 @@ describe('buildSandboxedCommand — darwin', () => {
   });
 });
 
+describe('buildSandboxedCommand — darwin heredoc shell', () => {
+  const shellFor = (command: string, policy: 'read-only' | 'workspace-write'): string => {
+    let shell = '';
+    withPlatform('darwin', () => {
+      const { args } = buildSandboxedCommand(command, policy, '/my/workspace');
+      expect(args[args.length - 1]).toBe('-c');
+      shell = args[args.length - 2]!;
+    });
+    return shell;
+  };
+
+  it.each(["python3 -I -B - <<'PY'\nprint(1)\nPY", 'cat <<-E\n\thi\n\tE'])('runs read-only heredoc %j in dash', (command) => {
+    expect(shellFor(command, 'read-only')).toBe('/bin/dash');
+  });
+
+  it.each(['git status', 'cat <<<hi', "grep '<<<<<<<' file"])('keeps /bin/sh for read-only %j', (command) => {
+    expect(shellFor(command, 'read-only')).toBe('/bin/sh');
+  });
+
+  it('keeps /bin/sh for workspace-write heredocs', () => {
+    expect(shellFor('cat <<E\nhi\nE', 'workspace-write')).toBe('/bin/sh');
+  });
+
+  it('adds no write grant to the read-only profile for a heredoc', () => {
+    withPlatform('darwin', () => {
+      const plain = buildSandboxedCommand('true', 'read-only', '/my/workspace').args[1];
+      expect(buildSandboxedCommand('cat <<E\nhi\nE', 'read-only', '/my/workspace').args[1]).toBe(plain);
+    });
+  });
+});
+
 // ── buildSandboxedCommand — Linux ─────────────────────────────────────────
 // Linux tests exercise the bwrap path directly when bwrap is installed, and
 // verify fail-closed behaviour via the exported _forceBwrapAvailableForTests
@@ -305,6 +336,14 @@ describe('buildSandboxedCommand — linux (fail-closed when bwrap unavailable)',
       expect(() =>
         buildSandboxedCommand('ls', 'read-only', '/work'),
       ).toThrow(/bubblewrap/);
+    });
+  });
+
+  it('does not tell a read-only agent user that AFK_BASH_SANDBOX is set', () => {
+    _forceBwrapUnavailableForTests();
+    withPlatform('linux', () => {
+      expect(() => buildSandboxedCommand('ls', 'read-only', '/work')).toThrow(/Read-only agents always require this sandbox/);
+      expect(() => buildSandboxedCommand('ls', 'workspace-write', '/work')).toThrow(/Alternatively, unset AFK_BASH_SANDBOX/);
     });
   });
 

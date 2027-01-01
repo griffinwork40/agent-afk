@@ -107,11 +107,33 @@ function buildMacosProfile(policy: SandboxPolicy, cwd: string, temp: string): st
   ].join('\n');
 }
 
+/** A `<<` heredoc operator, but not a `<<<` here-string (which dash rejects). */
+const HEREDOC_OPERATOR = /(?<!<)<<(?!<)/;
+
+/**
+ * Pick the macOS shell for a sandboxed command.
+ *
+ * // Invariant: a read-only command must need no writable path at all.
+ * // macOS /bin/sh is bash 3.2, which stores every heredoc in a temp file under
+ * // /var/tmp or /tmp. It ignores TMPDIR for this, so a private per-spawn temp
+ * // directory cannot help; only a grant inside a shared directory would.
+ * // /bin/dash (shipped with macOS) feeds heredocs through a pipe instead, so
+ * // they work under the unchanged zero-grant profile. Use it only for read-only
+ * // commands containing a heredoc, which bash could not run here anyway; all
+ * // others keep /bin/sh. A false match (`1<<3`, a quoted `<<`) still runs under
+ * // the same profile, but in a strictly POSIX shell.
+ */
+function macosShell(command: string, policy: SandboxPolicy): string {
+  const name = policy === 'read-only' && HEREDOC_OPERATOR.test(command) ? 'dash' : 'sh';
+  return path.posix.join('/', 'bin', name);
+}
+
 /**
  * Build the macOS sandbox-exec invocation.
  *
  * sandbox-exec is invoked as:
- *   /usr/bin/sandbox-exec -p <profile> /bin/sh -c <originalCommand>
+ *   /usr/bin/sandbox-exec -p <profile> <shell> -c <originalCommand>
+ * where <shell> is /bin/sh, or /bin/dash (see {@link macosShell}).
  *
  * We resolve the shell binary path via POSIX composition (path.posix.join)
  * because this string is a macOS profile argument, not a Node host path. The
@@ -129,7 +151,7 @@ function buildMacosSandboxedCommand(
   // spawn command itself), so R1 does not apply here. We use path.posix.join
   // to make the intent explicit and satisfy R3 for any tooling that checks
   // path-construction style.
-  const shBin = path.posix.join('/', 'bin', 'sh');
+  const shBin = macosShell(command, policy);
   return {
     shell: path.posix.join('/', 'usr', 'bin', 'sandbox-exec'),
     args: ['-p', profile, shBin, '-c'],
@@ -219,6 +241,15 @@ function buildLinuxBwrapCommand(
 
 // ── Platform dispatch ──────────────────────────────────────────────────────
 
+/** How to avoid the sandbox requirement. Read-only agents force the policy, so
+ * the user may never have set AFK_BASH_SANDBOX and cannot turn it off there. */
+function sandboxOptOutHint(policy: SandboxPolicy): string {
+  const optOut = 'unset AFK_BASH_SANDBOX or set it to "off" to run without sandboxing';
+  return policy === 'read-only'
+    ? `Read-only agents always require this sandbox; if you set AFK_BASH_SANDBOX yourself, ${optOut}.`
+    : `Alternatively, ${optOut}.`;
+}
+
 /**
  * Build a sandboxed command invocation for the current platform and policy.
  *
@@ -247,10 +278,9 @@ export function buildSandboxedCommand(
     // running unsandboxed — the caller explicitly requested a sandbox.
     // The existing string-based guards remain active regardless.
     throw new Error(
-      `AFK_BASH_SANDBOX="${policy}" is set but the OS-level bash sandbox is not ` +
+      `The "${policy}" bash sandbox is required but the OS-level bash sandbox is not ` +
         `supported on Windows. The sandbox mechanisms (sandbox-exec, bwrap) ` +
-        `are macOS/Linux-only. Either unset AFK_BASH_SANDBOX or set it to "off" ` +
-        `to run without sandboxing on this platform. ` +
+        `are macOS/Linux-only. ${sandboxOptOutHint(policy)} ` +
         `Existing string-based path guards remain active regardless of this setting.`,
     );
   }
@@ -269,13 +299,12 @@ export function buildSandboxedCommand(
 
   // bwrap not found — fail closed.
   throw new Error(
-    `AFK_BASH_SANDBOX="${policy}" is set but no sandbox mechanism is available on this ` +
+    `The "${policy}" bash sandbox is required but no sandbox mechanism is available on this ` +
       `Linux system. Install bubblewrap (bwrap) to enable sandboxing:\n` +
       `  Debian/Ubuntu: sudo apt-get install bubblewrap\n` +
       `  Fedora/RHEL:   sudo dnf install bubblewrap\n` +
       `  Alpine:        sudo apk add bubblewrap\n` +
-      `Alternatively, unset AFK_BASH_SANDBOX or set it to "off" to run without ` +
-      `sandboxing. Existing string-based path guards remain active.`,
+      `${sandboxOptOutHint(policy)} Existing string-based path guards remain active.`,
   );
 }
 
