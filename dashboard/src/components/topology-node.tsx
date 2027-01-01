@@ -125,7 +125,7 @@ function CloserLine({ node }: CloserLineProps) {
 
   if (node.status === 'error') {
     return (
-      <div className="mt-0.5 pl-5 text-[11px] text-status-failed">
+      <div className="mt-0.5 pl-5 text-[0.6875rem] text-status-failed">
         Failed
       </div>
     );
@@ -133,7 +133,7 @@ function CloserLine({ node }: CloserLineProps) {
 
   if (node.status === 'cancelled') {
     return (
-      <div className="mt-0.5 pl-5 text-[11px] text-muted-foreground">
+      <div className="mt-0.5 pl-5 text-[0.6875rem] text-muted-foreground">
         Cancelled
       </div>
     );
@@ -149,7 +149,7 @@ function CloserLine({ node }: CloserLineProps) {
   if (costUsd != null && costUsd > 0) parts.push(formatSpineCost(costUsd));
 
   return (
-    <div className="mt-0.5 pl-5 text-[11px] text-muted-foreground">
+    <div className="mt-0.5 pl-5 text-[0.6875rem] text-muted-foreground">
       Done{parts.length > 0 ? ` (${parts.join(' · ')})` : ''}
     </div>
   );
@@ -226,8 +226,8 @@ export function TopologyNode({ node, depth = 0, isLast: _isLast = false }: Topol
         {/* Label */}
         <span
           className={cn(
-            'text-[12px] font-mono leading-none',
-            node.status === 'cancelled' && 'opacity-50',
+            'text-[0.75rem] font-mono leading-none',
+            node.status === 'cancelled' && 'text-muted-foreground',
             node.status === 'error'     && 'text-foreground',
             node.status === 'running'   && 'text-foreground',
             node.status === 'ok'        && 'text-foreground/80',
@@ -236,7 +236,7 @@ export function TopologyNode({ node, depth = 0, isLast: _isLast = false }: Topol
           {node.label}
         </span>
 
-        <span className="text-[10px] text-foreground shrink-0">
+        <span className="text-[0.625rem] text-foreground shrink-0">
           {node.status === 'ok' ? '✓ Done' : node.status === 'error' ? '! Error' : node.status === 'cancelled' ? '— Cancelled' : '◌ Running'}
         </span>
 
@@ -244,35 +244,35 @@ export function TopologyNode({ node, depth = 0, isLast: _isLast = false }: Topol
 
         {/* Model badge (agents only) */}
         {isAgent && node.model && (
-          <span className="bg-secondary rounded px-1 py-0.5 text-[10px] font-mono text-muted-foreground">
+          <span className="bg-secondary rounded px-1 py-0.5 text-[0.625rem] font-mono text-muted-foreground">
             {node.model}
           </span>
         )}
 
         {/* Agent type badge */}
         {isAgent && node.agentType && (
-          <span className="bg-secondary rounded px-1 py-0.5 text-[10px] font-mono text-muted-foreground">
+          <span className="bg-secondary rounded px-1 py-0.5 text-[0.625rem] font-mono text-muted-foreground">
             {node.agentType}
           </span>
         )}
 
         {/* Turn count */}
         {isAgent && node.turnCount != null && node.turnCount > 0 && (
-          <span className="text-[10px] font-mono text-muted-foreground">
+          <span className="text-[0.625rem] font-mono text-muted-foreground">
             {node.turnCount} turn{node.turnCount !== 1 ? 's' : ''}
           </span>
         )}
 
         {/* Duration */}
         {node.durationMs != null && node.durationMs > 0 && (
-          <span className="text-[10px] font-mono text-muted-foreground tabular-nums">
+          <span className="text-[0.625rem] font-mono text-muted-foreground tabular-nums">
             {formatSpineDuration(node.durationMs)}
           </span>
         )}
 
         {/* Cost (agents only) */}
         {isAgent && node.costUsd != null && node.costUsd > 0 && (
-          <span className="text-[10px] font-mono text-muted-foreground">
+          <span className="text-[0.625rem] font-mono text-muted-foreground">
             {formatSpineCost(node.costUsd)}
           </span>
         )}

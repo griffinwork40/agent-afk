@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '@/lib/api';
+import { describeFailure } from '@/lib/describe-failure';
+import { keepFocus } from '@/lib/keep-focus';
 import { cn } from '@/lib/utils';
 import type { DaemonStatus, ScheduleConfig } from '@/types/api';
 import { ScheduleHistoryModal } from './schedule-history-modal';
@@ -58,35 +60,41 @@ function DaemonIndicator({ status }: { status: DaemonStatus | null }) {
 // Toggle switch
 // ---------------------------------------------------------------------------
 
+/** `label` is the thing being switched, never the state: aria-checked says that. */
 function ToggleSwitch({
+  label,
   checked,
   onChange,
-  disabled,
+  busy = false,
 }: {
+  label: string;
   checked: boolean;
   onChange: () => void;
-  disabled?: boolean;
+  /** Saving. Clicks wait, but the switch is not disabled: that would drop focus. */
+  busy?: boolean;
 }) {
   return (
     <button
+      type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={label}
+      aria-busy={busy}
       onClick={(e) => {
         e.stopPropagation();
-        onChange();
+        if (!busy) onChange();
       }}
-      disabled={disabled}
       className={cn(
-        'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent',
-        'transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        'disabled:cursor-not-allowed disabled:opacity-50',
-        checked ? 'bg-brand' : 'bg-muted',
+        'relative inline-flex h-6 w-10 shrink-0 cursor-pointer items-center rounded-full border-2 transition-colors',
+        busy && 'opacity-50',
+        // The ring colour is the brand orange, dark enough in light mode to be seen as an edge.
+        checked ? 'border-ring bg-ring' : 'border-input bg-muted',
       )}
     >
       <span
         className={cn(
-          'block size-4 rounded-full bg-white shadow transition-transform',
-          checked ? 'translate-x-4' : 'translate-x-0',
+          'block size-5 rounded-full border bg-white shadow transition-transform',
+          checked ? 'translate-x-4 border-transparent' : 'translate-x-0 border-input',
         )}
       />
     </button>
@@ -104,6 +112,7 @@ function ScheduleCard({
   onShowHistory,
 }: {
   schedule: ScheduleConfig;
+  /** Both handle their own failures and never reject. */
   onToggle: (id: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onShowHistory: (schedule: ScheduleConfig) => void;
@@ -133,40 +142,42 @@ function ScheduleCard({
       className={cn(
         'group flex cursor-pointer flex-col gap-3 rounded-xl border border-border bg-card p-4',
         'transition-colors hover:border-brand/40 hover:bg-accent/30',
-        !schedule.enabled && 'opacity-60',
       )}
       onClick={() => onShowHistory(schedule)}
     >
       {/* Top row: name + controls */}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold">{schedule.name}</p>
+          {/* A switched-off schedule is quieter, but its text still has to be readable. */}
+          <h3 className={cn('truncate text-sm font-semibold', !schedule.enabled && 'text-muted-foreground')}>{schedule.name}</h3>
           <p className="mt-0.5 font-mono text-xs text-muted-foreground">{schedule.cron}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <ToggleSwitch
+            label={`${schedule.name} schedule`}
             checked={schedule.enabled}
             onChange={() => { void handleToggle(); }}
-            disabled={toggling}
+            busy={toggling}
           />
           <button
-            onClick={handleDelete}
+            type="button"
+            onClick={(e) => { void handleDelete(e); }}
             disabled={deleting}
             aria-label={`Delete schedule ${schedule.name}`}
             className={cn(
               'flex size-7 items-center justify-center rounded-md text-muted-foreground',
-              'opacity-0 transition-opacity group-hover:opacity-100',
+              'reveal-on-hover transition-opacity',
               'hover:bg-destructive/20 hover:text-status-failed',
               'disabled:cursor-not-allowed disabled:opacity-40',
             )}
           >
-            🗑
+            <span aria-hidden="true">🗑</span>
           </button>
         </div>
       </div>
 
       {/* Command */}
-      <code className="block truncate rounded-md bg-secondary px-3 py-2 font-mono text-xs text-secondary-foreground">
+      <code className={cn('block truncate rounded-md bg-secondary px-3 py-2 font-mono text-xs', schedule.enabled ? 'text-secondary-foreground' : 'text-muted-foreground')}>
         {schedule.command}
       </code>
 
@@ -178,7 +189,17 @@ function ScheduleCard({
             notify: {schedule.notifyOn}
           </span>
         )}
-        <span className="ml-auto">Click for history</span>
+        {/* The card opens history for the mouse; this is the same action for the
+            keyboard and for screen readers. */}
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-label={`Run history for ${schedule.name}`}
+          onClick={(e) => { e.stopPropagation(); onShowHistory(schedule); }}
+          className="ml-auto min-h-6 rounded hover:text-foreground"
+        >
+          Run history
+        </button>
       </div>
     </div>
   );
@@ -242,30 +263,31 @@ function CreateScheduleForm({
   };
 
   const field = (label: string, el: React.ReactNode) => (
-    <div className="flex flex-col gap-1">
-      <label className="text-xs font-medium text-muted-foreground">{label}</label>
+    <label className="flex min-w-0 flex-col gap-1">
+      <span className="text-xs font-medium text-muted-foreground">{label}</span>
       {el}
-    </div>
+    </label>
   );
 
   const inputClass = cn(
-    'h-8 rounded-md border border-border bg-card px-3 text-sm',
-    'placeholder:text-muted-foreground/50',
-    'focus:outline-none focus:ring-2 focus:ring-ring',
+    'h-8 rounded-md border border-input bg-card px-3 text-sm',
+    'placeholder:text-muted-foreground',
     'disabled:cursor-not-allowed disabled:opacity-50',
   );
 
   return (
     <form
-      onSubmit={(e) => { void handleSubmit(e); }}
+      aria-label="New schedule"
+      onSubmit={(e) => { void keepFocus(() => handleSubmit(e)); }}
       className="flex flex-col gap-4 rounded-xl border border-brand/40 bg-card p-4"
     >
-      <p className="text-sm font-semibold">New Schedule</p>
+      <h3 className="text-sm font-semibold">New Schedule</h3>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {field(
           'Name *',
           <input
+            autoFocus
             type="text"
             className={inputClass}
             placeholder="e.g. Nightly cleanup"
@@ -337,19 +359,20 @@ function CreateScheduleForm({
           </select>,
         )}
         <div className="flex flex-col gap-1">
-          <label className="text-xs font-medium text-muted-foreground">Enabled</label>
+          <span className="text-xs font-medium text-muted-foreground" aria-hidden="true">Enabled</span>
           <div className="flex h-8 items-center">
             <ToggleSwitch
+              label="Enabled"
               checked={form.enabled}
               onChange={() => setForm((f) => ({ ...f, enabled: !f.enabled }))}
-              disabled={submitting}
+              busy={submitting}
             />
           </div>
         </div>
       </div>
 
       {formError && (
-        <p className="rounded-md border border-status-failed/30 bg-status-failed/10 px-3 py-2 text-xs text-status-failed">
+        <p role="alert" className="rounded-md border border-status-failed/30 bg-status-failed/10 px-3 py-2 text-xs text-status-failed">
           {formError}
         </p>
       )}
@@ -371,7 +394,7 @@ function CreateScheduleForm({
           type="submit"
           disabled={submitting}
           className={cn(
-            'h-8 rounded-md bg-brand px-4 text-sm font-medium text-white',
+            'h-8 rounded-md bg-brand px-4 text-sm font-medium text-primary-foreground',
             'hover:bg-brand/90',
             'disabled:cursor-not-allowed disabled:opacity-50',
           )}
@@ -394,6 +417,8 @@ export function SchedulesView() {
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<ScheduleConfig | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
+  /** A failed toggle or delete: shown beside the list, which stays usable. */
+  const [actionError, setActionError] = useState<string | null>(null);
   const [syncWarning, setSyncWarning] = useState<string | null>(null);
 
   // Fetch schedules + daemon status in parallel on mount
@@ -424,10 +449,24 @@ export function SchedulesView() {
     };
   }, []);
 
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const newButtonRef = useRef<HTMLButtonElement>(null);
+  // The form takes focus when it opens; closing it gives focus back.
+  const formWasOpen = useRef(false);
+  useEffect(() => {
+    if (formWasOpen.current && !showCreateForm) newButtonRef.current?.focus();
+    formWasOpen.current = showCreateForm;
+  }, [showCreateForm]);
+
   const handleToggle = useCallback(async (id: string) => {
-    const res = await apiFetch<ToggleResponse>(`/api/schedules/${id}/toggle`, {
-      method: 'POST',
-    });
+    setActionError(null);
+    let res: ToggleResponse;
+    try {
+      res = await apiFetch<ToggleResponse>(`/api/schedules/${id}/toggle`, { method: 'POST' });
+    } catch (err) {
+      setActionError(`Could not change the schedule: ${describeFailure(err).message}`);
+      return;
+    }
     setSchedules((prev) =>
       prev.map((s) => (s.id === id ? { ...s, enabled: res.enabled } : s)),
     );
@@ -438,8 +477,16 @@ export function SchedulesView() {
   }, []);
 
   const handleDelete = useCallback(async (id: string) => {
-    await apiFetch<{ ok: boolean }>(`/api/schedules/${id}`, { method: 'DELETE' });
+    setActionError(null);
+    try {
+      await apiFetch<{ ok: boolean }>(`/api/schedules/${id}`, { method: 'DELETE' });
+    } catch (err) {
+      setActionError(`Could not delete the schedule: ${describeFailure(err).message}`);
+      return;
+    }
     setSchedules((prev) => prev.filter((s) => s.id !== id));
+    // The focused Delete button is about to go; keep the keyboard on this view.
+    headingRef.current?.focus();
   }, []);
 
   const handleCreated = useCallback((schedule: ScheduleConfig, syncNote?: string) => {
@@ -462,17 +509,19 @@ export function SchedulesView() {
   return (
     <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <h1 className="text-base font-semibold">Schedules</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 ref={headingRef} tabIndex={-1} className="text-base font-semibold">Schedules</h2>
         <div className="flex items-center gap-3">
           <DaemonIndicator status={daemon} />
           <button
+            ref={newButtonRef}
+            type="button"
             onClick={() => setShowCreateForm((v) => !v)}
             className={cn(
               'h-7 rounded-md px-3 text-xs font-medium',
               showCreateForm
                 ? 'bg-muted text-muted-foreground hover:bg-muted/80'
-                : 'bg-brand text-white hover:bg-brand/90',
+                : 'bg-brand text-primary-foreground hover:bg-brand/90',
             )}
           >
             {showCreateForm ? 'Cancel' : '+ New Schedule'}
@@ -489,14 +538,14 @@ export function SchedulesView() {
       )}
 
       {syncWarning && (
-        <p className="rounded-lg border border-yellow-500/30 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-700 dark:text-yellow-400">
+        <p role="status" className="rounded-lg border border-yellow-500/30 bg-yellow-500/10 px-4 py-3 text-sm text-status-blocked">
           {syncWarning}
         </p>
       )}
 
-      {error && (
-        <p className="rounded-lg border border-status-failed/30 bg-status-failed/10 px-4 py-3 text-sm text-status-failed">
-          {error}
+      {(error ?? actionError) && (
+        <p role="alert" className="rounded-lg border border-status-failed/30 bg-status-failed/10 px-4 py-3 text-sm text-status-failed">
+          {error ?? actionError}
         </p>
       )}
 

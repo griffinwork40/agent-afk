@@ -99,9 +99,11 @@ describe('Composer — a slash command that never answers', () => {
     const ta = renderComposer();
     send(ta, '/rewind ');
     await act(async () => { await vi.advanceTimersByTimeAsync(10); });
-    expect(ta.disabled).toBe(true);
-    await act(async () => { await vi.advanceTimersByTimeAsync(realApi.COMMAND_TIMEOUT_MS); });
+    // Busy, but never disabled: a disabled field would drop keyboard focus.
+    expect(ta).toHaveAttribute('aria-busy', 'true');
     expect(ta.disabled).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(realApi.COMMAND_TIMEOUT_MS); });
+    expect(ta).toHaveAttribute('aria-busy', 'false');
     expect(ta.value).toBe('/rewind ');
     expect(screen.getByRole('alert').textContent).toMatch(/\/rewind failed: The server did not answer/);
     vi.unstubAllGlobals();

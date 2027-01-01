@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { SlashCommand } from '@/types/api';
-import { SlashAutocomplete, handleAutocompleteKey } from './slash-autocomplete';
+import { SlashAutocomplete, buildGroups, handleAutocompleteKey } from './slash-autocomplete';
 
 const COMMANDS: SlashCommand[] = [
   { name: '/afk', summary: 'Start an AFK session', kind: 'skill', web: 'ok' },
@@ -16,8 +16,9 @@ describe('SlashAutocomplete', () => {
   it('matches a bare query against slash-prefixed command names', () => {
     render(
       <SlashAutocomplete
-        query="af"
-        commands={COMMANDS}
+        groups={buildGroups(COMMANDS, 'af', [])}
+        activeIdx={0}
+        onActiveIdxChange={vi.fn()}
         onSelect={vi.fn()}
         visible
       />,
@@ -30,8 +31,9 @@ describe('SlashAutocomplete', () => {
   it('displays bare command names with one leading slash', () => {
     render(
       <SlashAutocomplete
-        query="af"
-        commands={[{ name: 'afk', summary: 'Start an AFK session', kind: 'skill', web: 'ok' }]}
+        groups={buildGroups([{ name: 'afk', summary: 'Start an AFK session', kind: 'skill', web: 'ok' }], 'af', [])}
+        activeIdx={0}
+        onActiveIdxChange={vi.fn()}
         onSelect={vi.fn()}
         visible
       />,

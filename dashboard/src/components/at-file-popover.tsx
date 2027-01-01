@@ -108,8 +108,8 @@ export function AtFilePopover({ onInsert }: AtFilePopoverProps) {
           )}
         >
           <p className="mb-2 text-xs text-muted-foreground">
-            Type a file path. <code className="text-[10px]">@~/file.ts</code> or{' '}
-            <code className="text-[10px]">@src/file.ts</code>
+            Type a file path. <code className="text-[0.625rem]">@~/file.ts</code> or{' '}
+            <code className="text-[0.625rem]">@src/file.ts</code>
           </p>
 
           <div className="flex gap-2">
@@ -133,7 +133,7 @@ export function AtFilePopover({ onInsert }: AtFilePopoverProps) {
               spellCheck={false}
               className={cn(
                 'flex-1 rounded-md border bg-secondary px-2 py-1 text-sm',
-                'placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring',
+                'placeholder:text-muted-foreground',
                 error && 'border-destructive',
               )}
             />

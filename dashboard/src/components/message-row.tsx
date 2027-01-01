@@ -14,8 +14,8 @@ import type { TranscriptItem } from '@/lib/ledger-adapter';
  *
  * P1-8: bubble replaces bare right-aligned text; left-aligned text inside the
  * bubble is more readable and avoids ragged right-alignment on long messages.
- * P1-9: "YOU" label uses text-muted-foreground (not /50) to pass WCAG AA
- * contrast (was 2.15 against #0d1117; muted-foreground gives ≥4.5).
+ * The "You" and "Agent" labels are headings, so a screen reader can jump from
+ * message to message.
  */
 export function UserMessage({
   text,
@@ -30,11 +30,11 @@ export function UserMessage({
 }) {
   return (
     <div className="group relative flex flex-col items-start gap-1">
-      <span className="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
+      <h2 className="text-[0.6875rem] font-medium uppercase tracking-widest text-muted-foreground">
         You
-      </span>
+      </h2>
       <div className="max-w-xl rounded-xl bg-secondary/70 px-4 py-2.5 border border-border/50">
-        <p className="text-[15px] leading-relaxed text-foreground whitespace-pre-wrap">
+        <p className="text-[0.9375rem] leading-relaxed text-foreground whitespace-pre-wrap">
           {text}
         </p>
       </div>
@@ -66,10 +66,9 @@ export function AssistantRow({
 }) {
   return (
     <div className="group relative flex flex-col gap-1">
-      {/* P1-9: text-brand/80 gives ≥4.5:1 contrast on dark bg (was /60 = ~3.1). */}
-      <span className="text-[11px] font-medium uppercase tracking-widest text-brand/80">
+      <h2 className="text-[0.6875rem] font-medium uppercase tracking-widest text-accent-foreground">
         Agent
-      </span>
+      </h2>
       <div className="max-w-3xl">
         {isStreaming ? (
           <StreamingText text={text} isStreaming={true} />
@@ -112,7 +111,7 @@ export function AttentionNoticeItem({ text }: { text: string }) {
       className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2"
     >
       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
-      <p className="text-xs text-amber-600 dark:text-amber-400">{text}</p>
+      <p className="text-xs text-status-blocked">{text}</p>
     </div>
   );
 }
@@ -130,15 +129,15 @@ export function StoppedItem({ text, onRetry, isBusy }: { text: string; onRetry?:
   return (
     <div data-testid="stopped-item" className="flex items-center gap-2.5 rounded-xl border border-amber-500/20 bg-amber-500/5 px-4 py-2.5">
       <OctagonX className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-      <p className="flex-1 text-xs text-amber-600 dark:text-amber-400">{text}</p>
+      <p className="flex-1 text-xs text-status-blocked">{text}</p>
       {onRetry && (
         <button
           type="button"
           onClick={onRetry}
           disabled={isBusy}
           className={cn(
-            'rounded px-2 py-0.5 text-[11px] font-medium',
-            'border border-amber-500/30 text-amber-600 dark:text-amber-400',
+            'min-h-6 rounded px-2 py-0.5 text-[0.6875rem] font-medium',
+            'border border-amber-500/30 text-status-blocked',
             'hover:bg-amber-500/10 transition-colors',
             'disabled:opacity-40 disabled:cursor-not-allowed',
           )}
@@ -158,11 +157,11 @@ export function StoppedItem({ text, onRetry, isBusy }: { text: string; onRetry?:
 export function BgJobItem({ item }: { item: Extract<TranscriptItem, { kind: 'bg_job' }> }) {
   return (
     <div className="flex items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-1.5">
-      <span className="text-[10px] text-muted-foreground">BG</span>
+      <span className="text-[0.625rem] text-muted-foreground">BG</span>
       <span className="text-xs text-foreground">{item.label}</span>
       <span
         className={cn(
-          'ml-auto font-mono text-[10px] capitalize',
+          'ml-auto font-mono text-[0.625rem] capitalize',
           item.status === 'completed' ? 'text-status-running' : '',
           item.status === 'failed' ? 'text-status-failed' : '',
           item.status === 'running' ? 'text-status-blocked' : '',

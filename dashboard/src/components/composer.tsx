@@ -10,13 +10,12 @@ import { cn } from '@/lib/utils';
 import { apiFetch, ApiError } from '@/lib/api';
 import { describeFailure } from '@/lib/describe-failure';
 import { useReportFailure } from '@/hooks/use-report-failure';
-import {
-  formatSlashCommandName,
-  slashCommandMatchesQuery,
-} from '@/lib/slash-command';
+import { formatSlashCommandName } from '@/lib/slash-command';
 import type { SlashCommand } from '@/types/api';
 import type { CommandResponse } from '@/types/command-wire';
-import { SlashAutocomplete, handleAutocompleteKey, recordRecentCommand } from './slash-autocomplete';
+import {
+  SLASH_MENU_ID, SlashAutocomplete, buildGroups, handleAutocompleteKey, readRecentCommands, recordRecentCommand, slashOptionId,
+} from './slash-autocomplete';
 import { AtFilePopover } from './at-file-popover';
 import { ModelSelector } from './model-selector';
 import { QueuePanel } from './queue-panel';
@@ -24,6 +23,7 @@ import type { UseQueueResult } from '@/hooks/use-queue';
 import { useCommandControl } from '@/hooks/use-command-control';
 import { useComposerHistory } from '@/hooks/use-composer-history';
 import { useComposerDraft } from '@/hooks/use-composer-draft';
+import { registerField, returnUnsentText } from '@/lib/unsent-text';
 import { useComposerFocusRequest } from '@/lib/composer-focus';
 
 interface ComposerProps {
@@ -134,7 +134,8 @@ export function Composer({
     lifetimeRef.current = lifetime;
     // Restore draft for the new session.
     setText(draft.load());
-    return () => { lifetime.active = false; };
+    const unregister = registerField(sessionId, setText);
+    return () => { lifetime.active = false; unregister(); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId]);
 
@@ -151,15 +152,13 @@ export function Composer({
   }, [text, draft]);
 
   const disabled = sessionMode === 'readonly';
-  // A closed modal (e.g. the /model picker) hands focus back once enabled.
-  useComposerFocusRequest(textareaRef, !disabled && !submitting);
+  // A closed modal (e.g. the /model picker) hands focus back here.
+  useComposerFocusRequest(textareaRef, !disabled);
   const slashQuery = getSlashQuery(text);
   const acVisible = slashQuery !== null && (commands?.length ?? 0) > 0;
-  const acFiltered = acVisible
-    ? commands
-        .filter((c) => slashCommandMatchesQuery(c.name, slashQuery))
-        .slice(0, 8)
-    : [];
+  const acGroups = acVisible ? buildGroups(commands, slashQuery, readRecentCommands()) : [];
+  const acFiltered = acGroups.flatMap((g) => g.commands);
+  useEffect(() => { setAcActiveIdx(0); }, [slashQuery]);
 
   // Clear the command cache when the tab regains focus so new skills are visible.
   useEffect(() => {
@@ -193,13 +192,26 @@ export function Composer({
     }
   }, [slashQuery]);
 
+  /**
+   * Invariant: the field is never disabled while a message is on its way.
+   * Disabling a focused element drops focus to the page, which loses the next
+   * keystrokes and sends a screen reader back to the top. The text leaves the
+   * field at once, anything typed meanwhile stays, and a refused message is
+   * put back in front of it.
+   */
   const submitPrompt = useCallback(async (trimmed: string) => {
     onPromptSent?.();
-    await apiFetch(`/api/sessions/${sessionId}/prompt`, {
-      method: 'POST',
-      body: JSON.stringify({ text: trimmed }),
-    });
-  }, [sessionId, onPromptSent]);
+    setText('');
+    try {
+      await apiFetch(`/api/sessions/${sessionId}/prompt`, {
+        method: 'POST',
+        body: JSON.stringify({ text: trimmed }),
+      });
+    } catch (err) {
+      returnUnsentText(sessionId, trimmed, draft);
+      throw err;
+    }
+  }, [sessionId, onPromptSent, draft]);
 
   const { handleControl } = useCommandControl({
     sessionId,
@@ -253,11 +265,9 @@ export function Composer({
         } catch (err) {
           // e.g. 409 terminal_refused "a picker is open in the terminal": say why.
           onToast?.(err instanceof ApiError && typeof err.body?.message === 'string' ? err.body.message : String(err));
-          return; // keep the text so the user can retry
+          return; // submitPrompt put the text back, so the user can retry
         }
         history.push(trimmed);
-        setText('');
-        draft.clear();
         return;
       }
       if (trimmed.startsWith('/')) {
@@ -271,12 +281,11 @@ export function Composer({
           // instead of submitting immediately (mirrors the Enter handler).
           if (isBusy && queue) {
             queue.enqueue(trimmed);
+            setText('');
           } else {
             await submitPrompt(trimmed);
           }
           history.push(trimmed);
-          setText('');
-          draft.clear();
           return;
         }
 
@@ -295,8 +304,8 @@ export function Composer({
           const shouldClear = await submitCommand(trimmed);
           if (shouldClear) {
             history.push(trimmed);
-            setText('');
-            draft.clear();
+            // Keep whatever was typed after the command while it ran.
+            setText((now) => (now.startsWith(text) ? now.slice(text.length) : now === trimmed ? '' : now));
           }
         } catch (err) {
           reportCommandFailure(err, token);
@@ -306,15 +315,15 @@ export function Composer({
 
       await submitPrompt(trimmed);
       history.push(trimmed);
-      setText('');
-      draft.clear();
     } catch (err) {
-      // The text stays in the composer; say why it was not sent.
-      reportFailure(err, { prefix: 'Not sent', retry: () => void submitRef.current() });
+      // The text is back in its composer; say why it was not sent.
+      // Retry sends what the field holds, so it needs the field to still be here.
+      const here = lifetimeRef.current.active;
+      reportFailure(err, { prefix: 'Not sent', ...(here ? { retry: () => void submitRef.current() } : {}) });
     } finally {
       setSubmitting(false);
     }
-  }, [text, submitting, disabled, sessionMode, submitPrompt, submitCommand, onToast, history, draft, isBusy, queue, reportFailure, reportCommandFailure]);
+  }, [text, submitting, disabled, sessionMode, submitPrompt, submitCommand, onToast, history, isBusy, queue, reportFailure, reportCommandFailure]);
   submitRef.current = submit;
 
   const interrupt = useCallback(async () => {
@@ -419,11 +428,11 @@ export function Composer({
   return (
     <>
       {/* Gradient fade — blends scroll content into the frosted composer */}
-      <div className="pointer-events-none h-8 bg-gradient-to-t from-background/80 to-transparent" />
+      <div className="pointer-events-none h-8 short:hidden bg-gradient-to-t from-background/80 to-transparent" />
       <div
         className={cn(
-          'relative flex flex-col gap-2',
-          'border-t border-border/50 px-4 py-3',
+          '@container relative flex flex-col gap-2',
+          'border-t border-border/50 px-4 py-3 short:gap-1 short:py-1.5',
           'backdrop-blur-xl bg-background/80',
           'shadow-[0_-4px_16px_-4px_rgba(0,0,0,0.1)]',
           disabled && 'opacity-50',
@@ -439,7 +448,7 @@ export function Composer({
                 type="button"
                 onClick={() => void submit(s)}
                 className={cn(
-                  'rounded-full border border-border px-2.5 py-0.5 text-xs',
+                  'min-h-6 rounded-full border border-border px-2.5 py-0.5 text-xs',
                   'text-muted-foreground hover:text-foreground hover:bg-secondary',
                   'transition-colors',
                 )}
@@ -450,11 +459,16 @@ export function Composer({
           </div>
         )}
         <SlashAutocomplete
-          query={slashQuery ?? ''}
-          commands={commands}
+          groups={acGroups}
+          activeIdx={acActiveIdx}
+          onActiveIdxChange={setAcActiveIdx}
           onSelect={selectCommand}
           visible={acVisible}
         />
+        {/* Always mounted: a live region must exist before its text changes. */}
+        <div aria-live="polite" className="sr-only">
+          {acVisible ? `${acFiltered.length} ${acFiltered.length === 1 ? 'command' : 'commands'}` : ''}
+        </div>
         {/*
          * Invariant: exactly ONE textarea exists in the DOM at all times —
          * one source of truth for value, focus, history, and draft state.
@@ -478,8 +492,9 @@ export function Composer({
             '[grid-template-areas:"ta_btn"_"bar_bar"]',
             '[grid-template-columns:1fr_auto]',
             // sm+: single row. "bar" left, "ta" middle, "btn" right.
-            'sm:[grid-template-areas:"bar_ta_btn"]',
-            'sm:[grid-template-columns:auto_1fr_auto]',
+            // The rem minimum wraps it again when large text leaves no room for the field.
+            'sm:@min-[24rem]:[grid-template-areas:"bar_ta_btn"]',
+            'sm:@min-[24rem]:[grid-template-columns:auto_1fr_auto]',
           )}
         >
           {/* Textarea — grid area "ta" */}
@@ -488,7 +503,12 @@ export function Composer({
             rows={1}
             data-testid="composer-textarea"
             value={text}
-            disabled={disabled || submitting}
+            disabled={disabled}
+            aria-label="Message"
+            aria-busy={submitting}
+            aria-autocomplete="list"
+            aria-controls={acFiltered.length > 0 ? SLASH_MENU_ID : undefined}
+            aria-activedescendant={acFiltered.length > 0 ? slashOptionId(acActiveIdx) : undefined}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKeyDown}
             placeholder={
@@ -500,10 +520,9 @@ export function Composer({
             }
             className={cn(
               '[grid-area:ta] self-end',
-              'w-full resize-none rounded-xl border border-input bg-background',
+              'w-full resize-none min-h-9.5 rounded-xl border border-input bg-background short:max-h-14',
               'px-3 py-2 text-sm leading-5 shadow-sm',
               'placeholder:text-muted-foreground',
-              'focus:outline-none focus:ring-2 focus:ring-ring',
               'disabled:cursor-not-allowed',
             )}
           />
@@ -511,24 +530,32 @@ export function Composer({
           {/* Send / Stop button — grid area "btn" */}
           {isBusy ? (
             <button
-              onClick={() => void interrupt()}
+              type="button"
+              onClick={(e) => {
+                void interrupt();
+                // Keyboard activation (detail 0): this button is about to go, so hand focus on.
+                if (e.detail === 0) textareaRef.current?.focus();
+              }}
               title="Stop (Esc or ⌘.)"
+              aria-label="Stop"
               className="[grid-area:btn] self-end shrink-0 flex items-center justify-center h-9 w-9 rounded-lg bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors"
             >
-              <Square className="h-4 w-4 fill-current" />
+              <Square className="h-4 w-4 fill-current" aria-hidden="true" />
             </button>
           ) : (
             <button
+              type="button"
               onClick={() => void submit()}
               disabled={!text.trim() || submitting || disabled}
               title="Send"
+              aria-label="Send"
               className={cn(
                 '[grid-area:btn] self-end shrink-0 flex items-center justify-center h-9 w-9 rounded-lg',
                 'bg-primary text-primary-foreground hover:bg-primary/90 transition-colors',
                 'disabled:opacity-40 disabled:cursor-not-allowed',
               )}
             >
-              <Send className="h-4 w-4" />
+              <Send className="h-4 w-4" aria-hidden="true" />
             </button>
           )}
 

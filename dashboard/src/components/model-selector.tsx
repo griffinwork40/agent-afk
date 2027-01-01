@@ -23,7 +23,7 @@ const DEFAULT_MODELS: readonly ModelInfo[] = [
 // ---- badge colour map ---------------------------------------------------------
 
 const BADGE_CLASSES: Readonly<Record<string, string>> = {
-  opus: 'bg-brand/15 text-brand',
+  opus: 'bg-brand/15 text-accent-foreground',
   sonnet: 'bg-status-running/15 text-status-running',
   haiku: 'bg-muted text-muted-foreground',
 };
@@ -106,7 +106,7 @@ export function ModelSelector({ onSelect, current, className, disabled }: ModelS
         className={cn(
           'max-w-44 appearance-none rounded-md border bg-secondary pl-2 pr-7 py-1',
           'text-xs font-medium text-secondary-foreground',
-          'cursor-pointer focus:outline-none focus:ring-1 focus:ring-ring',
+          'cursor-pointer',
         )}
       >
         {!models.some((m) => m.id === selected) && (
@@ -128,7 +128,7 @@ export function ModelBadge({ model }: { model: string }) {
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium',
+        'inline-flex items-center rounded-full px-1.5 py-0.5 text-[0.625rem] font-medium',
         badgeClasses(model),
       )}
     >

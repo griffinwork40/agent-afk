@@ -57,7 +57,7 @@ export function ScrollTable({ children }: { children: ReactNode }) {
       <div
         ref={ref}
         onScroll={measure}
-        className="overflow-x-auto rounded border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="overflow-x-auto rounded border border-border"
         tabIndex={0}
         aria-label="data table"
         role="region"

@@ -55,7 +55,7 @@ function Row({
       <span
         className={cn(
           'min-w-0 truncate text-right text-xs',
-          mono ? 'font-mono text-zinc-300' : 'text-zinc-200',
+          mono ? 'font-mono text-foreground' : 'text-foreground',
         )}
       >
         {value}
@@ -76,7 +76,7 @@ function ModelRow({ model, last }: { model: ModelInfo; last: boolean }) {
         !last && 'border-b border-border',
       )}
     >
-      <span className="text-xs text-zinc-200">{model.label}</span>
+      <span className="text-xs text-foreground">{model.label}</span>
       <span className="font-mono text-xs text-muted-foreground">{model.id}</span>
     </div>
   );
@@ -102,8 +102,8 @@ function ShortcutRow({ keys, description, last }: { keys: string; description: s
         !last && 'border-b border-border',
       )}
     >
-      <span className="text-xs text-zinc-200">{description}</span>
-      <kbd className="rounded border border-border bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-foreground/70">
+      <span className="text-xs text-foreground">{description}</span>
+      <kbd className="rounded border border-border bg-secondary px-1.5 py-0.5 font-mono text-[0.625rem] text-foreground/70">
         {keys}
       </kbd>
     </div>
@@ -124,7 +124,7 @@ function DaemonPill({ status }: { status: DaemonStatus | null }) {
           status.running ? 'animate-pulse bg-status-done' : 'bg-status-failed',
         )}
       />
-      <span className={cn('text-xs', status.running ? 'text-zinc-200' : 'text-muted-foreground')}>
+      <span className={cn('text-xs', status.running ? 'text-foreground' : 'text-muted-foreground')}>
         {status.running
           ? `Running${status.tasks != null ? ` · ${status.tasks} task${status.tasks !== 1 ? 's' : ''}` : ''}`
           : 'Stopped'}

@@ -2,12 +2,10 @@
  * Hand focus back to the composer after a modal (the /model picker, a choice
  * dialog) closes.
  *
- * Invariant: the composer textarea is `disabled` while the command that opened
- * the modal is still in flight, and a disabled element cannot take focus. The
- * old `setTimeout(0)` focus() in the dialog fired before React re-enabled the
- * textarea, so focus fell to BODY. Instead the dialog records a request here
- * and the mounted composer satisfies it from an effect that runs once it is
- * enabled again (see `useComposerFocusRequest`).
+ * Invariant: a disabled textarea (a read-only chat) cannot take focus, and a
+ * direct focus() from the closing dialog could run before React has enabled
+ * it. Instead the dialog records a request here and the mounted composer
+ * satisfies it from an effect once it is enabled (see `useComposerFocusRequest`).
  */
 import { useEffect, useState, type RefObject } from 'react';
 

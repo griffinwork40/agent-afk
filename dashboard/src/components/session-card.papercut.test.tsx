@@ -33,7 +33,7 @@ describe('SessionCard resume button (D7)', () => {
         onResume={vi.fn()}
       />,
     );
-    const btn = screen.getByRole('button', { name: 'Resume this session' });
+    const btn = screen.getByRole('button', { name: /^Resume / });
     expect(btn).toBeInTheDocument();
     // Must not carry the opacity-0 class that made it hover-only before the fix.
     expect(btn.className).not.toContain('opacity-0');
@@ -49,7 +49,7 @@ describe('SessionCard resume button (D7)', () => {
         onResume={vi.fn()}
       />,
     );
-    expect(screen.getByRole('button', { name: 'Resume this session' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Resume / })).toBeInTheDocument();
   });
 
   it('is not rendered for a live session', () => {
@@ -62,6 +62,6 @@ describe('SessionCard resume button (D7)', () => {
         onResume={vi.fn()}
       />,
     );
-    expect(screen.queryByRole('button', { name: 'Resume this session' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Resume / })).toBeNull();
   });
 });

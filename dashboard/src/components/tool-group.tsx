@@ -77,7 +77,7 @@ function LiveElapsed({ isActive }: { isActive: boolean }) {
 
   if (!isActive) return null;
   return (
-    <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+    <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[0.625rem] text-muted-foreground">
       ...{seconds}s
     </span>
   );
@@ -144,12 +144,12 @@ export function ToolGroup({ tools, isActive }: ToolGroupProps) {
         {isActive && totalDuration === undefined ? (
           <LiveElapsed isActive={isActive} />
         ) : totalDuration !== undefined && !isActive ? (
-          <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+          <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[0.625rem] text-muted-foreground">
             {formatMs(totalDuration)}
           </span>
         ) : null}
 
-        <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+        <span className="shrink-0 font-mono text-[0.625rem] text-muted-foreground">
           {tools.length} tool{tools.length !== 1 ? 's' : ''}
         </span>
       </button>

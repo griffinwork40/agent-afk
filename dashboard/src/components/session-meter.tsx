@@ -16,7 +16,7 @@ function Separator() {
 function Metric({ label, value }: { label: string; value: string }) {
   return (
     <span className="flex items-baseline gap-1">
-      <span className="text-[10px] text-muted-foreground">{label}</span>
+      <span className="text-[0.625rem] text-muted-foreground">{label}</span>
       <span className="font-mono text-xs text-foreground">{value}</span>
     </span>
   );

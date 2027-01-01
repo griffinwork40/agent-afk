@@ -1,0 +1,124 @@
+/*
+ * Accessibility rules that hold for every control, so a component cannot
+ * forget them. Unlayered on purpose: they win over utility classes.
+ */
+
+/* ---- Focus: one ring everywhere, drawn outside the control ------------- */
+:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+/* Panes that clip their content, or reach the window edge, draw it inside. */
+.focus-inset:focus-visible {
+  outline-offset: -2px;
+}
+
+/* ---- Fields ------------------------------------------------------------ */
+/* Placeholders are text. Browsers fade them by default. */
+::placeholder {
+  color: var(--color-muted-foreground);
+  opacity: 1;
+}
+/* One line, so large text never shows half of a second one. */
+textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Layered, so that a field can still turn red. */
+@layer base {
+  input:not([type="checkbox"], [type="radio"]),
+  select,
+  textarea {
+    border-color: var(--color-input);
+  }
+}
+
+/* ---- Panels that are dark in both themes ------------------------------- */
+/* Their text cannot follow the page theme. Values: the dark block in globals.css. */
+.on-dark {
+  --color-muted-foreground: hsl(215 8% 56%);
+  --color-input: hsl(212 12% 42%);
+  --color-ring: hsl(20 76% 60%);
+}
+.on-dark :focus-visible { outline-color: var(--color-ring); }
+
+/* ---- Pointer ------------------------------------------------------------ */
+/* Hover-only controls also show for the keyboard, and always on touch. */
+.reveal-on-hover { opacity: 0; }
+.group:hover .reveal-on-hover,
+.group:focus-within .reveal-on-hover { opacity: 1; }
+@media (hover: none) { .reveal-on-hover { opacity: 1; } }
+
+/* ---- Terminal colours as text on the page ------------------------------- */
+/* The same hues as .ansi-fg-* in globals.css, moved only as far as 4.5:1 needs.
+   Text on a terminal background keeps the terminal's own pair. */
+:root {
+  --ansi-black: #1a1a1a; --ansi-red: #c0392b; --ansi-green: #1c7c44; --ansi-yellow: #826a08;
+  --ansi-blue: #2472a4; --ansi-magenta: #8e44ad; --ansi-cyan: #107863; --ansi-white: #6a6a6a;
+  --ansi-bright-black: #555555; --ansi-bright-red: #cd2a19; --ansi-bright-green: #1b7943; --ansi-bright-yellow: #7e6707;
+  --ansi-bright-blue: #1d6fa5; --ansi-bright-magenta: #954eb1; --ansi-bright-cyan: #117964; --ansi-bright-white: #6a6a6a;
+}
+.dark {
+  --ansi-black: #838383; --ansi-red: #d85d50; --ansi-green: #27ae60; --ansi-yellow: #d4ac0d;
+  --ansi-blue: #2c89c6; --ansi-magenta: #aa6ac4; --ansi-cyan: #16a085; --ansi-white: #e8e8e8;
+  --ansi-bright-black: #838383; --ansi-bright-red: #e74c3c; --ansi-bright-green: #2ecc71; --ansi-bright-yellow: #f1c40f;
+  --ansi-bright-blue: #3498db; --ansi-bright-magenta: #a66bbe; --ansi-bright-cyan: #1abc9c; --ansi-bright-white: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    --ansi-black: #838383; --ansi-red: #d85d50; --ansi-green: #27ae60; --ansi-yellow: #d4ac0d;
+    --ansi-blue: #2c89c6; --ansi-magenta: #aa6ac4; --ansi-cyan: #16a085; --ansi-white: #e8e8e8;
+    --ansi-bright-black: #838383; --ansi-bright-red: #e74c3c; --ansi-bright-green: #2ecc71; --ansi-bright-yellow: #f1c40f;
+    --ansi-bright-blue: #3498db; --ansi-bright-magenta: #a66bbe; --ansi-bright-cyan: #1abc9c; --ansi-bright-white: #ffffff;
+  }
+}
+.ansi-fg-black:not([class*="ansi-bg-"]) { color: var(--ansi-black); }
+.ansi-fg-red:not([class*="ansi-bg-"]) { color: var(--ansi-red); }
+.ansi-fg-green:not([class*="ansi-bg-"]) { color: var(--ansi-green); }
+.ansi-fg-yellow:not([class*="ansi-bg-"]) { color: var(--ansi-yellow); }
+.ansi-fg-blue:not([class*="ansi-bg-"]) { color: var(--ansi-blue); }
+.ansi-fg-magenta:not([class*="ansi-bg-"]) { color: var(--ansi-magenta); }
+.ansi-fg-cyan:not([class*="ansi-bg-"]) { color: var(--ansi-cyan); }
+.ansi-fg-white:not([class*="ansi-bg-"]) { color: var(--ansi-white); }
+.ansi-fg-bright-black:not([class*="ansi-bg-"]) { color: var(--ansi-bright-black); }
+.ansi-fg-bright-red:not([class*="ansi-bg-"]) { color: var(--ansi-bright-red); }
+.ansi-fg-bright-green:not([class*="ansi-bg-"]) { color: var(--ansi-bright-green); }
+.ansi-fg-bright-yellow:not([class*="ansi-bg-"]) { color: var(--ansi-bright-yellow); }
+.ansi-fg-bright-blue:not([class*="ansi-bg-"]) { color: var(--ansi-bright-blue); }
+.ansi-fg-bright-magenta:not([class*="ansi-bg-"]) { color: var(--ansi-bright-magenta); }
+.ansi-fg-bright-cyan:not([class*="ansi-bg-"]) { color: var(--ansi-bright-cyan); }
+.ansi-fg-bright-white:not([class*="ansi-bg-"]) { color: var(--ansi-bright-white); }
+
+/* ---- Reduced motion ------------------------------------------------------ */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation: none !important;
+    transition-duration: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---- Increased contrast (macOS "Increase contrast") --------------------- */
+@media (prefers-contrast: more) {
+  :root:root:root {
+    --border: var(--input);
+    --input: var(--foreground);
+    --muted-foreground: var(--foreground);
+    --spine: var(--foreground);
+  }
+  .on-dark { --color-muted-foreground: hsl(210 17% 82%); --color-input: hsl(210 17% 82%); }
+  :focus-visible { outline-width: 3px; }
+}
+
+/* ---- Forced colours (Windows High Contrast) ------------------------------ */
+/* The system drops fills and shadows, so state has to live in borders. */
+@media (forced-colors: active) {
+  button:not([role="switch"], [role="radio"]) { border: 1px solid ButtonBorder; }
+  [aria-current="page"], [aria-current="true"],
+  [role="option"][aria-selected="true"], [role="radio"][aria-checked="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  [role="switch"] { border: 2px solid ButtonText; }
+  [role="switch"] > span { background: ButtonText; forced-color-adjust: none; }
+  [role="switch"][aria-checked="true"] { background: Highlight; forced-color-adjust: none; }
+  [role="switch"][aria-checked="true"] > span { background: HighlightText; }
+  :focus-visible { outline-color: Highlight; }
+}

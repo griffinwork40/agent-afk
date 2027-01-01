@@ -90,6 +90,8 @@ export const CodeBlock = memo(function CodeBlock({ code, language }: CodeBlockPr
   }, [code]);
 
   const bgColor = tokenResult?.bg ?? 'transparent';
+  /** Highlighted code is dark in both themes, so text on it cannot follow the theme. */
+  const onDark = (color: string) => (tokenResult ? { color } : undefined);
 
   return (
     <div className="relative group rounded-md overflow-hidden mb-2" style={{ backgroundColor: bgColor }}>
@@ -98,14 +100,17 @@ export const CodeBlock = memo(function CodeBlock({ code, language }: CodeBlockPr
         {/* P1-9: explicit colour passes ≥4.5:1 on the Shiki github-dark bg
             (#24292e). Tailwind opacity tokens blend against the page bg, not
             the inline-style code bg, so axe's contrast check fails them — use
-            a literal mid-grey (#9ba3ae) that is verifiably ≥4.5:1 on #24292e. */}
-        <span className="text-[10px] select-none font-mono" style={{ color: '#9ba3ae' }}>
+            a literal mid-grey (#9ba3ae) that is verifiably ≥4.5:1 on #24292e.
+            The plaintext fallback has no dark background, so it keeps the theme's. */}
+        <span className="text-[0.625rem] select-none font-mono text-muted-foreground" style={onDark('#9ba3ae')}>
           {language ?? 'plaintext'}
         </span>
         <button
+          type="button"
           onClick={handleCopy}
-          aria-label="Copy code"
-          className="opacity-100 focus-visible:outline-2 focus-visible:outline-ring transition-opacity rounded p-1 text-muted-foreground hover:text-foreground hover:bg-white/10"
+          aria-label={copied ? 'Code copied' : 'Copy code'}
+          style={onDark('#9ba3ae')}
+          className="opacity-100 transition-opacity flex size-6 items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-white/10"
         >
           {copied
             ? <Check size={13} strokeWidth={2.5} />
@@ -155,6 +160,7 @@ export const CodeBlock = memo(function CodeBlock({ code, language }: CodeBlockPr
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded(v => !v)}
+          style={onDark('#e1e4e8')}
           className="w-full py-2 text-xs text-foreground hover:bg-white/5 rounded focus-visible:outline-2 focus-visible:outline-ring"
         >
           {expanded ? 'Show less' : `Show ${hiddenLines} more lines`}

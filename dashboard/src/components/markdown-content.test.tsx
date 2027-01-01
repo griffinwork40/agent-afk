@@ -89,3 +89,10 @@ describe('MarkdownContent – scheme allowlist', () => {
     });
   });
 });
+
+it('gives an answer an unbroken heading outline under the message heading', () => {
+  const { container } = render(<MarkdownContent text={'## A\n\n#### B\n\n## C\n\n# D\n\n### E'} />);
+  const outline = [...container.querySelectorAll('h1,h2,h3,h4,h5,h6')].map((h) => `${h.tagName} ${h.textContent}`);
+  expect(outline).toEqual(['H3 A', 'H4 B', 'H3 C', 'H3 D', 'H4 E']);
+  expect(container.querySelector('h3')).toHaveClass('text-lg'); // drawn as the "##" it was
+});

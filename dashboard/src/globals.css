@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./styles/accessibility.css";
 
 /*
  * Tailwind v4 dark-mode variant.
@@ -10,8 +11,14 @@
  */
 @custom-variant dark (&:where(.dark, .dark *), @media (prefers-color-scheme: dark) { &:where(:not(.light, .light *)) });
 
+/* Little height to spare: 400% zoom (320 x 256) or a phone on its side. */
+@custom-variant short (@media (max-height: 30rem));
+
 /*
  * Design tokens for the AFK dashboard.
+ *
+ * Contrast: text tokens reach 4.5:1 and --input and --ring 3:1 on the surfaces
+ * they are drawn on. globals.contrast.test.ts holds them to it.
  *
  * Theme: respects prefers-color-scheme; .dark class overrides to dark,
  * .light class overrides to light. Previously dark-first (class="dark"
@@ -108,19 +115,19 @@
     --muted: 240 9% 94%;
     --muted-foreground: 240 12% 40%;
     --accent: 240 10% 90%;
-    --accent-foreground: 20 76% 60%;
+    --accent-foreground: 20 76% 36%;
     --destructive: 3 93% 63%;
     --destructive-foreground: 0 0% 100%;
     --border: 240 12% 84%;
-    --input: 240 15% 89%;
-    --ring: 20 76% 60%;
+    --input: 240 15% 59%;
+    --ring: 20 76% 48%;
     --radius: 0.5rem;
 
     --brand: 20 76% 60%;
-    --status-running: 142 76% 36%;
-    --status-done: 212 100% 68%;
-    --status-failed: 3 93% 63%;
-    --status-blocked: 39 67% 69%;
+    --status-running: 142 76% 23%;
+    --status-done: 212 100% 35%;
+    --status-failed: 3 93% 40%;
+    --status-blocked: 39 67% 27%;
 
     /* Topology categories */
     --cat-read: 187 70% 35%;
@@ -154,13 +161,13 @@
     --secondary: 215 15% 15%;
     --secondary-foreground: 210 17% 82%;
     --muted: 215 21% 11%;
-    --muted-foreground: 215 8% 53%;
+    --muted-foreground: 215 8% 56%;
     --accent: 215 15% 15%;
     --accent-foreground: 20 76% 60%;
     --destructive: 3 93% 63%;
     --destructive-foreground: 216 28% 7%;
     --border: 215 15% 15%;
-    --input: 212 12% 21%;
+    --input: 212 12% 42%;
     --ring: 20 76% 60%;
 
     --brand: 20 76% 60%;
@@ -213,13 +220,13 @@
     --secondary: 215 15% 15%;
     --secondary-foreground: 210 17% 82%;
     --muted: 215 21% 11%;
-    --muted-foreground: 215 8% 53%;
+    --muted-foreground: 215 8% 56%;
     --accent: 215 15% 15%;
     --accent-foreground: 20 76% 60%;
     --destructive: 3 93% 63%;
     --destructive-foreground: 216 28% 7%;
     --border: 215 15% 15%;
-    --input: 212 12% 21%;
+    --input: 212 12% 42%;
     --ring: 20 76% 60%;
 
     --brand: 20 76% 60%;
@@ -363,12 +370,4 @@
   animation: blink-cursor 530ms step-end infinite;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .animate-slide-in-right,
-  .animate-fade-in {
-    animation: none;
-  }
-  .animate-shimmer-pulse { animation: none; }
-  .animate-spin-slow { animation: none; }
-  .streaming-cursor { animation: none; }
-}
+/* Every animation stops under prefers-reduced-motion: see styles/accessibility.css. */

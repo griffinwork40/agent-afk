@@ -17,6 +17,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Briefcase, ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
+import { keepFocus } from '@/lib/keep-focus';
 import { cn } from '@/lib/utils';
 import {
   type BgJobMeta,
@@ -64,22 +65,26 @@ function JobCard({
   const ChevronIcon = expanded ? ChevronDown : ChevronRight;
 
   return (
-    <div className="rounded-lg border border-neutral-800 bg-neutral-900 overflow-hidden">
-      {/* Card header — click to expand (div instead of button to allow nested Cancel button) */}
+    // The card is dark in both themes, so its text takes the dark colours (styles/accessibility.css).
+    <div className="on-dark rounded-lg border border-neutral-800 bg-neutral-900 overflow-hidden">
+      {/* The whole header toggles for the mouse. The title button is the real
+          control, so Cancel is not nested inside another button. */}
       <div
-        role="button"
-        tabIndex={0}
         onClick={() => setExpanded((v) => !v)}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpanded((v) => !v); } }}
         className="w-full text-left px-4 py-3 flex flex-col gap-2 hover:bg-neutral-800/50 transition-colors cursor-pointer"
       >
         <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <ChevronIcon className="size-3.5 shrink-0 text-neutral-500" />
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v); }}
+            className="flex min-h-6 min-w-0 items-center gap-1.5 rounded text-left"
+          >
+            <ChevronIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             <span className="text-sm font-medium text-neutral-100 truncate">
               {job.label || job.jobId}
             </span>
-          </div>
+          </button>
           <div className="flex items-center gap-2 shrink-0">
             <StatusBadge status={job.status} />
             {job.status === 'running' && (
@@ -99,7 +104,7 @@ function JobCard({
           </div>
         </div>
 
-        <div className="flex items-center gap-3 text-xs text-neutral-500 pl-5">
+        <div className="flex items-center gap-3 text-xs text-muted-foreground pl-5">
           <span className="font-mono bg-neutral-800 rounded px-1.5 py-0.5 text-neutral-300">
             {shortModel(job.model)}
           </span>
@@ -109,8 +114,8 @@ function JobCard({
 
         {/* Stop reason for terminal-but-not-completed jobs */}
         {(job.status === 'failed' || job.status === 'cancelled') && job.stopReason && (
-          <div className="pl-5 text-xs text-neutral-500">
-            <span className="text-neutral-600">reason:</span>{' '}
+          <div className="pl-5 text-xs text-muted-foreground">
+            <span>reason:</span>{' '}
             <span className="font-mono text-neutral-400 line-clamp-2" title={job.stopReason}>{job.stopReason}</span>
           </div>
         )}
@@ -155,7 +160,7 @@ function DetailRow({
 }) {
   return (
     <>
-      <span className="text-neutral-600 whitespace-nowrap">{label}</span>
+      <span className="text-muted-foreground whitespace-nowrap">{label}</span>
       <span className={cn('text-neutral-300 break-all', mono && 'font-mono')}>{value}</span>
     </>
   );
@@ -164,7 +169,7 @@ function DetailRow({
 /** Section heading with job count badge. */
 function SectionHeader({ label, count }: { label: string; count: number }) {
   return (
-    <div className="flex items-center gap-2 text-xs font-medium text-neutral-500 uppercase tracking-wider">
+    <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground uppercase tracking-wider">
       <span>{label}</span>
       <span className="rounded-full bg-neutral-800 px-1.5 py-0.5 text-neutral-400 normal-case">
         {count}
@@ -188,7 +193,7 @@ export function BgJobsView() {
   const load = useCallback((silent = false) => {
     if (!silent) setLoading(true);
     setError(null);
-    apiFetch<{ jobs: BgJobMeta[] }>('/api/bg-jobs')
+    return apiFetch<{ jobs: BgJobMeta[] }>('/api/bg-jobs')
       .then(({ jobs: data }) =>
         setJobs([...data].sort((a, b) => b.startedAt - a.startedAt)),
       )
@@ -199,13 +204,13 @@ export function BgJobsView() {
   }, []);
 
   // Initial load.
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { void load(); }, [load]);
 
   // Auto-refresh: poll every 5 s while any job is running; stop when all settled.
   useEffect(() => {
     const hasRunning = jobs.some((j) => !isSettled(j));
     if (hasRunning && !pollRef.current) {
-      pollRef.current = setInterval(() => load(true), 5000);
+      pollRef.current = setInterval(() => void load(true), 5000);
     }
     if (!hasRunning && pollRef.current) {
       clearInterval(pollRef.current);
@@ -237,17 +242,18 @@ export function BgJobsView() {
     <div className="flex flex-col gap-4">
       {/* Header */}
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2 text-sm font-semibold text-neutral-200">
-          <Briefcase className="size-4 text-neutral-400" />
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+          <Briefcase className="size-4 text-muted-foreground" aria-hidden="true" />
           Background Jobs
           {isPolling && (
-            <span className="text-xs font-normal text-neutral-500">(auto-refreshing)</span>
+            <span className="text-xs font-normal text-muted-foreground">(auto-refreshing)</span>
           )}
-        </div>
+        </h2>
         <button
-          onClick={() => load()}
+          type="button"
+          onClick={() => void keepFocus(() => load())}
           disabled={loading}
-          className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-neutral-400 hover:text-neutral-200 hover:bg-neutral-800 disabled:opacity-50 transition-colors"
+          className="focus-inset flex items-center gap-1.5 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-accent disabled:opacity-50 transition-colors"
         >
           <RefreshCw className={cn('size-3', loading && 'animate-spin')} />
           Refresh
@@ -255,13 +261,13 @@ export function BgJobsView() {
       </div>
 
       {error && (
-        <p className="rounded border border-red-900/40 bg-red-950/30 px-3 py-2 text-xs text-red-400">
+        <p role="alert" className="rounded border border-status-failed/30 bg-status-failed/10 px-3 py-2 text-xs text-status-failed">
           {error}
         </p>
       )}
 
       {!loading && jobs.length === 0 && !error && (
-        <p className="text-sm text-neutral-500 text-center py-8">No background jobs</p>
+        <p className="text-sm text-muted-foreground text-center py-8">No background jobs</p>
       )}
 
       {/* Running section */}
