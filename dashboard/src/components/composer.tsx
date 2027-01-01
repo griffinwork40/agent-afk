@@ -97,8 +97,10 @@ function findCommand(cmds: SlashCommand[], token: string): SlashCommand | undefi
 
 function getSlashQuery(text: string): string | null {
   if (!text.startsWith('/')) return null;
-  const space = text.indexOf(' ');
-  return space === -1 ? text.slice(1) : null; // only before first space
+  // End at any whitespace, not just ' ': SlashAutocomplete trims its query, so
+  // '/\t' would show a list that onKeyDown counts as empty and cannot close.
+  const ws = text.search(/\s/);
+  return ws === -1 ? text.slice(1) : null; // only before first whitespace
 }
 
 /** Main prompt composer — textarea + send/stop controls. */
@@ -349,6 +351,11 @@ export function Composer({
 
   const onKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
+      // Keys pressed during IME composition belong to the IME: Escape cancels
+      // the candidate and Enter accepts it. keyCode 229 covers browsers that
+      // report the key without isComposing.
+      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+
       // Escape while busy → interrupt (highest priority).
       if (e.key === 'Escape' && isBusy) {
         e.preventDefault();
@@ -383,7 +390,11 @@ export function Composer({
 
       // Escape while idle (no menu, not busy) → move focus to the transcript
       // so keyboard users can scroll without being stranded in the composer.
-      if (e.key === 'Escape' && !isBusy && onEscapeIdle) {
+      // Autorepeat is ignored so holding Escape to close the menu stops there.
+      // Dismissing here keeps a still-loading command list from opening behind
+      // the transcript once focus has moved.
+      if (e.key === 'Escape' && !isBusy && !e.repeat && onEscapeIdle) {
+        if (slashQuery !== null) setMenuDismissed(true);
         e.preventDefault();
         onEscapeIdle();
         return;
@@ -421,7 +432,7 @@ export function Composer({
       }
     },
     [acVisible, acFiltered, acActiveIdx, selectCommand, submit, isBusy, text, queue,
-     interrupt, history, draft, onEscapeIdle],
+     interrupt, history, draft, onEscapeIdle, slashQuery],
   );
 
   /** Insert text at the current cursor position. */
