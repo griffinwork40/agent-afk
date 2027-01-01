@@ -10,14 +10,19 @@ In both machine formats, stdout carries the machine output and nothing else. Eve
 
 | | `-f json` | `--format stream-json` |
 |---|---|---|
-| Exit 0 | Stdout is exactly one JSON object followed by a newline. | Every stdout line is one JSON object; the last is the `done` event. |
-| Any other exit code | No result to rely on. Stdout is normally empty; it holds the result object only if the run failed or was stopped after writing it. | Every complete line is still one JSON object, but the stream may end without `done`. An `error` event is written when the run itself fails, not when it is stopped by a signal or rejected before it starts. |
+| Exit 0 | Stdout is exactly one JSON object followed by a newline, written in full unless the reader had already closed the pipe. | Every stdout line is one JSON object; the last is the `done` event. |
+| Any other exit code | No result to rely on. Stdout is normally empty. It can hold the result object if the run failed or was stopped after writing it, or part of it if the write failed. | Every complete line is still one JSON object, but the stream may end without `done`. An `error` event is written when the run itself fails, not when it is stopped by a signal or rejected before it starts. |
 
 - Check the exit code first, then parse stdout. Do not merge the streams (`2>&1`).
 - `-f json` never writes a failure document. There is no `"success": false` object: the reason for a failure is on stderr.
-- A run stopped by SIGINT exits 130 and one stopped by SIGTERM exits 143.
-- This covers output piped or redirected to a program. When stdout is a terminal, AFK may also draw images from image tools there.
-- Plugins that call `process.stdout.write` directly bypass the redirect and can still corrupt the output. Use `console.*` or stderr.
+- A failed write, such as a full disk behind `> result.json`, makes the run fail. A reader that closes the pipe early does not fail a `json` run, but it does fail a `stream-json` run.
+- Once the session exists, SIGINT exits 130 and SIGTERM exits 143, provided stderr is not a terminal. Before that (reading stdin, connecting tools) the signal itself terminates the process, so a parent process sees a signal instead of an exit code.
+
+Console output stays on stderr until the process ends, so nothing printed through `console.*` can follow the result. These cases are not covered:
+
+- Code that writes to stdout directly is not redirected, for example a plugin that calls `process.stdout.write` or starts a child process with inherited stdio. Use `console.*` or stderr in plugins.
+- When stdout is a terminal, AFK may draw images from image tools there.
+- The update check runs before options are parsed and can print one debug line to stdout: `[update-checker] auto-update skipped: npm CLI entrypoint not found`. This needs all of: `AFK_DEBUG=1` or `DEBUG=1`; `updatePolicy` set to `auto`; a newer release with the same major version; no pending update; and no npm installed alongside the running Node. `--no-update-check`, `NO_UPDATE_NOTIFIER`, or `CI` turns the check off.
 
 The default `text` format is for people and mixes these lines into stdout.
 

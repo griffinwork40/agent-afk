@@ -45,7 +45,7 @@ A `done` event means the model turn ended, not that your business goal was achie
 
 ## JSON response
 
-`--format json` returns one object rather than the event stream. On exit status 0, stdout is exactly that object and a newline. On any other status there is no result to rely on: stdout is normally empty and the reason is on stderr. AFK never writes a `"success": false` document, so check the exit status before parsing.
+`--format json` returns one object rather than the event stream. On exit status 0, stdout is exactly that object and a newline, written in full unless the reader had already closed the pipe. On any other status there is no result to rely on: stdout is normally empty, or may hold a partial object if the write failed, and the reason is on stderr. AFK never writes a `"success": false` document, so check the exit status before parsing.
 
 Its core fields are `success`, `model`, `message`, and `timestamp`. Best-effort fields include `costUsd`, `durationMs`, `inputTokens`, and `outputTokens`.
 
@@ -57,6 +57,19 @@ jq '{sessionId, tracePath, costUsd}' result.json
 ```
 
 The `success` field describes the returned response envelope. It is not independent verification of the assistant's claims.
+
+## Stdout guarantees and exit status
+
+These apply to both formats:
+
+- A failed write, such as a full disk behind `> result.json`, makes the run fail. A reader that closes the pipe early does not fail a `json` run, but it does fail a `stream-json` run.
+- Once the session exists, SIGINT exits 130 and SIGTERM exits 143, provided stderr is not a terminal. Before that (reading stdin, connecting tools) the signal itself terminates the process, so a parent process sees a signal instead of an exit code.
+
+Console output stays on stderr until the process ends, so nothing printed through `console.*` can follow the result. These cases are not covered:
+
+- Code that writes to stdout directly is not redirected, for example a plugin that calls `process.stdout.write` or starts a child process with inherited stdio. Use `console.*` or stderr in plugins.
+- When stdout is a terminal, AFK may draw images from image tools there.
+- The update check runs before options are parsed and can print one debug line to stdout: `[update-checker] auto-update skipped: npm CLI entrypoint not found`. This needs all of: `AFK_DEBUG=1` or `DEBUG=1`; `updatePolicy` set to `auto`; a newer release with the same major version; no pending update; and no npm installed alongside the running Node. `--no-update-check`, `NO_UPDATE_NOTIFIER`, or `CI` turns the check off.
 
 ## Streaming events
 

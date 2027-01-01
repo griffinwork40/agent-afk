@@ -1,7 +1,8 @@
 /**
  * In `json` and `stream-json` formats `afk chat` keeps stdout for the machine
- * output: human lines printed during the send or while the session closes go to
- * stderr. Text format prints them on stdout as it always has.
+ * output until the process ends: human lines printed during the send, while the
+ * session closes or after the action has resolved go to stderr. Text format
+ * prints them on stdout as it always has.
  *
  * The session is faked; the completion callback is the one chat really registers.
  */
@@ -66,6 +67,7 @@ import { palette } from '../palette.js';
 import { renderMarkdownToTerminal } from '../formatter.js';
 import { formatSubagentCompletion } from './interactive/progress-banner.js';
 import { registerChatCommand } from './chat.js';
+import { _restoreConsoleForTests, writeJsonResult } from './chat.machine-stdout.js';
 
 const DURING_SEND: SubagentCompleteInfo = { subagentId: 'a', agentType: 'first-child', status: 'succeeded', durationMs: 2000 };
 const DURING_CLOSE: SubagentCompleteInfo = { subagentId: 'b', agentType: 'late-child', status: 'cancelled' };
@@ -107,6 +109,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  _restoreConsoleForTests(); // before the spies it was installed over are undone
   vi.restoreAllMocks();
   process.exitCode = undefined;
 });
@@ -152,32 +155,106 @@ describe('afk chat stdout ownership', () => {
     expect(stderr).not.toContain('debug during send');
   });
 
-  it.each(['json', 'stream-json', 'text'])('%s: the console is untouched after the run', async (format) => {
+  it.each(['json', 'stream-json'])('%s: a line printed after the action resolved is on stderr', async (format) => {
     await runChat(format);
-    expect(consoleMethods()).toEqual(originals);
+    const document = stdout;
+    console.log('printed late');
+    expect(stdout).toBe(document);
+    expect(stderr).toContain('printed late\n');
   });
 
-  it('json: a failed send leaves stdout empty and releases the console', async () => {
+  it('text: a line printed after the action resolved is on stdout', async () => {
+    await runChat('text');
+    expect(consoleMethods()).toEqual(originals);
+    console.log('printed late');
+    expect(stdout.endsWith('printed late\n')).toBe(true);
+    expect(stderr).not.toContain('printed late');
+  });
+
+  it('json: a failed send leaves stdout empty, also for lines printed later', async () => {
     const send = fake.send;
     fake.send = async () => { await send(); throw new Error('provider failed'); };
     await expect(runChat('json')).rejects.toThrow('provider failed');
+    console.log('printed late');
     expect(stdout).toBe('');
     expect(stderr).toContain(line(DURING_CLOSE));
-    expect(consoleMethods()).toEqual(originals);
+    expect(stderr).toContain('printed late\n');
   });
 
-  it('stream-json: a failed send ends with an error event and releases the console', async () => {
+  it('stream-json: a failed send ends with an error event, also when lines are printed later', async () => {
     const send = fake.send;
     fake.send = async () => { await send(); throw new Error('provider failed'); };
     await expect(runChat('stream-json')).rejects.toThrow('provider failed');
+    console.log('printed late');
     const events = stdout.trimEnd().split('\n').map((text) => JSON.parse(text) as { type: string });
     expect(events.map((event) => event.type)).toEqual(['chunk', 'error']);
-    expect(consoleMethods()).toEqual(originals);
   });
 
-  it.each(['json', 'stream-json'])('%s: the console is released when teardown throws', async (format) => {
+  it.each(['json', 'stream-json'])('%s: a line printed after teardown threw is on stderr', async (format) => {
     fake.close = async () => { throw new Error('close failed'); };
     await expect(runChat(format)).rejects.toThrow('close failed');
+    console.log('printed late');
+    expect(stdout).not.toContain('printed late');
+    expect(stderr).toContain('printed late\n');
+  });
+
+  it('the test-only restore undoes repeated runs in one step', async () => {
+    await runChat('json');
+    await runChat('stream-json');
+    _restoreConsoleForTests();
     expect(consoleMethods()).toEqual(originals);
+  });
+});
+
+describe('writeJsonResult', () => {
+  const errorListeners = (): number => process.stdout.listenerCount('error');
+
+  /** Fail writes the way a real stdout does: callback first, then the 'error' event. */
+  function failWrites(code: string, shouldFail: (chunk: string) => boolean = () => true): void {
+    vi.mocked(process.stdout.write).mockImplementation(((chunk: string, cb: (err?: Error) => void) => {
+      const error = Object.assign(new Error(`write ${code}`), { code });
+      process.nextTick(() => {
+        if (!shouldFail(chunk)) { cb(); return; }
+        cb(error);
+        process.nextTick(() => { process.stdout.emit('error', error); });
+      });
+      return true;
+    }) as never);
+  }
+
+  it('ignores a reader that closed the pipe', async () => {
+    const before = process.stdout.listeners('error');
+    failWrites('EPIPE');
+    try {
+      await expect(writeJsonResult({ success: true })).resolves.toBeUndefined();
+    } finally {
+      for (const listener of process.stdout.listeners('error')) {
+        if (!before.includes(listener)) process.stdout.removeListener('error', listener as () => void);
+      }
+    }
+  });
+
+  it.each(['ENOSPC', 'EIO'])('rethrows any other write error (%s) and leaves no error listener', async (code) => {
+    const before = errorListeners();
+    failWrites(code);
+    await expect(writeJsonResult({ success: true })).rejects.toMatchObject({ code });
+    expect(errorListeners()).toBe(before);
+  });
+
+  it('fails when only the end of the document could not be written', async () => {
+    failWrites('ENOSPC', (chunk) => chunk === '\n');
+    await expect(writeJsonResult({ success: true })).rejects.toMatchObject({ code: 'ENOSPC' });
+  });
+
+  it('leaves no error listener after a complete write', async () => {
+    const before = errorListeners();
+    await writeJsonResult({ success: true });
+    expect(stdout).toBe('{\n  "success": true\n}\n');
+    expect(errorListeners()).toBe(before);
+  });
+
+  it('json: a result that cannot be written fails the run', async () => {
+    failWrites('ENOSPC');
+    await expect(runChat('json')).rejects.toMatchObject({ code: 'ENOSPC' });
   });
 });

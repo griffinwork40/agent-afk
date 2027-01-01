@@ -5,7 +5,7 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { closeSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -55,23 +55,36 @@ interface Run {
   exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
 }
 
-async function startChat(format: string, reply: (lastMessage: string) => ScriptedReply): Promise<Run> {
+interface StartOptions {
+  /** Module loaded into the CLI process before it starts. */
+  preload?: string;
+  /** File descriptor to use as stdout instead of a captured pipe. */
+  stdoutFd?: number;
+}
+
+async function startChat(
+  format: string, reply: (lastMessage: string) => ScriptedReply, opts: StartOptions = {},
+): Promise<Run> {
   server = await startScriptedAnthropicServer(reply);
-  const proc = spawn(process.execPath, ['--import', TSX, CLI, 'chat', 'dispatch a subagent', '--model', 'haiku', '-f', format], {
+  const preload = opts.preload !== undefined ? ['--import', pathToFileURL(opts.preload).href] : [];
+  const proc = spawn(process.execPath, ['--import', TSX, ...preload, CLI, 'chat', 'dispatch a subagent', '--model', 'haiku', '-f', format], {
     cwd: home,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['ignore', opts.stdoutFd ?? 'pipe', 'pipe'],
     env: {
       ...process.env,
       AFK_HOME: path.join(home, 'afk'),
       ANTHROPIC_API_KEY: 'sk-ant-dummy-offline',
       ANTHROPIC_BASE_URL: server.url,
       NO_UPDATE_NOTIFIER: '1',
+      // Uncoloured whatever the caller's environment says; FORCE_COLOR would win over NO_COLOR.
+      FORCE_COLOR: undefined,
+      NO_COLOR: '1',
     },
   });
   child = proc;
   const out = { stdout: '', stderr: '' };
-  proc.stdout.setEncoding('utf8').on('data', (data: string) => { out.stdout += data; });
-  proc.stderr.setEncoding('utf8').on('data', (data: string) => { out.stderr += data; });
+  proc.stdout?.setEncoding('utf8').on('data', (data: string) => { out.stdout += data; });
+  proc.stderr?.setEncoding('utf8').on('data', (data: string) => { out.stderr += data; });
   const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
     proc.once('error', reject);
     proc.once('close', (code, signal) => { resolve({ code, signal }); });
@@ -105,6 +118,35 @@ describe('afk chat stdout in a real process that dispatches a subagent', { timeo
     child?.stdout?.destroy();
     expect(await exited, out.stderr).toEqual({ code: 0, signal: null });
     expect(out.stderr).toContain('Receipt: '); // printed after the session has closed
+  });
+
+  it('json: a result that cannot be written fails the run', async () => {
+    const file = path.join(home, 'result.json');
+    writeFileSync(file, '');
+    const readOnly = openSync(file, 'r'); // writes fail, and not because a reader went away
+    try {
+      const { out, exited } = await startChat('json', () => ({ text: 'OK' }), { stdoutFd: readOnly });
+      expect(await exited, out.stderr).toEqual({ code: 1, signal: null });
+      expect(out.stderr).toContain('Failed to send message');
+      expect(readFileSync(file, 'utf8')).toBe('');
+    } finally { closeSync(readOnly); }
+  });
+
+  it.each(['json', 'stream-json', 'text'])('%s: lines printed once the run is over', async (format) => {
+    const preload = path.join(home, 'late.mjs');
+    writeFileSync(preload, [
+      "process.once('beforeExit', () => { console.log('printed before exit'); });",
+      "process.once('exit', () => { console.log('printed at exit'); });",
+    ].join('\n'));
+    const { out, exited } = await startChat(format, () => ({ text: 'OK' }), { preload });
+    expect(await exited, out.stderr).toEqual({ code: 0, signal: null });
+    const late = 'printed before exit\nprinted at exit\n';
+    if (format === 'text') {
+      expect(out.stdout.endsWith(late)).toBe(true);
+      return;
+    }
+    expect(out.stdout).not.toContain('printed');
+    expect(out.stderr).toContain(late);
   });
 
   it('stream-json: every stdout line is a JSON object', async () => {

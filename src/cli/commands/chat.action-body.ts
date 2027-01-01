@@ -228,8 +228,8 @@ export async function runSessionTeardown(params: {
 // ---------------------------------------------------------------------------
 
 /**
- * Commander `.action()` handler for `afk chat`. Runs the whole action, teardown
- * included, with human output kept off stdout in the machine formats.
+ * Commander `.action()` handler for `afk chat`. In the machine formats human
+ * output is kept off stdout from here until the process ends.
  */
 export async function runChatAction(
   rawMessage: string | undefined,
