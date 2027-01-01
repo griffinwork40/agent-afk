@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { safeRealpath } from './write-denylist.js';
 
 const realPlatform = process.platform;
 let home: string;
@@ -89,8 +90,12 @@ describe('static read exception with two roots on one directory', () => {
     const config = join(home, '.afk', 'config');
     mkdirSync(config, { recursive: true });
     writeFileSync(join(config, 'mcp.json'), '{}');
-    // Stands in for win32, where HOME and USERPROFILE spell one directory twice.
+    // Stands in for a dotfiles alias where ~/.aws is symlinked to ~/.afk/config,
+    // producing two builtin entries that resolve to the same directory.
     symlinkSync(config, join(home, '.aws'), 'junction');
+    // Guard: both paths must resolve to the same real directory, otherwise the
+    // test does not exercise the two-roots-on-one-directory exclusion at all.
+    expect(safeRealpath(join(home, '.aws'))).toBe(safeRealpath(config));
     const { isReadDenied } = await load();
     expect(isReadDenied(join(config, 'mcp.json')).denied).toBe(false);
     expect(isReadDenied(join(config, 'afk.env')).denied).toBe(true);

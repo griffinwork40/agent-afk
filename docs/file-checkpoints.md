@@ -1,9 +1,9 @@
 # File checkpoints
 
 `AgentConfig.enableFileCheckpointing` defaults to `false` for embedders. The
-interactive REPL and `afk web` both turn it on unless `afk.config.json` sets
-`fileCheckpoints: false` (#4271); chat, Telegram, the daemon, and subagent
-forks never set it.
+interactive REPL, `afk web`, and Telegram all turn it on unless `afk.config.json`
+sets `fileCheckpoints: false` (#4271); chat, the daemon, and subagent forks
+never set it.
 
 ### Web surface
 
@@ -110,7 +110,16 @@ Drift guard: a path whose current bytes differ from its latest `post` or
 live restore leaves it alone (reporting it as a failure) unless
 `overwriteConflicts: true`.
 
-`/rewind [conversation|files|both]` is the REPL surface. It previews every file
+Confirmation guard: a dry run also returns `observed`, a fingerprint of the
+content and resolved location of each path it would change. Passing it back as `expectObserved` makes the live restore
+leave alone any path that is missing from it or has changed since, even with
+`overwriteConflicts`. `/rewind` always does this, so a confirmation covers only
+what its preview showed.
+
+`/rewind [conversation|files|both]` runs on the REPL and Telegram from one
+handler (`core.rewind.ts`). It asks questions only through `ctx.choose`; Telegram
+implements that with inline buttons (`src/telegram/choice-menu.ts`), so other
+commands that declare the `choose` capability work there too. It previews every file
 before restoring and, in `both`, truncates the conversation only when every
 file restored. Esc-Esc runs `/rewind conversation`.
 
@@ -124,7 +133,8 @@ session directories are evicted past `AFK_FILE_CHECKPOINT_MAX_AGE_DAYS`
 in the last hour is kept, and a directory whose `.owner` or `.rewind-lock` pid
 is a live process is skipped (re-checked immediately before removal), so an idle
 REPL in another terminal keeps its checkpoints. A marker left by a crashed
-process does not pin a directory. `AFK_FILE_CHECKPOINT_RETENTION_DISABLE=1`
+process does not pin a directory. Closing a session removes its `.owner`, so a
+long-lived process (the Telegram bot, `afk web`) does not keep them forever. `AFK_FILE_CHECKPOINT_RETENTION_DISABLE=1`
 turns the sweep off.
 
 ## Bash capture

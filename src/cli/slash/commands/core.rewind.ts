@@ -99,7 +99,12 @@ export async function restoreFiles(ctx: SlashContext, session: Session, checkpoi
     return false;
   }
   // Only an explicit "overwrite" choice on a conflict prompt overwrites outside edits.
-  const result = await session.rewindFiles(checkpointTurnId, { overwriteConflicts: conflicts.size > 0 && choice === 0 });
+  // `observed` ties the answer to the bytes previewed above, so a file that
+  // changed while the question was open is reported instead of overwritten.
+  const result = await session.rewindFiles(checkpointTurnId, {
+    overwriteConflicts: conflicts.size > 0 && choice === 0,
+    ...(preview.observed ? { expectObserved: preview.observed } : {}),
+  });
   const restored = result.filesChanged ?? [];
   if (restored.length > 0) {
     ctx.out.success(`Restored ${restored.length} ${restored.length === 1 ? 'file' : 'files'} (+${result.insertions ?? 0} / -${result.deletions ?? 0} lines).`);
@@ -181,9 +186,8 @@ async function rewindConversation(ctx: SlashContext, session: Session, target: R
   // Report in PROMPTS, not raw API messages: `messagesBefore/After` count
   // every assistant tool_use and user tool_result message (~2 per tool round).
   const kept = total - dropped;
-  ctx.out.success(
-    `Rewound ${dropped} ${dropped === 1 ? 'prompt' : 'prompts'} (${kept} earlier kept). Edit the message below and press Enter to resend.`,
-  );
+  const resend = result.reloadText ? ' Edit the message below and send it again.' : '';
+  ctx.out.success(`Rewound ${dropped} ${dropped === 1 ? 'prompt' : 'prompts'} (${kept} earlier kept).${resend}`);
   return { kind: 'prefill' as const, message: result.reloadText ?? '' };
 }
 

@@ -463,7 +463,7 @@ export class AnthropicDirectQuery implements ProviderQuery {
    */
   async rewindFiles(
     userMessageId: string,
-    options?: { dryRun?: boolean },
+    options?: import('../../provider.js').RewindFilesOptions,
   ): Promise<ProviderRewindResult> {
     if (this.state.currentTurnId !== undefined) {
       return { canRewind: false, error: 'Cannot rewind files while a turn is in flight.' };
