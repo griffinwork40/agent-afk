@@ -42,6 +42,15 @@ function makeCtx(): CompactHandlerContext & TurnDriverContext {
   } as unknown as CompactHandlerContext & TurnDriverContext;
 }
 
+/** `autoCompactIfNeeded` is a generator: drive it to its return value. */
+async function runPass(ctx: ReturnType<typeof makeCtx>) {
+  const pass = autoCompactIfNeeded(ctx);
+  for (;;) {
+    const next = await pass.next();
+    if (next.done) return next.value;
+  }
+}
+
 describe('autoCompactIfNeeded — reason logging (#5799 item 2)', () => {
   it('emits debugLog with the reason when compaction is skipped with a reason', async () => {
     vi.mocked(compactHandler.runCompactHistory).mockResolvedValueOnce({
@@ -52,7 +61,7 @@ describe('autoCompactIfNeeded — reason logging (#5799 item 2)', () => {
     });
     const spy = vi.spyOn(debugModule, 'debugLog');
     const ctx = makeCtx();
-    const outcome = await autoCompactIfNeeded(ctx);
+    const outcome = await runPass(ctx);
     expect(outcome).toBe('skipped');
     expect(spy).toHaveBeenCalledWith(
       expect.stringContaining('summarization-failed: context too short'),
@@ -67,7 +76,7 @@ describe('autoCompactIfNeeded — reason logging (#5799 item 2)', () => {
     });
     const spy = vi.spyOn(debugModule, 'debugLog');
     const ctx = makeCtx();
-    await autoCompactIfNeeded(ctx);
+    await runPass(ctx);
     const autoCompactCalls = spy.mock.calls.filter(([msg]) =>
       typeof msg === 'string' && msg.includes('[auto-compact] skipped:'));
     expect(autoCompactCalls).toHaveLength(0);

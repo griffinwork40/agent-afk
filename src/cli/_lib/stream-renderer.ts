@@ -561,6 +561,7 @@ export class StreamRenderer {
       lastProgressByTask: this.lastProgressByTask,
       sources: this.sources,
       childActivity: this.childActivity,
+      reducedMotion: this.reducedMotion,
       ...(this.isTTY ? { stageTracker: this.stageTracker } : {}),
       ...(this.activeSkillName ? { activeSkillName: this.activeSkillName } : {}),
     });

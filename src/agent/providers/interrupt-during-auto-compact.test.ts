@@ -125,7 +125,13 @@ describe.each([['anthropic-direct', anthropic], ['openai-compatible', openai]] a
 
     it.each(['summary', 'hook'] as const)('ends the waiting turn (interrupted in the %s)', async (during) => {
       const { api, query, events } = await interruptedTurn(during);
+      // A pass that started is announced; one stopped in its hook never started.
+      const notices = during === 'hook' ? [] : [
+        expect.objectContaining({ type: 'notice', compaction: expect.objectContaining({ phase: 'started' }) }),
+        expect.objectContaining({ type: 'notice', compaction: expect.objectContaining({ phase: 'ended', outcome: 'cancelled' }) }),
+      ];
       expect(events).toEqual([
+        ...notices,
         expect.objectContaining({ type: 'turn.completed', usage: expect.objectContaining({ stopReason: 'interrupted' }) }),
       ]);
       expect(api.turnRequests).toHaveLength(1);

@@ -22,6 +22,7 @@ import {
 } from './streaming.handlers.js';
 import { finalizeDraft } from './streaming.draft.js';
 import { handleProgressEvent } from './streaming.progress.js';
+import { showCompactionPreview } from './streaming.compaction.js';
 import { routeFromCtx, sendOptions } from './route.js';
 import type { WatchdogState } from './streaming.watchdog.js';
 import { debugLog } from '../utils/debug.js';
@@ -232,6 +233,11 @@ export async function processInlineEvent(
       // silently swallow this in production (#5017).
       console.error('[telegram] model-fallback notice send failed:', err);
     });
+    return false;
+  }
+
+  if (event.type === 'notice' && event.kind === 'compaction') {
+    await showCompactionPreview(event.compaction, state, ctx, chatId, sendUpdate);
     return false;
   }
 

@@ -577,6 +577,23 @@ describe('TUI rhythm contract — turn-boundary separator (printTurnSeparator)',
   });
 });
 
+describe('TUI rhythm contract — compaction rule', () => {
+  it('commits the rule, then exactly one trailing blank, no leading blank', () => {
+    const { stub, commitAboveCalls } = makeStubCompositor();
+    const ctx = makeCtx(new ToolLane(), { isTTY: true, compositor: stub });
+    handleOrchestratorEvent({
+      type: 'notice',
+      kind: 'compaction',
+      text: 'Earlier turns summarized',
+      compaction: { phase: 'ended', trigger: 'token_threshold', elapsedMs: 0, outcome: 'summarized' },
+    }, freshSourceState('__main__'), ctx);
+
+    expect(commitAboveCalls).toHaveLength(2);
+    expect(commitAboveCalls[0]).toContain('─── Earlier turns summarized ───');
+    expect(commitAboveCalls[1]).toBe('');
+  });
+});
+
 describe('TUI rhythm contract — registry summary', () => {
   // Pin the set of sites known to be under the contract. When a new
   // emitter is added, this test forces a conscious decision: either

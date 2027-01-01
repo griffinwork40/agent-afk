@@ -12,6 +12,7 @@ import {
   shouldAutoCompact,
 } from './auto-compact.js';
 import { maybeAutoCompact } from '../anthropic-direct/query-turn-driver.auto-compact.js';
+import { AbortCoordinator } from './abort-coordinator.js';
 import type { TurnDriverContext } from '../anthropic-direct/query-turn-driver.js';
 
 const LIMIT = 200_000;
@@ -89,6 +90,7 @@ describe('maybeAutoCompact (anthropic-direct) on a fresh large-prompt session', 
     const ctx = {
       state,
       initSessionId: 's',
+      abort: new AbortCoordinator(),
       compact: async () => { calls++; return { compacted: false, messagesBefore: 0, messagesAfter: 0 }; },
     } as unknown as TurnDriverContext;
     return {
