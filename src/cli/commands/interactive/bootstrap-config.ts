@@ -1,8 +1,8 @@
-import { unconfiguredSlotError } from '../../../agent/session/model-slots.js';
+import { unavailableModelReason } from '../../../agent/session/unavailable-model.js';
 import type { ThinkingConfig, EffortLevel, AgentConfig } from '../../../agent/types.js';
 import {
   parseThinking, parseEffort, parseMaxOutputTokens, getThinking, getEffort,
-  getMaxOutputTokens, getMaxToolUseIterations, getMaxBudgetUsd, resolveBaseSystemPrompt,
+  getMaxOutputTokens, getMaxToolUseIterations, getMaxBudgetUsd, resolveBaseSystemPrompt, explicitProviderHints,
 } from '../../shared-helpers.js';
 import { loadConfig, type CliConfig } from '../../config.js';
 import { assembleSystemPrompt } from '../../../agent/routing-directive.js';
@@ -65,9 +65,10 @@ export function resolveBootstrapConfig(
   // Fail fast on an unconfigured capability tier (e.g. `afk i -m local` with no
   // AFK_MODEL_LOCAL) before building the REPL session — an empty id would
   // otherwise reach the provider as an opaque error or a silent cloud call.
-  const unconfiguredModel = unconfiguredSlotError(sessionModel);
-  if (unconfiguredModel) {
-    throw new Error(unconfiguredModel);
+  // Likewise a `local-*` model with no local server.
+  const unavailable = unavailableModelReason(sessionModel, undefined, explicitProviderHints(options.provider));
+  if (unavailable) {
+    throw new Error(unavailable);
   }
 
   const thinking: ThinkingConfig | undefined = parseThinking(options.thinking) ?? getThinking();

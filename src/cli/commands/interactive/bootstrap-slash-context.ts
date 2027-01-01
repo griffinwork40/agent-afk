@@ -86,6 +86,7 @@ export function createReplSlashContext(a: {
     },
     ledger: a.ledger,
     fastMode: a.fastModeController,
+    ...(a.explicitProvider ? { explicitProvider: a.explicitProvider } : {}),
     getFastModeContext: () => {
       const model = String(a.stats.model);
       const family = providerForModel(model, {

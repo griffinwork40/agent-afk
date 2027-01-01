@@ -29,6 +29,7 @@ import { isOpenAiRoutedProvider, isXaiRoutedProvider } from './credentials.js';
 import { buildAnthropicTelegramSession } from './session-anthropic.js';
 import { buildOpenAiTelegramSession } from './session-openai.js';
 import { buildXaiTelegramSession } from './session-xai.js';
+import { unavailableModelReason } from '../agent/session/unavailable-model.js';
 import { tryCredentialSourceForModel } from '../agent/auth/credential-source.js';
 import type { TelegramBotConfig, TelegramSessionBuildContext } from './session-context.js';
 
@@ -58,6 +59,8 @@ export function createTelegramSessionFactory(
   return async function createSession(sessionConfig: AgentConfig): Promise<AgentSession> {
     const fullModelId = resolveModelId(sessionConfig.model) ?? sessionConfig.model;
     log(`Creating session with model: ${sessionConfig.model} -> ${fullModelId}`);
+    const unavailable = unavailableModelReason(String(sessionConfig.model), config.baseUrl);
+    if (unavailable !== undefined) throw new Error(unavailable);
 
     const sessionProviderName = providerForModel(fullModelId as string);
     // Historically called `isCodex` — this now means "is this an OpenAI-routed

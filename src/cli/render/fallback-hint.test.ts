@@ -58,3 +58,12 @@ describe('buildFallbackHint', () => {
     expect(retryIdx).toBeGreaterThan(modelIdx);
   });
 });
+
+it('says why a fallback that cannot run here is not used, instead of suggesting it', () => {
+  vi.stubEnv('AFK_LOCAL_BASE_URL', '');
+  mockGetFallback.mockReturnValue('local-qwen');
+  const hint = buildFallbackHint('opus');
+  vi.unstubAllEnvs();
+  expect(hint).toContain('AFK_LOCAL_BASE_URL');
+  expect(hint).not.toContain('/retry');
+});

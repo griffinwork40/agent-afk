@@ -186,6 +186,9 @@ The switch is also recorded in the session trace as a `model_fallback` phase.
   not return to the primary automatically. Use `/model <primary>` to switch
   back, or start a new session, which begins on the primary again.
 - Subagents do not use it; they keep their own model selection.
+- A `local-*` fallback needs `AFK_LOCAL_BASE_URL`, or a base URL on its tier.
+  Without one the fallback is ignored, so the turn is never sent to a cloud
+  provider instead.
 - Out-of-credit detection applies to Anthropic API accounts only.
 
 **Considerations.** The fallback may be a weaker or differently priced model. A
@@ -289,6 +292,13 @@ afk i
 The OpenAI SDK appends `/chat/completions` itself, so do not include that path
 in `AFK_OPENAI_BASE_URL`. A value ending in `/chat/completions` is stripped at
 config-load time with a one-shot warning.
+
+For a server that speaks the Anthropic Messages API instead, set
+`AFK_LOCAL_BASE_URL`. AFK sends it `AFK_LOCAL_API_KEY`, or the placeholder
+`local` when that is unset. It never sends `ANTHROPIC_API_KEY` or your Claude
+login there, so a gateway that expects a real key needs it in
+`AFK_LOCAL_API_KEY`. Two helpers that call a small Claude model are off in this
+mode: background job summaries (`bgSummaries`) and automatic worktree names.
 
 For different endpoints per capability tier, use per-slot base URLs — see
 [Model Slots](/configuration/model-slots).

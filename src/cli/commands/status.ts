@@ -36,6 +36,7 @@ export function registerStatusCommand(program: Command): void {
           // call, so haiku is a safe default for Anthropic and xAI alike.
           model: isOpenAI ? 'gpt-4o-mini' : 'haiku',
           ...(apiKey !== undefined ? { apiKey } : {}),
+          ...(env.AFK_LOCAL_BASE_URL ? { baseUrl: env.AFK_LOCAL_BASE_URL } : {}),
           maxTurns: 1,
         });
 
@@ -106,8 +107,10 @@ export function registerStatusCommand(program: Command): void {
                         : 'No XAI_API_KEY set'
                       : apiKey
                         ? `Found (${describeCredentialSource(anthropic?.source ?? null)})`
-                        : 'Falling back to Claude OAuth',
-                  kind: apiKey ? 'ok' : 'warn',
+                        : env.AFK_LOCAL_BASE_URL
+                          ? 'Local server (AFK_LOCAL_BASE_URL); no Anthropic credential is sent'
+                          : 'Falling back to Claude OAuth',
+                  kind: apiKey || (!isOpenAI && !isXai && env.AFK_LOCAL_BASE_URL) ? 'ok' : 'warn',
                 },
                 { label: 'Model', value: String(model), kind: 'info' },
                 bypassRow,

@@ -67,6 +67,9 @@ export async function runFirstRunDetector(command: Command): Promise<void> {
   // non-Anthropic route. loadConfig() retains its own default-model behavior;
   // missing credentials for the selected route remain provider-specific.
   if (provider !== 'anthropic') return;
+  // A local server never receives the Anthropic credential, so do not ask for
+  // one. `farm` is not wired to AFK_LOCAL_BASE_URL and still needs it.
+  if (config.baseUrl && command.name() !== 'farm') return;
   // Keep the full refresh result, not just `.token`: its status is the only
   // record of WHY no token came back, and the gate below needs it to tell a
   // damaged stored login apart from a genuine first run.

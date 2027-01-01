@@ -46,6 +46,9 @@ export interface Check {
 }
 
 export async function checkAnthropicKey(): Promise<Check> {
+  if (env.AFK_LOCAL_BASE_URL) {
+    return { name: 'Anthropic API Key', state: 'pass', detail: 'Not needed for sessions: AFK_LOCAL_BASE_URL is set, and that server gets AFK_LOCAL_API_KEY or a placeholder' };
+  }
   // Attempt a keychain OAuth refresh before checking — without this, an expired
   // Claude Code OAuth token (which expires hourly) causes a false negative.
   // The guard inside `preloadClaudeKeychainOAuth` skips the refresh when an env

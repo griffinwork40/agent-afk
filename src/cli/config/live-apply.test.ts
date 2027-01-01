@@ -112,3 +112,11 @@ describe('applyConfigLive — non-live paths', () => {
     expect(r.applied).toBe(true);
   });
 });
+
+it('does not switch the live session to a local-* model with no local server', async () => {
+  vi.stubEnv('AFK_LOCAL_BASE_URL', '');
+  const handle = fakeHandle();
+  expect(await applyConfigLive('model', 'local-qwen', handle)).toMatchObject({ applied: false, reason: expect.stringContaining('AFK_LOCAL_BASE_URL') });
+  expect(handle.calls).toEqual([]);
+  vi.unstubAllEnvs();
+});

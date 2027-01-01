@@ -50,6 +50,7 @@ import { runAuthWizard } from './auth-wizard.js';
 import { providerForModel } from '../agent/providers/index.js';
 import { preloadClaudeKeychainOAuth } from '../agent/auth/credential-resolver.js';
 import { Command } from 'commander';
+import { resetEnvConfigCache } from './config/env-tier.js';
 import { runFirstRunDetector, needsCredentialGate } from './first-run.js';
 
 // Parsed-command helper; alias/default-command behavior is exercised in the
@@ -143,6 +144,23 @@ describe('runFirstRunDetector', () => {
     expect(runAuthWizard).not.toHaveBeenCalled();
     expect(exitSpy).not.toHaveBeenCalled();
     expect(stderrSpy).not.toHaveBeenCalled();
+  });
+
+  it.each(['chat', 'interactive', 'daemon'])('%s needs no Anthropic credential with a local server', async (name) => {
+    vi.stubEnv('AFK_LOCAL_BASE_URL', 'http://127.0.0.1:9');
+    resetEnvConfigCache();
+    vi.mocked(loadCredential).mockReturnValue(undefined);
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    try {
+      await runFirstRunDetector(commandFor(name));
+      expect(exit).not.toHaveBeenCalled();
+      expect(runAuthWizard).not.toHaveBeenCalled();
+      expect(preloadClaudeKeychainOAuth).not.toHaveBeenCalled();
+    } finally {
+      exit.mockRestore();
+      vi.unstubAllEnvs();
+      resetEnvConfigCache();
+    }
   });
 
   it('skips the wizard when provider is not anthropic-direct', async () => {

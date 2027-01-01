@@ -270,6 +270,8 @@ export interface SlashContext {
   ledger?: TrustedSkillLedger;
   fastMode?: FastModeController;
   getFastModeContext?: () => FastModeContext;
+  /** `--provider` for this session: every model is served by that provider. */
+  explicitProvider?: string;
   /**
    * Atomically swap the active session for a stored one. See
    * `InteractiveCtx.requestResume` for full semantics. Absent in contexts

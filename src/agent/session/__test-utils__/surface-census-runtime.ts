@@ -159,6 +159,7 @@ export class SurfaceRuntime {
       replCanAutoWake: () => true, isAutoDeliverEnabled: () => true,
       resolveTopLevelAutoCompact: () => ({ threshold: 0.45 }),
       topLevelAutoCompactFor: (v: unknown) => v ?? { threshold: 0.45 },
+      unavailableModelReason: () => undefined,
     };
     for (const name of ['AnthropicDirectProvider', 'OpenAICompatibleProvider', 'XaiProvider']) {
       values[name] = function(options: Bag) { return self.provider(name, options); };

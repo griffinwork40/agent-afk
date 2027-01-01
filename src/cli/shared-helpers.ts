@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import type { ProviderRouteHints } from '../agent/providers/index.js';
 import { normalizeProviderId } from '../agent/providers/provider-id.js';
 import type { AgentModelInput, ThinkingConfig, EffortLevel } from '../agent/types.js';
-import { loadOpenAICredential, resolveCredentialForModel } from '../agent/auth/credential-resolver.js';
+import { loadOpenAICredential, resolveCredentialForEndpoint } from '../agent/auth/credential-resolver.js';
 import { env } from '../config/env.js';
 import { resolveDefaultModel } from '../agent/session/default-model.js';
 import type { GrantManager } from './slash/commands/allow-dir.js';
@@ -72,15 +72,19 @@ export function getCodexApiKey(): string | undefined {
  * Pass `hints.explicit` when the CLI `--provider` flag forces a family so the
  * credential matches that provider (see {@link resolveCredentialForModel}).
  *
- * Delegates to `resolveCredentialForModel` in `src/agent/auth/credential-resolver.ts`
- * — the canonical implementation now lives there so the agent layer can call
- * it directly without an upward import into `src/cli/`.
+ * With `AFK_LOCAL_BASE_URL` set, Anthropic-routed models resolve to `undefined`:
+ * every CLI session then talks to that endpoint, which must not receive the
+ * Anthropic credential (see `resolveCredentialForEndpoint`).
+ *
+ * Delegates to `src/agent/auth/credential-resolver.ts` — the canonical
+ * implementation lives there so the agent layer can call it directly without an
+ * upward import into `src/cli/`.
  */
 export function getApiKeyForModel(
   model: string | undefined,
   hints?: ProviderRouteHints,
 ): string | undefined {
-  return resolveCredentialForModel(model, hints);
+  return resolveCredentialForEndpoint(model, env.AFK_LOCAL_BASE_URL, hints);
 }
 
 /**

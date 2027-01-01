@@ -23,7 +23,7 @@
  */
 
 import { wireExecutors, type WiredExecutors } from './wire-executors.js';
-import { resolveCredentialForModel } from '../auth/credential-resolver.js';
+import { resolveCredentialForEndpoint } from '../auth/credential-resolver.js';
 import { getDefaultSubagentModel } from './default-subagent-model.js';
 import { createSessionBindSlot, type SessionExecutors } from './session-executors.js';
 import { makeDeferredParentProxy } from './deferred-parent-proxy.js';
@@ -177,11 +177,11 @@ export function createWiredExecutors(
   const wired: WiredExecutors = wireExecutors({
     surface: 'sdk',
     parentSession,
-    apiKey: config.apiKey ?? resolveCredentialForModel(model),
+    apiKey: config.apiKey ?? resolveCredentialForEndpoint(model, config.baseUrl),
     model,
     managerParentModel: model,
     defaultSubagentModel: getDefaultSubagentModel(model),
-    resolveApiKeyForModel: (m) => resolveCredentialForModel(m),
+    resolveApiKeyForModel: (m) => resolveCredentialForEndpoint(m, config.baseUrl),
     ...configPassThrough(config),
     ...(opts?.traceWriter !== undefined ? { traceWriter: opts.traceWriter, skillTraceWriter: opts.traceWriter } : {}),
     agentRegistryWarn: warn,

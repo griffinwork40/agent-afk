@@ -374,3 +374,55 @@ describe('A6: session metadata.modelFallback after switch', () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// A fallback that only a local server can run, with no local server
+// ---------------------------------------------------------------------------
+describe('models.fallback is a local-* model and no local server is configured', () => {
+  it.each([['injected provider', true], ['router', false]])('%s: never sends the turn to another provider', async (_name, inject) => {
+    vi.stubEnv('AFK_LOCAL_BASE_URL', '');
+    fallbackModel.value = 'local-qwen';
+    script((model) => (model === PRIMARY ? usageLimit429() : { events: anthropicText(model, 'wrong provider') }));
+    const provider = makeRealProvider();
+    const session = new AgentSession({
+      model: PRIMARY, apiKey: API_KEY, permissionMode: 'bypassPermissions', autoResumeOnUsageLimit: false,
+      ...(inject ? { provider } : {}), providerFactory: () => provider,
+    });
+    try {
+      const events = await runTurn(session, 'synthetic prompt');
+      expect(wire.bodies.map((b) => b.model)).not.toContain('local-qwen');
+      expect(fallbackNotices(events)).toEqual([]);
+      expect(ofType(events, 'error')).toHaveLength(1); // the primary's own failure, as with no fallback
+    } finally { await session.close(); }
+  });
+
+  it('is used when the session sends it to another provider, as --provider does', async () => {
+    vi.stubEnv('AFK_LOCAL_BASE_URL', '');
+    fallbackModel.value = 'local-qwen';
+    script((model) => (model === PRIMARY ? usageLimit429() : { events: openaiText('shim answer') }));
+    const shim = new OpenAICompatibleProvider({});
+    const primary = makeRealProvider();
+    const session = new AgentSession({
+      model: PRIMARY, apiKey: API_KEY, permissionMode: 'bypassPermissions', autoResumeOnUsageLimit: false,
+      providerFactory: (model) => (model === PRIMARY ? primary : shim),
+    });
+    vi.stubEnv('OPENAI_API_KEY', 'SYNTHETIC');
+    try {
+      expect(streamedText(await runTurn(session, 'synthetic prompt'))).toContain('shim answer');
+    } finally { await session.close(); }
+  });
+
+  it('is used when the session has an endpoint for it', async () => {
+    fallbackModel.value = 'local-qwen';
+    script((model) => (model === PRIMARY ? usageLimit429() : { events: anthropicText(model, 'local answer') }));
+    const provider = makeRealProvider();
+    const session = new AgentSession({
+      model: PRIMARY, apiKey: API_KEY, baseUrl: 'http://127.0.0.1:9', permissionMode: 'bypassPermissions',
+      autoResumeOnUsageLimit: false, provider, providerFactory: () => provider,
+    });
+    try {
+      expect(streamedText(await runTurn(session, 'synthetic prompt'))).toContain('local answer');
+      expect(new Set(wire.anthropicBaseUrls)).toEqual(new Set(['http://127.0.0.1:9']));
+    } finally { await session.close(); }
+  });
+});

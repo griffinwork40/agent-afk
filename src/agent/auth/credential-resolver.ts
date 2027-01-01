@@ -263,3 +263,22 @@ export function resolveCredentialForModel(
   }
   return loadAnthropicCredential();
 }
+
+/**
+ * {@link resolveCredentialForModel} for a session with its own
+ * Anthropic-compatible endpoint (`AFK_LOCAL_BASE_URL`, `AgentConfig.baseUrl`).
+ *
+ * Invariant: the ambient Anthropic credential belongs to api.anthropic.com and
+ * never goes to another endpoint. It is not even read here; the undefined
+ * result makes the provider send `AFK_LOCAL_API_KEY` or its `local` placeholder
+ * (`anthropic-direct/query/token-resolution.ts`). An explicit key does not pass
+ * through this function, so a caller can still choose what the endpoint gets.
+ */
+export function resolveCredentialForEndpoint(
+  model: string | undefined,
+  anthropicBaseUrl: string | undefined,
+  hints?: ProviderRouteHints,
+): string | undefined {
+  if (anthropicBaseUrl && providerForModel(model, hints) === 'anthropic') return undefined;
+  return resolveCredentialForModel(model, hints);
+}

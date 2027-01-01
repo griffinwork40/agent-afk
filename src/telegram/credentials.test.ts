@@ -238,3 +238,16 @@ describe('applyTelegramCredentialPlan', () => {
     expect(String(log.mock.calls[0]?.[0])).not.toContain(OAUTH_TOKEN);
   });
 });
+
+describe('planTelegramCredential — local server', () => {
+  it('reads no Anthropic credential and keeps the key config loading set', () => {
+    const load = vi.fn(() => API_KEY);
+    const plan = planTelegramCredential('anthropic', { localBaseUrl: 'http://user:pw@127.0.0.1:9', loadAnthropicCredential: load });
+    const config = { apiKey: 'local' };
+    const lines: string[] = [];
+    expect(applyTelegramCredentialPlan(plan, config, { log: (m) => lines.push(m) })).toBe(true);
+    expect(load).not.toHaveBeenCalled();
+    expect(config.apiKey).toBe('local');
+    expect(lines.join('\n')).not.toContain('pw'); // a URL can carry a password
+  });
+});

@@ -43,6 +43,8 @@ export type TelegramCredentialPlan =
    * AFK store and is resolved inside `XaiProvider`.
    */
   | { kind: 'xai'; apiKey?: string; notices: string[] }
+  /** Claude-compatible server at AFK_LOCAL_BASE_URL: no Anthropic credential is read or sent. */
+  | { kind: 'local'; notices: string[] }
   /** Claude model with a resolved credential to stash + thread into config. */
   | { kind: 'anthropic'; credential: string; envVar: AnthropicAuthEnvVar; notices: string[] }
   /** No usable credential — the entrypoint must exit. */
@@ -52,6 +54,8 @@ export type TelegramCredentialPlan =
 export interface TelegramCredentialDeps {
   openaiApiKey?: string | undefined;
   codexApiKey?: string | undefined;
+  /** `AFK_LOCAL_BASE_URL`; config loading already set the key that goes with it. */
+  localBaseUrl?: string | undefined;
   loadAnthropicCredential?: () => string | undefined;
   loadXaiKey?: () => string | undefined;
   /** True when SuperGrok OAuth tokens are readable from the store. */
@@ -84,6 +88,7 @@ export function planTelegramCredential(
   const {
     openaiApiKey = env.OPENAI_API_KEY,
     codexApiKey = env.CODEX_API_KEY,
+    localBaseUrl = env.AFK_LOCAL_BASE_URL,
     loadAnthropicCredential = loadCredential,
     loadXaiKey = loadXaiApiKey,
     hasXaiOAuth = defaultHasXaiOAuth,
@@ -155,6 +160,10 @@ export function planTelegramCredential(
       ...(keyOk ? { apiKey: xaiKey } : {}),
       notices,
     };
+  }
+
+  if (localBaseUrl) {
+    return { kind: 'local', notices: ['📝 Using the local server set in AFK_LOCAL_BASE_URL'] };
   }
 
   // Resolve via the same path the CLI uses: env vars first, then the macOS

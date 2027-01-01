@@ -37,6 +37,7 @@ import { errorMessage } from '../../../utils/errors.js';
  */
 function liveHandle(ctx: SlashContext): LiveApplyHandle {
   return {
+    ...(ctx.explicitProvider !== undefined ? { explicitProvider: ctx.explicitProvider } : {}),
     setModel: async (id) => {
       await ctx.session.current.setModel(id as AgentModelInput);
     },
