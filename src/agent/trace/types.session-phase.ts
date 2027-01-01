@@ -299,6 +299,11 @@ export type SessionPhaseName =
   //   `bytes`. PURE OBSERVABILITY — never alters control flow.
   | 'background_process_started'
   | 'background_process_settled'
+  // An idle REPL prompt held back an auto-resume because the user had input in
+  // it. Once per hold (again only if another source joins); the wake is retried
+  // when the prompt empties. metadata: `reason` ('draft' | 'queued_submission')
+  // and `sources` ('background', 'peer' or 'background,peer'). No prompt text.
+  | 'auto_resume_suppressed'
   // Bounded compose node replay eligibility and actual redispatch. No control-flow effects.
   | 'compose_recovery_decision'
   // Executor-backed tools (`agent`, `skill`) stripped from a named compose-node

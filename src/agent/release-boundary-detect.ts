@@ -161,6 +161,7 @@ export function createReleaseBoundaryDetect(): (context: HookContext) => HookDec
           reason: pattern.blockReason,
           injectContext: RELEASE_BOUNDARY_BLOCK_INJECT_CONTEXT,
           riskCategory: RELEASE_BOUNDARY_RISK_CATEGORY,
+          ruleId: `release-boundary.${pattern.id}`,
         };
       }
     }

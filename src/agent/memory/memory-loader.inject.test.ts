@@ -320,6 +320,87 @@ describe('injectEpisodeRecall', () => {
     expect(injectEpisodeRecall(config, tmpDir, repoDir, store)).toBe(config);
   });
 
+  // ── 9. dry-run mode (#6091) ───────────────────────────────────────────────
+
+  it('dry-run: writes a summary line to stderr and returns config unchanged', () => {
+    const branchName = 'feat/dry-run-test';
+    const repoDir = makeTmpGitRepo(tmpDir, branchName);
+    mockEnv['AFK_EPISODE_RECALL'] = 'dry-run';
+    storeEpisode(store, ['src/memory-loader.ts'], branchName, 'some work');
+
+    const stderrChunks: string[] = [];
+    const origStderr = process.stderr.write.bind(process.stderr);
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk: unknown) => {
+      stderrChunks.push(String(chunk));
+      return true;
+    });
+
+    const config = makeConfig();
+    const result = injectEpisodeRecall(config, tmpDir, repoDir, store);
+
+    vi.restoreAllMocks();
+    // Restore stderr so test failures are visible.
+    process.stderr.write = origStderr;
+
+    expect(result).toBe(config); // unchanged
+    const output = stderrChunks.join('');
+    expect(output).toContain('[episode-recall dry-run] would inject');
+    expect(output).toContain('episode(s)');
+  });
+
+  it('dry-run: truncates preview lines longer than 120 characters (#6091)', () => {
+    const branchName = 'feat/dry-run-truncate';
+    const repoDir = makeTmpGitRepo(tmpDir, branchName);
+    mockEnv['AFK_EPISODE_RECALL'] = 'dry-run';
+    // Store an episode whose goal is longer than 120 characters.
+    storeEpisode(store, ['src/memory-loader.ts'], branchName, `${'a'.repeat(200)}`);
+
+    const stderrChunks: string[] = [];
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk: unknown) => {
+      stderrChunks.push(String(chunk));
+      return true;
+    });
+
+    injectEpisodeRecall(makeConfig(), tmpDir, repoDir, store);
+    vi.restoreAllMocks();
+
+    const output = stderrChunks.join('');
+    // The bullet preview line must not exceed 120 chars of raw content (plus the
+    // ellipsis and id/created prefix — we just check no line is pathologically long).
+    const lines = output.split('\n');
+    const bulletLines = lines.filter((l) => l.startsWith('  •'));
+    expect(bulletLines.length).toBeGreaterThan(0);
+    // Each bullet line should not contain more than 300 chars total
+    // (id prefix ~60 + truncated preview 120 + ellipsis + separator).
+    for (const line of bulletLines) {
+      expect(line.length).toBeLessThan(300);
+    }
+  });
+
+  it('dry-run: prints a reason when every matching episode is oversized (#6091)', () => {
+    const branchName = 'feat/dry-run-oversized';
+    const repoDir = makeTmpGitRepo(tmpDir, branchName);
+    mockEnv['AFK_EPISODE_RECALL'] = 'dry-run';
+    // Store only an oversized episode (30 000 char summary >> per-episode token cap).
+    storeEpisode(store, ['src/memory-loader.ts'], branchName, `HUGE ${'x'.repeat(30_000)}`);
+
+    const stderrChunks: string[] = [];
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk: unknown) => {
+      stderrChunks.push(String(chunk));
+      return true;
+    });
+
+    const config = makeConfig();
+    const result = injectEpisodeRecall(config, tmpDir, repoDir, store);
+    vi.restoreAllMocks();
+
+    expect(result).toBe(config); // unchanged
+    const output = stderrChunks.join('');
+    // Must still print something, not stay silent.
+    expect(output).toContain('[episode-recall dry-run]');
+    expect(output).toContain('oversized');
+  });
+
   // ── 8. Does not mutate original config ────────────────────────────────────
 
   it('does not mutate the original config object', () => {

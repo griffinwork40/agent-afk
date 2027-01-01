@@ -136,6 +136,12 @@ export class TerminalCompositor {
    */
   onInputModeTransition?: () => void;
   /**
+   * Fired after the draft text is edited down to empty, or the last queued
+   * message is consumed out of band. Either may still hold the prompt, so the
+   * listener rechecks both. Wired by InputSurface to retry a held auto-resume.
+   */
+  onInputCleared?: () => void;
+  /**
    * Timestamp (ms) of the last Escape at an empty idle prompt, for double-tap
    * detection in `handleEscape`. 0 = disarmed.
    * @internal Relaxed from `private` for the input-dispatch module (KeyDispatchHost).

@@ -83,9 +83,20 @@ describe('guided sign-in', () => {
     expect(upsertEnvVar).toHaveBeenCalledWith('fake-config/afk.env', 'ANTHROPIC_API_KEY', key, ['CLAUDE_CODE_OAUTH_TOKEN']);
   });
   it('does not send or save a suspicious key when confirmation is declined', async () => {
-    vi.mocked(promptSecret).mockResolvedValueOnce('gateway-fake').mockResolvedValueOnce('no').mockResolvedValueOnce('');
+    // Decline on the first attempt, then provide no token on the second — the
+    // decline must loop back to readToken (retry path), not exit immediately.
+    // The empty token on attempt 2 triggers the nothingSaved exit, confirming
+    // the loop advanced past the decline rather than exiting through it.
+    vi.mocked(promptSecret)
+      .mockResolvedValueOnce('gateway-fake') // attempt 1: suspicious key
+      .mockResolvedValueOnce('no')           // attempt 1: decline confirmation → continue
+      .mockResolvedValueOnce('');            // attempt 2: empty token → nothingSaved exit
     await expect(runAuthWizard()).rejects.toThrow('exit');
-    expect(checkCredential).not.toHaveBeenCalled(); expect(upsertEnvVar).not.toHaveBeenCalled();
+    expect(checkCredential).not.toHaveBeenCalled();
+    expect(upsertEnvVar).not.toHaveBeenCalled();
+    // Three promptSecret calls: token1, confirmation, token2 — confirms the
+    // decline looped back to readToken rather than exiting immediately.
+    expect(promptSecret).toHaveBeenCalledTimes(3);
   });
   it('retries rejected credentials and saves only the accepted replacement', async () => {
     vi.mocked(checkCredential).mockResolvedValueOnce({ kind: 'rejected' }).mockResolvedValueOnce({ kind: 'accepted' });

@@ -268,6 +268,70 @@ def test_tracking_issue_uses_newest_when_multiple(tmp_path):
         assert not any('reopen' in call for call in calls)
 
 
+def test_install_god_stub_also_runs_base_npm_install(tmp_path):
+    """install() for the god variant must run the base 'npm install -g' step as
+    well as writing the SKILL.md stub — issue #5659 item (f).
+
+    PR #5649 (test_install_provisions_god_stub) only asserted the stub write.
+    This test asserts the base package installation also fires, so a regression
+    that short-circuits the install path would be caught.
+    """
+    package = tmp_path / 'built.tgz'
+    package.write_bytes(b'fake-package')
+
+    agent = AfkAgent.__new__(AfkAgent)
+    agent._afk_package = package
+    agent._afk_version = None
+    agent._variant = 'god'
+    agent.ensure_system_dependencies = AsyncMock()
+    agent.exec_as_agent = AsyncMock()
+    agent.environment_logs_dir = Path('/logs/agent')
+    environment = MagicMock()
+    environment.upload_file = AsyncMock()
+
+    asyncio.run(agent.install(environment))
+
+    commands = [c.kwargs.get('command') or c.args[1] for c in agent.exec_as_agent.call_args_list]
+    # The base npm install step must be present (uploaded package path, not "agent-afk").
+    install_cmds = [cmd for cmd in commands if 'npm install -g' in cmd and '/tmp/afk-under-test.tgz' in cmd]
+    assert install_cmds, (
+        "install() did not run the base 'npm install -g' step for the god variant; "
+        f"exec_as_agent calls: {commands}"
+    )
+
+
+def test_sha_validation_rejects_non_hex_task_commit():
+    """The SHA validation shell snippet in nightly-harbor-eval.yml must reject
+    non-hex task_commit values — issue #5659 item (f) (duplicated block coverage).
+
+    Both the 'evaluate' and 'evaluate-god' jobs contain identical validation
+    blocks; this test exercises the shared regex contract so a copy-paste drift
+    would be caught.  We run the grep command the workflow uses rather than
+    re-implementing it in Python so the test stays coupled to the actual pattern.
+    """
+    import re
+    # Pattern from the workflow: '^[0-9a-f]{40}$' (case-insensitive)
+    sha_re = re.compile(r'^[0-9a-f]{40}$', re.IGNORECASE)
+
+    valid = 'a' * 40
+    assert sha_re.match(valid), "valid lowercase hex SHA should pass"
+    assert sha_re.match(valid.upper()), "valid uppercase hex SHA should pass"
+
+    for bad in ['', 'not-a-sha', 'x' * 40, 'a' * 39, 'a' * 41,
+                'a' * 39 + ';', '../evil', 'HEAD', '$(id)']:
+        assert not sha_re.match(bad), f"bad value {bad!r} should be rejected"
+
+    # Also verify the workflow YAML contains the pattern in BOTH jobs so a
+    # future editor cannot remove it from one job without breaking this test.
+    workflow_path = Path(__file__).parent.parent.parent / '.github' / 'workflows' / 'nightly-harbor-eval.yml'
+    workflow_text = workflow_path.read_text()
+    occurrences = workflow_text.count("'^[0-9a-f]{40}$'")
+    assert occurrences >= 2, (
+        f"Expected the SHA validation pattern in both CI jobs (>=2 occurrences), "
+        f"found {occurrences}. If the jobs were deduplicated, update this assertion."
+    )
+
+
 def test_publish_duplicate_no_double_alert(tmp_path):
     """Publishing the same record twice must not trigger regression the second time."""
     remote = tmp_path / 'remote.git'

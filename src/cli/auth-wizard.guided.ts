@@ -5,7 +5,15 @@ import { classifyError } from './errors/classifier.js';
 import { palette } from './palette.js';
 import { checkCredential } from './auth-wizard.check.js';
 
-/** Services have no portable common marker; require BOTH terminal streams. */
+/**
+ * Services have no portable common marker; require BOTH terminal streams.
+ *
+ * Note: this check is necessary but not sufficient for daemon/farm commands.
+ * Those commands are unattended even when launched from a terminal, so callers
+ * that hold a Commander `Command` object must ALSO check `command.name()` for
+ * 'daemon' and 'farm' and refuse prompting there regardless of TTY state.
+ * See `runFirstRunDetector` in first-run.ts for the reference implementation.
+ */
 export function canPromptForAuth(): boolean {
   return Boolean(process.stdin.isTTY && process.stdout.isTTY && !env.AFK_DAEMON_TASK);
 }
@@ -54,6 +62,9 @@ export async function guidedToken(readToken: () => Promise<string>): Promise<str
     const warning = credentialWarning(token);
     if (warning) {
       console.log(palette.warning(warning));
+      // A declined confirmation loops back and counts as one of the three
+      // attempts — intentional: a suspicious key that is declined is still a
+      // failed attempt, keeping the total bound predictable for the caller.
       if (!await confirmSave('Save this as an Anthropic key?')) continue;
     }
     // OAuth needs the subscription-specific handshake, not API-key validation.

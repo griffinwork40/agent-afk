@@ -172,6 +172,40 @@ describe('afk export', () => {
     await expect(exportSavedSession('saved-id', { format: 'md', out: join(root, 'absent', 'out') })).rejects.toThrow();
   });
 
+  // issue #5659 item (e): stderr extension hint, .. traversal pre-check, basename case
+  it('emits a stderr hint when --out has no extension', async () => {
+    fixture();
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const exportsDir = join(getAfkHome(), 'exports');
+    mkdirSync(exportsDir, { recursive: true });
+    // No extension on the output path → the CLI should write an extension hint to stderr.
+    const out = join(exportsDir, 'no-ext-output');
+    await program().parseAsync(['export', 'saved-id', '--out', out], { from: 'user' });
+    const hintCall = (stderr.mock.calls as Array<[string]>).find(([s]) => s.includes('Tip:') && s.includes('.md'));
+    expect(hintCall).toBeDefined();
+  });
+
+  it('traversal pre-check rejects a path with literal .. segments before resolve()', async () => {
+    fixture();
+    // The defense-in-depth split-on-sep check fires before resolve() normalises
+    // the path; it must throw on a raw .. component regardless of OS.
+    const { resolveExportOutputPath } = await import('../session-export.js');
+    await expect(
+      resolveExportOutputPath('md', 'some/../../../etc/passwd', 'sess'),
+    ).rejects.toThrow('traversal');
+    // Also verify a path that resolve() would normalise but the pre-check catches.
+    await expect(
+      resolveExportOutputPath('md', '/tmp/a/../b/../c', 'sess'),
+    ).rejects.toThrow('traversal');
+  });
+
+  it('exportSavedSession selector rejects a bare .. basename', async () => {
+    // The selector is used as a filename component; '../escape' has an unsafe
+    // .. segment and must throw before any filesystem access.
+    await expect(exportSavedSession('..', { format: 'md' })).rejects.toThrow();
+  });
+
   it('replaces an existing file atomically with owner-only POSIX permissions', async () => {
     fixture();
     const exportsDir = join(getAfkHome(), 'exports');
