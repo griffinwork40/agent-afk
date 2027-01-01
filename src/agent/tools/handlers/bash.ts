@@ -29,6 +29,7 @@ import { startBackgroundBash } from './bash.background.js';
 import { bashCheckoutDenial } from './bash.worktree-drift.js';
 import { MAX_PROCESS_MAX_RUNTIME_MS } from '../../shell-jobs/process-jobs.js';
 import { spawnBashProcess } from './bash.spawn.js';
+import { createUnconfinedAnnotator, type SandboxUnavailableError } from './bash-sandbox.unavailable.js';
 import { attachStreamHandlers } from './bash.overflow.js';
 import type { OverflowState } from './bash.overflow.js';
 import { handleClose } from './bash.close.js';
@@ -236,6 +237,7 @@ export function createBashHandler(
   cwd?: string,
 ): ToolHandler {
   let _pathEscapeWarned = false;
+  const annotateUnconfined = createUnconfinedAnnotator();
 
   /**
    * Best-effort, ADVISORY-ONLY containment scan (never blocks execution).
@@ -317,6 +319,7 @@ export function createBashHandler(
 
     const startedAt = Date.now();
     let detachedCapture: Promise<void> | undefined;
+    let unconfined: SandboxUnavailableError | undefined;
     const rawResult = await new Promise<{ content: string; isError?: boolean; truncated?: boolean; capturePath?: string; durationMs?: number; exitCode?: number }>((resolve) => {
       let resolved = false;
 
@@ -332,7 +335,7 @@ export function createBashHandler(
         resolve(result);
       }
 
-      const proc = spawnBashProcess(command, context, cwd);
+      const proc = spawnBashProcess(command, context, cwd, (cause) => { unconfined = cause; });
 
       // #1430: Register the spawned PID in the session's PID registry.
       if (context?.spawnedPidRegistry !== undefined && proc.pid !== undefined) {
@@ -424,10 +427,8 @@ export function createBashHandler(
 
       attachErrorHandler({ proc, context, cwd, startedAt, settle });
     }).finally(async () => { await (detachedCapture ?? checkpoint?.finish()); });
-    if (clampedTimeoutWarning) {
-      return formatClampedWarningResult(rawResult, clampedTimeoutWarning, true);
-    }
-    return rawResult;
+    const result = clampedTimeoutWarning ? formatClampedWarningResult(rawResult, clampedTimeoutWarning, true) : rawResult;
+    return annotateUnconfined(result, unconfined);
   };
 }
 

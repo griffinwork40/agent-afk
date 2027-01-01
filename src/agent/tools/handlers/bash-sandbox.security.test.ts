@@ -8,6 +8,7 @@ const fixtures = vi.hoisted(() => ({ floor: [] as string[] }));
 vi.mock('./write-denylist.js', () => ({ getUnresolvedWriteDenylist: () => fixtures.floor }));
 vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }));
 import { buildSandboxedCommand, _resetBwrapCacheForTests } from './bash-sandbox.js';
+import { _setBwrapExistsForTests } from './bash-sandbox.bwrap-probe.js';
 import { assertDisjointSandboxGrants, canonicalSandboxPath, sandboxSchemeString } from './bash-sandbox.paths.js';
 
 let root: string;
@@ -106,6 +107,7 @@ describe('sandbox write-floor security builders (synthetic floor only)', () => {
 
   it('Linux fails closed when no trusted binary works, without a PATH lookup', () => {
     usePlatform('linux');
+    _setBwrapExistsForTests(() => false);
     vi.mocked(execFileSync).mockImplementation(() => { throw new Error('absent'); });
     expect(() => buildSandboxedCommand('true', 'read-only', cwd, temp)).toThrow(/no sandbox mechanism/);
     expect(vi.mocked(execFileSync).mock.calls.map(([binary]) => binary)).toEqual(['/usr/bin/bwrap', '/usr/local/bin/bwrap', '/usr/sbin/bwrap']);

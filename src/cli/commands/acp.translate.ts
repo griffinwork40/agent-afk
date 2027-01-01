@@ -186,6 +186,12 @@ export function translateOutputEvent(ev: OutputEvent, st: TranslatorState, ctx: 
     const modeUpdate: CurrentModeUpdate = { sessionUpdate: 'current_mode_update', currentModeId: ev.mode };
     return [modeUpdate];
   }
+  // Notices have no ACP equivalent, but this one is a safety warning the person
+  // must see. Agent text is the only channel clients display; it never becomes
+  // the session title.
+  if (ev.type === 'notice' && ev.kind === 'sandbox-unavailable') {
+    return [{ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `\n\n⚠ ${ev.text}\n\n` } }];
+  }
   // A retry streams the reply again from the start; drop the partial text.
   if (ev.type === 'stream_retry') st.titleAccum = undefined;
   // Final message events duplicate streamed text. Summary/progress/lifecycle

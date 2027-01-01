@@ -33,6 +33,7 @@ import { warnReducedSurfaceOnTurn } from './sdk-surface-warning.js';
 import { observeSkillReferences, scanSkillReferences } from './skill-reference.js';
 import { resolveInstalledSkillNames } from './skill-reference-names.js';
 import { deriveOrigin } from './session-identity.js';
+import { createSandboxNoticeState, withSandboxNotices, type SandboxNoticeState } from '../_lib/sandbox-notice.js';
 
 /** Context bag for the send-message functions. */
 export interface SendDeps {
@@ -45,6 +46,8 @@ export interface SendDeps {
   getInputStream: () => QueryInputStream;
   getProviderQuery: () => ProviderQuery;
   planExit: PlanExitBridge;
+  /** Ledger + broadcast, without starting a turn. */
+  pushSidebandEvent: (event: OutputEvent) => void;
 }
 
 /**
@@ -67,7 +70,7 @@ export async function sendMessage(
 
     deps.setState(options.stream ? 'streaming' : 'processing');
 
-    for await (const event of sendMessageStreamInternal(content, deps)) {
+    for await (const event of sendMessageStreamInternal(content, deps, false)) {
       if (event.type === 'chunk' && event.chunk.type === 'content') {
         streamedContent += event.chunk.content;
       }
@@ -190,15 +193,29 @@ function withSkillReferenceTelemetry(
   });
 }
 
+/** One state per conversation: the runner is rebuilt on reset, so `/clear` warns again. */
+const noticeStates = new WeakMap<TurnStreamRunner, SandboxNoticeState>();
+
+function noticeStateFor(runner: TurnStreamRunner): SandboxNoticeState {
+  let state = noticeStates.get(runner);
+  if (state === undefined) {
+    state = createSandboxNoticeState();
+    noticeStates.set(runner, state);
+  }
+  return state;
+}
+
 /**
  * Core streaming entry point: clears the plan-exit ring gesture, then
  * delegates to `TurnStreamRunner.runStream`.
  *
  * Internal — callers should use `sendMessageStream` or `sendMessage`.
+ * `streamIsRead` is false when the caller discards events other than the reply.
  */
 export function sendMessageStreamInternal(
   content: string | ContentBlockParam[],
   deps: SendDeps,
+  streamIsRead = true,
 ): AsyncIterableIterator<OutputEvent> {
   // #3442: reduced-surface stderr warning, once per process, at the first real turn.
   warnReducedSurfaceOnTurn(deps.getConfig());
@@ -206,9 +223,13 @@ export function sendMessageStreamInternal(
   // for the `exit_plan_mode` gate (see plan-text-tracker.ts). Reset when the
   // turn actually starts, not now: an earlier ESC'd turn may still be settling,
   // and its tail text must not count toward this turn's plan.
-  return deps.runner.runStream(content, deps.getInputStream(), () => {
+  const stream = deps.runner.runStream(content, deps.getInputStream(), () => {
     deps.planExit.planText.beginTurn();
   });
+  // Forks stay in their root session's scope, so their warnings reach the human.
+  const config = deps.getConfig();
+  if (config.isSubagentFork === true || config.parentSessionId !== undefined || (config.depth ?? 0) > 0) return stream;
+  return withSandboxNotices(stream, { state: noticeStateFor(deps.runner), record: deps.pushSidebandEvent, streamIsRead });
 }
 
 /**

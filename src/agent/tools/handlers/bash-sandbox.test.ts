@@ -339,11 +339,10 @@ describe('buildSandboxedCommand — linux (fail-closed when bwrap unavailable)',
     });
   });
 
-  it('does not tell a read-only agent user that AFK_BASH_SANDBOX is set', () => {
+  it.each(['read-only', 'workspace-write'] as const)('tells the user how to opt out when %s is refused', (policy) => {
     _forceBwrapUnavailableForTests();
     withPlatform('linux', () => {
-      expect(() => buildSandboxedCommand('ls', 'read-only', '/work')).toThrow(/Read-only agents always require this sandbox/);
-      expect(() => buildSandboxedCommand('ls', 'workspace-write', '/work')).toThrow(/Alternatively, unset AFK_BASH_SANDBOX/);
+      expect(() => buildSandboxedCommand('ls', policy, '/work')).toThrow(/Alternatively, unset AFK_BASH_SANDBOX/);
     });
   });
 

@@ -38,9 +38,10 @@ export type { FailureClass, ErrorItemFields } from './ledger-adapter.failure.js'
  * Structural discriminant set where the adapter creates a notice. The
  * dashboard identifies failure-class notices by this, never by their text:
  * `turn-failed` (fatal `done`), `rate-limit` (provider backoff in progress),
- * `paused` (usage-limit pause). Absent = routine notice.
+ * `paused` (usage-limit pause), `sandbox-unavailable` (read-only agents' bash
+ * runs without filesystem isolation). Absent = routine notice.
  */
-export type NoticeKind = 'model-fallback' | 'turn-failed' | 'rate-limit' | 'paused';
+export type NoticeKind = 'model-fallback' | 'turn-failed' | 'rate-limit' | 'paused' | 'sandbox-unavailable';
 
 export type TranscriptItem =
   | { kind: 'user'; id: string; text: string; ts?: number }
@@ -518,6 +519,9 @@ export function ledgerRecordToItem(
 
     case 'model_fallback':
       return modelFallbackItem(record);
+
+    case 'sandbox_unavailable':
+      return { kind: 'notice', id: nextId('n'), noticeKind: 'sandbox-unavailable', text: str(record['text']) ?? 'OS sandbox unavailable' };
 
     default:
       return undefined;

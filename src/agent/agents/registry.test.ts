@@ -12,7 +12,6 @@ import { loadAgentRegistry } from './registry.js';
 import { builtinAgents } from './builtins.js';
 import { resolveAgentToolAccess } from './resolve.js';
 import { CHILD_ALLOWED_TOOLS, RECON_ALLOWED_TOOLS } from '../tools/nesting.js';
-import { isReadOnlyGitToolEnabled } from '../tools/readonly-git-surface.js';
 
 const fsMocks = vi.hoisted(() => ({ readFileSync: vi.fn() }));
 
@@ -58,9 +57,7 @@ describe('loadAgentRegistry', () => {
     // below), the scoped git-investigator dispatch grant (matches the vendored
     // prompt frontmatter; resolve.ts turns Agent(git-investigator) into
     // nestedAgentTypes and the executor restricts research-agent to dispatching
-    // only git-investigator), and — when AFK_READONLY_GIT_TOOL is on (#4059) —
-    // `git_read` so research-agent can answer git questions directly without the
-    // nested hop.
+    // only git-investigator).
     const expectedResearchTools = [
       'Read',
       'Grep',
@@ -69,7 +66,6 @@ describe('loadAgentRegistry', () => {
       'WebSearch',
       'memory_search',
       'Agent(git-investigator)',
-      ...(isReadOnlyGitToolEnabled() ? ['git_read'] : []),
     ];
     expect(registry.get('research-agent')?.definition.tools).toEqual(expectedResearchTools);
     // Anti-runaway bound: the read-only research/review builtins carry an
@@ -171,14 +167,8 @@ describe('loadAgentRegistry', () => {
     }
   });
 
-  // Regression guard for git_read reachability through resolveAgentToolAccess.
-  //
-  // When AFK_READONLY_GIT_TOOL is on, researchAgentRegistryGrants() adds
-  // git_read to the declared tools array. resolveAgentToolAccess must pass it
-  // through to the effective set — it was previously dropped fail-closed
-  // because git_read was absent from KNOWN_AFK_TOOL_NAMES (#4196).
-  // When the flag is off, git_read must be absent (no silent widening).
-  it('git_read survives resolveAgentToolAccess for research-agent iff AFK_READONLY_GIT_TOOL=1', () => {
+  // git_read is retired: no surface may resolve it for research-agent.
+  it('git_read is never resolved for research-agent', () => {
     const registry = loadAgentRegistry({ cwd: join(tmp, 'proj'), warn: () => {} });
     const entry = registry.get('research-agent');
     expect(entry).toBeDefined();
@@ -188,15 +178,7 @@ describe('loadAgentRegistry', () => {
       ['ordinary child', CHILD_ALLOWED_TOOLS],
     ] as const) {
       const resolved = resolveAgentToolAccess(entry!, [...pool]);
-      if (isReadOnlyGitToolEnabled()) {
-        expect(resolved.allowedTools, `git_read unreachable on ${surface} with flag on`).toContain(
-          'git_read',
-        );
-      } else {
-        expect(resolved.allowedTools, `git_read present on ${surface} with flag off`).not.toContain(
-          'git_read',
-        );
-      }
+      expect(resolved.allowedTools, `git_read present on ${surface}`).not.toContain('git_read');
     }
   });
 

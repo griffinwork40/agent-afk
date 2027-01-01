@@ -164,7 +164,7 @@ export function createBuiltinHandlers(
   }
   // The structured read-only git tool (#3754) was retired with the
   // sandbox-readonly-bash rework: AFK_READONLY_GIT_TOOL is deprecated and
-  // read-only surfaces now get kernel-level enforcement via the bash sandbox
+  // read-only surfaces now use the OS bash sandbox, where the host has one,
   // instead of a swapped tool. The git_read handler is no longer registered.
   // Opt-in LSP symbol lookup (#3904 phase 2); absent unless AFK_LSP_DIAGNOSTICS is on.
   const codeSymbolsHandler = createCodeSymbolsHandler(cwd);

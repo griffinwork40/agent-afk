@@ -83,8 +83,8 @@ other restriction above (${preservedContract}) still holds.`;
  * `withRegistryGrants`, so mechanical access and stated access stay in lockstep.
  *
  * Note: AFK_READONLY_GIT_TOOL is deprecated and no longer adds git_read here.
- * The OS-level sandbox (spawnBashProcess + readOnlyBash) enforces read-only at
- * the kernel level instead of tool swapping.
+ * Read-only bash uses the OS-level sandbox (spawnBashProcess + readOnlyBash)
+ * instead of tool swapping; a host without one warns and runs unconfined.
  */
 function researchAgentRegistryGrants(): string[] {
   return ['memory_search', 'Agent(git-investigator)'];
@@ -193,9 +193,6 @@ export function builtinAgents(): Map<string, RegisteredAgent> {
         // argument CHILD_ALLOWED_TOOLS already makes at nesting.ts:124-131.
         // Note `memory_update`/`procedure_write` are deliberately NOT granted:
         // those mutate, and target:"hot" reaches every future session's prompt.
-        // `git_read` is added by `researchAgentRegistryGrants()` when
-        // `AFK_READONLY_GIT_TOOL` is on (#4059): research-agent can then answer
-        // git questions directly, without the nested git-investigator hop.
         tools: [...researchAgent.allowedTools, ...grants],
         // Anti-runaway bound (see READONLY_AGENT_MAX_TOOL_USE_ITERATIONS): a
         // read-only research/review agent that keeps tool-calling without ever
@@ -210,8 +207,8 @@ export function builtinAgents(): Map<string, RegisteredAgent> {
       source: 'builtin',
       definition: {
         description: gitInvestigator.description,
-        // The dispatcher enforces read-only bash via OS-level sandbox (see
-        // spawnBashProcess + bashReadOnly below). The prompt body is left
+        // Read-only bash: the mutating-command guard plus, where the host has
+        // one, the OS sandbox (see bashReadOnly below). The prompt body is left
         // byte-identical to upstream; AFK_READONLY_GIT_TOOL is deprecated.
         prompt: vendoredPromptBody(gitInvestigator.systemPrompt),
         tools: [...gitInvestigator.allowedTools],

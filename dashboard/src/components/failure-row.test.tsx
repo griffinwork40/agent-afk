@@ -117,11 +117,12 @@ describe('rate limit in progress', () => {
 });
 
 describe('structural notice classification', () => {
-  it('identifies the three attention kinds by noticeKind, not by wording', () => {
+  it('identifies the attention kinds by noticeKind, not by wording', () => {
     const reworded: TranscriptItem[] = [
       { kind: 'notice', id: 'a', text: 'something else entirely', noticeKind: 'turn-failed' },
       { kind: 'notice', id: 'b', text: 'backoff', noticeKind: 'rate-limit' },
       { kind: 'notice', id: 'c', text: 'limit hit', noticeKind: 'paused' },
+      { kind: 'notice', id: 'e', text: 'no isolation', noticeKind: 'sandbox-unavailable' },
     ];
     for (const item of reworded) expect(isAttentionNotice(item)).toBe(true);
     // Old wording without the discriminant is routine.

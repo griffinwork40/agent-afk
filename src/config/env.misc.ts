@@ -238,9 +238,9 @@ export const MISC_ENV_REGISTRY = [
     name: 'AFK_READONLY_GIT_TOOL',
     description:
       '[DEPRECATED] Previously swapped bash for git_read on read-only child agents. ' +
-      'No longer has any effect: the sandbox-readonly-bash rework enforces filesystem ' +
-      'read-only at the OS/kernel level (macOS sandbox-exec / Linux bubblewrap) instead ' +
-      'of swapping tools. Kept for backward compatibility and will be removed in a future ' +
+      'No longer has any effect: read-only agents keep bash and run it in the OS sandbox ' +
+      '(macOS sandbox-exec / Linux bubblewrap) where the host has one; see AFK_BASH_SANDBOX ' +
+      'for hosts without one. Kept for backward compatibility and will be removed in a future ' +
       'major version. Setting this variable is now a no-op.',
     type: 'boolean',
     required: false,

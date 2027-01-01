@@ -170,7 +170,7 @@ All updates are `session/update` notifications with this envelope:
 
 | `sessionUpdate` | Fields | Description |
 |---|---|---|
-| `agent_message_chunk` | `content: {type:"text",text}` | Incremental assistant text, never empty |
+| `agent_message_chunk` | `content: {type:"text",text}` | Incremental assistant text, never empty. Also carries the one-time "OS sandbox unavailable" warning |
 | `agent_thought_chunk` | `content: {type:"text",text}` | Provider reasoning, only when available |
 | `user_message_chunk` | `content: {type:"text",text}` | During session replay only |
 | `tool_call` | `toolCallId`, `title`, `name`, `kind`, `status`, `rawInput`, `content`, `locations` | First announcement of a tool call |

@@ -18,6 +18,8 @@ import type { TrustedSkillResult } from '../../../agent/trusted-skill-result.js'
 import type { InputSurface } from '../../input/input-surface.js';
 import { getTerminalWidth } from '../../terminal-size.js';
 import { boundLineToTerminal } from '../../render/bounded-line.js';
+import { wrapToWidth } from '../../wrap.js';
+import { onSandboxUnavailable } from '../../../agent/_lib/sandbox-notice.js';
 
 /**
  * Subscribe to trusted-skill start/completion events, emitting in-flight +
@@ -59,6 +61,17 @@ export function wireTrustedSkillEvents(
     offTrustedSkillStart(onStart);
     offTrustedSkillComplete(onComplete);
   };
+}
+
+/**
+ * Print the "OS sandbox unavailable" warning as soon as a read-only agent first
+ * runs bash without it, by the same route as the trusted-skill badges. Returns a
+ * teardown function.
+ */
+export function wireSandboxNotices(completionWriter: CompletionWriter): () => void {
+  return onSandboxUnavailable((text) => {
+    completionWriter.fn(palette.warning(wrapToWidth(`⚠ ${text}`, getTerminalWidth())));
+  });
 }
 
 /**

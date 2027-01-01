@@ -345,7 +345,7 @@ export class AgentSession implements IAgentSession {
       runner: this.runner,
       getInputStream: () => this.inputStream,
       getProviderQuery: () => this.providerQuery,
-      planExit: this.planExit,
+      planExit: this.planExit, pushSidebandEvent: (e: OutputEvent) => this.pushSidebandEvent(e),
     };
   }
 

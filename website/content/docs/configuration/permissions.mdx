@@ -56,6 +56,26 @@ Add your own protected paths with `AFK_READ_DENYLIST` (colon-separated absolute 
 Unrestricted mode grants broad file access. For work on untrusted code, use a disposable environment or isolated worktree, and set `permissionMode` to `plan` if you need path prompts. Built-in credential protections do not replace an OS sandbox.
 </Callout>
 
+## Bash for read-only agents
+
+Read-only agents (read-only skills such as `ground-state`, `git-investigator`, and compose nodes running them) can run `bash` to inspect a repository. A command-level check refuses commands it recognizes as writes, but it can miss some. Where the host has an OS sandbox, AFK also runs these commands in it with file writes denied.
+
+| Host and `AFK_BASH_SANDBOX` | What happens |
+|---|---|
+| macOS, or Linux with bubblewrap | Commands run in the OS sandbox. File writes are refused, whatever the variable says. |
+| Windows, another unsupported platform, or Linux without bubblewrap; variable unset or `off` | Commands run **without filesystem isolation**. Only the command-level checks apply. AFK warns you once per session, and the agent sees a note in its command results. |
+| The same hosts; variable set to `read-only` or `workspace-write` | Commands are refused. AFK's hosted server mode sets `workspace-write` for you unless you set the variable yourself. |
+
+To get isolation on Linux, install bubblewrap (`sudo apt-get install bubblewrap`) and restart AFK. To refuse unsandboxed commands instead:
+
+```bash
+afk config env set AFK_BASH_SANDBOX read-only
+```
+
+This setting applies to every agent's bash, including the main session, which then cannot write files from the shell. `workspace-write` allows writes inside the working directory.
+
+If bubblewrap is installed but the host forbids it, for example because unprivileged user namespaces are restricted, these commands fail. AFK never retries them without the sandbox.
+
 ## Hook controls are separate
 
 Configured shell hooks and plugin hooks have distinct user-global trust gates (`enableShellHooks` and `enablePluginHooks`). Hook events include tool use, failures, session boundaries, compaction, and turn boundaries. Hooks can block a call or inject context where supported; a `Stop` hook can request bounded same-turn continuation. Project hook definitions require a separate opt-in. Hook output and outbound network access need the same scrutiny as other third-party code. See [Configure hooks](/guides/hooks) for setup and [Hook reference](/reference/hooks) for event payloads and supported outputs.

@@ -5,7 +5,8 @@
  * when `AFK_READONLY_GIT_TOOL` was set. This was replaced by OS-level sandbox
  * enforcement (macOS sandbox-exec / Linux bubblewrap) that enforces
  * filesystem read-only at the kernel level, which cannot be evaded by
- * obfuscated shell commands.
+ * obfuscated shell commands. Hosts without such a sandbox run read-only bash
+ * without filesystem isolation and warn (see `handlers/bash.spawn.ts`).
  *
  * All public functions in this module are now no-ops or return unchanged
  * values. `AFK_READONLY_GIT_TOOL` is deprecated and has no effect.
