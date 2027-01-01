@@ -342,12 +342,7 @@ describe('CronScheduler + budget gate: one alert per episode', () => {
     await scheduler.tick('a');
     await scheduler.tick('b');
     await scheduler.tick('a');
-    // After 3 budget skips across 2 tasks:
-    // - tick('a') skip1: budget-alert episode fires (1 notification).
-    // - tick('b') skip1: budget latch suppresses (same episode).
-    // - tick('a') skip2: missed-slot streak for task 'a' reaches threshold=2
-    //   (#4831 part 3) — fires a second notification.
-    expect(delivered).toHaveLength(2);
+    expect(delivered).toHaveLength(1);
 
     const lines = readFileSync(join(dir, 'forge-telemetry.jsonl'), 'utf-8').trim().split('\n');
     expect(lines.filter((l) => l.includes('budget-over'))).toHaveLength(3); // every skip is still recorded
@@ -358,12 +353,6 @@ describe('CronScheduler + budget gate: one alert per episode', () => {
     budgetMock.result = overSkipResult();
     await scheduler.tick('b');
     await scheduler.stop();
-    // budget-over skip notifications total:
-    // 1. tick('a') skip1 — budget-alert episode 1 fires.
-    // 2. tick('a') skip2 — missed-slot streak for 'a' reaches threshold=2 (#4831 part 3).
-    // 3. tick('b') skip2 — budget-alert episode 2 fires (new episode after 'a' succeeded).
-    //    tick('b')'s missed-slot count also reaches 2, but the budget-alert already has
-    //    a responseText so the missed-slot message is not injected as a separate notification.
-    expect(delivered.filter((r) => r.skipReason === 'budget-over')).toHaveLength(3);
+    expect(delivered.filter((r) => r.skipReason === 'budget-over')).toHaveLength(2);
   });
 });

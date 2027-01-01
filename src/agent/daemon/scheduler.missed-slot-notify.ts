@@ -3,8 +3,18 @@
  *
  * Sends one Telegram alert when a task with `notifyOn` other than `'never'`
  * accumulates 2 or more consecutive skipped/missed slots. Subsequent slots in
- * the same streak are silent; the latch resets the moment any run actually
- * starts (a non-skipped telemetry row).
+ * the same streak are silent.
+ *
+ * ## Reset
+ * `CronScheduler.runOnce` calls {@link MissedSlotNotifyLatch.clear} when
+ * execution really starts: after every gate that can still skip the slot.
+ * Telemetry rows never reset the streak. A run's completion row arrives after
+ * any slots skipped while it was running, so it must not erase them.
+ *
+ * ## One alert per streak
+ * The overlap alert, or a budget alert sent for this task, already tells the
+ * operator about the streak, so no missed-slot alert follows it. See
+ * `operatorAlreadyTold`.
  *
  * ## Counts as a streak slot
  * - `'missed'`     — slot fired while daemon was not running (backfilled on start)
@@ -61,7 +71,7 @@ export function isCountableSkip(skipReason: SessionStartSkipReason | undefined):
 interface LatchEntry {
   /** Consecutive countable-skip count since the last real run start. */
   count: number;
-  /** Whether the threshold alert has already been sent for this streak episode. */
+  /** Whether the operator has already been alerted about this streak. */
   alerted: boolean;
 }
 
@@ -83,51 +93,37 @@ export class MissedSlotNotifyLatch {
   /**
    * Record one telemetry row for `taskId`.
    *
-   * - If `status` is `'skipped'` with a countable `skipReason`, increment the
-   *   per-task count. When the count first reaches
-   *   {@link MISSED_SLOT_STREAK_THRESHOLD}, return `true` (caller should send
-   *   the alert). Subsequent slots in the same episode return `false`.
-   * - If `status` is anything else (a run actually started), reset the count
-   *   and the alerted flag for this task. Returns `false`.
+   * Only countable skips change state. By-design skips and the rows of
+   * executed runs leave the streak as it is; {@link clear} resets it.
    *
-   * @param taskId     The task identifier.
-   * @param status     The telemetry row's `status` field.
-   * @param skipReason The row's `skipReason`, if any.
-   * @returns `true` exactly once per streak episode, when the threshold is
-   *          first reached and the alert has not yet been sent.
+   * @param taskId         The task identifier.
+   * @param status         The telemetry row's `status` field.
+   * @param skipReason     The row's `skipReason`, if any.
+   * @param alreadyAlerted Another alert already covers this streak, so the
+   *                       missed-slot alert must stay silent until a reset.
+   * @returns `true` at most once per streak: when the count has reached
+   *          {@link MISSED_SLOT_STREAK_THRESHOLD} and nothing has alerted yet.
    */
   recordSlot(
     taskId: string,
-    status: 'success' | 'error' | 'skipped' | 'blocked',
+    status: TelemetryRecord['status'],
     skipReason: SessionStartSkipReason | undefined,
+    alreadyAlerted = false,
   ): boolean {
-    if (status !== 'skipped') {
-      // Any real run start resets the streak.
-      this.entries.delete(taskId);
-      return false;
-    }
-
-    if (!isCountableSkip(skipReason)) {
-      // By-design skip: preserve the existing streak but do not advance it.
-      return false;
-    }
+    if (status !== 'skipped' || !isCountableSkip(skipReason)) return false;
 
     const entry = this.entries.get(taskId) ?? { count: 0, alerted: false };
-    entry.count += 1;
-
-    if (!entry.alerted && entry.count >= MISSED_SLOT_STREAK_THRESHOLD) {
-      entry.alerted = true;
-      this.entries.set(taskId, entry);
-      return true;
-    }
-
     this.entries.set(taskId, entry);
-    return false;
+    entry.count += 1;
+    if (alreadyAlerted) entry.alerted = true;
+    if (entry.alerted || entry.count < MISSED_SLOT_STREAK_THRESHOLD) return false;
+    entry.alerted = true;
+    return true;
   }
 
   /**
-   * Reset the latch for a specific task. Useful when the task is unregistered
-   * so stale state does not carry over if the same task id is re-registered.
+   * End the streak for a task. Called when its execution starts, and when it is
+   * unregistered so stale state does not carry over to a re-registered id.
    */
   clear(taskId: string): void {
     this.entries.delete(taskId);
@@ -138,7 +134,7 @@ export class MissedSlotNotifyLatch {
     return this.entries.get(taskId)?.count ?? 0;
   }
 
-  /** Whether the threshold alert has been sent for the current streak episode. */
+  /** Whether the operator has been alerted about the current streak. */
   hasAlerted(taskId: string): boolean {
     return this.entries.get(taskId)?.alerted ?? false;
   }
@@ -150,16 +146,20 @@ export class MissedSlotNotifyLatch {
 }
 
 /**
- * Plain-text Telegram notice for the first time a task's consecutive
- * missed/skipped slot count reaches {@link MISSED_SLOT_STREAK_THRESHOLD}.
- * No markup — safe in every Telegram parse mode.
+ * True when another alert already covers the streak this row belongs to.
  *
- * @param taskId      The task identifier.
- * @param taskName    The human-readable task name, if any.
- * @param count       The current consecutive-skip count.
- * @param skipReason  The skip reason of the triggering row.
- * @param cron        The cron expression, if any, for context.
+ * - `overlap`: always. `OverlapAlertLatch` alerts on the first overlap of an
+ *   episode, and a suppressed overlap row means that alert was already sent.
+ *   Every row is checked because an overlap can land while a run is still in
+ *   its budget gate; the reset at execution start then forgets it.
+ * - `budget-over`: only when this row carries the budget alert. That latch is
+ *   shared by all tasks, so a suppressed row may mean another task was named.
  */
+function operatorAlreadyTold(record: TelemetryRecord): boolean {
+  if (record.skipReason === 'overlap') return true;
+  return record.skipReason === 'budget-over' && record.notificationDecision === undefined;
+}
+
 /** Inputs for {@link applyMissedSlotStreak}. */
 export interface MissedSlotStreakInput {
   record: TelemetryRecord;
@@ -179,7 +179,7 @@ export interface MissedSlotStreakOutput {
 }
 
 /**
- * Advance or reset the missed-slot streak latch for one telemetry row and
+ * Advance the missed-slot streak latch for one telemetry row and
  * return the adjusted record/task/details triple that `writeRunTelemetry`
  * should receive.
  *
@@ -189,35 +189,38 @@ export interface MissedSlotStreakOutput {
  * registered task is unaffected). When absent (pull tasks, unregistered
  * tasks), `task` is used as the fallback.
  *
- * When the latch fires:
+ * The latch tracks every task; `notifyOn:'never'` gates only the alert.
+ *
+ * When the alert is sent:
  * - `effectiveRecord.notificationDecision` is cleared so `writeRunTelemetry`
  *   re-derives the decision from `effectiveTask.notifyOn:'always'` rather
- *   than preserving a pre-stamped suppression from the overlap/budget latch.
+ *   than preserving a pre-stamped suppression from the budget latch.
  * - `effectiveTask.notifyOn` is overridden to `'always'`.
- * - `effectiveDetails.responseText` is set to the missed-slot alert message
- *   (unless the caller already supplied one, in which case it is preserved).
+ * - `effectiveDetails.responseText` is set to the missed-slot alert message,
+ *   replacing the undelivered text of a suppressed budget alert.
  */
 export function applyMissedSlotStreak(input: MissedSlotStreakInput): MissedSlotStreakOutput {
   const { record, task, registeredTask, details, latch } = input;
   const policyTask = registeredTask ?? task;
-  const shouldAlert = policyTask !== undefined && policyTask.notifyOn !== 'never'
-    && latch.recordSlot(record.taskId, record.status, record.skipReason);
+  const thresholdReached = latch.recordSlot(
+    record.taskId, record.status, record.skipReason, operatorAlreadyTold(record),
+  );
 
-  if (!shouldAlert) {
+  if (!thresholdReached || policyTask === undefined || policyTask.notifyOn === 'never') {
     return { effectiveRecord: record, effectiveTask: task, effectiveDetails: details };
   }
 
   const effectiveDetails: TaskCompletionDetails = {
     ...details,
-    responseText: details?.responseText ?? formatMissedSlotAlertMessage(
+    responseText: formatMissedSlotAlertMessage(
       record.taskId,
-      policyTask?.name,
+      policyTask.name,
       latch.count(record.taskId),
       record.skipReason,
-      policyTask?.cronExpression,
+      policyTask.cronExpression,
     ),
   };
-  // Clear a pre-stamped notificationDecision (overlap/budget latch suppression)
+  // Clear a pre-stamped notificationDecision (budget latch suppression)
   // so writeRunTelemetry re-derives the decision from effectiveTask.notifyOn:'always'.
   const effectiveRecord = record.notificationDecision !== undefined
     ? { ...record, notificationDecision: undefined }
@@ -230,6 +233,17 @@ export function applyMissedSlotStreak(input: MissedSlotStreakInput): MissedSlotS
   return { effectiveRecord, effectiveTask, effectiveDetails };
 }
 
+/**
+ * Plain-text Telegram notice for the first time a task's consecutive
+ * missed/skipped slot count reaches {@link MISSED_SLOT_STREAK_THRESHOLD}.
+ * No markup — safe in every Telegram parse mode.
+ *
+ * @param taskId      The task identifier.
+ * @param taskName    The human-readable task name, if any.
+ * @param count       The current consecutive-skip count.
+ * @param skipReason  The skip reason of the triggering row.
+ * @param cron        The cron expression, if any, for context.
+ */
 export function formatMissedSlotAlertMessage(
   taskId: string,
   taskName: string | undefined,

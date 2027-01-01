@@ -3,10 +3,10 @@
  *
  * Covers:
  *   - `isCountableSkip`: which skip reasons count vs. do not count.
- *   - `MissedSlotNotifyLatch.recordSlot`: threshold, latch, reset, by-design skips.
+ *   - `MissedSlotNotifyLatch`: threshold, latch, reset, by-design skips.
  *   - `formatMissedSlotAlertMessage`: message shape.
- *   - CronScheduler integration: exactly one notification per streak episode,
- *     reset by a real run, startup backfill yields one message per task,
+ *   - CronScheduler integration: at most one alert per streak (counting overlap
+ *     and budget alerts), reset when execution starts, startup backfill yields one message per task,
  *     notifyOn:'never' suppresses the alert.
  *
  * All tests use a tmp dir and mock the push; no real Telegram contact is made.
@@ -162,16 +162,18 @@ describe('MissedSlotNotifyLatch', () => {
     expect(latch.recordSlot('t1', 'skipped', 'missed')).toBe(false);
   });
 
-  it('a non-skipped status resets the streak so the next episode can fire again', () => {
+  it.each(['success', 'error'] as const)('a completion row (%s) does not touch skips recorded during that run', (status) => {
     latch.recordSlot('t1', 'skipped', 'missed');
-    latch.recordSlot('t1', 'skipped', 'missed'); // threshold
-    latch.recordSlot('t1', 'success', undefined); // reset
-    expect(latch.count('t1')).toBe(0);
-    expect(latch.hasAlerted('t1')).toBe(false);
+    expect(latch.recordSlot('t1', status, undefined)).toBe(false);
+    expect(latch.count('t1')).toBe(1);
+    expect(latch.recordSlot('t1', 'skipped', 'missed')).toBe(true);
+  });
 
-    // New episode: should fire again at threshold
-    latch.recordSlot('t1', 'skipped', 'overlap');
-    expect(latch.recordSlot('t1', 'skipped', 'overlap')).toBe(true);
+  it('stays silent for the rest of a streak that another alert already covers', () => {
+    expect(latch.recordSlot('t1', 'skipped', 'overlap', true)).toBe(false);
+    expect(latch.recordSlot('t1', 'skipped', 'budget-over')).toBe(false);
+    expect(latch.recordSlot('t1', 'skipped', 'budget-over')).toBe(false);
+    expect(latch.count('t1')).toBe(3);
   });
 
   it('by-design skips do not advance count', () => {
@@ -212,12 +214,6 @@ describe('MissedSlotNotifyLatch', () => {
     latch._reset();
     expect(latch.count('t1')).toBe(0);
     expect(latch.count('t2')).toBe(0);
-  });
-
-  it('error status resets the streak (non-skipped)', () => {
-    latch.recordSlot('t1', 'skipped', 'missed');
-    latch.recordSlot('t1', 'error', undefined);
-    expect(latch.count('t1')).toBe(0);
   });
 });
 
@@ -275,7 +271,7 @@ describe('CronScheduler missed-slot notification', () => {
 
   // ── live skips via tick() ──────────────────────────────────────────────────
 
-  it('fires exactly one notification after 2 consecutive overlap skips', async () => {
+  it('2 consecutive overlap skips send only the overlap alert', async () => {
     const notifications: Notification[] = [];
 
     // Use a session factory that always produces an instant session so we can
@@ -321,12 +317,10 @@ describe('CronScheduler missed-slot notification', () => {
     expect(tick3.status).toBe('skipped');
     expect(tick3.skipReason).toBe('overlap');
 
-    // Exactly 1 missed-slot alert (tick2 is first, tick3 is latched)
-    const missedAlerts = notifications.filter(
-      (n) => n.record.skipReason === 'overlap' && n.details?.responseText?.includes('consecutive'),
-    );
-    expect(missedAlerts).toHaveLength(1);
-    expect(missedAlerts[0]?.details?.responseText).toContain('overlap-task');
+    // The overlap alert is the streak's one alert; no missed-slot alert follows.
+    const overlapAlerts = notifications.filter((n) => n.record.skipReason === 'overlap');
+    expect(overlapAlerts).toHaveLength(1);
+    expect(overlapAlerts[0]?.details?.responseText).toContain('Overlap detected');
   });
 
   it('no notification after only 1 consecutive skip', async () => {
@@ -368,58 +362,6 @@ describe('CronScheduler missed-slot notification', () => {
       (n) => n.details?.responseText?.includes('consecutive'),
     );
     expect(missedAlerts).toHaveLength(0);
-  });
-
-  it('a successful run resets the streak so the next episode fires again', async () => {
-    const notifications: Notification[] = [];
-    let resolveNext!: () => void;
-
-    const scheduler = new CronScheduler({
-      telemetryPath,
-      budgetGate: async () => ({ skip: false }),
-      sessionFactory: (() => {
-        const p = new Promise<void>((res) => { resolveNext = res; });
-        return {
-          sendMessage: () => p.then(() =>
-            ({ role: 'assistant' as const, content: 'done', timestamp: new Date() })),
-          close: () => Promise.resolve(),
-        };
-      }) as unknown as NonNullable<ConstructorParameters<typeof CronScheduler>[0]>['sessionFactory'],
-      onTaskComplete: (record, details) => {
-        notifications.push({ record, details: details as Notification['details'] });
-      },
-    });
-
-    scheduler.register({
-      taskId: 'reset-task',
-      command: 'work',
-      trigger: 'cron',
-      cronExpression: '* * * * *',
-      executor: 'agent',
-      notifyOn: 'always',
-    });
-
-    // Episode 1: 2 overlaps → alert
-    const ep1t1 = scheduler.tick('reset-task');
-    await scheduler.tick('reset-task'); // overlap 1
-    await scheduler.tick('reset-task'); // overlap 2 — fires alert
-    resolveNext();
-    await ep1t1;
-
-    // Reset: run a successful tick (no overlap)
-    let resolveSuccess!: () => void;
-    const successDone = new Promise<void>((res) => { resolveSuccess = res; });
-    // Replace session factory by re-registering... we can't, but we can run tick directly since inFlight is clear
-    // Instead: just check that the latch was reset by checking count indirectly via a second episode.
-    // We need to keep the scheduler but create a new hold for episode 2.
-    let resolveEp2!: () => void;
-    const ep2Done = new Promise<void>((res) => { resolveEp2 = res; });
-
-    // Tick that completes immediately (episode 1 is done, in-flight is clear)
-    // We use the shell task mock path instead — register a shell task
-    await scheduler.stop();
-    rmSync(dir, { recursive: true, force: true });
-    // Re-setup for clarity
   });
 
   it('notifyOn:never suppresses the missed-slot alert', async () => {
@@ -602,5 +544,179 @@ describe('CronScheduler missed-slot notification', () => {
       (n) => n.details?.responseText?.includes('consecutive'),
     );
     expect(missedAlerts).toHaveLength(0);
+  });
+
+  // ── reset point and one alert per streak ───────────────────────────────────
+
+  function deferred() {
+    let resolve!: () => void;
+    const promise = new Promise<void>((res) => { resolve = res; });
+    return { promise, resolve };
+  }
+
+  const TASK = 'streak-task';
+  const OTHER = 'other-task';
+
+  /**
+   * Scheduler with a switchable budget gate and sessions that stay open until
+   * `finish()`. `started()` resolves once the current session received its
+   * command, so a test can act while the run is really executing.
+   * `notifyOn: 'failure'` (the schedule-store default) sends no ordinary notice
+   * for a skipped row, so every skipped row delivered here is an alert.
+   */
+  function makeHarness(notifyOn: 'failure' | 'never' = 'failure', cwd?: string) {
+    const notifications: Notification[] = [];
+    const budget = { over: false };
+    let running = deferred();
+    let release = deferred();
+    const scheduler = new CronScheduler({
+      telemetryPath,
+      now: () => Date.parse('2026-12-22T09:30:00'),
+      budgetGate: async () => (budget.over
+        ? { skip: true, provider: 'anthropic', binding: { key: 'fiveHour', label: '5h', utilization: 0.95, pct: 95 } }
+        : { skip: false }),
+      sessionFactory: (() => ({
+        sendMessage: async () => {
+          running.resolve();
+          await release.promise;
+          return { role: 'assistant' as const, content: 'done', timestamp: new Date() };
+        },
+        close: () => Promise.resolve(),
+      })) as unknown as NonNullable<ConstructorParameters<typeof CronScheduler>[0]>['sessionFactory'],
+      onTaskComplete: (record, details) => {
+        notifications.push({ record, details: details as Notification['details'] });
+      },
+    });
+    for (const taskId of [TASK, OTHER]) {
+      scheduler.register({
+        taskId, command: 'work', trigger: 'cron', cronExpression: '0 9 * * *', executor: 'agent', notifyOn,
+        ...(cwd !== undefined && taskId === TASK ? { cwd } : {}),
+      });
+    }
+    const latch = (scheduler as unknown as { missedSlotAlerts: MissedSlotNotifyLatch }).missedSlotAlerts;
+    return {
+      scheduler, notifications, budget, latch,
+      started: () => running.promise,
+      finish: () => { release.resolve(); },
+      /** Run TASK once, start to finish. */
+      async runToEnd() {
+        running = deferred();
+        release = deferred();
+        release.resolve();
+        expect((await scheduler.tick(TASK)).status).toBe('success');
+        release = deferred();
+      },
+      /** Spend the shared budget alert on OTHER, so TASK's budget skips are suppressed. */
+      async openBudgetEpisode() {
+        budget.over = true;
+        await scheduler.tick(OTHER);
+      },
+      alerts: () => notifications.filter((n) => n.record.taskId === TASK && n.record.status === 'skipped'),
+    };
+  }
+
+  it('a run resets the streak so the next streak alerts again', async () => {
+    writeTelemetryRow(telemetryPath, TASK, iso('2026-12-19T09:00:00')); // 3 missed
+    const h = makeHarness();
+    await h.scheduler.backfillOnStart();
+    expect(h.alerts()).toHaveLength(1);
+
+    await h.runToEnd();
+    await h.openBudgetEpisode();
+    await h.scheduler.tick(TASK);
+    expect(h.alerts()).toHaveLength(1); // first skip of the new streak
+    await h.scheduler.tick(TASK);
+    expect(h.alerts()).toHaveLength(2);
+    await h.scheduler.tick(TASK);
+    expect(h.alerts()).toHaveLength(2);
+    await h.scheduler.stop();
+  });
+
+  it('resets when execution starts, so a miss before the run and an overlap during it do not add up', async () => {
+    writeTelemetryRow(telemetryPath, TASK, iso('2026-12-21T09:00:00')); // 1 missed
+    const h = makeHarness();
+    await h.scheduler.backfillOnStart();
+    expect(h.latch.count(TASK)).toBe(1);
+
+    const run = h.scheduler.tick(TASK);
+    await h.started();
+    expect(h.latch.count(TASK)).toBe(0); // reset while the run is still going
+    expect((await h.scheduler.tick(TASK)).skipReason).toBe('overlap');
+    expect(h.latch.count(TASK)).toBe(1);
+    h.finish();
+    await run;
+
+    expect(h.alerts()).toHaveLength(1);
+    expect(h.alerts()[0]?.details?.responseText).toContain('Overlap detected');
+    await h.scheduler.stop();
+  });
+
+  it('the completion row keeps the streak that began during the run', async () => {
+    const h = makeHarness();
+    const run = h.scheduler.tick(TASK);
+    await h.started();
+    await h.scheduler.tick(TASK); // overlap: the streak's one alert
+    h.finish();
+    await run;
+    expect(h.latch.count(TASK)).toBe(1);
+
+    await h.openBudgetEpisode();
+    await h.scheduler.tick(TASK);
+    await h.scheduler.tick(TASK);
+    expect(h.alerts()).toHaveLength(1);
+    expect(h.alerts()[0]?.record.skipReason).toBe('overlap');
+    await h.scheduler.stop();
+  });
+
+  it('2 consecutive budget skips give exactly one alert, whichever task the budget alert named', async () => {
+    const named = makeHarness();
+    named.budget.over = true;
+    for (let i = 0; i < 3; i += 1) await named.scheduler.tick(TASK);
+    expect(named.alerts()).toHaveLength(1);
+    expect(named.alerts()[0]?.details?.responseText).toContain('Usage over budget');
+    await named.scheduler.stop();
+
+    const unnamed = makeHarness();
+    await unnamed.openBudgetEpisode();
+    for (let i = 0; i < 3; i += 1) await unnamed.scheduler.tick(TASK);
+    expect(unnamed.alerts()).toHaveLength(1);
+    expect(unnamed.alerts()[0]?.details?.responseText).toContain('2 consecutive scheduled slots');
+    await unnamed.scheduler.stop();
+  });
+
+  it('a run stopped by a missing cwd does not reset the streak', async () => {
+    writeTelemetryRow(telemetryPath, TASK, iso('2026-12-21T09:00:00')); // 1 missed
+    const h = makeHarness('failure', join(dir, 'gone'));
+    await h.scheduler.backfillOnStart();
+    expect((await h.scheduler.tick(TASK)).status).toBe('error');
+    expect(h.latch.count(TASK)).toBe(1);
+    await h.scheduler.stop();
+  });
+
+  it('notifyOn:never still tracks and resets the streak without a missed-slot alert', async () => {
+    writeTelemetryRow(telemetryPath, TASK, iso('2026-12-19T09:00:00')); // 3 missed
+    const h = makeHarness('never');
+    await h.scheduler.backfillOnStart();
+    expect(h.latch.count(TASK)).toBe(3);
+    await h.runToEnd();
+    expect(h.latch.count(TASK)).toBe(0);
+    await h.openBudgetEpisode();
+    await h.scheduler.tick(TASK);
+    await h.scheduler.tick(TASK);
+    expect(h.latch.count(TASK)).toBe(2);
+    expect(h.alerts()).toHaveLength(0);
+    await h.scheduler.stop();
+  });
+
+  it.each(['shell', 'builtin'] as const)('a %s run resets the streak when it starts', async (executor) => {
+    const h = makeHarness();
+    h.scheduler.register({
+      taskId: 'non-agent', command: executor === 'builtin' ? 'tool-health' : 'true',
+      trigger: 'cron', cronExpression: '0 9 * * *', executor,
+    });
+    h.latch.recordSlot('non-agent', 'skipped', 'missed');
+    await h.scheduler.tick('non-agent');
+    expect(h.latch.count('non-agent')).toBe(0);
+    await h.scheduler.stop();
   });
 });
