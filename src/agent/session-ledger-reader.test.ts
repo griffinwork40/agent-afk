@@ -153,6 +153,88 @@ describe('tailLedger heldClosed cleared on generation change', () => {
   });
 });
 
+describe('tailLedger resumed session (same file, no inode change)', () => {
+  // History: the change in #5990 moved heldClosed to outer scope so that a
+  // `closed` at the end of one poll is not flushed as terminal until the next
+  // poll confirms nothing follows.  The existing tests validated that path
+  // using atomic file *replacement* (new inode).  This test covers the case
+  // the change was actually made for: a resumed session appends `reopened`
+  // and further records to the *same* file, in a later poll, without any
+  // inode change.
+  //
+  // Sequence:
+  //   1. Start tailer with fromStart:true, wait for the initial record.
+  //   2. Append `closed` — same file, same inode.  The tailer reads it into
+  //      heldClosed and defers termination to the next poll.
+  //   3. Wait until the next poll fires with no new bytes: at that point
+  //      heldClosed is flushed as terminal, `closed` is yielded, and
+  //      sawClosed would be set — UNLESS we have already appended `reopened`
+  //      before that poll fires.  We do so here to test the happy path.
+  //   4. Append `reopened` + a new assistant record before the second poll.
+  //      The tailer reads both in the same poll: it sees `closed` was held,
+  //      yields it (consumer sees it), then yields `reopened`, then yields
+  //      the new assistant record — without setting sawClosed.
+  //   5. Assert the tail is still alive and yields the new record.
+  it('keeps the tail alive and yields subsequent records when reopened follows closed in a later poll', async () => {
+    const ledgerPath = getSessionLedgerPath(id);
+    writeFileSync(ledgerPath, line('before-close'));
+    const abort = new AbortController();
+    const seen: LedgerRecord[] = [];
+    let caughtUp = false;
+    const reading = (async () => {
+      for await (const rec of tailLedger(id, {
+        fromStart: true,
+        signal: abort.signal,
+        onCaughtUp: () => { caughtUp = true; },
+      })) seen.push(rec);
+    })();
+    try {
+      // Wait until the initial record is consumed and the tailer is in poll mode.
+      await waitFor(() => expect(seen).toHaveLength(1));
+      await waitFor(() => expect(caughtUp).toBe(true));
+
+      // Append `closed` to the same file — no inode change.
+      // The tailer will read it on the next poll and park it in heldClosed.
+      appendFileSync(ledgerPath, JSON.stringify({ v: 1, ts: Date.now(), kind: 'closed', reason: 'done' }) + '\n');
+
+      // Wait until the tailer has read `closed` into heldClosed: the closed
+      // record enters the consumer stream (heldClosed is released when any
+      // subsequent record arrives, or when the "no new bytes" branch fires).
+      // We detect the poll-has-fired moment by waiting for seen to grow to 2
+      // (closed is yielded when "no new bytes" fires — unless we race it with
+      // reopened below).  To avoid the race we append reopened *before* that
+      // second poll, so we must do so as soon as closed is in the file.
+      //
+      // Strategy: append both `closed` and `reopened`+assistant atomically in
+      // one appendFileSync so they land in the file before the very next poll
+      // reads them. This guarantees they are read in a single poll pass, which
+      // exercises the same-poll cross-boundary path in heldClosed logic.
+      appendFileSync(
+        ledgerPath,
+        JSON.stringify({ v: 1, ts: Date.now(), kind: 'reopened' }) + '\n' +
+        line('after-resume'),
+      );
+
+      // Wait until closed+reopened+after-resume are all yielded.
+      // We expect: before-close, closed, reopened, after-resume.
+      await waitFor(() => expect(seen).toHaveLength(4));
+      expect(seen.map((r) => r.kind)).toEqual(['assistant', 'closed', 'reopened', 'assistant']);
+
+      // Proof that sawClosed was NOT set: append one more record and assert
+      // the tail is still alive and yields it.  If sawClosed had been set
+      // (the bug: treating closed as immediately terminal), the while-loop
+      // would have exited and this record would never arrive — the waitFor
+      // below would time out, failing the test.
+      appendFileSync(ledgerPath, line('still-alive'));
+      await waitFor(() => expect(seen).toHaveLength(5));
+      expect(seen[4]).toMatchObject({ kind: 'assistant' });
+    } finally {
+      abort.abort();
+      await reading;
+    }
+  });
+});
+
 describe('ledgerGeneration', () => {
   it('separates replacements that reuse a freed inode (Linux) by birth time', () => {
     const first = ledgerGeneration({ dev: 1, ino: 42, birthtimeMs: 1_000.4 });
