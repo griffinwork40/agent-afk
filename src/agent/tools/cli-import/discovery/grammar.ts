@@ -77,13 +77,19 @@ const ANSI_RE = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-_]/g;
 // eslint-disable-next-line no-control-regex
 const CONTROL_RE = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
 
-/** Strip ANSI escapes and control characters, normalise newlines, cap length.
- *  When the text is truncated a `… (N more chars)` marker is appended so
- *  callers (and any consent prompt) know the output was cut.
+/**
+ * Strip ANSI escapes and control characters, normalise newlines, cap length.
+ * When the text is truncated a `… (N more chars)` marker is appended so
+ * callers (and any consent prompt) know the output was cut.
+ *
+ * Pass `marker: false` to suppress the truncation marker — useful when the
+ * result is embedded in a structured field (e.g. a manifest `displayName`)
+ * where a trailing newline or prose suffix would be invalid.
  */
-export function sanitizeText(text: string, maxChars: number): string {
+export function sanitizeText(text: string, maxChars: number, opts?: { marker?: boolean }): string {
   const clean = text.replace(/\r\n?/g, '\n').replace(ANSI_RE, '').replace(CONTROL_RE, '');
   if (clean.length <= maxChars) return clean;
+  if (opts?.marker === false) return clean.slice(0, maxChars);
   const remaining = clean.length - maxChars;
   return `${clean.slice(0, maxChars)}\n… (${remaining} more chars)`;
 }

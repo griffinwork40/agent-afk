@@ -64,6 +64,30 @@ describe('grammar', () => {
     expect(sanitizeText('abcdef', 3)).toBe('abc\n… (3 more chars)');
   });
 
+  it('marker:false — over-length text is sliced without a newline or "more chars" suffix', () => {
+    // A displayName over 64 chars must not gain a trailing newline or prose marker.
+    const long = 'a'.repeat(80);
+    const result = sanitizeText(long, 64, { marker: false });
+    expect(result.length).toBe(64);
+    expect(result).not.toContain('\n');
+    expect(result).not.toContain('more chars');
+  });
+
+  it('marker:false — control characters are still stripped before the slice', () => {
+    // Even with marker:false the sanitization step must run first so control
+    // chars never appear in the output.
+    const input = 'ab\x01cd\x07ef'.repeat(20); // 160 chars after stripping → 'abcdef'.repeat(20)
+    const result = sanitizeText(input, 10, { marker: false });
+    expect(result).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
+    expect(result.length).toBe(10);
+    expect(result).not.toContain('more chars');
+  });
+
+  it('marker:false — text at or under the limit is returned unchanged (no regression)', () => {
+    expect(sanitizeText('short', 10, { marker: false })).toBe('short');
+    expect(sanitizeText('exact12345', 10, { marker: false })).toBe('exact12345');
+  });
+
   it('ignores invalid limit overrides', () => {
     expect(resolveLimits({ maxDepth: -1, maxProbes: 1.5 })).toMatchObject({ maxDepth: 3, maxProbes: 32 });
   });

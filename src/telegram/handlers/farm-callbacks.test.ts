@@ -469,6 +469,56 @@ describe('handleFarmCallback — Full diff (d)', () => {
 
     expect(reply).toHaveBeenCalledWith(expect.stringMatching(/Diff failed/i));
   });
+
+  it('multi-message path: a diff body over 4096 chars is split and sent as multiple replies', async () => {
+    // The git log output is long enough that splitLongMessage produces 2+ chunks.
+    // This test confirms every chunk is sent via ctx.reply.
+    const manifest = makeManifest();
+    const longLog = 'abc123 commit\n'.repeat(400); // ~5600 chars
+    const execGit = vi.fn(async (_cwd: string, args: string[]) => {
+      if (args.includes('log')) return { stdout: longLog, stderr: '' };
+      return { stdout: ' src/x.ts | 1 +', stderr: '' };
+    });
+    const { ctx, reply } = makeCtx('afk:f:d:my-slug');
+
+    await handleFarmCallback(ctx, {
+      loadFarm: async () => manifest,
+      resolveWinnerBranch: async (m) => ({ branch: m.branches[0]!, source: 'winner' }),
+      execGit,
+    });
+
+    // At least 2 reply calls: the body exceeds the 4096-char Telegram limit.
+    expect(reply.mock.calls.length).toBeGreaterThanOrEqual(2);
+    // Every chunk must fit within Telegram's limit.
+    for (const call of reply.mock.calls) {
+      expect((call[0] as string).length).toBeLessThanOrEqual(4096);
+    }
+  });
+
+  it('chunk cap: a diff body that would produce more than MAX_CHUNKS messages ends with a truncation marker', async () => {
+    // A very long commit list must not generate an unbounded series of replies.
+    // The last reply must name how much was omitted so the user knows content was cut.
+    const manifest = makeManifest();
+    // 10 chunks × 4096 chars each = ~40 KB needed; 100 KB of log lines is plenty.
+    const hugeLog = 'abc123 commit-line\n'.repeat(6000); // ~114 000 chars
+    const execGit = vi.fn(async (_cwd: string, args: string[]) => {
+      if (args.includes('log')) return { stdout: hugeLog, stderr: '' };
+      return { stdout: ' src/x.ts | 1 +', stderr: '' };
+    });
+    const { ctx, reply } = makeCtx('afk:f:d:my-slug');
+
+    await handleFarmCallback(ctx, {
+      loadFarm: async () => manifest,
+      resolveWinnerBranch: async (m) => ({ branch: m.branches[0]!, source: 'winner' }),
+      execGit,
+    });
+
+    // Must be capped — fewer than or equal to MAX_CHUNKS (10) reply calls.
+    expect(reply.mock.calls.length).toBeLessThanOrEqual(10);
+    // The final reply must contain the truncation marker.
+    const lastReply = reply.mock.calls[reply.mock.calls.length - 1]?.[0] as string;
+    expect(lastReply).toMatch(/omitted/i);
+  });
 });
 
 // ---------------------------------------------------------------------------
