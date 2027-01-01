@@ -24,6 +24,11 @@ export const MODEL_ENV_REGISTRY = [
     category: 'model',
   },
   {
+    name: 'AFK_CONNECT_ATTEMPT_TIMEOUT_MS',
+    description: 'How long a model API connection may spend on one resolved address before trying the next, in milliseconds. Default 2500, long enough for a lost connection packet to be resent (Node\'s own default is 250 to 500). Values above 10000 are clamped to the 10 second overall connect cap, which is unchanged; invalid values use the default. Without a valid value, a longer limit set through Node\'s --network-family-autoselection-attempt-timeout flag is kept. Read once, when the shared model connection pool is first used (which also carries sign-in refresh, usage checks and image requests). Does not affect web tools, MCP or Telegram connections.',
+    type: 'number', required: false, default: '2500', example: '4000', category: 'model',
+  },
+  {
     name: 'AFK_CONTEXT_RELIEF_PCT',
     description: 'Child-only mid-turn context relief threshold as percent of the effective provider-route limit (both openai-compatible and anthropic-direct providers). When a forked child\'s projected context crosses this mark, old tool results (2 KB or larger, excluding the 4 most recent) are cleared in place so the tool loop can continue. Default 80. Valid range 1-99. Set to 0, off, false, or no to disable. Fires below AFK_CONTEXT_GUARD_PCT (default 95) so the 95% guard and its wind-down (openai-compatible only) are unaffected. Top-level sessions are never affected.',
     type: 'number', required: false, default: '80', example: '75', category: 'model',
