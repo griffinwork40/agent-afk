@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources';
 import { drainAndPersistTurn, webTurnLabel } from './session-owner.autosave.js';
 import type { AgentSession } from '../agent/session/agent-session.js';
@@ -59,5 +59,20 @@ describe('drainAndPersistTurn', () => {
     const saver = fakeSaver();
     await expect(drainAndPersistTurn(fakeSession([], true), 'q', saver)).rejects.toThrow('stream failed');
     expect(saver.saveTurn).not.toHaveBeenCalled();
+  });
+});
+
+describe('sandbox warning when the session ledger is disabled', () => {
+  const notice = { type: 'notice', kind: 'sandbox-unavailable', text: 'W' };
+  afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+
+  it.each([
+    ['1', [['⚠ W']]],
+    [undefined, []],
+  ])('AFK_SESSION_LEDGER_DISABLED=%s', async (value, expected) => {
+    vi.stubEnv('AFK_SESSION_LEDGER_DISABLED', value);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await drainAndPersistTurn(fakeSession([notice, { type: 'done' }]), 'q', undefined);
+    expect(warn.mock.calls).toEqual(expected);
   });
 });

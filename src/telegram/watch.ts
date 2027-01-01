@@ -87,6 +87,8 @@ export function renderLedgerRecord(rec: LedgerRecord): string | null {
       const to   = typeof rec.to   === 'string' ? rec.to   : '?';
       return `ℹ️ Model switched: ${from} → ${to}`;
     }
+    case 'sandbox_unavailable':
+      return `⚠️ ${rec.text}`;
     case 'closed':
       return `🏁 session closed${rec.reason ? ` (${rec.reason})` : ''}`;
     default:

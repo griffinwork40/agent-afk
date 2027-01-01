@@ -22,7 +22,6 @@ import { classifyBashCommand } from './readonly-bash.js';
 import { isCodeSymbolsMutation } from '../tool-category.js';
 import { classifyDestructiveGit } from './readonly-bash.tokenizer.js';
 import { isBackgroundBashLaunch } from './bash-background-flag.js';
-import { isReadOnlyGitToolEnabled, READONLY_BASH_DISABLED_REASON } from './readonly-git-surface.js';
 import type { PreDispatchGateDeps } from './dispatcher.pre-dispatch-gates.js';
 import type { ToolCall, ToolResult } from '../providers/anthropic-direct/types.js';
 
@@ -81,10 +80,6 @@ export function checkReadOnlyBash(call: ToolCall, flags: BashGateFlags): string 
     typeof input === 'object' && input !== null
       ? (input as Record<string, unknown>)['command']
       : undefined;
-  // #3754 backstop: with AFK_READONLY_GIT_TOOL on, read-only surfaces get no
-  // shell at all (the allowlist swap normally hides it; this covers any path
-  // that reached the dispatcher with bash still admitted).
-  if (isReadOnlyGitToolEnabled()) return READONLY_BASH_DISABLED_REASON;
   if (typeof command !== 'string') return undefined;
   // A background launch outlives the call and is never read-only recon,
   // whatever the command text says.

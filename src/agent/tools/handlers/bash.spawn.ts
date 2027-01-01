@@ -7,9 +7,10 @@
  * singletons, no `process.env` direct reads.
  *
  * When `AFK_BASH_SANDBOX` is set, the command is wrapped in an OS-level
- * sandbox via {@link buildSandboxedCommand} before spawning. Fail-closed:
- * if the sandbox mechanism is unavailable, spawn throws rather than falling
- * back to an unsandboxed run.
+ * sandbox via {@link buildSandboxedCommand} before spawning, and an unavailable
+ * sandbox refuses the spawn. Read-only agents (`context.readOnlyBash`) use the
+ * sandbox by default without that setting; see {@link resolveSandbox} for the
+ * one case in which their command runs unconfined, with a warning.
  *
  * @module agent/tools/handlers/bash.spawn
  */
@@ -18,9 +19,12 @@ import { spawn } from 'child_process';
 import * as path from 'node:path';
 import type { ChildProcess } from 'child_process';
 import type { ToolHandlerContext } from '../types.js';
+import { reportSandboxUnavailable } from '../../_lib/sandbox-notice.js';
 import { buildChildEnv } from './bash-env-scrub.js';
 import { resolveShell } from '../../../utils/resolve-shell.js';
 import { parseSandboxPolicy, buildSandboxedCommand, sandboxDescription } from './bash-sandbox.js';
+import type { SandboxedCommand, SandboxPolicy } from './bash-sandbox.js';
+import { SandboxUnavailableError, sandboxUnavailableWarning } from './bash-sandbox.unavailable.js';
 import { debugLog } from '../../../utils/debug.js';
 import {
   isE2Big,
@@ -29,12 +33,50 @@ import {
   e2bigActionableError,
 } from './bash.spawn.e2big.js';
 
+type SandboxDecision =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'sandboxed'; readonly policy: SandboxPolicy; readonly built: SandboxedCommand }
+  | { readonly kind: 'unconfined'; readonly cause: SandboxUnavailableError };
+
+/**
+ * Decide how one command runs, before anything is spawned.
+ *
+ * // Invariant: `unconfined` needs ALL of these. The policy was forced by
+ * // `readOnlyBash`; AFK_BASH_SANDBOX is unset or "off", so nobody explicitly
+ * // required a sandbox (`afk serve` sets it, which counts as required); and the
+ * // builder threw SandboxUnavailableError, i.e. the host has no mechanism.
+ * // Every other error propagates and refuses the spawn. This runs once per
+ * // command and before the spawn, so a command that failed inside a sandbox is
+ * // never retried outside one.
+ */
+function resolveSandbox(
+  command: string,
+  readOnlyBash: boolean,
+  effectiveCwd: string,
+  childTemp: string,
+): SandboxDecision {
+  // Throws on an unrecognised value, for read-only agents too.
+  const envPolicy = parseSandboxPolicy();
+  const explicitlyRequired = envPolicy !== undefined && envPolicy !== 'off';
+  const policy = readOnlyBash ? 'read-only' : envPolicy;
+  if (policy === undefined || policy === 'off') return { kind: 'none' };
+  try {
+    return { kind: 'sandboxed', policy, built: buildSandboxedCommand(command, policy, effectiveCwd, childTemp) };
+  } catch (err) {
+    if (readOnlyBash && !explicitlyRequired && err instanceof SandboxUnavailableError) {
+      return { kind: 'unconfined', cause: err };
+    }
+    throw err;
+  }
+}
+
 /**
  * Assemble `spawn` options and launch the child process.
  *
- * When `AFK_BASH_SANDBOX` is configured, the command is wrapped in an
- * OS-level sandbox before spawning. The function throws (fail-closed) if
- * the requested sandbox is unavailable on the current platform.
+ * The command is wrapped in an OS-level sandbox when `AFK_BASH_SANDBOX` is
+ * configured or the caller is a read-only agent. The function throws if a
+ * required sandbox cannot be applied; {@link resolveSandbox} defines the one
+ * exception.
  *
  * When `spawn()` fails synchronously with `E2BIG` (command string exceeds the
  * OS per-argument limit), the unsandboxed POSIX path falls back to writing the
@@ -46,6 +88,8 @@ import {
  * @param command   Raw shell command string from the model.
  * @param context   Optional per-call handler context (resolveBase, env, …).
  * @param cwd       Factory-level session cwd (worktree isolation anchor).
+ * @param onUnconfined  Called before the spawn when a read-only agent's command
+ *   runs without the OS sandbox, so the handler can tell the model.
  * @returns The spawned {@link ChildProcess}.
  * @throws An `Error` with a human-readable `message` (not a bare `E2BIG`) when
  *   the command is too large for sandbox or Windows execution modes.
@@ -54,6 +98,7 @@ export function spawnBashProcess(
   command: string,
   context: ToolHandlerContext | undefined,
   cwd: string | undefined,
+  onUnconfined?: (cause: SandboxUnavailableError) => void,
 ): ChildProcess {
   const isWin32 = process.platform === 'win32';
 
@@ -78,14 +123,33 @@ export function spawnBashProcess(
     env: buildChildEnv(context?.env),
   };
 
+  // When readOnlyBash is true, inject git-safe env vars to prevent interactive
+  // prompts, system-config code execution, and optional lock file writes. This
+  // holds with and without the sandbox.
+  if (context?.readOnlyBash === true) {
+    spawnBaseOpts.env = {
+      ...spawnBaseOpts.env,
+      GIT_CONFIG_NOSYSTEM: '1',   // prevents system git config from running arbitrary code
+      GIT_TERMINAL_PROMPT: '0',   // prevents interactive credential prompts
+      GIT_OPTIONAL_LOCKS: '0',    // prevents git from taking optional locks (.git/index.lock)
+    };
+  }
+
   // ── Sandbox path ───────────────────────────────────────────────────────
-  // When AFK_BASH_SANDBOX is set, wrap the command in an OS-level sandbox.
-  // buildSandboxedCommand throws (fail-closed) if the mechanism is unavailable.
-  const sandboxPolicy = parseSandboxPolicy();
-  if (sandboxPolicy !== undefined && sandboxPolicy !== 'off') {
-    const childEnv = spawnBaseOpts.env;
-    const childTemp = childEnv['TMPDIR'] || childEnv['TMP'] || childEnv['TEMP'] || path.posix.join('/', 'tmp');
-    const sandboxed = buildSandboxedCommand(command, sandboxPolicy, effectiveCwd, childTemp);
+  // A read-only agent's command always asks for the 'read-only' policy, even
+  // when the env says 'off' or 'workspace-write', so writes are refused at the
+  // kernel level and cannot be evaded by obfuscated shell commands.
+  const childEnv = spawnBaseOpts.env;
+  const childTemp = childEnv['TMPDIR'] || childEnv['TMP'] || childEnv['TEMP'] || path.posix.join('/', 'tmp');
+  const decision = resolveSandbox(command, context?.readOnlyBash === true, effectiveCwd, childTemp);
+  if (decision.kind === 'unconfined') {
+    // Warn before spawning, then run exactly like ordinary bash below.
+    debugLog(`[bash] OS sandbox unavailable (${decision.cause.reason}): spawning WITHOUT filesystem isolation`);
+    reportSandboxUnavailable(sandboxUnavailableWarning(decision.cause));
+    onUnconfined?.(decision.cause);
+  }
+  if (decision.kind === 'sandboxed') {
+    const { built: sandboxed, policy: sandboxPolicy } = decision;
     debugLog(
       `[bash] sandbox spawn: ${sandboxDescription(sandboxPolicy)}` +
         ` backend=${sandboxed.shell} policy=${sandboxPolicy}` +
@@ -113,7 +177,7 @@ export function spawnBashProcess(
     return proc;
   }
 
-  // ── Unsandboxed path (default) ─────────────────────────────────────────
+  // ── Unsandboxed path (also read-only agents on a host with no sandbox) ──
   // Cross-platform shell: on POSIX `resolveShell()` returns `{ shell: true }`
   // so Node picks `/bin/sh` as before. On Windows it returns a path to Git
   // Bash or PowerShell with the appropriate `-c`/`-Command` prefix arg so

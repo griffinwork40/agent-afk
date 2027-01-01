@@ -25,7 +25,7 @@ For the fastest availability check, ask the agent to call `get_runtime_state` wi
 | `glob` | Discover paths by glob pattern. | R, S, D |
 | `grep` | Search file contents with bundled ripgrep. | R, S, D |
 | `list_directory` | List directory entries. | R, S, D |
-| `git_read` | Run constrained read-only git queries. | R, S, D, opt-in |
+| `git_read` | Retired; not available to any session. | none |
 | `code_symbols` | Go-to-definition and find-references via LSP. | R, S, D, opt-in |
 | `json_query` | Extract bounded results from JSON. | R, S, D |
 | **Shell and waiting** | | |
@@ -262,17 +262,7 @@ Extract text from binary document formats that `read_file` rejects. Supports `.d
 
 ### `git_read`
 
-Opt-in: advertised only when `AFK_READONLY_GIT_TOOL=1`. Runs a read-only git query in the session working directory with no shell (`execFile`, argv only). With the flag on, read-only children (read-only skills such as `ground-state`, `bash: read-only` named agents such as `git-investigator`, and compose nodes running them) lose generic `bash` and get this tool instead. Write-capable agents keep `bash`; top-level sessions also see `git_read`.
-
-Subcommands: `status`, `log`, `diff`, `show`, `grep`, `tag` (listing), `branch` (listing), `blame`, `ls-files`, `rev-parse`. Each accepts a fixed option allowlist. File-writing and program-executing options are rejected, including config injection, external diff, text conversion, pagers, and editors. Paths must stay inside the working directory and are passed after `--`. Rejected options include `-c`, `--output`, `-o`, `--ext-diff`, `--textconv`, `--exec`, and `-O`; signature placeholders such as `%G` are rejected too. Git runs with `--no-pager`, `core.pager=cat`, an empty `diff.external`, `--no-ext-diff` and `--no-textconv` where applicable, `GIT_PAGER=cat`, and `GIT_EDITOR=:`. Inherited `GIT_*` variables are removed.
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `subcommand` | string | ✓ | One of the subcommands above. |
-| `args` | string[] | | Allowlisted options and revisions, one token each (e.g. `["--oneline", "--max-count=20", "main..HEAD"]`). |
-| `paths` | string[] | | Pathspecs relative to the working directory. |
-| `pattern` | string | | Search pattern; required for `grep`, invalid otherwise. |
-| `max_bytes` | number | | Output cap in bytes (default 51200, ceiling 204800). |
+Retired: no session advertises or runs this tool, and `AFK_READONLY_GIT_TOOL` has no effect. Read-only agents (read-only skills such as `ground-state`, `bash: read-only` named agents such as `git-investigator`, and compose nodes running them) use `bash` for git instead, in the OS sandbox where the host has one. See [bash for read-only agents](/configuration/permissions#bash-for-read-only-agents).
 
 ### `code_symbols`
 

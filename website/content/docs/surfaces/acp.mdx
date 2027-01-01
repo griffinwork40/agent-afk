@@ -126,7 +126,7 @@ Sessions are stateful. Additional `session/prompt` calls on the same `sessionId`
 
 | `sessionUpdate` | Key fields | Description |
 | --- | --- | --- |
-| `agent_message_chunk` | `content.text` | Incremental assistant text, never empty |
+| `agent_message_chunk` | `content.text` | Incremental assistant text, never empty. Also carries the one-time "OS sandbox unavailable" warning |
 | `agent_thought_chunk` | `content.text` | Provider reasoning, only when available |
 | `user_message_chunk` | `content.text` | During session replay only |
 | `tool_call` | `toolCallId`, `title`, `name`, `kind`, `status`, `rawInput`, `locations` | First announcement of a tool call |

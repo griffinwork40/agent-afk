@@ -21,7 +21,7 @@ import { researchAgent } from '../../skills/_agents/research-agent.js';
 import { gitInvestigator } from '../../skills/_agents/git-investigator.js';
 import { SUBAGENT_HANDOFF_CONTRACT } from '../subagent-contract.js';
 import { parseAgentMarkdown } from './parser.js';
-import { withGitReadSubstitution, isReadOnlyGitToolEnabled, GIT_READ_TOOL_NAME } from '../tools/readonly-git-surface.js';
+
 import type { RegisteredAgent } from './types.js';
 
 /**
@@ -82,18 +82,12 @@ other restriction above (${preservedContract}) still holds.`;
  * Single source of truth: spread into `tools` AND rendered into the prompt via
  * `withRegistryGrants`, so mechanical access and stated access stay in lockstep.
  *
- * When `AFK_READONLY_GIT_TOOL` is on, `git_read` is added so research-agent can
- * answer git questions directly — without the nested git-investigator hop — at
- * the cost of one context level and one model call per git question (#4059).
- * The flag-conditional grant keeps the tool surface byte-identical at flag-off
- * (no schema injection, no prompt delta), preserving existing behaviour for
- * operators who have not opted in. git-investigator is kept in place: skills
- * that dispatch it by name continue to work regardless of the flag.
+ * Note: AFK_READONLY_GIT_TOOL is deprecated and no longer adds git_read here.
+ * Read-only bash uses the OS-level sandbox (spawnBashProcess + readOnlyBash)
+ * instead of tool swapping; a host without one warns and runs unconfined.
  */
 function researchAgentRegistryGrants(): string[] {
-  const grants: string[] = ['memory_search', 'Agent(git-investigator)'];
-  if (isReadOnlyGitToolEnabled()) grants.push(GIT_READ_TOOL_NAME);
-  return grants;
+  return ['memory_search', 'Agent(git-investigator)'];
 }
 
 const GENERAL_PURPOSE_PROMPT = `You are a general-purpose sub-agent for complex, multi-step tasks that require both exploration and action.
@@ -199,9 +193,6 @@ export function builtinAgents(): Map<string, RegisteredAgent> {
         // argument CHILD_ALLOWED_TOOLS already makes at nesting.ts:124-131.
         // Note `memory_update`/`procedure_write` are deliberately NOT granted:
         // those mutate, and target:"hot" reaches every future session's prompt.
-        // `git_read` is added by `researchAgentRegistryGrants()` when
-        // `AFK_READONLY_GIT_TOOL` is on (#4059): research-agent can then answer
-        // git questions directly, without the nested git-investigator hop.
         tools: [...researchAgent.allowedTools, ...grants],
         // Anti-runaway bound (see READONLY_AGENT_MAX_TOOL_USE_ITERATIONS): a
         // read-only research/review agent that keeps tool-calling without ever
@@ -216,12 +207,10 @@ export function builtinAgents(): Map<string, RegisteredAgent> {
       source: 'builtin',
       definition: {
         description: gitInvestigator.description,
-        // Under AFK_READONLY_GIT_TOOL the bashReadOnly gate below swaps Bash
-        // for git_read, so the prompt must say so too.
-        // Note: withGitReadSubstitution allocates per builtinAgents() call when
-        // the flag is on; accepted as negligible — this is a cold path (called
-        // once per agent dispatch, not per tool call or token).
-        prompt: withGitReadSubstitution(vendoredPromptBody(gitInvestigator.systemPrompt)),
+        // Read-only bash: the mutating-command guard plus, where the host has
+        // one, the OS sandbox (see bashReadOnly below). The prompt body is left
+        // byte-identical to upstream; AFK_READONLY_GIT_TOOL is deprecated.
+        prompt: vendoredPromptBody(gitInvestigator.systemPrompt),
         tools: [...gitInvestigator.allowedTools],
         // No `model`: builtins never pin a model, so dispatch follows the
         // operator's subagent policy (getDefaultSubagentModel). Guarded in

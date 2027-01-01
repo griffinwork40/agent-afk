@@ -376,6 +376,9 @@ export class SessionToolDispatcher implements ToolDispatcher {
       ...this.fileCheckpointWiring.contextSpread(),
       // Witness bracket: lets elicitation handlers record awaiting-user time.
       ...(this._turnTrace !== undefined ? { turnTrace: this._turnTrace } : {}),
+      // OS-level sandbox enforcement for read-only bash surfaces (#sandbox-readonly-bash).
+      // Forwarded so spawnBashProcess can force 'read-only' policy regardless of AFK_BASH_SANDBOX.
+      ...(this.readOnlyBash ? { readOnlyBash: true } : {}),
     };
   }
 

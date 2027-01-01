@@ -18,7 +18,7 @@ import { createReplProviders } from './bootstrap-providers.js';
 import { createReplSurface } from './bootstrap-surface.js';
 import { createReplHookRegistry } from './bootstrap-hooks.js';
 import { createReplSlashContext } from './bootstrap-slash-context.js';
-import { wireTrustedSkillEvents, wireProviderGrants, createReplInput, createTurnBridgeRefs } from './bootstrap-wiring.js';
+import { wireTrustedSkillEvents, wireSandboxNotices, wireProviderGrants, createReplInput, createTurnBridgeRefs } from './bootstrap-wiring.js';
 import { buildAgentSession, buildSharedDeps, createBootstrapSharedStores } from './bootstrap-session-builder.js';
 import { registerAll } from '../../slash/index.js';
 import { setTasksIctx } from '../../slash/commands/tasks.js';
@@ -292,7 +292,9 @@ function finishBootstrapWiring(
   // inline at the invocation point via completionWriter (routed to
   // compositor.commitAbove during a live turn; falls back to console.log
   // outside a turn). Recorded in the ledger on completion.
-  ctx.teardownTrustedSkillEvents = wireTrustedSkillEvents(ctx.completionWriter, trustedSkillLedger);
+  const stopSkillEvents = wireTrustedSkillEvents(ctx.completionWriter, trustedSkillLedger);
+  const stopSandboxNotices = wireSandboxNotices(ctx.completionWriter);
+  ctx.teardownTrustedSkillEvents = () => { stopSkillEvents(); stopSandboxNotices(); };
 
   registerAll();
 

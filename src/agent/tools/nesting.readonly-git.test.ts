@@ -1,8 +1,16 @@
 /**
- * #3754 item 2: AFK_READONLY_GIT_TOOL removes generic `bash` from every
- * read-only child surface and adds `git_read`; with the flag off nothing
- * changes. Exercised through the real provider builders and the per-query
- * dispatcher (advertised toolDefs + enforced permission gate).
+ * OS-level sandbox enforcement for read-only bash surfaces.
+ *
+ * Previously (#3754 item 2) this file tested that AFK_READONLY_GIT_TOOL swaps
+ * bash for git_read on read-only surfaces. That swap is now a no-op: the
+ * OS-level sandbox (macOS sandbox-exec / Linux bubblewrap) enforces filesystem
+ * read-only at the kernel level instead.
+ *
+ * This file now asserts:
+ *   - read-only surfaces KEEP bash in their tool list (no swap).
+ *   - git_read is never injected by the flag (flag is deprecated/no-op).
+ *   - write-capable children are unchanged.
+ *   - The deprecated AFK_READONLY_GIT_TOOL flag has no effect on tool lists.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -18,7 +26,6 @@ import {
 } from './nesting.js';
 import { resolveComposeNodeAgent } from './compose-agent-resolve.js';
 import { builtinAgents } from '../agents/builtins.js';
-import { swapBashForGitRead } from './readonly-git-surface.js';
 import type { ModelProvider } from '../provider.js';
 import type { SessionToolDispatcher } from './dispatcher.js';
 
@@ -50,14 +57,8 @@ function names(p: ModelProvider): string[] {
   return dispatcher(p).toolDefs.map((t) => t.name);
 }
 
-async function run(p: ModelProvider, name: string, input: unknown): Promise<{ content: unknown; isError?: boolean }> {
-  return dispatcher(p).execute({ id: `${name}-1`, name, input, signal: new AbortController().signal } as never);
-}
-
 function readOnlySurfaces(): Array<[string, () => ModelProvider]> {
   const factory = createChildProviderFactory();
-  // Resolved lazily inside the builder: the compose gate is computed at resolve
-  // time, after beforeEach has set (or cleared) the flag.
   const composeNode = (): ModelProvider => {
     const resolved = resolveComposeNodeAgent('git-investigator', builtinAgents());
     return buildComposeNodeProvider('sonnet', undefined, {
@@ -76,12 +77,14 @@ function readOnlySurfaces(): Array<[string, () => ModelProvider]> {
   ];
 }
 
-describe('AFK_READONLY_GIT_TOOL off (default): unchanged', () => {
-  beforeEach(() => { delete process.env[FLAG]; });
-
-  it.each(readOnlySurfaces())('%s keeps bash and has no git_read', (_label, build) => {
+describe('read-only surfaces: bash is kept, git_read is never injected', () => {
+  it.each(readOnlySurfaces())('%s keeps bash in tool list', (_label, build) => {
     const tools = names(build());
     expect(tools).toContain('bash');
+  });
+
+  it.each(readOnlySurfaces())('%s does not gain git_read (swap is deprecated no-op)', (_label, build) => {
+    const tools = names(build());
     expect(tools).not.toContain('git_read');
   });
 
@@ -91,47 +94,31 @@ describe('AFK_READONLY_GIT_TOOL off (default): unchanged', () => {
     expect(tools).not.toContain('git_read');
   });
 
-  it('git_read is not dispatchable', async () => {
-    const r = await run(buildReadOnlyReconProvider('sonnet'), 'git_read', { subcommand: 'status' });
-    expect(r.isError).toBe(true);
+  it('shared allowlist constants are not mutated', () => {
+    expect(RECON_ALLOWED_TOOLS).toContain('bash');
+    expect(CHILD_ALLOWED_TOOLS).toContain('bash');
   });
 });
 
-describe('AFK_READONLY_GIT_TOOL on', () => {
-  beforeEach(() => { process.env[FLAG] = '1'; });
-
-  it.each(readOnlySurfaces())('%s: no bash, has git_read', (_label, build) => {
-    const tools = names(build());
-    expect(tools).not.toContain('bash');
-    expect(tools).toContain('git_read');
-  });
-
-  it('a read-only bash call is refused at dispatch even if attempted', async () => {
-    const r = await run(buildReadOnlyReconProvider('sonnet'), 'bash', { command: 'git status' });
-    expect(r.isError).toBe(true);
-  });
-
-  it.each(readOnlySurfaces())('%s: git_read passes the permission gates', async (_label, build) => {
-    const r = await run(build(), 'git_read', { subcommand: 'log', args: ['--output=/tmp/x'] });
-    // Reached the handler (policy rejection text), not the permission gate.
-    expect(String(r.content)).toContain('Rejected option');
-  });
-
-  it('write-capable children are unchanged (flag only touches read-only surfaces)', () => {
-    // CHILD_ALLOWED_TOOLS is not widened: a write-capable child already has bash.
-    const tools = names(createChildProviderFactory()({ childExecutor: undefined as never, model: 'sonnet' }));
+describe('AFK_READONLY_GIT_TOOL flag is a no-op (deprecated)', () => {
+  it('flag off: read-only surface keeps bash', () => {
+    delete process.env[FLAG];
+    const tools = names(buildReadOnlyReconProvider('sonnet'));
     expect(tools).toContain('bash');
     expect(tools).not.toContain('git_read');
   });
 
-  it('a read-only surface that never had bash does not gain git_read', () => {
-    expect(swapBashForGitRead(['read_file', 'grep'])).toEqual(['read_file', 'grep']);
-    const tools = names(buildSkillRestrictedProvider(['read_file', 'grep'], 'sonnet', true));
+  it('flag on: read-only surface still keeps bash (flag has no effect)', () => {
+    process.env[FLAG] = '1';
+    const tools = names(buildReadOnlyReconProvider('sonnet'));
+    expect(tools).toContain('bash');
     expect(tools).not.toContain('git_read');
   });
 
-  it('shared allowlist constants are not mutated', () => {
-    expect(RECON_ALLOWED_TOOLS).toContain('bash');
-    expect(CHILD_ALLOWED_TOOLS).toContain('bash');
+  it('flag on: write-capable child unchanged', () => {
+    process.env[FLAG] = '1';
+    const tools = names(createChildProviderFactory()({ childExecutor: undefined as never, model: 'sonnet' }));
+    expect(tools).toContain('bash');
+    expect(tools).not.toContain('git_read');
   });
 });

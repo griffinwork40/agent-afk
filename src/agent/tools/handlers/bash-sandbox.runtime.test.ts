@@ -10,8 +10,12 @@ import { env } from '../../../config/env.js';
 
 const fixtures = vi.hoisted(() => ({ floor: [] as string[] }));
 // Only synthetic fixture paths are protected/probed; never touch real credentials.
-vi.mock('./write-denylist.js', () => ({ getUnresolvedWriteDenylist: () => fixtures.floor }));
+vi.mock('./write-denylist.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./write-denylist.js')>()),
+  getUnresolvedWriteDenylist: () => fixtures.floor,
+}));
 import { buildSandboxedCommand } from './bash-sandbox.js';
+import { createBashHandler } from './bash.js';
 
 const platform = process.platform;
 // Capability probes, not platform skips: Windows refusal is covered by builders.
@@ -172,6 +176,36 @@ describe.skipIf(!functional)(`runtime sandbox regressions (${platform}; sandbox-
       expect(existsSync(target)).toBe(false);
     }
     expect(await run(`cat ${quote(sentinel)}`, 'read-only')).toBe('unchanged');
+  });
+
+  it('read-only runs heredocs, including the ground-state collector style', async () => {
+    expect(await run('cat <<E\nhello\nE', 'read-only')).toBe('hello\n');
+    expect(await run("python3 -I -B - <<'PY'\nprint('$HOME collected')\nPY", 'read-only')).toBe('$HOME collected\n');
+    // Well above the collector's ~5 KB, but under the 64 KB at which a Linux
+    // /bin/sh that is bash (not dash) switches from a pipe to a temp file.
+    const body = `${'x'.repeat(99)}\n`.repeat(600);
+    expect((await run(`wc -c <<'E'\n${body}E`, 'read-only')).trim()).toBe('60000');
+  });
+
+  it('read-only heredoc commands still cannot write to cwd, home, temp or protected paths', async () => {
+    // childEnv() sets HOME to root.
+    for (const target of [path.join(cwd, 'no'), path.join(root, 'no'), path.join(temp, 'no'), path.join(tmpdir(), `afk-no-heredoc-${path.basename(root)}`), sentinel]) {
+      const before = existsSync(target);
+      await expect(run(`cat > ${quote(target)} <<E\nbad\nE`, 'read-only')).rejects.toThrow();
+      await expect(run(`python3 -I -B - <<'PY'\nopen(${JSON.stringify(target)}, 'w').write('bad')\nPY`, 'read-only')).rejects.toThrow();
+      expect(existsSync(target)).toBe(before);
+    }
+    expect(readFileSync(sentinel, 'utf8')).toBe('unchanged');
+  });
+
+  it('the bash tool on a read-only surface runs a heredoc but refuses its writes', async () => {
+    const bash = createBashHandler('bypassPermissions', cwd);
+    const call = (command: string) => bash({ command }, new AbortController().signal, { readOnlyBash: true });
+    const ok = await call("python3 -I -B - <<'PY'\nprint('collected')\nPY");
+    expect(ok.isError, String(ok.content)).toBeFalsy();
+    expect(ok.content).toContain('collected');
+    expect((await call('cat > no <<E\nbad\nE')).isError).toBe(true);
+    expect(existsSync(path.join(cwd, 'no'))).toBe(false);
   });
 
   it('Scheme quote/backslash payload cannot broaden the profile', async () => {

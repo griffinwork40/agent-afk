@@ -33,7 +33,8 @@ export const SANDBOX_ENV_REGISTRY = [
   {
     name: 'AFK_BASH_SANDBOX',
     description:
-      'Opt-in OS-level filesystem write sandbox for foreground bash invocations. ' +
+      'OS-level filesystem write sandbox for bash. Opt-in for ordinary bash; ' +
+      'read-only agents use the read-only policy by default wherever a sandbox exists. ' +
       'Accepted values:\n' +
       '  workspace-write  – allow reads everywhere; writes confined to the ' +
       'effective cwd/worktree and actual child TMPDIR (TMP/TEMP fallback). ' +
@@ -45,18 +46,28 @@ export const SANDBOX_ENV_REGISTRY = [
       'device IO remains available for process/git functionality.\n' +
       '  off              – disable the sandbox even if a parent session ' +
       'enabled it (inheriting contexts only).\n' +
+      'Read-only agents (read-only skills, git-investigator, read-only compose nodes) ' +
+      'run bash in one of three modes:\n' +
+      '  sandbox available – always the read-only policy, whatever this variable says.\n' +
+      '  no sandbox on this host, variable unset or off – the command runs WITHOUT ' +
+      'filesystem isolation and afk warns once per session; only command-level checks ' +
+      'apply, and they can miss writes.\n' +
+      '  no sandbox on this host, variable set to read-only or workspace-write – the ' +
+      'command is refused.\n' +
+      '"No sandbox" means Windows, another unsupported platform, or Linux without ' +
+      'bubblewrap. If bubblewrap is installed but the host forbids it, commands fail and ' +
+      'are never retried without it.\n' +
       'Platform support: macOS uses sandbox-exec (deprecated API, still ' +
       'functional as of macOS 15). Linux requires bwrap (bubblewrap); there is ' +
-      'no Landlock fallback. Windows and unsupported platforms refuse the spawn. ' +
+      'no Landlock fallback. Windows and other platforms have no sandbox. ' +
       'Background bash spawning (run_in_background) is covered via the same ' +
       'mechanism: the sandbox policy is applied at process-launcher level when ' +
       'this variable is set. Reads and network access ' +
       'are not restricted. This is not a VM boundary: pre-existing hardlinks, ' +
       'bind-mount aliases and concurrent host topology changes are not covered. ' +
-      'When explicitly set but the sandbox mechanism is unavailable, the ' +
-      'spawn is REFUSED rather than ' +
-      'silently running unsandboxed (fail-closed). ' +
-      'Unset (default): sandbox disabled; existing string-based path guards ' +
+      'When set to read-only or workspace-write but no sandbox exists, bash is REFUSED ' +
+      'for every agent rather than run unsandboxed (fail-closed). ' +
+      'Unset (default): ordinary bash is not sandboxed; existing string-based path guards ' +
       'remain active. Do not set this to make security claims before measuring ' +
       'real-world soak data — the string guards remain the primary line for ' +
       'accidental-access prevention.',

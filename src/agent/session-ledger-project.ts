@@ -113,6 +113,8 @@ export type LedgerPayload =
    * Other notice kinds (truncation, refusal, fast-tier) remain skipped.
    */
   | { kind: 'model_fallback'; from: string; to: string; reason: string; text: string }
+  /** Read-only agents' bash runs without filesystem isolation; same readers as above. */
+  | { kind: 'sandbox_unavailable'; text: string }
   // The three AFK remote-control record kinds below defined the
   // cross-process elicitation/abort protocol (REPL session <-> Telegram daemon).
   // The REPL-side channel (afk-ledger-channel.ts) and the /afk toggle that armed
@@ -230,6 +232,8 @@ export function projectOutputEvent(event: OutputEvent): LedgerPayload | null {
           text: event.text,
         };
       }
+      // A safety warning: the dashboard and `/watch` see only the ledger record.
+      if (event.kind === 'sandbox-unavailable') return { kind: 'sandbox_unavailable', text: event.text };
       return null;
     case 'tool-activity':
       return { kind: 'tool_activity', activeCount: event.activeCount, activeToolUseIds: event.activeToolUseIds };

@@ -15,26 +15,31 @@
  * //   macOS   — sandbox-exec -p <profile>. Deprecated in Xcode 14+ but
  * //             functional through macOS 15. Profile uses TinyScheme s-expr syntax.
  * //
- * //   Linux   — bwrap (bubblewrap) from trusted system locations. When unavailable and the
- * //             policy is not 'off', the spawn is REFUSED (fail-closed).
+ * //   Linux   — bwrap (bubblewrap) from trusted system locations.
  * //
- * //   Windows — Fail-closed: throws so the caller refuses the spawn. The OS
- * //             sandbox mechanisms (sandbox-exec, bwrap) do not
- * //             exist on Windows. The existing string-based guards remain
- * //             active regardless of this setting.
+ * //   Windows and every other platform: no mechanism exists. The string-based
+ * //             guards remain active regardless of this setting.
  * //
- * // Fail-closed contract: when AFK_BASH_SANDBOX is set to a value other than
- * // 'off' and the platform mechanism cannot be applied, buildSandboxedCommand
- * // throws. Callers MUST NOT fall back to an unsandboxed spawn.
+ * // Failure contract: for any policy but 'off', buildSandboxedCommand either
+ * // returns a wrapped command or throws; it never returns an unwrapped one.
+ * // It throws SandboxUnavailableError only when the platform has no mechanism
+ * // or the mechanism is not installed. Every other failure is a different
+ * // error. Callers MUST refuse the spawn on any error, with one exception:
+ * // spawnBashProcess may run a read-only agent's command unconfined, with a
+ * // warning, on SandboxUnavailableError when AFK_BASH_SANDBOX did not
+ * // explicitly require a sandbox.
  *
  * @module agent/tools/handlers/bash-sandbox
  */
 
-import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { env } from '../../../config/env.js';
 import { canonicalSandboxPath, sandboxWriteFloor, sandboxFloorAncestors, assertDisjointSandboxGrants, sandboxSchemeString } from './bash-sandbox.paths.js';
+import { isBwrapKnownAbsent, probeBwrap } from './bash-sandbox.bwrap-probe.js';
+import { SandboxUnavailableError } from './bash-sandbox.unavailable.js';
+
+export { _resetBwrapCacheForTests, _forceBwrapUnavailableForTests } from './bash-sandbox.bwrap-probe.js';
 
 // ── Types ─────────────────────────────────────────────────────────────────
 
@@ -107,11 +112,33 @@ function buildMacosProfile(policy: SandboxPolicy, cwd: string, temp: string): st
   ].join('\n');
 }
 
+/** A `<<` heredoc operator, but not a `<<<` here-string (which dash rejects). */
+const HEREDOC_OPERATOR = /(?<!<)<<(?!<)/;
+
+/**
+ * Pick the macOS shell for a sandboxed command.
+ *
+ * // Invariant: a read-only command must need no writable path at all.
+ * // macOS /bin/sh is bash 3.2, which stores every heredoc in a temp file under
+ * // /var/tmp or /tmp. It ignores TMPDIR for this, so a private per-spawn temp
+ * // directory cannot help; only a grant inside a shared directory would.
+ * // /bin/dash (shipped with macOS) feeds heredocs through a pipe instead, so
+ * // they work under the unchanged zero-grant profile. Use it only for read-only
+ * // commands containing a heredoc, which bash could not run here anyway; all
+ * // others keep /bin/sh. A false match (`1<<3`, a quoted `<<`) still runs under
+ * // the same profile, but in a strictly POSIX shell.
+ */
+function macosShell(command: string, policy: SandboxPolicy): string {
+  const name = policy === 'read-only' && HEREDOC_OPERATOR.test(command) ? 'dash' : 'sh';
+  return path.posix.join('/', 'bin', name);
+}
+
 /**
  * Build the macOS sandbox-exec invocation.
  *
  * sandbox-exec is invoked as:
- *   /usr/bin/sandbox-exec -p <profile> /bin/sh -c <originalCommand>
+ *   /usr/bin/sandbox-exec -p <profile> <shell> -c <originalCommand>
+ * where <shell> is /bin/sh, or /bin/dash (see {@link macosShell}).
  *
  * We resolve the shell binary path via POSIX composition (path.posix.join)
  * because this string is a macOS profile argument, not a Node host path. The
@@ -129,7 +156,7 @@ function buildMacosSandboxedCommand(
   // spawn command itself), so R1 does not apply here. We use path.posix.join
   // to make the intent explicit and satisfy R3 for any tooling that checks
   // path-construction style.
-  const shBin = path.posix.join('/', 'bin', 'sh');
+  const shBin = macosShell(command, policy);
   return {
     shell: path.posix.join('/', 'usr', 'bin', 'sandbox-exec'),
     args: ['-p', profile, shBin, '-c'],
@@ -139,40 +166,6 @@ function buildMacosSandboxedCommand(
 }
 
 // ── Linux bwrap ────────────────────────────────────────────────────────────
-
-/** Cache availability and the trusted absolute binary path across calls. */
-let _bwrapAvailable: boolean | undefined;
-let _bwrapPath: string | undefined;
-
-/** @internal Exposed for testing only. Resets the bwrap availability cache. */
-export function _resetBwrapCacheForTests(): void {
-  _bwrapAvailable = undefined;
-  _bwrapPath = undefined;
-}
-
-/** @internal Exposed for testing only. Forces bwrap-unavailable without exec. */
-export function _forceBwrapUnavailableForTests(): void {
-  _bwrapAvailable = false;
-  _bwrapPath = undefined;
-}
-
-function isBwrapAvailable(): boolean {
-  if (_bwrapAvailable !== undefined) return _bwrapAvailable;
-  // Never resolve through PATH: the workspace may control its entries.
-  for (const directory of [['usr', 'bin'], ['usr', 'local', 'bin'], ['usr', 'sbin']]) {
-    const candidate = path.posix.join('/', ...directory, 'bwrap');
-    try {
-      execFileSync(candidate, ['--version'], { stdio: 'ignore', timeout: 3_000 });
-      _bwrapPath = candidate;
-      _bwrapAvailable = true;
-      return true;
-    } catch {
-      // Try the remaining trusted locations; never fall back to PATH.
-    }
-  }
-  _bwrapAvailable = false;
-  return false;
-}
 
 /** Root is read-only; private proc/dev directories are remounted read-only.
  * Writable mounts must be wholly disjoint from the full live write floor.
@@ -219,12 +212,18 @@ function buildLinuxBwrapCommand(
 
 // ── Platform dispatch ──────────────────────────────────────────────────────
 
+// Shown only when AFK_BASH_SANDBOX required the sandbox: without it, an
+// unavailable sandbox does not refuse the command.
+const OPT_OUT_HINT =
+  'Alternatively, unset AFK_BASH_SANDBOX or set it to "off" to run without sandboxing.';
+
 /**
  * Build a sandboxed command invocation for the current platform and policy.
  *
- * // Contract: throws when the policy is not 'off' and the platform mechanism
- * // is unavailable (Windows, bwrap missing on Linux). Callers MUST NOT fall
- * // back to an unsandboxed spawn — the fail-closed guarantee is the whole point.
+ * // Contract: throws SandboxUnavailableError when the platform mechanism does not
+ * // exist (Windows, other platforms, bwrap not installed on Linux), and a plain
+ * // error for everything else. See the failure contract in the module header for
+ * // the one caller that may continue after a SandboxUnavailableError.
  *
  * @param command   The raw shell command string from the model.
  * @param policy    The validated sandbox policy (not 'off').
@@ -243,15 +242,14 @@ export function buildSandboxedCommand(
   const platform = process.platform;
 
   if (platform === 'win32') {
-    // Invariant: Windows is unsupported. Fail closed rather than silently
-    // running unsandboxed — the caller explicitly requested a sandbox.
-    // The existing string-based guards remain active regardless.
-    throw new Error(
-      `AFK_BASH_SANDBOX="${policy}" is set but the OS-level bash sandbox is not ` +
+    // Invariant: never return an unwrapped command here; the caller decides.
+    throw new SandboxUnavailableError(
+      `The "${policy}" bash sandbox is required but the OS-level bash sandbox is not ` +
         `supported on Windows. The sandbox mechanisms (sandbox-exec, bwrap) ` +
-        `are macOS/Linux-only. Either unset AFK_BASH_SANDBOX or set it to "off" ` +
-        `to run without sandboxing on this platform. ` +
+        `are macOS/Linux-only. ${OPT_OUT_HINT} ` +
         `Existing string-based path guards remain active regardless of this setting.`,
+      'unsupported-platform',
+      platform,
     );
   }
 
@@ -262,20 +260,37 @@ export function buildSandboxedCommand(
     return buildMacosSandboxedCommand(command, policy, effectiveCwd, effectiveTemp);
   }
 
-  // Only Linux supports this bwrap backend; all other platforms fail closed.
-  if (platform === 'linux' && isBwrapAvailable() && _bwrapPath !== undefined) {
-    return buildLinuxBwrapCommand(command, policy, effectiveCwd, effectiveTemp, _bwrapPath);
+  // Only Linux supports this bwrap backend.
+  if (platform !== 'linux') {
+    throw new SandboxUnavailableError(
+      `The "${policy}" bash sandbox is required but no sandbox mechanism is supported on ${platform}. ` +
+        `${OPT_OUT_HINT} Existing string-based path guards remain active.`,
+      'unsupported-platform',
+      platform,
+    );
   }
 
-  // bwrap not found — fail closed.
-  throw new Error(
-    `AFK_BASH_SANDBOX="${policy}" is set but no sandbox mechanism is available on this ` +
+  const probe = probeBwrap();
+  if (probe.status === 'ready') {
+    return buildLinuxBwrapCommand(command, policy, effectiveCwd, effectiveTemp, probe.path);
+  }
+  if (probe.status === 'broken') {
+    // Installed but unusable is not "unavailable": a plain error, so every caller refuses.
+    throw new Error(
+      `The "${policy}" bash sandbox is required and bubblewrap is installed at ${probe.path}, ` +
+        `but "bwrap --version" failed. Repair or reinstall bubblewrap.`,
+    );
+  }
+
+  throw new SandboxUnavailableError(
+    `The "${policy}" bash sandbox is required but no sandbox mechanism is available on this ` +
       `Linux system. Install bubblewrap (bwrap) to enable sandboxing:\n` +
       `  Debian/Ubuntu: sudo apt-get install bubblewrap\n` +
       `  Fedora/RHEL:   sudo dnf install bubblewrap\n` +
       `  Alpine:        sudo apk add bubblewrap\n` +
-      `Alternatively, unset AFK_BASH_SANDBOX or set it to "off" to run without ` +
-      `sandboxing. Existing string-based path guards remain active.`,
+      `${OPT_OUT_HINT} Existing string-based path guards remain active.`,
+    'not-installed',
+    platform,
   );
 }
 
@@ -285,6 +300,8 @@ export function buildSandboxedCommand(
 export function sandboxDescription(policy: SandboxPolicy): string {
   if (policy === 'off') return 'sandbox: off';
   if (process.platform === 'darwin') return `sandbox: sandbox-exec (${policy})`;
-  if (process.platform === 'linux') return `sandbox: bwrap (${policy})`;
+  if (process.platform === 'linux') {
+    return isBwrapKnownAbsent() ? 'sandbox: unavailable (bubblewrap not installed)' : `sandbox: bwrap (${policy})`;
+  }
   return `sandbox: unavailable on ${process.platform}`;
 }

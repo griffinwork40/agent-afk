@@ -196,7 +196,7 @@ export function translateOutputEvent(ev: OutputEvent, st: TranslatorState, ctx: 
   // Model-fallback switch notice: emit exactly once per switch as a message
   // chunk.  ACP has no dedicated notice wire type; the notice text carries all
   // the information a client needs to surface the switch (from/to/reason in
-  // `fallback.text`).  Only model-fallback notices are translated here; all
+  // `fallback.text`).  Apart from the safety warning below, all
   // other notice kinds are lifecycle-only and have no ACP wire equivalent.
   if (ev.type === 'notice' && ev.kind === 'model-fallback' && ev.text.length > 0) {
     const noticeUpdate: SessionUpdate = {
@@ -204,6 +204,11 @@ export function translateOutputEvent(ev: OutputEvent, st: TranslatorState, ctx: 
       content: { type: 'text', text: ev.text },
     };
     return [noticeUpdate];
+  }
+  // Also translated: a safety warning the person must see. Agent text is the only channel clients display; it never becomes
+  // the session title.
+  if (ev.type === 'notice' && ev.kind === 'sandbox-unavailable') {
+    return [{ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `\n\n⚠ ${ev.text}\n\n` } }];
   }
   // A retry streams the reply again from the start; drop the partial text.
   if (ev.type === 'stream_retry') st.titleAccum = undefined;
