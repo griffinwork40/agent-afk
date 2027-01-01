@@ -74,6 +74,7 @@ it.each([['agent tool', agentToolManager], ['skill fork', skillManager]])(
       const manager = build(baseUrl)!;
       const handle = await manager.forkSubagent({
         parent: parent as never,
+        agentType: 'nested-endpoint',
         config: { model: FIRST, ...(baseUrl !== undefined ? { baseUrl } : { apiKey: key }) },
         modelFallback: { model: RETRY },
       });
@@ -87,6 +88,7 @@ it('the tier\'s own endpoint the first attempt used is not carried to the retry'
   const manager = agentToolManager(LOCAL)!;
   const handle = await manager.forkSubagent({
     parent: parent as never,
+    agentType: 'nested-endpoint',
     config: { model: FIRST, baseUrl: 'http://127.0.0.1:9/rejected-tier' },
     modelFallback: { model: RETRY },
   });
