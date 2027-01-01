@@ -18,10 +18,12 @@ import type { ReadScopeInputs } from '../subagent-read-scope.js';
 import type { JournalParent } from '../subagent/fork-types.js';
 import { AnthropicDirectProvider } from '../providers/anthropic-direct/index.js';
 import { OpenAICompatibleProvider } from '../providers/openai-compatible/index.js';
-import { XaiProvider } from '../providers/xai/index.js';
+import { XaiProvider, type XaiProviderOptions } from '../providers/xai/index.js';
+import { resolveXaiConstructionAuthMode } from '../providers/xai/force-mode.js';
+import { normalizeProviderId } from '../providers/provider-id.js';
 import type { WorkspaceStore } from '../workspace/workspace-store.js';
 import { WORKSPACE_CHILD_TOOL_NAMES } from '../workspace/index.js';
-import { providerForModel } from '../providers/index.js';
+import { providerForModel, type ProviderId } from '../providers/index.js';
 import { BUILTIN_TOOL_NAMES } from './schemas.js';
 import { AWARENESS_TOOL_NAMES } from '../awareness/index.js';
 import { READ_ONLY_PHASE_TOOLS } from '../tool-category.js';
@@ -33,6 +35,15 @@ import type { AgentRegistry } from '../agents/types.js';
 import type { SdkPluginConfig } from '../types/sdk-types.js';
 import type { HookRegistry } from '../hooks.js';
 import { attachChildGate, childGateOpt, type ChildGateArgs, type ChildGateOptions } from './nesting.can-use-tool.js';
+
+const isXaiRoute = (route: ProviderId): route is 'xai' | 'xai-oauth' => route === 'xai' || route === 'xai-oauth';
+
+/** xAI child provider. Honours an AFK_PROVIDER auth pin, as `resolveProvider` does for a parent. */
+function xaiChildProvider(route: 'xai' | 'xai-oauth', opts: XaiProviderOptions): XaiProvider {
+  const pin = normalizeProviderId(env.AFK_PROVIDER);
+  const authMode = resolveXaiConstructionAuthMode(route, pin === 'xai' || pin === 'xai-oauth');
+  return new XaiProvider({ ...opts, ...(authMode !== undefined ? { authMode } : {}) });
+}
 
 export const DEFAULT_MAX_NESTING_DEPTH = 3;
 
@@ -361,6 +372,9 @@ export function createChildProviderFactory(
         ...(opts.workspaceStore !== undefined ? { workspaceStore: opts.workspaceStore } : {}),
       });
     }
+    // Invariant: a Grok child's config carries the xAI key, so every builder here
+    // needs this branch; the Anthropic default would send that key to Anthropic.
+    if (isXaiRoute(route)) return xaiChildProvider(route, { ...providerOpts, ...(opts.workspaceStore !== undefined ? { workspaceStore: opts.workspaceStore } : {}) });
     // Child sessions may call memory_search AND memory_update (target:"fact").
     // Writing to target:"hot" (HOT.md, injected into every future session's system
     // prompt) is rejected structurally by guardChildHotWrites (keyed on readOnlyState,
@@ -442,7 +456,8 @@ export function buildReadOnlyReconProvider(
       ...store,
     });
   }
-  return new AnthropicDirectProvider({ permissions, readOnlyBash: true, readOnlyMemory: true, blockDestructiveGit: true, ...(isGroundState ? { isGroundStateSession: true } : {}), ...store });
+  const reconOpts = { permissions, readOnlyBash: true, readOnlyMemory: true, blockDestructiveGit: true, ...(isGroundState ? { isGroundStateSession: true } : {}), ...store };
+  return isXaiRoute(route) ? xaiChildProvider(route, reconOpts) : new AnthropicDirectProvider(reconOpts);
 }
 
 /**
@@ -564,9 +579,7 @@ export function buildComposeNodeProvider(
   // Without this branch, grok-* nodes silently fall through to AnthropicDirectProvider,
   // misrouting requests to api.anthropic.com and bypassing restrictions.
   // No subagentExecutor / skillExecutor — compose nodes are leaves.
-  if (route === 'xai' || route === 'xai-oauth') {
-    return new XaiProvider(common);
-  }
+  if (isXaiRoute(route)) return xaiChildProvider(route, common);
   return new AnthropicDirectProvider(common);
 }
 
@@ -841,12 +854,13 @@ export function buildSkillRestrictedProvider(
       ...gate,
     });
   }
-  return new AnthropicDirectProvider({
+  const restrictedOpts = {
     permissions,
     ...(readOnlyBash ? { readOnlyBash: true } : {}),
     ...(workspaceStore !== undefined ? { workspaceStore } : {}),
     ...gate,
-  });
+  };
+  return isXaiRoute(route) ? xaiChildProvider(route, restrictedOpts) : new AnthropicDirectProvider(restrictedOpts);
 }
 
 /**
@@ -890,6 +904,7 @@ export function buildPhaseRestrictedProvider(
   if (route === 'openai-compatible') {
     return new OpenAICompatibleProvider({ permissions, ...store });
   }
+  if (isXaiRoute(route)) return xaiChildProvider(route, { permissions, ...store });
   // 'anthropic' and any other fallback route here. Mirrors the
   // resolveProvider() default to keep the read-only path consistent with
   // the unrestricted path.
