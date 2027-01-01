@@ -12,6 +12,8 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ## [Unreleased]
 
+## [7.16.0] - 2027-01-01
+
 ### Upgrade notes
 - `~/.ssh` is now open by default. AFK can read it, private keys included, and write to it, from every tool and in unattended sessions. To keep the old block, set `AFK_READ_DENYLIST` and `AFK_WRITE_DENYLIST` to `~/.ssh`.
 - The live narration line is now on by default in the REPL. It makes extra model calls on turns longer than 15 s, at most 500 per session, and sends short excerpts that are not scrubbed for secrets to the chosen endpoint. Set `interactive.liveNarration: false` to turn it off.
