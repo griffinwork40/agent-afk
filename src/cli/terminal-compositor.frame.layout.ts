@@ -206,6 +206,11 @@ export function hiddenIndicatorGutter(
  *                        the committed band. Default 0 (no reserve). See
  *                        {@link contentHugBandReserve} for the content-hug
  *                        computation.
+ * @param inputRowCount   Physical rows the input area occupies (≥1). Defaults
+ *                        to 1 (single-line input, pre-fix behaviour). Pass the
+ *                        result of {@link renderInputLineRowCount} when multiline
+ *                        input is active so the frame budget reserves the correct
+ *                        number of rows. See issue #6065.
  *
  * Invariant (band reserve): when the overlay grows tall in content-hug mode
  * the hugging frame rises over the committed band. Covered band rows are
@@ -225,6 +230,7 @@ export function computeViewportLayout(
   rows: number,
   scrollRegion: CompositorScrollRegionGuard | undefined,
   bandReserveRows = 0,
+  inputRowCount = 1,
 ): ViewportLayout {
   const { overlayLines, spinnerRow, tipRow, attachmentRow } = chrome;
   // Invariant: the bg status bar (when active) owns rows (rows-extraRows)..(rows-1).
@@ -238,9 +244,13 @@ export function computeViewportLayout(
   // a non-empty `↳ …` string for hinted ones — both occupy one row.
   // Test against `hasHintRow` (null → false) so the empty-string slot still counts.
   const gapRows = hasContentAboveInput ? 1 : 0;
+  // inputRowCount is 1 for single-line input (the default, pre-#6065 behaviour).
+  // When the buffer wraps to multiple physical rows, renderInputLineRowCount()
+  // returns the actual count and the caller passes it here so the overlay budget
+  // is reduced by the correct amount rather than always reserving exactly 1 row.
   const fixedRows = (spinnerRow ? 1 : 0) + (tipRow ? 1 : 0)
     + (attachmentRow ? 1 : 0) + gapRows + dropdownLength
-    + (hasHintRow ? 1 : 0) + 1; // +1 for the input line
+    + (hasHintRow ? 1 : 0) + Math.max(1, inputRowCount);
   const avail = Math.max(0, maxLines - fixedRows);
   // Clamp so the reserve never consumes all available rows — at least 1 overlay
   // row must remain available (prevents an empty frame when the overlay is active).
