@@ -75,6 +75,18 @@ describe('ProcessJobRegistry', () => {
     expect(seen).toEqual([[job.id, `${job.id}:running`]]);
   });
 
+  it('a throwing started listener does not fail start()', () => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    try {
+      reg.on('started', () => { throw new Error('footer write failed'); });
+      const job = reg.start({ command: 'sleep 5', env: process.env });
+      expect(reg.get(job.id)?.status).toBe('running');
+      expect(stderr).toHaveBeenCalledWith(expect.stringContaining('footer write failed'));
+    } finally {
+      stderr.mockRestore();
+    }
+  });
+
   it('emits settled exactly once per job', async () => {
     const seen: string[] = [];
     reg.on('settled', (j) => seen.push(`${j.id}:${j.status}`));

@@ -211,7 +211,13 @@ export class ProcessJobRegistry extends EventEmitter<ProcessJobRegistryEvents> {
     const snap = this.snapshot(job);
     // Emit 'started' after jobs.set() so listeners that call list() (e.g.
     // BackgroundStatusBar) see the new job in the running set immediately.
-    this.emit('started', snap);
+    try {
+      this.emit('started', snap);
+    } catch (err) {
+      // The process is already running: a listener failure must not make
+      // start() throw and hide the job from its caller.
+      process.stderr.write(`[afk] process-jobs: started listener threw: ${String(err)}\n`);
+    }
     return snap;
   }
 
