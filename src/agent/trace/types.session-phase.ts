@@ -440,7 +440,16 @@ export type SessionPhaseName =
   // catch block fires, carrying the error message in `metadata.error`.
   // The send waiting behind this turn is not affected — settlement always
   // resolves, never rejects. PURE OBSERVABILITY.
-  | 'settle_error';
+  | 'settle_error'
+  // Gap-triggered cache-TTL upgrade (#6062). Emitted fire-and-forget from
+  // `openRound` when the inter-round gap exceeds LONG_INTER_ROUND_THRESHOLD_MS
+  // and the messages breakpoint is upgraded from '5m' to '1h' for the current
+  // request. Only emitted when the TTL actually changes — i.e. the upgrade
+  // happens (forked child, no explicit operator override, gap ≥ threshold).
+  // `metadata` carries `gapMs` (wall-clock since the previous request was
+  // sent) and `resolvedTtl` (the TTL used: always '1h' today). PURE
+  // OBSERVABILITY — never alters the decision, only records it.
+  | 'cache_ttl_upgrade';
 
 export interface SessionPhasePayload {
   /** Which lifecycle milestone this record marks. */

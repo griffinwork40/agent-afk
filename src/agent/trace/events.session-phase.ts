@@ -204,6 +204,9 @@ export const SessionPhaseNameSchema = z.enum([
   // `metadata.error` carries the error message (truncated).
   // Must mirror SessionPhaseName union in types.session-phase.ts.
   'settle_error',
+  // Gap-triggered cache-TTL upgrade (#6062). Must mirror
+  // SessionPhaseName union in types.session-phase.ts.
+  'cache_ttl_upgrade',
 ]);
 
 export const SessionPhasePayloadSchema = z.object({

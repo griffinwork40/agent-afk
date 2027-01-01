@@ -421,6 +421,7 @@ describe('SessionPhaseName union ↔ SessionPhaseNameSchema parity', () => {
     closed_router_rotate: true,
     drain_timeout: true,
     settle_error: true,
+    cache_ttl_upgrade: true,
   };
 
   it('the Zod enum contains exactly the union members (no drift either way)', () => {

@@ -592,3 +592,92 @@ describe('processOne: busy-spin cascade guard', () => {
     expect(queuedCount).toBe(1);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Stale-claim drain: photo queued while chat claimed, released before enqueue
+// ---------------------------------------------------------------------------
+
+describe('handlePhoto: stale-claim drain', () => {
+  it('processes queued photo immediately when chat is idle at enqueue time', async () => {
+    // Reproduces the race from issue #6144 (photo path):
+    // 1. Another turn holds the chat slot → alreadyClaimed = true
+    // 2. CDN download (getFileLink + fetch) runs
+    // 3. The other turn ends and releases the claim during the download
+    // 4. Download finishes → old alreadyClaimed=true → item is enqueued
+    // BUG (pre-fix): nothing drains the queue → streamResponse never called
+    // FIXED: after enqueue, if the chat is no longer claimed, drainQueue fires
+    let streamCallCount = 0;
+    mockStreamResponse.mockImplementation(async () => { streamCallCount++; });
+
+    const session = makeSession('idle');
+    const bot = { use: vi.fn(), command: vi.fn(), on: vi.fn(), action: vi.fn(), catch: vi.fn() } as unknown as import('telegraf').Telegraf;
+    const sessionManager = {
+      getSession: vi.fn(async () => session),
+      resetSession: vi.fn(async () => {}),
+    } as unknown as import('../session-manager.js').SessionManager;
+    const log = vi.fn();
+    const handler = new MessageHandler(bot, sessionManager, new Set<number>(), log);
+
+    const h = handler as unknown as {
+      reserveClaim(k: string): void;
+      releaseClaim(k: string): void;
+    };
+
+    const chatId = 12345;
+    const key = String(chatId);
+
+    // External turn holds the slot so handlePhoto sees alreadyClaimed=true.
+    h.reserveClaim(key);
+
+    // Release the external slot during getFileLink, simulating the other turn ending.
+    const { ctx, replies } = makePhotoCtx({ caption: 'stale-claim photo test' });
+    const originalGetFileLink = (ctx.telegram.getFileLink as ReturnType<typeof vi.fn>);
+    originalGetFileLink.mockImplementation(async (_fileId: string) => {
+      h.releaseClaim(key);
+      return new URL('https://api.telegram.org/file/bot-token/photos/photo.jpg');
+    });
+
+    await handler.handlePhoto(ctx);
+    await new Promise(resolve => setImmediate(resolve));
+
+    // The photo was queued then immediately drained — streamResponse runs once.
+    expect(streamCallCount).toBe(1);
+    expect(replies.some(r => r.includes('#1'))).toBe(true);
+  });
+
+  it('does NOT double-drain when chat is still claimed at enqueue time', async () => {
+    let streamCallCount = 0;
+    mockStreamResponse.mockImplementation(async () => { streamCallCount++; });
+
+    const session = makeSession('idle');
+    const bot = { use: vi.fn(), command: vi.fn(), on: vi.fn(), action: vi.fn(), catch: vi.fn() } as unknown as import('telegraf').Telegraf;
+    const sessionManager = {
+      getSession: vi.fn(async () => session),
+      resetSession: vi.fn(async () => {}),
+    } as unknown as import('../session-manager.js').SessionManager;
+    const log = vi.fn();
+    const handler = new MessageHandler(bot, sessionManager, new Set<number>(), log);
+
+    const h = handler as unknown as {
+      reserveClaim(k: string): void;
+      releaseClaim(k: string): void;
+    };
+
+    const chatId = 12345;
+    const key = String(chatId);
+
+    // External turn holds the slot the entire time — claim is NOT released.
+    h.reserveClaim(key);
+
+    const { ctx, replies } = makePhotoCtx({ caption: 'still-claimed photo test' });
+
+    await handler.handlePhoto(ctx);
+    await new Promise(resolve => setImmediate(resolve));
+
+    // Chat still claimed: no drain, streamResponse must not be called.
+    expect(streamCallCount).toBe(0);
+    expect(replies.some(r => r.includes('#1'))).toBe(true);
+
+    h.releaseClaim(key);
+  });
+});
