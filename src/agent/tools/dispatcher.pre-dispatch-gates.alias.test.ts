@@ -146,9 +146,11 @@ describe('path→file_path alias normalization — executeBatch', () => {
       hookRegistry: registry,
     });
 
+    const readInput = { path: '/tmp/batch-read.txt' };
+    const extractInput = { path: '/tmp/batch-doc.docx' };
     const calls = [
-      { id: 'read-batch-1', name: 'read_file', input: { path: '/tmp/batch-read.txt' }, signal: new AbortController().signal },
-      { id: 'extract-batch-1', name: 'extract_document', input: { path: '/tmp/batch-doc.docx' }, signal: new AbortController().signal },
+      { id: 'read-batch-1', name: 'read_file', input: readInput, signal: new AbortController().signal },
+      { id: 'extract-batch-1', name: 'extract_document', input: extractInput, signal: new AbortController().signal },
     ];
 
     await dispatcher.executeBatch!(calls, () => {});
@@ -160,5 +162,11 @@ describe('path→file_path alias normalization — executeBatch', () => {
     expect(capturedExtract).toHaveLength(1);
     expect(capturedExtract[0]).toHaveProperty('file_path', '/tmp/batch-doc.docx');
     expect(capturedExtract[0]).not.toHaveProperty('path');
+
+    // The original input objects must not have been mutated (#5902).
+    expect(readInput).toHaveProperty('path', '/tmp/batch-read.txt');
+    expect(readInput).not.toHaveProperty('file_path');
+    expect(extractInput).toHaveProperty('path', '/tmp/batch-doc.docx');
+    expect(extractInput).not.toHaveProperty('file_path');
   });
 });

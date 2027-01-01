@@ -478,8 +478,8 @@ function normalizeFilePathAlias(call: ToolCall): void {
   if (call.input === null || typeof call.input !== 'object' || Array.isArray(call.input)) return;
   const inp = call.input as Record<string, unknown>;
   if (inp['file_path'] === undefined && typeof inp['path'] === 'string') {
-    call.input = { ...inp, file_path: inp['path'] };
-    delete (call.input as Record<string, unknown>)['path'];
+    const { path: _path, ...rest } = inp;
+    call.input = { ...rest, file_path: _path };
   }
 }
 
