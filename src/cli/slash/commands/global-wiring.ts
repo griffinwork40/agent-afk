@@ -10,14 +10,18 @@
  * Interface note: GlobalCommandDeps.createClient receives
  * { url, identity: ChatIdentity, identityStore: IdentityStore }.
  * GlobalChatClient takes { url, identity: IdentityStore }.
- * The bridge here ignores the ChatIdentity argument and passes identityStore
- * as the client's identity, which is the correct type.
+ * The bridge here passes identityStore as the client's identity; the
+ * ChatIdentity only tells the background connection when the name changed.
  *
  * hasPendingWork: wired via setPendingWorkProvider, called by
  * setupFooterSubsystems after all three notifiers are constructed. The
  * provider returns true when any of bgResultNotifier, processJobNotifier, or
  * peerNotifier has injections queued. Mirrors the setNamePeerNotifier /
  * setShellPassthrough pattern used by /name and /sh.
+ *
+ * Background connection: created on the first /global open and kept after the
+ * view closes. It ends on /global off or at session exit (registerCleanup), so
+ * the WebSocket and heartbeat timer never keep the process alive.
  *
  * @module cli/slash/commands/global-wiring
  */
@@ -26,8 +30,11 @@ import { env } from '../../../config/env.js';
 import { FileIdentityStore } from '../../../global-chat/identity.js';
 import { FileMuteStore } from '../../../global-chat/mute-store.js';
 import { GlobalChatClient } from '../../../global-chat/client.js';
+import { BackgroundChatConnection } from '../../../global-chat/background-connection.js';
+import { registerCleanup } from '../../../utils/cleanupRegistry.js';
 import { pauseTtyTrace, resumeTtyTrace } from '../../tty-trace.js';
 import { createGlobalCommand, type GlobalCommandDeps } from './global.js';
+import type { IdentityStore } from '../../../global-chat/client-types.js';
 import type { SlashCommand } from '../types.js';
 
 const DEFAULT_RELAY_URL = 'wss://afk-global-chat-relay.griffinwork40.workers.dev/v1/room/global';
@@ -46,12 +53,36 @@ export function setPendingWorkProvider(fn: () => boolean): void {
 }
 
 function buildDeps(): GlobalCommandDeps {
+  // Null until the user opens the room, so presence is never revealed to the
+  // relay before they opt in, and null again after /global off.
+  let bgConn: BackgroundChatConnection | null = null;
+  let unregisterCleanup: (() => void) | null = null;
+
+  const disconnect = (): void => {
+    unregisterCleanup?.();
+    unregisterCleanup = null;
+    bgConn?.dispose();
+    bgConn = null;
+  };
+  const getOrCreate = (url: string, identityStore: IdentityStore): BackgroundChatConnection => {
+    if (!bgConn) {
+      bgConn = new BackgroundChatConnection({
+        createClient: () => new GlobalChatClient({ url, identity: identityStore }),
+      });
+      unregisterCleanup = registerCleanup(async () => { disconnect(); });
+    }
+    return bgConn;
+  };
+
   return {
     get relayUrl() { return env.AFK_GLOBAL_CHAT_URL ?? DEFAULT_RELAY_URL; },
     createIdentityStore: () => new FileIdentityStore(),
     createMuteStore: () => new FileMuteStore(),
-    createClient: ({ url, identityStore }) =>
-      new GlobalChatClient({ url, identity: identityStore }),
+    createClient: ({ url, identity, identityStore }) => {
+      return getOrCreate(url, identityStore).open(identity).client;
+    },
+    disconnect,
+    onViewClose: (muted) => { bgConn?.closeView(muted); },
     pauseRecording: pauseTtyTrace,
     resumeRecording: resumeTtyTrace,
     // External ordering constraint: pendingWorkProvider is set by

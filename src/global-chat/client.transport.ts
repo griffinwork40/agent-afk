@@ -69,6 +69,8 @@ export class ChatTransport {
     this.#frame = frame;
     this.#disconnected = disconnected;
   }
+  /** True from connect() until close(), including while reconnecting. */
+  get active(): boolean { return !this.#stopped; }
   get ready(): boolean { return this.#ready && !this.#stopped; }
   get generation(): number { return this.#generation; }
   connect(): void {
