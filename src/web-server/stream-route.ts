@@ -35,6 +35,9 @@ export async function handleStream(
     'x-accel-buffering': 'no',
   });
   res.flushHeaders();
+  // Firefox does not resolve fetch() until the first body byte, so without this
+  // a quiet new session looks stuck until the first heartbeat.
+  res.write(': connected\n\n');
 
   // Old unqualified cursors cannot identify a generation. Safely replay rather
   // than silently dropping records after a clear (legacy upgrade only).
