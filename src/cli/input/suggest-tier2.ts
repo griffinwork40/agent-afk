@@ -2,8 +2,8 @@
  * Tier 2 of the ghost-text engine: the debounced LLM completion tier.
  *
  * Owns the debounce timer, the abort/timeout race, the bounded result cache,
- * and the egress-scrubbed prompt construction for "complete the line the user
- * is typing". Split out of `./suggest`, which now composes the tiers.
+ * and the prompt construction for "complete the line the user is typing".
+ * Split out of `./suggest`, which now composes the tiers.
  *
  * Contract: never throws and never rejects — every failure path resolves null.
  *
@@ -70,12 +70,13 @@ export function buildUser(buffer: string, ctx: SuggestContext): string {
   const word = trailingWord(buffer);
   parts.push(word.length > 0 ? `final word: ${word}` : 'final word: (none, input ends with a space)');
   parts.push(`input: ${buffer}`);
-  // DATA-EGRESS BOUNDARY: this assembled prompt is the only content sent to the
+  // DATA-EGRESS NOTE: this assembled prompt is the only content sent to the
   // Tier-2 suggestion model, which may be a cheaper model at a DIFFERENT endpoint
-  // (baseUrl override) than the session. The prompt is NOT scrubbed for secrets —
-  // the generic redactor was removed in #5172. That matches the project-wide
-  // policy stated in narration-context.ts: the main model already receives the
-  // raw transcript, and suggestion side calls follow the same convention.
+  // (baseUrl override) than the session. Secrets are NOT removed from the prompt
+  // — cwd, recent commands, transcript, and input are forwarded as-is.
+  // See suggest-target.ts ("Side calls carry unscrubbed session excerpts") and
+  // the REPL guide ("AFK does not remove secrets from these excerpts").
+  // Use AFK_SUGGEST_ENABLED=0 to disable Tier-2 calls for sensitive sessions.
   return parts.join('\n');
 }
 

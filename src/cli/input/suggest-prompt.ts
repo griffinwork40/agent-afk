@@ -82,23 +82,10 @@ export function buildPromptSuggestionSystem(): string {
 }
 
 /**
- * Assemble the context payload for an empty-prompt suggestion.
- *
- * Contract: this is a DATA-EGRESS boundary. The returned string is the only
- * session content sent to the suggestion model, which may be a cheaper model at
- * a DIFFERENT endpoint (`baseUrl` override) than the session itself. The payload
- * is NOT scrubbed for secrets — the generic redactor was removed in #5172,
- * matching the project-wide policy in `narration-context.ts`.
- *
- * The payload is structured in three layers:
- * 1. **User arc** — all user messages this session, condensed. Shows the
- *    workflow trajectory (what the user has been doing).
- * 2. **Last request** — the user's most recent message in full.
- * 3. **Outcome** — the agent's terminal-state block (Done/Blocked/Asking) or
- *    final paragraph. Shows what actually happened, not the verbose narration.
- *
- * This gives the suggestion model: "the user has been doing X, just asked Y,
- * and the agent finished with Z — what would they type next?"
+ * Contract: the suggestion model may use a different endpoint. Bound the
+ * original goal and recent user messages, latest request and assistant reply
+ * separately. The legacy transcript fallback has its own budget. Nothing here
+ * removes secrets: the excerpts are sent as-is (the redactor went in #5172).
  */
 export function buildPromptSuggestionUser(ctx: SuggestContext): string {
   const cwdBase = basename(ctx.cwd) || ctx.cwd;
