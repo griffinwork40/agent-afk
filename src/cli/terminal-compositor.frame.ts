@@ -184,6 +184,10 @@ export function repaint(self: FrameHost): void {
     return;
   }
   const inputLine = self.renderInputLine();
+  // Count physical rows from the rendered output: each '\n'-separated segment
+  // is one physical row. This is always consistent with what the frame actually
+  // emits — no separate measurement pass needed (#6065).
+  const inputRowCount = inputLine.split('\n').length;
   const clipboardRef = { value: self.clipboardFailureMsg };
   const chrome = gatherChromeRows(
     self.overlay,
@@ -203,6 +207,7 @@ export function repaint(self: FrameHost): void {
     self.stdout.rows ?? 24,
     self.scrollRegion,
     contentHugBandReserve(self, self.stdout.rows ?? 24),
+    inputRowCount,
   );
   const frameLines = buildFrameLines(
     chrome,

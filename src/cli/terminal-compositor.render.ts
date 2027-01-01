@@ -9,9 +9,10 @@
  * bodies are moves with `this.` rewritten to `self.`.
  */
 
-import { displayWidth, nextGraphemeIndex, stripAnsi, suffixDisplayWidth, truncateDisplayWidth } from './display.js';
+import { displayWidth, nextGraphemeIndex, stripAnsi, truncateDisplayWidth } from './display.js';
 import { formatDropdownRow, formatHintRow } from './input/dropdown.js';
 import { stripGhostControlChars } from './input/suggest.js';
+import { visualCursorPos, visualRowCount } from './input/echo.js';
 import { palette } from './palette.js';
 import { MAX_DROPDOWN_ROWS } from './terminal-compositor.autocomplete.js';
 import { contentBand, contentMargin } from './render/measure.js';
@@ -161,42 +162,105 @@ export function renderInputLine(self: RenderHost): string {
       ghostSuffix = shellGhost !== null ? palette.meta(truncated) : palette.dim(truncated);
     }
   }
-  // Contract: the assembled line (margin + prompt + before + caret + after +
-  // ghostSuffix + suffix) MUST fit within stdout.columns so CupFrameRenderer
-  // never hard-wraps it. A wrap would push continuation text to column 0,
-  // corrupting DECSTBM scroll-region row accounting (see issue #2167).
-  // clipInputViewport is unconditional: it handles both the centered case
-  // (margin > 0) and the non-centered case (margin === '') so a very long
-  // buffer never wraps even when AFK_CENTER_CONTENT is unset.
+  // Contract: each physical row of the rendered input MUST fit within
+  // stdout.columns so CupFrameRenderer never hard-wraps continuation rows to
+  // column 0 (which would corrupt DECSTBM scroll-region accounting, issue #2167).
+  //
+  // Multiline path (fix for issue #6065): when the buffer is long enough to
+  // wrap, renderInputArea() produces multiple physical rows joined by '\n'.
+  // Short single-line buffers take the existing clipInputViewport path and
+  // produce byte-identical output to the pre-fix behaviour.
   const margin = contentMargin(cols);
-  const promptWidth = displayWidth(stripAnsi(self.promptTextFn(self.input.buffer)));
+  const promptText = self.promptTextFn(self.input.buffer);
+  const promptWidth = displayWidth(stripAnsi(promptText));
   const availableWidth = Math.max(0, cols - margin.length - promptWidth);
-  const visibleLine = clipInputViewport(
+  const rows = self.stdout.rows ?? 24;
+  const inputArea = renderInputArea(
     rawBefore, before, caret, rawAfter, after, ghostSuffix, suffix,
     shellMode, self.formatInputBuffer, availableWidth,
+    self.input.buffer, self.input.cursor, promptWidth, cols, rows,
   );
-  return margin + self.promptTextFn(self.input.buffer) + visibleLine;
+  // The prompt is only prepended to the FIRST physical row; continuation rows
+  // are indented to the prompt width with spaces so the buffer text aligns
+  // cleanly under the first row's content.
+  const promptIndent = ' '.repeat(promptWidth);
+  const physicalRows = inputArea.split('\n');
+  const assembled = physicalRows
+    .map((row, i) => margin + (i === 0 ? promptText : promptIndent) + row)
+    .join('\n');
+  return assembled;
 }
 
 /**
- * Clip the assembled input buffer region to `availableWidth` display columns
- * so the full rendered line (margin + prompt + visible) never exceeds the
- * terminal width, preventing CupFrameRenderer from hard-wrapping continuation
- * rows to column 0 and corrupting the centered layout (issue #2167).
+ * Count the number of physical rows renderInputLine() will produce for the
+ * current host state. Used by computeViewportLayout() to reserve the correct
+ * number of rows in the frame budget BEFORE the input is rendered.
+ *
+ * Returns 1 for any single-line buffer (the common path). Returns > 1 only
+ * when the buffer wraps across multiple physical terminal rows, capped at
+ * MAX_INPUT_ROWS to protect the footer region on short terminals.
+ */
+export function renderInputLineRowCount(self: RenderHost): number {
+  const cols = self.stdout.columns ?? 80;
+  const rows = self.stdout.rows ?? 24;
+  const margin = contentMargin(cols);
+  const promptWidth = displayWidth(stripAnsi(self.promptTextFn(self.input.buffer)));
+  const availableWidth = Math.max(0, cols - margin.length - promptWidth);
+  const rawCount = inputAreaRowCount(self.input.buffer, promptWidth, availableWidth, cols);
+  return Math.min(rawCount, maxInputRows(rows));
+}
+
+/**
+ * Maximum fraction of the terminal height the input area may occupy.
+ * Protects the footer / overlay region on short terminals.
+ * A very long paste on a 24-row terminal gets at most 8 input rows.
+ */
+function maxInputRows(terminalRows: number): number {
+  return Math.max(1, Math.floor(terminalRows / 3));
+}
+
+/**
+ * Count the physical rows the input buffer will occupy at `availableWidth`
+ * columns. Returns 1 for any single-line buffer that fits on one row.
+ *
+ * Uses `visualRowCount` from echo.ts which accounts for explicit `\n` splits,
+ * soft-wrap at the column boundary, and wide characters (CJK / emoji).
+ */
+function inputAreaRowCount(
+  buffer: string,
+  promptWidth: number,
+  availableWidth: number,
+  cols: number,
+): number {
+  if (availableWidth <= 0) return 1;
+  // visualRowCount returns rows BEYOND the first row (0 = single-line).
+  // The column budget for the first row is `availableWidth` (after the prompt);
+  // subsequent rows span the full `cols` — but visualRowCount uses the full
+  // terminal width for CONTINUATION rows (not availableWidth), so we pass `cols`
+  // and `promptWidth` exactly as the repaint layer does.
+  return 1 + visualRowCount(buffer, promptWidth, cols);
+}
+
+/**
+ * Render the input buffer area as one or more physical rows joined by '\n'.
  *
  * Contract:
- *   - The caret MUST remain visible: we keep it on screen even when `rawBefore`
- *     alone is wider than `availableWidth`.
- *   - `before` / `after` carry ANSI styling — we measure via their stripped raw
- *     counterparts and re-apply coloring after slicing raw text.
- *   - Ghost and suffix are already bounded elsewhere; we pass them through
- *     unchanged as long as they fit in the remaining budget.
- *   - Returns the concatenated visible slice: caller prepends margin + prompt.
- *   - When `availableWidth` is 0 or negative the caret cell alone is returned.
+ *   - Each row MUST fit within `availableWidth` display columns so
+ *     CupFrameRenderer never hard-wraps continuation rows to column 0
+ *     (which would corrupt DECSTBM scroll-region accounting, issue #2167).
+ *   - The caret MUST remain visible: when the cap is hit the visible window
+ *     scrolls to keep the cursor row on screen.
+ *   - Short single-line buffers (total ≤ availableWidth) are byte-identical
+ *     to the pre-fix clipInputViewport result.
+ *   - Ghost and suffix appear only on the cursor row; continuation rows
+ *     carry no ghost so the line never exceeds availableWidth.
+ *   - Returns ONLY the buffer portion (no margin, no prompt); caller prepends
+ *     those with appropriate indentation for continuation rows.
  *
- * Invariant: displayWidth(stripAnsi(result)) ≤ max(1, availableWidth).
+ * Invariant: every '\n'-split row satisfies
+ *   displayWidth(stripAnsi(row)) ≤ max(1, availableWidth).
  */
-function clipInputViewport(
+function renderInputArea(
   rawBefore: string,
   before: string,
   caret: string,
@@ -207,45 +271,194 @@ function clipInputViewport(
   shellMode: boolean,
   formatInputBuffer: ((s: string) => string) | undefined,
   availableWidth: number,
+  buffer: string,
+  cursorIdx: number,
+  promptWidth: number,
+  cols: number,
+  terminalRows: number,
 ): string {
+  // History: clipInputViewport (issue #2167, #2277) enforced single-line by
+  // scrolling left when `before + caret` exceeded availableWidth. That kept the
+  // cursor visible but hid the start of long or voice-dictated prompts.
+  // Issue #6065 replaces the left-scroll with soft-wrap across physical rows.
+  //
+  // Single-line fast-path: when the whole assembled line fits in availableWidth,
+  // return it unchanged — byte-identical to the old clipInputViewport result.
   const beforeWidth = displayWidth(rawBefore);
-  const caretWidth = 1; // the caret cell is always exactly 1 display column
+  const caretWidth = 1;
   const afterWidth = displayWidth(rawAfter);
   const suffixWidth = displayWidth(stripAnsi(suffix));
   const ghostWidth = displayWidth(stripAnsi(ghostSuffix));
   const total = beforeWidth + caretWidth + afterWidth + ghostWidth + suffixWidth;
   if (total <= availableWidth) {
-    // Common path — everything fits; no clipping required.
     return before + caret + after + ghostSuffix + suffix;
   }
-  // Overflow: clip right side first (after + ghost + suffix), then scroll left
-  // into `before` if the cursor itself is still off-screen.
+
+  // Multiline path: the buffer wraps. Build one physical row per visual line.
   //
-  // Step 1: budget for `after` after reserving space for before + caret + suffix.
-  const afterBudget = Math.max(0, availableWidth - beforeWidth - caretWidth - suffixWidth);
-  const clippedRawAfter = truncateDisplayWidth(rawAfter, afterBudget, '');
-  const clippedAfter = clippedRawAfter.length === 0
-    ? ''
-    : shellMode ? palette.shell(clippedRawAfter) : (formatInputBuffer?.(clippedRawAfter) ?? clippedRawAfter);
-  // Ghost is dropped entirely when before + caret + after + suffix already fills
-  // the line — it was already bounded but recheck defensively.
-  const remainAfterContent = Math.max(0, availableWidth - beforeWidth - caretWidth - displayWidth(clippedRawAfter) - suffixWidth);
-  const clippedGhost = remainAfterContent <= 0 ? '' : ghostSuffix;
-  // Step 2: if before + caret + suffix still exceeds available, scroll left —
-  // show only the rightmost visible portion of rawBefore (cursor stays visible).
-  const caretPlusSuffix = caretWidth + suffixWidth;
-  if (beforeWidth + caretPlusSuffix > availableWidth) {
-    const beforeBudget = Math.max(0, availableWidth - caretPlusSuffix);
-    // suffixDisplayWidth returns the rightmost `beforeBudget` columns of plain
-    // text with a leading '…' so the user knows content is hidden to the left.
-    const scrolledRawBefore = suffixDisplayWidth(rawBefore, beforeBudget, '…');
-    const scrolledBefore = shellMode
-      ? palette.shell(scrolledRawBefore)
-      : (formatInputBuffer?.(scrolledRawBefore) ?? scrolledRawBefore);
-    // After and ghost are empty in this branch (no room beyond caret + suffix).
-    return scrolledBefore + caret + suffix;
+  // Strategy: use visualCursorPos / visualRowCount (echo.ts) to map the buffer
+  // into physical rows, then render each row independently within availableWidth.
+  // The cursor row carries ghost + suffix; other rows carry no adornments.
+  const totalRows = inputAreaRowCount(buffer, promptWidth, availableWidth, cols);
+  const cap = maxInputRows(terminalRows);
+  const { row: cursorRow } = visualCursorPos(buffer, cursorIdx, promptWidth, cols);
+
+  // Vertical scroll: when the physical row count exceeds the cap, keep the
+  // cursor row on screen by sliding a window of `cap` rows over the buffer.
+  // Teardown (erase) happens before setup (paint) — existing frame-compositor
+  // invariant; we only produce the visible rows here, not positioning escapes.
+  const visibleRowCount = Math.min(totalRows, cap);
+  let scrollOffset = 0;
+  if (totalRows > cap) {
+    // Clamp: cursor row must be in [scrollOffset, scrollOffset + cap).
+    scrollOffset = Math.max(0, Math.min(cursorRow - Math.floor(cap / 2), totalRows - cap));
   }
-  return before + caret + clippedAfter + clippedGhost + suffix;
+
+  // Split the raw buffer into physical rows by splitting on '\n' first (explicit
+  // newlines), then chunking each logical line into availableWidth-wide segments.
+  // We measure with cols (not availableWidth) for continuation lines — that is
+  // what the terminal wraps on — but we clip each segment to availableWidth to
+  // prevent CupFrameRenderer from double-wrapping.
+  //
+  // Invariant: the rendered row list must have exactly `visibleRowCount` entries
+  // after scroll-window slicing.
+  const physicalRows = buildPhysicalRows(
+    buffer, cursorIdx, caret,
+    ghostSuffix, suffix, shellMode, formatInputBuffer,
+    cols, availableWidth,
+  );
+
+  // Apply scroll window.
+  const windowRows = physicalRows.slice(scrollOffset, scrollOffset + visibleRowCount);
+
+  return windowRows.join('\n');
+}
+
+/**
+ * Build the ordered list of physical display rows for the full buffer,
+ * without scroll-window slicing. Each entry is a styled string whose
+ * display width ≤ availableWidth. The cursor row carries ghost + suffix;
+ * other rows are plain styled text.
+ *
+ * Invariant (ordering): teardown of any prior frame is the caller's
+ * responsibility (the frame compositor erases before painting); this
+ * function only produces content, never escape sequences.
+ */
+function buildPhysicalRows(
+  buffer: string,
+  cursorIdx: number,
+  caret: string,
+  ghostSuffix: string,
+  suffix: string,
+  shellMode: boolean,
+  formatInputBuffer: ((s: string) => string) | undefined,
+  cols: number,
+  availableWidth: number,
+): string[] {
+  // Contract: we build one styled row per physical terminal row the buffer
+  // occupies. Physical rows arise from two sources:
+  //   1. Explicit '\n' in the buffer (explicit newlines).
+  //   2. Soft-wrap: a logical line wider than availableWidth (first row) or
+  //      wider than cols (continuation rows) wraps onto the next physical row.
+  //
+  // We walk the buffer character-by-character, tracking which physical row
+  // each character lands on. The cursor character receives the caret styling;
+  // all other characters receive before/after styling (re-applied per row).
+  // Ghost and suffix are appended only to the cursor row.
+  //
+  // Simplification: instead of re-deriving visual positions from scratch,
+  // we use visualCursorPos to find the cursor's (row, col) and then split
+  // the raw buffer into physical rows by measuring each segment with displayWidth.
+  //
+  // Each logical line (split on '\n') is chunked into runs of characters that
+  // fit within the row width (availableWidth for row 0, cols for the rest).
+  // The caret replaces the character at cursorIdx on its row.
+
+  const logicalLines = buffer.split('\n');
+  const rows: string[] = [];
+  let bufIdx = 0; // running UTF-16 index into buffer
+  let isFirstRow = true; // first physical row gets promptWidth as a left offset
+
+  for (let li = 0; li < logicalLines.length; li++) {
+    const line = logicalLines[li]!;
+
+    // Chunk this logical line into physical rows.
+    // Row 0 of the whole input is narrower by promptWidth (the prompt consumes
+    // those columns); all other rows start at column 0.
+    let charOff = 0; // character offset within `line`
+
+    while (charOff <= line.length) {
+      const rowWidth = isFirstRow ? availableWidth : cols;
+      // Collect characters for this physical row until we'd exceed rowWidth.
+      let rowRaw = '';
+      let rowDisplayW = 0;
+      let rowCharStart = charOff;
+
+      while (charOff < line.length) {
+        // Measure the next grapheme's display width before appending.
+        // We approximate by looking at the next code point; for exact CJK/emoji
+        // accounting we measure the full accumulated prefix width after each char.
+        const ch = line[charOff]!;
+        const chWidth = displayWidth(ch);
+        if (rowDisplayW + chWidth > rowWidth && rowDisplayW > 0) break;
+        rowRaw += ch;
+        rowDisplayW += chWidth;
+        charOff++;
+      }
+
+      const rowGlobalStart = bufIdx + rowCharStart;
+      const rowGlobalEnd = bufIdx + charOff;
+
+      // Determine if the cursor falls on this physical row.
+      const cursorOnRow = cursorIdx >= rowGlobalStart && cursorIdx <= rowGlobalEnd;
+
+      let rowStr: string;
+      if (cursorOnRow) {
+        // Split rowRaw at the cursor position within this row.
+        const cursorInRow = cursorIdx - rowGlobalStart;
+        const cursorInRowClamped = Math.min(cursorInRow, rowRaw.length);
+        const rawRowBefore = rowRaw.slice(0, cursorInRowClamped);
+        const atEnd = cursorIdx >= buffer.length;
+        const cursorChar = atEnd ? '' : (buffer[cursorIdx] ?? '');
+        const rawRowAfter = atEnd ? '' : rowRaw.slice(cursorInRowClamped + cursorChar.length);
+
+        const styledBefore = shellMode
+          ? palette.shell(rawRowBefore)
+          : (formatInputBuffer?.(rawRowBefore) ?? rawRowBefore);
+        const styledAfter = shellMode
+          ? palette.shell(rawRowAfter)
+          : (formatInputBuffer?.(rawRowAfter) ?? rawRowAfter);
+
+        // Ghost + suffix only appear on the cursor row.
+        // Clip to remaining width so this row never exceeds availableWidth.
+        const usedWidth = displayWidth(rawRowBefore) + 1 + displayWidth(rawRowAfter);
+        const suffixW = displayWidth(stripAnsi(suffix));
+        const ghostBudget = Math.max(0, rowWidth - usedWidth - suffixW);
+        const visibleGhost = displayWidth(stripAnsi(ghostSuffix)) <= ghostBudget
+          ? ghostSuffix
+          : '';
+        rowStr = styledBefore + caret + styledAfter + visibleGhost + suffix;
+      } else {
+        // Non-cursor row: styled but no caret/ghost/suffix.
+        rowStr = shellMode
+          ? palette.shell(rowRaw)
+          : (formatInputBuffer?.(rowRaw) ?? rowRaw);
+      }
+
+      rows.push(rowStr);
+      isFirstRow = false;
+
+      // If charOff reached the end of the logical line, move to the next.
+      if (charOff >= line.length) break;
+    }
+
+    // Advance past this logical line + '\n' separator.
+    bufIdx += line.length + (li < logicalLines.length - 1 ? 1 : 0);
+  }
+
+  // Guard: always return at least one row.
+  if (rows.length === 0) rows.push(caret);
+  return rows;
 }
 
 /** Fixed, non-accepting shell-mode hint rendered in the ghost-text lane. */

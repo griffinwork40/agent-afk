@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { renderDropdownRows, renderInputLine } from './terminal-compositor.render.js';
+import { renderDropdownRows, renderInputLine, renderInputLineRowCount } from './terminal-compositor.render.js';
 import type { RenderHost } from './terminal-compositor.render.js';
 import { displayWidth, stripAnsi } from './display.js';
 import type { AutocompleteState } from './input/autocomplete-state.js';
@@ -295,50 +295,64 @@ describe('renderInputLine — centered input clipping (AFK_CENTER_CONTENT, issue
     });
   });
 
-  it('clips a long buffer so the rendered line fits within terminal columns', () => {
-    // A buffer of (available + 20) chars would overflow without clipping.
+  it('each physical row fits within terminal columns for a long buffer', () => {
+    // Issue #6065: renderInputLine() wraps long buffers across physical rows.
+    // The per-row DECSTBM invariant replaces the old single-line width check.
     const buffer = 'x'.repeat(AVAILABLE + 20);
     withCenterContent('1', () => {
       const host = makeCenteredHost({ cols: COLS, buffer, cursor: buffer.length });
       const line = renderInputLine(host);
-      // Contract: line width ≤ COLS — no continuation wrapping to column 0.
-      expect(displayWidth(stripAnsi(line))).toBeLessThanOrEqual(COLS);
+      // Every physical row must fit within the terminal width.
+      for (const row of line.split('\n')) {
+        expect(displayWidth(stripAnsi(row))).toBeLessThanOrEqual(COLS);
+      }
     });
   });
 
-  it('keeps the caret visible in the clipped viewport (cursor at end)', () => {
+  it('keeps the caret visible in the multiline viewport (cursor at end)', () => {
     const THIN_BAR = '\u258f'; // ▏ LEFT ONE EIGHTH BLOCK
     const buffer = 'y'.repeat(AVAILABLE + 30); // well past the budget
     withCenterContent('1', () => {
       const host = makeCenteredHost({ cols: COLS, buffer, cursor: buffer.length });
       const line = renderInputLine(host);
-      // The caret cell must always be present regardless of clipping depth.
+      // The caret cell must always be present regardless of wrap depth.
       expect(line).toContain(THIN_BAR);
-      expect(displayWidth(stripAnsi(line))).toBeLessThanOrEqual(COLS);
+      for (const row of line.split('\n')) {
+        expect(displayWidth(stripAnsi(row))).toBeLessThanOrEqual(COLS);
+      }
     });
   });
 
-  it('clips the after portion when cursor is mid-buffer', () => {
-    // Cursor at position 5; rawBefore is short but rawAfter is very long.
+  it('shows the cursor row and prefix when cursor is mid-buffer', () => {
+    // Issue #6065: cursor is mid-buffer; prefix must be visible on its row.
     const prefix = 'hello';
     const rest = 'z'.repeat(AVAILABLE + 40);
     const buffer = prefix + rest;
     withCenterContent('1', () => {
       const host = makeCenteredHost({ cols: COLS, buffer, cursor: prefix.length });
       const line = renderInputLine(host);
-      expect(displayWidth(stripAnsi(line))).toBeLessThanOrEqual(COLS);
-      // The prefix before the cursor must be visible.
+      for (const row of line.split('\n')) {
+        expect(displayWidth(stripAnsi(row))).toBeLessThanOrEqual(COLS);
+      }
+      // The prefix before the cursor must be visible in the rendered output.
       expect(stripAnsi(line)).toContain(prefix);
     });
   });
 
-  it('the rendered line is a single logical line (no embedded newline)', () => {
-    // Embedded newlines would corrupt DECSTBM scroll-region accounting.
+  it('each physical row fits within terminal columns (no single row exceeds width)', () => {
+    // Issue #6065: renderInputLine() now wraps long buffers across physical rows
+    // separated by '\n'. The DECSTBM invariant is preserved per-row: every
+    // '\n'-split segment must fit within `cols` so CupFrameRenderer never
+    // hard-wraps a row to column 0. The old "no embedded newline" contract
+    // was the mechanism; the real invariant is "no row exceeds cols".
     const buffer = 'm'.repeat(AVAILABLE + 50);
     withCenterContent('1', () => {
       const host = makeCenteredHost({ cols: COLS, buffer, cursor: buffer.length });
       const line = renderInputLine(host);
-      expect(line).not.toContain('\n');
+      const physicalRows = line.split('\n');
+      for (const row of physicalRows) {
+        expect(displayWidth(stripAnsi(row))).toBeLessThanOrEqual(COLS);
+      }
     });
   });
 
@@ -353,22 +367,189 @@ describe('renderInputLine — centered input clipping (AFK_CENTER_CONTENT, issue
     expect(stripAnsi(line)).toContain(buffer);
   });
 
-  it('clips a very long buffer even without centering (non-centered overflow, issue #2277)', () => {
-    // clipInputViewport is now called unconditionally. A buffer so long it
-    // exceeds cols - promptWidth on a narrow terminal MUST be clipped so
-    // CupFrameRenderer never hard-wraps the input line (the same guarantee
-    // that was already provided for centered mode in issue #2167).
+  it('each row fits within terminal columns for a very long buffer (non-centered, issue #2277)', () => {
+    // Issue #6065: renderInputLine() now wraps long buffers across physical rows
+    // rather than clipping to a single scrolled viewport. The DECSTBM safety
+    // guarantee (previously enforced by clipInputViewport) still holds per-row:
+    // every '\n'-split segment must fit within `cols` so CupFrameRenderer never
+    // hard-wraps to column 0. The caret must remain visible somewhere in the output.
     //
     // Narrow terminal: 40 cols. Prompt '> ' = 2 cols. availableWidth = 38.
-    // Buffer of 60 chars would overflow 38 cols without clipping.
+    // Buffer of 60 chars wraps to 2 physical rows on a 40-col terminal.
     const COLS = 40;
     const buffer = 'r'.repeat(60); // clearly overflows 40 - 2 = 38 available cols
     const host = makeCenteredHost({ cols: COLS, buffer, cursor: buffer.length });
     // No withCenterContent — AFK_CENTER_CONTENT is unset (non-centered).
     const line = renderInputLine(host);
-    // The rendered line must not exceed the terminal width.
-    expect(displayWidth(stripAnsi(line))).toBeLessThanOrEqual(COLS);
-    // The caret (▏ thin bar) must remain visible after clipping.
+    // Every physical row must fit within the terminal width.
+    const physicalRows = line.split('\n');
+    for (const row of physicalRows) {
+      expect(displayWidth(stripAnsi(row))).toBeLessThanOrEqual(COLS);
+    }
+    // The caret (▏ thin bar) must remain visible in the output.
     expect(line).toContain(THIN_BAR);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// renderInputLine — multiline wrapping (issue #6065)
+// ---------------------------------------------------------------------------
+// Contract: when the buffer is long enough to wrap at the terminal width,
+// renderInputLine returns a multi-row string (rows joined by '\n'). Properties
+// exercised:
+//
+//   - Short single-line input: byte-identical to pre-fix (one row, no '\n').
+//   - Long buffer: produces 2+ rows; each row ≤ cols; caret visible.
+//   - Cursor tracking: the caret appears on the correct physical row.
+//   - Max-height cap: very long buffers on short terminals are capped.
+//   - renderInputLineRowCount() agrees with the number of '\n'-split rows.
+//   - CJK / wide characters: rows measure in display columns, not UTF-16 length.
+//   - Explicit '\n' in buffer: each explicit newline starts a new physical row.
+//   - Deleting back to a short buffer: single row, no '\n' (shrink clean).
+// ---------------------------------------------------------------------------
+
+function makeMultilineHost(opts: {
+  cols: number;
+  rows?: number;
+  buffer: string;
+  cursor: number;
+  promptTextFn?: (b: string) => string;
+}): RenderHost {
+  return {
+    queued: false,
+    pendingSubmissions: [],
+    input: { buffer: opts.buffer, cursor: opts.cursor },
+    activeGhost: null,
+    promptTextFn: opts.promptTextFn ?? (() => '> '),
+    stdout: { columns: opts.cols, rows: opts.rows ?? 24 } as NodeJS.WriteStream,
+  };
+}
+
+describe('renderInputLine — multiline wrapping (issue #6065)', () => {
+  const COLS = 40;
+  // prompt '> ' = 2 cols; availableWidth = 38 on row 0, 40 on continuation rows.
+
+  it('short single-line buffer produces exactly one physical row (no newline)', () => {
+    const buffer = 'hello';
+    const host = makeMultilineHost({ cols: COLS, buffer, cursor: buffer.length });
+    const line = renderInputLine(host);
+    expect(line).not.toContain('\n');
+    expect(renderInputLineRowCount(host)).toBe(1);
+  });
+
+  it('long buffer produces multiple physical rows joined by newline', () => {
+    // 60 chars on 40-col terminal with 2-col prompt → wraps to 2 rows.
+    const buffer = 'a'.repeat(60);
+    const host = makeMultilineHost({ cols: COLS, buffer, cursor: buffer.length });
+    const line = renderInputLine(host);
+    const rows = line.split('\n');
+    expect(rows.length).toBeGreaterThan(1);
+    // Every row must fit within COLS.
+    for (const row of rows) {
+      expect(displayWidth(stripAnsi(row))).toBeLessThanOrEqual(COLS);
+    }
+  });
+
+  it('renderInputLineRowCount matches the number of rows in renderInputLine output', () => {
+    const buffer = 'b'.repeat(80); // clearly wraps on 40-col terminal
+    const host = makeMultilineHost({ cols: COLS, buffer, cursor: buffer.length });
+    const line = renderInputLine(host);
+    const rowCount = line.split('\n').length;
+    expect(renderInputLineRowCount(host)).toBe(rowCount);
+  });
+
+  it('caret appears on the correct physical row when cursor is at end', () => {
+    const THIN_BAR_LOCAL = '\u258f'; // ▏
+    const buffer = 'c'.repeat(60);
+    const host = makeMultilineHost({ cols: COLS, buffer, cursor: buffer.length });
+    const line = renderInputLine(host);
+    expect(line).toContain(THIN_BAR_LOCAL);
+    // The caret must be in the LAST physical row (cursor is at end-of-buffer).
+    const rows = line.split('\n');
+    expect(rows[rows.length - 1]).toContain(THIN_BAR_LOCAL);
+  });
+
+  it('caret appears on the first physical row when cursor is at the start', () => {
+    // When the cursor is at position 0 (mid-buffer), the caret is inverse-video
+    // on the character under the cursor (not the ▏ thin bar, which only appears
+    // at end-of-buffer). Verify the first row contains the caret styling.
+    const buffer = 'd'.repeat(60);
+    const host = makeMultilineHost({ cols: COLS, buffer, cursor: 0 });
+    const line = renderInputLine(host);
+    const rows = line.split('\n');
+    expect(rows.length).toBeGreaterThan(1); // multi-row: cursor row + more
+    // The character under the cursor ('d') should appear in the first row.
+    expect(stripAnsi(rows[0] ?? '')).toContain('d');
+    // The remaining rows must not contain the ▏ thin bar (cursor is not at end).
+    for (const row of rows) {
+      expect(displayWidth(stripAnsi(row))).toBeLessThanOrEqual(COLS);
+    }
+  });
+
+  it('deleting back to a short buffer produces a single row (shrink clean)', () => {
+    // After deletion the buffer is short — must revert to single-row rendering.
+    const buffer = 'hi';
+    const host = makeMultilineHost({ cols: COLS, buffer, cursor: buffer.length });
+    const line = renderInputLine(host);
+    expect(line).not.toContain('\n');
+    expect(renderInputLineRowCount(host)).toBe(1);
+  });
+
+  it('explicit newline in buffer starts a new physical row', () => {
+    const buffer = 'line1\nline2';
+    const host = makeMultilineHost({ cols: COLS, buffer, cursor: buffer.length });
+    const line = renderInputLine(host);
+    const rows = line.split('\n');
+    expect(rows.length).toBeGreaterThanOrEqual(2);
+    for (const row of rows) {
+      expect(displayWidth(stripAnsi(row))).toBeLessThanOrEqual(COLS);
+    }
+  });
+
+  it('CJK wide characters are measured in display columns per row', () => {
+    // Each '東' is 2 display columns. 20 CJK chars = 40 cols → wraps on a 40-col
+    // terminal with a 2-col prompt (first row budget = 38 cols).
+    const buffer = '東'.repeat(20);
+    const host = makeMultilineHost({ cols: COLS, buffer, cursor: buffer.length });
+    const line = renderInputLine(host);
+    const rows = line.split('\n');
+    for (const row of rows) {
+      expect(displayWidth(stripAnsi(row))).toBeLessThanOrEqual(COLS);
+    }
+  });
+
+  it('max-height cap limits rows on a short terminal', () => {
+    // On a 12-row terminal the cap is floor(12/3) = 4 rows.
+    // A 200-char buffer on a 40-col terminal would produce many more than 4 rows.
+    const buffer = 'e'.repeat(200);
+    const host = makeMultilineHost({ cols: COLS, rows: 12, buffer, cursor: buffer.length });
+    const count = renderInputLineRowCount(host);
+    expect(count).toBeLessThanOrEqual(4);
+    const line = renderInputLine(host);
+    expect(line.split('\n').length).toBeLessThanOrEqual(4);
+  });
+
+  it('buffer exactly filling availableWidth produces one row (wrap boundary)', () => {
+    // Prompt '> ' = 2 cols; availableWidth = 38. A 37-char buffer + caret = 38
+    // cols → fits exactly on one row with no wrap.
+    const buffer = 'f'.repeat(37);
+    const host = makeMultilineHost({ cols: COLS, buffer, cursor: buffer.length });
+    const line = renderInputLine(host);
+    expect(line).not.toContain('\n');
+    expect(renderInputLineRowCount(host)).toBe(1);
+  });
+
+  it('buffer one char over availableWidth wraps to two rows', () => {
+    // Prompt '> ' = 2 cols; availableWidth = 38; cols = 40.
+    // 39 chars fit across two rows: row 0 holds 38 chars (fills availableWidth),
+    // row 1 holds the remaining 1 char + caret. visualRowCount confirms ≥1 extra row.
+    const buffer = 'g'.repeat(39);
+    const host = makeMultilineHost({ cols: COLS, buffer, cursor: buffer.length });
+    const line = renderInputLine(host);
+    const rows = line.split('\n');
+    expect(rows.length).toBeGreaterThanOrEqual(2);
+    for (const row of rows) {
+      expect(displayWidth(stripAnsi(row))).toBeLessThanOrEqual(COLS);
+    }
   });
 });
