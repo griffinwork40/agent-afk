@@ -38,6 +38,7 @@ import { redactInlineSecrets } from '../session/prompt-dump.js';
 import { readTelemetryHistory } from './telemetry-reader.js';
 import type { TelemetryRecord } from './scheduler.js';
 import type { ScheduledTask } from './triggers.js';
+export { MissedSlotNotifyLatch } from './scheduler.missed-slot-notify.js';
 
 /**
  * Maximum `missed` rows written per task per backfill pass. Caps the
