@@ -156,6 +156,10 @@ export class SurfaceRuntime {
       injectedProviderWiring: (o: Bag) => ({ provider: o['build'](o['model']), providerFactory: o['build'] }),
       createMemoizedProviderFactory: (build: unknown) => build,
       registerSurfaceSession: () => ({ dispose() {} }),
+      // Web model refusal has its own suite (session-owner.route.integration.test.ts);
+      // here every model is let through so the census still sees which provider is built.
+      webSessionsAreRouted: () => false, assertWebModel: () => {}, webModelRefusal: () => undefined,
+      guardModelSwitch: () => {}, hasCustomEndpoint: () => false, slotKeyIsForeign: () => false,
       replCanAutoWake: () => true, isAutoDeliverEnabled: () => true,
       resolveTopLevelAutoCompact: () => ({ threshold: 0.45 }),
       topLevelAutoCompactFor: (v: unknown) => v ?? { threshold: 0.45 },

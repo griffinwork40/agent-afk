@@ -73,9 +73,9 @@ interface WebProviderOptions {
 // its primary provider. The injectedProviderWiring fallback factory handles
 // model-family switching for child agents (gpt-*, xai-*), but the top-level
 // session provider is always Anthropic-direct regardless of the model string.
-// Routing the top-level web session through parseProvider (like the daemon or
-// REPL) would require a credential-resolution path the web server does not have
-// at session-create time. This gap is recorded in the surface capability census
+// SessionOwner.create() therefore refuses a model that needs another provider
+// (session-owner.route.ts) unless `models.fallback` puts the session on the
+// ProviderRouter. This gap is recorded in the surface capability census
 // (surface-capability-census.test.ts) under the 'web' surface as an intentional
 // omission.
 /** Keep the existing primary path when no fallback is configured or a provider is pinned. */

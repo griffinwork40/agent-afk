@@ -463,7 +463,7 @@ async function dispatch(
   if (await dispatchScheduleRoute(res, path, method, () => readBody(req))) return;
 
   if (path === '/api/models' && method === 'GET') {
-    handleListModels(res, owner?.defaultModel);
+    handleListModels(res, owner?.defaultModel, (id) => owner?.modelRefusal?.(id) === undefined);
     return;
   }
 

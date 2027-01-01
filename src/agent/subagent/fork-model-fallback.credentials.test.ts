@@ -60,3 +60,13 @@ it('an OpenAI parent never receives the Anthropic key the child slot had cleared
   expect(config.apiKey ?? '').not.toContain('sk-ant');
   expect(config.baseUrl).toBeUndefined();
 });
+
+it('a retry on a custom endpoint never picks up the ambient Anthropic key', async () => {
+  vi.stubEnv('ANTHROPIC_API_KEY', 'sk-ant-api03-FAKE-AMBIENT');
+  const config = await retryConfig(
+    { id: 'gpt-5.5' }, undefined, 'claude-sonnet-4-6',
+    { baseUrl: 'http://local-server', provider: 'anthropic' },
+  );
+  expect(config.baseUrl).toBe('http://local-server');
+  expect(config.apiKey).toBeUndefined();
+});

@@ -87,6 +87,8 @@ export function registerServeCommand(program: Command): void {
           }
           console.log(palette.warning(`  Bound to a non-loopback address. Keep the token secret and prefer a tunnel over exposing the port directly.`));
           console.log(palette.meta(`  New sessions run in ${process.cwd()} on ${model}.`));
+          const refusal = owner.modelRefusal(model);
+          if (refusal !== undefined) console.log(palette.warning(`  New chats on ${model} will be refused. ${refusal}`));
           console.log(palette.warning('  bypassPermissions: sessions run tools with NO approval step.'));
           console.log(palette.meta('  Press Ctrl+C to stop.'));
 

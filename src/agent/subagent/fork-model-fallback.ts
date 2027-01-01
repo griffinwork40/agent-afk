@@ -68,9 +68,13 @@ export function buildForkModelFallback<T>(args: BuildForkModelFallbackArgs<T>): 
   if (rebuildProvider === undefined) return undefined;
   let lastConfig: AgentConfig | undefined;
   const createSession = (): AgentSession => {
+    // The ambient Anthropic key belongs to api.anthropic.com. On a custom
+    // endpoint leave it out, so token resolution supplies the local key (#6100);
+    // a key the surface gave the parent still applies through the fallbacks.
+    const onCustomEndpoint = Boolean(args.parentBaseUrl) && providerForModel(toModel) === 'anthropic';
     const resolved = applyParentCredentialFallback({
       childModel: toModel,
-      resolved: resolveCredentialForModel(toModel),
+      resolved: onCustomEndpoint ? undefined : resolveCredentialForModel(toModel),
       parentApiKey: args.parentApiKey,
     });
     const rebuilt = rebuildProvider();

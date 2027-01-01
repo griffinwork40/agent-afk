@@ -30,6 +30,7 @@
 import { providerForModel } from '../providers/index.js';
 import { getSlotBindings, resolveBinding, SLOT_NAMES, type ModelSlots } from './model-slots.js';
 import { explicitSlotRoute } from './slot-route.js';
+import { slotKeyIsForeign } from './slot-key-owner.js';
 import type { AgentConfig } from '../types.js';
 
 /** The session-config fields {@link applySlotCredentials} may mutate. */
@@ -193,8 +194,10 @@ export function applySlotCredentials(config: SlotCredentialTarget, bindings?: Mo
   // warning when both are present is the right UX fix, but this module has no
   // warning channel today. The redundant assignment is left in place so the
   // clear-branch below does not need a `chatgpt-oauth` carve-out.
+  // Contract: an AFK_PROVIDER pin can run this slot on another provider than the
+  // one its key was issued for; that provider then resolves its own key.
   if (binding.apiKey !== undefined) {
-    config.apiKey = binding.apiKey;
+    config.apiKey = slotKeyIsForeign(config.model, bindings) ? undefined : binding.apiKey;
   } else if (
     route === 'openai-compatible' ||
     route === 'xai' ||

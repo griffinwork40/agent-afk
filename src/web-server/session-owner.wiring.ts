@@ -22,10 +22,8 @@ import { connectMcpTraced } from '../agent/mcp/connect-traced.js';
 import { prewarmWebMcp, takeWebMcpManager } from './session-owner.mcp-warm.js';
 import { loadImportFromConfig, resolveImportedRoots } from '../config/import-sources.js';
 import { WorkspaceStore } from '../agent/workspace/index.js';
-import {
-  getDefaultSubagentModel,
-  getApiKeyForModel,
-} from '../cli/shared-helpers.js';
+import { getDefaultSubagentModel } from '../cli/shared-helpers.js';
+import type { SessionEndpoint } from '../cli/session-endpoint.js';
 import { loadConfig } from '../cli/config.js';
 import { MemoryStore } from '../agent/memory/index.js';
 import type { AgentSession } from '../agent/session/agent-session.js';
@@ -59,7 +57,7 @@ export interface WebSessionWiring {
 
 export interface WireWebSessionOptions {
   model: string;
-  apiKey: string | undefined;
+  endpoint: SessionEndpoint;
   cwd: string;
   rawPrompt: string | undefined;
   rawPromptSource: string | undefined;
@@ -78,7 +76,7 @@ export interface WireWebSessionOptions {
 export async function wireWebSession(
   opts: WireWebSessionOptions,
 ): Promise<WebSessionWiring> {
-  const { model, apiKey, cwd, rawPrompt, rawPromptSource, operatorOverlay } = opts;
+  const { model, endpoint, cwd, rawPrompt, rawPromptSource, operatorOverlay } = opts;
 
   // -- 1. Trace writer (session-scoped UUID) ----------------------------------
   const created: CreatedTraceWriter | null = createDefaultTraceWriter();
@@ -104,11 +102,10 @@ export async function wireWebSession(
   const executors = wireExecutors({
     surface: 'web',
     parentSession: deferredParent,
-    apiKey,
+    ...endpoint,
     model,
     managerParentModel: model,
     defaultSubagentModel: getDefaultSubagentModel(model),
-    resolveApiKeyForModel: getApiKeyForModel,
     ...(rawPrompt !== undefined ? { systemPrompt: rawPrompt } : {}),
     ...(operatorOverlay !== undefined ? { operatorOverlay } : {}),
     cwd,

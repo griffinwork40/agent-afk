@@ -47,6 +47,10 @@ vi.mock('./acp.session.provider.js', () => ({
     providerFactory: undefined,
   })),
 }));
+// The real module reaches the provider registry, which needs more of paths.js than is mocked here.
+vi.mock('../session-endpoint.js', () => ({
+  resolveSessionEndpoint: () => ({ apiKey: 'test-key', resolveApiKeyForModel: () => 'test-key' }),
+}));
 vi.mock('../shared-helpers.js', () => ({
   getApiKeyForModel: () => 'key', getModel: () => 'sonnet', getDefaultSubagentModel: () => 'sonnet',
 }));

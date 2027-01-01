@@ -11,7 +11,8 @@ import { MemoryStore, injectHotMemory, injectEpisodeRecall, injectProjectRecall 
 import { StateStore } from '../../agent/state/state-store.js';
 import { getStateDatabasePath } from '../../paths.js';
 import { createDefaultTraceWriter } from '../../agent/trace/factory.js';
-import { getApiKeyForModel, getModel, getDefaultSubagentModel } from '../shared-helpers.js';
+import { getModel, getDefaultSubagentModel } from '../shared-helpers.js';
+import { resolveSessionEndpoint } from '../session-endpoint.js';
 import type { AgentModelInput } from '../../agent/types.js';
 import type { AgentConfig } from '../../agent/types/config-types.js';
 import type { CanUseTool } from './acp.wire.js';
@@ -79,15 +80,14 @@ export async function buildAcpSession(opts: AcpSessionOptions): Promise<AcpSessi
     const mcpManager = await connectAcpMcp(cwd, opts.mcpServers, traceWriter);
     if (mcpManager !== undefined) resources.add(() => mcpManager.disconnectAll());
     const { proxy: deferredParent, bind: bindParent } = makeDeferredParentProxy();
-    const apiKey = getApiKeyForModel(model);
+    const endpoint = resolveSessionEndpoint(model);
     const { rootManager, subagentExecutor, skillExecutor, composeExecutor, continuationRegistry } = wireExecutors({
       surface: 'cli',
       parentSession: deferredParent,
-      apiKey,
+      ...endpoint,
       model,
       managerParentModel: getModel(),
       defaultSubagentModel: getDefaultSubagentModel(model),
-      resolveApiKeyForModel: getApiKeyForModel,
       cwd,
       nestedCwd: cwd,
       ...(basePrompt !== undefined ? { systemPrompt: basePrompt } : {}),
@@ -124,7 +124,8 @@ export async function buildAcpSession(opts: AcpSessionOptions): Promise<AcpSessi
       injectProjectRecall(injectEpisodeRecall(injectHotMemory({
         model,
         surface: 'cli',
-        apiKey,
+        apiKey: endpoint.apiKey,
+        ...(endpoint.baseUrl !== undefined ? { baseUrl: endpoint.baseUrl } : {}),
         ...shutdown,
         drainSubagents,
         maxTurns,

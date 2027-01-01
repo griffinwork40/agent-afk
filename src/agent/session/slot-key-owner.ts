@@ -1,0 +1,31 @@
+/**
+ * Detects a model slot whose key belongs to a different provider from the one
+ * the model will actually run on.
+ *
+ * Contract: a global `AFK_PROVIDER` pin beats a slot's own `provider` when the
+ * provider is chosen (`providerForModel` tier 1), but `applySlotCredentials`
+ * still hands that slot's key to the session. With `AFK_PROVIDER=anthropic` and
+ * an OpenAI slot, the OpenAI key would go to Anthropic. `applySlotCredentials`
+ * drops such a key for every session, children included; `afk web` and ACP also
+ * refuse to start on such a model, so the user learns why.
+ *
+ * A slot that names its `provider` is decisive. Without one the owner can only
+ * be guessed from the id, and only when no custom endpoint is in play: a
+ * gateway may serve any id under its own key.
+ *
+ * @module agent/session/slot-key-owner
+ */
+import { env } from '../../config/env.js';
+import { providerForModel } from '../providers/index.js';
+import { sameCredentialFamily } from '../tools/child-credential.js';
+import { resolveBinding, type ModelSlots } from './model-slots.js';
+import { explicitSlotRoute } from './slot-route.js';
+
+export function slotKeyIsForeign(model: string, slots?: ModelSlots): boolean {
+  const binding = resolveBinding(model, slots);
+  const gateway = Boolean(binding.baseUrl || env.AFK_LOCAL_BASE_URL || env.AFK_OPENAI_BASE_URL);
+  const owner = explicitSlotRoute(binding.provider)
+    // `explicit: ''` ignores the pin: the provider the id alone points at.
+    ?? (binding.apiKey !== undefined && !gateway ? providerForModel(model, { explicit: '', ...(slots ? { slots } : {}) }) : undefined);
+  return owner !== undefined && !sameCredentialFamily(owner, providerForModel(model, slots ? { slots } : undefined));
+}

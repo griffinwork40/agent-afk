@@ -1,0 +1,57 @@
+/**
+ * ACP sessions (`afk acp`, and `/ws` on `afk web`) honour AFK_LOCAL_BASE_URL.
+ * Real session and provider; only the SDK client constructor is faked.
+ */
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+vi.mock('../../utils/debug.js', () => ({ debugLog: vi.fn() }));
+vi.mock('../../agent/default-hook-registry.js', () => ({ createDefaultHookRegistry: () => ({ registry: undefined }) }));
+vi.mock('../../agent/tools/skill-bridge.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ensurePluginEntrypointsLoaded: vi.fn(async () => undefined),
+}));
+vi.mock('../../agent/trace/factory.js', () => ({ createDefaultTraceWriter: () => undefined }));
+vi.mock('./acp.session.mcp.js', () => ({ connectAcpMcp: async () => undefined }));
+
+import { __setAnthropicClientFactory } from '../../agent/providers/anthropic-direct/index.js';
+import { resetSlotBindings } from '../../agent/session/model-slots.js';
+import { useTmpAfkHome } from '../../agent/journal/__test-utils__/helpers.js';
+import { anthropicText, runTurn, uninstallWire } from '../../agent/session/__test-utils__/model-fallback-wire.js';
+import { buildAcpSession, closeAcpSession } from './acp.session.js';
+
+useTmpAfkHome();
+const MODEL = 'claude-sonnet-4-6';
+const LOCAL = 'http://127.0.0.1:9/local';
+let clients: Array<Record<string, unknown>> = [];
+
+beforeEach(() => {
+  clients = [];
+  resetSlotBindings();
+  for (const name of ['AFK_PROVIDER', 'AFK_LOCAL_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN']) vi.stubEnv(name, '');
+  vi.stubEnv('ANTHROPIC_API_KEY', 'SYNTHETIC-ANTHROPIC');
+  __setAnthropicClientFactory(((opts: Record<string, unknown>) => {
+    clients.push(opts);
+    return { messages: { create: () => (async function* () { yield* anthropicText(MODEL, 'ok'); })() } };
+  }) as never);
+});
+afterEach(() => { uninstallWire(); resetSlotBindings(); vi.unstubAllEnvs(); });
+
+it.each([
+  [LOCAL, { baseURL: LOCAL, apiKey: 'local' }],
+  ['', { baseURL: undefined, apiKey: 'SYNTHETIC-ANTHROPIC' }],
+])('AFK_LOCAL_BASE_URL=%j', async (baseUrl, expected) => {
+  vi.stubEnv('AFK_LOCAL_BASE_URL', baseUrl);
+  const handle = await buildAcpSession({ model: MODEL, maxTurns: 10, cwd: process.cwd() });
+  try { await runTurn(handle.session, 'synthetic prompt'); } finally { await closeAcpSession(handle); }
+  expect(clients.length).toBeGreaterThan(0);
+  for (const c of clients) expect({ baseURL: c['baseURL'], apiKey: c['apiKey'] }).toEqual(expected);
+});
+
+it('refuses a slot whose key belongs to another provider than the pinned one', async () => {
+  vi.stubEnv('AFK_PROVIDER', 'anthropic');
+  vi.stubEnv('AFK_LOCAL_BASE_URL', '');
+  vi.stubEnv('AFK_MODEL_MEDIUM', 'gpt-4o');
+  vi.stubEnv('AFK_MODEL_MEDIUM_API_KEY', 'SYNTHETIC-SLOT');
+  await expect(buildAcpSession({ model: 'medium', maxTurns: 10, cwd: process.cwd() })).rejects.toThrow(/different provider/);
+  expect(clients).toEqual([]);
+});

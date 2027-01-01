@@ -11,6 +11,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources';
 import { isSafeLedgerSessionId } from '../paths.js';
 import { jsonDateReplacer } from '../cli/json-date-replacer.js';
+import { HttpError } from './http-error.js';
 import { listWebSessions } from './session-source.js';
 import type { CommandEntry } from '../cli/input/slash-match.js';
 import { SECURITY_HEADERS } from './static-assets.js';
@@ -517,6 +518,7 @@ export async function handleCreateSession(
     const info = await ctx.createSession(request);
     sendJson(res, 201, { session: info });
   } catch (error) {
+    if (error instanceof HttpError) { sendJson(res, error.status, error.envelope); return; }
     // Log the full error server-side; never reflect internal details to the client.
     console.error('[web] session start failed:', error);
     sendJson(res, 500, {

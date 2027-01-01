@@ -89,6 +89,8 @@ export function registerWebCommand(program: Command): void {
         }
         if (!isAttachAllowed(host)) console.log(palette.meta('  Terminal REPLs are read-only here: attach needs a loopback bind and no JWT auth.'));
         console.log(palette.meta(`  New sessions run in ${process.cwd()} on ${model}.`));
+        const refusal = owner.modelRefusal(model);
+        if (refusal !== undefined) console.log(palette.warning(`  New chats on ${model} will be refused. ${refusal}`));
         if (options.bypassPermissions === true) {
           console.log(palette.warning('  --bypass-permissions: browser-started sessions run tools with NO approval step.'));
         }
