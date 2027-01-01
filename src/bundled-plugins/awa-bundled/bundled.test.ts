@@ -108,7 +108,7 @@ const PINNED_HASHES = {
   // wave keeps dispatching). The upstream ground-state has neither layer, so
   // both lines are permanent bundled-only divergence.
   'ground-state':
-    'fa6879db44155b96752d4594fbc1f8c29dc05e5688450956d9ac2acf8b6b5332',
+    '62ec23303bb6efdb2282c1e610241866168d5dd99b593fe6ee9d5ddab62a5748',
 
   polish:
     '03c7d8d1f593d4aca3327247d5c226e957bae84982b8a438c5834ba74ee4184c',

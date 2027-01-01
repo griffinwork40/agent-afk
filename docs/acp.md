@@ -197,8 +197,8 @@ The `kind` field classifies the tool's intent:
 The `title` says what the call does, on one line cut with `…`: the file path
 for file tools, the command for `bash` (`bash pnpm test`), method and URL for
 web tools, pattern and directory for `grep` and `glob`, server and tool for MCP
-tools, agent type or skill and the first words of the task for delegation
-tools, and subcommand and arguments for `git_read`. A `bash` command with
+tools, and agent type or skill and the first words of the task for delegation
+tools. A `bash` command with
 more than one non-empty line shows the count before the ellipsis:
 `bash echo hello (+2 more lines)…`. Unicode direction controls, zero-width
 characters, and similar invisible characters are replaced with visible escapes
@@ -282,8 +282,6 @@ requires consent.
 | Read and search tools targeting a path inside `cwd` | Auto-allow |
 | Read and search tools with no filesystem path (memory, state, session listings, etc.) | Auto-allow |
 | Read and search tools targeting a path outside `cwd` | Ask, with absolute path shown |
-| `git_read` that can print file content from outside `cwd` (any revision that is not provably a commit, such as a tag, a branch name, `HEAD:../other/file` or an object id, given to `show`, `diff`, `grep`, `blame`, `cat-file` or `log -p`, since a tag can point at a file; patches from `show`, `diff` or `log -p` with no path inside `cwd`; `cat-file` other than `-t`, `-s` or `-e` on one object; a `%(raw)` format) | Ask |
-| `git_read` metadata (status, branch and tag names, commit subjects, stats, file names) or content limited to paths inside `cwd` | Auto-allow |
 | `worktree` with action `list` | Auto-allow |
 | Write tools, `bash`, `test_run`, web tools, delegation tools, MCP tools, unknown tools | Ask |
 

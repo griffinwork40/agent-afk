@@ -66,7 +66,7 @@ Read-only agents (read-only skills such as `ground-state`, `git-investigator`, a
 | Windows, another unsupported platform, or Linux without bubblewrap; variable unset or `off` | Commands run **without filesystem isolation**. Only the command-level checks apply. AFK warns you once per session, and the agent sees a note in its command results. |
 | The same hosts; variable set to `read-only` or `workspace-write` | Commands are refused. AFK's hosted server mode sets `workspace-write` for you unless you set the variable yourself. |
 
-To get isolation on Linux, install bubblewrap (`sudo apt-get install bubblewrap`) and restart AFK. To refuse unsandboxed commands instead:
+To get isolation on Linux, install bubblewrap (`sudo apt-get install bubblewrap`). AFK uses it from the next command on, without a restart. To refuse unsandboxed commands instead:
 
 ```bash
 afk config env set AFK_BASH_SANDBOX read-only

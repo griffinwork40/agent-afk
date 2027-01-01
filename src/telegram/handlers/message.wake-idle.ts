@@ -88,6 +88,15 @@ export function wakeIdleSessionImpl(route: TelegramRoute, deps: WakeIdleDeps): v
   const { chatId } = route;
   const bot = deps.bot;
   const syntheticCtx = {
+    // Notices are sent through `telegram`. This context has no message to read
+    // the topic from, so the route's topic is pinned here. Send-only on purpose:
+    // with `callApi` the turn would switch to draft streaming, which ignores topics.
+    ...(bot ? {
+      telegram: {
+        sendMessage: (target: number, text: string, extra?: object) =>
+          bot.telegram.sendMessage(target, text, { ...extra, ...sendOptions(route) }),
+      },
+    } : {}),
     chat: { id: chatId, type: 'private' as const },
     message: undefined,
     botInfo: undefined,

@@ -14,6 +14,7 @@ import type { ContentBlockParam } from '@anthropic-ai/sdk/resources';
 import type { AgentSession } from '../agent/session/agent-session.js';
 import { extractPreDrainUserContent, isPreDrainPreamble } from '../agent/session/preamble-strip.js';
 import { createTurnCollector, type SessionAutosaver } from '../cli/session-autosave.js';
+import { env } from '../config/env.js';
 import { onTurnDrained } from './session-owner.slash.js';
 import type { LiveSink } from './live-broker.js';
 
@@ -61,6 +62,10 @@ export async function drainAndPersistTurn(
       collector.observe(event);
       if (event.type === 'done' || event.type === 'error') ended = event.type;
       live?.sink.observe(live.sessionId, event);
+      // The dashboard reads this warning from the ledger. Without one, tell the operator on stderr.
+      if (event.type === 'notice' && event.kind === 'sandbox-unavailable' && env.AFK_SESSION_LEDGER_DISABLED === '1') {
+        console.warn(`⚠ ${event.text}`);
+      }
     }
   } catch (err) {
     if (ended === 'aborted') ended = 'error';

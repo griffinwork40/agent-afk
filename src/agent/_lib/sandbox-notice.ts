@@ -5,7 +5,7 @@
  * shown to the person. This channel carries the warning from the bash handler to
  * the ROOT session, which shows it as an ordinary `notice` OutputEvent.
  *
- * // Contract: shown once per root session, and never dropped silently:
+ * // Contract: shown successfully once per root session, and never dropped silently:
  * //   1. A surface that can print at any moment (the REPL) registers a listener
  * //      and gets the text immediately, also for background children and for
  * //      slash commands that fork outside a session turn.
@@ -13,7 +13,9 @@
  * //      next event. It waits for the next turn if this one is over.
  * //   3. With nobody reading a stream (`sendMessage`: one-shot chat, daemon) or
  * //      no session at all, it goes to stderr via console.warn, never stdout.
- * // When a session is known it is also recorded in that session's ledger,
+ * // A stream consumer that fails to show the notice calls
+ * // `sandboxNoticeNotDelivered`; the next unconfined command then warns again.
+ * // When a session is known it is also recorded, once, in that session's ledger,
  * // which is what the web dashboard and Telegram `/watch` read.
  *
  * @module agent/_lib/sandbox-notice
@@ -27,6 +29,8 @@ type NoticeListener = (text: string) => void;
 /** Per-root-session state; one object per conversation. */
 export interface SandboxNoticeState {
   notified: boolean;
+  /** The ledger and observers have it; a repeated warning is not recorded again. */
+  recorded: boolean;
   /** Notices waiting for the consumer of the session's event stream. */
   readonly pending: OutputEvent[];
 }
@@ -41,10 +45,12 @@ export interface SandboxNoticeScope {
 
 const scopes = new AsyncLocalStorage<SandboxNoticeScope>();
 const listeners = new Set<NoticeListener>();
+/** Which session a streamed notice belongs to, for `sandboxNoticeNotDelivered`. */
+const owners = new WeakMap<OutputEvent, SandboxNoticeState>();
 let unscopedNotified = false;
 
 export function createSandboxNoticeState(): SandboxNoticeState {
-  return { notified: false, pending: [] };
+  return { notified: false, recorded: false, pending: [] };
 }
 
 /** Show warnings immediately on this surface. Returns the unsubscribe function. */
@@ -72,7 +78,7 @@ function tellListeners(text: string): boolean {
   return told;
 }
 
-/** Called before every unconfined command; shows `text` once per root session. */
+/** Called before every unconfined command; shows `text` until it was shown once per root session. */
 export function reportSandboxUnavailable(text: string): void {
   const scope = scopes.getStore();
   if (scope === undefined ? unscopedNotified : scope.state.notified) return;
@@ -82,13 +88,28 @@ export function reportSandboxUnavailable(text: string): void {
   const event: OutputEvent = { type: 'notice', kind: 'sandbox-unavailable', text };
   const told = tellListeners(text);
   try {
-    scope?.record(event);
+    if (scope?.state.recorded === false) {
+      scope.state.recorded = true;
+      scope.record(event);
+    }
   } catch {
     // Best effort: a ledger failure must not fail the command.
   }
   if (told) return;
-  if (scope?.streamIsRead === true) scope.state.pending.push(event);
-  else console.warn(`⚠ ${text}`);
+  if (scope?.streamIsRead === true) {
+    owners.set(event, scope.state);
+    scope.state.pending.push(event);
+  } else console.warn(`⚠ ${text}`);
+}
+
+/**
+ * A stream consumer could not show this notice, so it does not count as shown.
+ * Nothing is resent here: the next unconfined command warns again. No-op for
+ * any other event.
+ */
+export function sandboxNoticeNotDelivered(event: OutputEvent): void {
+  const state = owners.get(event);
+  if (state !== undefined) state.notified = false;
 }
 
 /**

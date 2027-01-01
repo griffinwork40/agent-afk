@@ -13,53 +13,19 @@ vi.mock('../tools/handlers/bash-sandbox.js', async (importOriginal) => {
     buildSandboxedCommand: () => { throw new SandboxUnavailableError('none', 'not-installed', 'linux'); },
   };
 });
-import { AgentSession } from '../session/agent-session.js';
+import type { AgentSession } from '../session/agent-session.js';
 import {
   anthropicText, anthropicToolUse, installWire, ofType, runTurn, uninstallWire, type WireLog,
 } from '../session/__test-utils__/model-fallback-wire.js';
 import { useTmpAfkHome } from '../journal/__test-utils__/helpers.js';
 import { SubagentManager } from '../subagent.js';
 import { buildReadOnlyReconProvider } from '../tools/nesting.js';
-import type { ModelProvider, ProviderEvent, ProviderQuery, ProviderQueryArgs } from '../provider.js';
 import type { OutputEvent } from '../types.js';
-import { _resetSandboxNoticeForTests, onSandboxUnavailable, reportSandboxUnavailable } from './sandbox-notice.js';
+import { rootSession } from './__test-utils__/root-session.js';
+import { _resetSandboxNoticeForTests, onSandboxUnavailable, reportSandboxUnavailable, sandboxNoticeNotDelivered } from './sandbox-notice.js';
 
 useTmpAfkHome();
 
-/** A provider whose every turn runs `work` and then answers "ok". */
-function rootProvider(work: () => void | Promise<void>): ModelProvider {
-  return {
-    name: 'stub',
-    query(args: ProviderQueryArgs): ProviderQuery {
-      async function* events(): AsyncGenerator<ProviderEvent> {
-        yield {
-          type: 'session.init',
-          info: {
-            sessionId: 'root-session', model: 'sonnet', permissionMode: 'bypassPermissions', cwd: process.cwd(),
-            tools: [], mcpServers: [], slashCommands: [], skills: [], plugins: [],
-            apiKeySource: 'user', version: 'test', outputStyle: 'default',
-          },
-        } as ProviderEvent;
-        for await (const _message of args.prompt as AsyncIterable<unknown>) {
-          await work();
-          yield { type: 'assistant.message', text: 'ok' };
-          yield {
-            type: 'turn.completed', sessionId: 'root-session',
-            usage: { resultSubtype: 'success', stopReason: 'end_turn', durationMs: 1, totalCostUsd: 0, inputTokens: 1, outputTokens: 1, raw: {} },
-          } as ProviderEvent;
-        }
-      }
-      return {
-        interrupt: async () => undefined,
-        close: () => undefined,
-        [Symbol.asyncIterator]: () => events(),
-      } as unknown as ProviderQuery;
-    },
-  };
-}
-
-const rootSession = (work: () => void | Promise<void>): AgentSession =>
-  new AgentSession({ model: 'sonnet', apiKey: 'test-key', provider: rootProvider(work) });
 const warningsIn = (events: OutputEvent[]): string[] =>
   ofType(events, 'notice').filter((n) => n.kind === 'sandbox-unavailable').map((n) => n.text);
 
@@ -107,6 +73,17 @@ describe('sandbox warning delivery', () => {
     release();
     await late;
     expect(warningsIn(await runTurn(session, 'two'))).toEqual(['W']);
+  });
+
+  it('a surface that could not show it gets it again from a later command, but the ledger and observers do not', async () => {
+    const session = open(() => reportSandboxUnavailable('W'));
+    const sideband = vi.spyOn(session, 'pushSidebandEvent');
+    const first = ofType(await runTurn(session, 'one'), 'notice');
+    expect(first).toHaveLength(1);
+    sandboxNoticeNotDelivered(first[0]!);
+    expect(warningsIn(await runTurn(session, 'two'))).toEqual(['W']);
+    expect(warningsIn(await runTurn(session, 'three'))).toEqual([]);
+    expect(sideband).toHaveBeenCalledOnce();
   });
 
   it('sendMessage (one-shot chat, daemon) warns on stderr and leaves the reply and stdout alone', async () => {

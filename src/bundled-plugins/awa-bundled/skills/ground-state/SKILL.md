@@ -17,7 +17,7 @@ failure_modes:
 **Constraint: read-only reconnaissance.**
 
 - **Prohibited commands:** You MUST NOT call `edit_file`, `write_file`, or any mutating bash command — no `git commit`, `git push`, `git checkout`, `git stash push/pop`, `git worktree remove/prune`, `git fetch`, `mv`, `rm`, file redirection, or package installs.
-- **Allowed tools:** `read_file`, `grep`, `glob`, `list_directory`, `memory_search`, `worktree` with `action: "list"` only (a dry-run report), the fixed read-only survey block below, `date -u`, and git queries (via `bash` or `git_read` when bash is unavailable). Under `git_read`, non-git shell commands (`cat`, `ls`, `stat`, `tail`) are not available — use `read_file`, `glob`, and `list_directory` instead. `memory_search` does not mutate anything and is the **only** way to reach the cross-session fact archive; do not strip it from this list.
+- **Allowed tools:** `read_file`, `grep`, `glob`, `list_directory`, `memory_search`, `worktree` with `action: "list"` only (a dry-run report), the fixed read-only survey block below, `date -u`, and git queries via `bash`. `memory_search` does not mutate anything and is the **only** way to reach the cross-session fact archive; do not strip it from this list.
 
 If the survey reveals a fix that's tempting to apply, **return it as a recommendation in the snapshot** — the orchestrator decides whether to act. Even if the invoking brief sounds prescriptive ("draft the edit", "apply the change"), this skill stops at the snapshot and the preamble artifact. The orchestrator dispatches a separate implementation step afterward.
 
@@ -35,12 +35,12 @@ Run the surveys below **directly using your own tools**. Do NOT dispatch any sub
 
 Use the same target for every query; if inaccessible, report unknown rather than substituting the session checkout. Include `git rev-parse --show-toplevel` and `git rev-parse --show-prefix`. With bash use `git --no-optional-locks` for status.
 
-Issue these commands. Combine them into one or two bash calls. When running under `git_read` instead of `bash`, adapt accordingly: `git_read` uses an argv allowlist, so use only the long-form flags shown here.
+Issue these commands. Combine them into one or two bash calls.
 - `git rev-parse --abbrev-ref HEAD` gives the current branch.
 - `git rev-parse HEAD` gives the HEAD SHA.
 - `git status --short --untracked-files=normal` lists uncommitted changes.
 - `git log --oneline --max-count=5` shows recent commit history.
-- `git stash list` shows stash state. Via `git_read`, use subcommand `stash` with no arguments; the tool forces `list`.
+- `git stash list` shows stash state.
 - `git rev-list --count HEAD..@{upstream}` and `git rev-list --count @{upstream}..HEAD` give upstream divergence (behind / ahead).
 
 Adapt what you surface to the domain:
@@ -144,7 +144,7 @@ except (OSError,sp.SubprocessError,KeyError,ValueError):
 PY
 ```
 
-If unavailable, blocked, truncated or unsuccessful, report `WORKTREE_SURVEY: unknown` with the reason. If the line says `CHANGED BETWEEN READS`, some worktrees were added, removed or modified (HEAD, branch or lock) during the survey. Copy the output as printed: it names those worktrees and leaves them out of the rows and totals. Its verdict is HOLD when a stable worktree is HOLD, otherwise `unknown`. Never claim CLEAR or completeness for the full set; recommend a fresh survey. With `git_read`, use `worktree` with no arguments (forced list) for context only. Never infer tiers or totals manually. If available, use `worktree` action `list` once for this repository; separately quote relevant AFK lifecycle warnings by path in notes, never change Git tiers.
+If unavailable, blocked, truncated or unsuccessful, report `WORKTREE_SURVEY: unknown` with the reason. If the line says `CHANGED BETWEEN READS`, some worktrees were added, removed or modified (HEAD, branch or lock) during the survey. Copy the output as printed: it names those worktrees and leaves them out of the rows and totals. Its verdict is HOLD when a stable worktree is HOLD, otherwise `unknown`. Never claim CLEAR or completeness for the full set; recommend a fresh survey. Never infer tiers or totals manually. If available, use `worktree` action `list` once for this repository; separately quote relevant AFK lifecycle warnings by path in notes, never change Git tiers.
 
 ### Infrastructure survey *(bash/glob/read_file)*
 

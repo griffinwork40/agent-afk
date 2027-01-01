@@ -37,7 +37,7 @@ function describeReason(err: SandboxUnavailableError): string {
 
 function describeRemedy(err: SandboxUnavailableError): string {
   const isolate = err.reason === 'not-installed'
-    ? 'To get isolation, install bubblewrap (e.g. sudo apt-get install bubblewrap) and restart afk.'
+    ? 'To get isolation, install bubblewrap (e.g. sudo apt-get install bubblewrap).'
     : 'To get isolation, run afk on macOS, or on Linux with bubblewrap installed.';
   return `${isolate} To refuse unsandboxed bash instead, set AFK_BASH_SANDBOX=read-only (it applies to every agent's bash).`;
 }

@@ -95,13 +95,27 @@ boundary with a real enforcement mechanism.
 
 ## 5. Known gaps
 
-**No OS-level bash sandbox.** The path/bash string filters are advisory.
-Claude Code uses `sandbox-exec` (macOS) or `bwrap` (Linux) to contain shell
-commands at the OS level; Codex CLI runs with network off by default and scoped
-workspace writes. agent-afk does neither — see
-`src/agent/tools/hooks/bash-restriction-hook.ts:20-22` and
-docs/decisions/0001-bash-tool-path-containment.md for the accepted rationale.
-The OS-sandbox work is tracked in #3845 (historically deferred as C4 in CHANGELOG.md).
+**The OS-level bash sandbox is partial.** It uses `sandbox-exec` on macOS and
+bubblewrap (`bwrap`) on Linux (`src/agent/tools/handlers/bash-sandbox.ts`).
+Windows, other platforms and Linux without bubblewrap have no sandbox.
+
+- **Writes only.** The sandbox restricts file writes. It does not restrict
+  reads or network access, so a sandboxed command can still read a credential
+  file and send it elsewhere.
+- **Ordinary bash is not sandboxed by default.** It is sandboxed only when
+  `AFK_BASH_SANDBOX` is `workspace-write` or `read-only` (`afk serve` sets
+  `workspace-write`). Otherwise only the advisory path/bash string filters
+  apply; see docs/decisions/0001-bash-tool-path-containment.md for the accepted
+  rationale.
+- **Read-only agents are sandboxed by default, where the host has a sandbox.**
+  Their bash always runs with file writes denied there. On a host without one
+  it runs in a degraded mode: **no filesystem isolation**, only command-level
+  checks that can miss writes, and a warning to the operator once per session.
+  Setting `AFK_BASH_SANDBOX` to `read-only` or `workspace-write` refuses those
+  commands instead. Any other sandbox failure, such as a broken bubblewrap
+  install, also refuses or fails the command; it is never retried unsandboxed.
+
+The OS-sandbox work is tracked in #3845.
 
 **Peer message sender identity is not authenticated.** Any process running as
 the same OS user can write an envelope with any sender ID. Trust rests entirely

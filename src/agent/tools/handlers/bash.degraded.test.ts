@@ -208,6 +208,38 @@ describe.each(HOSTS)('no sandbox on the host: %s', (_name, setup, why) => {
   });
 });
 
+describe('bubblewrap is installed while afk runs', () => {
+  beforeEach(() => { usePlatform('linux'); useBwrap('absent'); });
+  /** The binary appears on disk; the cached probe result is kept. */
+  const install = (works: boolean): void => {
+    _setBwrapExistsForTests((candidate) => candidate === '/usr/bin/bwrap');
+    mocks.execFileSync.mockReset().mockImplementation(() => {
+      if (!works) throw Object.assign(new Error('exec failed'), { code: 'EACCES' });
+      return '';
+    });
+  };
+
+  it('the next command uses it, and an absent binary is not executed again', async () => {
+    const handler = createBashHandler('default');
+    await run(handler);
+    const probes = mocks.execFileSync.mock.calls.length;
+    expect((await run(handler)).content).toContain('[sandbox unavailable]');
+    expect(mocks.execFileSync).toHaveBeenCalledTimes(probes);
+
+    install(true);
+    const result = await run(handler);
+    expect(spawned(2)[0]).toBe('/usr/bin/bwrap');
+    expect(result.content).toBe('out');
+  });
+
+  it('a broken install refuses the next command', async () => {
+    await run();
+    install(false);
+    await expect(run()).rejects.toThrow(/bubblewrap is installed at .*failed/);
+    expect(mocks.spawn).toHaveBeenCalledOnce();
+  });
+});
+
 describe('any other sandbox failure still refuses the command', () => {
   afterEach(() => { expect(warnings).toEqual([]); });
 
