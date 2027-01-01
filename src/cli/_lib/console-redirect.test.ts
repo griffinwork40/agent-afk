@@ -11,6 +11,11 @@ describe('installConsoleRedirect', () => {
   it('leaves no console method that still prints to stdout, and restores the originals', () => {
     const stdout = new PassThrough();
     const stderr = new PassThrough();
+    // Collected as it arrives: one read() after the fact returns a single chunk on some Node versions.
+    let out = '';
+    let err = '';
+    stdout.on('data', (data: Buffer) => { out += data.toString(); });
+    stderr.on('data', (data: Buffer) => { err += data.toString(); });
     const ordinary = new Console({ stdout, stderr });
     // `ordinary` calls its own log from table/group/count; route that through the
     // global, as the real global console does.
@@ -35,8 +40,7 @@ describe('installConsoleRedirect', () => {
       console.count('from count');
     } finally { release(); }
 
-    expect(stdout.read()).toBeNull();
-    const err = String(stderr.read());
+    expect(out).toBe('');
     for (const text of ['from log', 'from info', 'from debug', "from: 'dir'", 'from dirxml', 'table', 'from group', 'from count: 1']) {
       expect(err).toContain(text);
     }
