@@ -395,6 +395,9 @@ describe('forked child — long inter-round gap upgrades messages breakpoint to 
           // Round 1 is in flight: everything from here until round 2 is built
           // (stream + tool execution) counts toward the gap.
           clockOffsetMs += gapMs;
+          // 'definitely_not_a_real_tool' is intentionally not a registered tool:
+          // the mock never dispatches it — it is only used to produce a
+          // `tool_use` stream event so the loop executes a second round.
           return fromArray(makeToolUseStream('tu_gap', 'definitely_not_a_real_tool'));
         }
         return fromArray(makeTextStream('done'));
