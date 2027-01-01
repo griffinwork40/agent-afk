@@ -11,12 +11,19 @@ vi.mock('../../agent/tools/skill-bridge.js', async (importOriginal) => ({
   ensurePluginEntrypointsLoaded: vi.fn(async () => undefined),
 }));
 vi.mock('../../agent/trace/factory.js', () => ({ createDefaultTraceWriter: () => undefined }));
+const wired = vi.hoisted(() => ({ calls: [] as Array<Record<string, unknown>> }));
+vi.mock('../../agent/session/wire-executors.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../agent/session/wire-executors.js')>();
+  return { ...real, wireExecutors: (opts: Parameters<typeof real.wireExecutors>[0]) => { wired.calls.push(opts as never); return real.wireExecutors(opts); } };
+});
 vi.mock('./acp.session.mcp.js', () => ({ connectAcpMcp: async () => undefined }));
 
 import { __setAnthropicClientFactory } from '../../agent/providers/anthropic-direct/index.js';
 import { resetSlotBindings } from '../../agent/session/model-slots.js';
 import { useTmpAfkHome } from '../../agent/journal/__test-utils__/helpers.js';
 import { anthropicText, runTurn, uninstallWire } from '../../agent/session/__test-utils__/model-fallback-wire.js';
+import { applyManagerApiKeyFallback } from '../../agent/tools/child-credential.js';
+import { providerForModel } from '../../agent/providers/index.js';
 import { buildAcpSession, closeAcpSession } from './acp.session.js';
 
 useTmpAfkHome();
@@ -45,6 +52,19 @@ it.each([
   try { await runTurn(handle.session, 'synthetic prompt'); } finally { await closeAcpSession(handle); }
   expect(clients.length).toBeGreaterThan(0);
   for (const c of clients) expect({ baseURL: c['baseURL'], apiKey: c['apiKey'] }).toEqual(expected);
+});
+
+it('labels the key children may inherit with the model it was resolved for, not the default model', async () => {
+  vi.stubEnv('AFK_MODEL', MODEL);
+  vi.stubEnv('OPENAI_API_KEY', 'SYNTHETIC-OPENAI');
+  vi.stubEnv('AFK_LOCAL_BASE_URL', LOCAL);
+  await closeAcpSession(await buildAcpSession({ model: 'gpt-4o', maxTurns: 10, cwd: process.cwd() }));
+  const opts = wired.calls.at(-1)! as { apiKey?: string; managerParentModel: string };
+  expect(opts).toMatchObject({ apiKey: 'SYNTHETIC-OPENAI', managerParentModel: 'gpt-4o' });
+  // What a Claude child on the local endpoint then inherits:
+  expect(applyManagerApiKeyFallback({
+    childModel: MODEL, configApiKey: undefined, parentApiKey: opts.apiKey, parentProvider: providerForModel(opts.managerParentModel),
+  })).toBeUndefined();
 });
 
 it('refuses a slot whose key belongs to another provider than the pinned one', async () => {

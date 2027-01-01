@@ -11,7 +11,7 @@ import { MemoryStore, injectHotMemory, injectEpisodeRecall, injectProjectRecall 
 import { StateStore } from '../../agent/state/state-store.js';
 import { getStateDatabasePath } from '../../paths.js';
 import { createDefaultTraceWriter } from '../../agent/trace/factory.js';
-import { getModel, getDefaultSubagentModel } from '../shared-helpers.js';
+import { getDefaultSubagentModel } from '../shared-helpers.js';
 import { resolveSessionEndpoint } from '../session-endpoint.js';
 import type { AgentModelInput } from '../../agent/types.js';
 import type { AgentConfig } from '../../agent/types/config-types.js';
@@ -86,7 +86,9 @@ export async function buildAcpSession(opts: AcpSessionOptions): Promise<AcpSessi
       parentSession: deferredParent,
       ...endpoint,
       model,
-      managerParentModel: getModel(),
+      // `endpoint.apiKey` was resolved for `model`. Labelling it with the default
+      // model would hand, say, an OpenAI key to a Claude child.
+      managerParentModel: model,
       defaultSubagentModel: getDefaultSubagentModel(model),
       cwd,
       nestedCwd: cwd,
