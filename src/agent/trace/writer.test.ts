@@ -159,6 +159,7 @@ describe('NdjsonTraceWriter', () => {
       kind: 'budget',
       payload: {
         kind: 'monetary',
+        subKind: 'stop',
         runningCostUsd: 0.5,
         maxBudgetUsd: 1.0,
         lastTurnCostUsd: 0.1,
