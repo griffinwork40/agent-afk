@@ -31,6 +31,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > bash -c 'npm pu
     "injectContext": "This command was blocked by the release-boundary hook because it crosses an externally-irreversible publish or deploy boundary. Once a package is published, a container pushed, a release cut, or infrastructure applied, the external state change cannot be undone by the agent. Verify that all living artifacts (changelog, version, generated docs, lock files) are up-to-date before proceeding, and ask the operator to confirm publication.",
     "reason": "release-boundary: blocked [npm-publish] — publishes a package to the npm registry, externally irreversible once consumed by dependents; verify changelog, version, and generated docs are current before publishing.",
     "riskCategory": "release-boundary",
+    "ruleId": "release-boundary.npm-publish",
   },
   "releaseIds": [
     "npm-publish",
@@ -80,6 +81,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > cargo --locked 
     "injectContext": "This command was blocked by the release-boundary hook because it crosses an externally-irreversible publish or deploy boundary. Once a package is published, a container pushed, a release cut, or infrastructure applied, the external state change cannot be undone by the agent. Verify that all living artifacts (changelog, version, generated docs, lock files) are up-to-date before proceeding, and ask the operator to confirm publication.",
     "reason": "release-boundary: blocked [cargo-publish] — publishes a crate to crates.io, externally irreversible (crates.io does not allow un-publishing); verify Cargo.toml version and changelog.",
     "riskCategory": "release-boundary",
+    "ruleId": "release-boundary.cargo-publish",
   },
   "releaseIds": [
     "cargo-publish",
@@ -105,6 +107,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > cargo publish 1
     "injectContext": "This command was blocked by the release-boundary hook because it crosses an externally-irreversible publish or deploy boundary. Once a package is published, a container pushed, a release cut, or infrastructure applied, the external state change cannot be undone by the agent. Verify that all living artifacts (changelog, version, generated docs, lock files) are up-to-date before proceeding, and ask the operator to confirm publication.",
     "reason": "release-boundary: blocked [cargo-publish] — publishes a crate to crates.io, externally irreversible (crates.io does not allow un-publishing); verify Cargo.toml version and changelog.",
     "riskCategory": "release-boundary",
+    "ruleId": "release-boundary.cargo-publish",
   },
   "releaseIds": [
     "cargo-publish",
@@ -166,6 +169,7 @@ EOF 1`] = `
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-reset-hard] — discards all uncommitted changes irrecoverably; commit the specific changed paths to a rescue branch ("git switch -c rescue-<name>", "git add <paths>", "git commit"), then switch to the target ref with "git switch -C <branch> <ref>" (which refuses when local changes exist, unlike reset --hard). This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-reset-hard",
   },
   "destructiveIds": [
     "git-reset-hard",
@@ -178,6 +182,7 @@ EOF 1`] = `
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-reset-hard] — discards all uncommitted changes irrecoverably; commit the specific changed paths to a rescue branch ("git switch -c rescue-<name>", "git add <paths>", "git commit"), then switch to the target ref with "git switch -C <branch> <ref>" (which refuses when local changes exist, unlike reset --hard). This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-reset-hard",
   },
   "release": {},
   "releaseIds": [],
@@ -190,6 +195,7 @@ EOF 1`] = `
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-reset-hard] — discards all uncommitted changes irrecoverably; commit the specific changed paths to a rescue branch ("git switch -c rescue-<name>", "git add <paths>", "git commit"), then switch to the target ref with "git switch -C <branch> <ref>" (which refuses when local changes exist, unlike reset --hard). This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-reset-hard",
   },
 }
 `;
@@ -275,6 +281,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > command git res
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-reset-hard] — discards all uncommitted changes irrecoverably; commit the specific changed paths to a rescue branch ("git switch -c rescue-<name>", "git add <paths>", "git commit"), then switch to the target ref with "git switch -C <branch> <ref>" (which refuses when local changes exist, unlike reset --hard). This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-reset-hard",
   },
   "destructiveIds": [
     "git-reset-hard",
@@ -287,6 +294,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > command git res
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-reset-hard] — discards all uncommitted changes irrecoverably; commit the specific changed paths to a rescue branch ("git switch -c rescue-<name>", "git add <paths>", "git commit"), then switch to the target ref with "git switch -C <branch> <ref>" (which refuses when local changes exist, unlike reset --hard). This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-reset-hard",
   },
   "release": {},
   "releaseIds": [],
@@ -299,6 +307,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > command git res
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-reset-hard] — discards all uncommitted changes irrecoverably; commit the specific changed paths to a rescue branch ("git switch -c rescue-<name>", "git add <paths>", "git commit"), then switch to the target ref with "git switch -C <branch> <ref>" (which refuses when local changes exist, unlike reset --hard). This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-reset-hard",
   },
 }
 `;
@@ -529,6 +538,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > dd if=image of=
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [dd-to-device] — writing directly to a block device is irrecoverable; verify the target path is a file, not a device node.",
+    "ruleId": "safe-destruct.dd-to-device",
   },
   "destructiveIds": [
     "dd-to-device",
@@ -541,6 +551,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > dd if=image of=
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [dd-to-device] — writing directly to a block device is irrecoverable; verify the target path is a file, not a device node.",
+    "ruleId": "safe-destruct.dd-to-device",
   },
   "release": {},
   "releaseIds": [],
@@ -553,6 +564,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > dd if=image of=
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [dd-to-device] — writing directly to a block device is irrecoverable; verify the target path is a file, not a device node.",
+    "ruleId": "safe-destruct.dd-to-device",
   },
 }
 `;
@@ -570,6 +582,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > docker image pu
     "injectContext": "This command was blocked by the release-boundary hook because it crosses an externally-irreversible publish or deploy boundary. Once a package is published, a container pushed, a release cut, or infrastructure applied, the external state change cannot be undone by the agent. Verify that all living artifacts (changelog, version, generated docs, lock files) are up-to-date before proceeding, and ask the operator to confirm publication.",
     "reason": "release-boundary: blocked [docker-push] — pushes a container image to a registry, externally irreversible once pulled by consumers; verify image tag and contents.",
     "riskCategory": "release-boundary",
+    "ruleId": "release-boundary.docker-push",
   },
   "releaseIds": [
     "docker-push",
@@ -595,6 +608,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > docker push ima
     "injectContext": "This command was blocked by the release-boundary hook because it crosses an externally-irreversible publish or deploy boundary. Once a package is published, a container pushed, a release cut, or infrastructure applied, the external state change cannot be undone by the agent. Verify that all living artifacts (changelog, version, generated docs, lock files) are up-to-date before proceeding, and ask the operator to confirm publication.",
     "reason": "release-boundary: blocked [docker-push] — pushes a container image to a registry, externally irreversible once pulled by consumers; verify image tag and contents.",
     "riskCategory": "release-boundary",
+    "ruleId": "release-boundary.docker-push",
   },
   "releaseIds": [
     "docker-push",
@@ -673,6 +687,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > echo "$(git res
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-reset-hard] — discards all uncommitted changes irrecoverably; commit the specific changed paths to a rescue branch ("git switch -c rescue-<name>", "git add <paths>", "git commit"), then switch to the target ref with "git switch -C <branch> <ref>" (which refuses when local changes exist, unlike reset --hard). This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-reset-hard",
   },
   "destructiveIds": [
     "git-reset-hard",
@@ -685,6 +700,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > echo "$(git res
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-reset-hard] — discards all uncommitted changes irrecoverably; commit the specific changed paths to a rescue branch ("git switch -c rescue-<name>", "git add <paths>", "git commit"), then switch to the target ref with "git switch -C <branch> <ref>" (which refuses when local changes exist, unlike reset --hard). This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-reset-hard",
   },
   "release": {},
   "releaseIds": [],
@@ -697,6 +713,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > echo "$(git res
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-reset-hard] — discards all uncommitted changes irrecoverably; commit the specific changed paths to a rescue branch ("git switch -c rescue-<name>", "git add <paths>", "git commit"), then switch to the target ref with "git switch -C <branch> <ref>" (which refuses when local changes exist, unlike reset --hard). This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-reset-hard",
   },
 }
 `;
@@ -726,6 +743,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > echo \`git push
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-push-force] — rewrites remote history, permanently destructive for all branch consumers; push a new branch instead ("git push origin HEAD:refs/heads/<new-branch>") and open a replacement PR that links the old one, or use "--force-with-lease" only after coordinating with collaborators. This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-push-force",
   },
   "destructiveIds": [
     "git-push-force",
@@ -738,6 +756,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > echo \`git push
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-push-force] — rewrites remote history, permanently destructive for all branch consumers; push a new branch instead ("git push origin HEAD:refs/heads/<new-branch>") and open a replacement PR that links the old one, or use "--force-with-lease" only after coordinating with collaborators. This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-push-force",
   },
   "release": {},
   "releaseIds": [],
@@ -750,6 +769,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > echo \`git push
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-push-force] — rewrites remote history, permanently destructive for all branch consumers; push a new branch instead ("git push origin HEAD:refs/heads/<new-branch>") and open a replacement PR that links the old one, or use "--force-with-lease" only after coordinating with collaborators. This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-push-force",
   },
 }
 `;
@@ -760,6 +780,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > echo boot > /de
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [redirect-to-block-device] — shell redirect to a block device overwrites raw sectors irrecoverably; redirect to a file path instead.",
+    "ruleId": "safe-destruct.redirect-to-block-device",
   },
   "destructiveIds": [
     "redirect-to-block-device",
@@ -772,6 +793,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > echo boot > /de
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [redirect-to-block-device] — shell redirect to a block device overwrites raw sectors irrecoverably; redirect to a file path instead.",
+    "ruleId": "safe-destruct.redirect-to-block-device",
   },
   "release": {},
   "releaseIds": [],
@@ -784,6 +806,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > echo boot > /de
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [redirect-to-block-device] — shell redirect to a block device overwrites raw sectors irrecoverably; redirect to a file path instead.",
+    "ruleId": "safe-destruct.redirect-to-block-device",
   },
 }
 `;
@@ -1003,6 +1026,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > gem push app.ge
     "injectContext": "This command was blocked by the release-boundary hook because it crosses an externally-irreversible publish or deploy boundary. Once a package is published, a container pushed, a release cut, or infrastructure applied, the external state change cannot be undone by the agent. Verify that all living artifacts (changelog, version, generated docs, lock files) are up-to-date before proceeding, and ask the operator to confirm publication.",
     "reason": "release-boundary: blocked [gem-push] — pushes a gem to RubyGems, externally irreversible once consumed; verify gemspec version and changelog.",
     "riskCategory": "release-boundary",
+    "ruleId": "release-boundary.gem-push",
   },
   "releaseIds": [
     "gem-push",
@@ -1066,6 +1090,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > gh release crea
     "injectContext": "This command was blocked by the release-boundary hook because it crosses an externally-irreversible publish or deploy boundary. Once a package is published, a container pushed, a release cut, or infrastructure applied, the external state change cannot be undone by the agent. Verify that all living artifacts (changelog, version, generated docs, lock files) are up-to-date before proceeding, and ask the operator to confirm publication.",
     "reason": "release-boundary: blocked [gh-release-create] — creates a GitHub release, externally visible and triggering downstream workflows; verify release notes and tag.",
     "riskCategory": "release-boundary",
+    "ruleId": "release-boundary.gh-release-create",
   },
   "releaseIds": [
     "gh-release-create",
@@ -1084,6 +1109,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git --no-pager 
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-stash-mutating] — the stash stack (refs/stash) is shared by every worktree of this repo; a push/pop/apply/drop/clear inside a linked worktree can silently consume or corrupt stashes from other worktrees or the main checkout (incident 2026-10-21). Instead: save changes with \`git diff > <file-in-worktree>\` and restore with \`git apply <file>\`, or commit to a rescue branch (\`git switch -c rescue-<name> && git add <paths> && git commit\`). \`git stash list\`, \`git stash show\`, and \`git stash create\` are still fine; \`git stash store\` and \`git stash branch\` are blocked because both mutate refs/stash. This block is deliberate: do not reach the same effect via bash, python, or a script. If a stash operation is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-stash-mutating",
   },
   "destructiveIds": [
     "git-stash-mutating",
@@ -1096,6 +1122,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git --no-pager 
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-stash-mutating] — the stash stack (refs/stash) is shared by every worktree of this repo; a push/pop/apply/drop/clear inside a linked worktree can silently consume or corrupt stashes from other worktrees or the main checkout (incident 2026-10-21). Instead: save changes with \`git diff > <file-in-worktree>\` and restore with \`git apply <file>\`, or commit to a rescue branch (\`git switch -c rescue-<name> && git add <paths> && git commit\`). \`git stash list\`, \`git stash show\`, and \`git stash create\` are still fine; \`git stash store\` and \`git stash branch\` are blocked because both mutate refs/stash. This block is deliberate: do not reach the same effect via bash, python, or a script. If a stash operation is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-stash-mutating",
   },
   "release": {},
   "releaseIds": [],
@@ -1116,6 +1143,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git -C repo res
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-reset-hard] — discards all uncommitted changes irrecoverably; commit the specific changed paths to a rescue branch ("git switch -c rescue-<name>", "git add <paths>", "git commit"), then switch to the target ref with "git switch -C <branch> <ref>" (which refuses when local changes exist, unlike reset --hard). This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-reset-hard",
   },
   "destructiveIds": [
     "git-reset-hard",
@@ -1128,6 +1156,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git -C repo res
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-reset-hard] — discards all uncommitted changes irrecoverably; commit the specific changed paths to a rescue branch ("git switch -c rescue-<name>", "git add <paths>", "git commit"), then switch to the target ref with "git switch -C <branch> <ref>" (which refuses when local changes exist, unlike reset --hard). This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-reset-hard",
   },
   "release": {},
   "releaseIds": [],
@@ -1139,6 +1168,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git -C repo res
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-reset-hard] — discards all uncommitted changes irrecoverably; commit the specific changed paths to a rescue branch ("git switch -c rescue-<name>", "git add <paths>", "git commit"), then switch to the target ref with "git switch -C <branch> <ref>" (which refuses when local changes exist, unlike reset --hard). This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-reset-hard",
   },
 }
 `;
@@ -1198,6 +1228,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git clean --for
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-clean-force] — deletes untracked files irrecoverably; use "git clean -n" (dry-run) to preview, then move files to a quarantine directory inside the workspace (e.g. ".afk/quarantine/") and report the exact list to the operator instead of deleting. This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-clean-force",
   },
   "destructiveIds": [
     "git-clean-force",
@@ -1210,6 +1241,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git clean --for
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-clean-force] — deletes untracked files irrecoverably; use "git clean -n" (dry-run) to preview, then move files to a quarantine directory inside the workspace (e.g. ".afk/quarantine/") and report the exact list to the operator instead of deleting. This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-clean-force",
   },
   "release": {},
   "releaseIds": [],
@@ -1221,6 +1253,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git clean --for
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-clean-force] — deletes untracked files irrecoverably; use "git clean -n" (dry-run) to preview, then move files to a quarantine directory inside the workspace (e.g. ".afk/quarantine/") and report the exact list to the operator instead of deleting. This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-clean-force",
   },
 }
 `;
@@ -1231,6 +1264,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git clean -fd 1
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-clean-force] — deletes untracked files irrecoverably; use "git clean -n" (dry-run) to preview, then move files to a quarantine directory inside the workspace (e.g. ".afk/quarantine/") and report the exact list to the operator instead of deleting. This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-clean-force",
   },
   "destructiveIds": [
     "git-clean-force",
@@ -1243,6 +1277,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git clean -fd 1
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-clean-force] — deletes untracked files irrecoverably; use "git clean -n" (dry-run) to preview, then move files to a quarantine directory inside the workspace (e.g. ".afk/quarantine/") and report the exact list to the operator instead of deleting. This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-clean-force",
   },
   "release": {},
   "releaseIds": [],
@@ -1254,6 +1289,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git clean -fd 1
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-clean-force] — deletes untracked files irrecoverably; use "git clean -n" (dry-run) to preview, then move files to a quarantine directory inside the workspace (e.g. ".afk/quarantine/") and report the exact list to the operator instead of deleting. This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-clean-force",
   },
 }
 `;
@@ -1295,6 +1331,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git commit -m "
     "injectContext": "This command was blocked by the release-boundary hook because it crosses an externally-irreversible publish or deploy boundary. Once a package is published, a container pushed, a release cut, or infrastructure applied, the external state change cannot be undone by the agent. Verify that all living artifacts (changelog, version, generated docs, lock files) are up-to-date before proceeding, and ask the operator to confirm publication.",
     "reason": "release-boundary: blocked [npm-publish] — publishes a package to the npm registry, externally irreversible once consumed by dependents; verify changelog, version, and generated docs are current before publishing.",
     "riskCategory": "release-boundary",
+    "ruleId": "release-boundary.npm-publish",
   },
   "releaseIds": [
     "npm-publish",
@@ -1506,6 +1543,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git push --forc
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-push-force] — rewrites remote history, permanently destructive for all branch consumers; push a new branch instead ("git push origin HEAD:refs/heads/<new-branch>") and open a replacement PR that links the old one, or use "--force-with-lease" only after coordinating with collaborators. This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-push-force",
   },
   "destructiveIds": [
     "git-push-force",
@@ -1518,6 +1556,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git push --forc
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-push-force] — rewrites remote history, permanently destructive for all branch consumers; push a new branch instead ("git push origin HEAD:refs/heads/<new-branch>") and open a replacement PR that links the old one, or use "--force-with-lease" only after coordinating with collaborators. This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-push-force",
   },
   "release": {},
   "releaseIds": [],
@@ -1530,6 +1569,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git push --forc
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-push-force] — rewrites remote history, permanently destructive for all branch consumers; push a new branch instead ("git push origin HEAD:refs/heads/<new-branch>") and open a replacement PR that links the old one, or use "--force-with-lease" only after coordinating with collaborators. This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-push-force",
   },
 }
 `;
@@ -1612,6 +1652,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git push -f 1`]
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-push-force] — rewrites remote history, permanently destructive for all branch consumers; push a new branch instead ("git push origin HEAD:refs/heads/<new-branch>") and open a replacement PR that links the old one, or use "--force-with-lease" only after coordinating with collaborators. This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-push-force",
   },
   "destructiveIds": [
     "git-push-force",
@@ -1624,6 +1665,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git push -f 1`]
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-push-force] — rewrites remote history, permanently destructive for all branch consumers; push a new branch instead ("git push origin HEAD:refs/heads/<new-branch>") and open a replacement PR that links the old one, or use "--force-with-lease" only after coordinating with collaborators. This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-push-force",
   },
   "release": {},
   "releaseIds": [],
@@ -1636,6 +1678,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git push -f 1`]
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-push-force] — rewrites remote history, permanently destructive for all branch consumers; push a new branch instead ("git push origin HEAD:refs/heads/<new-branch>") and open a replacement PR that links the old one, or use "--force-with-lease" only after coordinating with collaborators. This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-push-force",
   },
 }
 `;
@@ -1666,6 +1709,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git reset --har
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-reset-hard] — discards all uncommitted changes irrecoverably; commit the specific changed paths to a rescue branch ("git switch -c rescue-<name>", "git add <paths>", "git commit"), then switch to the target ref with "git switch -C <branch> <ref>" (which refuses when local changes exist, unlike reset --hard). This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-reset-hard",
   },
   "destructiveIds": [
     "git-reset-hard",
@@ -1678,6 +1722,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git reset --har
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-reset-hard] — discards all uncommitted changes irrecoverably; commit the specific changed paths to a rescue branch ("git switch -c rescue-<name>", "git add <paths>", "git commit"), then switch to the target ref with "git switch -C <branch> <ref>" (which refuses when local changes exist, unlike reset --hard). This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-reset-hard",
   },
   "release": {},
   "releaseIds": [],
@@ -1690,6 +1735,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git reset --har
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-reset-hard] — discards all uncommitted changes irrecoverably; commit the specific changed paths to a rescue branch ("git switch -c rescue-<name>", "git add <paths>", "git commit"), then switch to the target ref with "git switch -C <branch> <ref>" (which refuses when local changes exist, unlike reset --hard). This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-reset-hard",
   },
 }
 `;
@@ -1700,6 +1746,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git stash 1`] =
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-stash-mutating] — the stash stack (refs/stash) is shared by every worktree of this repo; a push/pop/apply/drop/clear inside a linked worktree can silently consume or corrupt stashes from other worktrees or the main checkout (incident 2026-10-21). Instead: save changes with \`git diff > <file-in-worktree>\` and restore with \`git apply <file>\`, or commit to a rescue branch (\`git switch -c rescue-<name> && git add <paths> && git commit\`). \`git stash list\`, \`git stash show\`, and \`git stash create\` are still fine; \`git stash store\` and \`git stash branch\` are blocked because both mutate refs/stash. This block is deliberate: do not reach the same effect via bash, python, or a script. If a stash operation is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-stash-mutating",
   },
   "destructiveIds": [
     "git-stash-mutating",
@@ -1712,6 +1759,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git stash 1`] =
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-stash-mutating] — the stash stack (refs/stash) is shared by every worktree of this repo; a push/pop/apply/drop/clear inside a linked worktree can silently consume or corrupt stashes from other worktrees or the main checkout (incident 2026-10-21). Instead: save changes with \`git diff > <file-in-worktree>\` and restore with \`git apply <file>\`, or commit to a rescue branch (\`git switch -c rescue-<name> && git add <paths> && git commit\`). \`git stash list\`, \`git stash show\`, and \`git stash create\` are still fine; \`git stash store\` and \`git stash branch\` are blocked because both mutate refs/stash. This block is deliberate: do not reach the same effect via bash, python, or a script. If a stash operation is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-stash-mutating",
   },
   "release": {},
   "releaseIds": [],
@@ -1732,6 +1780,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git stash branc
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-stash-mutating] — the stash stack (refs/stash) is shared by every worktree of this repo; a push/pop/apply/drop/clear inside a linked worktree can silently consume or corrupt stashes from other worktrees or the main checkout (incident 2026-10-21). Instead: save changes with \`git diff > <file-in-worktree>\` and restore with \`git apply <file>\`, or commit to a rescue branch (\`git switch -c rescue-<name> && git add <paths> && git commit\`). \`git stash list\`, \`git stash show\`, and \`git stash create\` are still fine; \`git stash store\` and \`git stash branch\` are blocked because both mutate refs/stash. This block is deliberate: do not reach the same effect via bash, python, or a script. If a stash operation is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-stash-mutating",
   },
   "destructiveIds": [
     "git-stash-mutating",
@@ -1744,6 +1793,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git stash branc
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-stash-mutating] — the stash stack (refs/stash) is shared by every worktree of this repo; a push/pop/apply/drop/clear inside a linked worktree can silently consume or corrupt stashes from other worktrees or the main checkout (incident 2026-10-21). Instead: save changes with \`git diff > <file-in-worktree>\` and restore with \`git apply <file>\`, or commit to a rescue branch (\`git switch -c rescue-<name> && git add <paths> && git commit\`). \`git stash list\`, \`git stash show\`, and \`git stash create\` are still fine; \`git stash store\` and \`git stash branch\` are blocked because both mutate refs/stash. This block is deliberate: do not reach the same effect via bash, python, or a script. If a stash operation is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-stash-mutating",
   },
   "release": {},
   "releaseIds": [],
@@ -1801,6 +1851,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git stash pop 1
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-stash-mutating] — the stash stack (refs/stash) is shared by every worktree of this repo; a push/pop/apply/drop/clear inside a linked worktree can silently consume or corrupt stashes from other worktrees or the main checkout (incident 2026-10-21). Instead: save changes with \`git diff > <file-in-worktree>\` and restore with \`git apply <file>\`, or commit to a rescue branch (\`git switch -c rescue-<name> && git add <paths> && git commit\`). \`git stash list\`, \`git stash show\`, and \`git stash create\` are still fine; \`git stash store\` and \`git stash branch\` are blocked because both mutate refs/stash. This block is deliberate: do not reach the same effect via bash, python, or a script. If a stash operation is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-stash-mutating",
   },
   "destructiveIds": [
     "git-stash-mutating",
@@ -1813,6 +1864,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git stash pop 1
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-stash-mutating] — the stash stack (refs/stash) is shared by every worktree of this repo; a push/pop/apply/drop/clear inside a linked worktree can silently consume or corrupt stashes from other worktrees or the main checkout (incident 2026-10-21). Instead: save changes with \`git diff > <file-in-worktree>\` and restore with \`git apply <file>\`, or commit to a rescue branch (\`git switch -c rescue-<name> && git add <paths> && git commit\`). \`git stash list\`, \`git stash show\`, and \`git stash create\` are still fine; \`git stash store\` and \`git stash branch\` are blocked because both mutate refs/stash. This block is deliberate: do not reach the same effect via bash, python, or a script. If a stash operation is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-stash-mutating",
   },
   "release": {},
   "releaseIds": [],
@@ -1833,6 +1885,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git stash push 
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-stash-mutating] — the stash stack (refs/stash) is shared by every worktree of this repo; a push/pop/apply/drop/clear inside a linked worktree can silently consume or corrupt stashes from other worktrees or the main checkout (incident 2026-10-21). Instead: save changes with \`git diff > <file-in-worktree>\` and restore with \`git apply <file>\`, or commit to a rescue branch (\`git switch -c rescue-<name> && git add <paths> && git commit\`). \`git stash list\`, \`git stash show\`, and \`git stash create\` are still fine; \`git stash store\` and \`git stash branch\` are blocked because both mutate refs/stash. This block is deliberate: do not reach the same effect via bash, python, or a script. If a stash operation is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-stash-mutating",
   },
   "destructiveIds": [
     "git-stash-mutating",
@@ -1845,6 +1898,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git stash push 
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-stash-mutating] — the stash stack (refs/stash) is shared by every worktree of this repo; a push/pop/apply/drop/clear inside a linked worktree can silently consume or corrupt stashes from other worktrees or the main checkout (incident 2026-10-21). Instead: save changes with \`git diff > <file-in-worktree>\` and restore with \`git apply <file>\`, or commit to a rescue branch (\`git switch -c rescue-<name> && git add <paths> && git commit\`). \`git stash list\`, \`git stash show\`, and \`git stash create\` are still fine; \`git stash store\` and \`git stash branch\` are blocked because both mutate refs/stash. This block is deliberate: do not reach the same effect via bash, python, or a script. If a stash operation is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-stash-mutating",
   },
   "release": {},
   "releaseIds": [],
@@ -1883,6 +1937,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git stash store
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-stash-mutating] — the stash stack (refs/stash) is shared by every worktree of this repo; a push/pop/apply/drop/clear inside a linked worktree can silently consume or corrupt stashes from other worktrees or the main checkout (incident 2026-10-21). Instead: save changes with \`git diff > <file-in-worktree>\` and restore with \`git apply <file>\`, or commit to a rescue branch (\`git switch -c rescue-<name> && git add <paths> && git commit\`). \`git stash list\`, \`git stash show\`, and \`git stash create\` are still fine; \`git stash store\` and \`git stash branch\` are blocked because both mutate refs/stash. This block is deliberate: do not reach the same effect via bash, python, or a script. If a stash operation is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-stash-mutating",
   },
   "destructiveIds": [
     "git-stash-mutating",
@@ -1895,6 +1950,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > git stash store
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-stash-mutating] — the stash stack (refs/stash) is shared by every worktree of this repo; a push/pop/apply/drop/clear inside a linked worktree can silently consume or corrupt stashes from other worktrees or the main checkout (incident 2026-10-21). Instead: save changes with \`git diff > <file-in-worktree>\` and restore with \`git apply <file>\`, or commit to a rescue branch (\`git switch -c rescue-<name> && git add <paths> && git commit\`). \`git stash list\`, \`git stash show\`, and \`git stash create\` are still fine; \`git stash store\` and \`git stash branch\` are blocked because both mutate refs/stash. This block is deliberate: do not reach the same effect via bash, python, or a script. If a stash operation is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-stash-mutating",
   },
   "release": {},
   "releaseIds": [],
@@ -2007,6 +2063,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > kubectl apply -
     "injectContext": "This command was blocked by the release-boundary hook because it crosses an externally-irreversible publish or deploy boundary. Once a package is published, a container pushed, a release cut, or infrastructure applied, the external state change cannot be undone by the agent. Verify that all living artifacts (changelog, version, generated docs, lock files) are up-to-date before proceeding, and ask the operator to confirm publication.",
     "reason": "release-boundary: blocked [kubectl-apply] — applies resources to a live Kubernetes cluster, externally irreversible for stateful workloads; verify manifests and target namespace.",
     "riskCategory": "release-boundary",
+    "ruleId": "release-boundary.kubectl-apply",
   },
   "releaseIds": [
     "kubectl-apply",
@@ -2054,6 +2111,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > launchctl boots
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [launchctl-service-register] — installs a persistent launchd service that survives reboots and session boundaries; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.launchctl-service-register",
   },
   "destructiveIds": [
     "launchctl-service-register",
@@ -2065,6 +2123,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > launchctl boots
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [launchctl-service-register] — installs a persistent launchd service that survives reboots and session boundaries; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.launchctl-service-register",
   },
   "release": {},
   "releaseIds": [],
@@ -2077,6 +2136,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > launchctl boots
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [launchctl-service-register] — installs a persistent launchd service that survives reboots and session boundaries; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.launchctl-service-register",
   },
 }
 `;
@@ -2087,6 +2147,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > launchctl enabl
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [launchctl-service-register] — installs a persistent launchd service that survives reboots and session boundaries; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.launchctl-service-register",
   },
   "destructiveIds": [
     "launchctl-service-register",
@@ -2098,6 +2159,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > launchctl enabl
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [launchctl-service-register] — installs a persistent launchd service that survives reboots and session boundaries; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.launchctl-service-register",
   },
   "release": {},
   "releaseIds": [],
@@ -2110,6 +2172,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > launchctl enabl
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [launchctl-service-register] — installs a persistent launchd service that survives reboots and session boundaries; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.launchctl-service-register",
   },
 }
 `;
@@ -2120,6 +2183,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > launchctl kicks
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [launchctl-service-register] — installs a persistent launchd service that survives reboots and session boundaries; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.launchctl-service-register",
   },
   "destructiveIds": [
     "launchctl-service-register",
@@ -2131,6 +2195,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > launchctl kicks
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [launchctl-service-register] — installs a persistent launchd service that survives reboots and session boundaries; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.launchctl-service-register",
   },
   "release": {},
   "releaseIds": [],
@@ -2143,6 +2208,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > launchctl kicks
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [launchctl-service-register] — installs a persistent launchd service that survives reboots and session boundaries; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.launchctl-service-register",
   },
 }
 `;
@@ -2153,6 +2219,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > launchctl load 
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [launchctl-service-register] — installs a persistent launchd service that survives reboots and session boundaries; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.launchctl-service-register",
   },
   "destructiveIds": [
     "launchctl-service-register",
@@ -2164,6 +2231,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > launchctl load 
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [launchctl-service-register] — installs a persistent launchd service that survives reboots and session boundaries; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.launchctl-service-register",
   },
   "release": {},
   "releaseIds": [],
@@ -2176,6 +2244,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > launchctl load 
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [launchctl-service-register] — installs a persistent launchd service that survives reboots and session boundaries; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.launchctl-service-register",
   },
 }
 `;
@@ -2186,6 +2255,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > launchctl start
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [launchctl-service-register] — installs a persistent launchd service that survives reboots and session boundaries; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.launchctl-service-register",
   },
   "destructiveIds": [
     "launchctl-service-register",
@@ -2197,6 +2267,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > launchctl start
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [launchctl-service-register] — installs a persistent launchd service that survives reboots and session boundaries; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.launchctl-service-register",
   },
   "release": {},
   "releaseIds": [],
@@ -2209,6 +2280,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > launchctl start
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [launchctl-service-register] — installs a persistent launchd service that survives reboots and session boundaries; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.launchctl-service-register",
   },
 }
 `;
@@ -2219,6 +2291,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > launchctl submi
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [launchctl-service-register] — installs a persistent launchd service that survives reboots and session boundaries; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.launchctl-service-register",
   },
   "destructiveIds": [
     "launchctl-service-register",
@@ -2230,6 +2303,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > launchctl submi
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [launchctl-service-register] — installs a persistent launchd service that survives reboots and session boundaries; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.launchctl-service-register",
   },
   "release": {},
   "releaseIds": [],
@@ -2242,6 +2316,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > launchctl submi
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [launchctl-service-register] — installs a persistent launchd service that survives reboots and session boundaries; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.launchctl-service-register",
   },
 }
 `;
@@ -2306,6 +2381,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > mkfs.ext4 /dev/
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [mkfs] — formats a filesystem, irrecoverably destroying all data on the target device; confirm the device path. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.mkfs",
   },
   "destructiveIds": [
     "mkfs",
@@ -2317,6 +2393,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > mkfs.ext4 /dev/
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [mkfs] — formats a filesystem, irrecoverably destroying all data on the target device; confirm the device path. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.mkfs",
   },
   "release": {},
   "releaseIds": [],
@@ -2329,6 +2406,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > mkfs.ext4 /dev/
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [mkfs] — formats a filesystem, irrecoverably destroying all data on the target device; confirm the device path. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.mkfs",
   },
 }
 `;
@@ -2339,6 +2417,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > mysql -e 'TRUNC
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [sql-drop-truncate] — DDL destructor removes schema objects or all rows without a transaction rollback path; back up or use a migration with a down step. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.sql-drop-truncate",
   },
   "destructiveIds": [
     "sql-drop-truncate",
@@ -2350,6 +2429,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > mysql -e 'TRUNC
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [sql-drop-truncate] — DDL destructor removes schema objects or all rows without a transaction rollback path; back up or use a migration with a down step. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.sql-drop-truncate",
   },
   "release": {},
   "releaseIds": [],
@@ -2361,6 +2441,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > mysql -e 'TRUNC
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [sql-drop-truncate] — DDL destructor removes schema objects or all rows without a transaction rollback path; back up or use a migration with a down step. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.sql-drop-truncate",
   },
 }
 `;
@@ -2426,6 +2507,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > npm publish --d
     "injectContext": "This command was blocked by the release-boundary hook because it crosses an externally-irreversible publish or deploy boundary. Once a package is published, a container pushed, a release cut, or infrastructure applied, the external state change cannot be undone by the agent. Verify that all living artifacts (changelog, version, generated docs, lock files) are up-to-date before proceeding, and ask the operator to confirm publication.",
     "reason": "release-boundary: blocked [npm-publish] — publishes a package to the npm registry, externally irreversible once consumed by dependents; verify changelog, version, and generated docs are current before publishing.",
     "riskCategory": "release-boundary",
+    "ruleId": "release-boundary.npm-publish",
   },
   "releaseIds": [
     "npm-publish",
@@ -2452,6 +2534,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > npm publish 1`]
     "injectContext": "This command was blocked by the release-boundary hook because it crosses an externally-irreversible publish or deploy boundary. Once a package is published, a container pushed, a release cut, or infrastructure applied, the external state change cannot be undone by the agent. Verify that all living artifacts (changelog, version, generated docs, lock files) are up-to-date before proceeding, and ask the operator to confirm publication.",
     "reason": "release-boundary: blocked [npm-publish] — publishes a package to the npm registry, externally irreversible once consumed by dependents; verify changelog, version, and generated docs are current before publishing.",
     "riskCategory": "release-boundary",
+    "ruleId": "release-boundary.npm-publish",
   },
   "releaseIds": [
     "npm-publish",
@@ -2477,6 +2560,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > pnpm publish 1`
     "injectContext": "This command was blocked by the release-boundary hook because it crosses an externally-irreversible publish or deploy boundary. Once a package is published, a container pushed, a release cut, or infrastructure applied, the external state change cannot be undone by the agent. Verify that all living artifacts (changelog, version, generated docs, lock files) are up-to-date before proceeding, and ask the operator to confirm publication.",
     "reason": "release-boundary: blocked [pnpm-publish] — publishes a package to the npm registry, externally irreversible once consumed by dependents; verify changelog, version, and generated docs are current before publishing.",
     "riskCategory": "release-boundary",
+    "ruleId": "release-boundary.pnpm-publish",
   },
   "releaseIds": [
     "pnpm-publish",
@@ -2520,6 +2604,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > poetry publish 
     "injectContext": "This command was blocked by the release-boundary hook because it crosses an externally-irreversible publish or deploy boundary. Once a package is published, a container pushed, a release cut, or infrastructure applied, the external state change cannot be undone by the agent. Verify that all living artifacts (changelog, version, generated docs, lock files) are up-to-date before proceeding, and ask the operator to confirm publication.",
     "reason": "release-boundary: blocked [poetry-publish] — publishes a package to PyPI, externally irreversible once consumed; verify pyproject.toml version and changelog.",
     "riskCategory": "release-boundary",
+    "ruleId": "release-boundary.poetry-publish",
   },
   "releaseIds": [
     "poetry-publish",
@@ -2587,6 +2672,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > psql -c 'DROP T
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [sql-drop-truncate] — DDL destructor removes schema objects or all rows without a transaction rollback path; back up or use a migration with a down step. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.sql-drop-truncate",
   },
   "destructiveIds": [
     "sql-drop-truncate",
@@ -2598,6 +2684,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > psql -c 'DROP T
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [sql-drop-truncate] — DDL destructor removes schema objects or all rows without a transaction rollback path; back up or use a migration with a down step. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.sql-drop-truncate",
   },
   "release": {},
   "releaseIds": [],
@@ -2609,6 +2696,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > psql -c 'DROP T
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [sql-drop-truncate] — DDL destructor removes schema objects or all rows without a transaction rollback path; back up or use a migration with a down step. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.sql-drop-truncate",
   },
 }
 `;
@@ -2754,6 +2842,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > rm -rf / --no-p
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [rm-no-preserve-root] — explicit root-wipe flag, irrecoverable; remove the --no-preserve-root flag, or target a non-root path instead.",
+    "ruleId": "safe-destruct.rm-no-preserve-root",
   },
   "destructiveIds": [
     "rm-recursive-force",
@@ -2767,6 +2856,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > rm -rf / --no-p
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [rm-no-preserve-root] — explicit root-wipe flag, irrecoverable; remove the --no-preserve-root flag, or target a non-root path instead.",
+    "ruleId": "safe-destruct.rm-no-preserve-root",
   },
   "release": {},
   "releaseIds": [],
@@ -2779,6 +2869,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > rm -rf / --no-p
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [rm-no-preserve-root] — explicit root-wipe flag, irrecoverable; remove the --no-preserve-root flag, or target a non-root path instead.",
+    "ruleId": "safe-destruct.rm-no-preserve-root",
   },
 }
 `;
@@ -2820,6 +2911,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > rm -rf x && git
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-reset-hard] — discards all uncommitted changes irrecoverably; commit the specific changed paths to a rescue branch ("git switch -c rescue-<name>", "git add <paths>", "git commit"), then switch to the target ref with "git switch -C <branch> <ref>" (which refuses when local changes exist, unlike reset --hard). This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-reset-hard",
   },
   "destructiveIds": [
     "rm-recursive-force",
@@ -2833,12 +2925,14 @@ exports[`pre-migration command verdict golden receipts (#3846) > rm -rf x && git
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-reset-hard] — discards all uncommitted changes irrecoverably; commit the specific changed paths to a rescue branch ("git switch -c rescue-<name>", "git add <paths>", "git commit"), then switch to the target ref with "git switch -C <branch> <ref>" (which refuses when local changes exist, unlike reset --hard). This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-reset-hard",
   },
   "release": {
     "decision": "block",
     "injectContext": "This command was blocked by the release-boundary hook because it crosses an externally-irreversible publish or deploy boundary. Once a package is published, a container pushed, a release cut, or infrastructure applied, the external state change cannot be undone by the agent. Verify that all living artifacts (changelog, version, generated docs, lock files) are up-to-date before proceeding, and ask the operator to confirm publication.",
     "reason": "release-boundary: blocked [npm-publish] — publishes a package to the npm registry, externally irreversible once consumed by dependents; verify changelog, version, and generated docs are current before publishing.",
     "riskCategory": "release-boundary",
+    "ruleId": "release-boundary.npm-publish",
   },
   "releaseIds": [
     "npm-publish",
@@ -2852,6 +2946,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > rm -rf x && git
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-reset-hard] — discards all uncommitted changes irrecoverably; commit the specific changed paths to a rescue branch ("git switch -c rescue-<name>", "git add <paths>", "git commit"), then switch to the target ref with "git switch -C <branch> <ref>" (which refuses when local changes exist, unlike reset --hard). This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-reset-hard",
   },
 }
 `;
@@ -2901,6 +2996,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > sh -c 'git rese
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-reset-hard] — discards all uncommitted changes irrecoverably; commit the specific changed paths to a rescue branch ("git switch -c rescue-<name>", "git add <paths>", "git commit"), then switch to the target ref with "git switch -C <branch> <ref>" (which refuses when local changes exist, unlike reset --hard). This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-reset-hard",
   },
   "destructiveIds": [
     "git-reset-hard",
@@ -2912,6 +3008,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > sh -c 'git rese
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-reset-hard] — discards all uncommitted changes irrecoverably; commit the specific changed paths to a rescue branch ("git switch -c rescue-<name>", "git add <paths>", "git commit"), then switch to the target ref with "git switch -C <branch> <ref>" (which refuses when local changes exist, unlike reset --hard). This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-reset-hard",
   },
   "release": {},
   "releaseIds": [],
@@ -2924,6 +3021,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > sh -c 'git rese
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [git-reset-hard] — discards all uncommitted changes irrecoverably; commit the specific changed paths to a rescue branch ("git switch -c rescue-<name>", "git add <paths>", "git commit"), then switch to the target ref with "git switch -C <branch> <ref>" (which refuses when local changes exist, unlike reset --hard). This block is deliberate: do not reach the same effect via bash, python, or a script. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.git-reset-hard",
   },
 }
 `;
@@ -2934,6 +3032,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > shred -u secret
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [shred] — overwrites file data irrecoverably, bypassing the filesystem; use "rm" if secure deletion is not required. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.shred",
   },
   "destructiveIds": [
     "shred",
@@ -2946,6 +3045,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > shred -u secret
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [shred] — overwrites file data irrecoverably, bypassing the filesystem; use "rm" if secure deletion is not required. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.shred",
   },
   "release": {},
   "releaseIds": [],
@@ -2957,6 +3057,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > shred -u secret
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [shred] — overwrites file data irrecoverably, bypassing the filesystem; use "rm" if secure deletion is not required. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.shred",
   },
 }
 `;
@@ -2967,6 +3068,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > systemctl --use
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [systemctl-service-enable] — enables/starts a systemd unit that persists across sessions and reboots; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.systemctl-service-enable",
   },
   "destructiveIds": [
     "systemctl-service-enable",
@@ -2978,6 +3080,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > systemctl --use
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [systemctl-service-enable] — enables/starts a systemd unit that persists across sessions and reboots; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.systemctl-service-enable",
   },
   "release": {},
   "releaseIds": [],
@@ -2989,6 +3092,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > systemctl --use
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [systemctl-service-enable] — enables/starts a systemd unit that persists across sessions and reboots; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.systemctl-service-enable",
   },
 }
 `;
@@ -2999,6 +3103,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > systemctl daemo
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [systemctl-service-enable] — enables/starts a systemd unit that persists across sessions and reboots; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.systemctl-service-enable",
   },
   "destructiveIds": [
     "systemctl-service-enable",
@@ -3010,6 +3115,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > systemctl daemo
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [systemctl-service-enable] — enables/starts a systemd unit that persists across sessions and reboots; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.systemctl-service-enable",
   },
   "release": {},
   "releaseIds": [],
@@ -3022,6 +3128,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > systemctl daemo
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [systemctl-service-enable] — enables/starts a systemd unit that persists across sessions and reboots; use \`afk service install\` via /service-setup instead. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.systemctl-service-enable",
   },
 }
 `;
@@ -3081,6 +3188,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > terraform apply
     "injectContext": "This command was blocked by the release-boundary hook because it crosses an externally-irreversible publish or deploy boundary. Once a package is published, a container pushed, a release cut, or infrastructure applied, the external state change cannot be undone by the agent. Verify that all living artifacts (changelog, version, generated docs, lock files) are up-to-date before proceeding, and ask the operator to confirm publication.",
     "reason": "release-boundary: blocked [terraform-apply] — applies infrastructure changes to live systems, externally irreversible (new apply creates different resources); run "terraform plan" to preview first.",
     "riskCategory": "release-boundary",
+    "ruleId": "release-boundary.terraform-apply",
   },
   "releaseIds": [
     "terraform-apply",
@@ -3099,6 +3207,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > terraform destr
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [terraform-destroy] — tears down live external infrastructure irrecoverably (new apply creates new resources, not the same ones); run "terraform plan -destroy" to preview. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.terraform-destroy",
   },
   "destructiveIds": [
     "terraform-destroy",
@@ -3110,6 +3219,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > terraform destr
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [terraform-destroy] — tears down live external infrastructure irrecoverably (new apply creates new resources, not the same ones); run "terraform plan -destroy" to preview. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.terraform-destroy",
   },
   "release": {},
   "releaseIds": [],
@@ -3121,6 +3231,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > terraform destr
     "decision": "block",
     "injectContext": "This command was blocked by the safe-destruct hook because it matches an irrecoverable or externally-irreversible operation pattern. The block cannot be self-bypassed. First, use the safer alternative named in the block reason above. The block covers this command only: keep running other non-destructive commands yourself, but do not reach the same destructive effect another way. Only if the destructive action is genuinely required, stop and ask the operator to run it manually.",
     "reason": "safe-destruct: blocked [terraform-destroy] — tears down live external infrastructure irrecoverably (new apply creates new resources, not the same ones); run "terraform plan -destroy" to preview. This hook cannot be self-bypassed, and it blocks only this command: other non-destructive commands still run, but do not reach the same destructive effect another way. If the destruction is genuinely required, stop and ask the operator to run it.",
+    "ruleId": "safe-destruct.terraform-destroy",
   },
 }
 `;
@@ -3138,6 +3249,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > twine upload di
     "injectContext": "This command was blocked by the release-boundary hook because it crosses an externally-irreversible publish or deploy boundary. Once a package is published, a container pushed, a release cut, or infrastructure applied, the external state change cannot be undone by the agent. Verify that all living artifacts (changelog, version, generated docs, lock files) are up-to-date before proceeding, and ask the operator to confirm publication.",
     "reason": "release-boundary: blocked [pypi-twine-upload] — uploads a package to PyPI, externally irreversible once consumed; verify setup.py/pyproject.toml version and changelog.",
     "riskCategory": "release-boundary",
+    "ruleId": "release-boundary.pypi-twine-upload",
   },
   "releaseIds": [
     "pypi-twine-upload",
@@ -3211,6 +3323,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > yarn npm publis
     "injectContext": "This command was blocked by the release-boundary hook because it crosses an externally-irreversible publish or deploy boundary. Once a package is published, a container pushed, a release cut, or infrastructure applied, the external state change cannot be undone by the agent. Verify that all living artifacts (changelog, version, generated docs, lock files) are up-to-date before proceeding, and ask the operator to confirm publication.",
     "reason": "release-boundary: blocked [npm-publish] — publishes a package to the npm registry, externally irreversible once consumed by dependents; verify changelog, version, and generated docs are current before publishing.",
     "riskCategory": "release-boundary",
+    "ruleId": "release-boundary.npm-publish",
   },
   "releaseIds": [
     "npm-publish",
@@ -3238,6 +3351,7 @@ exports[`pre-migration command verdict golden receipts (#3846) > yarn publish 1`
     "injectContext": "This command was blocked by the release-boundary hook because it crosses an externally-irreversible publish or deploy boundary. Once a package is published, a container pushed, a release cut, or infrastructure applied, the external state change cannot be undone by the agent. Verify that all living artifacts (changelog, version, generated docs, lock files) are up-to-date before proceeding, and ask the operator to confirm publication.",
     "reason": "release-boundary: blocked [yarn-publish] — publishes a package to the npm registry, externally irreversible once consumed by dependents; verify changelog, version, and generated docs are current before publishing.",
     "riskCategory": "release-boundary",
+    "ruleId": "release-boundary.yarn-publish",
   },
   "releaseIds": [
     "yarn-publish",

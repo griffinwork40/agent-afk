@@ -246,7 +246,7 @@ async function preToolUseImpl(
     if (mode === 'write') {
       // eslint-disable-next-line no-console
       console.error(`[path-approval] surface=${opts.surface} tool=${context.toolName} path=${canonicalAbs} outcome=write-denylist`);
-      return { decision: 'block', reason: `Access denied: refusing to write to protected path: ${canonicalAbs} (matches denylist entry: ${decision.matched}).` };
+      return { decision: 'block', reason: `Access denied: refusing to write to protected path: ${canonicalAbs} (matches denylist entry: ${decision.matched}).`, ruleId: 'path-approval.credential-write' };
     }
     // eslint-disable-next-line no-console
     console.error(
@@ -258,6 +258,7 @@ async function preToolUseImpl(
         `Access denied: ${canonicalAbs} ${PROTECTED_CREDENTIAL_PATH_MARKER} ` +
         `(${READ_DENYLIST_ENTRY_MARKER} ${decision.matched}). This path is never readable — ` +
         `it holds credentials, not task data; do not retry.`,
+      ruleId: 'path-approval.credential-read',
     };
   }
 
@@ -293,6 +294,7 @@ async function preToolUseImpl(
     return {
       decision: 'block',
       reason: buildForkPathDenialReason({ mode, resolvedPath: result.resolved }),
+      ruleId: 'path-approval.subagent-out-of-root',
     };
   }
 

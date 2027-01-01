@@ -1125,3 +1125,52 @@ describe('createPathApprovalHook — model_complete input_path', () => {
   });
 
 });
+
+// ── ruleId (#3849) ───────────────────────────────────────────────────────────
+describe('createPathApprovalHook — ruleId on block decisions', () => {
+  beforeEach(() => _resetReadDenylistCacheForTests());
+
+  it('credential read block carries ruleId path-approval.credential-read', async () => {
+    const mgr = makeMockGrantManager({ allowAll: true });
+    const { preToolUse } = createPathApprovalHook({ getCwd: () => BASE, surface: 'repl' });
+    const credPath = `${homedir()}/.gnupg/secring.gpg`;
+    const decision = await preToolUse(preCtx('read_file', { file_path: credPath }, mgr));
+    expect(decision.decision).toBe('block');
+    expect(decision.ruleId).toBe('path-approval.credential-read');
+  });
+
+  it('credential write block carries ruleId path-approval.credential-write', async () => {
+    const mgr = makeMockGrantManager({ allowAll: true });
+    const { preToolUse } = createPathApprovalHook({ getCwd: () => BASE, surface: 'repl' });
+    const credPath = `${homedir()}/.gnupg/config`;
+    const decision = await preToolUse(preCtx('write_file', { file_path: credPath, content: 'bad' }, mgr));
+    expect(decision.decision).toBe('block');
+    expect(decision.ruleId).toBe('path-approval.credential-write');
+  });
+
+  it('subagent out-of-root block carries ruleId path-approval.subagent-out-of-root', async () => {
+    const mgr = makeMockGrantManager({ resolveBase: BASE, readRoots: [BASE], writeRoots: [BASE] });
+    const { preToolUse } = createPathApprovalHook({ getCwd: () => BASE, surface: 'repl' });
+    const decision = await preToolUse({
+      event: 'PreToolUse',
+      toolName: 'read_file',
+      input: { file_path: '/etc/passwd' },
+      parentSessionId: 'parent-1',
+      sessionId: 'child-1',
+      grantManager: mgr,
+    });
+    expect(decision.decision).toBe('block');
+    expect(decision.ruleId).toBe('path-approval.subagent-out-of-root');
+  });
+
+  it('user deny block carries ruleId path-approval.user-deny', async () => {
+    const handler = vi.fn(async () => ({ action: 'accept' as const, content: { choice: 'deny' } }));
+    elicitationRouter.install(handler);
+    const mgr = makeMockGrantManager({ resolveBase: BASE, readRoots: [BASE], writeRoots: [BASE] });
+    const { preToolUse } = createPathApprovalHook({ getCwd: () => BASE, surface: 'repl' });
+    const decision = await preToolUse(preCtx('read_file', { file_path: '/outside/file.txt' }, mgr));
+    elicitationRouter.uninstall();
+    expect(decision.decision).toBe('block');
+    expect(decision.ruleId).toBe('path-approval.user-deny');
+  });
+});

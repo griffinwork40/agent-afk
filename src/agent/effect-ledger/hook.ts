@@ -85,20 +85,21 @@ export function createEffectLedgerHooks(store: EffectStore = new EffectStore()):
     // before either append completes. Reserve the key across the async read.
     const admissionKey = JSON.stringify([context.sessionId, effect.key]);
     if (admitting.has(admissionKey)) {
-      return { decision: 'block', reason: 'An identical external action is being admitted. Wait for its outcome before retrying.' };
+      return { decision: 'block', reason: 'An identical external action is being admitted. Wait for its outcome before retrying.', ruleId: 'effect-ledger.duplicate-in-flight' };
     }
     admitting.add(admissionKey);
     try {
       const prior = await store.findByIdempotencyKey(effect.key, context.sessionId);
       if (prior && (prior.status === 'unknown' || prior.status === 'pending')) {
         if (activeIds.has(prior.id)) {
-          return { decision: 'block', reason: 'An identical external action is still in flight. Wait for its outcome before retrying.' };
+          return { decision: 'block', reason: 'An identical external action is still in flight. Wait for its outcome before retrying.', ruleId: 'effect-ledger.duplicate-in-flight' };
         }
         if (prior.retryAcknowledgedAt === undefined) {
           await store.acknowledgeRetry(prior.id);
           return {
             decision: 'block',
             reason: `External action outcome unknown (ledger record ${prior.id}). Verify remote state first (for example check whether the PR or message exists). After verification, re-issue the identical call to proceed; that retry will be linked to this record.`,
+            ruleId: 'effect-ledger.unknown-outcome',
           };
         }
       }
