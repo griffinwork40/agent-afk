@@ -39,7 +39,10 @@ export interface GlobalChatViewDeps {
   compositor: ChatCompositor;
   stdin: ChatStdin;
   stdout: ChatStdout;
-  /** Called once an identity exists (after onboarding when needed). */
+  /**
+   * Called once an identity exists (after onboarding when needed). The caller
+   * owns the client: the view connects it and unsubscribes, but never closes it.
+   */
   createClient: (identity: ChatIdentity) => ChatClient;
   relayHost: string;
   identity: IdentityStore;
@@ -52,8 +55,9 @@ export interface GlobalChatViewDeps {
   /**
    * Optional: called when the view closes (either 'left' or 'declined').
    * Use to resume an UnreadChatCounter that was paused while the view was open.
+   * Receives the public keys muted at that moment.
    */
-  onViewClose?: () => void;
+  onViewClose?: (muted: ReadonlySet<string>) => void;
   /**
    * Optional: called whenever the in-view unseen message count changes (including
    * resets to 0 when the user scrolls back to the bottom). Callers can use this
@@ -151,13 +155,12 @@ function startSession(deps: GlobalChatViewDeps, pre: Preload, resolve: (o: Globa
     cancelPending?.(); cancelPending = null;
     cancelSettle?.(); cancelSettle = null;
     try { unsubscribe?.(); } catch { /* ignore */ }
-    try { client?.close(); } catch { /* ignore */ }
   };
   const finish = (outcome: GlobalChatOutcome): void => {
     if (!open) return;
     detach();
     takeover.restore();
-    try { deps.onViewClose?.(); } catch { /* subscriber must not block resolve */ }
+    try { deps.onViewClose?.(new Set(state.muted.keys())); } catch { /* subscriber must not block resolve */ }
     resolve(outcome);
   };
 

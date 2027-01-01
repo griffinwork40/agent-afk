@@ -1,43 +1,39 @@
 /**
- * Keeps the global chat connection alive between `/global` view opens.
+ * Owns the global chat connection between `/global` view opens.
  *
- * Lifecycle:
- *   1. `open(identity)` — called by the `/global` command on each view open.
- *      On the first call: creates the client, connects it, and wires the unread
- *      counter. On subsequent calls the existing client is reused. The counter
- *      is always reset to zero (the user is opening the view) and then paused
- *      (messages received while the view is open are not double-counted).
- *   2. `closeView()` — called when the view closes (Esc / Ctrl+C). The
- *      connection stays alive so messages received while the view is closed
- *      increment the unread counter.
- *   3. `dispose()` — called at session exit (registered with `registerCleanup`).
- *      Closes the connection and the counter. Never reopens after this.
- *
- * Constraints:
- *   - Never connects before `open()` is called: connecting reveals presence to
- *     a public relay, so we wait for the user's first explicit `/global` open.
- *   - Received text is delivered only to the `UnreadChatCounter`; it never
- *     enters model context and never writes to the terminal while the view is
- *     closed.
- *   - Reconnects are bounded by `ChatTransport`'s own exponential back-off
- *     (1 s → 30 s cap). No new retry logic is added here.
- *   - After `dispose()` the object is permanently inert.
+ * Contract: this object is the only thing that closes the client. Views get a
+ * handle whose `close()` does nothing; they detach by unsubscribing. Nothing
+ * connects until a view calls `connect()` on that handle, because connecting
+ * reveals presence to a public relay. Received text goes only to the bounded
+ * `RetainedRoom` and the unread counter, never to model context or the
+ * terminal. Reconnects use `ChatTransport`'s own back-off.
  *
  * @module global-chat/background-connection
  */
 
 import type { ChatClient, ChatIdentity } from './client-types.js';
+import { RetainedRoom } from './retained-room.js';
 import { UnreadChatCounter } from './unread-counter.js';
 
 export interface BackgroundConnectionFactory {
-  /** Create a new ChatClient. Called exactly once; subsequent opens reuse it. */
+  /** Create a new, unconnected ChatClient. Called again only if the identity changes. */
   createClient: () => ChatClient;
+}
+
+interface Live {
+  identity: ChatIdentity;
+  client: ChatClient;
+  room: RetainedRoom;
+  counter: UnreadChatCounter;
+  /** What views use: replays the room on subscribe and cannot close the client. */
+  handle: ChatClient;
 }
 
 export class BackgroundChatConnection {
   readonly #factory: BackgroundConnectionFactory;
-  #client: ChatClient | null = null;
-  #counter: UnreadChatCounter | null = null;
+  readonly #listeners = new Set<(count: number) => void>();
+  #live: Live | null = null;
+  #muted: ReadonlySet<string> = new Set();
   #disposed = false;
 
   constructor(factory: BackgroundConnectionFactory) {
@@ -45,65 +41,81 @@ export class BackgroundChatConnection {
   }
 
   /**
-   * Called by the `/global` command when the view opens.
+   * Called when the chat view opens. Returns the handle the view subscribes to
+   * and connects. The unread count goes to zero and stays there until
+   * `closeView()`, since the user is reading.
    *
-   * First call: creates the client, initiates the connection, and arms the
-   * unread counter. Subsequent calls reuse the live client.
-   *
-   * Always resets the unread counter to zero (the user is about to read
-   * messages) and pauses counting (messages received during the view session
-   * are not counted — the user is reading them live).
-   *
-   * Returns the live `ChatClient` for the view to subscribe to.
+   * The relay binds a name to a connection when it is made, so a changed
+   * identity (after `/global name`) replaces the connection.
    */
-  open(_identity: ChatIdentity): { client: ChatClient; counter: UnreadChatCounter } {
+  open(identity: ChatIdentity): { client: ChatClient; counter: UnreadChatCounter } {
     if (this.#disposed) throw new Error('BackgroundChatConnection has been disposed');
-    if (!this.#client) {
-      this.#client = this.#factory.createClient();
-      this.#counter = new UnreadChatCounter(this.#client);
-      this.#client.connect().catch(() => { /* transport retries; errors surface via onStatus */ });
-    }
-    // Reset before pausing: viewer is opening now, so the slate is clean.
-    this.#counter!.reset();
-    this.#counter!.pause();
-    return { client: this.#client, counter: this.#counter! };
+    const current = this.#live?.identity;
+    if (current && (current.pubkey !== identity.pubkey || current.name !== identity.name)) this.#drop();
+    const live = this.#live ??= this.#create(identity);
+    live.counter.reset();
+    live.counter.pause();
+    return { client: live.handle, counter: live.counter };
   }
 
   /**
-   * Called when the chat view closes. Resumes the unread counter so messages
-   * received while the view is closed are counted for the badge.
-   * No-op before the first `open()` call or after `dispose()`.
+   * Called when the chat view closes. The connection stays up and messages
+   * count as unread again, except those from `muted` public keys.
+   * No-op before the first `open()` or after `dispose()`.
    */
-  closeView(): void {
-    if (this.#disposed || !this.#counter) return;
-    this.#counter.resume();
+  closeView(muted: ReadonlySet<string> = new Set()): void {
+    this.#muted = muted;
+    this.#live?.counter.resume();
   }
 
-  /**
-   * Subscribe to unread count changes (e.g. for a REPL footer badge).
-   * Returns an unsubscribe function. No-op before the first `open()` or after
-   * `dispose()` — returns an empty unsubscribe in that case.
-   */
+  /** Subscribe to unread count changes. Returns an unsubscribe function. */
   subscribeUnread(listener: (count: number) => void): () => void {
-    if (this.#disposed || !this.#counter) return () => { /* not yet connected */ };
-    return this.#counter.subscribe(listener);
+    this.#listeners.add(listener);
+    return () => { this.#listeners.delete(listener); };
   }
 
   /** Current unread count (0 before first open or after dispose). */
   get unreadCount(): number {
-    return this.#counter?.count ?? 0;
+    return this.#live?.counter.count ?? 0;
   }
 
-  /**
-   * Permanently close the connection and counter. Called at session exit via
-   * `registerCleanup`. Idempotent.
-   */
+  /** Permanently close the connection and forget the room. Idempotent. */
   dispose(): void {
-    if (this.#disposed) return;
     this.#disposed = true;
-    try { this.#counter?.dispose(); } catch { /* best effort */ }
-    try { this.#client?.close(); } catch { /* best effort */ }
-    this.#client = null;
-    this.#counter = null;
+    this.#drop();
+    this.#listeners.clear();
+  }
+
+  #create(identity: ChatIdentity): Live {
+    const client = this.#factory.createClient();
+    const room = new RetainedRoom(client);
+    const counter = new UnreadChatCounter(client, {
+      counts: (m) => m.pubkey !== identity.pubkey && !this.#muted.has(m.pubkey),
+      onChange: (count) => {
+        for (const listener of this.#listeners) {
+          try { listener(count); } catch { /* a listener must not break the others */ }
+        }
+      },
+    });
+    const handle: ChatClient = {
+      // A handle that outlives its connection must not dial again.
+      connect: async () => { if (this.#live?.client === client) await client.connect(); },
+      post: (text) => client.post(text),
+      report: (id) => client.report(id),
+      admin: (op, arg) => client.admin(op, arg),
+      close: () => { /* not the view's to close; see the module contract */ },
+      subscribe: (events) => { room.replay(events); return client.subscribe(events); },
+    };
+    return { identity: { ...identity }, client, room, counter, handle };
+  }
+
+  #drop(): void {
+    const live = this.#live;
+    this.#live = null;
+    if (!live) return;
+    live.counter.reset(); // tell listeners the count is gone
+    live.counter.dispose();
+    live.room.dispose();
+    try { live.client.close(); } catch { /* best effort */ }
   }
 }

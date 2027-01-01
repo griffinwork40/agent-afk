@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { BackgroundChatConnection } from './background-connection.js';
-import type { ChatClient, ChatClientEvents, ChatIdentity } from './client-types.js';
+import { MAX_RETAINED_MESSAGES } from './retained-room.js';
+import type { ChatClient, ChatClientEvents, ChatIdentity, ChatWelcome } from './client-types.js';
 
 const ME: ChatIdentity = { pubkey: 'c'.repeat(64), tag: 'abcd', name: 'me' };
 
@@ -35,12 +36,74 @@ describe('BackgroundChatConnection', () => {
     conn.dispose();
   });
 
-  it('open() creates the client, calls connect(), and returns it', () => {
+  it('open() returns a handle that connects when asked but never closes the client', async () => {
     const { client } = makeClient();
     const conn = new BackgroundChatConnection({ createClient: () => client });
-    const { client: c } = conn.open(ME);
-    expect(c).toBe(client);
+    const { client: handle } = conn.open(ME);
+    expect(client.connect).not.toHaveBeenCalled();
+    await handle.connect();
     expect(client.connect).toHaveBeenCalledOnce();
+    handle.close();
+    expect(client.close).not.toHaveBeenCalled();
+    conn.dispose();
+    await handle.connect(); // a stale handle must not dial again
+    expect(client.connect).toHaveBeenCalledOnce();
+  });
+
+  it('a new subscriber gets the room so far, capped, without deleted messages', () => {
+    const { client, emit } = makeClient();
+    const conn = new BackgroundChatConnection({ createClient: () => client });
+    conn.open(ME);
+    emit('onStatus', 'open');
+    emit('onWelcome', { online: 1, mode: 'open', backlog: [msg('a')], you: { ...ME, badge: 'maintainer' }, notice: 'hi' });
+    conn.closeView();
+    const extra = 5;
+    for (let i = 0; i < MAX_RETAINED_MESSAGES + extra; i++) emit('onMessage', msg(String(i)));
+    emit('onDeleted', msg(String(extra)).id);
+    emit('onPresence', 9);
+    emit('onMode', 'readonly');
+
+    const onWelcome = vi.fn();
+    const onStatus = vi.fn();
+    conn.open(ME).client.subscribe({ onWelcome, onStatus });
+    expect(onStatus).toHaveBeenCalledExactlyOnceWith('open');
+    expect(onWelcome).toHaveBeenCalledOnce();
+    const welcome = onWelcome.mock.calls[0]![0] as ChatWelcome;
+    expect(welcome).toMatchObject({ online: 9, mode: 'readonly', notice: 'hi', you: { ...ME, badge: 'maintainer' } });
+    expect(welcome.backlog).toHaveLength(MAX_RETAINED_MESSAGES - 1);
+    expect(welcome.backlog[0]!.id).toBe(msg(String(extra + 1)).id);
+    conn.dispose();
+  });
+
+  it('a changed name replaces the connection', () => {
+    const made = [makeClient(), makeClient()];
+    let next = 0;
+    const conn = new BackgroundChatConnection({ createClient: () => made[next++]!.client });
+    conn.open(ME);
+    conn.closeView();
+    made[0]!.emit('onMessage', msg('1'));
+    const counts: number[] = [];
+    conn.subscribeUnread((n) => counts.push(n));
+    conn.open({ ...ME, name: 'renamed' });
+    expect(made[0]!.client.close).toHaveBeenCalledOnce();
+    conn.closeView();
+    made[1]!.emit('onMessage', msg('2'));
+    expect(counts).toEqual([0, 1]);
+    expect(made[1]!.client.close).not.toHaveBeenCalled();
+    conn.dispose();
+  });
+
+  it('own, muted, and deleted messages are not unread', () => {
+    const { client, emit } = makeClient();
+    const conn = new BackgroundChatConnection({ createClient: () => client });
+    conn.open(ME);
+    conn.closeView(new Set(['b'.repeat(64)]));
+    emit('onMessage', msg('1'));
+    emit('onMessage', { ...msg('2'), pubkey: ME.pubkey });
+    emit('onMessage', { ...msg('3'), pubkey: 'b'.repeat(64) });
+    expect(conn.unreadCount).toBe(1);
+    emit('onDeleted', msg('1').id);
+    expect(conn.unreadCount).toBe(0);
     conn.dispose();
   });
 
@@ -51,7 +114,6 @@ describe('BackgroundChatConnection', () => {
     conn.open(ME);
     conn.open(ME);
     expect(factory).toHaveBeenCalledOnce();
-    expect(client.connect).toHaveBeenCalledOnce();
     conn.dispose();
   });
 
@@ -100,7 +162,7 @@ describe('BackgroundChatConnection', () => {
     conn.dispose();
   });
 
-  it('subscribeUnread before open() returns a no-op unsubscribe', () => {
+  it('subscribeUnread before open() does not throw on unsubscribe', () => {
     const { client } = makeClient();
     const conn = new BackgroundChatConnection({ createClient: () => client });
     const unsub = conn.subscribeUnread(vi.fn());

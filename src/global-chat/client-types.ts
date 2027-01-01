@@ -51,7 +51,7 @@ export type ChatPostResult = { ok: true; id: string } | {
   retryAfterMs?: number;
 };
 export interface ChatClient {
-  /** Starts the connection; status and welcome are delivered through events. */
+  /** Starts the connection; status and welcome are delivered through events. No-op while already connected or connecting. */
   connect(): Promise<void>;
   /** Resolves only after relay ack or failure; never renders an optimistic post. */
   post(text: string): Promise<ChatPostResult>;

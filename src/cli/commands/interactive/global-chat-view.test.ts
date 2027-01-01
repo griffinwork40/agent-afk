@@ -61,7 +61,7 @@ describe('runGlobalChatView lifecycle', () => {
     expect(h.stdin.raw.at(-1)).toBe(false);
     expect(h.stdin.listenerCount('data')).toBe(0);
     expect(h.stdout.listenerCount('resize')).toBe(0);
-    expect(h.client.closed).toBe(1);
+    expect(h.client.closed).toBe(0); // the connection's owner closes it, not the view
     expect(h.client.subs).toHaveLength(0);
     expect(h.guards.cleanups.size).toBe(0);
     expect(h.guards.exits.size).toBe(0);
@@ -83,7 +83,8 @@ describe('runGlobalChatView lifecycle', () => {
     exit!();
     expect(h.log.filter((l) => l === 'write:LEAVE')).toHaveLength(1);
     expect(h.log.filter((l) => l === 'resumeRec')).toHaveLength(1);
-    expect(h.client.closed).toBe(1);
+    expect(h.client.closed).toBe(0);
+    expect(h.client.subs).toHaveLength(0);
     expect(h.stdin.listenerCount('data')).toBe(0);
     // compositor is tearing down on this path; the view does not resume it
     expect(h.compositor.resumeInput).not.toHaveBeenCalled();

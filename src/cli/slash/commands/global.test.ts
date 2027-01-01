@@ -122,6 +122,15 @@ describe('/global command', () => {
     expect(h.all()).toContain('identity is kept');
   });
 
+  it('off disconnects even when the setting cannot be saved', async () => {
+    const disconnect = vi.fn();
+    const h = harness({ disconnect });
+    h.identity.disable = async () => { throw new Error('disk'); };
+    await h.cmd.handler(h.ctx, 'off');
+    expect(disconnect).toHaveBeenCalledOnce();
+    expect(h.out.error).toHaveBeenCalledOnce();
+  });
+
   it('anything else prints usage and is never posted', async () => {
     const h = harness();
     for (const a of ['hello everyone', 'status now', 'off please', 'post hi']) {
