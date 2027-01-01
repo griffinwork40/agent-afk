@@ -1,13 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkCredential } from './auth-wizard.check.js';
 import { oneShotCompletionWithStop } from '../agent/providers/anthropic-direct/oneshot.js';
-import { loadConfig } from './config.js';
 
 vi.mock('../agent/providers/anthropic-direct/oneshot.js', () => ({ oneShotCompletionWithStop: vi.fn() }));
-vi.mock('./config.js', () => ({ loadConfig: vi.fn(() => ({})) }));
 const fakeKey = 'sk-ant-api03-obviously-fake';
-beforeEach(() => { vi.resetAllMocks(); vi.mocked(loadConfig).mockReturnValue({} as ReturnType<typeof loadConfig>); });
-afterEach(() => { vi.restoreAllMocks(); });
+beforeEach(() => { vi.resetAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 describe('credential live check', () => {
   it('makes one minimal request with the pasted credential and a deadline', async () => {
@@ -25,14 +23,10 @@ describe('credential live check', () => {
       token: fakeKey, maxTokens: 1, signal: expect.any(AbortSignal),
     }));
   });
-  it('passes the configured custom endpoint instead of forcing Anthropic', async () => {
-    vi.mocked(loadConfig).mockReturnValue({ baseUrl: 'https://gateway.example.invalid' } as ReturnType<typeof loadConfig>);
+  it.each(['', 'http://127.0.0.1:9'])('AFK_LOCAL_BASE_URL=%j: leaves the endpoint to the SDK, never the local server', async (url) => {
+    vi.stubEnv('AFK_LOCAL_BASE_URL', url);
     await checkCredential(fakeKey);
-    expect(oneShotCompletionWithStop).toHaveBeenCalledWith(expect.objectContaining({ baseUrl: 'https://gateway.example.invalid' }));
-  });
-  it('leaves SDK default endpoint resolution intact (including ANTHROPIC_BASE_URL)', async () => {
-    await checkCredential(fakeKey);
-    expect(oneShotCompletionWithStop).toHaveBeenCalledWith(expect.objectContaining({ baseUrl: undefined }));
+    expect(vi.mocked(oneShotCompletionWithStop).mock.calls[0]![0]).not.toHaveProperty('baseUrl');
   });
   it.each([401, 403])('distinguishes provider rejection: %s', async (status) => {
     vi.mocked(oneShotCompletionWithStop).mockRejectedValue(Object.assign(new Error('fake rejection'), { status }));

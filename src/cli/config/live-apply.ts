@@ -24,6 +24,7 @@
 
 import { applyTheme, parseThemeMode, resolveTheme } from '../theme.js';
 import { errorMessage } from '../../utils/errors.js';
+import { unavailableModelReason } from '../../agent/session/unavailable-model.js';
 
 /**
  * The capabilities a surface must supply for live application. Structural, not a
@@ -51,6 +52,8 @@ type LiveApplier = (raw: string, handle: LiveApplyHandle) => Promise<LiveApplyOu
  */
 const LIVE_APPLIERS: Readonly<Record<string, LiveApplier>> = {
   model: async (raw, handle) => {
+    const unavailable = unavailableModelReason(raw);
+    if (unavailable !== undefined) return { applied: false, reason: unavailable };
     await handle.setModel(raw);
     handle.noteModel?.(raw);
     handle.repaint?.();

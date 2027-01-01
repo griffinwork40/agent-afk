@@ -19,6 +19,7 @@ import { AnthropicDirectProvider } from '../../agent/providers/anthropic-direct/
 import { topLevelSurfaceAllowedTools } from '../../agent/tools/top-level-allowlist.js';
 import { WorkspaceStore } from '../../agent/workspace/workspace-store.js';
 import { topLevelAutoCompactFor } from '../config/auto-compact.js';
+import { unavailableModelReason } from '../../agent/session/unavailable-model.js';
 
 /**
  * Options for {@link buildDaemonSessionFactory}.
@@ -89,6 +90,9 @@ export function buildDaemonSessionFactory(
   let stateStore: StateStore | undefined;
   const workspaces = new Set<WorkspaceStore>();
   const factory = (config: AgentConfig, ownedTraceWriter?: import('../../agent/trace/index.js').TraceWriter): AgentSession => {
+    // Per task: a schedule can name its own model.
+    const unavailable = unavailableModelReason(String(config.model ?? opts.model), config.baseUrl ?? opts.baseUrl);
+    if (unavailable !== undefined) throw new Error(unavailable);
     // Ephemeral abort controller — the daemon root session has no parent
     // to propagate cancellation from.
     const abortCtrl = new AbortController();

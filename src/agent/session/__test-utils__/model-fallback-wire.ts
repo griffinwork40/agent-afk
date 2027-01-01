@@ -19,6 +19,8 @@ export type WireStep = Error | { events: unknown[]; thenThrow?: Error };
 /** Recorded request bodies, in order, across both wires. */
 export interface WireLog {
   bodies: Array<{ wire: 'anthropic' | 'openai'; model: string; body: Record<string, unknown> }>;
+  /** `baseURL` of each Anthropic client, in construction order. */
+  anthropicBaseUrls: Array<string | undefined>;
 }
 
 /**
@@ -26,7 +28,7 @@ export interface WireLog {
  * response. Returns the shared request log.
  */
 export function installWire(script: (model: string, n: number) => WireStep): WireLog {
-  const log: WireLog = { bodies: [] };
+  const log: WireLog = { bodies: [], anthropicBaseUrls: [] };
   const counts = new Map<string, number>();
   const respond = (wire: 'anthropic' | 'openai', body: Record<string, unknown>): AsyncIterable<unknown> => {
     const model = String(body['model']);
@@ -42,7 +44,10 @@ export function installWire(script: (model: string, n: number) => WireStep): Wir
     })();
   };
   const anthropicCreate = (body: Record<string, unknown>): AsyncIterable<unknown> => respond('anthropic', body);
-  __setAnthropicClientFactory(() => ({ messages: { create: anthropicCreate } }) as never);
+  __setAnthropicClientFactory(((opts: { baseURL?: string }) => {
+    log.anthropicBaseUrls.push(opts.baseURL);
+    return { messages: { create: anthropicCreate } };
+  }) as never);
   const openaiCreate = async (body: Record<string, unknown>): Promise<AsyncIterable<unknown>> => respond('openai', body);
   __setOpenAIClientFactory(
     () => ({ responses: { create: openaiCreate }, chat: { completions: { create: openaiCreate } } }) as never,

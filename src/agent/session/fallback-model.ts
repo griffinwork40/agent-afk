@@ -15,6 +15,7 @@
  *
  * @module agent/session/fallback-model
  */
+import { unavailableModelReason } from './unavailable-model.js';
 import { loadJsonConfig } from '../../cli/config/json-tier.js';
 import type { ModelProvider } from '../provider.js';
 import type { AgentConfig } from '../types/config-types.js';
@@ -26,11 +27,24 @@ export function getConfiguredFallbackModel(): string | undefined {
 }
 
 /**
+ * The fallback a session may actually switch to. A fallback that cannot run
+ * here (an empty tier, or a `local-*` model with no local server) counts as
+ * unset: switching would send the turn to a provider the operator did not name.
+ *
+ * @param baseUrl The endpoint this session really uses. Not defaulted from the
+ *   environment: a library session may ignore `AFK_LOCAL_BASE_URL`.
+ */
+export function getUsableFallbackModel(baseUrl?: string): string | undefined {
+  const model = getConfiguredFallbackModel();
+  return unavailableModelReason(model, baseUrl ?? '') === undefined ? model : undefined;
+}
+
+/**
  * Whether a session that INJECTS a ready-made provider should still be driven
  * through `ProviderRouter`, the only component that can switch to the fallback.
  *
  * Contract: true only when the surface also declared how to build an equally
- * wired provider for another model (`providerFactory`), a fallback is
+ * wired provider for another model (`providerFactory`), a usable fallback is
  * configured, and the session is not a subagent fork. In every other case the
  * injected provider is called directly, exactly as before this feature, so a
  * session with no fallback configured never gains a router. A surface that
@@ -38,12 +52,12 @@ export function getConfiguredFallbackModel(): string | undefined {
  * build a fallback without the surface's executors, stores and MCP tools.
  */
 export function routesInjectedProviderForFallback(
-  config: Pick<AgentConfig, 'providerFactory' | 'isSubagentFork'>,
+  config: Pick<AgentConfig, 'providerFactory' | 'isSubagentFork' | 'baseUrl'>,
 ): boolean {
   return (
     config.providerFactory !== undefined &&
     config.isSubagentFork !== true &&
-    getConfiguredFallbackModel() !== undefined
+    getUsableFallbackModel(config.baseUrl) !== undefined
   );
 }
 

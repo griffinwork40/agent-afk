@@ -1,11 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkCredential } from './auth-wizard.check.js';
 import { h1ModelFetch } from '../agent/providers/shared/h1-fetch.js';
-import { loadConfig } from './config.js';
 
 // Exercise the real one-shot helper and SDK, with only the HTTP boundary mocked.
 vi.mock('../agent/providers/shared/h1-fetch.js', () => ({ h1ModelFetch: vi.fn() }));
-vi.mock('./config.js', () => ({ loadConfig: vi.fn(() => ({})) }));
 const fakeKey = 'sk-ant-api03-obviously-fake-transport';
 function response(status: number, error?: string, message?: string): Response {
   return new Response(JSON.stringify(error ? { type: 'error', error: { type: error, message } } : {
@@ -16,7 +14,6 @@ function response(status: number, error?: string, message?: string): Response {
 }
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(loadConfig).mockReturnValue({} as ReturnType<typeof loadConfig>);
   vi.stubEnv('ANTHROPIC_BASE_URL', undefined);
   vi.stubEnv('ANTHROPIC_AUTH_TOKEN', undefined);
   vi.stubEnv('ANTHROPIC_API_KEY', undefined);
@@ -52,12 +49,12 @@ describe('sign-in check HTTP boundary', () => {
     await checkCredential(fakeKey);
     expect(String(vi.mocked(h1ModelFetch).mock.calls[0]?.[0])).toBe('https://gateway.example.invalid/prefix/v1/messages');
   });
-  it('gives configured baseUrl precedence over SDK environment defaults', async () => {
-    vi.stubEnv('ANTHROPIC_BASE_URL', 'https://unused.example.invalid');
-    vi.mocked(loadConfig).mockReturnValue({ baseUrl: 'https://configured.example.invalid' } as ReturnType<typeof loadConfig>);
+  it('never sends the pasted Anthropic key to AFK_LOCAL_BASE_URL', async () => {
+    vi.stubEnv('AFK_LOCAL_BASE_URL', 'https://local.example.invalid');
+    vi.stubEnv('ANTHROPIC_BASE_URL', '');
     vi.mocked(h1ModelFetch).mockResolvedValue(response(200));
     await checkCredential(fakeKey);
-    expect(String(vi.mocked(h1ModelFetch).mock.calls[0]?.[0])).toBe('https://configured.example.invalid/v1/messages');
+    expect(String(vi.mocked(h1ModelFetch).mock.calls[0]?.[0])).toBe('https://api.anthropic.com/v1/messages');
   });
   it('treats a transport failure as unknown after one attempt', async () => {
     vi.mocked(h1ModelFetch).mockRejectedValue(new Error('fake offline'));

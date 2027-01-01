@@ -712,7 +712,7 @@
     },
     {
       "name": "AFK_LOCAL_API_KEY",
-      "description": "Placeholder API key for local Anthropic-compatible servers (vllm-mlx, etc.). Set when AFK_LOCAL_BASE_URL is configured.",
+      "description": "API key sent to the server at AFK_LOCAL_BASE_URL. When unset, the placeholder \"local\" is sent. ANTHROPIC_API_KEY and the Claude login are never sent there.",
       "type": "string",
       "required": false,
       "default": "local",
@@ -722,7 +722,7 @@
     },
     {
       "name": "AFK_LOCAL_BASE_URL",
-      "description": "Base URL for a self-hosted Anthropic-compatible server. When set, routes traffic away from api.anthropic.com.",
+      "description": "Base URL for a self-hosted Anthropic-compatible server. When set, routes traffic away from api.anthropic.com. If the server needs a key, set AFK_LOCAL_API_KEY. Required for local-* models.",
       "type": "string",
       "required": false,
       "example": "http://127.0.0.1:8080",

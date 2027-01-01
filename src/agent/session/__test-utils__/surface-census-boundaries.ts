@@ -22,6 +22,7 @@ export const boundaries = new Set([
   'agent/session.ts',
   'agent/session/agent-session.ts',
   'agent/session/deferred-parent-proxy.ts',
+  'agent/session/unavailable-model.ts',
   'agent/session/manager-shutdown-config.ts',
   'agent/session/model-resolution.ts',
   'agent/session/register-surface-session.ts',

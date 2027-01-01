@@ -171,3 +171,9 @@ describe('Telegram fileCheckpoints opt-out (#4271)', () => {
     expect(mocks.build.mock.calls[0]?.[0]).toMatchObject({ enableFileCheckpointing: false });
   });
 });
+
+it('refuses a local-* model with no local server, before anything is built', async () => {
+  vi.stubEnv('AFK_LOCAL_BASE_URL', '');
+  await expect(factory()({ model: 'local-qwen' })).rejects.toThrow(/AFK_LOCAL_BASE_URL/);
+  expect(mocks.build).not.toHaveBeenCalled();
+});

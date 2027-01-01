@@ -18,7 +18,7 @@ import type { AgentSession } from '../../agent/session.js';
 import type { AgentModelInput } from '../../agent/types.js';
 import type { PermissionMode } from '../../agent/types/sdk-types.js';
 import { wireOneShotChatSession } from './chat.session-wiring.js';
-import { unconfiguredSlotError } from '../../agent/session/model-slots.js';
+import { unavailableModelReason } from '../../agent/session/unavailable-model.js';
 import {
   parseThinking, parseEffort, parseBudget, parseMaxOutputTokens,
   getApiKeyForModel, getModel, getThinking, getEffort, getMaxBudgetUsd,
@@ -308,8 +308,8 @@ export async function runChatAction(
     ({ resumeConfig, shouldPersist, persistId } = resolveResumeConfig(options, resumeTarget, stats));
 
     const sessionModel = resumeTarget?.stored?.model ?? options.model;
-    const unconfiguredModel = unconfiguredSlotError(sessionModel);
-    if (unconfiguredModel) throw new Error(unconfiguredModel);
+    const unavailable = unavailableModelReason(sessionModel, cliConfig.baseUrl, providerHints);
+    if (unavailable) throw new Error(unavailable);
     stats.model = sessionModel;
 
     const trace = createDefaultTraceWriter();

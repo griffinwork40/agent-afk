@@ -341,3 +341,9 @@ describe('checkNpmBinOnPath', () => {
     expect(result.detail).toMatch(/could not query/);
   });
 });
+
+it('checkAnthropicKey does not ask for a key that a local server would never receive', async () => {
+  vi.stubEnv('AFK_LOCAL_BASE_URL', 'http://127.0.0.1:9');
+  expect(await checkAnthropicKey()).toMatchObject({ state: 'pass', detail: expect.stringContaining('Not needed for sessions') });
+  vi.unstubAllEnvs();
+});
