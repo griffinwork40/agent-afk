@@ -426,6 +426,11 @@ export interface CompactionOps<M> {
    * result, because every result follows the assistant message that asked for it.
    */
   isRoundStart(msg: M): boolean;
+  /**
+   * User text stored inside a tool-result message, as its own user message.
+   * Omit it when the provider always stores user text separately.
+   */
+  queuedUserText?(msg: M): M | undefined;
   /** Uncapped size of a message ({@link IMAGE_SIZE_CHARS} per image), for deciding how much a cut frees. */
   sizeChars(msg: M): number;
 }

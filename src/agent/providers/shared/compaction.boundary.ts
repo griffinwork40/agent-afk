@@ -178,8 +178,8 @@ function relieveHeavyTail<M>(messages: ReadonlyArray<M>, base: number, ops: Comp
 }
 
 /**
- * Fresh user messages of the turn that `boundary` cuts through, oldest first;
- * empty when `boundary` starts a turn. A turn starts at a fresh user message
+ * User messages of the turn that `boundary` cuts through, oldest first, with
+ * text stored beside tool results lifted into a message of its own; empty when `boundary` starts a turn. A turn starts at a fresh user message
  * that opens history or follows an assistant message. One that follows a tool
  * result was typed while the turn was running, or after an interrupt; history
  * does not tell those apart, and carrying one message too many is harmless.
@@ -197,7 +197,8 @@ function userMessagesOfCutTurn<M>(messages: ReadonlyArray<M>, boundary: number, 
   if (startsTurn(boundary)) return found;
   for (let i = boundary - 1; i >= 0; i--) {
     const msg = messages[i];
-    if (msg !== undefined && isFresh(i)) found.unshift(msg);
+    const typed = msg === undefined || isFresh(i) ? msg : ops.queuedUserText?.(msg);
+    if (typed !== undefined) found.unshift(typed);
     if (startsTurn(i)) break;
   }
   return found;

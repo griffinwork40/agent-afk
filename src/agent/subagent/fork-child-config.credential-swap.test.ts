@@ -9,7 +9,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AssembleChildConfigArgs } from './fork-child-config.js';
 
-vi.mock('../providers/shared/soft-deadline.js', () => ({
+vi.mock('../providers/shared/soft-deadline.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   resolveSoftDeadlineMs: vi.fn().mockReturnValue(0),
 }));
 
