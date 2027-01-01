@@ -286,7 +286,7 @@ export function expandAtFileTokens(
       continue;
     }
     if (stat.size > AT_FILE_MAX_SIZE_BYTES) {
-      const kb = Math.round(stat.size / 1024);
+      const kb = Math.ceil(stat.size / 1024);
       warnings.push(`@${rawPath}: too large (${kb} KB > 100 KB), skipped`);
       fileBlocks.push({
         type: 'text',
