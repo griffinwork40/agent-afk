@@ -14,6 +14,76 @@ The `/changelog` slash command omits the hash (entries are formatted without it)
 
 ### Upgrade notes
 - `~/.ssh` is now open by default. AFK can read it, private keys included, and write to it, from every tool and in unattended sessions. To keep the old block, set `AFK_READ_DENYLIST` and `AFK_WRITE_DENYLIST` to `~/.ssh`.
+- The live narration line is now on by default in the REPL. It makes extra model calls on turns longer than 15 s, at most 500 per session, and sends short excerpts that are not scrubbed for secrets to the chosen endpoint. Set `interactive.liveNarration: false` to turn it off.
+- A model slot with a base URL that relied on `OPENAI_API_KEY` needs its own API key to keep ghost text and narration.
+- `search_witness` results no longer include the deprecated `sessionsScanned` field. Use `sessionsSearched`.
+
+### Added
+- compact: show when automatic compaction runs and what it did, in the REPL, Telegram and web (#6194) (570fb6c7d)
+- telegram: make /rewind work through a shared choice menu (#6143) (81eb4d05e)
+- permissions: open ~/.ssh for reads and writes by default (#6145) (253c3052a)
+- repl: turn the live narration line on by default (#6082) (4a70e95c8)
+- memory: index later user turns and session metadata for session search (#5381) (2aaba3ad2)
+- cli: show the Opus version in the /model menu (#6140) (c5653cef3)
+
+### Fixed
+- providers: give model connections 2.5 s per address, with an AFK_CONNECT_ATTEMPT_TIMEOUT_MS override, and label timeouts (#6203) (144515fd4)
+- providers: never send the global Anthropic key to a session's own custom endpoint (#6119) (f3e0e952a)
+- agent: never pass the parent's Anthropic key to a subagent on another provider (#6120) (41d3cb3ad)
+- session: keep a new message off a turn that is still being read (#6168) (08ecc4838)
+- repl: retry a held auto-resume when the prompt empties, so background results are not stranded (#6175) (2bc270827)
+- compact: keep real context-window usage after an aborted pre-turn compaction, and log skipped compactions (#6191) (95ae3eedc)
+- compose: re-run everything downstream of a truncated node on checkpoint resume (#6190) (7a907b4f3)
+- providers: pass the live turn cost to the signature-retry limit check (#6192) (965d975f9)
+- budget: warn once at 80% of maxBudgetUsd (#5992) (d3d45c252)
+- budget: record the 80% warning as a trace event (#6167) (8ca2922fc)
+- budget: keep reading budget trace events written by older versions (#6167) (0307095ac)
+- acp: honour models.fallback and announce the switch (#6163) (d51c86e45)
+- acp: cap the session-title scan and truncate titles on grapheme boundaries (#6042) (5697e6f09)
+- daemon: stop orphaned-claim recovery from queueing the same answer twice (#5986) (acf25ce7c)
+- wait_for: run command conditions without blocking the event loop (#6004) (85d27a6b2)
+- bash: refuse tilde-prefixed GIT_DIR selectors in the worktree guard (#6116) (bd5598694)
+- bash: stop refusing safe && commands after a cd that follows || in the worktree guard (#6124) (eaf89bfed)
+- hooks: add a stable ruleId to the remaining block decisions (#6174) (5edcbb559)
+- memory: repair goals cut at 1,000 characters in the session search index (#6128) (d09e8d82a)
+- memory: wait briefly for the write lock on a late re-index (#6110) (578ecc4cb)
+- memory: stop episode recall matching the default branch name (#6101) (4f2d33ad5)
+- memory: handle unusual separators and oversized episodes in episode recall (#6127) (4c889bddb)
+- memory: compare recently changed files against the merge base in episode recall (#6112) (1c1a61568)
+- memory: shorten long episode-recall dry-run lines and explain oversized-only results (#6173) (008f10ac6)
+- ground-state: name the git 2.36 requirement and report worktrees that change during the survey (#6122) (72badd130)
+- ground-state: label workspace entries published from a ground-state fork as unverified (#6165) (72fea46f0)
+- export: nest subagent transcripts in Markdown and HTML session exports (#6008) (9ed544c42)
+- web: limit failed authentication per IP on /api/* and /ws (#6034) (eeeb35363)
+- web: stop handling cut-off uploads and stop sending internal error text to the browser (#6032) (bf9374b38)
+- web: remove session and tool ids from error messages, and log oversized uploads (#6162) (79d350bbe)
+- web: keep following a session that resumes after closing, and end Telegram watch notices correctly (#5990) (e6b2f4bfe)
+- web: accept every model the /model menu shows (#6123) (7d7ec712d)
+- web: hide the "Jump to latest" pill while typing on mobile (#6000) (3053e940d)
+- browser: register screenshots in the artifact registry (#5991) (434944458)
+- browser: recognise a missing Playwright package regardless of letter case (#6115) (630d9dcf9)
+- browser: treat a missing module as missing Playwright only when the error names it (#5997) (960895b3c)
+- cli: retire stale ghost text on queued submit (#6150) (0c6f94b82)
+- cli: allow conversational questions in next-message suggestions (#6147) (bab75a877)
+- cli: count characters as people see them in /copy (#6126) (99dfea369)
+- cli: round up the file size in the oversized @file note (#6188) (1982b31e0)
+- cli: clean up long display names in cli-import, and cap farm diff chunks (#6184) (56f903fb6)
+- repl: keep harness text out of the prompt preview other sessions see (#6129) (1233869b2)
+- rewind: stop treating a typed message as a truncation-recovery message (#5988) (473d6f2ba)
+
+### Changed
+- tools: remove the deprecated sessionsScanned alias from search_witness results (#5989) (620823a95)
+- permissions: share one credential list between the read and write floors (#6146) (7c4f8674c)
+- skills: split fork-dispatch.ts below the file-size ceiling (#6202) (2261ffefd)
+- bash: move the headless carve-out precomputation into the policy module (#6156) (a88b9090c)
+- deps: bump the prod-minor-patch group with 4 updates (#6138) (ba7ca2b2d)
+- deps: bump wrap-ansi from 10.0.2 to 11.0.0 (#5952) (5b66b5781)
+- deps: bump the dashboard-prod-minor-patch group with 2 updates (#6137) (50b38403b)
+- dev-deps: bump the dashboard-dev-minor-patch group (#6139) (42beadef0)
+- website: bump typescript to 7.1.2 (#6135) (ed60e1bd9)
+- website: bump the fumadocs group with 2 updates (#6134) (c3f20e43e)
+- ci: bump the actions-minor-patch group with 2 updates (#6136) (00d2996a7)
+- internal: smaller test, comment and cleanup follow-ups (#5994, #6111, #6113, #6117, #6118, #6121, #6125, #6151, #6153, #6154, #6158, #6159, #6161, #6164, #6169, #6171, #6176, #6177, #6179, #6180, #6181, #6182, #6183, #6185, #6186, #6187, #6193)
 
 ## [7.15.0] - 2026-12-25
 
