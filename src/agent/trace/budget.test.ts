@@ -296,11 +296,10 @@ describe('budget trace event — 80% warning', () => {
     expect(afterWarn).toHaveLength(1);
     expect(afterWarn[0]?.kind === 'budget' && afterWarn[0].payload.subKind).toBe('warning');
 
-    // Turn 2 with fresh deps (already above 80%, so _warnedBudget would need
-    // seeding in production — here we test the stop path directly).
+    // Turn 2 with fresh deps, seeded as already above 80% and already warned.
     const deps2 = makeDepsInner();
     deps2._runningCostUsd = 0.09; // carry over from turn 1
-    deps2._warnedBudget = true;   // already warned
+    deps2.budgetNotices = { warned: true, stopped: false };
     transformProviderEvent(makeTurnCompleted(0.02), deps2); // 0.09+0.02 = 0.11 ≥ 0.10
     await new Promise((r) => setImmediate(r));
 

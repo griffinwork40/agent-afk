@@ -776,8 +776,9 @@ export interface AgentConfig {
   /**
    * Optional 80%-warning callback, preferred over the `defaultWarnBudget`
    * console notice when set. Implementors should push an operator notification
-   * (e.g. Telegram push). Called at most once per session loop — deduplication
-   * is handled by `_warnedBudget` on `TransformDeps`. Must never throw.
+   * (e.g. Telegram push). Called at most once per session, whether the session's
+   * own turn or a completed subagent reaches 80%; not called when spend goes
+   * straight past 100%. A throw or rejection is swallowed.
    *
    * Wired by the Telegram session lifecycle when `maxBudgetUsd` is set and
    * `telegramChatId` is known. Absent on REPL, daemon, and one-shot sessions

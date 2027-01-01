@@ -9,9 +9,7 @@
 
 import type { ProviderEvent } from '../provider.js';
 import type { OutputEvent, PermissionMode, SessionMetadata } from '../types.js';
-import { BudgetExceededError } from '../../utils/errors.js';
-import { emitBudget } from '../trace/emit.js';
-import { BUDGET_WARN_THRESHOLD } from './turn-stream-runner.budget-warn.js';
+import { checkBudget } from './budget-gate.js';
 import { usageToMetadata, type TransformDeps } from './stream-consumer.js';
 
 /**
@@ -55,9 +53,9 @@ export function handleSessionInit(
  * metadata, stamp the last assistant message, enforce the monetary budget
  * ceiling (C6), and return either a budget-error event or a `done` event.
  *
- * Budget enforcement (C6): accumulate cost across turns and abort once the
- * session-level running total crosses the ceiling. `_runningCostUsd` is
- * tracked on `deps` so it persists across calls within one session loop.
+ * Budget enforcement (C6): compare the session's live lifetime spend (own turns
+ * plus subagents) with the ceiling, warning at 80% and aborting at 100%. See
+ * `checkBudget`.
  *
  * `metadata.totalCostUsd` is populated by `toProviderUsage()` from the model
  * pricing table when the model id is known. When cost is unavailable (unknown
@@ -93,65 +91,24 @@ export function handleTurnCompleted(
     deps.abortBudget !== undefined &&
     typeof metadata.totalCostUsd === 'number'
   ) {
-    deps._runningCostUsd = (deps._runningCostUsd ?? 0) + metadata.totalCostUsd;
-
-    // 80% warning: fire once when running cost first crosses the warn
-    // threshold. Only fires when below the 100% abort threshold (the abort
-    // takes precedence on the same turn). Deduped via `_warnedBudget` so
-    // it fires at most once per session loop regardless of turn count.
-    if (
-      deps.warnBudget !== undefined &&
-      !deps._warnedBudget &&
-      deps._runningCostUsd < deps.maxBudgetUsd &&
-      deps._runningCostUsd >= deps.maxBudgetUsd * BUDGET_WARN_THRESHOLD
-    ) {
-      deps._warnedBudget = true;
-      deps.onBudgetWarned?.();
-      // Witness layer: emit a 'warning' budget event so trace readers see
-      // the approach to the ceiling, not only the final stop. `subKind`
-      // distinguishes this from the 'stop' event that follows on the 100%
-      // breach turn — no existing consumer uses `subKind` to gate session
-      // outcome classification (facets derive from the `closure` event).
-      void emitBudget(deps.traceWriter, {
-        kind: 'monetary',
-        subKind: 'warning',
-        runningCostUsd: deps._runningCostUsd,
+    // `setLastResponseMetadata` above has already recorded this turn in the
+    // session's accounting, so the live total includes it: do not add it again.
+    deps._runningCostUsd =
+      deps.getLifetimeCostUsd?.() ?? (deps._runningCostUsd ?? 0) + metadata.totalCostUsd;
+    deps.budgetNotices ??= { warned: false, stopped: false };
+    const breach = checkBudget(
+      {
         maxBudgetUsd: deps.maxBudgetUsd,
-        lastTurnCostUsd: metadata.totalCostUsd,
-      });
-      deps.warnBudget(deps._runningCostUsd, deps.maxBudgetUsd);
-    }
-
-    if (deps._runningCostUsd >= deps.maxBudgetUsd) {
-      // Witness layer: emit the threshold-breach record BEFORE the
-      // controller aborts. Three reasons for the ordering:
-      //   1. The abort cascade (and its own `abort` event) follows
-      //      naturally; a trace reader can correlate the budget
-      //      breach to the abort that immediately succeeds it.
-      //   2. abortBudget short-circuits the stream — if we emitted
-      //      after the abort, a fast-cancelling provider could close
-      //      before the budget event lands.
-      //   3. The closure event (reason: 'budget_exceeded') fires at
-      //      session termination; the budget event is the in-flight
-      //      record of the threshold being crossed, distinct from
-      //      the terminal record.
-      void emitBudget(deps.traceWriter, {
-        kind: 'monetary',
-        subKind: 'stop',
-        runningCostUsd: deps._runningCostUsd,
-        maxBudgetUsd: deps.maxBudgetUsd,
-        lastTurnCostUsd: metadata.totalCostUsd,
-      });
-      // 100% notification: fire-and-forget before abort so the operator
-      // receives a push even if the session terminates immediately after.
-      // Must never throw — enforcement proceeds regardless of push outcome.
-      // Guard with try/catch so a synchronously-throwing callback (e.g. a
-      // surface stub that rejects immediately) cannot skip abortBudget().
-      try { deps.notifyBudgetAbort?.(deps._runningCostUsd, deps.maxBudgetUsd); } catch { /* swallow */ }
-      const err = new BudgetExceededError(deps._runningCostUsd, deps.maxBudgetUsd);
-      deps.abortBudget(err);
-      return { type: 'error', error: err };
-    }
+        notices: deps.budgetNotices,
+        warnBudget: deps.warnBudget,
+        notifyBudgetAbort: deps.notifyBudgetAbort,
+        abort: deps.abortBudget,
+        traceWriter: deps.traceWriter,
+      },
+      deps._runningCostUsd,
+      metadata.totalCostUsd,
+    );
+    if (breach !== undefined) return { type: 'error', error: breach };
   }
 
   return { type: 'done', metadata };

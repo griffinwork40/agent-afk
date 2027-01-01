@@ -22,6 +22,7 @@ import type {
 } from '../types.js';
 import { BudgetExceededError } from '../../utils/errors.js';
 import type { TraceSink } from '../trace/index.js';
+import type { BudgetNotices } from './accounting-accumulator.js';
 import { renderToolResult } from '../tools/render-registry.js';
 import { truncateContent } from './stream-consumer.preview.js';
 import { handleSessionInit, handleTurnCompleted } from './stream-consumer.turn-handlers.js';
@@ -47,9 +48,15 @@ export type TransformDeps = ToolEventAccumulator & {
    */
   abortBudget?: (reason: BudgetExceededError) => void;
   /**
-   * Internal accumulator for running session cost. Mutated by
-   * `transformProviderEvent` on each `turn.completed` event. Callers should
-   * pass the same `deps` object across all calls within one session loop.
+   * Live lifetime spend counted against `maxBudgetUsd`. Read after
+   * `setLastResponseMetadata` has recorded the completing turn, so it must
+   * already include that turn. Always wired by `buildTransformDeps`.
+   */
+  getLifetimeCostUsd?: () => number;
+  /**
+   * Spend seen at the last `turn.completed`. Without `getLifetimeCostUsd` (a
+   * consumer that has no session accounting) it is the accumulator itself, so
+   * such callers must pass the same `deps` object across calls.
    */
   _runningCostUsd?: number;
   /**
@@ -63,19 +70,11 @@ export type TransformDeps = ToolEventAccumulator & {
    */
   warnBudget?: (runningCostUsd: number, maxBudgetUsd: number) => void;
   /**
-   * Internal dedup flag: set to `true` after `warnBudget` has fired so the
-   * callback is not repeated on subsequent turns within the same session loop.
-   * Seeded each turn from session-scoped state via `buildTransformDeps` so the
-   * flag survives across the fresh deps objects produced each turn.
+   * Budget notices already produced. `buildTransformDeps` passes the session's
+   * own object, which the subagent gate shares, so a notice from either gate is
+   * seen by the other immediately, including mid-turn.
    */
-  _warnedBudget?: boolean;
-  /**
-   * Called once when `_warnedBudget` is set to `true` so the runner can persist
-   * the flag into session-scoped state across turn boundaries. Without this
-   * write-back, a fresh `TransformDeps` created by `buildTransformDeps()` on
-   * the next turn would not see the flag and the warning would repeat.
-   */
-  onBudgetWarned?: () => void;
+  budgetNotices?: BudgetNotices;
   /**
    * Called once when running cost first crosses the 100% ceiling, immediately
    * before `abortBudget()` fires. Implementors should push a final

@@ -6,7 +6,7 @@
  * @module agent/session/turn-stream-runner.transform-deps
  */
 
-import { buildBudgetTransformDeps, seededBudgetCost } from './turn-stream-runner.budget-warn.js';
+import { buildBudgetTransformDeps } from './turn-stream-runner.budget-warn.js';
 import { type TransformDeps } from './stream-consumer.js';
 import type { TurnRunnerDeps } from './turn-stream-runner.js';
 
@@ -15,15 +15,9 @@ import type { TurnRunnerDeps } from './turn-stream-runner.js';
  * the stream consumer. A fresh instance per turn prevents cross-turn state
  * leakage (the `_successfulToolNames` accumulator is turn-scoped).
  *
- * @param deps          The runner's context bag.
- * @param warnedBudget  Session-scoped 80%-warning dedup flag (read).
- * @param onBudgetWarn  Callback that sets the flag when the warning fires.
+ * @param deps  The runner's context bag.
  */
-export function buildTransformDeps(
-  deps: TurnRunnerDeps,
-  warnedBudget: boolean,
-  onBudgetWarn: () => void,
-): TransformDeps {
+export function buildTransformDeps(deps: TurnRunnerDeps): TransformDeps {
   const {
     getConfig,
     getAbortController,
@@ -53,15 +47,9 @@ export function buildTransformDeps(
     // Budget enforcement (C6): wire maxBudgetUsd from config so the
     // stream consumer can abort when cumulative cost crosses the ceiling.
     maxBudgetUsd: config.maxBudgetUsd,
-    // Running-cost seed, 80% dedup flag, and the warn/abort callbacks (the
+    // Live spend, sent-notice flags, and the warn/abort callbacks (the
     // surface-supplied ones from config win over the console default).
-    ...buildBudgetTransformDeps(
-      config,
-      seededBudgetCost(accounting),
-      warnedBudget,
-      onBudgetWarn,
-      getAbortController().signal,
-    ),
+    ...buildBudgetTransformDeps(config, accounting, getAbortController().signal),
     abortBudget: (reason) => {
       const ctrl = getAbortController();
       if (!ctrl.signal.aborted) ctrl.abort(reason);

@@ -166,6 +166,23 @@ describe('makeTelegramBudgetWarnCallbacks', () => {
     expect(body['message_thread_id']).toBe(13);
   });
 
+  it('omits message_thread_id for the General topic (id 1)', async () => {
+    process.env[TOKEN_KEY] = 'test-token';
+    const fetchImpl = makeFetchOk();
+    const { warnBudget, notifyBudgetAbort } = makeTelegramBudgetWarnCallbacks(42, 1, { fetchImpl });
+
+    warnBudget(0.08, 0.10);
+    notifyBudgetAbort(0.10, 0.10);
+    await new Promise<void>((r) => setTimeout(r, 0));
+
+    const calls = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls;
+    expect(calls).toHaveLength(2);
+    for (const call of calls) {
+      const body = JSON.parse((call[1] as { body: string }).body) as Record<string, unknown>;
+      expect(body).not.toHaveProperty('message_thread_id');
+    }
+  });
+
   it('warnBudget is silent when TELEGRAM_BOT_TOKEN is unset', async () => {
     delete process.env[TOKEN_KEY];
     const fetchImpl = makeFetchOk();

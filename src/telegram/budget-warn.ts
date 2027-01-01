@@ -8,10 +8,9 @@
  * Design constraints:
  *   - A failed notification MUST NOT throw, bypass, or delay budget enforcement.
  *     Both callbacks are fire-and-forget (`void push(...).catch(noop)`).
- *   - Each callback is deduplicated by design: `warnBudget` is guarded by the
- *     `_warnedBudget` flag in `TransformDeps`; `notifyBudgetAbort` fires
- *     once per breach via `notifyBudgetAbortOnce`, which both the per-turn and
- *     the subagent budget gates use.
+ *   - Deduplication is the caller's job: the per-turn and the subagent budget
+ *     gates share one check (`agent/session/budget-gate.ts`) that calls
+ *     `warnBudget` once per session and `notifyBudgetAbort` once per breach.
  *   - Only called when `maxBudgetUsd` is configured; callers gate on that.
  *   - Requires `TELEGRAM_BOT_TOKEN` to be set at runtime; silently skips when
  *     the token is absent (matches `pushIfConfigured` semantics).
@@ -20,6 +19,7 @@
  */
 
 import { push } from './push.js';
+import { sendOptions } from './route.js';
 import { env } from '../config/env.js';
 
 /** Shared fetch override — injection point for unit tests. */
@@ -44,6 +44,12 @@ export function makeTelegramBudgetWarnCallbacks(
   warnBudget: (runningCostUsd: number, maxBudgetUsd: number) => void;
   notifyBudgetAbort: (runningCostUsd: number, maxBudgetUsd: number) => void;
 } {
+  // General (topic id 1) must be addressed by omitting the thread id.
+  const { message_thread_id: messageThreadId } = sendOptions({
+    chatId,
+    ...(threadId !== undefined ? { threadId } : {}),
+  });
+
   /**
    * Fire-and-forget push; swallows all errors so a notification failure can
    * never delay or bypass the enforcement path.
@@ -55,7 +61,7 @@ export function makeTelegramBudgetWarnCallbacks(
       token,
       chatId,
       text,
-      ...(threadId !== undefined ? { messageThreadId: threadId } : {}),
+      ...(messageThreadId !== undefined ? { messageThreadId } : {}),
       ...(deps.fetchImpl !== undefined ? { fetchImpl: deps.fetchImpl } : {}),
     }).catch(() => {
       // Intentional swallow: a notification failure must not surface as an
@@ -66,7 +72,6 @@ export function makeTelegramBudgetWarnCallbacks(
   return {
     /**
      * Called once when running cost first crosses 80% of the ceiling.
-     * Deduplication is handled upstream by `_warnedBudget` on TransformDeps.
      */
     warnBudget(runningCostUsd: number, maxBudgetUsd: number): void {
       const pct = Math.round((runningCostUsd / maxBudgetUsd) * 100);
@@ -77,8 +82,7 @@ export function makeTelegramBudgetWarnCallbacks(
 
     /**
      * Called once when running cost crosses 100% of the ceiling, immediately
-     * before the session aborts. Deduplication across the per-turn and subagent
-     * gates is handled upstream by `notifyBudgetAbortOnce`.
+     * before the session aborts.
      */
     notifyBudgetAbort(runningCostUsd: number, maxBudgetUsd: number): void {
       const pct = Math.round((runningCostUsd / maxBudgetUsd) * 100);

@@ -131,20 +131,6 @@ export class TurnStreamRunner {
    */
   private _doneRecordedThisTurn = false;
   /**
-   * Session-scoped dedup flag for the 80% budget warning. Persisted here so
-   * it survives across the fresh `TransformDeps` objects that
-   * `buildTransformDeps()` creates for each turn. Seeded into deps each turn
-   * and written back via `onBudgetWarned` when the warning fires.
-   *
-   * Behaviour when a session resumes already above 80%: `_runningCostUsd` is
-   * seeded from the accounting accumulator (which already reflects all prior
-   * spend), so on the first completed turn the threshold check in
-   * `handleTurnCompleted` will see the cost is already ≥ 80% and fire the
-   * warning immediately. This is correct — the warning has never been shown
-   * in this session window, so a prompt notice is appropriate.
-   */
-  private _warnedBudget = false;
-  /**
    * The provider turn in flight and the send waiting behind it. The single
    * source of truth for "is a provider turn still running?", which session
    * state is not. See turn-stream-runner.abandoned-turn.ts.
@@ -266,11 +252,7 @@ export class TurnStreamRunner {
    * within the 350-code-line ceiling.
    */
   buildTransformDeps(): TransformDeps {
-    return buildTransformDeps(
-      this.deps,
-      this._warnedBudget,
-      () => { this._warnedBudget = true; },
-    );
+    return buildTransformDeps(this.deps);
   }
 
   /**

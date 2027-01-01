@@ -40,11 +40,21 @@ breach the existing abort path still runs; at the root-round cap the existing
 provider wind-down path still runs. Telegram sessions accumulate their dollar
 budget over the session, rather than receiving a fresh allowance per message.
 
+## Budget notifications
+
+Telegram sessions push a notice to the originating chat or topic when accounted
+spend reaches 80% of the dollar budget, and another just before the abort at
+100%. Spend is the session's own turns plus its subagents. It is checked when a
+root turn completes with a known cost and when a subagent succeeds; the cost of a
+failed or cancelled subagent is counted but waits for the next of those checks.
+Each notice is sent at most once per session, and spend that goes straight past
+100% sends only the second. A failed notification never blocks enforcement.
+
+Other surfaces, including daemon tasks, print the 80% warning to the console and
+send nothing at 100%.
+
 ## Remaining acceptance for #2194's first slice
 
-- Send deduplicated Telegram notifications at 80% and 100% of the accounted
-  dollar budget, including child-completion crossings, routed to the originating
-  chat/topic when known; notification failures must not bypass enforcement.
 - Persist a host-owned durable budget handoff before notification on dollar or
   root-round exhaustion. Existing elicitation rejects an already-aborted signal,
   so simply invoking `ask_question` after budget abort is insufficient.
