@@ -6,18 +6,19 @@
  * ceiling (scripts/audit-filesize.ts).
  *
  * When `AFK_FACT_RECALL=1`, queries the memory fact archive for facts whose
- * content matches the current project name (basename of cwd) and injects the
- * top results into `config.projectRecall` — a dedicated field placed in the
+ * content matches the current project name (the main checkout's folder name,
+ * see `resolveProjectNameSync`) and injects the top results into
+ * `config.projectRecall` — a dedicated field placed in the
  * volatile tail of the system prompt, before `episodeRecall`, so the
  * stable-prefix cache is never invalidated.
  *
  * @module agent/memory/memory-loader.project-recall
  */
 
-import { basename } from 'path';
 import type { AgentConfig } from '../types/config-types.js';
 import { env } from '../../config/env.js';
 import { debugLog } from '../../utils/debug.js';
+import { resolveProjectNameSync } from '../../utils/git.js';
 import { MemoryStore } from './memory-store.js';
 import { estimateTokens } from './estimate-tokens.js';
 import { getMemoryDir } from '../../paths.js';
@@ -107,9 +108,10 @@ export function injectProjectRecall(
   // Per-session suppression: --no-recall disables both episode and project recall. (#5819)
   if (opts?.noRecall === true) return config;
 
-  // Resolve the project name from cwd → config.cwd → process.cwd().
+  // Resolve the project name from cwd → config.cwd → process.cwd(). A worktree
+  // must search for its project, not for its own folder name (#6050).
   const effectiveCwd = cwd ?? config.cwd ?? process.cwd();
-  const projectName = basename(effectiveCwd);
+  const projectName = resolveProjectNameSync(effectiveCwd);
   if (!projectName || projectName === '.' || projectName === '/') return config;
 
   // Open the memory store if one was not provided.
