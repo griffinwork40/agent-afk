@@ -201,3 +201,18 @@ export function isOutputTruncated(value: unknown): boolean {
   const str = typeof value === 'string' ? value : JSON.stringify(value) ?? '';
   return Buffer.byteLength(str, 'utf8') > MAX_OUTPUT_BYTES_PER_NODE;
 }
+
+/**
+ * Returns true when the already-serialized string is shorter than the original
+ * value's serialized form — i.e. {@link serializeOutput} truncated it.
+ *
+ * Accepts the already-computed serialized string so the caller avoids a second
+ * {@link JSON.stringify} call per output entry (item 3: eliminate double stringify
+ * in buildCheckpoint). The original value is still required to detect the
+ * `undefined → ''` case that is never truncation.
+ */
+export function isSerializedTruncated(value: unknown, serialized: string): boolean {
+  if (value === undefined) return false;
+  const full = typeof value === 'string' ? value : JSON.stringify(value) ?? '';
+  return serialized !== full;
+}

@@ -410,6 +410,19 @@ describe('createSafeDestructDetect (two-tier hook)', () => {
     expect(hook(noInput)).toEqual({});
     expect(hook(preCtx(''))).toEqual({});
   });
+
+  // ── ruleId (#3849) ─────────────────────────────────────────────────────────
+  it('BLOCK decision carries ruleId safe-destruct.<patternId>', () => {
+    const decision: HookDecision = hook(preCtx('git push --force origin main'));
+    expect(decision.decision).toBe('block');
+    expect(decision.ruleId).toBe('safe-destruct.git-push-force');
+  });
+
+  it('OBSERVE decision does not carry a ruleId', () => {
+    const decision: HookDecision = hook(preCtx('rm -rf build'));
+    expect(decision.decision).toBe('approve');
+    expect(decision.ruleId).toBeUndefined();
+  });
 });
 
 // ---------------------------------------------------------------------------

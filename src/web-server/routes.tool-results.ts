@@ -89,8 +89,8 @@ export async function handleGetToolResult(res: ServerResponse, sessionId: string
     sendJson(res, 404, {
       error: hasJournal ? 'tool_result_not_found' : 'journal_not_found',
       message: hasJournal
-        ? `no tool result ${toolUseId} in the journal for session ${sessionId}`
-        : `session ${sessionId} has no message journal (journal disabled, or the session predates it)`,
+        ? 'no tool result with that id found in the journal'
+        : 'session has no message journal (journal disabled, or the session predates it)',
     });
     return;
   }

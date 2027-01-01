@@ -128,6 +128,30 @@ describe('constructTelegramSession', () => {
     expect(captured?.temperature).toBeUndefined();
   });
 
+  it('forwards enableFileCheckpointing: true to newSession (#4271)', () => {
+    let captured: AgentConfig | undefined;
+    constructTelegramSession(
+      { model: 'sonnet', enableFileCheckpointing: true },
+      {
+        traceWriter: null,
+        newSession: (c): AgentSession => { captured = c; return {} as unknown as AgentSession; },
+      },
+    );
+    expect(captured?.enableFileCheckpointing).toBe(true);
+  });
+
+  it('forwards enableFileCheckpointing: false to newSession (#4271)', () => {
+    let captured: AgentConfig | undefined;
+    constructTelegramSession(
+      { model: 'sonnet', enableFileCheckpointing: false },
+      {
+        traceWriter: null,
+        newSession: (c): AgentSession => { captured = c; return {} as unknown as AgentSession; },
+      },
+    );
+    expect(captured?.enableFileCheckpointing).toBe(false);
+  });
+
   it('preserves openaiBaseUrl on the config handed to newSession (parity with baseUrl/surface)', () => {
     // Regression guard: telegram.ts is the only surface that must NOT drop
     // config.openaiBaseUrl when constructing the top-level session — see

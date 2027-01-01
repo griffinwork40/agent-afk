@@ -20,13 +20,18 @@ const TYPING_REFRESH_MS = 4000;
  *
  * Invariant: the refresh timer is armed before `work` and cleared in `finally`
  * on every exit path (resolve or throw), so no interval outlives the turn.
+ *
+ * `paused` suppresses refreshes while the bot is waiting on the user (an open
+ * choice menu), when "typing…" would be misleading.
  */
 export async function withTypingIndicator<T>(
   ctx: Context,
   work: () => Promise<T>,
+  paused: () => boolean = () => false,
 ): Promise<T> {
   ctx.sendChatAction('typing').catch(() => {});
   const timer: ReturnType<typeof setInterval> = setInterval(() => {
+    if (paused()) return;
     ctx.sendChatAction('typing').catch(() => {});
   }, TYPING_REFRESH_MS);
   try {

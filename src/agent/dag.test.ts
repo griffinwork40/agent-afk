@@ -924,4 +924,117 @@ describe('runDAG — checkpoint resume', () => {
     expect(aFailed).toBeDefined();
     expect(aFailed!.error.message).toBe('restored from checkpoint');
   });
+
+  it('re-runs transitive descendants of a truncated node (a→b, a→c, b→c graph)', async () => {
+    // Graph: a→b, a→c, b→c. If 'a' was truncated and 'b' and 'c' were already
+    // completed, 'b' and 'c' must both be re-run — restoring them with the old
+    // truncated 'a' output would produce a silently wrong result (item 1).
+    const bigOutput = 'y'.repeat(20_000);
+    const dagId = `resume-transitive-test-${randomBytes(4).toString('hex')}`;
+
+    const aNode: DAGNode = { id: 'a', run: vi.fn(async () => bigOutput) };
+    const bInputCapture: Record<string, unknown>[] = [];
+    const cInputCapture: Record<string, unknown>[] = [];
+    const bNode: DAGNode = { id: 'b', run: vi.fn(async (inputs) => { bInputCapture.push(inputs); return 'b-fresh'; }) };
+    const cNode: DAGNode = { id: 'c', run: vi.fn(async (inputs) => { cInputCapture.push(inputs); return 'c-fresh'; }) };
+
+    const graph = {
+      nodes: [aNode, bNode, cNode],
+      edges: [{ from: 'a', to: 'b' }, { from: 'a', to: 'c' }, { from: 'b', to: 'c' }],
+    };
+    const hash = computeDAGHash(graph);
+
+    // Simulate checkpoint: a was truncated, b and c completed with stale data.
+    await saveCheckpoint(dagId, {
+      dagHash: hash,
+      completedNodes: ['a', 'b', 'c'],
+      nodeOutputs: { a: 'y'.repeat(10_240), b: 'b-stale', c: 'c-stale' },
+      truncatedNodes: ['a'],
+      failedNodes: [],
+      skippedNodes: [],
+      timestamp: Date.now(),
+    });
+
+    const resumeResult = await runDAG(graph, new AbortController().signal, { dagId });
+
+    expect(resumeResult.failed).toHaveLength(0);
+    // 'a' must have been re-run (truncated).
+    expect(aNode.run).toHaveBeenCalledTimes(1);
+    // 'b' must have been re-run (transitive descendant of truncated 'a').
+    expect(bNode.run).toHaveBeenCalledTimes(1);
+    // 'b' received the fresh full output from 'a', not the stale truncated copy.
+    expect(bInputCapture[0]!['a']).toBe(bigOutput);
+    // 'c' must have been re-run (transitive descendant of both 'a' and 'b').
+    expect(cNode.run).toHaveBeenCalledTimes(1);
+    // 'c' received both fresh 'a' and 'b' outputs.
+    expect(cInputCapture[0]!['a']).toBe(bigOutput);
+    expect(cInputCapture[0]!['b']).toBe('b-fresh');
+    expect(resumeResult.outputs['c']).toBe('c-fresh');
+  });
+
+  it('unrelated completed nodes are restored and not re-run when a sibling is truncated', async () => {
+    // Graph: a and d are independent roots; a→b. Only 'a' was truncated.
+    // 'd' (unrelated, completed) must be restored from checkpoint, not re-run.
+    const bigOutput = 'z'.repeat(20_000);
+    const dagId = `resume-unrelated-test-${randomBytes(4).toString('hex')}`;
+
+    const aNode: DAGNode = { id: 'a', run: vi.fn(async () => bigOutput) };
+    const bNode: DAGNode = { id: 'b', run: vi.fn(async () => 'b-fresh') };
+    const dNode: DAGNode = { id: 'd', run: vi.fn(async () => 'd-restored') };
+
+    const graph = {
+      nodes: [aNode, bNode, dNode],
+      edges: [{ from: 'a', to: 'b' }],
+    };
+    const hash = computeDAGHash(graph);
+
+    await saveCheckpoint(dagId, {
+      dagHash: hash,
+      completedNodes: ['a', 'b', 'd'],
+      nodeOutputs: { a: 'z'.repeat(10_240), b: 'b-stale', d: 'd-checkpoint' },
+      truncatedNodes: ['a'],
+      failedNodes: [],
+      skippedNodes: [],
+      timestamp: Date.now(),
+    });
+
+    const resumeResult = await runDAG(graph, new AbortController().signal, { dagId });
+
+    expect(resumeResult.failed).toHaveLength(0);
+    // 'd' is unrelated to the truncated 'a' — must be restored, not re-run.
+    expect(dNode.run).not.toHaveBeenCalled();
+    expect(resumeResult.outputs['d']).toBe('d-checkpoint');
+    // 'a' and 'b' must have been re-run.
+    expect(aNode.run).toHaveBeenCalledTimes(1);
+    expect(bNode.run).toHaveBeenCalledTimes(1);
+  });
+
+  it('real runDAG run writes truncatedNodes when a node output exceeds 10 KB', async () => {
+    // Item 2: verify that runDAG itself (not a hand-crafted checkpoint) populates
+    // truncatedNodes when a node produces an oversized output.
+    const bigOutput = 'w'.repeat(20_000);
+    const dagId = `real-trunc-write-test-${randomBytes(4).toString('hex')}`;
+
+    const aNode: DAGNode = { id: 'a', run: vi.fn(async () => bigOutput) };
+    const bNode: DAGNode = { id: 'b', run: vi.fn(async () => { throw new Error('stop-after-a'); }) };
+
+    // Run with failFast so the DAG checkpoints after layer 1 (a succeeds),
+    // then b fails and the checkpoint is NOT cleared (non-zero failures).
+    const graph = { nodes: [aNode, bNode], edges: [{ from: 'a', to: 'b' }] };
+    const result1 = await runDAG(graph, new AbortController().signal, { dagId, failFast: true });
+    expect(result1.failed).toHaveLength(1);
+
+    // Now resume: 'a' must be re-run because truncatedNodes was written by the
+    // first run and the resume path picks it up.
+    const aResume: DAGNode = { id: 'a', run: vi.fn(async () => bigOutput) };
+    const bResume: DAGNode = { id: 'b', run: vi.fn(async () => 'b-ok') };
+    const resumeGraph = { nodes: [aResume, bResume], edges: [{ from: 'a', to: 'b' }] };
+    const result2 = await runDAG(resumeGraph, new AbortController().signal, { dagId, failFast: true });
+
+    expect(result2.failed).toHaveLength(0);
+    // 'a' was re-run (truncated in checkpoint) — not restored.
+    expect(aResume.run).toHaveBeenCalledTimes(1);
+    // 'b' ran fresh with the full output from the re-run 'a'.
+    expect(bResume.run).toHaveBeenCalledTimes(1);
+  });
 });

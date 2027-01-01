@@ -44,6 +44,7 @@ import type { WorkspaceStore } from '../workspace/index.js';
 import { inboundAttachmentRegistry } from '../content/attachment-registry.js';
 import type { SdkPluginConfig } from '../types/sdk-types.js';
 import type { HookRegistry } from '../hooks.js';
+import type { SubagentManagerOptions } from '../subagent/fork-types.js';
 import { hookRegistryOpt, skillScopeOpts } from './wire-executors.scope.js';
 import type { ChildGateOptions } from '../tools/nesting.can-use-tool.js';
 
@@ -326,11 +327,11 @@ export function buildContinuationRegistry(traceWriter: TraceSink | undefined, li
  * so it closes over nothing from the outer function.
  */
 function buildRootManager(
-  credentialOpt: object,
+  credentialOpt: Pick<SubagentManagerOptions, 'parentCredential'>,
   model: AgentModelInput,
-  baseUrlOpt: object,
-  cwdOpt: object,
-  traceOpt: object,
+  baseUrlOpt: Pick<SubagentManagerOptions, 'baseUrl'>,
+  cwdOpt: Pick<SubagentManagerOptions, 'cwd'>,
+  traceOpt: Pick<SubagentManagerOptions, 'traceWriter'>,
   surface: Surface,
   opts: Pick<WireExecutorsOptions, 'workspaceStore' | 'sessionLabel' | 'hookRegistry'>,
 ): SubagentManager {

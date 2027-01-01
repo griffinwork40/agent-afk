@@ -2832,7 +2832,7 @@ describe('printTurnFooter — fresh footprint beats stale sampler ratio', () => 
 
     const written: string[] = [];
     printTurnFooter(
-      { durationMs: 500 },
+      { durationMs: 1000 }, // 1 000 ms → exactly "1s"; avoids depending on 500 ms rounding up
       stats,
       (line) => written.push(line),
       sampler as unknown as Parameters<typeof printTurnFooter>[3],

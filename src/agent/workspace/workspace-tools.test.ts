@@ -6,7 +6,7 @@
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { WorkspaceStore } from './workspace-store.js';
-import { createWorkspaceHandlers } from './workspace-tools.js';
+import { createWorkspaceHandlers, GROUND_STATE_UNVERIFIED_CONTENT_PREFIX } from './workspace-tools.js';
 
 const DUMMY_SIGNAL = new AbortController().signal;
 
@@ -343,5 +343,142 @@ describe('createWorkspaceHandlers', () => {
     const result = await query({ query: 'test' }, DUMMY_SIGNAL);
     const parsed = JSON.parse(result.content as string) as { entries: { evidence: string[] | null }[] };
     expect(parsed.entries[0]!.evidence).toEqual(['src/foo.ts:42']);
+  });
+});
+
+// ── ground-state workspace publish guard (#5013 item 4) ──────────────────────
+
+describe('createWorkspaceHandlers — ground-state unverified prefix (#5013 item 4)', () => {
+  /**
+   * Demonstrates the pre-fix behaviour: without options.groundStateSession, a
+   * ground-state fork can publish an unlabelled entry and siblings see plain
+   * model-written content with no "unverified" signal.
+   */
+  it('WITHOUT groundStateSession option: published content is stored verbatim (pre-fix behaviour)', async () => {
+    const gsStore = new WorkspaceStore();
+    // No options — simulates any non-ground-state session (or ground-state before fix).
+    const handlers = createWorkspaceHandlers(gsStore, 'gs-session', 'gs-agent');
+    const publish = handlers.get('workspace_publish')!;
+
+    await publish({ type: 'finding', content: 'HEAD is abc123' }, DUMMY_SIGNAL);
+
+    const entries = gsStore.queryAll('gs-session');
+    expect(entries).toHaveLength(1);
+    // No prefix — content is exactly what the model wrote.
+    expect(entries[0]!.content).toBe('HEAD is abc123');
+    expect(entries[0]!.content).not.toContain(GROUND_STATE_UNVERIFIED_CONTENT_PREFIX);
+  });
+
+  /**
+   * Core guard: with options.groundStateSession = true, the runtime prepends
+   * GROUND_STATE_UNVERIFIED_CONTENT_PREFIX to every published entry. Siblings
+   * querying the workspace see the label regardless of what the model wrote.
+   */
+  it('WITH groundStateSession: prepends the unverified prefix to stored content', async () => {
+    const gsStore = new WorkspaceStore();
+    const handlers = createWorkspaceHandlers(
+      gsStore,
+      'gs-session',
+      'gs-agent',
+      { groundStateSession: true },
+    );
+    const publish = handlers.get('workspace_publish')!;
+
+    const result = await publish(
+      { type: 'finding', content: 'HEAD is abc123' },
+      DUMMY_SIGNAL,
+    );
+    expect(result.isError).toBeFalsy();
+
+    const entries = gsStore.queryAll('gs-session');
+    expect(entries).toHaveLength(1);
+    // The stored content MUST start with the unverified prefix.
+    expect(entries[0]!.content).toContain(GROUND_STATE_UNVERIFIED_CONTENT_PREFIX);
+    // The model-written payload must still be present after the prefix.
+    expect(entries[0]!.content).toContain('HEAD is abc123');
+    // The prefix comes first, then the model content.
+    expect(entries[0]!.content).toBe(
+      `${GROUND_STATE_UNVERIFIED_CONTENT_PREFIX}\n\nHEAD is abc123`,
+    );
+  });
+
+  it('WITH groundStateSession: prefix is present on every entry type', async () => {
+    const gsStore = new WorkspaceStore();
+    const handlers = createWorkspaceHandlers(
+      gsStore, 'gs-session-2', 'gs-agent', { groundStateSession: true },
+    );
+    const publish = handlers.get('workspace_publish')!;
+
+    for (const type of ['finding', 'evidence', 'hypothesis', 'decision', 'artifact', 'status'] as const) {
+      await publish({ type, content: `content for ${type}` }, DUMMY_SIGNAL);
+    }
+
+    const entries = gsStore.queryAll('gs-session-2');
+    expect(entries).toHaveLength(6);
+    for (const entry of entries) {
+      expect(entry.content).toContain(GROUND_STATE_UNVERIFIED_CONTENT_PREFIX);
+    }
+  });
+
+  /**
+   * Other read-only skills (not ground-state) are UNAFFECTED: they call
+   * createWorkspaceHandlers without groundStateSession and their entries are
+   * stored verbatim, preserving the existing publish behaviour for all other
+   * read-only skills that share RECON_ALLOWED_TOOLS.
+   */
+  it('WITHOUT groundStateSession: other read-only skills publish WITHOUT the prefix (unaffected)', async () => {
+    const otherStore = new WorkspaceStore();
+    // Simulates any read-only skill that is NOT ground-state — no options passed.
+    const handlers = createWorkspaceHandlers(otherStore, 'other-ro-session', 'other-ro-agent');
+    const publish = handlers.get('workspace_publish')!;
+
+    await publish(
+      { type: 'finding', content: 'Some verified finding from another skill' },
+      DUMMY_SIGNAL,
+    );
+
+    const entries = otherStore.queryAll('other-ro-session');
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.content).not.toContain(GROUND_STATE_UNVERIFIED_CONTENT_PREFIX);
+    expect(entries[0]!.content).toBe('Some verified finding from another skill');
+  });
+
+  it('WITH groundStateSession: publish still returns { published: true, id } successfully', async () => {
+    const gsStore = new WorkspaceStore();
+    const handlers = createWorkspaceHandlers(
+      gsStore, 'gs-session-3', 'gs-agent', { groundStateSession: true },
+    );
+    const publish = handlers.get('workspace_publish')!;
+
+    const result = await publish(
+      { type: 'status', content: 'Recon complete.' },
+      DUMMY_SIGNAL,
+    );
+    expect(result.isError).toBeFalsy();
+    const parsed = JSON.parse(result.content as string) as { published: boolean; id: number };
+    expect(parsed.published).toBe(true);
+    expect(typeof parsed.id).toBe('number');
+  });
+
+  it('WITH groundStateSession: workspace_query result carries the prefix for siblings to see', async () => {
+    const gsStore = new WorkspaceStore();
+    const handlers = createWorkspaceHandlers(
+      gsStore, 'gs-query-session', 'gs-agent', { groundStateSession: true },
+    );
+    const publish = handlers.get('workspace_publish')!;
+    const query = handlers.get('workspace_query')!;
+
+    await publish(
+      { type: 'finding', content: 'branch is main', subject: 'git state' },
+      DUMMY_SIGNAL,
+    );
+
+    const result = await query({ query: 'git state' }, DUMMY_SIGNAL);
+    const parsed = JSON.parse(result.content as string) as {
+      entries: { content: string }[];
+    };
+    expect(parsed.entries).toHaveLength(1);
+    expect(parsed.entries[0]!.content).toContain(GROUND_STATE_UNVERIFIED_CONTENT_PREFIX);
+    expect(parsed.entries[0]!.content).toContain('branch is main');
   });
 });

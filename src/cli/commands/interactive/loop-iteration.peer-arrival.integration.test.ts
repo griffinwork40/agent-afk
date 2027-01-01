@@ -45,7 +45,7 @@ function harness(opts: { peer?: boolean; bg?: boolean; typed?: string; initial?:
   const surface = {
     getCompositor: () => null,
     onAwaitingInput: undefined as (() => void) | undefined,
-    isAwaitingInput: () => awaiting, bufferIsEmpty: () => buffer === '',
+    isAwaitingTurnInput: () => awaiting, bufferIsEmpty: () => buffer === '',
     abortPendingRead: vi.fn(() => { awaiting = false; resolveRead?.({ text: '', attachments: [] }); }),
     readLine: vi.fn(() => {
       reads++;

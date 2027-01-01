@@ -90,6 +90,9 @@ function translateToolDiff(chunk: ToolDiffChunk, st: TranslatorState, ctx: Trans
   return [{ sessionUpdate: 'tool_call_update', toolCallId: chunk.toolUseId, content: [...tool.content] }];
 }
 
+// Grapheme segmenter used for truncation — built once at module load, not per call.
+const segmenter = new Intl.Segmenter();
+
 // Invariant: ABBREV_TOKENS is checked only when the candidate terminator is '.'
 // — '!' and '?' have no common abbreviation false-positives.
 const ABBREV_TOKENS = /^(Dr|Mr|Mrs|Ms|Prof|Rev|Gen|Gov|Sgt|Sr|Jr|St|vs|etc|Vol|Ch|Dept|Inc|Corp|Ltd|Co|Ave|Blvd|approx|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec)$/i;
@@ -126,6 +129,10 @@ export function extractSessionTitle(text: string, complete = true): string | und
   let match: RegExpExecArray | null;
   while ((match = re.exec(scanText)) !== null) {
     const idx = match.index;
+    // `text[idx + 1]` reads the full (uncapped) text intentionally: the regex
+    // scans only `scanText` (capped at TITLE_SCAN_CAP), but the character that
+    // follows the terminator may lie just past the cap boundary and must not be
+    // treated as end-of-string when it is not.
     const after = text[idx + 1];
     const isCjk = /^[\u3002\uff01\uff1f]$/.test(match[0]);
     // CJK terminators are self-delimiting (no after-char requirement).
@@ -148,7 +155,7 @@ export function extractSessionTitle(text: string, complete = true): string | und
     // Truncate at 117 grapheme clusters (not code points) so ZWJ emoji and
     // combining-mark sequences are never split. trimEnd() removes any trailing
     // space that would otherwise appear immediately before `…`.
-    const graphemes = [...new Intl.Segmenter().segment(candidate)];
+    const graphemes = [...segmenter.segment(candidate)];
     if (graphemes.length <= 120) return candidate;
     return graphemes.slice(0, 117).map(s => s.segment).join('').trimEnd() + '\u2026';
   }
@@ -186,8 +193,19 @@ export function translateOutputEvent(ev: OutputEvent, st: TranslatorState, ctx: 
     const modeUpdate: CurrentModeUpdate = { sessionUpdate: 'current_mode_update', currentModeId: ev.mode };
     return [modeUpdate];
   }
-  // Notices have no ACP equivalent, but this one is a safety warning the person
-  // must see. Agent text is the only channel clients display; it never becomes
+  // Model-fallback switch notice: emit exactly once per switch as a message
+  // chunk.  ACP has no dedicated notice wire type; the notice text carries all
+  // the information a client needs to surface the switch (from/to/reason in
+  // `fallback.text`).  Apart from the safety warning below, all
+  // other notice kinds are lifecycle-only and have no ACP wire equivalent.
+  if (ev.type === 'notice' && ev.kind === 'model-fallback' && ev.text.length > 0) {
+    const noticeUpdate: SessionUpdate = {
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: ev.text },
+    };
+    return [noticeUpdate];
+  }
+  // Also translated: a safety warning the person must see. Agent text is the only channel clients display; it never becomes
   // the session title.
   if (ev.type === 'notice' && ev.kind === 'sandbox-unavailable') {
     return [{ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `\n\n⚠ ${ev.text}\n\n` } }];
@@ -229,6 +247,15 @@ function safeCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
+/**
+ * Reset the per-turn title accumulator. Called by `finishTurn` on every normal
+ * exit, and exported so `runPromptTurn` can call it on the failure path where
+ * `finishTurn` is never reached.
+ */
+export function clearTurnTitle(st: TranslatorState): void {
+  st.titleAccum = undefined;
+}
+
 export function finishTurn(st: TranslatorState, meta?: TurnMetadata): FinishedTurn {
   const metadata = meta ?? (st as LocalState)[doneMetadata];
   delete (st as LocalState)[doneMetadata];
@@ -240,7 +267,11 @@ export function finishTurn(st: TranslatorState, meta?: TurnMetadata): FinishedTu
   const used = metadata?.usage?.['context_window_tokens'];
   const size = st.contextWindowSize;
   // A3: a one-sentence reply ends here, and nothing may carry into the next turn.
+  // scanForTitle runs first so it can emit the title from any buffered text.
+  // clearTurnTitle then drops whatever remains: scanForTitle returns early when
+  // titleEmitted is already true and does not touch titleAccum in that case.
   const updates: SessionUpdate[] = scanForTitle(st, '', true);
+  clearTurnTitle(st);
   if (safeCount(used) && safeCount(size)) {
     updates.push({ sessionUpdate: 'usage_update', used, size,
       ...(!st.costIncomplete && st.cumulativeCostUsd !== undefined

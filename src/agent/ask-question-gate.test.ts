@@ -136,4 +136,12 @@ describe('createAskQuestionGate', () => {
       elicitationRouter.uninstallForSession(keyA);
     }
   });
+
+  // ── ruleId (#3849) ─────────────────────────────────────────────────────────
+  it('block carries ruleId ask-question.no-handler', () => {
+    const gate = createAskQuestionGate({ hasHandler: () => false, notify: () => undefined });
+    const decision = gate(preToolUse('ask_question', { question: 'Deploy?' }));
+    expect(decision.decision).toBe('block');
+    expect(decision.ruleId).toBe('ask-question.no-handler');
+  });
 });

@@ -125,15 +125,20 @@ describe('getCurrentBranch', () => {
 // ---------------------------------------------------------------------------
 
 describe('getRecentlyModifiedFiles', () => {
+  /** Fake merge-base SHA returned by the happy path. */
+  const FAKE_MERGE_BASE = 'a'.repeat(40);
+
   /**
-   * Default mock setup: origin/HEAD resolves to origin/main, then diff returns
-   * two files. Each test can override specific calls via mockExecFileSync.
+   * Default mock setup: origin/HEAD resolves to origin/main, merge-base
+   * returns a SHA, then diff returns files.
+   * Call 0: rev-parse --abbrev-ref origin/HEAD
+   * Call 1: merge-base HEAD <base>
+   * Call 2: diff --name-only <merge-base-sha>
    */
   function setupHappyPath(base = 'origin/main', files = 'src/foo.ts\nsrc/bar.ts\n') {
     mockExecFileSync
-      // Call 1: rev-parse --abbrev-ref origin/HEAD
       .mockReturnValueOnce(mockOutput(`${base}\n`))
-      // Call 2: diff --name-only <base>
+      .mockReturnValueOnce(mockOutput(`${FAKE_MERGE_BASE}\n`))
       .mockReturnValueOnce(mockOutput(files));
   }
 
@@ -160,10 +165,11 @@ describe('getRecentlyModifiedFiles', () => {
     const files = getRecentlyModifiedFiles(FAKE_CWD);
 
     expect(files).toContain('pkg/index.ts');
-    const diffCall = mockExecFileSync.mock.calls.find(
-      (c: unknown[]) => Array.isArray(c[1]) && (c[1] as string[]).includes('--name-only'),
+    // The merge-base call should reference origin/main.
+    const mergeBaseCall = mockExecFileSync.mock.calls.find(
+      (c: unknown[]) => Array.isArray(c[1]) && (c[1] as string[]).includes('merge-base'),
     )!;
-    expect(diffCall[1]).toContain('origin/main');
+    expect(mergeBaseCall[1]).toContain('origin/main');
   });
 
   it('falls back to origin/master when origin/HEAD throws and origin/master exists', () => {
@@ -172,16 +178,19 @@ describe('getRecentlyModifiedFiles', () => {
       .mockImplementationOnce(() => { throw new Error('origin/HEAD not set'); })
       // Call 1: rev-parse --verify origin/master → succeeds (branch exists)
       .mockReturnValueOnce(mockOutput('abc123\n'))
-      // Call 2: diff --name-only origin/master
+      // Call 2: merge-base HEAD origin/master
+      .mockReturnValueOnce(mockOutput(`${FAKE_MERGE_BASE}\n`))
+      // Call 3: diff --name-only <merge-base-sha>
       .mockReturnValueOnce(mockOutput('src/legacy.ts\n'));
 
     const files = getRecentlyModifiedFiles(FAKE_CWD);
 
     expect(files).toEqual(['src/legacy.ts']);
-    const diffCall = mockExecFileSync.mock.calls.find(
-      (c: unknown[]) => Array.isArray(c[1]) && (c[1] as string[]).includes('--name-only'),
+    // merge-base call should reference origin/master.
+    const mergeBaseCall = mockExecFileSync.mock.calls.find(
+      (c: unknown[]) => Array.isArray(c[1]) && (c[1] as string[]).includes('merge-base'),
     )!;
-    expect(diffCall[1]).toContain('origin/master');
+    expect(mergeBaseCall[1]).toContain('origin/master');
     // Finding 4: pin the timeout used for the origin/master verify call (index 1).
     // Production uses timeout: 2_000 — distinct from the 3_000/5_000 values on
     // the other calls. Pinning here ensures a regression is caught.
@@ -192,44 +201,49 @@ describe('getRecentlyModifiedFiles', () => {
 
   it('falls back to origin/main when both origin/HEAD and origin/master fail', () => {
     mockExecFileSync
-      // Call 1: rev-parse origin/HEAD → throws
+      // Call 0: rev-parse origin/HEAD → throws
       .mockImplementationOnce(() => { throw new Error('origin/HEAD not set'); })
-      // Call 2: rev-parse --verify origin/master → throws (branch absent)
+      // Call 1: rev-parse --verify origin/master → throws (branch absent)
       .mockImplementationOnce(() => { throw new Error('origin/master not found'); })
-      // Call 3: diff --name-only origin/main (the ultimate fallback)
+      // Call 2: merge-base HEAD origin/main
+      .mockReturnValueOnce(mockOutput(`${FAKE_MERGE_BASE}\n`))
+      // Call 3: diff --name-only <merge-base-sha> (the ultimate fallback)
       .mockReturnValueOnce(mockOutput('src/fallback.ts\n'));
 
     const files = getRecentlyModifiedFiles(FAKE_CWD);
 
     expect(files).toEqual(['src/fallback.ts']);
     const diffCall = mockExecFileSync.mock.calls.at(-1)!;
-    expect(diffCall[1]).toContain('origin/main');
+    expect(diffCall[1]).toContain('--name-only');
   });
 
   it('skips origin/HEAD when it resolves to the literal string "origin/HEAD"', () => {
     // When origin/HEAD is not configured, git rev-parse returns the literal
     // string "origin/HEAD". The helper detects this sentinel and keeps `base`
     // as 'origin/main' (the final fallback), skipping the master probe entirely.
-    // So only 2 execFileSync calls happen: the origin/HEAD check + the diff.
+    // So 3 execFileSync calls happen: origin/HEAD check + merge-base + diff.
     mockExecFileSync
-      // Call 1: rev-parse origin/HEAD → literal "origin/HEAD" (not configured)
+      // Call 0: rev-parse origin/HEAD → literal "origin/HEAD" (not configured)
       .mockReturnValueOnce(mockOutput('origin/HEAD\n'))
-      // Call 2: diff --name-only origin/main (no master probe — sentinel skips it)
+      // Call 1: merge-base HEAD origin/main
+      .mockReturnValueOnce(mockOutput(`${FAKE_MERGE_BASE}\n`))
+      // Call 2: diff --name-only <merge-base-sha>
       .mockReturnValueOnce(mockOutput('src/skipped-head.ts\n'));
 
     const files = getRecentlyModifiedFiles(FAKE_CWD);
 
-    // Should have used origin/main (the ultimate fallback) for the diff.
+    // Should have used merge-base against origin/main for the diff.
     expect(files).toEqual(['src/skipped-head.ts']);
     const diffCall = mockExecFileSync.mock.calls.at(-1)!;
-    expect(diffCall[1]).toContain('origin/main');
-    // Finding 2: pin that only 2 calls happened (no spurious master probe).
-    expect(mockExecFileSync).toHaveBeenCalledTimes(2);
+    expect(diffCall[1]).toContain('--name-only');
+    // Finding 2: pin that only 3 calls happened (no spurious master probe).
+    expect(mockExecFileSync).toHaveBeenCalledTimes(3);
   });
 
   it('returns empty array when git diff throws', () => {
     mockExecFileSync
       .mockReturnValueOnce(mockOutput('origin/main\n')) // origin/HEAD resolves
+      .mockReturnValueOnce(mockOutput(`${FAKE_MERGE_BASE}\n`)) // merge-base
       .mockImplementationOnce(() => { throw new Error('git diff failed'); }); // diff throws
 
     expect(getRecentlyModifiedFiles(FAKE_CWD)).toEqual([]);
@@ -238,6 +252,7 @@ describe('getRecentlyModifiedFiles', () => {
   it('filters out empty lines from diff output', () => {
     mockExecFileSync
       .mockReturnValueOnce(mockOutput('origin/main\n'))
+      .mockReturnValueOnce(mockOutput(`${FAKE_MERGE_BASE}\n`))
       .mockReturnValueOnce(mockOutput('\nsrc/a.ts\n\nsrc/b.ts\n\n'));
 
     const files = getRecentlyModifiedFiles(FAKE_CWD);
@@ -248,6 +263,7 @@ describe('getRecentlyModifiedFiles', () => {
   it('returns empty array when no files are modified', () => {
     mockExecFileSync
       .mockReturnValueOnce(mockOutput('origin/main\n'))
+      .mockReturnValueOnce(mockOutput(`${FAKE_MERGE_BASE}\n`))
       .mockReturnValueOnce(mockOutput('\n'));
 
     expect(getRecentlyModifiedFiles(FAKE_CWD)).toEqual([]);
@@ -272,20 +288,25 @@ describe('getRecentlyModifiedFiles', () => {
   });
 
   it('passes timeout and stdio to every git call', () => {
-    // Finding 2: pin exact per-call production timeout values by mock-call
-    // index so a regression swapping e.g. 3_000→1 is caught.
+    // Pin exact per-call production timeout values by mock-call index so a
+    // regression swapping e.g. 3_000→1 is caught.
     // Call 0: rev-parse --abbrev-ref origin/HEAD → timeout: 3_000
-    // Call 1: diff --name-only origin/main      → timeout: 5_000
+    // Call 1: merge-base HEAD origin/main        → timeout: 5_000
+    // Call 2: diff --name-only <sha>             → timeout: 5_000
     setupHappyPath('origin/main', 'src/x.ts\n');
 
     getRecentlyModifiedFiles(FAKE_CWD);
 
-    expect(mockExecFileSync.mock.calls).toHaveLength(2);
+    expect(mockExecFileSync.mock.calls).toHaveLength(3);
 
-    const [revParseCall, diffCall] = mockExecFileSync.mock.calls as [unknown[], unknown[]];
+    const [revParseCall, mergeBaseCall, diffCall] = mockExecFileSync.mock.calls as [unknown[], unknown[], unknown[]];
     expect(revParseCall[2]).toEqual(expect.objectContaining({
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: 3_000,
+    }));
+    expect(mergeBaseCall[2]).toEqual(expect.objectContaining({
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 5_000,
     }));
     expect(diffCall[2]).toEqual(expect.objectContaining({
       stdio: ['ignore', 'pipe', 'ignore'],
@@ -297,6 +318,7 @@ describe('getRecentlyModifiedFiles', () => {
     // No cwd argument → validateCwd defaults to process.cwd() which is absolute.
     mockExecFileSync
       .mockReturnValueOnce(mockOutput('origin/main\n'))
+      .mockReturnValueOnce(mockOutput(`${FAKE_MERGE_BASE}\n`))
       .mockReturnValueOnce(mockOutput(''));
 
     // Should not throw — process.cwd() is always absolute.
@@ -313,5 +335,66 @@ describe('getRecentlyModifiedFiles', () => {
         expect((call[2] as { cwd: string }).cwd).toBe(FAKE_CWD);
       }
     }
+  });
+
+  // ── merge-base behaviour (#6106 item 2) ──────────────────────────────────
+
+  it('diffs against the merge-base SHA, not the upstream tip (#6106 item 2)', () => {
+    // Verifies the fix: diff target must be the merge-base SHA, not origin/main.
+    setupHappyPath('origin/main', 'src/only-on-branch.ts\n');
+
+    getRecentlyModifiedFiles(FAKE_CWD);
+
+    const diffCall = mockExecFileSync.mock.calls.find(
+      (c: unknown[]) => Array.isArray(c[1]) && (c[1] as string[]).includes('--name-only'),
+    )!;
+    // The diff argument must be the 40-char SHA from merge-base, not 'origin/main'.
+    expect(diffCall[1]).toContain(FAKE_MERGE_BASE);
+    expect(diffCall[1]).not.toContain('origin/main');
+  });
+
+  it('falls back to upstream tip when merge-base throws (shallow clone / no common ancestor)', () => {
+    mockExecFileSync
+      // Call 0: rev-parse origin/HEAD → origin/main
+      .mockReturnValueOnce(mockOutput('origin/main\n'))
+      // Call 1: merge-base HEAD origin/main → throws (shallow clone)
+      .mockImplementationOnce(() => { throw new Error('no merge base'); })
+      // Call 2: diff --name-only origin/main (fallback to upstream tip)
+      .mockReturnValueOnce(mockOutput('src/shallow.ts\n'));
+
+    const files = getRecentlyModifiedFiles(FAKE_CWD);
+
+    expect(files).toEqual(['src/shallow.ts']);
+    const diffCall = mockExecFileSync.mock.calls.at(-1)!;
+    // Fallback: upstream ref string used directly when merge-base fails.
+    expect(diffCall[1]).toContain('origin/main');
+  });
+
+  it('falls back to upstream tip when merge-base returns empty output', () => {
+    mockExecFileSync
+      .mockReturnValueOnce(mockOutput('origin/main\n'))
+      // merge-base returns empty string (unexpected / corrupt git state)
+      .mockReturnValueOnce(mockOutput('\n'))
+      .mockReturnValueOnce(mockOutput('src/empty-sha.ts\n'));
+
+    const files = getRecentlyModifiedFiles(FAKE_CWD);
+
+    expect(files).toEqual(['src/empty-sha.ts']);
+    const diffCall = mockExecFileSync.mock.calls.at(-1)!;
+    expect(diffCall[1]).toContain('origin/main');
+  });
+
+  it('falls back to upstream tip when merge-base returns a non-SHA string', () => {
+    mockExecFileSync
+      .mockReturnValueOnce(mockOutput('origin/main\n'))
+      // merge-base returns garbage (not a 40-hex SHA)
+      .mockReturnValueOnce(mockOutput('not-a-sha\n'))
+      .mockReturnValueOnce(mockOutput('src/garbage.ts\n'));
+
+    const files = getRecentlyModifiedFiles(FAKE_CWD);
+
+    expect(files).toEqual(['src/garbage.ts']);
+    const diffCall = mockExecFileSync.mock.calls.at(-1)!;
+    expect(diffCall[1]).toContain('origin/main');
   });
 });

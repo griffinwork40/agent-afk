@@ -22,9 +22,11 @@ export {
   workspaceSubscribeTool,
   workspaceToolSchemas,
   createWorkspaceHandlers,
+  GROUND_STATE_UNVERIFIED_CONTENT_PREFIX,
   WORKSPACE_TOOL_NAMES,
   WORKSPACE_CHILD_TOOL_NAMES,
 } from './workspace-tools.js';
+export type { CreateWorkspaceHandlersOptions } from './workspace-tools.js';
 
 export {
   WORKSPACE_DELIVERY_RING_CAPACITY,

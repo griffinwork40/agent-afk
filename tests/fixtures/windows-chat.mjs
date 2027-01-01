@@ -39,9 +39,18 @@ const server = createServer(async (request, response) => {
     response.end(body);
   } catch (err) {
     response.writeHead(500, { 'Content-Type': 'application/json' });
-    // lgtm[js/stack-trace-exposure] loopback-only CI fixture — not user-facing
+    // codeql[js/stack-trace-exposure] loopback-only CI fixture — not user-facing
     response.end(JSON.stringify({ error: String(err) }));
   }
+});
+server.on('error', (err) => {
+  // Surface a clear diagnostic when the port is already in use so CI logs
+  // name the problem immediately rather than showing a cryptic unhandled exception.
+  const hint = err.code === 'EADDRINUSE'
+    ? ' — port 41893 is already in use; kill the other process or change SMOKE_CHAT_PORT'
+    : '';
+  console.error(`windows-chat fixture: server error${hint}: ${err.message}`);
+  process.exit(1);
 });
 server.listen(41893, '127.0.0.1');
 await once(server, 'listening');

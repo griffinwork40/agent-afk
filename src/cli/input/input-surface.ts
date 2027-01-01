@@ -299,6 +299,9 @@ export class InputSurface {
    * timing gap where a background result settled mid-turn (when
    * `isAwaitingInput()` was false) and the `onInjectable` hook was a
    * no-op. Null when nothing is wired (no behavior change).
+   *
+   * Also fired when that same prompt's draft or queue empties, so a wake held
+   * back by user input is retried instead of lost (#6080).
    */
   onAwaitingInput: (() => void) | null = null;
 
@@ -322,6 +325,9 @@ export class InputSurface {
    * through `readWithAutocomplete` and cannot be externally woken.
    */
   private pendingReadResolve: ((value: ReadWithAutocompleteResult) => void) | null = null;
+
+  /** Whether the pending read is the REPL's own prompt, not a borrowed sub-prompt. */
+  private pendingReadIsTurnPrompt = false;
 
   /**
    * Live-registry adapter for the slash colorizer, built via
@@ -416,6 +422,9 @@ export class InputSurface {
     // Double-Esc at an empty idle prompt → resolve the in-flight readLine with
     // `/rewind` so the REPL dispatches the rewind picker between turns.
     compositor.setOnRewindRequest(() => { this.requestRewind(); });
+    compositor.onInputCleared = () => {
+      if (this.isAwaitingTurnInput() && this.bufferIsEmpty()) this.onAwaitingInput?.();
+    };
     this.compositor = compositor;
     this.armedStdout = stdout;
   }
@@ -555,6 +564,7 @@ export class InputSurface {
         // (auto-resume) without a keypress.
         this.pendingReadReject = reject;
         this.pendingReadResolve = resolve;
+        this.pendingReadIsTurnPrompt = opts.primePromptSuggestion === true;
         compositor.setOnIdleEscape(opts.onEscape ?? null);
 
         // Per-turn prompt handoff: ask for an empty-prompt suggestion now that
@@ -691,11 +701,20 @@ export class InputSurface {
   /**
    * Whether a compositor-path {@link readLine} Promise is currently in
    * flight (idle prompt, blocked awaiting Enter). False on the non-TTY
-   * reader path, which cannot be externally woken. Read by the REPL loop's
-   * auto-resume trigger to gate {@link abortPendingRead}.
+   * reader path, which cannot be externally woken. True for borrowed
+   * sub-prompts too; see {@link isAwaitingTurnInput}.
    */
   isAwaitingInput(): boolean {
     return this.pendingReadResolve !== null;
+  }
+
+  /**
+   * Whether the REPL's own turn-boundary prompt is waiting. False while a
+   * running turn borrows {@link readLine} to ask the user something. Gates the
+   * auto-resume wake, which would otherwise answer that question with ''.
+   */
+  isAwaitingTurnInput(): boolean {
+    return this.isAwaitingInput() && this.pendingReadIsTurnPrompt;
   }
 
   /**
@@ -703,7 +722,7 @@ export class InputSurface {
    * — empty text AND no queued submission. Gates the auto-resume wake so it
    * never clobbers a half-typed line or a submission queued mid-stream.
    * Returns true when no compositor is armed (non-TTY), but the
-   * {@link isAwaitingInput} gate makes that case unreachable on the wake path.
+   * {@link isAwaitingTurnInput} gate makes that case unreachable on the wake path.
    */
   bufferIsEmpty(): boolean {
     const buf = this.compositor?.getBuffer();
