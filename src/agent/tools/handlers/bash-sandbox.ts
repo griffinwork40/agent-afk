@@ -270,7 +270,7 @@ export function buildSandboxedCommand(
   policy: SandboxPolicy,
   cwd: string | undefined,
   childTemp: string = tmpdir(),
-  netPolicy: SandboxNetPolicy = 'unrestricted',
+  netPolicy: SandboxNetPolicy,
 ): SandboxedCommand {
   if (policy === 'off') {
     return { shell: 'sh', args: [], command, sandboxed: false };

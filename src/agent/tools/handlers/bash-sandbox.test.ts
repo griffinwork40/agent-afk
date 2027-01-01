@@ -74,7 +74,7 @@ describe('parseSandboxPolicy', () => {
 
 describe('buildSandboxedCommand — off', () => {
   it('returns sandboxed:false for off policy on any platform', () => {
-    const result = buildSandboxedCommand('echo hi', 'off', '/workspace');
+    const result = buildSandboxedCommand('echo hi', 'off', '/workspace', '/tmp', 'unrestricted');
     expect(result.sandboxed).toBe(false);
     expect(result.command).toBe('echo hi');
   });
@@ -90,7 +90,7 @@ describe('buildSandboxedCommand — win32', () => {
   it('throws for workspace-write (fail-closed)', () => {
     withPlatform('win32', () => {
       expect(() =>
-        buildSandboxedCommand('echo hi', 'workspace-write', 'C:\\workspace'),
+        buildSandboxedCommand('echo hi', 'workspace-write', 'C:\\workspace', '/tmp', 'unrestricted'),
       ).toThrow(/not supported on Windows/);
     });
   });
@@ -98,7 +98,7 @@ describe('buildSandboxedCommand — win32', () => {
   it('throws for read-only (fail-closed)', () => {
     withPlatform('win32', () => {
       expect(() =>
-        buildSandboxedCommand('echo hi', 'read-only', undefined),
+        buildSandboxedCommand('echo hi', 'read-only', undefined, '/tmp', 'unrestricted'),
       ).toThrow(/not supported on Windows/);
     });
   });
@@ -106,7 +106,7 @@ describe('buildSandboxedCommand — win32', () => {
   it('error message mentions existing string-based guards remain active', () => {
     withPlatform('win32', () => {
       expect(() =>
-        buildSandboxedCommand('echo hi', 'workspace-write', undefined),
+        buildSandboxedCommand('echo hi', 'workspace-write', undefined, '/tmp', 'unrestricted'),
       ).toThrow(/string-based path guards remain active/);
     });
   });
@@ -114,7 +114,7 @@ describe('buildSandboxedCommand — win32', () => {
   it('does not throw for off on win32', () => {
     withPlatform('win32', () => {
       expect(() =>
-        buildSandboxedCommand('echo hi', 'off', undefined),
+        buildSandboxedCommand('echo hi', 'off', undefined, '/tmp', 'unrestricted'),
       ).not.toThrow();
     });
   });
@@ -125,7 +125,7 @@ describe('buildSandboxedCommand — win32', () => {
 describe('buildSandboxedCommand — darwin', () => {
   it('returns sandboxed:true for workspace-write', () => {
     withPlatform('darwin', () => {
-      const result = buildSandboxedCommand('ls -la', 'workspace-write', '/Users/me/project');
+      const result = buildSandboxedCommand('ls -la', 'workspace-write', '/Users/me/project', '/tmp', 'unrestricted');
       expect(result.sandboxed).toBe(true);
       expect(result.command).toBe('ls -la');
     });
@@ -133,21 +133,21 @@ describe('buildSandboxedCommand — darwin', () => {
 
   it('sandbox-exec is the shell executable', () => {
     withPlatform('darwin', () => {
-      const result = buildSandboxedCommand('ls', 'workspace-write', '/tmp/work');
+      const result = buildSandboxedCommand('ls', 'workspace-write', '/tmp/work', '/tmp', 'unrestricted');
       expect(result.shell).toContain('sandbox-exec');
     });
   });
 
   it('args include -p flag for inline profile', () => {
     withPlatform('darwin', () => {
-      const result = buildSandboxedCommand('ls', 'workspace-write', '/tmp/work');
+      const result = buildSandboxedCommand('ls', 'workspace-write', '/tmp/work', '/tmp', 'unrestricted');
       expect(result.args[0]).toBe('-p');
     });
   });
 
   it('profile allows file-read*', () => {
     withPlatform('darwin', () => {
-      const result = buildSandboxedCommand('cat /etc/hostname', 'workspace-write', '/work');
+      const result = buildSandboxedCommand('cat /etc/hostname', 'workspace-write', '/work', '/tmp', 'unrestricted');
       const profile = result.args[1] as string;
       expect(profile).toContain('(allow file-read*)');
     });
@@ -155,7 +155,7 @@ describe('buildSandboxedCommand — darwin', () => {
 
   it('workspace-write profile allows writes to cwd', () => {
     withPlatform('darwin', () => {
-      const result = buildSandboxedCommand('touch out.txt', 'workspace-write', '/my/workspace');
+      const result = buildSandboxedCommand('touch out.txt', 'workspace-write', '/my/workspace', '/tmp', 'unrestricted');
       const profile = result.args[1] as string;
       const expected = sandboxSchemeString(canonicalSandboxPath('/my/workspace'));
       expect(profile).toContain(`(allow file-write* (subpath ${expected}))`);
@@ -164,7 +164,7 @@ describe('buildSandboxedCommand — darwin', () => {
 
   it('workspace-write profile denies writes to ~/.gnupg', () => {
     withPlatform('darwin', () => {
-      const result = buildSandboxedCommand('echo x', 'workspace-write', '/work');
+      const result = buildSandboxedCommand('echo x', 'workspace-write', '/work', '/tmp', 'unrestricted');
       const profile = result.args[1] as string;
       expect(profile).toContain('(deny file-write*');
       expect(profile).toContain('.gnupg');
@@ -173,7 +173,7 @@ describe('buildSandboxedCommand — darwin', () => {
 
   it('workspace-write profile denies writes to ~/.aws', () => {
     withPlatform('darwin', () => {
-      const result = buildSandboxedCommand('echo x', 'workspace-write', '/work');
+      const result = buildSandboxedCommand('echo x', 'workspace-write', '/work', '/tmp', 'unrestricted');
       const profile = result.args[1] as string;
       expect(profile).toContain('.aws');
     });
@@ -181,7 +181,7 @@ describe('buildSandboxedCommand — darwin', () => {
 
   it('workspace-write profile denies writes to ~/.afk/config', () => {
     withPlatform('darwin', () => {
-      const result = buildSandboxedCommand('echo x', 'workspace-write', '/work');
+      const result = buildSandboxedCommand('echo x', 'workspace-write', '/work', '/tmp', 'unrestricted');
       const profile = result.args[1] as string;
       expect(profile).toContain('.afk');
     });
@@ -189,7 +189,7 @@ describe('buildSandboxedCommand — darwin', () => {
 
   it('read-only profile has no file-write* allow rule', () => {
     withPlatform('darwin', () => {
-      const result = buildSandboxedCommand('cat file', 'read-only', '/my/workspace');
+      const result = buildSandboxedCommand('cat file', 'read-only', '/my/workspace', '/tmp', 'unrestricted');
       const profile = result.args[1] as string;
       // No allow file-write* line (deny lines are present but no allow)
       expect(profile).not.toContain('(allow file-write*');
@@ -198,7 +198,7 @@ describe('buildSandboxedCommand — darwin', () => {
 
   it('profile starts with (version 1)', () => {
     withPlatform('darwin', () => {
-      const result = buildSandboxedCommand('ls', 'workspace-write', '/tmp');
+      const result = buildSandboxedCommand('ls', 'workspace-write', '/tmp', '/tmp', 'unrestricted');
       const profile = result.args[1] as string;
       expect(profile.trimStart()).toMatch(/^\(version 1\)/);
     });
@@ -206,7 +206,7 @@ describe('buildSandboxedCommand — darwin', () => {
 
   it('profile preserves non-write operations with allow default', () => {
     withPlatform('darwin', () => {
-      const result = buildSandboxedCommand('ls', 'workspace-write', '/tmp');
+      const result = buildSandboxedCommand('ls', 'workspace-write', '/tmp', '/tmp', 'unrestricted');
       const profile = result.args[1] as string;
       expect(profile).toContain('(allow default)');
       expect(profile).toContain('(deny file-write*)');
@@ -215,7 +215,7 @@ describe('buildSandboxedCommand — darwin', () => {
 
   it('args end with /bin/sh -c so the command runs in a shell', () => {
     withPlatform('darwin', () => {
-      const result = buildSandboxedCommand('ls', 'read-only', undefined);
+      const result = buildSandboxedCommand('ls', 'read-only', undefined, '/tmp', 'unrestricted');
       const args = result.args as string[];
       const shIdx = args.indexOf('/bin/sh');
       expect(shIdx).toBeGreaterThan(-1);
@@ -239,7 +239,7 @@ describe('buildSandboxedCommand — linux (bwrap available on host)', () => {
     withPlatform('linux', () => {
       _resetBwrapCacheForTests();
       try {
-        const result = buildSandboxedCommand('ls', 'workspace-write', '/work', '/synthetic-disjoint-temp');
+        const result = buildSandboxedCommand('ls', 'workspace-write', '/work', '/synthetic-disjoint-temp', 'unrestricted');
         // When bwrap is installed: sandboxed result expected.
         expect(result.shell).toMatch(/^\/usr\/(?:bin|local\/bin|sbin)\/bwrap$/);
         expect(result.sandboxed).toBe(true);
@@ -256,7 +256,7 @@ describe('buildSandboxedCommand — linux (bwrap available on host)', () => {
     withPlatform('linux', () => {
       _resetBwrapCacheForTests();
       try {
-        const result = buildSandboxedCommand('ls', 'workspace-write', '/my/project', '/synthetic-disjoint-temp');
+        const result = buildSandboxedCommand('ls', 'workspace-write', '/my/project', '/synthetic-disjoint-temp', 'unrestricted');
         const args = result.args as string[];
         expect(args).toContain('--ro-bind');
         expect(args).toContain('--bind');
@@ -272,7 +272,7 @@ describe('buildSandboxedCommand — linux (bwrap available on host)', () => {
     withPlatform('linux', () => {
       _resetBwrapCacheForTests();
       try {
-        const result = buildSandboxedCommand('cat file', 'read-only', '/my/project');
+        const result = buildSandboxedCommand('cat file', 'read-only', '/my/project', '/tmp', 'unrestricted');
         const args = result.args as string[];
         // read-only: no rw bind for cwd
         expect(args).toContain('--ro-bind');
@@ -295,7 +295,7 @@ describe('buildSandboxedCommand — linux (fail-closed when bwrap unavailable)',
     _forceBwrapUnavailableForTests();
     withPlatform('linux', () => {
       expect(() =>
-        buildSandboxedCommand('ls', 'workspace-write', '/work'),
+        buildSandboxedCommand('ls', 'workspace-write', '/work', '/tmp', 'unrestricted'),
       ).toThrow(/no sandbox mechanism/);
     });
   });
@@ -304,7 +304,7 @@ describe('buildSandboxedCommand — linux (fail-closed when bwrap unavailable)',
     _forceBwrapUnavailableForTests();
     withPlatform('linux', () => {
       expect(() =>
-        buildSandboxedCommand('ls', 'read-only', '/work'),
+        buildSandboxedCommand('ls', 'read-only', '/work', '/tmp', 'unrestricted'),
       ).toThrow(/bubblewrap/);
     });
   });
@@ -313,7 +313,7 @@ describe('buildSandboxedCommand — linux (fail-closed when bwrap unavailable)',
     _forceBwrapUnavailableForTests();
     withPlatform('linux', () => {
       expect(() =>
-        buildSandboxedCommand('ls', 'workspace-write', '/work'),
+        buildSandboxedCommand('ls', 'workspace-write', '/work', '/tmp', 'unrestricted'),
       ).toThrow(/string-based path guards remain active/);
     });
   });
@@ -351,7 +351,7 @@ describe('sandboxDescription', () => {
 describe('credential path denial (macOS profile)', () => {
   it('uses every entry of the actual shared floor, not a partial credential copy', () => {
     withPlatform('darwin', () => {
-      const profile = buildSandboxedCommand('true', 'workspace-write', '/work').args[1]!;
+      const profile = buildSandboxedCommand('true', 'workspace-write', '/work', '/tmp', 'unrestricted').args[1]!;
       const floor = sandboxWriteFloor();
       // The profile must contain a deny rule for every floor entry.
       for (const entry of floor) {
@@ -365,7 +365,7 @@ describe('credential path denial (macOS profile)', () => {
   for (const credPath of CREDENTIAL_PATHS) {
     it(`denies writes to ${credPath} in workspace-write profile`, () => {
       withPlatform('darwin', () => {
-        const result = buildSandboxedCommand('echo x', 'workspace-write', '/work');
+        const result = buildSandboxedCommand('echo x', 'workspace-write', '/work', '/tmp', 'unrestricted');
         const profile = result.args[1] as string;
         // Profile must contain a deny rule mentioning this credential path.
         expect(profile).toContain(credPath);
@@ -431,7 +431,7 @@ describe('parseSandboxNetPolicy', () => {
 describe('buildSandboxedCommand — darwin network policy', () => {
   it('profile contains (allow network*) when netPolicy is unrestricted (default)', () => {
     withPlatform('darwin', () => {
-      const result = buildSandboxedCommand('ls', 'workspace-write', '/work');
+      const result = buildSandboxedCommand('ls', 'workspace-write', '/work', '/tmp', 'unrestricted');
       const profile = result.args[1] as string;
       expect(profile).toContain('(allow network*)');
       expect(profile).not.toContain('(deny network*)');
@@ -478,7 +478,7 @@ describe('buildSandboxedCommand — linux network policy', () => {
     withPlatform('linux', () => {
       _resetBwrapCacheForTests();
       try {
-        const result = buildSandboxedCommand('ls', 'workspace-write', '/work', '/synthetic-disjoint-temp');
+        const result = buildSandboxedCommand('ls', 'workspace-write', '/work', '/synthetic-disjoint-temp', 'unrestricted');
         expect(result.args).not.toContain('--unshare-net');
       } catch (err: unknown) {
         if (err instanceof Error && err.message.includes('no sandbox mechanism')) return;

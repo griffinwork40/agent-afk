@@ -34,7 +34,7 @@ import { killProcessGroup } from '../../utils/kill-process-group.js';
 import { resolveShell } from '../../utils/resolve-shell.js';
 import { errorMessage } from '../../utils/errors.js';
 import type { ProcessLogSink } from './process-log-sink.js';
-import { buildSandboxedCommand, sandboxDescription, type SandboxPolicy } from '../tools/handlers/bash-sandbox.js';
+import { buildSandboxedCommand, sandboxDescription, type SandboxPolicy, type SandboxNetPolicy } from '../tools/handlers/bash-sandbox.js';
 import { debugLog } from '../../utils/debug.js';
 
 export interface ProcessExit {
@@ -65,6 +65,12 @@ export interface LaunchOptions {
    * is applied (existing behaviour).
    */
   sandboxPolicy?: SandboxPolicy;
+  /**
+   * OS-level network policy for the sandboxed process. Forwarded to
+   * {@link buildSandboxedCommand} as the 5th argument. Omit to default to
+   * `'unrestricted'` (no network restriction).
+   */
+  sandboxNetPolicy?: SandboxNetPolicy;
 }
 
 export interface LaunchedProcess {
@@ -106,7 +112,7 @@ function spawnLeader(opts: LaunchOptions): ChildProcess {
     // own TMPDIR/TMP/TEMP so a job whose env carries a custom temp dir gets a
     // sandbox write grant to that directory, not the host's os.tmpdir().
     const childTemp = opts.env['TMPDIR'] || opts.env['TMP'] || opts.env['TEMP'] || os.tmpdir();
-    const sandboxed = buildSandboxedCommand(opts.command, opts.sandboxPolicy, effectiveCwd, childTemp);
+    const sandboxed = buildSandboxedCommand(opts.command, opts.sandboxPolicy, effectiveCwd, childTemp, opts.sandboxNetPolicy ?? 'unrestricted');
     debugLog(
       `[process-launcher] sandbox spawn: ${sandboxDescription(opts.sandboxPolicy)}` +
         ` backend=${sandboxed.shell} policy=${opts.sandboxPolicy}` +

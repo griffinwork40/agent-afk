@@ -125,7 +125,7 @@ describe.skipIf(!functional)(`runtime sandbox regressions (${platform}; sandbox-
 
   it('protects existing and absent floor entries, aliases and ancestor rename', async () => {
     if (platform === 'linux') {
-      expect(() => buildSandboxedCommand('true', 'workspace-write', cwd, temp)).toThrow(/overlaps/);
+      expect(() => buildSandboxedCommand('true', 'workspace-write', cwd, temp, 'unrestricted')).toThrow(/overlaps/);
       return;
     }
     const alias = path.join(cwd, 'alias');
