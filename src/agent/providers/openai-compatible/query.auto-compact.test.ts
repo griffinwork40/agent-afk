@@ -329,9 +329,10 @@ describe('compaction notices', () => {
     }, { outcome: 'failed', reason: 'journal broke', elapsedMs: 0 }],
   ];
   // What the stream does after the notices is the unchanged return-value handling.
+  // Clearing two 5 KB results is just enough to fit the turn (#962 guard).
   const terminalAfterPreTurn: Record<string, string> = {
-    summary: 'turn.completed', 'tool results only': 'error', 'benign no-op': 'error',
-    abort: 'turn.completed', failure: 'error', 'failure with clearable tool results': 'error', throw: 'error',
+    summary: 'turn.completed', 'tool results only': 'turn.completed', 'benign no-op': 'error',
+    abort: 'turn.completed', failure: 'error', 'failure with clearable tool results': 'turn.completed', throw: 'error',
   };
 
   it.each(cases)('announces pre-turn overflow recovery before the turn (%s)', async (name, arrange, ended) => {
@@ -345,8 +346,9 @@ describe('compaction notices', () => {
     expect(compactions(events).every((e) => e.sessionId === 'session')).toBe(true);
     expect(events.slice(0, 3).map((e) => e.type)).toEqual(['session.init', 'notice', 'notice']);
     expect(events.at(-1)?.type).toBe(terminalAfterPreTurn[name]);
-    expect(f.requests.includes('turn')).toBe(name === 'summary');
-    expect(f.query.lastUsage?.inputTokens).toBe(name === 'summary' ? 100 : 701_000);
+    const sent = ['summary', 'tool results only', 'failure with clearable tool results'].includes(name);
+    expect(f.requests.includes('turn')).toBe(sent);
+    expect(f.query.lastUsage?.inputTokens).toBe(sent ? 100 : 701_000);
   });
 
   it.each(cases)('announces the pass after a turn (%s)', async (name, arrange, ended) => {

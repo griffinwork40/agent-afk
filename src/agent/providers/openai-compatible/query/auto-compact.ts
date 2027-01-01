@@ -11,6 +11,7 @@ import {
   shouldAutoCompact,
 } from '../../shared/auto-compact.js';
 import { runAnnouncedCompaction } from '../../shared/auto-compact.notice.js';
+import { usageAfterCompaction } from '../../shared/compaction.usage.js';
 import type { ProviderEvent } from '../../../provider.js';
 import { runCompactHistory, type CompactHandlerContext } from './compact-handler.js';
 import { resolveEffectiveMaxOutputTokens } from './model-params.js';
@@ -75,10 +76,10 @@ export async function* autoCompactIfNeeded(
     onResult: (r) => {
       if (r.reason === 'aborted') return;
       noteAutoCompactAttempt(ctx, r.compacted, used);
-      if (r.compacted) ctx.lastUsage = null;
+      ctx.lastUsage = usageAfterCompaction(ctx.lastUsage, r);
       // Emit the skip reason so failures (e.g. 'summarization-failed: …') are
       // traceable rather than silently swallowed (#5799 item 2).
-      else if (r.reason) debugLog(`[auto-compact] skipped: ${r.reason}`);
+      if (!r.compacted && r.reason) debugLog(`[auto-compact] skipped: ${r.reason}`);
     },
   });
   if (ctx.abort.takeRequestsSince(abortMark)) return 'aborted';

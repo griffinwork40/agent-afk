@@ -96,6 +96,7 @@ import {
   type CompactHandlerContext,
 } from './query/compact-handler.js';
 import { autoCompactIfNeeded } from './query/auto-compact.js';
+import { usageAfterCompaction } from '../shared/compaction.usage.js';
 import { OPENAI_COMPATIBLE_MODELS } from './query/capabilities.js';
 import type { OpenAICompatibleQueryOptions } from './query/query-options.js';
 export type { OpenAICompatibleQueryOptions } from './query/query-options.js';
@@ -450,7 +451,7 @@ export class OpenAICompatibleQuery implements ProviderQuery, TurnDriverContext, 
    */
   async compact(): Promise<ProviderCompactResult> {
     const result = await runCompactHistory(this, 'manual');
-    if (result.compacted) this.lastUsage = null;
+    this.lastUsage = usageAfterCompaction(this.lastUsage, result);
     return result;
   }
 

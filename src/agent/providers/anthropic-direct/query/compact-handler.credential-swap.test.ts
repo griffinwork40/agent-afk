@@ -70,6 +70,7 @@ vi.mock('../../shared/compact-summarizer.js', () => ({
 vi.mock('../../shared/auto-compact.js', () => ({
   contextFullnessFraction: () => 0.5,
   contextWindowTokensUsed: () => 0,
+  safeAutoCompactThresholdFor: () => 0.9,
 }));
 
 vi.mock('../../../model-limits.js', () => ({

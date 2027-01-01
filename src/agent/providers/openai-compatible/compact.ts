@@ -18,9 +18,8 @@
  * is therefore simply `role:'user'` — tool results are `role:'tool'`, distinct.
  * Landing the kept tail on a `role:'user'` message guarantees the tail never
  * *starts* with an orphaned `role:'tool'` (its assistant turn would have been
- * summarized away), so the 400 is structurally impossible. A vision
- * image-followup (a synthetic `role:'user'` pushed after tool results) can make
- * a boundary mildly suboptimal but never invalid.
+ * summarized away), so the 400 is structurally impossible. Inside a long turn
+ * the tail starts on an assistant message instead, which keeps its results.
  *
  * @module agent/providers/openai-compatible/compact
  */
@@ -33,6 +32,7 @@ import type { CompactionTrigger } from '../../trace/types.compaction.js';
 import {
   COMPACT_ACK_TEXT,
   COMPACT_SUMMARY_HEADER,
+  IMAGE_SIZE_CHARS,
   TOOL_ARGS_EXCERPT_CHARS,
   TOOL_RESULT_EXCERPT_CHARS,
   byteLengthOf,
@@ -40,7 +40,6 @@ import {
   isMicrocompactPlaceholder,
   microcompactToolResults as sharedMicrocompactToolResults,
   readKeepLastN,
-  readShrinkFraction,
   runCompactionCore,
   type CompactionOps,
   type MicrocompactOps,
@@ -55,10 +54,10 @@ import {
   applyMicrocompactionFallback,
 } from '../shared/compaction.provider-helpers.js';
 
-// Re-export for callers (e.g. query.ts) that still import from this module.
-export { readShrinkFraction };
+import { isToolImageFollowup } from './loop.js';
 import type { OpenAIMessage } from './messages.js';
 import { TRUNCATION_RECOVERY_PREFIX } from '../shared/truncation-recovery.js';
+import { isPersistentNudge } from '../../persistent/continuation.js';
 
 /** Read the `tool_calls` array off an assistant message, or return `undefined`. */
 function toolCallsOf(msg: OpenAIMessage): OpenAIMessage['tool_calls'] {
@@ -67,14 +66,15 @@ function toolCallsOf(msg: OpenAIMessage): OpenAIMessage['tool_calls'] {
 
 /**
  * True for real user input. Tool results are `role:'tool'`, not `'user'`.
- * Synthetic truncation-recovery nudges carry `role:'user'` but are excluded
- * so they are not treated as compaction boundaries (see dispatch-append.ts
- * for the same reasoning applied to vitals notes).
+ * Synthetic truncation-recovery nudges, persistent-mode nudges and tool-image
+ * follow-ups carry `role:'user'` but are excluded so they are not treated as
+ * compaction boundaries (see dispatch-append.ts for the same reasoning applied
+ * to vitals notes).
  */
 export function isFreshUserTurn(msg: OpenAIMessage): boolean {
   if (msg.role !== 'user') return false;
-  if (typeof msg.content === 'string' && msg.content.startsWith(TRUNCATION_RECOVERY_PREFIX)) return false;
-  return true;
+  if (typeof msg.content !== 'string') return !isToolImageFollowup(msg);
+  return !msg.content.startsWith(TRUNCATION_RECOVERY_PREFIX) && !isPersistentNudge(msg.content);
 }
 
 /** Render one OpenAI message as a transcript block (speaker + flattened content). */
@@ -151,6 +151,12 @@ function countChars(msg: OpenAIMessage): number {
     }
   }
   return total;
+}
+
+/** Like {@link countChars} (already uncapped here), plus a nominal size per image. */
+function sizeChars(msg: OpenAIMessage): number {
+  const images = Array.isArray(msg.content) ? msg.content.filter((p) => p.type === 'image_url').length : 0;
+  return countChars(msg) + images * IMAGE_SIZE_CHARS;
 }
 
 /**
@@ -246,6 +252,8 @@ export const openaiCompactionOps: CompactionOps<OpenAIMessage> = {
     ];
   },
   countChars,
+  isRoundStart: (msg) => msg.role === 'assistant',
+  sizeChars,
 };
 
 /** Injected collaborators for {@link compactOpenAIHistory}. */

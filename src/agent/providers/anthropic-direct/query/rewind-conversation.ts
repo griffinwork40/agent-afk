@@ -38,6 +38,7 @@ import type {
 import { repairOrphanToolUses } from './repair-orphan-tool-uses.js';
 import { isUserAuthoredTurn, messageText } from '../../../content/user-authored.js';
 import { stripPreamble } from '../../../session/preamble-strip.js';
+import { withdrawRewoundRequest } from '../../shared/compaction.rewind.js';
 import type { SessionState } from './session-state.js';
 import type { AbortCoordinator } from '../../shared/abort-coordinator.js';
 
@@ -105,6 +106,7 @@ export function rewindConversationHistory(
 
   // Discard the target user turn and everything after it, in place.
   state.messages.splice(turnIndex);
+  withdrawRewoundRequest(state.messages);
   // Defensive: a completed turn ends with a resolved assistant message, so the
   // new tail is normally clean — but repair covers histories restored from an
   // older persist that leaked an orphan.

@@ -225,7 +225,7 @@ export const DEFAULT_AUTO_COMPACT_THRESHOLD = 0.9;
 const SAFE_THRESHOLD_SLACK = 0.04;
 
 /** Live request settings; omitted fields retain the model-only defaults. */
-interface AutoCompactBudget {
+export interface AutoCompactBudget {
   subscriptionPath?: boolean;
   /** Effective output reservation after provider-specific clamping. */
   maxOutputTokens?: number;
