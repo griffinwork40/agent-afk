@@ -111,11 +111,12 @@ describe('docs refs: permission mode values', () => {
     expect(modeFindings('Use `--permission-mode default` for approvals.')).toEqual([stale(1)]);
     expect(modeFindings('| `--permission-mode default` | Override the mode. |')).toEqual([stale(1)]);
     expect(modeFindings('```json\n{ "permissionMode": "default" }\n```')).toEqual([stale(2, 'permissionMode default')]);
+    expect(modeFindings("```ts\nnew AgentSession({ permissionMode: 'default' });\n```")).toEqual([stale(2, 'permissionMode default')]);
     expect(modeFindings('`afk config set permissionMode autonomous`')).toEqual([stale(1, 'permissionMode autonomous')]);
   });
   it('accepts current modes, placeholders, and a flag named without a value', () => {
     expect(modeFindings('`--permission-mode plan`, `--permission-mode <mode>`, `--permission-mode $MODE`, `--permission-mode`')).toEqual([]);
-    expect(modeFindings('```json\n{ "permissionMode": "unrestricted" }\n```')).toEqual([]);
+    expect(modeFindings('```json\n{ "permissionMode": "unrestricted" }\n{ "permissionMode": "acceptEdits" }\n```')).toEqual([]);
   });
   it('agrees with the real CLI option parser on every current and removed mode', () => {
     const accepts = (mode: string): boolean => {

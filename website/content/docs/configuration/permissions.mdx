@@ -28,9 +28,11 @@ In an interactive session, **Shift+Tab** cycles between `plan` and `bypassPermis
 
 ## What path approval covers
 
-`read_file`, `write_file`, `edit_file`, `list_directory`, `glob`, and `grep` check granted roots in `plan` mode. The initial working directory is granted. For an outside path, you can allow once, allow for the session, persist a grant for later sessions, or deny. Use `/allow-dir` to grant a directory in advance; forked subagents cannot answer an interactive path prompt, so authorize access in the parent first. Noninteractive requests cannot answer a prompt.
+In `plan` mode, path approval works only when the session is tied to a directory, such as one started with `--worktree`. A plain `afk` or `afk chat` launch is not tied to one, so in either mode it can read files outside the folder you started in without a prompt.
 
-A separate protected credential-path floor still refuses typed read tools even in unrestricted mode. A bash restriction hook also blocks commands that name certain credential paths. It does not catch a path that a script builds at runtime, it is not an OS security boundary, and headless bash has different restrictions. Do not treat `plan` mode as a shell sandbox. See [Safety](/concepts/safety) and [Tool access](/guides/tool-access).
+Where path approval applies, `read_file`, `write_file`, `edit_file`, `list_directory`, `glob`, and `grep` check granted roots. The session's directory is granted. For an outside path, you can allow once, allow for the session, persist a grant for later sessions, or deny. Use `/allow-dir` to grant a directory in advance; forked subagents cannot answer an interactive path prompt, so authorize access in the parent first. Noninteractive requests cannot answer a prompt.
+
+A separate protected credential-path floor still refuses typed read tools even in unrestricted mode. A bash restriction hook also blocks commands that name certain credential paths. It does not catch a path that a script builds at runtime, it is not an OS security boundary, and headless bash has different restrictions. Do not treat `plan` mode as a shell sandbox. It also does not apply to subagents, which can still write files. See [Safety](/concepts/safety) and [Tool access](/guides/tool-access).
 
 ### SSH keys and config are open by default
 
@@ -54,7 +56,7 @@ Both exceptions are **read-only**. Writes to `~/.afk/config` are blocked on ever
 Add your own protected paths with `AFK_READ_DENYLIST` (colon-separated absolute paths; a leading `~/` is expanded). Operator entries are matched before the exceptions, so `AFK_READ_DENYLIST=~/.afk/config/mcp.json` re-protects the registry if yours holds inline secrets. Built-in entries always apply and cannot be removed.
 
 <Callout type="warn">
-Unrestricted mode grants broad file access. For work on untrusted code, use a disposable environment or isolated worktree, and set `permissionMode` to `plan` if you need path prompts. Built-in credential protections do not replace an OS sandbox.
+Unrestricted mode grants broad file access. For work on untrusted code, use a disposable environment or isolated worktree, and start with `--worktree --permission-mode plan` if you need path prompts. Built-in credential protections do not replace an OS sandbox.
 </Callout>
 
 ## Hook controls are separate

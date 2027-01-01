@@ -15,8 +15,9 @@ const CONFIG_MODES: ReadonlySet<string> = new Set([...CONFIG_PERMISSION_MODES, '
 const FORMS: readonly { pattern: RegExp; label: string; modes: ReadonlySet<string> }[] = [
   { pattern: /--permission-mode(?:\s+|=)["']?([A-Za-z][\w-]*)/g, label: '--permission-mode', modes: CLI_MODES },
   { pattern: /\bconfig set permissionMode\s+["']?([A-Za-z][\w-]*)/g, label: 'permissionMode', modes: CONFIG_MODES },
-  // A quoted key is JSON: afk.config.json or hosts.json.
-  { pattern: /"permissionMode"\s*:\s*"([^"]*)"/g, label: 'permissionMode', modes: CONFIG_MODES },
+  // An object key can be config JSON or an SDK option, which accept different modes.
+  // The text alone cannot tell them apart, so accept either set.
+  { pattern: /\bpermissionMode["']?\s*:\s*["']([A-Za-z][\w-]*)["']/g, label: 'permissionMode', modes: new Set([...CLI_MODES, ...CONFIG_MODES]) },
 ];
 
 /** Findings for one logical line of code: a fenced line or an inline code span. */
