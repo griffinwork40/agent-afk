@@ -23,6 +23,8 @@ export interface RunBillingContext {
    * `undefined` when no provider reports pricing (e.g. unknown/local models).
    */
   cumulativeCostUsd?: number;
+  /** Part of `cumulativeCostUsd` already reported to the parent. */
+  reportedCostUsd?: number;
 }
 
 const sub = (a: number, b: number): number => Math.max(0, a - b);
@@ -52,12 +54,23 @@ export function takeUnreportedBilling(context: RunBillingContext): BillingUsage 
 }
 
 /**
- * Report billing (and cost) for an unsuccessful run and return cumulative
- * lifecycle fields when a delta exists.
+ * Dollar counterpart of {@link takeUnreportedBilling}: the cost not yet
+ * reported, marked as reported before returning. A first zero is still data.
+ */
+export function takeUnreportedCost(context: RunBillingContext): number | undefined {
+  const { cumulativeCostUsd: total, reportedCostUsd: prior } = context;
+  if (total === undefined || (prior !== undefined && total <= prior)) return undefined;
+  context.reportedCostUsd = total;
+  return total - (prior ?? 0);
+}
+
+/**
+ * Report the unreported billing and cost of an unsuccessful run. Returns the
+ * cumulative lifecycle fields when there were new tokens, otherwise `{}`.
  *
- * `context.cumulativeCostUsd` is forwarded as the `costUsd` argument so
- * failed and cancelled children contribute their spend to the parent's
- * `subagentRunningCostUsd` accumulator — fixing #3882 cause 1.
+ * The parent adds up every report, so `costUsd` is a delta like `billing`.
+ * Dollars can arrive without tokens and are then reported on their own. Failed
+ * and cancelled children count toward the parent's spend (#3882 cause 1).
  */
 export function settleUnreportedBilling<T>(
   handle: SubagentHandleImpl<T>,
@@ -65,9 +78,10 @@ export function settleUnreportedBilling<T>(
   context: RunBillingContext = handle._billingContext,
 ): ReturnType<typeof billingLifecycleFields> {
   const billing = takeUnreportedBilling(context);
-  if (billing === undefined) return {};
-  handle.onSubagentSucceeded?.({ billing, outcome }, context.cumulativeCostUsd);
-  return billingLifecycleFields(context.total);
+  const costUsd = takeUnreportedCost(context);
+  if (billing === undefined && !costUsd) return {};
+  handle.onSubagentSucceeded?.({ ...(billing !== undefined ? { billing } : {}), outcome }, costUsd);
+  return billing === undefined ? {} : billingLifecycleFields(context.total);
 }
 
 /** Track live streams from creation, including ones abandoned by timeout races. */

@@ -17,6 +17,8 @@ export interface MockProviderOptions {
    * (e.g. invalid-then-valid JSON for the structured-output retry loop).
    */
   respond?: (turn: ProviderUserTurn, index: number) => string;
+  /** Cost every `turn.completed` reports. Default 0.001. */
+  turnCostUsd?: number;
 }
 
 export interface MockProviderHandle extends ModelProvider {
@@ -121,7 +123,7 @@ export function createMockProvider(opts: MockProviderOptions = {}): MockProvider
                 resultSubtype: 'success',
                 stopReason: 'end_turn',
                 durationMs: 12,
-                totalCostUsd: 0.001,
+                totalCostUsd: opts.turnCostUsd ?? 0.001,
                 inputTokens: 10,
                 outputTokens: 2,
                 raw: { input_tokens: 10, output_tokens: 2 },

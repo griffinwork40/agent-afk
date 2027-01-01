@@ -766,6 +766,30 @@ export interface AgentConfig {
   maxBudgetUsd?: number;
 
   /**
+   * Optional 80%-warning callback, preferred over the `defaultWarnBudget`
+   * console notice when set. Implementors should push an operator notification
+   * (e.g. Telegram push). Called at most once per session, whether the session's
+   * own turn or a completed subagent reaches 80%; not called when spend goes
+   * straight past 100%. A throw or rejection is swallowed.
+   *
+   * Wired by the Telegram session lifecycle when `maxBudgetUsd` is set and
+   * `telegramChatId` is known. Absent on REPL, daemon, and one-shot sessions
+   * (they retain the `console.warn` default).
+   */
+  warnBudget?: (runningCostUsd: number, maxBudgetUsd: number) => void;
+
+  /**
+   * Optional 100%-abort notification callback, fired once immediately before
+   * the abort when the session spend first crosses `maxBudgetUsd`, whether its
+   * own turn or a completed subagent crosses it.
+   * Must be fire-and-forget: a notification failure must never delay or bypass
+   * budget enforcement. Must never throw.
+   *
+   * Wired by the Telegram session lifecycle alongside `warnBudget`.
+   */
+  notifyBudgetAbort?: (runningCostUsd: number, maxBudgetUsd: number) => void;
+
+  /**
    * Soft per-task token budget. When set, the SDK surfaces the remaining
    * token budget to the model so it can pace tool use. Unlike
    * {@link maxBudgetUsd} this does not forcibly abort — it just informs

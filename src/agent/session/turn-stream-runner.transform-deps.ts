@@ -6,35 +6,18 @@
  * @module agent/session/turn-stream-runner.transform-deps
  */
 
-import { defaultWarnBudget } from './turn-stream-runner.budget-warn.js';
+import { buildBudgetTransformDeps } from './turn-stream-runner.budget-warn.js';
 import { type TransformDeps } from './stream-consumer.js';
 import type { TurnRunnerDeps } from './turn-stream-runner.js';
-import type { AccountingAccumulator } from './accounting-accumulator.js';
-
-/**
- * Cost already counted against `maxBudgetUsd`: own turns + completed
- * subagents, summed across ALL lifecycle cycles so a REPL `/clear` does not
- * re-zero the budget (#3882 cause 4).
- */
-export function seededBudgetCost(accounting: AccountingAccumulator): number {
-  const acct = accounting.snapshot();
-  return acct.lifetimeSessionCostUsd + acct.lifetimeSubagentCostUsd;
-}
 
 /**
  * Build the per-turn `TransformDeps` bag that wires session callbacks into
  * the stream consumer. A fresh instance per turn prevents cross-turn state
  * leakage (the `_successfulToolNames` accumulator is turn-scoped).
  *
- * @param deps          The runner's context bag.
- * @param warnedBudget  Session-scoped 80%-warning dedup flag (read).
- * @param onBudgetWarn  Callback that sets the flag when the warning fires.
+ * @param deps  The runner's context bag.
  */
-export function buildTransformDeps(
-  deps: TurnRunnerDeps,
-  warnedBudget: boolean,
-  onBudgetWarn: () => void,
-): TransformDeps {
+export function buildTransformDeps(deps: TurnRunnerDeps): TransformDeps {
   const {
     getConfig,
     getAbortController,
@@ -64,22 +47,9 @@ export function buildTransformDeps(
     // Budget enforcement (C6): wire maxBudgetUsd from config so the
     // stream consumer can abort when cumulative cost crosses the ceiling.
     maxBudgetUsd: config.maxBudgetUsd,
-    // Tree budget (#3442): seed the per-turn accumulator with everything
-    // already spent (prior turns + completed subagents) so the ceiling is
-    // cumulative across turns and shared with the subagent tree.
-    // Persist the 80% warning dedup flag from session-scoped state so a
-    // fresh deps object created for a new turn still sees that the warning
-    // already fired. `onBudgetWarned` writes the flag back when it fires.
-    // 80% budget warning (#2194): emit a console notice so unattended
-    // surfaces (Telegram, daemon logs) can surface the approaching ceiling
-    // before the session aborts. The callback is intentionally thin here —
-    // the bot layer can override via a higher-level hook or config.onBudgetWarn.
-    ...(config.maxBudgetUsd !== undefined ? {
-      _runningCostUsd: seededBudgetCost(accounting),
-      _warnedBudget: warnedBudget,
-      onBudgetWarned: onBudgetWarn,
-      warnBudget: defaultWarnBudget,
-    } : {}),
+    // Live spend, sent-notice flags, and the warn/abort callbacks (the
+    // surface-supplied ones from config win over the console default).
+    ...buildBudgetTransformDeps(config, accounting, getAbortController().signal),
     abortBudget: (reason) => {
       const ctrl = getAbortController();
       if (!ctrl.signal.aborted) ctrl.abort(reason);

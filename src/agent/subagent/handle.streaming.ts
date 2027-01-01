@@ -294,13 +294,14 @@ function processDoneEvent<T>(
           ? u['cache_creation_input_tokens']
           : undefined,
     };
-    // Catch arms billing settlement synchronously, before its first await.
-    // Status may still be running while the terminal trace write is pending.
-    // The amount watermark makes this safe before OR after catch settlement.
-    // A live cancelled drain keeps its existing success/catch settlement path.
-    if (context.terminalOutcome !== undefined) {
-      settleUnreportedBilling(handle, context.terminalOutcome, context);
-    }
+  }
+  // Catch arms billing settlement synchronously, before its first await.
+  // Status may still be running while the terminal trace write is pending.
+  // The amount watermark makes this safe before OR after catch settlement.
+  // A live cancelled drain keeps its existing success/catch settlement path.
+  // Outside the usage block: a `done` can carry cost without usage.
+  if (context.terminalOutcome !== undefined) {
+    settleUnreportedBilling(handle, context.terminalOutcome, context);
   }
 }
 

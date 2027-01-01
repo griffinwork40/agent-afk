@@ -11,7 +11,7 @@
 import type { SubagentProgressSink } from '../types/session-types.js';
 import type { Message } from '../types.js';
 import { emitSuccessfulHandoff } from './capped-handoff.js';
-import { takeUnreportedBilling, type RunBillingContext } from './handle.billing.js';
+import { settleUnreportedBilling, takeUnreportedBilling, takeUnreportedCost, type RunBillingContext } from './handle.billing.js';
 import { streamToFinalMessage } from './handle.streaming.js';
 import type { SubagentHandleImpl } from './handle.js';
 import { withTimeout } from '../timeout.js';
@@ -94,6 +94,8 @@ export async function drainAndEmitSuccess(
   // each new run() call, so it reliably reflects only the current run's state.
   if ((handle._currentStatus as string) === 'cancelled') {
     // The cancelled row was written by cancel(). Do not emit succeeded.
+    // Report what this turn spent after cancel() settled the run.
+    settleUnreportedBilling(handle, 'cancelled', billingContext);
     // _onTerminal() must still fire so the handle is removed from the active map.
     handle._onTerminal();
     return lastMsg;
@@ -122,7 +124,8 @@ export async function drainAndEmitSuccess(
   // case 3). Reading `lastMsg.metadata.totalCostUsd` instead would give only
   // the final turn's cost, missing every earlier turn in a drained run.
   // `cumulativeCostUsd` is undefined when no provider reports pricing.
-  const costUsd = billingContext.cumulativeCostUsd;
+  // Only the unreported part is sent, for the same reason as billing below.
+  const costUsd = takeUnreportedCost(billingContext);
   // Billing (#3878) spans every turn of the run, initial + drain turns.
   // `_currentTrace.usage` also carries the run's cumulative `billing`; strip
   // it and attach only the UNREPORTED delta (handle.billing.ts): a cancel()

@@ -9,8 +9,8 @@
 import type { AgentConfig } from '../types.js';
 import type { SessionExecutorsBindTarget } from './session-executors.js';
 import type { AccountingAccumulator } from './accounting-accumulator.js';
-import { BudgetExceededError } from '../../utils/errors.js';
-import { emitBudget } from '../trace/emit.js';
+import { checkBudget } from './budget-gate.js';
+import { defaultWarnBudget, lifetimeBudgetCost } from './turn-stream-runner.budget-warn.js';
 
 /**
  * Validate `config.executors` and bind it to the constructing session.
@@ -56,10 +56,10 @@ type SubagentUsage = {
  * is set, the parent's cumulative turn cost PLUS the cumulative cost of every
  * subagent completion recorded so far counts against ONE ceiling. A child's
  * spend is only visible here once the child completes, so a long-running child
- * can overshoot the ceiling before the gate fires. Crossing it emits the same
- * `budget` trace event and aborts with the same {@link BudgetExceededError}
- * the per-turn gate in `stream-consumer.ts` uses, so the closure is classified
- * `budget_exceeded`. No-op on an already-aborted session.
+ * can overshoot the ceiling before the gate fires. The thresholds, trace events
+ * and notices are those of the per-turn gate ({@link checkBudget}), and the two
+ * share their once-per-session state, so the closure is classified
+ * `budget_exceeded` either way. No-op on an already-aborted session.
  */
 export function recordSubagentCompletionInTree(
   accounting: AccountingAccumulator,
@@ -74,19 +74,18 @@ export function recordSubagentCompletionInTree(
   if (usage?.outcome !== undefined) return;
   const max = config.maxBudgetUsd;
   if (max === undefined || abortController.signal.aborted) return;
-  const acct = accounting.snapshot();
-  // #3882 cause 4: use lifetime cost (not reset on /clear) so the budget ceiling
-  // is enforced across all REPL cycles, not just the current one.
-  const running = acct.lifetimeSessionCostUsd + acct.lifetimeSubagentCostUsd;
-  if (running < max) return;
-  // Invariant: emit the threshold-breach record BEFORE aborting (same
-  // ordering as the per-turn gate) so it lands before any abort cascade.
-  void emitBudget(config.traceWriter, {
-    kind: 'monetary',
-    subKind: 'stop',
-    runningCostUsd: running,
-    maxBudgetUsd: max,
-    lastTurnCostUsd: typeof costUsd === 'number' && Number.isFinite(costUsd) ? costUsd : 0,
-  });
-  abortController.abort(new BudgetExceededError(running, max));
+  // #3882 cause 4: lifetime cost (not reset on /clear) so the ceiling is
+  // enforced across all REPL cycles, not just the current one.
+  checkBudget(
+    {
+      maxBudgetUsd: max,
+      notices: accounting.budgetNotices,
+      warnBudget: config.warnBudget ?? defaultWarnBudget,
+      notifyBudgetAbort: config.notifyBudgetAbort,
+      abort: (reason) => abortController.abort(reason),
+      traceWriter: config.traceWriter,
+    },
+    lifetimeBudgetCost(accounting),
+    typeof costUsd === 'number' && Number.isFinite(costUsd) ? costUsd : 0,
+  );
 }

@@ -290,39 +290,82 @@ describe('transformProviderEvent — 80% budget warning (warnBudget)', () => {
 
   it('fires warnBudget only once across turns when deps is rebuilt each turn (production pattern)', () => {
     // Regression test for the bug reported in PR #5992: buildTransformDeps()
-    // creates a fresh TransformDeps per turn. Without the fix, _warnedBudget is
-    // lost between turns and the warning fires on every turn in the 80–99% band.
+    // creates a fresh TransformDeps per turn. Without session-scoped notices the
+    // warning fires on every turn in the 80–99% band.
     //
     // This test simulates the production pattern: a separate deps object per
-    // turn, with _warnedBudget and onBudgetWarned wired to session-scoped state
-    // (as TurnStreamRunner._warnedBudget does). The warning must fire exactly
-    // once even though two separate deps objects are used.
+    // turn, sharing one session-scoped `budgetNotices` (as the accounting
+    // accumulator's is). The warning must fire exactly once even though two
+    // separate deps objects are used.
     const warnBudget = vi.fn();
     const abortBudget = vi.fn();
 
-    // Session-scoped state — mirrors TurnStreamRunner._warnedBudget
-    let sessionWarnedBudget = false;
+    const budgetNotices = { warned: false, stopped: false };
 
-    // Helper that builds a fresh deps object per turn, seeding _warnedBudget
-    // from session-scoped state and writing it back via onBudgetWarned.
-    // This matches what TurnStreamRunner.buildTransformDeps() does after the fix.
-    const buildDeps = (): TransformDeps => ({
+    // Helper that builds a fresh deps object per turn around the shared notices.
+    const buildDeps = (spentSoFar: number): TransformDeps => ({
       ...makeDeps({ maxBudgetUsd: 0.20, abortBudget, warnBudget }),
-      _warnedBudget: sessionWarnedBudget,
-      onBudgetWarned: () => { sessionWarnedBudget = true; },
+      _runningCostUsd: spentSoFar,
+      budgetNotices,
     });
 
     // Turn 1: running = 0.17 (85%) — first crossing; warn fires, flag persists
-    const deps1 = buildDeps();
+    const deps1 = buildDeps(0);
     transformProviderEvent(makeTurnCompleted(0.17), deps1);
     expect(warnBudget).toHaveBeenCalledOnce();
 
     // Turn 2: fresh deps object (as production creates), running = 0.18 (90%)
-    // Without the fix: _warnedBudget resets to false → warn fires again (bug).
-    // With the fix: _warnedBudget seeded from sessionWarnedBudget=true → no repeat.
-    const deps2 = buildDeps();
+    const deps2 = buildDeps(0.17);
     transformProviderEvent(makeTurnCompleted(0.01), deps2);
     expect(warnBudget).toHaveBeenCalledOnce(); // still exactly once
+  });
+
+  // Behaviour (2): no warn when session resumes with cost already above 80%.
+  it('does NOT fire warnBudget on the first turn of a resumed session already above 80%', () => {
+    const warnBudget = vi.fn();
+    const abortBudget = vi.fn();
+
+    // Simulate: session resumes with 0.17 already spent (85% of 0.20), and
+    // the session's notices record the warning as sent.
+    const deps = {
+      ...makeDeps({ maxBudgetUsd: 0.20, abortBudget, warnBudget }),
+      _runningCostUsd: 0.17, // seeded from prior session cost
+      budgetNotices: { warned: true, stopped: false },
+    };
+
+    // First turn after resume: adds 0.01 → running = 0.18 (still in 80–99% band)
+    const result = transformProviderEvent(makeTurnCompleted(0.01), deps);
+
+    expect(result?.type).toBe('done');
+    expect(warnBudget).not.toHaveBeenCalled(); // must not repeat
+    expect(abortBudget).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Behaviour (1): synchronously-throwing notifyBudgetAbort must not block abort
+// ---------------------------------------------------------------------------
+
+describe('transformProviderEvent — notifyBudgetAbort throw-safety', () => {
+  it('still calls abortBudget when notifyBudgetAbort throws synchronously', () => {
+    // notifyBudgetAbort is fire-and-forget and documented as "must never throw".
+    // `checkBudget` wraps it in try/catch so a misbehaving surface callback
+    // cannot skip budget enforcement.
+    const abortBudget = vi.fn();
+    const notifyBudgetAbort = vi.fn(() => { throw new Error('push failed hard'); });
+
+    const deps: TransformDeps = {
+      ...makeDeps({ maxBudgetUsd: 0.05, abortBudget }),
+      notifyBudgetAbort,
+    };
+
+    // Must not throw at the transformProviderEvent level.
+    expect(() => transformProviderEvent(makeTurnCompleted(0.06), deps)).not.toThrow();
+
+    // notifyBudgetAbort was attempted.
+    expect(notifyBudgetAbort).toHaveBeenCalledOnce();
+    // abortBudget must still fire — enforcement is not skipped by the throw.
+    expect(abortBudget).toHaveBeenCalledOnce();
   });
 });
 

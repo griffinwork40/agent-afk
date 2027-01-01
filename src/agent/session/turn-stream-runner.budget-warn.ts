@@ -1,29 +1,27 @@
 /**
- * Default `warnBudget` callback for {@link TurnStreamRunner.buildTransformDeps}.
- *
- * Fires once per session loop when the running cost first crosses 80% of the
- * configured `maxBudgetUsd` ceiling. Extracted into this sibling module so
- * `turn-stream-runner.ts` stays within the 350-code-line ceiling.
- *
- * The implementation is intentionally thin: emit a `console.warn` so the
- * notice appears in daemon logs and Telegram's stderr capture. Callers that
- * need a richer notification (e.g. a Telegram push) should wire a custom
- * `warnBudget` on `TransformDeps` instead of relying on this default.
+ * Budget wiring for {@link TurnStreamRunner.buildTransformDeps}. The thresholds
+ * themselves are evaluated in `budget-gate.ts`.
  *
  * @module agent/session/turn-stream-runner.budget-warn
  */
 
-/**
- * Fraction of `maxBudgetUsd` at which the 80% budget warning fires.
- * Shared between `stream-consumer.turn-handlers.ts` (enforcement gate) and
- * any caller that needs to reason about the threshold numerically.
- */
-export const BUDGET_WARN_THRESHOLD = 0.8;
+import type { AccountingAccumulator } from './accounting-accumulator.js';
+import type { AgentConfig } from '../types.js';
+import type { TransformDeps } from './stream-consumer.js';
 
 /**
- * Emit a one-line `console.warn` when the running cost first crosses the 80%
- * warning threshold. Used as the default `warnBudget` callback wired by
- * `buildTransformDeps` when `config.maxBudgetUsd` is set.
+ * Cost counted against `maxBudgetUsd` right now: own turns + subagents, summed
+ * across ALL lifecycle cycles so a REPL `/clear` does not re-zero the budget
+ * (#3882 cause 4).
+ */
+export function lifetimeBudgetCost(accounting: AccountingAccumulator): number {
+  const acct = accounting.snapshot();
+  return acct.lifetimeSessionCostUsd + acct.lifetimeSubagentCostUsd;
+}
+
+/**
+ * Emit a one-line `console.warn` at the 80% threshold. Both budget gates use it
+ * when the surface configures no `warnBudget` of its own.
  *
  * @param runningCostUsd  Cumulative spend at the moment of the crossing.
  * @param maxBudgetUsd    The configured hard ceiling in USD.
@@ -33,4 +31,42 @@ export function defaultWarnBudget(runningCostUsd: number, maxBudgetUsd: number):
   console.warn(
     `[budget] Approaching spend ceiling: $${runningCostUsd.toFixed(4)} of $${maxBudgetUsd.toFixed(4)} used (${pct}%). Session will abort at 100%.`,
   );
+}
+
+/**
+ * Assemble the budget-related subset of `TransformDeps`. Returns `{}` when
+ * `config.maxBudgetUsd` is not set (no budget enforcement).
+ *
+ * @param config      Active session config.
+ * @param accounting  The session's accumulator: live spend and sent notices.
+ * @param signal      The session's abort signal. The controller is never
+ *                    replaced, so once it has aborted (a subagent breached the
+ *                    ceiling first, or the session is ending for another
+ *                    reason) the 100% notification is not sent.
+ */
+export function buildBudgetTransformDeps(
+  config: AgentConfig,
+  accounting: AccountingAccumulator,
+  signal: AbortSignal,
+): Pick<
+  TransformDeps,
+  'getLifetimeCostUsd' | 'budgetNotices' | 'warnBudget' | 'notifyBudgetAbort'
+> {
+  if (config.maxBudgetUsd === undefined) return {};
+  const notify = config.notifyBudgetAbort;
+  return {
+    // Tree budget (#3442): read when the turn completes, not when it starts,
+    // so subagents that completed during the turn are included.
+    getLifetimeCostUsd: () => lifetimeBudgetCost(accounting),
+    budgetNotices: accounting.budgetNotices,
+    // #2194: a surface-supplied callback (e.g. the Telegram push) wins over
+    // the console default.
+    warnBudget: config.warnBudget ?? defaultWarnBudget,
+    ...(notify !== undefined
+      ? {
+          notifyBudgetAbort: (running: number, max: number) =>
+            signal.aborted ? undefined : notify(running, max),
+        }
+      : {}),
+  };
 }

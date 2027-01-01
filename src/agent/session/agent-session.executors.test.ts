@@ -234,7 +234,9 @@ describe('AgentSession — opt-in executors (#3442)', () => {
       await session.sendMessage('hi').catch(() => undefined);
       expect(session.abortSignal.reason).toBeInstanceOf(BudgetExceededError);
       await new Promise((r) => setTimeout(r, 0));
-      expect(trace.events.filter((e) => e.kind === 'budget')).toHaveLength(1);
+      // The subagent lands at 99.9% (warning), then the turn crosses (stop).
+      const subKinds = trace.events.flatMap((e) => (e.kind === 'budget' ? [e.payload.subKind] : []));
+      expect(subKinds).toEqual(['warning', 'stop']);
     } finally {
       await session.close();
     }

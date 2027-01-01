@@ -59,6 +59,14 @@ export interface AccountingSnapshot {
   subagentBilling?: BillingRollupSnapshot;
 }
 
+/** Budget notices already produced for this session; see `budget-gate.ts`. */
+export interface BudgetNotices {
+  /** The 80% warning has been sent and traced. */
+  warned: boolean;
+  /** The 100% `stop` event has been traced and the notification attempted. */
+  stopped: boolean;
+}
+
 function zeroCounters(): TokenCounters {
   return { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 };
 }
@@ -123,6 +131,11 @@ export class AccountingAccumulator {
    * enforcement (#3882 cause 4).
    */
   private lifetimeSubagentCostUsd = 0;
+  /**
+   * Shared by both budget gates so each notice is produced once per session.
+   * NOT zeroed by `reset()`: the lifetime spend it describes is not either.
+   */
+  readonly budgetNotices: BudgetNotices = { warned: false, stopped: false };
   /** Billing rollups (#3878) — summed per round, split by provider. */
   private readonly sessionBilling = new BillingRollup();
   private readonly subagentBilling = new BillingRollup();
@@ -144,7 +157,7 @@ export class AccountingAccumulator {
     this.subagentCompletedCount = 0;
     this.subagentRunningTokens = zeroCounters();
     this.subagentRunningCostUsd = 0;
-    // lifetimeSessionCostUsd and lifetimeSubagentCostUsd are intentionally NOT
+    // lifetimeSessionCostUsd, lifetimeSubagentCostUsd and budgetNotices are intentionally NOT
     // reset here — they accumulate across cycles for cross-cycle budget enforcement.
     this.sessionBilling.reset();
     this.subagentBilling.reset();
