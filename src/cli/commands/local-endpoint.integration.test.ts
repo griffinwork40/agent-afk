@@ -32,6 +32,7 @@ import { AnthropicDirectProvider } from '../../agent/providers/anthropic-direct/
 import { computeSlotBindings, resetSlotBindings, setSlotBindings } from '../../agent/session/model-slots.js';
 import { createWiredExecutors } from '../../agent/session/create-wired-executors.js';
 import { useTmpAfkHome } from '../../agent/journal/__test-utils__/helpers.js';
+import { closeStore as closeGoalStore } from '../../agent/goals/goal-store.js';
 import { getApiKey } from '../shared-helpers.js';
 import { loadConfig } from '../config.js';
 import { resetEnvConfigCache } from '../config/env-tier.js';
@@ -72,6 +73,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   for (const close of cleanups.splice(0)) close();
+  closeGoalStore(); // process-wide, opened by the first session's goal prompt
   vi.unstubAllEnvs();
   resetEnvConfigCache();
   resetSlotBindings();
