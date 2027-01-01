@@ -1098,6 +1098,11 @@
     },
     {
       "kind": "env",
+      "name": "AFK_CONNECT_ATTEMPT_TIMEOUT_MS",
+      "source": "src/config/env.model.ts"
+    },
+    {
+      "kind": "env",
       "name": "AFK_CONNECT_RETRY_BUDGET_MS",
       "source": "src/config/env.model.ts"
     },
