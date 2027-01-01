@@ -147,6 +147,7 @@ export class TelegramBot {
     // never reaches session creation or the agent.
     this.bot.use(createAllowlistMiddleware(this.options.allowedChatIds, this.log.bind(this)));
 
+    this.bot.use(this.messageHandler.choiceMenus.closeOnCommand);
     this.bot.command('start', (ctx) => handleStart(ctx));
     // Shared-registry commands (/help, /clear, /compact, /model, /name, /cost,
     // /usage, ...) reach MessageHandler via the 'text' listener and run through
@@ -272,6 +273,9 @@ export class TelegramBot {
       }
     });
 
+    // Choice menus opened by shared slash commands (`choose`), e.g. /rewind.
+    this.messageHandler.choiceMenus.register(this.bot);
+
     // Inline-keyboard session-switch callbacks from the /sessions reply. Prefix
     // afk:sw: is disjoint from afk:m: / afk:e: / afk:pa: / the farm prefix, so
     // taps never cross-route. Allowlist-guarded like the model action.
@@ -376,6 +380,8 @@ export class TelegramBot {
       this.log('Error stopping bot (may not have been started):', error);
     }
 
+    // Settle open menus first: each one holds its chat's command open.
+    this.messageHandler.choiceMenus.cancelAll();
     this.log('Uninstalling elicitation handler...'); elicitationRouter.uninstall();
 
     this.log('Stopping session watches...');

@@ -3,7 +3,7 @@ title: "Undo file edits and rewind conversations"
 description: "Rewind the conversation, the files the agent edited, or both to an earlier prompt, and keep git as your outer safety net."
 ---
 
-`/rewind` can rewind the conversation, the files the agent edited, or both. In the interactive REPL, afk saves a file's state before the agent's first write to it in each turn, so it can put files back to how they were at any earlier prompt.
+`/rewind` can rewind the conversation, the files the agent edited, or both. In the interactive REPL, `afk web`, and Telegram, afk saves a file's state before the agent's first write to it in each turn, so it can put files back to how they were at any earlier prompt.
 
 <Callout type="warn">
 File rewind covers edits made with `write_file`, `edit_file`, and `patch_apply`. For foreground shell commands in git repos, afk captures tracked and untracked non-ignored files before and after the command. Git-ignored files, files outside the repo, and background jobs are not restored. Ctrl+B detachment captures changes only up to detach; later changes are not captured. API requests, sent messages, subagent edits, and other external effects are never undone. The preview lists any shell calls that were not fully captured. Inspect your workspace before resending an earlier prompt.
@@ -21,7 +21,7 @@ Wait until the current turn has stopped, then run `/rewind`.
 
 Select an earlier user message from the picker, then choose what to rewind:
 
-- **Conversation only** removes that prompt and everything after it, and loads its text into your input to edit and resend.
+- **Conversation only** removes that prompt and everything after it, and loads its text into your input to edit and resend. On Telegram, the bot sends the text back for you to copy.
 - **Files only** restores files to how they were just before that prompt, and keeps the conversation.
 - **Conversation and files** does both. Files are restored first, and the conversation is rewound only if every file was restored.
 
@@ -49,7 +49,7 @@ Set `fileCheckpoints` to `false` in `afk.config.json`:
 { "fileCheckpoints": false }
 ```
 
-Conversation rewind keeps working. Other surfaces (one-shot `afk chat`, Telegram, the daemon) do not save file checkpoints.
+Conversation rewind keeps working. Other surfaces (one-shot `afk chat`, the daemon) do not save file checkpoints.
 
 ### Storage and retention
 

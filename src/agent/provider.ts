@@ -766,6 +766,12 @@ export interface ProviderRewindResult {
    * undo.
    */
   uncaptured?: string[];
+  /**
+   * Dry-run only: an opaque fingerprint (resolved location and current bytes) of
+   * every path the restore would change. Pass back unchanged as
+   * {@link RewindFilesOptions.expectObserved}.
+   */
+  observed?: Record<string, string>;
 }
 
 /** One path a rewind could not restore. */
@@ -783,6 +789,12 @@ export interface RewindFilesOptions {
    * the last recorded state). Without it, those paths are reported as failures.
    */
   overwriteConflicts?: boolean;
+  /**
+   * `observed` from the preview the user confirmed. A path that is missing from
+   * it, or whose bytes or location changed since, is reported as a failure and left alone,
+   * even with `overwriteConflicts`: the user never saw that change.
+   */
+  expectObserved?: Record<string, string>;
 }
 
 /**

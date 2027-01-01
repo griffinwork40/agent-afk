@@ -49,6 +49,18 @@ export function markCheckpointOwner(sessionId: string, stateDir?: string): void 
   } catch { /* liveness marker only */ }
 }
 
+/**
+ * Drop this process's ownership when a session ends. Without it, a process that
+ * outlives its sessions (the Telegram bot, `afk web`) would exempt every
+ * session it ever ran from the sweep. Another process's marker is left alone.
+ */
+export function releaseCheckpointOwner(sessionId: string, stateDir?: string): void {
+  const path = getFileCheckpointOwnerPath(sessionId, stateDir);
+  try {
+    if (readFileSync(path, 'utf8').trim() === String(process.pid)) rmSync(path, { force: true });
+  } catch { /* never owned, or already gone */ }
+}
+
 /** Mark a session as mid-restore. Returns the release function. Best-effort. */
 export function acquireRewindLock(sessionId: string, stateDir?: string): () => void {
   const path = getFileCheckpointRewindLockPath(sessionId, stateDir);
