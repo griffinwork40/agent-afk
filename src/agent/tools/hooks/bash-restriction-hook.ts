@@ -86,7 +86,7 @@ import { homeAliasSpellings, restrictedRootSpellings } from './bash-restriction-
 import { isProvablyReadOnly } from './bash-restriction-hook.readonly-gate.js';
 import { safeRealpath } from '../handlers/write-denylist.js';
 import { decidePathAccess } from '../handlers/path-policy.js';
-import { buildSensitiveRootCandidates, selectRestrictedSubstrings } from './bash-restriction-hook.policy.js';
+import { buildSensitiveRootCandidates, selectRestrictedSubstrings, computeScanned } from './bash-restriction-hook.policy.js';
 
 /**
  * Factory. Returns a synchronous `HookHandler`. Bash restriction is mostly
@@ -162,10 +162,17 @@ export function createBashRestrictionHook() {
     // one-liners all used to pass because the scrub ignored what the command
     // did with the path. The gate reads the RAW command, so nothing the
     // normalizer rewrites can hide an operator from it.
-    const scrub = !headless && isProvablyReadOnly(command);
-    const scanned = scrub
-      ? scrubAllowlistedRefs(normalized, home, afkHome)
-      : normalized;
+    // The precomputation is owned by `computeScanned` in
+    // bash-restriction-hook.policy.ts (#3847, headless carve-out slice).
+    const scanned = computeScanned(
+      command,
+      normalized,
+      headless,
+      home,
+      afkHome,
+      isProvablyReadOnly,
+      scrubAllowlistedRefs,
+    );
     const restrictedSubstrings = selectRestrictedSubstrings(
       grantManager,
       headless,
