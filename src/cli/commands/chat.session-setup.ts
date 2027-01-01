@@ -25,6 +25,7 @@ import { StateStore } from '../../agent/state/state-store.js';
 import { getStateDatabasePath } from '../../paths.js';
 import { WorkspaceStore } from '../../agent/workspace/workspace-store.js';
 import { env } from '../../config/env.js';
+import { isExplicitlyEnabled } from '../../config/env-helpers.js';
 import { injectCompanionPrimer } from '../../agent/companion/index.js';
 import type { AgentModelInput, ThinkingConfig, EffortLevel } from '../../agent/types.js';
 import { topLevelSurfaceAllowedTools } from '../../agent/tools/top-level-allowlist.js';
@@ -169,7 +170,7 @@ export async function buildChatSession(
     ...(traceWriter !== undefined
       ? { traceWriter, skillTraceWriter: traceWriter }
       : {}),
-    ...(env.AFK_WORKSPACE_DISABLED !== '1' ? { workspaceStore: (workspaceStore = new WorkspaceStore()) } : {}),
+    ...(!isExplicitlyEnabled(env.AFK_WORKSPACE_DISABLED) ? { workspaceStore: (workspaceStore = new WorkspaceStore()) } : {}),
   });
 
   const mcpToolWireNames = mcpManager?.getMcpToolWireNames() ?? [];

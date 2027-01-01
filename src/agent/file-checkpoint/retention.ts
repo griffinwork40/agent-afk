@@ -27,6 +27,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { env } from '../../config/env.js';
+import { isExplicitlyEnabled } from '../../config/env-helpers.js';
 import { getFileCheckpointsRoot, getFileCheckpointRewindLockPath, getFileCheckpointOwnerPath } from '../../paths.js';
 import { newestMtimeAndBytes, type DirStats } from '../_lib/dir-newest-mtime.js';
 import { isProcessAlive } from '../process-liveness.js';
@@ -153,7 +154,7 @@ export async function sweepFileCheckpoints(
   options: FileCheckpointSweepOptions = {},
 ): Promise<FileCheckpointSweepResult> {
   const result: FileCheckpointSweepResult = { skipped: true, scanned: 0, evicted: [], freedBytes: 0 };
-  if (env.AFK_FILE_CHECKPOINT_RETENTION_DISABLE === '1') return result;
+  if (isExplicitlyEnabled(env.AFK_FILE_CHECKPOINT_RETENTION_DISABLE)) return result;
   const root = options.root ?? getFileCheckpointsRoot();
   const now = options.now ?? Date.now();
   try {

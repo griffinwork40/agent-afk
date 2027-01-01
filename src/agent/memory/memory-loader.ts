@@ -17,6 +17,7 @@ import { join, basename, isAbsolute, resolve } from 'path';
 import { getMemoryDir } from '../../paths.js';
 import type { AgentConfig } from '../types/config-types.js';
 import { env } from '../../config/env.js';
+import { isExplicitlyEnabled } from '../../config/env-helpers.js';
 import { debugLog } from '../../utils/debug.js';
 import { MemoryStore } from './memory-store.js';
 import { estimateTokens } from './estimate-tokens.js';
@@ -621,7 +622,7 @@ export function injectEpisodeRecall(
   if (config.parentSessionId) return config;
 
   // Per-session suppression: AFK_NO_EPISODE_RECALL=1 or opts.noRecall=true.
-  if (env.AFK_NO_EPISODE_RECALL === '1' || opts?.noRecall === true) return config;
+  if (isExplicitlyEnabled(env.AFK_NO_EPISODE_RECALL) || opts?.noRecall === true) return config;
 
   // Item 5a: fall back to session's own cwd when caller doesn't provide one.
   const effectiveCwd = cwd ?? config.cwd;

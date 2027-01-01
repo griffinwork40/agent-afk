@@ -1,4 +1,5 @@
 import { env } from '../../config/env.js';
+import { isExplicitlyEnabled } from '../../config/env-helpers.js';
 import { resolveUnattendedLimits } from '../../agent/unattended-limits.js';
 import { getApiKeyForModel, getDefaultSubagentModel, parseProvider } from '../shared-helpers.js';
 import { tryCredentialSourceForModel } from '../../agent/auth/credential-source.js';
@@ -112,7 +113,7 @@ export function buildDaemonSessionFactory(
     // irrelevant to the next task's compose nodes, and reusing the store
     // would inject stale workspace entries from a prior task's run.
     // Skipped when workspace is disabled (AFK_WORKSPACE_DISABLED=1).
-    const workspaceStore = env.AFK_WORKSPACE_DISABLED === '1' ? undefined : new WorkspaceStore();
+    const workspaceStore = isExplicitlyEnabled(env.AFK_WORKSPACE_DISABLED) ? undefined : new WorkspaceStore();
     if (workspaceStore !== undefined) workspaces.add(workspaceStore);
     const { rootManager, subagentExecutor, skillExecutor, composeExecutor, continuationRegistry } = wireExecutors({
       surface: 'daemon',

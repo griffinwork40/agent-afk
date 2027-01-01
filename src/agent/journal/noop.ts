@@ -6,11 +6,12 @@
  */
 
 import { env } from '../../config/env.js';
+import { isExplicitlyEnabled } from '../../config/env-helpers.js';
 import type { MessageJournal } from './types.js';
 
 /** True when `AFK_MESSAGE_JOURNAL_DISABLED=1`. */
 export function isMessageJournalDisabled(): boolean {
-  return env.AFK_MESSAGE_JOURNAL_DISABLED === '1';
+  return isExplicitlyEnabled(env.AFK_MESSAGE_JOURNAL_DISABLED);
 }
 
 export const NOOP_JOURNAL: MessageJournal = Object.freeze({
