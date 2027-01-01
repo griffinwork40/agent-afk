@@ -10,7 +10,7 @@
 // cannot reassign an imported binding (same pattern as `setState()` in the
 // #366 plugin-skills split).
 
-import { jsonConfigTierPaths } from './json-tier-paths.js';
+import { jsonConfigTierPaths, type JsonConfigTier, type JsonConfigTierPath } from './json-tier-paths.js';
 import { parseJsonConfigFile } from './json-tier-parse.js';
 import type { ModelSlotBinding, SlotName } from '../../agent/session/model-slots.js';
 import type { CliConfig } from './types.js';
@@ -28,13 +28,7 @@ import type { CliConfig } from './types.js';
  * neither, so stale entries would survive otherwise. Future plugin-install
  * style hooks that mutate config files should call this too.
  */
-let jsonConfigCache:
-  | {
-      config: Partial<CliConfig>;
-      sourcePath: string | undefined;
-      modelsPartial: Partial<Record<SlotName, ModelSlotBinding>>;
-    }
-  | undefined;
+let jsonConfigCache: LoadedJsonConfig | undefined;
 
 /**
  * Clear this tier's memoized JSON config. Called (only) by
@@ -61,27 +55,53 @@ export function resetJsonConfigCache(): void {
  * Memoized via `jsonConfigCache` — see the cache block above for the
  * invalidation contract.
  */
-export function loadJsonConfig(): {
-  config: Partial<CliConfig>;
-  sourcePath: string | undefined;
-  modelsPartial: Partial<Record<SlotName, ModelSlotBinding>>;
-} {
+export function loadJsonConfig(): LoadedJsonConfig {
   if (jsonConfigCache !== undefined) return jsonConfigCache;
   // Tier order lives in json-tier-paths.ts so `/config` provenance reporting
   // walks the identical list — see the invariant note there.
-  const configPaths = jsonConfigTierPaths().map((t) => t.path);
+  const { result, clean } = walkJsonConfigTiers(jsonConfigTierPaths());
+  // Only memoize when the walk was clean — see the invariant in
+  // walkJsonConfigTiers (a fall-through past a malformed earlier tier is
+  // returned but not cached, so a later fix is picked up on re-read).
+  if (clean) jsonConfigCache = result;
+  return result;
+}
 
+/**
+ * The same file-level walk, restricted to the tiers that are not tied to the
+ * directory the process was started in (user, then legacy).
+ *
+ * For a long-lived process that serves several directories (the daemon): a
+ * project-tier file governs only work done in its own directory, and because
+ * selection is file-level it otherwise hides the user file completely. A task
+ * running elsewhere asks this instead, so the operator's user-level config
+ * still reaches it. Not memoized: it is read only for such a task, and a fresh
+ * read keeps it free of the process-wide cache.
+ */
+export function loadJsonConfigOutsideProject(): LoadedJsonConfig {
+  return walkJsonConfigTiers(jsonConfigTierPaths().filter((t) => t.tier !== 'project')).result;
+}
+
+/** What one tier walk resolved. `tier` names the winning file; absent when none was found. */
+export interface LoadedJsonConfig {
+  config: Partial<CliConfig>;
+  sourcePath: string | undefined;
+  modelsPartial: Partial<Record<SlotName, ModelSlotBinding>>;
+  tier?: JsonConfigTier;
+}
+
+function walkJsonConfigTiers(tiers: readonly JsonConfigTierPath[]): { result: LoadedJsonConfig; clean: boolean } {
   // Invariant: a parse failure in an earlier tier must NOT permanently
   // memoize the fallen-through result (#501-F2). If a malformed
   // `<cwd>/afk.config.json` falls through to the user-global file and we
   // cached THAT, a later fix to the cwd file would stay invisible until
   // `_resetConfigCache()`/process restart — which bites long-lived
   // daemon/telegram processes (one-shot CLI self-heals on the next spawn).
-  // So when any file in the walk fails to parse, we return the resolved
-  // result transiently (uncached) and re-read disk on the next call.
+  // So when any file in the walk fails to parse, the caller gets the resolved
+  // result transiently (`clean: false`) and re-reads disk on the next call.
   let sawParseError = false;
 
-  for (const configPath of configPaths) {
+  for (const { tier, path: configPath } of tiers) {
     let parsed: ReturnType<typeof parseJsonConfigFile>;
     try {
       parsed = parseJsonConfigFile(configPath);
@@ -92,15 +112,8 @@ export function loadJsonConfig(): {
     }
     if (parsed === undefined) continue; // file absent — not an error
 
-    const result = { ...parsed, sourcePath: configPath };
-    // Only memoize when the walk was clean — see the sawParseError
-    // invariant above (a fall-through past a malformed earlier tier is
-    // returned but not cached, so a later fix is picked up on re-read).
-    if (!sawParseError) jsonConfigCache = result;
-    return result;
+    return { result: { ...parsed, sourcePath: configPath, tier }, clean: !sawParseError };
   }
 
-  const emptyResult = { config: {}, sourcePath: undefined, modelsPartial: {} };
-  if (!sawParseError) jsonConfigCache = emptyResult;
-  return emptyResult;
+  return { result: { config: {}, sourcePath: undefined, modelsPartial: {} }, clean: !sawParseError };
 }
