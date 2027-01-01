@@ -429,13 +429,15 @@ export async function* openRound({
   // (`turn.lastRequestStartedAt`, read before this request overwrites it), so a
   // slow stream + tool round that outlived the 5m window upgrades to 1h (#5415).
   // See resolveRoundCacheTtl for the retry-ttfb / gap-clock invariant (#6062).
+  const cacheOn = isCacheEnabled({ baseUrl: input.baseUrl });
   const messagesTtl = resolveRoundCacheTtl(
     input.subagentId !== undefined,
     turn.lastRequestStartedAt,
     input.traceWriter,
     input.model,
+    cacheOn,
   );
-  const messagesForRequest = isCacheEnabled({ baseUrl: input.baseUrl })
+  const messagesForRequest = cacheOn
     ? withMessagesBreakpoint(input.messages, messagesTtl)
     : input.messages;
 
