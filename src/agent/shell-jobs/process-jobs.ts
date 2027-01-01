@@ -117,6 +117,12 @@ export class ProcessJobCapError extends Error {
 }
 
 export interface ProcessJobRegistryEvents {
+  /**
+   * Emitted synchronously at the end of {@link ProcessJobRegistry.start} so
+   * consumers (e.g. BackgroundStatusBar) can react immediately when the first
+   * process job starts, even when rowCount is currently zero.
+   */
+  started: [job: ProcessJobSnapshot];
   settled: [job: ProcessJobSnapshot];
   /**
    * Emitted when the cancel tool's CANCEL_WAIT_MS race resolves undefined,
@@ -202,7 +208,11 @@ export class ProcessJobRegistry extends EventEmitter<ProcessJobRegistryEvents> {
       clearTimeout(timer);
       this.onSettled(job, exit);
     });
-    return this.snapshot(job);
+    const snap = this.snapshot(job);
+    // Emit 'started' after jobs.set() so listeners that call list() (e.g.
+    // BackgroundStatusBar) see the new job in the running set immediately.
+    this.emit('started', snap);
+    return snap;
   }
 
   get(id: string): ProcessJobSnapshot | undefined {

@@ -55,6 +55,7 @@ export class BackgroundStatusBar {
   private resizeImmediateUnsub: (() => void) | null = null;
   private registryStartedHandler: ((job: BackgroundJob) => void) | null = null;
   private registrySettledHandler: ((job: BackgroundJob) => void) | null = null;
+  private processJobsStartedHandler: ((job: ProcessJobSnapshot) => void) | null = null;
   private processJobsSettledHandler: ((job: ProcessJobSnapshot) => void) | null = null;
   private rowCount = 0;
   // The start-row address used by the most recent paint. Stored at paint time so
@@ -109,10 +110,12 @@ export class BackgroundStatusBar {
     }
 
     if (this.processJobs) {
+      this.processJobsStartedHandler = (_job: ProcessJobSnapshot) => { this.scheduleRepaint(); };
       this.processJobsSettledHandler = (_job: ProcessJobSnapshot) => { this.scheduleRepaint(); };
-      // 'started' is not an event on ProcessJobRegistry; running jobs appear
-      // via the spinner's periodic repaint. Subscribe to 'settled' so the row
-      // is removed promptly when a job finishes.
+      // Subscribe to 'started' so a lone first proc-N job is discovered from
+      // the zero-row state without relying on the spinner's rowCount > 0 guard.
+      // Subscribe to 'settled' so the row is removed promptly when a job ends.
+      this.processJobs.on('started', this.processJobsStartedHandler);
       this.processJobs.on('settled', this.processJobsSettledHandler);
     }
 
@@ -147,9 +150,15 @@ export class BackgroundStatusBar {
         this.registrySettledHandler = null;
       }
     }
-    if (this.processJobs && this.processJobsSettledHandler) {
-      this.processJobs.off('settled', this.processJobsSettledHandler);
-      this.processJobsSettledHandler = null;
+    if (this.processJobs) {
+      if (this.processJobsStartedHandler) {
+        this.processJobs.off('started', this.processJobsStartedHandler);
+        this.processJobsStartedHandler = null;
+      }
+      if (this.processJobsSettledHandler) {
+        this.processJobs.off('settled', this.processJobsSettledHandler);
+        this.processJobsSettledHandler = null;
+      }
     }
     if (this.resizeUnsub) {
       this.resizeUnsub();

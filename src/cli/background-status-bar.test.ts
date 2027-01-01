@@ -48,6 +48,7 @@ function makeJob(id: string, status: BackgroundJob['status'] = 'running'): Backg
     subagentId: `subagent-${id}`,
     label: `agent-${id}`,
     model: 'claude-3-5-haiku-20241022',
+    provenance: 'model',
     status,
     startedAt: Date.now(),
     result: undefined,
@@ -279,6 +280,7 @@ describe('BackgroundStatusBar', () => {
       subagentId: 'sub-x',
       label: 'analyze logs',
       model: 'claude-sonnet',
+      provenance: 'model',
       status: 'running',
       startedAt: Date.now() - 3000,
       result: undefined,
@@ -810,6 +812,11 @@ class FakeProcessJobRegistry
     this.jobs.push(job);
   }
 
+  fireStarted(job: ProcessJobSnapshot): void {
+    this.jobs.push(job);
+    this.emit('started', job);
+  }
+
   fireSettled(job: ProcessJobSnapshot): void {
     const idx = this.jobs.findIndex((j) => j.id === job.id);
     if (idx >= 0) this.jobs[idx] = job;
@@ -960,7 +967,7 @@ describe('BackgroundStatusBar — process jobs (issue #5818 option 1)', () => {
 
     agentRegistry.add({
       jobId: 'bg-1', subagentId: 'sub-1', label: 'agent-task',
-      model: 'claude-3-5-haiku-20241022', status: 'running',
+      model: 'claude-3-5-haiku-20241022', provenance: 'model', status: 'running',
       startedAt: Date.now(), result: undefined, endedAt: undefined,
     });
     processJobs.addRunning(makeProcessJob('proc-1'));
@@ -1042,6 +1049,42 @@ describe('BackgroundStatusBar — process jobs (issue #5818 option 1)', () => {
     // Fire settled after stop — must be ignored.
     processJobs.fireSettled({ ...job, status: 'completed', endedAt: Date.now() });
     expect(rowHandler).not.toHaveBeenCalled();
+  });
+
+  // -------------------------------------------------------------------------
+  // P9. Regression: first proc-N job appears without an explicit redraw().
+  //     Before the fix: ProcessJobRegistry had no 'started' event, so the bar
+  //     subscribed only to 'settled'.  With rowCount === 0 the spinner guard
+  //     (`if (this.rowCount > 0)`) suppressed every tick repaint, leaving a
+  //     lone first proc-N job invisible until an unrelated redraw or resize.
+  //     After the fix: 'started' fires scheduleRepaint() unconditionally, so
+  //     the row appears as soon as the job starts.
+  // -------------------------------------------------------------------------
+  it('first proc-N job appears without calling redraw() (regression #5818)', () => {
+    const mockStream: NodeJS.WriteStream = {
+      columns: 80, rows: 24, isTTY: true, write: vi.fn(),
+    } as unknown as NodeJS.WriteStream;
+    const processJobs = new FakeProcessJobRegistry();
+    const bar = new BackgroundStatusBar(undefined, {
+      stream: mockStream,
+      throttleMs: 0,
+      processJobs: processJobs as unknown as ProcessJobRegistry,
+    });
+    const rowHandler = vi.fn();
+    bar.setRowCountChangeHandler(rowHandler);
+    bar.start();
+
+    // rowCount is 0 here — no prior jobs, no redraw() call.
+    // fireStarted() adds the job to list() then emits 'started', triggering
+    // scheduleRepaint() → repaint(), which must discover the new row.
+    processJobs.fireStarted(makeProcessJob('proc-1'));
+
+    // The row handler must have fired with 1 — without the fix it stays at 0.
+    expect(rowHandler).toHaveBeenCalledWith(1);
+    // The terminal must have received output.
+    expect((mockStream.write as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(0);
+
+    bar.stop();
   });
 
   // -------------------------------------------------------------------------
