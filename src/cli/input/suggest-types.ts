@@ -88,7 +88,6 @@ export interface CompleteRequest {
   model: string;
   maxTokens: number;
   signal: AbortSignal;
-  baseUrl?: string;
 }
 
 /**

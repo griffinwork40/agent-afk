@@ -84,7 +84,8 @@ export function buildPromptSuggestionSystem(): string {
 /**
  * Contract: the suggestion model may use a different endpoint. Bound the
  * original goal and recent user messages, latest request and assistant reply
- * separately. The legacy transcript fallback has its own budget.
+ * separately. The legacy transcript fallback has its own budget. Nothing here
+ * removes secrets: the excerpts are sent as-is (the redactor went in #5172).
  */
 export function buildPromptSuggestionUser(ctx: SuggestContext): string {
   const cwdBase = basename(ctx.cwd) || ctx.cwd;
@@ -287,7 +288,6 @@ export async function generatePromptSuggestion(
         model: deps.model,
         maxTokens: 48,
         signal: controller.signal,
-        baseUrl: ctx.baseUrl,
       }).then((raw) => ({ ok: true as const, raw })),
       abortPromise.then(() => ({ ok: false as const })),
     ]);
