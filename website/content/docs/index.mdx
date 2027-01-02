@@ -41,7 +41,7 @@ You choose the model provider and configure the tools, permissions, and instruct
 
 ## Know what you are granting
 
-The agent can execute commands and change files with your account's access. A new CLI installation starts in `bypassPermissions` mode, which disables path containment and path-approval prompts. For a first look at a project, use `--permission-mode plan`: the main session refuses file-writing tools and shell commands it recognizes as making changes. Plan mode is not a sandbox, and it does not cover subagents or connected MCP, web, and browser tools. Read [Safety](/concepts/safety) before allowing unattended work.
+The agent can execute commands and change files with your account's access. A new CLI installation starts in `bypassPermissions` mode, which disables path containment and path-approval prompts. With `--permission-mode plan`, the main session refuses file-writing tools and shell commands it recognizes as making changes. Plan mode is not a sandbox, and it does not cover subagents or connected MCP, web, and browser tools. Read [Safety](/concepts/safety) before allowing unattended work.
 
 Configuration, saved sessions, and local runtime artifacts normally live under `~/.afk/`. Model requests go to the provider you configure, and enabled tools or integrations can send data to other services. Review [tool access](/guides/tool-access) and [extensions](/concepts/extensions) when connecting additional capabilities.
 
